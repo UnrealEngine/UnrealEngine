@@ -3767,7 +3767,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	{
 		Outputs.QuarterRes.TextureSRV = SceneColorOutputQuarterResTextureSRV;
 		Outputs.QuarterRes.ViewRect.Min = OutputRect.Min / 4;
-		Outputs.QuarterRes.ViewRect.Max = Outputs.HalfRes.ViewRect.Min + FIntPoint::DivideAndRoundUp(OutputRect.Size(), 4);
+		Outputs.QuarterRes.ViewRect.Max = Outputs.QuarterRes.ViewRect.Min + FIntPoint::DivideAndRoundUp(OutputRect.Size(), 4);
 	}
 	if (SceneColorOutputEighthResTextureSRV)
 	{
