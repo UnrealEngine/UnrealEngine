@@ -260,9 +260,9 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
 		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*ObjectData->BulkFilePrefix);
 	}
-#endif
-
+#else
 	return false;
+#endif
 }
 
 
