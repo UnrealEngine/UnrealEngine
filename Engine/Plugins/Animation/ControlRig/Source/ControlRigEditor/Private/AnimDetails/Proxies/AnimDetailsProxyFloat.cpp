@@ -161,7 +161,7 @@ void UAnimDetailsProxyFloat::SetSequencerBindingValueFromCurrent(const FRigContr
 	{
 		if (FProperty* Property = Binding->GetProperty(*BoundObject))
 		{
-			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, *Property);
+			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, Binding->GetPropertyPath(), *Property);
 
 			if (Property->IsA(FDoubleProperty::StaticClass()))
 			{

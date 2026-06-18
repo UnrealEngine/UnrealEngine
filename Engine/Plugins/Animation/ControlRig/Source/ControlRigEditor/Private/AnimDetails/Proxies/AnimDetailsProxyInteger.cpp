@@ -143,7 +143,7 @@ void UAnimDetailsProxyInteger::SetSequencerBindingValueFromCurrent(const FRigCon
 	{
 		if (FProperty* Property = Binding->GetProperty(*BoundObject))
 		{
-			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, *Property);
+			const UE::ControlRigEditor::FAnimDetailsScopedPropertyChangedEvent ScopedPropertyChangedEvent(*BoundObject, Binding->GetPropertyPath(), *Property);
 
 			Binding->SetCurrentValue<int64>(*BoundObject, Integer.Integer);
 		}
