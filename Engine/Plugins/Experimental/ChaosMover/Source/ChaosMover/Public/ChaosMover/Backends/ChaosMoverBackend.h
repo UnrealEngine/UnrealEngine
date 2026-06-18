@@ -24,7 +24,7 @@ namespace Chaos
 	class FJointConstraintPhysicsProxy;
 }
 
-UCLASS(MinimalAPI, Within = MoverComponent)
+UCLASS(MinimalAPI)
 class UChaosMoverBackendComponent : public UActorComponent, public IMoverBackendLiaisonInterface
 {
 	GENERATED_BODY()

@@ -267,7 +267,8 @@ Chaos::FPhysicsSolver* UChaosMoverBackendComponent::GetPhysicsSolver() const
 
 UMoverComponent& UChaosMoverBackendComponent::GetMoverComponent() const
 {
-	return *GetOuterUMoverComponent();
+	UActorComponent* ActorComponent = GetOwner()->GetComponentByClass<UMoverComponent>();
+	return *CastChecked<UMoverComponent>(ActorComponent);
 }
 
 Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const

@@ -122,9 +122,7 @@ void UMoverComponent::InitializeComponent()
 
 	if (MyWorld && MyWorld->IsGameWorld())
 	{
-
 		FindDefaultUpdatedComponent();
-
 
 		// Instantiate our sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
@@ -132,19 +130,22 @@ void UMoverComponent::InitializeComponent()
 			UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
 			if (!NewLiaisonComp)
 			{
-				NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
-			}
+				NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"), RF_Transient);
 
-			BackendLiaisonComp.SetObject(NewLiaisonComp);
-			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
-			if (BackendLiaisonComp)
-			{
+				NewLiaisonComp->SetNetAddressable();
+				NewLiaisonComp->SetIsReplicated(true);
 				NewLiaisonComp->RegisterComponent();
 				if (!NewLiaisonComp->HasBeenInitialized())
 				{
 					NewLiaisonComp->InitializeComponent();
 				}
-				NewLiaisonComp->SetNetAddressable();
+			}
+
+			BackendLiaisonComp.SetObject(NewLiaisonComp);
+			BackendLiaisonComp.SetInterface(Cast<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+			if (BackendLiaisonComp.GetInterface() == nullptr)
+			{
+				UE_LOGF(LogMover, Error, "No backend class set on %ls as BackendClass %ls does not implement the correct interface.", *GetNameSafe(GetOwner()), *BackendClass->GetName());
 			}
 		}
 		else
