@@ -90,6 +90,7 @@ namespace verse {
 	mesh_component::mesh_component()
 		: CollidableInternal(true)
 		, QueryableInternal(true)
+		, CanAffectNavigationInternal(true)
 	{
 		// Hack to patch the class definition to correctly reference the native interface, this should get moved to code generation
 		_Verse_Private___::FInteropUtils::BindObjectToNativeInterface<mesh_component, IPhysicsBodyInstanceOwnerResolver>(this);
@@ -172,6 +173,8 @@ namespace verse {
 			RigidBodyImpl->SetIsStrictlyStatic(!HasMeshParts());
 			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
 			RigidBodyImpl->SetIsQueryable(QueryableInternal.Get());
+			// Pushes the authored value onto the body; the collision settings fragment picks it up during body setup.
+			RigidBodyImpl->SetCanAffectNavigation(CanAffectNavigationInternal.Get());
 			RigidBodyImpl->SetOnCollisionCallback([this](FVerseRigidBody* InRigidBody, const Chaos::FCollisionEventData& InCollisionEventData) { OnCollision(InRigidBody, InCollisionEventData); });
 		}
 		else
@@ -885,6 +888,14 @@ namespace verse {
 			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
 		}
 		// TODO: Notify
+	}
+
+	void mesh_component::OnRep_CanAffectNavigationInternal()
+	{
+		if (IsValid(RigidBodyImpl))
+		{
+			RigidBodyImpl->SetCanAffectNavigation(CanAffectNavigationInternal.Get());
+		}
 	}
 
 	void mesh_component::OnRep_QueryableInternal()

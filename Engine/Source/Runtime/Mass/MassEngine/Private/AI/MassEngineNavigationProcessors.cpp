@@ -104,6 +104,12 @@ bool IsNavigationRelevant(const FMassPhysicsCollisionSettingsFragment& Collision
 
 	// @see UPrimitiveComponent::IsNavigationRelevant()
 	{
+		// Primary gate, explicit per-entity opt-out that short-circuits before the collision-derived checks below.
+		if (!CollisionSettingsFragment.bCanAffectNavigation)
+		{
+			return false;
+		}
+
 		if (!CollisionEnabledHasQuery(CollisionSettingsFragment.CollisionType))
 		{
 			return false;

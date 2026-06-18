@@ -88,6 +88,7 @@ namespace verse
 		UE_API void SetIsDynamic(bool bInEnabled);
 		UE_API void SetIsCollidable(bool bInEnabled);
 		UE_API void SetIsQueryable(bool bInEnabled);
+		UE_API void SetCanAffectNavigation(bool bInCanAffectNavigation);
 		UE_API void SetIsStrictlyStatic(bool bInEnabled);
 		UE_API ECollisionChannel GetCollisionChannel() const;
 		UE_API FCollisionResponseContainer GetCollisionResponseToChannels() const;

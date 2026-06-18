@@ -106,6 +106,9 @@ namespace verse
 
 		UE_API const FCollisionResponseContainer& GetCollisionResponseToChannels() const;
 
+		// Whether this body's collision is allowed to contribute to navigation.
+		bool GetCanAffectNavigation() const { return bCanAffectNavigation; }
+		UE_API void SetCanAffectNavigation(bool bInCanAffectNavigation);
 
 		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor);
 
@@ -150,6 +153,7 @@ namespace verse
 
 		bool bInPostPhysicsTick = false;
 		bool bStrictlyStatic = false;
+		bool bCanAffectNavigation = true;
 	};
 }
 

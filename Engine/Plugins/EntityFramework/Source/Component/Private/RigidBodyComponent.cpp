@@ -332,6 +332,14 @@ namespace verse
 		}
 	}
 
+	void rigid_body::SetCanAffectNavigation(bool bInCanAffectNavigation)
+	{
+		if (RigidBody.IsValid())
+		{
+			RigidBody->SetCanAffectNavigation(bInCanAffectNavigation);
+		}
+	}
+
 	void rigid_body::SetIsStrictlyStatic(bool bInEnabled)
 	{
 		if (RigidBody.IsValid())

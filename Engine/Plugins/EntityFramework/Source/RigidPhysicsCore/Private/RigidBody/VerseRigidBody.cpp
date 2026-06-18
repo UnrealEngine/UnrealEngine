@@ -111,10 +111,12 @@ namespace verse
 		FMassPhysicsCollisionSettingsFragment CollisionSettingsFragment;
 		CollisionSettingsFragment.CollisionResponse = VerseRigidBody.GetCollisionResponseToChannels();
 		CollisionSettingsFragment.CollisionType = VerseRigidBody.GetCollisionEnabled();
+		CollisionSettingsFragment.bCanAffectNavigation = VerseRigidBody.GetCanAffectNavigation();
 
-		UE_LOG(LogMassEngine, Verbose, TEXT("Updating collision settings for '%s' with value '%s'")
+		UE_LOG(LogMassEngine, Verbose, TEXT("Updating collision settings for '%s' with collision type '%s', can affect navigation '%s'")
 			, *GetNameSafe(VerseRigidBody.GetOwner()->GetEntity())
-			, *UEnum::GetValueAsString(CollisionSettingsFragment.CollisionType));
+			, *UEnum::GetValueAsString(CollisionSettingsFragment.CollisionType)
+			, CollisionSettingsFragment.bCanAffectNavigation ? TEXT("true") : TEXT("false"));
 
 		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment)));
 	}
@@ -484,6 +486,20 @@ namespace verse
 		ApplyInteractableCollisionChannelHack(BodyInstance);
 
 		// UpdateBodyInstance doesn't need to be called, but we need to update our collision settings fragment
+		UpdateCollisionSettingsFragment(*this);
+	}
+
+	void FVerseRigidBody::SetCanAffectNavigation(bool bInCanAffectNavigation)
+	{
+		if (bCanAffectNavigation == bInCanAffectNavigation)
+		{
+			return;
+		}
+
+		bCanAffectNavigation = bInCanAffectNavigation;
+
+		// Re-author the collision settings fragment so the value is picked up the next time navigation is
+		// evaluated. This does not re-dirty an already-built navmesh; runtime toggling is not supported yet.
 		UpdateCollisionSettingsFragment(*this);
 	}
 

@@ -27,6 +27,11 @@ struct FMassPhysicsCollisionSettingsFragment : public FMassConstSharedFragment
 
 	UPROPERTY(VisibleAnywhere, Category = Physics)
 	FCollisionResponseContainer CollisionResponse;
+
+	// Primary gate for navigation contribution.
+	// When false the entity is skipped by IsNavigationRelevant() even if its collision would otherwise affect navigation.
+	UPROPERTY(VisibleAnywhere, Category = Navigation)
+	bool bCanAffectNavigation = true;
 };
 
 /**

@@ -293,6 +293,7 @@ namespace verse {
 		verse::TPtr<bool> CollidableInternal;
 		verse::TPtr<bool> QueryableInternal;
 		verse::TPtr<bool> VisibleInternal;
+		verse::TPtr<bool> CanAffectNavigationInternal;
 
 		// Slot-aligned material cache, runtime only, can contain nullptr's.
 		TArray<TObjectPtr<verse::material>> Materials;
@@ -317,6 +318,7 @@ namespace verse {
 
 		UE_API void OnRep_Enabled();
 		UE_API void OnRep_CollidableInternal();
+		UE_API void OnRep_CanAffectNavigationInternal();
 		UE_API void OnRep_QueryableInternal();
 		UE_API void OnRep_VisibleInternal();
 
