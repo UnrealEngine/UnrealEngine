@@ -34,7 +34,6 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
-				PrivateIncludePathModuleNames.Add("RigLogicEditor");
 				DynamicallyLoadedModuleNames.Add("RigLogicEditor");
 			}
 		}

@@ -31,13 +31,5 @@ public class CascadeToNiagaraConverter : ModuleRules
 				"PythonScriptPlugin",
 			}
 		);
-
-        PublicIncludePathModuleNames.AddRange(
-            new string[]
-            {
-				"Sequencer",
-			}
-		);
-
 	}
 }

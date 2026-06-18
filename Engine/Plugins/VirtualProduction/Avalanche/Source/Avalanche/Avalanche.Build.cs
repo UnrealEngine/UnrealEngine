@@ -77,7 +77,6 @@ public class Avalanche : ModuleRules
 				"UnrealEd",
 			});
 
-			PublicIncludePathModuleNames.Add("AvalancheEditor");
 			PublicIncludePathModuleNames.Add("AvalancheOutliner");
 		}
 	}

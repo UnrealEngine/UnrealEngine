@@ -63,7 +63,6 @@ namespace UnrealBuildTool.Rules
                     }
                 );
 
-                PrivateIncludePathModuleNames.Add("ControlRigEditor");
                 DynamicallyLoadedModuleNames.Add("ControlRigEditor");
             }
         }
