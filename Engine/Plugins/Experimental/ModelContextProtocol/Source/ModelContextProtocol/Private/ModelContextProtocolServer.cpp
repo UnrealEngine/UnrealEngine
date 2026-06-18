@@ -846,10 +846,10 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 
 	// Only open a streamed text/event-stream response when the caller requested progress
 	// notifications (a progressToken). The empty first write exists solely to open the SSE stream so
-	// progress events can be pushed while the tool runs; an ordinary tool call has no progress events,
-	// so streaming its result as a second write over a keep-alive connection with no Content-Length
-	// (and no chunked-transfer path in the engine HTTP server) leaves HTTP/1.1 clients unable to frame
-	// the body. Those calls instead reply with a single application/json response below.
+	// progress events can be pushed while the tool runs; an ordinary tool call has no progress events
+	// and replies with a single application/json response below instead. Both shapes are now framed
+	// by the engine HTTP server (`Content-Length` for the unary path, `Transfer-Encoding: chunked`
+	// for the streaming path), so either path delineates end-of-message without a keep-alive stall.
 	const bool bUseStreaming = ProgressToken.IsValid();
 
 	FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(ToolRequestId);
@@ -940,12 +940,10 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
 
 		TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(UE::ModelContextProtocol::Private::FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
-		// `CloseAfterWrite` instructs the HTTPServer to tear down the connection after this final
-		// SSE write completes. Required because the response carries no Content-Length and the
-		// engine has no chunked-transfer path: HTTP/1.1 clients (libcurl, browser fetch) cannot
-		// detect end-of-message on the unframed body and would otherwise stall ~15s waiting for
-		// the keep-alive timeout to close the socket.
-		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite | EHttpServerResponseFlags::CloseAfterWrite);
+		// Final SSE write: clearing `HasAdditionalWrites` tells the engine HTTP server to emit the
+		// `Transfer-Encoding: chunked` terminator after this body chunk, delineating end-of-message
+		// for HTTP/1.1 clients without forcing a socket close.
+		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
 
 		OnComplete(MoveTemp(ServerResponse));
 	};

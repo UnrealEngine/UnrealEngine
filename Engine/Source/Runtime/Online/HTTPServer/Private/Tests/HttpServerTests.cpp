@@ -185,7 +185,6 @@ bool FHttpServerResponseStreamingConstructionTest::RunTest(const FString& Parame
 	TestEqual(TEXT("MultipleWriteStream is 1"), static_cast<uint8>(EHttpServerResponseFlags::MultipleWriteStream), (uint8)1);
 	TestEqual(TEXT("HasAdditionalWrites is 2"), static_cast<uint8>(EHttpServerResponseFlags::HasAdditionalWrites), (uint8)2);
 	TestEqual(TEXT("SkipHeaderWrite is 4"), static_cast<uint8>(EHttpServerResponseFlags::SkipHeaderWrite), (uint8)4);
-	TestEqual(TEXT("CloseAfterWrite is 8"), static_cast<uint8>(EHttpServerResponseFlags::CloseAfterWrite), (uint8)8);
 
 	// Verify EnumHasAnyFlags/EnumHasAllFlags
 	const EHttpServerResponseFlags Combined = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
@@ -1122,6 +1121,60 @@ bool FHttpServerSSECallbackSyncReentryAfterDestroyTest::RunTest(const FString& P
 	TestTrue(TEXT("Connection ended in Destroyed state"), bReachedDestroyed);
 
 	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerResponseForcesConnectionCloseTest, "System.Online.HttpServer.SSE.ResponseForcesConnectionClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerResponseForcesConnectionCloseTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpVersion;
+
+	// Truth table for the framing decision the `BeginWrite` <-> `ResetContext` coupling derives from.
+	// Each row pins one cell of `(HttpVersion, MultipleWriteStream, StreamingBodyQueue)` against the
+	// expected `ResponseForcesConnectionClose` answer. Together they prove:
+	//   - HTTP/1.1 streaming stays keep-alive-eligible (the chunked terminator handles EOM).
+	//   - HTTP/1.0 streaming forces the connection close (no `Transfer-Encoding: chunked` per
+	//     RFC 9112 §7.1; close-delimited per RFC 9112 §6.3 case 7 needs the socket to actually close).
+	//   - HTTP_VERSION_UNKNOWN streaming follows the conservative HTTP/1.0 path.
+	//   - Non-streaming responses (single-shot `Content-Length`) never force the close, regardless of
+	//     version.
+	struct FRow
+	{
+		const TCHAR* Label;
+		EHttpServerHttpVersion HttpVersion;
+		EHttpServerResponseFlags Flags;
+		bool bHasStreamingQueue;
+		bool bExpectedForcesClose;
+	};
+
+	const FRow Rows[] = {
+		{ TEXT("HTTP/1.1 single-shot"),            EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("HTTP/1.1 MultipleWriteStream"),    EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, false },
+		{ TEXT("HTTP/1.1 StreamingBodyQueue"),     EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::None,                                                                       true,  false },
+		{ TEXT("HTTP/1.0 single-shot"),            EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("HTTP/1.0 MultipleWriteStream"),    EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, true  },
+		{ TEXT("HTTP/1.0 StreamingBodyQueue"),     EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::None,                                                                       true,  true  },
+		{ TEXT("HTTP/1.0 MWS + SkipHeaderWrite"),  EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite,             false, true  },
+		{ TEXT("UNKNOWN single-shot"),             EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN, EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("UNKNOWN MultipleWriteStream"),     EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, true  },
+	};
+
+	for (const FRow& Row : Rows)
+	{
+		FHttpServerResponse Response;
+		Response.HttpVersion = Row.HttpVersion;
+		Response.Code = EHttpServerResponseCodes::Ok;
+		Response.Flags = Row.Flags;
+		if (Row.bHasStreamingQueue)
+		{
+			Response.StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+			Response.StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		}
+
+		const bool bActual = FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(Response);
+		TestEqual(Row.Label, bActual, Row.bExpectedForcesClose);
+	}
 
 	return true;
 }

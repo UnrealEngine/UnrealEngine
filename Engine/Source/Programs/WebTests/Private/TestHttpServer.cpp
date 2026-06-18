@@ -512,20 +512,18 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronou
 	CHECK(Output.Contains(TEXT("data: tool-result")));
 }
 
-// Streaming responses (`MultipleWriteStream`) emit neither `Content-Length` nor `Transfer-Encoding: chunked`,
-// so HTTP/1.1 clients fall back to read-to-EOF semantics: they cannot detect end-of-message
-// until the socket closes. Without `CloseAfterWrite`, `CompleteWrite` returns the connection
-// to `AwaitingRead` after the final frame and the socket idles until
-// `FHttpConnection::ConnectionKeepAliveTimeout` (15s) elapses - masking the response delivery
-// to the client. Setting `CloseAfterWrite` on the final frame tears down the connection
-// immediately after the write completes, giving the client a prompt EOF.
-TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame with CloseAfterWrite tears down the connection", HTTP_TAG)
+// Streaming responses (`MultipleWriteStream`) emit `Transfer-Encoding: chunked` framing so HTTP/1.1
+// clients can detect end-of-message via the chunked terminator without waiting for socket close.
+// This exercises the opening empty write, an intermediate chunk, and the terminal write - each
+// asserted as a well-formed chunked envelope on the wire - then verifies the connection stays
+// alive afterwards, so the same socket can carry follow-up requests under `Connection: keep-alive`.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response uses chunked transfer encoding", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
 
 	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
 
-	StartServerWithHandler(FHttpPath(TEXT("/sse_close_after_write")), EHttpServerRequestVerbs::VERB_GET,
+	StartServerWithHandler(FHttpPath(TEXT("/sse_chunked")), EHttpServerRequestVerbs::VERB_GET,
 		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
 			*StashedCallback = OnComplete;
 
@@ -544,7 +542,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame wit
 	REQUIRE(ClientSocket != nullptr);
 	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
 
-	SendRequest(ClientSocket, TEXT("GET /sse_close_after_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+	SendRequest(ClientSocket, TEXT("GET /sse_chunked HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
 	FString OpenOutput;
 	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
@@ -553,15 +551,38 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame wit
 	});
 	REQUIRE(static_cast<bool>(*StashedCallback));
 	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+	REQUIRE(OpenOutput.Contains(TEXT("transfer-encoding: chunked")));
 	REQUIRE(!OpenOutput.Contains(TEXT("content-length")));
 
-	// Final frame with CloseAfterWrite. `SkipHeaderWrite` matches the SSE pattern: only the body
-	// is on the wire for this frame.
+	// Intermediate write: a non-empty chunk that is not the terminal. The body must arrive wrapped
+	// as `<hex-len>\r\n<bytes>\r\n` with no terminator.
+	{
+		TUniquePtr<FHttpServerResponse> Intermediate = MakeUnique<FHttpServerResponse>();
+		Intermediate->Code = EHttpServerResponseCodes::Ok;
+		Intermediate->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Intermediate->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite | EHttpServerResponseFlags::HasAdditionalWrites;
+		const FString Chunk = TEXT("data: middle\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Intermediate->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Intermediate));
+	}
+
+	FString IntermediateOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		IntermediateOutput += ReadAvailable(ClientSocket, 0.01f);
+		return IntermediateOutput.Contains(TEXT("middle"));
+	});
+	// `data: middle\n\n` is 14 bytes = 0xE; chunked frame is `E\r\ndata: middle\n\n\r\n`.
+	CHECK(IntermediateOutput.Contains(TEXT("E\r\ndata: middle\n\n\r\n")));
+	CHECK(!IntermediateOutput.Contains(TEXT("0\r\n\r\n")));
+
+	// Terminal write: final SSE event with no `HasAdditionalWrites`. The writer must append the
+	// chunked terminator `0\r\n\r\n` and the connection must stay alive for further requests.
 	{
 		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
 		Final->Code = EHttpServerResponseCodes::Ok;
 		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
-		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite | EHttpServerResponseFlags::CloseAfterWrite;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
 		const FString Chunk = TEXT("data: terminal\n\n");
 		FTCHARToUTF8 Utf8(*Chunk);
 		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
@@ -571,13 +592,649 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame wit
 	FString FinalOutput;
 	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
 		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
-		return FinalOutput.Contains(TEXT("terminal"));
+		return FinalOutput.Contains(TEXT("0\r\n\r\n"));
 	});
-	REQUIRE(FinalOutput.Contains(TEXT("data: terminal")));
+	// `data: terminal\n\n` is 16 bytes = 0x10; framed as `10\r\ndata: terminal\n\n\r\n` then the
+	// `0\r\n\r\n` terminator. The terminator is the load-bearing assertion here - without it the
+	// chunked body is unterminated and a strict HTTP/1.1 client can never decide it is complete.
+	CHECK(FinalOutput.Contains(TEXT("10\r\ndata: terminal\n\n\r\n")));
+	CHECK(FinalOutput.Contains(TEXT("0\r\n\r\n")));
 
-	// The hard assertion: the server must tear down the socket promptly after the final write.
-	// 60 ticks at 1/60s == ~1s budget, two orders of magnitude below `ConnectionKeepAliveTimeout`,
-	// which is where this test would otherwise stall if `CloseAfterWrite` were not honored.
+	// Keep-alive is preserved: the socket must NOT close after the final write. 60 ticks at 1/60s
+	// is ~1s budget, two orders of magnitude below `FHttpConnection::ConnectionKeepAliveTimeout`,
+	// so a `WaitForServerClose` returning true here would indicate the server is forcing close.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK_FALSE(bSocketClosed);
+}
+
+// RFC 9112 §7.1 forbids `Transfer-Encoding: chunked` below HTTP/1.1. A streaming response to an
+// HTTP/1.0 client falls back to close-delimited framing (RFC 9112 §6.3 case 7): no `Transfer-Encoding`,
+// no `Content-Length`, and a `Connection: close` header so the client treats the EOF as end-of-message.
+// `FHttpConnection::BeginWrite` couples the framing decision to `bKeepAlive`, so the server must also
+// close its end of the socket promptly after the final write - the assertion below catches the
+// state-machine inconsistency where the wire says "close" but the server holds the socket open.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response on HTTP/1.0 uses close-delimited framing and tears down promptly", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_http10")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = Request.HttpVersion; // inherits HTTP/1.0 from the request
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	// HTTP/1.0 + `Connection: Keep-Alive` is the load-bearing combination: pre-fix, `ResolveKeepAlive`
+	// would have set `bKeepAlive=true` and the server would have held the socket for 15s after a
+	// CloseDelimited response. The fix flips `bKeepAlive=false` in `BeginWrite` when the response
+	// forces a close, so the server tears down promptly.
+	SendRequest(ClientSocket, TEXT("GET /sse_http10 HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.0 200")));
+	// Spec-compliant close-delimited framing:
+	REQUIRE(OpenOutput.Contains(TEXT("connection: close")));
+	REQUIRE(!OpenOutput.Contains(TEXT("transfer-encoding")));
+	REQUIRE(!OpenOutput.Contains(TEXT("content-length")));
+	// And `Keep-Alive: timeout=...` must NOT be present despite the request asking for keep-alive
+	// - this is the wire-side proof that `BeginWrite`'s `bKeepAlive=false` override fired.
+	REQUIRE(!OpenOutput.Contains(TEXT("keep-alive: timeout")));
+	REQUIRE(!OpenOutput.Contains(TEXT("Keep-Alive: timeout")));
+
+	// Terminal write: no `HasAdditionalWrites`, body goes raw (CloseDelimited skips chunk wrapping).
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_0;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Body = TEXT("data: terminal\n\n");
+		FTCHARToUTF8 Utf8(*Body);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString FinalOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FinalOutput.Contains(TEXT("data: terminal\n\n"));
+	});
+	// Raw body (no chunk envelope, no terminator).
+	CHECK(FinalOutput.Contains(TEXT("data: terminal\n\n")));
+	CHECK(!FinalOutput.Contains(TEXT("0\r\n\r\n")));
+
+	// The hard assertion: the server must tear down the socket promptly after the final write. 60
+	// ticks at 1/60s == ~1s budget, two orders of magnitude below `ConnectionKeepAliveTimeout` (15s).
+	// A `WaitForServerClose` returning false here would mean `bKeepAlive` was not overridden and the
+	// server is sitting in `AwaitingRead` despite advertising `Connection: close` - the state-machine
+	// inconsistency this CL fixes.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
+}
+
+// `StreamingBodyQueue` producers signal end-of-stream via `StreamingBodyComplete` rather than a
+// final `OnComplete(Response without HasAdditionalWrites)`. If the producer flips the atomic to
+// `true` without ever enqueuing a chunk, `WriteStream` must still serialize headers and append the
+// chunked terminator so the response flushes cleanly - otherwise the connection idles until the
+// 15s keep-alive timeout. This pins the deferred-headers branch that fires on observed-complete-
+// with-empty-queue.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue completes with empty queue flushes headers and chunked terminator", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_empty_complete")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StreamingBodyQueue, StreamingBodyComplete](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Content-Type"), { TEXT("text/event-stream") });
+			Response->StreamingBodyQueue = StreamingBodyQueue;
+			Response->StreamingBodyComplete = StreamingBodyComplete;
+			// Producer signals end-of-stream BEFORE handoff to the connection - the first write
+			// attempt will observe `Complete=true` with an empty queue. Pre-fix this stranded the
+			// response with headers never serialized.
+			StreamingBodyComplete->Store(true);
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_empty_complete HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("0\r\n\r\n"));
+	});
+	// Headers serialized despite the queue having never carried a chunk.
+	REQUIRE(Output.Contains(TEXT("HTTP/1.1 200")));
+	REQUIRE(Output.Contains(TEXT("transfer-encoding: chunked")));
+	// Empty body + terminator: nothing between the header block and `0\r\n\r\n`.
+	CHECK(Output.Contains(TEXT("0\r\n\r\n")));
+
+	// HTTP/1.1 chunked preserves keep-alive: the socket must NOT close after the terminator.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK_FALSE(bSocketClosed);
+}
+
+// HTTP/1.0 streaming via the producer-side `StreamingBodyQueue` API. The multi-`OnComplete` path
+// is already pinned by the SSE-on-HTTP/1.0 test above; this test exercises the queue path, which
+// runs through a different writer branch. The contract is the same: close-delimited framing
+// (no `Transfer-Encoding`, no `Content-Length`, `Connection: close`), chunks emitted raw with no
+// wrapper, and a hard teardown when `StreamingBodyComplete` is observed by the writer.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on HTTP/1.0 uses close-delimited framing and tears down", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	StartServerWithHandler(FHttpPath(TEXT("/queue_http10")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StreamingBodyQueue, StreamingBodyComplete](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = Request.HttpVersion; // HTTP/1.0
+			Response->Headers.Add(TEXT("Content-Type"), { TEXT("text/plain") });
+			Response->StreamingBodyQueue = StreamingBodyQueue;
+			Response->StreamingBodyComplete = StreamingBodyComplete;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	// HTTP/1.0 request: even if the client asked for Keep-Alive, the close-delimited streaming
+	// framing forces `Connection: close` on the response and matching teardown after EOF.
+	SendRequest(ClientSocket, TEXT("GET /queue_http10 HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
+
+	// Enqueue a chunk then signal end-of-stream. The writer should drain the queue, then close.
+	{
+		const FString Chunk = TEXT("queue-payload");
+		FTCHARToUTF8 Utf8(*Chunk);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		StreamingBodyQueue->Enqueue(MoveTemp(Bytes));
+	}
+	StreamingBodyComplete->Store(true);
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("queue-payload"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.0 200")));
+	CHECK(Output.Contains(TEXT("connection: close")));
+	CHECK(!Output.Contains(TEXT("transfer-encoding")));
+	CHECK(!Output.Contains(TEXT("content-length")));
+	CHECK(!Output.Contains(TEXT("keep-alive: timeout")));
+	CHECK(!Output.Contains(TEXT("Keep-Alive: timeout")));
+	// Raw body, no chunk envelope (close-delimited has no wrapper).
+	CHECK(Output.Contains(TEXT("queue-payload")));
+	CHECK(!Output.Contains(TEXT("0\r\n\r\n")));
+
+	// Wire promised close; the server-side teardown decision MUST match.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
+}
+
+// HTTP/1.0 streaming via the queue API where the producer never enqueues a single chunk and just
+// flips `StreamingBodyComplete=true`. The close-delimited path must still serialize headers and
+// then tear down. This mirrors the HTTP/1.1 empty-completion test but on the close-delimited
+// branch where the wire-promise-vs-teardown coupling lives.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on HTTP/1.0 empty completion flushes headers and tears down", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	StartServerWithHandler(FHttpPath(TEXT("/queue_http10_empty")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StreamingBodyQueue, StreamingBodyComplete](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = Request.HttpVersion; // HTTP/1.0
+			Response->Headers.Add(TEXT("Content-Type"), { TEXT("text/plain") });
+			Response->StreamingBodyQueue = StreamingBodyQueue;
+			Response->StreamingBodyComplete = StreamingBodyComplete;
+			// Pre-flip: writer's first observation is empty-queue + complete=true.
+			StreamingBodyComplete->Store(true);
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /queue_http10_empty HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.0 200")));
+	CHECK(Output.Contains(TEXT("connection: close")));
+	CHECK(!Output.Contains(TEXT("transfer-encoding")));
+	CHECK(!Output.Contains(TEXT("content-length")));
+
+	// Prompt teardown is the load-bearing assertion: close-delimited empty body means EOF == body.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
+}
+
+// HTTP/1.1 streaming via the queue API: producer enqueues multiple chunks before flipping
+// complete. Each chunk must be wrapped `<hex-len>\r\n<bytes>\r\n` and the terminator `0\r\n\r\n`
+// appended. Chunk ordering must match enqueue order. Keep-alive preserved.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on HTTP/1.1 wraps every dequeued chunk and appends terminator", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	StartServerWithHandler(FHttpPath(TEXT("/queue_http11_multi")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StreamingBodyQueue, StreamingBodyComplete](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Content-Type"), { TEXT("text/event-stream") });
+			Response->StreamingBodyQueue = StreamingBodyQueue;
+			Response->StreamingBodyComplete = StreamingBodyComplete;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /queue_http11_multi HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	auto EnqueueChunk = [&](const TCHAR* Payload) {
+		FTCHARToUTF8 Utf8(Payload);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		StreamingBodyQueue->Enqueue(MoveTemp(Bytes));
+	};
+
+	// Pre-fill the queue and signal completion before reading anything from the wire. This sidesteps
+	// the header-emission-timing question (which is its own test) and isolates the chunk-wrapping
+	// invariant: whatever order the writer serializes, each chunk must be wrapped and the terminator
+	// must follow.
+	EnqueueChunk(TEXT("alpha"));   // 5 bytes => "5"
+	EnqueueChunk(TEXT("bravo"));   // 5 bytes => "5"
+	EnqueueChunk(TEXT("charlie")); // 7 bytes => "7"
+	StreamingBodyComplete->Store(true);
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("0\r\n\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("HTTP/1.1 200")));
+	REQUIRE(Output.Contains(TEXT("transfer-encoding: chunked")));
+
+	// Each chunk must be wrapped as `<hex-len>\r\n<bytes>\r\n`. With a TCP receive that can
+	// coalesce multiple chunks into one read, the substring assertion is unambiguous: the wrapper
+	// must appear literally.
+	CHECK(Output.Contains(TEXT("5\r\nalpha\r\n")));
+	CHECK(Output.Contains(TEXT("5\r\nbravo\r\n")));
+	CHECK(Output.Contains(TEXT("7\r\ncharlie\r\n")));
+	CHECK(Output.Contains(TEXT("0\r\n\r\n")));
+
+	// Chunk ordering: substring positions must match enqueue order.
+	const int32 AlphaIdx = Output.Find(TEXT("5\r\nalpha\r\n"));
+	const int32 BravoIdx = Output.Find(TEXT("5\r\nbravo\r\n"));
+	const int32 CharlieIdx = Output.Find(TEXT("7\r\ncharlie\r\n"));
+	const int32 TerminatorIdx = Output.Find(TEXT("0\r\n\r\n"));
+	CHECK(AlphaIdx != INDEX_NONE);
+	CHECK(BravoIdx > AlphaIdx);
+	CHECK(CharlieIdx > BravoIdx);
+	CHECK(TerminatorIdx > CharlieIdx);
+
+	// HTTP/1.1 chunked preserves keep-alive: the socket must NOT close after the terminator.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK_FALSE(bSocketClosed);
+}
+
+// HTTP/1.1 streaming response where the FIRST and ONLY write is the terminal (no
+// `HasAdditionalWrites`). The contract says the chunked terminator `0\r\n\r\n` must still appear
+// and keep-alive is preserved. Exercises the writer's combined opener-plus-terminator path.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE single terminal write emits chunked terminator and keeps connection alive", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_single_terminal")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("data: only\n\n")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			// MultipleWriteStream set but no HasAdditionalWrites - this IS the terminal.
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_single_terminal HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("0\r\n\r\n"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("transfer-encoding: chunked")));
+	CHECK(!Output.Contains(TEXT("content-length")));
+	// `data: only\n\n` is 12 bytes = 0xC; framed as `C\r\ndata: only\n\n\r\n`.
+	CHECK(Output.Contains(TEXT("C\r\ndata: only\n\n\r\n")));
+	CHECK(Output.Contains(TEXT("0\r\n\r\n")));
+
+	// Keep-alive preserved on HTTP/1.1 chunked terminator.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK_FALSE(bSocketClosed);
+}
+
+// HTTP/1.1 + client `Connection: close` + streaming chunked. RFC 9112 says the server MUST honor
+// the client's close request. The chunked terminator must appear (so the client can detect end-of-
+// message), and then the server MUST tear down the socket. Wire promise (`Connection: close`) and
+// teardown must agree.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response honors client Connection close on HTTP/1.1 and tears down after terminator", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_client_close")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	// Client explicitly asks for close.
+	SendRequest(ClientSocket, TEXT("GET /sse_client_close HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+
+	// Whether the server inlines `Connection: close` into the header block or not is permitted to
+	// differ between implementations of "honor the client's close request" - the strict invariant
+	// here is the teardown after the terminator. We do however assert the server did NOT advertise
+	// keep-alive (which would directly contradict the client's request).
+	CHECK(!OpenOutput.Contains(TEXT("keep-alive: timeout")));
+	CHECK(!OpenOutput.Contains(TEXT("Keep-Alive: timeout")));
+
+	// Terminal write.
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: bye\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString FinalOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FinalOutput.Contains(TEXT("0\r\n\r\n"));
+	});
+	CHECK(FinalOutput.Contains(TEXT("0\r\n\r\n")));
+
+	// Hard assertion: server MUST tear down after the terminator because the client asked for close.
+	// Holding the socket open would idle until the 15s keep-alive timeout.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
+}
+
+// HTTP/1.1 + client `Connection: close` + non-streaming (unary) response. Server should emit a
+// `Content-Length`-framed body and then tear down. The wire promise to the client was "close",
+// so an idle-then-keep-alive server state here is a bug.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unary response honors client Connection close on HTTP/1.1 and tears down after body", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	StartServerWithHandler(FHttpPath(TEXT("/unary_client_close")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("hello-world")), TEXT("text/plain")));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /unary_client_close HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("hello-world"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("content-length: 11")));
+	CHECK(!Output.Contains(TEXT("transfer-encoding")));
+	CHECK(!Output.Contains(TEXT("keep-alive: timeout")));
+	CHECK(!Output.Contains(TEXT("Keep-Alive: timeout")));
+	CHECK(Output.Contains(TEXT("hello-world")));
+
+	// Server must tear down because the client asked for close.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
+}
+
+// HTTP/1.0 non-streaming (unary) response with `Connection: Keep-Alive`. Because this is NOT
+// streaming, close-delimited framing is irrelevant - the response carries a `Content-Length`, so
+// the framing is self-describing. The state-machine invariant here is that the wire promise and
+// the teardown decision agree: if the server advertises keep-alive, it must remain idle on the
+// socket; if it advertises close (or omits the keep-alive header), it must tear down promptly.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unary response on HTTP/1.0 wire promise matches teardown", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	StartServerWithHandler(FHttpPath(TEXT("/unary_http10")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("payload")), TEXT("text/plain"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = Request.HttpVersion; // HTTP/1.0
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /unary_http10 HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("payload"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.0 200")));
+	CHECK(Output.Contains(TEXT("content-length: 7")));
+	CHECK(!Output.Contains(TEXT("transfer-encoding")));
+
+	// State-machine invariant: the wire and the server state machine must agree. Two acceptable
+	// regimes for HTTP/1.0 + client Keep-Alive:
+	//   (a) Advertise `keep-alive` and stay idle on the socket.
+	//   (b) Advertise `close` (or omit `keep-alive`) and tear down promptly.
+	// Anything else is a state-machine inconsistency.
+	const bool bAdvertisedKeepAlive = Output.Contains(TEXT("connection: keep-alive"))
+		|| Output.Contains(TEXT("Connection: Keep-Alive"))
+		|| Output.Contains(TEXT("keep-alive: timeout"));
+	const bool bAdvertisedClose = Output.Contains(TEXT("connection: close"));
+
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+
+	if (bAdvertisedKeepAlive)
+	{
+		CHECK_FALSE(bSocketClosed);
+	}
+	else if (bAdvertisedClose)
+	{
+		CHECK(bSocketClosed);
+	}
+	else
+	{
+		// No explicit `Connection:` header. HTTP/1.0 default is close; teardown is required.
+		CHECK(bSocketClosed);
+	}
+}
+
+// Pipelining on the same connection: an HTTP/1.1 streaming response (chunked) followed by a
+// second request on the SAME socket. The state-machine invariant is that after the streaming
+// response's terminator and the `Writing -> AwaitingRead` transition, the connection accepts a
+// follow-up request and serves it. This catches a bug where the streaming-completed teardown
+// hook fires regardless of keep-alive.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps connection alive across streaming-then-unary pipeline on HTTP/1.1", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_pipeline_stream")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	// Second route - regular unary response.
+	FHttpRouteHandle UnaryHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/unary_pipeline_followup")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("followup-body")), TEXT("text/plain")));
+			return true;
+		}));
+	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(UnaryHandle); };
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_pipeline_stream HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+
+	// Close the streaming response with a terminal write.
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: stream-end\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString StreamOutput = OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		StreamOutput += ReadAvailable(ClientSocket, 0.01f);
+		return StreamOutput.Contains(TEXT("0\r\n\r\n"));
+	});
+	REQUIRE(StreamOutput.Contains(TEXT("0\r\n\r\n")));
+
+	// Now send a follow-up request on the same socket; the connection must be in `AwaitingRead`.
+	SendRequest(ClientSocket, TEXT("GET /unary_pipeline_followup HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+
+	FString FollowupOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FollowupOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FollowupOutput.Contains(TEXT("followup-body"));
+	});
+
+	// The follow-up must have been served. If the server forced close after the streaming
+	// terminator, this assertion fails because the socket would be dead before the second request.
+	CHECK(FollowupOutput.Contains(TEXT("HTTP/1.1 200")));
+	CHECK(FollowupOutput.Contains(TEXT("content-length: 13")));
+	CHECK(FollowupOutput.Contains(TEXT("followup-body")));
+
+	// Follow-up requested close, so the server must tear down after it.
 	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
 	CHECK(bSocketClosed);
 }

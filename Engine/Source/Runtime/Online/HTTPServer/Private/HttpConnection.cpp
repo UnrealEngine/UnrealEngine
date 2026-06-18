@@ -264,6 +264,17 @@ void FHttpConnection::BeginWrite(TUniquePtr<FHttpServerResponse>&& Response, uin
 
 	ChangeState(EHttpConnectionState::Writing);
 
+	// Couple framing to connection lifecycle: a close-delimited response (streaming on a peer below
+	// HTTP/1.1, per RFC 9112 §7.1) requires the connection to close at end-of-stream so the client
+	// sees an EOF that delineates end-of-message. Override `bKeepAlive` here, before the `Keep-Alive`
+	// header would otherwise be added below, and emit the matching `Connection: close` response header
+	// so the wire promise and the server-side state machine agree.
+	if (FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(*Response))
+	{
+		bKeepAlive = false;
+		Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION, { TEXT("close") });
+	}
+
 	if (bKeepAlive)
 	{
 		FString KeepAliveTimeoutStr = FString::Printf(TEXT("timeout=%f"), ConnectionKeepAliveTimeout);
@@ -301,40 +312,7 @@ void FHttpConnection::CompleteWrite()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_CompleteWrite);
 	check(EHttpConnectionState::Writing == State);
 
-	// `CloseAfterWrite` overrides keep-alive: the just-written response explicitly requested
-	// that the connection be torn down. Used by streaming responses (`MultipleWriteStream`)
-	// without `Content-Length` or chunked framing - the socket close is the client's only
-	// end-of-message signal. Any queued `PendingResponse` is dropped along with the
-	// connection, matching the existing teardown drop semantics below.
-	const bool bCloseAfterWrite = WriteContext.ShouldCloseAfterWrite();
-
-	if (bKeepAlive && !bGracefulDestroyRequested && !bCloseAfterWrite)
-	{
-		// Drain a response queued by `OnProcessingComplete` while we were mid-`Writing`. Transition
-		// through `AwaitingProcessing` so `BeginWrite` can re-enter `Writing` cleanly. `LastRequestNumber`
-		// is reused as-is: the queued response was produced by the same handler invocation as the
-		// in-flight one, and `LastRequestNumber` only advances on a new read - which cannot happen
-		// while state is `Writing`.
-		if (PendingResponse)
-		{
-			UE_LOGF(LogHttpConnection, Verbose,
-				"EndProcessRequest drained (queued mid-Writing)\t [%d][%u]-%u",
-				OriginPort, ConnectionId, LastRequestNumber);
-			ChangeState(EHttpConnectionState::AwaitingProcessing);
-			BeginWrite(MoveTemp(PendingResponse), LastRequestNumber);
-			return;
-		}
-
-		if (WriteContext.HasAdditionalWrites())
-		{
-			ChangeState(EHttpConnectionState::AwaitingProcessing);
-		}
-		else
-		{
-			ChangeState(EHttpConnectionState::AwaitingRead);
-		}
-	}
-	else
+	if (bGracefulDestroyRequested)
 	{
 		if (PendingResponse)
 		{
@@ -342,6 +320,39 @@ void FHttpConnection::CompleteWrite()
 				"EndProcessRequest dropped (connection closing)\t [%d][%u]-%u",
 				OriginPort, ConnectionId, LastRequestNumber);
 		}
+		Destroy(EConnectionDestroyReason::WriteComplete);
+		return;
+	}
+
+	// Drain a response queued by `OnProcessingComplete` while we were mid-`Writing`. Transition
+	// through `AwaitingProcessing` so `BeginWrite` can re-enter `Writing` cleanly. `LastRequestNumber`
+	// is reused as-is: the queued response was produced by the same handler invocation as the
+	// in-flight one, and `LastRequestNumber` only advances on a new read - which cannot happen
+	// while state is `Writing`.
+	if (PendingResponse)
+	{
+		UE_LOGF(LogHttpConnection, Verbose,
+			"EndProcessRequest drained (queued mid-Writing)\t [%d][%u]-%u",
+			OriginPort, ConnectionId, LastRequestNumber);
+		ChangeState(EHttpConnectionState::AwaitingProcessing);
+		BeginWrite(MoveTemp(PendingResponse), LastRequestNumber);
+		return;
+	}
+
+	// A close-delimited streaming response sets `bKeepAlive=false` on its opener so `Connection: close`
+	// lands on the wire, but its continuations still need to flow. Treat `HasAdditionalWrites` as the
+	// authoritative "more body coming" signal independently of `bKeepAlive` - the destroy fires on the
+	// final write, when the streaming producer has signaled end-of-stream.
+	if (WriteContext.HasAdditionalWrites())
+	{
+		ChangeState(EHttpConnectionState::AwaitingProcessing);
+	}
+	else if (bKeepAlive)
+	{
+		ChangeState(EHttpConnectionState::AwaitingRead);
+	}
+	else
+	{
 		Destroy(EConnectionDestroyReason::WriteComplete);
 	}
 }

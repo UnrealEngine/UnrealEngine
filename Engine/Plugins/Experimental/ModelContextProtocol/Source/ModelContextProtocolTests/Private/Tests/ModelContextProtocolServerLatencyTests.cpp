@@ -20,22 +20,20 @@
 // FModelContextProtocolServerLatencyTests
 //
 // A non-progress `tools/call` is answered with a single application/json
-// response, which `FHttpServerResponse::Create` frames with a Content-Length.
-// That framing is what lets a standards-conformant HTTP/1.1 client (curl,
-// libcurl, browser fetch) detect end-of-message and return immediately.
+// response, framed by `FHttpServerResponse::Create` with a Content-Length, so a
+// standards-conformant HTTP/1.1 client (curl, libcurl, browser fetch) detects
+// end-of-message and returns immediately.
 //
-// The alternative shape - an SSE (`MultipleWriteStream`) response - carries no
-// Content-Length, and the engine HTTP server has no chunked-transfer path
-// (`FHttpConnectionResponseWriteContext::ResetContext` omits Content-Length for
-// `MultipleWriteStream` responses). A client cannot detect end-of-body on such a
-// body and, with `Connection: keep-alive` asserted, idles until the HttpServer
-// keep-alive timeout (`FHttpConnection::ConnectionKeepAliveTimeout`, currently
-// 15s) closes the socket, even when the JSON-RPC result was delivered in
-// milliseconds.
+// The progress (`MultipleWriteStream`) path is framed by the engine HTTP server
+// with `Transfer-Encoding: chunked` and a `0\r\n\r\n` terminator on the final
+// write, so HTTP/1.1 clients detect end-of-message without waiting for the
+// socket to close. A regression that drops either framing - or reintroduces the
+// older unframed shape - reverts to the ~15s keep-alive-timeout stall the
+// `MaxAcceptableCallSeconds` threshold below catches.
 //
 // This test exercises the full happy path - initialize, notifications/initialized,
 // tools/call against a synchronous mock tool - and asserts the client observes
-// the call completing well under that keep-alive timeout, so an unframed-body
+// the call completing well under the keep-alive timeout, so an unframed-body
 // response that masked delivery behind the timeout would fail the test.
 // ---------------------------------------------------------------------------
 
@@ -45,7 +43,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests, "AIAssistant.ModelCon
 	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 
-	// Body delivery on a healthy local stack is well under 500ms; an unframed-body response
+	// Body delivery on a healthy local stack is well under 500ms; an unframed-body regression
 	// stretches the observed round-trip to the ~15s keep-alive timeout. The threshold is
 	// generous to absorb CI jitter while still catching that keep-alive-timeout signature.
 	static constexpr double MaxAcceptableCallSeconds = 5.0;

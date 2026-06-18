@@ -220,7 +220,8 @@ void FModelContextProtocolSettingsEnforceValidServerUrlPathTests::Define()
 //     can detect end-of-message on.
 //   - progressToken present: the streaming text/event-stream path - an empty
 //     first write that opens the SSE stream (MultipleWriteStream |
-//     HasAdditionalWrites), then the result as a final SSE write (CloseAfterWrite).
+//     HasAdditionalWrites), then the result as a final SSE write
+//     (MultipleWriteStream | SkipHeaderWrite, framed via Transfer-Encoding: chunked).
 //
 // Driven at the handler level via FServerAccessor with a synchronous tool, so
 // both writes are captured deterministically without the unframed SSE body
@@ -264,20 +265,21 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 
 		if (TestEqual("Progress call writes twice (open stream, then result)", Responses.Num(), 2))
 		{
-			// Write 1: opens the SSE stream - empty body, streaming flags, no CloseAfterWrite yet.
+			// Write 1: opens the SSE stream - empty body, MultipleWriteStream | HasAdditionalWrites.
 			const FCapturedResponse& Open = Responses[0];
 			TestTrue("First write is text/event-stream", Open.ContentType.Contains(TEXT("text/event-stream")));
 			TestTrue("First write has MultipleWriteStream", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::MultipleWriteStream));
 			TestTrue("First write has HasAdditionalWrites", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-			TestFalse("First write does not close the connection", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::CloseAfterWrite));
 			TestTrue("First write body is empty", Open.Body.IsEmpty());
 
-			// Write 2: the result as the final SSE event - SkipHeaderWrite + CloseAfterWrite.
+			// Write 2: the result as the final SSE event - MultipleWriteStream | SkipHeaderWrite, no
+			// HasAdditionalWrites. The engine HTTP server emits the chunked terminator (`0\r\n\r\n`)
+			// after this body on the wire; the captured response reflects only what MCP sets here.
 			const FCapturedResponse& Final = Responses[1];
 			TestTrue("Final write is text/event-stream", Final.ContentType.Contains(TEXT("text/event-stream")));
 			TestTrue("Final write has MultipleWriteStream", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::MultipleWriteStream));
 			TestTrue("Final write has SkipHeaderWrite", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
-			TestTrue("Final write closes the connection", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::CloseAfterWrite));
+			TestFalse("Final write does not request more writes", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
 			TestTrue("Final write is SSE-framed", Final.Body.Contains(TEXT("data:")));
 			TestTrue("Final write carries the JSON-RPC result", Final.Body.Contains(TEXT("\"result\"")));
 		}
