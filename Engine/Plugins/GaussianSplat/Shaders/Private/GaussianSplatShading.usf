@@ -19,6 +19,10 @@
 #define SH_DEGREE 3
 #endif
 
+#ifndef FRUSTUM_CULL
+#define FRUSTUM_CULL 1
+#endif
+
 struct FGaussianSplatData
 {
 	float3 Position;
@@ -50,6 +54,8 @@ float4 ColorBias;
 // Per-component overrides
 float PointScaleFactor;
 float OpacityScale;
+
+float OpacityThreshold;
 
 // Output
 RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
@@ -111,9 +117,9 @@ float3x3 ComputeCovariance3D(const float4 Rotation, const float3 Scale)
 
 bool ProjectGaussianSplat(
 	FGaussianSplatData SplatData,
-	out float4 ClipPosition,
-	out float2 Axis0,
-	out float2 Axis1
+	inout float4 ClipPosition,
+	inout float2 Axis0,
+	inout float2 Axis1
 )
 {
 	const FLWCVector3 LwcWorldPosition = MakeLWCVector3(PrimaryView.ViewTilePosition, SplatData.Position);
@@ -124,9 +130,25 @@ bool ProjectGaussianSplat(
 	{
 		const float3x3 Covariance3D = ComputeCovariance3D(SplatData.Rotation, SplatData.Scale);
 		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D);
-		return SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */ true);
+		if (!SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */true))
+		{
+			ClipPosition = -FLOAT_MAX;
+			Axis0 = Axis1 = 0;
+			return false;
+		}
+#if FRUSTUM_CULL
+		const float2 CenterNDC = ClipPosition.xy / ClipPosition.w;
+		const float2 ExtentNDC = 2.0f * SPLAT_RADIUS * (abs(Axis0) + abs(Axis1)) * PrimaryView.ViewSizeAndInvSize.zw;
+		if (any(CenterNDC + ExtentNDC < -1.0f) || any(CenterNDC - ExtentNDC > 1.0f))
+		{
+			ClipPosition = -FLOAT_MAX;
+			Axis0 = Axis1 = 0;
+			return false;
+		}
+#endif
+		return true;
 	}
-
+	
 	return false;
 }
 
@@ -254,15 +276,20 @@ void MainCS(
 	}
 
 	FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
-	SplatData.Scale *= PointScaleFactor;
-	SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
-	const bool bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+	float Opacity = saturate(SplatData.Opacity * OpacityScale);
+	bool bVisible = Opacity >= OpacityThreshold;
 	if (bVisible)
 	{
-		// Project color
-		float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
-		float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
-		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), saturate(SplatData.Opacity * OpacityScale));
+		SplatData.Scale *= PointScaleFactor;
+		SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
+		
+		bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+		if (bVisible)
+		{
+			float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
+			float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
+			ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), Opacity);
+		}
 	}
 
 #if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE

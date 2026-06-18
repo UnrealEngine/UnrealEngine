@@ -16,6 +16,7 @@
 #define WRITE_VELOCITY 0
 #endif // WRITE_VELOCITY
 
+float OpacityThreshold;
 StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 Buffer<uint> SortedIndexBuffer;
 
@@ -87,6 +88,9 @@ void MainPS(
 #if WRITE_DEPTH
 	, out float OutDepth : SV_Target1
 #endif
+#if WRITE_VELOCITY
+	, out float4 OutVelocity : SV_Target1
+#endif
 )
 {
 	float r2 = dot(Input.LocalUV, Input.LocalUV);
@@ -97,6 +101,10 @@ void MainPS(
 
 	float SplatWeight = exp(-r2);
 	float SrcAlpha    = Input.Color.a * SplatWeight;
+	if (SrcAlpha < OpacityThreshold)
+	{
+		discard;
+	}
 
 	// Premultiplied alpha
 	OutColor = float4(Input.Color.rgb * SrcAlpha * View.PreExposure, SrcAlpha);
@@ -108,6 +116,10 @@ void MainPS(
 	float RandSample = WangHash((uint2) Input.Position.xy, View.StateFrameIndex);
 #endif
 	OutDepth = (RandSample < SrcAlpha) ? Input.Position.z : 0.0f;
+#endif
+	
+#if WRITE_VELOCITY
+	OutVelocity = (float4) 0;
 #endif
 }
 
