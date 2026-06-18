@@ -132,6 +132,8 @@ STimerTreeView::STimerTreeView()
 
 STimerTreeView::~STimerTreeView()
 {
+	SaveVisibleColumnsSettings();
+
 	FTimerTreeViewCommands::Unregister();
 }
 
@@ -253,6 +255,15 @@ void STimerTreeView::Construct(const FArguments& InArgs, const FText& InViewName
 			]
 		]
 	];
+
+	// Initialize the aggregation mode from the Timers view (or the persisted setting if the Timers view
+	// doesn't exist yet, e.g. depending on tab restore order) so the correct per-mode column preset is
+	// shown immediately on session load, before any aggregation runs.
+	AggregationMode = static_cast<ETimerAggregationMode>(FInsightsManager::Get()->GetSettings().GetTimersViewAggregationMode());
+	if (TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow())
+	{
+		AggregationMode = ProfilerWindow->GetAggregationMode();
+	}
 
 	InitializeAndShowHeaderColumns();
 
@@ -850,6 +861,110 @@ void STimerTreeView::InitializeAndShowHeaderColumns()
 			ShowColumn(ColumnRef->GetId());
 		}
 	}
+
+	// Apply the persisted per-mode set of visible columns (overrides the default visibility above).
+	LoadVisibleColumnsSettings();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const TArray<FString>& STimerTreeView::GetVisibleColumnsSetting() const
+{
+	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	const FInsightsSettings& Defaults = Settings.GetDefaults();
+	const bool bIsCallers = (TreeType == ETreeType::Callers);
+
+	auto Select = [bIsCallers, this](const FInsightsSettings& Source) -> const TArray<FString>&
+	{
+		switch (AggregationMode)
+		{
+		case ETimerAggregationMode::GameFrame:
+			return bIsCallers ? Source.GetCallersViewGameFrameVisibleColumns() : Source.GetCalleesViewGameFrameVisibleColumns();
+		case ETimerAggregationMode::RenderingFrame:
+			return bIsCallers ? Source.GetCallersViewRenderingFrameVisibleColumns() : Source.GetCalleesViewRenderingFrameVisibleColumns();
+		default:
+			return bIsCallers ? Source.GetCallersViewInstanceVisibleColumns() : Source.GetCalleesViewInstanceVisibleColumns();
+		}
+	};
+
+	const TArray<FString>& Columns = Select(Settings);
+	return Columns.Num() > 0 ? Columns : Select(Defaults);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimerTreeView::SetAggregationMode(ETimerAggregationMode InAggregationMode)
+{
+	if (InAggregationMode == AggregationMode)
+	{
+		return;
+	}
+
+	SaveVisibleColumnsSettings();
+	AggregationMode = InAggregationMode;
+	LoadVisibleColumnsSettings();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimerTreeView::LoadVisibleColumnsSettings()
+{
+	const TArray<FString>& Columns = GetVisibleColumnsSetting();
+
+	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
+	{
+		if (ColumnRef->CanBeHidden())
+		{
+			HideColumn(ColumnRef->GetId());
+		}
+	}
+
+	for (const FString& Column : Columns)
+	{
+		const FName ColumnId(Column);
+		if (Table->FindColumn(ColumnId).IsValid())
+		{
+			ShowColumn(ColumnId);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimerTreeView::SaveVisibleColumnsSettings() const
+{
+	TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+	if (!InsightsManager.IsValid())
+	{
+		return;
+	}
+
+	FInsightsSettings& Settings = InsightsManager->GetSettings();
+
+	TArray<FString> Columns;
+	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
+	{
+		if (ColumnRef->IsVisible() && ColumnRef->CanBeHidden())
+		{
+			Columns.Add(ColumnRef->GetId().ToString());
+		}
+	}
+
+	const bool bIsCallers = (TreeType == ETreeType::Callers);
+	switch (AggregationMode)
+	{
+	case ETimerAggregationMode::GameFrame:
+		bIsCallers ? Settings.SetCallersViewGameFrameVisibleColumns(Columns) : Settings.SetCalleesViewGameFrameVisibleColumns(Columns);
+		break;
+	case ETimerAggregationMode::RenderingFrame:
+		bIsCallers ? Settings.SetCallersViewRenderingFrameVisibleColumns(Columns) : Settings.SetCalleesViewRenderingFrameVisibleColumns(Columns);
+		break;
+	default:
+		bIsCallers ? Settings.SetCallersViewInstanceVisibleColumns(Columns) : Settings.SetCalleesViewInstanceVisibleColumns(Columns);
+		break;
+	}
+
+	Settings.SaveToConfig();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1317,7 +1432,7 @@ void STimerTreeView::ShowColumn(const FName ColumnId)
 	ColumnArgs
 		.ColumnId(Column.GetId())
 		.DefaultLabel(Column.GetShortName())
-		.ToolTip(STimersViewTooltip::GetColumnTooltipForMode(Column, ETimerAggregationMode::Instance))
+		.ToolTip(STimersViewTooltip::GetColumnTooltip(Column))
 		.HAlignHeader(Column.GetHorizontalAlignment())
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Fill)
@@ -1482,9 +1597,10 @@ void STimerTreeView::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimerTreeView::SetTree(const TraceServices::FTimingProfilerButterflyNode& Root)
+void STimerTreeView::SetTree(const TraceServices::FTimingProfilerButterflyNode& Root, TOptional<uint32> InFrameCount)
 {
 	TreeNodes.Reset();
+	FrameCount = InFrameCount;
 	FTimerNodePtr RootTimerNodePtr;
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
@@ -1576,8 +1692,16 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 	AggregatedStats.InstanceCount = Node.Count;
 	AggregatedStats.TotalInclusiveTime = Node.InclusiveTime;
 	AggregatedStats.TotalExclusiveTime = Node.ExclusiveTime;
-	AggregatedStats.AverageInclusiveTime = Node.Count != 0 ? Node.InclusiveTime / (double)Node.Count : 0.0;
-	AggregatedStats.AverageExclusiveTime = Node.Count != 0 ? Node.ExclusiveTime / (double)Node.Count : 0.0;
+	// In frame aggregation modes the butterfly is aggregated per frame, so averages are computed as
+	// Total / FrameCount (matching the Timers table). Otherwise averages are per event instance.
+	const double AverageDivisor = FrameCount.IsSet() ? (double)FrameCount.GetValue() : (double)Node.Count;
+	AggregatedStats.AverageInclusiveTime = AverageDivisor != 0.0 ? Node.InclusiveTime / AverageDivisor : 0.0;
+	AggregatedStats.AverageExclusiveTime = AverageDivisor != 0.0 ? Node.ExclusiveTime / AverageDivisor : 0.0;
+	// Instances-per-frame in frame aggregation modes; equals InstanceCount in Instance mode
+	// (mirrors the Average Instance Count column in the Timers table).
+	AggregatedStats.AverageInstanceCount = FrameCount.IsSet() ?
+		(FrameCount.GetValue() != 0 ? (double)Node.Count / (double)FrameCount.GetValue() : 0.0) :
+		(double)Node.Count;
 	constexpr double NanTimeValue = std::numeric_limits<double>::quiet_NaN();
 	AggregatedStats.MinInclusiveTime = NanTimeValue;
 	AggregatedStats.MinExclusiveTime = NanTimeValue;

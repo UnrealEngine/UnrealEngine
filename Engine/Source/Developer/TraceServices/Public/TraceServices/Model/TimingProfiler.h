@@ -8,6 +8,7 @@
 #include "Containers/StringFwd.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMath.h"
+#include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
 
 // TraceServices
@@ -184,6 +185,9 @@ struct FCreateButterflyParams
 
 	// A list of additional custom timelines to aggregate.
 	TArray<const ITimingProfilerTimeline*> CustomTimelines;
+
+	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
+	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
 };
 
 class ITimingProfilerButterfly
@@ -192,6 +196,12 @@ public:
 	virtual ~ITimingProfilerButterfly() = default;
 	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) = 0;
 	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) = 0;
+
+	// The number of frames the butterfly was aggregated over.
+	// Unset means the butterfly was not aggregated per frame (instance mode), in which case
+	// per-frame averages do not apply. When set, per-frame averages should be computed as
+	// Total / GetFrameCount() (the value can be 0 if the interval contained no frames).
+	virtual TOptional<uint32> GetFrameCount() const { return TOptional<uint32>(); }
 };
 
 class ITimingProfilerTimerReader

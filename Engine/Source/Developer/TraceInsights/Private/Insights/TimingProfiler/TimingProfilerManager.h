@@ -179,6 +179,8 @@ public:
 
 	void ResetCallersAndCallees();
 	void UpdateCallersAndCallees();
+	/** Pushes the Timers view's current aggregation mode to the Callers/Callees tree views (updates their columns). */
+	void SyncCallersAndCalleesAggregationMode();
 	TSharedRef<FTimerButterflyAggregator> GetTimerButterflyAggregator() const { return TimerButterflyAggregator; }
 
 	void UpdateAggregatedTimerStats();

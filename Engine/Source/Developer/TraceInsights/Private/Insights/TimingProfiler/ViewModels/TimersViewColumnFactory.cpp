@@ -86,14 +86,15 @@ void FTimersViewColumnFactory::CreateCallersViewColumns(TArray<TSharedRef<FTable
 	Columns.Add(CreateIdColumn());
 	Columns.Add(CreateTypeColumn());
 	Columns.Add(CreateInstanceCountColumn());
+	Columns.Add(CreateAverageInstanceCountColumn());
 	Columns.Add(CreateChildInstanceCountColumn());
 	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
 	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
-	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateTotalExclusiveTimeColumn());
-	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -106,14 +107,15 @@ void FTimersViewColumnFactory::CreateCalleesViewColumns(TArray<TSharedRef<FTable
 	Columns.Add(CreateIdColumn());
 	Columns.Add(CreateTypeColumn());
 	Columns.Add(CreateInstanceCountColumn());
+	Columns.Add(CreateAverageInstanceCountColumn());
 	Columns.Add(CreateChildInstanceCountColumn());
 	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
 	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
-	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateTotalExclusiveTimeColumn());
-	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

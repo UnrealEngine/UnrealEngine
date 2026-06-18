@@ -735,11 +735,7 @@ void SUserAnnotationsPanel::Tick(const FGeometry& AllottedGeometry, const double
 		TSharedPtr<STimingProfilerWindow> Wnd = Manager->GetProfilerWindow();
 		if (Wnd.IsValid())
 		{
-			TSharedPtr<STimersView> TimersView = Wnd->GetTimersView();
-			if (TimersView.IsValid())
-			{
-				CurrentAggMode = TimersView->GetAggregationMode();
-			}
+			CurrentAggMode = Wnd->GetAggregationMode();
 		}
 	}
 	if (CurrentAggMode != CachedAggregationMode)
@@ -1008,11 +1004,7 @@ TSharedRef<ITableRow> SUserAnnotationsPanel::OnGenerateRow(TSharedPtr<FUserAnnot
 		TSharedPtr<STimingProfilerWindow> Wnd = Manager->GetProfilerWindow();
 		if (Wnd.IsValid())
 		{
-			TSharedPtr<STimersView> TimersView = Wnd->GetTimersView();
-			if (TimersView.IsValid())
-			{
-				CurrentMode = TimersView->GetAggregationMode();
-			}
+			CurrentMode = Wnd->GetAggregationMode();
 		}
 	}
 

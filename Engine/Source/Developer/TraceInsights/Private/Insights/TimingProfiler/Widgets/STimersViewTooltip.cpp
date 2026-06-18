@@ -84,11 +84,7 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Co
 		TSharedPtr<STimingProfilerWindow> Window = FTimingProfilerManager::Get()->GetProfilerWindow();
 		if (Window.IsValid())
 		{
-			TSharedPtr<STimersView> TimersView = Window->GetTimersView();
-			if (TimersView.IsValid())
-			{
-				AggregationMode = TimersView->GetAggregationMode();
-			}
+			AggregationMode = Window->GetAggregationMode();
 		}
 
 		switch (AggregationMode)

@@ -324,6 +324,9 @@ bool FTimingProfilerManager::Tick(float DeltaTime)
 
 void FTimingProfilerManager::FinishTimerButterflyAggregation()
 {
+	// Keep the Callers/Callees columns in sync with the current mode (covers tabs opened after a mode change).
+	SyncCallersAndCalleesAggregationMode();
+
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
 	if (Wnd)
 	{
@@ -332,7 +335,7 @@ void FTimingProfilerManager::FinishTimerButterflyAggregation()
 		{
 			TraceServices::ITimingProfilerButterfly* TimingProfilerButterfly = TimerButterflyAggregator->GetResultButterfly();
 			const TraceServices::FTimingProfilerButterflyNode& Callers = TimingProfilerButterfly->GenerateCallersTree(SelectedTimerId);
-			CallersTreeView->SetTree(Callers);
+			CallersTreeView->SetTree(Callers, TimingProfilerButterfly->GetFrameCount());
 		}
 
 		TSharedPtr<STimerTreeView> CalleesTreeView = Wnd->GetCalleesTreeView();
@@ -340,7 +343,7 @@ void FTimingProfilerManager::FinishTimerButterflyAggregation()
 		{
 			TraceServices::ITimingProfilerButterfly* TimingProfilerButterfly = TimerButterflyAggregator->GetResultButterfly();
 			const TraceServices::FTimingProfilerButterflyNode& Callees = TimingProfilerButterfly->GenerateCalleesTree(SelectedTimerId);
-			CalleesTreeView->SetTree(Callees);
+			CalleesTreeView->SetTree(Callees, TimingProfilerButterfly->GetFrameCount());
 		}
 	}
 
@@ -695,9 +698,35 @@ void FTimingProfilerManager::UpdateCallersAndCallees()
 
 			if (CallersTreeView || CalleesTreeView)
 			{
+				// Compute the Callers/Callees using the currently selected aggregation mode.
+				TimerButterflyAggregator->SetAggregationMode(Wnd->GetAggregationMode());
+
 				TimerButterflyAggregator->Start();
 			}
 		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::SyncCallersAndCalleesAggregationMode()
+{
+	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
+	if (!Wnd)
+	{
+		return;
+	}
+
+	const ETimerAggregationMode AggregationMode = Wnd->GetAggregationMode();
+
+	if (TSharedPtr<STimerTreeView> CallersTreeView = Wnd->GetCallersTreeView())
+	{
+		CallersTreeView->SetAggregationMode(AggregationMode);
+	}
+
+	if (TSharedPtr<STimerTreeView> CalleesTreeView = Wnd->GetCalleesTreeView())
+	{
+		CalleesTreeView->SetAggregationMode(AggregationMode);
 	}
 }
 

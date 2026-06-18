@@ -2,6 +2,8 @@
 
 #include "TimerButterflyAggregator.h"
 
+#include "ProfilingDebugging/MiscTrace.h" // for ETraceFrameType
+
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -31,6 +33,8 @@ struct FTimerButterflyAggregationParams
 
 	TSet<uint32> CpuThreads; // [Thread Id]
 	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
+
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -50,6 +54,7 @@ public:
 		, bIncludeVerseSampling(InParams.bIncludeVerseSampling)
 		, CpuThreads(InParams.CpuThreads)
 		, CpuSamplingThreads(InParams.CpuSamplingThreads)
+		, AggregationMode(InParams.AggregationMode)
 		, ResultButterfly()
 	{
 	}
@@ -61,6 +66,21 @@ public:
 	TraceServices::ITimingProfilerButterfly* GetResultButterfly() const { return ResultButterfly.Get(); }
 	void ResetResults() { ResultButterfly.Reset(); }
 
+	ETraceFrameType GetFrameType() const
+	{
+		switch (AggregationMode)
+		{
+		case ETimerAggregationMode::Instance:
+			return ETraceFrameType::TraceFrameType_Count;
+		case ETimerAggregationMode::GameFrame:
+			return ETraceFrameType::TraceFrameType_Game;
+		case ETimerAggregationMode::RenderingFrame:
+			return ETraceFrameType::TraceFrameType_Rendering;
+		default:
+			return ETraceFrameType::TraceFrameType_Count;
+		}
+	}
+
 private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 	double StartTime;
@@ -71,6 +91,7 @@ private:
 	bool bIncludeVerseSampling;
 	TSet<uint32> CpuThreads; // [Thread Id]
 	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
+	ETimerAggregationMode AggregationMode;
 	TUniquePtr<TraceServices::ITimingProfilerButterfly> ResultButterfly;
 };
 
@@ -105,6 +126,7 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		Params.bIncludeOldGpu2 = bIncludeOldGpu2;
 		Params.bIncludeVerseSampling = bIncludeVerseSampling;
 		Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
+		Params.FrameType = GetFrameType();
 
 		bool bHasCpuSamplingTimelines = false;
 		if (CpuSamplingThreads.Num() > 0)
@@ -158,6 +180,7 @@ IStatsAggregationWorker* FTimerButterflyAggregator::CreateWorker(TSharedPtr<cons
 
 	Params.StartTime = GetIntervalStartTime();
 	Params.EndTime = GetIntervalEndTime();
+	Params.AggregationMode = GetAggregationMode();
 
 	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
 	if (Wnd.IsValid())

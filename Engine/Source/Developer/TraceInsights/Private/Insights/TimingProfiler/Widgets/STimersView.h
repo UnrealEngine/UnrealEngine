@@ -95,7 +95,7 @@ public:
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
 	void SelectTimerNode(uint32 TimerId);
 
-	ETimerAggregationMode GetAggregationMode() { return AggregationMode; }
+	ETimerAggregationMode GetAggregationMode() const;
 
 	void OnTimingViewTrackListChanged();
 
@@ -506,8 +506,6 @@ private:
 	TArray<TSharedPtr<ETimerAggregationMode>> ModeOptionsSource;
 
 	TSharedPtr<SComboBox<TSharedPtr<ETimerAggregationMode>>> ModeComboBox;
-
-	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 
 	//////////////////////////////////////////////////
 	// Sorting

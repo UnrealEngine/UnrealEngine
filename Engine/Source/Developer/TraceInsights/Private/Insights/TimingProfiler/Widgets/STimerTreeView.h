@@ -17,6 +17,7 @@
 #include "TraceServices/Model/TimingProfiler.h"
 
 // TraceInsights
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h" // for ETimerAggregationMode
 #include "Insights/TimingProfiler/ViewModels/TimerGroupingAndSorting.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
@@ -73,11 +74,18 @@ public:
 
 	void Reset();
 
-	void SetTree(const TraceServices::FTimingProfilerButterflyNode& Root);
+	// InFrameCount: unset means the butterfly was aggregated per-instance (averages are Total / Count);
+	// when set, the butterfly was aggregated per frame and averages are computed as Total / FrameCount.
+	void SetTree(const TraceServices::FTimingProfilerButterflyNode& Root, TOptional<uint32> InFrameCount = TOptional<uint32>());
 
 	TArray<FTimerNodePtr>& GetTreeNodes() { return TreeNodes; };
 
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
+
+	ETimerAggregationMode GetAggregationMode() const { return AggregationMode; }
+
+	/** Sets the aggregation mode. When it changes, the per-mode set of visible columns is applied. */
+	void SetAggregationMode(ETimerAggregationMode InAggregationMode);
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
@@ -137,6 +145,12 @@ private:
 	// Tree View - Columns' Header
 
 	void InitializeAndShowHeaderColumns();
+
+	/** Loads/saves the set of visible columns for the current (TreeType, AggregationMode) combination. */
+	void LoadVisibleColumnsSettings();
+	void SaveVisibleColumnsSettings() const;
+
+	const TArray<FString>& GetVisibleColumnsSetting() const;
 
 	FText GetColumnHeaderText(const FName ColumnId) const;
 
@@ -268,6 +282,9 @@ private:
 
 	ETreeType TreeType;
 
+	/** The current aggregation mode (mirrors the Timers view). Drives which columns are visible. */
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
+
 	/** The view name (ex.: "Callers" or "Callees"). */
 	FText ViewName;
 
@@ -299,6 +316,9 @@ private:
 
 	/** The root node(s) of the tree. */
 	TArray<FTimerNodePtr> TreeNodes;
+
+	/** The number of frames the current butterfly tree was aggregated over. Unset means per-instance aggregation. */
+	TOptional<uint32> FrameCount;
 
 	//////////////////////////////////////////////////
 	// Sorting

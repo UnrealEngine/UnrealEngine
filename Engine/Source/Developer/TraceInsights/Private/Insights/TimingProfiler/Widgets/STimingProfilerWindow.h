@@ -6,6 +6,7 @@
 
 // TraceInsights
 #include "Insights/ITimingViewSession.h" // for ETimeChangedFlags
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/Widgets/SMajorTabWindow.h"
 
 namespace UE::Insights
@@ -50,6 +51,9 @@ public:
 	TSharedPtr<SStatsView> GetStatsView() const { return StatsView; }
 	TSharedPtr<SLogView> GetLogView() const { return LogView; }
 	TSharedPtr<SFrameTrack> GetFrameView() const { return FrameTrack; }
+
+	ETimerAggregationMode GetAggregationMode() const { return AggregationMode; }
+	void SetAggregationMode(ETimerAggregationMode InAggregationMode);
 
 	/** Gets the color of a given timer, returns true if successful, false if the timer was not found. */
 	bool GetTimerColor(uint32 TimerId, FLinearColor& OutColor);
@@ -126,7 +130,9 @@ private:
 
 	/** Color-TimerId Mapping for easy pairing */
 	TMap<uint32, FLinearColor> TimerColors;
-	
+
+	/** The aggregation mode shared by the Timers, Callers and Callees views. */
+	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
 };
 
 } // namespace UE::Insights::TimingProfiler

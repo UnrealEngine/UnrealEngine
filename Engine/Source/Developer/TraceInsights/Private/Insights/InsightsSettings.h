@@ -485,6 +485,24 @@ public:
 	void SetTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { TimersViewRenderingFrameVisibleColumns = Columns; }
 	void SetAndSaveTimersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { SET_AND_SAVE(TimersViewRenderingFrameVisibleColumns, Columns); }
 
+	const TArray<FString>& GetCallersViewInstanceVisibleColumns() const { return CallersViewInstanceVisibleColumns; }
+	void SetCallersViewInstanceVisibleColumns(const TArray<FString>& Columns) { CallersViewInstanceVisibleColumns = Columns; }
+
+	const TArray<FString>& GetCallersViewGameFrameVisibleColumns() const { return CallersViewGameFrameVisibleColumns; }
+	void SetCallersViewGameFrameVisibleColumns(const TArray<FString>& Columns) { CallersViewGameFrameVisibleColumns = Columns; }
+
+	const TArray<FString>& GetCallersViewRenderingFrameVisibleColumns() const { return CallersViewRenderingFrameVisibleColumns; }
+	void SetCallersViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { CallersViewRenderingFrameVisibleColumns = Columns; }
+
+	const TArray<FString>& GetCalleesViewInstanceVisibleColumns() const { return CalleesViewInstanceVisibleColumns; }
+	void SetCalleesViewInstanceVisibleColumns(const TArray<FString>& Columns) { CalleesViewInstanceVisibleColumns = Columns; }
+
+	const TArray<FString>& GetCalleesViewGameFrameVisibleColumns() const { return CalleesViewGameFrameVisibleColumns; }
+	void SetCalleesViewGameFrameVisibleColumns(const TArray<FString>& Columns) { CalleesViewGameFrameVisibleColumns = Columns; }
+
+	const TArray<FString>& GetCalleesViewRenderingFrameVisibleColumns() const { return CalleesViewRenderingFrameVisibleColumns; }
+	void SetCalleesViewRenderingFrameVisibleColumns(const TArray<FString>& Columns) { CalleesViewRenderingFrameVisibleColumns = Columns; }
+
 	int32 GetTimersViewAggregationMode() const { return TimersViewAggregationMode; }
 	void SetTimersViewAggregationMode(int32 InMode) { TimersViewAggregationMode = InMode; }
 	void SetAndSaveTimersViewAggregationMode(int32 InMode) { SET_AND_SAVE(TimersViewAggregationMode, InMode); }
@@ -692,6 +710,16 @@ private:
 
 	/** The list of visible columns in the Timers view in the Rendering Frame mode. */
 	TArray<FString> TimersViewRenderingFrameVisibleColumns;
+
+	/** The list of visible columns in the Callers view, one per aggregation mode. */
+	TArray<FString> CallersViewInstanceVisibleColumns;
+	TArray<FString> CallersViewGameFrameVisibleColumns;
+	TArray<FString> CallersViewRenderingFrameVisibleColumns;
+
+	/** The list of visible columns in the Callees view, one per aggregation mode. */
+	TArray<FString> CalleesViewInstanceVisibleColumns;
+	TArray<FString> CalleesViewGameFrameVisibleColumns;
+	TArray<FString> CalleesViewRenderingFrameVisibleColumns;
 
 	/**
 	 * The mode for the timers panel.

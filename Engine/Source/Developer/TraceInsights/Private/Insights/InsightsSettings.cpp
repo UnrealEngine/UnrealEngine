@@ -37,6 +37,26 @@ FInsightsSettings::FInsightsSettings(bool bInIsDefault)
 		TimersViewRenderingFrameVisibleColumns.Add(TEXT("AverageInclTime"));
 		TimersViewRenderingFrameVisibleColumns.Add(TEXT("MedianInclTime"));
 		TimersViewRenderingFrameVisibleColumns.Add(TEXT("MinInclTime"));
+
+		// Callers/Callees: Instance mode shows the totals; frame modes show the per-frame averages instead.
+		const TArray<FString> ButterflyInstanceColumns =
+		{
+			TEXT("Count"), TEXT("TotalInclTime"), TEXT("ParentPercentageInclTime"),
+			TEXT("RootPercentageInclTime"), TEXT("TotalExclTime")
+		};
+		const TArray<FString> ButterflyFrameColumns =
+		{
+			TEXT("AverageCount"), TEXT("AverageInclTime"), TEXT("ParentPercentageInclTime"),
+			TEXT("RootPercentageInclTime"), TEXT("AverageExclTime")
+		};
+
+		CallersViewInstanceVisibleColumns = ButterflyInstanceColumns;
+		CallersViewGameFrameVisibleColumns = ButterflyFrameColumns;
+		CallersViewRenderingFrameVisibleColumns = ButterflyFrameColumns;
+
+		CalleesViewInstanceVisibleColumns = ButterflyInstanceColumns;
+		CalleesViewGameFrameVisibleColumns = ButterflyFrameColumns;
+		CalleesViewRenderingFrameVisibleColumns = ButterflyFrameColumns;
 	}
 }
 
@@ -223,6 +243,14 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GameFrameColumns"), TimersViewGameFrameVisibleColumns, SettingsIni);
 	GConfig->GetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("RenderingFrameColumns"), TimersViewRenderingFrameVisibleColumns, SettingsIni);
 
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("InstanceColumns"), CallersViewInstanceVisibleColumns, SettingsIni);
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("GameFrameColumns"), CallersViewGameFrameVisibleColumns, SettingsIni);
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("RenderingFrameColumns"), CallersViewRenderingFrameVisibleColumns, SettingsIni);
+
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("InstanceColumns"), CalleesViewInstanceVisibleColumns, SettingsIni);
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("GameFrameColumns"), CalleesViewGameFrameVisibleColumns, SettingsIni);
+	GConfig->GetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("RenderingFrameColumns"), CalleesViewRenderingFrameVisibleColumns, SettingsIni);
+
 	GConfig->GetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("AggregationMode"), TimersViewAggregationMode, SettingsIni);
 
 	GConfig->GetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GroupingMode"), TimersViewGroupingMode, SettingsIni);
@@ -381,6 +409,14 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("InstanceColumns"), TimersViewInstanceVisibleColumns, SettingsIni);
 	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("GameFrameColumns"), TimersViewGameFrameVisibleColumns, SettingsIni);
 	GConfig->SetArray(TEXT("Insights.TimingProfiler.TimersView"), TEXT("RenderingFrameColumns"), TimersViewRenderingFrameVisibleColumns, SettingsIni);
+
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("InstanceColumns"), CallersViewInstanceVisibleColumns, SettingsIni);
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("GameFrameColumns"), CallersViewGameFrameVisibleColumns, SettingsIni);
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CallersView"), TEXT("RenderingFrameColumns"), CallersViewRenderingFrameVisibleColumns, SettingsIni);
+
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("InstanceColumns"), CalleesViewInstanceVisibleColumns, SettingsIni);
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("GameFrameColumns"), CalleesViewGameFrameVisibleColumns, SettingsIni);
+	GConfig->SetArray(TEXT("Insights.TimingProfiler.CalleesView"), TEXT("RenderingFrameColumns"), CalleesViewRenderingFrameVisibleColumns, SettingsIni);
 
 	GConfig->SetInt(TEXT("Insights.TimingProfiler.TimersView"), TEXT("AggregationMode"), TimersViewAggregationMode, SettingsIni);
 

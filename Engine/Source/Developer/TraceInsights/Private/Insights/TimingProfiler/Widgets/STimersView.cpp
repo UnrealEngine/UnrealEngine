@@ -564,7 +564,7 @@ void STimersView::Construct(const FArguments& InArgs)
 	InitializeAndShowHeaderColumns();
 	LoadSettings();
 
-	Aggregator->SetAggregationMode(AggregationMode);
+	Aggregator->SetAggregationMode(GetAggregationMode());
 	SetTimingViewFrameType();
 
 	// Create the search filters: text based, type based etc.
@@ -1579,7 +1579,7 @@ void STimersView::InsightsManager_OnSessionAnalysisCompleted()
 		constexpr double Delta = 0.0; // session padding
 
 		Aggregator->Cancel();
-		Aggregator->SetAggregationMode(AggregationMode);
+		Aggregator->SetAggregationMode(GetAggregationMode());
 		Aggregator->SetTimeInterval(0.0 - Delta, SessionDuration + Delta);
 		Aggregator->Start();
 
@@ -2216,9 +2216,10 @@ void STimersView::CreateModeOptionsSources()
 		ModeOptionsSource.Add(MakeShared<ETimerAggregationMode>(ETimerAggregationMode(Mode)));
 	}
 
+	const ETimerAggregationMode CurrentAggregationMode = GetAggregationMode();
 	for (TSharedPtr<ETimerAggregationMode> Option : ModeOptionsSource)
 	{
-		if (*Option == AggregationMode)
+		if (*Option == CurrentAggregationMode)
 		{
 			ModeComboBox->SetSelectedItem(Option);
 		}
@@ -2231,20 +2232,28 @@ void STimersView::CreateModeOptionsSources()
 
 void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETimerAggregationMode> InAggregationMode, ESelectInfo::Type SelectInfo)
 {
-	if (!InAggregationMode.IsValid() || *InAggregationMode == AggregationMode)
+	if (!InAggregationMode.IsValid() || *InAggregationMode == GetAggregationMode())
 	{
 		return;
 	}
 
 	SaveVisibleColumnsSettings();
-	AggregationMode = *InAggregationMode;
+	if (TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow())
+	{
+		Wnd->SetAggregationMode(*InAggregationMode);
+	}
 	LoadVisibleColumnsSettings();
 
 	SetTimingViewFrameType();
 
-	Aggregator->SetAggregationMode(AggregationMode);
+	Aggregator->SetAggregationMode(GetAggregationMode());
 	Aggregator->Cancel();
 	Aggregator->Start();
+
+	// Recompute the Callers/Callees trees so they respect the newly selected aggregation mode, and
+	// update their columns to match (this happens even when there is no current selection to recompute).
+	FTimingProfilerManager::Get()->SyncCallersAndCalleesAggregationMode();
+	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2261,7 +2270,7 @@ TSharedRef<SWidget> STimersView::Mode_OnGenerateWidget(TSharedPtr<ETimerAggregat
 
 FText STimersView::Mode_GetSelectedText() const
 {
-	return Mode_GetText(AggregationMode);
+	return Mode_GetText(GetAggregationMode());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2285,7 +2294,7 @@ FText STimersView::Mode_GetText(ETimerAggregationMode InAggregationMode) const
 
 FText STimersView::Mode_GetSelectedTooltipText() const
 {
-	return Mode_GetTooltipText(AggregationMode);
+	return Mode_GetTooltipText(GetAggregationMode());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3064,7 +3073,7 @@ TSharedPtr<SFrameTrack> STimersView::GetFrameTrack() const
 
 void STimersView::ToggleTimingViewMainGraphEventSeries(FTimerNodePtr TimerNode) const
 {
-	switch (AggregationMode)
+	switch (GetAggregationMode())
 	{
 	case ETimerAggregationMode::Instance:
 		ToggleTimingViewMainGraphEventInstanceSeries(TimerNode);
@@ -3990,7 +3999,7 @@ void STimersView::SaveVisibleColumnsSettings()
 		}
 	}
 
-	switch (AggregationMode)
+	switch (GetAggregationMode())
 	{
 		case ETimerAggregationMode::Instance:
 			Settings.SetTimersViewInstanceVisibleColumns(Columns);
@@ -4012,7 +4021,7 @@ void STimersView::SaveSettings()
 {
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 
-	Settings.SetTimersViewAggregationMode(static_cast<int32>(AggregationMode));
+	// Note: the aggregation mode is owned and persisted by STimingProfilerWindow.
 	Settings.SetTimersViewGroupingMode(static_cast<int32>(GroupingMode));
 	Settings.SetTimersViewShowGpuTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)]));
 	Settings.SetTimersViewShowVerseSamplingTimers(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)]));
@@ -4030,7 +4039,7 @@ void STimersView::LoadVisibleColumnsSettings()
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	TArray<FString> Columns;
 
-	switch (AggregationMode)
+	switch (GetAggregationMode())
 	{
 		case ETimerAggregationMode::Instance:
 			Columns = Settings.GetTimersViewInstanceVisibleColumns();
@@ -4063,7 +4072,7 @@ void STimersView::LoadSettings()
 {
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 
-	AggregationMode = static_cast<ETimerAggregationMode>(Settings.GetTimersViewAggregationMode());
+	// Note: the aggregation mode is owned and loaded by STimingProfilerWindow.
 	GroupingMode = static_cast<ETimerGroupingMode>(Settings.GetTimersViewGroupingMode());
 	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)] = Settings.GetTimersViewShowGpuTimers();
 	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseSampling)] = Settings.GetTimersViewShowVerseSamplingTimers();
@@ -4094,7 +4103,7 @@ void STimersView::OnTimingViewTrackListChanged()
 	if (!Aggregator->IsEmptyTimeInterval())
 	{
 		Aggregator->Cancel();
-		Aggregator->SetAggregationMode(AggregationMode);
+		Aggregator->SetAggregationMode(GetAggregationMode());
 		Aggregator->Start();
 	}
 }
@@ -4104,6 +4113,19 @@ void STimersView::OnTimingViewTrackListChanged()
 TSharedPtr<STimingProfilerWindow> STimersView::GetProfilerWindow() const
 {
 	return FTimingProfilerManager::Get()->GetProfilerWindow();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+ETimerAggregationMode STimersView::GetAggregationMode() const
+{
+	// The window owns the aggregation mode. During construction (before the window is assigned to the
+	// manager) fall back to the persisted setting, which the window initializes from as well.
+	if (TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow())
+	{
+		return Wnd->GetAggregationMode();
+	}
+	return static_cast<ETimerAggregationMode>(FInsightsManager::Get()->GetSettings().GetTimersViewAggregationMode());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

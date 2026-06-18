@@ -6589,16 +6589,18 @@ void STimingView::EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfig
 
 ETraceFrameType STimingView::GetFrameTypeToSnapTo()
 {
-	TSharedPtr<STimersView> TimersView = GetTimersView();
-	if (TimersView.IsValid())
+	if (IsInTimingProfiler())
 	{
-		ETimerAggregationMode AggregationMode = TimersView->GetAggregationMode();
-		switch (AggregationMode)
+		TSharedPtr<STimingProfilerWindow> TimingWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+		if (TimingWindow.IsValid())
 		{
-		case ETimerAggregationMode::GameFrame:
-			return ETraceFrameType::TraceFrameType_Game;
-		case ETimerAggregationMode::RenderingFrame:
-			return ETraceFrameType::TraceFrameType_Rendering;
+			switch (TimingWindow->GetAggregationMode())
+			{
+			case ETimerAggregationMode::GameFrame:
+				return ETraceFrameType::TraceFrameType_Game;
+			case ETimerAggregationMode::RenderingFrame:
+				return ETraceFrameType::TraceFrameType_Rendering;
+			}
 		}
 	}
 

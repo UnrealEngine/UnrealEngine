@@ -10,6 +10,8 @@
 #include "Widgets/Docking/SDockTab.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
+#include "Insights/InsightsSettings.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphSeries.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
@@ -431,8 +433,22 @@ void STimingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef
 
 	SetCommandList(TimingProfilerManager->GetCommandList());
 
+	// Load the aggregation mode before SMajorTabWindow::Construct spawns the child tabs, so the
+	// Timers/Callers/Callees views read the correct value while being constructed.
+	const int32 SavedMode = FInsightsManager::Get()->GetSettings().GetTimersViewAggregationMode();
+	AggregationMode = (SavedMode >= 0 && SavedMode < static_cast<int32>(ETimerAggregationMode::Count)) ?
+		static_cast<ETimerAggregationMode>(SavedMode) : ETimerAggregationMode::Instance;
+
 	SMajorTabWindow::FArguments Args;
 	SMajorTabWindow::Construct(Args, ConstructUnderMajorTab, ConstructUnderWindow);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::SetAggregationMode(ETimerAggregationMode InAggregationMode)
+{
+	AggregationMode = InAggregationMode;
+	FInsightsManager::Get()->GetSettings().SetAndSaveTimersViewAggregationMode(static_cast<int32>(InAggregationMode));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
