@@ -2,6 +2,7 @@
 
 #include "DrawDebugLibrary.h"
 
+#include "Containers/StaticArray.h"
 #include "Animation/TrajectoryTypes.h"
 #include "PrimitiveDrawInterface.h"
 #include "SkeletalDebugRendering.h"
@@ -1792,22 +1793,22 @@ void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector&
 
 	// Mirroring flips the outline across the +X axis so the big toe moves to the other side.
 	const double YSign = bMirror ? -1.0 : 1.0;
-	const int32 NumPoints = UE_ARRAY_COUNT(FootOutline);
+	constexpr int32 NumPoints = UE_ARRAY_COUNT(FootOutline);
 
-	// Build the closed loop as one batch. The outline is a fixed size so the inline allocator keeps it
-	// off the heap. Each point is transformed once and carried forward to the next segment.
-	TArray<TPair<FVector, FVector>, TInlineAllocator<UE_ARRAY_COUNT(FootOutline)>> Segments;
+	// Build the closed loop into a fixed size stack array. A closed loop has one segment per point, so
+	// the segment count equals the point count.
+	TStaticArray<TPair<FVector, FVector>, NumPoints> Segments;
 	const FVector FirstPoint = Location + Rotation.RotateVector(FVector(FootOutline[0].X, FootOutline[0].Y * YSign, 0.0) * Scale);
 	FVector PreviousPoint = FirstPoint;
 	for (int32 PointIndex = 1; PointIndex < NumPoints; ++PointIndex)
 	{
 		const FVector NextPoint = Location + Rotation.RotateVector(FVector(FootOutline[PointIndex].X, FootOutline[PointIndex].Y * YSign, 0.0) * Scale);
-		Segments.Emplace(PreviousPoint, NextPoint);
+		Segments[PointIndex - 1] = { PreviousPoint, NextPoint };
 		PreviousPoint = NextPoint;
 	}
 
 	// Close the loop back to the first outline point.
-	Segments.Emplace(PreviousPoint, FirstPoint);
+	Segments[NumPoints - 1] = { PreviousPoint, FirstPoint };
 
 	DrawDebugLinesPairsArrayView(Drawer, Segments, LineStyle, bDepthTest);
 }
