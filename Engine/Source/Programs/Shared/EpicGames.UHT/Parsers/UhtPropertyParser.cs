@@ -264,7 +264,6 @@ namespace EpicGames.UHT.Parsers
 			new(propertyMacroType.MacroName(), propertyMacroType);
 	}
 
-
 	/// <summary>
 	/// Collection of arguments passed to the property delegate
 	/// </summary>
@@ -329,7 +328,6 @@ namespace EpicGames.UHT.Parsers
 			AccessSpecifier = accessSpecifier;
 		}
 	}
-
 
 	/// <summary>
 	/// Delegate invoked to handle a parsed property 

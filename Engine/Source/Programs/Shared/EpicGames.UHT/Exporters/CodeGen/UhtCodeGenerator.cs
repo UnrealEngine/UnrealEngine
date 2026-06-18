@@ -431,8 +431,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>Sorted list of the header files</returns>
 		private static List<UhtHeaderFile> GetSortedHeaderFiles(UhtModule module)
 		{
-			List<UhtHeaderFile> sortedHeaders = new(module.Headers.Count);
-			sortedHeaders.AddRange(module.Headers);
+			List<UhtHeaderFile> sortedHeaders = [.. module.Headers];
 			sortedHeaders.Sort((lhs, rhs) => { return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.FilePath, rhs.FilePath); });
 			return sortedHeaders;
 		}

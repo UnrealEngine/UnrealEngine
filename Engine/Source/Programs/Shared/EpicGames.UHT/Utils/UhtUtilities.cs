@@ -288,11 +288,11 @@ namespace EpicGames.UHT.Utils
 		/// Returns true if the string could potentially be a two-part long path of the form /Root/Module.Name or /Root/Module:Name.
 		/// Specifically: starts with '/', contains a second '/' with no '.' or ':' between them,
 		/// and has exactly one '.' or ':' after the second '/' with no further '/' or delimiters.
-		/// This is a fast pre-filter; call <see cref="ExtractLongPathParts(string, out StringView, out StringView)"/> for validated parsing.
+		/// This is a fast pre-filter; call <see cref="ExtractLongPathParts(String, out StringView, out StringView)"/> for validated parsing.
 		/// </summary>
 		public static bool IsLongPathName(string name) => IsLongPathNameCore(name.AsSpan());
 
-		/// <inheritdoc cref="IsLongPathName(string)"/>
+		/// <inheritdoc cref="IsLongPathName(String)"/>
 		public static bool IsLongPathName(StringView name) => IsLongPathNameCore(name.Span);
 
 		private static bool IsLongPathNameCore(ReadOnlySpan<char> span)

@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers; // It would be nice if we didn't need this here
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 

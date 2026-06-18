@@ -110,8 +110,6 @@ namespace EpicGames.UHT.Types
 		Passive,
 	}
 
-
-
 	/// <summary>
 	/// In some instances, things such as properties need to reference dynamically created
 	/// types.  Currently, TVerseFunction contains a function signature that needs to be
