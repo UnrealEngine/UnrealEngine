@@ -913,7 +913,7 @@ public:
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
-	ICache* GetCache() const
+	ICacheEx* GetCache() const
 	{
 		return Cache;
 	}
@@ -955,7 +955,7 @@ private:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
-void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)
+void CreateCache(ICacheEx*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)
 {
 	LLM_SCOPE_BYTAG(DerivedDataCache);
 	FDerivedDataCache* Cache = new FDerivedDataCache;

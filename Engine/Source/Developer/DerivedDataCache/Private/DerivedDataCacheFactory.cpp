@@ -3,15 +3,17 @@
 #include "CoreTypes.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "DerivedDataCache.h"
 #include "DerivedDataCacheKeyFilter.h"
-#include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheMethod.h"
+#include "DerivedDataCachePolicy.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheReplay.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
@@ -356,107 +358,6 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 		GraphNameOrConfig, MissingTypes);
 }
 
-/** A temporary wrapper for a cache that ensures any completion callbacks are callable. */
-class FRequireOnCompleteProxy : public ICacheEx
-{
-public:
-	explicit FRequireOnCompleteProxy(TNotNull<ICacheEx*> InInnerCache)
-		: InnerCache(NotNullGet(InInnerCache))
-	{
-	}
-
-	void Put(
-		TConstArrayView<FCachePutRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Put);
-		return InnerCache->Put(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutComplete([](auto&&) {}));
-	}
-
-	void Get(
-		TConstArrayView<FCacheGetRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Get);
-		return InnerCache->Get(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetComplete([](auto&&) {}));
-	}
-
-	void PutValue(
-		TConstArrayView<FCachePutValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_PutValue);
-		return InnerCache->PutValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCachePutValueComplete([](auto&&) {}));
-	}
-
-	void GetValue(
-		TConstArrayView<FCacheGetValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetValue);
-		return InnerCache->GetValue(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetValueComplete([](auto&&) {}));
-	}
-
-	void GetChunks(
-		TConstArrayView<FCacheGetChunkRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetChunks);
-		return InnerCache->GetChunks(Requests, Owner, OnComplete ? MoveTemp(OnComplete) : FOnCacheGetChunkComplete([](auto&&) {}));
-	}
-
-	ICacheStoreMaintainer& GetMaintainer() final
-	{
-		return InnerCache->GetMaintainer();
-	}
-
-	void SetShuttingDown() final
-	{
-		InnerCache->SetShuttingDown();
-	}
-
-	void WaitForIdle() final
-	{
-		InnerCache->WaitForIdle();
-	}
-
-	ICacheStoreOwner& GetCacheStoreOwner() final
-	{
-		return InnerCache->GetCacheStoreOwner();
-	}
-
-	void StartReplay(
-		TNotNull<TUniquePtr<ICacheReplayWriter>> Writer,
-		const FCacheKeyFilter& KeyFilter,
-		const FCacheMethodFilter& MethodFilter) final
-	{
-		InnerCache->StartReplay(MoveTemp(Writer), KeyFilter, MethodFilter);
-	}
-
-	TNotNull<TUniquePtr<ICacheReplayWriter>> StopReplay() final
-	{
-		return InnerCache->StopReplay();
-	}
-
-	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final
-	{
-		InnerCache->Verify(Filter, Policy, DumpDirectory);
-	}
-
-	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final
-	{
-		InnerCache->GatherVerifyStats(OutStats);
-	}
-
-protected:
-	TUniquePtr<ICacheEx> InnerCache;
-};
-
 static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
 {
 	const bool bDefaultMatch =
@@ -517,147 +418,50 @@ static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheRep
 	Reader.SetPolicyTransform(FlagsToAdd, FlagsToRemove);
 }
 
-/** A temporary wrapper that adds the replay command(s) for the lifetime of the cache. */
-class FReplayCommandProxy : public FRequireOnCompleteProxy
+/** Load every cache replay file requested by -DDC-ReplayLoad on the command line. */
+void LoadReplaysFromCommandLine(TArray<FCacheReplayReader>& OutReplays)
 {
-public:
-	explicit FReplayCommandProxy(TNotNull<ICacheEx*> InInnerCache)
-		: FRequireOnCompleteProxy(InInnerCache)
+	const TCHAR* const CommandLine = FCommandLine::Get();
+	if (String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) == INDEX_NONE)
 	{
-		LoadReplaysFromCommandLine();
+		return;
 	}
 
-private:
-	/** Load every cache replay file requested by -DDC-ReplayLoad on the command line. */
-	void LoadReplaysFromCommandLine()
+	ICache& Cache = GetCache();
+
+	FCacheReplayReader Reader(&Cache);
+	Reader.SetKeyFilter(ParseReplayKeyFilter(CommandLine));
+	Reader.SetMethodFilter(ParseReplayMethodFilter(CommandLine));
+	ParseReplayPolicyTransform(CommandLine, Reader);
+
+	EPriority ReplayLoadPriority = EPriority::Lowest;
+	FString ReplayLoadPriorityName;
+	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadPriority="), ReplayLoadPriorityName) &&
+		TryLexFromString(ReplayLoadPriority, ReplayLoadPriorityName))
 	{
-		const TCHAR* const CommandLine = FCommandLine::Get();
-		if (String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) == INDEX_NONE)
-		{
-			return;
-		}
+		Reader.SetPriorityOverride(ReplayLoadPriority);
+	}
 
-		FCacheReplayReader Reader(InnerCache.Get());
-		Reader.SetKeyFilter(ParseReplayKeyFilter(CommandLine));
-		Reader.SetMethodFilter(ParseReplayMethodFilter(CommandLine));
-		ParseReplayPolicyTransform(CommandLine, Reader);
-
-		EPriority ReplayLoadPriority = EPriority::Lowest;
-		FString ReplayLoadPriorityName;
-		if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadPriority="), ReplayLoadPriorityName) &&
-			TryLexFromString(ReplayLoadPriority, ReplayLoadPriorityName))
+	const TCHAR* Tokens = CommandLine;
+	for (FString Token; FParse::Token(Tokens, Token, /*bUseEscape*/ false);)
+	{
+		FString ReplayLoadPath;
+		if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
 		{
-			Reader.SetPriorityOverride(ReplayLoadPriority);
-		}
-
-		const TCHAR* Tokens = CommandLine;
-		for (FString Token; FParse::Token(Tokens, Token, /*bUseEscape*/ false);)
-		{
-			FString ReplayLoadPath;
-			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
-			{
-				UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
-				Reader.ReadFromFileAsync(*ReplayLoadPath, InnerCache->GetCacheStoreOwner());
-			}
-		}
-
-		if (FParse::Param(CommandLine, TEXT("DDC-ReplayLoadSync")))
-		{
-			Reader.WaitForAsyncReads();
-		}
-		else
-		{
-			Replays.Add(MoveTemp(Reader));
+			UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
+			Reader.ReadFromFileAsync(*ReplayLoadPath, static_cast<ICacheEx&>(Cache).GetCacheStoreOwner());
 		}
 	}
 
-	void LoadReplayCommandHandler(const TArray<FString>& Args)
+	if (FParse::Param(CommandLine, TEXT("DDC-ReplayLoadSync")))
 	{
-		if (Args.Num() < 1)
-		{
-			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.LoadReplay ReplayPath"
-				" [Methods=Get+GetValue+GetChunks]"
-				" [Rate=<0-100>]"
-				" [Types=Type1[@Rate1][+Type2[@Rate2]]..."
-				" [Salt=PositiveInt32]"
-				" [Priority=<Lowest-Blocking>]"
-				" [AddPolicy=Query,SkipData]"
-				" [RemovePolicy=SkipMeta]");
-			return;
-		}
-
-		TStringBuilder<512> JoinedArgs;
-		JoinedArgs.Join(MakeArrayView(Args).RightChop(1), TEXT(' '));
-
-		FCacheReplayReader Replay(InnerCache.Get());
-
-		// Parse Key Filter
-		const bool bDefaultMatch = String::FindFirst(*JoinedArgs, TEXT("Types="), ESearchCase::IgnoreCase) == INDEX_NONE;
-		float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
-		FParse::Value(*JoinedArgs, TEXT("Rate="), DefaultRate);
-
-		FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(*JoinedArgs, TEXT("Types="), nullptr, DefaultRate);
-
-		uint32 Salt;
-		if (FParse::Value(*JoinedArgs, TEXT("Salt="), Salt))
-		{
-			if (Salt == 0)
-			{
-				UE_LOGF(LogDerivedDataCache, Warning,
-					"Replay: Ignoring salt of 0. The salt must be a positive integer.");
-			}
-			else
-			{
-				KeyFilter.SetSalt(Salt);
-			}
-		}
-
-		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
-			"Replay: Using salt %u to filter cache keys to replay.", KeyFilter.GetSalt());
-
-		Replay.SetKeyFilter(MoveTemp(KeyFilter));
-
-		// Parse Method Filter
-		FString MethodNames;
-		if (FParse::Value(*JoinedArgs, TEXT("Methods="), MethodNames))
-		{
-			Replay.SetMethodFilter(FCacheMethodFilter::Parse(MethodNames));
-		}
-
-		// Parse Policy Transform
-		ECachePolicy FlagsToAdd = ECachePolicy::None;
-		FString FlagNamesToAdd;
-		if (FParse::Value(*JoinedArgs, TEXT("AddPolicy="), FlagNamesToAdd))
-		{
-			TryLexFromString(FlagsToAdd, FlagNamesToAdd);
-		}
-		ECachePolicy FlagsToRemove = ECachePolicy::None;
-		FString FlagNamesToRemove;
-		if (FParse::Value(*JoinedArgs, TEXT("RemovePolicy="), FlagNamesToRemove))
-		{
-			TryLexFromString(FlagsToRemove, FlagNamesToRemove);
-		}
-		Replay.SetPolicyTransform(FlagsToAdd, FlagsToRemove);
-
-		// Parse Priority Override
-		EPriority Priority{};
-		FString PriorityName;
-		if (FParse::Value(*JoinedArgs, TEXT("Priority="), PriorityName) &&
-			TryLexFromString(Priority, PriorityName))
-		{
-			Replay.SetPriorityOverride(Priority);
-		}
-
-		Replay.ReadFromFileAsync(*Args[0], InnerCache->GetCacheStoreOwner());
-		Replays.Add(MoveTemp(Replay));
+		Reader.WaitForAsyncReads();
 	}
-
-private:
-	FAutoConsoleCommand LoadReplayCommand{TEXT("DDC.LoadReplay"),
-		*LOCTEXT("CommandText_DDCLoadReplay", "Loads a cache replay file created by -DDC-ReplaySave=<Path>").ToString(),
-		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FReplayCommandProxy::LoadReplayCommandHandler)};
-	TArray<FCacheReplayReader> Replays;
-};
+	else
+	{
+		OutReplays.Add(MoveTemp(Reader));
+	}
+}
 
 /**
  * Configure replay recording on the supplied cache by parsing the command line.
@@ -753,7 +557,7 @@ TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName)
 	TNotNull<ICacheEx*> Cache = CreateStaticGraph(Factory, OutGraphName);
 	ConfigureReplayFromCommandLine(*Cache);
 	ConfigureVerifyFromCommandLine(*Cache);
-	return new Private::FReplayCommandProxy(Cache);
+	return Cache;
 }
 
 ICache* TryCreateCache(FStringView GraphNameOrConfig)
@@ -761,7 +565,7 @@ ICache* TryCreateCache(FStringView GraphNameOrConfig)
 	FCacheFactory Factory;
 	if (Factory.TryCreateGraph(GraphNameOrConfig))
 	{
-		return new FRequireOnCompleteProxy(Factory.DetachCache());
+		return Factory.DetachCache();
 	}
 	return nullptr;
 }

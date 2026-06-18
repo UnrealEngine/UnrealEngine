@@ -47,6 +47,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Invoke.h"
@@ -62,6 +63,16 @@ namespace UE::DerivedData
 {
 
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, FStringView Name, FStringView Config, ICacheStoreOwner& Owner);
+
+/** Replace a completion callback that is not callable with one that does nothing. */
+template <typename ResponseType>
+inline static void RequireOnComplete(TUniqueFunction<void (ResponseType&&)>& OnComplete)
+{
+	if (!OnComplete)
+	{
+		OnComplete = [](ResponseType&&) {};
+	}
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1955,6 +1966,9 @@ void FCacheStoreHierarchy::Put(
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Put);
+	RequireOnComplete(OnComplete);
+
 	if (Owner.IsCanceled())
 	{
 		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
@@ -1974,6 +1988,8 @@ void FCacheStoreHierarchy::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Get);
+	RequireOnComplete(OnComplete);
 	TGetBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, MoveTemp(OnComplete));
 }
 
@@ -2116,6 +2132,9 @@ void FCacheStoreHierarchy::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_PutValue);
+	RequireOnComplete(OnComplete);
+
 	if (Owner.IsCanceled())
 	{
 		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
@@ -2135,6 +2154,8 @@ void FCacheStoreHierarchy::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetValue);
+	RequireOnComplete(OnComplete);
 	TGetBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, MoveTemp(OnComplete));
 }
 
@@ -2349,6 +2370,8 @@ void FCacheStoreHierarchy::GetChunks(
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetChunks);
+	RequireOnComplete(OnComplete);
 	FGetChunksBatch::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
