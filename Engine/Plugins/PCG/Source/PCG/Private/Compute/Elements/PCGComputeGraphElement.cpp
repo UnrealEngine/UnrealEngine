@@ -88,13 +88,6 @@ static TAutoConsoleVariable<bool> CVarReadbackTextureDataOnInspect(
 #define PCG_COMPUTE_GRAPH_BREAKPOINT()
 #endif // WITH_EDITOR
 
-static TAutoConsoleVariable<bool> CVarPCGFixProviderGCRaceOnDestroy(
-	TEXT("pcg.GPU.FixProviderGCRaceOnDestroy"),
-	true,
-	TEXT("When enabled, pins UComputeDataProvider objects in GC via an FGCObject while the deferred "
-	     "game-thread cleanup lambda is in flight. Prevents a use-after-free when GC runs between "
-	     "~FPCGComputeGraphContext (worker thread) and the lambda executing (game thread)."));
-
 FPCGComputeGraphContext::~FPCGComputeGraphContext()
 {
 	const FPCGStack* StackPtr = GetStack();
@@ -120,7 +113,7 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 	};
 
 	TSharedPtr<FProviderGCPinner> GCPinner;
-	if (CVarPCGFixProviderGCRaceOnDestroy.GetValueOnAnyThread() && ComputeGraphInstance.IsValid() && !IsInGameThread())
+	if (ComputeGraphInstance.IsValid() && !IsInGameThread())
 	{
 		GCPinner = MakeShared<FProviderGCPinner>();
 		GCPinner->Providers = ComputeGraphInstance->GetDataProviders();
