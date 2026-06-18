@@ -227,7 +227,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SetAsset(Asset);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
+		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bSimulateInEditor))
+		{
+			SetSimulateInEditor(bSimulateInEditor);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
+		}
+		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
 		{
 			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 		}
