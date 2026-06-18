@@ -1889,7 +1889,11 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 		FControlRigExecuteContextRigModuleGuard RigModuleGuard(PublicContext, this);
 		FRigHierarchyRedirectorGuard ElementRedirectorGuard(this);
 
-		const bool bSuccess = VM->ExecuteVM(Context, InEventName) != ERigVMExecuteResult::Failed;
+		bool bSuccess;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UControlRig::Execute_VM);
+			bSuccess = VM->ExecuteVM(Context, InEventName) != ERigVMExecuteResult::Failed;
+		}
 
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 		const uint64 EndCycles = FPlatformTime::Cycles64();
