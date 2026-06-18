@@ -44,11 +44,7 @@ public:
 		, _AlwaysShowScrollbar(false)
 		, _AlwaysShowScrollbarTrack(true)
 		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
-#if PLATFORM_UI_HAS_MOBILE_SCROLLBARS
-		, _HideWhenNotInUse(true)
-#else
 		, _HideWhenNotInUse(false)
-#endif
 		, _PreventThrottling(false)
 		, _Orientation( Orient_Vertical )
 		, _DragFocusCause( EFocusCause::Mouse )
