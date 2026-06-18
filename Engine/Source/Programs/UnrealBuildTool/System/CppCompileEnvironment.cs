@@ -991,6 +991,22 @@ namespace UnrealBuildTool
 			: this(Other)
 		{
 			Architectures = new UnrealArchitectures(OverrideArchitecture);
+			
+			const string ARCHITECTURE_DEFINE = "UBT_COMPILED_ARCHITECTURE=";
+			string? PreviousDefine = Definitions.Find(Definition => Definition.StartsWith(ARCHITECTURE_DEFINE, StringComparison.Ordinal));
+			if (PreviousDefine != null)
+			{
+				string PreviousArchitecture = PreviousDefine.Substring(ARCHITECTURE_DEFINE.Length);
+				if (!PreviousArchitecture.Equals(Architecture.ToString(), StringComparison.OrdinalIgnoreCase))
+				{
+					throw new BuildException("UBT_COMPILED_ARCHITECTURE is already defined; it should only be set after overriding a multi-architecture environment to a single architecture.");
+				}
+				// Already defined with the matching architecture; nothing to do.
+			}
+			else
+			{
+				Definitions.Add($"UBT_COMPILED_ARCHITECTURE={Architecture}");
+			}
 		}
 
 		private FileItem? GetPrecompiledHeaderFile(PrecompiledHeaderInstance? Instance)

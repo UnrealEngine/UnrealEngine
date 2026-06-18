@@ -6824,9 +6824,12 @@ namespace UnrealBuildTool
 			// tell the compiled code the name of the UBT platform (this affects folder on disk, etc that the game may need to know)
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_PLATFORM=" + Platform.ToString()));
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_TARGET=" + TargetType.ToString()));
-#pragma warning disable CA1308 // Normalize strings to uppercase - preserve casing of compiler define
-			GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + (Architectures.bIsMultiArch ? "MULTI" : Architectures.SingleArchitecture.ToString().ToLowerInvariant()) ));
-#pragma warning restore CA1308
+			// We are not setting this for multi-arch builds as they will set it in the CppCompileEnvironment directly.
+			// This is the global compile environment, before we separate out per-architecture.
+			if (!Architectures.bIsMultiArch)
+			{
+				GlobalCompileEnvironment.Definitions.Add(String.Format("UBT_COMPILED_ARCHITECTURE=" + Architectures.SingleArchitecture.ToString()));
+			}
 
 			// Set the global app name
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UE_APP_NAME=\"{0}\"", AppName));
