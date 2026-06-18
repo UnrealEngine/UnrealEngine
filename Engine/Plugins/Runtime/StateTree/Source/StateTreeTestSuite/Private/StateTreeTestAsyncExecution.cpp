@@ -862,6 +862,7 @@ struct FStateTreeTest_AsyncExec_RequestTransitionViaWeakContext : FStateTreeTest
 		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
 		AITEST_FALSE(TEXT("bGlobalRequested is not set"), bGlobalRequested.IsSet());
 
+		GetTestRunner().AddExpectedMessage(TEXT("Start() must be called before requesting a transition"), ELogVerbosity::Warning, EAutomationExpectedErrorFlags::Contains, 1, false);
 
 		EStateTreeRunStatus Status = Exec.Start();
 		AITEST_EQUAL(TEXT("Start should be running"), Status, EStateTreeRunStatus::Running);
