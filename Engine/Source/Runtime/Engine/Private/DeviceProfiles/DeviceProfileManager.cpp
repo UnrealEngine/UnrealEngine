@@ -1331,14 +1331,17 @@ void UDeviceProfileManager::LoadProfiles()
 				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
 			}
 
-			// Make backup copies to allow proper saving
-			BackupProfiles.Reset();
-
-			for (UDeviceProfile* DeviceProfile : Profiles)
+			// Make backup copies to allow proper saving from the the interactive profile editor
+			if (GIsEditor && !IsRunningCommandlet())
 			{
-				FString DuplicateName = DeviceProfile->GetName() + BackupSuffix;
-				UDeviceProfile* BackupProfile = DuplicateObject<UDeviceProfile>(DeviceProfile, DeviceProfile->GetOuter(), FName(*DuplicateName));
-				BackupProfiles.Add(BackupProfile);
+				TRACE_CPUPROFILER_EVENT_SCOPE(CreateBackupProfiles);
+				BackupProfiles.Reset();
+				for (UDeviceProfile* DeviceProfile : Profiles)
+				{
+					FString DuplicateName = DeviceProfile->GetName() + BackupSuffix;
+					UDeviceProfile* BackupProfile = DuplicateObject<UDeviceProfile>(DeviceProfile, DeviceProfile->GetOuter(), FName(*DuplicateName));
+					BackupProfiles.Add(BackupProfile);
+				}
 			}
 		}
 #endif
