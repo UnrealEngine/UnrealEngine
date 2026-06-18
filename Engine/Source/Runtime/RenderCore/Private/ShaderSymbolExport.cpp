@@ -21,6 +21,7 @@
 #include "Misc/PathViews.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
+#include "ShaderSymbolsInfo.h"
 
 DECLARE_LOG_CATEGORY_CLASS(LogShaderSymbolExport, Display, Display);
 
@@ -182,13 +183,15 @@ static FString CreateNameAndDeleteOld(uint32 MultiprocessId, IPlatformFile& Plat
 
 void FShaderSymbolExport::Initialize()
 {
-	bSymbolsInfoEnabled = ShouldGenerateShaderSymbolsInfo(ShaderFormat);
-	bSymbolExportEnabled = ShouldWriteShaderSymbols(ShaderFormat);
-	
-	const bool bSymbolGenerationEnabled = ShouldGenerateShaderSymbols(ShaderFormat);
+	// Passing -ShaderSymbolsExport= on the command line enables symbol export to that path.
 	const bool bForceSymbols = FParse::Value(FCommandLine::Get(), TEXT("-ShaderSymbolsExport="), ExportPath);
+	
+	bSymbolsInfoEnabled = ShouldGenerateShaderSymbolsInfo(ShaderFormat);
+	bSymbolExportEnabled = ShouldWriteShaderSymbols(ShaderFormat) || bForceSymbols;
 
-	if (bSymbolExportEnabled || bForceSymbols || bSymbolsInfoEnabled)
+	const bool bSymbolGenerationEnabled = ShouldGenerateShaderSymbols(ShaderFormat);
+
+	if (bSymbolExportEnabled || bSymbolsInfoEnabled)
 	{
 		// if no command line path is provided, look to the cvar first
 		if (ExportPath.IsEmpty())
@@ -593,30 +596,23 @@ void FShaderSymbolExport::Finalize()
 						Reader->Serialize(RawData.GetData(), Size);
 						Reader->Close();
 
-						TArray<FString> Lines;
-						FString(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(RawData.GetData())).Get()).ParseIntoArrayLines(Lines);
+						const FString WorkerContents(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(RawData.GetData())).Get());
+						TArray<UE::Shaders::Internal::FShaderSymbolInfoEntry> WorkerEntries;
+						UE::Shaders::Internal::ParseShaderSymbolsInfo(WorkerContents, WorkerEntries);
 
-						for (const FString& Line : Lines)
+						for (const UE::Shaders::Internal::FShaderSymbolInfoEntry& WorkerEntry : WorkerEntries)
 						{
-							int32 Space;
-							Line.FindChar(TEXT(' '), Space);
-							if (Space != INDEX_NONE)
+							// if this symbol is new to the multiproc owner, store it
+							bool bAlreadyInSet = false;
+							ExportedShaders.Add(WorkerEntry.FileName, &bAlreadyInSet);
+							if (bAlreadyInSet)
 							{
-								FString Filename = Line.Left(Space);
-
-								// if this symbol is new to the multiproc owner, store it
-								bool bAlreadyInSet = false;
-								ExportedShaders.Add(Filename, &bAlreadyInSet);
-								if (bAlreadyInSet)
-								{
-									// The multiproc owner has already seen this hash
-									DuplicateSymbols++;
-								}
-								else
-								{
-									FString DebugData = Line.Right(Line.Len() - Space - 1);
-									ShaderInfos.Add({ Filename, DebugData });
-								}
+								// The multiproc owner has already seen this hash
+								DuplicateSymbols++;
+							}
+							else
+							{
+								ShaderInfos.Add({ WorkerEntry.FileName, WorkerEntry.DebugInfo });
 							}
 						}
 					}
@@ -624,18 +620,40 @@ void FShaderSymbolExport::Finalize()
 				}
 			}
 
-			// sort and combine the data for output
-			ShaderInfos.KeySort([](const FString& A, const FString& B) { return A < B; });
+			// Group the symbol files by their shared debug string so each string is written once.
+			TMap<FString, TArray<FString>> FilesByDebugInfo;
+			for (const TPair<FString, FString>& Info : ShaderInfos)
+			{
+				FilesByDebugInfo.FindOrAdd(Info.Value).Add(Info.Key);
+			}
+
+			// Sort for deterministic output: groups by debug string, files within each group.
+			FilesByDebugInfo.KeySort([](const FString& A, const FString& B) { return A < B; });
 
 			TArray<uint8> Output;
-			for (TPair<FString, FString> Info : ShaderInfos)
+
+			auto AppendLine = [&Output](FStringView Line)
 			{
-				auto TmpHash = StringCast<ANSICHAR>(*Info.Key);
-				auto TmpData = StringCast<ANSICHAR>(*Info.Value);
-				Output.Append((const uint8*)TmpHash.Get(), TmpHash.Length());
-				Output.Add(' ');
-				Output.Append((const uint8*)TmpData.Get(), TmpData.Length());
+				auto Ansi = StringCast<ANSICHAR>(Line.GetData(), Line.Len());
+				Output.Append((const uint8*)Ansi.Get(), Ansi.Length());
 				Output.Add('\n');
+			};
+
+			// Header line records the shader format so readers can infer it from the manifest alone.
+			{
+				const FString HeaderLine = UE::Shaders::Internal::MakeShaderSymbolsInfoHeader(ShaderFormatStr);
+				auto HeaderAnsi = StringCast<ANSICHAR>(*HeaderLine);
+				Output.Append((const uint8*)HeaderAnsi.Get(), HeaderAnsi.Length());
+			}
+
+			for (TPair<FString, TArray<FString>>& Group : FilesByDebugInfo)
+			{
+				Group.Value.Sort();
+				AppendLine(Group.Key);
+				for (const FString& SymbolFile : Group.Value)
+				{
+					AppendLine(FString(UE::Shaders::Internal::ShaderSymbolsInfoFileIndent) + SymbolFile);
+				}
 			}
 
 			TUniquePtr<FArchive> Writer = TUniquePtr<FArchive>(FileManager.CreateFileWriter(*InfoFilePath));

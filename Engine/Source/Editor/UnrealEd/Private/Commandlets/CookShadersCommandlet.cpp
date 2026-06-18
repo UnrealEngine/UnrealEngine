@@ -67,7 +67,7 @@ namespace CookShadersCommandlet {
 	};
 	static_assert(UE_ARRAY_COUNT(MaterialQualityLevelNames) == EMaterialQualityLevel::Num + 1, "Missing entry from material quality level names.");
 
-	bool LoadAndParse(const FString& Path, const TArray<FString>& Filters, TArray<FInfoRecord>& OutInfo, bool bUseShortNames)
+	bool LoadAndParse(const FString& Path, const TArray<FString>& Filters, TArray<FInfoRecord>& OutInfo, bool bUseShortNames, FString& OutShaderFormat)
 	{
 		using namespace UE::Shaders::Internal;
 
@@ -75,7 +75,7 @@ namespace CookShadersCommandlet {
 		if (FFileHelper::LoadFileToString(FileContents, *Path))
 		{
 			TArray<FShaderSymbolInfoEntry> Entries;
-			ParseShaderSymbolsInfo(FileContents, Entries);
+			ParseShaderSymbolsInfo(FileContents, Entries, &OutShaderFormat);
 
 			for (const FShaderSymbolInfoEntry& Entry : Entries)
 			{
@@ -283,7 +283,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	FParse::Value(*Params, TEXT("infoFile="), InfoFilePath, true);
 	FString ShaderFormatString;
 	FParse::Value(*Params, TEXT("shaderFormat="), ShaderFormatString, true);
-	const FName ShaderFormatFilter = ShaderFormatString.IsEmpty() ? NAME_None : FName(*ShaderFormatString);
+	FName ShaderFormatFilter = ShaderFormatString.IsEmpty() ? NAME_None : FName(*ShaderFormatString);
 	const bool bNoGlobals = Switches.Contains(TEXT("noglobals"));
 	const bool bNoMaterialInstances = Switches.Contains(TEXT("nomaterialinstances"));
 	const bool bUseShortNames = Switches.Contains(TEXT("useshortnames"));
@@ -305,10 +305,25 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	// Load info file if requested
 	if (!InfoFilePath.IsEmpty())
 	{
-		if (!LoadAndParse(InfoFilePath, Filters, Info, bUseShortNames))
+		FString InfoShaderFormat;
+		if (!LoadAndParse(InfoFilePath, Filters, Info, bUseShortNames, InfoShaderFormat))
 		{
 			UE_LOGF(LogCookShadersCommandlet, Log, "Unabled to read / parse info file '%ls'", *InfoFilePath);
 			return 0;
+		}
+
+		// The info file's symbols are all of one shader format, so its header is authoritative. Warn if a
+		// conflicting -shaderFormat was supplied, then use the header's value.
+		if (!InfoShaderFormat.IsEmpty())
+		{
+			const FName InfoShaderFormatName(*InfoShaderFormat);
+			if (!ShaderFormatFilter.IsNone() && ShaderFormatFilter != InfoShaderFormatName)
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning,
+					"Ignoring -shaderFormat=%ls; using '%ls' from the info file header instead.",
+					*ShaderFormatFilter.ToString(), *InfoShaderFormat);
+			}
+			ShaderFormatFilter = InfoShaderFormatName;
 		}
 	}
 
@@ -364,23 +379,34 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 		}
 	}
 
-	// Locate full paths for the materials we have individual requests for & save materials to potentially find instances of
+	// Locate full paths for the materials we have individual requests for & save materials to potentially find instances of.
+	// A short material name from the info file can match multiple assets in the project (e.g. same-named materials in
+	// different folders), so resolve the first match in place and duplicate the request for each additional match.
 	TSet<FAssetData> MaterialsToFindInstancesOf;
+	TArray<FODSCRequestPayload> AdditionalRequests;
 	for (auto& Req : IndividualRequests)
 	{
-		FAssetData* Match = MaterialList.FindByPredicate(
-			[&Req](FAssetData& Entry)
-			{
-				return Entry.AssetName == Req.MaterialName;
-			}
-		);
-
-		if (Match)
+		const FString RequestedMaterialName = Req.MaterialName;
+		bool bResolved = false;
+		for (const FAssetData& Entry : MaterialList)
 		{
-			Req.MaterialName = Match->GetObjectPathString();
-			MaterialsToFindInstancesOf.Add(*Match);
+			if (Entry.AssetName == RequestedMaterialName)
+			{
+				MaterialsToFindInstancesOf.Add(Entry);
+				if (!bResolved)
+				{
+					Req.MaterialName = Entry.GetObjectPathString();
+					bResolved = true;
+				}
+				else
+				{
+					FODSCRequestPayload& AdditionalReq = AdditionalRequests.Add_GetRef(Req);
+					AdditionalReq.MaterialName = Entry.GetObjectPathString();
+				}
+			}
 		}
 	}
+	IndividualRequests.Append(AdditionalRequests);
 
 	// Also locate and add materials matched from the command line switch
 	TArray<FString> MaterialsRequested;
