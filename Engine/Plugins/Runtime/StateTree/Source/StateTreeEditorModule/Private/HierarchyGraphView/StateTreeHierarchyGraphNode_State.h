@@ -11,8 +11,7 @@ namespace UE::StateTree::Editor::GraphView
 {
 class SHierarchyGraphNode_State;
 
-//UCLASS(Within = "/Script/StateTreeEditorModule.HierarchyGraph")
-UCLASS(Within = "HierarchyGraph")
+UCLASS(Within = "/Script/StateTreeEditorModule.HierarchyGraph")
 class UHierarchyGraphNode_State : public UEdGraphNode
 {
 	GENERATED_BODY()
