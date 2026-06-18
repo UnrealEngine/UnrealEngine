@@ -35,6 +35,7 @@
 #include "ProxyTableEditorCommands.h"
 #include "LookupProxy.h"
 #include "SPropertyAccessChainWidget.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "ToolMenus.h"
 #include "UnrealExporter.h"
@@ -2070,10 +2071,24 @@ TSharedRef<SDockTab> FProxyTableEditor::SpawnTableTab( const FSpawnTabArgs& Args
 		.TabColorScale( GetTabColorScale() )
 		.OnCanCloseTab_Lambda([]() { return false; })
 		[
-			SNew(SScrollBox).Orientation(Orient_Horizontal)
-			+ SScrollBox::Slot()
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.0f)
 			[
-				TableView.ToSharedRef()
+				SNew(SSearchBox)
+				.HintText(LOCTEXT("SearchHint", "Search..."))
+				.OnTextChanged_Lambda([this](const FText& InText)
+				{
+					SearchText = InText.ToString();
+					UpdateTableRows(/*bForceRebuild=*/true);
+				})
+			]
+			+ SVerticalBox::Slot().FillHeight(1.0f)
+			[
+				SNew(SScrollBox).Orientation(Orient_Horizontal)
+				+ SScrollBox::Slot()
+				[
+					TableView.ToSharedRef()
+				]
 			]
 		];
 }
@@ -2101,7 +2116,7 @@ namespace UE::Private
 	}
 }
 
-void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTable* EditingTable, const TMap<FGuid, int32>& OwnEntryByGuid)
+void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTable* EditingTable, const TMap<FGuid, int32>& OwnEntryByGuid, TFunctionRef<bool(const FProxyEntry&)> InPassesFilter)
 {
 	if (InheritedTable == nullptr || ReferencedProxyTables.Find(InheritedTable))
 	{
@@ -2114,11 +2129,6 @@ void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTabl
 	// "Inherited from <TableName>" header.
 	TSharedPtr<FProxyTableRow> ParentTableRow =
 		MakeShared<FProxyTableRow>(SProxyTableRow::SpecialIndex_InheritedFrom, InheritedTable, ERowKind::InheritedHeader);
-	TableRows.Add(ParentTableRow);
-
-	bool* CachedExpansionState = ImportedTablesExpansionState.Find(InheritedTable);
-	bool Expansion = CachedExpansionState ? *CachedExpansionState : true;
-	TableView->SetItemExpansion(ParentTableRow, Expansion);
 
 	for (int32 i = 0; i < InheritedTable->Entries.Num(); ++i)
 	{
@@ -2132,8 +2142,13 @@ void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTabl
 		}
 		ReferencedProxyEntries.Add(InheritedEntry);
 
+		// For overridden entries, test the override (own) entry; for read-only, test the inherited entry.
 		if (const int32* OwnOverrideIndex = OwnEntryByGuid.Find(InheritedEntry.GetGuid()))
 		{
+			if (!InPassesFilter(EditingTable->Entries[*OwnOverrideIndex]))
+			{
+				continue;
+			}
 			// Override-in-place: row displays Own[*OwnOverrideIndex] (editable) but sits in the inherited slot.
 			TSharedPtr<FProxyTableRow> OverrideRow =
 				MakeShared<FProxyTableRow>(*OwnOverrideIndex, EditingTable, ERowKind::InheritedOverridden);
@@ -2143,15 +2158,29 @@ void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTabl
 		}
 		else
 		{
+			if (!InPassesFilter(InheritedEntry))
+			{
+				continue;
+			}
 			ParentTableRow->Children.Add(
 				MakeShared<FProxyTableRow>(i, InheritedTable, ERowKind::InheritedReadOnly));
 		}
 	}
 
+	// Only add the header row if it has visible children.
+	if (ParentTableRow->Children.Num() > 0)
+	{
+		TableRows.Add(ParentTableRow);
+
+		bool* CachedExpansionState = ImportedTablesExpansionState.Find(InheritedTable);
+		bool Expansion = CachedExpansionState ? *CachedExpansionState : true;
+		TableView->SetItemExpansion(ParentTableRow, Expansion);
+	}
+
 	// Recursively descend into deeper inheritance.
 	for (UProxyTable* DeeperInherited : InheritedTable->InheritEntriesFrom)
 	{
-		AddInheritedRows(DeeperInherited, EditingTable, OwnEntryByGuid);
+		AddInheritedRows(DeeperInherited, EditingTable, OwnEntryByGuid, InPassesFilter);
 	}
 }
 
@@ -2169,6 +2198,54 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 	TableRows.SetNum(0);
 	ReferencedProxyEntries.Empty(ReferencedProxyEntries.Num());
 	ReferencedProxyTables.Empty(ReferencedProxyTables.Num());
+
+	// Build search tokens from the search text (space-separated, all must match).
+	TArray<FString> SearchTokens;
+	if (!SearchText.IsEmpty())
+	{
+		SearchText.ParseIntoArray(SearchTokens, TEXT(" "), /*bCullEmpty=*/true);
+	}
+
+	// Returns true if the given entry matches all search tokens (case-insensitive).
+	// Each token must appear somewhere in the concatenated Proxy name + Key + Value text.
+	auto PassesFilter = [&SearchTokens](const FProxyEntry& Entry) -> bool
+	{
+		if (SearchTokens.IsEmpty())
+		{
+			return true;
+		}
+
+		// Build searchable text from Proxy name, legacy Key, and Value.
+		FString Searchable = GetNameSafe(Entry.Proxy);
+		Searchable += TEXT(" ");
+		Searchable += Entry.Key.ToString();
+		Searchable += TEXT(" ");
+
+		if (const FObjectChooserBase* Chooser = Entry.ValueStruct.GetPtr<FObjectChooserBase>())
+		{
+			FString DebugName;
+			Chooser->GetDebugName(DebugName);
+			if (DebugName.IsEmpty())
+			{
+#if WITH_EDITOR
+				Searchable += GetNameSafe(Chooser->GetReferencedObject());
+#endif
+			}
+			else
+			{
+				Searchable += DebugName;
+			}
+		}
+
+		for (const FString& Token : SearchTokens)
+		{
+			if (Searchable.Find(Token, ESearchCase::IgnoreCase) == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
 
 	// Pre-pass A: map every Own entry's GUID to its index so AddInheritedRows can detect overrides
 	// without an O(N*M) lookup. First occurrence wins to match runtime resolution.
@@ -2197,7 +2274,7 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 	// Emit Local Additions: Own entries whose GUID is NOT in the inheritance closure.
 	for (int32 i = 0; i < ProxyTable->Entries.Num(); ++i)
 	{
-		if (!InheritedGuids.Contains(ProxyTable->Entries[i].GetGuid()))
+		if (!InheritedGuids.Contains(ProxyTable->Entries[i].GetGuid()) && PassesFilter(ProxyTable->Entries[i]))
 		{
 			TableRows.Add(MakeShared<FProxyTableRow>(i, ProxyTable, ERowKind::LocalAddition));
 			ReferencedProxyEntries.Add(ProxyTable->Entries[i]);
@@ -2210,7 +2287,7 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 	// Emit inherited sections, substituting overrides in place.
 	for (UProxyTable* InheritedTable : ProxyTable->InheritEntriesFrom)
 	{
-		AddInheritedRows(InheritedTable, ProxyTable, OwnEntryByGuid);
+		AddInheritedRows(InheritedTable, ProxyTable, OwnEntryByGuid, PassesFilter);
 	}
 
 	// Cell widgets read every displayed value via _Lambda getters from the underlying entries,
