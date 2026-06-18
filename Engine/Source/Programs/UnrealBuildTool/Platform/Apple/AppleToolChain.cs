@@ -353,6 +353,16 @@ namespace UnrealBuildTool
 			FileReference OutputVersionFile = FileReference.Combine(ProductDirectory, "Intermediate/Build/Versions.xcconfig");
 			DestFile = FileItem.GetItemByFileReference(OutputVersionFile);
 
+			// The generated Xcode project always #includes the engine-dir Versions.xcconfig (see XcodeProject.cs),
+			// so project/program targets must also write that copy - otherwise the .app finalize consumes a stale one.
+			FileItem? EngineVersionFile = null;
+			string EngineDirArg = "";
+			if (ProductDirectory != Unreal.EngineDirectory)
+			{
+				EngineVersionFile = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Intermediate/Build/Versions.xcconfig"));
+				EngineDirArg = $" \"{Unreal.EngineDirectory}\"";
+			}
+
 			// grab a changlist version if we have it to pass to the script to use if desired
 			int Changelist = 0;
 			BuildVersion? Version;
@@ -368,10 +378,14 @@ namespace UnrealBuildTool
 				VersionScript = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/UpdateVersionAfterBuild.sh");
 			}
 			FileItem BundleScript = FileItem.GetItemByFileReference(VersionScript);
-			UpdateVersionAction.CommandArguments = $"\"{BundleScript.AbsolutePath}\" \"{ProductDirectory}\" {LinkEnvironment.Platform} {Changelist}";
+			UpdateVersionAction.CommandArguments = $"\"{BundleScript.AbsolutePath}\" \"{ProductDirectory}\" {LinkEnvironment.Platform} {Changelist}{EngineDirArg}";
 			UpdateVersionAction.PrerequisiteItems.Add(Prerequisite);
 			UpdateVersionAction.PrerequisiteItems.Add(BundleScript);
 			UpdateVersionAction.ProducedItems.Add(DestFile);
+			if (EngineVersionFile != null)
+			{
+				UpdateVersionAction.ProducedItems.Add(EngineVersionFile);
+			}
 			UpdateVersionAction.StatusDescription = $"Updating version file: {OutputVersionFile}";
 
 			return DestFile;
