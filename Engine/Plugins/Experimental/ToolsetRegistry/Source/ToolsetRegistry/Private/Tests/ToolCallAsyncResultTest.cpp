@@ -21,7 +21,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 // On destruction or when calling Validate(), validates the completion of a UToolCallAsyncResult.
 class FToolCallAsyncResultCompletionValidator
@@ -506,7 +506,7 @@ void FToolCallAsyncResultBaseSpec::Define()
 }
 
 // Test functionality of UToolCallAsyncResult where there is no way to successfully complete.
-class FToolCallAsyncResultNoCompletionSpec :
+class AUTORTFM_DISABLE FToolCallAsyncResultNoCompletionSpec :
 	public FToolCallAsyncResultBaseSpec
 {
 public:

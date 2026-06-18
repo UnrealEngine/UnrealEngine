@@ -7,7 +7,7 @@
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 UE_TOOLSET_REGISTRY_TOOL_CALL_ASYNC_RESULT_WITH_VALUE_SPEC(
 	Image, UToolCallAsyncResultImage, FToolsetImage,
@@ -26,4 +26,4 @@ UE_TOOLSET_REGISTRY_TOOL_CALL_ASYNC_RESULT_WITH_VALUE_SPEC(
 		return MakeShared<FJsonValueObject>(JsonObject);
 	})
 
-#endif  // WITH_DEV_AUTOMATION_TESTS
+#endif  // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

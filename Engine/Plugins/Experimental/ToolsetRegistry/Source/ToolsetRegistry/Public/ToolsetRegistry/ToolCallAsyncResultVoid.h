@@ -30,8 +30,10 @@ public:
 	UE_API virtual TSharedPtr<FJsonValue> GetValueAsJson() const override;
 
 public:
+#if WITH_EDITOR
 	// Get the JSON schema for this class's value.
 	static TSharedRef<FJsonObject> GetValueJsonSchema();
+#endif
 };
 
 #undef UE_API 

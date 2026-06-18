@@ -8,7 +8,7 @@
 
 #include "ToolsetRegistry/ToolsetJson.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 BEGIN_DEFINE_SPEC(FToolsetTransformConverterSpec, "AIAssistant.ToolsetRegistry.TransformConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

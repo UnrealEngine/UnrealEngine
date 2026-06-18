@@ -7,10 +7,8 @@
 #include "Algo/Transform.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
-#include "IPythonScriptPlugin.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
-#include "PythonScriptTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "Serialization/JsonReader.h"
@@ -19,6 +17,10 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "ToolsetRegistry/Module.h"
+
+#if WITH_EDITOR
+#include "IPythonScriptPlugin.h"
+#include "PythonScriptTypes.h"
 
 namespace
 {
@@ -442,3 +444,33 @@ UPythonTestRunner* UPythonTestRunner::Create(
 	NewInstance->Initialize(BaseName, SearchOptions, TimeoutInSeconds);
 	return NewInstance.Get();
 }
+
+#else // WITH_EDITOR
+
+// Runtime stubs: PythonTestRunner only runs in editor (PythonScriptPlugin is editor-only).
+
+UPythonTestRunner::~UPythonTestRunner() = default;
+
+TArray<FString> UPythonTestRunner::GetTests() const
+{
+	return {};
+}
+
+void UPythonTestRunner::RunTest(const FString& /*TestId*/)
+{
+}
+
+FPythonTestRunnerResult UPythonTestRunner::GetLastTestResult(const FString& /*TestId*/) const
+{
+	return FPythonTestRunnerResult{};
+}
+
+UPythonTestRunner* UPythonTestRunner::Create(
+	const FString& /*BaseName*/,
+	const FPythonTestRunnerSearchOptions& /*SearchOptions*/,
+	float /*TimeoutInSeconds*/)
+{
+	return nullptr;
+}
+
+#endif // WITH_EDITOR

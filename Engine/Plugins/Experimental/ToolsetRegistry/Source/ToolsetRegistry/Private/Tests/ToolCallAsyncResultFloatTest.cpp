@@ -3,7 +3,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResultFloat.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 UE_TOOLSET_REGISTRY_TOOL_CALL_ASYNC_RESULT_WITH_VALUE_SPEC(
 	Float, UToolCallAsyncResultFloat, double,
@@ -12,4 +12,4 @@ UE_TOOLSET_REGISTRY_TOOL_CALL_ASYNC_RESULT_WITH_VALUE_SPEC(
 		return MakeShared<FJsonValueNumber>(ExpectedValue);
 	})
 
-#endif  // WITH_DEV_AUTOMATION_TESTS
+#endif  // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

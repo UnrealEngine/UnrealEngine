@@ -21,10 +21,10 @@
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UWorldConditionTools::StaticClass());
 
-		if (GEditor != nullptr && WorldConditionQueryConverter.IsValid())
+		if (GEngine != nullptr && WorldConditionQueryConverter.IsValid())
 		{
 			UToolsetRegistrySubsystem* const ToolsetRegistrySubsystem =
-				GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+				GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>();
 			if (ToolsetRegistrySubsystem != nullptr)
 			{
 				ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterConverter(WorldConditionQueryConverter);
@@ -37,7 +37,7 @@
 
 void FWorldConditionsToolsetModule::Register()
 {
-	if (GEditor == nullptr || !WorldConditionQueryConverter.IsValid())
+	if (GEngine == nullptr || !WorldConditionQueryConverter.IsValid())
 	{
 		return;
 	}
@@ -45,7 +45,7 @@ void FWorldConditionsToolsetModule::Register()
 	UToolsetRegistry::RegisterToolsetClass(UWorldConditionTools::StaticClass());
 
 	UToolsetRegistrySubsystem* const ToolsetRegistrySubsystem =
-		GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+		GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>();
 	if (ToolsetRegistrySubsystem != nullptr)
 	{
 		ToolsetRegistrySubsystem->ToolsetRegistry.RegisterConverter(WorldConditionQueryConverter);

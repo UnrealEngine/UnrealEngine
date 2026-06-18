@@ -26,6 +26,7 @@ namespace UE::ToolsetRegistry
 		/// Determines whether a given property type can be handled by this converter.
 		virtual bool CanConvertProperty(TNotNull<const FProperty*> Property) = 0;
 
+#if WITH_EDITOR
 		/*
 		 * Converts an FProperty to JSON schema.
 		 * @param Property The FProperty to convert.
@@ -42,6 +43,7 @@ namespace UE::ToolsetRegistry
 		 */
 		virtual TSharedPtr<FJsonValue> PropertyToDefault(
 			TNotNull<const FProperty*> Property, const FString& DefaultString) = 0;
+#endif
 
 		/*
 		 * Gets an FProperty on an instance to JSON data.
@@ -65,9 +67,11 @@ namespace UE::ToolsetRegistry
 			void* OutValue, UObject* Outer) = 0;
 
 	protected:
+#if WITH_EDITOR
 		/// Converts a property to JSON schema via the full ToolsetJson pipeline.
 		static UE_API TSharedPtr<FJsonObject> ToolsetPropertyToJsonSchema(
 			TNotNull<const FProperty*> Property);
+#endif
 
 		/// Converts a property value to JSON data via the full ToolsetJson pipeline.
 		static UE_API TSharedPtr<FJsonValue> ToolsetPropertyToJsonData(
@@ -78,10 +82,12 @@ namespace UE::ToolsetRegistry
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 			TNotNull<void*> OutValue);
 
+#if WITH_EDITOR
 		/// Converts a UStruct to JSON schema via the full ToolsetJson pipeline.
 		static UE_API TSharedPtr<FJsonObject> ToolsetStructToJsonSchema(
 			TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
-		
+#endif
+
 		/// Converts a UStruct instance to JSON data via the full ToolsetJson pipeline.
 		static UE_API TSharedPtr<FJsonObject> ToolsetStructToJsonData(
 			TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,

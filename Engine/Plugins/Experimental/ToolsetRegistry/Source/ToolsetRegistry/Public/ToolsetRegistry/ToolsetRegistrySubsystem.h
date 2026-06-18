@@ -4,8 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "EditorSubsystem.h"
 #include "Engine/DeveloperSettings.h"
+#include "Subsystems/EngineSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/ObjectPtr.h"
@@ -69,7 +69,7 @@ public:
 };
 
 UCLASS(BlueprintType, MinimalAPI)
-class UToolsetRegistrySubsystem : public UEditorSubsystem
+class UToolsetRegistrySubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 

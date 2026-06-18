@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_EDITOR
+
 #include "FunctionLibraryToolsetTest.h"
 
 #include "CoreMinimal.h"
@@ -876,3 +878,5 @@ void FToolsetRegistryToolsetTestGetAllSchemas::Define()
 
 #endif	// WITH_DEV_AUTOMATION_TESTS
 
+
+#endif // WITH_EDITOR

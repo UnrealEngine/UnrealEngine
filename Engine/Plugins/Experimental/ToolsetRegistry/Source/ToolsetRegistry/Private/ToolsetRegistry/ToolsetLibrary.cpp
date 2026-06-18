@@ -13,8 +13,10 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
 
+#if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#endif
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
@@ -28,6 +30,7 @@
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly)
 {
+#if WITH_EDITOR
 	if (!Struct)
 	{
 		return FString();
@@ -43,6 +46,11 @@ FString UToolsetLibrary::ListStructProperties(
 			ClassProperties->ToSharedRef());
 	}
 	return JsonProperties;
+#else
+	UKismetSystemLibrary::RaiseScriptError(
+		FString(TEXT("ListStructProperties is only available in the editor.")));
+	return FString();
+#endif
 }
 
 FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
@@ -287,15 +295,20 @@ TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStr
 
 bool UToolsetLibrary::UndoTransaction(bool bCanRedo)
 {
+#if WITH_EDITOR
 	if (!GEditor)
 	{
 		return false;
 	}
 	return GEditor->UndoTransaction(bCanRedo);
+#else
+	return false;
+#endif
 }
 
 int32 UToolsetLibrary::GetActiveUndoCount()
 {
+#if WITH_EDITOR
 	if (!GEditor || !GEditor->Trans)
 	{
 		return 0;
@@ -303,4 +316,7 @@ int32 UToolsetLibrary::GetActiveUndoCount()
 	// Entries above the redo split: total queue length minus the portion
 	// that has been undone (and is therefore sitting in the redo half).
 	return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
+#else
+	return 0;
+#endif
 }

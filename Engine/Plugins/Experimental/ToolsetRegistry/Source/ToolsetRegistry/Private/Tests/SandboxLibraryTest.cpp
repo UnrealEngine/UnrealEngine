@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_EDITOR
+
 #include "ToolsetRegistry/SandboxLibrary.h"
 
 #include "Data/SandboxMetaData.h"
@@ -155,3 +157,5 @@ void FSandboxLibrarySpec::Define()
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+#endif // WITH_EDITOR
