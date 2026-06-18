@@ -462,6 +462,11 @@ namespace AutomationScripts.Oplog
 
 		private bool HasOnDemandBulkData(List<BulkDataPayloadMetaData> bulkMetas)
 		{
+			if (bulkMetas.Count == 0)
+			{
+				return false;
+			}
+
 			bool hasEligableOnDemandData = false;
 
 			foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
