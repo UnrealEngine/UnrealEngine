@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
-
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 #include "Delegates/IDelegateInstance.h"
@@ -1036,5 +1034,3 @@ namespace UE::ToolsetRegistry
 }
 
 #endif
-
-#endif // WITH_EDITOR

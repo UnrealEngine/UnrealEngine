@@ -22,8 +22,6 @@
 
 #include "ToolCallAsyncResultTest.generated.h"
 
-#if WITH_EDITORONLY_DATA
-
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(
@@ -88,7 +86,7 @@ BEGIN_DEFINE_SPEC(
 #define UE_TOOLSET_REGISTRY_TOOL_CALL_ASYNC_RESULT_WITH_VALUE_SPEC(                                \
 		AsyncResultValueShortName, AsyncResultType, ValueType, ExpectedValueFactory,               \
 		ExpectedJsonValueFactory)                                                                  \
-	class AUTORTFM_DISABLE FToolCallAsyncResult##AsyncResultValueShortName##Spec :                                  \
+	class FToolCallAsyncResult##AsyncResultValueShortName##Spec :                                  \
 		public FToolCallAsyncResultBaseSpec                                                        \
 	{                                                                                              \
 	public:                                                                                        \
@@ -208,5 +206,3 @@ private:
 			});
 	}
 };
-
-#endif // WITH_EDITORONLY_DATA

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
-
 #include "ToolsetJsonTest.h"
 
 #include "CoreMinimal.h"
@@ -161,5 +159,3 @@ void FToolsetJsonSpec::Define()
 }
 
 #endif
-
-#endif // WITH_EDITOR

@@ -148,19 +148,15 @@ private:
 	mutable UE::FMutex CompletedLock;
 
 public:
-#if WITH_EDITOR
 	// Get the JSON schema for an async result class' value.
 	static TSharedRef<FJsonObject> GetValueJsonSchema(TSubclassOf<UToolCallAsyncResult> Class);
-#endif
 
 	// Check whether a property references an async result class.
 	// Returns the async result UClass if the property is an FObjectProperty whose class
 	// derives from UToolCallAsyncResult, nullptr otherwise.
 	static UClass* MatchesProperty(TNotNull<const FProperty*> Property);
 protected:
-#if WITH_EDITOR
 	UE_API virtual TSharedRef<FJsonObject> GetValueJsonSchemaImpl() const;
-#endif
 private:
 	static FString ValuePropertyName;
 };

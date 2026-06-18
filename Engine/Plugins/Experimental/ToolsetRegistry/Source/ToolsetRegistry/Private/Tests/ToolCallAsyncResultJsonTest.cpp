@@ -10,9 +10,9 @@
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
-class AUTORTFM_DISABLE FToolCallAsyncResultJsonSpec :
+class FToolCallAsyncResultJsonSpec :
 	public FToolCallAsyncResultBaseSpec
 {
 public:
@@ -42,4 +42,4 @@ namespace
 		TEXT("FToolCallAsyncResultJsonSpec"));
 }
 
-#endif  // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#endif  // WITH_DEV_AUTOMATION_TESTS

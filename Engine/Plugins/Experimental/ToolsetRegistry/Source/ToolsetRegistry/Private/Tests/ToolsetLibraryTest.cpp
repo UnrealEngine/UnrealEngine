@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_EDITOR
-
 #include "CoreMinimal.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
@@ -1668,5 +1666,3 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 }
 
 #endif
-
-#endif // WITH_EDITOR

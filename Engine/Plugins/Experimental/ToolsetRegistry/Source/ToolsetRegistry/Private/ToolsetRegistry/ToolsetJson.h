@@ -15,14 +15,12 @@ class FJsonValue;
 /// JsonUtilities which is a string).
 namespace UE::ToolsetRegistry::Internal::ToolsetJson
 {
-#if WITH_EDITOR
 	/*
 	 * Converts an FProperty to JSON schema.
 	 * @param Property The FProperty to convert.
 	 * @return JSON schema that represents the FProperty.
 	 */
 	TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property);
-#endif
 	/*
 	 * Gets an FProperty on an instance to JSON data.
 	 * @param Property The FProperty to convert.
@@ -46,7 +44,6 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	// meaning callers must not bypass it by recursing field-by-field.
 	bool HasCustomImporter(TNotNull<const FProperty*> Property);
 
-#if WITH_EDITOR
 	/*
 	 * Converts a UStruct to JSON schema.
 	 * @param StructDefinition The UStruct type to convert.
@@ -55,7 +52,6 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 */
 	TSharedPtr<FJsonObject> StructToJsonSchema(
 		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
-#endif
 	/*
 	 * Converts a UStruct instance to JSON data.
 	 * @param StructDefinition The UStruct type to convert.

@@ -2,7 +2,7 @@
 
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
-#include "Engine/Engine.h"
+#include "Editor.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -23,13 +23,13 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 			return MakeError(ErrorMessage);
 		};
 
-	if (!GEngine)
+	if (!GEditor)
 	{
-		return MaybeWarnOnError(TEXT("Engine is not available"));
+		return MaybeWarnOnError(TEXT("Editor is not available"));
 	}
 
 	TObjectPtr<UToolsetRegistrySubsystem> ToolsetRegistrySubsystem(
-		GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>());
+		GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>());
 
 	if (!ToolsetRegistrySubsystem)
 	{
@@ -46,10 +46,6 @@ void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ToolsetRegistry = UE::ToolsetRegistry::FToolsetRegistry(
 		Settings->BlockedNames,
 		Settings->AllowedNames);
-	// In editor this registers UAgentSkillToolset via the live class-walking path; in cooked
-	// the body is compiled out (see UToolsetRegistry::RegisterToolsetClass) and the no-op is
-	// intentional. Cooked-build toolsets register from their own plugin module by deriving
-	// from FToolsetRegistryPluginModule.
 	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
 }
 

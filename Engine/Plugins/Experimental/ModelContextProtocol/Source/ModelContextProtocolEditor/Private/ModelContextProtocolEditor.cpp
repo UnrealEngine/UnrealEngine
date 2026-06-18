@@ -49,7 +49,7 @@ void FModelContextProtocolEditorModule::StartupModule()
 void FModelContextProtocolEditorModule::SetupEditorIntegration()
 {
 	// Subscribe to ToolsetRegistry changes so adapters are re-registered when toolsets are added
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEngine ? GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>() : nullptr)
+	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
 	{
 		OnToolsetRegisteredHandle = ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().AddLambda([this]()
 		{
@@ -79,7 +79,7 @@ void FModelContextProtocolEditorModule::ShutdownModule()
 		Module->OnRefreshTools().Remove(OnRefreshToolsHandle);
 	}
 
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEngine ? GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>() : nullptr)
+	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
 	{
 		ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().Remove(OnToolsetRegisteredHandle);
 	}

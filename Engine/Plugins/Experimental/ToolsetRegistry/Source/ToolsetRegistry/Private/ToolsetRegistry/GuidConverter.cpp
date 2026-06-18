@@ -33,7 +33,6 @@ namespace UE::ToolsetRegistry
 		return IsGuidProperty(Property);
 	}
 
-#if WITH_EDITOR
 	TSharedPtr<FJsonObject> FToolsetGuidConverter::PropertyToJsonSchema(TNotNull<const FProperty*> Property)
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
@@ -58,7 +57,6 @@ namespace UE::ToolsetRegistry
 		}
 		return MakeShared<FJsonValueString>(DefaultGuid.ToString(EGuidFormats::DigitsWithHyphens));
 	}
-#endif
 
 	TSharedPtr<FJsonValue> FToolsetGuidConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 	{

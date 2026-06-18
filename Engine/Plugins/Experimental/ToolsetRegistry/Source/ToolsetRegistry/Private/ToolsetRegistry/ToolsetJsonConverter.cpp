@@ -9,13 +9,11 @@ namespace UE::ToolsetRegistry
 
 	FToolsetJsonConverter::~FToolsetJsonConverter() = default;
 
-#if WITH_EDITOR
 	TSharedPtr<FJsonObject> FToolsetJsonConverter::ToolsetPropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
 		return Internal::ToolsetJson::PropertyToJsonSchema(Property);
 	}
-#endif
 
 	TSharedPtr<FJsonValue> FToolsetJsonConverter::ToolsetPropertyToJsonData(
 		TNotNull<FProperty*> Property, TNotNull<const void*> Value)
@@ -29,14 +27,12 @@ namespace UE::ToolsetRegistry
 		return Internal::ToolsetJson::JsonDataToProperty(JsonValue, Property, OutValue);
 	}
 
-
-#if WITH_EDITOR
+	
 	TSharedPtr<FJsonObject> FToolsetJsonConverter::ToolsetStructToJsonSchema(
 		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly)
 	{
 		return Internal::ToolsetJson::StructToJsonSchema(StructDefinition, UserVisiblePropertiesOnly);
 	}
-#endif
 
 	TSharedPtr<FJsonObject> FToolsetJsonConverter::ToolsetStructToJsonData(
 		TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,
