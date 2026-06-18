@@ -4,13 +4,8 @@
 
 #include "AutoRTFM/Constants.h"
 
-#if (defined(__epic_clang__) && __epic_clang__)
-#define UE_AUTORTFM 1  // Compiler is 'EpicClang'
-#else
-#define UE_AUTORTFM 0
-#endif
-
 #if (defined(__AUTORTFM__) && __AUTORTFM__)
+static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFMCompiler == false");
 #define UE_AUTORTFM_ENABLED 1  // EpicClang with AutoRTFM instrumentation enabled ('-fautortfm')
 #else
 #define UE_AUTORTFM_ENABLED 0

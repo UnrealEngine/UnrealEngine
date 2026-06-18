@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM/ReportHazard.h"
 #include "Utils.h"
@@ -125,4 +125,4 @@ transaction.
 	AUTORTFM_REPORT_ERROR("Failure was caused by an AutoRTFM hazard.");
 }
 
-#endif  // defined(__epic_clang__) && __epic_clang__
+#endif  // UE_AUTORTFM

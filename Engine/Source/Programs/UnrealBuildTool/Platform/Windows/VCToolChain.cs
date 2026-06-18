@@ -815,7 +815,7 @@ namespace UnrealBuildTool
 
 				// When AutoRTFM is also active, EpicClang-cl handles instrumentation
 				// via -fepictsan instead of using instr-clang-cl.exe.
-				if (Target.WindowsPlatform.Compiler == WindowsCompiler.ClangRTFM)
+				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 				{
 					Arguments.Add("-fepictsan");
 				}
@@ -1687,7 +1687,7 @@ namespace UnrealBuildTool
 
 		protected virtual void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
-			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang && Target.WindowsPlatform.bAllowClangLinker)
+			if ((Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang) && Target.WindowsPlatform.bAllowClangLinker)
 			{
 				// @todo clang: The following static libraries aren't linking correctly with Clang:
 				//		tbbmalloc.lib, zlib_64.lib, libpng_64.lib, freetype2412MT.lib, IlmImf.lib
@@ -1726,7 +1726,7 @@ namespace UnrealBuildTool
 			Arguments.Add("/NOLOGO");
 
 			// On Clang, use DWARF debug info format for sample based PGO profile configs
-			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang && Target.WindowsPlatform.bAllowClangLinker && 
+			if ((Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang) && Target.WindowsPlatform.bAllowClangLinker && 
 				Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile)
 			{
 				Arguments.Add("/DEBUG:DWARF");

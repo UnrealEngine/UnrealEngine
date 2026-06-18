@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReportHazard.h"
@@ -293,4 +293,4 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilAbortHandlers(const v
 
 #undef AUTORTFM_CHECK_ASAN_FAKE_STACKS
 
-#endif  // (defined(__epic_clang__) && __epic_clang__)
+#endif  // UE_AUTORTFM

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM.h"
 #include "BuildMacros.h"
@@ -53,4 +53,4 @@ private:
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__epic_clang__) && __epic_clang__)
+#endif  // UE_AUTORTFM

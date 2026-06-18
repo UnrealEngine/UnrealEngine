@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM/Constants.h"
 #include "AutoRTFM/Defines.h"
@@ -95,4 +95,4 @@ AUTORTFM_INTERNAL auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes..
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__epic_clang__) && __epic_clang__)
+#endif  // UE_AUTORTFM

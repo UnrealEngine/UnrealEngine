@@ -6472,6 +6472,8 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.Definitions.Add("_UNICODE");
 			GlobalCompileEnvironment.Definitions.Add("__UNREAL__");
 
+			GlobalCompileEnvironment.Definitions.Add($"UE_AUTORTFM={(Rules.bUseAutoRTFMCompiler ? "1" : "0")}");
+
 			GlobalCompileEnvironment.Definitions.Add(String.Format("IS_MONOLITHIC={0}", ShouldCompileMonolithic() ? "1" : "0"));
 			GlobalCompileEnvironment.Definitions.Add(String.Format("UE_MERGED_MODULES={0}", Rules.bMergeModules ? "1" : "0"));
 

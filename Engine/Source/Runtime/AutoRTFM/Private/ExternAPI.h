@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM/CAPI.h"
 
@@ -13,4 +13,4 @@ UE_AUTORTFM_API extern autortfm_extern_api GExternAPI;
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__epic_clang__) && __epic_clang__)
+#endif  // UE_AUTORTFM

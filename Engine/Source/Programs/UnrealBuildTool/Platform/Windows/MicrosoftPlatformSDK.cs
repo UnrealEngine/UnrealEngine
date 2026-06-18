@@ -781,7 +781,7 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-					else if (Compiler == WindowsCompiler.ClangRTFM)
+					else if (Compiler == WindowsCompiler.EpicClang)
 					{
 						// the EpicClang compiler (which hosts AutoRTFM) is in-tree
 						DirectoryReference EpicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "EpicClang");
@@ -1236,7 +1236,7 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		static void AddClangToolChain(WindowsCompiler Compiler, DirectoryReference ToolChainDir, List<ToolChainInstallation> ToolChains, bool IsAutoSdk, ILogger Logger)
 		{
-			string CompilerFilename = Compiler == WindowsCompiler.ClangRTFM ? "EpicClang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
+			string CompilerFilename = Compiler == WindowsCompiler.EpicClang ? "EpicClang-cl.exe" : (Compiler == WindowsCompiler.ClangInstrument ? "instr-clang-cl.exe" : "clang-cl.exe");
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 			AddClangToolChain(ToolChainDir, FileReference.Combine(ToolChainDir, "bin-woa64", CompilerFilename), ToolChains, IsAutoSdk, Logger);
 		}

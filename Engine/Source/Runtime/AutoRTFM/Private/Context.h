@@ -2,7 +2,7 @@
 
 #pragma once
 
-#if (defined(__epic_clang__) && __epic_clang__)
+#if UE_AUTORTFM
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Task.h"
@@ -240,4 +240,4 @@ private:
 
 }  // namespace AutoRTFM
 
-#endif  // (defined(__epic_clang__) && __epic_clang__)
+#endif  // UE_AUTORTFM

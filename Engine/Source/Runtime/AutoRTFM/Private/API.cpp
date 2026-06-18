@@ -1124,4 +1124,4 @@ extern "C" void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
 }
 }  // namespace AutoRTFM
 
-#endif  // defined(__epic_clang__) && __epic_clang__
+#endif  // UE_AUTORTFM

@@ -124,9 +124,9 @@ namespace UnrealBuildTool
 		Clang,
 
 		/// <summary>
-		/// Use the RTFM (Rollback Transactions on Failure Memory) Clang variant for Verse on Windows, using the EpicClang-cl driver.
+		/// Use the Epic Clang variant optimized for compiling large Unreal projects, using the EpicClang-cl driver. Used when Target.bUseAutoRTFMCompiler is enabled.
 		/// </summary>
-		ClangRTFM,
+		EpicClang,
 
 		/// <summary>
 		/// Use the Clang variant for instrumentation.
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 		/// <returns>true if Clang based</returns>
 		public static bool IsClang(this WindowsCompiler Compiler)
 		{
-			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM || Compiler == WindowsCompiler.ClangInstrument || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
+			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangInstrument || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
@@ -932,7 +932,7 @@ namespace UnrealBuildTool
 			switch (Compiler)
 			{
 				case WindowsCompiler.Clang:
-				case WindowsCompiler.ClangRTFM:
+				case WindowsCompiler.EpicClang:
 				case WindowsCompiler.ClangInstrument:
 				case WindowsCompiler.ClangCustom:
 				case WindowsCompiler.Intel:
@@ -1341,26 +1341,15 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation && !Target.bUseAutoRTFMCompiler)
-			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
-
-				// We always use clang linker with ClangInstrument.
-				Target.WindowsPlatform.bAllowClangLinker = true;
-			}
-
 			if (Target.bUseAutoRTFMCompiler)
 			{
 				// We check the static analyzer, and only allow using the Auto-RTFM compiler if
 				// we are not doing static analysis, or are explicitly wanting to use clang.
 				switch (Target.StaticAnalyzer)
 				{
-					case StaticAnalyzer.PVSStudio:
-						break;
-
-					// All other analysis cases should use the ClangRTFM compiler as requested
+					// All other analysis cases should use the EpicClang compiler as requested
 					default:
-						Target.WindowsPlatform.Compiler = WindowsCompiler.ClangRTFM;
+						Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 
 						// We always use clang linker with AutoRTFM.
 						Target.WindowsPlatform.bAllowClangLinker = true;
@@ -1379,7 +1368,15 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangRTFM;
+				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+			}
+
+			if (Target.WindowsPlatform.bEnableInstrumentation && Target.WindowsPlatform.Compiler != WindowsCompiler.EpicClang)
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
+
+				// We always use clang linker with ClangInstrument.
+				Target.WindowsPlatform.bAllowClangLinker = true;
 			}
 
 			// Set the compiler version if necessary
