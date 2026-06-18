@@ -51,7 +51,6 @@ public class VerseTestScriptCmd : ModuleRules
 					"VersePersonaMetadata",
 					"EpicGamesEngineRestricted",
 					"VerseSpatialMath",
-					"VerseStateTree",
 					"VerseModifier"
 				});
 				break;

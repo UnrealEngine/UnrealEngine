@@ -4758,12 +4758,10 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 #endif
 
         // This is a bit of a hack, but necessary to register the attribute handlers in
-        // VerseSimulationMetadata/EpicGamesEngineRestricted/VersePersonaMetadata/VerseStateTree
 #ifdef VK_FRAMEWORK
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseSimulationMetadata")));
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("EpicGamesEngineRestricted")));
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VersePersonaMetadata")));
-        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseStateTree")));
 #endif
 
         uLang::CUTF8String WorkingDirectory(StringCast<char>(FPlatformMisc::LaunchDir()).Get());

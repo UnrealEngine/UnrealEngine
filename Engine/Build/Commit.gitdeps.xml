@@ -105885,9 +105885,6 @@
     <File Name="Engine/Plugins/Verse/VerseSpatialMath/Source/VerseSpatialMath/Verse/SpatialMath/SpatialMath.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseSpatialMath/Source/VerseSpatialMath/Verse/SpatialMath/Transform.native.verse" Hash="a3f39cd4fa3cb7f183b4447be3bf151a72f8b63f" />
     <File Name="Engine/Plugins/Verse/VerseSpatialMath/Source/VerseSpatialMath/Verse/SpatialMath/Vector3.native.verse" Hash="997ae682052343d8b00d9bac798ba6ea4e940f9e" />
-    <File Name="Engine/Plugins/Verse/VerseStateTree/Source/VerseStateTree/Verse/StateTree.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/Verse/VerseStateTree/Source/VerseStateTree/Verse/editable_state_tree.native.verse" Hash="265d8774741a43330d859d2b249fa130524dcaa5" />
-    <File Name="Engine/Plugins/Verse/VerseStateTree/Source/VerseStateTree/Verse/state_tree_test.native.verse" Hash="698740cd56eea97eba5d297c153fad75ced56e03" />
     <File Name="Engine/Plugins/Verse/VerseTags/Source/VerseTags/Verse/HasTags.native.verse" Hash="0c33c75eae61a6efb504511418e47b0a896195df" />
     <File Name="Engine/Plugins/Verse/VerseTags/Source/VerseTags/Verse/Tag.native.verse" Hash="aa483c3cd6bdceab8a8e9c31a23b0525d88fe10c" />
     <File Name="Engine/Plugins/Verse/VerseTags/Source/VerseTags/Verse/TagContainer.native.verse" Hash="f9a6e5c93148e3a9108799626f5efb1863e40787" />
@@ -149092,7 +149089,6 @@
     <Blob Hash="265b92bb8dbb3f3b56b519967db47f2cb5aca17c" Size="6122768" PackHash="65dcf513be91d7c8d9b521bbacda760c0409f3f2" PackOffset="8" />
     <Blob Hash="265c3c64df2cbc968068d7bb6d61851358e358af" Size="27400" PackHash="a87284ff7bebb620f85c3385a4927b560bcea7b4" PackOffset="1830408" />
     <Blob Hash="265d075bfc09887d2b5ca7b93df33eecf65d0c90" Size="18224" PackHash="8d334bb3ae5a1ccb4dd1c0c68c2467dcc5c198a0" PackOffset="862080" />
-    <Blob Hash="265d8774741a43330d859d2b249fa130524dcaa5" Size="461" PackHash="db4336d46f13569f62874db5a443c14a24994ef1" PackOffset="103415" />
     <Blob Hash="265ee06594e4d0f360351d46b13d8196dcea1ba3" Size="17092360" PackHash="b79b88b8f7c2bc2a3e965480f8321c50491570ad" PackOffset="8" />
     <Blob Hash="265f05ddacabdf278b11f12feebbbe6a2cdab4ae" Size="1784080" PackHash="96de641b11956cac1e9ee98c920f31ff85cc0ca5" PackOffset="8" />
     <Blob Hash="265f64269bbf94bea30190abbb81a9d46b3ad0b9" Size="228104" PackHash="942f65caea7b23a06ee328a5b83fcc6c61e4c190" PackOffset="1166608" />
@@ -172427,7 +172423,6 @@
     <Blob Hash="698491f2528760335aed4cd92043f1effc033b00" Size="1541808" PackHash="b98fdf92fa3e119c1b423c267a85cfb3a06f6ceb" PackOffset="8" />
     <Blob Hash="69866ced929e0c7ef8e62967bf1fad46d1ec60e2" Size="78848" PackHash="6347d94a6017ebe5aa78187673be638dbb599b8d" PackOffset="1692200" />
     <Blob Hash="69870b26d26551af5bf0391296f42b8cb876c6d7" Size="95269" PackHash="2c47e9954f3e7507d3b5ec92a2437a1edd18da59" PackOffset="828356" />
-    <Blob Hash="698740cd56eea97eba5d297c153fad75ced56e03" Size="738" PackHash="db4336d46f13569f62874db5a443c14a24994ef1" PackOffset="103876" />
     <Blob Hash="69881d749093a299d2d309e54d823170dd4d937c" Size="1172" PackHash="5a775aff97d7d79fbf08570e774bae3bfb2d45c3" PackOffset="1709000" />
     <Blob Hash="698a46df1d747d79229b0e525c0b63d13a70e914" Size="386" PackHash="506608b8a3d46b14cc711cc425db8fd2a300aa6f" PackOffset="482203" />
     <Blob Hash="698aeecd98712a6bc50ede0578c74b886447c856" Size="600" PackHash="2cbd3ec92267e1f0cfff13e4e39f40e67e8e592c" PackOffset="38229" />
