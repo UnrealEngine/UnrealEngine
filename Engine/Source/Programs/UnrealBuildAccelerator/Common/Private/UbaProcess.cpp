@@ -862,6 +862,11 @@ namespace uba
 			{
 				m_processStats.peakProcessMemory = limitInformation.PeakProcessMemoryUsed;
 				m_processStats.peakJobMemory = limitInformation.PeakJobMemoryUsed;
+
+				// Non-detoured processes never send an exit message, so peakMemory (the cross-platform field
+				// the trace/visualizer reports on) is otherwise left 0. Seed it from the job-object peak.
+				if (!m_detourEnabled)
+					AtomicMax(m_processStats.peakMemory, limitInformation.PeakJobMemoryUsed);
 			}
 			CloseHandle(m_accountingJobObject);
 		}
@@ -1149,7 +1154,7 @@ namespace uba
 		if (!rootsEntry)
 			return CancelWithError();
 
-		UBA_ASSERTF(rootsEntry->memory.size() <= ~u16(0), TC("HandleInit: rootsEntry memory size %llu exceeds u16 wire cap; would truncate"), (u64)rootsEntry->memory.size());
+		UBA_ASSERTF(rootsEntry->memory.size() <= u64(~u16(0)), TC("HandleInit: rootsEntry memory size %llu exceeds u16 wire cap; would truncate"), (u64)rootsEntry->memory.size());
 		writer.WriteU16(u16(rootsEntry->memory.size()));
 		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
