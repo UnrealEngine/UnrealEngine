@@ -10,6 +10,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderSymbolExport.h"
 #include "ShaderSymbolsCacheManager.h"
@@ -281,6 +282,12 @@ void FShaderCacheLoadContext::Reset(FSharedBuffer InShaderObjectData, TArrayView
 
 	Reader = MakeUnique<FMemoryReaderView>(ShaderObjectData, /*bIsPersistent=*/ true);
 	Ar = Reader.Get();
+
+#if WITH_EDITOR
+	// Repointing at a different record; drop any verify state left from a prior ReadFromRecord.
+	SymbolVerifyReady = UE::Tasks::FTask();
+	bSymbolsAllPresent.Reset();
+#endif
 }
 
 void FShaderCacheLoadContext::SerializeCode(FShaderCodeResource& Resource, int32 Index)
@@ -316,21 +323,21 @@ void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord
 	}
 
 	// Symbol payloads are stored in a separate DDC bucket, keyed by (Format, Name); the main record's
-	// metadata only carries the per-shader filename list. Three branches:
-	//   - bSymbolPayloads is false: writer was in info-only mode, no records back these names; loaded
-	//     files stay info-only and we skip Touch/Fetch entirely.
-	//   - bSymbolPayloads is true + local symbol export is configured: each name goes through
-	//     RequestFetch and the loaded file carries an async handle.
-	//   - bSymbolPayloads is true + local symbol export is NOT configured: names are batched into a
-	//     single Touch keep-alive call, and loaded files are bucket-references (payload-backed but
-	//     not fetched) so a re-save keeps them marked payload rather than downgrading to info-only.
+	// metadata only carries the per-shader filename list. Branches (all keep payload-backed files as
+	// bucket-references so a re-save stays marked payload rather than downgrading to info-only):
+	//   - bSymbolPayloads is false: info-only record, no records back these names; skip the bucket.
+	//   - export configured: RequestFetch each name; the loaded file carries an async payload handle.
+	//   - generation on, export off: collect names for a batched RequestVerify; a missing record
+	//     downgrades this record (and the query refreshes the symbol records' GC timers).
+	//   - generation off: nothing to do (we don't maintain symbols we didn't generate).
 	const FCbFieldView SymbolNamesField = Record.GetMeta()[SymbolNamesMetaField];
 	const bool bSymbolPayloadsAvailable = Record.GetMeta()[SymbolPayloadsMetaField].AsBool();
 	if (SymbolNamesField.HasValue())
 	{
 		FShaderSymbolsCacheManager& Manager = FShaderSymbolsCacheManager::Get();
 		const bool bWantPayloads = bSymbolPayloadsAvailable && FShaderSymbolExport::IsSymbolExportConfigured(ShaderFormat);
-		TArray<FString> NamesForTouch;
+		const bool bVerifyOnly = bSymbolPayloadsAvailable && !bWantPayloads && ShouldGenerateShaderSymbols(ShaderFormat);
+		TArray<FString> NamesToVerify;
 
 		int32 ShaderIndex = 0;
 		for (FCbFieldView PerShader : SymbolNamesField)
@@ -347,7 +354,10 @@ void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord
 				}
 				else if (bSymbolPayloadsAvailable)
 				{
-					NamesForTouch.Add(Name);
+					if (bVerifyOnly)
+					{
+						NamesToVerify.Add(Name);
+					}
 					Files.Add(FShaderSymbolFile::MakeBucketReference(MoveTemp(Name)));
 				}
 				else
@@ -358,9 +368,11 @@ void FShaderCacheLoadContext::ReadFromRecord(const UE::DerivedData::FCacheRecord
 		}
 		check(ShaderIndex == CodeCount);
 
-		if (NamesForTouch.Num() > 0)
+		if (NamesToVerify.Num() > 0)
 		{
-			Manager.Touch(ShaderFormat, NamesForTouch);
+			FShaderSymbolVerify Verify = Manager.RequestVerify(ShaderFormat, NamesToVerify, SymbolFetchPriority);
+			SymbolVerifyReady = MoveTemp(Verify.Ready);
+			bSymbolsAllPresent = MoveTemp(Verify.bAllPresent);
 		}
 	}
 
@@ -405,7 +417,7 @@ namespace UE::Shaders::Private
 
 bool FShaderCacheLoadContext::HasPendingSymbolFetches() const
 {
-	bool bAny = false;
+	bool bAny = SymbolVerifyReady.IsValid();
 	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
 		[&bAny](const FShaderSymbolFile&)
 		{
@@ -417,7 +429,7 @@ bool FShaderCacheLoadContext::HasPendingSymbolFetches() const
 
 void FShaderCacheLoadContext::AppendSymbolFetchTasks(TArray<UE::Tasks::FTask>& OutTasks) const
 {
-	int32 AsyncCount = 0;
+	int32 AsyncCount = SymbolVerifyReady.IsValid() ? 1 : 0;
 	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
 		[&AsyncCount](const FShaderSymbolFile&)
 		{
@@ -431,10 +443,20 @@ void FShaderCacheLoadContext::AppendSymbolFetchTasks(TArray<UE::Tasks::FTask>& O
 			OutTasks.Add(File.ContentsReady);
 			return true;
 		});
+	if (SymbolVerifyReady.IsValid())
+	{
+		OutTasks.Add(SymbolVerifyReady);
+	}
 }
 
 bool FShaderCacheLoadContext::AreAllSymbolFetchesValid() const
 {
+	// A verify miss (generation-on/export-off path) downgrades the record exactly as a payload miss does.
+	if (bSymbolsAllPresent && !bSymbolsAllPresent->load(std::memory_order_relaxed))
+	{
+		return false;
+	}
+
 	bool bAllValid = true;
 	UE::Shaders::Private::ForEachAsyncSymbolFile(OwnedShaderSymbolFiles,
 		[&bAllValid](const FShaderSymbolFile& File)

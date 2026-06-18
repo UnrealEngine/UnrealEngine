@@ -7,8 +7,11 @@
 #include "Memory/SharedBuffer.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+
+#include <atomic>
 
 class FMemoryReaderView;
 class FMemoryWriter64;
@@ -216,7 +219,8 @@ struct FShaderCacheLoadContext : public FShaderCacheSerializeContext
 	 * the internal archive for subsequent Serialize() calls.
 	 * When local symbol export is enabled for the associated ShaderFormat, this will submit async DDC get requests for the
 	 * associated symbol records at SymbolFetchPriority (FTasks can be retrieved and waited on via AppendSymbolFetchTasks).
-	 * If symbol generation is enabled but export is not, this will issue a keep-alive query for the symbol records instead.
+	 * When symbol generation is enabled but export is not, this instead issues a batched existence check whose miss
+	 * downgrades the record (also refreshing the symbol records' GC timers). Both feed AreAllSymbolFetchesValid.
 	 */
 	RENDERCORE_API void ReadFromRecord(const UE::DerivedData::FCacheRecord& CacheRecord, UE::DerivedData::EPriority SymbolFetchPriority);
 
@@ -246,5 +250,13 @@ struct FShaderCacheLoadContext : public FShaderCacheSerializeContext
 
 	/* FArchive passed to the base class; this will be used to read data from the FShaderCacheSerializeContext::ShaderObjectData shared buffer */
 	TUniquePtr<FMemoryReaderView> Reader;
+
+#if WITH_EDITOR
+	/* Set by ReadFromRecord in the generation-on/export-off path: gate task and "all records present"
+	 * result of the batched symbol existence check. Folded into AppendSymbolFetchTasks / AreAllSymbolFetchesValid
+	 * so a missing symbol downgrades the record exactly as a failed payload fetch does. */
+	UE::Tasks::FTask SymbolVerifyReady;
+	TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> bSymbolsAllPresent;
+#endif
 };
 

@@ -12,9 +12,11 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Misc/FileHelper.h"
 #include "SceneTypes.h"
 #include "ShaderCompiler.h"
 #include "ShaderSymbolExport.h"
+#include "ShaderSymbolsInfo.h"
 
 #include "UObject/UObjectIterator.h"
 
@@ -43,7 +45,7 @@ namespace CookShadersCommandlet {
 	// FInfoRecord will contain a deconstructed version of a single line from this file
 	struct FInfoRecord
 	{
-		FString Hash;
+		FString FileName;
 		FString Type;
 		FString Name;
 		EMaterialQualityLevel::Type Quality;
@@ -65,35 +67,36 @@ namespace CookShadersCommandlet {
 	};
 	static_assert(UE_ARRAY_COUNT(MaterialQualityLevelNames) == EMaterialQualityLevel::Num + 1, "Missing entry from material quality level names.");
 
-	bool LoadAndParse(const FString& Path, const FString& Filter, TArray<FInfoRecord>& OutInfo, bool bUseShortNames)
+	bool LoadAndParse(const FString& Path, const TArray<FString>& Filters, TArray<FInfoRecord>& OutInfo, bool bUseShortNames)
 	{
-		IFileManager& FileManager = IFileManager::Get();
-		TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(FileManager.CreateFileReader(*Path));
-		if (Reader.IsValid())
+		using namespace UE::Shaders::Internal;
+
+		FString FileContents;
+		if (FFileHelper::LoadFileToString(FileContents, *Path))
 		{
-			int64 Size = Reader->TotalSize();
-			TArray<uint8> RawData;
-			RawData.AddUninitialized(Size);
-			Reader->Serialize(RawData.GetData(), Size);
-			Reader->Close();
+			TArray<FShaderSymbolInfoEntry> Entries;
+			ParseShaderSymbolsInfo(FileContents, Entries);
 
-			TArray<FString> Lines;
-			FString(StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(RawData.GetData())).Get()).ParseIntoArrayLines(Lines);
-
-			for (const FString& Line : Lines)
+			for (const FShaderSymbolInfoEntry& Entry : Entries)
 			{
-				int32 Space;
-				Line.FindChar(TEXT(' '), Space);
-				if (Space != INDEX_NONE)
 				{
-					FString HashString = Line.Left(Space);
-					FString DataString = Line.Right(Line.Len() - Space - 1);
+					const FString& FileName = Entry.FileName;
+					const FString& DataString = Entry.DebugInfo;
 
-					// add to our list if it passes the filter
-					if (Filter.IsEmpty() || HashString.Contains(Filter) || DataString.Contains(Filter))
+					// add to our list if it passes any filter (or there are no filters)
+					bool bPassesFilter = Filters.IsEmpty();
+					for (const FString& Filter : Filters)
+					{
+						if (FileName.Contains(Filter) || DataString.Contains(Filter))
+						{
+							bPassesFilter = true;
+							break;
+						}
+					}
+					if (bPassesFilter)
 					{
 						FInfoRecord Record;
-						Record.Hash = HashString;
+						Record.FileName = FileName;
 
 						TArray<FString> Substrings;
 						DataString.ParseIntoArray(Substrings, TEXT("/"));
@@ -234,27 +237,53 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 		UE_LOGF(LogCookShadersCommandlet, Log, "CookShadersCommandlet");
 		UE_LOGF(LogCookShadersCommandlet, Log, "Cook shaders based upon the options, ideal for generating symbols for shaders you need");
 		UE_LOGF(LogCookShadersCommandlet, Log, "Options:");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -targetPlatform=<platform>     (Which target platform do you want results, e.g. WindowsClient, etc.");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -ShaderSymbolsExport=<path>    (Set shader symbols output location.");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from.");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filter=<string>               (Recommended! Filter to shaders with <string> in their hash or info data, requires -infoFile).");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -targetPlatform=<platform>     (Target platform to cook shaders for, e.g. WindowsClient, etc. All formats for this platform will be cooked.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " OR");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Required: -shaderFormat=<format>         (Cook only this shader format, e.g. PCD3D_SM6; resolves the platform automatically.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -ShaderSymbolsExport=<path>    (Set shader symbols output location.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -infoFile=<path>               (Path to ShaderSymbols.info file you want to find shaders from.)");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filter=<a,b,...>              (Recommended! Filter to shaders with any of these substrings in their hash or info data, requires -infoFile).");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -filterFile=<path>             (Additional filters, one per line; combined with -filter.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -material=<string>             (Cook this material if you don't have a .info file, can be Global for global shaders).");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -noglobals                     (Don't do global shaders, even if they match the filter.)");
 		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -nomaterialinstances           (Don't do material instances)");
-		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -useshortnames				  (ShaderSymbols.info was produced with r.DumpShaderDebugShortNames=1. We need to convert back the vertex factory names");
+		UE_LOGF(LogCookShadersCommandlet, Log, " Optional: -useshortnames				  (ShaderSymbols.info was produced with r.DumpShaderDebugShortNames=1. We need to convert back the vertex factory names)");
 
 		return 0;
 	}
 
 	// Setup
-	FString Filter;
-	FParse::Value(*Params, TEXT("filter="), Filter, true);
+	TArray<FString> Filters;
+	FString FilterArg;
+	if (FParse::Value(*Params, TEXT("filter="), FilterArg, false))
+	{
+		FilterArg.ParseIntoArray(Filters, TEXT(","));
+	}
+	FString FilterFilePath;
+	if (FParse::Value(*Params, TEXT("filterFile="), FilterFilePath, true))
+	{
+		TArray<FString> FilterLines;
+		if (!FFileHelper::LoadFileToStringArray(FilterLines, *FilterFilePath))
+		{
+			UE_LOGF(LogCookShadersCommandlet, Error, "Unable to read filter file '%ls'", *FilterFilePath);
+			return 1;
+		}
+		for (FString& FilterLine : FilterLines)
+		{
+			FilterLine.TrimStartAndEndInline();
+			if (!FilterLine.IsEmpty())
+			{
+				Filters.Add(FilterLine);
+			}
+		}
+	}
 	FString MaterialString;
 	FParse::Value(*Params, TEXT("material="), MaterialString, true);
 	FString InfoFilePath;
 	FParse::Value(*Params, TEXT("infoFile="), InfoFilePath, true);
-	FString ExportPath;
-	FParse::Value(*Params, TEXT("ShaderSymbolsExport="), ExportPath, true);
+	FString ShaderFormatString;
+	FParse::Value(*Params, TEXT("shaderFormat="), ShaderFormatString, true);
+	const FName ShaderFormatFilter = ShaderFormatString.IsEmpty() ? NAME_None : FName(*ShaderFormatString);
 	const bool bNoGlobals = Switches.Contains(TEXT("noglobals"));
 	const bool bNoMaterialInstances = Switches.Contains(TEXT("nomaterialinstances"));
 	const bool bUseShortNames = Switches.Contains(TEXT("useshortnames"));
@@ -276,7 +305,7 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 	// Load info file if requested
 	if (!InfoFilePath.IsEmpty())
 	{
-		if (!LoadAndParse(InfoFilePath, Filter, Info, bUseShortNames))
+		if (!LoadAndParse(InfoFilePath, Filters, Info, bUseShortNames))
 		{
 			UE_LOGF(LogCookShadersCommandlet, Log, "Unabled to read / parse info file '%ls'", *InfoFilePath);
 			return 0;
@@ -285,36 +314,36 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 
 	// Pre-process the info we have, separating out individual requests
 	TArray<FODSCRequestPayload> IndividualRequests;
-	for (const auto& I : Info)
+	for (const FInfoRecord& InfoRecord : Info)
 	{
-		if (I.Type == GlobalName)
+		if (InfoRecord.Type == GlobalName)
 		{
-			GlobalsToFind.Add(I.Name);
+			GlobalsToFind.Add(InfoRecord.Name);
 		}
-		else if (I.Type == TEXT("Material"))
+		else if (InfoRecord.Type == TEXT("Material"))
 		{
 			FODSCRequestPayload* Match = IndividualRequests.FindByPredicate(
-				[&I](FODSCRequestPayload& Entry)
+				[&InfoRecord](FODSCRequestPayload& Entry)
 				{
-					return (Entry.QualityLevel == I.Quality) && (Entry.VertexFactoryName == I.VertexFactory) && (Entry.MaterialName == I.Name);
+					return (Entry.QualityLevel == InfoRecord.Quality) && (Entry.VertexFactoryName == InfoRecord.VertexFactory) && (Entry.MaterialName == InfoRecord.Name);
 				}
 			);
 
 			if (Match)
 			{
-				if (Match->ShaderTypeNames.Find(I.Shader) == INDEX_NONE)
+				if (Match->ShaderTypeNames.Find(InfoRecord.Shader) == INDEX_NONE)
 				{
-					Match->ShaderTypeNames.Add(I.Shader);
+					Match->ShaderTypeNames.Add(InfoRecord.Shader);
 				}
 			}
 			else
 			{
 				TArray<FString> ShaderTypeNames;
-				ShaderTypeNames.Add(I.Shader);
+				ShaderTypeNames.Add(InfoRecord.Shader);
 
 				IndividualRequests.Add(FODSCRequestPayload(
 					EShaderPlatform::SP_NumPlatforms, ERHIFeatureLevel::Num,
-					I.Quality, I.Name, I.VertexFactory, I.Pipeline, ShaderTypeNames, I.Permutation, I.Hash));
+					InfoRecord.Quality, InfoRecord.Name, InfoRecord.VertexFactory, InfoRecord.Pipeline, ShaderTypeNames, InfoRecord.Permutation, InfoRecord.FileName));
 			}
 		}
 	}
@@ -449,16 +478,29 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
-	// Iterate over the active platforms
+	// Requested symbol files confirmed exported, accumulated across formats.
+	TSet<FString> FoundSymbols;
+
+	// With -shaderformat we search all target platforms for the one providing that format; otherwise we
+	// cook for the active platforms selected via -targetPlatform.
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
-	const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
-	for (int32 Index = 0; Index < Platforms.Num(); Index++)
+	const TArray<ITargetPlatform*>& Platforms = ShaderFormatFilter.IsNone()
+		? TPM->GetActiveTargetPlatforms()
+		: TPM->GetTargetPlatforms();
+
+	bool bResolvedShaderFormat = false;
+	for (int32 Index = 0; Index < Platforms.Num() && !bResolvedShaderFormat; Index++)
 	{
 		TArray<FName> DesiredShaderFormats;
 		Platforms[Index]->GetAllTargetedShaderFormats(DesiredShaderFormats);
 
 		for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
 		{
+			if (!ShaderFormatFilter.IsNone() && DesiredShaderFormats[FormatIndex] != ShaderFormatFilter)
+			{
+				continue;
+			}
+
 			const auto* Platform = Platforms[Index];
 			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
 			FString ShaderPlatformName = LexToString(ShaderPlatform);
@@ -508,20 +550,59 @@ int32 UCookShadersCommandlet::Main(const FString& Params)
 				RecompileShadersForRemote(Arguments, OutputDir);
 			}
 
+			if (!Info.IsEmpty())
+			{
+				const FShaderSymbolExport& Export = FShaderSymbolExport::GetOrCreate(DesiredShaderFormats[FormatIndex]);
+				for (const FInfoRecord& InfoRecord : Info)
+				{
+					if (Export.WasSymbolFileExported(InfoRecord.FileName))
+					{
+						FoundSymbols.Add(InfoRecord.FileName);
+					}
+				}
+			}
+
 			FShaderSymbolExport::Shutdown(DesiredShaderFormats[FormatIndex]);
+
+			if (!ShaderFormatFilter.IsNone())
+			{
+				// Symbols are keyed by format, so cooking it on one matching platform is sufficient.
+				bResolvedShaderFormat = true;
+				break;
+			}
 		}
 	}
 
-	// Validate and note any missing symbol files we didn't generate, when we have enough info to do so
-	if (!ExportPath.IsEmpty() && !InfoFilePath.IsEmpty())
+	if (!ShaderFormatFilter.IsNone() && !bResolvedShaderFormat)
 	{
-		for (const auto& I : Info)
+		UE_LOGF(LogCookShadersCommandlet, Error, "No target platform provides shader format '%ls'.", *ShaderFormatFilter.ToString());
+		return 1;
+	}
+
+	// Validate the manifest entries we were asked for against the symbol files FShaderSymbolExport
+	// reported, counting how many of the requested files were generated.
+	if (!Info.IsEmpty())
+	{
+		int32 FoundCount = 0;
+		for (const FInfoRecord& InfoRecord : Info)
 		{
-			FString Path = ExportPath + TEXT("\\") + I.Hash;
-			if (!IFileManager::Get().FileExists(*Path))
+			if (FoundSymbols.Contains(InfoRecord.FileName))
 			{
-				UE_LOGF(LogCookShadersCommandlet, Warning, "Did not generate symbol file '%ls' for '%ls'", *I.Hash, *I.Name);
+				++FoundCount;
 			}
+			else
+			{
+				UE_LOGF(LogCookShadersCommandlet, Warning, "Did not generate symbol file '%ls' for '%ls'", *InfoRecord.FileName, *InfoRecord.Name);
+			}
+		}
+
+		UE_LOGF(LogCookShadersCommandlet, Display, "Generated %d of %d requested symbol file(s).", FoundCount, Info.Num());
+
+		// Fail the run if the filter matched manifest entries but no matching files were generated.
+		if (FoundCount == 0)
+		{
+			UE_LOGF(LogCookShadersCommandlet, Error, "No symbol files were generated for the requested filters.");
+			return 1;
 		}
 	}
 

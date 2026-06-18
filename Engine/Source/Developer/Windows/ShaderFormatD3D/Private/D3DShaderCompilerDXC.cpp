@@ -781,8 +781,12 @@ bool CompileAndProcessD3DShaderDXC(
 		}
 		else
 		{
-			// SymbolsInfo mode: symbol filename is tracked for info output but no contents are written.
-			Output.ShaderCode.SetSymbolFiles({ FShaderSymbolFile(PdbName) });
+			// SymbolsInfo mode: symbol filenames are tracked for info output but no contents are written.
+			// Track both companions so the manifest matches the pair exported when symbols are enabled.
+			Output.ShaderCode.SetSymbolFiles({
+				FShaderSymbolFile(PdbName),
+				FShaderSymbolFile(FPaths::ChangeExtension(PdbName, TEXT(".dxil")))
+			});
 		}
 	}
 

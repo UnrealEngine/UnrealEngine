@@ -1,0 +1,41 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/StringView.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataValueId.h"
+#include "IO/IoHash.h"
+#include "Memory/MemoryView.h"
+#include "Misc/StringBuilder.h"
+#include "UObject/NameTypes.h"
+
+// Derivation of the DDC cache key, bucket, and value id for shader symbol payloads.
+//
+// Header-only so it's usable by tools that include RenderCore without linking it; consumers do need to
+// link DerivedDataCache for the bucket and value-id definitions below.
+
+namespace UE::Shaders::Internal
+{
+	/**
+	 * Derive a 160-bit cache key from (Format, Name). Format is mixed in to avoid cross-platform
+	 * collisions on platforms whose symbol filenames are derived from a 32-bit bytecode hash. Name is
+	 * the symbol file name as it appears in the ShaderSymbols.info manifest (see ShaderSymbolsInfo.h).
+	 */
+	inline FIoHash BuildShaderSymbolCacheKey(FName Format, FStringView Name)
+	{
+		FIoHashBuilder Hasher;
+		// Hash as UTF-8 so keys are stable across hosts with different TCHAR widths.
+		Hasher.Update(MakeMemoryView(WriteToUtf8String<128>(Format)));
+		Hasher.Update(MakeMemoryView(WriteToUtf8String<128>(Name)));
+		return Hasher.Finalize();
+	}
+
+	/** DDC bucket that stores shader symbol payloads. */
+	inline const UE::DerivedData::FCacheBucket ShaderSymbolsBucket(
+		ANSITEXTVIEW("ShaderSymbols"), TEXTVIEW("ShaderSymbol"));
+
+	/** Every symbol record has exactly one value with this id. */
+	inline const UE::DerivedData::FValueId ShaderSymbolValueId =
+		UE::DerivedData::FValueId::FromName(TEXT("ShaderSymbolPayload"));
+}

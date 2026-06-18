@@ -12,29 +12,10 @@
 #include "DerivedDataRequestTypes.h"
 #include "DerivedDataValue.h"
 #include "DerivedDataValueId.h"
-#include "Hash/Blake3.h"
+#include "IO/IoHash.h"
 #include "Misc/ScopeRWLock.h"
 #include "ShaderCore.h"
-
-namespace UE::Shaders::Private
-{
-	static const UE::DerivedData::FCacheBucket ShaderSymbolsBucket(
-		ANSITEXTVIEW("ShaderSymbols"), TEXTVIEW("ShaderSymbol"));
-
-	// Every symbol record has exactly one value with this ID.
-	static const UE::DerivedData::FValueId ShaderSymbolValueId = UE::DerivedData::FValueId::FromName(TEXT("ShaderSymbolPayload"));
-
-	/** Derive a 160-bit cache key from (Format, Name). Format is mixed in to avoid cross-platform
-	 *  collisions on platforms whose symbol filenames are derived from a 32-bit bytecode hash. */
-	static FIoHash BuildSymbolCacheKey(FName Format, FStringView Name)
-	{
-		FIoHashBuilder Hasher;
-		// Hash as UTF-8 so keys are stable across hosts with different TCHAR widths.
-		Hasher.Update(MakeMemoryView(WriteToUtf8String<128>(Format)));
-		Hasher.Update(MakeMemoryView(WriteToUtf8String<128>(Name)));
-		return Hasher.Finalize();
-	}
-}
+#include "ShaderSymbolsCache.h"
 
 FShaderSymbolsCacheManager& FShaderSymbolsCacheManager::Get()
 {
@@ -75,7 +56,7 @@ void FShaderSymbolsCacheManager::DecrementPending()
 void FShaderSymbolsCacheManager::Put(FName Format, TConstArrayView<FShaderSymbolFile> Files)
 {
 	using namespace UE::DerivedData;
-	using namespace UE::Shaders::Private;
+	using namespace UE::Shaders::Internal;
 
 	TArray<FCachePutRequest> Requests;
 	Requests.Reserve(Files.Num());
@@ -90,7 +71,7 @@ void FShaderSymbolsCacheManager::Put(FName Format, TConstArrayView<FShaderSymbol
 		// AlreadyPutKeys is the "definitely uploaded" set; it's only committed in the put callback
 		// on EStatus::Ok. Concurrent callers can race to submit the same key while a put is in
 		// flight — DDC puts are idempotent, so the duplicate is wasted bandwidth but not incorrect.
-		const FIoHash Key = BuildSymbolCacheKey(Format, File.Name);
+		const FIoHash Key = BuildShaderSymbolCacheKey(Format, File.Name);
 		{
 			FRWScopeLock ReadLock(AlreadyPutKeysLock, SLT_ReadOnly);
 			if (AlreadyPutKeys.Contains(Key))
@@ -140,9 +121,9 @@ void FShaderSymbolsCacheManager::Put(FName Format, TConstArrayView<FShaderSymbol
 FShaderSymbolFetch FShaderSymbolsCacheManager::RequestFetch(FName Format, const FString& Name, UE::DerivedData::EPriority Priority)
 {
 	using namespace UE::DerivedData;
-	using namespace UE::Shaders::Private;
+	using namespace UE::Shaders::Internal;
 
-	const FIoHash Key = BuildSymbolCacheKey(Format, Name);
+	const FIoHash Key = BuildShaderSymbolCacheKey(Format, Name);
 
 	// Hot path: read-only Find + Pin. Multiple shader jobs typically share bytecode-derived
 	// symbol filenames so concurrent reads here are common.
@@ -262,17 +243,19 @@ void FShaderSymbolsCacheManager::EvictIfStale(const FIoHash& Key)
 	}
 }
 
-void FShaderSymbolsCacheManager::Touch(FName Format, TConstArrayView<FString> Names)
+FShaderSymbolVerify FShaderSymbolsCacheManager::RequestVerify(FName Format, TConstArrayView<FString> Names, UE::DerivedData::EPriority Priority)
 {
 	using namespace UE::DerivedData;
-	using namespace UE::Shaders::Private;
+	using namespace UE::Shaders::Internal;
+
+	UE::Tasks::FTaskEvent ReadyEvent(TEXT("ShaderSymbolVerify"));
+	TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> bAllPresent = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(true);
 
 	TArray<FCacheGetRequest> Requests;
 	Requests.Reserve(Names.Num());
-
 	for (const FString& Name : Names)
 	{
-		const FIoHash Key = BuildSymbolCacheKey(Format, Name);
+		const FIoHash Key = BuildShaderSymbolCacheKey(Format, Name);
 		Requests.Emplace(
 			FCacheGetRequest
 			{
@@ -282,13 +265,32 @@ void FShaderSymbolsCacheManager::Touch(FName Format, TConstArrayView<FString> Na
 			});
 	}
 
+	// Nothing to check, or Drain has begun: report all-present so the owning record isn't downgraded.
 	if (Requests.IsEmpty() || !IncrementPending(Requests.Num()))
 	{
-		return;
+		ReadyEvent.Trigger();
+		return { ReadyEvent, MoveTemp(bAllPresent) };
 	}
-	FRequestOwner AsyncOwner(EPriority::Low);
-	GetCache().Get(Requests, AsyncOwner, [this](FCacheGetResponse&&) { DecrementPending(); });
+
+	// One callback fires per request; AND their existence into bAllPresent and trigger Ready on the last.
+	TSharedPtr<std::atomic<int32>, ESPMode::ThreadSafe> Remaining = MakeShared<std::atomic<int32>, ESPMode::ThreadSafe>(Requests.Num());
+	FRequestOwner AsyncOwner(Priority);
+	GetCache().Get(Requests, AsyncOwner,
+		[this, bAllPresent, Remaining, ReadyEvent](FCacheGetResponse&& Response) mutable
+		{
+			if (Response.Status != EStatus::Ok)
+			{
+				bAllPresent->store(false, std::memory_order_relaxed);
+			}
+			if (Remaining->fetch_sub(1, std::memory_order_acq_rel) == 1)
+			{
+				ReadyEvent.Trigger();
+			}
+			DecrementPending();
+		});
 	AsyncOwner.KeepAlive();
+
+	return { ReadyEvent, MoveTemp(bAllPresent) };
 }
 
 void FShaderSymbolsCacheManager::Drain()

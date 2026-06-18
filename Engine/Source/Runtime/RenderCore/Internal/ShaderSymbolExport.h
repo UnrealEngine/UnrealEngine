@@ -42,6 +42,9 @@ public:
 	 */
 	static RENDERCORE_API void Shutdown(FName ShaderFormat);
 
+	/** Returns true if a symbol file with the given name has been exported. Safe to call before Shutdown. */
+	RENDERCORE_API bool WasSymbolFileExported(const FString& SymbolFileName) const;
+
 	/** Iterates the symbol files and writes each one's decompressed contents to the export. */
 	RENDERCORE_API void ExportSymbols(TConstArrayView<FShaderSymbolFile> SymbolFiles, const FString& DebugInfo = FString());
 
@@ -97,7 +100,7 @@ private:
 	// Write task synchronization: tasks run concurrently for decompress/deserialize;
 	// PendingTaskCount tracks in-flight tasks; AllTasksDoneEvent is triggered when it reaches
 	// zero so Finalize can drain without holding references to each task.
-	FRWLock SymbolWriteLock;
+	mutable FRWLock SymbolWriteLock;
 	std::atomic<int32> PendingTaskCount{ 0 };
 	FEventRef AllTasksDoneEvent{ EEventMode::ManualReset };
 };

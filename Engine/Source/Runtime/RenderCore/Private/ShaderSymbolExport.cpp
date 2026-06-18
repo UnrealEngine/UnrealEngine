@@ -33,6 +33,13 @@ static TAutoConsoleVariable<bool> CVarShadersDeterministicSymbolExport(
 	TEXT("deterministic on-disk output. Note that this incurs additional I/O cost."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarShaderSymbolsExportProgressIntervalMB(
+	TEXT("r.Shaders.SymbolsExportProgressIntervalMB"),
+	256,
+	TEXT("Amount of exported shader symbol payload data, in megabytes, between progress log messages.\n")
+	TEXT("Only applies while writing symbol payloads; info-only export does not log progress."),
+	ECVF_Default);
+
 static const TCHAR* ZipFileExtension = TEXT(".zip");
 static const TCHAR* InfoFileExtension = TEXT(".info");
 
@@ -112,6 +119,19 @@ void FShaderSymbolExport::Shutdown(FName ShaderFormat)
 	{
 		Export->Finalize();
 	}
+}
+
+bool FShaderSymbolExport::WasSymbolFileExported(const FString& SymbolFileName) const
+{
+	// Drain in-flight write tasks so ExportedShaders reflects all requested exports.
+	AllTasksDoneEvent->Reset();
+	if (PendingTaskCount.load(std::memory_order_acquire) > 0)
+	{
+		AllTasksDoneEvent->Wait();
+	}
+
+	FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
+	return ExportedShaders.Contains(SymbolFileName);
 }
 
 bool FShaderSymbolExport::IsSymbolExportConfigured(FName ShaderFormat)
@@ -253,6 +273,32 @@ void FShaderSymbolExport::Initialize()
 	}
 }
 
+// The info manifest records the symbol file name as it is used to build the DDC cache key, so it keeps
+// the real extension rather than stripping it. In deterministic export the name carries a trailing
+// ".<16 hex>" content-hash suffix (added in FShaderCompilingManager::ProcessFinishedJob); drop only that
+// suffix so the manifest matches the coalesced on-disk file name. Deterministic export is a debug-only mode.
+static FString GetSymbolInfoName(const FString& Filename)
+{
+	const FStringView Ext = FPathViews::GetExtension(Filename);
+	if (Ext.Len() == 16)
+	{
+		bool bAllHex = true;
+		for (TCHAR Ch : Ext)
+		{
+			if (!FChar::IsHexDigit(Ch))
+			{
+				bAllHex = false;
+				break;
+			}
+		}
+		if (bAllHex)
+		{
+			return Filename.LeftChop(Ext.Len() + 1);
+		}
+	}
+	return Filename;
+}
+
 void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString& DebugData, const FCompressedBuffer* Contents)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderSymbolExport::WriteSymbolData);
@@ -293,27 +339,32 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		}
 		else
 		{
-			TotalSymbolDataBytes += RawSize;
-			TotalSymbolData++;
-
-			if ((TotalSymbolDataBytes - LastReportBytes) >= (64 * 1024 * 1024))
-			{
-				UE_LOGF(LogShaderSymbolExport, Display, "%ls shader symbols export size: %.2f MB, count: %llu",
-					*ShaderFormatStr,
-					double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
-				LastReportBytes = TotalSymbolDataBytes;
-			}
-
 			if (bSymbolsInfoEnabled && !DebugData.IsEmpty())
 			{
-				FString FilenameNoExt = FPaths::GetBaseFilename(Filename);
-				ShaderInfos.Add({ FilenameNoExt, DebugData });
+				ShaderInfos.Add({ GetSymbolInfoName(Filename), DebugData });
 			}
 
-			if (bShouldWriteSymbols && bShouldWriteToZip)
+			// Size accounting and progress logging only track exported payloads, not info-only entries.
+			if (bShouldWriteSymbols)
 			{
-				FSharedBuffer Decompressed = Contents->Decompress();
-				ZipWriter->AddFile(Filename, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())), FDateTime::Now());
+				TotalSymbolDataBytes += RawSize;
+				TotalSymbolData++;
+
+				const int32 ProgressIntervalMB = CVarShaderSymbolsExportProgressIntervalMB.GetValueOnAnyThread();
+				const uint64 ProgressIntervalBytes = uint64(ProgressIntervalMB > 0 ? ProgressIntervalMB : 1) * 1024 * 1024;
+				if ((TotalSymbolDataBytes - LastReportBytes) >= ProgressIntervalBytes)
+				{
+					UE_LOGF(LogShaderSymbolExport, Display, "%ls shader symbols export size: %.2f MB, count: %llu",
+						*ShaderFormatStr,
+						double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
+					LastReportBytes = TotalSymbolDataBytes;
+				}
+
+				if (bShouldWriteToZip)
+				{
+					FSharedBuffer Decompressed = Contents->Decompress();
+					ZipWriter->AddFile(Filename, MakeArrayView(reinterpret_cast<const uint8*>(Decompressed.GetData()), static_cast<int32>(Decompressed.GetSize())), FDateTime::Now());
+				}
 			}
 		}
 	}
