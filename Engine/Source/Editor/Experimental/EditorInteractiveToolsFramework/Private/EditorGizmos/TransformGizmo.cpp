@@ -1188,6 +1188,11 @@ void UTransformGizmo::UpdateCameraAxisSource()
 
 bool UTransformGizmo::IsVisible(const EViewportContext InViewportContext) const
 {
+	if (!RenderVisibilityFilter.Get(bVisible))
+	{
+		return false;
+	}
+
 	if (TransformGizmoSource)
 	{
 		return bVisible && TransformGizmoSource->GetVisible(InViewportContext);
@@ -1288,6 +1293,11 @@ void UTransformGizmo::SetVisibility(bool bVisibleIn)
 void UTransformGizmo::SetCustomizationFunction(const TFunction<const FGizmoCustomization()>& InFunction)
 {
 	CustomizationFunction = InFunction;
+}
+
+void UTransformGizmo::SetRenderVisibilityFilter(TAttribute<bool> InFilter)
+{
+	RenderVisibilityFilter = MoveTemp(InFilter);
 }
 
 void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode)
