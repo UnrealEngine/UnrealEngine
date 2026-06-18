@@ -12,14 +12,18 @@
 
 namespace Chaos
 {
-	void TransformSweepResultsToWorld(const bool bResult, const FReal Time, const bool bComputeMTD, const FImplicitObject& TestGeom, const FVec3& TestGeomLocation, const FVec3& LocalDir, const FVec3& LocalPosition, const FVec3& LocalNormal, const int32 FaceIndex,
-		FVec3& OutWorldPosition, FVec3& OutWorldNormal, FVec3& OutWorldFaceNormal)
+	// Specialized version of TransformSweepResultsToWorld. Makes a few assumptions:
+	// 1. The test was performed in a world-aligned (unrotated) frame.
+	// 2. The geometry had no faces (face normal is the same as the normal).
+	// 3. The given normal was already normalized (true for sphere/capsule).
+	FORCEINLINE void TransformFacelessSweepResultsToWorld(const bool bResult, const FReal Time, const bool bComputeMTD, const FVec3& TestGeomLocation,
+		const FVec3& WorldNormal, FVec3& InOutPosition, FVec3& OutFaceNormal)
 	{
 		if (bResult && (Time >= 0 || bComputeMTD))
 		{
-			OutWorldPosition = TestGeomLocation + LocalPosition;
-			OutWorldFaceNormal = TestGeom.FindGeometryOpposingNormal(LocalDir, FaceIndex, LocalNormal);
-			OutWorldNormal = LocalNormal.GetSafeNormal(UE_KINDA_SMALL_NUMBER, FVec3::AxisVector(0));
+			checkSlow(WorldNormal.IsUnit());
+			InOutPosition = TestGeomLocation + InOutPosition;
+			OutFaceNormal = WorldNormal;
 		}
 	}
 
@@ -34,9 +38,16 @@ namespace Chaos
 		}
 	}
 
+	// Given a sphere (with a potential offset center) and a transform, compute the world space center of the sphere.
+	FORCEINLINE FVec3 ComputeWorldSphereLocation(const FSphere& Sphere, const FRigidTransform3& SphereTM)
+	{
+		const FVec3 LocalCenter = FVec3(Sphere.GetCenterf());
+		return (LocalCenter.IsNearlyZero() || SphereTM.GetRotation().IsIdentity()) ? (LocalCenter + SphereTM.GetLocation()) : SphereTM.TransformPositionNoScale(LocalCenter);
+	}
+
 	FGJKSphereSingleSIMD ComputeLocalSphere(const FSphere& Sphere, const FRigidTransform3& SphereTM, const FRigidTransform3& OtherTM)
 	{
-		const FVec3 SphereWorldLocation = FVec3(Sphere.GetCenterf()) + SphereTM.GetLocation();
+		const FVec3 SphereWorldLocation = ComputeWorldSphereLocation(Sphere, SphereTM);
 		const FVec3 SphereLocation = OtherTM.InverseTransformPositionNoScale(SphereWorldLocation);
 		return FGJKSphereSingleSIMD(SphereLocation, Sphere.GetRadiusf());
 	}
@@ -72,15 +83,15 @@ namespace Chaos
 		FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal)
 	{
 		const Sweeps::ESweepFlags Flags = bComputeMTD ? Sweeps::ESweepFlags::MTD : Sweeps::ESweepFlags::None;
-		// Transform to the test shape's local space. Note: We can skip rotation which is much faster
-		const FVec3 TestGeomLocalToWorld = TestSphereTM.GetLocation();
-		const FVec3 SweptShapeLocalToWorld = SweptSphereTM.GetLocation();
+		const FVec3 TestSphereWorldCenter = ComputeWorldSphereLocation(TestSphere, TestSphereTM);
+		const FVec3 SweptSphereWorldCenter = ComputeWorldSphereLocation(SweptSphere, SweptSphereTM);
 		const FVec3 LocalSweepDir = SweepDir;
-		const FVec3 LocalSweepStart = SweptSphere.GetCenterf() + SweptShapeLocalToWorld - TestGeomLocalToWorld;
+		const FVec3 LocalSweepStart = SweptSphereWorldCenter - TestSphereWorldCenter;
 		const FReal SweepRadius = Thickness + SweptSphere.GetRadiusf();
 
-		const bool bResult = Sweeps::SweepSphereVsSphere(LocalSweepStart, LocalSweepDir, Length, SweepRadius, TestSphere.GetCenterf(), TestSphere.GetRadiusf(), Flags, OutTime, OutPosition, OutNormal);
-		TransformSweepResultsToWorld(bResult, OutTime, bComputeMTD, TestSphere, TestGeomLocalToWorld, LocalSweepDir, OutPosition, OutNormal, OutFaceIndex, OutPosition, OutNormal, OutFaceNormal);
+		// Now perform the sweep that is in world coordinates but offset so the test sphere is at the origin
+		const bool bResult = Sweeps::SweepSphereVsSphere(LocalSweepStart, LocalSweepDir, Length, SweepRadius, FVec3::ZeroVector, TestSphere.GetRadiusf(), Flags, OutTime, OutPosition, OutNormal);
+		TransformFacelessSweepResultsToWorld(bResult, OutTime, bComputeMTD, TestSphereWorldCenter, OutNormal, OutPosition, OutFaceNormal);
 		return bResult;
 	}
 
@@ -96,17 +107,17 @@ namespace Chaos
 	{
 		const Sweeps::ESweepFlags Flags = bComputeMTD ? Sweeps::ESweepFlags::MTD : Sweeps::ESweepFlags::None;
 		// Bring both shapes into "world space" but offset so the capsule is at the origin
-		const FVec3 SphereLocation = SweptSphereTM.GetLocation();
+		const FVec3 SphereWorldCenter = ComputeWorldSphereLocation(SweptSphere, SweptSphereTM);
 		const FVec3 CapsuleLocation = TestCapsuleTM.GetLocation();
 		const FVec3 CapsuleWorldAxis = TestCapsuleTM.TransformVectorNoScale(FVec3(TestCapsule.GetAxisf()));
 		const FVec3 CapsuleWorldX1 = TestCapsuleTM.TransformPositionNoScale(FVec3(TestCapsule.GetX1f())) - CapsuleLocation;
 		const FVec3 CapsuleWorldX2 = TestCapsuleTM.TransformPositionNoScale(FVec3(TestCapsule.GetX2f())) - CapsuleLocation;
 		const FVec3 WorldSweepDir = SweepDir;
-		const FVec3 WorldSweepStart = SweptSphere.GetCenterf() + SphereLocation - CapsuleLocation;
+		const FVec3 WorldSweepStart = SphereWorldCenter - CapsuleLocation;
 		const FReal SweepRadius = Thickness + SweptSphere.GetRadiusf();
 
 		const bool bResult = Sweeps::SweepSphereVsCapsule(WorldSweepStart, WorldSweepDir, Length, SweepRadius, TestCapsule.GetRadiusf(), TestCapsule.GetHeightf(), CapsuleWorldAxis, CapsuleWorldX1, CapsuleWorldX2, Flags, OutTime, OutPosition, OutNormal);
-		TransformSweepResultsToWorld(bResult, OutTime, bComputeMTD, TestCapsule, CapsuleLocation, WorldSweepDir, OutPosition, OutNormal, OutFaceIndex, OutPosition, OutNormal, OutFaceNormal);
+		TransformFacelessSweepResultsToWorld(bResult, OutTime, bComputeMTD, CapsuleLocation, OutNormal, OutPosition, OutFaceNormal);
 		return bResult;
 	}
 
@@ -144,18 +155,19 @@ namespace Chaos
 	{
 		// Convert this into sweeping the sphere against the capsule. This is identical except for the resultant impact info.
 		const FVec3 WorldSweepDir = -SweepDir;
-		bool bResult = SweepSphereVsCapsule(TestSphere, TestSphereTM, SweptCapsule, SweptCapsuleTM, WorldSweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
+		// TODO @ JoshD: Potential optimization is to not call this directly as results get double transformed when there is a hit.
+		const bool bResult = SweepSphereVsCapsule(TestSphere, TestSphereTM, SweptCapsule, SweptCapsuleTM, WorldSweepDir, Length, Thickness, bComputeMTD, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal);
 
 		// Now convert the results from being "on the capsule" to being "on the sphere"
 		if (bResult)
 		{
-			const FVec3 SphereLocation = TestSphereTM.GetLocation();
+			const FVec3 SphereLocation = ComputeWorldSphereLocation(TestSphere, TestSphereTM);
 			const FReal SphereRadius = TestSphere.GetRadiusf();
 
 			OutNormal *= -1;
-			// Reconstruct the position on the sphere in local space (we transform everything below)
+			// Reconstruct the sphere's local contact position.
 			OutPosition = OutNormal * SphereRadius;
-			TransformSweepResultsToWorld(bResult, OutTime, bComputeMTD, TestSphere, SphereLocation, WorldSweepDir, OutPosition, OutNormal, OutFaceIndex, OutPosition, OutNormal, OutFaceNormal);
+			TransformFacelessSweepResultsToWorld(bResult, OutTime, bComputeMTD, SphereLocation, OutNormal, OutPosition, OutFaceNormal);
 		}
 		return bResult;
 	}

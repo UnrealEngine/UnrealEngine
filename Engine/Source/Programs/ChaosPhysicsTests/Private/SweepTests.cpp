@@ -19,6 +19,8 @@ namespace Chaos
 		const FReal Length = 100;
 		const TSphere<double, 3> TestGeom(FVec3::ZeroVector, 5);
 		const TSphere<double, 3> SweepGeom(FVec3::ZeroVector, 2);
+		const TSphere<double, 3> SphereRadius1(FVec3::ZeroVector, 1);
+		const TSphere<double, 3> SphereRadius1WithOffset(FVec3(1, 2, 3), 1);
 
 		FReal ResultTime;
 		FVec3 ResultPosition;
@@ -202,6 +204,77 @@ namespace Chaos
 			CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
 			CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
 			CHECK(ResultFaceIndex == INDEX_NONE);
+		}
+		// Test what happens when the test geometry has a local offset
+		SECTION("TestGeom: Offset Local Center")
+		{
+			const TSphere<double, 3>& TestGeomWithOffset = SphereRadius1WithOffset;
+			const FVec3 Dir(1, 0, 0);
+			SECTION("Test Geometry No Rotation")
+			{
+				// TestSphere: (2, 4, 6), 1
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromIdentity());
+				SECTION("Miss with Rotation")
+				{
+					const FRigidTransform3 SweepGeomTransform(FVec3(-9, 2, 3), FRotation3::FromIdentity());
+					const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+					CHECK(!bResult);
+				}
+				SECTION("Hits with rotation")
+				{
+					const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 6), FRotation3::FromIdentity());
+					const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+					CHECK(bResult);
+					CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(8.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+					CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(1, 4, 6)));
+					CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+					CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				}
+			}
+			SECTION("Test Geometry With Rotation")
+			{
+				// TestSphere: (0, 4, 0), 1
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+				SECTION("Miss with rotation")
+				{
+					const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 6), FRotation3::FromIdentity());
+					const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+					CHECK(!bResult);
+				}
+				SECTION("Hits with rotation")
+				{
+					const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 0), FRotation3::FromIdentity());
+					const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+					CHECK(bResult);
+					CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(6.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+					CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(-1, 4, 0)));
+					CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+					CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				}
+			}
+		}
+		SECTION("SweepGeom: Offset Local Center")
+		{
+			const FVec3 Dir(1, 0, 0);
+			const TSphere<double, 3> SweepGeomWithOffset = SphereRadius1WithOffset;
+			const FRigidTransform3 SweepGeomTransform(FVec3(-9, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+			// SweptSphere: (-10, 4, 0), 1
+			SECTION("Miss with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(0, 2, 3), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(SphereRadius1, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(!bResult);
+			}
+			SECTION("Hits with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(0, 4, 0), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(SphereRadius1, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(bResult);
+				CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(8.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+				CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(-1, 4, 0)));
+				CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+			}
 		}
 		SECTION("Zero Length Sweep: Miss")
 		{
@@ -502,6 +575,30 @@ namespace Chaos
 			CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(1, 0, 0), 0.1));
 			CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(0, 1, 0)));
 			CHECK(ResultFaceIndex == INDEX_NONE);
+		}
+		// Test what happens when the sweep geometry has a local offset
+		SECTION("TestGeom: Offset Local Center")
+		{
+			const TSphere<double, 3> SweepGeomWithOffset(FVec3(1, 2, 3), 1);
+			const FVec3 Dir(1, 0, 0);
+			// SweptSphere: (-10, 4, 0), 1
+			const FRigidTransform3 SweepGeomTransform(FVec3(-9, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+			SECTION("Miss with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeom, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(!bResult);
+			}
+			SECTION("Hits with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 4, 0), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeom, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(bResult);
+				CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(9.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+				CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(0, 4, 0)));
+				CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+			}
 		}
 	}
 
@@ -853,6 +950,31 @@ namespace Chaos
 			CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
 			CHECK(ResultFaceIndex == INDEX_NONE);
 		}
+		// Test what happens when the sweep geometry has a local offset
+		SECTION("SweepGeom: Offset Local Center")
+		{
+			const TSphere<double, 3> SweepGeomWithOffset(FVec3(1, 2, 3), 1);
+			const FCapsule TestCapsuleRadius1(FVec3(0, -1, 0), FVec3(0, 1, 0), 1);
+			const FVec3 Dir(1, 0, 0);
+			// SweptSphere: (-10, 4, 0), 1
+			const FRigidTransform3 SweepGeomTransform(FVec3(-9, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+			SECTION("Miss with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestCapsuleRadius1, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(!bResult);
+			}
+			SECTION("Hits with rotation")
+			{
+				const FRigidTransform3 TestGeomTransform(FVec3(1, 4, 0), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestCapsuleRadius1, TestGeomTransform, SweepGeomWithOffset, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(bResult);
+				CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(9.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+				CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(0, 4, 0)));
+				CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+			}
+		}
 	}
 
 	TEST_CASE("SweepSphereVsCapsule - Perf", "[Chaos][Sweeps][!benchmark]")
@@ -989,6 +1111,30 @@ namespace Chaos
 			CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(1, 0, 0), 0.1));
 			CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(1, 0, 0), 0.1));
 			CHECK(ResultFaceIndex == INDEX_NONE);
+		}
+		// Test what happens when the test geometry has a local offset
+		SECTION("TestGeom: Offset Local Center")
+		{
+			const TSphere<double, 3> TestGeomWithOffset(FVec3(1, 2, 3), 1);
+			const FVec3 Dir(1, 0, 0);
+			// TestSphere: (0, 4, 0), 1
+			const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+			SECTION("Miss with rotation")
+			{
+				const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 6), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(!bResult);
+			}
+			SECTION("Hits with rotation")
+			{
+				const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 0), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(bResult);
+				CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(7.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+				CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(-1, 4, 0)));
+				CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+			}
 		}
 	}
 
@@ -1450,6 +1596,30 @@ namespace Chaos
 			CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
 			CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
 			CHECK(ResultFaceIndex == INDEX_NONE);
+		}
+		// Test what happens when the test geometry has a local offset
+		SECTION("TestGeom: Offset Local Center")
+		{
+			const TSphere<double, 3> TestGeomWithOffset(FVec3(1, 2, 3), 1);
+			const FVec3 Dir(1, 0, 0);
+			// TestSphere: (0, 4, 0), 1
+			const FRigidTransform3 TestGeomTransform(FVec3(1, 2, 3), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(180)));
+			SECTION("Miss with rotation")
+			{
+				const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 6), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(!bResult);
+			}
+			SECTION("Hits with rotation")
+			{
+				const FRigidTransform3 SweepGeomTransform(FVec3(-9, 4, 0), FRotation3::FromIdentity());
+				const bool bResult = SweepQuery(TestGeomWithOffset, TestGeomTransform, SweepGeom, SweepGeomTransform, Dir, Length, ResultTime, ResultPosition, ResultNormal, ResultFaceIndex, ResultFaceNormal, Thickness, bComputeMTD);
+				CHECK(bResult);
+				CHECK_THAT(ResultTime, Catch::Matchers::WithinRel(5.0, UE_DOUBLE_KINDA_SMALL_NUMBER));
+				CHECK_THAT(ResultPosition, Catch::ApproxEq(FVec3(-1, 4, 0)));
+				CHECK_THAT(ResultNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+				CHECK_THAT(ResultFaceNormal, Catch::ApproxEq(FVec3(-1, 0, 0)));
+			}
 		}
 	}
 
