@@ -352,6 +352,7 @@ void FDirectControl::Bind(const FEditorModeTools* InModeTools)
 				{
 					Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
 					Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+					Gizmo->SetRenderVisibilityFilter({});
 					PostInteractionHandle.Reset();
 					PreInteractionHandle.Reset();
 				}
@@ -372,6 +373,7 @@ void FDirectControl::Bind(const FEditorModeTools* InModeTools)
 				{
 					Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
 					Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+					Gizmo->SetRenderVisibilityFilter({});
 					PostInteractionHandle.Reset();
 					PreInteractionHandle.Reset();
 				}
@@ -398,6 +400,7 @@ void FDirectControl::UnBind()
 	{
 		Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
 		Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+		Gizmo->SetRenderVisibilityFilter({});
 		PostInteractionHandle.Reset();
 		PreInteractionHandle.Reset();
 	}
@@ -422,14 +425,21 @@ UTransformGizmo* FDirectControl::FindGizmo() const
 	
 void FDirectControl::BindGizmo(UTransformGizmo* InGizmo)
 {
-	// if (InGizmo)
-	// {
-	// 	PreInteractionHandle = InGizmo->OnPreCanInteract().AddRaw(this, &FDirectControl::OnPreCanGizmoInteract);
-	// 	PostInteractionHandle = InGizmo->OnPostInteraction().AddRaw(this, &FDirectControl::OnGizmoPostInteract);
-	// }
+	if (InGizmo)
+	{
+		PreInteractionHandle = InGizmo->OnPreCanInteract().AddRaw(this, &FDirectControl::OnPreCanGizmoInteract);
+		PostInteractionHandle = InGizmo->OnPostInteraction().AddRaw(this, &FDirectControl::OnGizmoPostInteract);
+
+		// hide the gizmo during left mouse direct control interactions (it remains interactive while hidden)
+		InGizmo->SetRenderVisibilityFilter(TAttribute<bool>::CreateLambda([WeakGizmo = TWeakObjectPtr<UTransformGizmo>(InGizmo)]()
+		{
+			const UTransformGizmo* Gizmo = WeakGizmo.Get();
+			return !Gizmo || Gizmo->GetIndirectManipulationButton() != EKeys::LeftMouseButton;
+		}));
+	}
 }
 
-void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc)
+void FDirectControl::OnPreCanGizmoInteract(FGizmoInteractionDescription& InOutDesc)
 {
 	const FEditorModeTools* ModeManager = GetModeTools();
 	FEditorViewportClient* ViewportClient = ModeManager ? ModeManager->GetFocusedViewportClient() : nullptr;
@@ -467,7 +477,10 @@ void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& I
 		Reset(bDoNotResetHit);
 		return;
 	}
-	
+
+	// the chord matched so let the gizmo capture inputs it does not capture by default (cf. left mouse button)
+	InOutDesc.bAllowIndirectInteraction = true;
+
 	if (bProcessing || bHasTransformChanged)
 	{
 		return;
@@ -484,7 +497,7 @@ void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& I
 			
 	if (DirectControl::ReplaceSelection())
 	{
-		HHitProxy* NewHitProxy = RequestNewHitProxy(InDesc.Ray);
+		HHitProxy* NewHitProxy = RequestNewHitProxy(InOutDesc.Ray);
 		const FTypedHandleCombinedId& NewId = NewHitProxy ? NewHitProxy->GetElementHandle().GetId().GetCombinedId() : 0;
 			
 		// no need to replace the selection if we picked
@@ -510,7 +523,7 @@ void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& I
 			const FScopedTransaction ScopedTransaction(NSLOCTEXT("DirectControl", "DirectControl_ReplaceSelection", "Replace Selection"));
 				
 			UnselectAll();
-			ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InDesc.Ray, NewHitProxy);
+			ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InOutDesc.Ray, NewHitProxy);
 			bHasSelected = IsAnythingSelected();
 			CachedId = NewId;
 			bProcessing = CachedId != 0;
@@ -522,15 +535,15 @@ void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& I
 	if (!bIsAnythingSelected)
 	{
 		const FScopedTransaction ScopedTransaction(NSLOCTEXT("DirectControl", "DirectControl_SetSelection", "Set Selection"));
-		HHitProxy* NewHitProxy = RequestNewHitProxy(InDesc.Ray);
-		ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InDesc.Ray, NewHitProxy);
+		HHitProxy* NewHitProxy = RequestNewHitProxy(InOutDesc.Ray);
+		ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InOutDesc.Ray, NewHitProxy);
 		bHasSelected = IsAnythingSelected();
 		CachedId = NewHitProxy ? NewHitProxy->GetElementHandle().GetId().GetCombinedId() : 0;
 		bProcessing = CachedId != 0;
 	}
 }
 	
-void FDirectControl::OnGizmoPostInteract(const FGizmoInteractionDescription& InDesc)
+void FDirectControl::OnGizmoPostInteract(FGizmoInteractionDescription& InDesc)
 {
 	if (!DirectControl::IsEnabled())
 	{
