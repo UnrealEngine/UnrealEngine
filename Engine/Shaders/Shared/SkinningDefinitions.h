@@ -129,10 +129,8 @@ SKINNING_STATIC_ASSERT(sizeof(FResolveAttachmentBlockHeader) == 96, "FResolveAtt
 #define RESOLVE_ATTACHMENT_INVALID_PARENT_ID 0xFFFFFF
 
 #ifdef __cplusplus
-inline void SetMaxTransformCount(FResolveAttachmentBlockHeader& H, uint32 V)    { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0xFFFF0000) | (V & 0xFFFF); }
-inline void SetBoneIndex(FResolveAttachmentBlockHeader& H, uint32 V)            { H.ParentMaxTransformCountAndBoneIndex = (H.ParentMaxTransformCountAndBoneIndex & 0x0000FFFF) | (V << 16); }
-inline void SetCurrentTransformSlot(FResolveAttachmentBlockHeader& H, uint32 V) { H.ParentCurrentTransformSlotAndInstanceId = (H.ParentCurrentTransformSlotAndInstanceId & 0xFFFFFF00) | (V & 0xFF); }
-inline void SetParentInstanceId(FResolveAttachmentBlockHeader& H, uint32 V)     { H.ParentCurrentTransformSlotAndInstanceId = (H.ParentCurrentTransformSlotAndInstanceId & 0x000000FF) | (V << 8); }
+inline void SetMaxTransformCountAndBoneIndex(FResolveAttachmentBlockHeader& H, uint32 MaxTransformCount, uint32 BoneIndex) { H.ParentMaxTransformCountAndBoneIndex = (MaxTransformCount & 0xFFFF) | (BoneIndex << 16); }
+inline void SetCurrentTransformSlotAndInstanceId(FResolveAttachmentBlockHeader& H, uint32 CurrentTransformSlot, uint32 ParentInstanceId) { H.ParentCurrentTransformSlotAndInstanceId = (CurrentTransformSlot & 0xFF) | (ParentInstanceId << 8); }
 inline uint32 GetMaxTransformCount(const FResolveAttachmentBlockHeader& H)    { return H.ParentMaxTransformCountAndBoneIndex & 0xFFFF; }
 inline uint32 GetBoneIndex(const FResolveAttachmentBlockHeader& H)            { return H.ParentMaxTransformCountAndBoneIndex >> 16; }
 inline uint32 GetCurrentTransformSlot(const FResolveAttachmentBlockHeader& H) { return H.ParentCurrentTransformSlotAndInstanceId & 0xFF; }

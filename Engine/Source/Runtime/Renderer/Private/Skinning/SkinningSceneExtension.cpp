@@ -434,8 +434,6 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 
 void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
-
 	FRDGScatterUploadBuilder& ScatterUploadBuilder = *FRDGScatterUploadBuilder::Create(GraphBuilder);
 
 	ON_SCOPE_EXIT
@@ -2101,8 +2099,11 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	FSkinningSceneParameters Parameters;
 	const bool bUpdateStats = false;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
-	SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time);
-	SceneData->ResolveAttachments(GraphBuilder);
+	{
+		RDG_EVENT_SCOPE(GraphBuilder, "Skinning"); // moved up from PerformSkinning to also cover ResolveAttachments
+		SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily.Time);
+		SceneData->ResolveAttachments(GraphBuilder);
+	}
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
 }
 
@@ -2393,6 +2394,8 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 		return;
 	}
 
+	RDG_EVENT_SCOPE(GraphBuilder, "ResolveAttachments");
+
 	FGPUSceneWriteDelegateParams Params;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Params.GPUSceneWriterUB = Scene.GPUScene.GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
@@ -2573,7 +2576,8 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 					ensureMsgf(false, TEXT("ISKM bone attachment: a child instance is still attached to a parent instance that was removed. Detach or remove attached children before removing their parent instance."));
 
 					UE::HLSL::FResolveAttachmentBlockHeader& ResetHeader = RawHeaderData[AttachmentIndex++];
-					SetParentInstanceId(ResetHeader, RESOLVE_ATTACHMENT_INVALID_PARENT_ID);
+					SetMaxTransformCountAndBoneIndex(ResetHeader, 0, 0);
+					SetCurrentTransformSlotAndInstanceId(ResetHeader, 0, RESOLVE_ATTACHMENT_INVALID_PARENT_ID);
 					ResetHeader.ChildInstanceId  = ChildInstanceSceneDataOffset + ChildInstanceIndex;
 					ResetHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
 					continue;
@@ -2593,10 +2597,8 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 
 				UE::HLSL::FResolveAttachmentBlockHeader& BlockHeader = RawHeaderData[AttachmentIndex++];
 				BlockHeader.ParentTransformBufferOffset = ParentHeader.TransformBufferOffset;
-				SetMaxTransformCount(BlockHeader, ParentHeader.MaxTransformCount);
-				SetBoneIndex(BlockHeader, Resolved.TransformBoneIndex);
-				SetCurrentTransformSlot(BlockHeader, ParentHeader.CurrentTransformSlot);
-				SetParentInstanceId(BlockHeader, ParentGpuInstanceId);
+				SetMaxTransformCountAndBoneIndex(BlockHeader, ParentHeader.MaxTransformCount, Resolved.TransformBoneIndex);
+				SetCurrentTransformSlotAndInstanceId(BlockHeader, ParentHeader.CurrentTransformSlot, ParentGpuInstanceId);
 				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;
 				BlockHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
 
