@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Text.RegularExpressions;
 using AutomationTool;
 using UnrealBuildTool;
 using EpicGames.Core;
@@ -127,6 +128,19 @@ public static class SteamDeckSupport
 		return true;
 	}
 
+	/**
+	 * Whether to deploy and start the Visual Studio remote debugger (msvsmon) when targeting Proton.
+	 * Expected ini format: [SteamDeck] bDeployRemoteDebugger=true
+	 */
+	private static bool UseRemoteDebugger(ProjectParams Params)
+	{
+		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, Params.RawProjectPath?.Directory, UnrealTargetPlatform.Win64);
+
+		bool bDeployRemoteDebugger = false;
+		EngineConfig.GetBool("SteamDeck", "bDeployRemoteDebugger", out bDeployRemoteDebugger);
+		return bDeployRemoteDebugger;
+	}
+
 	#endregion
 
 	#region Deploying
@@ -138,18 +152,22 @@ public static class SteamDeckSupport
 		string GameId = $"{Params.ShortProjectName}_{RuntimePlatform}";
 
 		// create a script that will be copied over to the SteamDeck and ran to register the game
-		// TODO make these easier to customize, vs hard coding the settings. Assume debugging for now, requires the user to have uploaded the required msvsmom/remote debugging stuff
-		// which is done through uploading any game with debugging enabled through the SteamOS Devkit Client
-		string[] LinuxSettings =
+		// TODO make these easier to customize, vs hard coding the settings
+		List<string> LinuxSettings = new List<string>
 		{
 			$"\"steam_play\": \"0\"",
 		};
-		string[] ProtonSettings =
+		List<string> ProtonSettings = new List<string>
 		{
 			$"\"steam_play\": \"1\"",
-			$"\"steam_play_debug\": \"1\"",
-			$"\"steam_play_debug_version\": \"{MsvsmonVersion}\"",
 		};
+
+		// Only register the game with Steam Play debugging when the msvsmon support files were deployed.
+		if (!string.IsNullOrEmpty(MsvsmonVersion))
+		{
+			ProtonSettings.Add($"\"steam_play_debug\": \"1\"");
+			ProtonSettings.Add($"\"steam_play_debug_version\": \"{MsvsmonVersion}\"");
+		}
 		string JoinedSettings = string.Join(", ", RuntimePlatform == UnrealTargetPlatform.Linux ? LinuxSettings : ProtonSettings);
 
 		string[] Parms =
@@ -271,13 +289,16 @@ public static class SteamDeckSupport
 			return;
 		}
 
-		// copy debugger support files if needed
+		// copy debugger support files if requested
 		string MsvsmonVersion = "";
-		if (RuntimePlatform == UnrealTargetPlatform.Win64)
+		if (RuntimePlatform == UnrealTargetPlatform.Win64 && UseRemoteDebugger(Params))
 		{
 			if (DeployMsvsmon(IpAddr, UserName, out MsvsmonVersion) == false)
 			{
-				return;
+				// continue deploying without debugging support, otherwise Steam will silently fail to launch
+				// the game when it is registered with debugging enabled but the debugger files are missing
+				Logger.LogWarning("Failed to deploy the remote debugger support files, the game will be registered without Steam Play debugging");
+				MsvsmonVersion = "";
 			}
 		}
 
@@ -320,19 +341,85 @@ public static class SteamDeckSupport
 		}
 	}
 
+	/**
+	 * Finds the 'devkit-msvsmon' folder that ships with the SteamOS Devkit Client Steam app. It contains
+	 * msvsmoninstall.py and its support files, which install the remote debugger into the Proton installs
+	 * on the device. Returns null if the SteamOS Devkit Client is not installed.
+	 */
+	private static string FindDevkitClientMsvsmonDir()
+	{
+		List<string> SteamInstallDirs = new List<string>();
+
+		if (OperatingSystem.IsWindows())
+		{
+			if (Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) is string RegSteamPath && !string.IsNullOrEmpty(RegSteamPath))
+			{
+				SteamInstallDirs.Add(Path.GetFullPath(RegSteamPath));
+			}
+		}
+		SteamInstallDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"));
+		SteamInstallDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam"));
+
+		// the devkit client can be installed into any Steam library folder, so gather them all
+		List<string> LibraryDirs = new List<string>();
+		foreach (string SteamDir in SteamInstallDirs.Distinct().Where(Directory.Exists))
+		{
+			LibraryDirs.Add(SteamDir);
+
+			string LibraryFoldersVdf = Path.Combine(SteamDir, "config", "libraryfolders.vdf");
+			if (File.Exists(LibraryFoldersVdf))
+			{
+				foreach (Match PathMatch in Regex.Matches(File.ReadAllText(LibraryFoldersVdf), "\"path\"\\s+\"([^\"]+)\""))
+				{
+					LibraryDirs.Add(PathMatch.Groups[1].Value.Replace("\\\\", "\\"));
+				}
+			}
+		}
+
+		return LibraryDirs.Distinct()
+			.Select(x => Path.Combine(x, "steamapps", "common", "SteamOSDevkitClient", "windows-client", "devkit-msvsmon"))
+			.FirstOrDefault(x => File.Exists(Path.Combine(x, "msvsmoninstall.py")));
+	}
+
 	private static bool DeployMsvsmon(string IpAddr, string UserName, out string MsvsmonVersion)
 	{
 		// get the path to some compiler's Msvsmon/RemoteDebugger support files to copy over
 		string MsvsmonPath = null;
 		MsvsmonVersion = "2022";
 		IEnumerable<DirectoryReference> InstallDirs = WindowsExports.TryGetVSInstallDirs(WindowsCompiler.VisualStudio2022);
-		if (InstallDirs != null)
+		if (InstallDirs != null && InstallDirs.Any())
 		{
 			MsvsmonPath = Path.Combine(InstallDirs.First().FullName, "Common7/IDE/Remote Debugger");
 		}
-		string TargetMsvsmonPath = $"/home/{UserName}/devkit-msvsmon/msvsmon{MsvsmonVersion}";
 
-		IProcessResult Result = Rsync(MsvsmonPath, TargetMsvsmonPath, UserName, IpAddr, null);
+		if (MsvsmonPath == null || !Directory.Exists(MsvsmonPath))
+		{
+			Logger.LogWarning("Unable to find a Visual Studio {MsvsmonVersion} Remote Debugger installation on this machine", MsvsmonVersion);
+			return false;
+		}
+
+		// msvsmoninstall.py and its support files ship with the SteamOS Devkit Client, and must be on the
+		// device before the run step can invoke the script to install msvsmon into the Proton installs
+		string DevkitClientMsvsmonPath = FindDevkitClientMsvsmonDir();
+		if (DevkitClientMsvsmonPath == null)
+		{
+			Logger.LogWarning("Unable to find the SteamOS Devkit Client's devkit-msvsmon folder. Install the 'SteamOS Devkit Client' app from Steam to enable remote debugging");
+			return false;
+		}
+
+		string TargetMsvsmonRootPath = $"/home/{UserName}/devkit-msvsmon";
+
+		// exclude msvsmon20* so --delete does not wipe the debugger binaries deployed below
+		IProcessResult Result = Rsync(DevkitClientMsvsmonPath, TargetMsvsmonRootPath, UserName, IpAddr, new string[] { "msvsmon20*" });
+		if (Result.ExitCode > 0)
+		{
+			Logger.LogWarning("Failed to rsync the devkit-msvsmon install scripts to the SteamDeck. Check connection on ip {UserName}@{IpAddr}", UserName, IpAddr);
+			return false;
+		}
+
+		string TargetMsvsmonPath = $"{TargetMsvsmonRootPath}/msvsmon{MsvsmonVersion}";
+
+		Result = Rsync(MsvsmonPath, TargetMsvsmonPath, UserName, IpAddr, null);
 		if (Result.ExitCode > 0)
 		{
 			Logger.LogWarning("Failed to rsync debugger support files to the SteamDeck. Check connection on ip {UserName}@{IpAddr}", UserName, IpAddr);
@@ -354,10 +441,10 @@ public static class SteamDeckSupport
 			return null;
 		}
 
-		if (RuntimePlatform == UnrealTargetPlatform.Win64)
+		if (RuntimePlatform == UnrealTargetPlatform.Win64 && UseRemoteDebugger(Params))
 		{
-			// Run msvsmoninstall.py in order to copy remote debuggers files in the right folders
-			IProcessResult Result = SSHCommand("python3 ~/devkit-msvsmon/msvsmoninstall.py", UserName, IpAddr);
+			// Run msvsmoninstall.py in order to copy remote debugger files into the Proton installs on the device. Skip it if the script is missing
+			IProcessResult Result = SSHCommand("if [ -f ~/devkit-msvsmon/msvsmoninstall.py ]; then python3 ~/devkit-msvsmon/msvsmoninstall.py; fi", UserName, IpAddr);
 
 			if (Result.ExitCode > 0)
 			{
