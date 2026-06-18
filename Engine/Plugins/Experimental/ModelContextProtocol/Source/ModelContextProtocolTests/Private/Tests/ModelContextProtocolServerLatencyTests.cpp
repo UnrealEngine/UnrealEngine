@@ -3,7 +3,6 @@
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
@@ -40,12 +39,10 @@
 // response that masked delivery behind the timeout would fail the test.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
-	"AIAssistant.ModelContextProtocol.Server.Latency",
-	EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests, "AIAssistant.ModelContextProtocol.Server.Latency", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
 	FString SessionId;
-	FString ServerBaseUrl;
+	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 
 	// Body delivery on a healthy local stack is well under 500ms; an unframed-body response
@@ -55,9 +52,14 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
+		if (ServerGuard->GetUrl().IsEmpty())
+		{
+			OnComplete(nullptr, false);
+			return;
+		}
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(ServerBaseUrl);
+		HttpRequest->SetURL(ServerGuard->GetUrl());
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
@@ -119,7 +121,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(ServerBaseUrl);
+		DeleteRequest->SetURL(ServerGuard->GetUrl());
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -138,18 +140,15 @@ void FModelContextProtocolServerLatencyTests::Define()
 
 	BeforeEach([this]()
 	{
+		ServerGuard = MakeUnique<FModelContextProtocolServerGuard>();
+
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockTool->Name = TEXT("test_latency_probe");
 		MockTool->Description = TEXT("Synchronous no-op tool used to time tools/call delivery");
 
-		ServerBaseUrl.Reset();
 		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 		{
 			Module->AddTool(MockTool.ToSharedRef());
-			if (FModelContextProtocolServer* Server = Module->GetServer())
-			{
-				ServerBaseUrl = Server->GetUrl();
-			}
 		}
 		SessionId.Reset();
 	});
@@ -164,18 +163,17 @@ void FModelContextProtocolServerLatencyTests::Define()
 			}
 		}
 		MockTool.Reset();
+		ServerGuard.Reset();
 	});
 
-	LatentIt("tools/call should complete promptly after the tool result is produced",
-		FTimespan::FromSeconds(30.0),
-		[this](const FDoneDelegate& Done)
+	LatentIt("tools/call should complete promptly after the tool result is produced", FTimespan::FromSeconds(30.0), [this](const FDoneDelegate& Done)
 		{
-			if (!TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty()))
+			if (!TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty()))
 			{
 				Done.Execute();
 				return;
 			}
-			AddInfo(FString::Printf(TEXT("Hitting MCP server at %s"), *ServerBaseUrl));
+			AddInfo(FString::Printf(TEXT("Hitting MCP server at %s"), *ServerGuard->GetUrl()));
 
 			InitializeSession([this, Done](bool bReady)
 			{
@@ -208,14 +206,10 @@ void FModelContextProtocolServerLatencyTests::Define()
 						// end-of-message, which is the prompt completion timed below. Asserting the
 						// content type here distinguishes a framing failure from a slow tool: a
 						// text/event-stream body would also explain a near-timeout elapsed time.
-						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"),
-							Response->GetContentType().Contains(TEXT("application/json")));
+						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"), Response->GetContentType().Contains(TEXT("application/json")));
 					}
 
-					TestTrue(
-						FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the SSE response is unframed: no Content-Length and no Transfer-Encoding: chunked while Connection: keep-alive is asserted."),
-							MaxAcceptableCallSeconds, ElapsedSeconds),
-						ElapsedSeconds < MaxAcceptableCallSeconds);
+					TestTrue(FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the SSE response is unframed: no Content-Length and no Transfer-Encoding: chunked while Connection: keep-alive is asserted."), MaxAcceptableCallSeconds, ElapsedSeconds), ElapsedSeconds < MaxAcceptableCallSeconds);
 
 					CleanupSession(Done);
 				}, SessionId);

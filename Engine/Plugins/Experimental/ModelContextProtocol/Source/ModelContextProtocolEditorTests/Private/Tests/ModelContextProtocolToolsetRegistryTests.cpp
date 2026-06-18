@@ -3,7 +3,6 @@
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolAnalytics.h"
-#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockAnalyticsProviderET.h"
 #include "Mocks/MockModelContextProtocolTool.h"
@@ -36,7 +35,7 @@ static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
-	FString ServerBaseUrl;
+	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	bool bSavedEnableToolSearch = false;
 	TSharedPtr<FMockAnalyticsProviderET> MockAnalyticsProvider;
 	TSharedPtr<IAnalyticsProviderET> PreviousAnalyticsProvider;
@@ -62,9 +61,14 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
+		if (ServerGuard->GetUrl().IsEmpty())
+		{
+			OnComplete(nullptr, false);
+			return;
+		}
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(ServerBaseUrl);
+		HttpRequest->SetURL(ServerGuard->GetUrl());
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		if (!InSessionId.IsEmpty())
@@ -133,7 +137,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(ServerBaseUrl);
+		DeleteRequest->SetURL(ServerGuard->GetUrl());
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -187,15 +191,13 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 
 	BeforeEach([this]()
 	{
-		ServerBaseUrl.Reset();
-		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-		{
-			if (FModelContextProtocolServer* Server = Module->GetServer())
-			{
-				ServerBaseUrl = Server->GetUrl();
-			}
-		}
-		TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty());
+		ServerGuard = MakeUnique<FModelContextProtocolServerGuard>();
+		TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty());
+	});
+
+	AfterEach([this]()
+	{
+		ServerGuard.Reset();
 	});
 
 	// ---- Tool search disabled: every toolset tool is registered as a native MCP tool at startup. ----
@@ -400,9 +402,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedPtr<FMockModelContextProtocolTool> MockMcpTool = MakeShared<FMockModelContextProtocolTool>();
 				MockMcpTool->Name = GreetToolName;
 				MockMcpTool->Description = TEXT("Deprecated MCP version of Greet tool");
-				MockMcpTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("Name"), TEXT("string")}},
-					{TEXT("Name")});
+				MockMcpTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("Name"), TEXT("string")}}, {TEXT("Name")});
 
 				IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
 				AddExpectedError(TEXT("is already registered"), EAutomationExpectedErrorFlags::Contains);
@@ -439,8 +439,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										}
 									}
 									TestEqual("Should have exactly one Greet tool (deduplicated)", GreetCount, 1);
-									TestFalse("ToolsetRegistry tool should take precedence (not the deprecated MCP version)",
-										GreetDescription == TEXT("Deprecated MCP version of Greet tool"));
+									TestFalse("ToolsetRegistry tool should take precedence (not the deprecated MCP version)", GreetDescription == TEXT("Deprecated MCP version of Greet tool"));
 								}
 							}
 						}

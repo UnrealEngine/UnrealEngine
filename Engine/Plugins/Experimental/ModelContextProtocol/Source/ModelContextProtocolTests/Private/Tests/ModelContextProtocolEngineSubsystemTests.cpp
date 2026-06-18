@@ -5,7 +5,6 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolResources.h"
-#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
@@ -22,16 +21,21 @@
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
-	FString ServerBaseUrl;
+	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockResourceProvider;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
+		if (ServerGuard->GetUrl().IsEmpty())
+		{
+			OnComplete(nullptr, false);
+			return;
+		}
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(ServerBaseUrl);
+		HttpRequest->SetURL(ServerGuard->GetUrl());
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		if (!InSessionId.IsEmpty())
@@ -101,7 +105,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextPro
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(ServerBaseUrl);
+		DeleteRequest->SetURL(ServerGuard->GetUrl());
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -119,18 +123,11 @@ void FModelContextProtocolServerTests::Define()
 
 	BeforeEach([this]()
 	{
+		ServerGuard = MakeUnique<FModelContextProtocolServerGuard>();
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
 		SessionId.Reset();
-		ServerBaseUrl.Reset();
-		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-		{
-			if (FModelContextProtocolServer* Server = Module->GetServer())
-			{
-				ServerBaseUrl = Server->GetUrl();
-			}
-		}
-		TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetUrl() - is the server running?"), ServerBaseUrl.IsEmpty());
+		TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty());
 	});
 
 	AfterEach([this]()
@@ -156,6 +153,7 @@ void FModelContextProtocolServerTests::Define()
 		MockTool.Reset();
 		AdditionalMockTools.Reset();
 		MockResourceProvider.Reset();
+		ServerGuard.Reset();
 	});
 
 	Describe("HTTP Method Handling", [this]()
@@ -164,7 +162,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(ServerBaseUrl);
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("GET"));
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 			{
@@ -185,7 +183,7 @@ void FModelContextProtocolServerTests::Define()
 			AddExpectedError(TEXT("Invalid JSON body"), EAutomationExpectedErrorFlags::Contains);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(ServerBaseUrl);
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetContentAsString(TEXT("{invalid json}"));
@@ -470,11 +468,8 @@ void FModelContextProtocolServerTests::Define()
 
 				MockTool->Name = TEXT("test_greet_tool");
 				MockTool->Description = TEXT("A test tool that greets a user by name");
-				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("userName"), TEXT("string")}},
-					{TEXT("userName")});
-				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("greeting"), TEXT("string")}});
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("userName"), TEXT("string")}}, {TEXT("userName")});
+				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("greeting"), TEXT("string")}});
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddTool(MockTool.ToSharedRef());
@@ -537,11 +532,8 @@ void FModelContextProtocolServerTests::Define()
 
 				MockTool->Name = TEXT("test_echo_tool");
 				MockTool->Description = TEXT("A test tool that echoes back a greeting for a given user");
-				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("userName"), TEXT("string")}},
-					{TEXT("userName")});
-				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema(
-					{{TEXT("greeting"), TEXT("string")}});
+				MockTool->InputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("userName"), TEXT("string")}}, {TEXT("userName")});
+				MockTool->OutputSchema = FMockModelContextProtocolTool::MakeTestInputSchema({{TEXT("greeting"), TEXT("string")}});
 				MockTool->RunFunction = [](const TSharedPtr<FJsonObject>& Params)
 				{
 					FString UserName;
@@ -567,7 +559,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(ServerBaseUrl);
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -580,8 +572,7 @@ void FModelContextProtocolServerTests::Define()
 						// A non-progress tools/call (no _meta.progressToken) is answered with a single
 						// framed application/json response, not a text/event-stream body. This is the
 						// shape an HTTP/1.1 client can frame; the SSE path is reserved for progress calls.
-						TestTrue("Non-progress tools/call should be application/json",
-							Response->GetContentType().Contains(TEXT("application/json")));
+						TestTrue("Non-progress tools/call should be application/json", Response->GetContentType().Contains(TEXT("application/json")));
 
 						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
@@ -665,13 +656,7 @@ void FModelContextProtocolServerTests::Define()
 					return;
 				}
 
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_integration.txt"),
-					TEXT("sample content"),
-					TOptional<FString>(TEXT("test_integration")),
-					TOptional<FString>(TEXT("Test Integration Resource")),
-					TOptional<FString>(TEXT("A test resource used for integration testing")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_integration.txt"), TEXT("sample content"), TOptional<FString>(TEXT("test_integration")), TOptional<FString>(TEXT("Test Integration Resource")), TOptional<FString>(TEXT("A test resource used for integration testing")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
@@ -728,13 +713,7 @@ void FModelContextProtocolServerTests::Define()
 				}
 
 				const FString TestUri = TEXT("file:///test_read_document.txt");
-				MockResourceProvider->AddTextResource(
-					TestUri,
-					TEXT("The quick brown fox jumps over the lazy dog"),
-					TOptional<FString>(TEXT("test_read_document")),
-					TOptional<FString>(TEXT("Test Read Document")),
-					TOptional<FString>(TEXT("A test text document for read integration testing")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TestUri, TEXT("The quick brown fox jumps over the lazy dog"), TOptional<FString>(TEXT("test_read_document")), TOptional<FString>(TEXT("Test Read Document")), TOptional<FString>(TEXT("A test text document for read integration testing")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
@@ -829,7 +808,7 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(ServerBaseUrl);
+				DeleteRequest->SetURL(ServerGuard->GetUrl());
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 				DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -873,7 +852,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-			DeleteRequest->SetURL(ServerBaseUrl);
+			DeleteRequest->SetURL(ServerGuard->GetUrl());
 			DeleteRequest->SetVerb(TEXT("DELETE"));
 			DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), TEXT("test-nonexistent-session-id"));
 			DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
@@ -901,7 +880,7 @@ void FModelContextProtocolServerTests::Define()
 				// Send tools/list with a wrong protocol version header
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(ServerBaseUrl);
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -937,7 +916,7 @@ void FModelContextProtocolServerTests::Define()
 				// Send tools/list with the correct protocol version header
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-				HttpRequest->SetURL(ServerBaseUrl);
+				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
@@ -968,7 +947,7 @@ void FModelContextProtocolServerTests::Define()
 			AddExpectedError(TEXT("Rejected request with disallowed Origin"), EAutomationExpectedErrorFlags::Contains);
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(ServerBaseUrl);
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://evil.example.com"));
@@ -988,7 +967,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(ServerBaseUrl);
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
@@ -1008,7 +987,7 @@ void FModelContextProtocolServerTests::Define()
 		{
 			FHttpModule& HttpModule = FHttpModule::Get();
 			TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-			HttpRequest->SetURL(ServerBaseUrl);
+			HttpRequest->SetURL(ServerGuard->GetUrl());
 			HttpRequest->SetVerb(TEXT("POST"));
 			HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 			HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://127.0.0.1:8080"));
@@ -1204,20 +1183,8 @@ void FModelContextProtocolServerTests::Define()
 				}
 
 				// Register 2 resources so pagination kicks in with page size 1
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_page_resource_a.txt"),
-					TEXT("content A"),
-					TOptional<FString>(TEXT("test_page_resource_a")),
-					TOptional<FString>(TEXT("Page Resource A")),
-					TOptional<FString>(TEXT("A test resource for pagination")),
-					TOptional<FString>(TEXT("text/plain")));
-				MockResourceProvider->AddTextResource(
-					TEXT("file:///test_page_resource_b.txt"),
-					TEXT("content B"),
-					TOptional<FString>(TEXT("test_page_resource_b")),
-					TOptional<FString>(TEXT("Page Resource B")),
-					TOptional<FString>(TEXT("Another test resource for pagination")),
-					TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_page_resource_a.txt"), TEXT("content A"), TOptional<FString>(TEXT("test_page_resource_a")), TOptional<FString>(TEXT("Page Resource A")), TOptional<FString>(TEXT("A test resource for pagination")), TOptional<FString>(TEXT("text/plain")));
+				MockResourceProvider->AddTextResource(TEXT("file:///test_page_resource_b.txt"), TEXT("content B"), TOptional<FString>(TEXT("test_page_resource_b")), TOptional<FString>(TEXT("Page Resource B")), TOptional<FString>(TEXT("Another test resource for pagination")), TOptional<FString>(TEXT("text/plain")));
 				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 				{
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
@@ -1618,11 +1585,10 @@ void FModelContextProtocolServerTests::Define()
 
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-				DeleteRequest->SetURL(ServerBaseUrl);
+				DeleteRequest->SetURL(ServerGuard->GetUrl());
 				DeleteRequest->SetVerb(TEXT("DELETE"));
 				DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), StaleId);
-				DeleteRequest->OnProcessRequestComplete().BindLambda(
-					[this, Done, StaleId](FHttpRequestPtr, FHttpResponsePtr DeleteResponse, bool bDeleteConnected)
+				DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done, StaleId](FHttpRequestPtr, FHttpResponsePtr DeleteResponse, bool bDeleteConnected)
 				{
 					SessionId.Reset();
 					TestTrue("DELETE should succeed", bDeleteConnected && DeleteResponse.IsValid()
