@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 			}
 
 			// Execute the actions
-			using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()"))
+			using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()", initialAttributes: UbaTraceProcessor.HideFromUba))
 			{
 				List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
 				ActionGraph.CreateDirectoriesForProducedItems(Actions);

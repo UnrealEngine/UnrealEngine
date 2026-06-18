@@ -243,7 +243,7 @@ namespace UnrealBuildTool
 
 			// Start the UBT OTel scope as the outermost span, as early as possible.
 			// We'll have to manually dispose this as it doesn't fit nicely into the try/catch block below.
-			TelemetrySpan ubtScope = UbtTracer.StartActiveSpan("UnrealBuildTool");
+			TelemetrySpan ubtScope = UbtTracer.StartActiveSpan("UnrealBuildTool", initialAttributes: UbaTraceProcessor.HideFromUba);
 
 			bool bShowTimeline = false;
 

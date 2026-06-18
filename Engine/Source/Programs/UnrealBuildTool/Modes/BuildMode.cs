@@ -782,7 +782,7 @@ namespace UnrealBuildTool
 					}
 
 					//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
-					using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()"))
+					using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()", initialAttributes: UbaTraceProcessor.HideFromUba))
 					{
 						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, executor);
 					}
