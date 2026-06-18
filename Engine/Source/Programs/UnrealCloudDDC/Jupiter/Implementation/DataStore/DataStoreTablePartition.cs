@@ -58,23 +58,58 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	}
 }
 
-public record DataStorePartitionValue
+public readonly struct DataStorePartitionValue
 {
+	private static readonly ByteArrayComparer s_comparer = new ByteArrayComparer();
+
+	private readonly byte[] _value;
+	private readonly byte[] _sortKey;
+	private readonly SortedList<byte[], byte[]>? _rows;
+
 	public DataStorePartitionValue(byte[] bytes, bool isFinalized, byte[]? sortKey = null)
 	{
-		sortKey ??= Array.Empty<byte>();
-
-		{
-			using Lock.Scope scope = _valueLock.EnterScope();
-			Values ??= new SortedList<byte[], byte[]>(new ByteArrayComparer());
-			Values[sortKey] = bytes;
-		}
+		_value = bytes;
+		_sortKey = sortKey ?? Array.Empty<byte>();
+		_rows = null;
 		IsFinalized = isFinalized;
+		CreationTime = DateTime.UtcNow;
 	}
 
 	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime creationTime, byte[]? sortKey = null) : this(bytes, isFinalized, sortKey)
 	{
 		CreationTime = creationTime;
+	}
+
+	private DataStorePartitionValue(SortedList<byte[], byte[]> rows, bool isFinalized, DateTime creationTime)
+	{
+		_value = Array.Empty<byte>();
+		_sortKey = Array.Empty<byte>();
+		_rows = rows;
+		IsFinalized = isFinalized;
+		CreationTime = creationTime;
+	}
+
+	/// <summary>
+	/// Returns a new immutable value holding this value's rows with <paramref name="sortKey"/> set
+	/// (or overwritten) to <paramref name="value"/>. 
+	/// </summary>
+	public DataStorePartitionValue WithRow(byte[] sortKey, byte[] value, bool isFinalized)
+	{
+		SortedList<byte[], byte[]> rows = new SortedList<byte[], byte[]>(s_comparer);
+		if (_rows != null)
+		{
+			foreach (KeyValuePair<byte[], byte[]> pair in _rows)
+			{
+				rows[pair.Key] = pair.Value;
+			}
+		}
+		else
+		{
+			rows[_sortKey] = _value;
+		}
+		rows[sortKey] = value;
+
+		return new DataStorePartitionValue(rows, isFinalized, CreationTime);
 	}
 
 	public void AsObject<TObjectType>(out TObjectType record) where TObjectType : struct, IDataStoreTableObject<TObjectType>
@@ -84,62 +119,52 @@ public record DataStorePartitionValue
 			throw new Exception("Required sort key");
 		}
 
-		lock (_valueLock)
-		{
-			TObjectType.Deserialize(Values.GetValueAtIndex(0), out record);
-		}
+		TObjectType.Deserialize(GetFirstRow(), out record);
 	}
 
 	public bool IsDeleted()
 	{
-		lock (_valueLock)
+		if (_rows == null)
 		{
-			if (Values.Count == 0)
-			{
-				return true;
-			}
+			return _value.Length == 0;
+		}
 
-			// if any sort key has a value then this partition value is valid
-			foreach (KeyValuePair<byte[], byte[]> pair in Values)
-			{
-				if (pair.Value.Length != 0)
-				{
-					return false;
-				}
-			}
-
+		if (_rows.Count == 0)
+		{
 			return true;
 		}
+
+		// if any sort key has a value then this partition value is valid
+		foreach (KeyValuePair<byte[], byte[]> pair in _rows)
+		{
+			if (pair.Value.Length != 0)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	public byte[]? GetRow(byte[] sortKey)
 	{
-		lock (_valueLock)
+		if (_rows == null)
 		{
-			if (Values.TryGetValue(sortKey, out byte[]? value))
-			{
-				return value;
-			}
+			return s_comparer.Equals(sortKey, _sortKey) ? _value : null;
 		}
 
-		return null;
+		return _rows.TryGetValue(sortKey, out byte[]? value) ? value : null;
 	}
 
 	public byte[] GetFirstRow()
 	{
-		lock (_valueLock)
-		{
-			return Values.GetValueAtIndex(0);
-		}
+		return _rows == null ? _value : _rows.GetValueAtIndex(0);
 	}
 
-	private bool HasSingleValue => Values.Count == 1;
+	private bool HasSingleValue => _rows == null || _rows.Count == 1;
 
-	public DateTime CreationTime { get; init; } = DateTime.UtcNow;
-	private SortedList<byte[], byte[]> Values { get; init; }
+	public DateTime CreationTime { get; init; }
 	public bool IsFinalized { get; init; }
-
-	private readonly Lock _valueLock = new Lock();
 }
 
 public interface IDataStoreTableObject<TObjectType>
@@ -339,7 +364,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			bool writeToLog = true;
 			bool forceWriteToLog = false;
-			if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+			if (_values.TryGetValue(key, out DataStorePartitionValue value))
 			{
 				byte[] oldPayload;
 				if (hasSortKey)
@@ -397,7 +422,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// TODO: Refresh all sort key permutations of the value
 		byte[] payload = partitionValue.GetFirstRow();
 		bool writeToLog = true;
-		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+		if (_values.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			// do not update the log entry if the object is the same, and we have recently written it and it was already finalized
 			if (!ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, value.GetFirstRow()) && value.IsFinalized)
@@ -440,7 +465,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken);
-		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+		if (_values.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			await RefreshAsync(key, value, isFinalized: true, cancellationToken);
 		}
@@ -452,7 +477,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
 		Task<byte[]?> readTask = shouldAttemptConsistentRead ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
 		await EnsureHydrationAsync(cancellationToken);
-		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+		if (_values.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			// object was requested, refresh it if we last read it a while ago to make sure it stays alive
 			bool shouldRefresh = ShouldRefresh(value.CreationTime);

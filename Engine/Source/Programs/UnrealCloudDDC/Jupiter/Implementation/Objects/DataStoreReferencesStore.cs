@@ -40,8 +40,8 @@ public class DataStoreReferencesStore : IReferencesStore
 		{
 			throw new RefNotFoundException(ns, bucket, key);
 		}
-		value.AsObject(out DataStoreRefRecord record);
-		return record.ToRefRecord(ns, bucket, key, value.IsFinalized, fieldFlags);
+		value.Value.AsObject(out DataStoreRefRecord record);
+		return record.ToRefRecord(ns, bucket, key, value.Value.IsFinalized, fieldFlags);
 	}
 
 	public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
@@ -56,11 +56,11 @@ public class DataStoreReferencesStore : IReferencesStore
 		{
 			if (partitionValue != null)
 			{
-				partitionValue.AsObject(out DataStoreRefRecord oldRecord);
+				partitionValue.Value.AsObject(out DataStoreRefRecord oldRecord);
 				if (!oldRecord.BlobHash.Equals(blobHash.AsIoHash()))
 				{
 					// blob was not the same, e.g. we attempted to change the value, this is not allowed
-					throw new RefAlreadyExistsException(ns, bucket, key, oldRecord.ToRefRecord(ns, bucket, key, isFinalized: partitionValue.IsFinalized));
+					throw new RefAlreadyExistsException(ns, bucket, key, oldRecord.ToRefRecord(ns, bucket, key, isFinalized: partitionValue.Value.IsFinalized));
 				}
 			}
 		}
@@ -78,7 +78,7 @@ public class DataStoreReferencesStore : IReferencesStore
 			throw new Exception("value not available when finalizing");
 		}
 
-		value.AsObject(out DataStoreRefRecord record);
+		value.Value.AsObject(out DataStoreRefRecord record);
 		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, true, cancellationToken);
 	}
 

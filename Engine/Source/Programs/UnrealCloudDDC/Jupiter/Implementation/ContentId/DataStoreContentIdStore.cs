@@ -36,7 +36,7 @@ namespace Jupiter.Implementation
 			DataStoreCidRecord? record = null;
 			if (value != null)
 			{
-				value.AsObject(out DataStoreCidRecord innerRecord);
+				value.Value.AsObject(out DataStoreCidRecord innerRecord);
 				record = innerRecord;
 			}
 
