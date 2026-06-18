@@ -83,9 +83,9 @@ FAutoConsoleCommand CVarTestGenerateSetter(
 );
 #endif
 
-static const FText CouldNotCreateSourceFieldPathFormat = LOCTEXT("CouldNotCreateSourceFieldPath", "Couldn't create the source field path '{0}'. {1}");
+static const FText CouldNotCreateSourceFieldPathFormat = LOCTEXT("CouldNotCreateSourceFieldPath", "Couldn't create the source field path '{0}'. {1}. Error:{2}");
 static const FText CouldNotCreateDestinationFieldPathFormat = LOCTEXT("CouldNotCreateDestinationFieldPath", "Couldn't create the destination field path '{0}'. {1}");
-static const FText PropertyPathIsInvalidFormat = LOCTEXT("PropertyPathIsInvalid", "The property path '{0}' is invalid.");
+static const FText PropertyPathIsInvalidFormat = LOCTEXT("PropertyPathIsInvalid", "The property path '{0}' is invalid. Error:{1}");
 
 FString PropertyPathToString(const UClass* InSelfContext, const UMVVMBlueprintView* BlueprintView, const FMVVMBlueprintPropertyPath& PropertyPath)
 {
@@ -1658,7 +1658,7 @@ void FMVVMViewBlueprintCompiler::CreateWriteFieldContexts(const FWidgetBlueprint
 			|| ValidBinding->Type == FCompilerBinding::EType::ComplexConversionFunction)
 		{
 			const FMVVMBlueprintPropertyPath& DestinationPropertyPath = ValidBinding->Key.bIsForwardBinding ? Binding.DestinationPath : Binding.SourcePath;
-			TValueOrError<FCreateFieldsResult, FText> FieldContextResult = CreateFieldContext(NewSkeletonClass, DestinationPropertyPath, false);
+			TValueOrError<FCreateFieldsResult, FText> FieldContextResult = CreateFieldContext(NewSkeletonClass, DestinationPropertyPath, false, 10);
 			if (FieldContextResult.HasError())
 			{
 				AddMessageForBinding(Binding, FieldContextResult.StealError(), Compiler::EMessageType::Error, FMVVMBlueprintPinId());
@@ -1713,11 +1713,11 @@ void FMVVMViewBlueprintCompiler::CreateWriteFieldContexts(const FWidgetBlueprint
 		UMVVMBlueprintViewEvent* EventPtr = ValidEvent->Event.Get();
 		check(EventPtr);
 
-		TValueOrError<FCreateFieldsResult, FText> FieldContextResult = CreateFieldContext(NewSkeletonClass, EventPtr->GetDestinationPath(), false);
+		TValueOrError<FCreateFieldsResult, FText> FieldContextResult = CreateFieldContext(NewSkeletonClass, EventPtr->GetDestinationPath(), false, 11);
 		if (FieldContextResult.HasError())
 		{
 			AddMessageForEvent(EventPtr
-				, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(NewSkeletonClass, BlueprintView.Get(), EventPtr->GetDestinationPath()))
+				, FieldContextResult.GetError()
 				, Compiler::EMessageType::Error
 				, FMVVMBlueprintPinId()
 			);
@@ -2463,11 +2463,11 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 
 		auto CreateBindingSourceContext = [Self = this, Class, &ValidBinding, &Binding](const FMVVMBlueprintPropertyPath& PropertyPath, const FMVVMBlueprintPinId& PinId) -> TValueOrError<FCreateFieldsResult, void>
 		{
-			TValueOrError<FCreateFieldsResult, FText> FieldContextResult = Self->CreateFieldContext(Class, PropertyPath, true);
+			TValueOrError<FCreateFieldsResult, FText> FieldContextResult = Self->CreateFieldContext(Class, PropertyPath, true, 12);
 			if (FieldContextResult.HasError())
 			{
 				Self->AddMessageForBinding(Binding
-					, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, Self->BlueprintView.Get(), PropertyPath))
+					, FieldContextResult.GetError()
 					, Compiler::EMessageType::Error
 					, PinId
 				);
@@ -2614,11 +2614,11 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 		{
 			if (Pin.UsedPathAsValue())
 			{
-				TValueOrError<FCreateFieldsResult, FText> CreateSourceResult = CreateFieldContext(Class, Pin.GetPath(), true);
+				TValueOrError<FCreateFieldsResult, FText> CreateSourceResult = CreateFieldContext(Class, Pin.GetPath(), true, 13);
 				if (CreateSourceResult.HasError())
 				{
 					AddMessageForEvent(ValidEvent
-						, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), Pin.GetPath()))
+						, CreateSourceResult.GetError()
 						, Compiler::EMessageType::Error
 						, Pin.GetId()
 					);
@@ -2651,11 +2651,11 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 		check(ConditionPtr);
 
 		{
-			TValueOrError<FCreateFieldsResult, FText> CreateConditionSourceResult = CreateFieldContext(Class, ConditionPtr->GetConditionPath(), true);
+			TValueOrError<FCreateFieldsResult, FText> CreateConditionSourceResult = CreateFieldContext(Class, ConditionPtr->GetConditionPath(), true, 14);
 			if (CreateConditionSourceResult.HasError())
 			{
 				AddMessageForCondition(ValidCondition
-					, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), ConditionPtr->GetConditionPath()))
+					, CreateConditionSourceResult.GetError()
 					, Compiler::EMessageType::Error
 					, FMVVMBlueprintPinId());
 				bIsPreCompileStepValid = false;
@@ -2727,11 +2727,11 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 			{
 				if (Pin.UsedPathAsValue())
 				{
-					TValueOrError<FCreateFieldsResult, FText> CreateSourceResult = CreateFieldContext(Class, Pin.GetPath(), true);
+					TValueOrError<FCreateFieldsResult, FText> CreateSourceResult = CreateFieldContext(Class, Pin.GetPath(), true, 15);
 					if (CreateSourceResult.HasError())
 					{
 						AddMessageForCondition(ValidCondition
-							, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), Pin.GetPath()))
+							, CreateSourceResult.GetError()
 							, Compiler::EMessageType::Error
 							, Pin.GetId()
 						);
@@ -3426,7 +3426,7 @@ void FMVVMViewBlueprintCompiler::PreCompileBindings(UWidgetBlueprintGeneratedCla
 					if (FieldPathResult.HasError() || !FieldPathResult.GetValue().IsValid())
 					{
 						Self->AddMessageForBinding(Binding
-							, FText::Format(Private::CouldNotCreateSourceFieldPathFormat, ::UE::MVVM::FieldPathHelper::ToText(ReadPath->GeneratedFields), FieldPathResult.GetError())
+							, FText::Format(Private::CouldNotCreateSourceFieldPathFormat, ::UE::MVVM::FieldPathHelper::ToText(ReadPath->GeneratedFields), FieldPathResult.GetError(), FText::AsNumber(1))
 							, Compiler::EMessageType::Error
 							, FMVVMBlueprintPinId()
 						);
@@ -3925,11 +3925,11 @@ void FMVVMViewBlueprintCompiler::PreCompileEvents(UWidgetBlueprintGeneratedClass
 		check(GeneratedGraph);
 
 		// Does it resolve and are the field allowed
-		TValueOrError<FCreateFieldsResult, FText> EventPathResult = CreateFieldContext(Class, EventPtr->GetEventPath(), true);
+		TValueOrError<FCreateFieldsResult, FText> EventPathResult = CreateFieldContext(Class, EventPtr->GetEventPath(), true, 16);
 		if (EventPathResult.HasError())
 		{
 			AddMessageForEvent(EventPtr
-				, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), EventPtr->GetEventPath()))
+				, EventPathResult.GetError()
 				, Compiler::EMessageType::Error
 				, FMVVMBlueprintPinId());
 			bIsPreCompileStepValid = false;
@@ -3964,7 +3964,7 @@ void FMVVMViewBlueprintCompiler::PreCompileEvents(UWidgetBlueprintGeneratedClass
 		if (EventFieldPathResult.HasError())
 		{
 			AddMessageForEvent(EventPtr
-				, FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), EventPtr->GetEventPath()), EventFieldPathResult.GetError())
+				, FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), EventPtr->GetEventPath()), EventFieldPathResult.GetError(), FText::AsNumber(2))
 				, Compiler::EMessageType::Error
 				, FMVVMBlueprintPinId());
 			bIsPreCompileStepValid = false;
@@ -4103,11 +4103,11 @@ void FMVVMViewBlueprintCompiler::PreCompileConditions(UWidgetBlueprintGeneratedC
 		check(GeneratedGraph);
 
 		// Does it resolve and are the field allowed
-		TValueOrError<FCreateFieldsResult, FText> ConditionPathResult = CreateFieldContext(Class, ConditionPtr->GetConditionPath(), true);
+		TValueOrError<FCreateFieldsResult, FText> ConditionPathResult = CreateFieldContext(Class, ConditionPtr->GetConditionPath(), true, 17);
 		if (ConditionPathResult.HasError())
 		{
 			AddMessageForCondition(ConditionPtr
-				, FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), ConditionPtr->GetConditionPath()))
+				, ConditionPathResult.GetError()
 				, Compiler::EMessageType::Error
 				, FMVVMBlueprintPinId());
 			bIsPreCompileStepValid = false;
@@ -4683,7 +4683,7 @@ TArray<FMVVMConstFieldVariant> FMVVMViewBlueprintCompiler::AppendBaseField(const
 }
 
 
-TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewBlueprintCompiler::CreateFieldContext(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath, bool bForSourceReading) const
+TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewBlueprintCompiler::CreateFieldContext(const UWidgetBlueprintGeneratedClass* Class, const FMVVMBlueprintPropertyPath& PropertyPath, bool bForSourceReading, int32 ErrorNumber) const
 {
 	FMVVMViewBlueprintCompiler::FCreateFieldsResult Result;
 
@@ -4692,7 +4692,7 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 		TValueOrError<FGetFieldsResult, FText> GetFieldResult = GetFields(Class, PropertyPath);
 		if (GetFieldResult.HasError())
 		{
-			return MakeError(GetFieldResult.StealError());
+			return MakeError(FText::Format(LOCTEXT("CreateFieldContextError", "{0}. Error:{1}"), GetFieldResult.StealError(), FText::AsNumber(ErrorNumber)));
 		}
 
 		Result.GeneratedFrom = MoveTemp(GetFieldResult.GetValue().GeneratedFrom);
@@ -4703,18 +4703,18 @@ TValueOrError<FMVVMViewBlueprintCompiler::FCreateFieldsResult, FText> FMVVMViewB
 
 	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), Result.GeneratedFields))
 	{
-		return MakeError(FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath)));
+		return MakeError(FText::Format(Private::PropertyPathIsInvalidFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), ErrorNumber));
 	}
 
 	// Generate the path with property converted to BP function
 	TValueOrError<TArray<FMVVMConstFieldVariant>, FText> SkeletalGeneratedFieldsResult = FieldPathHelper::GenerateFieldPathList(Result.GeneratedFields, bForSourceReading);
 	if (SkeletalGeneratedFieldsResult.HasError())
 	{
-		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), SkeletalGeneratedFieldsResult.GetError()));
+		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), SkeletalGeneratedFieldsResult.GetError(), FText::AsNumber(ErrorNumber)));
 	}
 	if (!IsPropertyPathValid(WidgetBlueprintCompilerContext.WidgetBlueprint(), SkeletalGeneratedFieldsResult.GetValue()))
 	{
-		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), LOCTEXT("NotAValidPropertyPath", "The path is not valid.")));
+		return MakeError(FText::Format(Private::CouldNotCreateSourceFieldPathFormat, PropertyPathToText(Class, BlueprintView.Get(), PropertyPath), LOCTEXT("NotAValidPropertyPath", "The path is not valid."), FText::AsNumber(ErrorNumber)));
 	}
 	Result.SkeletalGeneratedFields = SkeletalGeneratedFieldsResult.StealValue();
 
