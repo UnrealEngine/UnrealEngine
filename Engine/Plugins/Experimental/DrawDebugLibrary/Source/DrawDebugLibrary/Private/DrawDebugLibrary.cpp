@@ -1748,6 +1748,70 @@ void UDrawDebugLibrary::DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVe
 		}, LineStyle, bDepthTest);
 }
 
+void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Scale, const bool bMirror)
+{
+	// Foot outline as a closed loop in the local XY plane, +X forward (toes), +Y the foot's left. In
+	// centimeters so Scale 1.0 draws a life sized foot (about 32 cm long). Asymmetric, with the big toe
+	// on the +Y side, the front edge sloping back to the little toe, plus heel, instep and ball.
+	static const FVector2D FootOutline[] = {
+		FVector2D(-13.0, 0.0), // Heel back center.
+		FVector2D(-12.0, 2.6),
+		FVector2D(-10.2, 4.4),
+		FVector2D(-8.2, 5.5), // Heel side.
+		FVector2D(-6.2, 5.4),
+		FVector2D(-4.0, 4.5),
+		FVector2D(-1.8, 3.5),
+		FVector2D(0.5, 2.8), // Inner arch deepest.
+		FVector2D(3.0, 3.3),
+		FVector2D(5.5, 4.3),
+		FVector2D(8.0, 5.7),
+		FVector2D(10.0, 7.2), // Ball.
+		FVector2D(13.0, 7.2),
+		FVector2D(15.5, 6.6),
+		FVector2D(17.0, 6.2), // Big toe base.
+		FVector2D(18.3, 5.5),
+		FVector2D(18.8, 4.5), // Big toe tip.
+		FVector2D(18.4, 3.6),
+		FVector2D(17.6, 3.1),
+		FVector2D(15.2, 2.7), // Deep but narrow cleft cutting into the foot.
+		FVector2D(17.6, 2.3),
+		FVector2D(18.4, 0.4),
+		FVector2D(17.6, -1.2),
+		FVector2D(16.2, -2.8),
+		FVector2D(14.4, -4.2),
+		FVector2D(12.2, -5.2), // Little toe side.
+		FVector2D(9.5, -6.4),
+		FVector2D(6.0, -6.0),
+		FVector2D(2.0, -5.2),
+		FVector2D(-1.8, -5.0), // Instep in.
+		FVector2D(-5.2, -5.8),
+		FVector2D(-8.2, -5.3), // Heel side.
+		FVector2D(-10.2, -4.2),
+		FVector2D(-12.0, -2.4),
+	};
+
+	// Mirroring flips the outline across the +X axis so the big toe moves to the other side.
+	const double YSign = bMirror ? -1.0 : 1.0;
+	const int32 NumPoints = UE_ARRAY_COUNT(FootOutline);
+
+	// Build the closed loop as one batch. The outline is a fixed size so the inline allocator keeps it
+	// off the heap. Each point is transformed once and carried forward to the next segment.
+	TArray<TPair<FVector, FVector>, TInlineAllocator<UE_ARRAY_COUNT(FootOutline)>> Segments;
+	const FVector FirstPoint = Location + Rotation.RotateVector(FVector(FootOutline[0].X, FootOutline[0].Y * YSign, 0.0) * Scale);
+	FVector PreviousPoint = FirstPoint;
+	for (int32 PointIndex = 1; PointIndex < NumPoints; ++PointIndex)
+	{
+		const FVector NextPoint = Location + Rotation.RotateVector(FVector(FootOutline[PointIndex].X, FootOutline[PointIndex].Y * YSign, 0.0) * Scale);
+		Segments.Emplace(PreviousPoint, NextPoint);
+		PreviousPoint = NextPoint;
+	}
+
+	// Close the loop back to the first outline point.
+	Segments.Emplace(PreviousPoint, FirstPoint);
+
+	DrawDebugLinesPairsArrayView(Drawer, Segments, LineStyle, bDepthTest);
+}
+
 void UDrawDebugLibrary::DrawDebugCheckBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float HalfLength, const bool bChecked, const float TickRatio)
 {
 	DrawDebugSquare(Drawer, Location, Rotation, LineStyle, bDepthTest, HalfLength);
