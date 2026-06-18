@@ -10,6 +10,7 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "Algo/Transform.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeLock.h"
@@ -824,6 +825,15 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 		return EAsyncPackageState::Complete;
 	}
 
+	// Matching conditions of UObjectGlobal's LoadPackageInternal.
+	if ((Timeout <= 0.0f) && IsInGameThread() && FCoreDelegates::OnSyncLoadPackage.IsBound())
+	{
+		for (const FSoftObjectPath& Asset : RequestedAssets)
+		{
+			FCoreDelegates::OnSyncLoadPackage.Broadcast(Asset.GetLongPackageName());
+		}
+	}
+
 	// We need to recursively start any stalled handles
 	if (bStartStalledHandles)
 	{
@@ -865,7 +875,10 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 		}
 #endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 		TArray<int32> RequestIds = OwningManager->GetAsyncLoadRequestIds(AsShared());
-		FlushAsyncLoading(RequestIds);	
+		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+		ThreadContext.SyncLoadUsingAsyncLoaderCount++;
+		FlushAsyncLoading(RequestIds);
+		ThreadContext.SyncLoadUsingAsyncLoaderCount--;
 		if (ensureMsgf(HasLoadCompletedOrStalled(), TEXT("Flushing async loading by request id did not complete loading for streamable handle %s"), *GetDebugName()))
 		{
 			return EAsyncPackageState::Complete;
