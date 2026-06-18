@@ -55,7 +55,6 @@ public class Sequencer : ModuleRules
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UniversalObjectLocator",
-				"UniversalObjectLocatorEditor",
 				"RenderCore",
 				"WorkspaceMenuStructure"
 			}
@@ -65,12 +64,6 @@ public class Sequencer : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("WorkspaceMenuStructure");
 		}
-
-		CircularlyReferencedDependentModules.AddRange(
-			new string[] {
-				"UniversalObjectLocatorEditor",
-				}
-			);
 
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
