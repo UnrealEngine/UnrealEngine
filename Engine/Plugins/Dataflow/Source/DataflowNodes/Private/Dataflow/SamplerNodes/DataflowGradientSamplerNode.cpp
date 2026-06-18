@@ -17,12 +17,39 @@ namespace UE::Dataflow
 
 FBox FDataflowLinearGradientFloatSampler::GetRenderBounds() const
 {
-	FBox Box;
+	const FVector3f GradientDirection = EndPoint - StartPoint;
 
-	Box += FVector(StartPoint);
-	Box += FVector(EndPoint);
+	float X = FMath::Max(FMath::Abs(GradientDirection.X), 100.f);
+	float Y = FMath::Max(FMath::Abs(GradientDirection.Y), 100.f);
+	float Z = FMath::Max(FMath::Abs(GradientDirection.Z), 100.f);
+
+	const FVector Center = FVector(StartPoint) + 0.5 * FVector(GradientDirection);
+	const FVector Min = Center - 0.5 * FVector(X, Y, Z);
+	const FVector Max = Center + 0.5 * FVector(X, Y, Z);
+
+	FBox Box = FBox(ForceInit);
+	Box.Min = Min;
+	Box.Max = Max;
 
 	return Box;
+}
+
+EDataflowSamplerRenderSettingsSlicePlane FDataflowLinearGradientFloatSampler::GetRenderPlane() const
+{
+	const FVector3f GradientDirection = EndPoint - StartPoint;
+	
+	float X = FMath::Abs(GradientDirection.X);
+	float Y = FMath::Abs(GradientDirection.Y);
+	float Z = FMath::Abs(GradientDirection.Z);
+
+	EDataflowSamplerRenderSettingsSlicePlane Plane = EDataflowSamplerRenderSettingsSlicePlane::XYPlane;
+
+	if ((Y > X && Y > Z) || (Z > X && Z > Y))
+	{
+		Plane = EDataflowSamplerRenderSettingsSlicePlane::YZPlane;
+	}
+
+	return Plane;
 }
 
 void FDataflowLinearGradientFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const

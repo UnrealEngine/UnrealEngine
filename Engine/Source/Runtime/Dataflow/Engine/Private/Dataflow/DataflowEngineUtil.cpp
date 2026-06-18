@@ -425,6 +425,22 @@ namespace UE::Dataflow
 
 			return FLinearColor::Black;
 		}
+
+		void SetColorRamp(const int32 NumColors, FLinearColorRamp& ColorRamp)
+		{
+			if (NumColors > 1)
+			{
+				constexpr bool bOnlyRGB = true;
+
+				float DeltaHue = 360.f / float(NumColors - 1);
+				float DeltaTime = 1.f / float(NumColors - 1);
+				for (int32 Idx = 0; Idx < NumColors; ++Idx)
+				{
+					FLinearColor Color = UE::Dataflow::Color::ConvertHSLToRGB(float(Idx) * DeltaHue, 100.f, 50.f);
+					ColorRamp.SetColorAtTime(float(Idx) * DeltaTime, Color, bOnlyRGB);
+				}
+			}
+		}
 	}
 
 	namespace Image

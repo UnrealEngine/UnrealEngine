@@ -18,6 +18,7 @@ struct FDataflowLinearGradientFloatSampler : public FDataflowFloatSamplerBase
 	virtual ~FDataflowLinearGradientFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 	virtual FBox GetRenderBounds() const override;
+	virtual EDataflowSamplerRenderSettingsSlicePlane GetRenderPlane() const override;
 
 public:
 	// Point in space where the start value is defined

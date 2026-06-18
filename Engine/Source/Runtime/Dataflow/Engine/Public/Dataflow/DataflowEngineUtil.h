@@ -20,6 +20,7 @@
 #include "Dataflow/DataflowSelection.h"
 #include "Engine/Texture2D.h"
 #include "ImageCore.h"
+#include "Curves/LinearColorRamp.h"
 
 #define UE_API DATAFLOWENGINE_API
 
@@ -106,6 +107,7 @@ namespace UE::Dataflow
 		UE_API FLinearColor GetMeanColor(const TArray<FLinearColor>& Colors);
 		UE_API FLinearColor GetMedianColor(TArray<FLinearColor>& Colors);
 		UE_API double ComputeLuminance(const FLinearColor Color, const uint8 Method = 0);
+		UE_API void SetColorRamp(const int32 NumColors, FLinearColorRamp& ColorRamp);
 	}
 
 	namespace Image

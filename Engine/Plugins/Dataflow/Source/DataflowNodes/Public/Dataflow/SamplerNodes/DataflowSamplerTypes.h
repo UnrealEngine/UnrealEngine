@@ -10,6 +10,14 @@
 
 #define UE_API DATAFLOWNODES_API
 
+UENUM(BlueprintType)
+enum class EDataflowSamplerRenderSettingsSlicePlane : uint8
+{
+	XYPlane = 0	UMETA(DisplayName = "XY Plane"),
+	YZPlane = 1	UMETA(DisplayName = "YZ Plane"),
+	ZXPlane = 2 UMETA(DisplayName = "ZX Plane"),
+};
+
 /**
 * A float sampler, sample at a specific 3D position  and return a single float value per position 
 */
@@ -22,6 +30,7 @@ public:
 	virtual ~FDataflowFloatSamplerBase() = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const {};
 	virtual FBox GetRenderBounds() const { return FBox(EForceInit::ForceInitToZero); };
+	virtual EDataflowSamplerRenderSettingsSlicePlane GetRenderPlane() const { return EDataflowSamplerRenderSettingsSlicePlane::XYPlane; };
 };
 
 USTRUCT()
@@ -37,7 +46,8 @@ public:
 
 	UE_API virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 	UE_API virtual FBox GetRenderBounds() const override;
-	
+	UE_API virtual EDataflowSamplerRenderSettingsSlicePlane GetRenderPlane() const override;
+
 	const TSharedPtr<const FDataflowFloatSamplerBase>& GetImpl() const { return Impl; }
 
 private:
@@ -57,6 +67,7 @@ public:
 	virtual ~FDataflowVectorSamplerBase() = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const {};
 	virtual FBox GetRenderBounds() const { return FBox(EForceInit::ForceInitToZero); };
+	virtual EDataflowSamplerRenderSettingsSlicePlane GetRenderPlane() const { return EDataflowSamplerRenderSettingsSlicePlane::XYPlane; };
 };
 
 USTRUCT()
@@ -72,6 +83,7 @@ public:
 
 	UE_API virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<FVector3f> OutValues) const override;
 	UE_API virtual FBox GetRenderBounds() const override;
+	UE_API virtual EDataflowSamplerRenderSettingsSlicePlane GetRenderPlane() const override;
 
 	const TSharedPtr<const FDataflowVectorSamplerBase>& GetImpl() const { return Impl; }
 
@@ -152,6 +164,13 @@ struct FDataflowSamplerTypes : public FDataflowAnyType
 	// This needs to be a UPROPERTY() because the anytype system needs to inspect it
 	UPROPERTY()
 	FDataflowSamplerTypesStorage Value;
+};
+
+UENUM()
+enum class EDataflowNonUnform3DGridType : uint8
+{
+	CellCentered = 0 UMETA(DisplayName = "Cell Centered"),
+	VertexCentered = 1 UMETA(DisplayName = "Vertex Centered"),
 };
 
 namespace UE::Dataflow

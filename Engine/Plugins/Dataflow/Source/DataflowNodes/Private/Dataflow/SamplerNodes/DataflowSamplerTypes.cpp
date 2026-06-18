@@ -108,8 +108,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSmoothStepVectorSamplerNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSamplerRangeDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowVectorDeviationSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowElectricFieldVectorSamplerNode);
-		
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowElectricFieldVectorSamplerNode);	
+
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Samplers", FLinearColor(1.f, 0.f, 0.93f), CDefaultNodeBodyTintColor);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFloatSampler", FLinearColor(1.f, 0.3f, 0.95f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowVectorSampler", FLinearColor(0.4f, 0.f, 0.35f), CDefaultWireThickness);
@@ -137,6 +137,15 @@ FBox FDataflowFloatSampler::GetRenderBounds() const
 	return FDataflowFloatSamplerBase::GetRenderBounds();
 }
 
+EDataflowSamplerRenderSettingsSlicePlane FDataflowFloatSampler::GetRenderPlane() const
+{
+	if (Impl)
+	{
+		return Impl->GetRenderPlane();
+	}
+	return FDataflowFloatSamplerBase::GetRenderPlane();
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowVectorSampler::FDataflowVectorSampler(const TSharedPtr<const FDataflowVectorSamplerBase>& InImpl)
@@ -161,6 +170,14 @@ FBox FDataflowVectorSampler::GetRenderBounds() const
 	return FDataflowVectorSamplerBase::GetRenderBounds();
 }
 
+EDataflowSamplerRenderSettingsSlicePlane FDataflowVectorSampler::GetRenderPlane() const
+{
+	if (Impl)
+	{
+		return Impl->GetRenderPlane();
+	}
+	return FDataflowVectorSamplerBase::GetRenderPlane();
+}
 
 
 
