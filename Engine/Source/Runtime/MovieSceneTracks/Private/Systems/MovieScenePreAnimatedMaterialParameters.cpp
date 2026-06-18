@@ -64,7 +64,11 @@ void FMaterialParameterCollectionScalarTraits::RestorePreAnimatedValue(const FMa
 
 	if (UMaterialParameterCollectionInstance* MPCI = Cast<UMaterialParameterCollectionInstance>(BoundObject))
 	{
-		MPCI->SetScalarParameterValue(InKey.ParameterInfo.Name, OldValue);
+		// Collection pointer can go invalid during teardown of a MovieScene.  Check it first to avoid an assert.
+		if (MPCI->GetCollection())
+		{
+			MPCI->SetScalarParameterValue(InKey.ParameterInfo.Name, OldValue);
+		}
 	}
 	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BoundObject))
 	{
@@ -104,7 +108,11 @@ void FMaterialParameterCollectionVectorTraits::RestorePreAnimatedValue(const FMa
 
 	if (UMaterialParameterCollectionInstance* MPCI = Cast<UMaterialParameterCollectionInstance>(BoundObject))
 	{
-		MPCI->SetVectorParameterValue(InKey.ParameterInfo.Name, OldValue);
+		// Collection pointer can go invalid during teardown of a MovieScene.  Check it first to avoid an assert.
+		if (MPCI->GetCollection())
+		{
+			MPCI->SetVectorParameterValue(InKey.ParameterInfo.Name, OldValue);
+		}
 	}
 	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BoundObject))
 	{
