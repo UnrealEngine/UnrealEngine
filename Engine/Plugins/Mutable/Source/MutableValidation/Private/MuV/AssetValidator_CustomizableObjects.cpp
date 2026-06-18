@@ -103,6 +103,12 @@ EDataValidationResult UAssetValidator_CustomizableObjects::IsCustomizableObjectV
 		OnPostCOValidationHandle = FEditorDelegates::OnPostAssetValidation.AddStatic(OnPostCOsValidation);	
 	}
 
+	if (InCustomizableObject->GetPrivate()->IsCookedForEditor())
+	{
+		Result = EDataValidationResult::NotValidated;
+		return Result;
+	}
+
 	// Find out which is the root for this CO (it may be itself but that is OK)
 	UCustomizableObject* RootObject = ICustomizableObjectEditorModule::GetChecked().GetRootObject(InCustomizableObject);
 	check (RootObject);

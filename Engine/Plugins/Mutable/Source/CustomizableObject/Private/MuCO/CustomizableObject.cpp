@@ -320,11 +320,14 @@ void UCustomizableObject::PostLoad()
 			});
 	}
 	
-	GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
-
-	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	if (!GetPrivate()->IsCookedForEditor())
 	{
-		Module->AddPendingLoad(this);
+		GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
+
+		if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+		{
+			Module->AddPendingLoad(this);
+		}
 	}
 #endif
 }
@@ -380,9 +383,13 @@ void UCustomizableObject::Serialize(FArchive& Ar_Asset)
 	Super::Serialize(Ar_Asset);
 
 	Ar_Asset.UsingCustomVersion(FCustomizableObjectCustomVersion::GUID);
-	
+
+	if (Ar_Asset.IsLoading() && Ar_Asset.IsFilterEditorOnly())
+	{
+		GetPrivate()->LoadEmbeddedData(Ar_Asset);
+	}
 #if WITH_EDITOR
-	if (Ar_Asset.IsCooking())
+	else if (Ar_Asset.IsCooking())
 	{
 		if (Ar_Asset.IsSaving())
 		{
@@ -395,11 +402,6 @@ void UCustomizableObject::Serialize(FArchive& Ar_Asset)
 		// Can't remove this or saved customizable objects will fail to load
 		int64 InternalVersion = 0;
 		Ar_Asset << InternalVersion;
-	}
-#else
-	if (Ar_Asset.IsLoading())
-	{
-		GetPrivate()->LoadEmbeddedData(Ar_Asset);
 	}
 #endif
 }
@@ -485,7 +487,7 @@ TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& MemoryReader, 
 	UCustomizableObjectSystem::GetInstance();
 
 	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*Outer, *InTargetPlatform);
-	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>((UObject*)GetTransientPackage(), FName(*ModelResourcesName), RF_Public);
+	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>(GetTransientPackage(), FName(*ModelResourcesName), RF_Public);
 
 	FObjectAndNameAsStringProxyArchive ObjectReader(MemoryReader, true);
 	LocalModelResources->Serialize(ObjectReader);
@@ -635,6 +637,12 @@ bool UCustomizableObject::ConditionalAutoCompile()
 
 	// Don't re-compile objects if they failed to compile. 
 	if (GetPrivate()->CompilationResult == ECompilationResultPrivate::Errors)
+	{
+		return false;
+	}
+
+	// Don't compile if the object is CookedForEditor since the EditorOnly data will be missing
+	if (GetPrivate()->IsCookedForEditor())
 	{
 		return false;
 	}
@@ -830,11 +838,14 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 {
 	// Try to get the data from the CO graph.
 #if WITH_EDITORONLY_DATA
-	if (!IsCompiled() || GetPrivate()->IsLocked())
+	if (!GetPrivate()->IsCookedForEditor())
 	{
-		if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+		if (!IsCompiled() || GetPrivate()->IsLocked())
 		{
-			return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+			if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+			{
+				return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+			}
 		}
 	}
 #endif
@@ -1958,6 +1969,8 @@ void FModelStreamableBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bCoo
 
 	Ar << ModelStreamables;
 
+	bIsCooked = bCooked;
+
 	if (bCooked)
 	{
 		int32 NumBulkDatas = StreamableBulkData.Num();
@@ -2003,13 +2016,29 @@ void UModelStreamableData::PostLoad()
 	}
 }
 
+void UCustomizableObjectPrivate::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITORONLY_DATA
+	const UPackage* Package = GetPackage();
+	bIsCookedForEditor = Package && Package->bIsCookedForEditor;
+#endif
+}
+
+
 void UCustomizableObjectPrivate::PostLoad()
 {
 	Super::PostLoad();
 
 	if (SerializedModel)
 	{
-		SetModel(SerializedModel, FGuid(), false);
+#if WITH_EDITOR
+		const bool bLoadedFromCookedPackage = IsCookedForEditor();
+#else
+		constexpr bool bLoadedFromCookedPackage = true;
+#endif
+		SetModel(SerializedModel, FGuid(), bLoadedFromCookedPackage);
 	}
 }
 
@@ -2124,16 +2153,14 @@ void UCustomizableObjectPrivate::SetModelStreamableBulkData(const TSharedPtr<FMo
 
 TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::GetModelStreamableBulkData(bool bIsCooking) const
 {
-#if WITH_EDITOR
-	if (bIsCooking)
+#if WITH_EDITORONLY_DATA
+	if (!bIsCooking && !IsCookedForEditor())
 	{
-		return ModelStreamableData ? ModelStreamableData->StreamingData : nullptr;
+		return ModelStreamableDataEditor;
 	}
+#endif // WITH_EDITORONLY_DATA
 
-	return ModelStreamableDataEditor;
-#else
 	return ModelStreamableData ? ModelStreamableData->StreamingData : nullptr;
-#endif
 }
 
 
@@ -2147,10 +2174,13 @@ UModelResources* UCustomizableObjectPrivate::GetModelResources()
 const UModelResources* UCustomizableObjectPrivate::GetModelResources() const
 {
 #if WITH_EDITORONLY_DATA
-	return ModelResourcesEditor;
-#else
-	return ModelResources;
+	if (!IsCookedForEditor())
+	{
+		return ModelResourcesEditor;
+	}
 #endif
+
+	return ModelResources;
 }
 
 
@@ -2196,6 +2226,16 @@ void UCustomizableObjectPrivate::SetModelResources(UModelResources* InModelResou
 	}
 }
 #endif
+
+
+bool UCustomizableObjectPrivate::IsCookedForEditor() const
+{
+#if WITH_EDITORONLY_DATA
+	return bIsCookedForEditor;
+#else
+	return false;
+#endif
+}
 
 
 #if WITH_EDITOR
@@ -2871,7 +2911,8 @@ TArray<uint8> UCustomizableObjectPrivate::BuildDerivedDataKey(FCompilationOption
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectPrivate::BuildDerivedDataKey)
 
 	check(IsInGameThread());
-	
+	check(!IsCookedForEditor());
+
 	UCustomizableObject& CustomizableObject = *GetPublic();
 
 	TArray<uint8> Bytes;

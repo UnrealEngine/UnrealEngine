@@ -582,6 +582,11 @@ void GetReferencingPackages(const UCustomizableObject& Object, TArray<FAssetData
 
 bool FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& OutAddedPackages, TArray<FName>& OutRemovedPackages, bool& bOutReleaseVersion) const
 {
+	if (Object.GetPrivate()->IsCookedForEditor())
+	{
+		return false;
+	}
+
 	bool Result;
 	
 	auto Callback = [&](bool bOutOfDate, bool bVersionDiff, TArray<FName> OfDatePackages, TArray<FName> AddedPackages, TArray<FName> RemovedPackages)
@@ -688,6 +693,12 @@ void FCustomizableObjectEditorModule::IsCompilationOutOfDate(const UCustomizable
 	// TODO List of plugins and their custom versions
 	// Maybe use BuildDerivedDataKey? BuildDerivedDataKey should also consider bSkipIndirectReferences
 	
+	if (Object.GetPrivate()->IsCookedForEditor())
+	{
+		Callback(false, false, {}, {}, {});
+		return;
+	}
+
 	const UModelResources* ModelResources = Object.GetPrivate()->GetModelResources();
 	if (!ModelResources)
 	{
@@ -805,26 +816,37 @@ const UCustomizableObject* FCustomizableObjectEditorModule::GetRootObject(const 
 
 void FCustomizableObjectEditorModule::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutRelated) const
 {
-	GraphTraversal::GetAllObjectsInGraph(Object, OutRelated);
+	if (Object && !Object->GetPrivate()->IsCookedForEditor())
+	{
+		GraphTraversal::GetAllObjectsInGraph(Object, OutRelated);
+	}
 }
 
 
 void FCustomizableObjectEditorModule::OnUpstreamCOsLoaded(UCustomizableObject* Object) const
 {
-	check(Object)
-	const int32 CustomVersion = Object->GetLinkerCustomVersion(FCustomizableObjectCustomVersion::GUID);
-	for (int32 Version = CustomVersion + 1; Version <= FCustomizableObjectCustomVersion::LatestVersion; ++Version)
+	check(Object);
+	if (!Object->GetPrivate()->IsCookedForEditor())
 	{
-		OnUpstreamCOsLoadedFixup(Object, Version);
+		const int32 CustomVersion = Object->GetLinkerCustomVersion(FCustomizableObjectCustomVersion::GUID);
+		for (int32 Version = CustomVersion + 1; Version <= FCustomizableObjectCustomVersion::LatestVersion; ++Version)
+		{
+			OnUpstreamCOsLoadedFixup(Object, Version);
+		}
 	}
 }
 
 
 void FCustomizableObjectEditorModule::OnUpstreamCOsLoadedFixup(UCustomizableObject* Object, int32 CustomizableObjectCustomVersion) const
 {
+	check(Object);
+	if (Object->GetPrivate()->IsCookedForEditor())
+	{
+		return;
+	}
+
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MovedLODSettingsToMeshComponentNode)
 	{
-		check(Object)
 		const UCustomizableObject* RootObject = GetRootObject(Object);
 		check(RootObject);
 		
@@ -890,6 +912,11 @@ void FCustomizableObjectEditorModule::EvictSkeletalMeshThumbnailScene(USkeletalM
 
 USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& ComponentName) const
 {
+	if (Object.GetPrivate()->IsCookedForEditor())
+	{
+		return {};
+	}
+
 	TSet<UCustomizableObject*> Objects;
 	GetAllObjectsInGraph(const_cast<UCustomizableObject*>(&Object), Objects);
 	
@@ -917,6 +944,11 @@ USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const U
 TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* InOptions) const
 {
 	MUTABLE_EDITOR_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::GetParticipatingObjects);
+
+	if (Object && Object->GetPrivate()->IsCookedForEditor())
+	{
+		return {};
+	}
 
 	FCompilationOptions Options = InOptions ? *InOptions : GetCompilationOptions(*Object);
 	TSharedPtr<FMutableCompilationContext> CompilationContext = MakeShared<FMutableCompilationContext>(Object, nullptr, Options);
@@ -1350,7 +1382,7 @@ const TMap<FName, FText>& FCustomizableObjectEditorModule::GetExternalPinFriendl
 void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce)
 {
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-	if (!System)
+	if (!System || Object.GetPrivate()->IsCookedForEditor())
 	{
 		if (Params)
 		{

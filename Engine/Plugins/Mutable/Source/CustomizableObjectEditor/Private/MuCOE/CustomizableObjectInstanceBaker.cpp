@@ -42,6 +42,13 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		return;
 	}
 	
+	if (InTargetInstance->GetCustomizableObject()->GetPrivate()->IsCookedForEditor())
+	{
+		UE_LOGF(LogMutable, Error, "The Customizable Object is cooked for editor and can not be used for the bake.")
+		FinishBakingOperation(false, nullptr);
+		return;
+	}
+
 	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
 	InstanceToBake = InTargetInstance->Clone();
 	

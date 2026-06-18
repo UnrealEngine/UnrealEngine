@@ -198,26 +198,6 @@ FAutoConsoleVariableRef CVarStreamPriority(
 	StreamPriority,
 	TEXT(""));
 
-namespace Private
-{
-FORCEINLINE FString MakeBlockFilePath(const FString& Prefix, const FMutableStreamableBlock& Block)
-{
-	FString Result;
-
-#if WITH_EDITOR
-	Result = Prefix;
-#else
-	Result = FString::Printf(TEXT("%s-%08x.mut"), *Prefix, Block.FileId);
-	if (Block.Flags == uint16(EMutableFileFlags::HighRes))
-	{
-		Result += TEXT(".high");
-	}
-#endif
-
-	return Result;
-}
-};
-
 bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::FModel* Model, uint32 Key)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist)
@@ -246,9 +226,13 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 		return false;
 	}
 
-#if !WITH_EDITOR
-	if (ensure(PinnedModelStreamableBulkData->BulkDataFlags.IsValidIndex(Block->FileId)))
-	{	
+	if (PinnedModelStreamableBulkData->bIsCooked)
+	{
+		if (!ensure(PinnedModelStreamableBulkData->BulkDataFlags.IsValidIndex(Block->FileId)))
+		{
+			return false;
+		}
+
 		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk);
 
 		EMutableFileFlags BulkDataFlags = PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId];
@@ -265,12 +249,8 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 			return bDoesExist;
 		}
 	}
-	else
-	{
-		return false;
-	}
-#else
-	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+#if WITH_EDITOR
+	else if (PinnedModelStreamableBulkData->bIsStoredInDDC)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_DDC)
 		return true;
@@ -278,10 +258,11 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 	else
 	{
 		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_File)
-		const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath);
+		return FPlatformFileManager::Get().GetPlatformFile().FileExists(*ObjectData->BulkFilePrefix);
 	}
 #endif
+
+	return false;
 }
 
 
@@ -336,9 +317,17 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 
 	FOperationID Result = ++LastOperationID;
 
-#if !WITH_EDITOR
-	if (ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
+	if (PinnedModelStreamableBulkData->bIsCooked)
 	{
+		if (!ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
+		{
+			if (CompletionCallback)
+			{
+				(*CompletionCallback)(false);
+			}
+			return -1;
+		}
+
 		FByteBulkData& BulkData = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId];
 
 		FBulkDataIORequestCallBack IOCallback;
@@ -360,12 +349,8 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 			&IOCallback,
 			reinterpret_cast<uint8*>(Buffer)));
 	}
-	else
-	{
-		return INDEX_NONE;
-	}
-#else
-	if (PinnedModelStreamableBulkData->bIsStoredInDDC)
+#if WITH_EDITOR
+	else if (PinnedModelStreamableBulkData->bIsStoredInDDC)
 	{
 		using namespace UE::DerivedData;
 
@@ -436,12 +421,11 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		
 		if (!FileHandle)
 		{
-			const FString FilePath = Private::MakeBlockFilePath(ObjectData->BulkFilePrefix, *Block);
-			FileHandle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FilePath));
+			FileHandle = MakeShareable(FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*ObjectData->BulkFilePrefix));
 			
 			if (!FileHandle)
 			{
-				UE_LOGF(LogMutable, Error, "Failed to create AsyncReadFileHandle. File Path [%ls].", *FilePath);
+				UE_LOGF(LogMutable, Error, "Failed to create AsyncReadFileHandle. File Path [%ls].", *ObjectData->BulkFilePrefix);
 				check(false);
 				return -1;
 			}
@@ -452,13 +436,13 @@ UE::Mutable::Private::FModelReader::FOperationID FUnrealMutableModelBulkReader::
 		ReadRequest.FileReadRequest = MakeShareable(FileHandle->ReadRequest(
 			sizeof(MutableCompiledDataStreamHeader) + Block->Offset,
 			Size,
-			(EAsyncIOPriorityAndFlags)StreamPriority,
+			static_cast<EAsyncIOPriorityAndFlags>(StreamPriority),
 			ReadRequest.FileCallback.Get(),
-			reinterpret_cast<uint8*>(Buffer)));
+			static_cast<uint8*>(Buffer)));
 
 		ObjectData->CurrentReadRequests.Add(Result, ReadRequest);
 	}
-#endif
+#endif // WITH_EDITOR
 	
 
 	INC_DWORD_STAT(STAT_MutableStreamingOps);
