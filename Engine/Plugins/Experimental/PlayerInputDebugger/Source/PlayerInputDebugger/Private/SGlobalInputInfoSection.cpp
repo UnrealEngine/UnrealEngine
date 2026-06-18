@@ -9,8 +9,10 @@
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerInput.h"
+#include "HAL/InputThread.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Styling/AppStyle.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -327,6 +329,43 @@ void SGlobalInputInfoSection::Construct(const FArguments& InArgs)
 							return LOCTEXT("FocusNone", "(none)");
 						}
 						return FText::FromString(Focused->GetType().ToString());
+					})
+				]
+			]
+
+			// Input thread toggle: checkbox reflects the live FInputThread::IsRunning()
+			// state and drives FInputThread::SetUseInputThread() on toggle. The two can
+			// diverge (e.g. a process that can't host the thread), so we display the
+			// actual running state rather than the requested intent.
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.f, 0.f, 4.f, 4.f)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("InputThreadLabel", "Input thread running:"))
+					.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.ToolTipText(LOCTEXT("InputThreadTooltip", "Toggle the dedicated input thread (input.UseInputThread). The checked state reflects whether the input thread is currently running."))
+					.IsChecked_Lambda([]() -> ECheckBoxState
+					{
+						return FInputThread::IsRunning() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([](ECheckBoxState NewState)
+					{
+						FInputThread::SetUseInputThread(NewState == ECheckBoxState::Checked);
 					})
 				]
 			]
