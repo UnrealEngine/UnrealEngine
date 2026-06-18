@@ -79,7 +79,7 @@ void Modules_Initialize()
 #if UE_MEMORY_TRACE_ENABLED
 		{
 			UE_TRACE_METADATA_CLEAR_SCOPE();
-			LLM(UE_MEMSCOPE(LLM_BOOTSTRAP_TAG_NAME(ProgramSizeStatic)));
+			LLM(UE_MEMSCOPE(ELLMTag::ProgramSize));
 			MemoryTrace_Alloc(RealBase, TotalMemSize, 1);
 			HeapId ProgramHeapId = *(HeapId*)Data;
 			MemoryTrace_MarkAllocAsHeap(RealBase, ProgramHeapId);

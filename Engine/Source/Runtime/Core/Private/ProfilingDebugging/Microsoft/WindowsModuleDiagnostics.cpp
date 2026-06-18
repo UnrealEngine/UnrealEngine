@@ -205,7 +205,7 @@ void FModuleTrace::OnDllLoaded(const UNICODE_STRING& Name, UPTRINT Base)
 #if UE_MEMORY_TRACE_ENABLED
 	{
 		UE_TRACE_METADATA_CLEAR_SCOPE();
-		LLM(UE_MEMSCOPE(LLM_BOOTSTRAP_TAG_NAME(ProgramSizeStatic)));
+		LLM(UE_MEMSCOPE(ELLMTag::ProgramSize));
 		MemoryTrace_Alloc(Base, OptionalHeader.SizeOfImage, 4 * 1024, EMemoryTraceRootHeap::SystemMemory);
 		MemoryTrace_MarkAllocAsHeap(Base, ProgramHeapId);
 		MemoryTrace_Alloc(Base, OptionalHeader.SizeOfImage, 4 * 1024, EMemoryTraceRootHeap::SystemMemory);
