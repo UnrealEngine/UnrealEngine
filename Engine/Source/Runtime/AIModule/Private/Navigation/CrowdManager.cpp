@@ -178,7 +178,8 @@ UCrowdManager::UCrowdManager(const FObjectInitializer& ObjectInitializer) : Supe
 	bEarlyReachTestOptimization = false;
 	bAllowPathReplan = true;
 	bResolveCollisions = false;
-	
+	bWarnedMissingNavData = false;
+
 	FCrowdAvoidanceConfig AvoidanceConfig11;		// 11 samples, ECrowdAvoidanceQuality::Low
 	AvoidanceConfig11.VelocityBias = 0.5f;
 	AvoidanceConfig11.AdaptiveDivisions = 5;
@@ -352,6 +353,16 @@ void UCrowdManager::RegisterAgent(ICrowdAgentInterface* Agent)
 	if (DetourCrowd)
 	{
 		AddAgent(Agent, AgentData);
+	}
+	else if (MyNavData == nullptr && !bWarnedMissingNavData)
+	{
+		// An agent wants crowd following but there is no usable RecastNavMesh, so it cannot be
+		// simulated. Warn once per no-navmesh episode (reset once a navmesh is acquired).
+		bWarnedMissingNavData = true;
+		const UObject* const AgentObject = Cast<const UObject>(Agent);
+		UE_LOGF(LogCrowdFollowing, Warning,
+			"Crowd agent '%ls' registered in world '%ls' but no RecastNavMesh is available - crowd simulation will not run.",
+			*GetNameSafe(AgentObject), *GetNameSafe(GetWorld()));
 	}
 #endif
 
@@ -898,13 +909,14 @@ void UCrowdManager::CreateCrowdManager()
 {
 	if (MyNavData == nullptr)
 	{
-		// run update and quit since UpdateNavData will call CreateCrowdManager
-		// if navigation mesh is found
+		// No navmesh yet: UpdateNavData() adopts one if it exists (recursing back here to build it),
+		// else stay idle and attach via OnNavDataRegistered. Real problems are reported in RegisterAgent.
 		UpdateNavData();
-
-		UE_CLOGF(MyNavData == nullptr, LogCrowdFollowing, Warning, "Unable to find RecastNavMesh instance while trying to create UCrowdManager instance");
 		return;
 	}
+
+	// We have a usable navmesh; allow the RegisterAgent "no navmesh" warning to fire again if it is lost later.
+	bWarnedMissingNavData = false;
 
 	ARecastNavMesh* RecastNavData = Cast<ARecastNavMesh>(MyNavData);
 	dtNavMesh* NavMeshPtr = RecastNavData->GetRecastMesh();
@@ -1357,15 +1369,7 @@ void UCrowdManager::OnNavMeshUpdate()
 {
 #if WITH_RECAST
 	DestroyCrowdManager();
-
-	// During world teardown (e.g. PIE exit) the navmesh being unregistered is expected.
-	// Attempting to recreate the crowd manager at that point is wasteful and produces a
-	// spurious warning when no replacement navmesh is found. Skip the rebuild entirely.
-	const UWorld* const World = GetWorld();
-	if (!World || !World->bIsTearingDown)
-	{
-		CreateCrowdManager();
-	}
+	CreateCrowdManager();
 #endif // WITH_RECAST
 }
 

@@ -325,7 +325,11 @@ protected:
 	uint32 bSingleAreaVisibilityOptimization : 1;
 	uint32 bEarlyReachTestOptimization : 1;
 	uint32 bAllowPathReplan : 1;
-	
+
+	/** Set once we have warned that an agent registered with no navmesh. Cleared when a navmesh is
+	 *  acquired so the warning fires once per no-navmesh episode rather than per agent. */
+	uint32 bWarnedMissingNavData : 1;
+
 	/** should crowd simulation resolve collisions between agents? if not, this will be handled by their movement components */
 	UPROPERTY(config, EditAnywhere, Category = Config)
 	uint32 bResolveCollisions : 1;
