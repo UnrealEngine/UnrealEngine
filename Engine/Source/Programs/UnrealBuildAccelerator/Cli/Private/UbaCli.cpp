@@ -687,7 +687,7 @@ namespace uba
 				if (!arguments.empty())
 					arguments += ' ';
 				TString argTemp;
-				bool hasSpace = TStrchr(arg, ' ');
+				bool hasSpace = TStrchr(arg, ' ') != 0;
 				if (hasSpace)
 				{
 					argTemp = arg;
@@ -1001,7 +1001,7 @@ namespace uba
 				reader.Skip(sizeof(CompressedFileHeader));
 			else if (decompressInPlace)
 			{
-				logger.Info(TC("File %s has no uba header. Assumed not compressed (use -testCompress to ignore header check)"), fileToDecompress.c_str());
+				logger.Info(TC("File %s has no uba header. Assumed not compressed (use -testDecompress to ignore header check)"), fileToDecompress.c_str());
 				return true;
 			}
 
@@ -1255,7 +1255,7 @@ namespace uba
 						is64Bit = (magic == 0x20B);
 
 						if (fileSize > offset + 0x18 + 0x70 + 4)
-							isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
+							isDotnet = (*(u32*)(data + offset + 0x18 + 0x70)) != 0;
 					}
 				}
 				logger.Info(TC("%s (Key: %s)"), application.c_str(), KeyToString(nameKey).data);

@@ -645,10 +645,19 @@ namespace uba
 	void* g_startOfCurrentLibrary;
 	void* g_endOfCurrentLibrary;
 	bool g_reportAllExceptions;
+	#if UBA_DEBUG
+	thread_local bool g_expectingAccessViolation;
+	#endif
+	
 	LONG UbaExceptionHandler(_EXCEPTION_POINTERS* ExceptionInfo)
 	{
 		auto& record = *ExceptionInfo->ExceptionRecord;
 		u32 exceptionCode = record.ExceptionCode;
+
+		#if UBA_DEBUG // A frame __except is expecting this AV; don't print a crash dump, let the unwind reach it.
+		if (g_expectingAccessViolation && exceptionCode == EXCEPTION_ACCESS_VIOLATION)
+			return EXCEPTION_CONTINUE_SEARCH;
+		#endif
 
 		if (!g_reportAllExceptions)
 		{

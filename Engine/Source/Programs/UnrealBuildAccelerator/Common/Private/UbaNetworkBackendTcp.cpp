@@ -2130,9 +2130,11 @@ namespace uba
 
 	bool SetUserTimeout(Logger& logger, Socket socket, u32 timeoutMs)
 	{
-		if (SocketSetUserTimeout(socket, (int)timeoutMs) != 0)
-			return logger.Error(TC("SocketSetUserTimeout (error: %s)"), LastErrorToText(SocketGetLastError()).data);
-		return true;
+		if (SocketSetUserTimeout(socket, (int)timeoutMs) == 0)
+			return true;
+		if (IsRunningWine() && !GetUbaWineModule()) // Wine does not have TCP_MAXRT implemented (at least not 11.2)
+			return true;
+		return logger.Error(TC("SocketSetUserTimeout (error: %s)"), LastErrorToText(SocketGetLastError()).data);
 	}
 
 	#if !defined(TCP_INFO_v0) && PLATFORM_WINDOWS

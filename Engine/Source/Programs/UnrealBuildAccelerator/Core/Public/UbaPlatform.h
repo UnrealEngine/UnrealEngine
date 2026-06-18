@@ -186,6 +186,9 @@ namespace uba
 	#define TStrcat_s wcscat_s
 	#define TFputs fputws
 	#define UBA_NOINLINE __declspec(noinline)
+	#if UBA_DEBUG
+	extern thread_local bool g_expectingAccessViolation;
+	#endif
 #else
 	inline constexpr tchar PathSeparator = '/';
 	inline constexpr tchar NonPathSeparator = '\\';
