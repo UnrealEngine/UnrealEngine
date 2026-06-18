@@ -113,9 +113,13 @@ void RegisterInsightsStatusWidgetWithToolMenu()
 
 	FToolMenuSection& InsightsSection = Menu->AddSection(TEXT("Insights"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
-	InsightsSection.AddEntry(
-		FToolMenuEntry::InitWidget(TEXT("InsightsStatusBar"), CreateInsightsStatusBarWidget(), FText::GetEmpty(), true, false)
-	);
+	InsightsSection.AddDynamicEntry(TEXT("InsightsStatusBar"), FNewToolMenuSectionDelegate::CreateLambda(
+		[](FToolMenuSection& InSection)
+		{
+			InSection.AddEntry(
+				FToolMenuEntry::InitWidget(TEXT("InsightsStatusBar"), CreateInsightsStatusBarWidget(), FText::GetEmpty(), true, false)
+			);
+		}));
 }
 
 void SInsightsStatusBarWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

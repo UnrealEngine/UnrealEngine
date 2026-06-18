@@ -1034,14 +1034,18 @@ void SStatusBar::RegisterSourceControlStatus()
 		UToolMenu* SourceControlMenu = UToolMenus::Get()->ExtendMenu(GetToolbarName());
 		FToolMenuSection& Section = SourceControlMenu->FindOrAddSection("SourceControl");
 
-		Section.AddEntry(
-			FToolMenuEntry::InitWidget(
-				"SourceControl",
-				FSourceControlMenuHelpers::MakeSourceControlStatusWidget(),
-				FText::GetEmpty(),
-				true,
-				false
-			));
+		Section.AddDynamicEntry("SourceControl", FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				InSection.AddEntry(
+					FToolMenuEntry::InitWidget(
+						"SourceControl",
+						FSourceControlMenuHelpers::MakeSourceControlStatusWidget(),
+						FText::GetEmpty(),
+						true,
+						false
+					));
+			}));
 	}
 }
 
