@@ -879,6 +879,12 @@ namespace UnrealBuildTool
 		public List<string> DisablePlugins = [];
 
 		/// <summary>
+		/// Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise 
+		/// needs the rest of the plugin.
+		/// </summary>
+		public Dictionary<string, HashSet<string>> DisablePluginModules { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
 		/// Additional plugins that should be included for this target if they are found.
 		/// </summary>
 		[CommandLine("-OptionalPlugins=", ListSeparator = '+')]

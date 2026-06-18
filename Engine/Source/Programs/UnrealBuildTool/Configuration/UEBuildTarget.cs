@@ -6061,8 +6061,16 @@ namespace UnrealBuildTool
 				//UEBuildBinaryType BinaryType = ShouldCompileMonolithic() ? UEBuildBinaryType.StaticLibrary : UEBuildBinaryType.DynamicLinkLibrary;
 				if (Info.Descriptor.Modules != null)
 				{
+					// Look to see if the target disable any modules from this plugin
+					Rules.DisablePluginModules.TryGetValue(Info.Name, out IEnumerable<string>? DisabledPluginModules);
 					foreach (ModuleDescriptor ModuleInfo in Info.Descriptor.Modules)
 					{
+						if (DisabledPluginModules != null && DisabledPluginModules.Contains(ModuleInfo.Name, StringComparer.OrdinalIgnoreCase))
+						{
+							Logger.LogTrace("Disabling plugin module '{ModuleName}' from plugin '{PluginName}' (Rules.DisablePluginModules)", ModuleInfo.Name, Info.Name);
+							continue;
+						}
+
 						if (ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures))
 						{
 							UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleInfo.Name, PluginReferenceChain, Logger);
