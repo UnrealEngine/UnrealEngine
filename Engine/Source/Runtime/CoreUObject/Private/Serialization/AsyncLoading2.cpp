@@ -618,6 +618,16 @@ static FAutoConsoleVariableRef CVarGStallDetectorIdleLoops(
 	ECVF_Default
 );
 
+#if ALT2_DUMP_STATE_ON_HANG
+static bool GLoaderDumpThreadStacksOnHang = !UE_BUILD_SHIPPING;
+static FAutoConsoleVariableRef CVarGLoaderDumpThreadStacksOnHang(
+	TEXT("s.LoaderDumpThreadStacksOnHang"),
+	GLoaderDumpThreadStacksOnHang,
+	TEXT("If true, walk the call stacks of the game thread, the async loading thread, and any worker thread currently executing parallel loader work when the hang detector fires."),
+	ECVF_Default
+);
+#endif
+
 static bool GAsyncLoading2_AllowPreemptingPackagesDuringGC = true;
 static FAutoConsoleVariableRef CVar_AllowPreemptingPackagesDuringGC(
 	TEXT("s.AllowPreemptingPackagesDuringGC"),
@@ -4114,6 +4124,9 @@ struct FAsyncPackage2
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;
 	friend class FAsyncLoadEventQueue2;
+#if ALT2_DUMP_STATE_ON_HANG
+	friend class FEventLoadNode2; // ParallelLoadingWork publishes its TID into ParallelExecutingThreadId for the hang dumper
+#endif
 	friend class FAsyncLoadingVerseRoot;
 
 	FAsyncPackage2(
@@ -4335,6 +4348,11 @@ private:
 	int32						PostLoadInstanceIndex = 0;
 	/** Current loading state of a package. */
 	TAsyncAtomic<EAsyncPackageLoadingState2> AsyncPackageLoadingState{ EAsyncPackageLoadingState2::NewPackage };
+#if ALT2_DUMP_STATE_ON_HANG
+	/** Thread ID currently inside FEventLoadNode2::ParallelLoadingWork for this package, or 0 if no parallel
+		work is in flight. The loader's phase ordering guarantees a single writer per package at a time. */
+	std::atomic<uint32> ParallelExecutingThreadId{ 0 };
+#endif
 	/** Whether the constructed objects have been moved to the second loading phase. */
 	TAsyncAtomic<bool> ObjectsNowInPhase2 = false;
 	/** Protects against the same package being serialized from different threads. */
@@ -5141,6 +5159,9 @@ public:
 	void FlushLoadingFromLoadingThread(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> RequestIds);
 	void FlushLoadingFromParallelLoadingThread(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> RequestIds);
 	void WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoadContext* SyncLoadContext);
+#if ALT2_DUMP_STATE_ON_HANG
+	void DumpThreadStacks();
+#endif
 
 	virtual int32 GetNumQueuedPackages() override
 	{
@@ -6529,6 +6550,13 @@ void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentSta
 	FAsyncLoadingThreadState2 LocalThreadState{ .ParentState = InParentState, .bIsWorkerThread = true };
 
 	FAsyncLoadingThreadState2Scope WorkerStateScope(LocalThreadState);
+
+#if ALT2_DUMP_STATE_ON_HANG
+	// Publish this thread as the one currently doing parallel work on this package, for the hang dumper.
+	// The phase graph guarantees at most one in-flight parallel node per package, so this slot has a single writer.
+	Package->ParallelExecutingThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+	ON_SCOPE_EXIT { Package->ParallelExecutingThreadId.store(0, std::memory_order_relaxed); };
+#endif
 
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	// Firing a node can come from anywhere, needs to remove any current visibility filter
@@ -13126,6 +13154,11 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 									}
 								);
 							}
+
+							if (GLoaderDumpThreadStacksOnHang)
+							{
+								DumpThreadStacks();
+							}
 						}
 #endif // ALT2_DUMP_STATE_ON_HANG
 						UE_LOGF(LogStreaming, Fatal, "Loading is stuck, flush will never finish");
@@ -13416,6 +13449,11 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 
 	UE_LOGF(LogStreaming, Warning, "%ls%ls:", FCString::Spc(Indent), *FormatPackage(this));
 
+	if (uint32 ParallelTid = ParallelExecutingThreadId.load(std::memory_order_relaxed))
+	{
+		UE_LOGF(LogStreaming, Warning, "%ls Currently executing parallel work on thread TID %u", FCString::Spc(Indent), ParallelTid);
+	}
+
 	auto VisitNodes = [](FEventLoadNode2& Node, TFunction<void(FEventLoadNode2*)> Visitor)
 		{
 			if (Node.DependenciesCount == 1)
@@ -13568,6 +13606,97 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 			}
 		}
 	}
+}
+
+void FAsyncLoadingThread2::DumpThreadStacks()
+{
+	UE_LOGF(LogStreaming, Warning, "============ Loader Thread Stacks ============");
+
+	struct FThreadInfo
+	{
+		uint32 ThreadId;
+		const TCHAR* RoleName;
+		FAsyncPackage2* OwningPackage; // non-null for parallel workers, helps identify which package they're on
+	};
+
+	TArray<FThreadInfo, TInlineAllocator<8>> Threads;
+
+	// Game thread is always interesting.
+	Threads.Add({ GGameThreadId, TEXT("GameThread"), nullptr });
+
+	// ALT, if we're multithreaded and it's running.
+	if (uint32 ThreadId = AsyncLoadingThreadID.load(); ThreadId != 0 && ThreadId != GGameThreadId)
+	{
+		Threads.Add({ ThreadId, TEXT("AsyncLoadingThread"), nullptr });
+	}
+
+	// Any worker currently inside ParallelLoadingWork on a live package. Deduplicate TIDs in case we
+	// get stale reads (a worker that finished its scope between two loads).
+	{
+		TSet<uint32> Tids;
+		for (const FThreadInfo& T : Threads)
+		{
+			Tids.Add(T.ThreadId);
+		}
+		std::as_const(AsyncPackageLookup).ForEach(
+			[&Tids, &Threads](const TPair<FPackageId, FAsyncPackage2*>& Pair)
+			{
+				FAsyncPackage2* Package = Pair.Value;
+				if (!Package || Package->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DeferredDelete)
+				{
+					return;
+				}
+				const uint32 Tid = Package->ParallelExecutingThreadId.load(std::memory_order_relaxed);
+				if (Tid == 0)
+				{
+					return;
+				}
+				bool bIsAlreadyInSet = false;
+				Tids.Add(Tid, &bIsAlreadyInSet);
+				if (!bIsAlreadyInSet)
+				{
+					Threads.Add({ Tid, TEXT("ParallelLoaderWorker"), Package });
+				}
+			}
+		);
+	}
+
+	// All threads get a symbolicated dump. The current thread uses StackWalkAndDump (in-process walker);
+	// other threads use ThreadStackWalkAndDump which suspends the target, captures its context, walks,
+	// and resumes. Calling the cross-thread variant for our own TID would have us SuspendThread() ourselves
+	// and hang forever, hence the split.
+	const uint32 SelfThreadId = FPlatformTLS::GetCurrentThreadId();
+
+	// Heap buffer rather than FMemory_Alloca: the walk runs on an already-deep loader stack during a hang,
+	// and the symbol resolution inside the walk heap-allocates regardless, so there's nothing to gain from
+	// keeping this on the stack and a real risk of overflowing it. Size matches the engine hitch detector.
+	constexpr SIZE_T BufferSize = 65535;
+	TArray<ANSICHAR> Buffer;
+	Buffer.SetNumUninitialized(BufferSize);
+
+	for (const FThreadInfo& T : Threads)
+	{
+		Buffer[0] = '\0';
+		if (T.ThreadId == SelfThreadId)
+		{
+			FPlatformStackWalk::StackWalkAndDump(Buffer.GetData(), BufferSize, /*IgnoreCount*/ 0);
+		}
+		else
+		{
+			FPlatformStackWalk::ThreadStackWalkAndDump(Buffer.GetData(), BufferSize, /*IgnoreCount*/ 0, T.ThreadId);
+		}
+
+		// One log call per thread keeps each dump contiguous instead of interleaving with the threads we're
+		// still walking. The ANSI stack text is logged directly via %hs (no conversion) and passed as an
+		// argument, not the format, so '%' in symbols is safe.
+		UE_LOGF(LogStreaming, Warning, "Thread %ls (TID %u)%ls\n%hs",
+			T.RoleName,
+			T.ThreadId,
+			T.OwningPackage ? *FString::Printf(TEXT(" (parallel work on package %s)"), *T.OwningPackage->Desc.UPackageName.ToString()) : TEXT(""),
+			Buffer[0] == '\0' ? "<no frames captured (thread may have exited or stack walk unavailable)>" : Buffer.GetData());
+	}
+
+	UE_LOGF(LogStreaming, Warning, "============");
 }
 
 #endif // ALT2_DUMP_STATE_ON_HANG
