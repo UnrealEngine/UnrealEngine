@@ -1,0 +1,153 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+#include "ComputeFramework/ComputeDataProvider.h"
+
+#include "PCGMeshSpawnerDataInterfaceBase.generated.h"
+
+class FPCGMeshSpawnerDataInterfaceParameters;
+class UPCGDataBinding;
+struct FPCGAttributePropertyInputSelector;
+struct FPCGContext;
+struct FPCGDataCollectionDesc;
+struct FStreamableHandle;
+
+/** Base data interface for marshalling mesh spawner settings to the GPU. */
+UCLASS(Abstract, ClassGroup = (Procedural))
+class UPCGMeshSpawnerDataInterfaceBase : public UPCGComputeDataInterface
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UComputeDataInterface Interface
+	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	//~ End UComputeDataInterface Interface
+
+	static constexpr uint32 MAX_ATTRIBUTES = 64;
+};
+
+UCLASS(Abstract)
+class UPCGMeshSpawnerDataProviderBase : public UPCGComputeDataProvider
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UComputeDataProvider Interface
+	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	virtual void Reset() override;
+	//~ End UComputeDataProvider Interface
+
+protected:
+	/**
+	 * Scans the input data descriptions for the selector attribute and writes the result to SelectorAttributeId.
+	 * Emits a validation error if the attribute was not found while input points are present, in which case
+	 * SelectorAttributeId remains INDEX_NONE.
+	 */
+	void ResolveSelectorAttributeId(FPCGContext* InContext, UPCGDataBinding* InBinding, FName InSelectorName, bool bAllowIntegerSelector);
+
+	/** Validates the instance packer attribute selectors and computes the custom float packing (CustomFloatCount and AttributeIdOffsetStrides). */
+	void ValidateAndComputeCustomFloatPacking(FPCGContext* InContext, const TSharedPtr<const FPCGDataCollectionDesc>& InInputDataDesc, TConstArrayView<FPCGAttributePropertyInputSelector> InAttributeSelectors);
+
+public:
+	/** Attributes to use for writing per-instance custom floats. */
+	TArray<FUintVector4> AttributeIdOffsetStrides;
+
+	/** Array of primitive IDs used by the spawner kernel to look up a spawned primitive index from a selector attribute value.
+	* When using direct by-attribute selection, each primitive ID is the string key value of the mesh path, otherwise it is an
+	* index into a primitive data table.
+	*/
+	TArray<int32> PrimitiveIds;
+
+	/** Mesh path string keys of each primitive. */
+	TArray<int32> PrimitiveStringKeys;
+
+	TArray<FBox> PrimitiveMeshBounds;
+
+	TArray<float> PrimitiveSelectionCDF;
+
+	/** Attribute Id for mesh selector. */
+	int32 SelectorAttributeId = INDEX_NONE;
+
+	/** Output attribute Id for the output selected mesh. */
+	int32 SelectedMeshAttributeId = INDEX_NONE;
+
+	int32 AnalysisDataIndex = INDEX_NONE;
+	int32 PrimitiveDataIndex = INDEX_NONE;
+
+	bool bPrimitiveDescriptorsCreated = false;
+
+	uint32 CustomFloatCount = 0;
+
+	bool bRegisteredPrimitives = false;
+
+	/** Whether all mesh assets requested for load have finished loading. */
+	bool bMeshAssetsLoaded = false;
+
+	bool bPrimitivesSetUp = false;
+
+	/** Number of primitives created during primitive setup. */
+	int32 NumPrimitivesSetup = 0;
+
+	/** Keeps loaded objects alive. */
+	TSharedPtr<FStreamableHandle> LoadHandle;
+
+	FIntVector NumCullingCells = FIntVector(1, 1, 1);
+	int32 NumCullingCellsTotal = 1;
+	float CullingCellExtent = 0.0f;
+
+	FVector3f BoundsMin = FVector3f::ZeroVector;
+};
+
+class FPCGMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
+{
+public:
+	FPCGMeshSpawnerDataProviderProxy(
+		const TArray<FUintVector4>& InAttributeIdOffsetStrides,
+		int32 InSelectorAttributeId,
+		const TArray<int32>& InPrimitiveIds,
+		const TArray<int32>& InPrimitiveStringKeys,
+		TArray<float> InSelectionCDF,
+		int32 InSelectedMeshAttributeId,
+		const TArray<FBox>& InPrimitiveMeshBounds,
+		FIntVector InNumSubdivisions,
+		int32 InNumSubdivisionsTotal,
+		FVector3f InBoundsMin,
+		float InBucketExtent);
+
+	//~ Begin FComputeDataProviderRenderProxy Interface
+	bool IsValid(FValidationData const& InValidationData) const override;
+	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
+	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	//~ End FComputeDataProviderRenderProxy Interface
+
+protected:
+	using FParameters = FPCGMeshSpawnerDataInterfaceParameters;
+
+	TArray<FUintVector4> AttributeIdOffsetStrides;
+	TArray<float> SelectionCDF;
+
+	int32 SelectorAttributeId = INDEX_NONE;
+
+	TArray<int32> PrimitiveIds;
+	FRDGBufferSRVRef PrimitiveIdsBufferSRV = nullptr;
+
+	TArray<int32> PrimitiveStringKeys;
+	FRDGBufferSRVRef PrimitiveStringKeysBufferSRV = nullptr;
+
+	TArray<FVector4f> PrimitiveMeshBoundsMin;
+	FRDGBufferSRVRef PrimitiveMeshBoundsMinBufferSRV = nullptr;
+
+	TArray<FVector4f> PrimitiveMeshBoundsMax;
+	FRDGBufferSRVRef PrimitiveMeshBoundsMaxBufferSRV = nullptr;
+
+	int32 SelectedMeshAttributeId = INDEX_NONE;
+
+	FIntVector NumCullingCells = FIntVector(1, 1, 1);
+	int32 NumCullingCellsTotal = 1;
+	float CullingCellExtent = 0.0f;
+	FVector3f BoundsMin = FVector3f::ZeroVector;
+};

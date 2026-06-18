@@ -11,7 +11,6 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
-#include "Compute/Packing/PCGMeshSpawnerPacking.h"
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
@@ -19,16 +18,10 @@
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 #include "Helpers/PCGActorHelpers.h"
 
-#include "GlobalRenderResources.h"
-#include "RenderGraphBuilder.h"
-#include "RenderGraphResources.h"
-#include "RHIResources.h"
-#include "ShaderCompilerCore.h"
-#include "ShaderCore.h"
-#include "ShaderParameterMetadataBuilder.h"
-#include "SystemTextures.h"
+#include "SceneDefinitions.h"
+#include "Engine/AssetManager.h"
 #include "Engine/SkinnedAsset.h"
-#include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "Engine/StreamableManager.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawnerDataInterface)
@@ -40,199 +33,6 @@ namespace PCGSkinnedMeshSpawnerDataInterface
 	static const FText CouldNotLoadStaticMeshFormat = LOCTEXT("CouldNotLoadSkinnedMesh", "Could not load Skinned mesh from path '{0}'.");
 	static const FText TooManyPrimitivesFormat = LOCTEXT("TooManyPrimitives", "Attempted to emit too many primitive components, terminated after creating '{0}'.");
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
-}
-
-void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
-{
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetSelectorAttributeId"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to get mesh path string key from, or invalid if we should use CDF instead.
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumAttributes"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Num attributes
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumPrimitives"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Num primitives
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_ShouldApplyBounds"))
-		.AddReturnType(EShaderFundamentalType::Bool);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveMeshBoundsMin"))
-		.AddReturnType(EShaderFundamentalType::Float, 3) // Local bounds min
-		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveMeshBoundsMax"))
-		.AddReturnType(EShaderFundamentalType::Float, 3) // Local bounds max
-		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetAttributeIdOffsetStride"))
-		.AddReturnType(EShaderFundamentalType::Uint, 4)
-		.AddParam(EShaderFundamentalType::Uint); // InAttributeIndex
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveStringKey"))
-		.AddReturnType(EShaderFundamentalType::Int) // String key
-		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveIndexFromPrimitiveId"))
-		.AddReturnType(EShaderFundamentalType::Uint) // Primitive index
-		.AddParam(EShaderFundamentalType::Int); // InMeshPathStringKey
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetPrimitiveSelectionCDF"))
-		.AddReturnType(EShaderFundamentalType::Float) // CDF value
-		.AddParam(EShaderFundamentalType::Uint); // InPrimitiveIndex
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetSelectedMeshAttributeId"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to output mesh path string key to
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumCullingCells"))
-		.AddReturnType(EShaderFundamentalType::Int, 3);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetNumCullingCellsTotal"))
-		.AddReturnType(EShaderFundamentalType::Int);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetBoundsMin"))
-		.AddReturnType(EShaderFundamentalType::Float, 3);
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("SMSpawner_GetBucketExtent"))
-		.AddReturnType(EShaderFundamentalType::Float);
-}
-
-BEGIN_SHADER_PARAMETER_STRUCT(FPCGSkinnedMeshSpawnerDataInterfaceParameters,)
-	SHADER_PARAMETER_ARRAY(FUintVector4, AttributeIdOffsetStrides, [UPCGSkinnedMeshSpawnerDataInterface::MAX_ATTRIBUTES])
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, PrimitiveStringKeys)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, PrimitiveMeshBoundsMin)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, PrimitiveMeshBoundsMax)
-	SHADER_PARAMETER_SCALAR_ARRAY(float, SelectionCDF, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER])
-	SHADER_PARAMETER(uint32, NumAttributes)
-	SHADER_PARAMETER(uint32, NumPrimitives)
-	SHADER_PARAMETER(int32, SelectorAttributeId)
-	SHADER_PARAMETER(uint32, ApplyBounds)
-END_SHADER_PARAMETER_STRUCT()
-
-void UPCGSkinnedMeshSpawnerDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
-{
-	InOutBuilder.AddNestedStruct<FPCGSkinnedMeshSpawnerDataInterfaceParameters>(UID);
-}
-
-void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
-{
-	TMap<FString, FStringFormatArg> TemplateArgs =
-	{
-		{ TEXT("DataInterfaceName"), InDataInterfaceName },
-		{ TEXT("MaxAttributes"), MAX_ATTRIBUTES },
-		{ TEXT("MaxPrimitives"), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER },
-	};
-
-	OutHLSL += FString::Format(TEXT(
-		"int {DataInterfaceName}_SelectorAttributeId;\n"
-		"uint {DataInterfaceName}_NumAttributes;\n"
-		"uint {DataInterfaceName}_NumPrimitives;\n"
-		"uint {DataInterfaceName}_ApplyBounds;\n"
-		"uint4 {DataInterfaceName}_AttributeIdOffsetStrides[{MaxAttributes}];\n"
-		"StructuredBuffer<float4> {DataInterfaceName}_PrimitiveMeshBoundsMin;\n"
-		"StructuredBuffer<float4> {DataInterfaceName}_PrimitiveMeshBoundsMax;\n"
-		"StructuredBuffer<int> {DataInterfaceName}_PrimitiveStringKeys;\n"
-		"DECLARE_SCALAR_ARRAY(float, {DataInterfaceName}_SelectionCDF, {MaxPrimitives});\n"
-		"\n"
-		"int SMSpawner_GetSelectorAttributeId_{DataInterfaceName}()\n"
-		"{\n"
-		"	return {DataInterfaceName}_SelectorAttributeId;\n"
-		"}\n"
-		"\n"
-		"uint SMSpawner_GetNumAttributes_{DataInterfaceName}()\n"
-		"{\n"
-		"	return {DataInterfaceName}_NumAttributes;\n"
-		"}\n"
-		"\n"
-		"uint4 SMSpawner_GetAttributeIdOffsetStride_{DataInterfaceName}(uint InAttributeIndex)\n"
-		"{\n"
-		"	return {DataInterfaceName}_AttributeIdOffsetStrides[InAttributeIndex];\n"
-		"}\n"
-		"\n"
-		"uint SMSpawner_GetNumPrimitives_{DataInterfaceName}()\n"
-		"{\n"
-		"	return {DataInterfaceName}_NumPrimitives;\n"
-		"}\n"
-		"\n"
-		"bool SMSpawner_ShouldApplyBounds_{DataInterfaceName}()\n"
-		"{\n"
-		"	return {DataInterfaceName}_ApplyBounds > 0;\n"
-		"}\n"
-		"\n"
-		"float3 SMSpawner_GetPrimitiveMeshBoundsMin_{DataInterfaceName}(uint InPrimitiveIndex)\n"
-		"{\n"
-		"	return {DataInterfaceName}_PrimitiveMeshBoundsMin[InPrimitiveIndex].xyz;\n"
-		"}\n"
-		"\n"
-		"float3 SMSpawner_GetPrimitiveMeshBoundsMax_{DataInterfaceName}(uint InPrimitiveIndex)\n"
-		"{\n"
-		"	return {DataInterfaceName}_PrimitiveMeshBoundsMax[InPrimitiveIndex].xyz;\n"
-		"}\n"
-		"\n"
-		"int SMSpawner_GetPrimitiveStringKey_{DataInterfaceName}(uint InPrimitiveIndex)\n"
-		"{\n"
-		"	return {DataInterfaceName}_PrimitiveStringKeys[InPrimitiveIndex];\n"
-		"}\n"
-		"\n"
-		"uint SMSpawner_GetPrimitiveIndexFromPrimitiveId_{DataInterfaceName}(int InMeshPathStringKey)\n"
-		"{\n"
-		"	for (uint Index = 0; Index < {DataInterfaceName}_NumPrimitives; ++Index)\n"
-		"	{\n"
-		"		if ({DataInterfaceName}_PrimitiveStringKeys[Index] == InMeshPathStringKey)\n"
-		"		{\n"
-		"			return Index;\n"
-		"		}\n"
-		"	}\n"
-		"	\n"
-		"	return (uint)-1;\n"
-		"}\n"
-		"\n"
-		"float SMSpawner_GetPrimitiveSelectionCDF_{DataInterfaceName}(uint InPrimitiveIndex)\n"
-		"{\n"
-		"	return GET_SCALAR_ARRAY_ELEMENT({DataInterfaceName}_SelectionCDF, InPrimitiveIndex);\n"
-		"}\n"
-		"\n"
-		"int SMSpawner_GetSelectedMeshAttributeId_{DataInterfaceName}()\n"
-		"{\n"
-		"	return -1; \n" // Not currently supported by skinned mesh spawner node. Stubbed here so that single spawner usf can be used.
-		"}\n"
-		"\n"
-		// todo_pcg: Culling cell functions are not implemented for the skinned mesh spawner. Stubs return the
-		// 'no culling' defaults so that the if (NumCullingCellsTotal > 1) block in the USF is skipped.
-		"int3 SMSpawner_GetNumCullingCells_{DataInterfaceName}()\n"
-		"{\n"
-		"	return int3(1, 1, 1);\n"
-		"}\n"
-		"\n"
-		"int SMSpawner_GetNumCullingCellsTotal_{DataInterfaceName}()\n"
-		"{\n"
-		"	return 1;\n"
-		"}\n"
-		"\n"
-		"float3 SMSpawner_GetBoundsMin_{DataInterfaceName}()\n"
-		"{\n"
-		"	return float3(0, 0, 0);\n"
-		"}\n"
-		"\n"
-		"float SMSpawner_GetBucketExtent_{DataInterfaceName}()\n"
-		"{\n"
-		"	return 0.0;\n"
-		"}\n\n"
-	), TemplateArgs);
 }
 
 UComputeDataProvider* UPCGSkinnedMeshSpawnerDataInterface::CreateDataProvider() const
@@ -300,7 +100,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	}
 	else
 	{
-		UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
+		UE_LOGF(LogPCG, Warning, "No analysis data received by skinned mesh spawner kernel, worst case instance allocations will be made.");
 
 		if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 		{
@@ -347,51 +147,10 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 	if (SelectorAttributeId == INDEX_NONE && ensure(Settings->MeshSelectorParameters))
 	{
-		const FName SelectorName = Settings->MeshSelectorParameters->MeshAttribute.GetName();
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
-
-		if (!ensure(InputDataDesc))
-		{
-			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
-			return true;
-		}
-
-		bool bAnyPointsPresent = false;
-
-		for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
-		{
-			if (Desc.GetElementCount().X <= 0)
-			{
-				continue;
-			}
-
-			bAnyPointsPresent = true;
-
-			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
-			{
-				if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == SelectorName && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey)
-				{
-					SelectorAttributeId = AttributeDesc.GetAttributeId();
-					break;
-				}
-			}
-
-			if (SelectorAttributeId != INDEX_NONE)
-			{
-				break;
-			}
-		}
+		ResolveSelectorAttributeId(Context, InBinding, Settings->MeshSelectorParameters->MeshAttribute.GetName(), /*bAllowIntegerSelector=*/false);
 
 		if (SelectorAttributeId == INDEX_NONE)
 		{
-			// Mute this error if the point data is empty.
-			if (bAnyPointsPresent)
-			{
-				PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
-					LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."),
-					FText::FromName(SelectorName)));
-			}
-
 			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 			return true;
 		}
@@ -406,11 +165,22 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 	{
 		CreatePrimitiveDescriptors(Context, InBinding);
 
+		TArray<FSoftObjectPath> PathsToLoad;
+		PathsToLoad.Reserve(PrimitiveDescriptors.Num());
+
 		for (const FPCGSoftSkinnedMeshComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
 		{
-			UE_LOGF(LogPCG, Verbose, "Request '%ls' to load.", *PrimitiveDescriptor.SkinnedAsset.ToString());
+			if (!PrimitiveDescriptor.SkinnedAsset.IsNull())
+			{
+				UE_LOGF(LogPCG, Verbose, "Request '%ls' to load.", *PrimitiveDescriptor.SkinnedAsset.ToString());
+				PathsToLoad.Add(PrimitiveDescriptor.SkinnedAsset.ToSoftObjectPath());
+			}
+		}
 
-			PrimitiveDescriptor.SkinnedAsset.LoadAsync({});
+		if (!PathsToLoad.IsEmpty())
+		{
+			ensure(!LoadHandle);
+			LoadHandle = UAssetManager::Get().GetStreamableManager().RequestAsyncLoad(MoveTemp(PathsToLoad));
 		}
 
 		bPrimitiveDescriptorsCreated = true;
@@ -421,7 +191,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		}
 	}
 
-	if (!bStaticMeshesLoaded)
+	if (!bMeshAssetsLoaded)
 	{
 		for (const FPCGSoftSkinnedMeshComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
 		{
@@ -433,7 +203,24 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 			}
 		}
 
-		bStaticMeshesLoaded = true;
+		bool bAnyInvalid = false;
+
+		// User could pass us any soft object path so verify skinned assets were loaded.
+		for (const FPCGSoftSkinnedMeshComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
+		{
+			if (!Cast<USkinnedAsset>(PrimitiveDescriptor.SkinnedAsset.Get()))
+			{
+				UE_LOGF(LogPCG, Error, "Tried to use asset '%ls' as a skinned asset.", *PrimitiveDescriptor.SkinnedAsset.ToString());
+				bAnyInvalid = true;
+			}
+		}
+
+		if (bAnyInvalid)
+		{
+			PrimitiveDescriptors.Reset();
+		}
+
+		bMeshAssetsLoaded = true;
 	}
 
 	if (!bPrimitivesSetUp)
@@ -448,9 +235,6 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		if (NumPrimitivesSetup > 0)
 		{
 			SourceComponent->NotifyProceduralInstancesInUse();
-
-			// Signal not finished. Compute graph element will wait a frame, giving time for GPU Scene to be updated.
-			return false;
 		}
 		else
 		{
@@ -458,36 +242,23 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 			return true;
 		}
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
 	}
 
 	InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 	return true;
 }
 
-FComputeDataProviderRenderProxy* UPCGSkinnedMeshSpawnerDataProvider::GetRenderProxy()
-{
-	return new FPCGSkinnedMeshSpawnerDataProviderProxy(AttributeIdOffsetStrides, SelectorAttributeId, PrimitiveStringKeys, PrimitiveSelectionCDF, PrimitiveMeshBounds);
-}
-
 void UPCGSkinnedMeshSpawnerDataProvider::Reset()
 {
 	Super::Reset();
 
-	AttributeIdOffsetStrides.Empty();
-	PrimitiveStringKeys.Empty();
-	PrimitiveMeshBounds.Empty();
-	PrimitiveSelectionCDF.Empty();
-	SelectorAttributeId = INDEX_NONE;
-	NumInputPoints = 0;
 	StringKeyToInstanceCount.Empty();
-	AnalysisDataIndex = INDEX_NONE;
-	bPrimitiveDescriptorsCreated = false;
 	PrimitiveDescriptors.Empty();
-	CustomFloatCount = 0;
-	bPrimitivesSetUp = false;
-	NumPrimitivesSetup = 0;
-	bRegisteredPrimitives = false;
-	bStaticMeshesLoaded = false;
 }
 
 void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
@@ -531,40 +302,12 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 
 	if (AttributeSelectors.IsSet())
 	{
-		for (const FPCGAttributePropertyInputSelector& AttributeSelector : AttributeSelectors.GetValue())
-		{
-			const FName AttributeName = AttributeSelector.GetAttributeName();
-
-			if (!AttributeSelector.IsBasicAttribute() || AttributeName == PCGMetadataAttributeConstants::LastAttributeName)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
-					FText::Format(LOCTEXT("OnlyBasicAttributesSupported", "Attribute '{0}' is invalid. GPU instance packer implementation currently only supports basic attributes."), AttributeSelector.GetDisplayText()));
-				continue;
-			}
-
-			if (AttributeName == NAME_None)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
-					FText::Format(LOCTEXT("InstanceDataAttributeInvalid", "Invalid instance data attribute specified '{0}'."), FText::FromName(AttributeName)));
-
-				continue;
-			}
-
-			if (!InputDataDesc->ContainsAttributeOnAnyData(AttributeName))
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
-					FText::Format(LOCTEXT("InstanceDataAttributeNotFound", "Instance data attribute '{0}' not found."), FText::FromName(AttributeName)));
-
-				continue;
-			}
-		}
-
-		PCGMeshSpawnerPackingHelpers::ComputeCustomFloatPacking(InContext, Settings, AttributeSelectors.GetValue(), InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
+		ValidateAndComputeCustomFloatPacking(InContext, InputDataDesc, AttributeSelectors.GetValue());
 	}
 
 	if (Settings->MeshSelectorParameters)
 	{
-		const FName SelectorName = Settings->MeshSelectorParameters->MeshAttribute.GetName(); // getname ok?
+		const FName SelectorName = Settings->MeshSelectorParameters->MeshAttribute.GetName();
 
 		// Compute how many instances we expect for each mesh, if we do not already have the answer from analysis.
 		if (StringKeyToInstanceCount.IsEmpty())
@@ -634,7 +377,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 			}
 
 			FPCGSoftSkinnedMeshComponentDescriptor Descriptor{};
-			
+
 			Descriptor = Settings->MeshSelectorParameters->TemplateDescriptor;
 			Descriptor.bIsInstanceDataGPUOnly = true;
 			Descriptor.PrimitiveBoundsOverride = SourceComponent->GetGridBounds();
@@ -650,6 +393,8 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 				Descriptor.NumInstancesGPUOnly = TotalInputPointCount;
 			}
 
+			// For by-attribute spawning, the primitive ID is the mesh path string key.
+			PrimitiveIds.Add(StringKeyAndInstanceCount.Key);
 			PrimitiveStringKeys.Add(StringKeyAndInstanceCount.Key);
 			PrimitiveDescriptors.Add(MoveTemp(Descriptor));
 		}
@@ -725,109 +470,6 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 	NumPrimitivesSetup = Factory->GetNumPrimitives();
 
 	return true;
-}
-
-FPCGSkinnedMeshSpawnerDataProviderProxy::FPCGSkinnedMeshSpawnerDataProviderProxy(
-	const TArray<FUintVector4>& InAttributeIdOffsetStrides,
-	int32 InSelectorAttributeId,
-	const TArray<int32>& InPrimitiveStringKeys,
-	TArray<float> InSelectionCDF,
-	const TArray<FBox>& InPrimitiveMeshBounds)
-	: AttributeIdOffsetStrides(InAttributeIdOffsetStrides)
-	, SelectionCDF(InSelectionCDF)
-	, SelectorAttributeId(InSelectorAttributeId)
-	, PrimitiveStringKeys(InPrimitiveStringKeys)
-{
-	PrimitiveMeshBoundsMin.Reserve(InPrimitiveMeshBounds.Num());
-	PrimitiveMeshBoundsMax.Reserve(InPrimitiveMeshBounds.Num());
-
-	for (int Index = 0; Index < InPrimitiveMeshBounds.Num(); ++Index)
-	{
-		PrimitiveMeshBoundsMin.Add(FVector4f(InPrimitiveMeshBounds[Index].Min.X, InPrimitiveMeshBounds[Index].Min.Y, InPrimitiveMeshBounds[Index].Min.Z, /*Unused*/0.0f));
-		PrimitiveMeshBoundsMax.Add(FVector4f(InPrimitiveMeshBounds[Index].Max.X, InPrimitiveMeshBounds[Index].Max.Y, InPrimitiveMeshBounds[Index].Max.Z, /*Unused*/0.0f));
-	}
-}
-
-bool FPCGSkinnedMeshSpawnerDataProviderProxy::IsValid(FValidationData const& InValidationData) const
-{
-	return InValidationData.ParameterStructSize == sizeof(FParameters);
-}
-
-void FPCGSkinnedMeshSpawnerDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
-{
-	LLM_SCOPE_BYTAG(PCG);
-
-	if (!PrimitiveStringKeys.IsEmpty())
-	{
-		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(PrimitiveStringKeys.GetTypeSize(), PrimitiveStringKeys.Num());
-
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGSkinnedMeshSpawner_PrimitiveStringKeys"));
-		PrimitiveStringKeysBufferSRV = GraphBuilder.CreateSRV(Buffer);
-
-		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(PrimitiveStringKeys));
-	}
-	else
-	{
-		PrimitiveStringKeysBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, PrimitiveStringKeys.GetTypeSize())));
-	}
-
-	if (!PrimitiveMeshBoundsMin.IsEmpty())
-	{
-		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(PrimitiveMeshBoundsMin.GetTypeSize(), PrimitiveMeshBoundsMin.Num());
-
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGSkinnedMeshSpawner_PrimitiveMeshBoundsMin"));
-		PrimitiveMeshBoundsMinBufferSRV = GraphBuilder.CreateSRV(Buffer);
-
-		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(PrimitiveMeshBoundsMin));
-	}
-	else
-	{
-		PrimitiveMeshBoundsMinBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, PrimitiveMeshBoundsMin.GetTypeSize())));
-	}
-
-	if (!PrimitiveMeshBoundsMax.IsEmpty())
-	{
-		const FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(PrimitiveMeshBoundsMax.GetTypeSize(), PrimitiveMeshBoundsMax.Num());
-
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("PCGSkinnedMeshSpawner_PrimitiveMeshBoundsMax"));
-		PrimitiveMeshBoundsMaxBufferSRV = GraphBuilder.CreateSRV(Buffer);
-
-		GraphBuilder.QueueBufferUpload(Buffer, MakeArrayView(PrimitiveMeshBoundsMax));
-	}
-	else
-	{
-		PrimitiveMeshBoundsMaxBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, PrimitiveMeshBoundsMax.GetTypeSize())));
-	}
-}
-
-void FPCGSkinnedMeshSpawnerDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
-{
-	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
-	{
-		FParameters& Parameters = ParameterArray[InvocationIndex];
-
-		Parameters.NumAttributes = AttributeIdOffsetStrides.Num();
-		Parameters.NumPrimitives = SelectionCDF.Num();
-		Parameters.SelectorAttributeId = SelectorAttributeId;
-
-		for (int32 Index = 0; Index < AttributeIdOffsetStrides.Num(); ++Index)
-		{
-			Parameters.AttributeIdOffsetStrides[Index] = AttributeIdOffsetStrides[Index];
-		}
-
-		Parameters.PrimitiveStringKeys = PrimitiveStringKeysBufferSRV;
-
-		for (int32 Index = 0; Index < SelectionCDF.Num(); ++Index)
-		{
-			GET_SCALAR_ARRAY_ELEMENT(Parameters.SelectionCDF, Index) = SelectionCDF[Index];
-		}
-
-		Parameters.ApplyBounds = PrimitiveMeshBoundsMin.IsEmpty() ? 0 : 1;
-
-		Parameters.PrimitiveMeshBoundsMin = PrimitiveMeshBoundsMinBufferSRV;
-		Parameters.PrimitiveMeshBoundsMax = PrimitiveMeshBoundsMaxBufferSRV;
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

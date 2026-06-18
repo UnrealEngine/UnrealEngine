@@ -29,7 +29,7 @@ public:
 
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
-	//virtual bool DisplayExecuteOnGPUSetting() const override { return true; } // Disabled pending testing.
+	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	UE_API virtual FText GetDefaultNodeTitle() const override;
