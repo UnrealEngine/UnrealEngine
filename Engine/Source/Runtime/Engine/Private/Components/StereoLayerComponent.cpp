@@ -7,17 +7,15 @@
 #include "StereoRendering.h"
 #include "StereoLayerAdditionalFlagsManager.h"
 
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(StereoLayerComponent)
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "DynamicMeshBuilder.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
-#else
-#include "StereoRendering.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StereoLayerComponent)
 
 #if WITH_EDITORONLY_DATA
 void DrawStereoLayerQuad(
@@ -390,7 +388,7 @@ void UStereoLayerShape::ApplyShape(IStereoLayers::FLayerDesc& LayerDesc)
 {
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 void UStereoLayerShape::DrawShapeVisualization(const class FSceneView* View, class FPrimitiveDrawInterface* PDI)
 {
 }
@@ -410,10 +408,15 @@ void UStereoLayerShapeQuad::DrawShapeVisualization(const class FSceneView* View,
 	const FBox QuadBox(FVector(0.0f, -QuadSize.X, -QuadSize.Y), FVector(0.0f, QuadSize.X, QuadSize.Y));
 
 	DrawWireBox(PDI, StereoLayerComp->GetComponentTransform().ToMatrixWithScale(), QuadBox, YellowColor, 0);
+	
+	if (!StereoLayerComp->GetTexture())
+	{
+		return;
+	}
 
 	if (!DebugTextureMaterial)
 	{
-		DebugTextureMaterial = DuplicateObject<UMaterial>(GEngine->EmissiveMeshMaterial, this);
+		DebugTextureMaterial = DuplicateObject<UMaterial>(GEngine->EmissiveMeshMaterial, GetTransientPackage());
 		DebugTextureMaterial->TwoSided = false;
 		DebugTextureMaterial->PostEditChange();
 		DebugTextureMaterial->SetTextureParameterValueEditorOnly(NAME_LinearColor, StereoLayerComp->GetTexture());
