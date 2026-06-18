@@ -40,9 +40,9 @@ void SDropTarget::Construct(const FArguments& InArgs)
 	VerticalImage = InArgs._VerticalImage;
 	HorizontalImage = InArgs._HorizontalImage;
 
-	// if we want to use the cache, we need to detect whether to clear the cache on tick
-	SetCanTick(bUseAllowDropCache);
-	
+	// We tick every frame so the drop overlay can repaint when the drag state changes
+	SetCanTick(true);
+
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -93,7 +93,15 @@ EVisibility SDropTarget::GetDragOverlayVisibility() const
 FReply SDropTarget::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	// Handle the reply if we are allowed to drop, otherwise do not handle it.
-	return AllowDrop(DragDropEvent.GetOperation()) ? FReply::Handled() : FReply::Unhandled();
+	const bool bWasAllowed = bAllowDrop;
+	const bool bIsAllowed = AllowDrop(DragDropEvent.GetOperation());
+
+	if(bIsAllowed != bWasAllowed)
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	return bIsAllowed ? FReply::Handled() : FReply::Unhandled();
 }
 
 bool SDropTarget::AllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const
@@ -139,13 +147,20 @@ void SDropTarget::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 {
 	if(bUseAllowDropCache)
 	{
-		bWasDragDroppingLastFrame = bIsDragDropping;
+		const bool bWasDragDroppingLastFrame = bIsDragDropping;
 		bIsDragDropping = FSlateApplication::Get().IsDragDropping();
 
 		if(bIsDragDropping && !bWasDragDroppingLastFrame)
 		{
 			ClearAllowDropCache();
 		}
+	}
+
+	const bool bDragOverlayVisible = GetDragOverlayVisibility().IsVisible();
+	if(bDragOverlayVisible != bLastDragOverlayVisible)
+	{
+		bLastDragOverlayVisible = bDragOverlayVisible;
+		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -198,52 +213,49 @@ int32 SDropTarget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 
 	if ( GetDragOverlayVisibility().IsVisible() )
 	{
-		if ( bIsDragEventRecognized )
-		{
-			FSlateColor DashColor = bAllowDrop ? ValidColor : InvalidColor;
+		FSlateColor DashColor = bAllowDrop ? ValidColor : InvalidColor;
 
-			int32 DashLayer = LayerId + 1;
-			
-			const float Inset = 3.0f;
+		int32 DashLayer = LayerId + 1;
 
-			// Top
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				DashLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.GetLocalSize().X-Inset*2, HorizontalImage->ImageSize.Y), FSlateLayoutTransform(FVector2f(Inset, 0))),
-				HorizontalImage,
-				ESlateDrawEffect::None,
-				DashColor.GetColor(InWidgetStyle));
+		const float Inset = 3.0f;
 
-			// Bottom
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				DashLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.Size.X-Inset * 2, HorizontalImage->ImageSize.Y), FSlateLayoutTransform(FVector2f(Inset, AllottedGeometry.GetLocalSize().Y - HorizontalImage->ImageSize.Y))),
-				HorizontalImage,
-				ESlateDrawEffect::None,
-				DashColor.GetColor(InWidgetStyle));
+		// Top
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			DashLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.GetLocalSize().X-Inset*2, HorizontalImage->ImageSize.Y), FSlateLayoutTransform(FVector2f(Inset, 0))),
+			HorizontalImage,
+			ESlateDrawEffect::None,
+			DashColor.GetColor(InWidgetStyle));
 
-			// Left
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				DashLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2f(VerticalImage->ImageSize.X, AllottedGeometry.GetLocalSize().Y-Inset * 2), FSlateLayoutTransform(FVector2f(0, Inset))),
-				VerticalImage,
-				ESlateDrawEffect::None,
-				DashColor.GetColor(InWidgetStyle));
+		// Bottom
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			DashLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(AllottedGeometry.Size.X-Inset * 2, HorizontalImage->ImageSize.Y), FSlateLayoutTransform(FVector2f(Inset, AllottedGeometry.GetLocalSize().Y - HorizontalImage->ImageSize.Y))),
+			HorizontalImage,
+			ESlateDrawEffect::None,
+			DashColor.GetColor(InWidgetStyle));
 
-			// Right
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				DashLayer,
-				AllottedGeometry.ToPaintGeometry(FVector2f(VerticalImage->ImageSize.X, AllottedGeometry.GetLocalSize().Y-Inset * 2), FSlateLayoutTransform(FVector2f(AllottedGeometry.GetLocalSize().X - VerticalImage->ImageSize.X, Inset))),
-				VerticalImage,
-				ESlateDrawEffect::None,
-				DashColor.GetColor(InWidgetStyle));
+		// Left
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			DashLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(VerticalImage->ImageSize.X, AllottedGeometry.GetLocalSize().Y-Inset * 2), FSlateLayoutTransform(FVector2f(0, Inset))),
+			VerticalImage,
+			ESlateDrawEffect::None,
+			DashColor.GetColor(InWidgetStyle));
 
-			return DashLayer;
-		}
+		// Right
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			DashLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(VerticalImage->ImageSize.X, AllottedGeometry.GetLocalSize().Y-Inset * 2), FSlateLayoutTransform(FVector2f(AllottedGeometry.GetLocalSize().X - VerticalImage->ImageSize.X, Inset))),
+			VerticalImage,
+			ESlateDrawEffect::None,
+			DashColor.GetColor(InWidgetStyle));
+
+		return DashLayer;
 	}
 
 	return LayerId;

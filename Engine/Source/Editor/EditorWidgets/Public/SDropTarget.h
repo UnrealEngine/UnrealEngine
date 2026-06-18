@@ -28,7 +28,15 @@ class SWidget;
 struct FGeometry;
 struct FSlateBrush;
 
-/** 
+class SDropTarget;
+
+template <>
+struct TWidgetTypeTraits<SDropTarget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+/**
  * A widget that displays a hover cue and handles dropping assets of allowed types onto this widget
  */
 class SDropTarget : public SCompoundWidget
@@ -143,8 +151,7 @@ private:
 	FOnDragAction OnDragLeaveEvent;
 	/** Attribute to check if the drop target should only be useable when actually dragging over it. */
 	TAttribute<bool> bOnlyRecognizeOnDragEnter;
-	bool bUseAllowDropCache = false;
-	
+
 	/** The color of the vertical/horizontal images when the drop data is valid */
 	FSlateColor ValidColor;
 	/** The color of the vertical/horizontal images when the drop data is not valid */
@@ -154,6 +161,7 @@ private:
 	/** Horizontal border image that is used. */
 	const FSlateBrush* HorizontalImage;
 
+	bool bUseAllowDropCache = false;
 	/** Whether or not we are being dragged over by a recognized event*/
 	mutable bool bIsDragEventRecognized;
 	/** Whether or not we currently allow dropping */
@@ -163,7 +171,9 @@ private:
 
 	mutable TOptional<bool> AllowDropCache;
 	bool bIsDragDropping = false;
-	bool bWasDragDroppingLastFrame = false;
+
+	/** Whether the drop overlay was visible on the previous Tick. */
+	bool bLastDragOverlayVisible = false;
 };
 
 #undef UE_API

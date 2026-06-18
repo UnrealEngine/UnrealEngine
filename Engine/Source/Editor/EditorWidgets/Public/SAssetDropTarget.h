@@ -22,6 +22,14 @@ class SWidget;
 class UObject;
 struct FGeometry;
 
+class SAssetDropTarget;
+
+template <>
+struct TWidgetTypeTraits<SAssetDropTarget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A widget that displays a hover cue and handles dropping assets of allowed types onto this widget
  */
