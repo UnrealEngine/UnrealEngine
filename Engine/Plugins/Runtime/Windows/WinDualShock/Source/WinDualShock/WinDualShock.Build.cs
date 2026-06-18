@@ -2,6 +2,7 @@
 
 using System;
 using System.Reflection;
+using EpicGames.Core;
 
 namespace UnrealBuildTool.Rules
 {
@@ -46,6 +47,13 @@ namespace UnrealBuildTool.Rules
 					Includes[0] = "ApplicationCore_Sony";
 					Includes[1] = "ApplicationCore_" + PlatformName;
 					PrivateIncludePathModuleNames.AddRange(Includes);
+					
+					string[] ControllerSourceDirs = (string[])LibScePadType.GetMethod("GetControllerSourceDirectories").Invoke(null, new object[] { EngineDirectory, Target.WindowsPlatform.Compiler });
+					foreach (string ControllerSourceDir in ControllerSourceDirs)
+					{
+						ConditionalAddModuleDirectory(new DirectoryReference(ControllerSourceDir));
+						AllowedRestrictedFolders.Add(ControllerSourceDir);
+					}
 				}
 			}
 
