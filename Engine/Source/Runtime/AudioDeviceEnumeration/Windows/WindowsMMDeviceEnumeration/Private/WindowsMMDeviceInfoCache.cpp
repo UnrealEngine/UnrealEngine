@@ -544,7 +544,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FCacheEntry* Entry = Cache.Find(NewDeviceEntry->DeviceId))
 			{
 				*Entry = MoveTemp(*NewDeviceEntry);
-				UE_LOGF(LogAudioEnumeration, Warning, "FWindowsMMDeviceCache::OnDeviceAdded: Device already in cache. Replacing entry for DeviceID='%ls'", *DeviceId);
+				// Benign: the OS re-announces already-cached endpoints (e.g. every device after an audsrv restart, right
+				// after Refresh() rebuilt the cache). Replacing the entry with freshly-built props is the intended outcome,
+				// not a fault - keep it at Verbose under the device-swap log cvar so it no longer spams the default log.
+				UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "FWindowsMMDeviceCache::OnDeviceAdded: Device already in cache. Replacing entry for DeviceID='%ls'", *DeviceId);
 			}
 			else
 			{

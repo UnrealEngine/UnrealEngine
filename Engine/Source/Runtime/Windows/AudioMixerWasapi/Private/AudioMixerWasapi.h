@@ -4,6 +4,7 @@
 
 #include "AudioMixer.h"
 #include "AudioMixerWasapiRenderStream.h"
+#include "Containers/MpscQueue.h"
 #include "IAudioMixerWasapiDeviceManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -51,6 +52,29 @@ namespace Audio
 
 		TUniquePtr<IAudioMixerWasapiDeviceManager> NewDeviceManager;
 		bool bIsAggregateDevice = false;
+	};
+
+	/** What produced a deferred device-swap request, carried through the lock-free queue so the
+	 *  audio-thread drain has full context. All kinds except FormatChanged are absolute desired targets,
+	 *  so coalescing to the latest is correct; FormatChanged is conditional (the drain only honors it if
+	 *  the device is the one currently playing). */
+	enum class EDeviceSwapRequestKind : uint8
+	{
+		DefaultChanged,    // OnDefaultRenderDeviceChanged - DeviceId is the new default ("" allowed)
+		DeviceAdded,       // OnDeviceAdded - a device the listener wants to follow was added
+		DeviceRemoved,     // OnDeviceRemoved - DeviceId is "" (fall back to system default)
+		StateChanged,      // OnDeviceStateChanged - DeviceId resolved to the current default (or "")
+		SessionDisconnect, // OnSessionDisconnect FormatChanged / Other branches
+		FormatChanged,     // OnFormatChanged - refresh DeviceId only if it is the current live device
+	};
+
+	/** A desired device-swap target published by a COM notification handler and drained on the audio
+	 *  thread. DeviceId "" means the current system default. */
+	struct FDeviceSwapRequest
+	{
+		FString DeviceId;
+		FString Reason;
+		EDeviceSwapRequestKind Kind = EDeviceSwapRequestKind::DefaultChanged;
 	};
 
 	/**
@@ -154,9 +178,66 @@ namespace Audio
 		 *      (gated on IsAudsrvCurrentlyRunning() SCM probe)
 		 *    - MarkAudioServiceAvailable() on the SCM watcher thread (from OnAudioServiceRestarted)
 		 *  Consumers:
-		 *    - FAudioMixerWasapi::CheckThreadedDeviceSwap on the audio thread - parks on null
+		 *    - FAudioMixerWasapi::CheckThreadedDeviceSwap on the audio thread - moves to null
 		 *      renderer when false, gates recovery swaps when true. */
 		std::atomic<bool> bAudioServiceAvailable = true;
+
+#if PLATFORM_WINDOWS
+		/** Desired device-swap targets published by COM notification handlers and drained by the audio
+		 *  thread in CheckThreadedDeviceSwap. Moving the swap decision off COM notification threads
+		 *  avoids taking DeviceSwapCriticalSection while MMDevAPI internal locks are held.
+		 *  This is a lock-free MPSC queue (multiple COM notification threads produce; the audio thread is
+		 *  the sole consumer) so the COM threads take none of our locks at all. The drain coalesces a
+		 *  burst of absolute-target notifications (DefaultChanged / DeviceAdded / DeviceRemoved /
+		 *  StateChanged / SessionDisconnect) to the latest - each carries a complete desired target, so
+		 *  dropping all but the last is correct. FormatChanged is the exception: it is not a destination,
+		 *  only a request to re-init the live device, so the drain keeps it in a separate bucket where it
+		 *  can never mask a real target. Same TMpscQueue pattern as FMixerSourceManager's command queue.
+		 *  Empty DeviceId means the current system default. */
+		TMpscQueue<FDeviceSwapRequest> PendingSwapRequests;
+
+		/** Coalesced absolute device-swap target retained across CheckThreadedDeviceSwap ticks. The drain
+		 *  merges newly-dequeued absolute-kind requests here (latest wins; "" = system default) and acts +
+		 *  Resets ONLY when actionable (bIsUsingNullDevice -> redirect the poll; or !null && StreamState ==
+		 *  Running -> RequestDeviceSwap). While a swap is in flight (StreamState != Running) the target is
+		 *  LEFT set and re-evaluated next tick, so the newest desired destination is never dropped during the
+		 *  swap window. Audio-thread only (sole reader/writer is CheckThreadedDeviceSwap), so it needs no
+		 *  locking - same contract as the NullRendererPoll* fields below. Not used for FormatChanged. */
+		TOptional<FDeviceSwapRequest> PendingDeferredTarget;
+
+		/** Null-render device-swap poll state. All four fields are touched only on the
+		 *  audio thread inside CheckThreadedDeviceSwap, so they need no locking. When the render
+		 *  thread reports a lost device (or the OS/user picks a target while in the null rendering state),
+		 *  the system moves to the null rendering state and records the desired target here instead of
+		 *  swapping blindly. CheckThreadedDeviceSwap then probes the target with IAudioClient::Initialize on
+		 *  a cadence and only commits a real swap once the hardware confirms ready - removing the
+		 *  Running->Running fast path the swap storm needs to form. Empty target id means the current
+		 *  system default. Set only while au.AudioMixerWasapi.NullRendererDeviceSwap.Enabled is on. */
+		TOptional<FString> NullRendererPollTargetId;
+		FString NullRendererPollReason;
+		double NullRendererStartTime = 0.0;
+		double NullRendererLastPollTime = 0.0;
+#endif // PLATFORM_WINDOWS
+
+		/** Records a desired device-swap target to be acted on by the audio thread in
+		 *  CheckThreadedDeviceSwap, instead of swapping directly from a COM notification thread. On
+		 *  Windows this is a lock-free enqueue (safe to call from a COM notification thread); on
+		 *  non-Windows it forwards straight to RequestDeviceSwap (no audio-thread drain runs there). */
+		void RequestDeviceSwapDeferred(const FString& InDeviceId, const TCHAR* InReason, EDeviceSwapRequestKind InKind = EDeviceSwapRequestKind::DefaultChanged);
+
+#if PLATFORM_WINDOWS
+		/** Lightweight hardware-readiness probe for the null-render device-swap path. Resolves
+		 *  InDeviceId (empty = current system default) and attempts a minimal shared-mode, event-driven
+		 *  IAudioClient::Initialize - NOT the live render stream's exact parameters; it answers only
+		 *  "can this endpoint initialize at all?". It then releases the partial COM session immediately
+		 *  (nothing retained). Returns true only if Initialize succeeds, which is the most reliable signal
+		 *  that the endpoint's hardware pipeline is actually ready (an endpoint can be registered with
+		 *  Windows while it still returns AUDCLNT_E_DEVICE_INVALIDATED). A device that probes ready but
+		 *  fails the real parameterized init is handled by the commit/re-park path, so the param difference
+		 *  is bounded. Runs on the audio thread, which may not have COM initialized, so it scopes its own
+		 *  CoInitialize. */
+		bool ProbeDeviceReady(const FString& InDeviceId) const;
+#endif // PLATFORM_WINDOWS
 
 		/** Watches Audiosrv / AudioEndpointBuilder for SCM state transitions. Started in
 		 *  InitializeHardware (gated on au.AudioMixerWasapi.AudsrvWatcher.Enabled), stopped

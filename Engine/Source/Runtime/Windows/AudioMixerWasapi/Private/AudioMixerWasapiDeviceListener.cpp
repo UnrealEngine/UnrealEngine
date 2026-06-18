@@ -41,32 +41,39 @@ THIRD_PARTY_INCLUDES_END
 // cached device ID, and (2) FAudioMixerWasapi::CheckThreadedDeviceSwap when the render thread
 // reports AUDCLNT_E_DEVICE_INVALIDATED / AUDCLNT_E_SERVICE_NOT_RUNNING. Two independent
 // kill-switches; Refresh wins when both are enabled because re-enumerating from the OS naturally
-// evicts the stale entry and also rebuilds DefaultRenderId / DefaultCaptureId.
+// evicts the stale entry and also rebuilds DefaultRenderId / DefaultCaptureId. The DEFAULT is
+// Invalidate-only (Invalidate=1, Refresh=0): the cache is an event-driven mirror, so a get-failure
+// surgically flips the single entry the OS just contradicted rather than re-enumerating everything on
+// the audio thread (which is expensive and was a source of Warning-log spam). Enable
+// RefreshCacheOnGetFailure as the bigger hammer if field crash data shows per-device invalidation is
+// insufficient. (OnAudioServiceRestarted still does an unconditional Refresh - that is a different
+// case: audsrv recycling invalidates the cached IMMDevice COM proxies, not just one entry's state.)
 //
 //   InvalidateDevice  Refresh  Behaviour
 //   ----------------  -------  ---------------------------------------------------
 //          1             1     Refresh (the bigger hammer wins)
 //          0             1     Refresh
-//          1             0     Invalidate the failing entry only
+//          1             0     Invalidate the failing entry only   <-- default
 //          0             0     Off (do not update cache)
 //
 static int32 bWasapiInvalidateDeviceOnGetFailureCVar = 1;
 FAutoConsoleVariableRef CVarWasapiInvalidateDeviceOnGetFailure(
 	TEXT("au.AudioMixerWasapi.InvalidateDeviceOnGetFailure"),
 	bWasapiInvalidateDeviceOnGetFailureCVar,
-	TEXT("When 1 (default) and RefreshCacheOnGetFailure is 0, FAudioMixerWasapi recovery paths ")
-	TEXT("(GetMMDevice and render-thread device-loss detection) flip the failing device's cache entry ")
-	TEXT("from Active to NotPresent so the next swap retry skips it. Set to 0 to disable per-device ")
+	TEXT("When 1 (default) and RefreshCacheOnGetFailure is 0 (also default), FAudioMixerWasapi recovery ")
+	TEXT("paths (GetMMDevice and render-thread device-loss detection) flip the failing device's cache ")
+	TEXT("entry from Active to NotPresent so the next swap retry skips it. Set to 0 to disable per-device ")
 	TEXT("invalidation. Has no effect when RefreshCacheOnGetFailure is 1 (Refresh subsumes invalidation)."),
 	ECVF_Default);
 
-static int32 bWasapiRefreshCacheOnGetFailureCVar = 1;
+static int32 bWasapiRefreshCacheOnGetFailureCVar = 0;
 FAutoConsoleVariableRef CVarWasapiRefreshCacheOnGetFailure(
 	TEXT("au.AudioMixerWasapi.RefreshCacheOnGetFailure"),
 	bWasapiRefreshCacheOnGetFailureCVar,
-	TEXT("When 1 (default), FAudioMixerWasapi recovery paths (GetMMDevice and render-thread device-loss ")
-	TEXT("detection) trigger IAudioPlatformDeviceInfoCache::Refresh to drop and rebuild the device cache ")
-	TEXT("from the OS. Set to 0 to disable the refresh-on-failure recovery."),
+	TEXT("When 1, FAudioMixerWasapi recovery paths (GetMMDevice and render-thread device-loss detection) ")
+	TEXT("trigger IAudioPlatformDeviceInfoCache::Refresh to drop and rebuild the entire device cache from ")
+	TEXT("the OS - the bigger hammer. Default 0: the surgical per-device InvalidateDevice is preferred (the ")
+	TEXT("cache is an event-driven mirror, so only the contradicted entry needs correcting)."),
 	ECVF_Default);
 
 namespace Audio
@@ -75,7 +82,7 @@ namespace Audio
 	namespace
 	{
 		// SCM probe to distinguish audsrv death (taskkill, crash) from user-initiated device
-		// changes. Returns true on probe failure so a transient SCM hiccup doesn't park audio.
+		// changes. Returns true on probe failure so a transient SCM hiccup doesn't move audio to the null rendering state.
 		bool IsAudsrvCurrentlyRunning()
 		{
 			SC_HANDLE Scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
@@ -181,9 +188,21 @@ namespace Audio
 		// should not swap to a device for a role other than the default Console, so we re-swap to the Console default here and let
 		// the Xbox OS take care of the routing details. 
 		
-		if (InAudioDeviceRole == EAudioDeviceRole::Console || InAudioDeviceRole == EAudioDeviceRole::Communications)
+#if PLATFORM_WINDOWS
+		// Per the note above, only the Console role moves our output on Windows. A Communications-role
+		// default change (e.g. the user enables or picks a different default *communications* device) must
+		// NOT swap - the swap below would use that role's device id and pull audio off the user's actual
+		// default render device, silencing it.
+		const bool bShouldFollowDefault = (InAudioDeviceRole == EAudioDeviceRole::Console);
+#else
+		// Xbox also handles the Communications role (controller headphones); the swap below re-resolves to
+		// the Console default regardless of which role triggered it, so it never lands on a non-Console device.
+		const bool bShouldFollowDefault = (InAudioDeviceRole == EAudioDeviceRole::Console || InAudioDeviceRole == EAudioDeviceRole::Communications);
+#endif // PLATFORM_WINDOWS
+
+		if (bShouldFollowDefault)
 		{
-			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi: Changing default audio render device to new device: Role=%ls, DeviceName=%ls, InstanceID=%d", 
+			UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi: Changing default audio render device to new device: Role=%ls, DeviceName=%ls, InstanceID=%d",
 				Audio::ToString(InAudioDeviceRole), *WasapiWinNotificationClient->GetFriendlyName(DeviceId), InstanceID);
 
 			// Ignore if not listening for events. This means the user has specified a specific device
@@ -201,7 +220,7 @@ namespace Audio
 			
 			if (GetIsListeningForDeviceEvents())
 			{
-				RequestDeviceSwap(DeviceIdForSwap, /* force */true, TEXT("FAudioMixerWasapi::OnDefaultRenderDeviceChanged"));
+				RequestDeviceSwapDeferred(DeviceIdForSwap, TEXT("FAudioMixerWasapi::OnDefaultRenderDeviceChanged"), EDeviceSwapRequestKind::DefaultChanged);
 			}
 		}
 
@@ -231,7 +250,7 @@ namespace Audio
 			// to use and is not interested in following the current system default device.
 			if (GetIsListeningForDeviceEvents())
 			{
-				RequestDeviceSwap(AudioDeviceId, /*force */ true, TEXT("FAudioMixerWasapi::OnDeviceAdded"));
+				RequestDeviceSwapDeferred(AudioDeviceId, TEXT("FAudioMixerWasapi::OnDeviceAdded"), EDeviceSwapRequestKind::DeviceAdded);
 			}
 		}
 
@@ -259,13 +278,13 @@ namespace Audio
 			// to use and is not interested in following the current system default device.
 			if (GetIsListeningForDeviceEvents())
 			{
-				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceRemoved"));
+				RequestDeviceSwapDeferred(TEXT(""), TEXT("FAudioMixerWasapi::OnDeviceRemoved"), EDeviceSwapRequestKind::DeviceRemoved);
 			}
 #if PLATFORM_WINDOWS
 			else if (IsAudioServiceAvailable() && !IsAudsrvCurrentlyRunning())
 			{
 				// taskkill of audsrv can surface as device removal without OnSessionDisconnect; publish
-				// here when SCM confirms the service is down. Audio thread parks on next
+				// here when SCM confirms the service is down. Audio thread moves to the null rendering state on next
 				// CheckThreadedDeviceSwap tick - we do not touch swap state from a COM notification thread.
 				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnDeviceRemoved: pinned device [%ls] removed and audsrv is not RUNNING; publishing unavailable flag. InstanceID=%d",
 					*DeviceId, InstanceID);
@@ -310,13 +329,13 @@ namespace Audio
 					}
 				}
 
-				RequestDeviceSwap(DefaultDeviceId, /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"));
+				RequestDeviceSwapDeferred(DefaultDeviceId, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"), EDeviceSwapRequestKind::StateChanged);
 			}
 #if PLATFORM_WINDOWS
 			else if (IsAudioServiceAvailable() && !IsAudsrvCurrentlyRunning())
 			{
 				// taskkill of audsrv produces this notification without OnSessionDisconnect; publish
-				// here when SCM confirms the service is down. Audio thread parks on next
+				// here when SCM confirms the service is down. Audio thread moves to the null rendering state on next
 				// CheckThreadedDeviceSwap tick - we do not touch swap state from a COM notification thread.
 				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::OnDeviceStateChanged: pinned device [%ls] went unavailable and audsrv is not RUNNING; publishing unavailable flag. InstanceID=%d",
 					*DeviceId, InstanceID);
@@ -333,27 +352,29 @@ namespace Audio
 	
 	void FAudioMixerWasapi::OnFormatChanged(const FString& InDeviceId, const FFormatChangedData& InFormat)
 	{
+#if PLATFORM_WINDOWS
+		// This fires on a COM notification thread. Publish the format-changed device to the audio thread
+		// instead of taking DeviceSwapCriticalSection / calling RequestDeviceSwap here, which would take
+		// the swap lock while MMDevAPI internal locks are held. The drain in CheckThreadedDeviceSwap acts
+		// on this only if InDeviceId is the device currently playing - the same "is this the live device?"
+		// decision this used to make under the lock, now made safely on the audio thread. The in-flight-swap
+		// case resolves naturally: the request waits in the queue and is honored on the next Running tick.
+		RequestDeviceSwapDeferred(InDeviceId, TEXT("FAudioMixerWasapi::OnFormatChanged"), EDeviceSwapRequestKind::FormatChanged);
+#else
+		// Non-Windows (Xbox): the audio-thread drain does not run here, so keep the original behavior -
+		// decide under the swap lock and swap directly to refresh the live or in-flight-target device.
 		bool bShouldSwapToThisDevice = false;
-
 		{
-			// Access to device swap context must be protected by DeviceSwapCriticalSection
 			FScopeLock Lock(&DeviceSwapCriticalSection);
 
-			// If we are currently swapping and the device we are swapping to is changing format, queue up a new swap
 			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
 			{
-				if (DeviceSwapContext.IsValid())
+				if (DeviceSwapContext.IsValid() && DeviceSwapContext->NewDevice.IsSet()
+					&& DeviceSwapContext->NewDevice->DeviceId.Equals(InDeviceId))
 				{
-					if (DeviceSwapContext->NewDevice.IsSet())
-					{
-						if (DeviceSwapContext->NewDevice->DeviceId.Equals(InDeviceId))
-						{
-							bShouldSwapToThisDevice = true;
-						}
-					}
+					bShouldSwapToThisDevice = true;
 				}
 			}
-			// if we are trying to change the format of the current live device, force a device swap to refresh
 			else if (AudioStreamInfo.DeviceInfo.DeviceId == InDeviceId)
 			{
 				bShouldSwapToThisDevice = true;
@@ -362,12 +383,9 @@ namespace Audio
 
 		if (bShouldSwapToThisDevice)
 		{
-			constexpr bool bForceDeviceSwap = true;
-			const FString SwapReason = FString::Printf(TEXT("FAudioMixerWasapi - OnFormatChange for live audio device"));
-
-			// Refresh the newly reformatted device
-			RequestDeviceSwap(InDeviceId, bForceDeviceSwap, *SwapReason);
+			RequestDeviceSwap(InDeviceId, /*force*/ true, TEXT("FAudioMixerWasapi::OnFormatChanged"));
 		}
+#endif // PLATFORM_WINDOWS
 	};
 
 	FString FAudioMixerWasapi::GetDeviceId() const
