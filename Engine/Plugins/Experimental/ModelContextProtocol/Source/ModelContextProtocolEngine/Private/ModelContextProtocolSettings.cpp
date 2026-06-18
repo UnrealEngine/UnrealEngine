@@ -2,6 +2,7 @@
 
 #include "ModelContextProtocolSettings.h"
 
+#include "CoreGlobals.h"
 #include "HttpPath.h"
 #include "Misc/CommandLine.h"
 #include "ModelContextProtocol.h"
@@ -44,6 +45,16 @@ bool UE::ModelContextProtocol::ShouldAutoStartServer()
 			UE_LOGF(LogModelContextProtocol, Warning, "-StartModelContextProtocolServer is deprecated; use -ModelContextProtocolStartServer instead.");
 		}
 		return true;
+	}
+
+	// Config-driven auto-start is for interactive sessions only. A commandlet (e.g. cook)
+	// would race a concurrently running editor for the listen port, and the resulting
+	// bind-failure error fails the commandlet. Commandlets that want the server must opt
+	// in explicitly via -ModelContextProtocolStartServer.
+	if (IsRunningCommandlet())
+	{
+		UE_LOGF(LogModelContextProtocol, Log, "Auto-start skipped when running as a commandlet. Pass -ModelContextProtocolStartServer to override");
+		return false;
 	}
 
 	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
