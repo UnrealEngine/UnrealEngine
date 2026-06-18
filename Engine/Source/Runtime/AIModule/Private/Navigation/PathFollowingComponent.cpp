@@ -643,6 +643,10 @@ void UPathFollowingComponent::Initialize()
 {
 	UpdateCachedComponents();
 	LocationSamples.Reserve(BlockDetectionSampleCount);
+
+	// Init acceptance radius values
+	PathPointAcceptanceRadius = PathPointAcceptanceRadiusOverride.Get(GET_AI_CONFIG_VAR(PathfollowingRegularPathPointAcceptanceRadius));
+	NavLinkAcceptanceRadius = NavLinkAcceptanceRadiusOverride.Get(GET_AI_CONFIG_VAR(PathfollowingNavLinkAcceptanceRadius));
 }
 
 void UPathFollowingComponent::Cleanup()
@@ -896,9 +900,6 @@ void UPathFollowingComponent::SetDestinationActor(const AActor* InDestinationAct
 
 void UPathFollowingComponent::SetMoveSegment(int32 SegmentStartIndex)
 {
-	SHIPPING_STATIC	const float PathPointAcceptanceRadius = GET_AI_CONFIG_VAR(PathfollowingRegularPathPointAcceptanceRadius);
-	SHIPPING_STATIC const float NavLinkAcceptanceRadius = GET_AI_CONFIG_VAR(PathfollowingNavLinkAcceptanceRadius);
-
 	int32 EndSegmentIndex = SegmentStartIndex + 1;
 	const FNavigationPath* PathInstance = Path.Get();
 	if (PathInstance != nullptr && PathInstance->GetPathPoints().IsValidIndex(SegmentStartIndex) && PathInstance->GetPathPoints().IsValidIndex(EndSegmentIndex))

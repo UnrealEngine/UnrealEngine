@@ -470,6 +470,22 @@ protected:
 	/** value based on navigation agent's properties that's used for AcceptanceRadius when DefaultAcceptanceRadius is requested */
 	float MyDefaultAcceptanceRadius;
 
+	/** Optional per-agent override for the acceptance radius used on regular path points,
+	 *	When unset, the global UAISystem::PathfollowingRegularPathPointAcceptanceRadius is used instead */
+	UPROPERTY(EditDefaultsOnly, Category = "PathFollowing", meta = (UIMin = 0.0f, ClampMin = 0.0f))
+	TOptional<float> PathPointAcceptanceRadiusOverride;
+
+	/** Optional per-agent override for the acceptance radius used when the next path point is a nav link,
+	 *	When unset, the global UAISystem::PathfollowingNavLinkAcceptanceRadius is used instead */
+	UPROPERTY(EditDefaultsOnly, Category = "PathFollowing", meta = (UIMin = 0.0f, ClampMin = 0.0f))
+	TOptional<float> NavLinkAcceptanceRadiusOverride;
+
+	/** Runtime value used for pathfollowing's internal code to determine whether AI reached path's point */
+	float PathPointAcceptanceRadius = 0.0f;
+
+	/** Similarly to PathPointAcceptanceRadius used by pathfollowing's internals but gets applied only when next point on a path represents a beginning of navigation link */
+	float NavLinkAcceptanceRadius = 0.0f;
+
 	/** min distance to destination to consider request successful.
 	 *	If following a partial path movement request will finish
 	 *	when the original goal gets within AcceptanceRadius or 
