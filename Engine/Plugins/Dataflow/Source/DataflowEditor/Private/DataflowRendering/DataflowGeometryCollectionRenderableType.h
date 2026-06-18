@@ -30,7 +30,7 @@ public:
 
 	/** Show vertex attribute if available from the node or the override below */
 	UPROPERTY(EditAnywhere, Category = "Surface|Attribute")
-	bool bShowVertexAttributeAsVertexColor = true;
+	bool bShowVertexAttributeAsVertexColor = false;
 
 	/** control whether the attribute override shoudl be used or not */
 	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (InlineEditConditionToggle, EditCondition = bShowVertexAttributeAsVertexColor))

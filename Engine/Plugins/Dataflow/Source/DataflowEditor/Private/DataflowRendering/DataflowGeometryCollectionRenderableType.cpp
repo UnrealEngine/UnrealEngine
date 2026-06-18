@@ -28,6 +28,7 @@
 #include "GeometryCollection/Facades/CollectionBoundsFacade.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
+#include "GeometryCollection/CollectionMaterialFacade.h"
 
 #include "UObject/ObjectPtr.h"
 
@@ -341,6 +342,11 @@ namespace UE::Dataflow::Private
 			const UDataflowGeometryCollectionSurfaceRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionSurfaceRenderSettings>();
 			const UDataflowExplodedViewRenderSettings* ExplodedViewSettings = Instance.GetTypedRenderSettings<UDataflowExplodedViewRenderSettings>();
 
+			if (Settings == nullptr || ExplodedViewSettings == nullptr)
+			{
+				return;
+			}
+
 			const bool bShowSelection = Settings ? Settings->bShowSelection : true;
 
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
@@ -375,6 +381,8 @@ namespace UE::Dataflow::Private
 							});
 					}
 				}
+
+				FDataflowNode::FAttributeKey AttributeToVisualize;
 				if (DynamicMeshes.Num() != TransformAttribute->Num())
 				{
 					// TODO(dataflow) : need a version of ConvertGeometryCollectionToDynamicMesh that only takes a managed array collection
@@ -391,17 +399,16 @@ namespace UE::Dataflow::Private
 						const bool bShowAttributeIfAvailable = Settings ? Settings->bShowVertexAttributeAsVertexColor : true;
 						if (bShowAttributeIfAvailable)
 						{
-							FDataflowNode::FAttributeKey AttributeKey;
 							if (Settings && Settings->bUseVertexAttributeOverride)
 							{
-								AttributeKey.AttributeName = Settings ? FName(Settings->VertexAttributeOverride) : NAME_None;
-								AttributeKey.GroupName = FGeometryCollection::VerticesGroup;
+								AttributeToVisualize.AttributeName = Settings ? FName(Settings->VertexAttributeOverride) : NAME_None;
+								AttributeToVisualize.GroupName = FGeometryCollection::VerticesGroup;
 							}
-							if (AttributeKey.AttributeName.IsNone())
+							if (AttributeToVisualize.AttributeName.IsNone())
 							{
-								AttributeKey = Instance.GetVertexAttributeToVisualize();
+								AttributeToVisualize = Instance.GetVertexAttributeToVisualize();
 							}
-							TransferAttributeToVisualizeToVertexColor(*GeomCollection, AttributeKey, Settings);
+							TransferAttributeToVisualizeToVertexColor(*GeomCollection, AttributeToVisualize, Settings);
 						}
 
 						// Convert to dynamic meshes in parallel
@@ -464,7 +471,7 @@ namespace UE::Dataflow::Private
 
 					for (const int32 RootIndex : TransformFacade.GetRootIndices())
 					{
-						AddComponentsForTransformIndex(Collection, RootIndex, ParentComponent, DynamicMeshes, Selection, SelectionMaterial, OutComponents, /*Out*/TransformIndexToComponentMap);
+						AddComponentsForTransformIndex(Collection, RootIndex, ParentComponent, DynamicMeshes, Selection, SelectionMaterial, OutComponents, /*Out*/TransformIndexToComponentMap, Settings, AttributeToVisualize);
 					}
 
 					// now apply exploded settings if needed
@@ -635,8 +642,9 @@ namespace UE::Dataflow::Private
 			const FSelection& Selection,
 			UMaterialInterface* SelectionMaterial,
 			FRenderableComponents& OutComponents,
-			TMap<int32, UPrimitiveComponent*>& OutTransformIndexToComponentMap
-			) const
+			TMap<int32, UPrimitiveComponent*>& OutTransformIndexToComponentMap,
+			const UDataflowGeometryCollectionSurfaceRenderSettings* Settings,
+			const FDataflowNode::FAttributeKey& AttributeToVisualize) const
 		{
 			const TManagedArray<FString>* BoneNameAttributePtr = Collection.FindAttribute<FString>(FTransformCollection::BoneNameAttribute, FTransformCollection::TransformGroup);
 			const TManagedArray<TSet<int32>>* ChildrenAttributePtr = Collection.FindAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FTransformCollection::TransformGroup);
@@ -654,13 +662,26 @@ namespace UE::Dataflow::Private
 
 					Component->SetCastShadow(false);
 					Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+
+					GeometryCollection::Facades::FCollectionMaterialFacade MaterialFacade(Collection);
+					TArray<TObjectPtr<UMaterialInterface>> OutMaterials = MaterialFacade.GetMaterials();
+
+					for (int32 Idx = 0; Idx < OutMaterials.Num(); ++Idx)
+					{
+						Component->SetMaterial(Idx, OutMaterials[Idx].Get());
+					}
+
 					if (Selection.bValidTransformSelection && Selection.TransformSelection.IsSelected(TransformIndex))
 					{
 						Component->SetOverrideRenderMaterial(SelectionMaterial);
 					}
-					else
+					else if (Settings->bShowVertexAttributeAsVertexColor || Collection.HasAttribute(AttributeToVisualize.AttributeName, AttributeToVisualize.GroupName))
 					{
 						Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+					}
+					else
+					{
+						Component->SetOverrideRenderMaterial(nullptr);
 					}
 
 					// If no children then exit
@@ -671,7 +692,7 @@ namespace UE::Dataflow::Private
 					}
 					for (const int32& ChildTransformIndex : Children)
 					{
-						AddComponentsForTransformIndex(Collection, ChildTransformIndex, Component, DynamicMeshes, Selection, SelectionMaterial, OutComponents, OutTransformIndexToComponentMap);
+						AddComponentsForTransformIndex(Collection, ChildTransformIndex, Component, DynamicMeshes, Selection, SelectionMaterial, OutComponents, OutTransformIndexToComponentMap, Settings, AttributeToVisualize);
 					}
 				}
 			}
