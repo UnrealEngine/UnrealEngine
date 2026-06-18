@@ -4481,6 +4481,7 @@ public:
 	}
 
 	static FAsyncPackage2* GetCurrentlyExecutingPackage(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* PackageToFilter = nullptr);
+	static bool IsPackageExecutingOnStack(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
 
 	static EEventLoadNodeExecutionResult Event_CreateExports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
 	static EEventLoadNodeExecutionResult Event_ResolveImports(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package);
@@ -5197,7 +5198,7 @@ public:
 	/**
 	 * [ASYNC/GAME THREAD] Removes a request ID from the list of pending requests
 	 */
-	void RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, const FAsyncPackage2::FRequestIDs& RequestIDs)
+	int32 RemovePendingRequests(FAsyncLoadingThreadState2& ThreadState, const FAsyncPackage2::FRequestIDs& RequestIDs)
 	{
 		int32 RemovedCount = 0;
 		{
@@ -5226,6 +5227,8 @@ public:
 				AltZenaphore.NotifyOne();
 			}
 		}
+
+		return RemovedCount;
 	}
 
 	void AddPendingCDOs(FAsyncPackage2* Package, TArray<UClass*, TInlineAllocator<8>>& Classes)
@@ -9849,6 +9852,21 @@ FAsyncPackage2* FAsyncPackage2::GetCurrentlyExecutingPackage(FAsyncLoadingThread
 	return CurrentlyExecutingPackage;
 }
 
+bool FAsyncPackage2::IsPackageExecutingOnStack(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* InPackage)
+{
+	// Skip the topmost node: that's the frame we're currently executing within
+	// (e.g. InPackage's own Event_ExportsDone, which calls into here).
+	for (int32 Index = ThreadState.CurrentlyExecutingEventNodeStack.Num() - 2; Index >= 0; --Index)
+	{
+		FAsyncPackage2* Package = ThreadState.CurrentlyExecutingEventNodeStack[Index]->GetPackage();
+		if (Package != nullptr && Package == InPackage)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2& ThreadState)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ConditionalReleasePartialRequests);
@@ -9867,14 +9885,11 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 				if (Index != INDEX_NONE)
 				{
 					int32 RequestId = SyncLoadContext->RequestIDs[Index];
-					// Release the sync context request tied to our package, allowing the current flush to exit.
-					UE_LOGF(LogStreaming, Log, "Package %ls has reached state %ls > %ls, releasing request %d to allow recursive sync load to finish",
-						*Desc.UPackageName.ToString(),
-						LexToString(AsyncPackageLoadingState),
-						LexToString(RequesterState),
-						RequestId
-					);
-					AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
+
+					if (AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId }) > 0)
+					{
+						AsyncLoadingThread.LoaderStats.RecordPartialFlush(this, RequestingPackage);
+					}
 
 #if WITH_EDITOR
 					// If the package we release hasn't been postloaded yet, we'll prevent it from being postloaded until
@@ -9930,15 +9945,18 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 					}
 				}
 			}
-			else if (RequestingPackage == this)
+			// if our package already has a node executing on stack, this is a 100% deadlock and we need to take action
+			else if (RequestingPackage == this || IsPackageExecutingOnStack(ThreadState, this))
 			{
 				int32 Index = SyncLoadContext->FindRequestedPackage(this);
 				if (Index != INDEX_NONE)
 				{
 					int32 RequestId = SyncLoadContext->RequestIDs[Index];
 
-					UE_LOGF(LogStreaming, Display, "Flushing package %ls while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock.", *Desc.UPackageName.ToString(), RequestId);
-					AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
+					if (AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId }) > 0)
+					{
+						AsyncLoadingThread.LoaderStats.RecordPartialFlush(this, RequestingPackage);
+					}
 				}
 			}
 		}
@@ -10606,8 +10624,6 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 					if (RequestingPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad &&
 						RequestedPackage->AsyncPackageLoadingState < EAsyncPackageLoadingState2::Complete)
 					{
-						LoaderStats.RecordPartialFlush(RequestedPackage, RequestingPackage);
-
 						// Check if partial loading rules allow to release the package right now.
 						RequestedPackage->ConditionalReleasePartialRequests(ThreadState);
 					}
@@ -10634,9 +10650,10 @@ void FAsyncLoadingThread2::UpdateSyncLoadContext(FAsyncLoadingThreadState2& Thre
 			if (RequestedPackage && ThreadState.PackagesOnStack.Contains(RequestedPackage))
 			{
 				// Flushing a package while it's already being processed on the stack, if we're done preloading we let it pass and remove the request id
-				bool bPreloadIsDone = RequestedPackage->AsyncPackageLoadingState >= EAsyncPackageLoadingState2::DeferredPostLoad;
-				UE_CLOGF(!bPreloadIsDone, LogStreaming, Warning, "Flushing package %ls while it's being preloaded in the same callstack is not possible. Releasing request %d to unblock.", *RequestedPackage->Desc.UPackageName.ToString(), RequestID);
-				RemovePendingRequests(ThreadState, { RequestID });
+				if (RemovePendingRequests(ThreadState, { RequestID }) > 0)
+				{
+					LoaderStats.RecordPartialFlush(RequestedPackage, SyncLoadContext->GetRequestingPackage());
+				}
 				bMayHaveFulfilledRequest = true;
 			}
 		}
@@ -12881,6 +12898,8 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 	static constexpr bool bAutoHandleSyncLoadContext = false;
 	UpdateSyncLoadContext(ThreadState, bAutoHandleSyncLoadContext);
 
+	double IdleStart = 0.0;
+	bool bWarned = false;
 	int64 DidNothingCount = 0;
 	while (ContainsAnyRequestID(SyncLoadContext->RequestIDs))
 	{
@@ -12889,9 +12908,17 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 		{
 			DidNothingCount = 0;
 		}
-		else if (DidNothingCount++ == 100)
+		else if (!bWarned)
 		{
-			WarnAboutPotentialSyncLoadStall(SyncLoadContext);
+    			if (DidNothingCount++ == 0)
+    			{
+        			IdleStart = FPlatformTime::Seconds();
+    			}
+    			else if (DidNothingCount % 100 == 0 && FPlatformTime::Seconds() - IdleStart > 5.0)
+    			{
+        			WarnAboutPotentialSyncLoadStall(SyncLoadContext);
+        			bWarned = true;
+    			}
 		}
 	}
 
@@ -13267,9 +13294,9 @@ void FAsyncLoadingThread2::FLoaderStats::RecordPartialFlush(const FAsyncPackage2
 	FPartialFlushInfo PartialFlush
 	{
 		.RequestedPackage = RequestedPackage->Desc.UPackageName,
-		.RequestingPackage = RequestingPackage->Desc.UPackageName,
+		.RequestingPackage = RequestingPackage ? RequestingPackage->Desc.UPackageName : FName(),
 		.RequestedPackageState = RequestedPackage->AsyncPackageLoadingState,
-		.RequestingPackageState = RequestingPackage->AsyncPackageLoadingState,
+		.RequestingPackageState = RequestingPackage ? RequestingPackage->AsyncPackageLoadingState.load() : EAsyncPackageLoadingState2::NewPackage,
 	};
 
 	if (LogMode == ELogMode::DumpWithCallstack)
@@ -13313,15 +13340,31 @@ void FAsyncLoadingThread2::FLoaderStats::Log(FStringBuilderBase& Builder, const 
 	// Note: Update the FLoadingTests_RecursiveLoads_FullFlushFrom_Serialize test if you edit this error message
 	//
 	Builder.Reset();
-	Builder.Appendf(
-		TEXT("Partially loaded package %s (state: %s) to avoid deadlock when it was recursively flushed by package %s (state: %s). UniqueCallstack(%d)%s"),
-		*PartialFlush.RequestedPackage.ToString(),
-		LexToString(PartialFlush.RequestedPackageState),
-		*PartialFlush.RequestingPackage.ToString(),
-		LexToString(PartialFlush.RequestingPackageState),
-		PartialFlush.UniqueCallstackIndex,
-		(!Callstack || Callstack->bHasLogged) ? TEXT(".") : TEXT(" - first occurrence - Callstack:\n")
-	);
+	if (PartialFlush.RequestingPackage.IsNone())
+	{
+		Builder.Appendf(
+			TEXT("Partially loaded package %s (state: %s) to avoid deadlock when it was recursively flushed."),
+			*PartialFlush.RequestedPackage.ToString(),
+			LexToString(PartialFlush.RequestedPackageState)
+		);
+	}
+	else
+	{
+		Builder.Appendf(
+			TEXT("Partially loaded package %s (state: %s) to avoid deadlock when it was recursively flushed by package %s (state: %s)."),
+			*PartialFlush.RequestedPackage.ToString(),
+			LexToString(PartialFlush.RequestedPackageState),
+			*PartialFlush.RequestingPackage.ToString(),
+			LexToString(PartialFlush.RequestingPackageState)
+		);
+	}
+	if (Callstack)
+	{
+		Builder.Appendf(TEXT(" UniqueCallstack(%d)%s"),
+			PartialFlush.UniqueCallstackIndex,
+			Callstack->bHasLogged ? TEXT(".") : TEXT(" - first occurrence - Callstack:\n")
+		);
+	}
 
 	if (Callstack && !Callstack->bHasLogged)
 	{

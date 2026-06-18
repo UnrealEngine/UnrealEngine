@@ -543,4 +543,111 @@ bool FLoadingTests_RecursiveLoads_LoadSelfFromPostLoad_Indirect::RunTest(const F
 	return true;
 }
 
+/**
+ * This test validates a transitive circular sync load (Package1 -> Package2 -> Package3 -> Package1)
+ * where each hop is triggered from create export. While an object is being constructed (i.e. its package
+ * is executing its CreateExports node and is on the stack), it synchronously loads the next package in the
+ * cycle. The final hop loads Package1 while it is still on the stack being preloaded; this must be detected
+ * and released to unblock rather than deadlocking.
+ *
+ * The transitive shape matters because the package on the stack (Package1) is not the direct requesting
+ * package of the final flush (Package3), which is the case most likely to slip past the same-callstack
+ * handling - particularly on the ALT, where package-on-stack tracking differs from the game thread.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_RecursiveLoads_FromCreateExport_TransitiveCycle,
+	FLoadingTests_RecursiveLoads_Base,
+	TEXT("System.Engine.Loading.RecursiveLoads.FromCreateExport_TransitiveCycle"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_RecursiveLoads_FromCreateExport_TransitiveCycle::RunTest(const FString& Parameters)
+{
+	FLoadingTestsScope LoadingTestScope(this);
+
+	// Closing the cycle flushes a package that is already on the stack being preloaded, which is released to unblock.
+	AddExpectedMessage(TEXT("to avoid deadlock when it was recursively"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	UAsyncLoadingTests_Shared::OnConstruct.BindLambda(
+		[this](UAsyncLoadingTests_Shared* Object)
+		{
+			// Properties are not deserialized yet during construction, so drive the cycle by identity instead of references.
+			const FString PathName = Object->GetPathName();
+			if (PathName == FLoadingTestsScope::ObjectPath1)
+			{
+				LoadObject<UObject>(nullptr, FLoadingTestsScope::ObjectPath2);
+			}
+			else if (PathName == FLoadingTestsScope::ObjectPath2)
+			{
+				LoadObject<UObject>(nullptr, FLoadingTestsScope::ObjectPath3);
+			}
+			else if (PathName == FLoadingTestsScope::ObjectPath3)
+			{
+				// Package1 is still on the stack being preloaded; this must unblock rather than deadlock.
+				LoadObject<UObject>(nullptr, FLoadingTestsScope::ObjectPath1);
+			}
+		}
+	);
+
+	LoadingTestScope.LoadObjects();
+
+	// If the cycle was not broken the test would have deadlocked above. Verify every package in the cycle finished loading.
+	const TCHAR* CycleObjectPaths[] = { FLoadingTestsScope::ObjectPath1, FLoadingTestsScope::ObjectPath2, FLoadingTestsScope::ObjectPath3 };
+	for (const TCHAR* ObjectPath : CycleObjectPaths)
+	{
+		UAsyncLoadingTests_Shared* CycleObject = FindObject<UAsyncLoadingTests_Shared>(nullptr, ObjectPath);
+		TestNotNull(TEXT("Cycle object should have been loaded"), CycleObject);
+		if (CycleObject)
+		{
+			TestFalse(TEXT("Cycle object should be fully loaded"), CycleObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad));
+		}
+	}
+
+	return true;
+}
+
+/**
+ * This test validates a deadlock detection when a package tries to flush itself from its constructor
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_RecursiveLoads_FromCreateExport_SelfCycle,
+	FLoadingTests_RecursiveLoads_Base,
+	TEXT("System.Engine.Loading.RecursiveLoads.FromCreateExport_SelfCycle"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_RecursiveLoads_FromCreateExport_SelfCycle::RunTest(const FString& Parameters)
+{
+	FLoadingTestsScope LoadingTestScope(this);
+
+	// Closing the cycle flushes a package that is already on the stack being preloaded, which is released to unblock.
+	AddExpectedMessage(TEXT("to avoid deadlock when it was recursively"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	UAsyncLoadingTests_Shared::OnConstruct.BindLambda(
+		[this](UAsyncLoadingTests_Shared* Object)
+		{
+			// Properties are not deserialized yet during construction, so drive the cycle by identity instead of references.
+			const FString PathName = Object->GetPathName();
+			if (PathName == FLoadingTestsScope::ObjectPath1)
+			{
+				LoadObject<UObject>(nullptr, FLoadingTestsScope::ObjectPath1);
+			}
+		}
+	);
+
+	LoadingTestScope.LoadObjects();
+
+	// If the cycle was not broken the test would have deadlocked above. Verify every package in the cycle finished loading.
+	const TCHAR* CycleObjectPaths[] = { FLoadingTestsScope::ObjectPath1 };
+	for (const TCHAR* ObjectPath : CycleObjectPaths)
+	{
+		UAsyncLoadingTests_Shared* CycleObject = FindObject<UAsyncLoadingTests_Shared>(nullptr, ObjectPath);
+		TestNotNull(TEXT("Cycle object should have been loaded"), CycleObject);
+		if (CycleObject)
+		{
+			TestFalse(TEXT("Cycle object should be fully loaded"), CycleObject->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad));
+		}
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
