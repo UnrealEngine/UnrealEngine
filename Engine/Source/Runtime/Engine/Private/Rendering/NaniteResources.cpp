@@ -1285,7 +1285,7 @@ FPrimitiveViewRelevance FSceneProxy::GetViewRelevance(const FSceneView* View) co
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
-#if WITH_EDITOR
+#if NANITE_ENABLE_DEBUG_RENDERING
 	const bool bOptimizedRelevance = false;
 #else
 	const bool bOptimizedRelevance = true;
@@ -1592,8 +1592,8 @@ void FSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PDI)
 
 void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
-	// Nanite only has dynamic relevance in the editor for certain debug modes
-#if WITH_EDITOR
+	// Nanite only has dynamic relevance for certain debug modes
+#if NANITE_ENABLE_DEBUG_RENDERING
 	LLM_SCOPE_BYTAG(Nanite);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NaniteSceneProxy_GetMeshElements);
 
@@ -1602,7 +1602,6 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 	bool bDrawSimpleCollision = false, bDrawComplexCollision = false;
 	const bool bInCollisionView = IsCollisionView(EngineShowFlags, bDrawSimpleCollision, bDrawComplexCollision);
 
-#if NANITE_ENABLE_DEBUG_RENDERING
 	{
 		using namespace UE::MeshComponentDebugRender;
 
@@ -1629,7 +1628,7 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 		// Nanite's mesh-batch fallback path has no instance vertex factory, so the complex-collision
 		// draw must override PrimitiveUniformBufferResource per instance to render all of them.
 		Ctx.bComplexCollisionIteratesInstances = true;
-
+	
 		DrawStaticMeshCollision(
 			Ctx,
 			[this](int32 LODIndex, int32 SectionIndex, FMaterialRenderProxy* Material, FMeshBatch& OutMesh) -> bool
@@ -1663,7 +1662,6 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 		}
 	}
 #endif // NANITE_ENABLE_DEBUG_RENDERING
-#endif // WITH_EDITOR
 }
 
 void FSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
