@@ -3415,7 +3415,7 @@ void FTextLayout::SetScale( float Value )
 		return;
 	}
 
-	ensureMsgf(Value >= SMALL_NUMBER, TEXT("FTextLayout::SetScale called with non-positive value %f; clamping to SMALL_NUMBER."), Value);
+	// A zero scale is a valid input. It is used as a divisor elsewhere (text scroll offsets), so it must stay non-zero.
 	Value = FMath::Max(SMALL_NUMBER, Value);
 	if (Scale != Value)
 	{
