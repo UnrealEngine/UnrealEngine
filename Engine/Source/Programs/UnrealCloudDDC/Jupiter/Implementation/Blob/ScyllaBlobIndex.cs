@@ -110,7 +110,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			await _mapper.InsertAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -135,7 +135,7 @@ public class ScyllaBlobIndex : IBlobIndex
 				return o?.Regions?.ToList();
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -160,7 +160,7 @@ public class ScyllaBlobIndex : IBlobIndex
 				return o?.References?.ToList();
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -175,7 +175,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			await _mapper.DeleteAsync<ScyllaBlobIndexEntry>(new ScyllaBlobIndexEntry(ns.ToString(), id, region));
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -189,7 +189,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			await _mapper.DeleteAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ?", ns.ToString(), id.HashData);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -206,7 +206,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			{
 				entry = await _mapper.SingleOrDefaultAsync<ScyllaBlobIndexEntry>("WHERE namespace = ? AND blob_id = ? AND region = ?", ns.ToString(), blobIdentifier.HashData, region);
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -244,7 +244,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			entries = await _mapper.FetchAsync<ScyllaBlobIndexEntry>(cqlOptions);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -275,7 +275,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			{
 				rowSet = await _session.ExecuteAsync(_getBlobReferenceStatement.Bind(range.Item1, range.Item2));
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -288,7 +288,7 @@ public class ScyllaBlobIndex : IBlobIndex
 					{
 						await rowSet.FetchMoreResultsAsync();
 					}
-					catch (QueryExecutionException e)
+					catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 					{
 						throw new RemoteServiceException("Error communicating with Scylla", e);
 					}
@@ -326,7 +326,7 @@ public class ScyllaBlobIndex : IBlobIndex
 				regions.Add(blobIndex.Region);
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -367,7 +367,7 @@ public class ScyllaBlobIndex : IBlobIndex
 		{
 			await _mapper.InsertAsync<ScyllaBlobIncomingReference>(incomingReference);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -407,7 +407,7 @@ public class ScyllaBlobIndex : IBlobIndex
 				delaySeconds *= 2; // increase back of time to ease load
 				timeoutException = e;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -493,7 +493,7 @@ public class ScyllaBlobIndex : IBlobIndex
 
 			throw;
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -511,7 +511,7 @@ public class ScyllaBlobIndex : IBlobIndex
 			{
 				await _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ?", nsAsString, id.HashData);
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}

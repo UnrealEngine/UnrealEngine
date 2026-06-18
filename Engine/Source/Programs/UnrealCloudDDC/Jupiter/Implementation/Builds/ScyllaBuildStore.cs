@@ -75,7 +75,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			entries = await _mapper.FetchAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ?", ns.ToString(), bucket.ToString());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -107,7 +107,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.InsertAsync<ScyllaBuildEntry>(new ScyllaBuildEntry(ns, bucket, buildId, buildObject), insertNulls: false, ttl: (int)ttl);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -119,7 +119,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.UpdateAsync<ScyllaBuildEntry>("USING TTL ? SET is_finalized = true WHERE namespace = ? and bucket_id = ? AND build_id = ?", (int)ttl, ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -136,7 +136,7 @@ public class ScyllaBuildStore : IBuildStore
 				return new BuildRecord {BuildObject = new CbObject(buildEntry.BuildObject), IsFinalized = buildEntry.IsFinalized};
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -152,7 +152,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.InsertAsync<ScyllaBuildPartEntry>(new ScyllaBuildPartEntry(ns, bucket, buildId, partId, partName), insertNulls: false, ttl: (int)ttl);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -168,7 +168,7 @@ public class ScyllaBuildStore : IBuildStore
 			entries = await _mapper.FetchAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
 				bucket.ToString(), buildId.ToByteArray());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -187,7 +187,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(new ScyllaBuildAppendixEntry(ns, bucket, buildId, appendixName), insertNulls: false, ttl: (int)ttl);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -203,7 +203,7 @@ public class ScyllaBuildStore : IBuildStore
 			entries = await _mapper.FetchAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
 				bucket.ToString(), buildId.ToByteArray());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -222,7 +222,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.DeleteAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ? AND appendix_name = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray(), appendixName);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -246,7 +246,7 @@ public class ScyllaBuildStore : IBuildStore
 				}
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -265,7 +265,7 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			entries = await _mapper.FetchAsync<ScyllaBuildEntry>(cqlOptions);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -291,7 +291,7 @@ public class ScyllaBuildStore : IBuildStore
 			// scylla does not support updating the ttl, instead we reinsert the same value with a new ttl
 			await _mapper.InsertAsync<ScyllaBuildEntry>(buildEntry, false, (int)ttl);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -306,7 +306,7 @@ public class ScyllaBuildStore : IBuildStore
 				await _mapper.InsertAsync<ScyllaBuildPartEntry>(buildPartEntry, false, (int)ttl);
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -320,7 +320,7 @@ public class ScyllaBuildStore : IBuildStore
 				await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(appendixEntry, false, (int)ttl);
 			}
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -334,7 +334,7 @@ public class ScyllaBuildStore : IBuildStore
 			await _mapper.DeleteAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 			await _mapper.DeleteAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}

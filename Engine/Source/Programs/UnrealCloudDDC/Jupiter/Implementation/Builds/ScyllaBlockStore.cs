@@ -71,7 +71,7 @@ public class ScyllaBlockStore : IBlockStore
 		{
 			entries = await _mapper.FetchAsync<ScyllaBlockContextEntry>(query, args.ToArray());
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -90,7 +90,7 @@ public class ScyllaBlockStore : IBlockStore
 		{
 			await _mapper.InsertAsync<ScyllaBlockContextEntry>(new ScyllaBlockContextEntry(ns, blockContext, DateTime.Now, metadataBlockId));
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -104,7 +104,7 @@ public class ScyllaBlockStore : IBlockStore
 		{
 			await _mapper.InsertAsync<ScyllaBlockIndexEntry>(new ScyllaBlockIndexEntry(ns, blockIdentifier, metadataObjectId));
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -126,7 +126,7 @@ public class ScyllaBlockStore : IBlockStore
 			scope.SetAttribute("found", bool.FalseString);
 			return null;
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}
@@ -155,7 +155,7 @@ public class ScyllaBlockStore : IBlockStore
 			scope.SetAttribute("UsedInCountOfContexts", foundContexts.Count);
 			await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
 		}
-		catch (QueryExecutionException e)
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{
 			throw new RemoteServiceException("Error communicating with Scylla", e);
 		}

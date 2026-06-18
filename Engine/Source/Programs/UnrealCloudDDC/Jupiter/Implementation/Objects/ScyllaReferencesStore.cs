@@ -143,7 +143,7 @@ namespace Jupiter.Implementation
 				return new RefRecord(new NamespaceId(o.Namespace!), new BucketId(o.Bucket!), new RefId(o.Name!), o.LastAccessTime, o.InlinePayload,
 					o.PayloadHash!.AsBlobIdentifier(), o.IsFinalized!.Value);
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -212,7 +212,7 @@ namespace Jupiter.Implementation
 
 				await addBucketTask;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -241,7 +241,7 @@ namespace Jupiter.Implementation
 					await _mapper.UpdateAsync<ScyllaObject>("SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), name.ToString());
 				}
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -256,7 +256,7 @@ namespace Jupiter.Implementation
 				ScyllaObjectLastAccess? lastAccessRecord = await _mapper.SingleOrDefaultAsync<ScyllaObjectLastAccess>("WHERE namespace = ? AND bucket = ? AND name = ?", ns.ToString(), bucket.ToString(), key.ToString());
 				return lastAccessRecord?.LastAccessTime;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -278,7 +278,7 @@ namespace Jupiter.Implementation
 
 				await updateObjectLastAccessTask;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -543,7 +543,7 @@ namespace Jupiter.Implementation
 				{
 					rowSet = await _session.ExecuteAsync(_getNamespacesStatement.Bind());
 				}
-				catch (QueryExecutionException e)
+				catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 				{
 					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
@@ -561,7 +561,7 @@ namespace Jupiter.Implementation
 							{
 								await rowSet.FetchMoreResultsAsync();
 							}
-							catch (QueryExecutionException e)
+							catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 							{
 								throw new RemoteServiceException("Error communicating with Scylla", e);
 							}
@@ -589,7 +589,7 @@ namespace Jupiter.Implementation
 							{
 								await rowSet.FetchMoreResultsAsync();
 							}
-							catch (QueryExecutionException e)
+							catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 							{
 								throw new RemoteServiceException("Error communicating with Scylla", e);
 							}
@@ -611,7 +611,7 @@ namespace Jupiter.Implementation
 				{
 					rowSet = await _session.ExecuteAsync(_getNamespacesOldStatement.Bind());
 				}
-				catch (QueryExecutionException e)
+				catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 				{
 					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
@@ -624,7 +624,7 @@ namespace Jupiter.Implementation
 						{
 							await rowSet.FetchMoreResultsAsync();
 						}
-						catch (QueryExecutionException e)
+						catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 						{
 							throw new RemoteServiceException("Error communicating with Scylla", e);
 						}
@@ -643,7 +643,7 @@ namespace Jupiter.Implementation
 			{
 				buckets = await _mapper.FetchAsync<ScyllaBucket>("WHERE namespace=?", ns.ToString());
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -673,7 +673,7 @@ namespace Jupiter.Implementation
 
 				return true;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -703,7 +703,7 @@ namespace Jupiter.Implementation
 
 				return deletedCount;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -730,7 +730,7 @@ namespace Jupiter.Implementation
 
 				return deletedCount;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -748,7 +748,7 @@ namespace Jupiter.Implementation
 					await _mapper.InsertAsync<ScyllaObject>(o, false, (int)ttl);
 				}
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -775,7 +775,7 @@ namespace Jupiter.Implementation
 				await addTask;
 				addedBuckets.AddOrUpdate(bucket, now, (_, _) => now);
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
@@ -861,7 +861,7 @@ namespace Jupiter.Implementation
 				TimeSpan cleanupDuration = DateTime.Now - cleanupStart;
 				_logger.LogInformation("Finished internal scylla cleanup. Cleanup took: {CleanupDuration}", cleanupDuration);
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}

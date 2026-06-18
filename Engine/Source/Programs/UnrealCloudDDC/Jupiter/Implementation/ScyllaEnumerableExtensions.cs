@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using Cassandra;
 using Jupiter.Common;
@@ -36,7 +37,7 @@ internal static class ScyllaEnumerableExtensions
 
 				item = enumerator.Current;
 			}
-			catch (QueryExecutionException e)
+			catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
