@@ -177,11 +177,14 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 {
 	const bool bUseNew = Params.ShaderMapId->bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode;
 	const int32 CvarMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
-	if (bUseNew && CvarMode == 1)
+
+	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
+	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
+	if (bVerbose && bUseNew && CvarMode == 1)
 	{
 		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use MIR for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
 	}
-	else if (!bUseNew && CvarMode == 2)
+	else if (bVerbose && !bUseNew && CvarMode == 2)
 	{
 		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
 	}
@@ -247,6 +250,9 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	static bool const bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
 	bool const bDisableDDC = bNoMaterialTranslationDDC || Material->IsPreview() || !Material->IsPersistent();
 
+	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
+	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
+
 	// Build the DDC key from the shader map key string plus a MIR-specific suffix.
  	// Bumping the local GMaterialIRTranslationDDCVersion invalidates only MIR entries.
 	// Bumping the legacy MaterialTranslationDDCVersion invalidates both.
@@ -256,8 +262,11 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	FIoHash const DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DDCKeyString)));
 	FCacheKey const DDCCacheKey{ GMaterialIRTranslationDDCBucket, DDCKeyHash };
 
-	UE_LOG(LogMaterial, Warning, TEXT("[MIRDIAG] TranslateMaterialToHLSL_MIR ENTER material=%s bDisableDDC=%d MIR_DDCKeyHash=%s"),
-		*MaterialInterface->GetName(), bDisableDDC ? 1 : 0, *LexToString(DDCKeyHash));
+	if (bVerbose)
+	{
+		UE_LOG(LogMaterial, Display, TEXT("[MIR-DDC] TranslateMaterialToHLSL_MIR ENTER material=%s bDisableDDC=%d MIR_DDCKeyHash=%s"),
+			*MaterialInterface->GetName(), bDisableDDC ? 1 : 0, *LexToString(DDCKeyHash));
+	}
 
 	// Shared finalization: resolves the material template using ShaderStringParameters and registers Material.ush.
 	// Runs on both DDC hit and miss because the template hash is part of the DDC key, so the resolved output
@@ -333,7 +342,10 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 
 		DDCRequestOwner.Wait();
 
-		UE_LOG(LogMaterial, Warning, TEXT("[MIRDIAG] MIR DDC %s for %s"), bDDCHit ? TEXT("HIT") : TEXT("MISS"), *MaterialInterface->GetName());
+		if (bVerbose)
+		{
+			UE_LOG(LogMaterial, Display, TEXT("[MIR-DDC] MIR DDC %s for %s"), bDDCHit ? TEXT("HIT") : TEXT("MISS"), *MaterialInterface->GetName());
+		}
 
 		if (bDDCHit)
 		{
