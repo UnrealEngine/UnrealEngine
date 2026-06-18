@@ -366,6 +366,33 @@ public:
 	/** Sets callback used to collect external data views during State Tree execution. */
 	UE_API void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 
+#if WITH_STATETREE_DEBUG
+	/** Debug-only options controlling which parts of the execution actually run. */
+	struct FDebugOptions
+	{
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FTestConditionDelegate, TNotNull<const UStateTree*> /*StateTree*/, FStateTreeIndex16 /*NodeIndex*/);
+
+		/** If set, the condition are not evaluated and the result of the evaluation is replaced by TestCondition return value. */
+		FTestConditionDelegate OnTestCondition;
+
+		/** If false, property bindings (and the property functions that feed them) are not copied/evaluated. */
+		bool bAllowCopyBindings = true;
+
+		/** If false, the EnterState, Tick and ExitState of tasks (including global tasks) are not called. */
+		bool bExecuteTasks = true;
+
+		/** If false, the TreeStart, Tick and TreeStop of evaluators are not called. */
+		bool bExecuteEvaluators = true;
+	};
+
+	/** Sets the debug-only execution options used by this context. */
+	void SetDebugOptions(const FDebugOptions& InDebugOptions)
+	{
+		DebugOptions = InDebugOptions;
+	}
+
+#endif // WITH_STATETREE_DEBUG
+
 	UE_DEPRECATED(5.6, "Use SetLinkedStateTreeOverrides that creates a copy.")
 	/**
 	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
@@ -1835,6 +1862,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Memory mapping structure used for redirecting property-bag copies to external (raw) memory pointers */
 	const FExternalGlobalParameters* ExternalGlobalParameters = nullptr;
+
+#if WITH_STATETREE_DEBUG
+	/** Debug-only execution options set through SetDebugOption. */
+	FDebugOptions DebugOptions;
+
+	bool DebugShouldCopyBindings() const
+	{
+		return DebugOptions.bAllowCopyBindings;
+	}
+	bool DebugShouldExecuteTasks() const
+	{
+		return DebugOptions.bExecuteTasks;
+	}
+	bool DebugShouldExecuteEvaluators() const
+	{
+		return DebugOptions.bExecuteEvaluators;
+	}
+#else
+	// Without debug support the options are compile-time constants so the guarded branches are optimized away.
+	static constexpr bool DebugShouldCopyBindings()
+	{
+		return true;
+	}
+	static constexpr bool DebugShouldExecuteTasks()
+	{
+		return true;
+	}
+	static constexpr bool DebugShouldExecuteEvaluators()
+	{
+		return true;
+	}
+#endif // WITH_STATETREE_DEBUG
 };
 
 /**

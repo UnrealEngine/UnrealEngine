@@ -3722,6 +3722,13 @@ bool FStateTreeExecutionContext::CopyBatchInternal(const FStateTreeExecutionFram
 	using namespace UE::StateTree::InstanceData;
 	using namespace UE::StateTree::ExecutionContext::Private;
 
+	// Debug option: skip all binding copies (and the property functions feeding them) so bound
+	// properties retain their default values. See FDebugOptions::bAllowCopyBindings.
+	if (!DebugShouldCopyBindings())
+	{
+		return true;
+	}
+
 	const FPropertyBindingCopyInfoBatch& Batch = CurrentFrame.StateTree->PropertyBindings.Super::GetBatch(BindingsBatch);
 	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
 
@@ -4222,7 +4229,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 						QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_EnterState);
 						CSV_SCOPED_TIMING_STAT(StateTree, Task_EnterState);
 
-						TaskRunStatus = Task.EnterState(*this, CurrentTransition);
+						TaskRunStatus = DebugShouldExecuteTasks() ? Task.EnterState(*this, CurrentTransition) : EStateTreeRunStatus::Running;
 					}
 
 					UE::StateTree::ETaskCompletionStatus TaskStatus = CastToTaskStatus(TaskRunStatus);
@@ -4437,7 +4444,10 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_ExitState);
 							CSV_SCOPED_TIMING_STAT(StateTree, Task_ExitState);
-							Task.ExitState(*this, CurrentTransition);
+							if (DebugShouldExecuteTasks())
+							{
+								Task.ExitState(*this, CurrentTransition);
+							}
 						}
 
 						if (Task.OutputBindingsBatch.IsValid())
@@ -4603,7 +4613,10 @@ void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameInternal(const floa
 			UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
-				Eval.Tick(*this, DeltaTime);
+				if (DebugShouldExecuteEvaluators())
+				{
+					Eval.Tick(*this, DeltaTime);
+				}
 				UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
 			}
 
@@ -4818,7 +4831,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 		UE_STATETREE_DEBUG_EVALUATOR_ENTER_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStart);
-			Eval.TreeStart(*this);
+			if (DebugShouldExecuteEvaluators())
+			{
+				Eval.TreeStart(*this);
+			}
 
 			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStarted);
 		}
@@ -4894,7 +4910,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 		EStateTreeRunStatus TaskRunStatus = EStateTreeRunStatus::Unset;
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStart);
-			TaskRunStatus = Task.EnterState(*this, Transition);
+			TaskRunStatus = DebugShouldExecuteTasks() ? Task.EnterState(*this, Transition) : EStateTreeRunStatus::Running;
 		}
 
 		UE::StateTree::ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(TaskRunStatus);
@@ -5063,7 +5079,10 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 			UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
-				Task.ExitState(*this, Transition);
+				if (DebugShouldExecuteTasks())
+				{
+					Task.ExitState(*this, Transition);
+				}
 			}
 
 			if (Task.OutputBindingsBatch.IsValid())
@@ -5096,7 +5115,10 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 		UE_STATETREE_DEBUG_EVALUATOR_EXIT_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
-			Eval.TreeStop(*this);
+			if (DebugShouldExecuteEvaluators())
+			{
+				Eval.TreeStop(*this);
+			}
 
 			if (Eval.OutputBindingsBatch.IsValid())
 			{
@@ -5397,8 +5419,7 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_Tick);
 			CSV_SCOPED_TIMING_STAT(StateTree, Task_Tick);
-
-			TaskRunStatus = Task.Tick(*this, Args.DeltaTime);
+			TaskRunStatus = DebugShouldExecuteTasks() ? Task.Tick(*this, Args.DeltaTime) : EStateTreeRunStatus::Running;
 		}
 
 		// Set the new status and fetch back the status with priority.
@@ -5518,9 +5539,20 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 				}
 			}
 
-			UE_STATETREE_DEBUG_CONDITION_TEST_CONDITION(this, CurrentFrame.StateTree, Index);
+			UE_STATETREE_DEBUG_CONDITION_TEST_CONDITION(this, CurrentFrame.StateTree, ConditionIndex);
 
+#if WITH_STATETREE_DEBUG
+			if (!DebugOptions.OnTestCondition.IsBound())
+			{
+				bValue = Cond.TestCondition(*this);
+			}
+			else
+			{
+				bValue = DebugOptions.OnTestCondition.Execute(CurrentFrame.StateTree, FStateTreeIndex16(ConditionIndex));
+			}
+#else
 			bValue = Cond.TestCondition(*this);
+#endif
 			UE_STATETREE_DEBUG_CONDITION_EVENT(this, ConditionIndex, ConditionInstanceView, bValue ? EStateTreeTraceEventType::Passed : EStateTreeTraceEventType::Failed);
 
 			// Reset copied properties that might contain object references.
