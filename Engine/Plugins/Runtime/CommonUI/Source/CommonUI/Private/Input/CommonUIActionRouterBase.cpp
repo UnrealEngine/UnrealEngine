@@ -735,7 +735,8 @@ void UCommonUIActionRouterBase::FlushInput()
 		return ProcessHoldResult;
 	};
 
-	for (const FKey& HeldKey : HeldKeys)
+	// Iterate over a copy of the held keys since it may be modified/flushed during iteration
+	for (const FKey& HeldKey : CopyTemp(HeldKeys))
 	{
 		EProcessHoldActionResult ProcessHoldResult = FlushInputOnActionRouter(*this, HeldKey);
 		
@@ -1486,7 +1487,8 @@ bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 		return ProcessHoldResult;
 	};
 	
-	for (const FKey& HeldKey : HeldKeys)
+	// Iterate over a copy of the held keys since it may be modified/flushed during iteration
+	for (const FKey& HeldKey : CopyTemp(HeldKeys))
 	{
 		EProcessHoldActionResult ProcessHoldResult = TickInputOnActionRouter(*this, HeldKey);
 		if (bSupportMultiUserInput && ProcessHoldResult == EProcessHoldActionResult::Unhandled)
