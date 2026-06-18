@@ -681,6 +681,8 @@ namespace UnrealBuildTool
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(AnalyzerFile));
 		}
 
+		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target) => InnerToolChain.ShouldEnableAutoRTFM(Target);
+
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);

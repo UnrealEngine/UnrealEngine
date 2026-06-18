@@ -311,6 +311,8 @@ namespace UnrealBuildTool
 			return [.. Executables.SelectMany(x => PostBuild(Target, x, ExecutableLinkEnvironment, Graph))];
 		}
 
+		public virtual bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target) => false;
+
 		public virtual void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			GlobalCompileEnvironment.RootPaths.bUseVfs = Target.bUseVFS;

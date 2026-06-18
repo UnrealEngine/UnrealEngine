@@ -4056,6 +4056,11 @@ namespace UnrealBuildTool
 			return FileReference.Combine(intermediateDirectory, $"{output.GetFileNameWithoutExtension()}.lib");
 		}
 
+		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target)
+		{
+			return Target.bUseAutoRTFMCompiler && EnvVars.Compiler == WindowsCompiler.EpicClang;
+		}
+
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
