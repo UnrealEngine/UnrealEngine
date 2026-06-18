@@ -1558,7 +1558,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Dispatch queued gesture events through the OnNativeGesture* API.
 	TArray<GestureInput> LocalGestureInputStack;
 	{
-		FScopeLock Lock(&TouchInputCriticalSection);
+		FScopeLock LockGesture(&TouchInputCriticalSection);
 		Exchange(LocalGestureInputStack, GestureInputStack);
 	}
 	ProcessGestures(LocalGestureInputStack);

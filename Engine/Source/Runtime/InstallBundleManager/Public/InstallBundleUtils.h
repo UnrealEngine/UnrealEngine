@@ -87,12 +87,12 @@ namespace InstallBundleUtil
 
 	constexpr float MinimumBundleWeight = 0.05f;
 
-	// It would really be nice to have these in core
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template<class EnumType>
 	constexpr auto& CastAsUnderlying(EnumType &Type)
 	{
 		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<UnderType*>(&Type);
 	}
 
@@ -100,7 +100,7 @@ namespace InstallBundleUtil
 	constexpr const auto& CastAsUnderlying(const EnumType &Type)
 	{
 		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<const UnderType*>(&Type);
 	}
 
@@ -108,7 +108,7 @@ namespace InstallBundleUtil
 	constexpr auto CastToUnderlying(EnumType Type)
 	{
 		static_assert(TIsEnum<EnumType>::Value, "");
-		using UnderType = std::underlying_type_t<EnumType>;
+		using UnderType = __underlying_type(EnumType);
 		return static_cast<UnderType>(Type);
 	}
 
@@ -128,6 +128,7 @@ namespace InstallBundleUtil
 			return TEXT("");
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Keep the engine awake via RAII when running as an embedded app
 	class FInstallBundleManagerKeepAwake : public FEmbeddedKeepAwake
