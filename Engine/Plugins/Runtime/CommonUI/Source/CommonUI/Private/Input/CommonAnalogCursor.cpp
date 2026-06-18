@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Input/CommonAnalogCursor.h"
+#include "CommonInputModeTypes.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUIPrivate.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -9,6 +10,7 @@
 #include "Input/CommonUIInputSettings.h"
 #include "Engine/Console.h"
 #include "Widgets/SViewport.h"
+#include "Widgets/SWindow.h"
 #include "CommonGameViewportClient.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
@@ -438,6 +440,35 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 				}
 			}
 
+			// touch-style press so touch-only widgets respond; mouse widgets use Slate's touch fallback
+			if (bIsVirtualAccept && IsUsingVirtualPointer())
+			{
+				if (InKeyEvent.IsRepeat())
+				{
+					return true;
+				}
+
+				if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
+				{
+					// Touch10: finger-state arrays only cover real touch slots, and touch pointers ignore cursor capture
+					FPointerEvent TouchEvent(
+						SlateUser->GetUserIndex(),
+						static_cast<uint32>(ETouchIndex::Touch10),
+						SlateUser->GetCursorPosition(),
+						SlateUser->GetPreviousCursorPosition(),
+						1.0f,
+						true);
+
+					UCommonInputSubsystem& TouchInputSubsystem = ActionRouter.GetInputSubsystem();
+					TouchInputSubsystem.SetIsGamepadSimulatedClick(true);
+					TSharedPtr<FGenericWindow> GenWindow;
+					const bool bTouchHandled = SlateApp.ProcessMouseButtonDownEvent(GenWindow, TouchEvent);
+					TouchInputSubsystem.SetIsGamepadSimulatedClick(false);
+					bSyntheticTouchDown = true;
+					return bTouchHandled;
+				}
+			}
+
 			// There is no awareness on a mouse event of whether it's real or not, so mark that here.
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 			InputSubsystem.SetIsGamepadSimulatedClick(bIsVirtualAccept);
@@ -461,6 +492,38 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 		bVirtualAcceptDown = false;
 		HoldElapsedTime = 0.f;
 		UpdateVirtualPointerVisualState();
+
+		// always pair the synthetic touch release, or a mid-hold input method flip leaks the Touch10 capture
+		if (bSyntheticTouchDown && !InKeyEvent.IsRepeat())
+		{
+			// Consume the flag in every path so it cannot hijack a later accept cycle
+			bSyntheticTouchDown = false;
+
+			// Balance the router state fed by the press side (HeldKeys, hold tracking) before releasing the touch
+			const bool bRouterHandled = ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled;
+
+			// A vanished user destroyed its pointer state with it, so there is no capture left to release
+			if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
+			{
+				// Same Touch10 slot so the release reaches the press captor
+				FPointerEvent TouchEvent(
+					SlateUser->GetUserIndex(),
+					static_cast<uint32>(ETouchIndex::Touch10),
+					SlateUser->GetCursorPosition(),
+					SlateUser->GetPreviousCursorPosition(),
+					1.0f,
+					false);
+
+				// Flag the release like the press so it stays classified as a gamepad click (UE-384853)
+				UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+				InputSubsystem.SetIsGamepadSimulatedClick(true);
+				const bool bTouchUpHandled = SlateApp.ProcessMouseButtonUpEvent(TouchEvent);
+				InputSubsystem.SetIsGamepadSimulatedClick(false);
+				return bRouterHandled || bTouchUpHandled;
+			}
+
+			return bRouterHandled;
+		}
 	}
 
 	if (IsRelevantInput(InKeyEvent))
@@ -711,13 +774,22 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 		if (TSharedPtr<SViewport> GameViewportWidget = ViewportClient->GetGameViewportWidget())
 		{
 			TSharedPtr<FSlateUser> SlateUser = FSlateApplication::Get().GetUser(GetOwnerUserIndex());
-			// In gameplay-style modes the SViewport is expected to hold cursor capture, so we must override that to drive the virtual pointer
-			const ECommonInputMode ActiveInputMode = ActionRouter.GetActiveInputMode();
-			const bool bIsInGameInputMode = (ActiveInputMode == ECommonInputMode::Game || ActiveInputMode == ECommonInputMode::All);
-			const bool bBypassCaptureCheck = bIsInGameInputMode && IsUsingVirtualPointer();
+			// bypass the capture check while the virtual pointer drives the cursor
+			const bool bBypassCaptureCheck = IsUsingVirtualPointer();
 			if (SlateUser && (bBypassCaptureCheck || !SlateUser->DoesWidgetHaveCursorCapture(GameViewportWidget)))
 			{
 #if PLATFORM_DESKTOP
+				// in Menu mode a UI widget holds focus, so check window-level focus instead
+				if (bBypassCaptureCheck && ActionRouter.GetActiveInputMode() == ECommonInputMode::Menu)
+				{
+					TSharedPtr<SWindow> Window = ViewportClient->GetWindow();
+					if (!Window.IsValid())
+					{
+						// Match IsViewportWindowInFocusPath: missing window must not stall the pointer
+						return true;
+					}
+					return SlateUser->IsWidgetInFocusPath(Window);
+				}
 				// Not captured - is it in the focus path?
 				return SlateUser->IsWidgetInFocusPath(GameViewportWidget);
 #else

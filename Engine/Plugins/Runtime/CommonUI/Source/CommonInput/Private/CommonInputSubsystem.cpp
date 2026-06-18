@@ -476,6 +476,12 @@ void UCommonInputSubsystem::HandleOnVirtualKeyboardHidden()
 
 void UCommonInputSubsystem::SetCurrentInputType(ECommonInputType NewInputType)
 {
+	// UE-384853: a gamepad virtual-pointer click is synthesized as a touch; don't let it flip the input type to Touch.
+	if (NewInputType == ECommonInputType::Touch && GetIsGamepadSimulatedClick())
+	{
+		return;
+	}
+
 	if (((RawInputType != NewInputType) || bInputMethodLockedByThrashing) && PlatformSupportsInputType(NewInputType))
 	{
 		RawInputType = NewInputType;
