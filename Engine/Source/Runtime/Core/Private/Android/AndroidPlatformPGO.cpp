@@ -36,7 +36,7 @@ static void PGO_ResetCounters()
 void PGO_WriteFile()
 {
 	static const FString OutputDirectory = PGO_GetOutputDirectory();
-	FString OutputFileName = OutputDirectory + FString::Printf(TEXT("/%d.profraw"), ++PGOFileCounter);
+	FString OutputFileName = OutputDirectory + FString::Printf(TEXT("/%" UINT64_FMT ".profraw"), ++PGOFileCounter);
 
 	UE_LOGF(LogAndroid, Log, "Writing out PGO results file: \"%ls\".", *OutputFileName);
 	__llvm_profile_set_filename(TCHAR_TO_ANSI(*OutputFileName));
