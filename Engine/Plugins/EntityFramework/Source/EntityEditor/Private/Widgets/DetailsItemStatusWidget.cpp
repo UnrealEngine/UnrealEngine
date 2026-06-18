@@ -40,13 +40,21 @@ SLATE_IMPLEMENT_WIDGET(SDetailsItemStatusWidget)
 
 void SDetailsItemStatusWidget::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
-	// If the Data's ChangeID changes, make sure we repaint the widget as the appearance will change
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ChangeId, EInvalidateWidgetReason::Paint)
+	// If the Data's ChangeId changes, refresh the child SImage to reflect the new style.
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ChangeId, EInvalidateWidgetReason::None)
 		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ChangeIdChanged)
-			// Need to tick once to refresh the data
-			Widget.SetCanTick(true);
+			SDetailsItemStatusWidget* StatusWidget = static_cast<SDetailsItemStatusWidget*>(&Widget);
+
+			// OnValueChanged runs while the attribute list is locked. Refreshing the SImage inline can
+			// touch that locked list, so defer it to a one-shot timer that runs after the lock is released.
+			// The IsValid check avoids stacking a new timer each time ChangeId changes.
+			if (!StatusWidget->RefreshTimerHandle.IsValid())
+			{
+				StatusWidget->RefreshTimerHandle = StatusWidget->RegisterActiveTimer(0.0f,
+					FWidgetActiveTimerDelegate::CreateSP(StatusWidget, &SDetailsItemStatusWidget::HandleRefreshTimer));
+			}
 		}));
 }
 
@@ -54,7 +62,9 @@ void SDetailsItemStatusWidget::PrivateRegisterAttributes(FSlateAttributeInitiali
 SDetailsItemStatusWidget::SDetailsItemStatusWidget()
 	: WidgetStyle(nullptr)
 	, ChangeId(*this)
+	, DefaultWidgetStyle(nullptr)
 {
+	SetCanTick(false);
 }
 
 SDetailsItemStatusWidget::~SDetailsItemStatusWidget()
@@ -94,6 +104,8 @@ void SDetailsItemStatusWidget::Construct(
 	[
 		SAssignNew(Image, SImage)
 	];
+
+	RefreshImageState();
 }
 
 FReply SDetailsItemStatusWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -105,20 +117,14 @@ void SDetailsItemStatusWidget::OnMouseEnter(const FGeometry& MyGeometry, const F
 {
 	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
 
-	QueueRepaint();
+	RefreshImageState();
 }
 
 void SDetailsItemStatusWidget::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
-	
-	QueueRepaint();
-}
 
-void SDetailsItemStatusWidget::QueueRepaint()
-{
-	Invalidate(EInvalidateWidgetReason::Paint);
-	SetCanTick(true);
+	RefreshImageState();
 }
 
 FReply SDetailsItemStatusWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -147,16 +153,16 @@ FReply SDetailsItemStatusWidget::HandleClick()
 	return FReply::Unhandled();
 }
 
-void SDetailsItemStatusWidget::Tick(
-	const FGeometry& AllottedGeometry,
-	const double InCurrentTime,
-	const float InDeltaTime)
+EActiveTimerReturnType SDetailsItemStatusWidget::HandleRefreshTimer(double InCurrentTime, float InDeltaTime)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsItemStatusWidget::Tick);
-	
-	// Only need to tick on first run or if the data changes which trigger a repaint
-	// Paint will tick us
-	SetCanTick(false);
+	RefreshTimerHandle.Reset();
+	RefreshImageState();
+	return EActiveTimerReturnType::Stop;
+}
+
+void SDetailsItemStatusWidget::RefreshImageState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsItemStatusWidget::RefreshImageState);
 
 	// Figure out what type of Icon we need
 	const FDetailsItemStatusWidgetStyle* Style = nullptr;
@@ -179,8 +185,6 @@ void SDetailsItemStatusWidget::Tick(
 	}
 
 	Image->SetToolTipText(WidgetStyle->Tooltip);
-	
-	Super::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 #undef LOCTEXT_NAMESPACE

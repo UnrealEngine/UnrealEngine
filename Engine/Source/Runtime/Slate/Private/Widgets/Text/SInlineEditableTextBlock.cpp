@@ -11,36 +11,35 @@
 SLATE_IMPLEMENT_WIDGET(SInlineEditableTextBlock)
 void SInlineEditableTextBlock::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaximumLengthAttribute, [](const SWidget& OwningWidget)
-	{
-		const SInlineEditableTextBlock& InlineTextBlock = static_cast<const SInlineEditableTextBlock&>(OwningWidget);
-		if (InlineTextBlock.IsInEditMode())
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaximumLengthAttribute, EInvalidateWidgetReason::None)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
 		{
-			const bool bIsProcessingAttributeUpdate = InlineTextBlock.GetProxyHandle().IsValid(InlineTextBlock) &&
-				InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot() &&
-				InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot()->IsProcessingAttributeUpdate();
-
-			if (bIsProcessingAttributeUpdate)
+			SInlineEditableTextBlock& InlineTextBlock = static_cast<SInlineEditableTextBlock&>(Widget);
+			if (InlineTextBlock.IsInEditMode())
 			{
-				// We want to retrigger an OnTextChanged event with the text of the edited textbox to revalidate the text.
-				// It cannot be retriggered right away while attributes are updated if OnTextChanged ends up creating or destroying the error
-				// message as this would lead to a crash. We also cannot register a timer at this point, so we delay until next tick.
-				bool bHadError = InlineTextBlock.HasTextBoxError();
-				FText ErrorMessage;
-				bool bHasError = !InlineTextBlock.IsTextAllowed(InlineTextBlock.GetEditableText(), ErrorMessage);
+				const bool bIsProcessingAttributeUpdate = InlineTextBlock.GetProxyHandle().IsValid(InlineTextBlock) &&
+					InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot() &&
+					InlineTextBlock.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot()->IsProcessingAttributeUpdate();
 
-				if (bHadError != bHasError)
+				if (bIsProcessingAttributeUpdate)
 				{
-					// a popup widget would end up being created or destroyed, so we need to delay its creation/destruction
-					InlineTextBlock.bNeedsMaximumLengthChecked = true;
-					return EInvalidateWidgetReason::Paint;
+					// Doing this inline can create or destroy the error popup, a ChildOrder change that is illegal during attribute iteration.
+					// Compare the error state before and after so we know whether the popup will toggle.
+					bool bHadError = InlineTextBlock.HasTextBoxError();
+					FText ErrorMessage;
+					bool bHasError = !InlineTextBlock.IsTextAllowed(InlineTextBlock.GetEditableText(), ErrorMessage);
+
+					if (bHadError != bHasError)
+					{
+						// The popup will toggle, so defer revalidation to a one-shot timer that runs after iteration.
+						InlineTextBlock.RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(&InlineTextBlock, &SInlineEditableTextBlock::HandleMaximumLengthTimer));
+						return;
+					}
 				}
+
+				InlineTextBlock.OnTextChanged(InlineTextBlock.GetEditableText());
 			}
-			
-			const_cast<SInlineEditableTextBlock&>(InlineTextBlock).OnTextChanged(InlineTextBlock.GetEditableText());
-		}
-		return EInvalidateWidgetReason::None;
-	});
+		}));
 }
 
 SInlineEditableTextBlock::SInlineEditableTextBlock()
@@ -60,7 +59,6 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	Text = InArgs._Text;
 	HintText = InArgs._HintText;
 	bIsReadOnly = InArgs._IsReadOnly;
-	bNeedsMaximumLengthChecked = false;
 
 	bIsMultiLine = InArgs._MultiLine;
 	bDelayedLeftClickEntersEditMode = InArgs._DelayedLeftClickEntersEditMode;
@@ -134,13 +132,11 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	SetMaximumLength(InArgs._MaximumLength);
 }
 
-int32 SInlineEditableTextBlock::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+EActiveTimerReturnType SInlineEditableTextBlock::HandleMaximumLengthTimer(double InCurrentTime, float InDeltaTime)
 {
-	if (bNeedsMaximumLengthChecked)
-	{
-		const_cast<SInlineEditableTextBlock*>(this)->OnTextChanged(GetEditableText());
-	}
-	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	// Runs outside attribute iteration, so OnTextChanged may safely create/destroy the error popup.
+	OnTextChanged(GetEditableText());
+	return EActiveTimerReturnType::Stop;
 }
 
 SInlineEditableTextBlock::~SInlineEditableTextBlock()
@@ -203,7 +199,6 @@ void SInlineEditableTextBlock::ExitEditingMode()
 	TextBlock->SetVisibility(EVisibility::Visible);
 	// Clear the error so it will vanish.
 	SetTextBoxError( FText::GetEmpty() );
-	bNeedsMaximumLengthChecked = false;
 
 	TSharedPtr<SWidget> CurrentFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 	if (CurrentFocus.IsValid())
@@ -410,7 +405,6 @@ void SInlineEditableTextBlock::OnTextChanged(const FText& InText)
 			SetTextBoxError( FText::GetEmpty() );
 		}
 	}
-	bNeedsMaximumLengthChecked = false;
 }
 
 bool SInlineEditableTextBlock::IsTextAllowed(const FText& InText, FText& OutErrorMessage) const

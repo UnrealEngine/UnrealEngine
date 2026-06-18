@@ -23,6 +23,8 @@
 // AUTORTFM_ENABLE.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListTest, "Slate.InvalidationWidgetList.AddBuildRemove", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EnableAutoRTFM)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateInvalidationWidgetListVolatileUpdateTest, "Slate.InvalidationWidgetList.VolatileUpdate", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
 namespace UE::Slate::Private
 {
 
@@ -568,6 +570,101 @@ bool FSlateInvalidationWidgetListTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#undef LOCTEXT_NAMESPACE 
+
+bool FSlateInvalidationWidgetListVolatileUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Slate::Private;
+
+	using FWidgetAttributeIterator = FSlateInvalidationWidgetList::FWidgetAttributeIterator;
+	using FWidgetVolatileUpdateIterator = FSlateInvalidationWidgetList::FWidgetVolatileUpdateIterator;
+
+	// Returns true if WidgetIndex is currently present in the volatile update list.
+	auto IsInVolatileList = [](const FSlateInvalidationWidgetList& InList, FSlateInvalidationWidgetIndex InIndex) -> bool
+	{
+		for (FWidgetVolatileUpdateIterator It = InList.CreateWidgetVolatileUpdateIterator(false); It.IsValid(); It.Advance())
+		{
+			if (It.GetCurrentIndex() == InIndex)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	TSharedPtr<SVerticalBox> WidgetC, WidgetE, WidgetF;
+	TSharedRef<SVerticalBox> RootChildOrder = BuildTestUI_ChildOrder(WidgetC, WidgetE, WidgetF);
+
+	FSlateInvalidationWidgetList::FArguments Args = { 4, 2 };
+	FSlateInvalidationWidgetList List = { FSlateInvalidationRootHandle(), Args };
+	List.BuildWidgetList(RootChildOrder);
+	AddErrorIfFalse(List.VerifyWidgetsIndex(), TEXT("The widget list integrity has failed."));
+
+	TSharedRef<SWidget> LeafWidget = WidgetE->GetAllChildren()->GetChildAt(0);
+	const FSlateInvalidationWidgetIndex LeafIndex = List.FindWidget(LeafWidget.Get());
+	AddErrorIfFalse(List.IsValidIndex(LeafIndex), TEXT("The index of the leaf widget is not valid."));
+
+	// Each iterator raises only its own lock, and releases it when it goes out of scope.
+	AddErrorIfFalse(List.Debug_GetNumberOfAttributeLock() == 0 && List.Debug_GetNumberOfVolatileLock() == 0, TEXT("Locks should start at zero."));
+	{
+		FWidgetAttributeIterator AttributeIterator = List.CreateWidgetAttributeIterator();
+		AddErrorIfFalse(List.Debug_GetNumberOfAttributeLock() == 1, TEXT("FWidgetAttributeIterator should raise the attribute lock."));
+		AddErrorIfFalse(List.Debug_GetNumberOfVolatileLock() == 0, TEXT("FWidgetAttributeIterator should not raise the volatile lock."));
+	}
+	AddErrorIfFalse(List.Debug_GetNumberOfAttributeLock() == 0, TEXT("The attribute lock should release on scope exit."));
+	{
+		FWidgetVolatileUpdateIterator VolatileIterator = List.CreateWidgetVolatileUpdateIterator(false);
+		AddErrorIfFalse(List.Debug_GetNumberOfVolatileLock() == 1, TEXT("FWidgetVolatileUpdateIterator should raise the volatile lock."));
+		AddErrorIfFalse(List.Debug_GetNumberOfAttributeLock() == 0, TEXT("FWidgetVolatileUpdateIterator should not raise the attribute lock."));
+	}
+	AddErrorIfFalse(List.Debug_GetNumberOfVolatileLock() == 0, TEXT("The volatile lock should release on scope exit."));
+
+	// Every widget defaults to NeedsTick, so the leaf starts in the volatile update list.
+	AddErrorIfFalse(IsInVolatileList(List, LeafIndex), TEXT("The leaf should start in the volatile update list (default NeedsTick)."));
+
+	LeafWidget->SetCanTick(false);
+	List.ProcessVolatileUpdateInvalidation(List[LeafIndex]);
+	AddErrorIfFalse(!IsInVolatileList(List, LeafIndex), TEXT("A widget without volatile flags should be removed from the volatile update list."));
+
+	LeafWidget->SetCanTick(true);
+	List.ProcessVolatileUpdateInvalidation(List[LeafIndex]);
+	AddErrorIfFalse(IsInVolatileList(List, LeafIndex), TEXT("A widget with NeedsTick should be added to the volatile update list."));
+
+	// ProcessVolatileUpdateInvalidation may run during attribute iteration: the attribute iterator holds
+	// NumberOfAttributeLock and walks a different list, so the volatile list can still change. It must not run while a
+	// FWidgetVolatileUpdateIterator is active, which it reports by logging an error.
+	{
+		FWidgetAttributeIterator AttributeIterator = List.CreateWidgetAttributeIterator();
+		LeafWidget->SetCanTick(false);
+		List.ProcessVolatileUpdateInvalidation(List[LeafIndex]);
+		AddErrorIfFalse(!IsInVolatileList(List, LeafIndex), TEXT("The leaf should be removed from the volatile update list after processing under attribute iteration."));
+	}
+	{
+		// The guard logs on every violation. Count 0 means "at least once", which is all this needs to assert.
+		AddExpectedError(TEXT("modify the volatile update list while iterating"), EAutomationExpectedErrorFlags::Contains, 0);
+		FWidgetVolatileUpdateIterator VolatileIterator = List.CreateWidgetVolatileUpdateIterator(false);
+		LeafWidget->SetCanTick(false);
+		List.ProcessVolatileUpdateInvalidation(List[LeafIndex]);
+	}
+
+	// ProcessAttributeRegistrationInvalidation mutates the registered-attribute list, the same list a
+	// FWidgetAttributeIterator walks. Unlike the volatile case, it must not run during attribute iteration,
+	// which it reports by logging an error.
+	{
+		// The leaf has no registered attributes, so the call is a no-op on the list; it still hits the guard.
+		AddExpectedError(TEXT("registered attribute list while iterating"), EAutomationExpectedErrorFlags::Contains, 0);
+		FWidgetAttributeIterator AttributeIterator = List.CreateWidgetAttributeIterator();
+		List.ProcessAttributeRegistrationInvalidation(List[LeafIndex]);
+	}
+	{
+		// The same call during volatile iteration is allowed: the volatile iterator does not lock the
+		// registered-attribute list. No error is expected here, so a stray log would fail the test.
+		FWidgetVolatileUpdateIterator VolatileIterator = List.CreateWidgetVolatileUpdateIterator(false);
+		List.ProcessAttributeRegistrationInvalidation(List[LeafIndex]);
+	}
+
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE
 
 #endif //WITH_AUTOMATION_WORKER & WITH_SLATE_DEBUGGING

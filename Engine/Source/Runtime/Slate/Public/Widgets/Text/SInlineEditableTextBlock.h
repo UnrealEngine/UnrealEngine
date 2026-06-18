@@ -153,8 +153,6 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	 */
 	SLATE_API void Construct( const FArguments& InArgs );
 
-	SLATE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-
 	/**
 	 * See SWidget::SupportsKeyboardFocus().
 	 *
@@ -295,13 +293,14 @@ private:
 	/** Active timer to trigger entry into edit mode after a delay */
 	EActiveTimerReturnType TriggerEditMode(double InCurrentTime, float InDeltaTime);
 
+	/** One-shot active timer that re-runs OnTextChanged outside attribute iteration to create/destroy the error popup. */
+	EActiveTimerReturnType HandleMaximumLengthTimer(double InCurrentTime, float InDeltaTime);
+
 	/** The handle to the active timer */
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
 
 	/** Maximum text length that will be accepted by the widget */
 	TSlateAttribute<int32> MaximumLengthAttribute;
-
-	mutable bool bNeedsMaximumLengthChecked = false;
 
 protected:
 	/** When selection of widget is managed by another widget, this delays the "double select" from 

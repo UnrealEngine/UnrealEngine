@@ -351,7 +351,10 @@ public:
 		bool bSkipCollapsed;
 
 	public:
+		~FWidgetVolatileUpdateIterator();
 		FWidgetVolatileUpdateIterator(const FSlateInvalidationWidgetList& InWidgetList, bool bInSkipCollapsed);
+		FWidgetVolatileUpdateIterator(const FWidgetVolatileUpdateIterator&) = delete;
+		FWidgetVolatileUpdateIterator& operator=(const FWidgetVolatileUpdateIterator&) = delete;
 
 		/** Get the current widget index the iterator is pointing to. */
 		FSlateInvalidationWidgetIndex GetCurrentIndex() const { return CurrentWidgetIndex; }
@@ -474,6 +477,18 @@ public:
 
 	/** For testing purposes. Verify that the ElementIndexList_ have valid indexes and are sorted. */
 	bool VerifyElementIndexList() const;
+
+	/** For testing purposes. Number of locks held by active FWidgetAttributeIterator instances. */
+	int32 Debug_GetNumberOfAttributeLock() const
+	{
+		return NumberOfAttributeLock;
+	}
+
+	/** For testing purposes. Number of locks held by active FWidgetVolatileUpdateIterator instances. */
+	int32 Debug_GetNumberOfVolatileLock() const
+	{
+		return NumberOfVolatileLock;
+	}
 #endif
 
 public:
@@ -577,7 +592,10 @@ private:
 	TWeakPtr<SWidget> Root;
 	int32 FirstArrayIndex = INDEX_NONE;
 	int32 LastArrayIndex = INDEX_NONE;
-	mutable int32 NumberOfLock = 0;
+	/** Raised while a FWidgetAttributeIterator walks ElementIndexList_WidgetWithRegisteredSlateAttribute. */
+	mutable int32 NumberOfAttributeLock = 0;
+	/** Raised while a FWidgetVolatileUpdateIterator walks ElementIndexList_VolatileUpdateWidget. */
+	mutable int32 NumberOfVolatileLock = 0;
 	IProcessChildOrderInvalidationCallback* CurrentInvalidationCallback = nullptr;
 	const FArguments WidgetListConfig;
 };

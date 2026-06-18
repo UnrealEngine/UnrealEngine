@@ -24,6 +24,12 @@ struct FDetailsItemStatusWidgetStyle
 
 class SDetailsItemStatusWidget;
 
+template <>
+struct TWidgetTypeTraits<SDetailsItemStatusWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 DECLARE_DELEGATE_RetVal_OneParam(const FDetailsItemStatusWidgetStyle*, DetailsItemStatusWidgetLookupStyle, const FPropertyStateChangeMonitor::FWatchToken&);
 
 class SDetailsItemStatusWidget : public SCompoundWidget
@@ -31,7 +37,7 @@ class SDetailsItemStatusWidget : public SCompoundWidget
 	SLATE_DECLARE_WIDGET(SDetailsItemStatusWidget, SCompoundWidget)
 public:
 	SLATE_BEGIN_ARGS( SDetailsItemStatusWidget ){}
-		// Will be called when widget is invalidated for paint to get the new style parameters of the widget
+		// Called to get the widget's current style when refreshed (construction, hover, or the deferred refresh timer).
 		SLATE_EVENT(DetailsItemStatusWidgetLookupStyle, LookupStyle)
 	SLATE_END_ARGS()
 public:
@@ -47,20 +53,26 @@ public:
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	
-	void QueueRepaint();
-
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	FReply HandleClick();
-	
+
+	/** Applies the current LookupStyle to the child SImage. Called from Construct, the hover handlers, and the deferred refresh timer. */
+	void RefreshImageState();
+
+	/** One-shot active timer that runs RefreshImageState after the attribute list is unlocked. */
+	EActiveTimerReturnType HandleRefreshTimer(double InCurrentTime, float InDeltaTime);
+
 	/**
 	 * Style used for the button.
 	 * Note that it is never null but does change
 	 */
 	const FDetailsItemStatusWidgetStyle* WidgetStyle;
 	TSharedPtr<SImage> Image;
+
+	/** Pending one-shot timer that defers RefreshImageState out of the locked OnValueChanged callback. */
+	TSharedPtr<FActiveTimerHandle> RefreshTimerHandle;
+
 	TSlateAttribute<uint64> ChangeId;
 	FPropertyStateChangeMonitor::FWatchToken WatchToken;
 	

@@ -47,7 +47,7 @@ FSlateInvalidationWidgetList::FWidgetAttributeIterator::FWidgetAttributeIterator
 	, MoveToWidgetIndexOnNextAdvance(FSlateInvalidationWidgetIndex::Invalid)
 	, bNeedsWidgetFixUp(false)
 {
-	++WidgetList.NumberOfLock;
+	++WidgetList.NumberOfAttributeLock;
 
 	int32 ArrayIndex = WidgetList.FirstArrayIndex;
 	while(ArrayIndex != INDEX_NONE)
@@ -68,8 +68,8 @@ FSlateInvalidationWidgetList::FWidgetAttributeIterator::FWidgetAttributeIterator
 
 FSlateInvalidationWidgetList::FWidgetAttributeIterator::~FWidgetAttributeIterator()
 {
-	--WidgetList.NumberOfLock;
-	check(WidgetList.NumberOfLock >= 0);
+	--WidgetList.NumberOfAttributeLock;
+	check(WidgetList.NumberOfAttributeLock >= 0);
 }
 
 
@@ -269,11 +269,20 @@ FSlateInvalidationWidgetList::FWidgetVolatileUpdateIterator::FWidgetVolatileUpda
 	, AttributeIndex(0)
 	, bSkipCollapsed(bInSkipCollapsed)
 {
+	++WidgetList.NumberOfVolatileLock;
+
 	AdvanceArray(WidgetList.FirstArrayIndex);
 	if (bSkipCollapsed)
 	{
 		SkipToNextExpend();
 	}
+}
+
+
+FSlateInvalidationWidgetList::FWidgetVolatileUpdateIterator::~FWidgetVolatileUpdateIterator()
+{
+	--WidgetList.NumberOfVolatileLock;
+	check(WidgetList.NumberOfVolatileLock >= 0);
 }
 
 void FSlateInvalidationWidgetList::FWidgetVolatileUpdateIterator::Advance()
@@ -508,7 +517,7 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidget
 
 void FSlateInvalidationWidgetList::BuildWidgetList(const TSharedRef<SWidget>& InRoot)
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	ensureMsgf(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
 	SCOPED_NAMED_EVENT(Slate_InvalidationList_ProcessBuild, FColorList::Blue);
 
 	Reset();
@@ -569,7 +578,7 @@ void FSlateInvalidationWidgetList::Internal_RebuildWidgetListTree(SWidget& Widge
 
 bool FSlateInvalidationWidgetList::ProcessChildOrderInvalidation(FSlateInvalidationWidgetIndex WidgetIndex, IProcessChildOrderInvalidationCallback& Callback)
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	ensureMsgf(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
 	SCOPE_CYCLE_COUNTER(STAT_WidgetList_ProcessChildOrderInvalidation);
 
 	bool bIsInvalidationWidgetStillValid = true;
@@ -734,7 +743,8 @@ bool FSlateInvalidationWidgetList::ProcessChildOrderInvalidation(FSlateInvalidat
 
 void FSlateInvalidationWidgetList::ProcessAttributeRegistrationInvalidation(const InvalidationWidgetType& InvalidationWidget)
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	// This function only touches the registered-attribute list, so it guards NumberOfAttributeLock alone; the volatile list has its own lock.
+	UE_CLOGF(NumberOfAttributeLock != 0, LogSlate, Error, "You are not allowed to modify the registered attribute list while iterating on it.");
 
 	SWidget* WidgetPtr = InvalidationWidget.GetWidget();
 	check(WidgetPtr);
@@ -752,7 +762,8 @@ void FSlateInvalidationWidgetList::ProcessAttributeRegistrationInvalidation(cons
 
 void FSlateInvalidationWidgetList::ProcessVolatileUpdateInvalidation(InvalidationWidgetType& InvalidationWidget)
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	// This function only touches the volatile update list, so it guards NumberOfVolatileLock alone; the attribute list has its own lock.
+	UE_CLOGF(NumberOfVolatileLock != 0, LogSlate, Error, "You are not allowed to modify the volatile update list while iterating on it.");
 
 	SWidget* WidgetPtr = InvalidationWidget.GetWidget();
 	check(WidgetPtr);
@@ -870,7 +881,7 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::FindNextSibling(FSla
 
 void FSlateInvalidationWidgetList::Empty()
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	ensureMsgf(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
 
 	Data.Empty();
 	Root.Reset();
@@ -881,7 +892,7 @@ void FSlateInvalidationWidgetList::Empty()
 
 void FSlateInvalidationWidgetList::Reset()
 {
-	ensureMsgf(NumberOfLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
+	ensureMsgf(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0, TEXT("You are not allowed to modify the list while iterating on it."));
 
 	Data.Reset();
 	Root.Reset();
@@ -900,7 +911,7 @@ FSlateInvalidationWidgetList::IndexType FSlateInvalidationWidgetList::AddArrayNo
 			return (IndexType)LastArrayIndex;
 		}
 
-		check(NumberOfLock == 0);
+		check(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0);
 		const int32 Index = Data.Add(FArrayNode());
 		check(Index < std::numeric_limits<IndexType>::max());
 		if (bReserveElementList)
@@ -947,7 +958,7 @@ void FSlateInvalidationWidgetList::RebuildOrderIndex(IndexType StartFrom)
 	FSlateInvalidationWidgetList* Self = this;
 	auto SetValue = [Self](IndexType ArrayIndex, int32 NewSortOrder)
 		{
-			check(Self->NumberOfLock == 0);
+			check(Self->NumberOfAttributeLock == 0 && Self->NumberOfVolatileLock == 0);
 			ElementListType& ElementList = Self->Data[ArrayIndex].ElementList;
 			int32 ElementIndex = Self->Data[ArrayIndex].StartIndex;
 			const int32 PreviousSortOrder = Self->Data[ArrayIndex].SortOrder;
@@ -1063,7 +1074,7 @@ FSlateInvalidationWidgetList::IndexType FSlateInvalidationWidgetList::InsertData
 	}
 	else
 	{
-		check(NumberOfLock == 0);
+		check(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0);
 		check(AfterIndex != INDEX_NONE);
 
 		if (Data.Num() + 1 == FSlateInvalidationWidgetIndex::Invalid.ArrayIndex)
@@ -1111,7 +1122,7 @@ FSlateInvalidationWidgetList::IndexType FSlateInvalidationWidgetList::InsertData
 
 void FSlateInvalidationWidgetList::RemoveDataNode(IndexType Index)
 {
-	check(NumberOfLock == 0);
+	check(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0);
 	check(Index != INDEX_NONE && Index != std::numeric_limits<IndexType>::max());
 	FArrayNode& ArrayNode = Data[Index];
 	if (ArrayNode.PreviousArrayIndex != INDEX_NONE)
@@ -1371,7 +1382,7 @@ FSlateInvalidationWidgetList::FCutResult FSlateInvalidationWidgetList::Internal_
 	// N.B. We can cut/move anywhere. Cross family may occur. Fix up everything.
 	if (WhereToCut.ElementIndex < Data[WhereToCut.ArrayIndex].ElementList.Num() - 1)
 	{
-		check(NumberOfLock == 0);
+		check(NumberOfAttributeLock == 0 && NumberOfVolatileLock == 0);
 
 		//From where to where we are moving the item
 		const IndexType OldArrayIndex = WhereToCut.ArrayIndex;

@@ -370,7 +370,8 @@ public:
 			/**
 			 * Notified when the attribute value changed.
 			 * It's preferable that you delay any action to the Tick or Paint function.
-			 * You are not allowed to make changes that would affect the SWidget ChildOrder or its Visibility.
+			 * You are not allowed to make changes that would affect the SWidget ChildOrder, its Visibility, or its attribute registration.
+			 * Volatile-flag changes (SetCanTick, RegisterActiveTimer) are permitted.
 			 * It will not be called when the SWidget is in its construction phase.
 			 * @see SWidget::IsConstructed
 			 */
@@ -435,7 +436,8 @@ public:
 			/**
 			 * Notified when the attribute value changed.
 			 * It's preferable that you delay any action to the Tick or Paint function.
-			 * You are not allowed to make changes that would affect the SWidget ChildOrder or its Visibility.
+			 * You are not allowed to make changes that would affect the SWidget ChildOrder, its Visibility, or its attribute registration.
+			 * Volatile-flag changes (SetCanTick, RegisterActiveTimer) are permitted.
 			 * It will not be called when the SWidget is in its construction phase.
 			 * @see SWidget::IsConstructed
 			 */
@@ -488,7 +490,8 @@ public:
 			/**
 			 * Notified when the attribute value changed.
 			 * It's preferable that you delay any action to the Tick or Paint function.
-			 * You are not allowed to make changes that would affect the SWidget ChildOrder or its Visibility.
+			 * You are not allowed to make changes that would affect the SWidget ChildOrder, its Visibility, or its attribute registration.
+			 * Volatile-flag changes (SetCanTick, RegisterActiveTimer) are permitted.
 			 * It will not be called when the SWidget is in its construction phase.
 			 * @see SWidget::IsConstructed
 			 */
