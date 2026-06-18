@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_TESTS
+#if WITH_LOW_LEVEL_TESTS
 
 #include "Serialization/CompactBinaryPackage.h"
 
@@ -9,9 +9,9 @@
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
-#include "Tests/TestHarnessAdapter.h"
+#include "TestHarness.h"
 
-TEST_CASE_NAMED(FCompactBinaryAttachmentTest, "System::Core::Serialization::CompactBinary::Attachment", "[Core][CompactBinary][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CompactBinary::Attachment", "[Core][CompactBinary][SmokeFilter]")
 {
 	const auto TestSaveLoadValidate = [](const FCbAttachment& Attachment)
 	{
@@ -247,7 +247,7 @@ TEST_CASE_NAMED(FCompactBinaryAttachmentTest, "System::Core::Serialization::Comp
 	}
 }
 
-TEST_CASE_NAMED(FCompactBinaryPackageTest, "System::Core::Serialization::CompactBinary::Package", "[Core][CompactBinary][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CompactBinary::Package", "[Core][CompactBinary][SmokeFilter]")
 {
 	const auto TestSaveLoadValidate = [](const FCbPackage& Package)
 	{
@@ -548,7 +548,7 @@ TEST_CASE_NAMED(FCompactBinaryPackageTest, "System::Core::Serialization::Compact
 	}
 }
 
-TEST_CASE_NAMED(FCompactBinaryInvalidPackageTest, "System::Core::Serialization::CompactBinary::InvalidPackage", "[Core][CompactBinary][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CompactBinary::InvalidPackage", "[Core][CompactBinary][SmokeFilter]")
 {
 	const auto TestLoad = [](std::initializer_list<uint8> RawData, FCbBufferAllocator Allocator = FUniqueBuffer::Alloc)
 	{
@@ -599,4 +599,4 @@ TEST_CASE_NAMED(FCompactBinaryInvalidPackageTest, "System::Core::Serialization::
 	}
 }
 
-#endif // WITH_TESTS
+#endif // WITH_LOW_LEVEL_TESTS

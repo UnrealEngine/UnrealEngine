@@ -1,16 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_LOW_LEVEL_TESTS
+
 #include "Serialization/CompactBinarySerialization.h"
-#include "Tests/TestHarnessAdapter.h"
+
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
-#if WITH_LOW_LEVEL_TESTS
-#include "TestCommon/Expectations.h"
-#endif
+#include "TestHarness.h"
 
-#if WITH_TESTS
-
-TEST_CASE_NAMED(FCbMeasureTest, "System::Core::Serialization::MeasureCompactBinary", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::MeasureCompactBinary", "[ApplicationContextMask][SmokeFilter]")
 {
 	const auto TestMeasure = [&](
 		const TCHAR* Test,
@@ -20,16 +18,17 @@ TEST_CASE_NAMED(FCbMeasureTest, "System::Core::Serialization::MeasureCompactBina
 		ECbFieldType ExpectedType,
 		ECbFieldType ExternalType = ECbFieldType::HasFieldType) -> void
 	{
+		CAPTURE(Test);
 		ECbFieldType ActualType = ECbFieldType(255);
 		uint64 ActualSize = ~uint64(0);
 		const bool bActualValue = TryMeasureCompactBinary(MakeMemoryView(Data), ActualType, ActualSize, ExternalType);
-		CHECK_EQUALS(FString::Printf(TEXT("TryMeasureCompactBinary(%s)"), Test), bActualValue, bExpectedValue);
-		CHECK_EQUALS(FString::Printf(TEXT("TryMeasureCompactBinary(%s)->Type"), Test), ActualType, ExpectedType);
-		CHECK_EQUALS(FString::Printf(TEXT("TryMeasureCompactBinary(%s)->Size"), Test), ActualSize, ExpectedSize);
+		CHECK(bActualValue == bExpectedValue);
+		CHECK(ActualType == ExpectedType);
+		CHECK(ActualSize == ExpectedSize);
 		if (ActualSize == ExpectedSize)
 		{
 			const uint64 MeasureSize = MeasureCompactBinary(MakeMemoryView(Data), ExternalType);
-			CHECK_EQUALS(FString::Printf(TEXT("MeasureCompactBinary(%s)"), Test), MeasureSize, bExpectedValue ? ExpectedSize : 0);
+			CHECK(MeasureSize == (bExpectedValue ? ExpectedSize : 0));
 		}
 	};
 
@@ -135,21 +134,22 @@ TEST_CASE_NAMED(FCbMeasureTest, "System::Core::Serialization::MeasureCompactBina
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbSaveTest, "System::Core::Serialization::SaveCompactBinary", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::SaveCompactBinary", "[ApplicationContextMask][SmokeFilter]")
 {
 
 	const auto TestSave = [&](const TCHAR* Test, auto Value, FMemoryView ExpectedData)
 	{
+		CAPTURE(Test);
 		{
 			FBufferArchive WriteAr;
 			SaveCompactBinary(WriteAr, Value);
-			if (TestEqual(FString::Printf(TEXT("SaveCompactBinary(%s)->Size"), Test), uint64(WriteAr.Num()), ExpectedData.GetSize()) &&
-				TestTrue(FString::Printf(TEXT("SaveCompactBinary(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(MakeMemoryView(WriteAr))))
+			CHECKED_IF(((uint64(WriteAr.Num()) == ExpectedData.GetSize()) &&
+				(ExpectedData.EqualBytes(MakeMemoryView(WriteAr)))))
 			{
 				{
 					FMemoryReader ReadAr(WriteAr);
 					FCbField Field = LoadCompactBinary(ReadAr);
-					CHECK_MESSAGE(FString::Printf(TEXT("LoadCompactBinary(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(Field.GetOuterBuffer().GetView()));
+					CHECK(ExpectedData.EqualBytes(Field.GetOuterBuffer().GetView()));
 				}
 				{
 					TArray<uint8, TInlineAllocator<256>> FieldBuffer;
@@ -159,19 +159,19 @@ TEST_CASE_NAMED(FCbSaveTest, "System::Core::Serialization::SaveCompactBinary", "
 						FieldBuffer.SetNumUninitialized(IntCastChecked<int32>(Size));
 						return MakeMemoryView(FieldBuffer);
 					});
-					CHECK_MESSAGE(FString::Printf(TEXT("LoadCompactBinaryView(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(MakeMemoryView(FieldBuffer)));
+					CHECK(ExpectedData.EqualBytes(MakeMemoryView(FieldBuffer)));
 				}
 			}
 		}
 		{
 			FBufferArchive WriteAr;
 			WriteAr << Value;
-			if (TestEqual(FString::Printf(TEXT("Ar << CompactBinary Save(%s)->Size"), Test), uint64(WriteAr.Num()), ExpectedData.GetSize()) &&
-				TestTrue(FString::Printf(TEXT("Ar << CompactBinary Save(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(MakeMemoryView(WriteAr))))
+			CHECKED_IF(((uint64(WriteAr.Num()) == ExpectedData.GetSize()) &&
+				(ExpectedData.EqualBytes(MakeMemoryView(WriteAr)))))
 			{
 				FMemoryReader ReadAr(WriteAr);
 				ReadAr << Value;
-				CHECK_MESSAGE(FString::Printf(TEXT("Ar << CompactBinary Load(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(Value.GetOuterBuffer().GetView()));
+				CHECK(ExpectedData.EqualBytes(Value.GetOuterBuffer().GetView()));
 			}
 		}
 	};
@@ -252,4 +252,4 @@ TEST_CASE_NAMED(FCbSaveTest, "System::Core::Serialization::SaveCompactBinary", "
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#endif // WITH_TESTS
+#endif // WITH_LOW_LEVEL_TESTS

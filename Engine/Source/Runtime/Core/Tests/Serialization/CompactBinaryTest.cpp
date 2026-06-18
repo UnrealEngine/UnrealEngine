@@ -1,23 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_LOW_LEVEL_TESTS
+
 #include "Serialization/CompactBinary.h"
 
+#include "Containers/StringConv.h"
 #include "IO/IoHash.h"
+#include "Math/UnrealMathUtility.h"
 #include "Memory/CompositeBuffer.h"
-#include "Misc/AutomationTest.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Timespan.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/VarInt.h"
-
-#if WITH_DEV_AUTOMATION_TESTS
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-static constexpr EAutomationTestFlags CompactBinaryTestFlags =
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter;
+#include "Templates/Function.h"
+#include "TestHarness.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -90,11 +88,68 @@ struct FCbAttachmentAccessors
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCbFieldTestBase : public FAutomationTestBase
+class FCbFieldTestBase
 {
 protected:
-	using FAutomationTestBase::FAutomationTestBase;
-	using FAutomationTestBase::TestEqual;
+	bool TestTrue(const FString& What, bool bValue)
+	{
+		INFO(What);
+		CHECK(bValue);
+		return bValue;
+	}
+
+	bool TestFalse(const FString& What, bool bValue)
+	{
+		INFO(What);
+		CHECK_FALSE(bValue);
+		return !bValue;
+	}
+
+	template <typename T>
+	bool TestEqual(const FString& What, const T& Actual, const T& Expected)
+	{
+		INFO(What);
+		CHECK(Actual == Expected);
+		return Actual == Expected;
+	}
+
+	bool TestEqual(const FString& What, int32 Actual, int32 Expected)
+	{
+		INFO(What);
+		CHECK(Actual == Expected);
+		return Actual == Expected;
+	}
+
+	bool TestEqual(const FString& What, int64 Actual, int64 Expected)
+	{
+		INFO(What);
+		CHECK(Actual == Expected);
+		return Actual == Expected;
+	}
+
+	bool TestEqual(const FString& What, float Actual, float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER)
+	{
+		INFO(What);
+		const bool bEqual = FMath::IsNearlyEqual(Actual, Expected, Tolerance);
+		CHECK(bEqual);
+		return bEqual;
+	}
+
+	bool TestEqual(const FString& What, double Actual, double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER)
+	{
+		INFO(What);
+		const bool bEqual = FMath::IsNearlyEqual(Actual, Expected, Tolerance);
+		CHECK(bEqual);
+		return bEqual;
+	}
+
+	template <typename T>
+	bool TestNotEqual(const FString& What, const T& Actual, const T& Expected)
+	{
+		INFO(What);
+		CHECK_FALSE(Actual == Expected);
+		return !(Actual == Expected);
+	}
 
 	bool TestEqual(const FString& What, const FCbArrayView& Actual, const FCbArrayView& Expected)
 	{
@@ -189,8 +244,7 @@ protected:
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldNoneTest, FCbFieldTestBase, "System.Core.Serialization.CbField.None", CompactBinaryTestFlags)
-bool FCbFieldNoneTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::None", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView()
 	{
@@ -287,12 +341,9 @@ bool FCbFieldNoneTest::RunTest(const FString& Parameters)
 		FMemoryView View;
 		TestFalse(TEXT("FCbFieldView(None|EmptyName)::TryGetView()"), NoneField.TryGetView(View));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldNullTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Null", CompactBinaryTestFlags)
-bool FCbFieldNullTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Null", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(Null)
 	{
@@ -310,12 +361,9 @@ bool FCbFieldNullTest::RunTest(const FString& Parameters)
 		FCbFieldView Field;
 		TestFalse(TEXT("FCbFieldView(None)::IsNull()"), Field.IsNull());
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldObjectTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Object", CompactBinaryTestFlags)
-bool FCbFieldObjectTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Object", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(!std::is_constructible<FCbFieldView, const FCbObjectView&>::value, "Invalid constructor for FCbFieldView");
 	static_assert(!std::is_assignable<FCbFieldView, const FCbObjectView&>::value, "Invalid assignment for FCbFieldView");
@@ -529,12 +577,9 @@ bool FCbFieldObjectTest::RunTest(const FString& Parameters)
 		{
 		}
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldArrayTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Array", CompactBinaryTestFlags)
-bool FCbFieldArrayTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Array", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(!std::is_constructible<FCbFieldView, const FCbArrayView&>::value, "Invalid constructor for FCbFieldView");
 	static_assert(!std::is_assignable<FCbFieldView, const FCbArrayView&>::value, "Invalid assignment for FCbFieldView");
@@ -720,12 +765,9 @@ bool FCbFieldArrayTest::RunTest(const FString& Parameters)
 		{
 		}
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldBinaryTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Binary", CompactBinaryTestFlags)
-bool FCbFieldBinaryTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Binary", "[ApplicationContextMask][SmokeFilter]")
 {
 	struct FCbBinaryAccessors
 	{
@@ -759,12 +801,9 @@ bool FCbFieldBinaryTest::RunTest(const FString& Parameters)
 		FCbField Field = FCbField::Clone(FieldView);
 		TestFieldError<ECbFieldType::Binary, FSharedBuffer>(TEXT("Binary, None"), Field, ECbFieldError::TypeError, FSharedBuffer::MakeView(MakeMemoryView(Default)), FCbBinaryAccessors());
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldStringTest, FCbFieldTestBase, "System.Core.Serialization.CbField.String", CompactBinaryTestFlags)
-bool FCbFieldStringTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::String", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(String, Empty)
 	TestFieldBytes<ECbFieldType::String>(TEXT("String, Empty"), {0});
@@ -787,8 +826,6 @@ bool FCbFieldStringTest::RunTest(const FString& Parameters)
 		FCbFieldView Field;
 		TestFieldError<ECbFieldType::String>(TEXT("String, None"), Field, ECbFieldError::TypeError, UTF8TEXTVIEW("ABC"));
 	}
-
-	return true;
 }
 
 class FCbFieldIntegerTestBase : public FCbFieldTestBase
@@ -857,8 +894,7 @@ protected:
 	}
 };
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldIntegerTest, FCbFieldIntegerTestBase, "System.Core.Serialization.CbField.Integer", CompactBinaryTestFlags)
-bool FCbFieldIntegerTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldIntegerTestBase, "System::Core::Serialization::CbField::Integer", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(IntegerPositive)
 	TestIntegerField(ECbFieldType::IntegerPositive, EIntType::Pos7,  0x00);
@@ -896,12 +932,9 @@ bool FCbFieldIntegerTest::RunTest(const FString& Parameters)
 		TestFieldError<ECbFieldType::IntegerPositive>(TEXT("Integer+, None"), Field, ECbFieldError::TypeError, uint64(8));
 		TestFieldError<ECbFieldType::IntegerNegative>(TEXT("Integer-, None"), Field, ECbFieldError::TypeError, int64(8));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldFloatTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Float", CompactBinaryTestFlags)
-bool FCbFieldFloatTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Float", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(Float, 32-bit)
 	{
@@ -1008,12 +1041,9 @@ bool FCbFieldFloatTest::RunTest(const FString& Parameters)
 		TestFieldError<ECbFieldType::Float32>(TEXT("None, AsFloat"), Field, ECbFieldError::TypeError, 8.0f);
 		TestFieldError<ECbFieldType::Float64>(TEXT("None, AsDouble"), Field, ECbFieldError::TypeError, 8.0);
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldBoolTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Bool", CompactBinaryTestFlags)
-bool FCbFieldBoolTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Bool", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(Bool, False)
 	TestFieldBytes<ECbFieldType::BoolFalse>(TEXT("Bool, False"), {}, false, true);
@@ -1027,12 +1057,9 @@ bool FCbFieldBoolTest::RunTest(const FString& Parameters)
 		TestFieldError<ECbFieldType::BoolFalse>(TEXT("Bool, False, None"), DefaultField, ECbFieldError::TypeError, false);
 		TestFieldError<ECbFieldType::BoolTrue>(TEXT("Bool, True, None"), DefaultField, ECbFieldError::TypeError, true);
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldObjectAttachmentTest, FCbFieldTestBase, "System.Core.Serialization.CbField.ObjectAttachment", CompactBinaryTestFlags)
-bool FCbFieldObjectAttachmentTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::ObjectAttachment", "[ApplicationContextMask][SmokeFilter]")
 {
 	const FIoHash::ByteArray ZeroBytes{};
 	const FIoHash::ByteArray SequentialBytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
@@ -1054,12 +1081,9 @@ bool FCbFieldObjectAttachmentTest::RunTest(const FString& Parameters)
 		FCbFieldView DefaultField;
 		TestFieldError<ECbFieldType::ObjectAttachment>(TEXT("ObjectAttachment, None"), DefaultField, ECbFieldError::TypeError, FIoHash(SequentialBytes));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldBinaryAttachmentTest, FCbFieldTestBase, "System.Core.Serialization.CbField.BinaryAttachment", CompactBinaryTestFlags)
-bool FCbFieldBinaryAttachmentTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::BinaryAttachment", "[ApplicationContextMask][SmokeFilter]")
 {
 	const FIoHash::ByteArray ZeroBytes{};
 	const FIoHash::ByteArray SequentialBytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
@@ -1081,12 +1105,9 @@ bool FCbFieldBinaryAttachmentTest::RunTest(const FString& Parameters)
 		FCbFieldView DefaultField;
 		TestFieldError<ECbFieldType::BinaryAttachment>(TEXT("BinaryAttachment, None"), DefaultField, ECbFieldError::TypeError, FIoHash(SequentialBytes));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldHashTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Hash", CompactBinaryTestFlags)
-bool FCbFieldHashTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Hash", "[ApplicationContextMask][SmokeFilter]")
 {
 	const FIoHash::ByteArray ZeroBytes{};
 	const FIoHash::ByteArray SequentialBytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
@@ -1114,12 +1135,9 @@ bool FCbFieldHashTest::RunTest(const FString& Parameters)
 		FCbFieldView Field(SequentialBytes, ECbFieldType::BinaryAttachment);
 		TestField<ECbFieldType::Hash>(TEXT("BinaryAttachment, NonZero, AsHash"), Field, FIoHash(SequentialBytes));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldUuidTest, FCbFieldTestBase, "System.Core.Serialization.CbField.Uuid", CompactBinaryTestFlags)
-bool FCbFieldUuidTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::Uuid", "[ApplicationContextMask][SmokeFilter]")
 {
 	const uint8 ZeroBytes[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 	const uint8 SequentialBytes[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
@@ -1136,12 +1154,9 @@ bool FCbFieldUuidTest::RunTest(const FString& Parameters)
 		FCbFieldView DefaultField;
 		TestFieldError<ECbFieldType::Uuid>(TEXT("Uuid, None"), DefaultField, ECbFieldError::TypeError, FGuid::NewGuid());
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldDateTimeTest, FCbFieldTestBase, "System.Core.Serialization.CbField.DateTime", CompactBinaryTestFlags)
-bool FCbFieldDateTimeTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::DateTime", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(DateTime, Zero)
 	TestFieldBytes<ECbFieldType::DateTime>(TEXT("DateTime, Zero"), {0, 0, 0, 0, 0, 0, 0, 0});
@@ -1163,12 +1178,9 @@ bool FCbFieldDateTimeTest::RunTest(const FString& Parameters)
 		const FDateTime DefaultValue(0x1020'3040'5060'7080);
 		TestEqual(TEXT("FCbFieldView()::AsDateTime()"), DefaultField.AsDateTime(DefaultValue), DefaultValue);
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldTimeSpanTest, FCbFieldTestBase, "System.Core.Serialization.CbField.TimeSpan", CompactBinaryTestFlags)
-bool FCbFieldTimeSpanTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::TimeSpan", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(TimeSpan, Zero)
 	TestFieldBytes<ECbFieldType::TimeSpan>(TEXT("TimeSpan, Zero"), {0, 0, 0, 0, 0, 0, 0, 0});
@@ -1190,12 +1202,9 @@ bool FCbFieldTimeSpanTest::RunTest(const FString& Parameters)
 		const FTimespan DefaultValue(0x1020'3040'5060'7080);
 		TestEqual(TEXT("FCbFieldView()::AsTimeSpan()"), DefaultField.AsTimeSpan(DefaultValue), DefaultValue);
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldObjectIdTest, FCbFieldTestBase, "System.Core.Serialization.CbField.ObjectId", CompactBinaryTestFlags)
-bool FCbFieldObjectIdTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::ObjectId", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test FCbFieldView(ObjectId, Zero)
 	TestFieldBytes<ECbFieldType::ObjectId>(TEXT("ObjectId, Zero"), {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
@@ -1218,12 +1227,9 @@ bool FCbFieldObjectIdTest::RunTest(const FString& Parameters)
 		const FCbObjectId DefaultValue(MakeMemoryView<uint8>({0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0}));
 		TestEqual(TEXT("FCbFieldView(None)::AsObjectId()"), DefaultField.AsObjectId(DefaultValue), DefaultValue);
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldCustomByIdTest, FCbFieldTestBase, "System.Core.Serialization.CbField.CustomById", CompactBinaryTestFlags)
-bool FCbFieldCustomByIdTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::CustomById", "[ApplicationContextMask][SmokeFilter]")
 {
 	struct FCustomByIdAccessor
 	{
@@ -1276,12 +1282,9 @@ bool FCbFieldCustomByIdTest::RunTest(const FString& Parameters)
 		const uint8 DefaultValue[] = {1, 2, 3};
 		TestEqual(TEXT("FCbFieldView()::AsCustom(Id)"), DefaultField.AsCustom(0, MakeMemoryView(DefaultValue)), MakeMemoryView(DefaultValue));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldCustomByNameTest, FCbFieldTestBase, "System.Core.Serialization.CbField.CustomByName", CompactBinaryTestFlags)
-bool FCbFieldCustomByNameTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::CustomByName", "[ApplicationContextMask][SmokeFilter]")
 {
 	struct FCustomByNameAccessor
 	{
@@ -1318,12 +1321,9 @@ bool FCbFieldCustomByNameTest::RunTest(const FString& Parameters)
 		const uint8 DefaultValue[] = {1, 2, 3};
 		TestEqual(TEXT("FCbFieldView()::AsCustom(Name)"), DefaultField.AsCustom(UTF8TEXTVIEW("ABC"), MakeMemoryView(DefaultValue)), MakeMemoryView(DefaultValue));
 	}
-
-	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldIterateAttachmentsTest, FCbFieldTestBase, "System.Core.Serialization.CbField.IterateAttachments", CompactBinaryTestFlags)
-bool FCbFieldIterateAttachmentsTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbField::IterateAttachments", "[ApplicationContextMask][SmokeFilter]")
 {
 	const auto MakeTestHash = [](uint32 Index) { return FIoHash::HashBuffer(&Index, sizeof(Index)); };
 
@@ -1492,14 +1492,11 @@ bool FCbFieldIterateAttachmentsTest::RunTest(const FString& Parameters)
 			++AttachmentIndex;
 		});
 	TestEqual(TEXT("FCbFieldView::IterateAttachments"), AttachmentIndex, 28);
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FCbFieldBufferTest, FCbFieldTestBase, "System.Core.Serialization.CbFieldBuffer", CompactBinaryTestFlags)
-bool FCbFieldBufferTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbFieldBuffer", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(std::is_constructible<FCbField>::value, "Missing constructor for FCbField");
 	static_assert(std::is_constructible<FCbField, const FCbField&>::value, "Missing constructor for FCbField");
@@ -1622,14 +1619,11 @@ bool FCbFieldBufferTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("FCbField::MakeView(NoType).MakeOwned()"), FieldView.AsBinaryView().EqualBytes(MakeMemoryView(Value).Right(3)));
 		TestTrue(TEXT("FCbField::MakeView(NoType).MakeOwned().IsOwned()"), FieldView.IsOwned());
 	}
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCbArrayBufferTest, "System.Core.Serialization.CbArrayBuffer", CompactBinaryTestFlags)
-bool FCbArrayBufferTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbArrayBuffer", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(std::is_constructible<FCbArray>::value, "Missing constructor for FCbArray");
 	static_assert(std::is_constructible<FCbArray, const FCbArray&>::value, "Missing constructor for FCbArray");
@@ -1654,14 +1648,11 @@ bool FCbArrayBufferTest::RunTest(const FString& Parameters)
 		DefaultArray.MakeOwned();
 		TestTrue(TEXT("FCbArray().MakeOwned().IsOwned()"), DefaultArray.IsOwned());
 	}
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCbObjectBufferTest, "System.Core.Serialization.CbObjectBuffer", CompactBinaryTestFlags)
-bool FCbObjectBufferTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbObjectBuffer", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(std::is_constructible<FCbObject>::value, "Missing constructor for FCbObject");
 	static_assert(std::is_constructible<FCbObject, const FCbObject&&>::value, "Missing constructor for FCbObject");
@@ -1686,14 +1677,11 @@ bool FCbObjectBufferTest::RunTest(const FString& Parameters)
 		DefaultObject.MakeOwned();
 		TestTrue(TEXT("FCbObject().MakeOwned().IsOwned()"), DefaultObject.IsOwned());
 	}
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCbFieldBufferIteratorTest, "System.Core.Serialization.CbFieldBufferIterator", CompactBinaryTestFlags)
-bool FCbFieldBufferIteratorTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbFieldBufferIterator", "[ApplicationContextMask][SmokeFilter]")
 {
 	static_assert(std::is_constructible<FCbFieldViewIterator, const FCbFieldIterator&>::value, "Missing constructor for FCbFieldViewIterator");
 	static_assert(std::is_constructible<FCbFieldViewIterator, FCbFieldIterator&&>::value, "Missing constructor for FCbFieldViewIterator");
@@ -1832,14 +1820,11 @@ bool FCbFieldBufferIteratorTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("FCbFieldIterator::MakeSingle(FieldL)"), GetCount(FCbFieldIterator::MakeSingle(Field)), 1);
 		TestEqual(TEXT("FCbFieldIterator::MakeSingle(FieldR)"), GetCount(FCbFieldIterator::MakeSingle(FCbField(Field))), 1);
 	}
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCbFieldParseTest, "System.Core.Serialization.CbFieldParseTest", CompactBinaryTestFlags)
-bool FCbFieldParseTest::RunTest(const FString& Parameters)
+TEST_CASE_METHOD(FCbFieldTestBase, "System::Core::Serialization::CbFieldParseTest", "[ApplicationContextMask][SmokeFilter]")
 {
 	// Test the optimal object parsing loop because it is expected to be required for high performance.
 	// Under ideal conditions, when the fields are in the expected order and there are no extra fields,
@@ -1893,10 +1878,8 @@ bool FCbFieldParseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("FCbObjectView Parse(ABCDE)"), TestParseObject({20, T, 1, 'A', 1, T, 1, 'B', 2, T, 1, 'C', 3, T, 1, 'D', 4, T, 1, 'E', 5}, 1, 2, 3, 4));
 	TestTrue(TEXT("FCbObjectView Parse(EABCD)"), TestParseObject({20, T, 1, 'E', 5, T, 1, 'A', 1, T, 1, 'B', 2, T, 1, 'C', 3, T, 1, 'D', 4}, 1, 2, 3, 4));
 	TestTrue(TEXT("FCbObjectView Parse(DCBA)"), TestParseObject({16, T, 1, 'D', 4, T, 1, 'C', 3, T, 1, 'B', 2, T, 1, 'A', 1}, 1, 2, 3, 4));
-
-	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_LOW_LEVEL_TESTS

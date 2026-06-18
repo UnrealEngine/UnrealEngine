@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_TESTS
+#if WITH_LOW_LEVEL_TESTS
 
 #include "Serialization/CompactBinaryWriter.h"
+
 #include "IO/IoHash.h"
-#include "Tests/TestHarnessAdapter.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Timespan.h"
@@ -12,11 +12,9 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryValidation.h"
-#if WITH_LOW_LEVEL_TESTS
-#include "TestCommon/Expectations.h"
-#endif
+#include "TestHarness.h"
 
-TEST_CASE_NAMED(FCbWriterObjectTest, "System::Core::Serialization::CbWriter::Object", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Object", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -26,10 +24,10 @@ TEST_CASE_NAMED(FCbWriterObjectTest, "System::Core::Serialization::CbWriter::Obj
 		Writer.BeginObject();
 		Writer.EndObject();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Object, Empty) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Empty).IsObject()"), Field.IsObject());
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Object, Empty).AsObjectView()"), Field.AsObjectView().CreateViewIterator().HasValue());
+			CHECK(Field.IsObject());
+			CHECK_FALSE(Field.AsObjectView().CreateViewIterator().HasValue());
 		}
 	}
 
@@ -40,10 +38,10 @@ TEST_CASE_NAMED(FCbWriterObjectTest, "System::Core::Serialization::CbWriter::Obj
 		Writer.BeginObject();
 		Writer.EndObject();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Object, Empty, Name) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Empty, Name).IsObject()"), Field.IsObject());
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Object, Empty, Name).AsObjectView()"), Field.AsObjectView().CreateViewIterator().HasValue());
+			CHECK(Field.IsObject());
+			CHECK_FALSE(Field.AsObjectView().CreateViewIterator().HasValue());
 		}
 	}
 
@@ -55,12 +53,12 @@ TEST_CASE_NAMED(FCbWriterObjectTest, "System::Core::Serialization::CbWriter::Obj
 		Writer.SetName(ANSITEXTVIEW("Float")).AddFloat(0.0f);
 		Writer.EndObject();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Object, Basic) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Basic).IsObject()"), Field.IsObject());
+			CHECK(Field.IsObject());
 			FCbObjectView Object = Field.AsObjectView();
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Basic).AsObjectView()[Integer]"), Object[ANSITEXTVIEW("Integer")].IsInteger());
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Basic).AsObjectView()[Float]"), Object[ANSITEXTVIEW("Float")].IsFloat());
+			CHECK(Object[ANSITEXTVIEW("Integer")].IsInteger());
+			CHECK(Object[ANSITEXTVIEW("Float")].IsFloat());
 		}
 	}
 
@@ -72,19 +70,19 @@ TEST_CASE_NAMED(FCbWriterObjectTest, "System::Core::Serialization::CbWriter::Obj
 		Writer.SetName(ANSITEXTVIEW("Field2")).AddInteger(1);
 		Writer.EndObject();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Object, Uniform) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Uniform).IsObject()"), Field.IsObject());
+			CHECK(Field.IsObject());
 			FCbObjectView Object = Field.AsObjectView();
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Uniform).AsObjectView()[Field1]"), Object[ANSITEXTVIEW("Field1")].IsInteger());
-			CHECK_MESSAGE(TEXT("FCbWriter(Object, Uniform).AsObjectView()[Field2]"), Object[ANSITEXTVIEW("Field2")].IsInteger());
+			CHECK(Object[ANSITEXTVIEW("Field1")].IsInteger());
+			CHECK(Object[ANSITEXTVIEW("Field2")].IsInteger());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterArrayTest, "System::Core::Serialization::CbWriter::Array", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Array", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -94,10 +92,10 @@ TEST_CASE_NAMED(FCbWriterArrayTest, "System::Core::Serialization::CbWriter::Arra
 		Writer.BeginArray();
 		Writer.EndArray();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Array, Empty) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Empty).IsArray()"), Field.IsArray());
-			CHECK_EQUALS(TEXT("FCbWriter(Array, Empty).AsArrayView()"), Field.AsArrayView().Num(), uint64(0));
+			CHECK(Field.IsArray());
+			CHECK(Field.AsArrayView().Num() == uint64(0));
 		}
 	}
 
@@ -108,10 +106,10 @@ TEST_CASE_NAMED(FCbWriterArrayTest, "System::Core::Serialization::CbWriter::Arra
 		Writer.BeginArray();
 		Writer.EndArray();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Array, Empty, Name) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Empty, Name).IsArray()"), Field.IsArray());
-			CHECK_EQUALS(TEXT("FCbWriter(Array, Empty, Name).AsArrayView()"), Field.AsArrayView().Num(), uint64(0));
+			CHECK(Field.IsArray());
+			CHECK(Field.AsArrayView().Num() == uint64(0));
 		}
 	}
 
@@ -123,15 +121,15 @@ TEST_CASE_NAMED(FCbWriterArrayTest, "System::Core::Serialization::CbWriter::Arra
 		Writer.AddFloat(0.0f);
 		Writer.EndArray();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Array, Basic) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Basic).IsArray()"), Field.IsArray());
+			CHECK(Field.IsArray());
 			FCbFieldViewIterator Iterator = Field.AsArrayView().CreateViewIterator();
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[Integer]"), Iterator.IsInteger());
+			CHECK(Iterator.IsInteger());
 			++Iterator;
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[Float]"), Iterator.IsFloat());
+			CHECK(Iterator.IsFloat());
 			++Iterator;
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[End]"), Iterator.HasValue());
+			CHECK_FALSE(Iterator.HasValue());
 		}
 	}
 
@@ -143,22 +141,22 @@ TEST_CASE_NAMED(FCbWriterArrayTest, "System::Core::Serialization::CbWriter::Arra
 		Writer.AddInteger(1);
 		Writer.EndArray();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Array, Uniform) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Uniform).IsArray()"), Field.IsArray());
+			CHECK(Field.IsArray());
 			FCbFieldViewIterator Iterator = Field.AsArrayView().CreateViewIterator();
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[Field1]"), Iterator.IsInteger());
+			CHECK(Iterator.IsInteger());
 			++Iterator;
-			CHECK_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[Field2]"), Iterator.IsInteger());
+			CHECK(Iterator.IsInteger());
 			++Iterator;
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Array, Basic).AsArrayView()[End]"), Iterator.HasValue());
+			CHECK_FALSE(Iterator.HasValue());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterNullTest, "System::Core::Serialization::CbWriter::Null", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Null", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -167,10 +165,10 @@ TEST_CASE_NAMED(FCbWriterNullTest, "System::Core::Serialization::CbWriter::Null"
 		Writer.Reset();
 		Writer.AddNull();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Null) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Null).HasName()"), Field.HasName());
-			CHECK_MESSAGE(TEXT("FCbWriter(Null).IsNull()"), Field.IsNull());
+			CHECK_FALSE(Field.HasName());
+			CHECK(Field.IsNull());
 		}
 	}
 
@@ -180,11 +178,11 @@ TEST_CASE_NAMED(FCbWriterNullTest, "System::Core::Serialization::CbWriter::Null"
 		Writer.SetName(ANSITEXTVIEW("Null"));
 		Writer.AddNull();
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Null, Name) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Null, Name).GetName()"), Field.GetName(), UTF8TEXTVIEW("Null"));
-			CHECK_MESSAGE(TEXT("FCbWriter(Null, Name).HasName()"), Field.HasName());
-			CHECK_MESSAGE(TEXT("FCbWriter(Null, Name).IsNull()"), Field.IsNull());
+			CHECK(Field.GetName() == UTF8TEXTVIEW("Null"));
+			CHECK(Field.HasName());
+			CHECK(Field.IsNull());
 		}
 	}
 
@@ -205,7 +203,7 @@ TEST_CASE_NAMED(FCbWriterNullTest, "System::Core::Serialization::CbWriter::Null"
 		Writer.EndObject();
 
 		FCbFieldIterator Fields = Writer.Save();
-		CHECK_EQUALS(TEXT("FCbWriter(Null, Uniform) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None);
+		CHECK(ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None);
 	}
 
 	// Test Null with Save(Buffer)
@@ -218,28 +216,21 @@ TEST_CASE_NAMED(FCbWriterNullTest, "System::Core::Serialization::CbWriter::Null"
 		}
 		uint8 Buffer[NullCount]{};
 		FCbFieldViewIterator Fields = Writer.Save(MakeMemoryView(Buffer));
-		if (TestEqual(TEXT("FCbWriter(Null, Memory) Validate"), ValidateCompactBinaryRange(MakeMemoryView(Buffer), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(MakeMemoryView(Buffer), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			for (int Index = 0; Index < NullCount; ++Index)
 			{
-				CHECK_MESSAGE(TEXT("FCbWriter(Null, Memory) IsNull"), Fields.IsNull());
+				CHECK(Fields.IsNull());
 				++Fields;
 			}
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Null, Memory) HasValue"), Fields.HasValue());
+			CHECK_FALSE(Fields.HasValue());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-
-template <typename T, typename Size>
-void TestEqual(const TCHAR* What, TArrayView<T, Size> Actual, TArrayView<T, Size> Expected)
-{
-	CHECK_MESSAGE(What, Actual.Num() == Expected.Num() && CompareItems(Actual.GetData(), Expected.GetData(), Actual.Num()));
-}
-
-TEST_CASE_NAMED(FCbWriterBinaryTest, "System::Core::Serialization::CbWriter::Binary", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Binary", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -248,11 +239,11 @@ TEST_CASE_NAMED(FCbWriterBinaryTest, "System::Core::Serialization::CbWriter::Bin
 		Writer.Reset();
 		Writer.AddBinary(nullptr, 0);
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Binary, Empty) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Binary, Empty).HasName()"), Field.HasName());
-			CHECK_MESSAGE(TEXT("FCbWriter(Binary, Empty).IsBinary()"), Field.IsBinary());
-			CHECK_MESSAGE(TEXT("FCbWriter(Binary, Empty).AsBinaryView()"), Field.AsBinaryView().IsEmpty());
+			CHECK_FALSE(Field.HasName());
+			CHECK(Field.IsBinary());
+			CHECK(Field.AsBinaryView().IsEmpty());
 		}
 	}
 
@@ -263,19 +254,19 @@ TEST_CASE_NAMED(FCbWriterBinaryTest, "System::Core::Serialization::CbWriter::Bin
 		Writer.SetName(ANSITEXTVIEW("Binary"));
 		Writer.AddBinary(BinaryValue, sizeof(BinaryValue));
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Binary, Array) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Binary, Array).GetName()"), Field.GetName(), UTF8TEXTVIEW("Binary"));
-			CHECK_MESSAGE(TEXT("FCbWriter(Binary, Array).HasName()"), Field.HasName());
-			CHECK_MESSAGE(TEXT("FCbWriter(Binary, Array).IsBinary()"), Field.IsBinary());
-			CHECK_MESSAGE(TEXT("FCbWriter(Binary, Array).AsBinaryView()"), Field.AsBinaryView().EqualBytes(MakeMemoryView(BinaryValue)));
+			CHECK(Field.GetName() == UTF8TEXTVIEW("Binary"));
+			CHECK(Field.HasName());
+			CHECK(Field.IsBinary());
+			CHECK(Field.AsBinaryView().EqualBytes(MakeMemoryView(BinaryValue)));
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::String", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::String", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -285,13 +276,13 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 		Writer.AddString(FAnsiStringView());
 		Writer.AddString(FWideStringView());
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(String, Empty) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_FALSE_MESSAGE(TEXT("FCbWriter(String, Empty).HasName()"), Field.HasName());
-				CHECK_MESSAGE(TEXT("FCbWriter(String, Empty).IsString()"), Field.IsString());
-				CHECK_MESSAGE(TEXT("FCbWriter(String, Empty).AsString()"), Field.AsString().IsEmpty());
+				CHECK_FALSE(Field.HasName());
+				CHECK(Field.IsString());
+				CHECK(Field.AsString().IsEmpty());
 			}
 		}
 	}
@@ -302,14 +293,14 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 		Writer.SetName(ANSITEXTVIEW("String")).AddString(ANSITEXTVIEW("Value"));
 		Writer.SetName(ANSITEXTVIEW("String")).AddString(TEXTVIEW("Value"));
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(String, Basic) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(String, Basic).GetName()"), Field.GetName(), UTF8TEXTVIEW("String"));
-				CHECK_MESSAGE(TEXT("FCbWriter(String, Basic).HasName()"), Field.HasName());
-				CHECK_MESSAGE(TEXT("FCbWriter(String, Basic).IsString()"), Field.IsString());
-				CHECK_MESSAGE(TEXT("FCbWriter(String, Basic).AsString()"), Field.AsString() == UTF8TEXTVIEW("Value"));
+				CHECK(Field.GetName() == UTF8TEXTVIEW("String"));
+				CHECK(Field.HasName());
+				CHECK(Field.IsString());
+				CHECK(Field.AsString() == UTF8TEXTVIEW("Value"));
 			}
 		}
 	}
@@ -326,11 +317,11 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 		Writer.AddString(Dots);
 		Writer.AddString(FString::ChrN(DotCount, TEXT('.')));
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(String, Long) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(String, Long).AsString()"), Field.AsString(), Dots.ToView());
+				CHECK(Field.AsString() == Dots.ToView());
 			}
 		}
 	}
@@ -342,11 +333,11 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 		Writer.AddString(ANSITEXTVIEW("\xf0\x9f\x98\x80"));
 		Writer.AddString(FWideStringView(Value, UE_ARRAY_COUNT(Value)));
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(String, Unicode) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(String, Unicode).AsString()"), Field.AsString(), ANSITEXTVIEW("\xf0\x9f\x98\x80"));
+				CHECK(Field.AsString() == ANSITEXTVIEW("\xf0\x9f\x98\x80"));
 			}
 		}
 	}
@@ -354,7 +345,7 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::Integer", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Integer", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -364,10 +355,10 @@ TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::In
 		Writer.Reset();
 		Writer.AddInteger(Value);
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Integer, Int32) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Integer, Int32) Value"), Field.AsInt32(), Value);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Integer, Int32) Error"), Field.HasError());
+			CHECK(Field.AsInt32() == Value);
+			CHECK_FALSE(Field.HasError());
 		}
 	};
 
@@ -377,10 +368,10 @@ TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::In
 		Writer.Reset();
 		Writer.AddInteger(Value);
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Integer, UInt32) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Integer, UInt32) Value"), Field.AsUInt32(), Value);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Integer, UInt32) Error"), Field.HasError());
+			CHECK(Field.AsUInt32() == Value);
+			CHECK_FALSE(Field.HasError());
 		}
 	};
 
@@ -390,10 +381,10 @@ TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::In
 		Writer.Reset();
 		Writer.AddInteger(Value);
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Integer, Int64) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Integer, Int64) Value"), Field.AsInt64(), Value);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Integer, Int64) Error"), Field.HasError());
+			CHECK(Field.AsInt64() == Value);
+			CHECK_FALSE(Field.HasError());
 		}
 	};
 
@@ -403,10 +394,10 @@ TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::In
 		Writer.Reset();
 		Writer.AddInteger(Value);
 		FCbField Field = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Integer, UInt64) Validate"), ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinary(Field.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Integer, UInt64) Value"), Field.AsUInt64(), Value);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Integer, UInt64) Error"), Field.HasError());
+			CHECK(Field.AsUInt64() == Value);
+			CHECK_FALSE(Field.HasError());
 		}
 	};
 
@@ -446,7 +437,7 @@ TEST_CASE_NAMED(FCbWriterIntegerTest, "System::Core::Serialization::CbWriter::In
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterFloatTest, "System::Core::Serialization::CbWriter::Float", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Float", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -459,13 +450,13 @@ TEST_CASE_NAMED(FCbWriterFloatTest, "System::Core::Serialization::CbWriter::Floa
 			Writer.AddFloat(Value);
 		}
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Float, Single) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			const float* CheckValue = Values;
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(Float, Single).AsFloat()"), Field.AsFloat(), *CheckValue++);
-				CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Float, Single) Error"), Field.HasError());
+				CHECK(Field.AsFloat() == *CheckValue++);
+				CHECK_FALSE(Field.HasError());
 			}
 		}
 	}
@@ -479,13 +470,13 @@ TEST_CASE_NAMED(FCbWriterFloatTest, "System::Core::Serialization::CbWriter::Floa
 			Writer.AddFloat(Value);
 		}
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Float, Double) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
 			const double* CheckValue = Values;
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(Float, Double).AsDouble()"), Field.AsDouble(), *CheckValue++);
-				CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Float, Double) Error"), Field.HasError());
+				CHECK(Field.AsDouble() == *CheckValue++);
+				CHECK_FALSE(Field.HasError());
 			}
 		}
 	}
@@ -493,7 +484,7 @@ TEST_CASE_NAMED(FCbWriterFloatTest, "System::Core::Serialization::CbWriter::Floa
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterBoolTest, "System::Core::Serialization::CbWriter::Bool", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Bool", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -503,13 +494,13 @@ TEST_CASE_NAMED(FCbWriterBoolTest, "System::Core::Serialization::CbWriter::Bool"
 		Writer.AddBool(false);
 
 		FCbFieldIterator Fields = Writer.Save();
-		if (TestEqual(TEXT("FCbWriter(Bool) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+		CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(Bool).AsBool()"), Fields.AsBool());
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Bool) Error"), Fields.HasError());
+			CHECK(Fields.AsBool());
+			CHECK_FALSE(Fields.HasError());
 			++Fields;
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Bool).AsBool()"), Fields.AsBool());
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Bool) Error"), Fields.HasError());
+			CHECK_FALSE(Fields.AsBool());
+			CHECK_FALSE(Fields.HasError());
 		}
 	}
 
@@ -530,13 +521,13 @@ TEST_CASE_NAMED(FCbWriterBoolTest, "System::Core::Serialization::CbWriter::Bool"
 		Writer.EndObject();
 
 		FCbFieldIterator Fields = Writer.Save();
-		CHECK_EQUALS(TEXT("FCbWriter(Bool, Uniform) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None);
+		CHECK(ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None);
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterObjectAttachmentTest, "System::Core::Serialization::CbWriter::ObjectAttachment", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::ObjectAttachment", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -550,20 +541,20 @@ TEST_CASE_NAMED(FCbWriterObjectAttachmentTest, "System::Core::Serialization::CbW
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(ObjectAttachment) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FIoHash* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(ObjectAttachment).AsObjectAttachment()"), Field.AsObjectAttachment(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(ObjectAttachment) Error"), Field.HasError());
+			CHECK(Field.AsObjectAttachment() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterBinaryAttachmentTest, "System::Core::Serialization::CbWriter::BinaryAttachment", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::BinaryAttachment", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -577,20 +568,20 @@ TEST_CASE_NAMED(FCbWriterBinaryAttachmentTest, "System::Core::Serialization::CbW
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(BinaryAttachment) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FIoHash* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(BinaryAttachment).AsBinaryAttachment()"), Field.AsBinaryAttachment(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(BinaryAttachment) Error"), Field.HasError());
+			CHECK(Field.AsBinaryAttachment() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterHashTest, "System::Core::Serialization::CbWriter::Hash", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Hash", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -604,20 +595,20 @@ TEST_CASE_NAMED(FCbWriterHashTest, "System::Core::Serialization::CbWriter::Hash"
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(Hash) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FIoHash* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Hash).AsHash()"), Field.AsHash(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Hash) Error"), Field.HasError());
+			CHECK(Field.AsHash() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterUuidTest, "System::Core::Serialization::CbWriter::Uuid", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Uuid", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -628,20 +619,20 @@ TEST_CASE_NAMED(FCbWriterUuidTest, "System::Core::Serialization::CbWriter::Uuid"
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(Uuid) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FGuid* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(Uuid).AsUuid()"), Field.AsUuid(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(Uuid) Error"), Field.HasError());
+			CHECK(Field.AsUuid() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterDateTimeTest, "System::Core::Serialization::CbWriter::DateTime", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::DateTime", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -652,20 +643,20 @@ TEST_CASE_NAMED(FCbWriterDateTimeTest, "System::Core::Serialization::CbWriter::D
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(DateTime) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FDateTime* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(DateTime).AsDateTime()"), Field.AsDateTime(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(DateTime) Error"), Field.HasError());
+			CHECK(Field.AsDateTime() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterTimeSpanTest, "System::Core::Serialization::CbWriter::TimeSpan", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::TimeSpan", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -676,20 +667,20 @@ TEST_CASE_NAMED(FCbWriterTimeSpanTest, "System::Core::Serialization::CbWriter::T
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(TimeSpan) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FTimespan* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(TimeSpan).AsTimeSpan()"), Field.AsTimeSpan(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(TimeSpan) Error"), Field.HasError());
+			CHECK(Field.AsTimeSpan() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterObjectIdTest, "System::Core::Serialization::CbWriter::ObjectId", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::ObjectId", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -700,20 +691,20 @@ TEST_CASE_NAMED(FCbWriterObjectIdTest, "System::Core::Serialization::CbWriter::O
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(ObjectId) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FCbObjectId* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_EQUALS(TEXT("FCbWriter(ObjectId).AsObjectId()"), Field.AsObjectId(), *CheckValue++);
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(ObjectId) Error"), Field.HasError());
+			CHECK(Field.AsObjectId() == *CheckValue++);
+			CHECK_FALSE(Field.HasError());
 		}
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterCustomByIdTest, "System::Core::Serialization::CbWriter::CustomById", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::CustomById", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -734,13 +725,13 @@ TEST_CASE_NAMED(FCbWriterCustomByIdTest, "System::Core::Serialization::CbWriter:
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(CustomById) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FCustomValue* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(CustomById).AsCustom()"), Field.AsCustom(CheckValue->Type).EqualBytes(MakeMemoryView(CheckValue->Bytes)));
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(CustomById) Error"), Field.HasError());
+			CHECK(Field.AsCustom(CheckValue->Type).EqualBytes(MakeMemoryView(CheckValue->Bytes)));
+			CHECK_FALSE(Field.HasError());
 			++CheckValue;
 		}
 	}
@@ -748,7 +739,7 @@ TEST_CASE_NAMED(FCbWriterCustomByIdTest, "System::Core::Serialization::CbWriter:
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterCustomByNameTest, "System::Core::Serialization::CbWriter::CustomByName", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::CustomByName", "[ApplicationContextMask][SmokeFilter]")
 {
 	TCbWriter<256> Writer;
 
@@ -769,13 +760,13 @@ TEST_CASE_NAMED(FCbWriterCustomByNameTest, "System::Core::Serialization::CbWrite
 	}
 
 	FCbFieldIterator Fields = Writer.Save();
-	if (TestEqual(TEXT("FCbWriter(CustomByName) Validate"), ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None))
+	CHECKED_IF((ValidateCompactBinaryRange(Fields.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None))
 	{
 		const FCustomValue* CheckValue = Values;
 		for (FCbFieldView Field : Fields)
 		{
-			CHECK_MESSAGE(TEXT("FCbWriter(CustomByName).AsCustom()"), Field.AsCustom(CheckValue->Type).EqualBytes(MakeMemoryView(CheckValue->Bytes)));
-			CHECK_FALSE_MESSAGE(TEXT("FCbWriter(CustomByName) Error"), Field.HasError());
+			CHECK(Field.AsCustom(CheckValue->Type).EqualBytes(MakeMemoryView(CheckValue->Bytes)));
+			CHECK_FALSE(Field.HasError());
 			++CheckValue;
 		}
 	}
@@ -783,7 +774,7 @@ TEST_CASE_NAMED(FCbWriterCustomByNameTest, "System::Core::Serialization::CbWrite
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterComplexTest, "System::Core::Serialization::CbWriter::Complex", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Complex", "[ApplicationContextMask][SmokeFilter]")
 {
 	FCbObject Object;
 	FBufferArchive Archive;
@@ -954,30 +945,28 @@ TEST_CASE_NAMED(FCbWriterComplexTest, "System::Core::Serialization::CbWriter::Co
 		Object = Writer.Save().AsObject();
 
 		Writer.Save(Archive);
-		CHECK_EQUALS(TEXT("FCbWriter(Complex).Save(Ar)->Num()"), uint64(Archive.Num()), Writer.GetSaveSize());
+		CHECK(uint64(Archive.Num()) == Writer.GetSaveSize());
 	}
 
-	CHECK_EQUALS(TEXT("FCbWriter(Complex).Save()->Validate"),
-		ValidateCompactBinary(Object.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None);
+	CHECK(ValidateCompactBinary(Object.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None);
 
-	CHECK_EQUALS(TEXT("FCbWriter(Complex).Save(Ar)->Validate"),
-		ValidateCompactBinary(MakeMemoryView(Archive), ECbValidateMode::All), ECbValidateError::None);
+	CHECK(ValidateCompactBinary(MakeMemoryView(Archive), ECbValidateMode::All) == ECbValidateError::None);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterOwnedReadOnlyTest, "System::Core::Serialization::CbWriter::OwnedReadOnly", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::OwnedReadOnly", "[ApplicationContextMask][SmokeFilter]")
 {
 	FCbWriter Writer;
 	Writer.BeginObject();
 	Writer.EndObject();
 	FCbObject Object = Writer.Save().AsObject();
-	CHECK_MESSAGE(TEXT("FCbWriter().Save().IsOwned()"), Object.IsOwned());
+	CHECK(Object.IsOwned());
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterStreamTest, "System::Core::Serialization::CbWriter::Stream", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::Stream", "[ApplicationContextMask][SmokeFilter]")
 {
 	FCbObject Object;
 	{
@@ -1035,12 +1024,12 @@ TEST_CASE_NAMED(FCbWriterStreamTest, "System::Core::Serialization::CbWriter::Str
 		Object = Writer.Save().AsObject();
 	}
 
-	CHECK_EQUALS(TEXT("FCbWriter(Stream) Validate"), ValidateCompactBinary(Object.GetOuterBuffer(), ECbValidateMode::All), ECbValidateError::None);
+	CHECK(ValidateCompactBinary(Object.GetOuterBuffer(), ECbValidateMode::All) == ECbValidateError::None);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TEST_CASE_NAMED(FCbWriterStateTest, "System::Core::Serialization::CbWriter::State", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE("System::Core::Serialization::CbWriter::State", "[ApplicationContextMask][SmokeFilter]")
 {
 	FCbWriter Writer;
 
@@ -1108,4 +1097,4 @@ TEST_CASE_NAMED(FCbWriterStateTest, "System::Core::Serialization::CbWriter::Stat
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#endif // WITH_TESTS
+#endif // WITH_LOW_LEVEL_TESTS
