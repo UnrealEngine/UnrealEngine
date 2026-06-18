@@ -19,6 +19,8 @@ namespace UE::UAF
 
 	void FUAFApplyAdditiveAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_ApplyAdditive, FColor::Blue);
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs - the additive being on top and base the next underneath

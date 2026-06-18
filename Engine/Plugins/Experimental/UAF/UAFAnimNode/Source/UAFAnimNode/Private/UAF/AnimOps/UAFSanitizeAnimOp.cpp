@@ -15,6 +15,8 @@ namespace UE::UAF
 
 	void FUAFSanitizeAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_Sanitize, FColor::Green);
+
 		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 
 		if (!InputRef->Get().IsEmpty())
