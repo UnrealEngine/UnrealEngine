@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
+#include "MaterialQualityLevel.h"
 #include "RHIFeatureLevel.h"
 #include "SceneTypes.h"
 #include "Materials/MIR/MIRCommon.h"

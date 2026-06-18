@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditor.h"
+#include "MaterialQualityLevel.h"
 
 #include "CommonMenuExtensionsModule.h"
 #include "ContentBrowserModule.h"

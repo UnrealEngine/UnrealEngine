@@ -28,6 +28,7 @@ public class AndroidPlatformEditor : ModuleRules
                 "RenderCore",
                 "RHI",
                 "MaterialShaderQualitySettings",
+                "MaterialShaderQualitySettingsEditor",
 				"MainFrame",
                 "AudioSettingsEditor",
 				"ShaderPlatformConfigEditor",

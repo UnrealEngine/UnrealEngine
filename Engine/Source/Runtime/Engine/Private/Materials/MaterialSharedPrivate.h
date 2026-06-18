@@ -10,6 +10,7 @@ namespace UE::MaterialInterface::Private
 
 #if WITH_EDITOR
 #include "Containers/Array.h"
+#include "MaterialQualityLevel.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Engine/EngineTypes.h"

@@ -55,5 +55,7 @@ public class MetaHumanIdentityEditor : ModuleRules
 			"MetaHumanCoreTech",
 			"MetaHumanSDKEditor"
 		});
+
+		PrivateIncludePathModuleNames.Add("MaterialShaderQualitySettings");
 	}
 }

@@ -141,7 +141,8 @@ public class Engine : ModuleRules
 				"NetCommon",
 				"Slate",
 				"Sockets",
-				"MeshDescription"
+				"MeshDescription",
+				"MaterialShaderQualitySettings"
 			}
 		);
 
@@ -248,7 +249,6 @@ public class Engine : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 			[
 				"GameplayTags",
-				"MaterialShaderQualitySettings",
 				"AudioMixer",
 				"TimeManagement",
 			]);

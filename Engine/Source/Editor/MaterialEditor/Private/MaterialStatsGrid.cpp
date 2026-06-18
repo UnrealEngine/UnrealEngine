@@ -2,6 +2,7 @@
 //
 
 #include "MaterialStatsGrid.h"
+#include "MaterialQualityLevel.h"
 #include "MaterialStats.h"
 #include "MaterialStatsCommon.h"
 

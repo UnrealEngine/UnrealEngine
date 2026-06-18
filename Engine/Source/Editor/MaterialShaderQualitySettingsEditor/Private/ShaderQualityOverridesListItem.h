@@ -5,7 +5,7 @@
 #if WITH_EDITOR
 #include "CoreMinimal.h"
 #include "PropertyHandle.h"
-#include "SceneTypes.h"
+#include "MaterialQualityLevel.h"
 
 // FShaderQualityOverridesListItem
 // Helper struct for FMaterialShaderQualitySettingsCustomization, contains info required to populate a material quality row.

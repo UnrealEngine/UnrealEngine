@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RenderUtils.h"
+#include "MaterialQualityLevel.h"
 
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Containers/StaticBitArray.h"

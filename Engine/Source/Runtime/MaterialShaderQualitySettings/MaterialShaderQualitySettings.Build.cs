@@ -4,34 +4,17 @@ using UnrealBuildTool;
 
 public class MaterialShaderQualitySettings : ModuleRules
 {
-    public MaterialShaderQualitySettings(ReadOnlyTargetRules Target) : base(Target)
+	public MaterialShaderQualitySettings(ReadOnlyTargetRules Target) : base(Target)
 	{
-
-        ShortName = "MSQS";
+		ShortName = "MSQS";
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
-                "RHI",
+				"RHI",
 			}
 		);
-        PrivateIncludePathModuleNames.Add("Engine");
-
-        if (Target.bBuildEditor == true)
-		{
-            PrivateDependencyModuleNames.AddRange(
-                new string[] {            
-       				"Slate",
-				    "SlateCore",
-                    "PropertyEditor",
-                    "TargetPlatform",
-                    "InputCore",
-                }
-            );
-
-		}
-
 	}
 }

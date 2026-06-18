@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShaderQualitySettingsCustomization.h"
+#include "MaterialQualityLevel.h"
 
 #if WITH_EDITOR
 

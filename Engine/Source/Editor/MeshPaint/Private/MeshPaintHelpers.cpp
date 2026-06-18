@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintHelpers.h"
+#include "MaterialQualityLevel.h"
 
 #include "ComponentReregisterContext.h"
 

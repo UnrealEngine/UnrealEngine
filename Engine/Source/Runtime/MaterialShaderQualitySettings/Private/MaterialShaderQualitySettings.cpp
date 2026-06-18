@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShaderQualitySettings.h"
+#include "MaterialQualityLevel.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Hash/xxhash.h"
 #include "RHI.h"
 #include "ShaderPlatformQualitySettings.h"
@@ -13,6 +12,10 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialShaderQualitySettings)
 
 UMaterialShaderQualitySettings* UMaterialShaderQualitySettings::RenderQualitySingleton = nullptr;
+
+#if WITH_EDITOR
+UMaterialShaderQualitySettings::FOnResolveConfigPlatformName UMaterialShaderQualitySettings::OnResolveConfigPlatformName;
+#endif
 
 UMaterialShaderQualitySettings::UMaterialShaderQualitySettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -64,10 +67,11 @@ UShaderPlatformQualitySettings* UMaterialShaderQualitySettings::GetOrCreatePlatf
 		
 			FName ForwardSettingsName(*ObjectName);
 			ForwardQualitySettings = NewObject<UShaderPlatformQualitySettings>(this, UShaderPlatformQualitySettings::StaticClass(), FName(*ObjectName));
-// if we aren't running in the editor, then we will only want to use our own settings
 #if WITH_EDITOR
-			ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderPlatformName);
-			ForwardQualitySettings->ConfigPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FString();
+			if (OnResolveConfigPlatformName.IsBound())
+			{
+				ForwardQualitySettings->ConfigPlatformName = OnResolveConfigPlatformName.Execute(ShaderPlatformName);
+			}
 #endif
 			ForwardQualitySettings->LoadConfig();
 		}

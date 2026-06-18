@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMaterialEditorStatsWidget.h"
+#include "MaterialQualityLevel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Input/SEditableTextBox.h"

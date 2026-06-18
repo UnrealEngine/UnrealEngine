@@ -25,6 +25,7 @@ public class IOSPlatformEditor : ModuleRules
 				"IOSRuntimeSettings",
 				"TargetPlatform",
 				"MaterialShaderQualitySettings",
+				"MaterialShaderQualitySettingsEditor",
 				"RenderCore",
                 "AudioSettingsEditor",
                 "GameProjectGeneration",

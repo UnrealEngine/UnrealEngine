@@ -217,7 +217,6 @@ namespace UnrealBuildTool
 			new("Engine", "GameplayTags"),
 			new("Engine", "Kismet"),
 			new("Engine", "MaterialEditor"),
-			new("Engine", "MaterialShaderQualitySettings"),
 			new("Engine", "TimeManagement"),
 			new("Engine", "UnrealEd"),
 			new("FunctionalTesting", "UnrealEd"),

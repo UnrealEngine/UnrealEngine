@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "MaterialQualityLevel.h"
 #include "Async/RecursiveMutex.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"

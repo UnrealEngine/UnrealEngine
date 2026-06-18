@@ -8,6 +8,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MaterialQualityLevel.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "RHIShaderPlatform.h"

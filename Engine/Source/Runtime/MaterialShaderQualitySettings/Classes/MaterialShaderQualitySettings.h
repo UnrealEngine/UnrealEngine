@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "SceneTypes.h"
+#include "MaterialQualityLevel.h"
 #include "MaterialShaderQualitySettings.generated.h"
 
 class UShaderPlatformQualitySettings;
@@ -30,6 +30,10 @@ public:
 	// to revert to its default behaviour.
 	MATERIALSHADERQUALITYSETTINGS_API void SetPreviewPlatform(FName PlatformName);
 	MATERIALSHADERQUALITYSETTINGS_API const FName& GetPreviewPlatform();
+
+	// Bound by MaterialShaderQualitySettingsEditor so this runtime module needn't depend on TargetPlatform.
+	DECLARE_DELEGATE_RetVal_OneParam(FString, FOnResolveConfigPlatformName, FName /*ShaderPlatformName*/);
+	static MATERIALSHADERQUALITYSETTINGS_API FOnResolveConfigPlatformName OnResolveConfigPlatformName;
 #endif
 
 	static MATERIALSHADERQUALITYSETTINGS_API UMaterialShaderQualitySettings* Get();

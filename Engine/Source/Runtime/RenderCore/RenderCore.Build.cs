@@ -12,6 +12,7 @@ public class RenderCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "RHI", "CoreUObject" });
 
 		PrivateIncludePathModuleNames.AddRange(new string[] { "Shaders", "TargetPlatform" });
+		PrivateIncludePathModuleNames.Add("MaterialShaderQualitySettings");
 
 		// JSON is used for the asset info in the shader library and dumping out frames.
 		PrivateDependencyModuleNames.Add("Json");

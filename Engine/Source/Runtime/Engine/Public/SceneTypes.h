@@ -125,18 +125,7 @@ enum EShadowMapInteractionType
 	SMIT_NumBits = 3
 };
 
-/** Quality levels that a material can be compiled for. */
-namespace EMaterialQualityLevel
-{
-	enum Type : uint8
-	{
-		Low,
-		High,
-		Medium,
-		Epic,
-		Num
-	};
-}
+namespace EMaterialQualityLevel { enum Type : uint8; }
 
 ENGINE_API FString LexToString(EMaterialQualityLevel::Type QualityLevel);
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet/KismetSystemLibrary.h"
+#include "MaterialQualityLevel.h"
 #include "AssetRegistry/ARFilter.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/BlueprintExceptionInfo.h"

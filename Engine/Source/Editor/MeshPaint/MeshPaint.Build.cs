@@ -10,7 +10,8 @@ public class MeshPaint : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
             new string[] {
                 "AssetRegistry",
-                "AssetTools"
+                "AssetTools",
+                "MaterialShaderQualitySettings"
             }
         );
 

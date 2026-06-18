@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Templates/RefCounting.h"
+#include "MaterialQualityLevel.h"
 #include "HAL/PlatformProcess.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"

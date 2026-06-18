@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MaterialQualityLevel.h"
 #include "Containers/IndirectArray.h"
 #include "Containers/ArrayView.h"
 #include "Misc/Guid.h"

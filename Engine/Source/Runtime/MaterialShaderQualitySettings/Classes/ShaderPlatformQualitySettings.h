@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "SceneTypes.h"
+#include "MaterialQualityLevel.h"
 #include "ShaderPlatformQualitySettings.generated.h"
 
 enum EShaderPlatform : uint16;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "MaterialQualityLevel.h"
 
 #include "Misc/FileHelper.h"
 #include "UDynamicMesh.h"

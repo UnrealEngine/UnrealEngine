@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MaterialQualityLevel.h"
 #include "Materials/MaterialOverrideNanite.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"

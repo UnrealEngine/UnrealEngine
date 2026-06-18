@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 //
 #include "MaterialStatsCommon.h"
+#include "MaterialQualityLevel.h"
 #include "EngineGlobals.h"
 #include "MaterialStats.h"
 #include "LocalVertexFactory.h"

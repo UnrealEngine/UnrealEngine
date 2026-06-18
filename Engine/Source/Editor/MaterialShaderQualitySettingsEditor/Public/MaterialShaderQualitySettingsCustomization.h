@@ -27,7 +27,7 @@ class FMaterialShaderQualitySettingsCustomization : public IDetailCustomization
 {
 public:
 	// Makes a new instance of this detail layout class for a specific detail view requesting it
-	MATERIALSHADERQUALITYSETTINGS_API static TSharedRef<IDetailCustomization> MakeInstance(const FOnUpdateMaterialShaderQuality InUpdateMaterials);
+	MATERIALSHADERQUALITYSETTINGSEDITOR_API static TSharedRef<IDetailCustomization> MakeInstance(const FOnUpdateMaterialShaderQuality InUpdateMaterials);
 
 	FMaterialShaderQualitySettingsCustomization(const FOnUpdateMaterialShaderQuality InUpdateMaterials);
 

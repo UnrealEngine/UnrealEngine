@@ -13,11 +13,12 @@ public class MaterialEditor : ModuleRules
 		);
 
 		PrivateIncludePathModuleNames.AddRange(
-			new string[] 
+			new string[]
 			{
 				"AssetTools",
 				"EditorWidgets",
 				"MessageLog",
+				"MaterialShaderQualitySettings",
 			}
 		);
 

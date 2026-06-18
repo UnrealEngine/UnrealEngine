@@ -4,6 +4,7 @@
 #if WITH_EDITOR
 
 #include "Containers/ContainersFwd.h"  // TArray, FString
+#include "MaterialQualityLevel.h"
 #include "RHIFeatureLevel.h"           // ERHIFeatureLevel
 #include "SceneTypes.h"                // EMaterialQualityLevel, TRefCountPtr
 #include "UObject/ObjectPtr.h"         // TObjectPtr
