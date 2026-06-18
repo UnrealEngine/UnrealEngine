@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExecutionManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/HashBuilder.h"
 #include "Containers/BitArray.h"
 #include "Templates/NonNullPointer.h"
@@ -1531,7 +1532,10 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 }
 
 bool FExecutionManager::Execute(float DT)
-{	
+{
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Execute);
+
 	if (PendingOperations.Num())
 	{
 		TGuardValue<bool> Guard(bAllowContinuationReorders, true);
@@ -1666,6 +1670,9 @@ bool FExecutionManager::ContinuationIsEmpty(FUpdateConnectorRef FromConnector)
 
 bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ExecutionManager);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::Continue);
+
 	FUpdateNodeBase* FromNode = ((FUpdateConnector&)FromConnector).UpdateNode;
 	checkf(FromNode, TEXT("Expecting a update node to continue on"));
 

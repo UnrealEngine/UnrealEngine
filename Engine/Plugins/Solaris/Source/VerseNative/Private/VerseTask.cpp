@@ -11,6 +11,7 @@
 #include "UObject/Package.h"
 #include "VerseInteropStats.h"
 #include "AutoRTFM.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 DECLARE_CYCLE_STAT(TEXT("Verse Task Update Time"), STAT_VerseTaskUpdateTime, STATGROUP_VerseInterop);
 
@@ -202,6 +203,9 @@ void task::Terminate()
 //---------------------------------------------------------------------------------------
 ECoroutineResult task::ResumeAt(int32 State)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(VerseTasks);
+	SCOPE_CYCLE_COUNTER(STAT_VerseTaskUpdateTime);
+
 	task* Task = this;
 
 #if DO_BLUEPRINT_GUARD
@@ -309,8 +313,6 @@ ECoroutineResult task::Complete()
 //---------------------------------------------------------------------------------------
 ECoroutineResult task::Update(int32 State)
 {
-	SCOPE_CYCLE_COUNTER(STAT_VerseTaskUpdateTime);
-
 #if STATS
 	FScopeCycleCounter SystemStat(StatIDUpdate);
 #endif
