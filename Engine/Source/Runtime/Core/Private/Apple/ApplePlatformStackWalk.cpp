@@ -389,7 +389,7 @@ static void RaiseSIGUSR2ForThreadAndWait(uint32 ThreadId)
 			if (TotalWaitTime > MaxWaitTime)
 			{
 				// We have gone over our wait time and now should crash versus waiting possibly forever
-				*(int*)0x10 = 0x11;
+				UE_CLANG_SUPPRESS *(int*)0x10 = 0x11;
 			}
 
 			// sleep a small amount until MaxWaitTime.

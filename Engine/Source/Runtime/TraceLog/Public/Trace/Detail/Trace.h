@@ -287,23 +287,23 @@ class FChannel;
 	};
 
 #define TRACE_PRIVATE_NOP_LOG(LoggerName, EventName, ...) \
-	if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
+	UE_CLANG_SUPPRESS if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
 		EventName
 
 #define TRACE_PRIVATE_NOP_LOG_SCOPED(LoggerName, EventName, ...) \
-	if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
+	UE_CLANG_SUPPRESS if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
 		EventName
 
 #define TRACE_PRIVATE_NOP_LOG_SCOPED_CONDITIONAL(LoggerName, EventName, ...) \
-	if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
+	UE_CLANG_SUPPRESS if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
 		EventName
 
 #define TRACE_PRIVATE_NOP_LOG_SCOPED_T(LoggerName, EventName, ...) \
-	if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
+	UE_CLANG_SUPPRESS if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
 		EventName
 
 #define TRACE_PRIVATE_NOP_LOG_SCOPED_T_CONDITIONAL(LoggerName, EventName, ...) \
-	if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
+	UE_CLANG_SUPPRESS if (const auto& EventName = *(F##LoggerName##EventName##Dummy*)1) \
 		EventName
 
 #define TRACE_PRIVATE_NOP_GET_DEFINITION_TYPE_ID(LoggerName, EventName) \

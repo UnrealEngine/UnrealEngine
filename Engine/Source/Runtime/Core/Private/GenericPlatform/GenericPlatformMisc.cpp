@@ -916,7 +916,7 @@ void FGenericPlatformMisc::RaiseException(uint32 ExceptionCode)
 	/** This is the last place to gather memory stats before exception. */
 	FGenericCrashContext::SetMemoryStats(FPlatformMemory::GetStats());
 
-	*((uint32*)3) = ExceptionCode;
+	UE_CLANG_SUPPRESS *((uint32*)3) = ExceptionCode;
 }
 
 template<typename CharType>

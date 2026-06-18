@@ -174,7 +174,7 @@ void FORCENOINLINE FThreadHeartBeat::OnPresentHang(double HangDuration)
 	// making crash bucketing easier when looking at retail crash dumps on supported platforms.
 
 	//FPlatformMisc::RaiseException(0xe0000002);
-	*((uint32*)3) = 0xe0000002;
+	UE_CLANG_SUPPRESS *((uint32*)3) = 0xe0000002;
 
 #elif UE_ASSERT_ON_HANG
 	UE_LOGF(LogCore, Fatal, "Frame present hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
@@ -200,7 +200,7 @@ void FORCENOINLINE FThreadHeartBeat::OnHang(double HangDuration, uint32 ThreadTh
 	// making crash bucketing easier when looking at retail crash dumps on supported platforms.
 
 	//FPlatformMisc::RaiseException(0xe0000001);
-	*((uint32*)3) = 0xe0000001;
+	UE_CLANG_SUPPRESS *((uint32*)3) = 0xe0000001;
 
 #else // MINIMAL_FATAL_HANG_DETECTION == 0
 
@@ -300,7 +300,7 @@ void FORCENOINLINE FThreadHeartBeat::OnGPUHang(double HangDuration)
 	// making crash bucketing easier when looking at retail crash dumps on supported platforms.
 
 	//FPlatformMisc::RaiseException(0xe0000003);
-	*((uint32*)3) = 0xe0000003;
+	UE_CLANG_SUPPRESS *((uint32*)3) = 0xe0000003;
 
 #elif UE_ASSERT_ON_HANG
 	UE_LOGF(LogCore, Fatal, "GPU hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
@@ -759,7 +759,7 @@ uint32 FThreadHeartBeat::CheckCheckpointHeartBeat(double& OutHangDuration)
 						OutHangDuration = HeartBeatInfo.HangDuration;
 						LastHungThreadId = FPlatformTLS::GetCurrentThreadId();
 
-						*((uint32*)3) = 0xe0000001;
+						UE_CLANG_SUPPRESS *((uint32*)3) = 0xe0000001;
 
 						return 0;
 					}
