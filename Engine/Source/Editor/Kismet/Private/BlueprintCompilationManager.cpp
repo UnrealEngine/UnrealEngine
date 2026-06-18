@@ -3266,7 +3266,11 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 
 		auto GetArchetypeSubObjestDependencies = [&OldArchetypeObjectsSet, &Dependencies, &GetCachedObjectsWithOuterDirect](UObject* OldArchetype, auto& Recurse) -> void
 		{
-			for (UObject* OldArchetypeSubObject : GetCachedObjectsWithOuterDirect(OldArchetype))
+			// Copy by value: the recursive call below can insert into OuterChildrenCacheDirect and
+			// reallocate the TMap storage, invalidating a reference returned by the cache helper
+			// (read AV iterating the freed TArray). TMap does not keep value references stable across Add.
+			const TArray<UObject*> SubObjects = GetCachedObjectsWithOuterDirect(OldArchetype);
+			for (UObject* OldArchetypeSubObject : SubObjects)
 			{
 				if (OldArchetypeObjectsSet.Find(OldArchetypeSubObject))
 				{
