@@ -192,7 +192,7 @@ struct FProximityEffector : public FIKRetargetOpSkeletonProvider
 	double Weight = 1.0;
 
 	/** Enable/disable this effector. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ReinitializeOnEdit))
 	bool bEnabled = true;
 
 	// ─── Floor (Grounded / Structural only) ──────────────────────
