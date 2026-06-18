@@ -43,6 +43,10 @@ struct FAnimNextRigVMFunctionData
 	UPROPERTY()
 	FName EventName;
 
+	// Public functions are allowed for cross-vm calls, private are internal(owner)-asset only
+	UPROPERTY()
+	bool bIsPublic = true;
+
 	FArgumentIndexAndDirection ArgumentIndexAndDirection(const FName& InName) const
 	{
 		const int32 ArgArrayIndex = ArgNames.IndexOfByKey(InName);

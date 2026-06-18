@@ -21,6 +21,8 @@ public:
 	UE_API void AddUniqueFunctionHeader(const FAnimNextProgrammaticFunctionHeader& InFunctionHeader);
 	UE_API const UUAFRigVMAssetEditorData* GetOwningAssetEditorData() const;
 
+	void AddBoundFunction(const FAnimNextFunctionReference& InReference) { CompilerContext.AddBoundFunction(InReference); }
+	UE_API const TArray<FAnimNextFunctionReference>& GetBoundFunctions() const;
 protected:
 
 	FAnimNextRigVMAssetCompileContext& CompilerContext;

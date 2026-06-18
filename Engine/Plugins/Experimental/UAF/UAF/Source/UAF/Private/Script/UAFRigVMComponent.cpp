@@ -111,9 +111,17 @@ bool FUAFRigVMComponent::CallFunction(const UE::UAF::FFunctionCall& InCall)
 		return false;
 	}
 
+	// Private functions get wrapper events for intra-asset dispatch but are prohibited from being called as cross-vm.
+	FUAFAssetInstance& AssetInstance = GetAssetInstance();
+	if (!Function->bIsPublic && AssetInstance.GetAsset<UUAFRigVMAsset>() != TargetAsset)
+	{
+		UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunction: refusing cross-asset dispatch of private function '%ls.%ls'.", *TargetAsset->GetFName().ToString(), *Function->Name.ToString());
+		return false;
+	}
+
 	// Cross-VM dispatch: propagate frame-level state (delta time, owning object, draw interface) into the target VM's context so its functions see matching state. Same-VM is a no-op.
 	const float DeltaTime = InstanceAssetEntry.ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>().GetDeltaTime<float>();
-	FUAFAssetContextData ContextData(GetAssetInstance(), Function->EventName, DeltaTime);
+	FUAFAssetContextData ContextData(AssetInstance, Function->EventName, DeltaTime);
 	PrepareTargetExecuteContextForCall(*TargetContext, ContextData);
 	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>(), ContextData);
 

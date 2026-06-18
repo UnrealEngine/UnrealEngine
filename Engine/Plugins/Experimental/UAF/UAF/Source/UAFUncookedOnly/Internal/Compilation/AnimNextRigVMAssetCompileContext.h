@@ -8,6 +8,7 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "Compilation/AnimNextProgrammaticFunctionHeader.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
+#include "AnimNextFunctionReference.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -72,6 +73,15 @@ private:
 	UE_API void Message(EMessageSeverity::Type Severity, UObject* Object, const FText& Message) const;
 #endif // WITH_EDITOR
 
+public:
+	void AddBoundFunction(const FAnimNextFunctionReference& InReference)
+	{
+		if (!InReference.IsNone())
+		{
+			BoundFunctions.AddUnique(InReference);
+		}
+	}
+
 private:
 	friend class UUAFRigVMAssetEditorData;
 	friend struct FAnimNextGetFunctionHeaderCompileContext;
@@ -83,6 +93,9 @@ protected:
 
 	/** Function Headers we should generate variables / graphs for */
 	TArray<FAnimNextProgrammaticFunctionHeader> FunctionHeaders;
+
+	/** Bound function references collected during BuildFunctionHeadersContext. */
+	TArray<FAnimNextFunctionReference> BoundFunctions;
 
 	/** Programmtic variables generated during this compile */
 	TArray<FAnimNextProgrammaticVariable> ProgrammaticVariables;

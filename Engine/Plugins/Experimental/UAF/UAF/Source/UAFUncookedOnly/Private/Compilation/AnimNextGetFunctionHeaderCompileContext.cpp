@@ -21,3 +21,8 @@ const UUAFRigVMAssetEditorData* FAnimNextGetFunctionHeaderCompileContext::GetOwn
 {
 	return CompilerContext.OwningAssetEditorData;
 }
+
+const TArray<FAnimNextFunctionReference>& FAnimNextGetFunctionHeaderCompileContext::GetBoundFunctions() const
+{
+	return CompilerContext.BoundFunctions;
+}

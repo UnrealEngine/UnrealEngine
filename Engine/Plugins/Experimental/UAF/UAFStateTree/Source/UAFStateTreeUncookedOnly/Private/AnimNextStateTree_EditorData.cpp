@@ -9,6 +9,7 @@
 #include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
+#include "BindingPropertyUtils.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "StateTree.h"
@@ -120,6 +121,44 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 			{
 				Task->OnPreCompileAsset(Node.GetInstance());
 			}
+		}
+		return EStateTreeVisitor::Continue;
+	});
+}
+
+void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
+{
+	Super::ForEachBindingProperty(InMatchType, InVisitor);
+
+	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	if (AnimStateTree == nullptr || AnimStateTree->StateTree == nullptr)
+	{
+		return;
+	}
+
+	UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData);
+	if (StateTreeEditorData == nullptr)
+	{
+		return;
+	}
+
+	// Walk each state-tree node struct (condition/tasks)
+	StateTreeEditorData->VisitHierarchy([InMatchType, &InVisitor](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	{
+		for (FStateTreeEditorNode& Node : State.EnterConditions)
+		{
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
+		}
+		for (FStateTreeTransition& Transition : State.Transitions)
+		{
+			for (FStateTreeEditorNode& Node : Transition.Conditions)
+			{
+				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
+			}
+		}
+		for (FStateTreeEditorNode& Node : State.Tasks)
+		{
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
 		}
 		return EStateTreeVisitor::Continue;
 	});

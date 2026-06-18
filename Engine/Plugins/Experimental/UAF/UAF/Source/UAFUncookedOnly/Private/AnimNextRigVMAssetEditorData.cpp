@@ -4,6 +4,11 @@
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphSchema.h"
 #include "AnimNextRigVMAsset.h"
+#include "AnimNextFunctionReference.h"
+#include "BindingPropertyUtils.h"
+#include "StructUtils/InstancedStruct.h"
+#include "RigVMModel/RigVMPin.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Compilation/AnimNextRigVMAssetCompileContext.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "Compilation/AnimNextGetVariableCompileContext.h"
@@ -842,24 +847,117 @@ TObjectPtr<URigVMGraph> UUAFRigVMAssetEditorData::CreateContainedGraphModel(URig
 
 void UUAFRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
-	// Generate event stubs for all functions (public + private) so any can be called externally.
-	// Private functions remain hidden in the picker by default but are shown for intra-asset function references.
+	// Accumulate all bound function references for this asset
+	ForEachBindingProperty<FAnimNextFunctionReference>([&OutCompileContext](const FAnimNextFunctionReference& InReference, const UE::UAF::UncookedOnly::FUAFBindingSite&)
+	{
+		OutCompileContext.AddBoundFunction(InReference);
+	});
+
 	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PublicFunctions)
 	{
 		if (FunctionData.Header.IsValid())
 		{
 			FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
 			AnimNextFunctionHeader.FunctionHeader = FunctionData.Header;
+			AnimNextFunctionHeader.bIsPublic = true;
 			OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 		}
 	}
+
+	// Private functions get a wrapper ONLY when bound inside of the owning asset
+	const TArray<FAnimNextFunctionReference>& BoundReferences = OutCompileContext.GetBoundFunctions();
+	const UObject* OwningAsset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
+
+	auto IsPrivateFunctionBound = [OwningAsset, &BoundReferences](const FRigVMGraphFunctionHeader& InHeader)
+	{
+		const FGuid& HeaderGuid = InHeader.Variant.Guid;
+		const FName ExpectedEventName(*UE::UAF::MakeInternalCallEventName(InHeader.Name.ToString()));
+		return BoundReferences.ContainsByPredicate([OwningAsset, &HeaderGuid, &ExpectedEventName](const FAnimNextFunctionReference& InReference)
+		{
+			if (InReference.GetObject() != OwningAsset)
+			{
+				return false;
+			}
+			if (HeaderGuid.IsValid() && InReference.GetFunctionGuid() == HeaderGuid)
+			{
+				return true;
+			}
+			if (!ExpectedEventName.IsNone() && InReference.GetEventName() == ExpectedEventName)
+			{
+				return true;
+			}
+			return false;
+		});
+	};
+
 	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PrivateFunctions)
 	{
-		if (FunctionData.Header.IsValid())
+		if (!FunctionData.Header.IsValid())
 		{
-			FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-			AnimNextFunctionHeader.FunctionHeader = FunctionData.Header;
-			OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
+			continue;
+		}
+		if (!IsPrivateFunctionBound(FunctionData.Header))
+		{
+			continue;
+		}
+		FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
+		AnimNextFunctionHeader.FunctionHeader = FunctionData.Header;
+		AnimNextFunctionHeader.bIsPublic = false;
+		OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
+	}
+}
+
+void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
+{
+	const FRigVMClient* VMClient = GetRigVMClient();
+	if (VMClient == nullptr)
+	{
+		return;
+	}
+	
+	// Walks RigVM pin defaults to find InMatchType struct properties
+	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+	{
+		if (Graph == nullptr)
+		{
+			continue;
+		}
+
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			if (Node == nullptr)
+			{
+				continue;
+			}
+
+			for (const URigVMPin* Pin : Node->GetPins())
+			{
+				// Only struct-typed pins can host a binding / function reference.
+				const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject());
+				if (PinStruct == nullptr)
+				{
+					continue;
+				}
+
+				if (Pin->IsTraitPin())
+				{
+					if (const URigVMPin* SharedDataStructPin = Pin->FindSubPin(TEXT("DecoratorSharedDataStruct")))
+					{
+						if (const UScriptStruct* SharedDataStruct = Cast<UScriptStruct>(SharedDataStructPin->GetDefaultValueObject()))
+						{
+							PinStruct = SharedDataStruct;
+						}
+					}
+				}
+
+				// Import the pin default value onto a struct instance and walk its properties
+				const FString DefaultValue = Pin->GetDefaultValue();
+				FInstancedStruct PinStructValue;
+				PinStructValue.InitializeAs(PinStruct);
+				PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+				
+				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor);
+			}
 		}
 	}
 }
@@ -1092,6 +1190,7 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 		FunctionData.FunctionGuid = FunctionHeader.Variant.Guid;
 		FunctionData.Name = FunctionHeader.Name;
 		FunctionData.EventName = FName(*WrapperEventName);
+		FunctionData.bIsPublic = AnimNextFunctionHeader.bIsPublic;
 		FunctionData.ArgumentIndexAndDirections = MoveTemp(ArgIndexAndDirectionValues);
 		FunctionData.ArgNames = MoveTemp(ArgNames);
 		Asset->FunctionData.Add(MoveTemp(FunctionData));
