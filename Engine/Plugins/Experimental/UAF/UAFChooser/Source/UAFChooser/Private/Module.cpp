@@ -13,6 +13,7 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAFAnimChooser.h"
 #include "ChooserPlayerTraitData.h"
+#include "ProxyTable.h"
 #include "UAFGraphFactoryAsset_Chooser.h"
 #include "AnimNode/UAFChooserPlayerNode.h"
 #include "Traits/BlendSmoother.h"
@@ -32,6 +33,8 @@ public:
 		{
 			{ UChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFAnimChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UProxyTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UProxyAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
