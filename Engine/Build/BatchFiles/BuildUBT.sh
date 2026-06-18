@@ -36,7 +36,7 @@ mkdir -p ../Intermediate/Build
 DEPENDS_FILE=../Intermediate/Build/UnrealBuildTool.dep.csv
 TEMP_DEPENDS_FILE=$(mktemp)
 
-"$SCRIPT_DIR/DotnetDepends.sh" Programs/UnrealBuildTool/UnrealBuildTool.sln "$TEMP_DEPENDS_FILE" "$MSBuild_Verbosity"
+"$SCRIPT_DIR/DotnetDepends.sh" Programs/UnrealBuildTool/UnrealBuildTool.slnx "$TEMP_DEPENDS_FILE" "$MSBuild_Verbosity"
 
 PERFORM_REBUILD=0
 if [ "$2" == "FORCE" ]; then

@@ -39,7 +39,7 @@ rem Force build by deleting dependency file
 if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
 
 rem Check to see if the files in the UnrealBuildTool solution have changed
-call "%~dp0DotnetDepends.bat" Programs\UnrealBuildTool\UnrealBuildTool.sln %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
+call "%~dp0DotnetDepends.bat" Programs\UnrealBuildTool\UnrealBuildTool.slnx %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTDependsFailed
 
 :Check_UpToDate
