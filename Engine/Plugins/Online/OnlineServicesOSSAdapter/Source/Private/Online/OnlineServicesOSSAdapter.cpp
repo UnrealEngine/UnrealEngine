@@ -89,7 +89,8 @@ void FOnlineServicesOSSAdapter::RegisterComponents()
 void FOnlineServicesOSSAdapter::Initialize()
 {
 	AccountIdRegistry = static_cast<FOnlineAccountIdRegistryOSSAdapter*>(FOnlineIdRegistryRegistry::Get().GetAccountIdRegistry(ServicesType));
-	
+	checkf(AccountIdRegistry != nullptr, TEXT("No FOnlineAccountIdRegistryOSSAdapter registered for EOnlineServices %s; the platform's OnlineServices module must call FOnlineIdRegistryRegistry::RegisterAccountIdRegistry()."), LexToString(ServicesType));
+
 	if (FOnlineServicesOSSAdapterModule* OSSAdapterModule = FModuleManager::GetModulePtr<FOnlineServicesOSSAdapterModule>("OnlineServicesOSSAdapter"))
 	{
 		OSSAdapterModule->RegisterOSSAdapter(StaticCastSharedPtr<FOnlineServicesOSSAdapter>(AsShared().ToSharedPtr()));
