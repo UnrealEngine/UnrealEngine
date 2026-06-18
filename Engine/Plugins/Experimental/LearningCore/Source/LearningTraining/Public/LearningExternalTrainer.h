@@ -538,6 +538,8 @@ namespace UE::Learning
 			const FReplayBuffer& ReplayBuffer,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
+		const FString& GetFileSaveDirectory() const { return FileSaveDirectory; }
+
 	private:
 		FString IntermediatePath;
 		FString FileSaveDirectory;

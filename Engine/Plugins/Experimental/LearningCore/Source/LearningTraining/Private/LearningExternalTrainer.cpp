@@ -813,6 +813,11 @@ namespace UE::Learning
 			Socket->Close();
 			Socket = nullptr;
 		}
+
+		if (!bUseExternalTrainer && TrainingProcess.IsValid())
+		{
+			TrainingProcess->Terminate();
+		}
 	}
 
 	ETrainerResponse FSocketTrainer::SendStop()
