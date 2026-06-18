@@ -18,12 +18,14 @@ class FHashBuilder
 {
 public:
 	explicit FHashBuilder(uint32 InHash = 0)
-		: Hash(~InHash)
+		: Hash(InHash)
 	{}
 
 	inline FHashBuilder& AppendRaw(const void* Data, int64 Num)
 	{
-		Hash = HashCombineFast(Hash, GetTypeHash(CityHash64(static_cast<const char*>(Data),  static_cast<int32>(Num))));
+		// CityHash64 already mixes the bytes well; fold its low 32 bits with the cheap (non-finalizing)
+		// combine. The accumulator is avalanched once in GetHash().
+		Hash = HashMixStep(Hash, static_cast<uint32>(CityHash64(static_cast<const char*>(Data), static_cast<int32>(Num))));
 		return *this;
 	}
 
@@ -38,7 +40,9 @@ public:
 	{
 		if constexpr (TModels_V<CGetTypeHashable, T>)
 		{
-			Hash = HashCombineFast(Hash, GetTypeHash(InData));
+			// Cheap fold per element; GetHash() finalizes once (chaining HashCombineFast here would
+			// pay a Murmur finalize on every Append).
+			Hash = HashMixStep(Hash, GetTypeHash(InData));
 			return *this;
 		}
 		else
@@ -86,7 +90,9 @@ public:
 
 	UE_FORCEINLINE_HINT uint32 GetHash() const
 	{
-		return ~Hash;
+		// Avalanche the folded accumulator once. const + non-mutating, so appending after a GetHash()
+		// call keeps working.
+		return HashMixFinalize(Hash);
 	}
 
 private:

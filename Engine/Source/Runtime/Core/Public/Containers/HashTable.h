@@ -11,6 +11,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Serialization/MemoryImageWriter.h"
 #include "Serialization/MemoryLayout.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <initializer_list>
@@ -20,58 +21,42 @@ class FMemoryUnfreezeContent;
 class FPointerTableBase;
 class FSHA1;
 
-inline uint32 MurmurFinalize32(uint32 Hash)
-{
-	Hash ^= Hash >> 16;
-	Hash *= 0x85ebca6b;
-	Hash ^= Hash >> 13;
-	Hash *= 0xc2b2ae35;
-	Hash ^= Hash >> 16;
-	return Hash;
-}
+// Re-export the Murmur finalizers (from Templates/TypeHash.h) into the global namespace for
+// backwards compatibility. The initializer-list Murmur hashes are defined here rather than alongside
+// the finalizers so that low-level header does not need to pull in <initializer_list>.
+using ::UE::MurmurFinalize32;
+using ::UE::MurmurFinalize64;
 
-inline uint64 MurmurFinalize64(uint64 Hash)
-{
-	Hash ^= Hash >> 33;
-	Hash *= 0xff51afd7ed558ccdull;
-	Hash ^= Hash >> 33;
-	Hash *= 0xc4ceb9fe1a85ec53ull;
-	Hash ^= Hash >> 33;
-	return Hash;
-}
-
-inline uint32 Murmur32( std::initializer_list< uint32 > InitList )
+[[nodiscard]] inline constexpr uint32 Murmur32(std::initializer_list<uint32> InitList)
 {
 	uint32 Hash = 0;
-	for( auto Element : InitList )
+	for (uint32 Element : InitList)
 	{
 		Element *= 0xcc9e2d51;
-		Element = ( Element << 15 ) | ( Element >> (32 - 15) );
+		Element = (Element << 15) | (Element >> (32 - 15));
 		Element *= 0x1b873593;
-    
+
 		Hash ^= Element;
-		Hash = ( Hash << 13 ) | ( Hash >> (32 - 13) );
+		Hash = (Hash << 13) | (Hash >> (32 - 13));
 		Hash = Hash * 5 + 0xe6546b64;
 	}
-
-	return MurmurFinalize32( Hash );
+	return MurmurFinalize32(Hash);
 }
 
-inline uint64 Murmur64( std::initializer_list< uint64 > InitList )
+[[nodiscard]] inline constexpr uint64 Murmur64(std::initializer_list<uint64> InitList)
 {
 	uint64 Hash = 0;
-	for( auto Element : InitList )
+	for (uint64 Element : InitList)
 	{
 		Element *= 0x87c37b91114253d5ull;
-		Element = ( Element << 31 ) | ( Element >> (64 - 31) );
+		Element = (Element << 31) | (Element >> (64 - 31));
 		Element *= 0x4cf5ad432745937full;
 
 		Hash ^= Element;
-		Hash = ( Hash << 27 ) | ( Hash >> (64 - 27) );
+		Hash = (Hash << 27) | (Hash >> (64 - 27));
 		Hash = Hash * 5 + 0x52dce729;
 	}
-
-	return MurmurFinalize64( Hash );
+	return MurmurFinalize64(Hash);
 }
 
 /*-----------------------------------------------------------------------------

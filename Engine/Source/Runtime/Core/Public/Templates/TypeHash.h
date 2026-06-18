@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Templates/Requires.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "Misc/Crc.h"
 
 #include <stdint.h>
@@ -12,32 +13,57 @@
 
 namespace UE
 {
+	// Murmur3 fmix finalizers. Defined here (not a shared header) so the very low-level
+	// Templates/TypeHash.h stays lean - in particular it avoids pulling <initializer_list> into a
+	// near-ubiquitous header. The initializer-list Murmur32/64 helpers live in Containers/HashTable.h.
+	[[nodiscard]] inline constexpr uint32 MurmurFinalize32(uint32 Hash)
+	{
+		Hash ^= Hash >> 16;
+		Hash *= 0x85ebca6b;
+		Hash ^= Hash >> 13;
+		Hash *= 0xc2b2ae35;
+		Hash ^= Hash >> 16;
+		return Hash;
+	}
+
+	[[nodiscard]] inline constexpr uint64 MurmurFinalize64(uint64 Hash)
+	{
+		Hash ^= Hash >> 33;
+		Hash *= 0xff51afd7ed558ccdull;
+		Hash ^= Hash >> 33;
+		Hash *= 0xc4ceb9fe1a85ec53ull;
+		Hash ^= Hash >> 33;
+		return Hash;
+	}
+
 	namespace Private
 	{
-		[[nodiscard]] inline uint32 MurmurFinalize32(uint32 Hash)
+		using ::UE::MurmurFinalize32;
+		using ::UE::MurmurFinalize64;
+
+		// FORCENOINLINE: this is reached at every uint64/pointer GetTypeHash site (PointerHash routes
+		// through it too), and inlining the full MurmurFinalize64 at each one measurably bloats code
+		// size on size-constrained targets (Switch/mobile). Emitting it once + calling keeps the binary
+		// small; constexpr is preserved so compile-time hashing still folds.
+		[[nodiscard]] FORCENOINLINE inline constexpr uint32 GetTypeHash64(uint64 Value)
 		{
-			Hash ^= Hash >> 16;
-			Hash *= 0x85ebca6b;
-			Hash ^= Hash >> 13;
-			Hash *= 0xc2b2ae35;
-			Hash ^= Hash >> 16;
-			return Hash;
+			// Fully avalanche the 64 bits and take the low 32. The previous fold
+			// ((uint32)Value + (uint32)(Value >> 32) * 23) left the low word unmixed, so aligned or
+			// low-entropy 64-bit keys clustered badly once reduced to hash-table buckets.
+			return (uint32)MurmurFinalize64(Value);
 		}
 
-		[[nodiscard]] inline uint64 MurmurFinalize64(uint64 Hash)
-		{
-			Hash ^= Hash >> 33;
-			Hash *= 0xff51afd7ed558ccdull;
-			Hash ^= Hash >> 33;
-			Hash *= 0xc4ceb9fe1a85ec53ull;
-			Hash ^= Hash >> 33;
-			return Hash;
-		}
-
-		[[nodiscard]] inline uint32 GetTypeHash64(uint64 Value)
-		{
-			return (uint32)Value + ((uint32)(Value >> 32) * 23);
-		}
+		// std::is_integral / std::is_scalar do not classify the native 128-bit integer types as
+		// integral on every standard library (notably the MSVC STL used by clang-cl), which would
+		// silently route GetTypeHash(__int128) to a narrowing uint32 overload instead of the 16-byte
+		// branch below. Detect them explicitly so the wide branch is reached on every toolchain that
+		// has a native 128-bit integer.
+		template <typename T>
+		inline constexpr bool TIsNative128BitInteger_V = false;
+#if defined(__SIZEOF_INT128__)
+		template <> inline constexpr bool TIsNative128BitInteger_V<__int128> = true;
+		template <> inline constexpr bool TIsNative128BitInteger_V<unsigned __int128> = true;
+#endif
 	}
 }
 
@@ -79,8 +105,37 @@ template <
 }
 
 /**
+ * One hash-mixing step, without the final avalanche. To combine several values cheaply, fold them
+ * with HashMixStep() and call HashMixFinalize() once at the end (see GetArrayHash) instead of paying
+ * for a finalize on every element. HashCombineFast() is the single-value shorthand for both.
+ *
+ * WARNING!  The intermediate value is NOT well mixed on its own - never use it directly as a hash.
+ *           Always pass the folded accumulator through HashMixFinalize().
+ */
+[[nodiscard]] inline constexpr uint32 HashMixStep(uint32 A, uint32 B)
+{
+	return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
+}
+
+/**
+ * Avalanches a HashMixStep() accumulator into a well-mixed final hash.
+ *
+ * FORCENOINLINE: this lands at every HashCombineFast()/GetArrayHash() site; inlining the Murmur fmix
+ * at each one bloats code size (notably on Switch). Emitted once + called instead. constexpr is kept
+ * so compile-time hashing still folds.
+ */
+[[nodiscard]] FORCENOINLINE inline constexpr uint32 HashMixFinalize(uint32 Hash)
+{
+	return UE::Private::MurmurFinalize32(Hash);
+}
+
+/**
  * Combines two hash values to get a third.
  * Note - this function is not commutative.
+ *
+ * Folds B into A and fully avalanches the result. The previous version omitted the finalizer, which
+ * left the output poorly mixed and clustered badly for structured keys (aligned pointers, sparse or
+ * low-entropy data).
  *
  * WARNING!  This function is subject to change and should only be used for creating
  *           combined hash values which don't leave the running process,
@@ -88,7 +143,7 @@ template <
  */
 [[nodiscard]] inline constexpr uint32 HashCombineFast(uint32 A, uint32 B)
 {
-	return A ^ (B + 0x9e3779b9 + (A << 6) + (A >> 2));
+	return HashMixFinalize(HashMixStep(A, B));
 }
 template <
 	typename... Types
@@ -96,17 +151,25 @@ template <
 >
 [[nodiscard]] inline constexpr uint32 HashCombineFast(uint32 A, Types... Vals)
 {
-	if constexpr (sizeof...(Types) > 0)
+	if constexpr (sizeof...(Types) == 0)
 	{
-		A = HashCombineFast(A, HashCombineFast((uint32)Vals...));
+		return A;
 	}
-	return A;
+	else
+	{
+		// Fold every value with the cheap (non-finalizing) combine, then avalanche once at the end.
+		// Chaining the 2-arg HashCombineFast instead would finalize on every step (N-1 redundant
+		// Murmur passes). This is the fast, well-distributed way to combine many values in one call.
+		uint32 Hash = A;
+		((Hash = HashMixStep(Hash, (uint32)Vals)), ...);
+		return HashMixFinalize(Hash);
+	}
 }
 
 [[nodiscard]] inline uint32 PointerHash(const void* Key)
 {
-	const UPTRINT PtrInt = reinterpret_cast<UPTRINT>(Key);
-	return UE::Private::GetTypeHash64(UE::Private::MurmurFinalize64(PtrInt));
+	// GetTypeHash64 now finalizes internally, so no separate pre-mix is needed.
+	return UE::Private::GetTypeHash64(reinterpret_cast<UPTRINT>(Key));
 }
 
 [[nodiscard]] inline uint32 PointerHash(const void* Key, uint32 C)
@@ -126,11 +189,11 @@ template <
 
 template <
 	typename ScalarType,
-	std::enable_if_t<std::is_scalar_v<ScalarType> && !std::is_same_v<ScalarType, TCHAR*> && !std::is_same_v<ScalarType, const TCHAR*>>* = nullptr
+	std::enable_if_t<(std::is_scalar_v<ScalarType> || UE::Private::TIsNative128BitInteger_V<ScalarType>) && !std::is_same_v<ScalarType, TCHAR*> && !std::is_same_v<ScalarType, const TCHAR*>>* = nullptr
 >
 [[nodiscard]] inline uint32 GetTypeHash(ScalarType Value)
 {
-	if constexpr (std::is_integral_v<ScalarType>)
+	if constexpr (std::is_integral_v<ScalarType> || UE::Private::TIsNative128BitInteger_V<ScalarType>)
 	{
 		if constexpr (sizeof(ScalarType) <= 4)
 		{
@@ -144,7 +207,9 @@ template <
 		{
 			const uint64 Low = (uint64)Value;
 			const uint64 High = (uint64)(Value >> 64);
-			return GetTypeHash(Low) ^ GetTypeHash(High);
+			// Combine the halves rather than XOR them: XOR is commutative and lossy, so (Low, High)
+			// and (High, Low) would collide.
+			return HashCombineFast(GetTypeHash(Low), GetTypeHash(High));
 		}
 		else
 		{
@@ -154,13 +219,22 @@ template <
 	}
 	else if constexpr (std::is_floating_point_v<ScalarType>)
 	{
+		// -0.0 and +0.0 compare equal, so they must hash equally: normalize the sign of zero.
+		// (NaN is intentionally left alone - NaN != NaN, so it can never be found as a key.)
+		if (Value == ScalarType(0))
+		{
+			Value = ScalarType(0);
+		}
+
 		if constexpr (std::is_same_v<ScalarType, float>)
 		{
-			return *(uint32*)&Value;
+			// GetTypeHash(uint32) is the identity, so finalize directly rather than via GetTypeHash.
+			return UE::MurmurFinalize32(BitCast<uint32>(Value));
 		}
 		else if constexpr (std::is_same_v<ScalarType, double>)
 		{
-			return GetTypeHash(*(uint64*)&Value);
+			// GetTypeHash(uint64) already avalanches via GetTypeHash64.
+			return GetTypeHash(BitCast<uint64>(Value));
 		}
 		else
 		{
@@ -200,15 +274,22 @@ inline uint32 GetTypeHash(T (&Array)[N])
 template <typename T>
 [[nodiscard]] inline uint32 GetArrayHash(const T* Ptr, uint64 Size, uint32 PreviousHash = 0)
 {
+	if (Size == 0)
+	{
+		return PreviousHash;
+	}
+
+	// Fold each element with the cheap (non-finalizing) combine, then avalanche once at the end.
+	// This keeps array hashing fast while still producing a well-mixed result.
 	uint32 Result = PreviousHash;
 	while (Size)
 	{
-		Result = HashCombineFast(Result, GetTypeHash(*Ptr));
+		Result = HashMixStep(Result, GetTypeHash(*Ptr));
 		++Ptr;
 		--Size;
 	}
 
-	return Result;
+	return HashMixFinalize(Result);
 }
 
 // Use this when inside type that has GetTypeHash() (no in-parameters) implemented. It makes GetTypeHash dispatch in global namespace
