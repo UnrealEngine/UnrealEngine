@@ -4761,6 +4761,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 #ifdef VK_FRAMEWORK
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseSimulationMetadata")));
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("EpicGamesEngineRestricted")));
+        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseJSON")));
         FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VersePersonaMetadata")));
 #endif
 
