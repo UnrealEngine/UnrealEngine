@@ -286,6 +286,15 @@ private:
 	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
 	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;
 
+	// Used to protect bAvailableBandwidthChanged, LastMeasurementTimeSec and LastBandwidthMeasurementBps when set from a cvar callback (potentially off-game-thread)
+	mutable FTransactionallySafeCriticalSection BandwidthChangedMutex;
+
+	// If true, the next Tick() will recalculate the available bandwidth and redistribute it to services (could have been changed by CVar modifications or Dynamic Bandwidth)
+	bool bAvailableBandwidthChanged = true;
+
+	// If non-zero, a Measurement was successfully made and can be used as the basis for useable bandwidth, otherwise the default or override can be used
+	uint64 LastBandwidthMeasurementBps = 0;
+
 #if CSV_PROFILER_STATS
 	int32 CsvPreviousDecisionCount = 0;
 	int32 CsvPreviousReallocationCount = 0;

@@ -47,7 +47,7 @@ namespace DLBW
 	static FAutoConsoleVariableRef CVarDLBWBandwidthPercentToUse(
 		TEXT("net.DLBW.BandwidthPercentage"),
 		GBandwidthPercentageToUse,
-		TEXT("0 - 1 value used to control the amount of measured bandwidth the manager will utilize."),
+		TEXT("0 - 1 value used to control the amount of bandwidth the manager will utilize. Applied on both Measured Bandwidth and Overrides."),
 		ECVF_Default);
 
 	static int32 GRolloutPercentage = -1;
@@ -75,7 +75,7 @@ namespace DLBW
 	static FAutoConsoleVariableRef CVarDLBWBandwidthOverride(
 		TEXT("net.DLBW.CapOverrideKbps"),
 		GBandwidthOverrideAmountKbps,
-		TEXT("For testing purposes, when set this will apply the bandwidth amount for services to receive allocation from."),
+		TEXT("For testing purposes, when set != 0, this replaces the value from the Bandwidth Measurement Tool, simulating the overall speed of a clients connection. Will be affected by BandwidthPercentage just like MeasurementTool results would be."),
 		ECVF_Default);
 
 	static bool GEnableBandwidthChangeLogPrinting = false;
@@ -83,6 +83,13 @@ namespace DLBW
 		TEXT("net.DLBW.LogCapChanges"),
 		GEnableBandwidthChangeLogPrinting,
 		TEXT("Enables a log print when the bandwidth cap changes."),
+		ECVF_Default);
+
+	static bool GDisableGameplayReserveBudget = false;
+	static FAutoConsoleVariableRef CVarDLBWDisableGameplayReserveBudget(
+		TEXT("net.DLBW.DisableGameplayReserveBudget"),
+		GDisableGameplayReserveBudget,
+		TEXT("If true, bandwidth provided to services will NOT be reduced during gameplay. Only for debug purposes so that we can directly specify the bandwidth used by services, in LIVE we would always want to use the Reserve budget."),
 		ECVF_Default);
 
 	// Command to print logging information
@@ -185,24 +192,22 @@ void FDownlinkBandwidthManager::Initialize()
 	// Set an initial value
 	SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
 	
+	// Due to this Initialize call happening before CVar overrides are applied, callbacks for CVars can 
+	//happen in an order-dependant way, so instead of updating values in lambdas, we flag bAvailableBandwidthChanged and update the bandwidth in a single place inside Tick()
 	FBandwidthMeasurementTool& BandwidthTool = FBandwidthMeasurementTool::Get();
 	BandwidthTool.RegisterForCompletedMeasurement([this](uint64 MeasurementInBps)
 		{
-			const int32 RestrictedCap = static_cast<int32>(static_cast<float>(MeasurementInBps) *
-				FMath::Clamp(DLBW::GBandwidthPercentageToUse, 0.0f, 1.0f));
-
-			const uint64 MeasurementInKbps = RestrictedCap / UE::BandwidthManager::KilobitsToBytesConversionValue;
-			SetIncomingBandwidthCap(static_cast<int32>(MeasurementInKbps));
+			UE::TScopeLock Lock(BandwidthChangedMutex);
+			bAvailableBandwidthChanged = true;
+			LastBandwidthMeasurementBps = MeasurementInBps;
 			LastMeasurementTimeSec = FPlatformTime::Seconds();
 		});
 
 	DLBW::CVarDLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
-			int32 Override;
-			ConsoleVariable->GetValue(Override);
-			Override = FMath::Max(Override, 0);
-			SetIncomingBandwidthCap(Override);
+			UE::TScopeLock Lock(BandwidthChangedMutex);
+			bAvailableBandwidthChanged = true;
 		}));
 
 	DLBW::CVarDLBWRolloutPercentage->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
@@ -214,9 +219,8 @@ void FDownlinkBandwidthManager::Initialize()
 	DLBW::CVarDLBWDefaultBandwidthToAllocate->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable) 
 		{
-			int32 NewCap;
-			ConsoleVariable->GetValue(NewCap);
-			SetIncomingBandwidthCap(NewCap);
+			UE::TScopeLock Lock(BandwidthChangedMutex);
+			bAvailableBandwidthChanged = true;
 		}));
 
 	// return true for reschedule
@@ -237,12 +241,6 @@ void FDownlinkBandwidthManager::Shutdown()
 void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
 {
 	UE::TScopeLock Lock(Mutex);
-
-	// If the override is set and the incoming value doesn't match, then we want to not replace the override
-	if (DLBW::GBandwidthOverrideAmountKbps != 0 && InKbps != DLBW::GBandwidthOverrideAmountKbps)
-	{
-		return;
-	}
 
 	if (CapKbps != InKbps)
 	{
@@ -432,7 +430,7 @@ int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 {
 	int32 AvailableBandwidthKbps = FMath::Abs(CapKbps);
 
-	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay)
+	if (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay && !DLBW::GDisableGameplayReserveBudget)
 	{
 		int32 ReducedBandwidth = CapKbps - ReservedGameplayBandwidthKbps;
 		AvailableBandwidthKbps = (ReducedBandwidth <= 0) ? MinReservedGameplayBandwidthKbps : ReducedBandwidth;
@@ -457,6 +455,31 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 void FDownlinkBandwidthManager::Tick()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_DownlinkBandwidthManager_Tick);
+
+	// This should be the only place where we look up the specific bandwidth value we want to use
+	{
+		UE::TScopeLock Lock(BandwidthChangedMutex);
+		if (bAvailableBandwidthChanged)
+		{
+			// Apply bandwidth overrides in priority order if set:
+			// GBandwidthOverrideAmountKbps > LastBandwidthMeasurementBps > GDefaultBandwidthToAllocate
+			int32 AvailableBandwidthKbps = DLBW::GDefaultBandwidthToAllocate;
+			if (DLBW::GBandwidthOverrideAmountKbps > 0)
+			{
+				AvailableBandwidthKbps = DLBW::GBandwidthOverrideAmountKbps;
+			}
+			else if (LastBandwidthMeasurementBps > 0)
+			{
+				AvailableBandwidthKbps = static_cast<int32>(LastBandwidthMeasurementBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
+			}
+
+			// Always apply Percentage scaling to total bandwidth use, so we're simulating the size of client bandwidth correctly
+			const float ScaledAvailableBandwidthKbps = static_cast<float>(AvailableBandwidthKbps) * FMath::Clamp(DLBW::GBandwidthPercentageToUse, 0.0f, 1.0f);
+			AvailableBandwidthKbps = static_cast<int32>(ScaledAvailableBandwidthKbps);
+			SetIncomingBandwidthCap(AvailableBandwidthKbps);
+			bAvailableBandwidthChanged = false;
+		}
+	}
 
 	// Called as a background poll to see if redistribution is needed
 	DistributeBandwidth();
