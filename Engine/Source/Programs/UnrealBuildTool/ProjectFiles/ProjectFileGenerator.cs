@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -1160,7 +1161,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			_fileHashCache = new(warnOnNoPartition:false, backupModifiedFiles:false);
+			_fileHashCache = new(warnOnNoPartition: false, backupModifiedFiles: false);
 			_fileHashCache.MountAll(IntermediateProjectFilesPath, Logger);
 
 			// Write out the name of the primary project file and it's path, so the runtime knows to use it
@@ -2665,7 +2666,7 @@ namespace UnrealBuildTool
 						{
 							Logger.LogWarning("Exception while creating build target for {Target}: {Ex}", CurTarget.Name, Ex.ToString());
 						}
-						
+
 						Progress.Write(Interlocked.Increment(ref TasksFinished), SupportedTargets.Count);
 					}
 
@@ -4034,6 +4035,32 @@ namespace UnrealBuildTool
 		{
 		}
 
+		private static readonly FrozenDictionary<string, string> NewToLegacyFilenames = new Dictionary<string, string>(FileSystemReference.Comparer)
+		{
+			{"UE.sln", "UE5.sln"},
+			{"UE.slnx", "UE5.slnx"},
+			{"Automation_UE.sln", "Automation_UE5.sln"},
+			{"Automation_UE.slnx", "Automation_UE5.slnx"},
+		}.ToFrozenDictionary();
+
+		private static void CheckForAndDeleteLegacyFiles(FileReference FileReference)
+		{
+			string FileName = FileReference.GetFileName();
+
+			if (NewToLegacyFilenames.TryGetValue(FileName, out string? LegacyFileName))
+			{
+				FileReference toDelete = FileReference.Combine(FileReference.Directory, LegacyFileName);
+				try
+				{
+					FileReference.Delete(toDelete);
+				}
+				catch
+				{
+					// Best effort cleanup.
+				}
+			}
+		}
+
 		/// <summary>
 		/// Writes the specified string content to a file.  Before writing to the file, it loads the existing file (if present) to see if the contents have changed
 		/// </summary>
@@ -4044,6 +4071,8 @@ namespace UnrealBuildTool
 		/// <returns>True if the file was saved, or if it didn't need to be overwritten because the content was unchanged</returns>
 		public static bool WriteFileIfChanged(string FileName, string NewFileContents, ILogger Logger, Encoding? InEncoding = null)
 		{
+			CheckForAndDeleteLegacyFiles(new(FileName));
+
 			if (Current != null && Current._fileHashCache != null)
 			{
 				Current._fileHashCache.WriteFileIfChanged(FileItem.GetItemByPath(FileName), NewFileContents, Logger, false);
