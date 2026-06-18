@@ -136,6 +136,11 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 				FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(CurrentAddress);
 				CurrentAddress = InstancedStruct.GetMutableMemory();
 
+				if (CurrentAddress == nullptr && ensure(CurrentPropNode->GetNextNode() != nullptr))
+				{
+					return;
+				}
+
 				PathSegment.SetInstanceStruct(InstancedStruct.GetScriptStruct());
 			}
 			else if (StructProperty->Struct == FStateTreeEditorNode::StaticStruct())
