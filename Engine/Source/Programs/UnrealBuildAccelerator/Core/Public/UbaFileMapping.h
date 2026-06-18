@@ -54,6 +54,9 @@ namespace uba
 	u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
 	u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint);
 
+	// Pick memfd/shm/disk backing once before any mapping is created; publishes the choice via env for children. Linux only.
+	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	#define UBA_FM_FUNCTIONS \
@@ -68,6 +71,7 @@ namespace uba
 		UBA_FM_FUNC(UnmapPlaceholder) \
 		UBA_FM_FUNC(DuplicateFromHost) \
 		UBA_FM_FUNC(MapFromHost) \
+		UBA_FM_FUNC(ResolveBacking) \
 
 		//UBA_FM_FUNC(CopyMem)
 

@@ -47,3 +47,4 @@ EXPORTS
 	FileMapping_DuplicateFromHost
 	FileMapping_MapFromHost
 	FileMapping_MapFromHost2
+	FileMapping_ResolveBacking

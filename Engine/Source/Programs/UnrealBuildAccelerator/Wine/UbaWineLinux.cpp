@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,7 +118,7 @@ int UnixKillTcpHogs(unsigned short port)
 #include "../Common/Public/UbaSocket.h"
 
 #define UBA_ASSERT(...)
-#define UBA_ASSERTF(...) 
+#define UBA_ASSERTF(...)
 #define UBA_FM_STRING_TYPE wchar_t
 #define UBA_USE_MEMFD 0 // Disabled because issues with distros/containers not having ptrace allowed
 
@@ -128,7 +129,9 @@ int UnixKillTcpHogs(unsigned short port)
 
 namespace uba
 {
-	class Logger { public: void Logf(...) {} void Info(...) {} bool Warning(...) { return false; } bool Error(...) { return false; } };
+	class Logger { public: void Logf(...) {}
+		void Info(const char* fmt, ...) { fputs("UbaWine - ", stderr); va_list a; va_start(a, fmt); vfprintf(stderr, fmt, a); va_end(a); fputc('\n', stderr); fflush(stderr); }
+		bool Warning(...) { return false; } bool Error(...) { return false; } };
 	template<typename Type> using Atomic = std::atomic<Type>;
 	thread_local int t_lastError; // shm_open path (UBA_USE_MEMFD 0) captures mmap errno via Set/GetLastError
 	void SetLastError(int err) { t_lastError = err; }

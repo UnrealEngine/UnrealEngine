@@ -1082,6 +1082,10 @@ namespace uba
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
+		// Pick memfd/shm/disk backing before the shared memory is created below. 1GB floor: a smaller
+		// /dev/shm can't back the mapping working set and would SIGBUS mid-build.
+		GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024);
+
 		if (m_writeToDisk)
 		{
 			m_tempPath.Append(m_rootDir).Append(TCV("castemp"));
