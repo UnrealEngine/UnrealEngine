@@ -37,7 +37,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/DecalComponent.h"
 #include "Components/ForceFeedbackComponent.h"
-#include "LandscapeProxy.h"
+#include "Landscape/LandscapeEngineBridge.h"
 #include "Logging/MessageLog.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
@@ -3029,31 +3029,18 @@ FVector UGameplayStatics::RebaseZeroOriginOntoLocal(UObject* WorldContextObject,
 
 int32 UGameplayStatics::GrassOverlappingSphereCount(const UObject* WorldContextObject, const UStaticMesh* Mesh, FVector CenterPosition, float Radius)
 {
-	int32 Count = 0;
-
 	UWorld* const World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if (World)
 	{
-		const FSphere Sphere(CenterPosition, Radius);
-
-		// check every landscape
-		for (TActorIterator<ALandscapeProxy> It(World); It; ++It)
+		// Landscape grass lives in the Landscape module; query it through the modular-feature provider so
+		// the Engine module does not depend on Landscape. Null provider => no landscape grass => zero.
+		if (ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge())
 		{
-			ALandscapeProxy* L = *It;
-			if (L)
-			{
-				for (UHierarchicalInstancedStaticMeshComponent const* HComp : L->FoliageComponents)
-				{
-					if (HComp && (HComp->GetStaticMesh() == Mesh))
-					{
-						Count += HComp->GetOverlappingSphereCount(Sphere);
-					}
-				}
-			}
+			return LandscapeBridge->CountGrassOverlappingSphere(World, Mesh, CenterPosition, Radius);
 		}
 	}
 
-	return Count;
+	return 0;
 }
 
 

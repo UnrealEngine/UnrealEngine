@@ -23,8 +23,8 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "LandscapeProxy.h"
 #include "Engine/LevelStreaming.h"
+#include "Landscape/LandscapeEngineBridge.h"
 
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"
@@ -1900,9 +1900,10 @@ void UWorldPartition::Tick(float DeltaSeconds)
 			bEnablingStreamingJustified = false;
 
 			FBox AllActorsBounds(ForceInit);
+			ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge();
 			for (FActorDescContainerInstanceCollection::TConstIterator<> Iterator(this); Iterator; ++Iterator)
 			{
-				if (Iterator->GetActorDesc()->GetIsSpatiallyLoadedRaw() || Iterator->GetActorNativeClass()->IsChildOf<ALandscapeProxy>())
+				if (Iterator->GetActorDesc()->GetIsSpatiallyLoadedRaw() || (LandscapeBridge && LandscapeBridge->IsLandscapeProxyClass(Iterator->GetActorNativeClass())))
 				{
 					const FBox EditorBounds = Iterator->GetEditorBounds();
 					if (EditorBounds.IsValid)

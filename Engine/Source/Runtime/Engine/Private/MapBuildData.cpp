@@ -26,7 +26,7 @@ MapBuildData.cpp
 #include "Components/ReflectionCaptureComponent.h"
 #include "Interfaces/ITargetPlatform.h"
 #if WITH_EDITOR
-#include "LandscapeComponent.h"
+#include "Landscape/LandscapeEngineBridge.h"
 #include "Components/StaticMeshComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "VT/LightmapVirtualTexture.h"
@@ -495,18 +495,15 @@ void UMapBuildDataRegistry::HandleAssetPostCompileEvent(const TArray<FAssetCompi
 				}
 			});
 
-		for (TObjectIterator<ULandscapeComponent> It; It; ++It)
+		// Landscape components live in the Landscape module; refresh them through the editor provider so the
+		// Engine module does not depend on Landscape.
+		if (ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge())
 		{
-			if (It->IsRenderStateCreated() && It->SceneProxy != nullptr)
+			LandscapeBridge->RefreshLandscapeComponentsRenderState([this, &ClustersToUpdate](const FGuid& MapBuildDataId) -> bool
 			{
-				if (FMeshMapBuildData* BuildData = MeshBuildData.Find(It->MapBuildDataId))
-				{
-					if (ClustersToUpdate.Contains(BuildData->ResourceCluster))
-					{
-						It->MarkRenderStateDirty();
-					}
-				}
-			}
+				const FMeshMapBuildData* BuildData = MeshBuildData.Find(MapBuildDataId);
+				return BuildData && ClustersToUpdate.Contains(BuildData->ResourceCluster);
+			});
 		}
 
 		for (TObjectIterator<UStaticMeshComponent> It; It; ++It)

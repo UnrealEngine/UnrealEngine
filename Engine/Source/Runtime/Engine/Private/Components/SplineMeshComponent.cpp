@@ -32,8 +32,7 @@
 #if WITH_EDITOR
 #include "IHierarchicalLODUtilities.h"
 #include "HierarchicalLODUtilitiesModule.h"
-#include "LandscapeSplineActor.h"
-#include "LandscapeSplinesComponent.h"
+#include "Landscape/LandscapeEngineBridge.h"
 #endif // WITH_EDITOR
 
 namespace UE::SplineMesh
@@ -609,10 +608,13 @@ bool USplineMeshComponent::IsRelevantForSplinePartitioning() const
 		return false;
 	}
 
-	// Ignore editor splines
-	if (GetStaticMesh() == GetDefault<ULandscapeSplinesComponent>()->SplineEditorMesh)
+	// Ignore editor splines (resolved via the landscape editor provider to avoid an Engine->Landscape dependency)
+	if (ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge())
 	{
-		return false;
+		if (LandscapeBridge->IsSplineEditorMesh(GetStaticMesh()))
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -641,11 +643,13 @@ bool USplineMeshComponent::IsEditorOnly() const
 	}
 
 	// If landscape uses generated LandscapeSplineMeshesActors, SplineMeshComponents is removed from cooked build  
-	const ALandscapeSplineActor* SplineActor = Cast<ALandscapeSplineActor>(GetOwner());
-	if (SplineActor && SplineActor->HasGeneratedLandscapeSplineMeshesActors())
+	if (ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge())
 	{
-		// Treat as editor only if the component was included in the spline partitioning
-		return IsRelevantForSplinePartitioning();
+		if (LandscapeBridge->OwnerHasGeneratedSplineMeshesActors(GetOwner()))
+		{
+			// Treat as editor only if the component was included in the spline partitioning
+			return IsRelevantForSplinePartitioning();
+		}
 	}
 
 	return false;

@@ -149,7 +149,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #if WITH_EDITOR
 #include "PackageTools.h"
 #include "Settings/LevelEditorPlaySettings.h"
-#include "LandscapeSubsystem.h"
 #include "TextureCompiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Framework/Notifications/NotificationManager.h"

@@ -6,6 +6,7 @@
 
 #include "Collision.h"
 #include "Engine/SkinnedAsset.h"
+#include "Landscape/LandscapeEngineBridge.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/World.h"
 #include "Components/ShapeComponent.h"
@@ -16,9 +17,6 @@
 #include "BodySetupEnums.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsSettings.h"
-
-// TEMP until crash is fixed in IsCollisionEnabled().
-#include "LandscapeHeightfieldCollisionComponent.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FCollisionQueryFlag
@@ -943,12 +941,15 @@ namespace CollisionResponseConsoleCommands
 		FCollisionResponseTemplate Template;
 		if (UCollisionProfile::Get()->GetProfileTemplate(ProfileToCheck, Template))
 		{
+			// Null when Landscape is not loaded, in which case there are no landscape collision components anyway.
+			ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge();
+
 			for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
 			{
 				UPrimitiveComponent* Comp = *Iter;
-				
+
 				// TEMP CRASH WORKAROUND: IsCollisionEnabled() fails on ULandscapeComponent CDO.
-				if (Cast<ULandscapeHeightfieldCollisionComponent>(Comp))
+				if (LandscapeBridge && LandscapeBridge->IsLandscapeHeightfieldCollisionComponent(Comp))
 				{
 					continue;
 				}

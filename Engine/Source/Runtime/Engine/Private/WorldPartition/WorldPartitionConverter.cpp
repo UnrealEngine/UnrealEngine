@@ -15,8 +15,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "LevelUtils.h"
 #include "EditorLevelUtils.h"
-#include "LandscapeGizmoActor.h"
 #include "EdGraph/EdGraph.h"
+#include "Landscape/LandscapeEngineBridge.h"
 
 bool FWorldPartitionConverter::Convert(UWorld* InWorld, const FWorldPartitionConverter::FParameters& InParameters)
 {
@@ -182,8 +182,9 @@ bool FWorldPartitionConverter::Convert()
 bool FWorldPartitionConverter::ShouldDeleteActor(AActor* InActor, bool bIsMainLevel) const
 {
 	// We need to migrate transient actors as Fortnite uses a transient actor(AFortTimeOfDayManager) to handle lighting in maps and is required during the generation of MiniMap. 
+	const ILandscapeEngineBridge* LandscapeBridge = GetLandscapeEngineBridge();
 	if (InActor->IsA<ALODActor>() ||
-		InActor->IsA<ALandscapeGizmoActor>())
+		(LandscapeBridge && LandscapeBridge->IsLandscapeGizmoActor(InActor)))
 	{
 		return true;
 	}

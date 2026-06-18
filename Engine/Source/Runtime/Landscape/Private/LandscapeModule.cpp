@@ -38,6 +38,12 @@ FCustomVersionRegistration GRegisterLandscapeCustomVersion(FLandscapeCustomVersi
 extern void RegisterMaterialGrassDataProvider();
 extern void UnregisterMaterialGrassDataProvider();
 
+// Defined in LandscapeEngineBridge.cpp. Installs/clears the ILandscapeEngineBridge that lets the Engine
+// module reach Landscape (grass overlap, landscape type checks, editor spline/render-state hooks) without
+// the Engine module depending on, or naming the classes of, the Landscape module.
+extern void RegisterLandscapeEngineBridge();
+extern void UnregisterLandscapeEngineBridge();
+
 class FLandscapeModule : public ILandscapeModule
 {
 public:
@@ -234,6 +240,7 @@ void WorldDuplicateEventFunction(UWorld* World, bool bDuplicateForPIE, TMap<UObj
 void FLandscapeModule::StartupModule()
 {
 	RegisterMaterialGrassDataProvider();
+	RegisterLandscapeEngineBridge();
 
 	FWorldDelegates::OnPostWorldCreation.AddStatic(
 		&WorldCreationEventFunction
@@ -297,6 +304,7 @@ void FLandscapeModule::OnEnginePreExit()
 void FLandscapeModule::ShutdownModule()
 {
 	UnregisterMaterialGrassDataProvider();
+	UnregisterLandscapeEngineBridge();
 
 	// Unbind material events
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY

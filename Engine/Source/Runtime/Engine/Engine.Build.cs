@@ -153,7 +153,6 @@ public class Engine : ModuleRules
 				"BandwidthMeasurementTool",
 				"BuildSettings",
 				"Networking",
-				"Landscape",
 				"Projects",
 				// Engine's animation code includes TimeManagement headers (CommonFrameRates.h,
 				// ITimeManagementModule.h). This was previously satisfied transitively via the removed
@@ -249,12 +248,12 @@ public class Engine : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 			[
 				"GameplayTags",
-				"Landscape",
 				"MaterialShaderQualitySettings",
 				"AudioMixer",
 				"TimeManagement",
 			]);
-		
+
+		DynamicallyLoadedModuleNames.Add("Landscape");
 
 		if (Target.bCompileAgainstEditor)
 		{
