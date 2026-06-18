@@ -541,6 +541,7 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Invoke_Set:
     case EAstNodeType::Invoke_NewPointer:
     case EAstNodeType::Assignment:
+    case EAstNodeType::Invoke_TypeTypeFormer:
     case EAstNodeType::Invoke_ArrayFormer:
     case EAstNodeType::Invoke_GeneratorFormer:
     case EAstNodeType::Invoke_MapFormer:

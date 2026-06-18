@@ -438,6 +438,8 @@ private:
             return GenAssignment(static_cast<CExprAssignment&>(AstNode));
 
         // TypeFormers
+        case EAstNodeType::Invoke_TypeTypeFormer:
+            return GenTypeTypeFormer(static_cast<CExprTypeTypeFormer&>(AstNode));
         case EAstNodeType::Invoke_ArrayFormer:     // CExprArrayTypeFormer - Invoke (at compile time) a formation of an array of another type
             return GenArrayTypeFormer(static_cast<CExprArrayTypeFormer&>(AstNode));
         case EAstNodeType::Invoke_GeneratorFormer:  // CExprGeneratorTypeFormer - Invoke (at compile time) a formation of an generator type.
@@ -611,6 +613,78 @@ private:
         return AstNode ? GenNode(*AstNode) : TSPtr<CExpressionBase>();
     }
 
+    // Convert the parameter expresion to IR, but only coerce default values.
+    // @note This must be kept in sync with `FillParamProperties`.
+    TSRef<CExpressionBase> GenParamNode(const CExpressionBase& Param)
+    {
+        if (Param.GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+        {
+            const CExprMakeTuple& MakeTuple = static_cast<const CExprMakeTuple&>(Param);
+            const TArray<TSRef<CExpressionBase>>& SubExprs = MakeTuple.GetSubExprs();
+            TArray<TSRef<CExpressionBase>> NewSubExprs;
+            NewSubExprs.Reserve(SubExprs.Num());
+            for (const TSRef<CExpressionBase>& SubExpr : SubExprs)
+            {
+                NewSubExprs.Emplace(GenParamNode(*SubExpr));
+            }
+            TSRef<CExprMakeTuple> NewMakeTuple = NewIrNode<CExprMakeTuple>(Move(NewSubExprs));
+            NewMakeTuple->IrSetResultType(MakeTuple.GetResultType(_Program));
+            NewMakeTuple->_Attributes = MakeTuple._Attributes;
+            NewMakeTuple->Effects = MakeTuple.Effects;
+            return NewMakeTuple;
+        }
+        if (Param.GetNodeType() == EAstNodeType::Definition_Where)
+        {
+            const CExprWhere& Where = static_cast<const CExprWhere&>(Param);
+            TSRef<CExpressionBase> NewLhs = GenParamNode(*Where.Lhs());
+            const TSPtrArray<CExpressionBase>& Rhs = Where.Rhs();
+            TSPtrArray<CExpressionBase> NewRhs;
+            NewRhs.Reserve(Rhs.Num());
+            for (const TSPtr<CExpressionBase>& RhsExpression : Rhs)
+            {
+                NewRhs.Add(GenNode(*RhsExpression));
+            }
+            TSRef<CExprWhere> NewWhere = NewIrNode<CExprWhere>(Move(NewLhs), Move(NewRhs));
+            NewWhere->IrSetResultType(Where.GetResultType(_Program));
+            NewWhere->_Attributes = Where._Attributes;
+            NewWhere->Effects = Where.Effects;
+            return NewWhere;
+        }
+        if (Param.GetNodeType() == EAstNodeType::Definition)
+        {
+            const CExprDefinition& Definition = static_cast<const CExprDefinition&>(Param);
+            TSRef<CExprDefinition> NewDefinition = NewIrNode<CExprDefinition>(
+                GenNode(Definition.Element()),
+                GenNode(Definition.ValueDomain()),
+                GenNode(Definition.Value()));
+            NewDefinition->SetName(Definition.GetName());
+            NewDefinition->IrSetResultType(Definition.GetResultType(_Program));
+            NewDefinition->_Attributes = Definition._Attributes;
+            NewDefinition->Effects = Definition.Effects;
+            if (CDataDefinition* FunctionParamDefinition = FindFunctionParamDefinition(Definition))
+            {
+                FunctionParamDefinition->SetIrNode(NewDefinition.Get());
+            }
+            return NewDefinition;
+        }
+        ULANG_ERRORF("Unexpected parameter expression: %s", Param.GetErrorDesc().AsCString());
+        ULANG_UNREACHABLE();
+    }
+
+    TSPtr<CExpressionBase> GenFunctionDefinitionElement(const CExpressionBase& Element)
+    {
+        ULANG_ASSERT(Element.GetNodeType() == uLang::EAstNodeType::Invoke_Invocation);
+        const uLang::CExprInvocation& Invocation = static_cast<const uLang::CExprInvocation&>(Element);
+        TSRef<CExprInvocation> NewInvocation = NewIrNode<CExprInvocation>(
+            Invocation._CallsiteBracketStyle,
+            GenNode(Invocation.GetCallee()),
+            GenParamNode(*Invocation.GetArgument()));
+        NewInvocation->IrSetResultType(Invocation.GetResultType(*_SemanticProgram));
+        NewInvocation->_Attributes = Invocation._Attributes;
+        NewInvocation->Effects = Invocation.Effects;
+        return NewInvocation;
+    }
+
     template <typename TContainer>
     TContainer GenNodes(const TContainer& AstNodes)
     {
@@ -716,6 +790,7 @@ private:
                 {
                     return nullptr;
                 }
+                CodeBlock->IrSetResultType(Result->IrGetResultType());
                 CodeBlock->AppendSubExpr(Move(Result.AsRef()));
                 return CodeBlock;
             }
@@ -917,12 +992,12 @@ private:
             {
                 return Move(Value);
             }
-            else if (ResultNormalType.GetKind() == ETypeKind::Any)
+            else if (ResultNormalType.GetKind() == ETypeKind::Comparable)
             {
                 // CIrConvertToDynamic can convert any type to a dynamically typed value.
                 return NewIrNode<CIrConvertToDynamic>(ResultType, Move(Value));
             }
-            else if (SourceNormalType.GetKind() == ETypeKind::Any)
+            else if (SourceNormalType.GetKind() == ETypeKind::Comparable)
             {
                 return NewIrNode<CIrConvertFromDynamic>(ResultType, Move(Value));
             }
@@ -1198,6 +1273,13 @@ private:
         TSRef<CExprError> Error = NewIrNode<CExprError>();
         Error->AppendChild(IrNode);
         return Error;
+    }
+
+    // Overload to match better than the TSPtr overload.
+    template <typename T>
+    TSRef<CExpressionBase> CoerceToType(TSRef<T>&& IrNode, const CTypeBase* ResultType)
+    {
+        return CoerceToType(TSRef<CExpressionBase>(Move(IrNode)), ResultType);
     }
 
     TSPtr<CExpressionBase> CoerceToType(TSPtr<CExpressionBase>&& IrNode, const CTypeBase* ResultType)
@@ -1482,8 +1564,8 @@ private:
         }
         else
         {
-            const bool bResultIsDynamicallyTyped = ResultType.GetKind() == ETypeKind::Any;
-            const bool bSourceIsDynamicallyTyped = SourceType.GetKind() == ETypeKind::Any;
+            const bool bResultIsDynamicallyTyped = ResultType.GetKind() == ETypeKind::Comparable;
+            const bool bSourceIsDynamicallyTyped = SourceType.GetKind() == ETypeKind::Comparable;
             return bResultIsDynamicallyTyped != bSourceIsDynamicallyTyped;
         }
 
@@ -1670,7 +1752,7 @@ private:
                 const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType->PositiveValueType()).GetNormalType();
                 // If the representation boxes but the use does not, unbox to a
                 // pointer into the boxed value.
-                if (PositiveSourceType.GetKind() == ETypeKind::Any && PositiveResultType.GetKind() != ETypeKind::Any)
+                if (PositiveSourceType.GetKind() == ETypeKind::Comparable && PositiveResultType.GetKind() != ETypeKind::Comparable)
                 {
                     IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
                     IrNode->IrSetResultType(ResultType);
@@ -1806,7 +1888,34 @@ private:
             InstCalleeType.GetParamsType(),
             GetInstantiatedTypeVariables(AstIdentifierFunction));
         IrArgument = CoerceToType(Move(IrArgument), &InstParamsType);
-        if (!InstCalleeType.ImplicitlySpecialized())
+        const CTypeBase* AstResultType = AstNode.GetResultType(_Program);
+        const CTypeBase* IrResultType;
+        if (InstCalleeType.ImplicitlySpecialized())
+        {
+            if (_TargetVM == SBuildParams::EWhichVM::VerseVM)
+            {
+                IrResultType = AstResultType;
+            }
+            else
+            {
+                // Just because this function implicitly specializes, i.e. does
+                // not require boxing of arguments or unboxing of results, does
+                // not mean it implicitly unboxes results.  Re-instantiate the
+                // function type on the real, canonicalized arguments to
+                // discover the actual result type.  For example, the array
+                // indexing intrinsic when provided an array of unboxed values
+                // produces an unboxed value, but when provided an array of
+                // boxed values produces a boxed value.
+                uint32_t UploadedAtFNVersion = PrototypeCalleeFunction.GetPackage()->_UploadedAtFNVersion;
+                const CFunctionType* IrInstCalleeType = SemanticTypeUtils::Instantiate(PrototypeCalleeType, UploadedAtFNVersion);
+                bool bConstrained = SemanticTypeUtils::Constrain(IrArgument->IrGetResultType(), &IrInstCalleeType->GetParamsType(), UploadedAtFNVersion);
+                ULANG_ASSERTF(
+                    bConstrained,
+                    "`IrArgument->IrGetResultType()` must be a subtype of `IrInstCalleeType->GetParamsType()`");
+                IrResultType = &IrInstCalleeType->GetReturnType();
+            }
+        }
+        else
         {
             // Attempt to coerce the argument to the generalized function parameter
             // type, result to expected result type first.  Failing this, coerce the
@@ -1824,21 +1933,21 @@ private:
                     Move(CoercedIrArgument.AsRef()));
                 IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
                 IrNode->SetResultType(&PrototypeCalleeType->GetReturnType());
-                const CTypeBase* ResultType = AstNode.GetResultType(_Program);
                 if (TSPtr<CExpressionBase> CoercedIrNode = MaybeCoerceToType(
                     IrNode,
-                    ResultType))
+                    AstResultType))
                 {
                     // `MaybeCoerceToType` will ensure the low representation of
                     // the types are the same. Explicitly set the type to
                     // `ResultType` to preserve the high representation
                     // (important for digest generation).
-                    CoercedIrNode->IrSetResultType(ResultType);
+                    CoercedIrNode->IrSetResultType(AstResultType);
                     return CoercedIrNode.AsRef();
                 }
             }
             // Coercion of the argument and return types failed.  Attempt coercion of the callee.
             IrCallee = CoerceToType(Move(IrCallee), &InstCalleeType);
+            IrResultType = AstResultType;
         }
         TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
             AstNode._CallsiteBracketStyle,
@@ -1846,8 +1955,8 @@ private:
             Move(IrArgument.AsRef()));
 		IrNode->bResultUsed = AstNode.bResultUsed;
         IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
-        IrNode->SetResultType(AstNode.GetResultType(_Program));
-        return IrNode;
+        IrNode->IrSetResultType(IrResultType);
+        return CoerceToType(Move(IrNode), AstResultType);
     }
 
     TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode)
@@ -1987,12 +2096,23 @@ private:
         const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprMakeTuple> IrNode = NewIrNode<CExprMakeTuple>(SubExprs.Num());
         ULANG_ASSERTF(AstNode.GetSubExprs().Num() == TupleType->GetElements().Num(), "Mismatched number of elements");
+        CTupleType::ElementArray ElementTypes;
+        ElementTypes.Reserve(TupleType->GetElements().Num());
         for (int32_t ElementIndex = 0; ElementIndex < AstNode.GetSubExprs().Num(); ++ElementIndex)
         {
-            IrNode->AppendSubExpr(CoerceToType(
+            const CTypeBase* TupleElementType = (*TupleType)[ElementIndex];
+            TSRef<CExpressionBase> SubExpr = CoerceToType(
                 GenNode(*AstNode.GetSubExprs()[ElementIndex]),
-                (*TupleType)[ElementIndex]));
+                TupleElementType);
+            const CTypeBase* SubExprType = SubExpr->IrGetResultType();
+            if (!SubExprType)
+            {
+                SubExprType = TupleElementType;
+            }
+            ElementTypes.Emplace(SubExprType);
+            IrNode->AppendSubExpr(Move(SubExpr));
         }
+        IrNode->IrSetResultType(&_Program.GetOrCreateTupleType(Move(ElementTypes)));
         return IrNode;
     }
 
@@ -2047,7 +2167,7 @@ private:
             const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType.PositiveValueType()).GetNormalType();
             // If the representation boxes but the use does not, unbox to a
             // pointer into the boxed value.
-            if (PositiveSourceType.GetKind() == ETypeKind::Any && PositiveResultType.GetKind() != ETypeKind::Any)
+            if (PositiveSourceType.GetKind() == ETypeKind::Comparable && PositiveResultType.GetKind() != ETypeKind::Comparable)
             {
                 IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
                 IrNode->IrSetResultType(ResultType);
@@ -2078,22 +2198,30 @@ private:
             GenNode(*AstNode._Value));
     }
 
-    TSRef<CExprReferenceToValue> GenReferenceToValue(CExprReferenceToValue& AstNode)
+    TSRef<CExpressionBase> GenReferenceToValue(CExprReferenceToValue& AstNode)
     {
         TSRef<CExpressionBase> IrNodeOperand = GenNode(*AstNode.Operand());
         const CReferenceType& IrNodeOperandResultType = IrNodeOperand->IrGetResultType()->GetNormalType().AsChecked<CReferenceType>();
         TSRef<CExprReferenceToValue> IrNode = NewIrNode<CExprReferenceToValue>(Move(IrNodeOperand));
         IrNode->IrSetResultType(IrNodeOperandResultType.PositiveValueType());
-        return IrNode;
+        return CoerceToType(Move(IrNode), AstNode.GetResultType(_Program));
     }
 
     TSRef<CExprAssignment> GenAssignment(CExprAssignment& AstNode)
     {
+        TSRef<CExpressionBase> Lhs = GenNode(AstNode.Lhs());
+        const CReferenceType& LhsType = Lhs->IrGetResultType()->GetNormalType().AsChecked<CReferenceType>();
+        TSRef<CExpressionBase> Rhs = GenNode(AstNode.Rhs());
         TSRef<CExprAssignment> IrNode = NewIrNode<CExprAssignment>(
             AstNode.Op(),
-            GenNode(AstNode.Lhs()),
-            GenNode(AstNode.Rhs()));
+            Move(Lhs),
+            CoerceToType(Move(Rhs), LhsType.PositiveValueType()));
         return IrNode;
+    }
+
+    TSRef<CExprTypeTypeFormer> GenTypeTypeFormer(CExprTypeTypeFormer& AstNode)
+    {
+        return NewIrNode<CExprTypeTypeFormer>(*AstNode._TypeType);
     }
 
     TSRef<CExprArrayTypeFormer> GenArrayTypeFormer(CExprArrayTypeFormer& AstNode)
@@ -2884,7 +3012,7 @@ private:
         }
         TSRef<CExprFunctionDefinition> IrNode = NewIrNode<CExprFunctionDefinition>(
             AstNode._Function,
-            GenNode(AstNode.Element()),
+            GenFunctionDefinitionElement(*AstNode.Element()),
             GenNode(AstNode.ValueDomain()),
             GenNode(AstNode.Value()),
             EVstMappingType::Ir);

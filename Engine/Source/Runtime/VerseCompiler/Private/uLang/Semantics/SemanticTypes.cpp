@@ -1384,11 +1384,11 @@ namespace {
             {
                 return &SemanticTypeUtils::Canonicalize(*TypeType->PositiveType(), ETypePolarity::Positive);
             }
-            return &TypeVariable->GetProgram()._anyType;
+            return &TypeVariable->GetProgram()._comparableType;
         }
-        if (NormalType.GetKind() == ETypeKind::Comparable)
+        if (NormalType.GetKind() == ETypeKind::Any)
         {
-            return &NormalType.GetProgram()._anyType;
+            return &NormalType.GetProgram()._comparableType;
         }
         if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
         {

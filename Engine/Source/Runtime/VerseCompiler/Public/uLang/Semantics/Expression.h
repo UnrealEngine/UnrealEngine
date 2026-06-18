@@ -114,6 +114,7 @@ class CTypeVariable;
     v(Assignment, CExprAssignment) /* Assignment operation - expr1 = expr2, expr1 := expr2, expr1 += expr2, etc. */ \
     \
     /* TypeFormers */ \
+    v(Invoke_TypeTypeFormer, CExprTypeTypeFormer)                       /* Node of some type-type provided at compile-time. */\
     v(Invoke_ArrayFormer, CExprArrayTypeFormer)                         /* Invoke (at compile time) a formation of an array of another type */ \
     v(Invoke_GeneratorFormer, CExprGeneratorTypeFormer)                 /* Invoke (at compile time) a formation of an generator type. */ \
     v(Invoke_MapFormer, CExprMapTypeFormer)                             /* Invoke (at compile time) a formation of a map from a key and value type. */ \
@@ -2354,6 +2355,12 @@ public:
 class AUTORTFM_DISABLE CExprTypeFormer : public CExpressionBase
 {
 public:
+    CExprTypeFormer() = default;
+
+    CExprTypeFormer(const CTypeType& TypeType)
+        : _TypeType(&TypeType)
+    {
+    }
 
     // Metatype of the actual type formed.
     const CTypeType* _TypeType{nullptr};
@@ -2361,6 +2368,26 @@ public:
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override  { return nullptr; }
     virtual const CTypeBase*       GetResultType(const CSemanticProgram& Program) const override          { return _TypeType; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("TypeType", _TypeType); }
+};
+
+
+class AUTORTFM_DISABLE CExprTypeTypeFormer : public CExprTypeFormer
+{
+public:
+    CExprTypeTypeFormer(const CTypeType& TypeType)
+        : CExprTypeFormer(TypeType)
+    {
+    }
+
+    virtual EAstNodeType GetNodeType() const override
+    {
+        return EAstNodeType::Invoke_TypeTypeFormer;
+    }
+
+    virtual CUTF8String GetErrorDesc() const override
+    {
+        return "type type";
+    }
 };
 
 

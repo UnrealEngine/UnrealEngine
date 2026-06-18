@@ -1016,6 +1016,8 @@ public:
 				return CompileAssignment(static_cast<const uLang::CExprAssignment&>(IrNode));
 
 			// TypeFormers
+			case uLang::EAstNodeType::Invoke_TypeTypeFormer:
+				return CompileTypeTypeFormer(static_cast<const uLang::CExprTypeTypeFormer&>(IrNode));
 			case uLang::EAstNodeType::Invoke_ArrayFormer: // CExprArrayTypeFormer - Invoke (at compile time) a formation of an
 														  // array of another type
 				return CompileArrayTypeFormer(static_cast<const uLang::CExprArrayTypeFormer&>(IrNode));
@@ -1380,6 +1382,7 @@ public:
 				return true;
 
 			// TypeFormers
+			case uLang::EAstNodeType::Invoke_TypeTypeFormer:
 			case uLang::EAstNodeType::Invoke_ArrayFormer:
 			case uLang::EAstNodeType::Invoke_GeneratorFormer:
 			case uLang::EAstNodeType::Invoke_MapFormer:
@@ -3833,6 +3836,11 @@ public:
 		ULANG_ASSERT(IrNode.Op() == uLang::CExprAssignment::EOp::assign);
 
 		return CompileAssignmentImpl<FOpMove>(*IrNode.Lhs(), *IrNode.Rhs());
+	}
+
+	CCodeResult CompileTypeTypeFormer(const uLang::CExprTypeTypeFormer&)
+	{
+		return CCodeResult();
 	}
 
 	CCodeResult CompileArrayTypeFormer(const uLang::CExprArrayTypeFormer& IrNode)

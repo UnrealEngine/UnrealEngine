@@ -488,6 +488,7 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
     case uLang::EAstNodeType::Invoke_NewPointer:
     case uLang::EAstNodeType::Invoke_ReferenceToValue:
     case uLang::EAstNodeType::Assignment:
+    case uLang::EAstNodeType::Invoke_TypeTypeFormer:
     case uLang::EAstNodeType::Invoke_ArrayFormer:
     case uLang::EAstNodeType::Invoke_GeneratorFormer:
     case uLang::EAstNodeType::Invoke_MapFormer:
@@ -10187,6 +10188,7 @@ private:
             case EAstNodeType::Assignment: return AnalyzeAssignment(AsNullable<CExprAssignment>(AstNode), ExprCtx);
 
             // TypeFormers
+            case EAstNodeType::Invoke_TypeTypeFormer: goto analysis_error;
             case EAstNodeType::Invoke_ArrayFormer: return AnalyzeArrayTypeFormer(static_cast<CExprArrayTypeFormer&>(*AstNode), ExprCtx);
             case EAstNodeType::Invoke_GeneratorFormer: goto analysis_error;
             case EAstNodeType::Invoke_MapFormer: return AnalyzeMapTypeFormer(static_cast<CExprMapTypeFormer&>(*AstNode), ExprCtx);
@@ -11863,23 +11865,20 @@ private:
 
         const CTypeBase* VarPosValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Positive);
         const CTypeBase* VarNegValueType = SemanticTypeUtils::RemovePointer(DataDefinition->GetType(), ETypePolarity::Negative);
-        const CTypeBase* VarRefType = &_Program->GetOrCreateReferenceType(VarNegValueType, VarPosValueType);
 
-        const CTupleType& ArgsType =
-            _Program->GetOrCreateTupleType({&_Program->_anyType, _Program->_stringAlias->GetType()});
+        const CTypeType& VarValueTypeType = _Program->GetOrCreateTypeType(VarNegValueType, VarPosValueType);
+
+        const CTupleType& ArgsType = _Program->GetOrCreateTupleType({
+            &_Program->_anyType, 
+            _Program->_stringAlias->GetType(),
+            &VarValueTypeType});
 
         const bool bIsRead = AccessType == EPredictsVarAccess::Read;
 
-        const CTypeBase* VarAccessType = bIsRead ? VarPosValueType : VarRefType;
-        const CFunction* VarAccessFunc =
-            bIsRead ? _Program->_PredictsGetDataValue : _Program->_PredictsGetDataRef;
-        const CFunctionType& VarAccessFuncType = _Program->GetOrCreateFunctionType(
-            ArgsType,
-            *VarAccessType,
-            EffectSets::Converges,
-            /*bClosed*/ false,
-            {},
-            /*bImplicitlySpecialized*/ true);
+        const CFunction* VarAccessFunc = bIsRead ? _Program->_PredictsGetDataValue : _Program->_PredictsGetDataRef;
+
+        SInstantiatedFunction InstVarAccessFunc = Instantiate(*VarAccessFunc);
+        AssertConstrain(&ArgsType, &InstVarAccessFunc._Type->GetParamsType());
 
         if (!Context)
         {
@@ -11893,7 +11892,7 @@ private:
                 CExprInvocation::EBracketingStyle::Parentheses,
 
                 // callee: PredictsGetDataValue
-                TSRef<CExprIdentifierFunction>::New(*VarAccessFunc, &VarAccessFuncType),
+                TSRef<CExprIdentifierFunction>::New(*VarAccessFunc, InstVarAccessFunc._Type),
 
                 TSRef<CExprMakeTuple>::New()
                 // arg 1: SelfID,
@@ -11902,10 +11901,13 @@ private:
                 .Map(&CExprMakeTuple::AppendSubExpr,
                      TSRef<CExprString>::New(DataDefinition->AsNameStringView())
                      .Map(&CExpressionBase::SetResultType, _Program->_stringAlias->GetType()))
+                // arg 3: explicit type
+                .Map(&CExprMakeTuple::AppendSubExpr,
+                    TSRef<CExprTypeTypeFormer>::New(VarValueTypeType))
                 .Map(&CExpressionBase::SetResultType, &ArgsType)
             )
-            .Map(&CExpressionBase::SetResultType, VarAccessType)
-            .Map(&CExprInvocation::SetResolvedCalleeType, &VarAccessFuncType);
+            .Map(&CExpressionBase::SetResultType, &InstVarAccessFunc._Type->GetReturnType())
+            .Map(&CExprInvocation::SetResolvedCalleeType, InstVarAccessFunc._Type);
     }
 
     void MaybeAddCapture(const CDefinition& Definition)

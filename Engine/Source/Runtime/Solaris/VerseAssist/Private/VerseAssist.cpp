@@ -632,6 +632,7 @@ const SCompletionItem PopulateSCompletionItemsFromClass(SCompletionItem* ItemDet
                     case EAstNodeType::Invoke_NewPointer:
                     case EAstNodeType::Invoke_ReferenceToValue:
                     case EAstNodeType::Assignment:
+                    case EAstNodeType::Invoke_TypeTypeFormer:
                     case EAstNodeType::Invoke_ArrayFormer:
                     case EAstNodeType::Invoke_GeneratorFormer:
                     case EAstNodeType::Invoke_MapFormer:
@@ -853,6 +854,7 @@ const CScope* FindCScopeFromVstNode(const Verse::Vst::Node& VstNode, const CSema
         case EAstNodeType::Invoke_NewPointer:
         case EAstNodeType::Invoke_ReferenceToValue:
         case EAstNodeType::Assignment:
+        case EAstNodeType::Invoke_TypeTypeFormer:
         case EAstNodeType::Invoke_ArrayFormer:
         case EAstNodeType::Invoke_GeneratorFormer:
         case EAstNodeType::Invoke_MapFormer:
@@ -1505,6 +1507,7 @@ int AccumulateSCompletionItemsFromVstNode(const Verse::Vst::Node& VstNode, const
                 case EAstNodeType::Invoke_NewPointer:
                 case EAstNodeType::Invoke_ReferenceToValue:
                 case EAstNodeType::Assignment:
+                case EAstNodeType::Invoke_TypeTypeFormer:
                 case EAstNodeType::Invoke_ArrayFormer:
                 case EAstNodeType::Invoke_GeneratorFormer:
                 case EAstNodeType::Invoke_MapFormer:
@@ -2701,6 +2704,7 @@ bool FindDefinitionOfNode(const CAstNode* AstNode, const CSemanticProgram& Seman
         case EAstNodeType::Invoke_Set:
         case EAstNodeType::Invoke_NewPointer:
         case EAstNodeType::Assignment:
+        case EAstNodeType::Invoke_TypeTypeFormer:
         case EAstNodeType::Invoke_ArrayFormer:
         case EAstNodeType::Invoke_GeneratorFormer:
         case EAstNodeType::Invoke_MapFormer:

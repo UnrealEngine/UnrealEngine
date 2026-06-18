@@ -569,6 +569,9 @@ static void PredictsGetVar(FFrame& Stack, RESULT_DECL, const bool bIsRef)
 											ErrRuntime_Internal,
 											TEXT("Attempt to look up <predicts> var with null FieldName."));
 
+	// arg3: explicit type
+	P_GET_OBJECT(UStruct, Type);
+
 	FProperty* ValueProperty{};
 	Stack.Step(Stack.Object, &ValueProperty);
 	RETURN_RAISE_VERSE_RUNTIME_ERROR_UNLESS(ValueProperty,

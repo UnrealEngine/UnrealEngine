@@ -118,6 +118,7 @@ struct SCheckedResult final
 
 /// Fill in `ParamProperties` the list of `FProperty*`s that should be used to
 /// access each data definition contained in `Expression`.
+/// @note This must be kept in sync with `GenParamNode`.
 template <typename TParamDefinitionIterator>
 AUTORTFM_DISABLE static TParamDefinitionIterator FillParamProperties(
 	const uLang::CExpressionBase& Expression,
@@ -1027,6 +1028,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitExpression_Internal(
 
 	case uLang::EAstNodeType::Literal_Type:
 	case uLang::EAstNodeType::Identifier_Enum:
+	case uLang::EAstNodeType::Invoke_TypeTypeFormer:
 	case uLang::EAstNodeType::Invoke_ArrayFormer:
 	case uLang::EAstNodeType::Invoke_GeneratorFormer:
 	case uLang::EAstNodeType::Invoke_MapFormer:
@@ -5885,10 +5887,10 @@ void FCodeGenerator::EmitClassLiteral(const uLang::CClass& Class, const uLang::C
 void FCodeGenerator::EmitNonClassLiteral()
 {
 	// Emit non-`class` types as `nullptr`.  This should not be user-observable
-	// - only `native` functions should be able to observe a `nullptr` `UClass*`
+	// - only `native` functions should be able to observe a `nullptr` `UStruct*`
 	// argument.
 	ScriptWriter << EX_ObjectConst;
-	ScriptWriter << static_cast<UClass*>(nullptr);
+	ScriptWriter << static_cast<UStruct*>(nullptr);
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitClassDefinition(const uLang::CExprClassDefinition* Expr, EResultDestination ResultDestination)
