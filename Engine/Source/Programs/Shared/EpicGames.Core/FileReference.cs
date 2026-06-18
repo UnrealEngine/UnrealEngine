@@ -546,8 +546,23 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
+		public static void WriteAllBytes(FileReference location, ReadOnlySpan<byte> contents) => File.WriteAllBytes(location.FullName, contents);
+
+		/// <summary>
+		/// Writes the contents of a file
+		/// </summary>
+		/// <param name="location">Location of the file</param>
+		/// <param name="contents">Contents of the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static Task WriteAllBytesAsync(FileReference location, byte[] contents, CancellationToken cancellationToken = default) => File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
+
+		/// <summary>
+		/// Writes the contents of a file
+		/// </summary>
+		/// <param name="location">Location of the file</param>
+		/// <param name="contents">Contents of the file</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static Task WriteAllBytesAsync(FileReference location, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken = default) => File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
 
 		/// <summary>
 		/// Writes the data to the given file, if it's different from what's there already.

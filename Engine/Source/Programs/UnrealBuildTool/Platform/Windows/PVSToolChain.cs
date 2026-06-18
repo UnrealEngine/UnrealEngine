@@ -375,7 +375,7 @@ namespace UnrealBuildTool
 		public static string Name => "PVSGather";
 		public static ToolModeOptions Options => ToolModeOptions.None;
 
-#pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
+#pragma warning disable IDE0044 // Make field readonly - these private fields are set by command-line parsing.
 		/// <summary>
 		/// Path to the input file list
 		/// </summary>
@@ -514,6 +514,54 @@ namespace UnrealBuildTool
 				_parseLogger.LogDebug(KnownLogEvents.Compiler, "warning: Unable to parse PVS output line '{Line}' ({Message})", line, ex.Message);
 			}
 			return null;
+		}
+	}
+
+	internal sealed class PVSFixPreprocess : IToolMode<PVSFixPreprocess>
+	{
+		public static string Name => "PVSFixPreprocess";
+
+		public static ToolModeOptions Options => ToolModeOptions.None;
+
+#pragma warning disable IDE0044 // Make field readonly - these private fields are set by command-line parsing.
+		/// <summary>
+		/// Path to the input preprocessed file
+		/// </summary>
+		[CommandLine("-Input", Required = true)]
+		FileReference? _inputFile = null;
+
+		/// <summary>
+		/// Output file to generate
+		/// </summary>
+		[CommandLine("-Output", Required = true)]
+		FileReference? _outputFile = null;
+#pragma warning restore IDE0044
+
+		public async Task<int> ExecuteAsync(EpicGames.Core.CommandLineArguments arguments, ILogger logger)
+		{
+			arguments.ApplyTo(this);
+			arguments.CheckAllArgumentsUsed();
+
+			if (_inputFile == null || _outputFile == null)
+			{
+				throw new BuildException("PVSFixPreprocess requires -Input and -Output.");
+			}
+
+			byte[] input = await FileReference.ReadAllBytesAsync(_inputFile);
+
+			byte[] output = new byte[input.Length];
+			int count = 0;
+			for (int i = 0; i < input.Length; i++)
+			{
+				if (input[i] == (byte)'\r' && i + 2 < input.Length && input[i + 1] == (byte)'\r' && input[i + 2] == (byte)'\n')
+				{
+					continue;
+				}
+				output[count++] = input[i];
+			}
+
+			await FileReference.WriteAllBytesAsync(_outputFile, output.AsMemory(0, count));
+			return 0;
 		}
 	}
 
@@ -768,9 +816,19 @@ namespace UnrealBuildTool
 
 			// Write the PVS studio config file
 			StringBuilder configFileContents = new();
-			foreach (DirectoryReference includePath in Target.WindowsPlatform.Environment!.IncludePaths)
+			HashSet<DirectoryReference> systemExcludedPaths = [
+				.. compileEnvironment.SystemIncludePaths,
+				.. compileEnvironment.SharedSystemIncludePaths
+			];
+			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
-				configFileContents.AppendFormat("exclude-path={0}\n", includePath.FullName);
+				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.ToolChainDir);
+				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.CompilerDir);
+				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.WindowsSdkDir);
+			}
+			foreach (DirectoryReference includePath in systemExcludedPaths.Order())
+			{
+				configFileContents.AppendFormat("exclude-path={0}\n", NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths));
 			}
 			if (ApplicationSettings != null && ApplicationSettings.PathMasks != null)
 			{
@@ -857,9 +915,13 @@ namespace UnrealBuildTool
 
 			if (AnalyzerVersion.CompareTo(_analysisPathsSkipVersion) >= 0)
 			{
+				foreach (DirectoryReference includePath in systemExcludedPaths.Order())
+				{
+					configFileContents.Append($"analysis-paths=skip={NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths)}\n");
+				}
 				if (Target.bStaticAnalyzerProjectOnly)
 				{
-					configFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
+					configFileContents.Append($"analysis-paths=skip-analysis={NormalizeCommandLinePath(Unreal.EngineDirectory, compileEnvironment.RootPaths)}\n");
 				}
 				if (!Target.bStaticAnalyzerIncludeGenerated)
 				{
@@ -878,7 +940,7 @@ namespace UnrealBuildTool
 			FileItem outputFileItem = FileItem.GetItemByFileReference(outputFileLocation);
 
 			Action analyzeAction = graph.CreateAction(ActionType.Compile);
-			analyzeAction.CommandDescription = "Analyzing";
+			analyzeAction.CommandDescription = $"Analyze [{compileEnvironment.Architecture}]";
 			analyzeAction.StatusDescription = baseFileName;
 			analyzeAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			analyzeAction.CommandPath = AnalyzerFile;
@@ -886,10 +948,10 @@ namespace UnrealBuildTool
 
 			List<string> arguments =
 			[
-				$"--source-file \"{sourceFileItem.AbsolutePath}\"",
-				$"--output-file \"{outputFileItem.AbsolutePath}\"",
-				$"--cfg \"{configFileItem.AbsolutePath}\"",
-				$"--i-file=\"{preprocessedFileItem.AbsolutePath}\"",
+				$"--source-file \"{NormalizeCommandLinePath(sourceFileItem, compileEnvironment.RootPaths)}\"",
+				$"--output-file \"{NormalizeCommandLinePath(outputFileItem, compileEnvironment.RootPaths)}\"",
+				$"--cfg \"{NormalizeCommandLinePath(configFileItem, compileEnvironment.RootPaths)}\"",
+				$"--i-file=\"{NormalizeCommandLinePath(preprocessedFileItem, compileEnvironment.RootPaths)}\"",
 				$"--analysis-mode {(uint)Settings.ModeFlags}",
 				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
 			];
@@ -904,7 +966,7 @@ namespace UnrealBuildTool
 				{
 					foreach (FileReference configPath in DirectoryReference.EnumerateFiles(globalPVSConfigsDir, "*.pvsconfig", SearchOption.TopDirectoryOnly))
 					{
-						arguments.Add($"--rules-config=\"{configPath.FullName}\"");
+						arguments.Add($"--rules-config=\"{NormalizeCommandLinePath(configPath, compileEnvironment.RootPaths)}\"");
 						analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(configPath));
 					}
 				}
@@ -920,10 +982,12 @@ namespace UnrealBuildTool
 					fullPVSConfigPath = Path.Combine(projectDir, fullPVSConfigPath);
 				}
 
-				if (Path.Exists(fullPVSConfigPath))
+				FileItem fullPVSConfigFileItem = FileItem.GetItemByFileReference(new(fullPVSConfigPath));
+
+				if (FileReference.Exists(fullPVSConfigFileItem.Location))
 				{
-					arguments.Add($"--rules-config=\"{fullPVSConfigPath}\"");
-					analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByPath(fullPVSConfigPath));
+					arguments.Add($"--rules-config=\"{NormalizeCommandLinePath(fullPVSConfigFileItem, compileEnvironment.RootPaths)}\"");
+					analyzeAction.PrerequisiteItems.Add(fullPVSConfigFileItem);
 				}
 			}
 
@@ -942,6 +1006,24 @@ namespace UnrealBuildTool
 			analyzeAction.RootPaths = compileEnvironment.RootPaths;
 			analyzeAction.CacheBucket = GetCacheBucket(Target, compileEnvironment);
 			analyzeAction.ArtifactMode = ArtifactMode.Enabled;
+
+			// Clang preprocessor has an issue where it emits \r\r\n for multi-line block comments that causes line numbers to be miscounted
+			// so we need to fix up preprocessed source to fix those stray carriage returns
+			if (Target.WindowsPlatform.Compiler.IsClang())
+			{
+				FileItem fixedFileItem = FileItem.GetItemByFileReference(preprocessedFileItem.Location.ChangeExtension(".fixed.i"));
+				Action fixAction = graph.CreateRecursiveAction<PVSFixPreprocess>(ActionType.PostBuildStep, $"-Input=\"{preprocessedFileItem}\" -Output=\"{fixedFileItem}\"");
+				fixAction.CommandDescription = $"Fix Preprocess [{compileEnvironment.Architecture}]";
+				fixAction.StatusDescription = Path.GetFileName(preprocessedFileItem.AbsolutePath);
+				fixAction.PrerequisiteItems.Add(preprocessedFileItem);
+				fixAction.ProducedItems.Add(fixedFileItem);
+
+				analyzeAction.PrerequisiteItems.Add(fixedFileItem);
+				analyzeAction.CommandArguments = analyzeAction.CommandArguments.Replace(
+					$"--i-file=\"{NormalizeCommandLinePath(preprocessedFileItem, compileEnvironment.RootPaths)}\"",
+					$"--i-file=\"{NormalizeCommandLinePath(fixedFileItem, compileEnvironment.RootPaths)}\"",
+					StringComparison.Ordinal);
+			}
 
 			result.ObjectFiles.AddRange(analyzeAction.ProducedItems);
 		}

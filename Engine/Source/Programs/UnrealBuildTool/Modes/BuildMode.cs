@@ -861,6 +861,10 @@ namespace UnrealBuildTool
 
 			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
 
+			// PVS single-file: accumulate analysis actions and create one gather action after the loop; a per-file gather made them all race to write the shared .single.log.
+			LinkedAction? PvsFinalizeAction = Actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
+			HashSet<IExternalAction> PvsAnalysisActions = new();
+
 			// Now traverse all specific files and make sure we find or create actions for them.
 			foreach (FileItem SourceFile in FileList.Select(x => FileItem.GetItemByFileReference(x)).Where(x => x.Exists))
 			{
@@ -899,17 +903,10 @@ namespace UnrealBuildTool
 
 				if (prereqActions.Any())
 				{
-					// Hack to get PVS working with -SingleFile
-					LinkedAction? pvsFinalizeAction = Actions.FirstOrDefault(x => x.CommandDescription == "Process PVS-Studio Results");
-					if (pvsFinalizeAction != null)
+					if (PvsFinalizeAction != null)
 					{
-						prereqActions = prereqActions.Except([pvsFinalizeAction]);
-						IExternalAction? newPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(pvsFinalizeAction, prereqActions);
-						if (newPvsFinalizeAction != null)
-						{
-							Actions.Add(new LinkedAction(newPvsFinalizeAction, Target));
-							ProducedItems.AddRange(newPvsFinalizeAction.ProducedItems);
-						}
+						prereqActions = prereqActions.Except([PvsFinalizeAction]);
+						PvsAnalysisActions.UnionWith(prereqActions);
 					}
 
 					ProducedItems.AddRange(prereqActions.SelectMany(x => x.ProducedItems));
@@ -917,6 +914,16 @@ namespace UnrealBuildTool
 				else if (!BuildConfiguration.bIgnoreInvalidFiles)
 				{
 					Logger.LogError("ERROR: Failed to find an Action that can be used to build \"{Path}\" (does target use this file?)", SourceFile);
+				}
+			}
+
+			if (PvsFinalizeAction != null && PvsAnalysisActions.Count > 0)
+			{
+				IExternalAction? NewPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(PvsFinalizeAction, PvsAnalysisActions);
+				if (NewPvsFinalizeAction != null)
+				{
+					Actions.Add(new LinkedAction(NewPvsFinalizeAction, Target));
+					ProducedItems.AddRange(NewPvsFinalizeAction.ProducedItems);
 				}
 			}
 
