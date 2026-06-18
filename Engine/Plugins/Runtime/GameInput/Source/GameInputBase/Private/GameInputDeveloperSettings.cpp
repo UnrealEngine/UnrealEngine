@@ -3,7 +3,9 @@
 #include "GameInputDeveloperSettings.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "GameInputLogging.h"
+#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameInputDeveloperSettings)
 

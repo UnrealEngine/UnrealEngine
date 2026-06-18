@@ -5,7 +5,9 @@
 #include "Delegates/Delegate.h"		// For TMulticastDelegate
 #include "HAL/CriticalSection.h"
 #include "Modules/ModuleInterface.h"
+#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
+#endif
 
 #define UE_API GAMEINPUTBASE_API
 
