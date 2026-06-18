@@ -13,7 +13,7 @@
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
-#include "AIAssistantTypes.h"
+#include "AIAssistantConversationTypes.h"
 
 #include "AIAssistantInstance.generated.h"
 
