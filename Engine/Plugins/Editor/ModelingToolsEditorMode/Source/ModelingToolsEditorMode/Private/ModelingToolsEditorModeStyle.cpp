@@ -450,6 +450,7 @@ void FModelingToolsEditorModeStyle::Initialize()
 		//
 
 		StyleSet->Set("BrushTypeIcons.Smooth", new IMAGE_BRUSH_SVG("Icons/BrushIcons/Brush_Smooth", Icon120));
+		StyleSet->Set("BrushTypeIcons.SmoothBig", new IMAGE_BRUSH_SVG("Icons/BrushIcons/Brush_Smooth", Icon120)); // TODO: dedicated icon; reuse Smooth for now
 		StyleSet->Set("BrushTypeIcons.SmoothFill", new IMAGE_BRUSH_SVG("Icons/BrushIcons/Brush_SmoothFill", Icon120));
 		StyleSet->Set("BrushTypeIcons.Move", new IMAGE_BRUSH_SVG("Icons/BrushIcons/Brush_Move", Icon120));
 		StyleSet->Set("BrushTypeIcons.SculptN", new IMAGE_BRUSH_SVG("Icons/BrushIcons/Brush_SculptN", Icon120));

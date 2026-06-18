@@ -16,6 +16,7 @@
 #include "TransformTypes.h"
 #include "Sculpting/MeshSculptToolBase.h"
 #include "Sculpting/MeshBrushOpBase.h"
+#include "Solvers/BrushMultiGridSmoothing.h"
 #include "Image/ImageBuilder.h"
 #include "Util/UniqueIndexSet.h"
 #include "Polygroups/PolygroupSet.h"
@@ -114,6 +115,9 @@ enum class EMeshVertexSculptBrushType : uint8
 
 	/** Erase sculpt layers */
 	EraseSculptLayer UMETA(DisplayName = "Erase Sculpt Layer"),
+
+	/** Multigrid V-cycle smoothing: Smooth more consistently on very large meshes, where standard smooth can be very slow to change a high-poly, already-locally-smooth surface. */
+	SmoothMultiGrid UMETA(DisplayName = "SmoothBig"),
 
 	LastValue UMETA(Hidden)
 
@@ -519,6 +523,10 @@ private:
 	void OnDynamicMeshComponentChanged_Internal(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert, bool bUpdateRender = false);
 
 	double InitialBoundsMaxDim = 0;
+
+	// Multigrid hierarchy used by FMultiGridSmoothBrushOp, built once at tool setup and shared by reference into the op. Must outlive any registered op.
+	UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData MultiGridData;
+
 	// Cached mesh connectivity for faster iteration
 	TArray<TArray<int32, TInlineAllocator<8>>> CachedVtxTriConnectivity, CachedVtxVtxConnectivity;
 	// Re-used index set for looking up the initial ROI during connected component growth

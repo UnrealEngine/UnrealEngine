@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Sculpting/MeshBrushOpBase.h"
+#include "Solvers/BrushMultiGridSmoothing.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "MeshWeights.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -17,7 +18,7 @@ class UBaseSmoothBrushOpProps : public UMeshSculptBrushOpProps
 public:
 	virtual bool GetPreserveUVFlow() { return false; }
 	// @return a float value in the [0,1] range controlling the desired relative weight of PolyGroup edges in smoothing (1 = maximally favor PolyGroup edges, 0 = ignore PolyGroup edges)
-	virtual float GetPolyGroupEdgesWeight() { return 0.f; }
+	virtual float GetPolyGroupEdgesWeight() const { return 0.f; }
 	virtual bool SupportsStrengthPressure() override { return true; }
 	virtual int32 GetIterations() { return 1; }
 };
@@ -51,7 +52,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
-	virtual float GetPolyGroupEdgesWeight() override { return (float)bFavorPolyGroupEdges; }
+	virtual float GetPolyGroupEdgesWeight() const override { return (float)bFavorPolyGroupEdges; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
@@ -85,7 +86,7 @@ public:
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
 	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
-	virtual float GetPolyGroupEdgesWeight() override { return (float)bFavorPolyGroupEdges; }
+	virtual float GetPolyGroupEdgesWeight() const override { return (float)bFavorPolyGroupEdges; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
@@ -182,6 +183,113 @@ public:
 	}
 };
 
+
+
+UCLASS(MinimalAPI)
+class UMultiGridSmoothBrushOpProps : public UBaseSmoothBrushOpProps
+{
+	GENERATED_BODY()
+public:
+	/** Strength of the Brush */
+	UPROPERTY(EditAnywhere, Category = MultiGridSmoothBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit, ModelingQuickSettings = 200))
+	float Strength = 0.5;
+
+	/** Amount of falloff to apply */
+	UPROPERTY(EditAnywhere, Category = MultiGridSmoothBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Falloff = 0.5;
+
+	/** Internal solve quality. Note: Higher values don't smooth more strongly per stamp; it will just reduce any artifacts in the result. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = MultiGridSmoothBrush, meta = (DisplayName = "Solver Iterations", ClampMin = 1, UIMax = 8))
+	int32 Iterations = 2;
+
+	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing in some cases. */
+	UPROPERTY(EditAnywhere, Category = MultiGridSmoothBrush)
+	bool bPreserveUVFlow = false;
+
+	/** How firmly the brush holds its outer edge to the original surface. Higher values give a 'stiffer' falloff, which may help keep better continuity at the brush boundary. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = MultiGridSmoothBrush, meta = (ClampMin = "0.05", UIMin = "0.5", UIMax = "30.0", ClampMax = "100.0"))
+	float FalloffStiffness = 16.0f;
+
+	/** Adjusts how much of the brush's falloff area is free to move. Higher values let more of the area smooth while still easing off softly right at the edge; lower values hold more of it in place.
+	  * Works together with Falloff Stiffness. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = MultiGridSmoothBrush, meta = (ClampMin = "1.0", UIMin = "1.0", UIMax = "4.0", ClampMax = "4.0"))
+	float FalloffStiffnessCurve = 4.0f;
+
+	virtual float GetStrength() override { return Strength; }
+	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
+	virtual float GetFalloff() override { return Falloff; }
+	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
+	virtual int32 GetIterations() { return Iterations; }
+};
+
+
+/**
+ * Multigrid V-cycle smoothing brush. Each stamp solves for final smooth surface, then blends towards it by brush Power.
+ * See BrushMultiGridSmoothing::SolveSoftDirichlet for solver details.
+ * A full mesh cluster hierarchy must be pre-computed, and mesh topology cannot change between stamps (without recomputing the hierarchy).
+ */
+class FMultiGridSmoothBrushOp : public FMeshSculptBrushOp
+{
+public:
+	FMultiGridSmoothBrushOp() = default;
+
+	void SetMultiGridData(const UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData* InData) { MultiGridData = InData; }
+
+	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp,
+		const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
+	{
+		// MultiGridData must be non-null (via a setup step calling SetMultiGridData)
+		if (!ensure(MultiGridData != nullptr))
+		{
+			// Caller leaves the output buffer uninitialized; just fill with original mesh positions
+			for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+			{
+				NewPositionsOut[Idx] = Mesh->GetVertex(Vertices[Idx]);
+			}
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(BrushMultiGrid::ApplyStamp);
+
+		TArray<float> ActiveVertWeights;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(BrushMultiGrid::SetupROI);
+			ActiveVertWeights.SetNumUninitialized(Vertices.Num());
+			for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+			{
+				const FVector3d OrigPos = Mesh->GetVertex(Vertices[Idx]);
+				ActiveVertWeights[Idx] = static_cast<float>(GetFalloff().Evaluate(Stamp, OrigPos));
+			}
+		}
+
+		const UMultiGridSmoothBrushOpProps* Props = GetPropertySetAs<UMultiGridSmoothBrushOpProps>();
+		const int32 Iterations = Props ? Props->Iterations : 2;
+		const float FalloffStiffness = Props ? Props->FalloffStiffness : 16.0f;
+		const float FalloffStiffnessCurve = Props ? Props->FalloffStiffnessCurve : 4.0f;
+		const bool bPreserveUVFlow = Props ? Props->bPreserveUVFlow : false;
+
+		// Solve at full strength, then apply the strength dial as a post-blend Lerp(OrigPos, Result, Power)
+		// so the brush shape stays invariant to strength.
+		TArray<FVector3d> FullStrengthPositions;
+		UE::Geometry::BrushMultiGridSmoothing::SolveSoftDirichlet(
+			*Mesh, MultiGridData->Hierarchy, Vertices, ActiveVertWeights,
+			FalloffStiffness, /*LambdaFalloffExponent=*/(double)FalloffStiffnessCurve, FullStrengthPositions,
+			/*NumVCycles=*/Iterations, /*Tol=*/0.0,
+			/*bUseCotanWeights=*/bPreserveUVFlow);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(BrushMultiGrid::BlendSoftDirichlet);
+			const double PowerD = (double)Stamp.Power;
+			for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+			{
+				const FVector3d OrigPos = Mesh->GetVertex(Vertices[Idx]);
+				NewPositionsOut[Idx] = UE::Geometry::Lerp(OrigPos, FullStrengthPositions[Idx], PowerD);
+			}
+		}
+	}
+
+private:
+	const UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData* MultiGridData = nullptr;
+};
 
 
 

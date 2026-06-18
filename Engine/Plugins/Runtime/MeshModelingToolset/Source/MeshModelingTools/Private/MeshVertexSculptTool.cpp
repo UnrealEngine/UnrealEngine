@@ -258,6 +258,12 @@ void UMeshVertexSculptTool::Setup()
 		DynamicMeshComponent->SetExternalDecomposition(MoveTemp(Decomp));
 	});
 
+	// MultiGrid V-cycle hierarchy build
+	TFuture<void> InitializeMultiGridData = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, this]()
+	{
+		UE::Geometry::BrushMultiGridSmoothing::BuildBrushMultiGridData(*SculptMesh, MultiGridData);
+	});
+
 	// Wait for above precomputations to finish before continuing
 	InitializeOctree.Wait();
 	InitializeComponents.Wait();
@@ -266,6 +272,7 @@ void UMeshVertexSculptTool::Setup()
 	InitializeRenderDecomp.Wait();
 	InitializeSymmetry.Wait();
 	InitializeCachedConnectivity.Wait();
+	InitializeMultiGridData.Wait();
 
 	// initialize brush radius range interval, brush properties
 	UMeshSculptToolBase::InitializeBrushSizeRange(Bounds);
@@ -382,6 +389,15 @@ void UMeshVertexSculptTool::RegisterBrushes()
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
 		NewObject<USmoothBrushOpProps>(this));
+
+	// MultiGrid smoothing op needs the precomputed cluster hierarchy injected per instance.
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::SmoothMultiGrid, LOCTEXT("SmoothMultiGridBrush", "SmoothBig"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() {
+			TUniquePtr<FMultiGridSmoothBrushOp> Op = MakeUnique<FMultiGridSmoothBrushOp>();
+			Op->SetMultiGridData(&MultiGridData);
+			return Op;
+		}),
+		NewObject<UMultiGridSmoothBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::SmoothFill, LOCTEXT("SmoothFill", "SmoothFill"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothFillBrushOp>>(),
