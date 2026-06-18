@@ -7,10 +7,17 @@
 
 DEFINE_LOG_CATEGORY(LogTimeManagement)
 
+// Defined in TimeManagementEngineBridge.cpp. Installs/clears the ITimeManagementEngineBridge that lets
+// Engine query common frame rates without depending on the TimeManagement module.
+extern void RegisterTimeManagementEngineBridge();
+extern void UnregisterTimeManagementEngineBridge();
 
 class FTimeManagementModule : public ITimeManagementModule
 {
 public:
+	virtual void StartupModule() override { RegisterTimeManagementEngineBridge(); }
+	virtual void ShutdownModule() override { UnregisterTimeManagementEngineBridge(); }
+
 	virtual FTimedDataInputCollection& GetTimedDataInputCollection() { return Collection; }
 	virtual TArrayView<const struct FCommonFrameRateInfo> GetAllCommonFrameRates() { return FCommonFrameRates::GetAll(); }
 

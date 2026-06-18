@@ -23,9 +23,8 @@
 #include "Animation/AnimCurveCompressionCodec.h"
 #include "Animation/VariableFrameStrippingSettings.h"
 #include "BonePose.h"
-#include "CommonFrameRates.h"
+#include "Animation/TimeManagementEngineBridge.h"
 #include "ContentStreaming.h"
-#include "ITimeManagementModule.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Animation/AnimationPoseData.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -193,14 +192,18 @@ void UAnimStreamable::Serialize(FArchive& Ar)
 			SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);	 
 
 			// Try to simplifiy the frame rate, in case it is a multiple of the commonly used frame rates e.g. 10000/300000 -> 1/30
-			TArrayView<const FCommonFrameRateInfo> CommonFrameRates = FModuleManager::LoadModulePtr<ITimeManagementModule>("TimeManagement")->GetAllCommonFrameRates();
-			for (const FCommonFrameRateInfo& Info : CommonFrameRates)
+			TArray<FFrameRate> CommonFrameRates;
+			if (ITimeManagementEngineBridge* TimeManagementBridge = GetTimeManagementEngineBridge())
 			{
-				const bool bDoesNotAlreadyMatch = Info.FrameRate.Denominator != SamplingFrameRate.Denominator && Info.FrameRate.Numerator != SamplingFrameRate.Numerator;
+				TimeManagementBridge->GetCommonFrameRates(CommonFrameRates);
+			}
+			for (const FFrameRate& Info : CommonFrameRates)
+			{
+				const bool bDoesNotAlreadyMatch = Info.Denominator != SamplingFrameRate.Denominator && Info.Numerator != SamplingFrameRate.Numerator;
 		
-				if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), Info.FrameRate.AsInterval()))
+				if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), Info.AsInterval()))
 				{
-					SamplingFrameRate = Info.FrameRate;
+					SamplingFrameRate = Info;
 					break;
 				}
 			}

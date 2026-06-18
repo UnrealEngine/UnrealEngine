@@ -45,7 +45,7 @@
 #include "Animation/AnimStreamable.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Animation/AnimationPoseData.h"
-#include "ITimeManagementModule.h"
+#include "Animation/TimeManagementEngineBridge.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/Skeleton.h"
@@ -964,15 +964,19 @@ void UAnimSequence::UpdateFrameRate_DeprecatedLoad()
 	SamplingFrameRate = FFrameRate(DecimalFrameRate * Denominator, Denominator);
 
 	// Try to simplifiy the frame rate, in case it is a multiple of the commonly used frame rates e.g. 10000/300000 -> 1/30
-	TArrayView<const FCommonFrameRateInfo> CommonFrameRates = FModuleManager::LoadModulePtr<ITimeManagementModule>("TimeManagement")->GetAllCommonFrameRates();
-	for (const FCommonFrameRateInfo& Info : CommonFrameRates)
+	if (ITimeManagementEngineBridge* TimeManagementBridge = GetTimeManagementEngineBridge())
 	{
-		const bool bDoesNotAlreadyMatch = Info.FrameRate.Denominator != SamplingFrameRate.Denominator && Info.FrameRate.Numerator != SamplingFrameRate.Numerator;
-
-		if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), Info.FrameRate.AsInterval()))
+		TArray<FFrameRate> CommonFrameRates;
+		TimeManagementBridge->GetCommonFrameRates(CommonFrameRates);
+		for (const FFrameRate& CommonFrameRate : CommonFrameRates)
 		{
-			SamplingFrameRate = Info.FrameRate;
-			break;
+			const bool bDoesNotAlreadyMatch = CommonFrameRate.Denominator != SamplingFrameRate.Denominator && CommonFrameRate.Numerator != SamplingFrameRate.Numerator;
+
+			if (bDoesNotAlreadyMatch && FMath::IsNearlyEqual(SamplingFrameRate.AsInterval(), CommonFrameRate.AsInterval()))
+			{
+				SamplingFrameRate = CommonFrameRate;
+				break;
+			}
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

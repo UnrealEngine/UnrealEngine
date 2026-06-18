@@ -155,11 +155,6 @@ public class Engine : ModuleRules
 				"BuildSettings",
 				"Networking",
 				"Projects",
-				// Engine's animation code includes TimeManagement headers (CommonFrameRates.h,
-				// ITimeManagementModule.h). This was previously satisfied transitively via the removed
-				// Engine->UMG dependency (UMG publicly depends on TimeManagement). TimeManagement depends
-				// on Engine, so this is a declared circular reference (see CircularlyReferencedDependentModules).
-				"TimeManagement",
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"MaterialShaderQualitySettings",
@@ -250,8 +245,9 @@ public class Engine : ModuleRules
 			[
 				"GameplayTags",
 				"AudioMixer",
-				"TimeManagement",
 			]);
+
+		DynamicallyLoadedModuleNames.Add("TimeManagement");
 
 		DynamicallyLoadedModuleNames.Add("Landscape");
 
