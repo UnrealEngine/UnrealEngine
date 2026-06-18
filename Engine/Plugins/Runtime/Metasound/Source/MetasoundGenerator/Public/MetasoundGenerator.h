@@ -342,12 +342,17 @@ namespace Metasound
 		 */
 		UE_API void SetPendingGraph(MetasoundGeneratorPrivate::FMetasoundGeneratorData&& InData, bool bTriggerGraph);
 
-		// Fill OutAudio with data in InBuffer, up to maximum number of samples.
-		// Returns the number of samples used.
-		UE_API int32 FillWithBuffer(const Audio::FAlignedFloatBuffer& InBuffer, float* OutAudio, int32 MaxNumOutputSamples);
+		// Advances the end-of-sound finish countdown for a block of InNumSamples interleaved samples that is
+		// about to be emitted, and returns how many of those samples are real audio (always in [0, InNumSamples]).
+		// When the countdown (FinishSample) lands within the block, latches bIsFinishTriggered and returns the
+		// count up to the finish point; the caller must zero-fill any samples at/after the returned count.
+		// Single source of truth for the finish state machine shared by both output paths.
+		UE_API int32 AdvanceFinishCountdown(int32 InNumSamples);
 
-		// Metasound creates deinterleaved audio while sound generator requires interleaved audio.
-		UE_API void InterleaveGeneratedAudio();
+		// MetaSound produces deinterleaved audio while ISoundGenerator requires interleaved audio.
+		// Interleaves the current graph output (one full block) directly into the provided destination,
+		// which must have capacity for NumSamplesPerExecute samples.
+		UE_API void InterleaveGeneratedAudio(float* OutInterleaved);
 		
 		UE_API void ApplyPendingUpdatesToInputs();
 
@@ -395,9 +400,6 @@ namespace Metasound
 		FName SourceFormatName; // Graph-side CAT format identity. Set in Environment upstream (MetasoundSource); held here for reference only. Mixer output uses NumChannels separately.
 		int32 NumFramesPerExecute = 0;
 		int32 NumSamplesPerExecute = 0;
-
-		Audio::FAlignedFloatBuffer InterleavedAudioBuffer;
-		Audio::FAlignedFloatBuffer OverflowBuffer;
 
 		FCriticalSection PendingGraphMutex;
 		TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData> PendingGraphData;

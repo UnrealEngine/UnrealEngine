@@ -404,8 +404,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return;
 		}
 
-		InterleavedAudioBuffer.Reset();
-
 		// Copy off all vertex interface data
 		VertexInterfaceData = MoveTemp(InData->VertexInterfaceData);
 
@@ -520,11 +518,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TEXT("MetaSound generator has %d expected channels but no audio output configured (GraphOutputAudio=%d, CatOutput=%s)"),
 			NumChannels, GraphOutputAudio.Num(), GraphCatOutput.IsSet() ? TEXT("set") : TEXT("unset"));
 
-		if (NumSamplesPerExecute > 0)
-		{
-			// Preallocate interleaved buffer as it is necessary for any audio generation calls.
-			InterleavedAudioBuffer.AddUninitialized(NumSamplesPerExecute);
-		}
 
 		GraphAnalyzer = MoveTemp(InData->GraphAnalyzer);
 
@@ -684,6 +677,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio %s"), *AssetPath.GetAssetName().ToString()));
 		CSV_SCOPED_TIMING_STAT(Audio_Metasound, OnGenerateAudio);
 
+		ensureMsgf(NumSamplesRemaining >= NumSamplesPerExecute, TEXT("The internal buffer passed to the metasound generator must be at least as big as the metasound block size"));
+		
+		
 		// Defer finishing the metasound generator one block
 		if (bIsFinishTriggered)
 		{
@@ -726,17 +722,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		// If we have any audio left in the internal overflow buffer from 
-		// previous calls, write that to the output before generating more audio.
-		int32 NumSamplesWritten = FillWithBuffer(OverflowBuffer, OutAudio, NumSamplesRemaining);
+		// The generator only ever emits whole MetaSound blocks. We require the caller to request at least a
+		// full block and return however many whole blocks we produced; A sub-block request simply renders
+		// nothing this call and returns 0.
+		int32 NumSamplesWritten = 0;
 
-		if (NumSamplesWritten > 0)
-		{
-			NumSamplesRemaining -= NumSamplesWritten;
-			OverflowBuffer.RemoveAtSwap(0 /* Index */, NumSamplesWritten /* Count */, EAllowShrinking::No);
-		}
-
-		while (NumSamplesRemaining > 0 && bIsFinishTriggered == 0)
+		while (NumSamplesRemaining >= NumSamplesPerExecute && bIsFinishTriggered == 0)
 		{
 			if (GraphRenderCost)
 			{
@@ -760,38 +751,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FinishSample = FMath::Max(0, ((*OnFinishedTriggerRef)[0] * NumChannels));
 				}
 
-				// Interleave audio because ISoundGenerator interface expects interleaved audio.
-				InterleaveGeneratedAudio();
+				// Loop condition guarantees a full block fits, so interleave straight into the output buffer.
+				// This also covers the finishing block: AdvanceFinishCountdown() applies the end-of-sound state
+				// machine in place, returning how many of this block's samples are real audio and zeroing the rest.
+				float* OutBlock = &OutAudio[NumSamplesWritten];
+				InterleaveGeneratedAudio(OutBlock);
 
-
-				// Add audio generated during graph execution to the output buffer.
-				const int32 ThisLoopNumSamplesWritten = FillWithBuffer(InterleavedAudioBuffer, &OutAudio[NumSamplesWritten], NumSamplesRemaining);
-
-				NumSamplesRemaining -= ThisLoopNumSamplesWritten;
-				NumSamplesWritten += ThisLoopNumSamplesWritten;
-
-				// If not all the samples were written, then we have to save the 
-				// additional samples to the overflow buffer.
-				if (ThisLoopNumSamplesWritten < InterleavedAudioBuffer.Num())
+				const int32 NumRealSamples = AdvanceFinishCountdown(NumSamplesPerExecute);
+				if (NumRealSamples < NumSamplesPerExecute)
 				{
-					int32 OverflowCount = InterleavedAudioBuffer.Num() - ThisLoopNumSamplesWritten;
-
-					OverflowBuffer.Reset();
-					OverflowBuffer.AddUninitialized(OverflowCount);
-
-					FMemory::Memcpy(OverflowBuffer.GetData(), &InterleavedAudioBuffer.GetData()[ThisLoopNumSamplesWritten], OverflowCount * sizeof(float));
+					FMemory::Memzero(OutBlock + NumRealSamples, (NumSamplesPerExecute - NumRealSamples) * sizeof(float));
 				}
+
+				NumSamplesRemaining -= NumSamplesPerExecute;
+				NumSamplesWritten += NumSamplesPerExecute;
 
 				// Execute the output analyzers
 				for (const TUniquePtr<Frontend::IVertexAnalyzer>& Analyzer : OutputAnalyzers)
 				{
 					Analyzer->Execute();
-				}
-				
-				if (ThisLoopNumSamplesWritten <= 0)
-				{
-					UE_LOGF(LogMetasoundGenerator, Warning, "Terminating OnGenerateAudio() loop for MetaSound %ls -- FillWithBuffer() returned %i", *AssetPath.ToString(), ThisLoopNumSamplesWritten);
-					break;
 				}
 			}
 
@@ -856,58 +834,48 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return RelativeRenderCost;
 	}
 
-	int32 FMetasoundGenerator::FillWithBuffer(const Audio::FAlignedFloatBuffer& InBuffer, float* OutAudio, int32 MaxNumOutputSamples)
+	int32 FMetasoundGenerator::AdvanceFinishCountdown(int32 InNumSamples)
 	{
-		const int32 InNum = InBuffer.Num();
-		if (!InNum)
+		// Already finished on a previous block -- none of these samples are real audio.
+		if (bIsFinishTriggered)
 		{
 			return 0;
 		}
 
-		const int32 NumSamplesToCopy = FMath::Min(InNum, MaxNumOutputSamples);
-		
-		if (bIsFinishTriggered)
+		// No finish scheduled: the whole block is real audio.
+		if (FinishSample == INDEX_NONE)
 		{
-			FMemory::Memcpy(OutAudio, InBuffer.GetData(), MaxNumOutputSamples * sizeof(float));
-			return NumSamplesToCopy;
+			return InNumSamples;
 		}
-		
-		
-		if (FinishSample != INDEX_NONE)
+
+		// Finish scheduled but lands beyond this block: keep counting down and emit the full block.
+		if (FinishSample > InNumSamples)
 		{
-			if (FinishSample > NumSamplesToCopy)
-			{
-				FinishSample -= NumSamplesToCopy;
-			}
-			else
-			{
-				bIsFinishTriggered = 1;
-			}
+			FinishSample -= InNumSamples;
+			return InNumSamples;
 		}
-		
-		const int32 NumFramesToWrite = bIsFinishTriggered ? FinishSample : NumSamplesToCopy;
-		const int32 NumFramesToZero = MaxNumOutputSamples - NumFramesToWrite;
-		FinishSample = bIsFinishTriggered ? INDEX_NONE : FinishSample;
-		
-		FMemory::Memcpy(OutAudio, InBuffer.GetData(), NumFramesToWrite * sizeof(float));
-		FMemory::Memzero(OutAudio + NumFramesToWrite, NumFramesToZero * sizeof(float));
-		
-		return NumSamplesToCopy;
+
+		// Finish lands within this block: emit FinishSample real samples, latch finished, zero the rest.
+		const int32 NumRealSamples = FinishSample;
+		bIsFinishTriggered = 1;
+		FinishSample = INDEX_NONE;
+		return NumRealSamples;
 	}
 
-	void FMetasoundGenerator::InterleaveGeneratedAudio()
+	void FMetasoundGenerator::InterleaveGeneratedAudio(float* OutInterleaved)
 	{
-		// Prepare output buffer
-		InterleavedAudioBuffer.Reset();
-
-		if (NumSamplesPerExecute > 0)
-		{
-			InterleavedAudioBuffer.AddUninitialized(NumSamplesPerExecute);
-		}
-
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 		MetasoundGeneratorPrivate::LogInvalidAudioSampleValues(AssetPath, GraphOutputAudio);
 #endif // if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
+
+		if (NumFramesPerExecute <= 0 || NumChannels <= 0)
+		{
+			return;
+		}
+
+		// Gather per-channel source pointers from whichever output the graph produced.
+		TArray<const float*, TInlineAllocator<16>> ChannelPtrs;
+		ChannelPtrs.Reserve(NumChannels);
 
 		if (GraphCatOutput.IsSet())
 		{
@@ -931,41 +899,41 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				SourceData = &GraphCatOutput->MixerOutput.GetValue();
 			}
 
-			// Interleave from SourceData into the output buffer.
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
-				const TArrayView<const float> InputBuffer = SourceData->GetChannel(ChannelIndex);
-
-				const float* InputPtr = InputBuffer.GetData();
-				float* OutputPtr = &InterleavedAudioBuffer.GetData()[ChannelIndex];
-
-				// Assign values to output for single channel.
-				for (int32 FrameIndex = 0; FrameIndex < NumFramesPerExecute; FrameIndex++)
-				{
-					*OutputPtr = InputPtr[FrameIndex];
-					OutputPtr += NumChannels;
-				}
+				ChannelPtrs.Add(SourceData->GetChannel(ChannelIndex).GetData());
 			}
 		}
 		else
 		{
-			// Iterate over channels
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
 			{
-				const FAudioBuffer& InputBuffer = *GraphOutputAudio[ChannelIndex];
-
-				const float* InputPtr = InputBuffer.GetData();
-				float* OutputPtr = &InterleavedAudioBuffer.GetData()[ChannelIndex];
-
-				// Assign values to output for single channel.
-				for (int32 FrameIndex = 0; FrameIndex < NumFramesPerExecute; FrameIndex++)
-				{
-					*OutputPtr = InputPtr[FrameIndex];
-					OutputPtr += NumChannels;
-				}
+				ChannelPtrs.Add(GraphOutputAudio[ChannelIndex]->GetData());
 			}
 		}
-		// TODO: memcpy for single channel. 
+
+		// Mono fast path: interleaving a single channel is a straight copy.
+		if (NumChannels == 1)
+		{
+			FMemory::Memcpy(OutInterleaved, ChannelPtrs[0], NumFramesPerExecute * sizeof(float));
+			return;
+		}
+
+		// Stereo fast path: SIMD interleave (ISPC / VectorShuffle) from SignalProcessing. Handles any
+		// frame count, so no block-size guard is needed here.
+		if (NumChannels == 2)
+		{
+			Audio::ArrayInterleave2Channel(
+				TArrayView<const float>(ChannelPtrs[0], NumFramesPerExecute),
+				TArrayView<const float>(ChannelPtrs[1], NumFramesPerExecute),
+				TArrayView<float>(OutInterleaved, 2 * NumFramesPerExecute));
+			return;
+		}
+
+		// General multi-channel fallback (3+ channels): ArrayInterleave iterates frame-first so the
+		// interleaved output is written contiguously (each output cache line written once). There is
+		// no channel-count-specialized SIMD interleave beyond stereo.
+		Audio::ArrayInterleave(ChannelPtrs.GetData(), OutInterleaved, NumFramesPerExecute, NumChannels);
 	}
 
 	void FMetasoundGenerator::ApplyPendingUpdatesToInputs()

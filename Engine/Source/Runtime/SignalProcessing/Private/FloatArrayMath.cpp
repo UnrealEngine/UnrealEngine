@@ -42,6 +42,106 @@ namespace Audio
 
 		const int32 Simd16Mask = 0xFFFFFFF0;
 		const int32 NotSimd16Mask = 0x0000000F;
+		/**
+		 * Returns true if the float ranges [InA, InA + InNumA) and [InB, InB + InNumB) overlap in memory.
+		 * Intended for checks that validate the non-aliasing (RESTRICT) assumptions of buffer operations.
+		 */
+		inline bool DoFloatBuffersOverlap(const float* InA, int32 InNumA, const float* InB, int32 InNumB)
+		{
+			const UPTRINT AStart = reinterpret_cast<UPTRINT>(InA);
+			const UPTRINT AEnd   = reinterpret_cast<UPTRINT>(InA + InNumA);
+			const UPTRINT BStart = reinterpret_cast<UPTRINT>(InB);
+			const UPTRINT BEnd   = reinterpret_cast<UPTRINT>(InB + InNumB);
+			return (AStart < BEnd) && (BStart < AEnd);
+		}
+
+		// Interleave the low/high halves of two vectors: UnpackLo([a0 a1 a2 a3],[b0 b1 b2 b3]) =
+		// [a0 b0 a1 b1], UnpackHi = [a2 b2 a3 b3]. Maps to the single dedicated interleave instruction on
+		// each ISA (_mm_unpacklo/hi_ps on SSE, vzip1q/vzip2q_f32 on NEON). 
+		FORCEINLINE VectorRegister4Float VectorUnpackLo(const VectorRegister4Float& A, const VectorRegister4Float& B)
+		{
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+			return vzip1q_f32(A, B);
+#elif PLATFORM_ENABLE_VECTORINTRINSICS
+			return _mm_unpacklo_ps(A, B);
+#else
+			return MakeVectorRegisterFloat(A.V[0], B.V[0], A.V[1], B.V[1]);
+#endif
+		}
+
+		FORCEINLINE VectorRegister4Float VectorUnpackHi(const VectorRegister4Float& A, const VectorRegister4Float& B)
+		{
+#if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
+			return vzip2q_f32(A, B);
+#elif PLATFORM_ENABLE_VECTORINTRINSICS
+			return _mm_unpackhi_ps(A, B);
+#else
+			return MakeVectorRegisterFloat(A.V[2], B.V[2], A.V[3], B.V[3]);
+#endif
+		}
+
+		// Frame-first interleave with a compile-time channel count. Passing NumChannels as a constant lets
+		// the compiler unroll the inner loop and specialize per channel count. Frame-first keeps the output
+		// writes contiguous (one pass over the output), which stays robust at all block sizes; a channel-first
+		// variant re-traverses the output per channel and regresses once the output no longer fits in L1.
+		template <int32 NumChannels>
+		void ArrayInterleaveFixedChannels(const float* const* RESTRICT InBuffers, float* RESTRICT OutBuffer, const int32 InFrames)
+		{
+			float* RESTRICT OutPtr = OutBuffer;
+			for (int32 FrameIdx = 0; FrameIdx < InFrames; FrameIdx++)
+			{
+				for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
+				{
+					*OutPtr++ = InBuffers[ChannelIdx][FrameIdx];
+				}
+			}
+		}
+
+		// Deinterleave with a compile-time channel count. Channel-first (one contiguous output write stream
+		// per channel, strided read of the single interleaved input) is the mirror of the interleave choice:
+		// it keeps the writes concentrated, which stays robust as the buffers leave L1, whereas a frame-first
+		// deinterleave writes NumChannels output streams at once and regresses at high channel counts.
+		template <int32 NumChannels>
+		void ArrayDeinterleaveFixedChannels(const float* RESTRICT InBuffer, float* const* RESTRICT OutBuffers, const int32 InFrames)
+		{
+			for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ChannelIdx++)
+			{
+				const float* RESTRICT InPtr = InBuffer + ChannelIdx;
+				float* RESTRICT OutPtr = OutBuffers[ChannelIdx];
+				for (int32 FrameIdx = 0; FrameIdx < InFrames; FrameIdx++)
+				{
+					OutPtr[FrameIdx] = *InPtr;
+					InPtr += NumChannels;
+				}
+			}
+		}
+
+		// SIMD stereo deinterleave: split [L0 R0 L1 R1 ...] into L[] and R[]. VectorDeinterleave lowers to
+		// two shuffles on SSE and the dedicated vuzpq_f32 on NEON (the path that runs on ARM/Switch when
+		// ISPC is disabled), avoiding the table-lookup fallback a raw VectorShuffle can hit there.
+		void ArrayDeinterleave2ChannelSimd(const float* RESTRICT InBuffer, float* const* RESTRICT OutBuffers, const int32 InFrames)
+		{
+			float* RESTRICT Out0 = OutBuffers[0];
+			float* RESTRICT Out1 = OutBuffers[1];
+			const int32 NumToSimd = InFrames & MathIntrinsics::SimdMask;
+
+			for (int32 FrameIdx = 0; FrameIdx < NumToSimd; FrameIdx += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			{
+				const VectorRegister4Float Lo = VectorLoad(&InBuffer[2 * FrameIdx]);                                       // [L0 R0 L1 R1]
+				const VectorRegister4Float Hi = VectorLoad(&InBuffer[2 * FrameIdx + AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER]); // [L2 R2 L3 R3]
+
+				VectorRegister4Float Evens, Odds;
+				VectorDeinterleave(Evens, Odds, Lo, Hi);   // Evens = [L0 L1 L2 L3], Odds = [R0 R1 R2 R3]
+				VectorStore(Evens, &Out0[FrameIdx]);
+				VectorStore(Odds, &Out1[FrameIdx]);
+			}
+
+			for (int32 FrameIdx = NumToSimd; FrameIdx < InFrames; FrameIdx++)
+			{
+				Out0[FrameIdx] = InBuffer[2 * FrameIdx];
+				Out1[FrameIdx] = InBuffer[2 * FrameIdx + 1];
+			}
+		}
 	}
 
 	void ArraySum(TArrayView<const float> InValues, float& OutSum)
@@ -248,13 +348,10 @@ namespace Audio
 			{
 				VectorRegister4Float VectorSum = VectorZero();
 
-				const float Exponent = 2.0f;
-				VectorRegister4Float ExponentVector = VectorLoadFloat1(&Exponent);
-
 				for (int32 i = 0; i < NumToSimd; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
 				{
-					VectorRegister4Float Input = VectorPow(VectorLoad(&Buffer[i]), ExponentVector);
-					VectorSum = VectorAdd(VectorSum, Input);
+					const VectorRegister4Float Input = VectorLoad(&Buffer[i]);
+					VectorSum = VectorAdd(VectorSum, VectorMultiply(Input, Input));
 				}
 
 				float PartionedSums[4];
@@ -2745,17 +2842,97 @@ namespace Audio
 	void ArrayInterleave(const float* const* RESTRICT InBuffers, float* RESTRICT OutBuffer, const int32 InFrames, const int32 InChannels)
 	{
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayInterleave);
-		for(int32 ChannelIdx = 0; ChannelIdx < InChannels; ChannelIdx++)
+		using namespace MathIntrinsics;
+
+		// Dispatch on channel count so the common counts hit a specialized implementation: a copy for mono,
+		// the SIMD path for stereo, and compile-time-unrolled frame-first loops for 3-8 channels. Counts
+		// above 8 fall back to the generic runtime-count loop. All paths iterate frame-first so the
+		// interleaved output is written contiguously (one pass over the output, each cache line touched once).
+		switch (InChannels)
 		{
-			const float* InPtr = InBuffers[ChannelIdx];
-			float* OutPtr = &OutBuffer[ChannelIdx];
-			
-			for(int32 SampleIdx = 0; SampleIdx < InFrames; SampleIdx++)
+		case 1:
+			// Single channel is a straight copy. The RESTRICT contract forbids input/output overlap.
+			checkf(!DoFloatBuffersOverlap(InBuffers[0], InFrames, OutBuffer, InFrames), TEXT("ArrayInterleave input overlaps output"));
+			FMemory::Memcpy(OutBuffer, InBuffers[0], InFrames * sizeof(float));
+			break;
+		case 2:
+			ArrayInterleave2Channel(
+				TArrayView<const float>(InBuffers[0], InFrames),
+				TArrayView<const float>(InBuffers[1], InFrames),
+				TArrayView<float>(OutBuffer, 2 * InFrames));
+			break;
+		case 3: ArrayInterleaveFixedChannels<3>(InBuffers, OutBuffer, InFrames); break;
+		case 4: ArrayInterleaveFixedChannels<4>(InBuffers, OutBuffer, InFrames); break;
+		case 5: ArrayInterleaveFixedChannels<5>(InBuffers, OutBuffer, InFrames); break;
+		case 6: ArrayInterleaveFixedChannels<6>(InBuffers, OutBuffer, InFrames); break;
+		case 7: ArrayInterleaveFixedChannels<7>(InBuffers, OutBuffer, InFrames); break;
+		case 8: ArrayInterleaveFixedChannels<8>(InBuffers, OutBuffer, InFrames); break;
+		default:
 			{
-				*OutPtr = *InPtr++;
-				OutPtr += InChannels;
+				float* RESTRICT OutPtr = OutBuffer;
+				for (int32 FrameIdx = 0; FrameIdx < InFrames; FrameIdx++)
+				{
+					for (int32 ChannelIdx = 0; ChannelIdx < InChannels; ChannelIdx++)
+					{
+						*OutPtr++ = InBuffers[ChannelIdx][FrameIdx];
+					}
+				}
 			}
+			break;
 		}
+	}
+
+	void ArrayInterleave2Channel(TArrayView<const float> InChannel0, TArrayView<const float> InChannel1, TArrayView<float> OutBuffer)
+	{
+		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayInterleave2Channel);
+
+		const int32 NumFrames = InChannel0.Num();
+		checkf(InChannel1.Num() == NumFrames, TEXT("Input channels must be equal length (%d vs %d)"), NumFrames, InChannel1.Num());
+		checkf(OutBuffer.Num() == 2 * NumFrames, TEXT("Output buffer must hold 2 * NumFrames samples (%d vs %d)"), OutBuffer.Num(), 2 * NumFrames);
+
+		const float* RESTRICT InChannel0Ptr = InChannel0.GetData();
+		const float* RESTRICT InChannel1Ptr = InChannel1.GetData();
+		float* RESTRICT OutBufferPtr = OutBuffer.GetData();
+
+		checkf(!MathIntrinsics::DoFloatBuffersOverlap(InChannel0Ptr, NumFrames, OutBufferPtr, OutBuffer.Num()), TEXT("InChannel0 overlaps OutBuffer"));
+		checkf(!MathIntrinsics::DoFloatBuffersOverlap(InChannel1Ptr, NumFrames, OutBufferPtr, OutBuffer.Num()), TEXT("InChannel1 overlaps OutBuffer"));
+
+#if INTEL_ISPC
+		if (bAudio_FloatArrayMath_ISPC_Enabled)
+		{
+
+			ispc::ArrayInterleave2Channel(InChannel0Ptr, InChannel1Ptr, OutBufferPtr, NumFrames);
+
+		}
+		else
+		{
+#endif
+			const int32 NumToSimd = NumFrames & MathIntrinsics::SimdMask;
+
+			// SIMD body: interleave a vector of frames at a time. UnpackLo/UnpackHi do the interleave in
+			// one instruction each
+			float* RESTRICT OutPtr = OutBufferPtr;
+			for (int32 FrameIdx = 0; FrameIdx < NumToSimd; FrameIdx += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			{
+				// Channel0[L0 L1 L2 L3], Channel1[R0 R1 R2 R3]
+				const VectorRegister4Float Vector0 = VectorLoad(&InChannel0Ptr[FrameIdx]);
+				const VectorRegister4Float Vector1 = VectorLoad(&InChannel1Ptr[FrameIdx]);
+
+				VectorStore(MathIntrinsics::VectorUnpackLo(Vector0, Vector1), OutPtr);            // [L0 R0 L1 R1]
+				OutPtr += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER;
+				VectorStore(MathIntrinsics::VectorUnpackHi(Vector0, Vector1), OutPtr);            // [L2 R2 L3 R3]
+				OutPtr += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER;
+			}
+
+			// Scalar tail for any remaining frames; OutPtr continues from where the SIMD body left off.
+			for (int32 FrameIdx = NumToSimd; FrameIdx < NumFrames; FrameIdx++)
+			{
+				*OutPtr++ = InChannel0Ptr[FrameIdx];
+				*OutPtr++ = InChannel1Ptr[FrameIdx];
+			}
+#if INTEL_ISPC
+		}
+#endif
 	}
 
 	void ArrayDeinterleave(const FAlignedFloatBuffer& InBuffer, TArray<FAlignedFloatBuffer>& OutBuffers, const int32 InChannels)
@@ -2794,17 +2971,37 @@ namespace Audio
 	void ArrayDeinterleave(const float* RESTRICT InBuffer, float* const* RESTRICT OutBuffers, const int32 InFrames, const int32 InChannels)
 	{
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayDeinterleave);
+		using namespace MathIntrinsics;
 
-		for (int32 ChannelIdx = 0; ChannelIdx < InChannels; ChannelIdx++)
+		// Dispatch on channel count: a copy for mono, a SIMD split for stereo, and compile-time-unrolled
+		// channel-first loops for 3-8 channels (counts above 8 fall back to the generic runtime-count loop).
+		// All scalar paths are channel-first so each channel's output is written as one contiguous stream.
+		switch (InChannels)
 		{
-			const float* InPtr = &InBuffer[ChannelIdx];
-			float* OutPtr = OutBuffers[ChannelIdx];
-
-			for (int32 SampleIdx = 0; SampleIdx < InFrames; SampleIdx++)
+		case 1:
+			// Single channel is a straight copy. The RESTRICT contract forbids input/output overlap.
+			checkf(!DoFloatBuffersOverlap(InBuffer, InFrames, OutBuffers[0], InFrames), TEXT("ArrayDeinterleave input overlaps output"));
+			FMemory::Memcpy(OutBuffers[0], InBuffer, InFrames * sizeof(float));
+			break;
+		case 2: ArrayDeinterleave2ChannelSimd(InBuffer, OutBuffers, InFrames); break;
+		case 3: ArrayDeinterleaveFixedChannels<3>(InBuffer, OutBuffers, InFrames); break;
+		case 4: ArrayDeinterleaveFixedChannels<4>(InBuffer, OutBuffers, InFrames); break;
+		case 5: ArrayDeinterleaveFixedChannels<5>(InBuffer, OutBuffers, InFrames); break;
+		case 6: ArrayDeinterleaveFixedChannels<6>(InBuffer, OutBuffers, InFrames); break;
+		case 7: ArrayDeinterleaveFixedChannels<7>(InBuffer, OutBuffers, InFrames); break;
+		case 8: ArrayDeinterleaveFixedChannels<8>(InBuffer, OutBuffers, InFrames); break;
+		default:
+			for (int32 ChannelIdx = 0; ChannelIdx < InChannels; ChannelIdx++)
 			{
-				*OutPtr++ = *InPtr;
-				InPtr += InChannels;
+				const float* RESTRICT InPtr = &InBuffer[ChannelIdx];
+				float* RESTRICT OutPtr = OutBuffers[ChannelIdx];
+				for (int32 SampleIdx = 0; SampleIdx < InFrames; SampleIdx++)
+				{
+					*OutPtr++ = *InPtr;
+					InPtr += InChannels;
+				}
 			}
+			break;
 		}
 	}
 

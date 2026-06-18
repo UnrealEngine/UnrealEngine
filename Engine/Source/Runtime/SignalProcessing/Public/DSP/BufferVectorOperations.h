@@ -134,9 +134,11 @@ namespace Audio
 	SIGNALPROCESSING_API void DownmixAndSumIntoBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, const float* RESTRICT SourceBuffer, float* RESTRICT BufferToSumTo, int32 NumFrames, const float* RESTRICT Gains);
 
 	/** Interleaves samples from two input buffers */
+	UE_DEPRECATED(5.9, "Use Audio::ArrayInterleave2Channel in DSP/FloatArrayMath.h instead.")
 	SIGNALPROCESSING_API void BufferInterleave2ChannelFast(const FAlignedFloatBuffer& InBuffer1, const FAlignedFloatBuffer& InBuffer2, FAlignedFloatBuffer& OutBuffer);
 
 	/** Interleaves samples from two input buffers */
+	UE_DEPRECATED(5.9, "Use Audio::ArrayInterleave2Channel in DSP/FloatArrayMath.h instead.")
 	SIGNALPROCESSING_API void BufferInterleave2ChannelFast(const float* RESTRICT InBuffer1, const float* RESTRICT InBuffer2, float* RESTRICT OutBuffer, const int32 InNum);
 
 	/** Deinterleaves samples from a 2 channel input buffer */

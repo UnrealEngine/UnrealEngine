@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Math/Aossoa.isph"
+#include "Math/Soaaos.isph"
 #include "Math/Scalar.isph"
 
 export void ArraySum(const uniform float InData[],
@@ -28,6 +29,28 @@ export void ArraySum2(const uniform float InFloatBuffer1[],
 		const varying float Input2 = InFloatBuffer2[i];
 
 		OutputBuffer[i] = Input1 + Input2;
+	}
+}
+
+export void ArrayInterleave2Channel(const uniform float InChannel0[],
+									const uniform float InChannel1[],
+									uniform float OutBuffer[],
+									const uniform int NumFrames)
+{
+	// Process whole gangs of frames, writing interleaved stereo pairs via soa_to_aos2.
+	uniform int FrameIdx = 0;
+	for (; FrameIdx + programCount <= NumFrames; FrameIdx += programCount)
+	{
+		const varying float Channel0 = InChannel0[FrameIdx + programIndex];
+		const varying float Channel1 = InChannel1[FrameIdx + programIndex];
+		soa_to_aos2_ispc(Channel0, Channel1, &OutBuffer[2 * FrameIdx]);
+	}
+
+	// Scalar tail for frames that don't fill a full gang.
+	for (; FrameIdx < NumFrames; FrameIdx++)
+	{
+		OutBuffer[2 * FrameIdx]     = InChannel0[FrameIdx];
+		OutBuffer[2 * FrameIdx + 1] = InChannel1[FrameIdx];
 	}
 }
 

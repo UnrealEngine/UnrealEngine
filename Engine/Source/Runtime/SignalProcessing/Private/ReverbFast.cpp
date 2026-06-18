@@ -173,7 +173,7 @@ namespace Audio {
 		if (2 == OutNumChannels)
 		{
 			// Stereo interleaved output
-			BufferInterleave2ChannelFast(FrontLeftReverbSamples, FrontRightReverbSamples, OutSamples);
+			ArrayInterleave2Channel(FrontLeftReverbSamples, FrontRightReverbSamples, OutSamples);
 		}
 		else
 		{

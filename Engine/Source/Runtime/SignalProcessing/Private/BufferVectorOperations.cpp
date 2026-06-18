@@ -1168,50 +1168,23 @@ namespace Audio
 		}
 	}
 
-	/** Interleaves samples from two input buffers */
+
+	/** Deprecated: forwards to Audio::ArrayInterleave2Channel in DSP/FloatArrayMath.h. */
 	void BufferInterleave2ChannelFast(const FAlignedFloatBuffer& InBuffer1, const FAlignedFloatBuffer& InBuffer2, FAlignedFloatBuffer& OutBuffer)
 	{
-		checkf(InBuffer1.Num() == InBuffer2.Num(), TEXT("InBuffer1 Num not equal to InBuffer2 Num"));
-
-		const int32 InNum = InBuffer1.Num();
-
-		OutBuffer.Reset(2 * InNum);
-		OutBuffer.AddUninitialized(2 * InNum);
-		
-		BufferInterleave2ChannelFast(InBuffer1.GetData(), InBuffer2.GetData(), OutBuffer.GetData(), InNum);
+		// Preserve the original resize-the-output contract of this overload.
+		OutBuffer.Reset(2 * InBuffer1.Num());
+		OutBuffer.AddUninitialized(2 * InBuffer1.Num());
+		ArrayInterleave2Channel(InBuffer1, InBuffer2, OutBuffer);
 	}
 
-	/** Interleaves samples from two input buffers */
+	/** Deprecated: forwards to Audio::ArrayInterleave2Channel in DSP/FloatArrayMath.h. */
 	void BufferInterleave2ChannelFast(const float* RESTRICT InBuffer1, const float* RESTRICT InBuffer2, float* RESTRICT OutBuffer, const int32 InNum)
 	{
-		checkf(InNum >= 4, TEXT("Buffer must have at least %i elements."), AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER);
-		checkf(0 == (InNum % AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER), TEXT("Buffer length be a multiple of %i."), AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER);
-
-		const int32 OutNum = 2 * InNum;
-
-		int32 OutPos = 0;
-		for (int32 i = 0; i < InNum; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
-		{
-			// Vector1[L0, L1, L2, L3]
-			VectorRegister4Float Vector1 = VectorLoad(&InBuffer1[i]);
-			// Vector2[R0, R1, R2, R3]
-			VectorRegister4Float Vector2 = VectorLoad(&InBuffer2[i]);
-
-			// HalfInterleaved[L0, L1, R0, R1]
-			VectorRegister4Float HalfInterleaved = VectorShuffle(Vector1, Vector2, 0, 1, 0, 1);
-			// Interleaved[L0, R0, L1, R1]
-			VectorRegister4Float Interleaved = VectorSwizzle(HalfInterleaved, 0, 2, 1, 3);
-			VectorStore(Interleaved, &OutBuffer[OutPos]);
-			OutPos += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER;
-
-			// HalfInterleaved[L2, L3, R2, R3]
-			HalfInterleaved = VectorShuffle(Vector1, Vector2, 2, 3, 2, 3);
-			// Interleaved[L2, R2, L3, R3]
-			Interleaved = VectorSwizzle(HalfInterleaved, 0, 2, 1, 3);
-			VectorStore(Interleaved, &OutBuffer[OutPos]);
-			OutPos += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER;
-		}
+		ArrayInterleave2Channel(TArrayView<const float>(InBuffer1, InNum), TArrayView<const float>(InBuffer2, InNum), TArrayView<float>(OutBuffer, 2 * InNum));
 	}
+
+
 
 	/** Deinterleaves samples from a 2 channel input buffer */
 	void BufferDeinterleave2ChannelFast(const FAlignedFloatBuffer& InBuffer, FAlignedFloatBuffer& OutBuffer1, FAlignedFloatBuffer& OutBuffer2)

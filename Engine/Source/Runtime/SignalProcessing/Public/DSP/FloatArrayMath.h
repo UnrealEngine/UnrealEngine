@@ -265,6 +265,13 @@ namespace Audio
 	/** Interleaves samples from an array of input buffers */
 	SIGNALPROCESSING_API void ArrayInterleave(const float* const* RESTRICT InBuffers, float* RESTRICT OutBuffer, const int32 InFrames, const int32 InChannels);
 
+	/**
+	 * Interleaves two equal-length mono input channels into a stereo interleaved output buffer using SIMD.
+	 * OutBuffer.Num() must equal 2 * InChannel0.Num(). Any frame count is supported (the SIMD body handles
+	 * whole vectors and a scalar tail handles the remainder). The input and output buffers must not overlap.
+	 */
+	SIGNALPROCESSING_API void ArrayInterleave2Channel(TArrayView<const float> InChannel0, TArrayView<const float> InChannel1, TArrayView<float> OutBuffer);
+
 	/** Interleaves samples from an array of input buffers */
 	SIGNALPROCESSING_API void ArrayDeinterleave(const FAlignedFloatBuffer& InBuffer, TArray<FAlignedFloatBuffer>& OutBuffers, const int32 InChannels);
 
