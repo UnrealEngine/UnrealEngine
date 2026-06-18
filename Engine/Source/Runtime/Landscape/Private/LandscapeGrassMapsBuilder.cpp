@@ -341,7 +341,7 @@ FLandscapeGrassMapsBuilder::FComponentState::FComponentState(ULandscapeComponent
 	if (Material)
 	{
 		GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
-		GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, Material->GetCachedExpressionData().NamedGrassTypes);
+		GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, UE::Landscape::Grass::GetNamedGrassTypes(Material->GetCachedExpressionData()));
 	}
 #endif // WITH_EDITOR
 }
@@ -1434,7 +1434,7 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 			if (UMaterialInterface* Material = Component->GetLandscapeMaterial())
 			{
 				State.GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
-				State.GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, Material->GetCachedExpressionData().NamedGrassTypes);
+				State.GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, UE::Landscape::Grass::GetNamedGrassTypes(Material->GetCachedExpressionData()));
 			}
 		}
 

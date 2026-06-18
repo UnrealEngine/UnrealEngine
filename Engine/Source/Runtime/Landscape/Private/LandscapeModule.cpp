@@ -33,6 +33,11 @@
 // Register the custom version with core
 FCustomVersionRegistration GRegisterLandscapeCustomVersion(FLandscapeCustomVersion::GUID, FLandscapeCustomVersion::LatestVersion, TEXT("Landscape"));
 
+// Defined in MaterialGrassDataProvider.cpp. Registers/unregisters the IMaterialGrassDataProvider modular
+// feature that lets Engine's material cached data hold landscape grass types without depending on Landscape.
+extern void RegisterMaterialGrassDataProvider();
+extern void UnregisterMaterialGrassDataProvider();
+
 class FLandscapeModule : public ILandscapeModule
 {
 public:
@@ -228,6 +233,8 @@ void WorldDuplicateEventFunction(UWorld* World, bool bDuplicateForPIE, TMap<UObj
 
 void FLandscapeModule::StartupModule()
 {
+	RegisterMaterialGrassDataProvider();
+
 	FWorldDelegates::OnPostWorldCreation.AddStatic(
 		&WorldCreationEventFunction
 	);
@@ -289,6 +296,8 @@ void FLandscapeModule::OnEnginePreExit()
 
 void FLandscapeModule::ShutdownModule()
 {
+	UnregisterMaterialGrassDataProvider();
+
 	// Unbind material events
 #if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
 	{

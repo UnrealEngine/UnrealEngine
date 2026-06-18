@@ -21,6 +21,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "PropertyCustomizationHelpers.h"
 #include "LandscapeProxy.h"
+#include "LandscapeUtils.h"
 #include "MaterialCachedData.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -141,7 +142,7 @@ void FLandscapeGrassNameCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 	TSet<FName> AvailableGrassNames;
 	for (UMaterialInterface* LandscapeMaterial : LandscapeMaterials)
 	{
-		for (TPair<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassType : LandscapeMaterial->GetCachedExpressionData().NamedGrassTypes)
+		for (TPair<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassType : UE::Landscape::Grass::GetNamedGrassTypes(LandscapeMaterial->GetCachedExpressionData()))
 		{
 			if (NamedGrassType.Key != NAME_None)
 			{

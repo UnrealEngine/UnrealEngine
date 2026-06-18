@@ -20,6 +20,7 @@ class FRDGEventName;
 class ULandscapeComponent;
 class ULandscapeGrassType;
 class ULandscapeLayerInfoObject;
+struct FMaterialCachedExpressionData;
 class ULandscapeMaterialInstanceConstant;
 class ULevel;
 class UTexture;
@@ -385,5 +386,12 @@ namespace UE::Landscape::Grass
 LANDSCAPE_API TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> ConvertToNamedGrassTypesList(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
 /** From the list of named grass types, only retain those with a valid name and grass type. */
 LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+
+/**
+ * Returns the named grass types cached on a material's expression data. They are stored type-erased
+ * (TObjectPtr<UObject>) on the Engine side so the Engine module does not depend on Landscape; this
+ * casts them back to ULandscapeGrassType for Landscape-side consumers.
+ */
+LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> GetNamedGrassTypes(const FMaterialCachedExpressionData& InCachedExpressionData);
 
 } // namespace UE::Landscape::Grass

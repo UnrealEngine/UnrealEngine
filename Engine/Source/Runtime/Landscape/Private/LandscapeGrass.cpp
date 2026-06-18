@@ -1057,7 +1057,7 @@ bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 	auto BuildNamedGrassTypes = [](UMaterialInterface* InMaterial, ALandscapeProxy* InProxy) 
 		{
 			// Build the final list of grass types for this component : start by using the material's list (we won't ever be able to support anything that is not declared in that list anyway) : 
-			TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = InMaterial->GetMaterial()->GetCachedExpressionData().NamedGrassTypes;
+			TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = UE::Landscape::Grass::GetNamedGrassTypes(InMaterial->GetMaterial()->GetCachedExpressionData());
 			const TMap<FLandscapeGrassName, TObjectPtr<ULandscapeGrassType>>& GrassTypesOverrides = InProxy->GetGrassTypesOverrides();
 
 			// And apply eventual overrides onto it : 

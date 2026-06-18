@@ -8,6 +8,7 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeGrassType.h"
+#include "MaterialCachedData.h"
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
@@ -661,6 +662,17 @@ TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TM
 		}
 	}
 	return ValidNamedGrassTypes;
+}
+
+TMap<FName, TObjectPtr<ULandscapeGrassType>> GetNamedGrassTypes(const FMaterialCachedExpressionData& InCachedExpressionData)
+{
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassTypes;
+	NamedGrassTypes.Reserve(InCachedExpressionData.NamedGrassTypes.Num());
+	for (const TPair<FName, TObjectPtr<UObject>>& ItPair : InCachedExpressionData.NamedGrassTypes)
+	{
+		NamedGrassTypes.Add(ItPair.Key, Cast<ULandscapeGrassType>(ItPair.Value));
+	}
+	return NamedGrassTypes;
 }
 
 } // namespace UE::Landscape::Grass

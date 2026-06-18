@@ -22,7 +22,6 @@ class UMaterialExpression;
 class UMaterialExpressionExternalCodeBase;
 class UMaterialParameterCollection;
 class URuntimeVirtualTexture;
-class ULandscapeGrassType;
 class UMaterialCacheVirtualTextureTag;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
@@ -385,12 +384,16 @@ public:
 	TArray<FMaterialParameterCollectionInfo> ParameterCollectionInfos;
 
 #if WITH_EDITORONLY_DATA
+	// Values are ULandscapeGrassType; stored type-erased so the Engine module does not depend on the
+	// Landscape module. Populated/consumed via IMaterialGrassDataProvider and Landscape-side helpers.
 	UPROPERTY()
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA	
+	TArray<TObjectPtr<UObject>> GrassTypes_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
+	// Values are ULandscapeGrassType; stored type-erased so the Engine module does not depend on the
+	// Landscape module. Populated via IMaterialGrassDataProvider; read via UE::Landscape helpers.
 	UPROPERTY()
-	TMap<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassTypes;
+	TMap<FName, TObjectPtr<UObject>> NamedGrassTypes;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialCacheVirtualTextureTag>> MaterialCacheTags;

@@ -98,7 +98,7 @@ bool FPCGGetMeshPartitionGrassTypesElement::ExecuteInternal(FPCGContext* InConte
 		return true;
 	}
 
-	const TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = UE::Landscape::Grass::FilterValidNamedGrassTypes(Material->GetCachedExpressionData().NamedGrassTypes);
+	const TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = UE::Landscape::Grass::FilterValidNamedGrassTypes(UE::Landscape::Grass::GetNamedGrassTypes(Material->GetCachedExpressionData()));
 
 	UPCGParamData* OutParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InContext);
 	check(OutParamData && OutParamData->Metadata);

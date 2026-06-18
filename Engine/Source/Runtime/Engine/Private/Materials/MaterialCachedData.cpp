@@ -20,7 +20,7 @@
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
-#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
+#include "Materials/MaterialGrassDataProvider.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionLayerStack.h"
@@ -42,7 +42,6 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Engine/Font.h"
 #include "Engine/ToonProfile.h"
-#include "LandscapeGrassType.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
@@ -114,7 +113,7 @@ void FMaterialCachedExpressionData::AddReferencedObjects(FReferenceCollector& Co
  	Collector.AddStableReferenceArray(&EditorOnlyData->EditorReferencedDefaultTextures);
 #endif
 	Collector.AddStableReferenceArray(&ReferencedTextureCollections);
-	for (TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : NamedGrassTypes)
+	for (TPair<FName, TObjectPtr<UObject>>& ItPair : NamedGrassTypes)
 	{
 		Collector.AddStableReference(&ItPair.Value);
 	}
@@ -503,6 +502,10 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		}
 	}
 
+	// Landscape grass-output expressions are harvested through this provider so the Engine module does
+	// not reference the Landscape-owned expression/grass-type classes. Null when Landscape is not loaded.
+	IMaterialGrassDataProvider* GrassProvider = GetMaterialGrassDataProvider();
+
 	for (UMaterialExpression* Expression : Expressions)
 	{
 		if (!Expression)
@@ -592,6 +595,11 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			ReferencedExternalCodeExpressionClasses.AddUnique(Expression->GetClass());
 		}
 
+		if (GrassProvider)
+		{
+			GrassProvider->GatherGrassTypes(Expression, *this);
+		}
+
 		if (UMaterialExpressionCollectionParameter* ExpressionCollectionParameter = Cast<UMaterialExpressionCollectionParameter>(Expression))
 		{
 			UMaterialParameterCollection* Collection = ExpressionCollectionParameter->Collection;
@@ -620,13 +628,6 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			for (const FString& Name : ExpressionDynamicParameter->ParamNames)
 			{
 				DynamicParameterNames.Add(*Name);
-			}
-		}
-		else if (UMaterialExpressionLandscapeGrassOutput* ExpressionGrassOutput = Cast<UMaterialExpressionLandscapeGrassOutput>(Expression))
-		{
-			for (const FGrassInput& Input : ExpressionGrassOutput->GrassTypes)
-			{
-				NamedGrassTypes.Add(Input.Name, Input.GrassType);
 			}
 		}
 		else if (UMaterialExpressionQualitySwitch* QualitySwitchNode = Cast<UMaterialExpressionQualitySwitch>(Expression))
@@ -1097,20 +1098,18 @@ void FMaterialCachedExpressionData::PostSerialize(const FArchive& Ar)
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Handle loading cached expression data where grass types were still serialized as an array. This could happen when loading a material with bIsCookedForEditor,
-		//  in which case we wouldn't have access to the grass name associated with the ULandscapeGrassType asset, since it's part of UMaterialExpressionLandscapeGrassOutput and is only 
-		//  updated when UpdateCachedExpressionData is called (which is not the case for bIsCookedForEditor stuff)
+		// Handle loading cached expression data where grass types were still serialized as an array (older
+		// cooked-for-editor assets). The migration resolves Landscape-owned fallback names, so it is performed
+		// by the Landscape-registered provider to keep the Engine module free of ULandscapeGrassType.
 		if (!GrassTypes_DEPRECATED.IsEmpty())
 		{
-			check(NamedGrassTypes.IsEmpty()); // This situation should only happen when loading cooked data that doesn't have the new, named, grass types yet
-			for (TObjectPtr<ULandscapeGrassType> GrassType : GrassTypes_DEPRECATED)
+			if (IMaterialGrassDataProvider* GrassProvider = GetMaterialGrassDataProvider())
 			{
-				if (GrassType != nullptr)
-				{
-					// Just use the grass type's fallback name as a fallback :
-					NamedGrassTypes.Add(GrassType->GetGrassNameFallback(), GrassType);
-				}
+				GrassProvider->MigrateDeprecatedGrassTypes(*this);
 			}
+			// Always release the deprecated references here (even when no provider was available to
+			// migrate them) to preserve the original unconditional-clear behavior and avoid retaining
+			// stale UObject references on the cached data.
 			GrassTypes_DEPRECATED.Empty();
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
