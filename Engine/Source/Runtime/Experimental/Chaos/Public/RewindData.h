@@ -2411,8 +2411,6 @@ private:
 struct FResimDebugInfo
 {
 	double ResimTime = 0.0;
-	int32 FramesCoalesced = 0;
-	int32 MaxMultiplierUsed = 1;
 };
 
 /** Used by user code to determine when rewind should occur and gives it the opportunity to record any additional data */

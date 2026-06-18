@@ -460,8 +460,11 @@ namespace PhysicsReplicationCVars
 		int32 MaxCoalesceMultiplier = 3;
 		static FAutoConsoleVariableRef CVarResimMaxCoalesceMultiplier(TEXT("p.Resim.MaxCoalesceMultiplier"), MaxCoalesceMultiplier, TEXT("Maximum frame grouping multiplier for adaptive coalescing (2 = max 2x dt, 3 = max 3x dt)."));
 
-		int32 AccurateHeadFrames = 3;
-		static FAutoConsoleVariableRef CVarResimAccurateHeadFrames(TEXT("p.Resim.AccurateHeadFrames"), AccurateHeadFrames, TEXT("Number of frames at the start of resimulation that always run at full fidelity (1x dt) when adaptive coalescing is active. Also serves as the minimum sample count for the per-step cost estimate before coalescing can activate."));
+		int32 CoalescingAccurateHeadFrames = 3;
+		static FAutoConsoleVariableRef CVarResimCoalescingAccurateHeadFrames(TEXT("p.Resim.CoalescingAccurateHeadFrames"), CoalescingAccurateHeadFrames, TEXT("Number of frames at the start of resimulation that always run at full fidelity (1x dt) when adaptive coalescing is active. Also serves as the minimum sample count for the per-step cost estimate before coalescing can activate."));
+
+		int32 DebugLogAdaptiveCoalescing = 0;
+		static FAutoConsoleVariableRef CVarResimDebugLogAdaptiveCoalescing(TEXT("p.Resim.DebugLogAdaptiveCoalescing"), DebugLogAdaptiveCoalescing, TEXT("When 1 = print log when coalescing is performed, when 2 print log each resim. Else don't print log."));
 	}
 }
 
@@ -2414,21 +2417,35 @@ namespace Chaos
 						TArray<FPushPhysicsData*> RecordedPushData = MarshallingManager.StealHistory_Internal(NumResimSteps);
 						bool bFirst = true;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+						// Debugging Resim Frame Coalescing
+						double DebugResimTimeProjected = 0.0;
+						double DebugResimTimeBudget = 0.0;
+						int32 DebugFramesCoalesced = 0;
+						int32 DebugMaxMultiplierUsed = 1;
+#endif
+
 						FResimDebugInfo DebugInfo;
 						FDurationTimer ResimTimer(DebugInfo.ResimTime);
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
 
+							const FReal FixedDt = GetAsyncDeltaTime();
+
 							// Adaptive coalescing: when enabled, frames past the accurate head may be grouped and
 							// simulated with a larger dt if the projected resim time exceeds the time budget.
 							const bool bCoalescingEnabled = PhysicsReplicationCVars::ResimulationCVars::bEnableAdaptiveCoalescing;
-							const int32 AccurateHeadEnd = FMath::Min(ResimStep + FMath::Max(PhysicsReplicationCVars::ResimulationCVars::AccurateHeadFrames, 1) - 1, LastStep);
+							const int32 AccurateHeadEnd = FMath::Min(ResimStep + FMath::Max(PhysicsReplicationCVars::ResimulationCVars::CoalescingAccurateHeadFrames, 1) - 1, LastStep);
 							const int32 MaxCoalesceMultiplier = FMath::Max(PhysicsReplicationCVars::ResimulationCVars::MaxCoalesceMultiplier, 1);
 							const uint64 ResimLoopStartCycles = FPlatformTime::Cycles64();
+							const uint64 BudgetTotalCycles = static_cast<uint64>(FixedDt * PhysicsReplicationCVars::ResimulationCVars::CoalescingBudgetMultiplier / FPlatformTime::GetSecondsPerCycle64());
 							int32 StepsDone = 0;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+							DebugResimTimeBudget = FPlatformTime::ToSeconds64(BudgetTotalCycles);
+#endif
+
 							// Do rollback as necessary
-							const FReal FixedDt = GetAsyncDeltaTime();
 							int32 Step = ResimStep;
 							while (Step <= LastStep)
 							{
@@ -2441,24 +2458,28 @@ namespace Chaos
 									const int32 RemainingSteps = LastStep - Step + 1;
 									const uint64 ProjectedTotalCycles = ElapsedCycles + AvgCyclesPerStep * static_cast<uint64>(RemainingSteps);
 
-									const uint64 BudgetTotalCycles = static_cast<uint64>(FixedDt * PhysicsReplicationCVars::ResimulationCVars::CoalescingBudgetMultiplier / FPlatformTime::GetSecondsPerCycle64());
-
 									if (BudgetTotalCycles > 0 && ProjectedTotalCycles > BudgetTotalCycles)
 									{
 										CoalesceMultiplier = FMath::CeilToInt32(static_cast<double>(ProjectedTotalCycles) / static_cast<double>(BudgetTotalCycles));
 										CoalesceMultiplier = FMath::Clamp(CoalesceMultiplier, 1, MaxCoalesceMultiplier);
 										CoalesceMultiplier = FMath::Min(CoalesceMultiplier, LastStep - Step + 1);
 									}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+									DebugResimTimeProjected = FMath::Max(DebugResimTimeProjected, FPlatformTime::ToSeconds64(ProjectedTotalCycles));
+#endif
 								}
 
 								const int32 TargetStep = FMath::Min(Step + CoalesceMultiplier - 1, LastStep);
 								const int32 ActualMultiplier = TargetStep - Step + 1;
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 								if (ActualMultiplier > 1)
 								{
-									DebugInfo.FramesCoalesced += ActualMultiplier - 1;
-									DebugInfo.MaxMultiplierUsed = FMath::Max(DebugInfo.MaxMultiplierUsed, ActualMultiplier);
+									DebugFramesCoalesced += ActualMultiplier - 1;
+									DebugMaxMultiplierUsed = FMath::Max(DebugMaxMultiplierUsed, ActualMultiplier);
 								}
+#endif
 
 								// Handle skipped frames: process callback lifecycle and SimCommands, advance counters.
 								// MTime is temporarily advanced per skipped frame so callbacks see the correct GetSolverTime(),
@@ -2637,10 +2658,10 @@ namespace Chaos
 						ResimTimer.Stop();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-						if (DebugInfo.FramesCoalesced > 0)
+						if (PhysicsReplicationCVars::ResimulationCVars::DebugLogAdaptiveCoalescing == 2 || (PhysicsReplicationCVars::ResimulationCVars::DebugLogAdaptiveCoalescing == 1 && DebugFramesCoalesced > 0))
 						{
-							UE_LOG(LogChaos, Log, TEXT("Resim adaptive coalescing: %d frames coalesced, max multiplier %dx, resim time %.3fms"),
-								DebugInfo.FramesCoalesced, DebugInfo.MaxMultiplierUsed, DebugInfo.ResimTime * 1000.0);
+							UE_LOGF(LogChaos, Log, "Resim adaptive coalescing: %d frames coalesced, max multiplier %dx, resim time %.3fms, resim time projected %.3fms, resim time budget %.3fms",
+								DebugFramesCoalesced, DebugMaxMultiplierUsed, DebugInfo.ResimTime * 1000.0, DebugResimTimeProjected * 1000.0, DebugResimTimeBudget * 1000.0);
 						}
 #endif
 
