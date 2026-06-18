@@ -37,11 +37,11 @@ void FNiagaraStatelessEmitterDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 	}
 	WeakEmitter = Emitter;
 
-	static const FName NAME_EmitterProperties("Emitter Properties");
+	static const FName NAME_Emitter("Emitter");
 	static const FName NAME_FixedBounds("FixedBounds");
 	static const FName NAME_EmitterTemplate("EmitterTemplate");
 
-	IDetailCategoryBuilder& DetailCategory = DetailBuilder.EditCategory(NAME_EmitterProperties);
+	IDetailCategoryBuilder& DetailCategory = DetailBuilder.EditCategory(NAME_Emitter);
 
 	TArray<TSharedRef<IPropertyHandle>> CategoryProperties;
 	DetailCategory.GetDefaultProperties(CategoryProperties);
@@ -95,7 +95,7 @@ bool FNiagaraStatelessEmitterDetails::GetFixedBoundsEnabled() const
 	{
 		if (const UNiagaraSystem* System = Emitter->GetTypedOuter<UNiagaraSystem>())
 		{
-			return System->bFixedBounds == false;
+			return System->bFixedBounds == false && System->bAlwaysRender == false;
 		}
 	}
 	return false;

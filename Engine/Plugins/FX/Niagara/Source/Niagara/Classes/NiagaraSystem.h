@@ -855,6 +855,10 @@ public:
 
 	NIAGARA_API ENiagaraCullProxyMode GetCullProxyMode()const;
 
+	/** When enabled the system uses world-sized bounds and disables distance/scalability culling so it is never culled. Use sparingly: it then ticks and renders regardless of visibility. */
+	UPROPERTY(EditAnywhere, Category = "System", meta = (SkipSystemResetOnChange = "true"))
+	uint32 bAlwaysRender : 1;
+
 	/** Whether or not fixed bounds are enabled. */
 	UPROPERTY(EditAnywhere, Category = "System", meta = (SkipSystemResetOnChange = "true", InlineEditConditionToggle))
 	uint32 bFixedBounds : 1;

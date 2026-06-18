@@ -919,6 +919,9 @@ public:
 
 	NIAGARA_API bool ResolveOwnerAllowsScalability(bool bRegister=true);
 
+	/** Applies the asset's bAlwaysRender flag to bNeverDistanceCull, remembering the prior value so it can be restored. */
+	NIAGARA_API void UpdateAlwaysRenderDistanceCull();
+
 private:
 	/** Did we try and activate but fail due to the asset being not yet ready. Keep looping.*/
 	uint32 bAwaitingActivationDueToNotReady : 1;
@@ -927,6 +930,11 @@ private:
 
 	/** Did we auto attach during activation? Used to determine if we should restore the relative transform during detachment. */
 	uint32 bDidAutoAttach : 1;
+
+	/** True while bAlwaysRender has forced bNeverDistanceCull on, so the prior value can be restored when the asset changes. */
+	uint32 bAlwaysRenderForcedNeverDistanceCull : 1;
+	/** bNeverDistanceCull value captured before bAlwaysRender forced it on. */
+	uint32 bSavedNeverDistanceCull : 1;
 
 	/** Controls whether we allow scalability culling for this component. If enabled, this component's FX may be culled due to things such as distance, visibility, instance counts and performance. */
 	UPROPERTY(EditAnywhere, Category=Niagara, BlueprintGetter=GetAllowScalability, BlueprintSetter=SetAllowScalability)

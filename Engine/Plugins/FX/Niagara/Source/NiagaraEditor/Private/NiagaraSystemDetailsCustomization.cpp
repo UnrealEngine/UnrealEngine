@@ -4,6 +4,7 @@
 #include "PropertyHandle.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "NiagaraSystem.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
 
@@ -16,6 +17,28 @@ void FNiagaraSystemDetails::CustomizeDetails(IDetailLayoutBuilder& InDetailLayou
 {
 	// we display the scalability category within scalability mode, which is why we hide it here
 	InDetailLayout.HideCategory("Scalability");
+
+	{
+		TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+		InDetailLayout.GetObjectsBeingCustomized(CustomizedObjects);
+		TWeakObjectPtr<UNiagaraSystem> WeakSystem = CustomizedObjects.Num() == 1 ? Cast<UNiagaraSystem>(CustomizedObjects[0].Get()) : nullptr;
+
+		TSharedRef<IPropertyHandle> FixedBoundsHandle = InDetailLayout.GetProperty(TEXT("FixedBounds"), UNiagaraSystem::StaticClass());
+		if (FixedBoundsHandle->IsValidHandle())
+		{
+			if (IDetailPropertyRow* FixedBoundsRow = InDetailLayout.EditDefaultProperty(FixedBoundsHandle))
+			{
+				FixedBoundsRow->IsEnabled(
+					TAttribute<bool>::CreateLambda(
+						[WeakSystem]()
+						{
+							return WeakSystem.IsValid() && !WeakSystem->bAlwaysRender;
+						}
+					)
+				);
+			}
+		}
+	}
 
 	InDetailLayout.SortCategories(
 		[](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap)

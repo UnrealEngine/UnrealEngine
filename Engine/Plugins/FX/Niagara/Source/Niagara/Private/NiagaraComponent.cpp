@@ -85,6 +85,14 @@ namespace NiagaraComponentPrivate
 		ECVF_Default
 	);
 
+	static bool GbAllowAlwaysRender = true;
+	static FAutoConsoleVariableRef CVarNiagaraAllowAlwaysRender(
+		TEXT("fx.Niagara.AllowAlwaysRender"),
+		GbAllowAlwaysRender,
+		TEXT("When false the per-system bAlwaysRender flag is ignored and normal bounds/culling are used."),
+		ECVF_Default
+	);
+
 	static bool GParallelGDMEEnabled = true;
 	static FAutoConsoleVariableRef CVarNiagaraParallelGDME(
 		TEXT("fx.Niagara.ParallelGDME"),
@@ -670,6 +678,8 @@ UNiagaraComponent::UNiagaraComponent(const FObjectInitializer& ObjectInitializer
 	, bAwaitingActivationDueToNotReady(false)
 	, bActivateShouldResetWhenReady(false)
 	, bDidAutoAttach(false)
+	, bAlwaysRenderForcedNeverDistanceCull(false)
+	, bSavedNeverDistanceCull(false)
 	, bAllowScalability(true)
 	, bForceLocalPlayerEffect(false)
 	, bIsCulledByScalability(false)
@@ -2089,6 +2099,9 @@ void UNiagaraComponent::OnRegister()
 	}
 #endif
 
+	// Set before Super::OnRegister so the render state picks up bNeverDistanceCull.
+	UpdateAlwaysRenderDistanceCull();
+
 	Super::OnRegister();
 
 	// Deal with the case where the particle component is attached to an actor in a hidden sublevel. Without this, the component will be visible instead of being hidden as well.
@@ -2485,6 +2498,12 @@ FBoxSphereBounds UNiagaraComponent::CalcBounds(const FTransform& LocalToWorld) c
 		return UseAutoParent->Bounds;
 	}
 
+	// World-sized bounds centered on the component so it is never frustum-culled, at any world position (LWC-safe).
+	if (Asset && Asset->bAlwaysRender && NiagaraComponentPrivate::GbAllowAlwaysRender)
+	{
+		return FBoxSphereBounds(FBox::BuildAABB(LocalToWorld.GetLocation(), FVector(UE_LARGE_HALF_WORLD_MAX)));
+	}
+
 	if (bIsCulledByScalability && CullProxy)
 	{
 		check(CullProxy->GetComponentLocation() == FVector::ZeroVector);
@@ -2658,11 +2677,17 @@ void UNiagaraComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelContex
 bool UNiagaraComponent::ResolveOwnerAllowsScalability(bool bRegister)
 {
 	bOwnerAllowsScalabiltiy = true;
-	
+
 	if(NiagaraComponentPrivate::GCanPreventScalabilityCullingOnPlayerFX && Asset && Asset->AllowScalabilityForLocalPlayerFX() == false)
 	{
 		bOwnerAllowsScalabiltiy = IsLocalPlayerEffect() == false;
-	}	
+	}
+
+	// Effects flagged to always render must not be scalability culled.
+	if (Asset && Asset->bAlwaysRender && NiagaraComponentPrivate::GbAllowAlwaysRender)
+	{
+		bOwnerAllowsScalabiltiy = false;
+	}
 
 	//Update manager registration if needed.
 	if (bRegister)
@@ -2685,6 +2710,33 @@ bool UNiagaraComponent::ResolveOwnerAllowsScalability(bool bRegister)
 		}
 	}
 	return bOwnerAllowsScalabiltiy;
+}
+
+void UNiagaraComponent::UpdateAlwaysRenderDistanceCull()
+{
+	const bool bShouldAlwaysRender = Asset && Asset->bAlwaysRender && NiagaraComponentPrivate::GbAllowAlwaysRender;
+
+	const bool bWasNeverDistanceCull = bNeverDistanceCull;
+	if (bShouldAlwaysRender)
+	{
+		if (!bAlwaysRenderForcedNeverDistanceCull)
+		{
+			bSavedNeverDistanceCull = bNeverDistanceCull;
+			bAlwaysRenderForcedNeverDistanceCull = true;
+		}
+		bNeverDistanceCull = true;
+	}
+	else if (bAlwaysRenderForcedNeverDistanceCull)
+	{
+		// Restore the value from before bAlwaysRender forced it on (e.g. after the asset is swapped).
+		bNeverDistanceCull = bSavedNeverDistanceCull;
+		bAlwaysRenderForcedNeverDistanceCull = false;
+	}
+
+	if (bNeverDistanceCull != bWasNeverDistanceCull && IsRenderStateCreated())
+	{
+		MarkRenderStateDirty();
+	}
 }
 
 void UNiagaraComponent::OnAttachmentChanged()
@@ -4742,6 +4794,8 @@ void UNiagaraComponent::SetAsset(UNiagaraSystem* InAsset, bool bResetExistingOve
 
 		TranslucencySortPriority = Asset->bOverrideTranslucencySortPriority ? Asset->TranslucencySortPriority : TranslucencySortPriority;
 		TranslucencySortDistanceOffset = Asset->bOverrideTranslucencySortDistanceOffset ? Asset->TranslucencySortDistanceOffset : TranslucencySortDistanceOffset;
+
+		UpdateAlwaysRenderDistanceCull();
 
 		// Activate
 		if ( IsRegistered() )

@@ -277,6 +277,7 @@ UNiagaraSystem::UNiagaraSystem(const FObjectInitializer& ObjectInitializer)
 #endif
 , bSupportLargeWorldCoordinates(true)
 , CustomDepthStencilWriteMask(ERendererStencilMask::ERSM_Default)
+, bAlwaysRender(false)
 , bFixedBounds(false)
 #if WITH_EDITORONLY_DATA
 , bIsolateEnabled(false)
