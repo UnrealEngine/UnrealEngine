@@ -258,10 +258,24 @@ bool UPhysicsControlComponent::CreateNamedControl(
 	if (!ChildComponent)
 	{
 		UE_LOGF(LogPhysicsControl, Warning,
-			"Unable to make a Control as the child mesh component has not been set in %ls", 
+			"Unable to make a Control as the child component has not been set in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
+
+#if WITH_EDITOR
+	// Check that the parent, if set, is actually going to provide a valid physical parent for the control
+	if (ParentComponent && !ParentComponent->HasValidPhysicsState() && 
+		ParentComponent->GetWorld() && ParentComponent->GetWorld()->IsGameWorld())
+	{
+		FString OwnerName = ParentComponent->GetOwner() ? ParentComponent->GetOwner()->GetName() : "Unknown";				
+		// this warning may trigger when bAlwaysCreatePhysicsState is false or the mesh doesn't have
+		// any collision bodies
+		UE_LOG(LogPhysicsControl, Warning,
+			TEXT("The parent component '%s' on '%s' doesn't have a valid physics state, Control may behave unexpectedly"), 
+			*ParentComponent->GetName(), *OwnerName);
+	}
+#endif
 
 	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ParentComponent))
 	{
