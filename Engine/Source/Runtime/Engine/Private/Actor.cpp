@@ -519,7 +519,9 @@ void AActor::ResetOwnedComponents(EAddComponentForReplicationBehavior Type)
 	ReplicatedComponents.Reset();
 	ReplicatedComponentsInfo.Reset();
 	
-	ForEachObjectWithOuter(this, [this, Type](UObject* Child)
+	// ForEachObjectWithOuter holds a FUObjectHashTables lock, so make sure nothing inside this lambda
+	// can call NewObject or dereference a TObjectPtr.
+	ForEachObjectWithOuter(this, [this](UObject* Child)
 	{
 		UActorComponent* Component = Cast<UActorComponent>(Child);
 		if (Component && Component->GetOwner() == this)
@@ -529,11 +531,15 @@ void AActor::ResetOwnedComponents(EAddComponentForReplicationBehavior Type)
 			if (Component->GetIsReplicated())
 			{
 				ReplicatedComponents.Add(Component);
-
-				AddComponentForReplication(Component, Type);
 			}
 		}
 	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+	// Call UActorComponent::ReadyForReplication while not holding the FUObjectHashTables lock
+	for (UActorComponent* ReplicatedComponent : ReplicatedComponents)
+	{
+		AddComponentForReplication(ReplicatedComponent, Type);
+	}
 }
 
 void AActor::PostInitProperties()
