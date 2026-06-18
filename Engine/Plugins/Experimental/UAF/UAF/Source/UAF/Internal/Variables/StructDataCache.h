@@ -25,6 +25,9 @@ struct FStructDataCache
 	// Get/cache info about a struct
 	UAF_API static TSharedRef<FStructDataCache> GetStructInfo(const UScriptStruct* InStruct);
 
+	// Rebuild cached property info if the struct is currently cached; no-op otherwise.
+	UAF_API static void RebuildStructInfo(const UScriptStruct* InStruct);
+
 	// Information about an indexed property in a struct
 	struct FPropertyInfo
 	{

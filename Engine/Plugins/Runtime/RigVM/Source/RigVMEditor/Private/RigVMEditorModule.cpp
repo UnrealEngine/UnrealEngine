@@ -22,6 +22,9 @@
 #include "GraphEditorActions.h"
 #include "RigVMBlueprintUtils.h"
 #include "UserDefinedStructureCompilerUtils.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "EdGraph/RigVMEdGraph.h"
+#include "EdGraph/RigVMEdGraphNode.h"
 #include "EdGraph/RigVMEdGraphConnectionDrawingPolicy.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ContentBrowserMenuContexts.h"
@@ -66,6 +69,12 @@ TAutoConsoleVariable<bool> CVarRigVMUseNewEditor(TEXT("RigVM.UseNewEditor"), 0, 
 TAutoConsoleVariable<bool> CVarRigVMBlueprintIndependentAssets(TEXT("RigVM.BlueprintIndependentAssets"), true, TEXT("Create assets that do not inherit from blueprint."));
 
 UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate FRigVMEditorModule::OnRequestFindNodeReferences;
+
+FRigVMEditorModule::FOnPostUserDefinedStructChanged& FRigVMEditorModule::OnPostUserDefinedStructChanged()
+{
+	static FOnPostUserDefinedStructChanged Delegate;
+	return Delegate;
+}
 
 #if RIGVM_TRACE_ENABLED
 FRewindDebuggerRigVMTrackCreator GRewindDebuggerRigVMTrackCreator;
@@ -2571,8 +2580,24 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		return;
 	}
 
-	TArray<FRigVMEditorAssetInterfacePtr> BlueprintsToRefresh;
+	// Walks the outer chain for the first owner implementing IRigVMClientHost.
+	auto FindClientHostOuter = [](const UObject* InObject) -> TScriptInterface<IRigVMClientHost>
+	{
+		UObject* Outer = InObject ? InObject->GetOuter() : nullptr;
+		while (Outer)
+		{
+			if (Outer->Implements<URigVMClientHost>())
+			{
+				return TScriptInterface<IRigVMClientHost>(Outer);
+			}
+			Outer = Outer->GetOuter();
+		}
+		return nullptr;
+	};
+
+	TArray<TScriptInterface<IRigVMClientHost>> HostsToRefresh;
 	TArray<UEdGraph*> EdGraphsToRefresh;
+	TArray<URigVMPin*> UDSTypedPins;
 
 	for (TObjectIterator<URigVMPin> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 	{
@@ -2580,17 +2605,20 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		// GetCPPTypeObject also makes sure the pin's type information is update to date
 		if (Pin && Pin->GetCPPTypeObject() == Changed)
 		{
-			if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(Pin))
+			UDSTypedPins.Add(const_cast<URigVMPin*>(Pin));
+
+			TScriptInterface<IRigVMClientHost> ClientHost = FindClientHostOuter(Pin);
+			if (ClientHost)
 			{
-				BlueprintsToRefresh.AddUnique(RigVMBlueprint);
-				
+				HostsToRefresh.AddUnique(ClientHost);
+
 				// this pin is part of a function definition
-				// update all BP that uses this function
-				if (Pin->GetGraph() == RigVMBlueprint->GetLocalFunctionLibrary())
+				// update all hosts that use this function
+				if (Pin->GetGraph() == ClientHost->GetLocalFunctionLibrary())
 				{
-					TArray< TSoftObjectPtr<URigVMFunctionReferenceNode> > References;
-					References = RigVMBlueprint->GetRigVMClient()->GetOrCreateFunctionLibrary(false)->GetReferencesForFunction(Pin->GetNode()->GetFName());
-					
+					TArray<TSoftObjectPtr<URigVMFunctionReferenceNode>> References;
+					References = ClientHost->GetRigVMClient()->GetOrCreateFunctionLibrary(false)->GetReferencesForFunction(Pin->GetNode()->GetFName());
+
 					for (const TSoftObjectPtr<URigVMFunctionReferenceNode>& Reference : References)
 					{
 						const URigVMFunctionReferenceNode* RefNode = Reference.LoadSynchronous();
@@ -2598,26 +2626,54 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 						{
 							continue;
 						}
-						
-						if (FRigVMEditorAssetInterfacePtr FunctionUserBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(RefNode))
+
+						if (TScriptInterface<IRigVMClientHost> FunctionUserHost = FindClientHostOuter(RefNode))
 						{
-							BlueprintsToRefresh.AddUnique(FunctionUserBlueprint);
+							HostsToRefresh.AddUnique(FunctionUserHost);
 						}
-					}	
+					}
 				}
 
 				if (URigVMGraph* RigVMGraph = Pin->GetNode()->GetGraph())
 				{
-					EdGraphsToRefresh.AddUnique(Cast<UEdGraph>(RigVMBlueprint->GetEditorObjectForRigVMGraph(RigVMGraph)));
+					EdGraphsToRefresh.AddUnique(Cast<UEdGraph>(ClientHost->GetEditorObjectForRigVMGraph(RigVMGraph)));
 				}
 			}
 		}
 	}
 
-	for (FRigVMEditorAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
+	TSet<URigVMController*> AffectedControllers;
+	for (URigVMPin* UDSTypedPin : UDSTypedPins)
 	{
-		RigVMBlueprint->OnRigVMRegistryChanged();
-		(void)RigVMBlueprint.GetObject()->MarkPackageDirty();
+		TScriptInterface<IRigVMClientHost> OwningHost = FindClientHostOuter(UDSTypedPin);
+		if (!OwningHost)
+		{
+			continue;
+		}
+		FRigVMClient* Client = OwningHost->GetRigVMClient();
+		if (!Client)
+		{
+			continue;
+		}
+		if (URigVMController* Controller = Client->GetController(UDSTypedPin->GetGraph()))
+		{
+			AffectedControllers.Add(Controller);
+		}
+	}
+
+	// Refresh UDS types without notify guard
+	for (URigVMController* Controller : AffectedControllers)
+	{
+		Controller->RefreshUserDefinedStructPinNames();
+	}
+
+	for (TScriptInterface<IRigVMClientHost> ClientHost : HostsToRefresh)
+	{
+		ClientHost->OnRigVMRegistryChanged();
+		if (UObject* HostObject = ClientHost.GetObject())
+		{
+			(void)HostObject->MarkPackageDirty();
+		}
 	}
 
 	// Avoid slate crashing after pins get repopulated
@@ -2629,8 +2685,16 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 		}
 	}
 
-	for (FRigVMEditorAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)
+	// Recompilation for blueprint-asset hosts
+	for (TScriptInterface<IRigVMClientHost> ClientHost : HostsToRefresh)
 	{
+		UObject* HostObject = ClientHost.GetObject();
+		if (!HostObject || !HostObject->Implements<URigVMEditorAssetInterface>())
+		{
+			continue;
+		}
+		FRigVMEditorAssetInterfacePtr RigVMBlueprint(HostObject);
+
 		// this should make sure variables in BP are updated with the latest struct object
 		// otherwise RigVMCompiler validation would complain about variable type - pin type mismatch
 		FCompilerResultsLog	ResultsLog = RigVMBlueprint->CompileBlueprint();
@@ -2663,6 +2727,9 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 			}
 		}
 	}
+
+	// Broadcast at the end of PostChange(UUserDefinedStruct*) to allow for deterministic broadcast order
+	OnPostUserDefinedStructChanged().Broadcast(Changed);
 }
 
 TArray<FRigVMEditorModule::FRigVMEditorToolbarExtender>& FRigVMEditorModule::GetAllRigVMEditorToolbarExtenders()

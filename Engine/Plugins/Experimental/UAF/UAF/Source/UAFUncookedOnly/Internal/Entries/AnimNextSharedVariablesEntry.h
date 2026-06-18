@@ -27,6 +27,8 @@ namespace UE::UAF::Editor
 	class FSharedVariablesEntryCustomization;
 	class FOutlinerHierarchy;
 	class SCommonOutliner;
+	class FUAFUserDefinedTypeChangeHelper;
+	class FSharedVariablesEntryCustomization;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -65,6 +67,8 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	friend UE::UAF::Editor::FFunctionsOutlinerMode;
 	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend class UAnimNextAssetFindReplaceVariables;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 
 	// UObject interface
 	UAFUNCOOKEDONLY_API virtual void Serialize(FArchive& Ar) override;

@@ -436,7 +436,13 @@ namespace UE::UAF
 
 				uint8* CachedValue = CachedInputsView.GetMemory() + CachedPropertyDesc->CachedProperty->GetOffset_ForInternal();
 
-				const FResolveBindingFun Resolver = BindingResolverMap[CastChecked<UScriptStruct>(InputPropertyDesc.ValueTypeObject)];
+				// Skip when the bound struct type is missing.
+				const UScriptStruct* BindingStructType = Cast<UScriptStruct>(InputPropertyDesc.ValueTypeObject);
+				if(BindingStructType == nullptr)
+				{
+					continue;
+				}
+				const FResolveBindingFun Resolver = BindingResolverMap[BindingStructType];
 				checkf(Resolver, TEXT("Unsupported binding type. Did you forget to add an entry in the resolver map?"));
 				(*Resolver)(Context, *Binding, CachedValue);
 			}

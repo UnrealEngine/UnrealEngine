@@ -162,9 +162,12 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>() || InSourceObject->Implements<URigVMRuntimeAssetInterface>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
-	if(InType.IsObjectType())
+	if(InType.IsObjectType() || InType.IsUserDefinedStruct() || InType.IsUserDefinedEnum())
 	{
-		TypeObjectPath = InType.GetValueTypeObject()->GetPathName();
+		if(const UObject* TypeObject = InType.GetValueTypeObject())
+		{
+			TypeObjectPath = TypeObject->GetPathName();
+		}
 	}
 
 	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();

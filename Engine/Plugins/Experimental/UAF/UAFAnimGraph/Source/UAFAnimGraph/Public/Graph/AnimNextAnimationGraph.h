@@ -52,6 +52,7 @@ namespace UE::UAF::UncookedOnly
 
 namespace UE::UAF::Editor
 {
+	class FUAFUserDefinedTypeChangeHelper;
 	class FModuleEditor;
 	class FVariableCustomization;
 }
@@ -134,6 +135,7 @@ private:
 	friend class UUAFAnimGraph_EditorData;
 	friend class UAnimNextVariableEntry;
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 	friend class UE::UAF::Editor::FModuleEditor;
 	friend struct UE::UAF::FTestUtils;
 	friend FAnimNextGraphInstance;

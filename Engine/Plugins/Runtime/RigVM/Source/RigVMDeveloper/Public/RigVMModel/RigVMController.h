@@ -1598,6 +1598,9 @@ public:
 
 	UE_API URigVMNode* ConvertRerouteNodeToDispatch(URigVMRerouteNode* InRerouteNode, const FName& InTemplateNotation, bool bSetupUndoRedo, bool bPrintPythonCommand);
 
+	// Resolves any (sub)pins referencing user defined structs (or their properties) to their current state
+	UE_API void RefreshUserDefinedStructPinNames();
+
 protected:
 
 	UE_API IRigVMClientHost* GetClientHost_Internal(const URigVMGraph* InGraph) const;

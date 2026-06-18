@@ -3,6 +3,7 @@
 #include "Variables/UAFInstanceVariableContainer.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "StructUtils/UserDefinedStruct.h"
 
 #include "RigVMRuntimeAsset.h"
 #include "Variables/StructDataCache.h"
@@ -310,6 +311,11 @@ namespace UE::UAF::Private
 	{
 		check(InSrcType != InDestType);	// Function assumes that types are mismatched
 
+		if (!InSrcType.IsValid() || !InDestType.IsValid())
+		{
+			return EPropertyBagResult::TypeMismatch;
+		}
+
 		switch (InDestType.GetValueType())
 		{
 		case EPropertyBagPropertyType::Bool:
@@ -353,6 +359,11 @@ namespace UE::UAF::Private
 
 	EPropertyBagResult GetVariableFromMismatchedArrayType(const FProperty* InProperty, const FAnimNextParamType& InSrcType, const FAnimNextParamType& InDestType, const uint8* InAddress, uint8* OutResult)
 	{
+		if(!InSrcType.IsValid() || !InDestType.IsValid())
+		{
+			return EPropertyBagResult::TypeMismatch;
+		}
+
 		const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
 		const FProperty* ElementProperty = ArrayProperty->Inner;
 		FAnimNextParamType SrcValueType(InSrcType.GetValueType(), FAnimNextParamType::EContainerType::None, InSrcType.GetValueTypeObject());
@@ -1059,6 +1070,18 @@ void FUAFInstanceVariableContainer::Migrate()
 		}
 	case FAssetOrStructType::IndexOfType<FStructType>():
 		{
+			const UScriptStruct* CurrentStruct = AssetOrStructData.Get<FStructType>();
+			if (!CurrentStruct || !CurrentStruct->IsA<UUserDefinedStruct>())
+			{
+				break;
+			}
+
+			// Reset to defaults — user-set values are dropped on UDS recompile.
+			FInstancedStruct& InstancedStruct = VariablesContainer.Get<FInstancedStruct>();
+			InstancedStruct.InitializeAs(CurrentStruct);
+
+			StructDataCache = UE::UAF::FStructDataCache::GetStructInfo(CurrentStruct);
+			NumVariables = StructDataCache->GetProperties().Num();
 			break;
 		}
 	case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
@@ -1066,13 +1089,18 @@ void FUAFInstanceVariableContainer::Migrate()
 			FInstancedPropertyBag& PropertyBag = VariablesContainer.Get<FInstancedPropertyBag>();
 
 			const FRigVMAssetType& RigVMAsset = AssetOrStructData.Get<FRigVMAssetType>();
-			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(RigVMAsset.GetInterface())->GetExternalVariables();
-			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			const IRigVMRuntimeAssetInterface* Asset = RigVMAsset.GetInterface();
+			TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(Asset)->GetExternalVariables();
+
+			// Migrate via GUID — renames carry values, incompatible types reset, new vars keep defaults.
+			FInstancedPropertyBag NewBag;
+			for (const FRigVMExternalVariable& Variable : ExternalVariables)
 			{
-				PropertyBag.AddProperty(ExternalVariable.GetName(), ExternalVariable.GetProperty());
+				NewBag.AddProperty(Variable.GetName(), Variable.GetProperty());
+				NewBag.SetValue(Variable.GetName(), Variable.GetProperty(), Asset->GetVariablesMemory());
 			}
 
-			
+			PropertyBag.MigrateToNewBagInstance(NewBag);
 			NumVariables = PropertyBag.GetNumPropertiesInBag();
 			break;
 		}

@@ -11,6 +11,7 @@
 #include "Module/AnimNextModule_EditorData.h"
 #include "Serialization/MemoryReader.h"
 #include "RigVMCore/RigVM.h"
+#include "RigVMCore/RigVMRegistry.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
@@ -105,6 +106,12 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 			return;
 		}
 
+		// Built-in types auto-register; user-defined types need explicit registration.
+		if (InType.IsUserDefinedStruct() || InType.IsUserDefinedEnum())
+		{
+			FRigVMRegistry::Get().FindOrAddType(RigVmArgumentType);
+		}
+
 		// Check for conflicts
 		if(EntryInfoIndexMap.Contains(InName))
 		{
@@ -134,6 +141,17 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 	{
 		if(const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
+			const FAnimNextParamType VarType = VariableEntry->GetType();
+
+			// Skip variables with a missing type object; otherwise the bag entry comes out malformed.
+			if(VarType.RequiresTypeObject() && VarType.GetValueTypeObject() == nullptr)
+			{
+				InCompileContext.GetAssetCompileContext().Error(Asset,
+					LOCTEXT("UnresolvedTypeForVariable", "@@ Variable '{0}' references a missing type and will be skipped."),
+					FText::FromName(VariableEntry->GetExportName()));
+				continue;
+			}
+
 			EPropertyFlags Flags = CPF_Edit;
 			if (VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
 			{
@@ -146,9 +164,9 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UUAFRigVMAssetE
 
 			AddVariable(
 				VariableEntry->GetExportName(),
-				VariableEntry->GetType(),
+				VarType,
 				VariableEntry->GetExportAccessSpecifier(),
-				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VariableEntry->GetType().GetSize()),
+				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VarType.GetSize()),
 				Flags,
 				VariableEntry->GetGuid());
 		}
@@ -554,14 +572,23 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 	TArray<FRigVMExternalVariable> AssetVariables;
 	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([AssetName = EditorData->GetAssetName(), &AssetVariables, &VariableInfo](const UAnimNextVariableEntry* Entry)
 	{
-		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetGuid(), Entry->GetVariableName(), Entry->GetType().ToString(), const_cast<UObject*>(Entry->GetType().GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
+		const FAnimNextParamType& EntryType = Entry->GetType();
+
+		// Skip variables whose type object is missing - to prevent downstream breakage due to invalid type
+		if (EntryType.RequiresTypeObject() && EntryType.GetValueTypeObject() == nullptr)
+		{
+			UE_LOGF(LogRigVM, Warning, "%ls: variable '%ls' references a missing type and will be skipped.", *AssetName, *Entry->GetName());
+			return true;
+		}
+
+		const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Entry->GetGuid(), Entry->GetVariableName(), EntryType.ToString(), const_cast<UObject*>(EntryType.GetValueTypeObject()), Entry->Access == EAnimNextExportAccessSpecifier::Public, false);
 		if (!Variable.IsValid(true))
 		{
 			UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not valid.", *AssetName, *Entry->GetName(), *Variable.GetExtendedCPPType().ToString());
 			return true;
 		}
-		
-		VariableInfo.Add({Entry->GetVariableName(), Entry->GetType() });
+
+		VariableInfo.Add({Entry->GetVariableName(), EntryType });
 
 		AssetVariables.Add(Variable);
 		return true;
@@ -574,8 +601,14 @@ void FUtils::GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 		const FAnimNextGetVariableCompileContext GetVariableCompileContext = EditorData->GetVariableCompileContext(Settings, CompileContext);
 		for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : GetVariableCompileContext.GetProgrammaticVariables())
 		{
-			VariableInfo.Add({ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType()});
-			AssetVariables.Add(FRigVMExternalVariable::Make(ProgrammaticVariable.GetGuid(), ProgrammaticVariable.GetVariableName(), ProgrammaticVariable.GetType().ToString(), const_cast<UObject*>(ProgrammaticVariable.GetType().GetValueTypeObject()), false, false));
+			const FAnimNextParamType& VariableType = ProgrammaticVariable.GetType();
+			if (VariableType.RequiresTypeObject() && VariableType.GetValueTypeObject() == nullptr)
+			{
+				UE_LOGF(LogRigVM, Warning, "%ls: programmatic variable '%ls' references a missing type and will be skipped.", *EditorData->GetAssetName(), *ProgrammaticVariable.GetVariableName().ToString());
+				continue;
+			}
+			VariableInfo.Add({ProgrammaticVariable.GetVariableName(), VariableType});
+			AssetVariables.Add(FRigVMExternalVariable::Make(ProgrammaticVariable.GetGuid(), ProgrammaticVariable.GetVariableName(), VariableType.ToString(), const_cast<UObject*>(VariableType.GetValueTypeObject()), false, false));
 		}
 	}
 

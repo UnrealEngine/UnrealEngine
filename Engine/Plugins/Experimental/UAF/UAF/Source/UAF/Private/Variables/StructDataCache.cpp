@@ -48,6 +48,11 @@ TSharedRef<FStructDataCache> FStructDataCache::GetStructInfo(const UScriptStruct
 	return Private::GStructDataMap.FindOrProduce(InStruct, ProduceStructData);
 }
 
+void FStructDataCache::RebuildStructInfo(const UScriptStruct* InStruct)
+{
+	Private::GStructDataMap.FindAndApply(TObjectKey<const UScriptStruct>(InStruct), [](const TSharedRef<FStructDataCache>& Entry) { Entry->Rebuild(); });
+}
+
 void FStructDataCache::Rebuild()
 {
 	Properties.Reset();
