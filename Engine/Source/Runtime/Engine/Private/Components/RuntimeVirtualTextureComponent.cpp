@@ -9,6 +9,7 @@
 #include "GameDelegates.h"
 #include "GameFramework/Actor.h"
 #include "Logging/MessageLog.h"
+#include "MaterialQualityLevel.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/MapErrors.h"
 #include "RenderUtils.h"
