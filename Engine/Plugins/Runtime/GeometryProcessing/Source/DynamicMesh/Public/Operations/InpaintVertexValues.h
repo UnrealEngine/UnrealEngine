@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Templates/PimplPtr.h"
 
 #define UE_API DYNAMICMESH_API
 
@@ -14,6 +16,12 @@ namespace Geometry
 {
 
 class FDynamicMesh3;
+
+namespace Private
+{
+	// Cached, Eigen-backed solver state.
+	struct FInpaintSolverState;
+}
 
 /** Options controlling the InpaintVertexValues solve. */
 struct FInpaintVertexValuesOptions
@@ -74,6 +82,59 @@ UE_API UE_INTERNAL bool InpaintVertexValues(
 	TConstArrayView<FInpaintVertexValueEntry> InFixedValues,
 	const FInpaintVertexValuesOptions& InOptions,
 	TArray<FInpaintVertexValueEntry>& OutValues);
+
+/**
+ * Stateful inpaint solver that splits InpaintVertexValues into a Precompute step and a Solve step.
+ *
+ * The biharmonic energy matrix and its quadratic-programming factorization depend only on the mesh connectivity and the fixed-vertex set,
+ * not on the channel count or the fixed values.
+ * Callers that inpaint several attributes over the same mesh and the same fixed vertices can therefore Precompute once and Solve repeatedly,
+ * avoiding the redundant Laplacian assembly and Cholesky factorization that the free InpaintVertexValues function repeats on every call.
+ *
+ * NOTE: GENERIC INPAINT TRANSFER IS INTERNAL WHILE UNDER ACTIVE DEVELOPMENT.
+ */
+class UE_INTERNAL FInpaintSolver
+{
+public:
+	UE_API FInpaintSolver();
+	UE_API ~FInpaintSolver();
+
+	/**
+	 * Build the vertex linearization, the cotangent and mass-weighted Laplacians, the energy matrix,
+	 * and pre-factorize the quadratic-programming solve for the given fixed-vertex set.
+	 * The result can be reused across any number of Solve() calls that share this mesh and fixed-vertex set.
+	 *
+	 * @param InMesh			Target mesh whose connectivity defines the Laplacian.
+	 * @param InFixedVertices	Distinct mesh vertex IDs whose values are held fixed during the solve.
+	 * @param InOptions			Solve options.
+	 * @return true on success, false if the inputs were invalid, the factorization failed, or it was cancelled.
+	 */
+	UE_API bool Precompute(
+		const FDynamicMesh3& InMesh,
+		TConstArrayView<int32> InFixedVertices,
+		const FInpaintVertexValuesOptions& InOptions);
+
+	/** @return true once Precompute() has succeeded and the solver is ready to Solve(). */
+	UE_API bool IsValid() const;
+
+	/**
+	 * Solve for the variable (non-fixed) vertices using the precomputed energy matrix and factorization.
+	 *
+	 * @param InNumChannels		Number of value channels per vertex (the column count of the solve).
+	 * @param InFixedValues		Known values. Every entry's VertexID must be present in the fixed-vertex set
+	 * 							passed to Precompute() and every Channel must be in [0, NumChannels).
+	 * @param OutValues			Solved values for the variable vertices only. Only non-zero channels are
+	 * 							emitted. Reset on entry and left empty on failure.
+	 * @return true on success, false if the inputs were invalid, the solve failed, or it was cancelled.
+	 */
+	UE_API bool Solve(
+		const int32 InNumChannels,
+		TConstArrayView<FInpaintVertexValueEntry> InFixedValues,
+		TArray<FInpaintVertexValueEntry>& OutValues) const;
+
+private:
+	TPimplPtr<Private::FInpaintSolverState> State;
+};
 
 } // namespace Geometry
 } // namespace UE
