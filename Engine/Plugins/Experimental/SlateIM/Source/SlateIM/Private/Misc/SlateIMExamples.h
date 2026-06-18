@@ -37,6 +37,8 @@ private:
 	int32 IntValue = 50;
 	int32 IntMax = 100;
 	bool bShouldBeDisabled = false;
+	bool bCollapsibleFirstExpanded = true;
+	bool bCollapsibleSecondExpanded = false;
 	bool MenuCheckState = true;
 	bool MenuToggleState = true;
 	TOptional<EAppReturnType::Type> DialogResult;

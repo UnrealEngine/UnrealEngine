@@ -400,6 +400,30 @@ void FSlateIMTestWidget::DrawBasics()
 		}
 	
 		{
+			SCOPED_NAMED_EVENT_TEXT("CollapsiblePanel example", FColorList::Goldenrod);
+			// CollapsiblePanel example. The bool is the expansion state — caller owns it
+			// across frames; the header click toggles it. Body widgets between Begin/End
+			// are only laid out when expanded, but EndCollapsiblePanel() must always run.
+			if (SlateIM::BeginCollapsiblePanel(TEXT("Collapsible (starts expanded)"), bCollapsibleFirstExpanded))
+			{
+				SlateIM::Text(TEXT("Click the header above to collapse this panel."));
+				SlateIM::HAlign(HAlign_Fill);
+				if (SlateIM::Button(TEXT("A button inside the panel")))
+				{
+					UE_LOGF(LogSlateIM, Log, "Collapsible panel button clicked");
+				}
+			}
+			SlateIM::EndCollapsiblePanel();
+
+			if (SlateIM::BeginCollapsiblePanel(TEXT("Collapsible (starts collapsed)"), bCollapsibleSecondExpanded))
+			{
+				SlateIM::Text(TEXT("This panel demonstrates an initially-collapsed section."));
+				SlateIM::Slider(SliderVal, {.Max = SliderMax, .Step = 1.f});
+			}
+			SlateIM::EndCollapsiblePanel();
+		}
+
+		{
 			SCOPED_NAMED_EVENT_TEXT("DisabledState example", FColorList::Goldenrod);
 			// DisabledState example
 			SlateIM::CheckBox(bShouldBeDisabled, {.Label = TEXT("Disable Everything Below Me")});

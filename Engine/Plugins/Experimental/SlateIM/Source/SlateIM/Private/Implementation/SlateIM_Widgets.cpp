@@ -962,4 +962,35 @@ namespace SlateIM
 			Scope.UpdateWidget(InWidget);
 		}
 	}
+
+	bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded)
+	{
+		Spacer(FVector2D(1.0f, 2.0f));
+
+		// Panel hugs its content. HAlign_Fill so the panel spans the full width.
+		AutoSize();
+		HAlign(HAlign_Fill);
+		BeginBorder(FName(TEXT("ToolPanel.GroupBorder")));
+
+		// Vertical stack inside the border holds the header and (optionally) the body.
+		HAlign(HAlign_Fill);
+		BeginVerticalStack();
+
+		const TCHAR* Arrow = bInOutExpanded ? TEXT("\u25BC") : TEXT("\u25B6"); // down vs right triangle
+		const FString HeaderLabel = FString::Printf(TEXT("%s  %.*s"), Arrow, Title.Len(), Title.GetData());
+
+		HAlign(HAlign_Fill);
+		if (Button(HeaderLabel))
+		{
+			bInOutExpanded = !bInOutExpanded;
+		}
+
+		return bInOutExpanded;
+	}
+
+	void EndCollapsiblePanel()
+	{
+		EndVerticalStack();
+		EndBorder();
+	}
 }

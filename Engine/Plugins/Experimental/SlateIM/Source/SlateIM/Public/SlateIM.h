@@ -996,6 +996,22 @@ namespace SlateIM
 	 * @note Not available in BPFL: TSharedRef<SWidget> is not Blueprint-compatible
 	 */
 	SLATEIM_API void Widget(TSharedRef<SWidget> InWidget);
+
+	/**
+	 * Begin a bordered collapsible panel with a clickable header that expands/collapses the panel body.
+	 * The outer slot always uses AutoSize so the panel hugs its content.
+	 *
+	 * @param Title Header label (preceded by an expand/collapse arrow glyph)
+	 * @param bInOutExpanded Widget body expansion state
+	 *
+	 * @return Whether the panel is expanded. Caller draws body widgets when true.
+	 */
+	SLATEIM_API bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded);
+
+	/**
+	 * Ends the current CollapsiblePanel. Must be called even when BeginCollapsiblePanel returned false.
+	 */
+	SLATEIM_API void EndCollapsiblePanel();
 #pragma endregion Widgets
 
 #pragma region Menu

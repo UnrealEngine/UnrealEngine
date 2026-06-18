@@ -358,6 +358,30 @@ public:
 	}
 
 	/**
+	 * Begin a bordered collapsible panel with a clickable header that expands/collapses the panel body.
+	 * The outer slot always uses AutoSize so the panel hugs its content.
+	 *
+	 * @param Title Header label (preceded by an expand/collapse arrow glyph)
+	 * @param bInOutExpanded Widget body expansion state
+	 *
+	 * @return Whether the panel is expanded. Caller draws body widgets when true.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|CollapsiblePanel")
+	static bool BeginCollapsiblePanel(const FString& Title, UPARAM(Ref) bool& bInOutExpanded)
+	{
+		return SlateIM::BeginCollapsiblePanel(Title, bInOutExpanded);
+	}
+
+	/**
+	 * Ends the current CollapsiblePanel. Must be called even when BeginCollapsiblePanel returned false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|CollapsiblePanel")
+	static void EndCollapsiblePanel()
+	{
+		SlateIM::EndCollapsiblePanel();
+	}
+
+	/**
 	 * Sets the padding for the next widget
 	 *
 	 * @param NextPadding The padding to apply to the next widget
