@@ -183,6 +183,8 @@ private:
 				case uLang::CDefinition::EKind::ModuleAlias: WriteModuleAlias(Definition->AsChecked<uLang::CModuleAlias>()); break;
 				case uLang::CDefinition::EKind::TypeAlias: WriteTypeAlias(Definition->AsChecked<uLang::CTypeAlias>()); break;
 				case uLang::CDefinition::EKind::TypeVariable: WriteTypeVariable(Definition->AsChecked<uLang::CTypeVariable>()); break;
+				case uLang::CDefinition::EKind::Union:
+				case uLang::CDefinition::EKind::UnionVariant:
 				default: ULANG_UNREACHABLE();
 				}
 			}
@@ -1113,6 +1115,7 @@ private:
 			Writer.Key("extradata");
 			WriteNamedType(NormalType.AsChecked<uLang::CNamedType>());
 			break;
+		case uLang::ETypeKind::Union:
 		default:
 			ULANG_UNREACHABLE();
 		}
@@ -1216,6 +1219,7 @@ private:
 		case uLang::ETypeKind::Named:
 			WriteNamedType(NormalType.AsChecked<uLang::CNamedType>());
 			break;
+		case uLang::ETypeKind::Union:
 		default:
 			ULANG_UNREACHABLE();
 		}

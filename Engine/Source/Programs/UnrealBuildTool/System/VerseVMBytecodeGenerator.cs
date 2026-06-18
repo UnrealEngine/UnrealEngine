@@ -1147,6 +1147,22 @@ namespace UnrealBuildTool
 				.Arg("Value", Role.Use)
 				.Suspends();
 
+			Inst("NewUnionVariant")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Tag", Role.Use)
+				.Arg("Payload", Role.Use)
+				.Suspends();
+
+			Inst("GetUnionVariantPayload")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Source", Role.Use)
+				.Suspends();
+
+			Inst("GetUnionVariantTag")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Source", Role.Use)
+				.Suspends();
+
 			Inst("NewMap")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Keys", Role.Use, Arity.Variadic)

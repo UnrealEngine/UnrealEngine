@@ -67,6 +67,7 @@
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
 #include "VerseVM/VVMTask.h"
+#include "VerseVM/VVMUnionVariant.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
@@ -2931,6 +2932,47 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult NewUnionVariantImpl(OpType& Op)
+	{
+		VValue TagVal = GetOperand(Op.Tag);
+		REQUIRE_CONCRETE(TagVal)
+		VValue Payload = GetOperand(Op.Payload);
+		REQUIRE_CONCRETE(Payload)
+
+		VEnumerator* Tag = &TagVal.StaticCast<VEnumerator>();
+
+		DEF(Op.Dest, VUnionVariant::New(Context, Tag, Payload));
+
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult GetUnionVariantPayloadImpl(OpType& Op)
+	{
+		VValue SourceVal = GetOperand(Op.Source);
+		REQUIRE_CONCRETE(SourceVal)
+
+		VUnionVariant* Variant = &SourceVal.StaticCast<VUnionVariant>();
+
+		DEF(Op.Dest, Variant->GetPayload());
+
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult GetUnionVariantTagImpl(OpType& Op)
+	{
+		VValue SourceVal = GetOperand(Op.Source);
+		REQUIRE_CONCRETE(SourceVal)
+
+		VUnionVariant* Variant = &SourceVal.StaticCast<VUnionVariant>();
+
+		DEF(Op.Dest, VValue(*Variant->GetTag()));
+
+		return {FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult NewMapImpl(OpType& Op)
 	{
 		auto Keys = GetOperands(Op.Keys);
@@ -5088,6 +5130,9 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(CanFastAppendToArrayFastFail, NextPC)
 
 	OP(NewOption)
+	OP(NewUnionVariant)
+	OP(GetUnionVariantPayload)
+	OP(GetUnionVariantTag)
 	OP(Length)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(LengthWithEffects)
 	OP(NewArray)
@@ -5988,6 +6033,9 @@ class AUTORTFM_DISABLE FInterpreter
 				OP(ArrayAdd)
 				OP(InPlaceMakeImmutable)
 				OP(NewMap)
+				OP(NewUnionVariant)
+				OP(GetUnionVariantPayload)
+				OP(GetUnionVariantTag)
 				OP(MapKey)
 				OP(MapValue)
 

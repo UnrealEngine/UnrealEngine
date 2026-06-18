@@ -377,6 +377,7 @@ SCompletionItem PopulateSCompletionItemsFromAlias(const CTypeAlias& Alias, SComp
         case ETypeKind::Reference:
         case ETypeKind::Option:
         case ETypeKind::Tuple:
+        case ETypeKind::Union:
         case ETypeKind::Variable:
         case ETypeKind::Named:
         default:
@@ -688,6 +689,13 @@ const SCompletionItem PopulateSCompletionItemsFromClass(SCompletionItem* ItemDet
                     case EAstNodeType::Context_CompilationUnit:
                     case EAstNodeType::Context_Package:
                     case EAstNodeType::Context_Snippet:
+                    case EAstNodeType::Literal_UnionVariant:
+                    case EAstNodeType::Identifier_Union:
+                    case EAstNodeType::Invoke_MakeUnion:
+                    case EAstNodeType::Invoke_UnionPayload:
+                    case EAstNodeType::Invoke_UnionTag:
+                    case EAstNodeType::Definition_Union:
+                    case EAstNodeType::Definition_UnionVariant:
                     default:
                         StringBuilder.AppendFormat("%s:%s := stub{}", DataDefinition->AsNameCString(), DataMemberType->AsCode().AsCString());
                         break;
@@ -889,6 +897,13 @@ const CScope* FindCScopeFromVstNode(const Verse::Vst::Node& VstNode, const CSema
         case EAstNodeType::Context_Project:
         case EAstNodeType::Context_CompilationUnit:
         case EAstNodeType::Context_Package:
+        case EAstNodeType::Definition_Union:
+        case EAstNodeType::Definition_UnionVariant:
+        case EAstNodeType::Literal_UnionVariant:
+        case EAstNodeType::Identifier_Union:
+        case EAstNodeType::Invoke_MakeUnion:
+        case EAstNodeType::Invoke_UnionPayload:
+        case EAstNodeType::Invoke_UnionTag:
         default:
             return nullptr;
     }
@@ -1035,6 +1050,8 @@ int AccumulateSCompletionItemsFromCScope(const CScope& Scope, const ESearchFilte
                     case CDefinition::EKind::Module:
                     case CDefinition::EKind::ModuleAlias:
                     case CDefinition::EKind::TypeVariable:
+                    case CDefinition::EKind::Union:
+                    case CDefinition::EKind::UnionVariant:
                         break;
                     default:
                         ULANG_UNREACHABLE();
@@ -1145,6 +1162,7 @@ int AccumulateDefaultSCompletionItemsForType(const CTypeBase& ParamType, TArray<
         case ETypeKind::Rational:
         case ETypeKind::Module:
         case ETypeKind::Reference:
+        case ETypeKind::Union:
         case ETypeKind::Variable:
         case ETypeKind::Named:
         default:
@@ -1543,6 +1561,13 @@ int AccumulateSCompletionItemsFromVstNode(const Verse::Vst::Node& VstNode, const
                 case EAstNodeType::Context_CompilationUnit:
                 case EAstNodeType::Context_Package:
                 case EAstNodeType::Context_Snippet:
+                case EAstNodeType::Definition_Union:
+                case EAstNodeType::Definition_UnionVariant:
+                case EAstNodeType::Literal_UnionVariant:
+                case EAstNodeType::Identifier_Union:
+                case EAstNodeType::Invoke_MakeUnion:
+                case EAstNodeType::Invoke_UnionPayload:
+                case EAstNodeType::Invoke_UnionTag:
                 default:
                 {
                     const CExpressionBase* Expression = static_cast<const CExpressionBase*>(CurAstNode);
@@ -2728,6 +2753,13 @@ bool FindDefinitionOfNode(const CAstNode* AstNode, const CSemanticProgram& Seman
         case EAstNodeType::Context_CompilationUnit:
         case EAstNodeType::Context_Package:
         case EAstNodeType::Context_Snippet:
+        case EAstNodeType::Definition_Union:
+        case EAstNodeType::Definition_UnionVariant:
+        case EAstNodeType::Literal_UnionVariant:
+        case EAstNodeType::Identifier_Union:
+        case EAstNodeType::Invoke_MakeUnion:
+        case EAstNodeType::Invoke_UnionPayload:
+        case EAstNodeType::Invoke_UnionTag:
         case EAstNodeType::External:
         case EAstNodeType::Invoke_MakeTuple:
         case EAstNodeType::Invoke_TupleElement:

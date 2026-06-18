@@ -29,7 +29,9 @@ struct STypeVariableSubstitution;
     v(Module, "module") \
     v(ModuleAlias, "module alias") \
     v(TypeAlias, "type alias") \
-    v(TypeVariable, "type variable")
+    v(TypeVariable, "type variable") \
+    v(Union, "union") \
+    v(UnionVariant, "union variant")
 
 /// Information about a given qualifier.
 struct SQualifier

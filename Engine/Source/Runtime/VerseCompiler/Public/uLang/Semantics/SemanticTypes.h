@@ -85,8 +85,8 @@ class CConcreteType;
     v(Named, CNamedType) \
     v(Persistable, CPersistableType) \
     v(Castable, CCastableType) \
-    v(Concrete, CConcreteType)
-
+    v(Concrete, CConcreteType) \
+    v(Union, CUnion)
 
 enum class ETypeKind : uint8_t
 {

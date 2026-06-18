@@ -838,6 +838,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _attributeScopeData           = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_data", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeFunction       = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_function", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeEnum           = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_enum", _attributeClass, SAccessLevel::EKind::EpicInternal);
+        _attributeScopeUnion          = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_union", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeEnumerator     = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_enumerator", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeAttributeClass = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_attribclass", _attributeClass, SAccessLevel::EKind::EpicInternal);
         _attributeScopeInterface      = CreateAttributeClass(VerseModuleBuiltInPart, "attribscope_interface", _attributeClass, SAccessLevel::EKind::EpicInternal);
@@ -1013,7 +1014,13 @@ void CSemanticProgram::PopulateCoreAPI()
     _decidesClass          = MakeEffectAttributeClass("decides");
     _variesClassDeprecated = MakeEffectAttributeClass("varies");
     _computesClass         = MakeEffectAttributeClass("computes");
+    {
+        _computesClass->AddAttributeClass(_attributeScopeUnion);
+    }
     _convergesClass        = MakeEffectAttributeClass("converges");
+    {
+        _convergesClass->AddAttributeClass(_attributeScopeUnion);
+    }
     _transactsClass        = MakeEffectAttributeClass("transacts");
     _readsClass            = MakeEffectAttributeClass("reads");
     _writesClass           = MakeEffectAttributeClass("writes");

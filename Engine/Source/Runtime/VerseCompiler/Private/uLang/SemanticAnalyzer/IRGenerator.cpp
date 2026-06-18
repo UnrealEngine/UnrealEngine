@@ -23,6 +23,7 @@
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/UnknownType.h"
@@ -349,6 +350,8 @@ private:
             return GenPath(static_cast<CExprPath&>(AstNode));
         case EAstNodeType::Literal_Enum:           // CExprEnumLiteral - Enumerator - Color.Red, Size.XXL
             return GenEnum(static_cast<CExprEnumLiteral&>(AstNode));
+        case EAstNodeType::Literal_UnionVariant:   // CExprUnionLiteral - Union variant ref - inttree.Empty()
+            return GenUnionVariantLiteral(static_cast<CExprUnionLiteral&>(AstNode));
         case EAstNodeType::Literal_Type:        // CExprType - Typedef - typedef{<expr>}
             return GenType(static_cast<CExprType&>(AstNode));
         case EAstNodeType::Literal_Function:       // CExprFunctionLiteral - a=>b or function(a){b}
@@ -366,6 +369,8 @@ private:
             return GenIdentifierModuleAlias(static_cast<CExprIdentifierModuleAlias&>(AstNode));
         case EAstNodeType::Identifier_Enum:               // CExprEnumerationType - Enum name
             return GenIdentifierEnum(static_cast<CExprEnumerationType&>(AstNode));
+        case EAstNodeType::Identifier_Union:              // CExprUnionType - Union name
+            return GenIdentifierUnion(static_cast<CExprUnionType&>(AstNode));
         case EAstNodeType::Identifier_Data:               // CExprIdentifierData - Scoped data-definition (class member, local, etc.)
             return GenIdentifierData(static_cast<CExprIdentifierData&>(AstNode));
         case EAstNodeType::Identifier_TypeAlias:          // CExprIdentifierTypeAlias - Access to type alias
@@ -402,6 +407,12 @@ private:
             return GenQueryValue(static_cast<CExprQueryValue&>(AstNode));
         case EAstNodeType::Invoke_MakeOption:    // CExprMakeOption - Making an option value.
             return GenMakeOption(static_cast<CExprMakeOption&>(AstNode));
+        case EAstNodeType::Invoke_MakeUnion: // CExprMakeUnion - Construct a discriminated-union value.
+            return GenMakeUnion(static_cast<CExprMakeUnion&>(AstNode));
+        case EAstNodeType::Invoke_UnionPayload: // CExprUnionPayload - Read the payload from a union value.
+            return GenUnionPayload(static_cast<CExprUnionPayload&>(AstNode));
+        case EAstNodeType::Invoke_UnionTag: // CExprUnionTag - Read the variant tag from a union value.
+            return GenUnionTag(static_cast<CExprUnionTag&>(AstNode));
         case EAstNodeType::Invoke_MakeArray:       // CExprMakeArray - Making an array value.
             return GenMakeArray(static_cast<CExprMakeArray&>(AstNode));
         case EAstNodeType::Invoke_MakeMap:         // CExprMakeMap - Making a map  value.
@@ -504,6 +515,10 @@ private:
             return GenModuleDefinition(static_cast<CExprModuleDefinition&>(AstNode));
         case EAstNodeType::Definition_Enum:        // CExprEnumDefinition
             return GenEnumDefinition(static_cast<CExprEnumDefinition&>(AstNode));
+        case EAstNodeType::Definition_Union:       // CExprUnionDefinition
+            return GenUnionDefinition(static_cast<CExprUnionDefinition&>(AstNode));
+        case EAstNodeType::Definition_UnionVariant:// CExprUnionVariant
+            return GenUnionVariant(static_cast<CExprUnionVariant&>(AstNode));
         case EAstNodeType::Definition_Class:
             return GenClassDefinition(static_cast<CExprClassDefinition&>(AstNode));
         case EAstNodeType::Definition_Data:        // CExprDataDefinition
@@ -1549,6 +1564,16 @@ private:
         return IrNode;
     }
 
+    TSRef<CExprUnionLiteral> GenUnionVariantLiteral(CExprUnionLiteral& AstNode)
+    {
+        TSRef<CExprUnionLiteral> IrNode = NewIrNode<CExprUnionLiteral>(
+            AstNode._Variant,
+            AstNode.GetResultType(_Program),
+            GenNode(AstNode.Context()),
+            GenNode(AstNode.Qualifier()));
+        return IrNode;
+    }
+
     TSRef<CExprType>GenType(CExprType& AstNode)
     {
         TSRef<CExpressionBase> AbstractValue = AstNode._AbstractValue;
@@ -1608,6 +1633,13 @@ private:
         TSRef<CExprEnumerationType> IrNode = NewIrNode<CExprEnumerationType>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
     }
+
+    TSRef<CExprUnionType> GenIdentifierUnion(CExprUnionType& AstNode)
+    {
+        TSRef<CExprUnionType> IrNode = NewIrNode<CExprUnionType>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
+        return IrNode;
+    }
+
 
     TSRef<CExpressionBase> GenIdentifierData(CExprIdentifierData& AstNode)
     {
@@ -1826,6 +1858,7 @@ private:
             const CExprIdentifierFunction& AstIdentifierFunction = static_cast<const CExprIdentifierFunction&>(*AstCallee);
             return GenInvocation(AstNode, AstIdentifierFunction);
         }
+
         const CFunctionType& CalleeType = AstCallee->GetResultType(_Program)->GetNormalType().AsChecked<CFunctionType>();
         TSRef<CExpressionBase> IrCallee = GenNode(*AstCallee);
         TSRef<CExpressionBase> IrArgument = CoerceToType(GenNode(AstNode.GetArgument()), &CalleeType.GetParamsType());
@@ -1889,6 +1922,32 @@ private:
             AstNode.Operand()
                 ? CoerceToType(GenNode(AstNode.Operand().AsRef()), ValueType)
                 : TSPtr<CExpressionBase>());
+        return IrNode;
+    }
+
+    TSRef<CExprMakeUnion> GenMakeUnion(CExprMakeUnion& AstNode)
+    {
+        TSRef<CExprMakeUnion> IrNode = NewIrNode<CExprMakeUnion>(
+            AstNode._Variant,
+            GenNode(*AstNode.Tag()),
+            GenNode(*AstNode.Payload()),
+            AstNode.GetResultType(_Program));
+        return IrNode;
+    }
+
+    TSRef<CExprUnionPayload> GenUnionPayload(CExprUnionPayload& AstNode)
+    {
+        TSRef<CExprUnionPayload> IrNode = NewIrNode<CExprUnionPayload>(
+            GenNode(*AstNode.Subject()),
+            AstNode.GetResultType(_Program));
+        return IrNode;
+    }
+
+    TSRef<CExprUnionTag> GenUnionTag(CExprUnionTag& AstNode)
+    {
+        TSRef<CExprUnionTag> IrNode = NewIrNode<CExprUnionTag>(
+            GenNode(*AstNode.Subject()),
+            AstNode.GetResultType(_Program));
         return IrNode;
     }
 
@@ -2511,6 +2570,29 @@ private:
             GenNodes(AstNode._Members),
             EVstMappingType::Ir);
         AstNode._Enum.SetIrNode(IrNode);
+        return IrNode;
+    }
+
+    TSRef<CExprUnionDefinition> GenUnionDefinition(CExprUnionDefinition& AstNode)
+    {
+        ULANG_ASSERTF(AstNode._Union.GetAstNode() == &AstNode, "Not this node!");
+
+        TGuardValue<CScope*> ScopeGuard(_Scope, &AstNode._Union);
+        TSRef<CExprUnionDefinition> IrNode = NewIrNode<CExprUnionDefinition>(
+            AstNode._Union,
+            GenNodes(AstNode._Members),
+            EVstMappingType::Ir);
+        AstNode._Union.SetIrNode(IrNode);
+        return IrNode;
+    }
+
+    TSRef<CExprUnionVariant> GenUnionVariant(CExprUnionVariant& AstNode)
+    {
+        ULANG_ASSERTF(AstNode._Variant.GetAstNode() == &AstNode, "Not this node!");
+        TSRef<CExprUnionVariant> IrNode = NewIrNode<CExprUnionVariant>(
+            AstNode._Variant,
+            EVstMappingType::Ir);
+        AstNode._Variant.SetIrNode(IrNode);
         return IrNode;
     }
 

@@ -45,6 +45,7 @@ class CTypeAlias;
 class CTypeScope;
 class CTypeType;
 class CTypeVariable;
+class CUnion;
 
 /**
  * Stores a resolved definition and the context that it was resolved from
@@ -82,7 +83,8 @@ public:
         Function,
         ControlScope, // A nested scope within a function body
         Type,
-        Enumeration
+        Enumeration,
+        Union,
     };
 
     static UE_API const char* KindToCString(EKind Kind);
@@ -160,6 +162,7 @@ public:
     // Determines if the definitions in this scope are built-in.
     UE_API bool IsBuiltInScope() const;
 
+    UE_API CUnion& CreateUnion(const CSymbol& UnionName);
     UE_API CModule& CreateModule(const CSymbol& ModuleName);
     UE_API CClass& CreateClass(const CSymbol& ClassName, CClass* Superclass = nullptr, TArray<CClass*>&& SuperInterfaces = {}, EClassKind ClassKind = EClassKind::Class);
     UE_API CEnumeration& CreateEnumeration(const CSymbol& EnumerationName);

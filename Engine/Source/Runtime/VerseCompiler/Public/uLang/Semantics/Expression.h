@@ -29,6 +29,8 @@ class CControlScope;
 class CEnumeration;
 class CEnumerator;
 class CExpressionBase;
+class CUnion;
+class CUnionVariant;
 class CExprCodeBlock;
 class CExprIdentifierBase;
 class CSemanticProgram;
@@ -59,6 +61,7 @@ class CTypeVariable;
     v(Literal_String, CExprString)            /* String literal - "Hello, world!", "Line 1\nLine2" */ \
     v(Literal_Path, CExprPath)                /* Path literal - /unrealengine.com/UnrealEngine@5 */ \
     v(Literal_Enum, CExprEnumLiteral)         /* Enumerator - Color.Red, Size.XXL */ \
+    v(Literal_UnionVariant, CExprUnionLiteral) /* Union variant - inttree.Empty */ \
     v(Literal_Type, CExprType)                /* Type - type{<expr>} */ \
     v(Literal_Function, CExprFunctionLiteral) /* a=>b or function(a){b} */ \
     \
@@ -68,6 +71,7 @@ class CTypeVariable;
     v(Identifier_Module, CExprIdentifierModule)                         /* Module name */ \
     v(Identifier_ModuleAlias, CExprIdentifierModuleAlias)               /* Module alias name */ \
     v(Identifier_Enum, CExprEnumerationType)                            /* Enum name */ \
+    v(Identifier_Union, CExprUnionType)                                 /* Union name */ \
     v(Identifier_Data, CExprIdentifierData)                             /* Scoped data-definition (class member, local, etc.) */ \
     v(Identifier_TypeAlias, CExprIdentifierTypeAlias)                   /* Access to type alias */ \
     v(Identifier_TypeVariable, CExprIdentifierTypeVariable)             /* Access to a type variable */ \
@@ -93,6 +97,9 @@ class CTypeVariable;
     v(Invoke_Comparison, CExprComparison)                 /* comparison operators */ \
     v(Invoke_QueryValue, CExprQueryValue)                 /* Querying the value of a logic or option. */ \
     v(Invoke_MakeOption, CExprMakeOption)                 /* Making an option value. */ \
+    v(Invoke_MakeUnion, CExprMakeUnion)                   /* Making a discriminated-union value. */ \
+    v(Invoke_UnionPayload, CExprUnionPayload)             /* Reading a discriminated-union value's payload. */ \
+    v(Invoke_UnionTag, CExprUnionTag)                     /* Reading a discriminated-union value's variant tag. */ \
     v(Invoke_MakeArray, CExprMakeArray)                   /* Making an array value. */ \
     v(Invoke_MakeMap, CExprMakeMap)                       /* Making a map value. */ \
     v(Invoke_MakeTuple, CExprMakeTuple)                   /* Making a tuple value - (1, 2.0f, "three") */ \
@@ -156,6 +163,8 @@ class CTypeVariable;
     /* Definitions */ \
     v(Definition_Module, CExprModuleDefinition) \
     v(Definition_Enum, CExprEnumDefinition) \
+    v(Definition_Union, CExprUnionDefinition) \
+    v(Definition_UnionVariant, CExprUnionVariant) \
     v(Definition_Class, CExprClassDefinition) \
     v(Definition_Data, CExprDataDefinition) \
     v(Definition_IterationPair, CExprIterationPairDefinition) \
@@ -813,6 +822,25 @@ private:
     TSPtr<CExpressionBase> _Qualifier;
 };
 
+class AUTORTFM_DISABLE CExprUnionLiteral : public CExprIdentifierBase
+{
+public:
+    const CUnionVariant* _Variant;
+    bool _bIsInvocationCallee{false};
+
+    explicit CExprUnionLiteral(const CUnionVariant* Variant, const CTypeBase* ResultType, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
+        : CExprIdentifierBase(Move(Context), Move(Qualifier))
+        , _Variant(Variant)
+    {
+        SetResultType(ResultType);
+    }
+
+    virtual EAstNodeType     GetNodeType() const override   { return EAstNodeType::Literal_UnionVariant; }
+    virtual CUTF8String      GetErrorDesc() const override  { return "union variant reference"; }
+    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
+    UE_API virtual const CDefinition* IdentifierDefinition() const override;
+};
+
 /**
  * Enumerator - #GlobalEnum.enumeration, #.enumeration, MyType#Confirm.yes, #Confirm.yes,
  * #.yes, MyType@set_size#size.medium, #size.medium, #.medium, #position.upper, #.upper
@@ -1062,6 +1090,23 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Identifier_Enum; }
     virtual CUTF8String  GetErrorDesc() const override  { return "enum type identifier"; }
+};
+
+class AUTORTFM_DISABLE CExprUnionType : public CExprIdentifierBase
+{
+public:
+
+    CExprUnionType(const CTypeType* TypeType, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
+        : CExprIdentifierBase(Move(Context), Move(Qualifier))
+    {
+        SetResultType(TypeType);
+    }
+
+    UE_API const CTypeType* GetTypeType(const CSemanticProgram& Program) const;
+    UE_API const CUnion* GetUnion(const CSemanticProgram& Program) const;
+
+    virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Identifier_Union; }
+    virtual CUTF8String  GetErrorDesc() const override  { return "union type identifier"; }
 };
 
 /**
@@ -1812,6 +1857,97 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeOption; }
     virtual bool CanFail(const CAstPackage* Package) const override { return false; }
     virtual CUTF8String GetErrorDesc() const override { return "option value constructor"; }
+};
+
+
+class AUTORTFM_DISABLE CExprMakeUnion : public CExpressionBase
+{
+public:
+    const CUnionVariant* _Variant;
+
+    CExprMakeUnion(const CUnionVariant* Variant, TSRef<CExpressionBase>&& Tag, TSRef<CExpressionBase>&& Payload, const CTypeBase* ResultType, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExpressionBase(VstMappingType)
+        , _Variant(Variant)
+        , _Tag(Move(Tag))
+        , _Payload(Move(Payload))
+    {
+        SetResultType(ResultType);
+    }
+
+    const TSRef<CExpressionBase>& Tag() const     { return _Tag; }
+    const TSRef<CExpressionBase>& Payload() const { return _Payload; }
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeUnion; }
+    virtual CUTF8String  GetErrorDesc() const override { return "union construction"; }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override
+    {
+        Visitor.Visit("Tag", _Tag);
+        Visitor.Visit("Payload", _Payload);
+    }
+    virtual bool CanFail(const CAstPackage* Package) const override
+    {
+        return _Tag->CanFail(Package) || _Payload->CanFail(Package);
+    }
+
+private:
+    TSRef<CExpressionBase> _Tag;
+    TSRef<CExpressionBase> _Payload;
+};
+
+
+class AUTORTFM_DISABLE CExprUnionPayload : public CExpressionBase
+{
+public:
+    CExprUnionPayload(TSRef<CExpressionBase>&& Subject, const CTypeBase* PayloadType, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExpressionBase(VstMappingType)
+        , _Subject(Move(Subject))
+    {
+        SetResultType(PayloadType);
+    }
+
+    const TSRef<CExpressionBase>& Subject() const { return _Subject; }
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_UnionPayload; }
+    virtual CUTF8String  GetErrorDesc() const override { return "union payload extract"; }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override
+    {
+        Visitor.Visit("Subject", _Subject);
+    }
+    virtual bool CanFail(const CAstPackage* Package) const override
+    {
+        return _Subject->CanFail(Package);
+    }
+
+private:
+    TSRef<CExpressionBase> _Subject;
+};
+
+
+class AUTORTFM_DISABLE CExprUnionTag : public CExpressionBase
+{
+public:
+    CExprUnionTag(TSRef<CExpressionBase>&& Subject, const CTypeBase* TagType, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExpressionBase(VstMappingType)
+        , _Subject(Move(Subject))
+    {
+        SetResultType(TagType);
+    }
+
+    const TSRef<CExpressionBase>& Subject() const { return _Subject; }
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_UnionTag; }
+    virtual CUTF8String  GetErrorDesc() const override { return "union tag extract"; }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override
+    {
+        Visitor.Visit("Subject", _Subject);
+    }
+    virtual bool CanFail(const CAstPackage* Package) const override
+    {
+        return _Subject->CanFail(Package);
+    }
+
+private:
+    TSRef<CExpressionBase> _Subject;
 };
 
 
@@ -2833,6 +2969,37 @@ public:
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Members", _Members); }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
     virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
+};
+
+class AUTORTFM_DISABLE CExprUnionDefinition : public CExpressionBase
+{
+public:
+    CUnion& _Union;
+
+    const TArray<TSRef<CExpressionBase>> _Members;
+
+    UE_API CExprUnionDefinition(CUnion& Union, TArray<TSRef<CExpressionBase>>&& Members, EVstMappingType = EVstMappingType::Ast);
+    UE_API ~CExprUnionDefinition();
+
+    virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_Union; }
+    virtual CUTF8String  GetErrorDesc() const override                   { return "union definition"; }
+    UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
+    virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Members", _Members); }
+    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
+};
+
+class AUTORTFM_DISABLE CExprUnionVariant : public CExpressionBase
+{
+public:
+    CUnionVariant& _Variant;
+
+    UE_API CExprUnionVariant(CUnionVariant& Variant, EVstMappingType = EVstMappingType::Ast);
+    UE_API ~CExprUnionVariant();
+
+    virtual EAstNodeType GetNodeType() const override                    { return EAstNodeType::Definition_UnionVariant; }
+    virtual CUTF8String  GetErrorDesc() const override                   { return "union variant"; }
+    UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
 };
 
 /**

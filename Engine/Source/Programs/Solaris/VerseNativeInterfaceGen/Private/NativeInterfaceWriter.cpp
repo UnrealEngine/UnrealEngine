@@ -2684,6 +2684,7 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 		case ETypeKind::Path:
 		case ETypeKind::Module:
 		case ETypeKind::Reference:
+		case ETypeKind::Union:
 		default:
 			Diagnostics.AppendGlitch("Unhandled type (%s `%s`) - unable to convert to C++ equivalent.", TypeKindAsCString(NormalType.GetKind()), NormalType.AsCode().AsCString());
 			break;
@@ -3008,6 +3009,7 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 	case ETypeKind::Path:
 	case ETypeKind::Module:
 	case ETypeKind::Reference:
+	case ETypeKind::Union:
 	default:
 		Diagnostics.AppendGlitch("Unhandled type (%s).", TypeKindAsCString(NormalType.GetKind()));
 		return false;

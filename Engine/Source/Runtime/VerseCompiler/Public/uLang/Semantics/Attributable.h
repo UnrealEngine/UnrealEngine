@@ -86,6 +86,7 @@ public:
         Data,
         Function,
         Enum,
+        Union,
         Enumerator,
         AttributeClass,
         Interface,

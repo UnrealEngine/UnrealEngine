@@ -34,6 +34,7 @@
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticTypes.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeScope.h"
@@ -473,6 +474,9 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
     case uLang::EAstNodeType::Invoke_Comparison:
     case uLang::EAstNodeType::Invoke_QueryValue:
     case uLang::EAstNodeType::Invoke_MakeOption:
+    case uLang::EAstNodeType::Invoke_MakeUnion:
+    case uLang::EAstNodeType::Invoke_UnionPayload:
+    case uLang::EAstNodeType::Invoke_UnionTag:
     case uLang::EAstNodeType::Invoke_MakeArray:
     case uLang::EAstNodeType::Invoke_MakeMap:
     case uLang::EAstNodeType::Invoke_MakeTuple:
@@ -499,6 +503,8 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
     case uLang::EAstNodeType::Concurrent_When:
     case uLang::EAstNodeType::Definition_Module:
     case uLang::EAstNodeType::Definition_Enum:
+    case uLang::EAstNodeType::Definition_Union:
+    case uLang::EAstNodeType::Definition_UnionVariant:
     case uLang::EAstNodeType::Definition_Data:
     case uLang::EAstNodeType::Definition_IterationPair:
     case uLang::EAstNodeType::Definition_TypeAlias:
@@ -508,6 +514,8 @@ void SReachabilityAnalysisVisitor::Visit(uLang::CAstNode& AstNode)
     case uLang::EAstNodeType::Definition_Var:
     case uLang::EAstNodeType::Definition_Live:
     case uLang::EAstNodeType::Definition_ScopedAccessLevel:
+    case uLang::EAstNodeType::Literal_UnionVariant:
+    case uLang::EAstNodeType::Identifier_Union:
     default:
     {
         // Recurse on the node's children.
@@ -2262,6 +2270,8 @@ public:
         case CDefinition::EKind::Class:
         case CDefinition::EKind::Enumeration:
         case CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Union:
+        case CDefinition::EKind::UnionVariant:
         case CDefinition::EKind::Module:
         case CDefinition::EKind::ModuleAlias:
         case CDefinition::EKind::TypeAlias:
@@ -2862,6 +2872,8 @@ public:
         case CDefinition::EKind::TypeAlias:      AnalyzeCompatConstraints(Definition.AsChecked<CTypeAlias      >(), CompatConstraintDefinition.AsChecked<CTypeAlias      >()); break;
         case CDefinition::EKind::TypeVariable: ULANG_ERRORF("Encountered type variable %s", GetQualifiedNameString(Definition).AsCString()); break;
         case CDefinition::EKind::Enumerator: break;
+        case CDefinition::EKind::Union: break;
+        case CDefinition::EKind::UnionVariant: break;
         default: ULANG_UNREACHABLE();
         };
     }
@@ -2968,6 +2980,8 @@ public:
         case CDefinition::EKind::Data:
         case CDefinition::EKind::Enumerator:
         case CDefinition::EKind::Function:
+        case CDefinition::EKind::Union:
+        case CDefinition::EKind::UnionVariant:
         default:
             return &Type;
         };
@@ -3175,6 +3189,7 @@ public:
             const CDefinition* RemappedEnumerationDefinition = Enumeration.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(Enumeration, RemappedEnumerationDefinition);
         }
+        case ETypeKind::Union:
         default:
              ULANG_UNREACHABLE();
         };
@@ -3393,6 +3408,8 @@ public:
                 case CDefinition::EKind::TypeAlias:
                 case CDefinition::EKind::TypeVariable:
                 case CDefinition::EKind::Enumerator:
+                case CDefinition::EKind::Union:
+                case CDefinition::EKind::UnionVariant:
                     break;
                 default:
                     ULANG_UNREACHABLE();
@@ -4155,12 +4172,14 @@ private:
         case CDefinition::EKind::Enumeration: return &Definition.AsChecked<CEnumeration>();
         case CDefinition::EKind::TypeAlias: return Definition.AsChecked<CTypeAlias>().GetType();
         case CDefinition::EKind::TypeVariable: return &Definition.AsChecked<CTypeVariable>();
+        case CDefinition::EKind::Union: return &Definition.AsChecked<CUnion>();
 
         case CDefinition::EKind::Data:
         case CDefinition::EKind::Enumerator:
         case CDefinition::EKind::Function:
         case CDefinition::EKind::Module:
         case CDefinition::EKind::ModuleAlias:
+        case CDefinition::EKind::UnionVariant:
         default:
             return nullptr;
         };
@@ -5950,7 +5969,7 @@ private:
                 AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
                 return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
             }
-           
+
             // Only allow enums at snippet scope.
             if (!_Context._Scope->IsModuleOrSnippet())
             {
@@ -5988,7 +6007,7 @@ private:
                             if (ReservedResult == EIsReservedSymbolResult::Reserved)
                             {
                                 AppendGlitch(
-                                    MemberUnresolvedIdentifier, 
+                                    MemberUnresolvedIdentifier,
                                     EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier,
                                     CUTF8String("Enumerator `%s` aliases a reserved identifier. You must change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
@@ -5999,8 +6018,8 @@ private:
                             else if (ReservedResult == EIsReservedSymbolResult::ReservedFuture)
                             {
                                 AppendGlitch(
-                                    MemberUnresolvedIdentifier, 
-                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    MemberUnresolvedIdentifier,
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier,
                                     CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
                                         EnumName.AsCString(),
@@ -6014,8 +6033,8 @@ private:
                                 ReservedResult == EIsReservedSymbolResult::ReservedFuture)
                             {
                                 AppendGlitch(
-                                    MemberUnresolvedIdentifier, 
-                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier, 
+                                    MemberUnresolvedIdentifier,
+                                    EDiagnostic::WarnSemantic_ReservedFutureIdentifier,
                                     CUTF8String("Enumerator `%s` aliases a future reserved identifier. You should change the name or qualify it with the enumeration type: (%s:)%s",
                                         MemberUnresolvedIdentifier._Symbol.AsCString(),
                                         EnumName.AsCString(),
@@ -6050,7 +6069,7 @@ private:
                     Member = ReplaceMapping(*Member, Move(EnumLiteralAst));
                 }
             }
-            
+
             TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
             TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Enumeration._EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
@@ -6067,7 +6086,7 @@ private:
                 {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
                 {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
                 {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
-                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition}})
+                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition} })
             {
                 DeferredAnalyzeAttributes(DeferredPri, &Enumeration._EnclosingScope, Attributes,
                     [this, &Enumeration, AttributeSource](TArray<SAttribute> AnalyzedAttributes) {
@@ -6094,25 +6113,25 @@ private:
             DeferredValidateExperimentalAttribute(Deferred_Attributes, Enumeration);
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Enumeration]
-            {
-                if (Enumeration.IsPersistable())
                 {
-                    if (const CModule* ParentModule = Enumeration.GetModule())
+                    if (Enumeration.IsPersistable())
                     {
-                        ParentModule->MarkPersistenceCompatConstraint();
+                        if (const CModule* ParentModule = Enumeration.GetModule())
+                        {
+                            ParentModule->MarkPersistenceCompatConstraint();
+                        }
                     }
-                }
 
-                RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_openClass, "Enumeration", Enumeration.AsCode().AsCString());
-                RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_closedClass, "Enumeration", Enumeration.AsCode().AsCString());
+                    RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_openClass, "Enumeration", Enumeration.AsCode().AsCString());
+                    RequireNonDuplicateAttributes(*Enumeration.GetAstNode(), Enumeration._EffectAttributable, GetProgram()->_closedClass, "Enumeration", Enumeration.AsCode().AsCString());
 
-                if (Enumeration.GetOpenness() == CEnumeration::EEnumOpenness::Invalid)
-                {
-                    // Enumerations cannot be both marked <open> and <closed> at the same time
-                    AppendGlitch(*Enumeration.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                        CUTF8String("Using both <open> and <closed> on enum `%s` is not allowed.", Enumeration.AsNameCString()));
-                }
-            });
+                    if (Enumeration.GetOpenness() == CEnumeration::EEnumOpenness::Invalid)
+                    {
+                        // Enumerations cannot be both marked <open> and <closed> at the same time
+                        AppendGlitch(*Enumeration.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                            CUTF8String("Using both <open> and <closed> on enum `%s` is not allowed.", Enumeration.AsNameCString()));
+                    }
+                });
 
             TSRef<CExprEnumDefinition> EnumDefinitionAst = TSRef<CExprEnumDefinition>::New(Enumeration, Move(Members));
 
@@ -6130,6 +6149,213 @@ private:
             return ReplaceMapping(MacroCallAst, Move(EnumDefinitionAst));
         }
     }
+
+    //_____________________________________________________
+    TSRef<CExpressionBase> AnalyzeMacroCall_Union(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    {
+        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
+        {
+            return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+        }
+        else
+        {
+            // Require that the MacroCall occurs directly as the Value subexpression of a Definition node.
+            if (!ExprArgs.MacroCallDefinitionContext)
+            {
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_NominalTypeInAnonymousContext);
+                return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+            }
+            // Only allow unions at snippet scope.
+            if (!_Context._Scope->IsModuleOrSnippet())
+            {
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_Unimplemented, "Unions must be defined at module or snippet scope.");
+                return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
+            }
+
+            CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
+            const CSymbol UnionName = ExprArgs.MacroCallDefinitionContext->_Name;
+            CUnion& Union = _Context._Scope->CreateUnion(UnionName);
+
+            TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+            _Context._EnclosingDefinitions.Add(&Union);
+
+            TArray<TSRef<CExpressionBase>> Members = Move(MacroClause.Exprs());
+
+            if (Members.Num() == 0)
+            {
+                AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_EmptyValueClause,
+                    CUTF8String("Union %s requires a minimum of 1 variant (e.g. Number : int)", UnionName.AsCString()));
+            }
+
+            TSet<CUTF8String> KnownVariantNames;
+            for (int32_t VariantIdx = 0; VariantIdx < Members.Num(); ++VariantIdx)
+            {
+                TSRef<CExpressionBase>& Member = Members[VariantIdx];
+                if (Member->GetNodeType() != EAstNodeType::Definition)
+                {
+                    AppendGlitch(*Member, EDiagnostic::ErrSemantic_ExpectedIdentifier,
+                        "Expected a variant declaration of the form `Name : Type` (e.g. `Number : int`, `Empty : void`).");
+                    continue;
+                }
+
+                CExprDefinition& DefAst = static_cast<CExprDefinition&>(*Member);
+                if (DefAst.Value())
+                {
+                    AppendGlitch(*DefAst.Value(), EDiagnostic::ErrSemantic_Unimplemented,
+                        "Union variants with default values are not supported.");
+                }
+
+                if (!DefAst.Element() || !DefAst.ValueDomain())
+                {
+                    AppendGlitch(DefAst, EDiagnostic::ErrSemantic_MalformedParameter,
+                        "Variant declaration must be of the form `Name : Type`.");
+                    continue;
+                }
+                // Element must be an unqualified identifier — the variant's name.
+                if (DefAst.Element()->GetNodeType() != EAstNodeType::Identifier_Unresolved)
+                {
+                    AppendGlitch(*DefAst.Element(), EDiagnostic::ErrSemantic_ExpectedIdentifier,
+                        "Variant declaration must be of the form `Name : Type` (e.g. `Number : int`, not `Number(...) : int`).");
+                    continue;
+                }
+
+                MaybeAppendAttributesNotAllowedError(*DefAst.Element());
+                MaybeAppendAttributesNotAllowedError(DefAst);
+
+                const CExprIdentifierUnresolved& NameId = static_cast<const CExprIdentifierUnresolved&>(*DefAst.Element());
+                CUnionVariant& Variant = Union.CreateVariant(NameId._Symbol, VariantIdx);
+                const CUTF8String VariantName = NameId._Symbol.AsString();
+
+                if (!NameId.Qualifier())
+                {
+                    const EIsReservedSymbolResult ReservedResult = IsReservedSymbol(NameId._Symbol);
+
+                    if (ReservedResult == EIsReservedSymbolResult::Reserved)
+                    {
+                        AppendGlitch(
+                            NameId,
+                            EDiagnostic::ErrSemantic_RedefinitionOfReservedIdentifier,
+                            CUTF8String("Union `%s` aliases a reserved identifier. You must change the name or qualify it with the union type: (%s:)%s",
+                                NameId._Symbol.AsCString(),
+                                UnionName.AsCString(),
+                                NameId._Symbol.AsCString()
+                            ));
+                    }
+                    else if (ReservedResult == EIsReservedSymbolResult::ReservedFuture)
+                    {
+                        AppendGlitch(
+                            NameId,
+                            EDiagnostic::WarnSemantic_ReservedFutureIdentifier,
+                            CUTF8String("Union `%s` aliases a future reserved identifier. You should change the name or qualify it with the union type: (%s:)%s",
+                                NameId._Symbol.AsCString(),
+                                UnionName.AsCString(),
+                                NameId._Symbol.AsCString()
+                            ));
+                    }
+                }
+
+                if (KnownVariantNames.Contains(VariantName))
+                {
+                    AppendGlitch(*DefAst.Element(), EDiagnostic::ErrSemantic_DuplicateNamedValueName,
+                        CUTF8String("Duplicate union variant name %s", NameId._Symbol.AsCString()));
+                }
+                else
+                {
+                    KnownVariantNames.Insert(VariantName);
+                }
+
+                TGuardValue<CScope*> VariantScopeGuard(_Context._Scope, Variant._Union);
+                const CSymbol AnonName = GenerateUniqueName("__unnamed_variant_payload", *Variant._Union);
+                TSRef<CDataDefinition> AnonField = TSRef<CDataDefinition>::New(AnonName, *Variant._Union);
+                Variant._PayloadField = AnonField;
+
+                if (const TSPtr<CExpressionBase>& TypeAst = DefAst.ValueDomain())
+                {
+                    TSPtr<CExpressionBase> CapturedTypeAst = TypeAst;
+                    TSRef<CDataDefinition> CapturedField = AnonField;
+
+                    // All this extra work to handle void variant type payloads
+                    EnqueueDeferredTask(Deferred_Type, [this, CapturedTypeAst, CapturedField, &Union, &Variant]() mutable {
+                        TSRef<CExpressionBase> TypeRef = CapturedTypeAst.AsRef();
+
+                        if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(TypeRef, SExprCtx::Default().WithResultIsUsedAsType()))
+                        {
+                            TypeRef = Analyzed.AsRef();
+                        }
+
+                        STypeTypes TypeTypes = GetTypeTypes(*TypeRef);
+                        const CTypeBase* PositiveType = TypeTypes._PositiveType;
+
+                        if (IsSubtype(PositiveType, &_Program->_voidType))
+                        {
+                            AssertConstrain(PositiveType, TypeTypes._NegativeType);
+                        }
+                        CapturedField->SetType(PositiveType);
+                        });
+                }
+
+                TSRef<CExprUnionVariant> VariantAst = TSRef<CExprUnionVariant>::New(Variant);
+
+                TSRef<CExprUnionVariant> CapturedVariantAst = VariantAst;
+                EnqueueDeferredTask(Deferred_PropagateAttributes, [this, CapturedVariantAst, &Variant, &Union]() mutable
+                    {
+                        CTupleType::ElementArray PayloadElements;
+                        const CDataDefinition& Field = *Variant.GetPayloadField();
+                        PayloadElements.Add(Field.GetType() ? Field.GetType() : &_Program->_anyType);
+                        const CTupleType& ParamsType = _Program->GetOrCreateTupleType(Move(PayloadElements));
+
+                        TArray<const CClass*> EffectClasses;
+                        for (const SAttribute& Attr : Union._EffectAttributable._Attributes)
+                        {
+                            const CTypeBase* AttrType = GetAttributeType(*Attr._Expression);
+                            if (!SemanticTypeUtils::IsAttributeType(AttrType)) { continue; }
+                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
+                            if (_Program->GetAllEffectClasses().Contains(AttrClass))
+                            {
+                                EffectClasses.Add(AttrClass);
+                            }
+                        }
+                        const SEffectSet EffectSet = _Program->ConvertEffectClassesToEffectSet(
+                            EffectClasses, EffectSets::Converges, nullptr,
+                            _Context._Package->_UploadedAtFNVersion).GetValue();
+
+                        const CFunctionType& CtorType = _Program->GetOrCreateFunctionType(
+                            ParamsType, Union, EffectSet,
+                            /*bIsClosed*/ true, {}, /*bImplicitlySpecialized*/ false);
+                        CapturedVariantAst->RefineResultType(&CtorType);
+                    });
+
+                Member = ReplaceMapping(*Member, Move(VariantAst));
+            }
+
+            TSRef<CExprUnionDefinition> UnionDefinitionAst = TSRef<CExprUnionDefinition>::New(Union, Move(Members));
+            Union.SetAstNode(UnionDefinitionAst.Get());
+
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Union]
+                {
+                    if (Union.IsNative())
+                    {
+                        AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_Unimplemented,
+                            "Native unions are not yet supported.");
+                    }
+                });
+
+            Union._EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
+            DeferredAnalyzeAttributes(Deferred_Attributes, &Union._EnclosingScope, Union._EffectAttributable._Attributes,
+                [this, &Union](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Union, EAttributeSource::UnionEffect);
+                    Union._EffectAttributable._Attributes = Move(Attributes);
+                });
+
+            ProcessQualifier(_Context._Scope, &Union, ExprArgs.MacroCallDefinitionContext->_Qualifier, UnionDefinitionAst, ExprCtx);
+            RequireUnambiguousDefinition(Union, "union");
+            return ReplaceMapping(MacroCallAst, Move(UnionDefinitionAst));
+        }
+    }
+
+    //________________________________________________________
+
 
     //-------------------------------------------------------------------------------------------------
     struct SPathAnalysis
@@ -8817,6 +9043,7 @@ private:
         StructEffect,
         InterfaceEffect,
         EnumEffect,
+        UnionEffect,
         Definition,
         Identifier,
         Expression,
@@ -9590,6 +9817,7 @@ private:
                             case CAttributable::EAttributableScope::Data:                   AttributedExprTypeDesc = "data members";       bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeData, *_Program); break;
                             case CAttributable::EAttributableScope::Function:               AttributedExprTypeDesc = "functions";          bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeFunction, *_Program); break;
                             case CAttributable::EAttributableScope::Enum:                   AttributedExprTypeDesc = "enums";              bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeEnum, *_Program); break;
+                            case CAttributable::EAttributableScope::Union:                  AttributedExprTypeDesc = "unions";             bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeUnion, *_Program); break;
                             case CAttributable::EAttributableScope::Enumerator:             AttributedExprTypeDesc = "enumerator";         bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeEnumerator, *_Program); break;
                             case CAttributable::EAttributableScope::AttributeClass:         AttributedExprTypeDesc = "attribute classes";  bHasRequiredAttributeScope = AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeClass, *_Program)
                                 || AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
@@ -9706,6 +9934,8 @@ private:
                                         EDiagnostic::ErrSemantic_InvalidAttributeScope,
                                         CUTF8String("Attribute %s cannot be used as an `enum` effect.", AttrClass->AsCode().AsCString()));
                                 }
+                                break;
+                            case EAttributeSource::UnionEffect:
                                 break;
                             case EAttributeSource::Definition:
                                 if (AttrClassAttributes.HasAttributeClass(_Program->_attributeScopeName, *_Program))
@@ -9940,6 +10170,9 @@ private:
             case EAstNodeType::Invoke_Comparison: return AnalyzeComparison(AstNode.As<CExprComparison>(), ExprCtx);
             case EAstNodeType::Invoke_QueryValue: return AnalyzeQueryValue(AstNode.As<CExprQueryValue>(), ExprCtx);
             case EAstNodeType::Invoke_MakeOption: goto analysis_error;
+            case EAstNodeType::Invoke_MakeUnion: goto analysis_error;
+            case EAstNodeType::Invoke_UnionPayload: goto analysis_error;
+            case EAstNodeType::Invoke_UnionTag: goto analysis_error;
             case EAstNodeType::Invoke_MakeArray: goto analysis_error;
             case EAstNodeType::Invoke_MakeMap: goto analysis_error;
             case EAstNodeType::Invoke_MakeTuple: return AnalyzeTupleValue(static_cast<CExprMakeTuple&>(*AstNode), ExprCtx, ExprArgs);
@@ -10023,6 +10256,11 @@ private:
             case EAstNodeType::Ir_ConvertToDynamic: goto analysis_error;
             case EAstNodeType::Ir_ConvertFromDynamic: goto analysis_error;
             case EAstNodeType::Ir_DataOfDynamic: goto analysis_error;
+
+            case EAstNodeType::Literal_UnionVariant: goto analysis_error;
+            case EAstNodeType::Identifier_Union: goto analysis_error;
+            case EAstNodeType::Definition_Union: goto analysis_error;
+            case EAstNodeType::Definition_UnionVariant: goto analysis_error;
 
             default:
             analysis_error:
@@ -11772,6 +12010,16 @@ private:
             const CTypeType& TypeType = _Program->GetOrCreateTypeType(Enumeration, Enumeration);
             return ReplaceMapping(Identifier, TSRef<CExprEnumerationType>::New(&TypeType, Move(Context), Move(Qualifier)));
         }
+        case CDefinition::EKind::Union:
+        {
+            // Is it a union type identifier?
+            const CUnion* Union = &Definition->AsChecked<CUnion>();
+
+            MaybeAppendAttributesNotAllowedError(Identifier);
+
+            const CTypeType& TypeType = _Program->GetOrCreateTypeType(Union, Union);
+            return ReplaceMapping(Identifier, TSRef<CExprUnionType>::New(&TypeType, Move(Context), Move(Qualifier)));
+        }
         case CDefinition::EKind::Enumerator:
         {
             // Is it an enumerator literal?
@@ -12120,6 +12368,26 @@ private:
                 ModuleAliasIdentifier->SetResultType(ResultType);
             });
             return ReplaceMapping(Identifier, Move(ModuleAliasIdentifier));
+        }
+        case CDefinition::EKind::UnionVariant:
+        {
+            const CUnionVariant* Variant = &Definition->AsChecked<CUnionVariant>();
+            const CUnion* Union = Variant->_Union;
+
+            MaybeAppendAttributesNotAllowedError(Identifier);
+
+            TSRef<CExprUnionLiteral> Literal = TSRef<CExprUnionLiteral>::New(Variant, Union, Move(Context), Move(Qualifier));
+            TSRef<CExprUnionLiteral> CapturedLiteral = Literal;
+            EnqueueDeferredTask(Deferred_FinalValidation, [this, CapturedLiteral]()
+            {
+                if (!CapturedLiteral->_bIsInvocationCallee)
+                {
+                    AppendGlitch(*CapturedLiteral, EDiagnostic::ErrSemantic_Unimplemented,
+                        "First-class union variant references are not yet supported. "
+                        "Use `Name(args)` to construct a value of this variant.");
+                }
+            });
+            return ReplaceMapping(Identifier, Move(Literal));
         }
         default:
             ULANG_UNREACHABLE();
@@ -12611,7 +12879,6 @@ private:
                     CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, OutOfScopeDefinitions);
                 }
             }
-
             TSRef<CExprError> ErrorNode = TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope));
             ErrorNode->AppendChild(Move(Context));
             return ReplaceMapping(Identifier, Move(ErrorNode));
@@ -12644,6 +12911,7 @@ private:
             || Identifier._Symbol == _InnateMacros._spawn
             || Identifier._Symbol == _InnateMacros._sync
             || Identifier._Symbol == _InnateMacros._struct
+            || (Identifier._Symbol == _InnateMacros._union && _BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM && _Context._Scope->CanAccessEpicInternal())
             || (Identifier._Symbol == _InnateMacros._upon && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._using
             || (Identifier._Symbol == _InnateMacros._when && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion)))
@@ -13545,6 +13813,131 @@ private:
         return nullptr;
     }
 
+    //-------------------------------------------------------------------------------------------------
+    TSPtr<CExpressionBase> AnalyzeUnionVariantType(CExprInvocation& Invocation, const SExprCtx& ExprCtx)
+    {
+        CExprUnionLiteral& VariantRef = static_cast<CExprUnionLiteral&>(*Invocation.GetCallee());
+        VariantRef._bIsInvocationCallee = true;
+        const CUnionVariant* Variant = VariantRef._Variant;
+        const CUnion* Union = Variant->_Union;
+
+        auto FixupDefinitionArg = [&](const TSRef<CExpressionBase>& Arg) {
+            CExprDefinition& Def = static_cast<CExprDefinition&>(*Arg);
+            Def.SetResultType(&_Program->_anyType);
+            if (CExpressionBase* Element = Def.Element().Get()) { Element->SetResultType(&_Program->_anyType); }
+            if (CExpressionBase* ValueDomain = Def.ValueDomain().Get()) { ValueDomain->SetResultType(&_Program->_anyType); }
+            };
+
+        const TSRef<CExpressionBase>& ArgExpr = Invocation.GetArgument();
+
+        bool bAnyDefinitionArg = false;
+        if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+        {
+            for (const TSRef<CExpressionBase>& Sub : static_cast<CExprMakeTuple&>(*ArgExpr).GetSubExprs())
+            {
+                if (Sub->GetNodeType() == EAstNodeType::Definition) { bAnyDefinitionArg = true; break; }
+            }
+        }
+        else if (ArgExpr->GetNodeType() == EAstNodeType::Definition)
+        {
+            bAnyDefinitionArg = true;
+        }
+
+        if (bAnyDefinitionArg)
+        {
+            if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+            {
+                CExprMakeTuple& Tuple = static_cast<CExprMakeTuple&>(*ArgExpr);
+                for (const TSRef<CExpressionBase>& Sub : Tuple.GetSubExprs())
+                {
+                    if (Sub->GetNodeType() == EAstNodeType::Definition) { FixupDefinitionArg(Sub); }
+                }
+                if (Tuple.GetResultType(*_Program) == nullptr)
+                {
+                    Tuple.SetResultType(&_Program->_EmptyTupleType);
+                }
+            }
+            else
+            {
+                FixupDefinitionArg(ArgExpr);
+            }
+            Invocation.SetResultType(Union);
+            return Invocation.GetCallee();
+        }
+
+        TSRef<CExpressionBase> Callee = Invocation.GetCallee().AsRef();
+        TSRef<CExpressionBase> PayloadExpr = ArgExpr;
+        if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+        {
+            CExprMakeTuple& Tuple = static_cast<CExprMakeTuple&>(*ArgExpr);
+            for (int32_t Index = 0; Index < Tuple.GetSubExprs().Num(); ++Index)
+            {
+                const TSRef<CExpressionBase>& Sub = Tuple.GetSubExprs()[Index];
+                if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(Sub, ExprCtx))
+                {
+                    Tuple.ReplaceSubExpr(Move(Analyzed).AsRef(), Index);
+                }
+            }
+            if (Tuple.GetResultType(*_Program) == nullptr)
+            {
+                if (Tuple.GetSubExprs().Num() == 0)
+                {
+                    Tuple.SetResultType(&_Program->_EmptyTupleType);
+                }
+                else
+                {
+                    CTupleType::ElementArray ElementTypes;
+                    for (const TSRef<CExpressionBase>& Sub : Tuple.GetSubExprs())
+                    {
+                        const CTypeBase* SubType = Sub->GetResultType(*_Program);
+                        ElementTypes.Add(SubType ? SubType : &_Program->_anyType);
+                    }
+                    Tuple.SetResultType(&_Program->GetOrCreateTupleType(Move(ElementTypes)));
+                }
+            }
+
+            if (Tuple.GetSubExprs().Num() == 1)
+            {
+                PayloadExpr = Tuple.GetSubExprs()[0];
+            }
+        }
+        else
+        {
+            if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(ArgExpr, ExprCtx))
+            {
+                PayloadExpr = Move(Analyzed).AsRef();
+                Invocation.SetArgument(TSRef<CExpressionBase>(PayloadExpr));
+            }
+        }
+
+        if (const CDataDefinition* PayloadField = Variant->_PayloadField.Get())
+        {
+            const CTypeBase* DeclaredType = PayloadField->GetType();
+            const CTypeBase* ActualType = PayloadExpr->GetResultType(*_Program);
+            const bool bDeclaredIsVoid = DeclaredType && IsSubtype(DeclaredType, &_Program->_voidType);
+            if (DeclaredType && ActualType && !bDeclaredIsVoid && !IsSubtype(ActualType, DeclaredType))
+            {
+                AppendGlitch(*PayloadExpr, EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String("The argument for variant `%s.%s` is of type %s which is incompatible with the expected type %s.",
+                        Union->AsCode().AsCString(),
+                        Variant->AsCode().AsCString(),
+                        ActualType->AsCode().AsCString(),
+                        DeclaredType->AsCode().AsCString()));
+            }
+        }
+
+        TSRef<CExprMakeUnion> Construct = TSRef<CExprMakeUnion>::New(
+            Variant,
+            Move(Callee),
+            Move(PayloadExpr),
+            Union);
+        if (const Vst::Node* VstNode = Invocation.GetMappedVstNode())
+        {
+            Construct->SetNonReciprocalMappedVstNode(VstNode);
+        }
+        return Construct;
+    }
+
     const CReferenceType* ValidateReferenceType(const CExpressionBase& Expression)
     {
         const CTypeBase* Type = Expression.GetResultType(*_Program);
@@ -14224,6 +14617,11 @@ private:
             {
                 Invocation->SetCallee(Move(NewCallee));
             }
+        }
+
+        if (Invocation->GetCallee()->GetNodeType() == EAstNodeType::Literal_UnionVariant)
+        {
+            return AnalyzeUnionVariantType(*Invocation, ExprCtx);
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -15052,7 +15450,7 @@ private:
             ? &_Program->GetOrCreateArrayType(ElemType)
             // Other iterating forms result in one task
             : ElemType;
-
+            
         Iteration->SetResultType(ResultType);
     
         return ReplaceMapping(*MacroCallAst, TSRef<CExpressionBase>(Iteration));
@@ -15144,6 +15542,7 @@ private:
             ResultAst->AppendSubExpr(TSRef<CExprDataDefinition>::New(ValueVar, nullptr, nullptr, Move(ValueValue)));
             TSPtr<CExprIf> OwnerOfDanglingElse;
             
+            TArray<const CUnionVariant*> RemainingVariants;
             TArray<const CEnumerator*> RemainingEnumerators;
             const CNormalType& ValueNormalType = ValueType->GetNormalType();
             const CEnumeration* EnumValueNormalType = ValueNormalType.AsNullable<CEnumeration>();
@@ -15155,6 +15554,130 @@ private:
                 for (const CEnumerator* Enumerator : EnumValueNormalType->GetDefinitionsOfKind<CEnumerator>())
                 {
                     RemainingEnumerators.Push(Enumerator);
+                }
+            }
+
+            const CUnion* UnionValueType = ValueNormalType.AsNullable<CUnion>();
+            if (UnionValueType != nullptr)
+            {
+                for (const TSRef<CUnionVariant>& Variant : UnionValueType->GetVariants())
+                {
+                    RemainingVariants.Push(&*Variant);
+                }
+            }
+
+            auto IsWildcardCase = [this](const CExpressionBase* CallbackExpression) -> bool
+                {
+                    if (const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(CallbackExpression))
+                    {
+                        if (const CExprIdentifierUnresolved* Identifier = AsNullable<CExprIdentifierUnresolved>(Callback->Domain()))
+                        {
+                            return Identifier->_Symbol == _Program->_IntrinsicSymbols._Wildcard;
+                        }
+                    }
+                    return false;
+                };
+
+
+            if (ValueNormalType.IsA<CUnion>())
+            {
+                auto DeclareBindingFromArg = [this, &ResultAst, &ValueVar, &ValueType](const TSRef<CExpressionBase>& Arg) {
+                    if (Arg->GetNodeType() != EAstNodeType::Definition) { return; }
+                    const CExprDefinition& Def = static_cast<const CExprDefinition&>(*Arg);
+                    const CExprIdentifierUnresolved* NameId = AsNullable<CExprIdentifierUnresolved>(Def.Element());
+                    if (!NameId){ return; };
+                    if (_Context._Scope->ResolveDefinition(NameId->_Symbol).Num() > 0){ return; }
+
+                    TSRef<CDataDefinition> Binding = _Context._Scope->CreateDataDefinition(NameId->_Symbol);
+                    const CTypeBase* BoundType = _Program->GetDefaultUnknownType();
+                    if (Def.ValueDomain())
+                    {
+                        if (TSPtr<CExpressionBase> AnalyzedType = AnalyzeExpressionAst(
+                                Def.ValueDomain().AsRef(),
+                                SExprCtx::Default().WithResultIsUsedAsType()))
+                        {
+                            STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
+                            if (TypeTypes._PositiveType){ BoundType = TypeTypes._PositiveType;}
+                        }
+                    }
+                    Binding->SetType(BoundType);
+
+                    TSRef<CExprIdentifierData> SubjectId = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
+                    TSRef<CExprUnionPayload> Extract = TSRef<CExprUnionPayload>::New(
+                        Move(SubjectId), BoundType);
+                    if (const Vst::Node* DefVst = Arg->GetMappedVstNode())
+                    {
+                        Extract->SetNonReciprocalMappedVstNode(DefVst);
+                    }
+
+                    TSRef<CExprDataDefinition> InitDef = TSRef<CExprDataDefinition>::New(
+                        Binding, nullptr, nullptr, Move(Extract));
+                    ResultAst->AppendSubExpr(Move(InitDef));
+                };
+
+
+                for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
+                {
+                    TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
+                    // Skip missing => arm or literals as they are handled generically later on
+                    if (Expression->GetNodeType() != EAstNodeType::Literal_Function){ continue; }
+                    TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
+                    TSRef<CExpressionBase> CaseDomain = Callback->Domain();
+                    if (CaseDomain->GetNodeType() != EAstNodeType::Invoke_Invocation)
+                    {
+                        if (!IsWildcardCase(Expression.Get()))
+                        {
+                            AppendGlitch(
+                                *PatternsClause.Exprs()[Index],
+                                EDiagnostic::ErrSemantic_BadCasePattern,
+                                CUTF8String("Expected union variant followed by parenthesis in 'case'"));
+                        }
+                        continue;
+                    }
+
+                    CExprInvocation& CallDomain = static_cast<CExprInvocation&>(*CaseDomain);
+                    const TSRef<CExpressionBase>& ArgExpr = CallDomain.GetArgument();
+
+                    // Walk args, declare a binding for each Definition (typed-binding pattern).
+                    bool bHasDefinitionArg = false;
+                    bool bHasLiteralArg = false;
+                    if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+                    {
+                        for (const TSRef<CExpressionBase>& Sub : static_cast<CExprMakeTuple&>(*ArgExpr).GetSubExprs())
+                        {
+
+                            if (Sub->GetNodeType() == EAstNodeType::Definition) 
+                            {
+                                bHasDefinitionArg = true; 
+                            }
+                            else 
+                            {
+                                AppendGlitch(*Sub, EDiagnostic::ErrSemantic_BadCasePattern,
+                                    "Union variant case patterns must use typed bindings (e.g. `Name : type`), non-type binding values are not yet supported in variant payload.");
+                                continue;
+                            }
+                            DeclareBindingFromArg(Sub);
+                        }
+                    }
+                    else
+                    {
+                        if (ArgExpr->GetNodeType() == EAstNodeType::Definition)
+                        {
+                            bHasDefinitionArg = true;
+                        }
+                        else
+                        {
+                            AppendGlitch(*ArgExpr, EDiagnostic::ErrSemantic_BadCasePattern,
+                                "Union variant case patterns must use typed bindings (e.g. `Name : type`), non-type binding values are not yet supported in variant payload.");
+                            continue;
+                        }
+                        DeclareBindingFromArg(ArgExpr);
+                    }
+
+                    if (bHasDefinitionArg)
+                    {
+                        Callback->SetDomain(CallDomain.TakeCallee().AsRef());
+                    }
                 }
             }
 
@@ -15189,18 +15712,6 @@ private:
                 }
             }
             
-            auto IsWildcardCase = [this](const CExpressionBase* CallbackExpression) -> bool
-                {
-                    if (const CExprFunctionLiteral* Callback = AsNullable<CExprFunctionLiteral>(CallbackExpression))
-                    {
-                        if (const CExprIdentifierUnresolved* Identifier = AsNullable<CExprIdentifierUnresolved>(Callback->Domain()))
-                        {
-                            return Identifier->_Symbol == _Program->_IntrinsicSymbols._Wildcard;
-                        }
-                    }
-                    return false;
-                };
-
             auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSRef<CExpressionBase>&& Expr)
             {
                 if (OwnerOfDanglingElse)
@@ -15256,22 +15767,75 @@ private:
                 }
 
                 TSRef<CExpressionBase> CaseDomain = Callback->Domain();
+
                 if (TSPtr<CExpressionBase> NewCaseDomain = AnalyzeExpressionAst(CaseDomain, ExprCtx))
                 {
                     CaseDomain = Move(NewCaseDomain).AsRef();
                 }
 
+                if (CaseDomain->GetNodeType() == EAstNodeType::Literal_UnionVariant)
+                {
+                    static_cast<CExprUnionLiteral&>(*CaseDomain)._bIsInvocationCallee = true;
+                }
+
                 const CTypeBase* CaseType = CaseDomain->GetResultType(*_Program);
+
+                // Variant pattern, in any of: void construction, stripped bare ref, or unstripped invocation.
+                const bool bIsVariantConstructionPattern =
+                    CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion
+                    || CaseDomain->GetNodeType() == EAstNodeType::Literal_UnionVariant
+                    || (CaseDomain->GetNodeType() == EAstNodeType::Invoke_Invocation
+                        && static_cast<const CExprInvocation&>(*CaseDomain).GetCallee()
+                        && static_cast<const CExprInvocation&>(*CaseDomain).GetCallee()->GetNodeType() == EAstNodeType::Literal_UnionVariant);
+
                 // We're currently opting in only certain literals. In the future we can dramatically relax this
                 // filter.
-                if (CaseDomain->GetNodeType() != Cases<
+                const CUnionVariant* PatternVariant = nullptr;
+                if (!bIsVariantConstructionPattern && CaseDomain->GetNodeType() != Cases<
                     EAstNodeType::Literal_Logic,
                     EAstNodeType::Literal_Number,
                     EAstNodeType::Literal_Char,
                     EAstNodeType::Literal_String,
-                    EAstNodeType::Literal_Enum>)
+                    EAstNodeType::Literal_Enum
+                    >)
                 {
-                    AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals are supported.", CaseType->AsCode().AsCString()));
+                    AppendGlitch(*Callback, EDiagnostic::ErrSemantic_InvalidCasePattern, CUTF8String("The case pattern type: %s was not valid. Currently, only logic/number/char/string/enum literals and union variant constructions are supported.", CaseType->AsCode().AsCString()));
+                }
+                else if (bIsVariantConstructionPattern)
+                {
+                    if (CaseDomain->GetNodeType() == EAstNodeType::Literal_UnionVariant)
+                    {
+                        PatternVariant = static_cast<const
+                            CExprUnionLiteral&>(*CaseDomain)._Variant;
+                    }
+                    else if (CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion)
+                    {
+                        PatternVariant = static_cast<const
+                            CExprMakeUnion&>(*CaseDomain)._Variant;
+                    }
+                    else if (CaseDomain->GetNodeType() == EAstNodeType::Invoke_Invocation)
+                    {
+                        const CExprInvocation& Inv = static_cast<const
+                            CExprInvocation&>(*CaseDomain);
+                        if (Inv.GetCallee() && Inv.GetCallee()->GetNodeType() ==
+                            EAstNodeType::Literal_UnionVariant)
+                        {
+                            PatternVariant = static_cast<const
+                                CExprUnionLiteral&>(*Inv.GetCallee())._Variant;
+                        }
+                    }
+
+                    if (PatternVariant && PatternVariant->_Union == UnionValueType)
+                    {
+                        if (!RemainingVariants.RemoveSingle(PatternVariant))
+                        {
+                            if (!Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+                            {
+                                AppendGlitch(*Callback, EDiagnostic::ErrSemantic_UnreachableCases,
+                                    CUTF8String("Duplicate (and unreachable) union variant case"));
+                            }
+                        }
+                    }
                 }
                 // Even if the case domain is an unresolved identifier, we still want to process its sub-expressions.
                 if (!SemanticTypeUtils::IsUnknownType(ValueType) &&
@@ -15300,7 +15864,8 @@ private:
                     CaseNormalType.IsA<CIntType>() ||
                     CaseNormalType.IsA<CChar8Type>() ||
                     CaseNormalType.IsA<CChar32Type>() ||
-                    SemanticTypeUtils::IsStringType(CaseNormalType))
+                    SemanticTypeUtils::IsStringType(CaseNormalType)
+                    )
                 {
                     AssertConstrain(CaseType, &CaseNormalType);
                 }
@@ -15327,7 +15892,7 @@ private:
                     if (!RemainingEnumerators.Num() && !bEnumeratorIsOpen)
                     {
                         FillDanglingElse(Move(PatternRange));
-                        
+
                         if (Index != PatternsClause.Exprs().Num() - 1)
                         {
                             // Look at all the unreachable cases that are left. If any of them aren't marked ignore_unreachable, then output a diagnostic
@@ -15362,6 +15927,43 @@ private:
                         }
                         break;
                     }
+                }
+                else if (CaseNormalType.IsA<CUnion>() && !RemainingVariants.Num())
+                {
+
+                    FillDanglingElse(Move(PatternRange));
+                    if (Index != PatternsClause.Exprs().Num() - 1)
+                    {
+                        for (int32_t UnreachableIndex = Index + 1; UnreachableIndex < PatternsClause.Exprs().Num(); ++UnreachableIndex)
+                        {
+                            TSRef<CExpressionBase> UnreachablePattern = PatternsClause.Exprs()[UnreachableIndex];
+
+                            if (UnreachablePattern->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+                            {
+                                continue;
+                            }
+
+                            if (UnreachableIndex == PatternsClause.Exprs().Num() - 1
+                                && IsWildcardCase(PatternsClause.Exprs().Last().Get()))
+                            {
+                                AppendGlitch(
+                                    *PatternsClause.Exprs()[UnreachableIndex],
+                                    EDiagnostic::WarnSemantic_UnreachableCases,
+                                    CUTF8String("Unreachable wildcard ('%s') case when all union variants are covered.",
+                                        _Program->_IntrinsicSymbols._Wildcard.AsCString()));
+                            }
+                            else
+                            {
+                                AppendGlitch(
+                                    *UnreachablePattern,
+                                    EDiagnostic::ErrSemantic_UnreachableCases,
+                                    "Unreachable union variant case");
+                                return ReplaceNodeWithError(MacroCallAst);
+                            }
+                        }
+                    }
+
+                    break;
                 }
                 else if (CaseNormalType.IsA<CFloatType>())
                 {
@@ -15417,6 +16019,12 @@ private:
                         "This case expects", "the case pattern value"))
                 {
                     CaseDomain = Move(NewCaseDomain).AsRef();
+                }
+                if (PatternVariant && CaseNormalType.IsA<CUnion>())
+                {
+                    const CTypeBase* TagType = ValueUse->GetResultType(*_Program);
+                    ValueUse = TSRef<CExprUnionTag>::New(Move(ValueUse), TagType);
+                    CaseDomain = TSRef<CExprUnionLiteral>::New(PatternVariant, TagType);
                 }
                 CTupleType& ArgumentType = _Program->GetOrCreateTupleType({
                     ValueUse->GetResultType(*_Program),
@@ -17322,6 +17930,7 @@ private:
             else if (MacroName == _InnateMacros._struct)    { return AnalyzeMacroCall_Class(*MacroCallAst, ExprCtx, ExprArgs, EClassKind::Struct); }
             else if (MacroName == _InnateMacros._interface) { return AnalyzeMacroCall_Class(*MacroCallAst, ExprCtx, ExprArgs, EClassKind::Interface); }
             else if (MacroName == _InnateMacros._enum)   { return AnalyzeMacroCall_Enum(*MacroCallAst, ExprCtx, ExprArgs); }
+            else if (MacroName == _InnateMacros._union) { return AnalyzeMacroCall_Union(*MacroCallAst, ExprCtx, ExprArgs); }
             else
             {
                 // The rest of these macros cannot have attributes on the macro name.
@@ -18048,6 +18657,7 @@ private:
         case CScope::EKind::CompatConstraintRoot:
         case CScope::EKind::Type:
         case CScope::EKind::Enumeration:
+        case CScope::EKind::Union:
             break;
         default:
             ULANG_UNREACHABLE();
@@ -18129,6 +18739,7 @@ private:
                         || MacroNameId._Symbol == _InnateMacros._module
                         || MacroNameId._Symbol == _InnateMacros._struct
                         || MacroNameId._Symbol == _InnateMacros._type
+                        || MacroNameId._Symbol == _InnateMacros._union
                         || MacroNameId._Symbol == _InnateMacros._scoped)
                         {
                             return AnalyzeTypeDefinition(DefinitionAst, ElementAnalysis, ExprCtx);
@@ -18821,6 +19432,7 @@ private:
                     case CScope::EKind::ControlScope:
                     case CScope::EKind::Type:
                     case CScope::EKind::Enumeration:
+                    case CScope::EKind::Union:
                         AppendGlitch(
                             *DataDefAst,
                             EDiagnostic::ErrSemantic_VarAttributeMustBeInClassOrModule);
@@ -19301,6 +19913,7 @@ private:
             break;
         }
 
+        case ETypeKind::Union:
         default:
             ULANG_UNREACHABLE();
         };
@@ -21124,6 +21737,7 @@ private:
     const CSymbol _Symbol_generator;
     const CSymbol _TaskName;
 
+
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     struct SInnateMacro
     {
@@ -21157,6 +21771,7 @@ private:
             , _struct(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Struct)))
             , _sync(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Sync)))
             , _type(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Type)))
+            , _union(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Union)))
             , _upon(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Upon)))
             , _using(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Using)))
             , _when(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::When)))
@@ -21192,6 +21807,7 @@ private:
         CSymbol _struct;
         CSymbol _sync;
         CSymbol _type;
+        CSymbol _union;
         CSymbol _upon;
         CSymbol _using;
         CSymbol _when;

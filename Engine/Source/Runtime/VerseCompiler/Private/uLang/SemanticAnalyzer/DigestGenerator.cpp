@@ -129,6 +129,8 @@ private:
             case CDefinition::EKind::ModuleAlias: bGeneratedAnything |= GenerateForModuleAlias(Definition->AsChecked<CModuleAlias>(), Parent); break;
             case CDefinition::EKind::TypeAlias: bGeneratedAnything |= GenerateForTypeAlias(Definition->AsChecked<CTypeAlias>(), Parent); break;
             case CDefinition::EKind::TypeVariable: /* TODO */ break;
+            case CDefinition::EKind::Union: break;
+            case CDefinition::EKind::UnionVariant: break;
             default: ULANG_UNREACHABLE();
             }
         }
@@ -1351,6 +1353,7 @@ private:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
         case ETypeKind::Concrete:
+        case ETypeKind::Union:
         default:
             ULANG_ERRORF("Digest generation for %s '%s' is unimplemented.", TypeKindAsCString(Type.GetKind()), Type.AsCode().AsCString());
         };
@@ -1705,6 +1708,11 @@ private:
         }
         break;
 
+        case EAstNodeType::Invoke_MakeUnion:
+        case EAstNodeType::Invoke_UnionPayload:
+        case EAstNodeType::Invoke_UnionTag:
+            break;
+
         case EAstNodeType::Invoke_MakeArray:
         {
             const CArrayType& ArrayNormalType = TypeBase->GetNormalType().AsChecked<CArrayType>();
@@ -1829,6 +1837,10 @@ private:
         case EAstNodeType::Context_CompilationUnit:
         case EAstNodeType::Context_Package:
         case EAstNodeType::Context_Snippet:
+        case EAstNodeType::Literal_UnionVariant:
+        case EAstNodeType::Identifier_Union:
+        case EAstNodeType::Definition_Union:
+        case EAstNodeType::Definition_UnionVariant:
         default:
             _Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrDigest_Unimplemented, uLang::CUTF8String("Unsupported expression type in digest generation.")),

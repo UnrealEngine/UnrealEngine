@@ -364,7 +364,10 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Identifier_Self:
     case EAstNodeType::Identifier_BuiltInMacro:
     case EAstNodeType::Literal_Logic:
-    case EAstNodeType::Invoke_MakeOption: 
+    case EAstNodeType::Invoke_MakeOption:
+    case EAstNodeType::Invoke_MakeUnion:
+    case EAstNodeType::Invoke_UnionPayload:
+    case EAstNodeType::Invoke_UnionTag:
         // TODO: sus; need to see exactly what MakeOption can do,
         //       and whether or not it's covered by "Unresolved" below.
         // TODO: these types of identifiers can't be hand-qualified at the moment,
@@ -589,6 +592,10 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Definition_Var:
     case EAstNodeType::Definition_Live:
     case EAstNodeType::Definition_ScopedAccessLevel:
+    case EAstNodeType::Definition_Union:
+    case EAstNodeType::Definition_UnionVariant:
+    case EAstNodeType::Literal_UnionVariant:
+    case EAstNodeType::Identifier_Union:
     case EAstNodeType::Invoke_MakeNamed:
     case EAstNodeType::Context_Project:
     case EAstNodeType::Context_CompilationUnit:

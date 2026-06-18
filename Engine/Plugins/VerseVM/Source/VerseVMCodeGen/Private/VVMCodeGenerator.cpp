@@ -53,6 +53,7 @@
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticTypes.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/Signature.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -191,6 +192,10 @@ AUTORTFM_DISABLE static CCodeResult GetLiteral(const FVmCodeGeneratorConfig& Con
 	else if (auto Enum = uLang::AsNullable<uLang::CExprEnumLiteral>(&IrNode))
 	{
 		return Env.Lookup(Enum->_Enumerator);
+	}
+	else if (auto Variant = uLang::AsNullable<uLang::CExprUnionLiteral>(&IrNode))
+	{
+		return Env.Lookup(Variant->_Variant);
 	}
 	else
 	{
@@ -890,6 +895,8 @@ public:
 #endif
 			case uLang::EAstNodeType::Literal_Enum: // CExprEnumLiteral - Enumerator - Color.Red, Size.XXL
 				return GetLiteral(Config, IrNode, SymbolToResult);
+			case uLang::EAstNodeType::Literal_UnionVariant: // CExprUnionLiteral - Bare union variant reference - shape.Square, shape.Circle
+				return GetLiteral(Config, IrNode, SymbolToResult);
 			case uLang::EAstNodeType::Literal_Type:
 				return CompileLiteralType(static_cast<const uLang::CExprType&>(IrNode));
 #if 0
@@ -903,6 +910,8 @@ public:
 #endif
 			case uLang::EAstNodeType::Identifier_Class: // CExprIdentifierClass - class, struct, or interface type identifier
 				return CompileIdentifierClass(static_cast<const uLang::CExprIdentifierClass&>(IrNode));
+			case uLang::EAstNodeType::Identifier_Union: // CExprUnionType - Union name - 'MyUnion' in MyUnion := union:
+				return CompileIdentifierUnion(static_cast<const uLang::CExprUnionType&>(IrNode));
 #if 0
 			case EAstNodeType::Identifier_Module: // CExprIdentifierModule - Module name
 				return CompileIdentifierModule(static_cast<const CExprIdentifierModule&>(IrNode));
@@ -969,6 +978,12 @@ public:
 				return CompileQueryValue(static_cast<const uLang::CExprQueryValue&>(IrNode));
 			case uLang::EAstNodeType::Invoke_MakeOption: // CExprMakeOption - Making an option value.
 				return CompileMakeOption(static_cast<const uLang::CExprMakeOption&>(IrNode));
+			case uLang::EAstNodeType::Invoke_MakeUnion: // CExprMakeUnion - Make a discriminated-union value at runtime (allocates a VUnionVariant cell).
+				return CompileMakeUnion(static_cast<const uLang::CExprMakeUnion&>(IrNode));
+			case uLang::EAstNodeType::Invoke_UnionPayload: // CExprUnionPayload - Read payload from a union value.
+				return CompileUnionPayload(static_cast<const uLang::CExprUnionPayload&>(IrNode));
+			case uLang::EAstNodeType::Invoke_UnionTag: // CExprUnionTag - Read variant tag from a union value.
+				return CompileUnionTag(static_cast<const uLang::CExprUnionTag&>(IrNode));
 			case uLang::EAstNodeType::Invoke_MakeArray: // CExprMakeArray - Making an array value.
 				return CompileMakeArray(static_cast<const uLang::CExprMakeArray&>(IrNode));
 			case uLang::EAstNodeType::Invoke_MakeMap: // CExprMakeMap - Making a map  value.
@@ -1218,10 +1233,12 @@ public:
 			case uLang::EAstNodeType::Literal_Char:
 			case uLang::EAstNodeType::Literal_String:
 			case uLang::EAstNodeType::Literal_Enum:
+			case uLang::EAstNodeType::Literal_UnionVariant:
 			case uLang::EAstNodeType::Literal_Type:
 				return false;
 
 			case uLang::EAstNodeType::Identifier_Class:
+			case uLang::EAstNodeType::Identifier_Union:
 			case uLang::EAstNodeType::Identifier_Enum:
 			case uLang::EAstNodeType::Identifier_TypeAlias:
 			case uLang::EAstNodeType::Identifier_TypeVariable:
@@ -1295,6 +1312,21 @@ public:
 			{
 				const uLang::CExprMakeOption& Expr = static_cast<const uLang::CExprMakeOption&>(IrNode);
 				return Expr.Operand() ? DoesExpressionNeedFailureContext(*Expr.Operand()) : false;
+			}
+			case uLang::EAstNodeType::Invoke_MakeUnion:
+			{
+				const uLang::CExprMakeUnion& Expr = static_cast<const uLang::CExprMakeUnion&>(IrNode);
+				return DoesExpressionNeedFailureContext(*Expr.Tag()) || DoesExpressionNeedFailureContext(*Expr.Payload());
+			}
+			case uLang::EAstNodeType::Invoke_UnionPayload:
+			{
+				const uLang::CExprUnionPayload& Expr = static_cast<const uLang::CExprUnionPayload&>(IrNode);
+				return DoesExpressionNeedFailureContext(*Expr.Subject());
+			}
+			case uLang::EAstNodeType::Invoke_UnionTag:
+			{
+				const uLang::CExprUnionTag& Expr = static_cast<const uLang::CExprUnionTag&>(IrNode);
+				return DoesExpressionNeedFailureContext(*Expr.Subject());
 			}
 
 			case uLang::EAstNodeType::Invoke_QueryValue:
@@ -1495,6 +1527,11 @@ public:
 		return SymbolToResult.Lookup(IrNode.GetClass(Config.InProgram)->Definition());
 	}
 
+	CCodeResult CompileIdentifierUnion(const uLang::CExprUnionType& IrNode)
+	{
+		return SymbolToResult.Lookup(IrNode.GetUnion(Config.InProgram)->Definition());
+	}
+
 	CCodeResult CompileIdentifierEnum(const uLang::CExprEnumerationType& IrNode)
 	{
 		return SymbolToResult.Lookup(IrNode.GetEnumeration(Config.InProgram)->Definition());
@@ -1671,6 +1708,9 @@ public:
 
 			case uLang::ETypeKind::Enumeration:
 				return SymbolToResult.Lookup(&NormalType.AsChecked<uLang::CEnumeration>());
+
+			case uLang::ETypeKind::Union:
+				return SymbolToResult.Lookup(&NormalType.AsChecked<uLang::CUnion>());
 
 			case uLang::ETypeKind::Array:
 			{
@@ -2322,6 +2362,34 @@ public:
 		{
 			return CCodeResult(GlobalFalse());
 		}
+	}
+
+	CCodeResult CompileMakeUnion(const uLang::CExprMakeUnion& IrNode)
+	{
+		FLocation Location = GetLocation(IrNode);
+		CCodeResult TagResult = CompileExpression(*IrNode.Tag());
+		CCodeResult PayloadResult = CompileExpression(*IrNode.Payload());
+		FRegisterIndex Variant = Emitter.AllocateRegister(Location);
+		Emitter.NewUnionVariant(Location, Variant, AsValueOperand(TagResult), AsValueOperand(PayloadResult));
+		return CCodeResult(Variant);
+	}
+
+	CCodeResult CompileUnionPayload(const uLang::CExprUnionPayload& IrNode)
+	{
+		FLocation Location = GetLocation(IrNode);
+		CCodeResult SubjectResult = CompileExpression(*IrNode.Subject());
+		FRegisterIndex Payload = Emitter.AllocateRegister(Location);
+		Emitter.GetUnionVariantPayload(Location, Payload, AsValueOperand(SubjectResult));
+		return CCodeResult(Payload);
+	}
+
+	CCodeResult CompileUnionTag(const uLang::CExprUnionTag& IrNode)
+	{
+		FLocation Location = GetLocation(IrNode);
+		CCodeResult SubjectResult = CompileExpression(*IrNode.Subject());
+		FRegisterIndex Tag = Emitter.AllocateRegister(Location);
+		Emitter.GetUnionVariantTag(Location, Tag, AsValueOperand(SubjectResult));
+		return CCodeResult(Tag);
 	}
 
 	CCodeResult CompileShortCircuitAnd(const uLang::CExprShortCircuitAnd& IrNode)
@@ -6069,6 +6137,33 @@ public:
 		V_DIE_IF(Suspension);
 	}
 
+	void CompileUnion(const uLang::CDefinition& Definition, CSymbolToResult* Outer, VPackage& Package)
+	{
+		const uLang::CUnion& Union = static_cast<const uLang::CUnion&>(Definition);
+		uLang::CUTF8String RelativePath = Union._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PackageRelative);
+		VUniqueString& UnionName = ToUniqueString(Config.Context, Union.GetName());
+
+		TArray<VEnumerator*> VariantCells;
+		VariantCells.Reserve(Union.GetVariants().Num() + 1);
+		for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
+		{
+			VariantCells.Add(&Outer->Lookup(Variant.Get()).AsValue().StaticCast<VEnumerator>());
+		}
+
+		VEnumeration& UnionCell = VEnumeration::New(
+			Config.Context, &Package, &ToUniqueString(Config.Context, RelativePath), &UnionName,
+			/*AttributeIndicesArray=*/nullptr, /*AttributesArray=*/nullptr, /*ImportAsType=*/nullptr, /*bNative=*/false, VariantCells);
+		for (int32 Index = 0; Index < UnionCell.NumEnumerators; ++Index)
+		{
+			VEnumerator& Variant = UnionCell.GetEnumeratorChecked(Index);
+			Variant.SetEnumeration(Config.Context, &UnionCell);
+		}
+
+		VPlaceholder& Placeholder = Outer->Lookup(&Definition).AsValue().AsPlaceholder();
+		VSuspension* Suspension = Placeholder.SetValue(Config.Context, UnionCell);
+		V_DIE_IF(Suspension);
+	}
+
 	static VFunction& CompilePackage(
 		const FVmCodeGeneratorConfig& Config,
 		const uLang::CAstPackage* AstPackage,
@@ -6138,6 +6233,18 @@ public:
 						VEnumerator& EnumeratorCell = VEnumerator::New(Config.Context, &UniqueEnumeratorName, Enumerator->_IntValue);
 						Environment.Prepare(Enumerator, EnumeratorCell);
 						Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*Enumerator)), EnumeratorCell);
+					}
+					break;
+				}
+				case uLang::CDefinition::EKind::Union:
+				{
+					const uLang::CUnion* Union = static_cast<const uLang::CUnion*>(Definition);
+					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union->GetVariants())
+					{
+						VUniqueString& UniqueVariantName = ToUniqueString(Config.Context, Variant->GetName());
+						VEnumerator& VariantCell = VEnumerator::New(Config.Context, &UniqueVariantName, Variant->_TagOrdinal);
+						Environment.Prepare(Variant.Get(), VariantCell);
+						Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*Variant)), VariantCell);
 					}
 					break;
 				}
@@ -6264,6 +6371,14 @@ public:
 					const uLang::CUTF8String BindName = DecoratedName(*Definition);
 					ULANG_LOGF(Log, "Compile %s", BindName.AsCString());
 					PackageCodeGenerator.CompileEnumeration(*Definition, &Environment, Package);
+					break;
+				}
+
+				case uLang::CDefinition::EKind::Union:
+				{
+					const uLang::CUTF8String BindName = DecoratedName(*Definition);
+					ULANG_LOGF(Log, "Compile %s", BindName.AsCString());
+					PackageCodeGenerator.CompileUnion(*Definition, &Environment, Package);
 					break;
 				}
 
@@ -6666,6 +6781,7 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 		}
 		case CDefinition::EKind::Data:
 		case CDefinition::EKind::Enumeration:
+		case CDefinition::EKind::Union:
 			return Definition.GetIrNode(true) != nullptr;
 		case CDefinition::EKind::Function:
 			return Definition.GetIrNode(true) != nullptr
@@ -6675,6 +6791,7 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 		case CDefinition::EKind::ModuleAlias:
 		case CDefinition::EKind::TypeAlias:
 		case CDefinition::EKind::TypeVariable:
+		case CDefinition::EKind::UnionVariant:
 		default:
 			return false;
 	}

@@ -410,6 +410,7 @@ public:
     CClass* _attributeScopeData{nullptr};           // @attribscope_data - attribute which can be used on defining data members within a class
     CClass* _attributeScopeFunction{nullptr};       // @attribscope_function - attribute which can be used on functions
     CClass* _attributeScopeEnum{nullptr};           // @attribscope_enum - attribute which can be used on enumerations
+    CClass* _attributeScopeUnion{nullptr};          // @attribscope_union - attribute which can be used on the union definition scope
     CClass* _attributeScopeEnumerator{nullptr};     // @attribscope_enumerator - attribute which can be used on a single enumeration value
     CClass* _attributeScopeAttributeClass{nullptr}; // @attribscope_attribclass - attribute which can be used on attribute classes
     CClass* _attributeScopeInterface{nullptr};      // @attribscope_interface - attribute which can be used on interfaces

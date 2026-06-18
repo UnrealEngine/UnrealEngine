@@ -88,6 +88,8 @@ void EmitDefinition(
 		case uLang::CDefinition::EKind::ModuleAlias:
 		case uLang::CDefinition::EKind::TypeAlias:
 		case uLang::CDefinition::EKind::TypeVariable:
+		case uLang::CDefinition::EKind::Union:
+		case uLang::CDefinition::EKind::UnionVariant:
 			ULANG_ERRORF("Unhandled definition kind %s for %s.",
 				uLang::DefinitionKindAsCString(Definition.GetKind()),
 				uLang::GetQualifiedNameString(Definition).AsCString());

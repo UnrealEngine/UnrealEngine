@@ -13,6 +13,7 @@
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -393,6 +394,14 @@ CEnumeration& CScope::CreateEnumeration(const CSymbol& EnumerationName)
     CEnumeration& Enumeration = *NewEnumeration;
     GetLogicalScope().AddDefinitionToLogicalScope(Move(NewEnumeration));
     return Enumeration;
+}
+
+CUnion& CScope::CreateUnion(const CSymbol& UnionName)
+{
+    TSRef<CUnion> NewUnion = TSRef<CUnion>::New(UnionName, *this);
+    CUnion& Union = *NewUnion;
+    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewUnion));
+    return Union;
 }
 
 TSRef<CFunction> CScope::CreateFunction(const CSymbol FunctionName)
@@ -813,6 +822,8 @@ const char* CScope::KindToCString(CScope::EKind Kind)
         CSCOPE_KINDTOCSTRING_CASE(ControlScope, "control scope")
         CSCOPE_KINDTOCSTRING_CASE(Type, "type")
         CSCOPE_KINDTOCSTRING_CASE(Enumeration, "enumeration")
+        CSCOPE_KINDTOCSTRING_CASE(Union, "union")
+
     default:
         ULANG_ERRORF("Could not convert CScope::EKind %d to string", Kind);
     }

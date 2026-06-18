@@ -18,6 +18,7 @@
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticProgram.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -881,6 +882,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
     case ETypeKind::Range:
     case ETypeKind::Module:
     case ETypeKind::Enumeration:
+    case ETypeKind::Union:
     default:
         return &NormalType;
     }
@@ -1261,6 +1263,7 @@ namespace {
         case ETypeKind::Range:
         case ETypeKind::Module:
         case ETypeKind::Enumeration:
+        case ETypeKind::Union:
         case ETypeKind::Variable:
         default:
             return nullptr;
@@ -2256,9 +2259,10 @@ namespace {
         }
         switch (Kind)
         {
+        case ETypeKind::Union:
         case ETypeKind::Module:
         case ETypeKind::Enumeration:
-            // Different module and enumeration types don't have any values in common.
+            // Different union, module, and enumeration types don't have any values in common.
             return false;
 
         case ETypeKind::Class:
@@ -2457,7 +2461,7 @@ namespace {
         case ETypeKind::Path:
         case ETypeKind::Range:
         case ETypeKind::Tuple:
-        default:
+            default:
             ULANG_UNREACHABLE();
         };
     }
@@ -3348,6 +3352,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             // These types have no join less than any.
             return &Program._anyType;
 
+        case ETypeKind::Union:
         case ETypeKind::Enumeration:
             return &Program._comparableType;
 
@@ -3490,7 +3495,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Int:
         case ETypeKind::Tuple:
         case ETypeKind::Variable:
-        default:
+            default:
             ULANG_UNREACHABLE();
         }
     }
@@ -3874,6 +3879,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         switch(CommonKind)
         {
         case ETypeKind::Module:
+        case ETypeKind::Union:
         case ETypeKind::Enumeration:
             // These types have no meet greater than false.
             return &Program._falseType;
@@ -3989,7 +3995,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Int:
         case ETypeKind::Tuple:
         case ETypeKind::Variable:
-        default:
+            default:
             ULANG_UNREACHABLE();
         }
     }
@@ -4696,6 +4702,15 @@ void SemanticTypeUtils::ForEachType(
         return;
     }
 
+    case ETypeKind::Union:
+    {
+        const CUnion& Union = NormalType.AsChecked<CUnion>();
+        for (const TSRef<CUnionVariant>& Variant : Union.GetVariants())
+        {
+            F(Variant->GetPayloadField()->GetType(), TypePolarity);
+        }
+        return;
+    }
     default:
         ULANG_UNREACHABLE();
     }
@@ -4797,6 +4812,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPac
     }
 
     case ETypeKind::Module:
+    case ETypeKind::Union:
     case ETypeKind::Enumeration:
     {
         const CNominalType& NominalType = *NormalType.AsNominalType();
@@ -5007,6 +5023,15 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
         return;
     }
 
+    case ETypeKind::Union:
+    {
+        const CUnion& Union = NormalType.AsChecked<CUnion>();
+        for (const TSRef<CUnionVariant>& Variant : Union.GetVariants())
+        {
+            F(Variant->GetPayloadField()->GetType());
+        }
+        return;
+    }
     default:
         ULANG_UNREACHABLE();
     }
@@ -5615,6 +5640,7 @@ void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
             TypeVariablePolarities,
             Visited);
         break;
+    case ETypeKind::Union:
     default:
         ULANG_UNREACHABLE();
     }

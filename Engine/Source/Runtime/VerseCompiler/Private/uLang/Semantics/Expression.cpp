@@ -8,6 +8,7 @@
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -196,6 +197,21 @@ const CDefinition* CExprEnumLiteral::IdentifierDefinition() const
 }
 
 //=======================================================================================
+// CExprUnionLiteral Methods
+//=======================================================================================
+
+void CExprUnionLiteral::VisitImmediates(SAstVisitor& Visitor) const
+{
+    CExpressionBase::VisitImmediates(Visitor);
+    Visitor.VisitImmediate("Variant", _Variant->AsCode());
+}
+
+const CDefinition* CExprUnionLiteral::IdentifierDefinition() const
+{
+    return _Variant;
+}
+
+//=======================================================================================
 // CExprDefinition Methods
 //=======================================================================================
 
@@ -278,6 +294,21 @@ CEnumeration const* CExprEnumerationType::GetEnumeration(const CSemanticProgram&
 {
     const CTypeType* TypeType = GetTypeType(Program);
     return &TypeType->PositiveType()->GetNormalType().AsChecked<CEnumeration>();
+}
+
+//=======================================================================================
+// CExprUnionType Methods
+//=======================================================================================
+
+const CTypeType* CExprUnionType::GetTypeType(const CSemanticProgram& Program) const
+{
+    return &GetResultType(Program)->GetNormalType().AsChecked<CTypeType>();
+}
+
+const CUnion* CExprUnionType::GetUnion(const CSemanticProgram& Program) const
+{
+    const CTypeType* TypeType = GetTypeType(Program);
+    return &TypeType->PositiveType()->GetNormalType().AsChecked<CUnion>();
 }
 
 //=======================================================================================
@@ -995,6 +1026,103 @@ void CExprEnumDefinition::VisitImmediates(SAstVisitor& Visitor) const
 {
     CExpressionBase::VisitImmediates(Visitor);
     Visitor.VisitImmediate("Enum", _Enum);
+}
+
+
+//=======================================================================================
+// CExprUnionDefinition Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+CExprUnionDefinition::CExprUnionDefinition(CUnion& Union, TArray<TSRef<CExpressionBase>>&& Members, EVstMappingType VstMappingType)
+    : CExpressionBase(VstMappingType)
+    , _Union(Union)
+    , _Members(Move(Members))
+{
+    if (IsIrNode())
+    {
+        ULANG_ASSERTF(_Union.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        _Union.SetIrNode(this);
+    }
+    else
+    {
+        ULANG_ASSERTF(_Union.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        _Union.SetAstNode(this);
+    }
+}
+
+//---------------------------------------------------------------------------------------
+CExprUnionDefinition::~CExprUnionDefinition()
+{
+    if (IsIrNode())
+    {
+        ULANG_ASSERTF(_Union.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        _Union.SetIrNode(nullptr);
+    }
+    else
+    {
+        ULANG_ASSERTF(_Union.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        _Union.SetAstNode(nullptr);
+    }
+}
+
+//---------------------------------------------------------------------------------------
+const CTypeBase* CExprUnionDefinition::GetResultType(const CSemanticProgram& Program) const
+{
+    return &_Union;
+}
+
+//---------------------------------------------------------------------------------------
+void CExprUnionDefinition::VisitImmediates(SAstVisitor& Visitor) const
+{
+    CExpressionBase::VisitImmediates(Visitor);
+    Visitor.VisitImmediate("Union", _Union);
+}
+
+
+//=======================================================================================
+// CExprUnionVariant Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+CExprUnionVariant::CExprUnionVariant(CUnionVariant& Variant, EVstMappingType VstMappingType)
+    : CExpressionBase(VstMappingType)
+    , _Variant(Variant)
+{
+    SetResultType(Variant._Union->GetProgram().GetDefaultUnknownType());
+
+    if (IsIrNode())
+    {
+        ULANG_ASSERTF(_Variant.GetIrNode(true) == nullptr, "Expected reciprocal pairing with IR node");
+        _Variant.SetIrNode(this);
+    }
+    else
+    {
+        ULANG_ASSERTF(_Variant.GetAstNode() == nullptr, "Expected reciprocal pairing with AST node");
+        _Variant.SetAstNode(this);
+    }
+}
+
+//---------------------------------------------------------------------------------------
+CExprUnionVariant::~CExprUnionVariant()
+{
+    if (IsIrNode())
+    {
+        ULANG_ASSERTF(_Variant.GetIrNode(true) == this, "Expected reciprocal pairing with IR node");
+        _Variant.SetIrNode(nullptr);
+    }
+    else
+    {
+        ULANG_ASSERTF(_Variant.GetAstNode() == this, "Expected reciprocal pairing with AST node");
+        _Variant.SetAstNode(nullptr);
+    }
+}
+
+//---------------------------------------------------------------------------------------
+void CExprUnionVariant::VisitImmediates(SAstVisitor& Visitor) const
+{
+    CExpressionBase::VisitImmediates(Visitor);
+    Visitor.VisitImmediate("Variant", _Variant);
 }
 
 
