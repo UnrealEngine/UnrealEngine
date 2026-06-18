@@ -28,9 +28,13 @@ namespace UE::ConcertInsightsClient
 		
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.StatusBar.ToolBar"));
 		FToolMenuSection& MultiUserSection = Menu->AddSection(TEXT("MultiUser"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
-		MultiUserSection.AddEntry(
-			FToolMenuEntry::InitWidget(TEXT("MultiUserStatusBar"), SNew(SMultiUserStatusBar), FText::GetEmpty(), true, false)
-		);
+		MultiUserSection.AddDynamicEntry(TEXT("MultiUserStatusBar"), FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				InSection.AddEntry(
+					FToolMenuEntry::InitWidget(TEXT("MultiUserStatusBar"), SNew(SMultiUserStatusBar), FText::GetEmpty(), true, false)
+				);
+			}));
 	}
 
 	void SMultiUserStatusBar::RegisterMultiUserToolMenu()
@@ -152,7 +156,7 @@ namespace UE::ConcertInsightsClient
 	FText SMultiUserStatusBar::GetConnectionTooltip()
 	{
 		const TSharedPtr<IConcertSyncClient> Client = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
-		const TSharedPtr<IConcertClientSession> Session = Client->GetConcertClient()->GetCurrentSession();
+		const TSharedPtr<IConcertClientSession> Session = Client ? Client->GetConcertClient()->GetCurrentSession() : nullptr;
 		const bool bIsConnected = Session.IsValid();
 		return bIsConnected
 			? FText::Format(LOCTEXT("ConnectionIndicator.OnlineFmt", "Connected to session {0}"), FText::FromString(Session->GetSessionInfo().SessionName))
@@ -162,7 +166,7 @@ namespace UE::ConcertInsightsClient
 	FText SMultiUserStatusBar::GetCurrentSessionLabel()
 	{
 		const TSharedPtr<IConcertSyncClient> Client = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
-		const TSharedPtr<IConcertClientSession> Session = Client->GetConcertClient()->GetCurrentSession();
+		const TSharedPtr<IConcertClientSession> Session = Client ? Client->GetConcertClient()->GetCurrentSession() : nullptr;
 		const bool bIsConnected = Session.IsValid();
 		return bIsConnected
 			? FText::FromString(Session->GetSessionInfo().SessionName)

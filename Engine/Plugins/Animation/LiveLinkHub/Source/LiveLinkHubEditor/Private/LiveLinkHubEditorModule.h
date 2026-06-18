@@ -29,9 +29,6 @@ private:
 	/** Unregister our tool menu customization. */
 	void UnregisterLiveLinkHubStatusBar();
 
-	/** Instantiate the livelink hub status bar widget. */
-    TSharedRef<class SWidget> CreateLiveLinkHubWidget();
-
 	/** Path to livelink hub. */
 	FString LiveLinkHubExecutablePath;
 };
