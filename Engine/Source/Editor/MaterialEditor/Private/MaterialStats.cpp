@@ -352,6 +352,8 @@ bool FShaderPlatformSettings::CheckShaders(bool bIgnoreCooldown)
 						MaterialInstance->UpdateCachedData();
 					}
 
+					// Clean up the ShaderMap in case a previous one exists
+					Instance.MaterialResourcesStats->SetGameThreadShaderMap(nullptr);
 					// Prepare the resource for compilation, but don't compile the completed shader map.
 					Instance.MaterialResourcesStats->CacheShaders();
 					Instance.bCompilingShaders = true;
