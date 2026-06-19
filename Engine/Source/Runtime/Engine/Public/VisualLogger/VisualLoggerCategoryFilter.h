@@ -84,17 +84,19 @@ struct FCategoryFilterPackedState
 	static constexpr uint32 RenderLabelBit = 1u << 11;
 
 	/**
-	 * Default applied at registration when no settings row matches. Both arms ship on; the per-category bits buy
-	 * discoverability while the global gates (FVisualLogger::IsRecording() / vislog.ImmediateRender, both off by default)
-	 * keep output bounded. UVisualLoggerUserSettings entries still override per category.
+	 * Default applied at registration when no settings row matches: recording on, rendering OFF.
+	 *
+	 * Render defaults off because RewindDebugger sessions hold immediate render globally on
+	 * (FRewindDebuggerVLogRuntime::RecordingStarted) - a render-on default would draw every brand-new category the instant
+	 * it first fires. Off also matches the "missing entry => not rendering" rule of
+	 * UVisualLoggerUserSettings::DisplayCategoryStates that the filter UI reads, keeping the UI and the live gate in sync.
+	 * Per-user / project entries still override this per category.
 	 */
 	static constexpr uint32 DefaultWord =
 		(static_cast<uint32>(ELogVerbosity::All) << RecordingMaxVerbosityShift)
 		| (static_cast<uint32>(ELogVerbosity::All) << RenderingMaxVerbosityShift)
 		| ShouldRecordBit
-		| ShouldRenderBit
-		| RecordLabelBit
-		| RenderLabelBit;
+		| RecordLabelBit;
 
 	constexpr FCategoryFilterPackedState()
 		: Word(DefaultWord)
@@ -170,6 +172,11 @@ struct FCategoryFilterPackedState
 		Word = bShouldRenderLabel ? (Word | RenderLabelBit) : (Word & ~RenderLabelBit);
 	}
 };
+
+// Guard the defaults above against a silent re-flip: a render-on default regressed the filter (see DefaultWord).
+static_assert(FCategoryFilterPackedState{}.ShouldRecord(), "Recording must default on.");
+static_assert(!FCategoryFilterPackedState{}.ShouldRender(), "Rendering must default off - see DefaultWord.");
+static_assert(!FCategoryFilterPackedState{}.ShouldRenderLabel(), "Render label must default off while render defaults off.");
 
 /**
  * Per-category filter row driving the dedicated VLog filtering layer.
@@ -319,7 +326,7 @@ public:
 	 *
 	 * Holds the read lock for the full iteration, so this call sees a consistent snapshot of the registry contents at entry.
 	 * Any concurrent ResolveOrRegisterFilter first-touch arriving during the iteration blocks on the write lock and completes AFTER this call returns;
-	 * the late-arriving entry boots with FCategoryFilterPackedState::DefaultWord (symmetric: bShouldRecord, bRecordLabel, bShouldRender, bRenderLabel all on) rather than the values applied here.
+	 * the late-arriving entry boots with FCategoryFilterPackedState::DefaultWord (bShouldRecord + bRecordLabel on, bShouldRender + bRenderLabel off) rather than the values applied here.
 	 * This ordering is deterministic, not a race - the late entry is simply "fresh registration baseline" as designed.
 	 */
 	AUTORTFM_DISABLE UE_API void ApplyToAllCategories(uint32 NewPackedState, uint16 FieldMask);

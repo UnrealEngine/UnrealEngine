@@ -85,7 +85,7 @@ void UVisualLoggerUserSettings::ApplyRenderSettings(const TArray<TPair<FName, ui
 	FVisualLogger::SetUseVerbosityFilterWhenRenderingState(bUseVerbosityFilterWhenRendering);
 
 	// Hydrate the runtime registry from persisted display state so saved gates apply from frame 0,
-	// before the registry's DefaultWord (both arms on) can diverge from a user override.
+	// before the registry's DefaultWord (record on, render off) can diverge from a user override.
 	for (const TPair<FName, FVisualLoggerCategoryDisplayState>& Entry : DisplayCategoryStates)
 	{
 		PushRenderStateToRegistry(Entry.Key, Entry.Value);
