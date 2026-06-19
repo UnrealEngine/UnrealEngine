@@ -26,7 +26,7 @@ public:
 	 */
 	virtual void SetActorEnabled(const EMassActorEnabledType EnabledType, AActor& Actor, const int32 EntityIdx, FMassCommandBuffer& CommandBuffer) const override
 	{
-		// Intentionally blank — MassCharacters activates/deactivates pawns independently via
+		// Intentionally blank - MassCharacters activates/deactivates pawns independently via
 		// UMassCharacterSubsystem / UMassCharacterComponent rather than through UMassRepresentationProcessor.
 	}
 
@@ -39,7 +39,7 @@ public:
 	 */
 	virtual void TeleportActor(const FTransform& Transform, AActor& Actor, FMassCommandBuffer& CommandBuffer) const override
 	{
-		// Intentionally blank — MassCharacters aligns actors to Mass transforms independently
+		// Intentionally blank - MassCharacters aligns actors to Mass transforms independently
 		// rather than relying on UMassRepresentationProcessor's teleport path.
 	}
 

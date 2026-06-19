@@ -378,7 +378,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 	constexpr int32 ValueA = 10;
 	constexpr int32 ValueB = 20;
 
-	// Create a batch with shared values — the actual archetype will include the shared fragment type
+	// Create a batch with shared values - the actual archetype will include the shared fragment type
 	FMassArchetypeSharedFragmentValues SharedValuesA;
 	SharedValuesA.Add(FSharedStruct::Make<FTestSharedFragment_Int>(ValueA));
 	SharedValuesA.Sort();
@@ -795,7 +795,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 	constexpr int32 ValueA = 10;
 	constexpr int32 ValueB = 20;
 
-	// Create a batch with const shared values — the actual archetype will include the const shared fragment type
+	// Create a batch with const shared values - the actual archetype will include the const shared fragment type
 	FMassArchetypeSharedFragmentValues SharedValuesA;
 	SharedValuesA.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(ValueA));
 	SharedValuesA.Sort();

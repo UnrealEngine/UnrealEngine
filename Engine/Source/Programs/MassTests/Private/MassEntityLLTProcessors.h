@@ -16,7 +16,7 @@
 #include "MassEntityLLTProcessors.generated.h"
 
 //-----------------------------------------------------------------------------
-// UMassLLTProcessorBase — core test processor mirroring UMassTestProcessorBase
+// UMassLLTProcessorBase - core test processor mirroring UMassTestProcessorBase
 //-----------------------------------------------------------------------------
 UCLASS()
 class UMassLLTProcessorBase : public UMassProcessor
@@ -83,7 +83,7 @@ class UMassLLTProcessor_F : public UMassLLTProcessorBase
 };
 
 //-----------------------------------------------------------------------------
-// Typed processors — configure queries for specific fragment types
+// Typed processors - configure queries for specific fragment types
 //-----------------------------------------------------------------------------
 UCLASS()
 class UMassLLTProcessor_Floats : public UMassLLTProcessorBase
@@ -295,7 +295,7 @@ struct TMassExternalSubsystemTraits<UMassLLTGameInstanceSubsystem>
 };
 
 //-----------------------------------------------------------------------------
-// Phase tick task — mirrors FMassTestPhaseTickTask for LLT
+// Phase tick task - mirrors FMassTestPhaseTickTask for LLT
 //-----------------------------------------------------------------------------
 struct FMassLLTPhaseTickTask
 {
@@ -314,7 +314,7 @@ private:
 };
 
 //-----------------------------------------------------------------------------
-// LLT PhaseManager — mirrors FMassTestProcessingPhaseManager
+// LLT PhaseManager - mirrors FMassTestProcessingPhaseManager
 // Disables tick function registration so phases are driven manually.
 //-----------------------------------------------------------------------------
 struct FMassLLTProcessingPhaseManager : public FMassProcessingPhaseManager

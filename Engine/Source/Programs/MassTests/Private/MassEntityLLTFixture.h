@@ -16,7 +16,7 @@ namespace UE::Mass::LLT
 {
 
 //-----------------------------------------------------------------------------
-// FMassLLTFixture — base fixture: EntityManager only
+// FMassLLTFixture - base fixture: EntityManager only
 //-----------------------------------------------------------------------------
 struct FMassLLTFixture
 {
@@ -45,7 +45,7 @@ struct FMassLLTFixture
 };
 
 //-----------------------------------------------------------------------------
-// FMassLLTEntityFixture — extends base with standard archetypes
+// FMassLLTEntityFixture - extends base with standard archetypes
 //-----------------------------------------------------------------------------
 struct FMassLLTEntityFixture : FMassLLTFixture
 {
@@ -80,7 +80,7 @@ struct FMassLLTEntityFixture : FMassLLTFixture
 };
 
 //-----------------------------------------------------------------------------
-// FMassLLTProcessingPhasesFixture — fixture for latent (multi-frame) tests
+// FMassLLTProcessingPhasesFixture - fixture for latent (multi-frame) tests
 // Mirrors FProcessingPhasesTestBase lifecycle but as a Catch2 fixture.
 //-----------------------------------------------------------------------------
 struct FMassLLTProcessingPhasesFixture : FMassLLTEntityFixture

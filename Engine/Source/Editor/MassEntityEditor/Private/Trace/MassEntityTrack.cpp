@@ -240,7 +240,7 @@ bool FEntityTrack::UpdateInternal()
 		}
 	}
 
-	// Entity still alive — snap window to recording duration and mark as active
+	// Entity still alive - snap window to recording duration and mark as active
 	if (WindowStart >= 0.0)
 	{
 		const double RecordingEnd = IRewindDebugger::Instance()->GetRecordingDuration();
@@ -346,7 +346,7 @@ TOptional<double> FEntityTrack::GetStepFrameTimeInternal(const RewindDebugger::E
 		}
 	}
 
-	// No more events in this direction — preserve current position
+	// No more events in this direction - preserve current position
 	return ScrubTime;
 }
 

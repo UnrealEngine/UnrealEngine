@@ -270,7 +270,7 @@ void UMassCharacterInstanceProcessor::Execute(FMassEntityManager& EntityManager,
 
 			// If there's an actual replicated Pawn for this entity, disable Mass representation.
 			// UpdatePawnVisualizationStatus performs a single map lookup, checks cosmetics readiness,
-			// sets mesh visibility, and returns the spawned pawn — replacing 4-5 separate lookups.
+			// sets mesh visibility, and returns the spawned pawn - replacing 4-5 separate lookups.
 			ACharacter* SpawnedPawn = nullptr;
 			const bool bIsPawnVisualizationReady = CharacterSubsystem->UpdatePawnVisualizationStatus(NetIDFragment.NetID, SpawnedPawn);
 

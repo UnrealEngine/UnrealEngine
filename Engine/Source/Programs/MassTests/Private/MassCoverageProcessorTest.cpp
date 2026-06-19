@@ -82,7 +82,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.OneShot", "[Mas
 	INFO("OneShot processor is active before first execution");
 	CHECK(Processor->IsActive());
 
-	// First execution — should run
+	// First execution - should run
 	{
 		FMassProcessingContext ProcessingContext(*EntityManager, 0.f);
 		UE::Mass::Executor::Run(*Processor, ProcessingContext);
@@ -92,7 +92,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.OneShot", "[Mas
 	INFO("OneShot processor is inactive after first execution");
 	CHECK_FALSE(Processor->IsActive());
 
-	// Second execution — should NOT run
+	// Second execution - should NOT run
 	{
 		FMassProcessingContext ProcessingContext(*EntityManager, 0.f);
 		UE::Mass::Executor::Run(*Processor, ProcessingContext);

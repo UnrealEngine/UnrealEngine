@@ -190,7 +190,7 @@ namespace UE::Mass
 
 			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
 
-			// Blocking path completes synchronously — nothing for the caller to chain on.
+			// Blocking path completes synchronously - nothing for the caller to chain on.
 			return FGraphEventRef();
 		}
 		else

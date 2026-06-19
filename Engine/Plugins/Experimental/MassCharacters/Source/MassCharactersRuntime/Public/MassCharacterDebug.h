@@ -113,7 +113,7 @@ protected:
 private:
 	// Dedicated line batcher we Flush() each frame, so moving entities don't ghost.
 	// The world viewport flush only touches the World/Foreground batchers (not custom ones),
-	// so this survives PIE pause naturally — pause stops Execute, so we don't Flush either.
+	// so this survives PIE pause naturally - pause stops Execute, so we don't Flush either.
 	// Declared unconditionally so UHT can parse the UPROPERTY; only populated in WITH_MASSGAMEPLAY_DEBUG builds.
 	UPROPERTY(Transient)
 	TObjectPtr<ULineBatchComponent> DebugLineBatcher;

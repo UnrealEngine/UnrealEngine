@@ -494,7 +494,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::SyncBuildingAsyncS
 	INFO("(NOT) the entity has been created");
 	CHECK_FALSE(EntityManager->IsEntityBuilt(ReservedHandle));
 
-	// Second execution of the processor shouldn't change a thing — the commit triggers an ensure
+	// Second execution of the processor shouldn't change a thing - the commit triggers an ensure
 	// because it's trying to commit an already-committed builder.
 	// Note: ensureMsgf at MassEntityBuilder.cpp:278 fires only once per process. PassOver test may
 	// have consumed it first. Use FEnsureScope to absorb if it does fire.

@@ -73,15 +73,15 @@ struct FMassCharacterInstancedAnimationFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	/** AutoPlay sequence index — always consumed on ISKM layer 0. */
+	/** AutoPlay sequence index - always consumed on ISKM layer 0. */
 	UPROPERTY(Transient)
 	uint8 AnimationIndex = 0;
 
-	/** BlendSpace layers — each entry targets an ISKM layer via LayerIndex. */
+	/** BlendSpace layers - each entry targets an ISKM layer via LayerIndex. */
 	UPROPERTY(Transient)
 	TArray<FMassBlendSpaceLayerData> BlendSpaceLayers;
 
-	/** Manual layers — each entry targets an ISKM layer via LayerIndex. */
+	/** Manual layers - each entry targets an ISKM layer via LayerIndex. */
 	UPROPERTY(Transient)
 	TArray<FMassManualLayerData> ManualLayers;
 };

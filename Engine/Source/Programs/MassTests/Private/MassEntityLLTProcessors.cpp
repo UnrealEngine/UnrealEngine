@@ -280,7 +280,7 @@ void FMassLLTProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>&
 
 	OnNewArchetypeHandle = EntityManager->GetOnNewArchetypeEvent().AddRaw(this, &FMassLLTProcessingPhaseManager::OnNewArchetype);
 
-	// Deliberately skip EnableTickFunctions — phases are driven manually via FMassLLTPhaseTickTask
+	// Deliberately skip EnableTickFunctions - phases are driven manually via FMassLLTPhaseTickTask
 	bIsAllowedToTick = true;
 }
 

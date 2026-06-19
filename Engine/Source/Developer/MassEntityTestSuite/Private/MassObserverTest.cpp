@@ -1073,7 +1073,7 @@ IMPLEMENT_AI_INSTANT_TEST(FCompositeObserver_DeduplicationTwoTypes, "System.Mass
 
 /**
  * Registers the same processor for Float Add and Int Add, but the composition change only touches Float
- * (entity already owns Int). Verifies that Execute fires exactly once — once for the Float pipeline,
+ * (entity already owns Int). Verifies that Execute fires exactly once - once for the Float pipeline,
  * and not additionally for Int (which is absent from ObservedTypesOverlap).
  */
 struct FCompositeObserver_PartialTypeMatch : FEntityTestBase

@@ -96,10 +96,10 @@ enum class EEntityEventType : uint8
 
 struct FEntityEventRecord
 {
-	/** RecordingTime (ElapsedTime) — game time that freezes during pauses.
+	/** RecordingTime (ElapsedTime) - game time that freezes during pauses.
 	 *  This is the time domain the RewindDebugger scrub/view range operates in. */
 	double Time = 0;
-	/** ProfileTime — wall-clock time that keeps advancing during pauses.
+	/** ProfileTime - wall-clock time that keeps advancing during pauses.
 	 *  Used for frame index resolution via IFrameProvider. */
 	double ProfileTime = 0;
 	uint64 Entity = INDEX_NONE;

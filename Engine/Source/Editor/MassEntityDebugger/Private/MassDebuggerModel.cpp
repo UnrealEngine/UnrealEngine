@@ -733,7 +733,7 @@ void FMassDebuggerModel::CacheElementData(
 void FMassDebuggerModel::CacheElementData()
 {
 #if WITH_MASSENTITY_DEBUG
-	// One call is sufficient — all Mass bitset types share FElementBitSetBase's StructTracker.
+	// One call is sufficient - all Mass bitset types share FElementBitSetBase's StructTracker.
 	CacheElementData(CachedElementData, FMassElementBitSet::DebugGetAllStructTypes(), false);
 
 	// Disambiguate entries whose GetDisplayNameText() collides, then re-sort.
@@ -1926,7 +1926,7 @@ namespace UE::MassDebugger
 		}
 
 		// LoadObject (rather than FindObject) so the new struct's module is loaded if it isn't already
-		// — important when a redirect points to a package the editor session hasn't touched yet.
+		// - important when a redirect points to a package the editor session hasn't touched yet.
 		UScriptStruct* const Found = LoadObject<UScriptStruct>(nullptr, *StructPath);
 		if (Found == nullptr)
 		{

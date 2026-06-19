@@ -174,7 +174,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Query.ChunkFilter.WithCol
 		return Context.GetChunkFragment<FTestChunkFragment_Int>().Value > 0;
 	});
 
-	// Execute on collection with chunk filter — should only visit chunk 1 entities
+	// Execute on collection with chunk filter - should only visit chunk 1 entities
 	int32 VisitedCount = 0;
 	{
 		FMassExecutionContext ExecContext(*EntityManager);

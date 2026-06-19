@@ -55,7 +55,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TypeErasedShar
 	SharedValues.Add(ConstSharedInt);
 	SharedValues.Sort();
 
-	// CreateArchetype takes only composition — shared values are passed to BatchCreateEntities
+	// CreateArchetype takes only composition - shared values are passed to BatchCreateEntities
 	const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(Composition);
 	TArray<FMassEntityHandle> Entities;
 	EntityManager->BatchCreateEntities(Archetype, SharedValues, 1, Entities);

@@ -48,7 +48,7 @@ void FEntityEventCache::Update(
 
 	// Sort each entity's events by ProfileTime so consumers can rely on ascending
 	// chronological order.  We use ProfileTime rather than Time (ElapsedTime) because
-	// ElapsedTime freezes during pauses — events in different frames can share the
+	// ElapsedTime freezes during pauses - events in different frames can share the
 	// same ElapsedTime value, and sorting by it could interleave frames and break
 	// the FrameIndex-based batching in ResolveArchetypesAtScrubTime.
 	{
@@ -77,7 +77,7 @@ void FEntityEventCache::ConvertTimesToRecordingTime(const TraceServices::IAnalys
 		}
 	}
 
-	// For new traces, Event.Time is already in ElapsedTime (recording time) space —
+	// For new traces, Event.Time is already in ElapsedTime (recording time) space -
 	// set at trace emission via FMassTrace::SetRecordingTime / FObjectTrace::GetWorldElapsedTime.
 	//
 	// For old traces that lack the RecordingTime field, the analyzer falls back to

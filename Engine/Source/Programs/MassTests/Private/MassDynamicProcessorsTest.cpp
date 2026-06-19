@@ -14,7 +14,7 @@ namespace UE::Mass::LLT
 {
 
 //----------------------------------------------------------------------//
-// DynamicProcessors.Add — add a processor dynamically after 1 tick,
+// DynamicProcessors.Add - add a processor dynamically after 1 tick,
 // verify it gets ticked the expected number of times.
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessors::Add", "[Mass][ProcessingPhases][DynamicProcessors]")
@@ -52,7 +52,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Dynam
 }
 
 //----------------------------------------------------------------------//
-// DynamicProcessors.Remove — add a processor, let it tick, then remove it.
+// DynamicProcessors.Remove - add a processor, let it tick, then remove it.
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessors::Remove", "[Mass][ProcessingPhases][DynamicProcessors]")
 {
@@ -94,7 +94,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Dynam
 }
 
 //----------------------------------------------------------------------//
-// DynamicProcessors.AddGCShield — add a processor, force GC every tick,
+// DynamicProcessors.AddGCShield - add a processor, force GC every tick,
 // verify the processor survives GC (PhaseManager keeps a strong ref).
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessors::AddGCShield", "[Mass][ProcessingPhases][DynamicProcessors]")
@@ -135,7 +135,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Dynam
 }
 
 //----------------------------------------------------------------------//
-// DynamicProcessors.RemoveGCShield — add, tick, remove, then force GC.
+// DynamicProcessors.RemoveGCShield - add, tick, remove, then force GC.
 // After removal, the processor should be collected by GC.
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessors::RemoveGCShield", "[Mass][ProcessingPhases][DynamicProcessors]")
@@ -186,7 +186,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Dynam
 }
 
 //----------------------------------------------------------------------//
-// DynamicProcessors.MultipleInstances — register multiple processor
+// DynamicProcessors.MultipleInstances - register multiple processor
 // instances, verify accumulated value matches prediction.
 //----------------------------------------------------------------------//
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessors::MultipleInstances", "[Mass][ProcessingPhases][DynamicProcessors]")

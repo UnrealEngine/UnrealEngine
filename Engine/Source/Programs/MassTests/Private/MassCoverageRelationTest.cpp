@@ -17,7 +17,7 @@ using namespace UE::Mass::Relations;
 
 //-----------------------------------------------------------------------------
 // Custom fixture for relation coverage tests.
-// Uses CleanUp for BOTH roles (no exclusivity, no hierarchy) — different from
+// Uses CleanUp for BOTH roles (no exclusivity, no hierarchy) - different from
 // FMassLLTRelationFixture which uses Destroy+exclusive+hierarchical.
 //-----------------------------------------------------------------------------
 struct FMassLLTRelationCoverageFixture : FMassLLTEntityFixture

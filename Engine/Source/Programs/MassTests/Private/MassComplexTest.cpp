@@ -79,7 +79,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Complex::AddingFragmentInstancesT
 }
 
 //-----------------------------------------------------------------------------
-// Latent tests (Phase 3) — entity creation in scheduled processors
+// Latent tests (Phase 3) - entity creation in scheduled processors
 // These use FMassLLTProcessingPhasesFixture to drive multi-frame processing.
 //-----------------------------------------------------------------------------
 
@@ -189,7 +189,7 @@ static void CleanupParallelCreationProcessors(
 }
 
 //-----------------------------------------------------------------------------
-// CreateEntitiesParallel — 3 processors each create 1M entities via BuildEntity
+// CreateEntitiesParallel - 3 processors each create 1M entities via BuildEntity
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntitiesParallel", "[Mass][Complex]")
 {
@@ -217,7 +217,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntities
 }
 
 //-----------------------------------------------------------------------------
-// CreateEntitiesParallelWithProcessingQueue — same as above (queue variant)
+// CreateEntitiesParallelWithProcessingQueue - same as above (queue variant)
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntitiesParallelWithProcessingQueue", "[Mass][Complex]")
 {
@@ -244,7 +244,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntities
 }
 
 //-----------------------------------------------------------------------------
-// CreateEntitiesDuringQuery — create entities during ForEachEntityChunk iteration
+// CreateEntitiesDuringQuery - create entities during ForEachEntityChunk iteration
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntitiesDuringQuery", "[Mass][Complex]")
 {
@@ -318,7 +318,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntities
 }
 
 //-----------------------------------------------------------------------------
-// DeferredCreateEntitiesDuringQuery — deferred entity creation during iteration
+// DeferredCreateEntitiesDuringQuery - deferred entity creation during iteration
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::DeferredCreateEntitiesDuringQuery", "[Mass][Complex]")
 {
@@ -377,7 +377,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::DeferredCreate
 }
 
 //-----------------------------------------------------------------------------
-// BatchedCreateEntitiesParallel — batched variant of parallel entity creation
+// BatchedCreateEntitiesParallel - batched variant of parallel entity creation
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::BatchedCreateEntitiesParallel", "[Mass][Complex]")
 {
@@ -404,7 +404,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::BatchedCreateE
 }
 
 //-----------------------------------------------------------------------------
-// CreateEntitiesDeferred — deferred entity creation in processors
+// CreateEntitiesDeferred - deferred entity creation in processors
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntitiesDeferred", "[Mass][Complex]")
 {
@@ -486,7 +486,7 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::CreateEntities
 }
 
 //-----------------------------------------------------------------------------
-// DestroyEntitiesDuringQuery — create entities, then destroy them during query
+// DestroyEntitiesDuringQuery - create entities, then destroy them during query
 // iteration using deferred commands with mass.FullyParallel=false
 //-----------------------------------------------------------------------------
 TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::Complex::DestroyEntitiesDuringQuery", "[Mass][Complex]")

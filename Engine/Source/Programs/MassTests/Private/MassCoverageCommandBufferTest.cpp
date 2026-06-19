@@ -25,7 +25,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.CommandBuffer.CancelComma
 	// Cancel all pending commands
 	EntityManager->Defer().CancelCommands();
 
-	// Flush — should be a no-op
+	// Flush - should be a no-op
 	EntityManager->FlushCommands();
 
 	// Entity should still be in FloatsArchetype with no Int fragment and no tag
@@ -62,7 +62,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.CommandBuffer.MoveAppend"
 	INFO("Deferred buffer has pending commands after MoveAppend");
 	CHECK(EntityManager->Defer().HasPendingCommands());
 
-	// Flush via the entity manager — both commands should execute
+	// Flush via the entity manager - both commands should execute
 	EntityManager->FlushCommands();
 
 	FMassEntityView View(*EntityManager, Entity);

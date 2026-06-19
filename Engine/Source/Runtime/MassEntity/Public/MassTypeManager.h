@@ -143,7 +143,7 @@ namespace UE::Mass
 
 		/**
 		 * Move-only, ref-counted handle for a static type registration. The static registry tracks
-		 * how many handles reference each type — the entry is only removed when the last handle
+		 * how many handles reference each type - the entry is only removed when the last handle
 		 * for that type is destroyed. Already-initialized FTypeManager instances are unaffected.
 		 */
 		struct FStaticTypeRegistrationHandle

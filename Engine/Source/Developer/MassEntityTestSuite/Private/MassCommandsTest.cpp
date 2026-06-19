@@ -1523,7 +1523,7 @@ struct FBench_AddElements_SingleVsMultiType : FEntityTestBase
 
 		for (int32 Iter = 0; Iter < BenchIterations; ++Iter)
 		{
-			// Multi-type: FTestTag_A already present — no-op for Tag_A at composition level
+			// Multi-type: FTestTag_A already present - no-op for Tag_A at composition level
 			{
 				TArray<FMassEntityHandle> Entities;
 				EntityManager->BatchCreateEntities(IntsTagAArchetype, BenchEntityCount, Entities);
@@ -1655,7 +1655,7 @@ struct FBench_AddFragmentInstances_SingleVsMultiType : FEntityTestBase
 
 		for (int32 Iter = 0; Iter < BenchIterations; ++Iter)
 		{
-			// Multi-type: FTestTag_A already present — no-op for Tag_A at composition level;
+			// Multi-type: FTestTag_A already present - no-op for Tag_A at composition level;
 			// tag value excluded from payload by GetAsNonTagGenericMultiArray
 			{
 				TArray<FMassEntityHandle> Entities;
