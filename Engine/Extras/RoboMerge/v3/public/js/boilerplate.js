@@ -7,6 +7,13 @@
  * COMMON FUNCTIONS *
  ********************/
 
+const escapeHtml = str => str
+	.replace(/&/g, '&amp;')
+	.replace(/</g, '&lt;')
+	.replace(/>/g, '&gt;')
+	.replace(/"/g, '&quot;')
+	.replace(/'/g, '&#039;');
+
 // Hash preservation for authentication flow.
 function isOktaAuthHash(hash) {
 	if (!hash) return false;
