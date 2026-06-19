@@ -233,7 +233,6 @@ namespace UnrealBuildTool
 			new("Sequencer", "MovieSceneTools"),
 			new("SourceControl", "UnrealEd"),
 			new("UMGEditor", "Blutility"),
-			new("UnrealEd", "AnimationBlueprintLibrary"),
 			new("UnrealEd", "AutomationController"),
 			new("UnrealEd", "CommonMenuExtensions"),
 			new("UnrealEd", "CurveEditor"),

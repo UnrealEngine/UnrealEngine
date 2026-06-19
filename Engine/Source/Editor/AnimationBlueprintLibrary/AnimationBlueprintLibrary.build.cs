@@ -22,7 +22,6 @@ public class AnimationBlueprintLibrary : ModuleRules
 				"AnimGraph",
 				"Engine",
 				"BlueprintGraph",
-				"UnrealEd",
 			}
 		);
 	}

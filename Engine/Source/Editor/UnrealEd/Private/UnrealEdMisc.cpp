@@ -43,6 +43,8 @@
 #include "EditorModeManager.h"
 #include "FileHelpers.h"
 #include "AddContentDialogSaveDelegate.h"
+#include "AnimationBlueprintLibraryDelegates.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
 #include "EditorSupportDelegates.h"
@@ -322,6 +324,12 @@ void FUnrealEdMisc::OnInit()
 	GetAddContentDialogSaveDelegate().BindLambda([](const TArray<UPackage*>& ToSave)
 	{
 		FEditorFileUtils::PromptForCheckoutAndSave(ToSave, /*bCheckDirty=*/ false, /*bPromptToSave=*/ false);
+	});
+
+	// Invert the AnimationBlueprintLibrary -> UnrealEd dependency: the library raises this delegate to mark the blueprint modified.
+	GetMarkBlueprintModifiedDelegate().BindLambda([](UBlueprint* Blueprint)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 	});
 
 #if USE_UNIT_TESTS

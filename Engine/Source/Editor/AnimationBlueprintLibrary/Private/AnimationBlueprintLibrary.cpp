@@ -29,6 +29,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Animation/CustomAttributes.h"
 #include "Animation/Skeleton.h"
+#include "AnimationBlueprintLibraryDelegates.h"
 #include "AnimationGraph.h"
 #include "CommonFrameRates.h"
 #include "Containers/UnrealString.h"
@@ -39,7 +40,6 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/Vector.h"
@@ -2875,7 +2875,10 @@ void UAnimationBlueprintLibrary::AddNodeAssetOverride(UAnimBlueprint* AnimBluepr
 
 				if (OverridableNodes.Num())
 				{					
-					FBlueprintEditorUtils::MarkBlueprintAsModified(AnimBlueprint);
+					if (GetMarkBlueprintModifiedDelegate().IsBound())
+					{
+						GetMarkBlueprintModifiedDelegate().Execute(AnimBlueprint);
+					}
 				}
 			}
 			else

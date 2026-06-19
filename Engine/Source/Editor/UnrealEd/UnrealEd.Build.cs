@@ -282,7 +282,6 @@ public class UnrealEd : ModuleRules
 				"ViewportInteraction",
 				"PropertyEditor",
 				"EditorInteractiveToolsFramework",
-				"AnimationBlueprintLibrary",
 				"AutomationController",
 				"CommonMenuExtensions",
 				"CurveEditor",
