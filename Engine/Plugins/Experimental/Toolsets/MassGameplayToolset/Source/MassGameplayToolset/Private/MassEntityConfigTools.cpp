@@ -54,6 +54,7 @@ TArray<UMassEntityTraitBase*> UMassEntityConfigTools::GetTraits(UMassEntityConfi
 		return Result;
 	}
 
+	CA_ASSUME(Config); // Config null-checked by ValidateConfigOrRaise above
 	const TConstArrayView<UMassEntityTraitBase*> Traits = Config->GetConfig().GetTraits();
 	Result.Append(Traits);
 	return Result;
@@ -69,6 +70,7 @@ TArray<FMassConfigTraitRef> UMassEntityConfigTools::GetCombinedTraits(UMassEntit
 		return Result;
 	}
 
+	CA_ASSUME(Config); // Config null-checked by ValidateConfigOrRaise above
 	const TArray<FMassEditableTraitInstance> EditableTraits = Config->GetConfig().GetCombinedEditableTraits();
 	Result.Reserve(EditableTraits.Num());
 	for (const FMassEditableTraitInstance& Editable : EditableTraits)
@@ -90,6 +92,7 @@ UMassEntityTraitBase* UMassEntityConfigTools::AddTrait(UMassEntityConfigAsset* C
 		return nullptr;
 	}
 
+	CA_ASSUME(Config); // Config null-checked by ValidateConfigOrRaise above
 	return Config->AddTrait(TraitClass);
 }
 
@@ -102,6 +105,7 @@ bool UMassEntityConfigTools::RemoveTrait(UMassEntityConfigAsset* Config, TSubcla
 		return false;
 	}
 
+	CA_ASSUME(Config); // Config null-checked by ValidateConfigOrRaise above
 	return Config->RemoveTrait(TraitClass);
 }
 

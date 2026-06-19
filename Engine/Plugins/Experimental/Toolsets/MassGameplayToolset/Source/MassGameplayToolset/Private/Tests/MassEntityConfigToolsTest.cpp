@@ -146,16 +146,19 @@ void FMassEntityConfigToolsSpec::Define()
 			TestEqual(TEXT("unique trait classes only"), Combined.Num(), 2);
 
 			int32 TraitACount = 0;
-			const FMassConfigTraitRef* ResolvedTraitA = nullptr;
 			for (const FMassConfigTraitRef& Ref : Combined)
 			{
 				if (Ref.Trait && Ref.Trait->GetClass() == UMassConfigToolsTestTraitA::StaticClass())
 				{
 					++TraitACount;
-					ResolvedTraitA = &Ref;
 				}
 			}
 			TestEqual(TEXT("shared class appears once"), TraitACount, 1);
+
+			const FMassConfigTraitRef* ResolvedTraitA = Combined.FindByPredicate([](const FMassConfigTraitRef& Ref)
+			{
+				return Ref.Trait && Ref.Trait->GetClass() == UMassConfigToolsTestTraitA::StaticClass();
+			});
 			if (TestNotNull(TEXT("resolved TraitA entry exists"), ResolvedTraitA))
 			{
 				TestEqual(TEXT("child instance overrides the parent's"), ResolvedTraitA->Trait.Get(), ChildTraitA);
