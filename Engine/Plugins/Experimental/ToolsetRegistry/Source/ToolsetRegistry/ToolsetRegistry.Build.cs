@@ -49,6 +49,7 @@ public class ToolsetRegistry : ModuleRules
 				"JsonUtilitiesEditor",
 				"Kismet",
 				"Projects",
+				"PropertyEditor",
 				"PythonScriptPlugin",
 				"UnrealEd",
 				"FileSandboxCore",

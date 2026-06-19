@@ -7,9 +7,24 @@
 
 class FJsonValue;
 class FProperty;
+class UStruct;
 
 namespace UE::ToolsetRegistry::Internal
 {
+
+/** One JSON key that did not resolve to an FProperty, plus the struct it was matched against. */
+struct FUnmatchedKey
+{
+	FString Path;
+	const UStruct* Struct = nullptr;
+};
+
+/** One leaf write where JsonDataToProperty failed, plus the property whose value could not be set. */
+struct FConversionFailure
+{
+	FString Path;
+	const FProperty* Property = nullptr;
+};
 
 /**
  * Accumulated context passed down through recursive property import calls.
@@ -41,12 +56,17 @@ struct FPropertyImportContext
 	/** When true, ImportPropertyWithNotify skips container-diff logic and always emits ValueSet. */
 	bool bBypassContainerChecking = false;
 	/**
-	 * If non-null, ImportStructFieldsWithNotify appends dotted property paths here for any JSON
-	 * key that didn't resolve to an FProperty on the nested struct. The top-level caller uses
-	 * this to surface nested misspellings (e.g. "ShakeData.shake_class" instead of "ShakeClass")
-	 * in the same error path as top-level unknown keys, rather than silently dropping them.
+	 * If non-null, ImportStructFieldsWithNotify appends one FUnmatchedKey here for any JSON key
+	 * that didn't resolve to an FProperty on the nested struct (carrying both the dotted path and
+	 * the UStruct it was matched against, so the caller can build a valid-field list and exemplar).
 	 */
-	TArray<FString>* OutUnmatchedKeys = nullptr;
+	TArray<FUnmatchedKey>* OutUnmatchedKeys = nullptr;
+	/**
+	 * If non-null, every leaf write appends one FConversionFailure here whenever JsonDataToProperty
+	 * fails to deserialize a value — carrying the dotted path and the property that could not be set
+	 * — so the caller can report the precise location and an exemplar of the expected shape.
+	 */
+	TArray<FConversionFailure>* OutConversionFailures = nullptr;
 };
 
 /**

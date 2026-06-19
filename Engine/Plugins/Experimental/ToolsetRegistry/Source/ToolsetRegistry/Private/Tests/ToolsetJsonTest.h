@@ -156,3 +156,47 @@ public:
 
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
 };
+
+/**
+ * Fixture exercising the property-set access gate: a CanEditChange C++ override plus EditCondition
+ * metadata in bool and enum forms. bGateEnabled drives both the EditCondition expressions and the
+ * CanEditChange decision for GatedByCanEditChange.
+ */
+UENUM()
+enum class EToolsetEditCondMode : uint8
+{
+	Off,
+	On,
+};
+
+UCLASS()
+class UToolsetEditCondTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	bool bGateEnabled = false;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	EToolsetEditCondMode Mode = EToolsetEditCondMode::Off;
+
+	/** Editable only while bGateEnabled is true. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	int32 GatedByBool = 0;
+
+	/** Editable only while Mode == On. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="Mode == EToolsetEditCondMode::On"))
+	int32 GatedByEnum = 0;
+
+	/** Editable only when CanEditChange allows it (mirrors bGateEnabled). */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 GatedByCanEditChange = 0;
+
+	/** Always editable; control case. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 AlwaysEditable = 0;
+
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif
+};

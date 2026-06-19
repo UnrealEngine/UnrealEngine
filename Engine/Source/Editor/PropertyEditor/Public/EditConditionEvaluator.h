@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 
 class FProperty;
-class UScriptStruct;
+class UStruct;
 
 namespace EditConditionEvaluator
 {
@@ -28,7 +28,7 @@ namespace EditConditionEvaluator
 	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
 	PROPERTYEDITOR_API bool IsPropertyEditable(
 		const FProperty* Property,
-		const UScriptStruct* Struct,
+		const UStruct* Struct,
 		const void* Memory);
 
 } // namespace EditConditionEvaluator

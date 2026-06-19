@@ -16,14 +16,45 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 
+#include "JsonObjectConverter.h"
+
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
+#include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibraryImpl.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
+
+namespace
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	// Property name as it appears as a JSON key (wire casing) — identical to the field name the
+	// ToolsetJson serializer emits, which uses GetAuthoredName() + FJsonObjectConverter::StandardizeCase.
+	FString ToWireKey(const FProperty* Property)
+	{
+		return FJsonObjectConverter::StandardizeCase(Property->GetAuthoredName());
+	}
+
+	// Bounded, closest-first list of a struct/class's field names in wire casing (the JSON keys
+	// callers use), for an error that reports an unknown name. ListHint names the caller's tool for
+	// fetching the full set when the list is truncated; empty omits that suffix.
+	FString SummarizeWireFieldNames(const UStruct* Container, const FString& BadKey, const FString& ListHint)
+	{
+		TArray<FString> Names;
+		if (Container)
+		{
+			for (TFieldIterator<FProperty> It(Container); It; ++It)
+			{
+				Names.Add(ToWireKey(*It));
+			}
+		}
+		return FStringSimilaritySummarizer(BadKey).Summarize(Names, ListHint);
+	}
+}
 
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly)
@@ -84,14 +115,15 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 }
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-	EBypassContainerCheck BypassContainerCheck)
+	EBypassContainerCheck BypassContainerCheck, const FString& PropertyListHint)
 {
 	TArray<FName> Ignored;
-	return SetObjectProperties(Object, PropertiesJson, Ignored, BypassContainerCheck);
+	return SetObjectProperties(Object, PropertiesJson, Ignored, BypassContainerCheck, PropertyListHint);
 }
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-	TArray<FName>& OutSetPropertyNames, EBypassContainerCheck BypassContainerCheck)
+	TArray<FName>& OutSetPropertyNames, EBypassContainerCheck BypassContainerCheck,
+	const FString& PropertyListHint)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
@@ -142,23 +174,25 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	// to EmitValueSet - FObjectProperty (instanced subobjects), FInstancedStruct,
 	// IJsonObjectStructConverter implementors, and structs whose JSON object has no FProperty
 	// matches - go straight through FJsonObjectConverter, which silently ignores unknown fields.
-	// Misspelled fields under those paths are therefore NOT surfaced as InaccessibleProperties.
-	const bool bObjectIsTemplate = PropertyAccessUtil::IsObjectTemplate(Object);
-	TArray<UE::FSharedString> InaccessibleProperties;
+	// Misspelled fields under those paths are therefore NOT surfaced as unmatched keys.
+	TArray<FString> ErrorLines;
+	TArray<FString> UnknownTopLevelKeys;
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
 	{
 		const UE::FSharedString& Key = Pair.Key;
 		FProperty* Property = PropertyAccessUtil::FindPropertyByName(FName(Key), ObjectClass);
 		if (!Property)
 		{
-			InaccessibleProperties.Add(Key);
+			// Collect and report together after the loop: every miss is against the same class, so
+			// one line lists them all with a single valid-property list.
+			UnknownTopLevelKeys.Add(FString(Key.ToView()));
 			continue;
 		}
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(
-			Property, PropertyAccessUtil::EditorReadOnlyFlags, bObjectIsTemplate);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+
+		const TValueOrError<void, FString> AccessCheck = CheckCanSetProperty(Object, Property);
+		if (AccessCheck.HasError())
 		{
-			InaccessibleProperties.Add(Key);
+			ErrorLines.Add(FString::Printf(TEXT("'%s' %s"), *FString(Key.ToView()), *AccessCheck.GetError()));
 			continue;
 		}
 
@@ -182,14 +216,17 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			}
 			if (bBlockedThisKey)
 			{
-				InaccessibleProperties.Add(Key);
+				ErrorLines.Add(FString::Printf(
+					TEXT("'%s' is blocked by UToolsetRegistrySettings::SetObjectPropertiesBlockedProperties"),
+					*FString(Key.ToView())));
 				continue;
 			}
 		}
 
 		void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
 
-		TArray<FString> NestedUnmatchedKeys;
+		TArray<FUnmatchedKey> NestedUnmatchedKeys;
+		TArray<FConversionFailure> ConversionFailures;
 		FPropertyImportContext Ctx;
 		Ctx.Object = Object;
 		Ctx.Chain.Add(Property);
@@ -199,22 +236,97 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		Ctx.PropertyPath = Property->GetName();
 		Ctx.bBypassContainerChecking = (BypassContainerCheck == EBypassContainerCheck::Yes);
 		Ctx.OutUnmatchedKeys = &NestedUnmatchedKeys;
+		Ctx.OutConversionFailures = &ConversionFailures;
 
 		const bool bWriteSucceeded =
 			ImportPropertyWithNotify(PropertyData->TryGetField(Key), Property, SettingsPropPtr, Ctx);
 
-		for (const FString& UnmatchedPath : NestedUnmatchedKeys)
+		// Group unmatched fields by the struct type they were matched against, so an array of structs
+		// that all reject the same field reports that struct's field list and exemplar once — listing
+		// every offending path — instead of repeating the struct for each element.
+		TArray<const UStruct*> StructOrder;
+		TMap<const UStruct*, TArray<FUnmatchedKey>> KeysByStruct;
+		for (const FUnmatchedKey& Unmatched : NestedUnmatchedKeys)
 		{
-			InaccessibleProperties.Add(UE::FSharedString(UnmatchedPath));
+			TArray<FUnmatchedKey>& Group = KeysByStruct.FindOrAdd(Unmatched.Struct);
+			if (Group.IsEmpty())
+			{
+				StructOrder.Add(Unmatched.Struct);
+			}
+			Group.Add(Unmatched);
+		}
+
+		for (const UStruct* Struct : StructOrder)
+		{
+			const TArray<FUnmatchedKey>& Group = KeysByStruct[Struct];
+
+			TArray<FString> BadPaths;
+			for (const FUnmatchedKey& Unmatched : Group)
+			{
+				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Unmatched.Path));
+			}
+
+			// The exemplar enumerates the struct's valid fields (as JSON keys), so it stands in for a
+			// separate "Fields:" list. No exemplar (non-script struct) → just the offending paths.
+			FString Line = FString::Printf(
+				TEXT("no such %s on %s: %s"),
+				Group.Num() == 1 ? TEXT("field") : TEXT("fields"),
+				Struct ? *Struct->GetName() : TEXT("(unknown)"),
+				*FString::Join(BadPaths, TEXT(", ")));
+			if (TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(Struct))
+			{
+				Line += FString::Printf(TEXT(". Example: %s"), *JsonToString(Exemplar.ToSharedRef()));
+			}
+			ErrorLines.Add(Line);
+		}
+
+		// Leaf writes that failed to deserialize, grouped by the property whose write failed, so an
+		// array whose elements all fail the same way reports the expected shape once and lists every
+		// offending path. Reports at whatever depth JsonDataToProperty rejected the value.
+		TArray<const FProperty*> FailedPropOrder;
+		TMap<const FProperty*, TArray<FString>> FailedPathsByProp;
+		for (const FConversionFailure& Failure : ConversionFailures)
+		{
+			TArray<FString>& Group = FailedPathsByProp.FindOrAdd(Failure.Property);
+			if (Group.IsEmpty())
+			{
+				FailedPropOrder.Add(Failure.Property);
+			}
+			Group.Add(Failure.Path);
+		}
+
+		for (const FProperty* FailedProp : FailedPropOrder)
+		{
+			TArray<FString> BadPaths;
+			for (const FString& Path : FailedPathsByProp[FailedProp])
+			{
+				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Path));
+			}
+			FString Line = FString::Printf(TEXT("could not set %s"), *FString::Join(BadPaths, TEXT(", ")));
+			if (FailedProp)
+			{
+				if (TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(FailedProp))
+				{
+					Line += FString::Printf(TEXT("; expected shape: %s"), *JsonToString(Exemplar.ToSharedRef()));
+				}
+			}
+			ErrorLines.Add(Line);
 		}
 
 		if (!bWriteSucceeded)
 		{
-			// Only add the top-level key itself if nothing more specific has already been recorded.
-			if (NestedUnmatchedKeys.IsEmpty())
+			// Fall back to a whole-property message only when nothing more specific was recorded —
+			// e.g. a null JSON value or an ambiguous container change (which raises its own error),
+			// neither of which goes through a leaf JsonDataToProperty call.
+			if (NestedUnmatchedKeys.IsEmpty() && ConversionFailures.IsEmpty())
 			{
-			InaccessibleProperties.Add(Key);
-		}
+				FString Line = FString::Printf(TEXT("could not set '%s'"), *FString(Key.ToView()));
+				if (TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(Property))
+				{
+					Line += FString::Printf(TEXT("; expected shape: %s"), *JsonToString(Exemplar.ToSharedRef()));
+				}
+				ErrorLines.Add(Line);
+			}
 			// Note: when bWriteSucceeded is false but NestedUnmatchedKeys is non-empty, sibling
 			// fields inside the same struct may have been partially applied. We deliberately
 			// DO NOT add such keys to OutSetPropertyNames - the function returns false from the
@@ -226,12 +338,30 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			OutSetPropertyNames.Add(FName(*Key));
 		}
 	}
-	if (!InaccessibleProperties.IsEmpty())
+
+	// All top-level misses are against the same class, so report them as one line with a single
+	// valid-property list (closest-first to the first miss).
+	if (!UnknownTopLevelKeys.IsEmpty())
+	{
+		TArray<FString> Quoted;
+		for (const FString& BadKey : UnknownTopLevelKeys)
+		{
+			Quoted.Add(FString::Printf(TEXT("'%s'"), *BadKey));
+		}
+		ErrorLines.Add(FString::Printf(
+			TEXT("no such %s on %s: %s. Valid properties: %s"),
+			UnknownTopLevelKeys.Num() == 1 ? TEXT("property") : TEXT("properties"),
+			*ObjectClass->GetName(),
+			*FString::Join(Quoted, TEXT(", ")),
+			*SummarizeWireFieldNames(ObjectClass, UnknownTopLevelKeys[0], PropertyListHint)));
+	}
+
+	if (!ErrorLines.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("SetObjectProperties on '%s' (%s): the following properties could not be set: %s"),
+			TEXT("SetObjectProperties on '%s' (%s): the following properties could not be set:\n  - %s"),
 			*Object->GetPathName(), *Object->GetClass()->GetName(),
-			*FString::Join(InaccessibleProperties, TEXT(", "))));
+			*FString::Join(ErrorLines, TEXT("\n  - "))));
 		return false;
 	}
 	return true;

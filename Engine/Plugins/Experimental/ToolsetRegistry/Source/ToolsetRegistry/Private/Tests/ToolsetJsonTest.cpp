@@ -159,3 +159,14 @@ void FToolsetJsonSpec::Define()
 }
 
 #endif
+
+#if WITH_EDITOR
+bool UToolsetEditCondTestObject::CanEditChange(const FProperty* InProperty) const
+{
+	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByCanEditChange))
+	{
+		return bGateEnabled;
+	}
+	return Super::CanEditChange(InProperty);
+}
+#endif

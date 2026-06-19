@@ -77,17 +77,23 @@ public:
 	 *        every property emits a plain ValueSet. Only use this when you know your object
 	 *        can handle top-level ValueSet changes instead of expecting individual
 	 *        ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
+	 * @param PropertyListHint Caller-supplied hint naming the tool that lists valid properties for
+	 *        this object, appended to a truncated "(+N more; <hint>)" suggestion when an unknown
+	 *        property name is reported. Pass the tool the caller's own clients invoke (e.g.
+	 *        "call list_properties for the full list"). Empty omits the suffix.
 	 * @return True if every property was set successfully. False indicates at least one
 	 *         failure; the object may already contain partial writes from sibling properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No);
+		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,
+		const FString& PropertyListHint = TEXT(""));
 
 	/** C++-only overload that also reports which property names were successfully set. */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 		TArray<FName>& OutSetPropertyNames,
-		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No);
+		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,
+		const FString& PropertyListHint = TEXT(""));
 
 	/*
 	 * Returns the list of subclasses that derive from a class.

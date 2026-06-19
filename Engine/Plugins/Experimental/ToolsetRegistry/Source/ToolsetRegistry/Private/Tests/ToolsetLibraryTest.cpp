@@ -273,10 +273,16 @@ void FToolsetLibrarySpec::Define()
 				TestFalse(TEXT("Set reports failure"),
 					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
 			});
-			TestTrue(TEXT("Error mentions first unknown key"),
-				ExceptionHandler.GetException().Contains(TEXT("StructProp.bogusOne")));
-			TestTrue(TEXT("Error mentions second unknown key"),
-				ExceptionHandler.GetException().Contains(TEXT("StructProp.bogusTwo")));
+			const FString Msg = ExceptionHandler.GetException();
+			// Both misses are on the same struct, so they aggregate into one line that names the
+			// struct once and carries one exemplar (which enumerates the valid fields). Asserting the
+			// whole line keeps the format visible and proves the single-line aggregation directly.
+			TestTrue(FString::Printf(TEXT("aggregated nested miss, got: %s"), *Msg),
+				Msg.Contains(TEXT("no such fields on ToolsetLibraryTestStruct:")));
+			TestTrue(TEXT("mentions first unknown key"), Msg.Contains(TEXT("StructProp.bogusOne")));
+			TestTrue(TEXT("mentions second unknown key"), Msg.Contains(TEXT("StructProp.bogusTwo")));
+			TestTrue(TEXT("one exemplar enumerates the valid fields"),
+				Msg.Contains(TEXT("Example: {\"name\":\"\",\"items\":[]}")));
 			TestEqual(TEXT("Matching field still applied"),
 				Obj->StructProp.Name, FString(TEXT("ok")));
 		});
@@ -1479,6 +1485,147 @@ void FToolsetLibrarySpec::Define()
 					TestTrue(TEXT("No structs"), DerivedStructs.IsEmpty());
 				});
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+	});
+
+	Describe(TEXT("SetObjectProperties access + messaging"), [this]()
+	{
+		It(TEXT("rejects a property disabled by EditCondition and names the condition"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 7}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("EditCondition named in: %s"), *Msg), Msg.Contains(TEXT("EditCondition")));
+			TestEqual(TEXT("value unchanged"), Obj->GatedByBool, 0);
+		});
+
+		It(TEXT("allows the same property once its EditCondition is satisfied"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = true;
+			TestTrue(TEXT("accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByBool\": 7}")));
+			TestEqual(TEXT("value written"), Obj->GatedByBool, 7);
+		});
+
+		It(TEXT("rejects a CanEditChange-disabled property with a reason"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			Obj->bGateEnabled = false;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"gatedByCanEditChange\": 5}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("CanEditChange named in: %s"), *Msg), Msg.Contains(TEXT("CanEditChange")));
+		});
+
+		It(TEXT("lists valid properties for an unknown top-level key"), [this]()
+		{
+			UToolsetJsonTestObject* Obj = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj, TEXT("{\"visibleProprty\": true}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the unknown key and class, got: %s"), *Msg),
+				Msg.Contains(TEXT("no such property on ToolsetJsonTestObject: 'visibleProprty'. Valid properties:")));
+			TestTrue(TEXT("lists the real property"), Msg.Contains(TEXT("visibleProperty")));
+		});
+
+		It(TEXT("includes fields/example for a nested unmatched field"), [this]()
+		{
+			// "name" matches FToolsetLibraryTestStruct::Name so the importer descends into the
+			// struct (a struct whose JSON has zero matching fields falls through to ValueSet and
+			// surfaces no unmatched key); "nam" is the misspelled field we expect to be reported.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT("{\"structProp\": {\"name\": \"ok\", \"nam\": \"x\"}}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(TEXT("dotted path"), Msg.Contains(TEXT("structProp")));
+			TestTrue(TEXT("names the real field"), Msg.Contains(TEXT("name")));
+			TestTrue(TEXT("includes an example"), Msg.Contains(TEXT("Example")));
+		});
+
+		It(TEXT("reports only the valid key in OutSetPropertyNames on a mixed set"), [this]()
+		{
+			UToolsetJsonTestObject* Obj = NewObject<UToolsetJsonTestObject>();
+			TArray<FName> SetNames;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("overall rejected"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT("{\"visibleProperty\": true, \"bogusKey\": 1}"), SetNames));
+			});
+			TestTrue(TEXT("valid key recorded"), SetNames.Contains(FName(TEXT("visibleProperty"))));
+			TestFalse(TEXT("bogus key not recorded"), SetNames.Contains(FName(TEXT("bogusKey"))));
+			TestTrue(TEXT("good value written"), Obj->VisibleProperty);
+		});
+
+		It(TEXT("reports the precise path and exemplar when a nested value fails to deserialize"), [this]()
+		{
+			// "inner" is a struct field given a non-object value, so the leaf JsonDataToProperty
+			// call fails two levels deep. The error must name that exact path and show the
+			// expected shape of the field that could not be set - not just the top-level property.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT("{\"nestedStruct\": {\"inner\": \"not-a-struct\"}}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(TEXT("precise nested path"), Msg.Contains(TEXT("NestedStruct.Inner")));
+			TestTrue(TEXT("reports a failed set"), Msg.Contains(TEXT("could not set")));
+			TestTrue(TEXT("includes the expected shape"), Msg.Contains(TEXT("expected shape")));
+		});
+
+		It(TEXT("reports a repeated struct once when many array elements share a missing field"), [this]()
+		{
+			// Same-size array update so the importer recurses into each element (a size change would
+			// whole-write the array and surface no per-element unmatched keys). Each element carries a
+			// matching field (innerItems) so recursion happens, plus the misspelled 'bogus'. Both
+			// misses share a struct, so they aggregate into one line - asserting the whole line proves
+			// the struct and exemplar appear exactly once.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->OuterArray.SetNum(2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj,
+					TEXT("{\"outerArray\": [{\"innerItems\": [], \"bogus\": 1}, {\"innerItems\": [], \"bogus\": 2}]}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("one aggregated line, got: %s"), *Msg),
+				Msg.Contains(TEXT("no such fields on ToolsetLibraryInnerStruct: 'OuterArray[0].bogus', 'OuterArray[1].bogus'. Example: {\"innerItems\":[]}")));
+		});
+
+		It(TEXT("reports the expected shape once when many array elements fail the same way"), [this]()
+		{
+			// Every element's innerItems is given a non-array value, so the same leaf property fails
+			// to deserialize for each element. They share a property, so they aggregate into one line
+			// with the expected shape shown once.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->OuterArray.SetNum(2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("rejected"), UToolsetLibrary::SetObjectProperties(Obj,
+					TEXT("{\"outerArray\": [{\"innerItems\": \"not-an-array\"}, {\"innerItems\": \"not-an-array\"}]}")));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("one aggregated line, got: %s"), *Msg),
+				Msg.Contains(TEXT("could not set 'OuterArray[0].InnerItems', 'OuterArray[1].InnerItems'; expected shape: [0]")));
 		});
 	});
 }

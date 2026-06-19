@@ -272,6 +272,10 @@ bool EmitNotifyAndApplyJson(
 	PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), false);
 	const bool bOk = JsonDataToProperty(NewJson, Property, PropertyMemory, Ctx.Object);
 	PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
+	if (!bOk && Ctx.OutConversionFailures)
+	{
+		Ctx.OutConversionFailures->Add(FConversionFailure{ Ctx.PropertyPath, Property });
+	}
 	return bOk;
 }
 
@@ -326,10 +330,16 @@ bool HandleContainerElement(
 		// fall through to ValueSet so FJsonObjectConverter handles it.
 	}
 
+	// Stamp the element locator into the path so a failed leaf write reports e.g. "Items[2]"
+	// rather than just the container's path. Mirrors the struct-recursion branch above.
+	FPropertyImportContext ElemCtx = Ctx;
+	ElemCtx.PropertyPath += MapKeyString.IsEmpty()
+		? FString::Printf(TEXT("[%d]"), LogicalIndex)
+		: FString::Printf(TEXT("[%s]"), *MapKeyString);
 	TMap<FString, int32> Indices = Ctx.ElementIndices;
 	Indices.Add(ContainerProp->GetName(), LogicalIndex);
 	return EmitNotifyAndApplyJson(
-		Ctx, EPropertyChangeType::ValueSet, Indices,
+		ElemCtx, EPropertyChangeType::ValueSet, Indices,
 		NewElem, ElemProp, ElemMem);
 }
 
@@ -553,6 +563,11 @@ bool HandleMapAdds(
 		PropertyAccessUtil::EmitPostChangeNotify(PostNotify.Get(), false);
 		if (!bOk)
 		{
+			if (Ctx.OutConversionFailures)
+			{
+				Ctx.OutConversionFailures->Add(FConversionFailure{
+					Ctx.PropertyPath + FString::Printf(TEXT("[%s]"), *AddedKey), MapProp });
+			}
 			return false;
 		}
 	}
@@ -684,7 +699,7 @@ bool ImportStructFieldsWithNotify(
 		{
 			if (Ctx.OutUnmatchedKeys)
 			{
-				Ctx.OutUnmatchedKeys->Add(BuildUnmatchedKeyPath(Ctx, Pair.Key.ToView()));
+				Ctx.OutUnmatchedKeys->Add(FUnmatchedKey{ BuildUnmatchedKeyPath(Ctx, Pair.Key.ToView()), Struct });
 			}
 			bAllOk = false;
 			continue;

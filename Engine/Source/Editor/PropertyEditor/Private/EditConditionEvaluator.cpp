@@ -22,7 +22,7 @@ namespace
 	class FStructEditConditionContext : public IEditConditionContext
 	{
 	public:
-		FStructEditConditionContext(const UScriptStruct* InStruct, const void* InMemory)
+		FStructEditConditionContext(const UStruct* InStruct, const void* InMemory)
 			: Struct(InStruct), Memory(InMemory)
 		{}
 
@@ -156,7 +156,7 @@ namespace
 			return Struct ? Struct->FindPropertyByName(FName(*Name)) : nullptr;
 		}
 
-		const UScriptStruct* Struct;
+		const UStruct* Struct;
 		const void* Memory;
 	};
 
@@ -168,7 +168,7 @@ namespace
 
 bool EditConditionEvaluator::IsPropertyEditable(
 	const FProperty* Property,
-	const UScriptStruct* Struct,
+	const UStruct* Struct,
 	const void* Memory)
 {
 	const FString EditCondition = Property->GetMetaData(TEXT("EditCondition"));
