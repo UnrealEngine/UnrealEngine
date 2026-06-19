@@ -6,6 +6,7 @@
 
 #if WITH_EDITOR && WITH_AUTOMATION_TESTS
 
+#include "DrawDebugHelpers.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorViewportCommands.h"
