@@ -292,7 +292,7 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 		[Viewport = this, OldNativeLayer](FRHICommandListImmediate& RHICmdList)
 		{
 			GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
-			dispatch_sync(dispatch_get_main_queue(), ^
+			UE_CLANG_SUPPRESS dispatch_sync(dispatch_get_main_queue(), ^
 		    {
 				FScopeLock Lock(&Viewport->Mutex);
 				

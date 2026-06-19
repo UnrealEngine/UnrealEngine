@@ -486,7 +486,7 @@ namespace UE::NNE::RuntimeBasic
 								{
 								case FModelBuilder::EPaddingMode::Circular:
 								{
-									Idx = Idx % static_cast<int32_t>(InputLength);
+									Idx = (InputLength > 0) ? (Idx % static_cast<int32_t>(InputLength)) : 0;
 									if (Idx < 0)
 									{
 										Idx += static_cast<int32_t>(InputLength);
