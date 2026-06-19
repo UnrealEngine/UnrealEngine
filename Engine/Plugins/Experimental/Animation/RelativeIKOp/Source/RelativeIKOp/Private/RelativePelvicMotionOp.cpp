@@ -365,14 +365,14 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 		// Debug draw verts
 		if (Settings.bDebugDraw)
 		{
-			DebugInfo.SourcePairVerts.Add({0,0, SourcePropCompV, SourceBodyCompV, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+			DebugInfo.SourcePairVerts.Add({0,0, SourcePropCompV, SourceBodyCompV, FTransform::Identity, FTransform::Identity, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			if (Settings.DebugFullRetargetPairBones.Contains(TargetPropBone))
 			{
-				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, true,TargetBodyCompV_P, TargetPropCompV_B, Weight});
+				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, FTransform::Identity, FTransform::Identity, true, TargetBodyCompV_P, TargetPropCompV_B, Weight});
 			}
 			else
 			{
-				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, FTransform::Identity, FTransform::Identity, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			}
 			
 			DebugPairSpaces[2*OutPairIdx] = FDebugRelativeTargetPairSpace{TargetPropCompV_P, TargetPropCompV_P-TargetOffsetVec, FeasibilityWeight_P, FeasibleRange_P};

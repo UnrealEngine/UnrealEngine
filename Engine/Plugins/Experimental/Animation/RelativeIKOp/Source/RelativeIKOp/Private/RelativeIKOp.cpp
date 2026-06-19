@@ -1012,19 +1012,43 @@ void FIKRetargetRelativeIKOp::ComputeFramePairConstraints(
 			bool bFullDebugA = TargetBoneA != NAME_None && Settings.DebugFullRetargetPairBones.Contains(TargetBoneA) && !bNormalConstraint;
 			bool bFullDebugB = TargetBoneB != NAME_None && Settings.DebugFullRetargetPairBones.Contains(TargetBoneB) && !bNormalConstraint;
 			
-			FVector DbgSourceA_A = SourceVertCompPosA;
-			FVector DbgSourceB_B = SourceVertCompPosB;
+			FVector DbgSourceA_A = SourceBoneTfmA.InverseTransformPosition(SourceVertCompPosA);
+			FVector DbgSourceB_B = SourceBoneTfmB.InverseTransformPosition(SourceVertCompPosB);
 			FVector DbgTargetA_A = TargetBoneTfmA.InverseTransformPosition(TargetVertPosA_A);
 			FVector DbgTargetB_B = TargetBoneTfmB.InverseTransformPosition(TargetVertPosB_B);
 			
-			DebugInfo.SourcePairVerts.Add({NodeIdxA, NodeIdxB, DbgSourceA_A, DbgSourceB_B, false, FVector::ZeroVector, FVector::ZeroVector, SourceWeight});
+			if (bNormalConstraint)
+			{
+				FVector SourceCompNormBDbg = ApplyBodyTransformNormal(SourceTfmB, PlaneNormalB);
+				FVector TargetCompNormBDbg = ApplyBodyTransformNormal(TargetTfmB, PlaneNormalB);
+				
+				FVector DbgSourceProjB_B = SourceVertCompPosA + SourceDistVec.ProjectOnToNormal(-SourceCompNormBDbg);
+				FVector DbgTargetProjB_B = TargetVertPosA_A + TargetDistVec.ProjectOnToNormal(-TargetCompNormBDbg);
+
+				DbgSourceB_B = SourceBoneTfmB.InverseTransformPosition(DbgSourceProjB_B);
+				DbgTargetB_B = TargetBoneTfmB.InverseTransformPosition(DbgTargetProjB_B);
+			}
+			
+			DebugInfo.SourcePairVerts.Add({NodeIdxA, NodeIdxB,
+				DbgSourceA_A, DbgSourceB_B,
+				SourceBoneTfmA, SourceBoneTfmB,
+				false, FVector::ZeroVector, FVector::ZeroVector, SourceWeight});
 			if (bFullDebugA || bFullDebugB)
 			{
-				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, DbgTargetA_A, DbgTargetB_B, true, TargetBoneTfmA.InverseTransformPosition(TargetVertPosB_A), TargetBoneTfmB.InverseTransformPosition(TargetVertPosA_B), Weight});
+				// NOTE: These are actually pretty meaningless post-solve (potentially force pre-solve display for full pairs)
+				const FVector DbgTargetB_A = TargetBoneTfmA.InverseTransformPosition(TargetVertPosB_A);
+				const FVector DbgTargetA_B = TargetBoneTfmB.InverseTransformPosition(TargetVertPosA_B);
+				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, 
+					DbgTargetA_A, DbgTargetB_B, 
+					TargetBoneTfmA, TargetBoneTfmB, 
+					true, DbgTargetA_B, DbgTargetB_A, Weight});
 			}
 			else
 			{
-				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, DbgTargetA_A, DbgTargetB_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+				DebugInfo.TargetPairVerts.Add({NodeIdxA, NodeIdxB, 
+					DbgTargetA_A, DbgTargetB_B, 
+					TargetBoneTfmA, TargetBoneTfmB, 
+					false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			}
 			
 			TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces = DebugInfo.PairRetargetInfo;
@@ -2683,7 +2707,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 		DebugDrawBodyPairs(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourcePairVerts);
 
 		// Draw target body pairs (Possibly with "full" retarget space display)
-		DebugDrawBodyPairs(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts, true);
+		DebugDrawBodyPairs(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetPairVerts);
 	}
 	
 	if (Settings.bDebugDrawPhysicsBodies)
@@ -2715,7 +2739,7 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	}
 }
 
-void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs, bool bTargetPoseOverride) const
+void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const
 {
 	const float MaxScale = 1.0f;
 	const float MarkerSize = FMath::Min(MaxScale, static_cast<float>(Scale));
@@ -2726,56 +2750,22 @@ void FIKRetargetRelativeIKOp::DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI,
 		{
 			continue;
 		}
-		
-		bool bIsFloorConstraint = (AttributeGraphData.Nodes[Pair.NodeIdxB].BoneName == FName("Floor"));
-		FTransform TargetBoneTfmA = FTransform::Identity;
-		FTransform TargetBoneTfmB = FTransform::Identity;
-		if (bTargetPoseOverride)
-		{
-			int32 TargetBoneIdxA = NodeRuntimeData[Pair.NodeIdxA].TargetSkelIndex;
-			int32 TargetBoneIdxB = NodeRuntimeData[Pair.NodeIdxB].TargetSkelIndex;
-		
-			if (TargetBoneIdxA == INDEX_NONE || TargetBoneIdxB == INDEX_NONE)
-			{
-				continue;
-			}
-			
-			// Get valid transforms for bones (can have "global" bone => identity transform)
-			TargetBoneTfmA = TargetPoseOverlay.IsValidIndex(TargetBoneIdxA) ? TargetPoseOverlay[TargetBoneIdxA] : FTransform::Identity;
-			TargetBoneTfmB = TargetPoseOverlay.IsValidIndex(TargetBoneIdxB) ? TargetPoseOverlay[TargetBoneIdxB] : FTransform::Identity;
-		}
-		
-		// FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * BaseTransform;
-		// FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * BaseTransform;
-		FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * TargetBoneTfmA * BaseTransform;
-		FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * TargetBoneTfmB * BaseTransform;
-		if (bIsFloorConstraint)
-		{
-			FVector PosA_A = TfmBodyA_A.GetLocation();
-			FVector PosB_B = TfmBodyB_B.GetLocation();
-			TfmBodyB_B.SetLocation(FVector(PosA_A[0], PosA_A[1], PosB_B[2]));
-		}
-		
+
+		FTransform TfmBodyA_A = FTransform(Pair.PosA_A) * Pair.BoneTfmA * BaseTransform;
+		FTransform TfmBodyB_B = FTransform(Pair.PosB_B) * Pair.BoneTfmB * BaseTransform;
 		if (TfmBodyA_A.ContainsNaN() || TfmBodyB_B.ContainsNaN())
 		{
 			continue;
 		}
-		
+
 		IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyA_A, FLinearColor::Blue*Scalar,MarkerSize,MarkerSize);
 		IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyB_B, FLinearColor::Red*Scalar,MarkerSize,MarkerSize);
 
 		// Possibly draw full retarget debug info
 		if (Pair.bFullPos)
 		{
-			FTransform TfmBodyA_B = FTransform(Pair.PosA_B) * TargetBoneTfmA * BaseTransform;
-			FTransform TfmBodyB_A = FTransform(Pair.PosB_A) * TargetBoneTfmB * BaseTransform;
-			if (bIsFloorConstraint)
-			{
-				FVector PosA_A = TfmBodyA_A.GetLocation();
-				FVector PosB_B = TfmBodyB_B.GetLocation();
-				TfmBodyA_B.SetLocation(PosA_A);
-				TfmBodyB_A.SetLocation(PosB_B);
-			}
+			FTransform TfmBodyA_B = FTransform(Pair.PosA_B) * Pair.BoneTfmA * BaseTransform;
+			FTransform TfmBodyB_A = FTransform(Pair.PosB_A) * Pair.BoneTfmB * BaseTransform;
 
 			IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyA_B, FLinearColor::Black,MarkerSize,MarkerSize);
 			IKRigDebugRendering::DrawWireCube(InPDI, TfmBodyB_A, FLinearColor::Yellow,MarkerSize,MarkerSize);
@@ -2969,6 +2959,15 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 	DebugDrawInfo.PairRetargetInfo = LocalDebugInfo.PairRetargetInfo;
 	DebugDrawInfo.SourcePairVerts = LocalDebugInfo.SourcePairVerts;
 	DebugDrawInfo.TargetPairVerts = LocalDebugInfo.TargetPairVerts;
+
+	// Override target pair transforms with post-solve bone positions
+	for (FDebugDrawBodyPair& Pair : DebugDrawInfo.TargetPairVerts)
+	{
+		int32 TgtBoneIdxA = NodeRuntimeData[Pair.NodeIdxA].TargetSkelIndex;
+		int32 TgtBoneIdxB = NodeRuntimeData[Pair.NodeIdxB].TargetSkelIndex;
+		Pair.BoneTfmA = OutPoseOverlay.IsValidIndex(TgtBoneIdxA) ? OutPoseOverlay[TgtBoneIdxA] : FTransform::Identity;
+		Pair.BoneTfmB = OutPoseOverlay.IsValidIndex(TgtBoneIdxB) ? OutPoseOverlay[TgtBoneIdxB] : FTransform::Identity;
+	}
 	
 	DebugDrawInfo.TargetDomainBones.Reset(AttributeGraphData.Nodes.Num());
 	for (int NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
