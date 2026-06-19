@@ -50,6 +50,9 @@ struct FContainerChunk
 	bool	bOnDemand = false;
 	bool	bSigned = false;
 	bool	bEncryptIndex = false;
+	// Container-level compression decision resolved by the chunk assigner. Defaults off; the op
+	// carries an explicit "compressed" flag for containers that opt in.
+	bool	bCompress = false;
 	TArray<FContainerChunkFile> Files;
 };
 

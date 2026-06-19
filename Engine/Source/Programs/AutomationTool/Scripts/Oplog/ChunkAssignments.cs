@@ -6,6 +6,7 @@ using EpicGames.Serialization;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
@@ -78,6 +79,15 @@ namespace AutomationScripts.Oplog
 
 		public bool EncryptIndex { get; set; }
 
+		/// <summary>
+		/// Container-level compression decision resolved from the CompressedChunkWildcard /
+		/// AllowPerChunkCompressionWildcard packaging settings (see
+		/// <see cref="ChunkAssignments.ApplyPackagingFlags"/>). Defaults off; serialized as an
+		/// explicit "compressed" flag so the IO Store commandlet can mark the container compressed
+		/// even when extension skip-lists leave no individually-compressed file behind.
+		/// </summary>
+		public bool Compress { get; set; } = false;
+
 		public List<ContainerChunkFile> Files { get; init; } = new List<ContainerChunkFile>();
 
 		public static ContainerChunk FromCbObject(CbObject chunkObj)
@@ -91,6 +101,7 @@ namespace AutomationScripts.Oplog
 				IsOnDemand = chunkObj.Find("ondemand").AsBool(false),
 				IsSigned = chunkObj.Find("signed").AsBool(false),
 				EncryptIndex = chunkObj.Find("encrypt_index").AsBool(false),
+				Compress = chunkObj.Find("compressed").AsBool(false),
 			};
 
 			foreach (CbField fileField in chunkObj["files"].AsArray())
@@ -187,6 +198,10 @@ namespace AutomationScripts.Oplog
 			if (EncryptIndex)
 			{
 				Writer.WriteBool("encrypt_index", true);
+			}
+			if (Compress)
+			{
+				Writer.WriteBool("compressed", true);
 			}
 			Writer.BeginArray("files", CbFieldType.Object);
 			foreach (ContainerChunkFile file in Files)
@@ -321,24 +336,39 @@ namespace AutomationScripts.Oplog
 		/// Stamps every <see cref="ContainerChunkFile"/> with its per-file
 		/// <see cref="ContainerChunkFile.Compress"/> / <see cref="ContainerChunkFile.Encrypt"/> /
 		/// <see cref="ContainerChunkFile.Rehydrate"/> flags using the same global-packaging-setting
-		/// rules
+		/// rules.
+		/// <para>
+		/// Compression is resolved per container against the CompressedChunkWildcard /
+		/// AllowPerChunkCompressionWildcard packaging settings
+		/// The resolved value is stored on <see cref="ContainerChunk.Compress"/> and, after the
+		/// per-file extension skip-lists are applied, on each <see cref="ContainerChunkFile.Compress"/>.
+		/// </para>
 		/// </summary>
 		public void ApplyPackagingFlags(
 			bool compressed,
 			bool rehydrateAssets,
 			EncryptionAndSigning.CryptoSettings? cryptoSettings,
 			HashSet<string>? fileExtensionsToSkipCompression,
-			HashSet<string>? fileExtensionsToSkipEncryption)
+			HashSet<string>? fileExtensionsToSkipEncryption,
+			IReadOnlyList<string>? compressedChunkWildcards = null,
+			IReadOnlyList<string>? allowPerChunkCompressionWildcards = null)
 		{
 			foreach (ContainerChunk container in ContainerChunks)
 			{
+				string matchName = !string.IsNullOrEmpty(container.Name) ? container.Name! : $"pakchunk{container.ContainerChunkId}";
+				bool containerCompressed = PackagingFileFlags.MatchesAnyWildcard(matchName, allowPerChunkCompressionWildcards)
+					? PackagingFileFlags.MatchesAnyWildcard(matchName, compressedChunkWildcards)
+					: compressed;
+				// if the container was already marked as compressed let it be compressed.
+				container.Compress |= containerCompressed;
+
 				bool forceFullEncryption = !string.IsNullOrEmpty(container.EncryptionKeyGuid);
-				foreach (ContainerChunkFile file in container.Files)
+				Parallel.ForEach(container.Files, file =>
 				{
 					string pathForExtension = !string.IsNullOrEmpty(file.UfsPath) ? file.UfsPath! : (file.FilePath ?? string.Empty);
 					PackagingFileFlags.Compute(
 						pathForExtension,
-						compressed,
+						containerCompressed,
 						rehydrateAssets,
 						cryptoSettings,
 						forceFullEncryption,
@@ -348,13 +378,40 @@ namespace AutomationScripts.Oplog
 					file.Compress = compress;
 					file.Encrypt = encrypt;
 					file.Rehydrate = rehydrate;
-				}
+				});
 			}
 		}
 	};
 
 	public static class PackagingFileFlags
 	{
+		/// <summary>
+		/// Returns true when <paramref name="value"/> matches any of the supplied wildcards using
+		/// the same whole-string semantics as <c>FString::MatchesWildcard</c> ('*' = any run,
+		/// '?' = any single char), case-insensitive. Shared by both packaging paths so the
+		/// CompressedChunkWildcard / AllowPerChunkCompressionWildcard settings resolve identically.
+		/// </summary>
+		public static bool MatchesAnyWildcard(string value, IReadOnlyList<string>? wildcards)
+		{
+			if (wildcards == null)
+			{
+				return false;
+			}
+			foreach (string wildcard in wildcards)
+			{
+				if (string.IsNullOrEmpty(wildcard))
+				{
+					continue;
+				}
+				string pattern = "^" + System.Text.RegularExpressions.Regex.Escape(wildcard).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+				if (System.Text.RegularExpressions.Regex.IsMatch(value, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		public static void Compute(
 			string path,
 			bool compressed,

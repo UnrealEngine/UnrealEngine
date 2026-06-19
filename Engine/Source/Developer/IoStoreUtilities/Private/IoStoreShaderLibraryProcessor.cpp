@@ -1143,15 +1143,19 @@ static bool IsTargetFileGlobalShaderLibrary(const FContainerTargetFile& TargetFi
 // Generate shader chunk name from pakchunk.
 // This needs to match the shader library name that will be loaded through IoStore when pakchunks are mounted at runtime.
 // Format is "ShaderArchive-<PROJECT>_Chunk<ID>-<SHADERFORMAT>-<SHADERPLATFORM>", e.g. "ShaderArchive_Lyra_Chunk0-SF_VULKAN_SM6-VULKAN_SM6".
-static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName)
+// ResolvedChunkId supplies the ID for named (non-numeric) pakchunks whose name doesn't parse
+static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName, int32 ResolvedChunkId = INDEX_NONE)
 {
 	int32 ChunkId = 0;
 	FString ChunkIdSuffix;
-	(void)FShaderLibraryNameInfo::ParsePakChunkId(PakChunkName, ChunkId, ChunkIdSuffix);
+	if (!FShaderLibraryNameInfo::ParsePakChunkId(PakChunkName, ChunkId, ChunkIdSuffix) && ResolvedChunkId != INDEX_NONE)
+	{
+		ChunkId = ResolvedChunkId;
+	}
 	return FString::Printf(TEXT("ShaderArchive-%s_Chunk%d%s-%s"), ProjectName, ChunkId, *ChunkIdSuffix, InFormatAndPlatformName);
 }
 
-// Returns true if a parsed pakchunk suffix denotes an Install-On-Demand container.
+// Returns true if a parsed pakchunk suffix denotes an Install-On-Demand container.
 // Pakchunk suffixes can combine multiple tokens (e.g. "ondemandoptional"), so we substring-match
 // against the IAD-class tokens. The substring "iad" matches both "iad" and "fatiad".
 static bool IsIADChunkSuffix(FStringView ChunkIdSuffix)
@@ -1185,12 +1189,11 @@ static bool IsNonNumericPakChunkContainer(const FContainerTargetSpec& ContainerT
 	return !FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
 }
 
-// Resolves a named pakchunk to its runtime chunk ID. Stub: always returns INDEX_NONE; callers treat that as
-// "name unresolved, redirect packages to the always-installed chunk0 container". 
-// TODO: pak needs to be able to resolve names <-> ids
-static int32 ResolveChunkIdFromContainerName(const FStringView& PakChunkName)
+// Returns the container's chunk ID as set by the chunk-assignment input, or INDEX_NONE if none was set.
+// For non-numeric named pakchunks (e.g. "pakchunkFoo-..."), this is the only way to get a chunk ID
+static int32 GetContainerChunkId(const FContainerTargetSpec& ContainerTarget)
 {
-	return INDEX_NONE;
+	return ContainerTarget.ContainerChunkId != MAX_uint32 ? static_cast<int32>(ContainerTarget.ContainerChunkId) : INDEX_NONE;
 }
 
 // Returns true if cook emitted a ShaderCodeLibrary TargetFile destined for this container. False for monolithic cooks
@@ -1341,9 +1344,9 @@ static FContainerTargetSpec* FindIADShaderRedirectDestination(TArrayView<FContai
 // for the given container and format -- that is, "ShaderArchive-<Project>_Chunk<ContainerId>[Suffix]-<Format>" as produced
 // by AddShaderLibraryHeaderToContainerTarget. Used by the override pipeline to distinguish a container's OWN canonical
 // shader library entry from foreign sources that may have been redirected into the container by DefaultPakFileRules
-static bool DoesTargetFileMatchCanonicalProxyName(const FContainerTargetFile& TargetFile, FStringView ContainerName, const TCHAR* ProjectName, const FString& FormatAndPlatformName)
+static bool DoesTargetFileMatchCanonicalProxyName(const FContainerTargetFile& TargetFile, const FContainerTargetSpec& Container, const TCHAR* ProjectName, const FString& FormatAndPlatformName)
 {
-	const FString ExpectedProxyName = GetShaderChunkNameFromPakChunk(ContainerName, ProjectName, *FormatAndPlatformName);
+	const FString ExpectedProxyName = GetShaderChunkNameFromPakChunk(Container.Name.ToString(), ProjectName, *FormatAndPlatformName, GetContainerChunkId(Container));
 	return FPathViews::GetBaseFilename(TargetFile.NormalizedSourcePath) == ExpectedProxyName;
 }
 
@@ -1353,7 +1356,7 @@ static FContainerTargetFile* AddShaderLibraryHeaderToContainerTarget(FContainerT
 	check(ContainerTarget);
 	FContainerTargetFile& ShaderLibraryTargetFile = ContainerTarget->TargetFiles.AddDefaulted_GetRef();
 	ShaderLibraryTargetFile.ContainerTarget = ContainerTarget;
-	ShaderLibraryTargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(PakChunkName, ProjectName, InFormatAndPlatformName);
+	ShaderLibraryTargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(PakChunkName, ProjectName, InFormatAndPlatformName, GetContainerChunkId(*ContainerTarget));
 	ShaderLibraryTargetFile.ChunkType = EContainerChunkType::ShaderCodeLibrary;
 	ShaderLibraryTargetFile.SourceSize = 0llu;
 	ShaderLibraryTargetFile.ChunkId = FIoChunkId::InvalidChunkId;
@@ -1682,7 +1685,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 						for (const FContainerTargetFile& ExistingTargetFile : OverrideContainer->TargetFiles)
 						{
 							if (ExistingTargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary &&
-								DoesTargetFileMatchCanonicalProxyName(ExistingTargetFile, OverrideContainer->Name.ToString(), *ProjectName, FormatAndPlatformName))
+								DoesTargetFileMatchCanonicalProxyName(ExistingTargetFile, *OverrideContainer, *ProjectName, FormatAndPlatformName))
 							{
 								bHasCanonicalProxy = true;
 								break;
@@ -1779,7 +1782,8 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 				TargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(
 					TargetFile.ContainerTarget->Name.ToString(),
 					*ProjectName,
-					*LibraryNameInfo.GetFormatAndPlatformName());
+					*LibraryNameInfo.GetFormatAndPlatformName(),
+					GetContainerChunkId(*TargetFile.ContainerTarget));
 				TargetFile.ChunkId = FIoChunkId::InvalidChunkId;
 
 				// Mirror the normalized base name into DestinationPath so the .utoc directory index reflects the same library name as the IoChunkId
@@ -1835,7 +1839,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 						const bool bIsInOverrideContainer = (*OverrideTarget == ContainerTarget);
 						// Drop unless this target file is the override container's canonical proxy.
 						const bool bIsCanonicalProxy = bIsInOverrideContainer &&
-							DoesTargetFileMatchCanonicalProxyName(*Iter, ContainerTarget->Name.ToString(), *ProjectName, FormatAndPlatformName);
+							DoesTargetFileMatchCanonicalProxyName(*Iter, *ContainerTarget, *ProjectName, FormatAndPlatformName);
 						if (!bIsCanonicalProxy)
 						{
 							UE_LOGF(LogIoStore, Display,
@@ -2248,7 +2252,7 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<F
 		// Redirect non-numeric containers that lack a cook-emitted shader library. When a cook source is present,
 		// the existing override pipeline handles naming via the bAlreadyChunked normalize skip.
 		const bool bIsNamedRedirect = IsNonNumericPakChunkContainer(*ContainerTarget)
-			&& ResolveChunkIdFromContainerName(ContainerTarget->Name.ToString()) == INDEX_NONE
+			&& GetContainerChunkId(*ContainerTarget) == INDEX_NONE
 			&& !HasAnyShaderLibraryTargetFile(*ContainerTarget);
 
 		if (!bIsIADRedirect && !bIsNamedRedirect)
@@ -2315,7 +2319,19 @@ void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const
 		FContainerChunkDependency& ContainerChunkDependency = ContainerTargetToChunkDependencies.Add(ContainerTarget);
 
 		FString ContainerTargetChunkIdSuffix;
-		if (FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget->Name.ToString(), ContainerChunkDependency.ChunkId, ContainerTargetChunkIdSuffix))
+		bool bHasChunkId = FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget->Name.ToString(), ContainerChunkDependency.ChunkId, ContainerTargetChunkIdSuffix);
+		if (!bHasChunkId)
+		{
+			// Named (non-numeric) containers don't parse to a chunk ID via the name. Fall back to the resolver so they
+			// participate in dep-tree dedup against their parent chunks instead of producing a bloated library.
+			const int32 ResolvedChunkId = GetContainerChunkId(*ContainerTarget);
+			if (ResolvedChunkId != INDEX_NONE)
+			{
+				ContainerChunkDependency.ChunkId = ResolvedChunkId;
+				bHasChunkId = true;
+			}
+		}
+		if (bHasChunkId)
 		{
 			// Get chunk dependency tree to determine what shadermaps are already included in a parent chunk
 			DependencyInfo->GetOrBuildChunkDependencyGraph(ContainerChunkDependency.ChunkId);

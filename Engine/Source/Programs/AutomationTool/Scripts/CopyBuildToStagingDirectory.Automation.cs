@@ -5653,7 +5653,8 @@ namespace AutomationScripts
 		/// </summary>
 		private static List<ChunkDefinition>? TryReadChunkAssignmentOp(
 			DeploymentContext SC,
-			EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+			EncryptionAndSigning.CryptoSettings PakCryptoSettings,
+			ConfigHierarchy PlatformGameConfig)
 		{
 			try
 			{
@@ -5664,14 +5665,25 @@ namespace AutomationScripts
 					return null;
 				}
 
+				// Per-container compression overrides, matched against the chunk name below. This is the
+				// op-path equivalent of the " compressed" / " AllowPerChunkCompression" pak-list options
+				// that AssetRegistryGenerator bakes in for the legacy .txt path.
+				List<string>? CompressedChunkWildcards = null;
+				List<string>? AllowPerChunkCompressionWildcards = null;
+				PlatformGameConfig?.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "CompressedChunkWildcard", out CompressedChunkWildcards);
+				PlatformGameConfig?.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "AllowPerChunkCompressionWildcard", out AllowPerChunkCompressionWildcards);
+
 				var result = new List<ChunkDefinition>(op.Assignments.ContainerChunks.Count);
 				foreach (ContainerChunk chunk in op.Assignments.ContainerChunks)
 				{
-					var cd = new ChunkDefinition(chunk.Name ?? $"pakchunk{chunk.ContainerChunkId}")
+					string ChunkName = chunk.Name ?? $"pakchunk{chunk.ContainerChunkId}";
+					var cd = new ChunkDefinition(ChunkName)
 					{
 						Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase),
 						bFromOplog = true,
-						bOnDemand = chunk.IsOnDemand
+						bOnDemand = chunk.IsOnDemand,
+						bCompressed = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, CompressedChunkWildcards),
+						bAllowPerChunkCompression = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, AllowPerChunkCompressionWildcards),
 					};
 
 					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
@@ -5757,7 +5769,7 @@ namespace AutomationScripts
 				// DefaultChunkIndex assumes 0 is the 'base' chunk
 				const int DefaultChunkIndex = 0;
 
-				List<ChunkDefinition> opChunkDefinitions = TryReadChunkAssignmentOp(SC, PakCryptoSettings);
+				List<ChunkDefinition> opChunkDefinitions = TryReadChunkAssignmentOp(SC, PakCryptoSettings, PlatformGameConfig);
 				if (opChunkDefinitions != null)
 				{
 					// ---- Op path (preferred) ----

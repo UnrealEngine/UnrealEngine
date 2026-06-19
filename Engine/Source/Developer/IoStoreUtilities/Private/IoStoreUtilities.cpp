@@ -2344,10 +2344,16 @@ static void InitializeContainerTargetsAndPackages(
 		ContainerTarget->OutputPath = ContainerSource.OutputPath;
 		ContainerTarget->StageLooseFileRootPath = ContainerSource.StageLooseFileRootPath;
 		ContainerTarget->bGenerateDiffPatch = ContainerSource.bGenerateDiffPatch;
+		ContainerTarget->ContainerChunkId = ContainerSource.ContainerChunkId;
 
 		if (ContainerSource.bOnDemand)
 		{
 			ContainerTarget->ContainerFlags |= EIoContainerFlags::OnDemand;
+		}
+
+		if (ContainerSource.bCompress)
+		{
+			ContainerTarget->ContainerFlags |= EIoContainerFlags::Compressed;
 		}
 
 		if (Arguments.bSign)
@@ -10628,7 +10634,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 			FContainerSourceSpec& ContainerSpec		= Arguments.Containers[ContainerIndex];
 			ContainerSpec.bUseChunkAssignment		= true;
-			ContainerSpec.bOnDemand					= ContainerChunk.bOnDemand;
+			ContainerSpec.bOnDemand					|= ContainerChunk.bOnDemand;
+			ContainerSpec.bCompress					|= ContainerChunk.bCompress;
 			ContainerSpec.ContainerChunkId			= ContainerChunk.ContainerChunkId;
 			if (ContainerSpec.EncryptionKeyOverrideGuid.IsEmpty() && !ContainerChunk.EncryptionKeyGuid.IsEmpty())
 			{

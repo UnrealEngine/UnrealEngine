@@ -56,6 +56,7 @@ struct FContainerSourceSpec
 	bool							bGenerateDiffPatch = false;
 	bool							bOnDemand = false;
 	bool							bUseChunkAssignment = false;
+	bool							bCompress = false;
 };
 
 struct FCookedFileStatData
@@ -302,6 +303,7 @@ struct FContainerTargetSpec
 	FIoContainerHeader Header;
 	FIoContainerHeader OptionalSegmentHeader;
 	FName Name;
+	uint32 ContainerChunkId = MAX_uint32;
 	FGuid EncryptionKeyGuid;
 	FString OutputPath;
 	FString OptionalSegmentOutputPath;

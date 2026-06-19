@@ -164,6 +164,7 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 		Container.bOnDemand = ChunkObj["ondemand"].AsBool(false);
 		Container.bSigned = ChunkObj["signed"].AsBool(false);
 		Container.bEncryptIndex = ChunkObj["encrypt_index"].AsBool(false);
+		Container.bCompress = ChunkObj["compressed"].AsBool(false);
 
 		for (FCbFieldView FileField : ChunkObj["files"].AsArrayView())
 		{

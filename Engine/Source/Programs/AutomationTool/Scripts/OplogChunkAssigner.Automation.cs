@@ -210,7 +210,14 @@ namespace AutomationScripts.Oplog
 				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipEncryptionInPak", out List<string>? skipEncryptionList);
 				HashSet<string>? skipEncryption = skipEncryptionList != null ? new HashSet<string>(skipEncryptionList) : null;
 
-				assignments.ApplyPackagingFlags(bCompressed, bRehydrateAssets, cryptoSettings, skipCompression, skipEncryption);
+				// Per-container compression overrides. A container matching AllowPerChunkCompressionWildcard
+				// uses its own decision (compressed only when it also matches CompressedChunkWildcard);
+				// everything else follows the global bCompressed. Mirrors AssetRegistryGenerator's pak path.
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "CompressedChunkWildcard", out List<string>? compressedChunkWildcards);
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "AllowPerChunkCompressionWildcard", out List<string>? allowPerChunkCompressionWildcards);
+
+				assignments.ApplyPackagingFlags(bCompressed, bRehydrateAssets, cryptoSettings, skipCompression, skipEncryption,
+					compressedChunkWildcards, allowPerChunkCompressionWildcards);
 			}
 
 			// ---- Write chunk_assignments.json (debug-only; oplog op is authoritative) ----
