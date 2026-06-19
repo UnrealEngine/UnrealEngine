@@ -133,6 +133,10 @@ public:
 	 */
 	void MarkLegacyToolbarChildAsAutomaticallyUpgradable(const TSharedRef<SWidget>& ExpectedChild);
 
+	/** Toggle backface edge visibility for the wireframe overlay */
+	UNREALED_API void OnShowBackfaceEdgesChanged(bool bEnabled);
+	UNREALED_API bool OnGetShowBackfaceEdges() const;
+
 ///////////////////////////////////////////////////////////////////////////////
 // begin shader platform control functions block
 ///////////////////////////////////////////////////////////////////////////////

@@ -4681,9 +4681,11 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	View.CurrentGPUSkinCacheVisualizationMode = CurrentGPUSkinCacheVisualizationMode;
 	View.CurrentRayTracingDebugVisualizationMode = CurrentRayTracingDebugVisualizationMode;
 
-	// assign wireframe opacity to the view
-	GetMeshEdgesViewSettings(View).Opacity = WireframeOpacity;
-	
+	// assign wireframe settings to the view
+	FMeshEdgesViewSettings& MeshEdgeSettings = GetMeshEdgesViewSettings(View);
+	MeshEdgeSettings.Opacity = WireframeOpacity;
+	MeshEdgeSettings.bShowBackfaceEdges = bShowBackfaceMeshEdges;
+
 	//Look if the pixel inspector tool is on
 	IPixelInspectorProvider* PixelInspector = GetPixelInspectorProvider();
 	bool IsInspectorActive = PixelInspector && PixelInspector->IsPixelInspectorEnable();

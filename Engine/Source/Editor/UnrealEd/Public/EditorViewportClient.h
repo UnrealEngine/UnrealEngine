@@ -1988,6 +1988,9 @@ public:
 	/** Editor setting to adjust wireframe opacity */
 	float WireframeOpacity = 0.2f;
 
+	/** When true, shows occluded (backface) mesh edges in orange. */
+	bool bShowBackfaceMeshEdges = false;
+
 	FName CurrentBufferVisualizationMode;
 	FName CurrentNaniteVisualizationMode;
 	FName CurrentLumenVisualizationMode;

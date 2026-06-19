@@ -1172,6 +1172,24 @@ float SEditorViewport::OnGetWireframeOpacity() const
 	return 0.8f;
 }
 
+void SEditorViewport::OnShowBackfaceEdgesChanged(bool bEnabled)
+{
+	if (Client.IsValid())
+	{
+		Client->bShowBackfaceMeshEdges = bEnabled;
+		Client->Invalidate();
+	}
+}
+
+bool SEditorViewport::OnGetShowBackfaceEdges() const
+{
+	if (Client.IsValid())
+	{
+		return Client->bShowBackfaceMeshEdges;
+	}
+	return false;
+}
+
 bool SEditorViewport::IsWidgetModeActive( UE::Widget::EWidgetMode Mode ) const
 {
 	return Client->GetWidgetMode() == Mode;

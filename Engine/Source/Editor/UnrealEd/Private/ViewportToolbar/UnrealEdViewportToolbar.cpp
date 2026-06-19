@@ -1756,6 +1756,32 @@ FToolMenuEntry GetMeshEdgesMenuEntry(const TSharedPtr<SEditorViewport>& EditorVi
 			Submenu->AddMenuEntry("WireframeOpacitySubmenu", FToolMenuEntry::InitWidget(
 				"WireframeOpacity", EditorViewport->BuildWireframeMenu(), LOCTEXT("WireframeOpacity", "Opacity")
 			));
+
+			Submenu->AddMenuEntry("ShowBackfaceEdges", FToolMenuEntry::InitMenuEntry(
+				"ShowBackfaceEdges",
+				LOCTEXT("ShowBackfaceEdges", "Show backface edges"),
+				LOCTEXT("ShowBackfaceEdgesToolTip", "Shows backface (occluded) mesh edges."),
+				FSlateIcon(),
+				FToolUIActionChoice(FUIAction(
+					FExecuteAction::CreateLambda([EditorViewportWeak]()
+					{
+						if (const TSharedPtr<SEditorViewport> View = EditorViewportWeak.Pin())
+						{
+							View->OnShowBackfaceEdgesChanged(!View->OnGetShowBackfaceEdges());
+						}
+					}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([EditorViewportWeak]()
+					{
+						if (const TSharedPtr<SEditorViewport> View = EditorViewportWeak.Pin())
+						{
+							return View->OnGetShowBackfaceEdges() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+						return ECheckBoxState::Unchecked;
+					})
+				)),
+				EUserInterfaceActionType::ToggleButton
+			));
 		}
 	);
 	

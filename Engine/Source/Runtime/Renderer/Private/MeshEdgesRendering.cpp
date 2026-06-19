@@ -60,6 +60,7 @@ class FComposeMeshEdgesPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WireframeColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WireframeDepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WireframeBackfaceDepthTexture)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Wireframe)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
@@ -72,6 +73,7 @@ class FComposeMeshEdgesPS : public FGlobalShader
 		
 		SHADER_PARAMETER(float, Gamma)
 		SHADER_PARAMETER(float, Opacity)
+		SHADER_PARAMETER(uint32, bShowBackfaceEdges)
 		
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -136,6 +138,11 @@ public:
 		{
 			WireframeDepth->ReleaseResource();
 		}
+
+		if (WireframeBackfaceDepth)
+		{
+			WireframeBackfaceDepth->ReleaseResource();
+		}
 	}
 
 	inline static const TCHAR* const GSubclassIdentifier = TEXT("FMeshEdgesViewFamilyData");
@@ -144,7 +151,7 @@ public:
 		return GSubclassIdentifier;
 	}
 
-	void CreateRenderTargets(ERHIFeatureLevel::Type FeatureLevel, FIntPoint DesiredBufferSize)
+	void CreateRenderTargets(ERHIFeatureLevel::Type FeatureLevel, FIntPoint DesiredBufferSize, bool bCreateBackfaceTarget)
 	{
 		int NumMSAASamples = FSceneTexturesConfig::GetEditorPrimitiveNumSamples(FeatureLevel);
 
@@ -166,10 +173,28 @@ public:
 
 		WireframeColor = MakeUnique<FRenderTargetTexture>(ColorDesc);
 		WireframeDepth = MakeUnique<FRenderTargetTexture>(DepthDesc);
+
+		if (bCreateBackfaceTarget)
+		{
+			FRHITextureCreateDesc BackfaceDepthDesc = FRHITextureCreateDesc::Create2D(TEXT("MeshEdgesBackfaceDepthRenderTarget"))
+				.SetExtent(DesiredBufferSize)
+				.SetFormat(PF_DepthStencil)
+				.SetClearValue(FClearValueBinding::DepthFar)
+				.SetFlags(ETextureCreateFlags::DepthStencilTargetable | ETextureCreateFlags::ShaderResource)
+				.SetInitialState(ERHIAccess::SRVMask)
+				.SetNumSamples(NumMSAASamples);
+
+			WireframeBackfaceDepth = MakeUnique<FRenderTargetTexture>(BackfaceDepthDesc);
+		}
+		else
+		{
+			WireframeBackfaceDepth.Reset();
+		}
 	}
 
 	TUniquePtr<FRenderTargetTexture> WireframeColor;
 	TUniquePtr<FRenderTargetTexture> WireframeDepth;
+	TUniquePtr<FRenderTargetTexture> WireframeBackfaceDepth;
 	TArray<FIntRect> ViewRects;
 	TArray<FMeshEdgesViewSettings> ViewSettings;
 	FMeshEdgesViewFamilySettings ViewFamilySettings = {};
@@ -283,6 +308,70 @@ void CopyViewFamily(const FSceneViewFamily& SrcViewFamily, FSceneViewFamily& Vie
 	}
 }
 
+static void SetupCaptureViewFamily(const FSceneViewFamily& ViewFamily, const FMeshEdgesViewFamilySettings& Settings, FSceneViewFamilyContext& Context)
+{
+	CopyViewFamily(ViewFamily, Context);
+	Context.SceneCaptureSource = SCS_SceneColorSceneDepth;
+
+	// Use the same resolution scale as main view, so the buffers align pixel-perfect.
+	// If the main view is low-res this affects the wireframe quality, so the main view should be 100% ideally
+	Context.SetScreenPercentageInterface(ViewFamily.GetScreenPercentageInterface()->Fork_GameThread(Context));
+
+	Settings.OnBeforeWireframeRender(Context);
+}
+
+static FSceneRenderer* CreateSceneRenderer(FSceneRenderBuilder& SceneRenderBuilder, FSceneViewFamilyContext& CaptureViewFamily,	bool bReverseCulling)
+{
+	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&CaptureViewFamily);
+
+	for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
+	{
+		Extension->SetupViewFamily(CaptureViewFamily);
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer->Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& ViewInfo = SceneRenderer->Views[ViewIndex];
+		ViewInfo.bAllowTemporalJitter = false;
+		ViewInfo.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
+
+		if (bReverseCulling)
+		{
+			ViewInfo.bReverseCulling = !ViewInfo.bReverseCulling;
+		}
+
+		for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
+		{
+			Extension->SetupView(CaptureViewFamily, ViewInfo);
+		}
+	}
+
+	return SceneRenderer;
+}
+
+static FSceneRenderFunction MakeSceneRenderFunction(FMeshEdgesViewFamilyData* ViewFamilyData, 
+	FRenderTargetTexture* ColorTarget, FRenderTargetTexture* DepthTarget)
+{
+	return [ViewFamilyData, ColorTarget, DepthTarget] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
+	{
+		ColorTarget->InitResource(GraphBuilder.RHICmdList);
+		DepthTarget->InitResource(GraphBuilder.RHICmdList);
+
+		Inputs.Renderer->Render(GraphBuilder, Inputs.SceneUpdateInputs);
+
+		for (const FViewInfo& ViewInfo : Inputs.Renderer->Views)
+		{
+			const int ViewIndex = FindViewIndex(ViewInfo);
+			if (ViewIndex != INDEX_NONE)
+			{
+				ViewFamilyData->ViewRects[ViewIndex] = ViewInfo.ViewRect;
+			}
+		}
+
+		return true;
+	};
+}
+
 void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 {
 	if (!ViewFamily.EngineShowFlags.MeshEdges || ViewFamily.EngineShowFlags.HitProxies)
@@ -293,9 +382,15 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 	FMeshEdgesViewFamilyData* ViewFamilyData = ViewFamily.GetOrCreateExtentionData<FMeshEdgesViewFamilyData>();
 	const FMeshEdgesViewFamilySettings& Settings = ViewFamilyData->ViewFamilySettings;
 
+	bool bShowBackfaceEdges = false;
+	for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+	{
+		bShowBackfaceEdges |= GetMeshEdgesViewSettings(ViewFamily, ViewIndex).bShowBackfaceEdges;
+	}
+
 	ERHIFeatureLevel::Type FeatureLevel = ViewFamily.GetFeatureLevel();
 	FIntPoint DesiredBufferSize = FSceneRenderer::GetDesiredInternalBufferSize(ViewFamily);
-	ViewFamilyData->CreateRenderTargets(FeatureLevel, DesiredBufferSize);
+	ViewFamilyData->CreateRenderTargets(FeatureLevel, DesiredBufferSize, bShowBackfaceEdges);
 
 	FEngineShowFlags WireframeShowFlags = ViewFamily.EngineShowFlags;
 	{
@@ -328,54 +423,39 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetLensDistortion(false);
 		//WireframeShowFlags.SetScreenPercentage(false);
 		//WireframeShowFlags.SetTranslucency(false);
-        WireframeShowFlags.SetPathTracing(false);
+		WireframeShowFlags.SetPathTracing(false);
 		WireframeShowFlags.SetRayTracingDebug(false);
 	}
-	
+
+	// A separate pass is needed for backface edges: 
+	// reverse culling is the only culling control Nanite supports (NANITE_VIEW_FLAG_REVERSE_CULLING)
+	TUniquePtr<FSceneViewFamilyContext> BackfaceCaptureViewFamily;
+	if (bShowBackfaceEdges)
+	{
+		BackfaceCaptureViewFamily = MakeUnique<FSceneViewFamilyContext>(
+			FSceneViewFamily::ConstructionValues(
+					ViewFamilyData->WireframeColor.Get(),
+					ViewFamily.Scene,
+					WireframeShowFlags)
+				.SetRenderTargetDepth(ViewFamilyData->WireframeBackfaceDepth.Get())
+				.SetResolveScene(true)
+				.SetRealtimeUpdate(true)
+				.SetTime(ViewFamily.Time)
+		);
+	}
+
 	FSceneViewFamilyContext CaptureViewFamily(
 		FSceneViewFamily::ConstructionValues(
-			ViewFamilyData->WireframeColor.Get(),
-			ViewFamily.Scene,
-			WireframeShowFlags)
-		.SetRenderTargetDepth(ViewFamilyData->WireframeDepth.Get())
-		.SetResolveScene(true)
-		.SetRealtimeUpdate(true)
-		.SetTime(ViewFamily.Time)
+				ViewFamilyData->WireframeColor.Get(), 
+				ViewFamily.Scene, 
+				WireframeShowFlags)
+			.SetRenderTargetDepth(ViewFamilyData->WireframeDepth.Get())
+			.SetResolveScene(true)
+			.SetRealtimeUpdate(true)
+			.SetTime(ViewFamily.Time)
 	);
 
-	{
-		CopyViewFamily(ViewFamily, CaptureViewFamily);
-
-		CaptureViewFamily.SceneCaptureSource = SCS_SceneColorSceneDepth;
-	
-		// Use the same resolution scale as main view, so the buffers align pixel-perfect.
-		// If the main view is low-res this affects the wireframe quality, so the main view should be 100% ideally
-		CaptureViewFamily.SetScreenPercentageInterface(ViewFamily.GetScreenPercentageInterface()->Fork_GameThread(CaptureViewFamily));
-	}
-
-	Settings.OnBeforeWireframeRender(CaptureViewFamily);
-
 	FSceneRenderBuilder SceneRenderBuilder(ViewFamily.Scene);
-
-	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&CaptureViewFamily);
-
-	for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
-	{
-		Extension->SetupViewFamily(CaptureViewFamily);
-	}
-
-	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer->Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& ViewInfo = SceneRenderer->Views[ViewIndex];
-		ViewInfo.bAllowTemporalJitter = false;
-		ViewInfo.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
-
-		for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
-		{
-			Extension->SetupView(CaptureViewFamily, ViewInfo);
-		}
-	}
-
 	ON_SCOPE_EXIT
 	{
 		SceneRenderBuilder.Execute();
@@ -383,25 +463,18 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 
 	ViewFamilyData->ViewRects.SetNumZeroed(ViewFamily.Views.Num());
 
-	SceneRenderBuilder.AddRenderer(SceneRenderer, TEXT("RenderMeshEdges"),
-		[ViewFamilyData] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
+	if (bShowBackfaceEdges)
 	{
-		ViewFamilyData->WireframeColor->InitResource(GraphBuilder.RHICmdList);
-		ViewFamilyData->WireframeDepth->InitResource(GraphBuilder.RHICmdList);
+		SetupCaptureViewFamily(ViewFamily, Settings, *BackfaceCaptureViewFamily);
+		FSceneRenderer* BackfaceRenderer = CreateSceneRenderer(SceneRenderBuilder, *BackfaceCaptureViewFamily, /*bReverseCulling=*/true);
+		SceneRenderBuilder.AddRenderer(BackfaceRenderer, TEXT("RenderMeshEdgesBackface"),
+			MakeSceneRenderFunction(ViewFamilyData, ViewFamilyData->WireframeColor.Get(), ViewFamilyData->WireframeBackfaceDepth.Get()));
+	}
 
-		Inputs.Renderer->Render(GraphBuilder, Inputs.SceneUpdateInputs);
-
-		for (const FViewInfo& ViewInfo : Inputs.Renderer->Views)
-		{
-			int ViewIndex = FindViewIndex(ViewInfo);
-			if (ViewIndex != INDEX_NONE)
-			{
-				ViewFamilyData->ViewRects[ViewIndex] = ViewInfo.ViewRect;
-			}
-		}
-
-		return true;
-	});
+	SetupCaptureViewFamily(ViewFamily, Settings, CaptureViewFamily);
+	FSceneRenderer* FrontRenderer = CreateSceneRenderer(SceneRenderBuilder, CaptureViewFamily, /*bReverseCulling=*/false);
+	SceneRenderBuilder.AddRenderer(FrontRenderer, TEXT("RenderMeshEdges"),
+		MakeSceneRenderFunction(ViewFamilyData, ViewFamilyData->WireframeColor.Get(), ViewFamilyData->WireframeDepth.Get()));
 }
 
 void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
@@ -443,6 +516,9 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 
 	FRenderTargetTexture& WireframeTextureColor = *ViewFamilyData->WireframeColor;
 	FRenderTargetTexture& WireframeTextureDepth = *ViewFamilyData->WireframeDepth;
+
+	const bool bUseBackfaceEdges = ViewSettings.bShowBackfaceEdges && ViewFamilyData->WireframeBackfaceDepth.IsValid();
+	FRenderTargetTexture& WireframeBackfaceTextureDepth = bUseBackfaceEdges ? *ViewFamilyData->WireframeBackfaceDepth : WireframeTextureDepth;
 	const FIntRect& WireframeViewRect = ViewFamilyData->ViewRects[ViewIndex];
 	const FSceneTextures& SceneTextures = View.GetSceneTextures();
 	FScreenPassTexture SceneDepth(SceneTextures.Depth.Resolve, View.ViewRect);
@@ -453,6 +529,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 	
 	PassParameters->WireframeColorTexture = RegisterExternalTexture(GraphBuilder, WireframeTextureColor.TextureRHI, *WireframeTextureColor.GetFriendlyName());
 	PassParameters->WireframeDepthTexture = RegisterExternalTexture(GraphBuilder, WireframeTextureDepth.TextureRHI, *WireframeTextureDepth.GetFriendlyName());
+	PassParameters->WireframeBackfaceDepthTexture = RegisterExternalTexture(GraphBuilder, WireframeBackfaceTextureDepth.TextureRHI, *WireframeBackfaceTextureDepth.GetFriendlyName());
 	PassParameters->Wireframe = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(WireframeViewRect));
 	PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SceneDepth));
 	PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(EditorPrimitivesColor));
@@ -461,6 +538,7 @@ void ComposeMeshEdges(FRDGBuilder& GraphBuilder,
 	PassParameters->DepthTextureJitter = FVector2f(View.TemporalJitterPixels);
 	PassParameters->Gamma = GEngine->DisplayGamma;
 	PassParameters->Opacity = ViewSettings.Opacity;
+	PassParameters->bShowBackfaceEdges = bUseBackfaceEdges ? 1 : 0;
 
 	for (int32 i = 0; i < int32(NumMSAASamples); i++)
 	{

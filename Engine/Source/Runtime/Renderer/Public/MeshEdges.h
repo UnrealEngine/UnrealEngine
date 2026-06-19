@@ -12,6 +12,8 @@ struct FMeshEdgesViewSettings
 {
 	// Opacity of the wireframe blended with the shaded view.
 	float Opacity = 1.0;
+
+	bool bShowBackfaceEdges = false;
 };
 
 // Retrieve settings for how MeshEdges should be rendered for the specified view.

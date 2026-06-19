@@ -12,9 +12,11 @@
 #if MSAA_SAMPLE_COUNT > 1
 Texture2DMS<float4, MSAA_SAMPLE_COUNT> WireframeColorTexture;
 Texture2DMS<float, MSAA_SAMPLE_COUNT>  WireframeDepthTexture;
+Texture2DMS<float, MSAA_SAMPLE_COUNT>  WireframeBackfaceDepthTexture;
 #else
 Texture2D WireframeColorTexture;
 Texture2D<float> WireframeDepthTexture;
+Texture2D<float> WireframeBackfaceDepthTexture;
 #endif
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Wireframe)
@@ -29,6 +31,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
 float Opacity;
 float Gamma;
+uint bShowBackfaceEdges;
 
 // Return true if A is closer than B
 bool IsCloser(float A, float B)
@@ -90,6 +93,21 @@ void ComposeMeshEdgesPS(
 
 	if (IsCloser(ShadedDeviceZ, WireframeDeviceZ))
 	{
+		if (bShowBackfaceEdges)
+		{
+			#if MSAA_SAMPLE_COUNT > 1
+			float BackfaceDeviceZ = WireframeBackfaceDepthTexture.Load(WireframeSamplePosition, TargetSampleIndex).r;
+			#else
+			float BackfaceDeviceZ = WireframeBackfaceDepthTexture.Load(int3(WireframeSamplePosition, 0)).r;
+			#endif
+			if (BackfaceDeviceZ == FarDepthValue)
+			{
+				discard;
+			}
+			OutDepth = max(BackfaceDeviceZ, ShadedDeviceZ);
+			OutColor = float4(1.0, 0.4, 0.0, Opacity);
+			return;
+		}
 		discard;
 	}
 		
