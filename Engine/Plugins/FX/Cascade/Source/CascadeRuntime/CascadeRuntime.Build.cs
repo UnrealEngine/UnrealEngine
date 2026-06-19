@@ -24,6 +24,7 @@ public class CascadeRuntime : ModuleRules
 				"AppFramework",
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"InputCore",
 				"Engine",
 				"MovieScene",

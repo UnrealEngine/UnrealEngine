@@ -76,8 +76,6 @@ URendererSettings::URendererSettings(const FObjectInitializer& ObjectInitializer
 	MorphTargetMaxBlendWeight = 5.f;
 	bSupportSkyAtmosphere = true;
 	SkinningShaderSupport = ESkinningShaderSupportMode::InlineShadersOnly;
-	GPUSimulationTextureSizeX = 1024;
-	GPUSimulationTextureSizeY = 1024;
 	bEnableRayTracing = 0;
 	bUseHardwareRayTracingForLumen = 0;
 	bEnableMegaLights = 0;
@@ -247,16 +245,6 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	if (PropertyChangedEvent.Property)
 	{
-		// round up GPU sim texture sizes to nearest power of two, and constrain to sensible values
-		if ( PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, GPUSimulationTextureSizeX) 
-			|| PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, GPUSimulationTextureSizeY) ) 
-		{
-			static const int32 MinGPUSimTextureSize = 32;
-			static const int32 MaxGPUSimTextureSize = 8192;
-			GPUSimulationTextureSizeX = FMath::RoundUpToPowerOfTwo( FMath::Clamp(GPUSimulationTextureSizeX, MinGPUSimTextureSize, MaxGPUSimTextureSize) );
-			GPUSimulationTextureSizeY = FMath::RoundUpToPowerOfTwo( FMath::Clamp(GPUSimulationTextureSizeY, MinGPUSimTextureSize, MaxGPUSimTextureSize) );
-		}
-
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing)
 			&& bEnableRayTracing 
 			&& SkinningShaderSupport==ESkinningShaderSupportMode::InlineShadersOnly)
