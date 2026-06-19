@@ -1399,7 +1399,7 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
     }
 
     meta->pushBackEvaluator(EvaluatorType::Concrete);
-    RL_CLANG_SUPPRESS return evaluator;
+    return evaluator;
 }
 
 }  // namespace ml

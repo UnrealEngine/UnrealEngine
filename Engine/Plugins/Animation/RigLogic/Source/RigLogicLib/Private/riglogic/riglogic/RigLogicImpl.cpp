@@ -54,7 +54,7 @@ RigLogic* RigLogic::create(const dna::Reader* reader, const Configuration& confi
     auto psds = PSDNetFactory::create(config, meta.get(), reader, controls.get(), memRes);
 
     PolyAllocator<RigLogicImpl> alloc{memRes};
-    RL_CLANG_SUPPRESS return alloc.newObject(config,
+    return alloc.newObject(config,
                            activeFeatures,
                            std::move(meta),
                            std::move(controls),
@@ -101,7 +101,7 @@ RigLogic* RigLogic::restore(BoundedIOStream* source, MemoryResource* memRes) {
 
     archive >> *controls >> *mlBehavior >> *rbfBehavior >> psdNetProxy >> *joints >> blendShapesProxy >> animatedMapsProxy;
 
-    RL_CLANG_SUPPRESS return alloc.newObject(config,
+    return alloc.newObject(config,
                            activeFeatures,
                            std::move(meta),
                            std::move(controls),

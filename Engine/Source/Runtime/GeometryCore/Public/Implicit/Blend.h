@@ -99,12 +99,12 @@ public:
 		if (!ensure(Validate()))
 		{
 			// give up and return and empty result on invalid parameters
-			UE_CLANG_SUPPRESS return MarchingCubes;
+			return MarchingCubes;
 		}
 
 		ComputeBounds();
 		GenerateBlendAnalytic(bReuseComputed);
-		UE_CLANG_SUPPRESS return MarchingCubes;
+		return MarchingCubes;
 	}
 
 protected:

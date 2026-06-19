@@ -69,7 +69,7 @@ struct RigMetadata {
         meta->rbfSolverCount = reader->getRBFSolverCount();
         meta->twistCount = reader->getTwistCount();
         meta->swingCount = reader->getSwingCount();
-        RL_CLANG_SUPPRESS return meta;
+        return meta;
     }
 
     explicit RigMetadata(MemoryResource* memRes, InitializationMethod initializationMethod_) :

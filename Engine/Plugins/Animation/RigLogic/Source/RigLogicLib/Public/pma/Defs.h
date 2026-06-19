@@ -2,14 +2,6 @@
 
 #pragma once
 
-#ifndef RL_CLANG_SUPPRESS
-    #if defined(__clang__)
-        #define RL_CLANG_SUPPRESS [[clang::suppress]]
-    #else
-        #define RL_CLANG_SUPPRESS
-    #endif
-#endif
-
 #if defined(FORCE_DLL_ATTRIBUTE_EXPORT_IMPORT)
     #define DLL_EXPORT __attribute__((dllexport))
     #define DLL_IMPORT __attribute__((dllimport))
