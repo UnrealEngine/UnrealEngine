@@ -5260,8 +5260,7 @@ private:
 		int32 MaxCommandsPerTranslate = 0;
 		bool bAllowSingleParallelCombine = false;
 		bool bAllowParallelTranslate = true;
-
-		const bool bBatchSubmissions;
+		bool bBatchSubmissions = true;
 
 	#if WITH_RHI_BREADCRUMBS
 		bool bEmitBreadcrumbs = false;
@@ -5291,11 +5290,6 @@ private:
 
 		void Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task, uint64 TracingSubmissionID);
 		void Submit_Close(const FCloseArgs& Args);
-
-		FSubmitState(bool bBatchSubmissions)
-			: bBatchSubmissions(bBatchSubmissions)
-		{}
-
 	} *SubmitState = nullptr;
 
 	FTaskPipe DispatchPipe;
