@@ -1802,7 +1802,10 @@ namespace HordeServer.Issues
 				existingIssues = await _issueCollection.FindIssuesForChangesAsync(span.Suspects.ConvertAll(x => x.SourceCommitId ?? x.CommitId), cancellationToken);
 			}
 
-			IIssue? issue = existingIssues.FirstOrDefault(x => x.Fingerprints.Any(y => y.IsMatch(span.Fingerprint)));
+			// Exclude verified issues (fix confirmed, or auto-resolved by timeout which sets VerifiedAt) so a
+			// recurrence creates a new issue rather than re-attaching to a closed one. Resolved-but-unverified
+			// issues are still eligible so HasFixFailedAsync can reopen them. Mirrors the NewIssueSpanData overload.
+			IIssue? issue = existingIssues.FirstOrDefault(x => x.VerifiedAt == null && x.Fingerprints.Any(y => y.IsMatch(span.Fingerprint)));
 			if (issue == null)
 			{
 				string summary = GetSummary(span.Fingerprint, span.FirstFailure.Severity);
