@@ -1176,29 +1176,39 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 		auto AddEntityToReboot = [&EntitiesToReboot, &OwnsEntity](TNotNull<verse::entity*> EntityToReboot)
 		{
 			// Ignore deleted entities and all its sub entities. They were reinstantiated but no longer owned.
-			TNotNull<verse::entity*> CurrentEntity = EntityToReboot;
-			while(verse::entity* OuterEntity = CurrentEntity->GetTypedOuter<verse::entity>())
+			verse::entity* CurrentChild = EntityToReboot;
+			while(verse::entity* OuterEntity = CurrentChild->GetTypedOuter<verse::entity>())
 			{
-				if (!OwnsEntity(OuterEntity, EntityToReboot))
+				if (!OwnsEntity(OuterEntity, CurrentChild))
 				{
 					return;
 				}
-				CurrentEntity = OuterEntity;
+				CurrentChild = OuterEntity;
 			}
 
-			// First check if this entity is owned by any existing one in the list
-			for(TNotNull<verse::entity*> Entity : EntitiesToReboot)
+			// First check if this entity is owned by any existing one in our reboot set by walking up the outer chain 
+			for (verse::entity* Current = EntityToReboot->GetTypedOuter<verse::entity>(); Current; Current = Current->GetTypedOuter<verse::entity>())
 			{
-				if (OwnsEntity(Entity, EntityToReboot))
+				if (EntitiesToReboot.Contains(TNotNull<verse::entity*>(Current)))
 				{
 					return;
 				}
 			}
 
-			// Remove any existing entity that is owned by the new one
+			// Remove any existing entities that are owned by the new entity by walking up from 
+			// each candidate entity and checking if it's owned by the new entity
 			for(TSet<TNotNull<verse::entity*>>::TIterator It(EntitiesToReboot); It; ++It)
 			{
-				if (OwnsEntity(EntityToReboot, *It))
+				bool bIsDescendant = false;
+				for (verse::entity* Current = (*It)->GetTypedOuter<verse::entity>(); Current; Current = Current->GetTypedOuter<verse::entity>())
+				{
+					if (Current == EntityToReboot)
+					{
+						bIsDescendant = true;
+						break;
+					}
+				}
+				if (bIsDescendant)
 				{
 					It.RemoveCurrent();
 				}
