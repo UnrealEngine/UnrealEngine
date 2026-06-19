@@ -209,7 +209,7 @@
     <File Name="Engine/Binaries/DotNET/UnrealWindowsForms.dll" Hash="c0295533fdba87e65d6f4d9a4bdb5078292c0c48" />
     <File Name="Engine/Binaries/Linux/BreakpadSymbolEncoder" Hash="83f8489102910bc8d0d8b1bdc4ce43ae5d9713f6" IsExecutable="true" />
     <File Name="Engine/Binaries/Linux/BreakpadSymbolEncoder.exe" Hash="f7faf3a54fccf21fda7fc908057f2065dbda0118" IsExecutable="true" />
-    <File Name="Engine/Binaries/Linux/BreakpadSymbolEncoder_mac" Hash="585d9ab10b52e13a1bdc03d2fc5305d4b75ffc42" />
+    <File Name="Engine/Binaries/Linux/BreakpadSymbolEncoder_mac" Hash="585d9ab10b52e13a1bdc03d2fc5305d4b75ffc42" IsExecutable="true" />
     <File Name="Engine/Binaries/Linux/DotNetPerforceLib-Linux-Debug.target" Hash="042cd3c140d0e421bb913b2a20d4d712bb4e3fe0" />
     <File Name="Engine/Binaries/Linux/DotNetPerforceLib-Linux-Shipping.target" Hash="ad2e2a585be7370c138e7f78c6aef3e819c5d5a9" />
     <File Name="Engine/Binaries/Linux/EpicClang/20/bin/EpicClang++" Hash="c244e45c55986955591678e8d46b3991e2258d1a" IsExecutable="true" />
