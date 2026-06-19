@@ -4005,7 +4005,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			for (FViewInfo& View : Views)
 			{
-				if (GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen)
+				if (IsLumenFrontLayerTranslucencyEnabled(View))
 				{
 					RenderLumenFrontLayerTranslucencyReflections(GraphBuilder, View, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
 				}
