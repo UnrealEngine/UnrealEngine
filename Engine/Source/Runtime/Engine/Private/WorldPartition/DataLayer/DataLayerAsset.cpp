@@ -21,6 +21,18 @@ bool UDataLayerAsset::IsPrivate() const
 	return !!GetTypedOuter<UDataLayerInstance>();
 }
 
+bool UDataLayerAsset::IsEditorOnly() const
+{
+	// Only runtime data layers are needed in cooked builds (private data layers are always Editor type).
+	// If this is not done, they may still end up in AssetRegistry (non-deterministically, based on when GC runs).
+	if (!IsRuntime())
+	{
+		return true;
+	}
+
+	return Super::IsEditorOnly();
+}
+
 #if WITH_EDITOR
 bool UDataLayerAsset::CanBeReferencedByActor(const TSoftObjectPtr<UDataLayerAsset>& InDataLayerAsset, AActor* InActor)
 {

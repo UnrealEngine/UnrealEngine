@@ -55,6 +55,8 @@ public:
 
 	ENGINE_API bool IsPrivate() const;
 
+	ENGINE_API virtual bool IsEditorOnly() const override;
+
 	UFUNCTION(Category = "Data Layer", BlueprintCallable)
 	virtual EDataLayerType GetType() const { return DataLayerType; }
 
