@@ -3565,6 +3565,11 @@ void GlobalBeginCompileShader(
 		{
 			Input.Environment.CompilerFlags.Add(CFLAG_WarpCulling);
 		}
+
+		if (!IsSimulatedPlatform((EShaderPlatform)Target.Platform))
+		{
+			SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_DEVELOPMENT_SHADERS, false);
+		}
 	}
 
 	if (RenderRectLightsAsSpotLights(GetMaxSupportedFeatureLevel(ShaderPlatform)))
