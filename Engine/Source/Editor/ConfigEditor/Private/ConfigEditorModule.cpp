@@ -3,8 +3,10 @@
 
 #include "ConfigEditorModule.h"
 
+#include "ConfigEditorPropertyDetails.h"
 #include "Delegates/Delegate.h"
 #include "Framework/Docking/TabManager.h"
+#include "PropertyEditorModule.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Internationalization.h"
 #include "Logging/LogMacros.h"
@@ -37,12 +39,21 @@ void FConfigEditorModule::StartupModule()
 		.SetDisplayName(NSLOCTEXT("ConfigEditorModule", "TabTitle", "Config Editor"))
 		.SetTooltipText(NSLOCTEXT("ConfigEditorModule", "TooltipText", "Open the Config Editor tab."))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ConfigEditor.TabIcon"));
+
+	// The details customization for the config hierarchy property view lives here because it
+	// operates on this module's UPropertyConfigFileDisplayRow type.
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomClassLayout("ConfigHierarchyPropertyView", FOnGetDetailCustomizationInstance::CreateStatic(&FConfigPropertyHelperDetails::MakeInstance));
 }
 
 
 void FConfigEditorModule::ShutdownModule()
 {
-
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout("ConfigHierarchyPropertyView");
+	}
 }
 
 

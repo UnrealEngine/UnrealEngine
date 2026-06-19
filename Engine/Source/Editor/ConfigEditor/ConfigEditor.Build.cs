@@ -32,14 +32,6 @@ public class ConfigEditor : ModuleRules
 		);
 
 
-		CircularlyReferencedDependentModules.AddRange(
-			new string[]
-			{
-				"PropertyEditor",
-			}
-		);
-
-
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 			}

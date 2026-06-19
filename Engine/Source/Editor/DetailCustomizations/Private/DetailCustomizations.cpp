@@ -36,7 +36,6 @@
 #include "ColorGradingSettingsCustomization.h"
 #include "ComponentReferenceCustomization.h"
 #include "CompositeRerouteCustomization.h"
-#include "ConfigEditorPropertyDetails.h"
 #include "CurveColorCustomization.h"
 #include "CurveStructCustomization.h"
 #include "CurveVectorCustomization.h"
@@ -464,8 +463,6 @@ void FDetailCustomizationsModule::RegisterObjectCustomizations()
 
 	RegisterCustomClassLayout("FbxImportUI", FOnGetDetailCustomizationInstance::CreateStatic(&FFbxImportUIDetails::MakeInstance));
 	RegisterCustomClassLayout("FbxSceneImportData", FOnGetDetailCustomizationInstance::CreateStatic(&FFbxSceneImportDataDetails::MakeInstance));
-
-	RegisterCustomClassLayout("ConfigHierarchyPropertyView", FOnGetDetailCustomizationInstance::CreateStatic(&FConfigPropertyHelperDetails::MakeInstance));
 
 	RegisterCustomClassLayout("MovieSceneCapture", FOnGetDetailCustomizationInstance::CreateStatic(&FMovieSceneCaptureCustomization::MakeInstance));
 

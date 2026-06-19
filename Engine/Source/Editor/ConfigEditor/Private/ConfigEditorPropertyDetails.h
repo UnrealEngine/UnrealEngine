@@ -100,6 +100,6 @@ private:
 	// Coupling of Config files and their editable objects.
 	TMap<FString, UObject*> AssociatedConfigFileAndObjectPairings;
 
-	// Mapping of Config Files and ConfigEditorPropertyViewClass objects.
+	// Mapping of config files to their per-file property-view objects (each duplicated from ConfigEditorPropertyViewCDO).
 	TMap<FString, UObject*> ConfigFileAndPropertySourcePairings;
 };

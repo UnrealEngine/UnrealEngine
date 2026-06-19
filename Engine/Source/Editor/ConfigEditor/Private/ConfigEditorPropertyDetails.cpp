@@ -50,8 +50,11 @@ void FConfigPropertyHelperDetails::CustomizeDetails(IDetailLayoutBuilder& Detail
 	TSharedPtr<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty("EditProperty");
 	DetailBuilder.HideProperty(PropertyHandle);
 
-	FProperty* PropValue;
-	PropertyHandle->GetValue(PropValue);
+	FProperty* PropValue = nullptr;
+	if (PropertyHandle->GetValue(PropValue) != FPropertyAccess::Success || PropValue == nullptr)
+	{
+		return;
+	}
 	OriginalProperty = CastFieldChecked<FProperty>(PropValue);
 
 	// Create a unique runtime UClass with the provided property as the only member. We will use this in the details view for the config hierarchy.
@@ -165,8 +168,8 @@ void FConfigPropertyHelperDetails::AddEditablePropertyForConfig(IDetailLayoutBui
 
 		// Register the Value widget and config file pairing with the config editor.
 		// The config editor needs this to determine what a cell presenter shows.
-		IConfigEditorModule& ConfigEditor = FModuleManager::Get().LoadModuleChecked<IConfigEditorModule>("ConfigEditor");
-		ConfigEditor.AddExternalPropertyValueWidgetAndConfigPairing(ConfigFilePropertyRowObj->ConfigFileName, ValueWidget);
+		IConfigEditorModule& ConfigEditorModule = FModuleManager::Get().LoadModuleChecked<IConfigEditorModule>("ConfigEditor");
+		ConfigEditorModule.AddExternalPropertyValueWidgetAndConfigPairing(ConfigFilePropertyRowObj->ConfigFileName, ValueWidget);
 		
 		// now hide the property so it is not added to the property display view
 		ExternalRow->Visibility(EVisibility::Hidden);

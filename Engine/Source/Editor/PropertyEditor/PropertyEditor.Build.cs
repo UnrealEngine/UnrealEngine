@@ -42,7 +42,6 @@ public class PropertyEditor : ModuleRules
 				"SlateCore",
 				"EditorWidgets",
 				"Documentation",
-				"ConfigEditor",
                 "SceneOutliner",
 				"DesktopPlatform",
 				"Projects",
@@ -67,6 +66,7 @@ public class PropertyEditor : ModuleRules
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
+				"ConfigEditor",
                 "AssetRegistry",
                 "AssetTools",
 				"ClassViewer",
