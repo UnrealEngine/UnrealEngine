@@ -46,7 +46,7 @@ int RunTests(int ArgC, const char* ArgV[])
 	);
 	
 	TStringBuilder<256> CommandLine(InPlace,
-		TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread"));
+		TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogStreamingMissing off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread"));
 #if FORCE_USE_STATS
 	CommandLine << TEXT(" -LoadTimeStatsForCommandlet");
 #endif
