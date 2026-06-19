@@ -88,7 +88,8 @@ public:
 protected:
 	using FParameters = FPCGVirtualTextureDataInterfaceParameters;
 
-	TArray<TWeakObjectPtr<const URuntimeVirtualTexture>> VirtualTextures;
+	// Raw pointers, kept alive transitively by the data provider.
+	TArray<const URuntimeVirtualTexture*> VirtualTextures;
 
 	ERuntimeVirtualTextureMaterialType MaterialTypes[PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS];
 	PCGVirtualTextureCommon::FVirtualTextureLayer Layers[PCGVirtualTextureDIConstants::MAX_NUM_LAYERS * PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS];

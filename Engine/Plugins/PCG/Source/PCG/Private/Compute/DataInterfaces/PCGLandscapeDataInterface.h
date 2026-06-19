@@ -136,9 +136,10 @@ protected:
 protected:
 	TSharedPtr<const FPCGLandscapeResource> Resource;
 
-	TWeakObjectPtr<const URuntimeVirtualTexture> BaseColorVirtualTexture;
-	TWeakObjectPtr<const URuntimeVirtualTexture> HeightVirtualTexture;
-	TWeakObjectPtr<const URuntimeVirtualTexture> NormalVirtualTexture;
+	// Raw pointers, kept alive by the data provider.
+	const URuntimeVirtualTexture* BaseColorVirtualTexture = nullptr;
+	const URuntimeVirtualTexture* HeightVirtualTexture = nullptr;
+	const URuntimeVirtualTexture* NormalVirtualTexture = nullptr;
 
 	bool bBaseColorSRGB = false;
 	ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;

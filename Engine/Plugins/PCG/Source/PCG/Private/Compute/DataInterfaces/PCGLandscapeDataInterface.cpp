@@ -620,21 +620,21 @@ void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 {
 	LLM_SCOPE_BYTAG(PCG);
 
-	if (TStrongObjectPtr<const URuntimeVirtualTexture> BaseColorVT = BaseColorVirtualTexture.Pin())
+	if (BaseColorVirtualTexture)
 	{
-		BaseColorVirtualLayer.Initialize(BaseColorVT.Get(), /*PageTableIndex=*/0, bBaseColorSRGB);
-		BaseColorVirtualPage.Initialize(BaseColorVT.Get());
+		BaseColorVirtualLayer.Initialize(BaseColorVirtualTexture, /*PageTableIndex=*/0, bBaseColorSRGB);
+		BaseColorVirtualPage.Initialize(BaseColorVirtualTexture);
 	}
 
-	if (TStrongObjectPtr<const URuntimeVirtualTexture> HeightVT = HeightVirtualTexture.Pin())
+	if (HeightVirtualTexture)
 	{
-		HeightVirtualLayer.Initialize(HeightVT.Get(), /*PageTableIndex=*/0, /*bSRGB=*/false);
-		HeightVirtualPage.Initialize(HeightVT.Get());
+		HeightVirtualLayer.Initialize(HeightVirtualTexture, /*PageTableIndex=*/0, /*bSRGB=*/false);
+		HeightVirtualPage.Initialize(HeightVirtualTexture);
 	}
 
-	if (TStrongObjectPtr<const URuntimeVirtualTexture> NormalVT = NormalVirtualTexture.Pin())
+	if (NormalVirtualTexture)
 	{
-		const URuntimeVirtualTexture* NormalVTPtr = NormalVT.Get();
+		const URuntimeVirtualTexture* NormalVTPtr = NormalVirtualTexture;
 
 		NormalVirtualPage.Initialize(NormalVTPtr);
 

@@ -197,12 +197,14 @@ void FPCGVirtualTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 
 	for (int32 VirtualTextureIndex = 0; VirtualTextureIndex < VirtualTextures.Num(); ++VirtualTextureIndex)
 	{
-		if (TStrongObjectPtr<const URuntimeVirtualTexture> VirtualTexture = VirtualTextures[VirtualTextureIndex].Pin())
+		// Raw pointer kept alive by the owning provider; do not .Pin() here - that would take the GC lock
+		// on the render thread and deadlock against GC on the game thread.
+		if (const URuntimeVirtualTexture* VirtualTexture = VirtualTextures[VirtualTextureIndex])
 		{
 			const ERuntimeVirtualTextureMaterialType MaterialType = VirtualTexture->GetMaterialType();
 			MaterialTypes[VirtualTextureIndex] = MaterialType;
-			
-			PageTables[VirtualTextureIndex].Initialize(VirtualTexture.Get());
+
+			PageTables[VirtualTextureIndex].Initialize(VirtualTexture);
 
 			const int32 NumVirtualTextureLayers = FMath::Min(URuntimeVirtualTexture::GetLayerCount(MaterialType), PCGVirtualTextureDIConstants::MAX_NUM_LAYERS);
 			const int32 PackedLayerBaseIndex = VirtualTextureIndex * PCGVirtualTextureDIConstants::MAX_NUM_LAYERS;
@@ -210,7 +212,7 @@ void FPCGVirtualTextureDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 			for (int32 LayerIndex = 0; LayerIndex < NumVirtualTextureLayers; ++LayerIndex)
 			{
 				const int32 PackedLayerIndex = PackedLayerBaseIndex + LayerIndex;
-				Layers[PackedLayerIndex].Initialize(VirtualTexture.Get(), LayerIndex, VirtualTexture->IsLayerSRGB(LayerIndex));
+				Layers[PackedLayerIndex].Initialize(VirtualTexture, LayerIndex, VirtualTexture->IsLayerSRGB(LayerIndex));
 			}
 		}
 
