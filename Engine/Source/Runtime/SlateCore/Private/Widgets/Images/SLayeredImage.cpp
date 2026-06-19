@@ -17,6 +17,8 @@ void SLayeredImage::Construct(const FArguments& InArgs, const TArray<ImageLayer>
 
 void SLayeredImage::Construct(const SLayeredImage::FArguments& InArgs, TArray<ImageLayer>&& InLayers)
 {
+	SImage::Construct(InArgs);
+
 	Layers.Reserve(InLayers.Num());
 
 	for(ImageLayer& Layer : InLayers)

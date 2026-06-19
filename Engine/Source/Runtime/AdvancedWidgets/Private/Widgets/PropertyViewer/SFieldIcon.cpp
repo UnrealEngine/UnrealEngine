@@ -60,6 +60,7 @@ void SFieldIcon::Construct(const FArguments& InArgs, const FProperty* Property)
 		ChildSlot
 		[
 			SNew(SLayeredImage, MoveTemp(Layers))
+			.Image(nullptr)
 		];
 	}
 }
