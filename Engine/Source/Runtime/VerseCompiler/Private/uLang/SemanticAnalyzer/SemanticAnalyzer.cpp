@@ -13950,6 +13950,18 @@ private:
         const CNormalType& NormalType = Type->GetNormalType();
         if (!NormalType.IsA<CReferenceType>())
         {
+            if (const CExprIdentifierData* IdentifierData = AsNullable<CExprIdentifierData>(&Expression);
+                IdentifierData && !IdentifierData->_DataDefinition.IsVar())
+            {
+                AppendGlitch(
+                    Expression,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String(
+                        "Cannot assign to this value because `%s` is not declared with `var`; add `var` "
+                        "to that declaration to make it assignable.",
+                        GetQualifiedNameString(IdentifierData->_DataDefinition).AsCString()));
+                return nullptr;
+            }
             AppendGlitch(
                 Expression,
                 EDiagnostic::ErrSemantic_IncompatibleArgument,
