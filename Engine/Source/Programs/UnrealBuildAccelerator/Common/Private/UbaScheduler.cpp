@@ -93,8 +93,9 @@ namespace uba
 		u32 knownOutputsCount;
 		float weight = 1.0f;
 		u32 cacheBucketId = 0; // Zero means this process will not check cache
-		u32 memoryGroupId = 0; // Zero means no memory group so this process will not be taken into account in memory allocations
+		u64 memoryGroupId = 0; // Zero means no memory group so this process will not be taken into account in memory allocations
 		bool skipAsSuccessWhenScheduled = false;
+		bool hasUpdatedPredictedMemoryUsage = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -904,6 +905,11 @@ namespace uba
 		m_processFinished = processFinished;
 	}
 
+	void Scheduler::SetPredictedMemoryCallback(const Function<u64(void* userData)>& predictedMemory)
+	{
+		m_predictedMemoryFunc = predictedMemory;
+	}
+
 	void Scheduler::GetStats(SchedulerStats& outStats)
 	{
 		// Stats fields are atomically updated; struct copy gives a per-field-atomic snapshot
@@ -1375,35 +1381,71 @@ namespace uba
 		if (!m_maxLocalProcessors)
 			return ~0u;
 
-		auto getEntry = [&](float weightLeft)
+		// A candidate is only runnable if both its weight fits in the remaining budget and, when throttling,
+		// its predicted memory usage keeps us under the memory threshold.
+		auto getEntry = [&](float weightLeft, bool applyThrottle, bool& outMemoryBlocked)
 			{
+				outMemoryBlocked = false;
+				auto canRun = [&](ProcessEntry* entry)
+					{
+						if (entry->info->weight > weightLeft)
+							return false;
+
+						UpdatePredictedMemoryUsage(*entry->info);
+
+						u64 predictedMemoryUsage = entry->info->predictedMemoryUsage;
+						if (IsWindows && m_memWatchdog && entry->info->memoryGroupId)
+						{
+							SCOPED_FUTEX_READ(m_memGroupLookupLock, statsLock);
+							auto findIt = m_memGroupLookup.find(entry->info->memoryGroupId);
+							if (findIt != m_memGroupLookup.end())
+								predictedMemoryUsage = Max(predictedMemoryUsage, findIt->second.average);
+							else if (auto dbIt = m_memGroupDb.find(entry->info->memoryGroupId); dbIt != m_memGroupDb.end())
+								predictedMemoryUsage = Max(predictedMemoryUsage, dbIt->second.average);
+						}
+
+						if (applyThrottle && !LocalProcessMemoryOkToSpawn(AtomicStatsLoad(m_stats.runningLocalCount), predictedMemoryUsage))
+						{
+							outMemoryBlocked = true;
+							return false;
+						}
+						return true;
+					};
+
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunLocal)) // Check local only first
-					if (entry->info->weight <= weightLeft)
+					if (canRun(entry))
 						return PopFromQueue(m_readyToRunLocal);
 				if (!m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
 					if (ProcessEntry* entry = PeekFromQueue(m_readyToRunRemote))
-						if (entry->info->weight <= weightLeft)
+						if (canRun(entry))
 							return PopFromQueue(m_readyToRunRemote);
 				if (m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest))
 					return ~0u;
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchitecture))
-					if (entry->info->weight <= weightLeft)
+					if (canRun(entry))
 						return PopFromQueue(m_readyToRunCrossArchitecture);
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossPlatform))
-					if (entry->info->weight <= weightLeft)
+					if (canRun(entry))
 						return PopFromQueue(m_readyToRunCrossPlatform);
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchAndPlatform))
-					if (entry->info->weight <= weightLeft)
+					if (canRun(entry))
 						return PopFromQueue(m_readyToRunCrossArchAndPlatform);
 				return ~0u;
 			};
 
 		if (forReuse)
-			return returnEntry(getEntry(100000.0f)); // Don't care about max weight
+		{
+			bool memoryBlocked;
+			return returnEntry(getEntry(100000.0f, false, memoryBlocked)); // Don't care about max weight or memory
+		}
 
 		float activeWeight = m_activeLocalProcessWeight;
 		float maxWeight = float(m_maxLocalProcessors) + 0.9f;
-		if (activeWeight > 1.0f && (activeWeight >= maxWeight || !LocalProcessOkToSpawn(AtomicStatsLoad(m_stats.runningLocalCount))))
+
+		// Only start throttling once we already have one process running.
+		// Below that we always allow a process to run so the build keeps making progress.
+		bool applyThrottle = activeWeight > 0.0f;
+		if (applyThrottle && activeWeight >= maxWeight)
 			return ~0u;
 		if (activeWeight == 0)
 			maxWeight = 100000.0f; // If we are not running anything we must pick up the last process regardless of weight
@@ -1417,7 +1459,13 @@ namespace uba
 			return ~0u;
 		}
 
-		u32 entry = getEntry(maxWeight - activeWeight);
+		bool memoryBlocked = false;
+		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, memoryBlocked);
+
+		// Update the spawn-delay throttle once, after all queues were considered. We only delay if a candidate could have
+		// run but was held back by memory, and we didn't end up picking anything else.
+		SetMemDelaySpawning(entry == ~0u && memoryBlocked);
+
 		if (entry != ~0u)
 			m_activeLocalProcessWeight += m_processEntries[entry].info->weight;
 		return returnEntry(entry);
@@ -2334,33 +2382,64 @@ namespace uba
 				stats.historyCounter = 1;
 			}
 		}
+
+		// Use the predicted memory as a baseline floor so it's reflected in m_memEstimatedUsage immediately.
+		// Overwrite (don't Max) so a one-off high estimate can't permanently poison the persisted DB; a later
+		// lower estimate lowers the floor and lets the rolling average converge back down.
+		if (info.predictedMemoryUsage > 0)
+		{
+			stats.baseline = info.predictedMemoryUsage;
+			if (stats.average < stats.baseline)
+				stats.average = stats.baseline;
+		}
+
 		m_memEstimatedUsage += stats.average;
 		++stats.activeProcessCount;
 	}
 
-	bool Scheduler::LocalProcessOkToSpawn(u32 runningLocalCount)
+	void Scheduler::UpdatePredictedMemoryUsage(ProcessStartInfo2& info)
+	{
+		if (info.hasUpdatedPredictedMemoryUsage)
+			return;
+
+		// Prefer the callback so callers that don't know the estimate at enqueue time can supply it lazily.
+		if (m_predictedMemoryFunc)
+			if (u64 predicted = m_predictedMemoryFunc(info.userData))
+				info.predictedMemoryUsage = predicted;
+
+		info.hasUpdatedPredictedMemoryUsage = true;
+	}
+
+	bool Scheduler::LocalProcessMemoryOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage)
 	{
 		if (!m_memWaitThreshold)
 			return true;
 
-		if (m_memEstimatedUsage < m_memWaitThreshold && !m_lastKillTime)
-		{
-			if (m_memDelaySpawning)
-			{
-				m_session.GetTrace().SchedulerUpdate(false);
-				m_memDelaySpawning = false;
-			}
+		u64 estimatedUsage = predictedMemoryUsage + m_memEstimatedUsage.load();
+
+		if (estimatedUsage < m_memWaitThreshold && !m_lastKillTime)
 			return true;
-		}
 
 		if (!runningLocalCount) // Always let one run so it can finish eventually
 			return true;
 
-		if (m_memDelaySpawning)
-			return false;
+		return false;
+	}
 
-		m_memDelaySpawning = true;
-		m_session.GetTrace().SchedulerUpdate(true);
+	void Scheduler::SetMemDelaySpawning(bool delaySpawning)
+	{
+		if (m_memDelaySpawning == delaySpawning)
+			return;
+		m_memDelaySpawning = delaySpawning;
+		m_session.GetTrace().SchedulerUpdate(delaySpawning);
+	}
+
+	bool Scheduler::LocalProcessOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage)
+	{
+		bool okToSpawn = LocalProcessMemoryOkToSpawn(runningLocalCount, predictedMemoryUsage);
+		SetMemDelaySpawning(!okToSpawn);
+		if (okToSpawn)
+			return true;
 
 #if 0//PLATFORM_WINDOWS
 		static bool hasBeenRunOnce;
@@ -2468,12 +2547,12 @@ namespace uba
 		BinaryReader reader(file.GetData(), 0, file.GetSize());
 		
 		u16 version = reader.ReadU16();
-		if (version != 1)
+		if (version != 2)
 			return;
 
-		while (reader.GetLeft() >= 20)
+		while (reader.GetLeft() >= 24)
 		{
-			u32 key = reader.ReadU32();
+			u64 key = reader.ReadU64();
 			u64 baseline = reader.ReadU64();
 			u64 average = reader.ReadU64();
 			m_memGroupDb[key] = MemGroupEntry{ baseline, average };
@@ -2492,18 +2571,18 @@ namespace uba
 		fileName.Append(m_session.GetRootDir()).Append("memgroups");
 		FileAccessor file(m_session.GetLogger(), fileName.data);
 
-		u64 fileSize = 2 + m_memGroupDb.size()*20;
+		u64 fileSize = 2 + m_memGroupDb.size()*24;
 
 		if (!file.CreateMemoryWrite(false, DefaultAttributes(), fileSize))
 			return;
 
 		BinaryWriter writer(file.GetData(), 0, fileSize);
 
-		writer.WriteU16(1); // Version
+		writer.WriteU16(2); // Version
 
 		for (auto& kv : m_memGroupDb)
 		{
-			writer.WriteU32(kv.first);
+			writer.WriteU64(kv.first);
 			writer.WriteU64(kv.second.baseline);
 			writer.WriteU64(kv.second.average);
 		}
@@ -2580,7 +2659,7 @@ namespace uba
 		}
 		u64 memPhys = memTotal - maxPageFile;
 
-		UnorderedMap<u32, u32> memoryGroupToIndex;
+		UnorderedMap<u64, u32> memoryGroupToIndex;
 
 		u64 memKillThreshold = 0;
 		

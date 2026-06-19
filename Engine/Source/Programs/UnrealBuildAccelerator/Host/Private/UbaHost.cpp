@@ -856,6 +856,11 @@ extern "C"
 
 	uba::u32 Scheduler_EnqueueProcess4(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u32 memoryGroup, uba::u64 predictedMemoryUsage)
 	{
+		return Scheduler_EnqueueProcess5(scheduler, info, weight, canDetour, canExecuteRemotely, canCrossArchitecture, canCrossPlatform, dependencies, dependencyCount, knownInputs, knownInputsBytes, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+	}
+
+	uba::u32 Scheduler_EnqueueProcess5(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage)
+	{
 		uba::EnqueueProcessInfo epi(info);
 		epi.weight = weight;
 		epi.dependencies = dependencies;
@@ -908,6 +913,11 @@ extern "C"
 		scheduler->SetProcessFinishedCallback([](const uba::ProcessHandle&)
 			{
 			});
+	}
+
+	void Scheduler_SetPredictedMemoryCallback(uba::Scheduler* scheduler, ProcessHandle_PredictedMemoryCallback* predictedMemory)
+	{
+		scheduler->SetPredictedMemoryCallback(predictedMemory);
 	}
 
 	float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler)
