@@ -13,6 +13,12 @@ public class DumpSyms : ModuleRules
 
 		bAddDefaultIncludePaths = false;
 
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			bRequiresPlatformSDK = true;
+			CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
+		}
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string ToolChainDir = Target.WindowsPlatform.ToolChainDir;
@@ -35,11 +41,10 @@ public class DumpSyms : ModuleRules
 
 		PrivateDefinitions.Add("_LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS");
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-				"mimalloc"
-			}
-		);
+		if (Target.Platform != UnrealTargetPlatform.Mac)
+		{
+			PrivateDependencyModuleNames.Add("mimalloc");
+		}
 
 		PrivateDependencyModuleNames.Add("zlib");
 

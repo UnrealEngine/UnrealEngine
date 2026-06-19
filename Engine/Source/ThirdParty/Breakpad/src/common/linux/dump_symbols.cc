@@ -57,6 +57,8 @@
 #include <limits.h>
 #include <elf.h>
 #include <link.h>
+#elif defined(__APPLE__)
+#include <limits.h>
 #endif
 
 #include <set>
@@ -633,7 +635,7 @@ bool LoadDwarfCFI(const string& dwarf_filename,
 
 bool LoadELF(const string& obj_file, MmapWrapper* map_wrapper,
              void** elf_header) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
   OSHandle fd = open(obj_file.c_str(), O_RDONLY);
 #else
   OSHandle fd = CreateFileA(obj_file.c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -651,7 +653,7 @@ bool LoadELF(const string& obj_file, MmapWrapper* map_wrapper,
     return false;
   }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
   int prot = PROT_READ | PROT_WRITE;
   int flags = MAP_PRIVATE;
 #else
@@ -695,7 +697,7 @@ bool ElfEndianness(const typename ElfClass::Ehdr* elf_header,
 // Given |left_abspath|, find the absolute path for |right_path| and see if the
 // two absolute paths are the same.
 bool IsSameFile(const char* left_abspath, const string& right_path) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
   char right_abspath[PATH_MAX];
   if (!realpath(right_path.c_str(), right_abspath))
     return false;
@@ -712,7 +714,7 @@ string ReadDebugLink(const uint8_t* debuglink,
                      const bool big_endian,
                      const string& obj_file,
                      const std::vector<string>& debug_dirs) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
   // Include '\0' + CRC32 (4 bytes).
   size_t debuglink_len = strlen(reinterpret_cast<const char*>(debuglink)) + 5;
   debuglink_len = 4 * ((debuglink_len + 3) / 4);  // Round up to 4 bytes.

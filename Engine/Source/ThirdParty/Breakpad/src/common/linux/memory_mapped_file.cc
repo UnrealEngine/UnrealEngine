@@ -68,6 +68,8 @@ bool MemoryMappedFile::Map(const char* path, size_t offset) {
   // for the device to be ready or available. Setting this value will provent
   // hanging if file is not avilable.
   OSHandle fd = sys_open(path, O_RDONLY | O_NONBLOCK, 0);
+#elif defined(__APPLE__)
+  OSHandle fd = open(path, O_RDONLY | O_NONBLOCK, 0);
 #else
   OSHandle fd = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
 #endif
@@ -106,6 +108,24 @@ bool MemoryMappedFile::Map(const char* path, size_t offset) {
   if (data == MAP_FAILED) {
     return false;
   }
+#elif defined(__APPLE__)
+  int64_t signed_file_len = GetOSHandleSize(fd);
+  if (signed_file_len < 0) {
+    close(fd);
+    return false;
+  }
+  size_t file_len = static_cast<size_t>(signed_file_len);
+  if (offset >= file_len) {
+    close(fd);
+    return true;
+  }
+
+  size_t content_len = file_len - offset;
+  void* data = CreateOSMapping(NULL, content_len, PROT_READ, MAP_PRIVATE, fd, offset);
+  close(fd);
+  if (data == MAP_FAILED) {
+    return false;
+  }
 #else
   int64_t file_len = GetOSHandleSize(fd);
   if (file_len <= 0) {
@@ -131,6 +151,8 @@ void MemoryMappedFile::Unmap() {
   if (content_.data()) {
 #if defined(__linux__)
     sys_munmap(const_cast<uint8_t*>(content_.data()), content_.length());
+#elif defined(__APPLE__)
+    munmap(const_cast<uint8_t*>(content_.data()), content_.length());
 #else
     CloseOSMapping(const_cast<uint8_t*>(content_.data()));
 #endif

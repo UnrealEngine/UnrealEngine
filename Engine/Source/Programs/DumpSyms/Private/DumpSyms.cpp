@@ -23,7 +23,9 @@
 #pragma clang diagnostic ignored "-Weverything"
 #endif
 
+#if !defined(__APPLE__)
 #include "mimalloc-new-delete.h"
+#endif
 
 #ifndef SHF_COMPRESSED
 #define SHF_COMPRESSED (1 << 11)
@@ -54,18 +56,22 @@
 #include "../../../ThirdParty/Breakpad/src/common/windows/pe_source_line_writer.cc"
 #include "../../../ThirdParty/Breakpad/src/common/windows/pe_util.cc"
 #include "../../../ThirdParty/Breakpad/src/common/windows/string_utils.cc"
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 
 // Autoconf would have done this for us, but we don't need to run it ha!
+#if defined(__linux__)
 #define HAVE_A_OUT_H
+#endif
 
 // Include the actual source file for dump_syms on linux (contains main).
 #include "../../../ThirdParty/Breakpad/src/tools/linux/dump_syms/dump_syms.cc"
 
 // Then we include all the linux files we need.
 #include "../../../ThirdParty/Breakpad/src/common/linux/crc32.cc"
+#if !defined(__APPLE__)
 #include "../../../ThirdParty/Breakpad/src/common/stabs_reader.cc"
 #include "../../../ThirdParty/Breakpad/src/common/stabs_to_module.cc"
+#endif
 #else
 #error Unsupported platform!
 #endif

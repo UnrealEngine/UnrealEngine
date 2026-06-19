@@ -31,7 +31,7 @@
 
 #include "google_breakpad/common/minidump_format.h"
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
 typedef MDGUID GUID;
 #else
 #include <windows.h>

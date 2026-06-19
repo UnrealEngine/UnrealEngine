@@ -34,7 +34,7 @@
 #include <ostream>
 #include "common/using_std_string.h"
 
-#if _MSC_VER
+#if defined(_MSC_VER)
 #define EPIC_GAMES_FORCEINLINE __forceinline
 #else
 #define EPIC_GAMES_FORCEINLINE __attribute__((always_inline))

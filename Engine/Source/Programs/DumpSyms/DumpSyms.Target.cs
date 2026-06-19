@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnrealBuildBase;
 
-[SupportedPlatforms("Win64", "Linux")]
+[SupportedPlatforms("Win64", "Linux", "Mac")]
 public class DumpSymsTarget : TargetRules
 {
 	public DumpSymsTarget(TargetInfo Target) : base(Target)
@@ -33,7 +33,7 @@ public class DumpSymsTarget : TargetRules
 
 		bUseUnityBuild = false;
 
-		var BinaryExt = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? ".exe" : "";
+		var BinaryExt = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? ".exe" : (Target.Platform == UnrealTargetPlatform.Mac ? "_mac" : "");
 
 		OutputFile = Path.Combine("Binaries", "Linux", $"dump_syms{BinaryExt}");
 	}

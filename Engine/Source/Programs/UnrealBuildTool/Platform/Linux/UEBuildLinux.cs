@@ -326,7 +326,8 @@ namespace UnrealBuildTool
 			// check if OS update invalidated our build
 			Target.bCheckSystemHeadersForModification = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux);
 
-			Target.bCompileISPC = true;
+			// The Mac ISPC compiler cannot target Linux, so disable ISPC when cross-compiling Linux from a Mac host.
+			Target.bCompileISPC = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 
 			if (Target.bIWYU)
 			{

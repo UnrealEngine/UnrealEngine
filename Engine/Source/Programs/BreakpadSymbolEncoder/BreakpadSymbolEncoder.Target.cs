@@ -2,8 +2,9 @@
 
 using UnrealBuildTool;
 using System.Collections.Generic;
+using System.IO;
 
-[SupportedPlatforms("Linux", "Win64")]
+[SupportedPlatforms("Linux", "Win64", "Mac")]
 public class BreakpadSymbolEncoderTarget : TargetRules
 {
 	public BreakpadSymbolEncoderTarget(TargetInfo Target) : base(Target)
@@ -30,5 +31,9 @@ public class BreakpadSymbolEncoderTarget : TargetRules
 		bIsBuildingConsoleApplication = true;
 
 		bUseUnityBuild = false;
+
+		var BinaryExt = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? ".exe" : (Target.Platform == UnrealTargetPlatform.Mac ? "_mac" : "");
+
+		OutputFile = Path.Combine("Binaries", "Linux", $"BreakpadSymbolEncoder{BinaryExt}");
 	}
 }

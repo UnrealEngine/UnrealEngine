@@ -38,6 +38,11 @@ typedef HANDLE OSHandle;
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include "third_party/musl/include/elf.h"
+#define NO_STABS_SUPPORT 1
+#endif
+
 #define OSHandleInvalid -1
 typedef int OSHandle;
 #endif

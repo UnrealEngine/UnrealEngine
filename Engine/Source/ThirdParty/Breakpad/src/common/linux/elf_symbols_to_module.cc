@@ -40,6 +40,8 @@
 
 #if defined(__linux__)
 #include <elf.h>
+#elif defined(__APPLE__)
+#include "third_party/musl/include/elf.h"
 #endif
 
 #if !defined(__ANDROID__) && !defined(_WIN64) && !defined(_WIN32)

@@ -356,6 +356,7 @@ namespace UnrealBuildTool
 			if (OperatingSystem.IsMacOS())
 			{
 				AppleToolChain.RegisterCrossArchitecturePathsForUBA(logger);
+				LinuxToolChain.RegisterCrossArchitecturePathsForUBA(logger);
 				_config.AddValue("Scheduler", "DeferRemoteCapableProcesses", "true");
 			}
 	
