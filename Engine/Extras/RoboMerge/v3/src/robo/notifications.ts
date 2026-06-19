@@ -4,7 +4,7 @@ import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { ExclusiveFileDetails } from '../common/perforce';
-import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
+import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
@@ -1093,6 +1093,40 @@ export class BotNotifications implements BotEventHandler {
 					mrkdwn: true,
 					channel: slackChannel // Default to the configured channel
 				}) 
+			}
+		}
+	}
+
+	onTemporaryGate(details: TemporaryGateEvent) {
+		if (this.slackMessages) {
+			let title: string
+			switch (details.action) {
+				case 'created': title = `${details.nodeOrEdgeName} temporary gate added`; break
+				case 'moved': title = `${details.nodeOrEdgeName} temporary gate updated`; break
+				case 'removed': title = `${details.nodeOrEdgeName} temporary gate removed`; break
+			}
+
+			const fields = [{title: 'By', short: true, value: details.owner}]
+			if (details.cl) {
+				if (details.previousCl) {
+					fields.push({title: 'Changelists', short: true, value: `${makeClLink(details.previousCl)} -> ${makeClLink(details.cl)}`})
+				}
+				else {
+					fields.push({title: 'Changelist', short: true, value: makeClLink(details.cl)})
+				}
+			}
+
+			const channelsToPostTo = this.getChannelsToPostTo(details.sourceBranchUpperName, details.targetBranchUpperName)
+			for (let slackChannel of channelsToPostTo) {
+				this.slackMessages.postNonConflictMessage({
+					title,
+					text: details.reason,
+					style: SlackMessageStyles.WARNING,
+					fields,
+					title_link: this.externalRobomergeUrl + '#' + this.botname,
+					mrkdwn: true,
+					channel: slackChannel
+				})
 			}
 		}
 	}

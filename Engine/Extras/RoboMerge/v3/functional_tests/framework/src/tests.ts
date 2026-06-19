@@ -55,6 +55,8 @@ import { TestEdgeReconsider } from './tests/test-edge-reconsider'
 import { ReconsiderConflictMixedPinning } from './tests/reconsider-conflict-mixed-pinning'
 import { TestFlags } from './tests/test-flags'
 import { TestGate } from './tests/test-gate'
+import { TestTemporaryGate } from './tests/test-temporary-gate'
+import { TestTemporaryGatePrecedence } from './tests/test-temporary-gate-precedence'
 import { TestReconsider } from './tests/test-reconsider'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
@@ -298,7 +300,10 @@ async function go() {
 		new StompBackoutRestoreSkipBackout(p4),
 		new StompBackoutRestoreFollowupMerge(p4),
 		new StompBackoutRestoreOriginalMissing(p4), // 80
-		new StompBackoutRestoreReconsiderRevisit(p4)
+
+		new StompBackoutRestoreReconsiderRevisit(p4),
+		new TestTemporaryGate(p4),
+		new TestTemporaryGatePrecedence(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

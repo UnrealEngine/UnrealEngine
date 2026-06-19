@@ -2,45 +2,55 @@
 // ui-helpers.js -- Shared UI utility functions (modals, alerts) used across multiple pages.
 //                  Must be loaded before boilerplate.js and any page-specific scripts.
 
-// Displays a Bootstrap modal prompting the user for a single text value.
-// map:       { <key>: <promptText> | { prompt: <string>, default: <string> } }
-// helpText:  optional HTML shown below the input
+// Displays a Bootstrap modal prompting the user for one or more text values.
+// map:       { <key>: <promptText> | { prompt: <string>, default: <string>, optional: <bool> } }
+// helpText:  optional HTML shown below the input(s)
 // modalSize: optional Bootstrap modal size class e.g. 'modal-lg'
 // okLabel:   optional label for the confirm button (default 'OK')
-// Returns a Promise resolving to { <key>: <value> } on confirm, or null on cancel.
-function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
+// title:     optional modal title. Required-ish for multi-field prompts; for a single
+//            field it defaults to that field's prompt (preserving the original look).
+// Returns a Promise resolving to { <key>: <value>, ... } on confirm, or null on cancel.
+function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK', title) {
 	return new Promise((resolve, reject) => {
 		const keys = Object.keys(map);
-		if (keys.length !== 1) {
-			reject(new Error('promptForAsync only supports single-field prompts'));
+		if (keys.length === 0) {
+			reject(new Error('promptForAsync requires at least one field'));
 			return;
 		}
 
-		const key = keys[0];
-		const p = map[key];
-		let promptText = key;
-		let defaultValue = "";
-
-		if (typeof(p) === "object") {
-			defaultValue = p.default || "";
-			promptText = p.prompt || key;
-		} else {
-			promptText = p;
-		}
+		const spec = key => (typeof map[key] === 'object') ? map[key] : { prompt: map[key] };
+		// Single field with no explicit title keeps the original look: title is the
+		// field's prompt and the input renders bare (no label).
+		const bareSingle = keys.length === 1 && !title;
+		const modalTitle = title || (spec(keys[0]).prompt || keys[0]);
 
 		const modalId = 'promptModal' + Date.now();
+		const fieldHtml = keys.map((key, i) => {
+			const p = spec(key);
+			const def = p.default || '';
+			const label = p.prompt || key;
+			const inputId = `${modalId}_input_${i}`;
+			if (bareSingle) {
+				return `<input type="text" class="form-control" id="${inputId}" value="${htmlAttrEscape(def)}">`;
+			}
+			return `<div class="form-group">
+				<label for="${inputId}">${htmlAttrEscape(label)}${p.optional ? ' <span class="text-muted">(optional)</span>' : ''}</label>
+				<input type="text" class="form-control" id="${inputId}" value="${htmlAttrEscape(def)}">
+			</div>`;
+		}).join('');
+
 		const modalHtml = `
 			<div class="modal fade" id="${modalId}" tabindex="-1" role="dialog" data-backdrop="static" data-keyboard="false">
 				<div class="modal-dialog ${modalSize}" role="document">
 					<div class="modal-content">
 						<div class="modal-header">
-							<h5 class="modal-title">${promptText}</h5>
+							<h5 class="modal-title">${htmlAttrEscape(modalTitle)}</h5>
 							<button type="button" class="close" data-dismiss="modal" aria-label="Close">
 								<span aria-hidden="true">&times;</span>
 							</button>
 						</div>
 						<div class="modal-body">
-							<input type="text" class="form-control" id="${modalId}_input" value="${defaultValue}">
+							${fieldHtml}
 							${helpText ? `<small class="form-text text-muted" style="white-space: pre-line; margin-top: 10px; font-family: monospace;">${helpText}</small>` : ''}
 						</div>
 						<div class="modal-footer">
@@ -54,18 +64,19 @@ function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
 
 		$('body').append(modalHtml);
 		const $modal = $('#' + modalId);
-		const $input = $('#' + modalId + '_input');
+		const $firstInput = $('#' + modalId + '_input_0');
 
 		$modal.modal('show');
 
 		$modal.on('shown.bs.modal', function() {
-			$input.focus().select();
+			$firstInput.focus().select();
 		});
 
 		$('#' + modalId + '_ok').on('click', function() {
-			const value = $input.val();
 			const result = {};
-			result[key] = value;
+			keys.forEach((key, i) => {
+				result[key] = $('#' + modalId + '_input_' + i).val();
+			});
 			$modal.modal('hide');
 			resolve(result);
 		});
@@ -75,7 +86,7 @@ function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
 			resolve(null);
 		});
 
-		$input.on('keypress', function(e) {
+		$modal.find('input').on('keypress', function(e) {
 			if (e.which === 13) {
 				e.preventDefault();
 				$('#' + modalId + '_ok').click();
@@ -88,6 +99,62 @@ function promptForAsync(map, helpText, modalSize = '', okLabel = 'OK') {
 			}
 		});
 
+		$modal.on('hidden.bs.modal', function() {
+			$modal.remove();
+		});
+	});
+}
+
+// Input-less confirmation modal, styled like promptForAsync (replaces window.confirm).
+// message: text shown in the body
+// opts:    { title, okLabel, okClass } -- okClass e.g. 'btn-danger' for destructive actions
+// Returns a Promise resolving to true (confirmed) or false (cancelled).
+function confirmAsync(message, opts = {}) {
+	return new Promise(resolve => {
+		const title = opts.title || '';
+		const okLabel = opts.okLabel || 'OK';
+		const okClass = opts.okClass || 'btn-primary';
+		const modalId = 'confirmModal' + Date.now();
+		// Only render a header when a title is supplied; otherwise the message stands alone.
+		const headerHtml = title ? `
+						<div class="modal-header">
+							<h5 class="modal-title">${htmlAttrEscape(title)}</h5>
+							<button type="button" class="close" data-dismiss="modal" aria-label="Close">
+								<span aria-hidden="true">&times;</span>
+							</button>
+						</div>` : '';
+		const modalHtml = `
+			<div class="modal fade" id="${modalId}" tabindex="-1" role="dialog" data-backdrop="static" data-keyboard="false">
+				<div class="modal-dialog" role="document">
+					<div class="modal-content">${headerHtml}
+						<div class="modal-body">${htmlAttrEscape(message)}</div>
+						<div class="modal-footer">
+							<button type="button" class="btn btn-secondary" id="${modalId}_cancel">Cancel</button>
+							<button type="button" class="btn ${okClass}" id="${modalId}_ok">${okLabel}</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		`;
+
+		$('body').append(modalHtml);
+		const $modal = $('#' + modalId);
+		$modal.modal('show');
+
+		$modal.on('shown.bs.modal', function() {
+			$('#' + modalId + '_ok').focus();
+		});
+		$('#' + modalId + '_ok').on('click', function() {
+			$modal.modal('hide');
+			resolve(true);
+		});
+		$('#' + modalId + '_cancel').on('click', function() {
+			$modal.modal('hide');
+			resolve(false);
+		});
+		$modal.on('keydown', function(e) {
+			if (e.which === 27) { $('#' + modalId + '_cancel').click(); }
+		});
 		$modal.on('hidden.bs.modal', function() {
 			$modal.remove();
 		});

@@ -125,6 +125,9 @@ export type EdgeStatusFields = BotStatusFields & {
 	lastGoodCLJobLink?: string
 	lastGoodCLDate?: Date
 	waitingForCISLink?: string
+	temporaryGateCL?: number
+	temporaryGateDate?: Date          // when the temp gate was set (for the chip tooltip)
+	temporaryGateReason?: string      // reason supplied when the temp gate was set
 
 	serverID: string
 

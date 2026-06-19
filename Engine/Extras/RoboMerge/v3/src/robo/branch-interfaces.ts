@@ -323,6 +323,9 @@ export type GateInfo = {
 	// optional overrides for integration window (takes precedence over any in config)
 	integrationWindow?: IntegrationWindowPane[]
 	invertIntegrationWindow?: boolean
+
+	// reason supplied when a temporary gate is set (display only; temp gate only)
+	reason?: string
 }
 
 export function gatesSame(lhs: GateInfo | null, rhs: GateInfo | null) {
@@ -405,4 +408,15 @@ export type PauseEvent = {
 	targetBranchUpperName?: string
 	message?: string
 	owner: string
+}
+
+export type TemporaryGateEvent = {
+	action: 'created' | 'moved' | 'removed'
+	cl?: number
+	previousCl?: number
+	owner: string
+	reason: string
+	nodeOrEdgeName: string
+	sourceBranchUpperName: string
+	targetBranchUpperName?: string
 }

@@ -114,9 +114,13 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const edgename = options.edgename || ''
 	const allowSetLastCL = options.allowSetLastCL || false
 	const allowSetGateCL = options.allowSetGateCL || false
+	const allowCreateTempGate = options.allowCreateTempGate || false
+	const allowMoveTempGate = options.allowMoveTempGate || false
+	const allowRemoveTempGate = options.allowRemoveTempGate || false
 	const customClass = options.customClass || ''
 	const prefix = options.prefix || ''
 	const tooltip = options.tooltip || ''
+	const tempReason = options.tempReason || ''
 	const jobLink = options.jobLink || ''
 	const fileHistoryLink = options.fileHistoryLink || ''
 	const hideTrackChanges = options.hideTrackChanges || false
@@ -133,9 +137,14 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		dataAttrs += ` data-job-link="${jobLink}"`
 	}
 
+	// Carry the temp gate's current reason so the Set dialog can default to it
+	if (tempReason) {
+		dataAttrs += ` data-temp-reason="${escapeHtml(tempReason)}"`
+	}
+
 	// Store operation function and args if provided (for Set Last CL or Set Gate CL functionality)
 	// Note: These will be retrieved from data attributes in event handlers
-	if ((allowSetLastCL || allowSetGateCL) && options.operationFunction && options.operationArgs) {
+	if ((allowSetLastCL || allowSetGateCL || allowCreateTempGate || allowMoveTempGate || allowRemoveTempGate) && options.operationFunction && options.operationArgs) {
 		// Store a reference ID that can be used to retrieve the function from a global map
 		const opId = `cl-op-${cl}-${Date.now()}`
 		if (!window.clMenuOperations) {
@@ -199,10 +208,35 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		</a>`
 	}
 
+	// Conditional: Create temporary gate (shown on an ungated edge)
+	if (allowCreateTempGate) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="create-temp-gate">
+			<i class="fas fa-stopwatch"></i> Add Temporary Gate...
+		</a>`
+	}
+
+	// Conditional: Set (move) temporary gate (shown on the temporary gate's chip)
+	if (allowMoveTempGate) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="move-temp-gate">
+			<i class="fas fa-pencil-alt"></i> Set Temporary Gate...
+		</a>`
+	}
+
+	// Conditional: Remove temporary gate (shown on the temporary gate's chip)
+	if (allowRemoveTempGate) {
+		menuItems += `<a class="dropdown-item" href="#" data-action="remove-temp-gate">
+			<i class="fas fa-trash"></i> Remove Temporary Gate
+		</a>`
+	}
+
 	// Build complete HTML structure
 	const buttonClasses = customClass ? `btn btn-sm btn-secondary-alt ${customClass}` : 'btn btn-sm btn-secondary-alt'
-	const wrapperClasses = customClass === 'last-good-cl' ? 'btn-group cl-menu-button gate-cl' : 'btn-group cl-menu-button'
-	const tooltipAttr = tooltip ? `title="${tooltip}"` : ''
+	// Both gate chips (configured + temporary) get the right-justified block layout.
+	const isGateChip = customClass === 'last-good-cl' || customClass === 'temp-gate-cl'
+	const wrapperClasses = isGateChip ? 'btn-group cl-menu-button gate-cl' : 'btn-group cl-menu-button'
+	const tooltipAttr = tooltip ? `title="${escapeHtml(tooltip)}"` : ''
 
 	return `<div class="${wrapperClasses}">
 		<button class="${buttonClasses}"
@@ -1120,8 +1154,13 @@ function createEdgeRow(nodeData, edgeData, includeActions) {
 			'This is the number of changes integrated in the most recent batch. ' +
 			'The "+" indicates more batches are still to be processed.'
 	}
+	// Offer "Create temporary gate" whenever the edge doesn't already have one. It's
+	// allowed even with a branchmap-configured gate -- it then clamps that gate down
+	// (effective gate = lower of the two). When a temp gate already exists, the yellow
+	// gate chip offers move/remove instead.
+	const allowCreateTempGate = !edgeData.temporaryGateCL
 	columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, edgeData.last_cl, edgeData.swarmURL,
-													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip))
+													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip, allowCreateTempGate))
 	postRenderLastChangeCell_Edge(nodeData.bot, columnArray[columnArray.length - 1], edgeData, edgeAPIOp, operationArgs)
 
 	return columnArray
@@ -1595,18 +1634,19 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 		specificActionButton = createActionButton(
 			`Unpause`,
 			function() {
-				let unpauseConfirmation = confirm(`Are you sure you want to unpause ${dataDisplayName}?`)
-				if (unpauseConfirmation) {
-					operationFunction(...operationArgs, '/unpause', function(success) {
-						if (success) {
-							displaySuccessfulMessage(`Unpaused ${dataDisplayName}.`)
-						} else {
-							displayErrorMessage(`Error unpausing ${dataFullName}, please check logs.`)
-							$('#helpButton').trigger('click')
-						}
-						updateBranchList(botname)
-					})
-				}
+				confirmAsync(`Unpause ${dataDisplayName}?`, {okLabel: 'Unpause'}).then(confirmed => {
+					if (confirmed) {
+						operationFunction(...operationArgs, '/unpause', function(success) {
+							if (success) {
+								displaySuccessfulMessage(`Unpaused ${dataDisplayName}.`)
+							} else {
+								displayErrorMessage(`Error unpausing ${dataFullName}, please check logs.`)
+								$('#helpButton').trigger('click')
+							}
+							updateBranchList(botname)
+						})
+					}
+				})
 			},
 			`Resume Robomerge monitoring of ${dataDisplayName}`
 		)
@@ -1940,7 +1980,7 @@ function renderActionsCell_Edge(actionCell, nodeData, edgeData, conflict=null) {
 }
 
 // Helper function to create last change cell
-function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null) {
+function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null, allowCreateTempGate=false) {
 	const lastChangeCell = $('<div>').addClass('lastchangecell')
 
 	$(makeClMenuButton(lastCl, swarmURL, {
@@ -1948,6 +1988,7 @@ function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operat
 		nodename: nodename,
 		edgename: edgename,
 		allowSetLastCL: true,
+		allowCreateTempGate: allowCreateTempGate,
 		operationFunction: operationFunction,
 		operationArgs: operationArgs
 	})).appendTo(lastChangeCell)
@@ -1985,6 +2026,12 @@ function prettyDate(date) {
 }
 
 function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operationFunction, operationArgs) {
+	// Up to two gate chips: the configured (green CIS) gate and the temporary (yellow)
+	// gate. Collected with their CLs so they can be ordered by value -- the gate
+	// currently holding the change (lower CL) renders above the one further out.
+	const chips = []
+
+	// Green chip: the configured (branchmap/CIS) gate. Keeps its CIS link and set-gate menu.
 	if (edgeData.lastGoodCL) {
 		let tooltip = edgeData.lastGoodCLJobLink ? 'CL approved by CIS' : 'Paused at CL'
 		if (edgeData.lastGoodCLDate) {
@@ -2007,11 +2054,10 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			fileHistoryLink = `${edgeData.swarmURL}/files/${encodeURI(pathForSwarm)}#commits`
 		}
 
-		// Use CL menu button with custom styling to maintain green gate appearance
-		$(makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
+		chips.push({ cl: edgeData.lastGoodCL, html: makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
 			botname: botname,
 			nodename: edgeData.display_name,
-			edgename: edgeData.displayName,
+			edgename: edgeData.display_name,
 			allowSetGateCL: isGateSettable && !edgeData.lastGoodCLJobLink,
 			operationFunction: operationFunction,
 			operationArgs: operationArgs,
@@ -2020,7 +2066,37 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			tooltip: tooltip,
 			jobLink: edgeData.lastGoodCLJobLink || '',
 			fileHistoryLink: fileHistoryLink
-		})).appendTo(lastChangeCell)
+		}) })
+	}
+
+	// Yellow chip: the temporary gate, rendered alongside the configured gate.
+	if (edgeData.temporaryGateCL) {
+		let tooltip = 'Temporary gate'
+		if (edgeData.temporaryGateDate) {
+			tooltip += ` set at ${prettyDate(new Date(edgeData.temporaryGateDate))}`
+		}
+		if (edgeData.temporaryGateReason) {
+			tooltip += `\n${edgeData.temporaryGateReason}`
+		}
+		chips.push({ cl: edgeData.temporaryGateCL, html: makeClMenuButton(edgeData.temporaryGateCL, edgeData.swarmURL, {
+			botname: botname,
+			nodename: edgeData.display_name,
+			edgename: edgeData.display_name,
+			allowMoveTempGate: true,
+			allowRemoveTempGate: true,
+			operationFunction: operationFunction,
+			operationArgs: operationArgs,
+			customClass: 'temp-gate-cl',
+			prefix: '\u{2691} ',
+			tooltip: tooltip,
+			tempReason: edgeData.temporaryGateReason || ''
+		}) })
+	}
+
+	// Lower CL (the gate actually holding the change) on top.
+	chips.sort((a, b) => a.cl - b.cl)
+	for (const chip of chips) {
+		$(chip.html).appendTo(lastChangeCell)
 	}
 }
 
@@ -2346,5 +2422,88 @@ $(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-gate-cl
 		if (err) {
 			console.error('Error in set gate CL prompt:', err);
 		}
+	});
+});
+
+// Create or move a temporary gate. Both prompt for a CL and call /set_temp_gate.
+function promptForTempGateCl(button, actionVerb) {
+	const cl = button.data('cl');
+	const botname = button.data('botname');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+	const currentReason = button.data('temp-reason') || '';
+
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Temporary gate operation not available');
+		return;
+	}
+
+	const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+
+	promptForAsync({
+		cl: {prompt: 'CL', default: cl},
+		reason: {prompt: 'Reason', default: currentReason, optional: true}
+	}, undefined, '', 'OK', `${actionVerb === 'created' ? 'Add' : 'Set'} Temporary Gate`).then(data => {
+		if (data) {
+			data.reason = data.reason || "temporary gate set through Robomerge homepage";
+
+			operationFunction(...operationArgs, "/set_temp_gate?" + toQuery(data), function(success) {
+				if (success) {
+					updateBranchList(botname);
+					const verb = actionVerb === 'created' ? 'created' : 'set';
+					displaySuccessfulMessage(`Successfully ${verb} temporary gate for ${edgename} at changelist ${data.cl}`);
+				} else {
+					displayErrorMessage(`Error setting temporary gate for ${edgename} to changelist ${data.cl}, please check logs.`);
+					$('#helpButton').trigger('click');
+				}
+			});
+		}
+	}).catch(err => {
+		if (err) {
+			console.error('Error in temporary gate prompt:', err);
+		}
+	});
+}
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="create-temp-gate"]', function(e) {
+	e.preventDefault();
+	promptForTempGateCl($(this).closest('.btn-group').find('button'), 'created');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="move-temp-gate"]', function(e) {
+	e.preventDefault();
+	promptForTempGateCl($(this).closest('.btn-group').find('button'), 'moved');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="remove-temp-gate"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const botname = button.data('botname');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Temporary gate operation not available');
+		return;
+	}
+
+	confirmAsync(`Remove the temporary gate for ${edgename}?`,
+		{okLabel: 'Remove', okClass: 'btn-danger'}).then(confirmed => {
+		if (!confirmed) {
+			return;
+		}
+
+		const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+		const data = {reason: "temporary gate removed through Robomerge homepage"};
+
+		operationFunction(...operationArgs, "/remove_temp_gate?" + toQuery(data), function(success) {
+			if (success) {
+				updateBranchList(botname);
+				displaySuccessfulMessage(`Removed temporary gate for ${edgename}.`);
+			} else {
+				displayErrorMessage(`Error removing temporary gate for ${edgename}, please check logs.`);
+				$('#helpButton').trigger('click');
+			}
+		});
 	});
 });

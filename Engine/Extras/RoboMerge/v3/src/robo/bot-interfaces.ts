@@ -53,6 +53,9 @@ export interface IPCControls {
 	
 	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean): number
 	setGateCl(value: number, culprit: string, reason: string): Promise<number | null>
+
+	setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null>
+	clearTemporaryGate(culprit: string, reason: string): void
 }
 
 export interface EdgeBotInterface {

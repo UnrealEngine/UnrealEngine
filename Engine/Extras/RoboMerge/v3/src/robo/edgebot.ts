@@ -1435,6 +1435,42 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return this.gate.setGateCl(value, culprit, reason)
 	}
 
+	async setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null> {
+		const prevCl = this.gate.getTemporaryGateCl()
+		const newGate = await this.gate.setTemporaryGate(value, culprit, reason)
+		// Only notify Slack when the gate CL actually moved. A reason-only edit still
+		// updates the saved reason (for the tooltip) and is logged by setTemporaryGate.
+		if (newGate && prevCl !== value) {
+			this.eventTriggers.reportTemporaryGate({
+				action: prevCl === null ? 'created' : 'moved',
+				cl: value,
+				previousCl: prevCl === null ? undefined : prevCl,
+				owner: culprit,
+				reason,
+				nodeOrEdgeName: this.displayName,
+				sourceBranchUpperName: this.sourceBranch.upperName,
+				targetBranchUpperName: this.branch.upperName
+			})
+		}
+		return prevCl
+	}
+
+	clearTemporaryGate(culprit: string, reason: string): void {
+		const cl = this.gate.getTemporaryGateCl()
+		if (cl) {
+			this.gate.clearTemporaryGate(culprit, reason)
+			this.eventTriggers.reportTemporaryGate({
+				action: 'removed',
+				cl,
+				owner: culprit,
+				reason,
+				nodeOrEdgeName: this.displayName,
+				sourceBranchUpperName: this.sourceBranch.upperName,
+				targetBranchUpperName: this.branch.upperName
+			})
+		}
+	}
+
 	reconsider(instigator: string, changeCl: number, additionalArgs?: Partial<ReconsiderArgs>) {
 		this.sourceNode.reconsider(instigator, changeCl, {targetBranchName: this.targetBranch.name, ...(additionalArgs || {})})
 	}
@@ -1459,9 +1495,11 @@ abstract class EdgeBotEntryPoints implements IPCControls {
 	unacknowledge!: EdgeBotImpl["unacknowledge"]
 	forceSetLastClWithContext!: EdgeBotImpl["forceSetLastClWithContext"]
 	resetIntegrationTimestamp!: EdgeBotImpl["resetIntegrationTimestamp"]
+	clearTemporaryGate!: EdgeBotImpl["clearTemporaryGate"]
 
 	// async methods
 	setGateCl!: EdgeBotImpl["setGateCl"]
+	setTemporaryGate!: EdgeBotImpl["setTemporaryGate"]
 	revertPendingCLWithShelf!: EdgeBotImpl["revertPendingCLWithShelf"]
 	performMerge!: EdgeBotImpl["performMerge"]
 }
@@ -1512,8 +1550,10 @@ export class EdgeBot
 		this.unacknowledge = this.proxy("unacknowledge")
 		this.forceSetLastClWithContext = this.proxy("forceSetLastClWithContext")
 		this.resetIntegrationTimestamp = this.proxy("resetIntegrationTimestamp")
+		this.clearTemporaryGate = this.proxy("clearTemporaryGate")
 
 		this.setGateCl = this.proxyAsync("setGateCl")
+		this.setTemporaryGate = this.proxyAsync("setTemporaryGate")
 		this.revertPendingCLWithShelf = this.proxyAsync("revertPendingCLWithShelf")
 		this.performMerge = this.proxyAsync("performMerge")
 
@@ -1614,7 +1654,9 @@ export class EdgeBot
 			acknowledge: this.acknowledge,
 			unacknowledge: this.unacknowledge,
 			forceSetLastClWithContext: this.forceSetLastClWithContext,
-			setGateCl: this.setGateCl
+			setGateCl: this.setGateCl,
+			setTemporaryGate: this.setTemporaryGate,
+			clearTemporaryGate: this.clearTemporaryGate
 		}
 	}
 }
