@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
-#include "TypeBitSetBuilder.h"
+#include "Mass/TypeBitSetBuilder.h"
 #include "MassBitSetRegistry.h"
 
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "StructUtils/StructUtilsTypes.h"
-#include "TypeBitSetBuilder.h"
+#include "Mass/TypeBitSetBuilder.h"
 #include "Mass/EntityElementTypes.h"
 #include "MassEntityConcepts.h"
 
