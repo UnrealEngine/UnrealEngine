@@ -9,6 +9,13 @@ public class MeshPartition : ModuleRules
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bAllowUETypesInNamespaces = true;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Landscape",
+			}
+		);
+
 		PublicIncludePaths.AddRange(
 			new string[] {
 			}

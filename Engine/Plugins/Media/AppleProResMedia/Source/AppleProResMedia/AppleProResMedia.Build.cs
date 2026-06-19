@@ -31,6 +31,13 @@ namespace UnrealBuildTool.Rules
                 }
             );
 
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Settings",
+				}
+			);
+
             if (Target.Platform == UnrealTargetPlatform.Win64)
             {
 				PublicDependencyModuleNames.Add("WmfMedia");

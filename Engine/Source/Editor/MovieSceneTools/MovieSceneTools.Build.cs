@@ -81,6 +81,8 @@ public class MovieSceneTools : ModuleRules
                 "Settings",
                 "MainFrame",
                 "Analytics",
+                "LevelEditor",
+                "VREditor",
             }
         );
 

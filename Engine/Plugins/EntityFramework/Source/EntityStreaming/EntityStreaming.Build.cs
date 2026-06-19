@@ -37,6 +37,11 @@ public class EntityStreaming : ModuleRules
 					"RigidPhysicsCore",
 					"UnrealEd"
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				[
+					"LevelEditor",
+				]);
 		}
 	}
 }

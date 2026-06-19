@@ -16,9 +16,11 @@ public class MaterialEditor : ModuleRules
 			new string[]
 			{
 				"AssetTools",
+				"DetailCustomizations",
 				"EditorWidgets",
 				"MessageLog",
 				"MaterialShaderQualitySettings",
+				"Settings",
 			}
 		);
 

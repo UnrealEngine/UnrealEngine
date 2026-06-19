@@ -7,6 +7,11 @@ public class DisplayClusterMessageInterception : ModuleRules
 {
 	public DisplayClusterMessageInterception(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Settings",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

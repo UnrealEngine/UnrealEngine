@@ -25,5 +25,12 @@ public class WebSocketMessaging : ModuleRules
 				"Serialization"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
 	}
 }

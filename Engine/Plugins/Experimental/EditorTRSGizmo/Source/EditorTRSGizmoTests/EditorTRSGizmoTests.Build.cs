@@ -26,8 +26,15 @@ public class EditorTRSGizmoTests : ModuleRules
                 "SlateCore",
                 "TypedElementFramework",
                 "TypedElementRuntime",
-                "UnrealEd", 
+                "UnrealEd",
                 "WebSockets",
+            }
+        );
+
+        PrivateIncludePathModuleNames.AddRange(
+            new string[]
+            {
+                "LevelEditor",
             }
         );
     }

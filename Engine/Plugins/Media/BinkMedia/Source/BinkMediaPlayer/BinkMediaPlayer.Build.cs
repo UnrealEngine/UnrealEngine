@@ -16,6 +16,8 @@ public class BinkMediaPlayer : ModuleRules
 		PublicDependencyModuleNames.Add("MoviePlayer");
 		PublicDependencyModuleNames.Add("Projects");
 
+		PrivateIncludePathModuleNames.Add("Settings");
+
 		PrivateDependencyModuleNames.Add("RenderCore");
 		PrivateDependencyModuleNames.Add("RHI");
 		PrivateDependencyModuleNames.Add("Renderer");

@@ -39,6 +39,12 @@ public class TedsOperations : ModuleRules
 					"TypedElementRuntime",
 				});
 
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				});
+
 		}
 	}
 }

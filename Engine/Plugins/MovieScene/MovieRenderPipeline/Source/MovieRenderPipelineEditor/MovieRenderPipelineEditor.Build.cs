@@ -85,7 +85,14 @@ public class MovieRenderPipelineEditor : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
-				
+
+			}
+		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
 			}
 		);
     }

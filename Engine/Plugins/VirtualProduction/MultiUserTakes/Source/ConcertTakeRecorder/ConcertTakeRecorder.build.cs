@@ -31,5 +31,12 @@ public class ConcertTakeRecorder : ModuleRules
 				"Engine"
 			}
         );
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
     }
 }

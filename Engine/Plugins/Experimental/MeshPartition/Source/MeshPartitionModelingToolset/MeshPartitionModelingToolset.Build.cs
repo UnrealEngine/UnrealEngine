@@ -8,7 +8,14 @@ public class MeshPartitionModelingToolset : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bAllowUETypesInNamespaces = true;
-		
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
+
 		PublicIncludePaths.AddRange(
 			new string[] {
 			}

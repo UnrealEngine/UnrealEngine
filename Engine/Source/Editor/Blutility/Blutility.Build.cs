@@ -8,6 +8,12 @@ public class Blutility : ModuleRules
 	public Blutility(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateIncludePathModuleNames.Add("AssetTools");
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 
         PublicDependencyModuleNames.AddRange(new string[] {
 			"EditorSubsystem",

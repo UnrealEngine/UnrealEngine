@@ -29,6 +29,12 @@ public class PropertyAnimator : ModuleRules
 				"Text3D"
 			});
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			});
+
 		ShortName = "PropAnim";
 	}
 }

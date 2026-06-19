@@ -88,5 +88,12 @@ public class TextureShare : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
 	}
 }

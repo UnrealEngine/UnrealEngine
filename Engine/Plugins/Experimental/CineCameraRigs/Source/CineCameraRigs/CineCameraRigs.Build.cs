@@ -62,7 +62,7 @@ public class CineCameraRigs : ModuleRules
 			PrivateDependencyModuleNames.Add("LevelSequenceEditor");
 			PrivateDependencyModuleNames.Add("SequencerScriptingEditor");
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateIncludePathModuleNames.Add("LevelEditor");
 		}
-
 	}
 }

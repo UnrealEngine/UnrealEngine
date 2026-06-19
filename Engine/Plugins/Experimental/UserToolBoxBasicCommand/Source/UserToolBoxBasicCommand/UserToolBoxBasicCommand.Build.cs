@@ -68,5 +68,12 @@ public class UserToolBoxBasicCommand : ModuleRules
 				// ... add any modules that your module loads dynamically here ...
 			}
 			);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"HeadMountedDisplay",
+			}
+			);
 	}
 }

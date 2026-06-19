@@ -12,6 +12,11 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"UnrealEd",
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"Settings",
+				});
 		}
 	}
 }

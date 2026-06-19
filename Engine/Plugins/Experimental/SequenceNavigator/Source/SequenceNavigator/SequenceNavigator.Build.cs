@@ -46,5 +46,10 @@ public class SequenceNavigator : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(new string[]
 		{
 		});
+
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"Settings",
+		});
 	}
 }

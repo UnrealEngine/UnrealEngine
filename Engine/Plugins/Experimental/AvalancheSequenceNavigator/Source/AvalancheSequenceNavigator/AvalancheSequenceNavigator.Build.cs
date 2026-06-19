@@ -28,5 +28,9 @@ public class AvalancheSequenceNavigator : ModuleRules
 			"ToolMenus",
 			"UnrealEd"
 		});
+
+		PrivateIncludePathModuleNames.AddRange(new string[] {
+			"Settings"
+		});
 	}
 }

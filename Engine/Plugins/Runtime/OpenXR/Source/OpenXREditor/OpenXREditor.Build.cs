@@ -16,5 +16,11 @@ public class OpenXREditor : ModuleRules
 				"OpenXRInput"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Settings",
+			}
+		);
 	}
 }

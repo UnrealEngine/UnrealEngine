@@ -57,8 +57,15 @@ public class UAFLayeringUncookedOnly : ModuleRules
 					"UAFLayeringEditor",
 				}
 			);
-			
+
 		}
+
+		PublicIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"StructViewer",
+			}
+		);
 		
 		bAllowUETypesInNamespaces = true;
 	}

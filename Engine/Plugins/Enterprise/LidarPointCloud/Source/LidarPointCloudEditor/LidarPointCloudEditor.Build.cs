@@ -41,6 +41,13 @@ namespace UnrealBuildTool.Rules
                 "StaticMeshDescription"
                 }
             );
+
+            PrivateIncludePathModuleNames.AddRange(
+                new string[]
+                {
+                "LevelEditor",
+                }
+            );
         }
     }
 }

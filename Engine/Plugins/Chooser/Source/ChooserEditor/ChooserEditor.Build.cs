@@ -43,6 +43,20 @@ namespace UnrealBuildTool.Rules
 					// ... add private dependencies that you statically link with here ...
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Landscape",
+				}
+			);
+
+			PublicIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"StructViewer",
+				}
+			);
 		}
 	}
 }

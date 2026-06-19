@@ -40,6 +40,13 @@ public class AvalancheInteractiveTools : ModuleRules
 			}
 		);
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		ShortName = "AvIntTools";
 	}
 }

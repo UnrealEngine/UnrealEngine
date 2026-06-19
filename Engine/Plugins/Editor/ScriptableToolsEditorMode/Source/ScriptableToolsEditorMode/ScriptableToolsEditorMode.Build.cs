@@ -86,5 +86,12 @@ public class ScriptableToolsEditorMode : ModuleRules
 			}
 			);
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+			);
+
 	}
 }

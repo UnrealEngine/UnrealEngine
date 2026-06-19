@@ -14,13 +14,19 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"AudioExtensions",
 					"AudioSynesthesiaCore",
-					"Core", 
+					"Core",
 					"CoreUObject",
 					"Engine",
 					"InputCore",
 					"PropertyEditor",
 					"SignalProcessing",
 					"UnrealEd"
+				}
+			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"AudioEditor",
 				}
 			);
 		}

@@ -20,7 +20,13 @@ public class RemoteControlProtocolMIDI : ModuleRules
 				"RemoteControlProtocol",
 			}
 		);
-		
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Settings",
+			}
+		);
+
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(

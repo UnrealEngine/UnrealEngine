@@ -6,6 +6,13 @@ public class CommonInput : ModuleRules
 {
 	public CommonInput(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
             {

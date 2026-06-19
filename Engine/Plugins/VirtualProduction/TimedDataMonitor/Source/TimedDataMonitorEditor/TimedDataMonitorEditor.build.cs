@@ -30,5 +30,10 @@ public class TimedDataMonitorEditor : ModuleRules
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 			});
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+			});
 	}
 }

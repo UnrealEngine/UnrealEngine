@@ -22,7 +22,14 @@ namespace UnrealBuildTool.Rules
 					"MessagingCommon",
 					"Networking",
 					"Sockets",
-					"StormSyncCore", 
+					"StormSyncCore",
+				}
+			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Settings",
 				}
 			);
         }

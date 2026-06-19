@@ -25,5 +25,12 @@ public class SoundCueTemplates : ModuleRules
 				"DeveloperSettings"
 			}
         );
+
+        PrivateIncludePathModuleNames.AddRange(
+            new string[]
+            {
+                "Settings",
+            }
+        );
     }
 }

@@ -44,6 +44,13 @@ namespace UnrealBuildTool.Rules
                 }
             );
 
+            PrivateIncludePathModuleNames.AddRange(
+                new string[]
+                {
+                    "Settings",
+                }
+            );
+
 			string AfxSdkVersion = "1.8.1";
 
             if (Target.Platform == UnrealTargetPlatform.Win64)

@@ -7,6 +7,13 @@ public class CurveExpressionEditor : ModuleRules
 {
 	public CurveExpressionEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"GraphEditor",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddAll(
 			"AnimGraph",
 			"AssetDefinition",

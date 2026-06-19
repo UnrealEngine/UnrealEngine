@@ -37,5 +37,12 @@ public class SourceControlWindows : ModuleRules
 				}
 			);
 		}
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

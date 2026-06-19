@@ -9,6 +9,13 @@ public class MetaHumanCharacterEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"MetaHumanCoreTechLib",

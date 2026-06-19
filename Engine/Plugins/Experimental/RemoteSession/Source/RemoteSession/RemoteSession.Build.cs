@@ -50,6 +50,13 @@ public class RemoteSession : ModuleRules
 			}
 		);
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		// NetworkServiceDiscovery is optional - used for mDNS host advertisement.
 		// We add the include path directly (not via PrivateIncludePathModuleNames)
 		// to avoid UBT enforcing a plugin dependency, since this is a soft/runtime dependency.

@@ -48,6 +48,13 @@ namespace UnrealBuildTool.Rules
                 }
             );
 
+            PublicIncludePathModuleNames.AddRange(
+                new string[]
+                {
+                    "Settings",
+                }
+            );
+
             List<string> RuntimeModuleNames = new List<string>();
             string BinaryLibraryFolder = Path.Combine(EngineDirectory, "Plugins/Enterprise/MDLImporter/Binaries/ThirdParty/MDL", Target.Platform.ToString());
 

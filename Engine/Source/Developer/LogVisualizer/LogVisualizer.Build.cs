@@ -10,6 +10,7 @@ public class LogVisualizer : ModuleRules
         PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DesktopPlatform",
+				"Settings",
 			}
 		);
 

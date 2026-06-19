@@ -46,6 +46,12 @@ namespace UnrealBuildTool.Rules
 					"KismetCompiler"
 				}
 			);
+
+			PublicIncludePathModuleNames.AddRange(
+				new string[] {
+					"StructViewer",
+				}
+			);
 		}
 
 	}

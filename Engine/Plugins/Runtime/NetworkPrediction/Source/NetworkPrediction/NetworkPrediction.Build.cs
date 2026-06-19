@@ -20,6 +20,13 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Settings",
+				}
+			);
+
             // Only needed for the PIE delegate in FNetworkPredictionModule::StartupModule
             if (Target.Type == TargetType.Editor) {
                 PrivateDependencyModuleNames.AddRange(

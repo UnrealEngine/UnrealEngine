@@ -39,6 +39,7 @@ public class EditorPerformance : ModuleRules
 			new string[]
 			{
 				"WorkspaceMenuStructure",
+				"Settings",
 			}
 		);
 

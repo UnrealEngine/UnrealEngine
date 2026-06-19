@@ -8,6 +8,13 @@ public class MeshModelingToolsEditorOnlyExp : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
+
 		PublicIncludePaths.AddRange(
 			new string[]
 			{

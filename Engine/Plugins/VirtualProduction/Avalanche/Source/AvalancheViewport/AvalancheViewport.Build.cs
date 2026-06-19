@@ -34,5 +34,12 @@ public class AvalancheViewport : ModuleRules
 				"Slate"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

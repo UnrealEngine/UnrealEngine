@@ -10,6 +10,7 @@ public class CommonMenuExtensions : ModuleRules
 	{
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
+				"LevelEditor",
 			}
 		);
 

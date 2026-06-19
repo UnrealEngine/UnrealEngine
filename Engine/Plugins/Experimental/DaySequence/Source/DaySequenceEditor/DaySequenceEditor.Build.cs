@@ -6,6 +6,13 @@ public class DaySequenceEditor : ModuleRules
 {
 	public DaySequenceEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+			);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

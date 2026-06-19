@@ -31,5 +31,12 @@ public class BehaviorTreeEditor : ModuleRules
 				"UnrealEd",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"AudioEditor",
+			}
+		);
 	}
 }

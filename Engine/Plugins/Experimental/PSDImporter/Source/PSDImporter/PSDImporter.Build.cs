@@ -32,6 +32,10 @@ public class PSDImporter : ModuleRules
 			{
 				"UnrealEd",
 			});
+
+			PrivateIncludePathModuleNames.AddRange([
+				"LevelEditor",
+			]);
 		}
 	}
 }

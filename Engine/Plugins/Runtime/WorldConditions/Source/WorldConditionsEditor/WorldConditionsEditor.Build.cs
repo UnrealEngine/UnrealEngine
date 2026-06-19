@@ -32,6 +32,12 @@ namespace UnrealBuildTool.Rules
 					"StructUtilsEditor",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"StructViewer",
+				}
+			);
 		}
 
 	}

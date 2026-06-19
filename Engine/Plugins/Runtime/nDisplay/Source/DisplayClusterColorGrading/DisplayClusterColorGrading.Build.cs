@@ -7,6 +7,11 @@ public class DisplayClusterColorGrading : ModuleRules
 {
 	public DisplayClusterColorGrading(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"DisplayCluster",

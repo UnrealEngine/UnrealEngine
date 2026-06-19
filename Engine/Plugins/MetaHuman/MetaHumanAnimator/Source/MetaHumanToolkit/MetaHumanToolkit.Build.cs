@@ -6,6 +6,11 @@ public class MetaHumanToolkit : ModuleRules
 {
 	public MetaHumanToolkit(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"LevelEditor",
+		});
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

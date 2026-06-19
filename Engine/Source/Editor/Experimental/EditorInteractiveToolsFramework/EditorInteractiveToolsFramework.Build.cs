@@ -10,8 +10,15 @@ public class EditorInteractiveToolsFramework : ModuleRules
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
-		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;			
-		
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

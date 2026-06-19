@@ -41,8 +41,13 @@ public class AppleARKit : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(new string[]
 		{
 		});
-		
-		
+
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"Settings",
+		});
+
+
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
     		PrivateDependencyModuleNames.Add("IOSRuntimeSettings");

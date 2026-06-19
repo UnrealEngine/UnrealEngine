@@ -44,8 +44,15 @@ public class SlateIM : ModuleRules
 				{
 					"UnrealEd",
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+				"LevelEditor",
+				}
+			);
 		}
-		
+
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
 			PublicDefinitions.Add("WITH_SLATEIM_EXAMPLES=1");

@@ -14,6 +14,11 @@ namespace UnrealBuildTool.Rules
 					"MediaAssets",
 					"UnrealEd",
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"Settings",
+				});
 		}
 	}
 }

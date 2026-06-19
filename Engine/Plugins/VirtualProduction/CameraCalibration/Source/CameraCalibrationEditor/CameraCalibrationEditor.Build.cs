@@ -50,6 +50,13 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"WorkspaceMenuStructure",
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
 		}
 	}
 }

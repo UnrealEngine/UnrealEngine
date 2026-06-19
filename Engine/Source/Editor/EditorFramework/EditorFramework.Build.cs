@@ -10,6 +10,12 @@ public class EditorFramework : ModuleRules
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

@@ -45,5 +45,12 @@ public class MediaPlateEditor : ModuleRules
 				"UnrealEd"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

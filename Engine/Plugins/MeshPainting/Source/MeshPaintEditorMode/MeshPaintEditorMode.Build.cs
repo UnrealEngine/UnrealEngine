@@ -6,7 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
         public MeshPaintEditorMode(ReadOnlyTargetRules Target) : base(Target)
 		{
-   
+            PrivateIncludePathModuleNames.AddRange(
+                new string[] {
+                    "LevelEditor",
+                }
+            );
+
             PublicDependencyModuleNames.AddRange(
                 new string[] {
                     "Slate",

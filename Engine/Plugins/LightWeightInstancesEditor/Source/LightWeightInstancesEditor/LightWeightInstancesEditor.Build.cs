@@ -7,7 +7,7 @@ public class LightWeightInstancesEditor : ModuleRules
 	public LightWeightInstancesEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
+
 		PublicIncludePaths.AddRange(
 			new string[] {
 				// ... add public include paths required here ...
@@ -45,6 +45,10 @@ public class LightWeightInstancesEditor : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.Add("DataLayerEditor");
+
+			PrivateIncludePathModuleNames.AddRange([
+				"LevelEditor",
+			]);
 		}
 
 

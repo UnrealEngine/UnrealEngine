@@ -14,6 +14,7 @@ public class LevelEditor : ModuleRules
 			new string[] {
 				"AssetTools",
 				"ClassViewer",
+				"Landscape",
 				"MainFrame",
                 "PlacementMode",
 				"SlateReflector",

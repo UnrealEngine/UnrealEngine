@@ -30,6 +30,12 @@ public class SwitchboardEditor : ModuleRules
 				"UnrealEd",
 			});
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			});
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PrivateDefinitions.Add("SWITCHBOARD_SHORTCUTS=1");

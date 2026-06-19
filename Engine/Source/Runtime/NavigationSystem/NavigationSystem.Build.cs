@@ -81,7 +81,8 @@ namespace UnrealBuildTool.Rules
                 PublicDependencyModuleNames.Add("UnrealEd");
                 PrivateDependencyModuleNames.Add("SourceControl");
                 CircularlyReferencedDependentModules.Add("UnrealEd");
-            }
-        }
+				PrivateIncludePathModuleNames.Add("LevelEditor");
+			}
+		}
     }
 }

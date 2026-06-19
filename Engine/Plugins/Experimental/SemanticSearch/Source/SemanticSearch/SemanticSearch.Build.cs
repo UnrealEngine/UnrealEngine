@@ -46,6 +46,12 @@ public class SemanticSearch : ModuleRules
 				"DerivedDataCache",
 			});
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"AudioEditor",
+			});
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			// Windows Media Foundation Sink Writer (used by SequenceToVideo.cpp).

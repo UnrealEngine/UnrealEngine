@@ -9,6 +9,14 @@ public class ConsoleVariablesEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+				"LevelEditor",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

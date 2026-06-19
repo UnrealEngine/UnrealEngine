@@ -36,5 +36,12 @@ public class SubobjectDataInterface : ModuleRules
 				}
 			);
 		}
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

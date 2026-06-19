@@ -13,6 +13,12 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"LevelEditor",
+				}
+			);
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 				}

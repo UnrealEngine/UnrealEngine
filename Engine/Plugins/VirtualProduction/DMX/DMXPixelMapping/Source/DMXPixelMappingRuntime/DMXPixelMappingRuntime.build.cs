@@ -40,6 +40,10 @@ public class DMXPixelMappingRuntime : ModuleRules
 					"DMXPixelMappingEditorWidgets",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"LevelEditor",
+			]);
 		}
 	}
 }

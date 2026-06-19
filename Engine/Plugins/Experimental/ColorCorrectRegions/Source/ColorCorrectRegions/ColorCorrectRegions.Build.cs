@@ -42,6 +42,10 @@ public class ColorCorrectRegions : ModuleRules
 					"ConcertSyncClient",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"LevelEditor",
+			]);
 		}
 	}
 }

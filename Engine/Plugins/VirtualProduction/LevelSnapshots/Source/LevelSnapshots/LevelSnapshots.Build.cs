@@ -52,6 +52,13 @@ public class LevelSnapshots : ModuleRules
 				"Settings",	// For registering settings
 				"Projects"	// For determining enabled plugins
 			});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
 		}
 	}
 }

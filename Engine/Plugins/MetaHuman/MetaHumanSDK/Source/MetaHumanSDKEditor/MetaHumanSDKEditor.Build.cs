@@ -8,6 +8,13 @@ public class MetaHumanSDKEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		PublicIncludePaths.AddRange(
 			new string[]
 			{

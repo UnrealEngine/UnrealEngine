@@ -44,6 +44,13 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceMenuStructure",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
         }
 	}
 }

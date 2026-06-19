@@ -40,6 +40,12 @@ namespace UnrealBuildTool.Rules
 					"MessageLog",
 					"UnrealEd",
 				});
+
+				PrivateIncludePathModuleNames.AddRange(
+				[
+					"LevelEditor",
+				]);
+
 			}
 		}
 	}

@@ -15,5 +15,11 @@ public class OpenXRHandTrackingEditor : ModuleRules
 				"OpenXRHandTracking"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Settings",
+			}
+		);
 	}
 }

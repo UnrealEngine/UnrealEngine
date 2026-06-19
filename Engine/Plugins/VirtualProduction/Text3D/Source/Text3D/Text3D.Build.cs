@@ -47,6 +47,11 @@ public class Text3D : ModuleRules
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
 
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"Settings",
+		});
+
 		// Needed to reference underlying FreeType info
 		// @todo: Move font vector handling to new module ("FontCore") - don't expose FT directly?
 		string EnginePath = Path.GetFullPath(Target.RelativeEnginePath);

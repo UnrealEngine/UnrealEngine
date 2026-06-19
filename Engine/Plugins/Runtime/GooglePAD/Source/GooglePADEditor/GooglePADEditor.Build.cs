@@ -13,6 +13,13 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"UnrealEd",
 				});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Settings",
+				}
+			);
 		}
 	}
 }

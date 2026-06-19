@@ -42,6 +42,7 @@ public class StatusBar : ModuleRules
 				"MainFrame",
 				"OutputLog",
 				"ContentBrowser",
+				"LevelEditor",
 			});
 	}
 }

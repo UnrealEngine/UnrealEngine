@@ -6,6 +6,13 @@ namespace UnrealBuildTool.Rules
 	{
 		public LiveLinkEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

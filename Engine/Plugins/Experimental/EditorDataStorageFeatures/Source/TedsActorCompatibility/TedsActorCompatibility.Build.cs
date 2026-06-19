@@ -16,6 +16,8 @@ public class TedsActorCompatibility : ModuleRules
 			PublicIncludePaths.AddRange(new string[] { });
 			PrivateIncludePaths.AddRange(new string[] { });
 
+			PrivateIncludePathModuleNames.AddRange(new string[] { "LevelEditor" });
+
 			PublicDependencyModuleNames.AddRange(new string[] { });
 			PrivateDependencyModuleNames.AddRange(
 				new string[] 

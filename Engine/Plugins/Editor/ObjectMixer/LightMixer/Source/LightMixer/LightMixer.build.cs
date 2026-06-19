@@ -41,5 +41,12 @@ public class LightMixer : ModuleRules
 				"WorkspaceMenuStructure"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
 	}
 }

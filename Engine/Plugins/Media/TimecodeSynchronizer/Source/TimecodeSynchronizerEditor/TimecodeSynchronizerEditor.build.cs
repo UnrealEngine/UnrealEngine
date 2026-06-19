@@ -22,5 +22,11 @@ public class TimecodeSynchronizerEditor : ModuleRules
                 "TimecodeSynchronizer",
                 "UnrealEd",
 			});
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+				"Settings",
+			});
 	}
 }

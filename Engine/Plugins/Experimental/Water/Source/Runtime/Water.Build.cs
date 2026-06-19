@@ -65,6 +65,12 @@ public class Water : ModuleRules
 					"MeshMergeUtilities"
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"LevelEditor",
+				}
+			);
 		}
 		// Add a feature define instead of relying on the generic WITH_EDITOR define
 		PublicDefinitions.Add("WITH_WATER_SELECTION_SUPPORT=" + (bWithWaterSelectionSupport ? 1 : 0));

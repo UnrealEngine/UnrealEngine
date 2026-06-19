@@ -39,6 +39,7 @@ public class ZenEditor : ModuleRules
 
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
+				"Settings",
 			});
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

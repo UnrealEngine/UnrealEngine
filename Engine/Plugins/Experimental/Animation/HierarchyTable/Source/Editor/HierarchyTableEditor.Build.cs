@@ -22,5 +22,12 @@ public class HierarchyTableEditor : ModuleRules
 			"ToolMenus",
 			"ToolWidgets"
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"StructViewer",
+			}
+		);
 	}
 }

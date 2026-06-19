@@ -70,6 +70,7 @@ namespace UnrealBuildTool.Rules
 
 			PrivateIncludePathModuleNames.AddRange(new string[] {
 				"MessageLog",
+				"LevelEditor",
 			});
 
 			// Allow debugger trace analysis tools on all non-shipping desktop targets and shipping editors

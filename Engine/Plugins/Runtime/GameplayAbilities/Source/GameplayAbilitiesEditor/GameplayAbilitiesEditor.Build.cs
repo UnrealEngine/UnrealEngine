@@ -49,6 +49,13 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
 		}
 	}
 }

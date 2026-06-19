@@ -17,7 +17,8 @@ public class MergeActors : ModuleRules
                 "WorkspaceMenuStructure",
                 "MeshReductionInterface",
                 "MeshMergeUtilities",
-				"GeometryProcessingInterfaces"
+				"GeometryProcessingInterfaces",
+				"LevelEditor"
 			}
 		);
 

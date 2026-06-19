@@ -38,6 +38,13 @@ namespace UnrealBuildTool.Rules
 					"GameplayTags",
                 }
             );
+
+            PrivateIncludePathModuleNames.AddRange(
+                new string[]
+                {
+                    "Settings",
+                }
+            );
         }
     }
 }

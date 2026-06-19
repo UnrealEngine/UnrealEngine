@@ -52,6 +52,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"UAFUncookedOnly",
+						"StructViewer",
 					}
 				);
 

@@ -47,6 +47,13 @@ namespace UnrealBuildTool.Rules
 					"MetaHumanSDKEditor",
 					"ApplicationCore"
 					});
+
+				PrivateIncludePathModuleNames.AddRange(
+					new string[]
+					{
+						"LevelEditor",
+					}
+				);
 			}
 		}
 }

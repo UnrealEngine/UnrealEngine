@@ -46,6 +46,12 @@ namespace UnrealBuildTool.Rules
 				"ToolMenus"
 			}
 			);
+
+			PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"StructViewer",
+			}
+			);
 		}
 
 	}

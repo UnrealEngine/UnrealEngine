@@ -26,5 +26,12 @@ public class UnsavedAssetsTracker : ModuleRules
 				"UnrealEd",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

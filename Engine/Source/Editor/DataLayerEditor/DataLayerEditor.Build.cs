@@ -7,6 +7,12 @@ public class DataLayerEditor : ModuleRules
 {
 	public DataLayerEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

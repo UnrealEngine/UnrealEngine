@@ -10,7 +10,8 @@ public class AnimationBlueprintEditor : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
                 "SkeletonEditor",
-				"MessageLog"
+				"MessageLog",
+				"Settings"
 			}
 		);
 

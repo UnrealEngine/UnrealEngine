@@ -47,5 +47,13 @@ public class LevelSnapshotsEditor : ModuleRules
 				"WorkspaceMenuStructure"
 			}
 			);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+				"LevelEditor",
+			}
+			);
 	}
 }

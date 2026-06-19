@@ -7,6 +7,11 @@ public class DisplayClusterEditor : ModuleRules
 {
 	public DisplayClusterEditor(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"Settings",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

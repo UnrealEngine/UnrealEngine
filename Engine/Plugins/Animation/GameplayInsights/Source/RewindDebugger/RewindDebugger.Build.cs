@@ -33,6 +33,13 @@ namespace UnrealBuildTool.Rules
 				"TraceServices",
 				"UnrealEd",
 			});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"LevelEditor",
+				}
+			);
 		}
 	}
 }

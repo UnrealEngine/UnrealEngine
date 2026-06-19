@@ -32,5 +32,12 @@ public class FloatingProperties : ModuleRules
 				"UnrealEd"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

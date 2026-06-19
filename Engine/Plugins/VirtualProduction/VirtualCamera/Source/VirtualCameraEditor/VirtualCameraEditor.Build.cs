@@ -22,7 +22,14 @@ public class VirtualCameraEditor : ModuleRules
 				"TakeRecorderSources",
 				"VCamCore",
 				"VirtualCamera", 
-				"VPUtilitiesEditor", 
+				"VPUtilitiesEditor",
+			}
+		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
 			}
 		);
 	}

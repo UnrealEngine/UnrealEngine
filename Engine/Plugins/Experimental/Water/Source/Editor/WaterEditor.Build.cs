@@ -42,6 +42,7 @@ public class WaterEditor : ModuleRules
 
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
+				"LevelEditor",
 			});
 	}
 }

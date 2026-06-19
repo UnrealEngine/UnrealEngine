@@ -7,6 +7,11 @@ public class DisplayClusterLightCardEditor : ModuleRules
 {
 	public DisplayClusterLightCardEditor(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[] {
+				"LevelEditor",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 

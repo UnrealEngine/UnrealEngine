@@ -6,6 +6,13 @@ public class CryptoKeys : ModuleRules
 {
 	public CryptoKeys(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"Settings",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

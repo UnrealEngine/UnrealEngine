@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 			if (Target.bBuildEditor == true)
 			{
 				DynamicallyLoadedModuleNames.Add("LevelEditor");
+				PrivateIncludePathModuleNames.Add("LevelEditor");
 
 				PrivateDependencyModuleNames.AddAll(
 					"Slate"

@@ -33,6 +33,13 @@ public class AvalancheComponentVisualizers : ModuleRules
 			}
 		);
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
+
 		ShortName = "AvCompViz";
 	}
 }

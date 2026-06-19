@@ -50,6 +50,13 @@ public class RigVMDeveloper : ModuleRules
             
             PrivateIncludePathModuleNames.Add("RigVMEditor");
             DynamicallyLoadedModuleNames.Add("RigVMEditor");
+
+            PublicIncludePathModuleNames.AddRange(
+                new string[]
+                {
+                    "GraphEditor",
+                }
+            );
         }
         PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/inja/inja-3.5.0/single_include"));
         PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/inja/inja-3.5.0/third_party/include"));

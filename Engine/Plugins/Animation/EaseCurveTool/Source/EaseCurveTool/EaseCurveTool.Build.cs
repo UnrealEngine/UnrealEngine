@@ -8,6 +8,11 @@ public class EaseCurveTool : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"Settings",
+		});
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core"

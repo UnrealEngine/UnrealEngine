@@ -28,5 +28,12 @@ public class ActorPickerMode : ModuleRules
 				"LevelEditor",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

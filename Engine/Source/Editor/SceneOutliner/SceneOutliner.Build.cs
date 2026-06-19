@@ -35,6 +35,12 @@ public class SceneOutliner : ModuleRules
 				"TypedElementRuntime",
 			}
 		);
-		
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+			}
+		);
 	}
 }

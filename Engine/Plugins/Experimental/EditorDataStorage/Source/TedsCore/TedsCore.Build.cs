@@ -36,6 +36,12 @@ public class TedsCore : ModuleRules
 
 			PrivateDependencyModuleNames.AddRange(new string[] {});
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
+
+			PrivateIncludePathModuleNames.AddRange(
+				new string[]
+				{
+					"Settings",
+				});
 		}
 
 		// This module needs AutoRTFM so disable the auto disable since its in a plugin.

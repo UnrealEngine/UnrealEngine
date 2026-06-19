@@ -8,6 +8,14 @@ public class ModelingToolsEditorMode : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+				"Settings",
+			}
+		);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

@@ -8,7 +8,11 @@ public class LiveLinkFaceSourceEditor : ModuleRules
 	public LiveLinkFaceSourceEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-	
+
+		PrivateIncludePathModuleNames.AddRange(new string[] {
+			"Settings",
+		});
+
 		PublicDependencyModuleNames.AddRange(new string[] {
 		});
 			

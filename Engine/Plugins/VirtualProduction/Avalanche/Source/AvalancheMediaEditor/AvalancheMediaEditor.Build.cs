@@ -57,5 +57,13 @@ public class AvalancheMediaEditor : ModuleRules
 				"XmlSerialization",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"LevelEditor",
+				"Settings",
+			}
+		);
 	}
 }
