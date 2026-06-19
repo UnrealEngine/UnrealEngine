@@ -22,8 +22,8 @@ public class LevelEditor : ModuleRules
 				"Layers",
 				"WorldBrowser",
 				"NewLevelDialog",
-				"LocalizationDashboard",
 				"TurnkeySupport",
+				"WorkspaceMenuStructure",
 			}
 		);
 
@@ -79,7 +79,6 @@ public class LevelEditor : ModuleRules
 				"EnvironmentLightingViewer",
 				"DesktopPlatform",
 				"DataLayerEditor",
-				"TranslationEditor",
 				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"DerivedDataWidgets",

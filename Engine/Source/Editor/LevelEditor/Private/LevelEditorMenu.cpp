@@ -26,8 +26,6 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Settings/EditorExperimentalSettings.h"
-#include "ITranslationEditor.h"
-#include "ILocalizationDashboardModule.h"
 #include "AssetSelection.h"
 #include "EditorBuildUtils.h"
 #include "EditorViewportCommands.h"

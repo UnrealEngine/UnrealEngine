@@ -191,7 +191,6 @@ public class UnrealEd : ModuleRules
 				"HeadMountedDisplay",
 				"FieldNotification",
 				"GeometryCore",
-				"UniversalObjectLocatorEditor",
 				"Renderer",
 				"AudioMixerCore",
 				"ViewportPanelStyle",
@@ -202,6 +201,7 @@ public class UnrealEd : ModuleRules
 			new string[]
 			{
 				"VirtualizationEditor",
+				"UniversalObjectLocatorEditor",
 				"ClothingSystemEditor",
 				"FontEditor",
 				"StaticMeshEditor",
@@ -312,7 +312,6 @@ public class UnrealEd : ModuleRules
 				"UncontrolledChangelists",
 				"SubobjectEditor",
 				"FoliageEdit",
-				"UniversalObjectLocatorEditor",
 				"MaterialBaking",
 				"MovieSceneTracks",
 			}

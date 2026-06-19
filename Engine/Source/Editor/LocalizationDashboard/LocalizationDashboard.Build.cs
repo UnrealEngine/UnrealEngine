@@ -38,13 +38,5 @@ public class LocalizationDashboard : ModuleRules
 				"WorkspaceMenuStructure",
 			}
 		);
-
-        CircularlyReferencedDependentModules.AddRange(
-           new string[] {
-                "LocalizationService",
-				"MainFrame",
-				"TranslationEditor"
-            }
-           );
 	}
 }
