@@ -911,6 +911,10 @@ void FAppleControllerInterface::InitializeHapticsForController(FUserController& 
 		auto BuildEngineAndPlayer = [this, &UserController](GCDeviceHaptics* H, GCHapticsLocality Locality,
 			CHHapticEngine*& OutEngine, id<CHHapticPatternPlayer>& OutPlayer) -> bool
 		{
+			if (Locality == nil)
+			{
+				return false;
+			}
 			CHHapticEngine* Engine = [H createEngineWithLocality:Locality];
 			if (Engine == nil)
 			{

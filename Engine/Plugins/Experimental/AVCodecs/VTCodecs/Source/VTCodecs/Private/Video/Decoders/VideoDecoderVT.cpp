@@ -227,6 +227,12 @@ FAVResult FVideoDecoderVT::SendPacket(FVideoPacket const& Packet)
 			return FAVResult(EAVResult::Error, TEXT("SampleBuffer is nullptr"), TEXT("VT"));
 		}
 
+		if(Decoder == nullptr)
+		{
+			CFRelease(SampleBuffer);
+			return FAVResult(EAVResult::Error, TEXT("Decoder is nullptr"), TEXT("VT"));
+		}
+
 		OSStatus Result = VTDecompressionSessionDecodeFrame(Decoder, SampleBuffer, 0, nullptr, nullptr);
 
 		CFRelease(SampleBuffer);

@@ -470,6 +470,11 @@ FLinearColor FMacPlatformApplicationMisc::GetScreenPixelColor(const FVector2D& I
 						break;
 					}
 				}
+				if (shareableDisplay == nil)
+				{
+					ScreenshotDone = true;
+					return;
+				}
 				SCContentFilter* Filter = [[[SCContentFilter alloc] initWithDisplay:shareableDisplay excludingWindows:[NSArray array]] autorelease];
 				FMacScreenRef Screen = FMacApplication::FindScreenBySlatePosition(InScreenPos.X, InScreenPos.Y);
 				SCStreamConfiguration* stream = [[[SCStreamConfiguration alloc] init] autorelease];

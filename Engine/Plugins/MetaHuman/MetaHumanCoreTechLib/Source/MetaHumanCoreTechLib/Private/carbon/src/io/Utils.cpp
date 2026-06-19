@@ -113,7 +113,8 @@ std::string GetUsername() {
         #pragma warning(push)
         #pragma warning(disable:4996)
     #endif
-    return std::getenv(key.c_str());
+    const char* value = std::getenv(key.c_str());
+    return value ? std::string(value) : std::string();
     #ifdef _MSC_VER
         #pragma warning(pop)
     #endif
