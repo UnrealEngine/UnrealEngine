@@ -8,7 +8,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Engine/World.h"
 #include "Widgets/SWindow.h"
-#include "SLevelViewport.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Toolkits/IToolkit.h"
@@ -26,6 +25,7 @@ class SBorder;
 class SDockTab;
 class SLevelEditorModeContent;
 class SLevelEditorToolBox;
+class SLevelViewport;
 class UTypedElementSelectionSet;
 struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }

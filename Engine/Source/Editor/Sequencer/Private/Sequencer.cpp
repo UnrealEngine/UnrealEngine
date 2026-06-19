@@ -67,6 +67,7 @@
 #include "Camera/CameraActor.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "EditorModeManager.h"
 #include "UnrealEdMisc.h"

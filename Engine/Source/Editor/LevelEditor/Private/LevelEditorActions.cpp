@@ -68,6 +68,7 @@
 #include "LightingBuildOptions.h"
 #include "EditorSupportDelegates.h"
 #include "SLevelEditor.h"
+#include "SLevelViewport.h"
 #include "EditorBuildUtils.h"
 #include "ScopedTransaction.h"
 #include "Kismet2/KismetEditorUtilities.h"
