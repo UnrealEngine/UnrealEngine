@@ -12,6 +12,8 @@
 #include "String/StringLiteral.h"
 #include "Templates/DontCopy.h"
 
+#define UE_API DERIVEDDATACACHE_API
+
 class FDerivedDataCacheStatsNode;
 class FText;
 struct FDerivedDataCacheResourceStat;
@@ -273,24 +275,24 @@ struct FCacheStoreRequestStats final
 	/** Mutex that can be used by cache stores that process a request on multiple threads. */
 	mutable TDontCopy<FMutex> Mutex;
 
-	void AddLatency(FMonotonicTimeSpan Latency);
+	UE_API void AddLatency(FMonotonicTimeSpan Latency);
 
 	/** Record a logical read of the metadata and values in the record. */
-	void AddLogicalRead(const FCacheRecord& Record);
+	UE_API void AddLogicalRead(const FCacheRecord& Record);
 	/** Record a logical read of the value. Recorded as 0 if the value has no data. */
-	void AddLogicalRead(const FValue& Value);
+	UE_API void AddLogicalRead(const FValue& Value);
 	/** Record a logical write of the value. Recorded as 0 if the value has no data. */
-	void AddLogicalWrite(const FValue& Value);
+	UE_API void AddLogicalWrite(const FValue& Value);
 };
 
 /** Updates StartTime, EndTime, MainThreadTime, OtherThreadTime based on its lifetime. */
 class FCacheStoreRequestTimer final
 {
 public:
-	explicit FCacheStoreRequestTimer(FCacheStoreRequestStats& Stats);
+	UE_API explicit FCacheStoreRequestTimer(FCacheStoreRequestStats& Stats);
 	inline ~FCacheStoreRequestTimer() { Stop(); }
 
-	void Stop();
+	UE_API void Stop();
 
 	FCacheStoreRequestTimer(const FCacheStoreRequestTimer&) = delete;
 	FCacheStoreRequestTimer& operator=(const FCacheStoreRequestTimer&) = delete;
@@ -350,8 +352,8 @@ public:
 	static FCreateFunction* FindFactory(FStringView SearchName);
 
 protected:
-	FCacheStoreFactory();
-	~FCacheStoreFactory();
+	UE_API FCacheStoreFactory();
+	UE_API ~FCacheStoreFactory();
 
 	FCacheStoreFactory(const FCacheStoreFactory&) = delete;
 	FCacheStoreFactory& operator=(const FCacheStoreFactory&) = delete;
@@ -372,3 +374,5 @@ public:
 };
 
 } // UE::DerivedData
+
+#undef UE_API

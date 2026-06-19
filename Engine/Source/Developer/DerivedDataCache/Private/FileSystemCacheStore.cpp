@@ -27,7 +27,6 @@
 #include "HAL/FileManager.h"
 #include "HAL/Thread.h"
 #include "Hash/xxhash.h"
-#include "HashingArchiveProxy.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -51,6 +50,7 @@
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/MemoryHasher.h"
 #include "Tasks/Task.h"
 #include "Templates/Greater.h"
 
@@ -127,7 +127,7 @@ static const TCHAR* LexToString(EFileSystemSpeedClass SpeedClass)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Path)
+DERIVEDDATACACHE_API void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Path)
 {
 	const FIoHash::ByteArray& Bytes = CacheKey.Hash.GetBytes();
 	Path.Appendf(TEXT("%s/%hs/%02x/%02x/"), GBucketsDirectoryName, CacheKey.Bucket.ToCString(), Bytes[0], Bytes[1]);
@@ -135,7 +135,7 @@ void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Pat
 	Path << TEXTVIEW(".udd");
 }
 
-void BuildPathForCacheContent(const FIoHash& RawHash, FStringBuilderBase& Path)
+DERIVEDDATACACHE_API void BuildPathForCacheContent(const FIoHash& RawHash, FStringBuilderBase& Path)
 {
 	const FIoHash::ByteArray& Bytes = RawHash.GetBytes();
 	Path.Appendf(TEXT("%s/%02x/%02x/"), GContentDirectoryName, Bytes[0], Bytes[1]);

@@ -2038,7 +2038,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	StoreIndex = StoreOwner.Add(NodeName, this, Flags);
 	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
-	bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
+	bTryEvaluatePerformance = !GIsBuildMachine && (DeactivateAtMs > 0.0f);
 
 	StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
 

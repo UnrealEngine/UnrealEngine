@@ -7,6 +7,8 @@
 #include "Algo/Transform.h"
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "Containers/AnsiString.h"
@@ -171,42 +173,33 @@ static bool TryResolveCanonicalHost(const FAnsiStringView Uri, FAnsiStringBuilde
 class FHttpAccessToken
 {
 public:
-	void SetToken(FStringView Scheme, FStringView Token);
-	inline uint32 GetSerial() const { return Serial.load(std::memory_order_relaxed); }
-	friend FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const FHttpAccessToken& Token);
+	FAnsiSharedString GetHeader() const
+	{
+		TSharedLock Lock(Mutex);
+		return Header;
+	}
+
+	void SetToken(const FStringView Scheme, const FStringView Token)
+	{
+		FAnsiSharedString NewHeader(WriteToAnsiString<512>(Scheme, ' ', Token));
+
+		TUniqueLock WriteLock(Mutex);
+		Header = MoveTemp(NewHeader);
+		Serial.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	inline uint32 GetSerial() const
+	{
+		return Serial.load(std::memory_order_relaxed);
+	}
 
 private:
-	mutable FRWLock Lock;
-	TArray<ANSICHAR> Header;
-	std::atomic<uint32> Serial;
+	FAnsiSharedString Header;
+	std::atomic<uint32> Serial = 0;
+	mutable FSharedMutex Mutex;
 };
 
-void FHttpAccessToken::SetToken(const FStringView Scheme, const FStringView Token)
-{
-	FWriteScopeLock WriteLock(Lock);
-	const int32 SchemeLen = FPlatformString::ConvertedLength<ANSICHAR>(Scheme.GetData(), Scheme.Len());
-	const int32 TokenLen = FPlatformString::ConvertedLength<ANSICHAR>(Token.GetData(), Token.Len());
-
-	Header.Empty(SchemeLen + 1 + TokenLen);
-	
-	const int32 SchemeIndex = Header.AddUninitialized(SchemeLen);
-	FPlatformString::Convert(Header.GetData() + SchemeIndex, SchemeLen, Scheme.GetData(), Scheme.Len());
-	
-	const FAnsiStringView Seperator = ANSITEXTVIEW(" ");
-	Header.Append(Seperator.GetData(), Seperator.Len());
-
-	const int32 TokenIndex = Header.AddUninitialized(TokenLen);
-	FPlatformString::Convert(Header.GetData() + TokenIndex, TokenLen, Token.GetData(), Token.Len());
-	Serial.fetch_add(1, std::memory_order_relaxed);
-}
-
-FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const FHttpAccessToken& Token)
-{
-	FReadScopeLock ReadLock(Token.Lock);
-	return Builder.Append(Token.Header);
-}
-
-struct FHttpCacheStoreParams
+struct FCloudCacheStoreParams
 {
 	FString Name;
 	FString Host;
@@ -233,22 +226,22 @@ struct FHttpCacheStoreParams
 };
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore
+// FCloudCacheStore
 //----------------------------------------------------------------------------------------------------------
 
 /**
  * Backend for a HTTP based caching service (Jupiter).
  */
-class FHttpCacheStore final : public ICacheStore
+class FCloudCacheStore final : public ICacheStore
 {
 public:
 	
 	/**
 	 * Creates the cache store client, checks health status and attempts to acquire an access token.
 	 */
-	FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner& Owner);
+	FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheStoreOwner& Owner);
 
-	~FHttpCacheStore();
+	~FCloudCacheStore();
 
 	/**
 	 * Checks is cache service is usable (reachable and accessible).
@@ -277,7 +270,7 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	static FHttpCacheStore* GetAny()
+	static FCloudCacheStore* GetAny()
 	{
 		return AnyInstance;
 	}
@@ -285,15 +278,7 @@ public:
 	const FString& GetDomain() const { return Domain; }
 	const FString& GetNamespace() const { return Namespace; }
 
-	const FString GetAccessToken() const
-	{
-		TAnsiStringBuilder<128> AccessTokenBuilder;
-		if (Access.IsValid())
-		{
-			AccessTokenBuilder << *Access;
-		}
-		return FString(AccessTokenBuilder);
-	}
+	const FString GetAccessToken() const { return FString(Access.GetHeader()); }
 
 private:
 	FSharedString NodeName;
@@ -324,8 +309,8 @@ private:
 	FHttpRequestQueue PutBlobsRequestQueue;
 	FHttpRequestQueue PutFinalizeRequestQueue;
 
-	FCriticalSection AccessCs;
-	TUniquePtr<FHttpAccessToken> Access;
+	FRecursiveMutex AccessMutex;
+	FHttpAccessToken Access;
 	FTSTicker::FDelegateHandle RefreshAccessTokenHandle;
 	double RefreshAccessTokenTime = 0.0;
 	uint32 LoginAttempts = 0;
@@ -340,12 +325,12 @@ private:
 	mutable FMutex OverwriteKeysMutex;
 	TSet<FCacheKey> OverwriteKeys;
 
-	static inline FHttpCacheStore* AnyInstance = nullptr;
+	static inline FCloudCacheStore* AnyInstance = nullptr;
 
 	FHttpClientParams GetDefaultClientParams() const;
 
 	bool AcquireAccessToken(IHttpClient* Client = nullptr);
-	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
+	void SetAccessTokenAndUnlock(TDynamicUniqueLock<FRecursiveMutex>& Lock, FStringView Token, double RefreshDelay = 0.0);
 	
 	enum class EOperationCategory
 	{
@@ -411,9 +396,9 @@ private:
 };
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::FHttpOperation
+// FCloudCacheStore::FHttpOperation
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FHttpOperation final
+class FCloudCacheStore::FHttpOperation final
 {
 public:
 	FHttpOperation(const FHttpOperation&) = delete;
@@ -472,7 +457,7 @@ private:
 	const ICacheStoreOwner& StoreOwner;
 };
 
-class FHttpCacheStore::FHttpOperation::FHttpOperationReceiver final : public IHttpReceiver
+class FCloudCacheStore::FHttpOperation::FHttpOperationReceiver final : public IHttpReceiver
 {
 public:
 	FHttpOperationReceiver(const FHttpOperationReceiver&) = delete;
@@ -589,7 +574,7 @@ private:
 	FHttpByteArrayReceiver BodyReceiver{BodyArray, this};
 };
 
-class FHttpCacheStore::FHttpOperation::FAsyncHttpOperationReceiver final : public FRequestBase, public IHttpReceiver
+class FCloudCacheStore::FHttpOperation::FAsyncHttpOperationReceiver final : public FRequestBase, public IHttpReceiver
 {
 public:
 	FAsyncHttpOperationReceiver(const FAsyncHttpOperationReceiver&) = delete;
@@ -657,7 +642,7 @@ private:
 	FMutex MonitorMutex;
 };
 
-void FHttpCacheStore::FHttpOperation::Send()
+void FCloudCacheStore::FHttpOperation::Send()
 {
 	FHttpOperationReceiver Receiver(this);
 	do
@@ -667,13 +652,13 @@ void FHttpCacheStore::FHttpOperation::Send()
 	while (Request);
 }
 
-void FHttpCacheStore::FHttpOperation::SendAsync(IRequestOwner& Owner, TUniqueFunction<void ()>&& OnComplete)
+void FCloudCacheStore::FHttpOperation::SendAsync(IRequestOwner& Owner, TUniqueFunction<void ()>&& OnComplete)
 {
 	TRefCountPtr<FAsyncHttpOperationReceiver> Receiver = new FAsyncHttpOperationReceiver(this, &Owner, MoveTemp(OnComplete));
 	Request->SendAsync(Receiver, Response);
 }
 
-FString FHttpCacheStore::FHttpOperation::GetBodyAsString() const
+FString FCloudCacheStore::FHttpOperation::GetBodyAsString() const
 {
 	static_assert(sizeof(uint8) == sizeof(UTF8CHAR));
 	uint64 ResponseBodySize = ResponseBody.GetSize();
@@ -707,7 +692,7 @@ FString FHttpCacheStore::FHttpOperation::GetBodyAsString() const
 	}
 }
 
-TSharedPtr<FJsonObject> FHttpCacheStore::FHttpOperation::GetBodyAsJson() const
+TSharedPtr<FJsonObject> FCloudCacheStore::FHttpOperation::GetBodyAsJson() const
 {
 	TSharedPtr<FJsonObject> JsonObject;
 	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(GetBodyAsString());
@@ -715,7 +700,7 @@ TSharedPtr<FJsonObject> FHttpCacheStore::FHttpOperation::GetBodyAsJson() const
 	return JsonObject;
 }
 
-void FHttpCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
+void FCloudCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 {
 	const FHttpResponseStats& Stats = Response->GetStats();
 	TUniqueLock Lock(OutStats.Mutex.Get());
@@ -728,12 +713,12 @@ void FHttpCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 }
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::FHealthCheckOp
+// FCloudCacheStore::FHealthCheckOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FHealthCheckOp final
+class FCloudCacheStore::FHealthCheckOp final
 {
 public:
-	FHealthCheckOp(FHttpCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner& StoreOwner)
+	FHealthCheckOp(FCloudCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner& StoreOwner)
 		: Operation(Client.TryCreateRequest({}), StoreOwner)
 		, Owner(EPriority::High)
 		, NodeName(*CacheStore.NodeName)
@@ -767,9 +752,9 @@ private:
 };
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::FPutPackageOp
+// FCloudCacheStore::FPutPackageOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FPutPackageOp final : public FRefCountedObject
+class FCloudCacheStore::FPutPackageOp final : public FRefCountedObject
 {
 public:
 	struct FResponse
@@ -779,7 +764,7 @@ public:
 	};
 	using FOnPackageComplete = TUniqueFunction<void (FResponse&& Response)>;
 
-	static TRefCountPtr<FPutPackageOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
+	static TRefCountPtr<FPutPackageOp> New(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
 	{
 		return new FPutPackageOp(CacheStore, Owner, Name);
 	}
@@ -792,7 +777,7 @@ public:
 	FRequestStats& EditStats() { return RequestStats; }
 
 private:
-	FHttpCacheStore& CacheStore;
+	FCloudCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	const FSharedString Name;
 
@@ -816,7 +801,7 @@ private:
 	};
 	using FOnCachePutRefComplete = TUniqueFunction<void(FCachePutRefResponse&& Response)>;
 
-	FPutPackageOp(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
+	FPutPackageOp(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
 
 	void BeginOperation(bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete);
 
@@ -831,7 +816,7 @@ private:
 	void EndPut(EStatus Status);
 };
 
-FHttpCacheStore::FPutPackageOp::FPutPackageOp(FHttpCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
+FCloudCacheStore::FPutPackageOp::FPutPackageOp(FCloudCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
 	: CacheStore(InCacheStore)
 	, Owner(InOwner)
 	, Name(InName)
@@ -839,7 +824,7 @@ FHttpCacheStore::FPutPackageOp::FPutPackageOp(FHttpCacheStore& InCacheStore, IRe
 	RequestStats.Name = Name;
 }
 
-void FHttpCacheStore::FPutPackageOp::Put(const FCacheKey& InKey, const FCacheRecordPolicy& Policy, FCbPackage&& Package, FOnPackageComplete&& OnComplete)
+void FCloudCacheStore::FPutPackageOp::Put(const FCacheKey& InKey, const FCacheRecordPolicy& Policy, FCbPackage&& Package, FOnPackageComplete&& OnComplete)
 {
 	const bool bAllowOverwrite = !EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryRemote);
 	Key = InKey;
@@ -852,7 +837,7 @@ void FHttpCacheStore::FPutPackageOp::Put(const FCacheKey& InKey, const FCacheRec
 	});
 }
 
-void FHttpCacheStore::FPutPackageOp::BeginOperation(bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete)
+void FCloudCacheStore::FPutPackageOp::BeginOperation(bool bFinalize, bool bAllowOverwrite, FOnCachePutRefComplete&& OnComplete)
 {
 	CacheStore.WaitForHttpOperationAsync(Owner, bFinalize ? EOperationCategory::PutFinalize : EOperationCategory::PutRef,
 	[Self = TRefCountPtr(this), bFinalize, bAllowOverwrite, OnComplete = MoveTemp(OnComplete)](TUniquePtr<FHttpOperation>&& Operation) mutable
@@ -861,7 +846,7 @@ void FHttpCacheStore::FPutPackageOp::BeginOperation(bool bFinalize, bool bAllowO
 	});
 }
 
-void FHttpCacheStore::FPutPackageOp::BeginPutRef(
+void FCloudCacheStore::FPutPackageOp::BeginPutRef(
 	TUniquePtr<FHttpOperation> Operation,
 	bool bFinalize,
 	bool bAllowOverwrite,
@@ -923,7 +908,7 @@ void FHttpCacheStore::FPutPackageOp::BeginPutRef(
 	});
 }
 
-void FHttpCacheStore::FPutPackageOp::EndPutRef(
+void FCloudCacheStore::FPutPackageOp::EndPutRef(
 	TUniquePtr<FHttpOperation> Operation,
 	bool bFinalize,
 	FOnCachePutRefComplete&& OnComplete)
@@ -991,7 +976,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutRef(
 	OnComplete({NeededBlobHashes, EStatus::Ok});
 }
 
-void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response)
+void FCloudCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCachePutRefResponse&& Response)
 {
 	if (Response.Status != EStatus::Ok)
 	{
@@ -1093,7 +1078,7 @@ void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCacheP
 	}
 }
 
-void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize)
+void FCloudCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint64 LogicalSize)
 {
 	if (Operation)
 	{
@@ -1130,7 +1115,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint6
 	}
 }
 
-void FHttpCacheStore::FPutPackageOp::EndPutRefFinalize(FCachePutRefResponse&& Response)
+void FCloudCacheStore::FPutPackageOp::EndPutRefFinalize(FCachePutRefResponse&& Response)
 {
 	if (Response.Status == EStatus::Error)
 	{
@@ -1141,7 +1126,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutRefFinalize(FCachePutRefResponse&& Re
 	EndPut(Response.Status);
 }
 
-void FHttpCacheStore::FPutPackageOp::EndPut(EStatus Status)
+void FCloudCacheStore::FPutPackageOp::EndPut(EStatus Status)
 {
 	RequestStats.EndTime = FMonotonicTimePoint::Now();
 	RequestStats.Status = Status;
@@ -1155,12 +1140,12 @@ void FHttpCacheStore::FPutPackageOp::EndPut(EStatus Status)
 }
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::FGetRecordOp
+// FCloudCacheStore::FGetRecordOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FGetRecordOp final : public FRefCountedObject
+class FCloudCacheStore::FGetRecordOp final : public FRefCountedObject
 {
 public:
-	static TRefCountPtr<FGetRecordOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
+	static TRefCountPtr<FGetRecordOp> New(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
 	{
 		return new FGetRecordOp(CacheStore, Owner, Name);
 	}
@@ -1194,7 +1179,7 @@ public:
 	bool FinishPendingValueExists(EStatus Status);
 
 private:
-	FGetRecordOp(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
+	FGetRecordOp(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
 
 	void EndGetRef(TUniquePtr<FHttpOperation> Operation);
 
@@ -1204,7 +1189,7 @@ private:
 	void BeginGetValue(TUniquePtr<FHttpOperation>&& Operation, const FValueWithId& Value, const TSharedRef<FOnValueComplete>& OnComplete);
 	void EndGetValue(FHttpOperation& Operation, const FValueWithId& Value, const FOnValueComplete& OnComplete);
 
-	FHttpCacheStore& CacheStore;
+	FCloudCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	FSharedString Name;
 	FCacheKey Key;
@@ -1218,7 +1203,7 @@ private:
 	mutable FMutex Mutex;
 };
 
-FHttpCacheStore::FGetRecordOp::FGetRecordOp(FHttpCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
+FCloudCacheStore::FGetRecordOp::FGetRecordOp(FCloudCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
 	: CacheStore(InCacheStore)
 	, Owner(InOwner)
 	, Name(InName)
@@ -1226,7 +1211,7 @@ FHttpCacheStore::FGetRecordOp::FGetRecordOp(FHttpCacheStore& InCacheStore, IRequ
 	RequestStats.Name = Name;
 }
 
-void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const ECachePolicy RecordPolicy, FOnRecordComplete&& InOnComplete)
+void FCloudCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const ECachePolicy RecordPolicy, FOnRecordComplete&& InOnComplete)
 {
 	FRequestTimer RequestTimer(RequestStats);
 
@@ -1282,7 +1267,7 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 	});
 }
 
-void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operation)
+void FCloudCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operation)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_GetPackage_EndGetRef);
 
@@ -1363,7 +1348,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 	Status = EStatus::Ok;
 }
 
-void FHttpCacheStore::FGetRecordOp::GetRecord(const FCacheKey& LocalKey, const FCacheRecordPolicy& Policy, FOnRecordComplete&& OnComplete)
+void FCloudCacheStore::FGetRecordOp::GetRecord(const FCacheKey& LocalKey, const FCacheRecordPolicy& Policy, FOnRecordComplete&& OnComplete)
 {
 	GetRecordOnly(LocalKey, Policy.GetRecordPolicy(), [Self = TRefCountPtr(this), Policy, OnComplete = MoveTemp(OnComplete)](FRecordResponse&& Response) mutable
 	{
@@ -1378,7 +1363,7 @@ void FHttpCacheStore::FGetRecordOp::GetRecord(const FCacheKey& LocalKey, const F
 	});
 }
 
-bool FHttpCacheStore::FGetRecordOp::FinishPendingValueFetch(const FValueWithId& Value, bool bAppendToPackage)
+bool FCloudCacheStore::FGetRecordOp::FinishPendingValueFetch(const FValueWithId& Value, bool bAppendToPackage)
 {
 	TDynamicUniqueLock Lock(Mutex);
 	const bool bComplete = --PendingValues == 0;
@@ -1396,7 +1381,7 @@ bool FHttpCacheStore::FGetRecordOp::FinishPendingValueFetch(const FValueWithId& 
 	return bComplete;
 }
 
-bool FHttpCacheStore::FGetRecordOp::FinishPendingValueExists(EStatus Status)
+bool FCloudCacheStore::FGetRecordOp::FinishPendingValueExists(EStatus Status)
 {
 	TDynamicUniqueLock Lock(Mutex);
 	const bool bComplete = --PendingValues == 0;
@@ -1407,7 +1392,7 @@ bool FHttpCacheStore::FGetRecordOp::FinishPendingValueExists(EStatus Status)
 	return bComplete;
 }
 
-void FHttpCacheStore::FGetRecordOp::BeginGetValues(const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FOnRecordComplete&& OnComplete)
+void FCloudCacheStore::FGetRecordOp::BeginGetValues(const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FOnRecordComplete&& OnComplete)
 {
 	FRequestTimer RequestTimer(RequestStats);
 
@@ -1443,7 +1428,7 @@ void FHttpCacheStore::FGetRecordOp::BeginGetValues(const FCacheRecord& Record, c
 	});
 }
 
-void FHttpCacheStore::FGetRecordOp::EndGetValues(const FCacheRecordPolicy& Policy, EStatus Status)
+void FCloudCacheStore::FGetRecordOp::EndGetValues(const FCacheRecordPolicy& Policy, EStatus Status)
 {
 	FCacheRecordBuilder RecordBuilder(Key);
 	if (FOptionalCacheRecord Record = FCacheRecord::Load(Package))
@@ -1480,7 +1465,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetValues(const FCacheRecordPolicy& Polic
 	LocalOnComplete({RecordBuilder.Build(), Status});
 }
 
-void FHttpCacheStore::FGetRecordOp::GetValues(TConstArrayView<FValueWithId> Values, FOnValueComplete&& OnComplete)
+void FCloudCacheStore::FGetRecordOp::GetValues(TConstArrayView<FValueWithId> Values, FOnValueComplete&& OnComplete)
 {
 	int32 MissingDataCount = 0;
 	for (const FValueWithId& Value : Values)
@@ -1520,7 +1505,7 @@ void FHttpCacheStore::FGetRecordOp::GetValues(TConstArrayView<FValueWithId> Valu
 	}
 }
 
-void FHttpCacheStore::FGetRecordOp::BeginGetValue(
+void FCloudCacheStore::FGetRecordOp::BeginGetValue(
 	TUniquePtr<FHttpOperation>&& Operation,
 	const FValueWithId& Value,
 	const TSharedRef<FOnValueComplete>& OnComplete)
@@ -1550,7 +1535,7 @@ void FHttpCacheStore::FGetRecordOp::BeginGetValue(
 	});
 }
 
-void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const FValueWithId& Value, const FOnValueComplete& OnComplete)
+void FCloudCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const FValueWithId& Value, const FOnValueComplete& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_GetPackage_GetValues_OnResponse);
 
@@ -1634,7 +1619,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const
 	}
 }
 
-void FHttpCacheStore::FGetRecordOp::RecordStats(EStatus Status)
+void FCloudCacheStore::FGetRecordOp::RecordStats(EStatus Status)
 {
 	RequestStats.EndTime = FMonotonicTimePoint::Now();
 	RequestStats.Status = Status;
@@ -1645,9 +1630,9 @@ void FHttpCacheStore::FGetRecordOp::RecordStats(EStatus Status)
 }
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::FGetValueOp
+// FCloudCacheStore::FGetValueOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FGetValueOp final : public FRefCountedObject
+class FCloudCacheStore::FGetValueOp final : public FRefCountedObject
 {
 public:
 	struct FResponse
@@ -1659,7 +1644,7 @@ public:
 	};
 	using FOnComplete = TUniqueFunction<void (FResponse&& Response)>;
 
-	static TRefCountPtr<FGetValueOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
+	static TRefCountPtr<FGetValueOp> New(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
 	{
 		return new FGetValueOp(CacheStore, Owner, Name);
 	}
@@ -1670,13 +1655,13 @@ public:
 	FRequestStats& EditStats() { return RequestStats; }
 
 private:
-	FGetValueOp(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
+	FGetValueOp(FCloudCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name);
 
 	void BeginGetRef(TUniquePtr<FHttpOperation>&& Operation);
 	void EndGetRef(FHttpOperation& Operation);
 	void EndGet(FResponse&& Response);
 
-	FHttpCacheStore& CacheStore;
+	FCloudCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	FSharedString Name;
 	FCacheKey Key;
@@ -1685,7 +1670,7 @@ private:
 	FRequestStats RequestStats;
 };
 
-FHttpCacheStore::FGetValueOp::FGetValueOp(FHttpCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
+FCloudCacheStore::FGetValueOp::FGetValueOp(FCloudCacheStore& InCacheStore, IRequestOwner& InOwner, const FSharedString& InName)
 	: CacheStore(InCacheStore)
 	, Owner(InOwner)
 	, Name(InName)
@@ -1693,7 +1678,7 @@ FHttpCacheStore::FGetValueOp::FGetValueOp(FHttpCacheStore& InCacheStore, IReques
 	RequestStats.Name = Name;
 }
 
-void FHttpCacheStore::FGetValueOp::Get(const FCacheKey& InKey, ECachePolicy InPolicy, FOnComplete&& InOnComplete)
+void FCloudCacheStore::FGetValueOp::Get(const FCacheKey& InKey, ECachePolicy InPolicy, FOnComplete&& InOnComplete)
 {
 	FRequestTimer RequestTimer(RequestStats);
 
@@ -1708,7 +1693,7 @@ void FHttpCacheStore::FGetValueOp::Get(const FCacheKey& InKey, ECachePolicy InPo
 	});
 }
 
-void FHttpCacheStore::FGetValueOp::BeginGetRef(TUniquePtr<FHttpOperation>&& Operation)
+void FCloudCacheStore::FGetValueOp::BeginGetRef(TUniquePtr<FHttpOperation>&& Operation)
 {
 	if (UNLIKELY(!Operation))
 	{
@@ -1750,7 +1735,7 @@ void FHttpCacheStore::FGetValueOp::BeginGetRef(TUniquePtr<FHttpOperation>&& Oper
 	});
 }
 
-void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
+void FCloudCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_GetValue_EndGetRef);
 
@@ -1849,7 +1834,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 	}
 }
 
-void FHttpCacheStore::FGetValueOp::EndGet(FResponse&& Response)
+void FCloudCacheStore::FGetValueOp::EndGet(FResponse&& Response)
 {
 	RequestStats.LogicalReadSize += Response.Value.GetRawSize();
 	RequestStats.EndTime = FMonotonicTimePoint::Now();
@@ -1864,15 +1849,15 @@ void FHttpCacheStore::FGetValueOp::EndGet(FResponse&& Response)
 }
 
 //----------------------------------------------------------------------------------------------------------
-// FHttpCacheStore::TExistsBatchOp
+// FCloudCacheStore::TExistsBatchOp
 //----------------------------------------------------------------------------------------------------------
 template <typename RequestType>
-class FHttpCacheStore::TExistsBatchOp final : public FRefCountedObject
+class FCloudCacheStore::TExistsBatchOp final : public FRefCountedObject
 {
 public:
 	using FOnComplete = TCacheOnCompleteFor<RequestType>;
 
-	static TRefCountPtr<TExistsBatchOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner)
+	static TRefCountPtr<TExistsBatchOp> New(FCloudCacheStore& CacheStore, IRequestOwner& Owner)
 	{
 		return new TExistsBatchOp(CacheStore, Owner);
 	}
@@ -1880,14 +1865,14 @@ public:
 	void Exists(TConstArrayView<RequestType> Requests, FOnComplete&& OnComplete);
 
 private:
-	TExistsBatchOp(FHttpCacheStore& CacheStore, IRequestOwner& Owner);
+	TExistsBatchOp(FCloudCacheStore& CacheStore, IRequestOwner& Owner);
 
 	void BeginExists(TUniquePtr<FHttpOperation>&& Operation, FCbFieldIterator&& Body);
 	void EndExists(FHttpOperation& Operation);
 
 	void EndRequest(const RequestType& Request, FCbObjectView ResponseView, EStatus Status);
 
-	FHttpCacheStore& CacheStore;
+	FCloudCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	TArray<RequestType> Requests;
 	FOnComplete OnComplete;
@@ -1895,7 +1880,7 @@ private:
 };
 
 template <typename RequestType>
-FHttpCacheStore::TExistsBatchOp<RequestType>::TExistsBatchOp(FHttpCacheStore& InCacheStore, IRequestOwner& InOwner)
+FCloudCacheStore::TExistsBatchOp<RequestType>::TExistsBatchOp(FCloudCacheStore& InCacheStore, IRequestOwner& InOwner)
 	: CacheStore(InCacheStore)
 	, Owner(InOwner)
 {
@@ -1912,7 +1897,7 @@ static bool PolicyHasAnyFlags(const FCacheRecordPolicy& Policy, ECachePolicy Con
 }
 
 template <typename RequestType>
-void FHttpCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<RequestType> InRequests, FOnComplete&& InOnComplete)
+void FCloudCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<RequestType> InRequests, FOnComplete&& InOnComplete)
 {
 	FRequestTimer RequestTimer(RequestStats);
 
@@ -1976,7 +1961,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reques
 }
 
 template <typename RequestType>
-void FHttpCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttpOperation>&& Operation, FCbFieldIterator&& Body)
+void FCloudCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttpOperation>&& Operation, FCbFieldIterator&& Body)
 {
 	if (UNLIKELY(!Operation))
 	{
@@ -2017,7 +2002,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttpO
 }
 
 template <typename RequestType>
-void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Operation)
+void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Operation)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_ExistsBatch_EndExists);
 	ON_SCOPE_EXIT
@@ -2132,7 +2117,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 }
 
 template <>
-void FHttpCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& Request, const FCbObjectView ResponseView, EStatus Status)
+void FCloudCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& Request, const FCbObjectView ResponseView, EStatus Status)
 {
 	FOptionalCacheRecord Record;
 	if (Status == EStatus::Ok && ResponseView && !LoadFromCompactBinary(ResponseView.AsFieldView(), Record))
@@ -2157,7 +2142,7 @@ void FHttpCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& R
 }
 
 template <>
-void FHttpCacheStore::FExistsValueBatchOp::EndRequest(const FCacheGetValueRequest& Request, const FCbObjectView ResponseView, EStatus Status)
+void FCloudCacheStore::FExistsValueBatchOp::EndRequest(const FCacheGetValueRequest& Request, const FCbObjectView ResponseView, EStatus Status)
 {
 	FValue Value;
 	if (Status == EStatus::Ok && ResponseView)
@@ -2187,7 +2172,7 @@ void FHttpCacheStore::FExistsValueBatchOp::EndRequest(const FCacheGetValueReques
 }
 
 template <>
-void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkRequest& Request, const FCbObjectView ResponseView, EStatus Status)
+void FCloudCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkRequest& Request, const FCbObjectView ResponseView, EStatus Status)
 {
 	if (Request.Id.IsValid())
 	{
@@ -2270,7 +2255,7 @@ void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReques
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner& Owner)
+FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheStoreOwner& Owner)
 	: NodeName(Params.Name)
 	, Domain(Params.Host)
 	, Namespace(Params.Namespace)
@@ -2295,17 +2280,16 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 
 	EffectiveDomain = WriteToAnsiString<128>(Domain);
 
-	TAnsiStringBuilder<256> ResolvedHost;
-	double ResolvedLatency;
 	FHttpHostBuilder HostBuilder;
 	HostBuilder.AddFromString(EffectiveDomain);
+
 	if (!Params.DiscoveryHost.IsEmpty())
 	{
-		TAnsiStringBuilder<256> DiscoveryHost;
-		DiscoveryHost.Append(Params.DiscoveryHost);
-		AcquireAccessToken();
-		HostBuilder.AddFromEndpoint(DiscoveryHost, WriteToAnsiString<1024>(*Access));
+		HostBuilder.AddFromEndpoint(WriteToAnsiString<256>(Params.DiscoveryHost), Access.GetHeader());
 	}
+
+	TAnsiStringBuilder<256> ResolvedHost;
+	double ResolvedLatency = 0.0;
 	if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
 	{
 		EffectiveDomain = ResolvedHost;
@@ -2401,7 +2385,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 	AnyInstance = this;
 }
 
-FHttpCacheStore::~FHttpCacheStore()
+FCloudCacheStore::~FCloudCacheStore()
 {
 	if (RefreshAccessTokenHandle.IsValid())
 	{
@@ -2453,7 +2437,7 @@ static bool HttpVersionFromString(EHttpVersion& OutVersion, const TStringView<Ch
 bool TryLexFromString(EHttpVersion& OutVersion, FUtf8StringView String) { return HttpVersionFromString(OutVersion, String); }
 bool TryLexFromString(EHttpVersion& OutVersion, FWideStringView String) { return HttpVersionFromString(OutVersion, String); }
 
-FHttpClientParams FHttpCacheStore::GetDefaultClientParams() const
+FHttpClientParams FCloudCacheStore::GetDefaultClientParams() const
 {
 	FHttpClientParams ClientParams;
 	ClientParams.DnsCacheTimeout = 15;
@@ -2472,7 +2456,7 @@ FHttpClientParams FHttpCacheStore::GetDefaultClientParams() const
 	return ClientParams;
 }
 
-bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
+bool FCloudCacheStore::AcquireAccessToken(IHttpClient* Client)
 {
 	if (Domain.StartsWith(TEXT("http://localhost")))
 	{
@@ -2502,12 +2486,12 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 
 	// In case many requests wants to update the token at the same time
 	// get the current serial while we wait to take the CS.
-	const uint32 WantsToUpdateTokenSerial = Access ? Access->GetSerial() : 0;
+	const uint32 WantsToUpdateTokenSerial = Access.GetSerial();
 
-	FScopeLock Lock(&AccessCs);
+	TDynamicUniqueLock Lock(AccessMutex);
 
 	// If the token was updated while we waited to take the lock, then it should now be valid.
-	if (Access && Access->GetSerial() > WantsToUpdateTokenSerial)
+	if (Access.GetSerial() > WantsToUpdateTokenSerial)
 	{
 		return true;
 	}
@@ -2615,17 +2599,13 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 	return false;
 }
 
-void FHttpCacheStore::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Token, double RefreshDelay)
+void FCloudCacheStore::SetAccessTokenAndUnlock(TDynamicUniqueLock<FRecursiveMutex>& Lock, FStringView Token, double RefreshDelay)
 {
 	// Cache the expired refresh handle.
 	FTSTicker::FDelegateHandle ExpiredRefreshAccessTokenHandle = MoveTemp(RefreshAccessTokenHandle);
 	RefreshAccessTokenHandle.Reset();
 
-	if (!Access)
-	{
-		Access = MakeUnique<FHttpAccessToken>();
-	}
-	Access->SetToken(AuthScheme, Token);
+	Access.SetToken(AuthScheme, Token);
 
 	constexpr double RefreshGracePeriod = 20.0f;
 	if (RefreshDelay > RefreshGracePeriod)
@@ -2663,7 +2643,7 @@ void FHttpCacheStore::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Toke
 	}
 }
 
-FHttpRequestQueue& FHttpCacheStore::PickRequestQueue(EOperationCategory Category)
+FHttpRequestQueue& FCloudCacheStore::PickRequestQueue(EOperationCategory Category)
 {
 	switch (Category)
 	{
@@ -2685,7 +2665,7 @@ FHttpRequestQueue& FHttpCacheStore::PickRequestQueue(EOperationCategory Category
 	}
 }
 
-void FHttpCacheStore::WaitForHttpOperationAsync(IRequestOwner& Owner, EOperationCategory Category, TUniqueFunction<void (TUniquePtr<FHttpOperation>&&)>&& OnOperation)
+void FCloudCacheStore::WaitForHttpOperationAsync(IRequestOwner& Owner, EOperationCategory Category, TUniqueFunction<void (TUniquePtr<FHttpOperation>&&)>&& OnOperation)
 {
 	WaitForHttpRequestAsync(Owner, Category, [this, OnOperation = MoveTemp(OnOperation)](THttpUniquePtr<IHttpRequest>&& Request)
 	{
@@ -2695,28 +2675,28 @@ void FHttpCacheStore::WaitForHttpOperationAsync(IRequestOwner& Owner, EOperation
 			return;
 		}
 
-		if (Access && RefreshAccessTokenTime > 0.0 && RefreshAccessTokenTime < FPlatformTime::Seconds())
+		if (RefreshAccessTokenTime > 0.0 && RefreshAccessTokenTime < FPlatformTime::Seconds())
 		{
 			AcquireAccessToken();
 		}
 
-		if (Access)
+		if (FAnsiSharedString Header = Access.GetHeader(); !Header.IsEmpty())
 		{
-			Request->AddHeader(ANSITEXTVIEW("Authorization"), WriteToAnsiString<1024>(*Access));
+			Request->AddHeader(ANSITEXTVIEW("Authorization"), Header);
 		}
 
 		OnOperation(MakeUnique<FHttpOperation>(MoveTemp(Request), StoreOwner));
 	});
 }
 
-void FHttpCacheStore::WaitForHttpRequestAsync(IRequestOwner& Owner, EOperationCategory Category, TUniqueFunction<void (THttpUniquePtr<IHttpRequest>&&)>&& OnRequest)
+void FCloudCacheStore::WaitForHttpRequestAsync(IRequestOwner& Owner, EOperationCategory Category, TUniqueFunction<void (THttpUniquePtr<IHttpRequest>&&)>&& OnRequest)
 {
 	FHttpRequestParams Params;
 	FHttpRequestQueue& RequestQueue = PickRequestQueue(Category);
 	RequestQueue.CreateRequestAsync(Owner, Params, MoveTemp(OnRequest));
 }
 
-void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCachePutComplete&& OnComplete)
+void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCachePutComplete&& OnComplete)
 {
 	const FCacheKey& Key = Request.Record.GetKey();
 
@@ -2823,7 +2803,7 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 	});
 }
 
-void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCachePutValueComplete&& OnComplete)
+void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCachePutValueComplete&& OnComplete)
 {
 	if (bReadOnly)
 	{
@@ -2894,7 +2874,7 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 	});
 }
 
-void FHttpCacheStore::GetCacheValueAsync(
+void FCloudCacheStore::GetCacheValueAsync(
 	IRequestOwner& Owner,
 	FSharedString Name,
 	const FCacheKey& Key,
@@ -2936,7 +2916,7 @@ void FHttpCacheStore::GetCacheValueAsync(
 	});
 }
 
-void FHttpCacheStore::GetCacheRecordAsync(
+void FCloudCacheStore::GetCacheRecordAsync(
 	IRequestOwner& Owner,
 	const FSharedString& Name,
 	const FCacheKey& Key,
@@ -2967,7 +2947,7 @@ void FHttpCacheStore::GetCacheRecordAsync(
 	});
 }
 
-void FHttpCacheStore::FinishChunkRequest(
+void FCloudCacheStore::FinishChunkRequest(
 	const FCacheGetChunkRequest& Request,
 	EStatus Status,
 	const FValue& Value,
@@ -3012,7 +2992,7 @@ void FHttpCacheStore::FinishChunkRequest(
 	}
 }
 
-void FHttpCacheStore::GetChunkGroupAsync(
+void FCloudCacheStore::GetChunkGroupAsync(
 	IRequestOwner& Owner,
 	const FCacheGetChunkRequest* StartRequest,
 	const FCacheGetChunkRequest* EndRequest,
@@ -3141,7 +3121,7 @@ void FHttpCacheStore::GetChunkGroupAsync(
 	}
 }
 
-void FHttpCacheStore::Put(
+void FCloudCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
@@ -3164,7 +3144,7 @@ void FHttpCacheStore::Put(
 	}
 }
 
-void FHttpCacheStore::Get(
+void FCloudCacheStore::Get(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
@@ -3219,7 +3199,7 @@ void FHttpCacheStore::Get(
 	}
 }
 
-void FHttpCacheStore::PutValue(
+void FCloudCacheStore::PutValue(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
@@ -3242,7 +3222,7 @@ void FHttpCacheStore::PutValue(
 	}
 }
 
-void FHttpCacheStore::GetValue(
+void FCloudCacheStore::GetValue(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
@@ -3310,7 +3290,7 @@ void FHttpCacheStore::GetValue(
 	}
 }
 
-void FHttpCacheStore::GetChunks(
+void FCloudCacheStore::GetChunks(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
@@ -3417,7 +3397,7 @@ FString ParseConfigParamWithOverrides(FStringView NodeName, FStringView Config, 
 	return OutValue;
 }
 
-void FHttpCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
+void FCloudCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
 {
 	Name = NodeName;
 
@@ -3553,7 +3533,7 @@ void FHttpCacheStoreParams::Parse(FStringView NodeName, FStringView Config)
 
 bool CreateHttpCacheStore(FStringView NodeName, FStringView Config, ICacheStoreOwner& Owner)
 {
-	FHttpCacheStoreParams Params;
+	FCloudCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
 
 	bool bValidParams = true;
@@ -3625,7 +3605,7 @@ bool CreateHttpCacheStore(FStringView NodeName, FStringView Config, ICacheStoreO
 
 	if (bValidParams)
 	{
-		if (TUniquePtr<FHttpCacheStore> Store = MakeUnique<FHttpCacheStore>(Params, Owner); Store->IsUsable())
+		if (TUniquePtr<FCloudCacheStore> Store = MakeUnique<FCloudCacheStore>(Params, Owner); Store->IsUsable())
 		{
 			(void)Store.Release();
 			return true;
@@ -3644,7 +3624,7 @@ ICacheStore* GetAnyHttpCacheStore(
 	FString& OutAccessToken,
 	FString& OutNamespace)
 {
-	if (FHttpCacheStore* HttpBackend = FHttpCacheStore::GetAny())
+	if (FCloudCacheStore* HttpBackend = FCloudCacheStore::GetAny())
 	{
 		OutDomain = HttpBackend->GetDomain();
 		OutAccessToken = HttpBackend->GetAccessToken();

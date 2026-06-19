@@ -24,6 +24,7 @@ public class PakFileUtilities : ModuleRules
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 				"DerivedDataCache",
+				"NetworkCacheStores",
 				"Virtualization",
 			});
 		}

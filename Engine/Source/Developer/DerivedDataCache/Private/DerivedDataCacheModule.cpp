@@ -112,14 +112,10 @@ public:
 	{
 		FModuleManager& ModuleManager = FModuleManager::Get();
 
-		// Required to guarantee that SSL shuts down after DDC. Without this, waiting for active
-		// cache requests on shutdown can crash when accessing SSL.
-		ModuleManager.LoadModuleChecked("SSL");
-
-		// Required to guarantee that DesktopPlatform shuts down after DDC. Without this,
-		// waiting for active cache requests on shutdown can fail to reauthenticate.
-		// DesktopPlatform is an *optional* dependency and this load may fail.
-		ModuleManager.LoadModule("DesktopPlatform");
+		// Load the network cache stores (if available) to ensure their factories are registered before
+		// a cache graph is constructed. This keeps those stores available until after the cache has
+		// terminated on shutdown as well.
+		ModuleManager.LoadModule("NetworkCacheStores");
 
 		// Register the command for module lifetime because it lazily creates the cache when invoked.
 		LoadReplayCommand = MakeUnique<FAutoConsoleCommand>(TEXT("DDC.LoadReplay"),

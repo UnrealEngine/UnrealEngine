@@ -1128,7 +1128,7 @@ static void DisplayLoadSummary(const FCopyLoadSummary& Summary, FAnsiStringView 
 
 	const int32 ValueVariantCount = Summary.ValueCount - Summary.ValueKeyCount;
 	UE_CLOGFMT(Summary.ValueKeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Loaded {ValueKeys} value keys, from {TotalValueCount} value requests.",
+		"{BucketPrefix}Loaded {ValueKeys} value keys, from {TotalValueCount:08x} value requests.",
 		BucketPrefix, Summary.ValueKeyCount, Summary.TotalValueCount);
 	UE_CLOGFMT(ValueVariantCount > 0, LogDerivedDataTool, Warning,
 		"{BucketPrefix}Found {ValueVariantCount} values that have the same keys with different values.",
@@ -1175,7 +1175,7 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 		}
 	});
 	const double EndTime = FPlatformTime::Seconds();
-	UE_LOGF(LogDerivedDataTool, Display, "Loaded %d cache replay(s) in %.3fs.", Params.Replays.Num(), EndTime - StartTime);
+	UE_LOGFMT(LogDerivedDataTool, Display, "Loaded {ReplayCount} cache replay(s) in {LoadTime:.3}s.", Params.Replays.Num(), EndTime - StartTime);
 	DisplayLoadSummary(Context);
 	return bOk.load(std::memory_order_relaxed);
 }

@@ -16,6 +16,7 @@ public class Virtualization : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DerivedDataCache",
+				"NetworkCacheStores",
 				"Projects",
 				"SourceControl"
 			}

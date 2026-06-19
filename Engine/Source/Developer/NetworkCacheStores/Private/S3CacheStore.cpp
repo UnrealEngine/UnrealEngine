@@ -24,7 +24,6 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-#include "HashingArchiveProxy.h"
 #include "Logging/StructuredLog.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/Base64.h"
@@ -43,6 +42,7 @@
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/MemoryHasher.h"
 #include "Tasks/Task.h"
 
 #include "curl/curl.h"
@@ -70,8 +70,8 @@ TRACE_DECLARE_ATOMIC_INT_COUNTER(S3DDC_GetHit, TEXT("S3DDC Get Hit"));
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Path);
-void BuildPathForCacheContent(const FIoHash& RawHash, FStringBuilderBase& Path);
+DERIVEDDATACACHE_API void BuildPathForCachePackage(const FCacheKey& CacheKey, FStringBuilderBase& Path);
+DERIVEDDATACACHE_API void BuildPathForCacheContent(const FIoHash& RawHash, FStringBuilderBase& Path);
 
 class FStringAnsi
 {

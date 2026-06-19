@@ -71,7 +71,9 @@ public class FoundationTests : TestModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"DerivedDataCache",
 					"DesktopPlatform",
+					"NetworkCacheStores",
 					"ShaderPreprocessor"
 				});
 		}

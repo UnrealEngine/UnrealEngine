@@ -2,6 +2,8 @@
 
 #if WITH_LOW_LEVEL_TESTS
 
+#include "DerivedDataCacheStoreTest.h"
+
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataPrivate.h"
@@ -447,15 +449,7 @@ static void TestCacheChunks(ICache& Cache, const FCacheKey& Key, const FValueId 
 	}
 }
 
-enum class ETestCacheValuesFlags : uint32
-{
-	None = 0,
-	SkipPutMissingData = 1 << 0,
-};
-
-ENUM_CLASS_FLAGS(ETestCacheValuesFlags);
-
-static void TestCacheValues(ICache& Cache, ETestCacheValuesFlags Flags = ETestCacheValuesFlags::None, const uint32 ValueCount = 4 * 1024 * 1024)
+void TestCacheValues(ICache& Cache, const ETestCacheValuesFlags Flags, const uint32 ValueCount)
 {
 	const FValue Value(MakeSequentialIntegerBuffer(ValueCount));
 
@@ -596,15 +590,7 @@ static void TestCacheValues(ICache& Cache, ETestCacheValuesFlags Flags = ETestCa
 	TestCacheChunks(Cache, Key, {}, Value);
 }
 
-enum class ETestCacheRecordsFlags : uint32
-{
-	None = 0,
-	SkipPutMissingData = 1 << 0,
-};
-
-ENUM_CLASS_FLAGS(ETestCacheRecordsFlags);
-
-static void TestCacheRecords(ICache& Cache, ETestCacheRecordsFlags Flags = ETestCacheRecordsFlags::None)
+void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 {
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));
 	const FValueId Attachment1Id = FValueId::FromName(ANSITEXTVIEW("Attachment1"));
@@ -862,15 +848,7 @@ static void TestCacheRecords(ICache& Cache, ETestCacheRecordsFlags Flags = ETest
 	TestCacheChunks(Cache, Key, ValueId, Value);
 }
 
-enum class ETestPartialCacheRecordsFlags : uint32
-{
-	None = 0,
-	SkipMetaDiff = 1 << 0,
-};
-
-ENUM_CLASS_FLAGS(ETestPartialCacheRecordsFlags);
-
-static void TestPartialCacheRecords(ICache& Cache, ETestPartialCacheRecordsFlags Flags = ETestPartialCacheRecordsFlags::None)
+void TestPartialCacheRecords(ICache& Cache, const ETestPartialCacheRecordsFlags Flags)
 {
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));
 	const FValueId Attachment1Id = FValueId::FromName(ANSITEXTVIEW("Attachment1"));
@@ -1115,16 +1093,7 @@ static void TestPartialCacheRecords(ICache& Cache, ETestPartialCacheRecordsFlags
 	TestCacheChunks(Cache, Key, ValueId, Value);
 }
 
-enum class ETestCacheDeterminismFlags : uint32
-{
-	None = 0,
-	SkipOverwrite = 1 << 0,
-	UniqueByComputerName = 1 << 1,
-};
-
-ENUM_CLASS_FLAGS(ETestCacheDeterminismFlags);
-
-static void TestCacheDeterminism(ICache& Cache, ETestCacheDeterminismFlags Flags = ETestCacheDeterminismFlags::None)
+void TestCacheDeterminism(ICache& Cache, const ETestCacheDeterminismFlags Flags)
 {
 	const FValue Value(MakeSequentialIntegerBuffer(8 * 1024 * 1024));
 	// A new guid is the most reliable random value that the engine can generate at this time.
@@ -1490,36 +1459,6 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 		IFileManager::Get().DeleteDirectory(*CachePath, /*bRequireExists*/ false, /*bTree*/ true);
 	}
 
-	SECTION("Zen")
-	{
-		FStringView Config = TEXTVIEW("(Local=(Type=Zen,Namespace=Test,Sandbox=Test,Flush=true))");
-		TUniquePtr<ICache> Cache(CreateCache(Config));
-		CHECKED_IF(Cache)
-		{
-			TestCacheValues(*Cache);
-			// TODO: Zen needs to be fixed to work with no flags passed to these functions.
-			TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
-			TestPartialCacheRecords(*Cache, ETestPartialCacheRecordsFlags::SkipMetaDiff);
-			TestCacheDeterminism(*Cache);
-		}
-	}
-
-	SECTION("Cloud")
-	{
-		FStringView Config = TEXTVIEW("(Cloud)");
-		if (TUniquePtr<ICache> Cache{CreateCache(Config)})
-		{
-			TestCacheValues(*Cache, ETestCacheValuesFlags::SkipPutMissingData);
-			TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
-			// Skip the overwrite tests because they are not reliable due to the replication delay for the refs.
-			TestCacheDeterminism(*Cache, ETestCacheDeterminismFlags::SkipOverwrite);
-		}
-		else
-		{
-			UE_LOGFMT(LogDerivedDataCache, Display, "Skipping test of Cloud cache store because it could not be created.");
-		}
-	}
-
 	SECTION("Throttle")
 	{
 		FStringView Config = TEXTVIEW("(Throttle=(Type=Memory,LatencyMS=1,MaxBytesPerSecond=1000000000))");
@@ -1531,22 +1470,6 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 			TestPartialCacheRecords(*Cache);
 			TestCacheDeterminism(*Cache);
 		}
-	}
-}
-
-// Disabled by default because the determinism tests are not reliable due to the replication delay for the refs.
-// Everything here is tested by the preceding test case except for the overwrites in the determinism test.
-TEST_CASE("DerivedData::CacheStore::Cloud", "[.][DerivedData]")
-{
-	using namespace CacheStoreTest;
-
-	FStringView Config = TEXTVIEW("(Cloud)");
-	TUniquePtr<ICache> Cache(CreateCache(Config));
-	CHECKED_IF(Cache)
-	{
-		TestCacheValues(*Cache, ETestCacheValuesFlags::SkipPutMissingData);
-		TestCacheRecords(*Cache, ETestCacheRecordsFlags::SkipPutMissingData);
-		TestCacheDeterminism(*Cache, ETestCacheDeterminismFlags::UniqueByComputerName);
 	}
 }
 

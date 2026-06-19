@@ -17,7 +17,7 @@ public:
 		: Owner(InOwner)
 		, OnRequest(MoveTemp(InOnRequest))
 	{
-		AddRef(); // Release() is called by ClaimRequest()
+		AddRef(); // Release() is called by TryClaimRequest()
 		Owner.Begin(this);
 	}
 

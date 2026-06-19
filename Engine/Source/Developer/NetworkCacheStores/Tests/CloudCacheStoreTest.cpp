@@ -64,7 +64,7 @@ public:
 		ZenUpstreamTestAutoLaunchSettings.DesiredPort = 23337; // Avoid the normal default port
 		ZenUpstreamTestAutoLaunchSettings.bShowConsole = true;
 		ZenUpstreamTestAutoLaunchSettings.bLimitProcessLifetime = true;
-		FScopeZenService ScopeZenUpstreamService(MoveTemp(ZenUpstreamTestServiceSettings));
+		ScopeZenUpstreamService.Emplace(MoveTemp(ZenUpstreamTestServiceSettings));
 
 		IFileManager::Get().DeleteDirectory(*FPaths::Combine(FPaths::EngineSavedDir(), "ZenUpstreamSiblingUnitTest"), false, true);
 		FServiceSettings ZenUpstreamSiblingTestServiceSettings;
@@ -76,13 +76,13 @@ public:
 		ZenUpstreamSiblingTestAutoLaunchSettings.DesiredPort = 23338; // Avoid the normal default port
 		ZenUpstreamSiblingTestAutoLaunchSettings.bShowConsole = true;
 		ZenUpstreamSiblingTestAutoLaunchSettings.bLimitProcessLifetime = true;
-		FScopeZenService ScopeZenUpstreamSiblingService(MoveTemp(ZenUpstreamSiblingTestServiceSettings));
+		ScopeZenUpstreamSiblingService.Emplace(MoveTemp(ZenUpstreamSiblingTestServiceSettings));
 
 		FServiceSettings ZenTestServiceSettings;
 		FServiceAutoLaunchSettings& ZenTestAutoLaunchSettings = ZenTestServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
 		ZenTestAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTest"));
 		ZenTestAutoLaunchSettings.ExtraArgs = FString::Printf(TEXT("--http asio --upstream-zen-url \"http://localhost:%d\""),
-			ScopeZenUpstreamService.GetInstance().GetEndpoint().GetPort());
+			ScopeZenUpstreamService->GetInstance().GetEndpoint().GetPort());
 		ZenTestAutoLaunchSettings.DesiredPort = 13337; // Avoid the normal default port
 		ZenTestAutoLaunchSettings.bShowConsole = true;
 		ZenTestAutoLaunchSettings.bLimitProcessLifetime = true;
@@ -92,7 +92,7 @@ public:
 		FServiceAutoLaunchSettings& ZenTestSiblingAutoLaunchSettings = ZenTestServiceSiblingSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
 		ZenTestSiblingAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTestSibling"));
 		ZenTestSiblingAutoLaunchSettings.ExtraArgs = FString::Printf(TEXT("--http asio --upstream-zen-url \"http://localhost:%d\""),
-			ScopeZenUpstreamSiblingService.GetInstance().GetEndpoint().GetPort());
+			ScopeZenUpstreamSiblingService->GetInstance().GetEndpoint().GetPort());
 		ZenTestSiblingAutoLaunchSettings.DesiredPort = 13338; // Avoid the normal default port
 		ZenTestSiblingAutoLaunchSettings.bShowConsole = true;
 		ZenTestSiblingAutoLaunchSettings.bLimitProcessLifetime = true;
@@ -500,7 +500,7 @@ protected:
 		return GetAndValidateRecords(Cache, Name, Records, Policy);
 	}
 
-	static TArray<FCacheRecord> CreateTestCacheRecords(ICache& Cache, uint32 InNumKeys, uint32 InNumValues, FCbObject MetaContents = FCbObject(), const char* BucketName = nullptr, uint8 Salt = 0)
+	static TArray<FCacheRecord> CreateTestCacheRecords(ICache& Cache, uint32 InNumKeys, uint32 InNumValues, const FCbObject MetaContents = FCbObject(), const char* BucketName = nullptr, uint8 Salt = 0)
 	{
 		FCacheBucket TestCacheBucket(BucketName ? BucketName : "AutoTestDummy");
 
@@ -548,7 +548,7 @@ protected:
 
 			if (MetaContents)
 			{
-				RecordBuilder.SetMeta(MoveTemp(MetaContents));
+				RecordBuilder.SetMeta(CopyTemp(MetaContents));
 			}
 
 			PutRequests.Add({ {TEXT("AutoTest")}, RecordBuilder.Build(), ECachePolicy::Default, KeyIndex });
@@ -642,6 +642,8 @@ protected:
 	FString TestNamespace;
 
 #if UE_HTTPCACHESTORETEST_USE_ZEN
+	TOptional<Zen::FScopeZenService> ScopeZenUpstreamService;
+	TOptional<Zen::FScopeZenService> ScopeZenUpstreamSiblingService;
 	TOptional<Zen::FScopeZenService> ScopeZenSiblingService;
 	TUniquePtr<ICache> ZenIntermediarySiblingCache;
 	TOptional<Zen::FScopeZenService> ScopeZenService;
@@ -649,7 +651,7 @@ protected:
 #endif // UE_HTTPCACHESTORETEST_USE_ZEN
 };
 
-TEST_CASE_PERSISTENT_FIXTURE(FHttpCacheStoreFixture, "DerivedData::CacheStore::Cloud", "[DerivedData]")
+TEST_CASE_PERSISTENT_FIXTURE(FHttpCacheStoreFixture, "DerivedData::CacheStore::Cloud::Upstream", "[DerivedData]")
 {
 	if (!CloudCache)
 	{

@@ -437,6 +437,7 @@ public class Engine : ModuleRules
 				new string[] {
 					"DerivedDataCache",
 					"Kismet",
+					"NetworkCacheStores",
 					"TextureCompressor",
 					"UnrealEd"
 				}
