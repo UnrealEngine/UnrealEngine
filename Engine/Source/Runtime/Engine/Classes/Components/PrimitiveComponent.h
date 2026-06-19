@@ -516,6 +516,10 @@ public:
 	UPROPERTY()
 	uint8 bSelectable:1;
 
+	/** When true, this component requests editor selection outline effect. */
+	UPROPERTY()
+	uint8 bWantsSelectionOutline:1;
+
 	/** When true, this component requests editor effects like outlines and overlays. */
 	UPROPERTY()
 	uint8 bWantsEditorEffects:1;
