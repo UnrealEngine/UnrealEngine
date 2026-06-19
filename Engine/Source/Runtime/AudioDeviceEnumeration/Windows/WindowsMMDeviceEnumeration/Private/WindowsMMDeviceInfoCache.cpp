@@ -578,6 +578,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FCacheEntry Info{ *DeviceId };
 				if (EnumerateDeviceProps(Device, Info))
 				{
+					// Mirror EnumerateEndpoints_NoLock: when aggregate support is on, also populate the hardware
+					// topology (HardwareId / FilterId). Without this a single-device rebuild (OnDeviceAdded /
+					// RefreshDevice) would replace an aggregate entry with one whose HardwareId is NAME_None,
+					// dropping it from the aggregate grouping (GetLogicalAggregateDevices,
+					// IsAggregateHardwareDeviceId, SynthesizeAggregateDeviceList all key off HardwareId).
+					if (IsAggregateDeviceSupportEnabled())
+					{
+						EnumerateHardwareTopology(Device, Info);
+					}
 					return Info;
 				}
 			}
@@ -637,6 +646,46 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					*Entry->FriendlyName, *InDeviceId.ToString());
 				Entry->State = EAudioDeviceState::NotPresent;
 			}
+		}
+	}
+
+	void FWindowsMMDeviceCache::RefreshDevice(FName InDeviceId)
+	{
+		SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_RefreshDevice, FColor::Blue);
+
+		// Re-build one entry from the OS and re-insert it (the freshly read state is Active for a present
+		// endpoint - see EnumerateDeviceProps/IMMDevice::GetState). The single-device counterpart to Refresh(),
+		// used to recover a device marked NotPresent that is reachable again but fired no device-added /
+		// state-changed notification.
+		//
+		// Concurrency mirrors OnDeviceAdded: BuildCacheEntry does its COM (GetDevice + EnumerateDeviceProps for
+		// a SINGLE device) OUTSIDE the lock, then the map write lock is held only for the in-memory replace,
+		// with no COM under it. That keeps it cheap (one endpoint, not a full enumeration) and free of the
+		// lock-held-across-COM hazard that makes Refresh() unsafe on a latency-sensitive thread. DeviceEnumerator
+		// is the same agile (free-threaded) COM object the COM notification handlers and Refresh() already call
+		// from other threads, so the concurrent access is safe; a caller on a thread without COM initialized
+		// must scope CoInitialize first (as the WASAPI null-render poll does). If the device genuinely cannot be
+		// built it is gone - leave it NotPresent via InvalidateDevice.
+		if (InDeviceId.IsNone())
+		{
+			return;
+		}
+
+		if (TOptional<FCacheEntry> NewDeviceEntry = BuildCacheEntry(InDeviceId.ToString()))
+		{
+			FWriteScopeLock WriteLock(CacheMutationLock);
+			if (FCacheEntry* Entry = Cache.Find(NewDeviceEntry->DeviceId))
+			{
+				*Entry = MoveTemp(*NewDeviceEntry);
+			}
+			else
+			{
+				Cache.Emplace(NewDeviceEntry->DeviceId, MoveTemp(*NewDeviceEntry));
+			}
+		}
+		else
+		{
+			InvalidateDevice(InDeviceId);
 		}
 	}
 

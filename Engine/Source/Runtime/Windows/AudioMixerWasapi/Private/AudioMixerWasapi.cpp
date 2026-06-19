@@ -965,8 +965,22 @@ namespace Audio
 
 				if (bEnteredNullRenderingState)
 				{
-					// Refresh the cache off the swap lock so the upcoming probe resolves true topology.
-					UpdateCacheFromFailedDevice(FailedDeviceId);
+					// Re-read the failed device from the OS off the swap lock so the upcoming probe (and the
+					// eventual commit's InitializeDeviceSwapContext) resolve true topology, and so it reappears
+					// in the in-game device list (GetAllActiveOutputDevices). A property change on the live
+					// device invalidates it but fires no device-added notification, so a NotPresent-only
+					// invalidation would strand it (silence, dead fallback, device missing from the list).
+					// RefreshDevice rebuilds just this one entry (cheap COM off-lock plus a microsecond map
+					// write), unlike a full Refresh which is too slow to run on this thread. Scope CoInitialize:
+					// the audio thread does not necessarily have COM initialized (mirrors ProbeDeviceReady).
+					if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+					{
+						const double RefreshStartTime = FPlatformTime::Seconds();
+						FScopedCoInitialize CoInitialize;
+						Cache->RefreshDevice(FName(*FailedDeviceId));
+						UE_LOGF(LogAudioMixer, Display, "FAudioMixerWasapi::CheckThreadedDeviceSwap: RefreshDevice('%ls') took %.2f ms on the audio thread. InstanceID=%d",
+							*FailedDeviceId, (FPlatformTime::Seconds() - RefreshStartTime) * 1000.0, InstanceID);
+					}
 					UE_LOGF(LogAudioMixer, Warning, "FAudioMixerWasapi::CheckThreadedDeviceSwap: device lost, moving to null rendering state; polling '%ls'. InstanceID=%d",
 						FailedDeviceId.IsEmpty() ? TEXT("[System Default]") : *FailedDeviceId, InstanceID);
 				}

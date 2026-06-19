@@ -211,6 +211,13 @@ namespace Audio
 
 		/** Mark a device inactive after a caller observed it unreachable at the OS level. */
 		virtual void InvalidateDevice(FName InDeviceId) = 0;
+
+		/**
+		 * Re-read a single device's properties from the OS and mark it active if present - the targeted,
+		 * single-device counterpart to Refresh(). Cheap enough to call from a latency-sensitive thread.
+		 * Default no-op; platforms that cache device state override it.
+		 */
+		virtual void RefreshDevice(FName InDeviceId) { }
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */
