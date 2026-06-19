@@ -456,7 +456,29 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				for (const FPCGDataDesc& InputDataDesc : InputDescs[0]->GetDataDescriptions())
 				{
 					FPCGDataDesc& DataDesc = OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
-					DataDesc.CombineElementCount(InputDataDesc, EPCGElementMultiplicity::Sum);
+
+					if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
+					{
+						const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
+
+						if (ElementDimension == EPCGElementDimension::One)
+						{
+							DataDesc.AddElementCount(Props.ElementCount);
+						}
+						else if (ElementDimension == EPCGElementDimension::Two)
+						{
+							DataDesc.AddElementCount(Props.NumElements2D);
+						}
+						else
+						{
+							// Not supported yet.
+							checkNoEntry();
+						}
+					}
+					else
+					{
+						DataDesc.CombineElementCount(InputDataDesc, EPCGElementMultiplicity::Sum);
+					}
 
 					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
 					{
