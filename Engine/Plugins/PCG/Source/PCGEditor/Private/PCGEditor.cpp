@@ -1282,18 +1282,56 @@ void FPCGEditor::OnAutoLayoutNodes_Clicked()
 void FPCGEditor::OnCancelExecution_Clicked()
 {
 	IPCGBaseSubsystem* Subsystem = GetSubsystem();
-	if (MainGraph && Subsystem)
+	if (!MainGraph || !Subsystem)
 	{
-		Subsystem->CancelGeneration(MainGraph);
+		return;
 	}
+
+	// MainGraph may run only as a subgraph of the generating sources (e.g. partition actors), so cancel every source whose live stack contains it, not just by graph identity.
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		TArray<FPCGStackSharedPtr> MatchingStacks = PCGEditorModule->GetExecutedStacksPtrs(/*InSource=*/nullptr, MainGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
+
+		TSet<IPCGGraphExecutionSource*> SourcesToCancel;
+		for (const FPCGStackSharedPtr& Stack : MatchingStacks)
+		{
+			if (Stack)
+			{
+				if (IPCGGraphExecutionSource* RootSource = const_cast<IPCGGraphExecutionSource*>(Stack->GetRootSource()))
+				{
+					SourcesToCancel.Add(RootSource);
+				}
+			}
+		}
+
+		for (IPCGGraphExecutionSource* Source : SourcesToCancel)
+		{
+			Subsystem->CancelGeneration(Source);
+		}
+	}
+
+	// Also cancel by graph identity, covering any source running MainGraph as its top-level graph without a registered stack (e.g. the editor's preview source).
+	Subsystem->CancelGeneration(MainGraph);
 }
 
 bool FPCGEditor::IsCurrentlyGenerating() const
 {
 	IPCGBaseSubsystem* Subsystem = GetSubsystem();
-	if (MainGraph && Subsystem)
+	if (!MainGraph || !Subsystem)
 	{
-		return Subsystem->IsGraphCurrentlyExecuting(MainGraph);
+		return false;
+	}
+
+	// Cheap gate: skip the stack query in the common idle case (nothing scheduled or executing), keeping per-tick cost negligible while not generating.
+	if (!Subsystem->IsAnyGraphCurrentlyExecuting())
+	{
+		return false;
+	}
+
+	// MainGraph may run as a subgraph of the generating graph, so a top-graph match misses it; check whether it appears in any scheduled stack (static or dynamic).
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		return !PCGEditorModule->GetExecutedStacksPtrs(/*InSource=*/nullptr, MainGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false).IsEmpty();
 	}
 
 	return false;
