@@ -35,7 +35,7 @@
 #include "EditorLevelUtils.h"
 #include "ISourceControlModule.h"
 #include "SourceControlOperations.h"
-#include "IVREditorModule.h"
+#include "IVREditorProvider.h"
 #include "LevelEditorViewport.h"
 #include "AssetCompilingManager.h"
 #include "AssetDefinition.h"
@@ -1250,7 +1250,7 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 	const bool bHasGameOrProjectLoaded = FApp::HasProjectName();
 	const bool bAreShadersCompiling = GShaderCompilingManager->IsCompiling();
 	const bool bAreAssetsCompiling = FAssetCompilingManager::Get().GetNumRemainingAssets() > 0;
-	const bool bIsVREditorActive = IVREditorModule::Get().IsVREditorEnabled();	// @todo vreditor: Eventually we should support this while in VR (modal VR progress, with sufficient early warning)
+	const bool bIsVREditorActive = GetVREditorProvider() && GetVREditorProvider()->IsVREditorEnabled();	// @todo vreditor: Eventually we should support this while in VR (modal VR progress, with sufficient early warning)
 	const bool bIsInterchangeActive = UInterchangeManager::GetInterchangeManager().IsInterchangeActive();
 
 	const ITextInputMethodSystem* TextInputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem();

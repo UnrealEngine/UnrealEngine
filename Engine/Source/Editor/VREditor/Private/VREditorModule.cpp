@@ -21,6 +21,10 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "HeadMountedDisplayTypes.h"
 #include "UI/VREditorFloatingUI.h"
+#include "IVREditorProvider.h"
+#include "Editor.h"
+#include "EditorWorldExtension.h"
+#include "LevelEditorViewport.h"
 
 
 #define LOCTEXT_NAMESPACE "VREditorModule"
@@ -93,9 +97,53 @@ namespace VREd
 	static FAutoConsoleCommand ForceVRMode( TEXT( "VREd.ForceVRMode" ), TEXT( "Toggles VREditorMode, even if not in immersive VR" ), FConsoleCommandDelegate::CreateStatic( &FVREditorModule::ToggleForceVRMode ) );
 }
 
+namespace
+{
+	/** Forwards IVREditorProvider calls so other editor modules avoid a hard dependency on VREditor. */
+	class FVREditorProvider : public IVREditorProvider
+	{
+	public:
+		virtual bool IsVREditorModeActive() override
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return IVREditorModule::Get().IsVREditorModeActive();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		virtual bool IsVREditorEnabled() override { return IVREditorModule::Get().IsVREditorEnabled(); }
+		virtual bool HasActiveVRMode() override { return IVREditorModule::Get().GetVRModeBase() != nullptr; }
+		virtual void EnableVREditor(bool bEnable) override { IVREditorModule::Get().EnableVREditor(bEnable); }
+
+		virtual void HandleSetVREditView(FLevelEditorViewportClient* ViewportClient, bool bGameViewEnable) override
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			UEditorWorldExtensionCollection* ExtensionCollection = GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(ViewportClient->GetWorld());
+			if (ExtensionCollection)
+			{
+				UVREditorMode* VREditorMode = Cast<UVREditorMode>(ExtensionCollection->FindExtension(UVREditorMode::StaticClass()));
+				if (VREditorMode && VREditorMode->IsFullyInitialized())
+				{
+					if (bGameViewEnable)
+					{
+						VREditorMode->OnPlacePreviewActor().AddStatic(&FLevelEditorViewportClient::SetIsDroppingPreviewActor);
+					}
+					else
+					{
+						VREditorMode->OnPlacePreviewActor().RemoveAll(ViewportClient);
+					}
+				}
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	};
+
+	FVREditorProvider GVREditorProviderInstance;
+}
+
 void FVREditorModule::StartupModule()
 {
 	LLM_SCOPE_BYNAME(TEXT("VREditor"));
+
+	SetVREditorProvider(&GVREditorProviderInstance);
 
 	RadialMenuExtender = MakeShareable(new FExtender());
 
@@ -126,6 +174,8 @@ void FVREditorModule::StartupModule()
 
 void FVREditorModule::ShutdownModule()
 {
+	SetVREditorProvider(nullptr);
+
 	UToolMenus::UnregisterOwner(this);
 
 	if (GIsEditor)

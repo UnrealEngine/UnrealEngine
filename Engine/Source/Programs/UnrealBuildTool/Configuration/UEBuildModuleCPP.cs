@@ -262,7 +262,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "UATHelper"),
 			new("UnrealEd", "UncontrolledChangelists"),
 			new("UnrealEd", "ViewportInteraction"),
-			new("UnrealEd", "VREditor"),
 			new("UnrealEd", "WidgetRegistration"),
 		];
 

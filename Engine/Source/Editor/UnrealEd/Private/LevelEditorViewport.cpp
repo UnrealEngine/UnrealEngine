@@ -94,7 +94,7 @@
 #include "ActorGroupingUtils.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorWorldExtension.h"
-#include "VREditorMode.h"
+#include "IVREditorProvider.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportWorldInteraction.h"
 #include "Subsystems/BrushEditingSubsystem.h"
@@ -4134,22 +4134,10 @@ void FLevelEditorViewportClient::RedrawAllViewportsIntoThisScene()
 
 void FLevelEditorViewportClient::SetVREditView(bool bGameViewEnable)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UEditorWorldExtensionCollection* ExtensionCollection = GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(GetWorld());
-	check(ExtensionCollection != nullptr);
-	UVREditorMode* VREditorMode = Cast<UVREditorMode>(ExtensionCollection->FindExtension(UVREditorMode::StaticClass()));
-	if (VREditorMode && VREditorMode->IsFullyInitialized())
+	if (IVREditorProvider* VRProvider = GetVREditorProvider())
 	{
-		if (bGameViewEnable)
-		{
-			VREditorMode->OnPlacePreviewActor().AddStatic(&FLevelEditorViewportClient::SetIsDroppingPreviewActor);
-		}
-		else
-		{
-			VREditorMode->OnPlacePreviewActor().RemoveAll(this);
-		}
+		VRProvider->HandleSetVREditView(this, bGameViewEnable);
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FEditorViewportClient::SetVREditView(bGameViewEnable);
 }

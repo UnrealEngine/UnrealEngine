@@ -717,7 +717,7 @@ public:
 	 */
 	UNREALED_API void DuplicateSelection(bool bInSelectNewElements);
 
-protected:
+public:
 	/**
 	* Sets the state of creating a preview actor in the viewport.
 	*/
@@ -725,6 +725,8 @@ protected:
 	{
 		bIsDroppingPreviewActor = bNewIsDroppingPreviewActor;
 	}
+
+protected:
 
 
 	/** 

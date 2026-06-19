@@ -92,7 +92,7 @@
 #include "LauncherPlatformModule.h"
 #include "UserActivityTracking.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "IVREditorModule.h"
+#include "IVREditorProvider.h"
 #include "ILauncherPlatform.h"
 #include "LauncherPlatformModule.h"
 #include "ILauncherServicesModule.h"
@@ -851,7 +851,7 @@ void FUnrealEdMisc::EditorAnalyticsHeartbeat()
 	{
 		bWasDebuggerPresent = bIsDebuggerPresent;
 	}
-	const bool bInVRMode = IVREditorModule::Get().GetVRModeBase() != nullptr;
+	const bool bInVRMode = GetVREditorProvider() && GetVREditorProvider()->HasActiveVRMode();
 	const bool bIsEnterprise = IProjectManager::Get().IsEnterpriseProject();
 
 	const double LastInteractionTime = FSlateApplication::Get().GetLastUserInteractionTime();

@@ -40,7 +40,7 @@
 #include "EditorActorFolders.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 
-#include "IVREditorModule.h"
+#include "IVREditorProvider.h"
 
 UUnrealEdEngine* GUnrealEd = nullptr;
 
@@ -218,8 +218,10 @@ void CheckAndMaybeGoToVRModeInternal(const bool bIsImmersive)
 	{
 		if (!bIsImmersive && FParse::Param(FCommandLine::Get(), TEXT("VREditor")))
 		{
-			IVREditorModule& VREditorModule = IVREditorModule::Get();
-			VREditorModule.EnableVREditor(true);
+			if (IVREditorProvider* VRProvider = GetVREditorProvider())
+			{
+				VRProvider->EnableVREditor(true);
+			}
 		}
 		else if (FParse::Param(FCommandLine::Get(), TEXT("ForceVREditor")))
 		{

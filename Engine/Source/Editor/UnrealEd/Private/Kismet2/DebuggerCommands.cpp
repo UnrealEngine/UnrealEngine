@@ -46,7 +46,7 @@
 #include "PlatformInfo.h"
 
 #include "IHeadMountedDisplay.h"
-#include "IVREditorModule.h"
+#include "IVREditorProvider.h"
 #include "IXRTrackingSystem.h"
 #include "Editor.h"
 
@@ -95,7 +95,7 @@ namespace DebuggerCommands
 
 	static bool IsVREditorActive()
 	{
-		if (IVREditorModule::IsAvailable() && IVREditorModule::Get().GetVRModeBase() != nullptr)
+		if (GetVREditorProvider() && GetVREditorProvider()->HasActiveVRMode())
 		{
 			return true;
 		}

@@ -111,7 +111,7 @@
 #include "Net/OnlineEngineInterface.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "Misc/ScopeExit.h"
-#include "IVREditorModule.h"
+#include "IVREditorProvider.h"
 #include "EditorModeRegistry.h"
 #include "PhysicsManipulationMode.h"
 #include "CookerSettings.h"
@@ -1714,7 +1714,7 @@ void UEditorEngine::GiveFocusToLastClientPIEViewport()
 	// Make sure to focus the game viewport.
 	{
 		const bool bPreviewTypeIsVR = PlayInEditorSessionInfo->OriginalRequestParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::VRPreview;
-		const bool bIsVR = IVREditorModule::Get().IsVREditorEnabled() || (bPreviewTypeIsVR && GEngine->XRSystem.IsValid());
+		const bool bIsVR = (GetVREditorProvider() && GetVREditorProvider()->IsVREditorEnabled()) || (bPreviewTypeIsVR && GEngine->XRSystem.IsValid());
 		const bool bGameGetsMouseControl = PlayInEditorSessionInfo->OriginalRequestParams.EditorPlaySettings->GameGetsMouseControl;
 
 		if (PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::PlayInEditor && (bGameGetsMouseControl || bIsVR))
