@@ -53,7 +53,7 @@
 #include "SActorDetails.h"
 #include "GameFramework/WorldSettings.h"
 #include "Framework/Docking/LayoutExtender.h"
-#include "HierarchicalLODOutlinerModule.h"
+#include "HLODOutlinerWidgetFactory.h"
 #include "EditorViewportCommands.h"
 #include "IPlacementModeModule.h"
 #include "StatusBarSubsystem.h"
@@ -1169,12 +1169,15 @@ TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Arg
 	{
 		FText Label = NSLOCTEXT("LevelEditor", "HLODOutlinerTabTitle", "Hierarchical LOD Outliner");
 
-		FHierarchicalLODOutlinerModule& HLODModule = FModuleManager::LoadModuleChecked<FHierarchicalLODOutlinerModule>("HierarchicalLODOutliner");
+		// Load the module on demand so it registers its widget factory; LevelEditor avoids a hard dependency on it.
+		FModuleManager::Get().LoadModule(TEXT("HierarchicalLODOutliner"));
+		const FHLODOutlinerWidgetFactory& HLODWidgetFactory = GetHLODOutlinerWidgetFactory();
+		checkf(HLODWidgetFactory.IsBound(), TEXT("HierarchicalLODOutliner module failed to register its widget factory"));
 		return SNew(SDockTab)
 			.Label(Label)
 			.ToolTip(IDocumentation::Get()->CreateToolTip(Label, nullptr, "Shared/Editor/HLOD", "main"))
 			[
-				HLODModule.CreateHLODOutlinerWidget()
+				HLODWidgetFactory.Execute()
 			];
 	}
 	else if( TabIdentifier == LevelEditorTabIds::WorldBrowserHierarchy)

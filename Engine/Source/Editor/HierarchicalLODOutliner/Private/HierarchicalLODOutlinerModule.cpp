@@ -14,6 +14,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "HLOD/HLODSetup.h"
 #include "HLODOutliner.h"
+#include "HLODOutlinerWidgetFactory.h"
 #include "HierarchicalLODUtilitiesModule.h"
 #include "IHierarchicalLODUtilities.h"
 #include "Math/UnrealMathSSE.h"
@@ -26,10 +27,12 @@ void FHierarchicalLODOutlinerModule::StartupModule()
 {
 	check(GUnrealEd);
 	ArrayChangedDelegate = GUnrealEd->OnHLODLevelsArrayChanged().AddRaw(this, &FHierarchicalLODOutlinerModule::OnHLODLevelsArrayChangedEvent);
+	SetHLODOutlinerWidgetFactory(FHLODOutlinerWidgetFactory::CreateRaw(this, &FHierarchicalLODOutlinerModule::CreateHLODOutlinerWidget));
 }
 
 void FHierarchicalLODOutlinerModule::ShutdownModule()
 {
+	SetHLODOutlinerWidgetFactory(FHLODOutlinerWidgetFactory());
 	if (GUnrealEd)
 	{
 		GUnrealEd->OnHLODLevelsArrayChanged().Remove(ArrayChangedDelegate);

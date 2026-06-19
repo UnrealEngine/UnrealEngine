@@ -221,7 +221,6 @@ namespace UnrealBuildTool
 			new("FunctionalTesting", "UnrealEd"),
 			new("GraphEditor", "Kismet"),
 			new("GraphEditor", "Persona"),
-			new("HierarchicalLODOutliner", "UnrealEd"),
 			new("Kismet", "BlueprintGraph"),
 			new("Kismet", "KismetCompiler"),
 			new("Kismet", "Merge"),

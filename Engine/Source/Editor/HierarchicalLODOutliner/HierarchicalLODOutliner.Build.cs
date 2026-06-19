@@ -41,12 +41,6 @@ public class HierarchicalLODOutliner : ModuleRules
 					"ToolMenus",
                 }
             );
-
-            CircularlyReferencedDependentModules.AddRange(
-                new string[] {
-                    "UnrealEd"
-                }
-            );
         }
 	}
 }

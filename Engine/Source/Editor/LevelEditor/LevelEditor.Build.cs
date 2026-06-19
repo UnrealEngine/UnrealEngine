@@ -67,7 +67,6 @@ public class LevelEditor : ModuleRules
 				"PropertyEditor",
 				"KismetWidgets",
 				"Foliage",
-				"HierarchicalLODOutliner",
 				"HierarchicalLODUtilities",
 				"MaterialShaderQualitySettings",
 				"PixelInspectorModule",
@@ -100,6 +99,7 @@ public class LevelEditor : ModuleRules
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
+				"HierarchicalLODOutliner",
 				"MainFrame",
 				"ClassViewer",
 				"DeviceManager",
