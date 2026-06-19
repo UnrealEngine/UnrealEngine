@@ -2,6 +2,7 @@
 
 #include "ToolableTimelineBaseTool.h"
 #include "Channels/MovieSceneChannel.h"
+#include "MovieSceneTimeHelpers.h"
 #include "SequencerSelectionPreview.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
@@ -10,6 +11,23 @@
 
 namespace UE::Sequencer::ToolableTimeline
 {
+
+TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange)
+{
+	if (!FToolableTimelineBaseTool::IsValidToolRange(InRange))
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	const FFrameNumber LowerInclusive = MovieScene::DiscreteInclusiveLower(InRange);
+	const FFrameNumber UpperInclusive = MovieScene::DiscreteExclusiveUpper(InRange) - 1;
+	if (UpperInclusive < LowerInclusive)
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	return MovieScene::MakeHullRange(LowerInclusive, UpperInclusive);
+}
 
 FToolableTimelineBaseTool::FToolableTimelineBaseTool(const TSharedRef<FToolableTimeline>& InTimeline)
 	: WeakTimeline(InTimeline)
@@ -39,12 +57,18 @@ void FToolableTimelineBaseTool::RequestClose(const bool bInClose)
 
 TSet<FSequencerSelectedKey> FToolableTimelineBaseTool::GetToolRangeKeys() const
 {
-	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
-	const TRange<FFrameNumber> ToolRange = GetToolRange();
-
 	TSet<FSequencerSelectedKey> OutKeys;
 
-	const TSet<TWeakViewModelPtr<FChannelModel>>& ChannelModels = Timeline->GetChannelModels();
+	// FMovieSceneChannelData::GetKeys() doesn't follow typical TRange bound semantics [InclusiveStart, ExclusiveEnd),
+	// so adapt the tool's [start, end) range to the inclusive key query it expects.
+	const TRange<FFrameNumber> ToolRange = GetToolRange();
+	const TRange<FFrameNumber> KeyQueryRange = MakeChannelKeyQueryRange(ToolRange);
+	if (KeyQueryRange.IsEmpty())
+	{
+		return OutKeys;
+	}
+
+	const TSet<TWeakViewModelPtr<FChannelModel>>& ChannelModels = GetTimelineChecked()->GetChannelModels();
 	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : ChannelModels)
 	{
 		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
@@ -72,7 +96,7 @@ TSet<FSequencerSelectedKey> FToolableTimelineBaseTool::GetToolRangeKeys() const
 		}
 
 		TArray<FKeyHandle> ChannelKeyHandles;
-		Channel->GetKeys(ToolRange, nullptr, &ChannelKeyHandles);
+		Channel->GetKeys(KeyQueryRange, nullptr, &ChannelKeyHandles);
 
 		for (const FKeyHandle KeyHandle : ChannelKeyHandles)
 		{
