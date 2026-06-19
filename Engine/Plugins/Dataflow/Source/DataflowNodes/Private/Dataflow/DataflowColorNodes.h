@@ -280,7 +280,7 @@ private:
 
 	/** Color for the vertices */
 	UPROPERTY(EditAnywhere, Category = "Color", meta = (DataflowInput))
-	FLinearColor Color;
+	FLinearColor Color = FLinearColor::White;
 
 	/** Palette the get the color from */
 	UPROPERTY(meta = (DataflowInput))
