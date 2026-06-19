@@ -586,6 +586,14 @@ html.dark .cl-menu-button .btn.last-good-cl:hover {
 	color: var(--rm-good-cl-hover-fg);
 }
 
+html.dark .cl-menu-button .btn.temp-gate-cl,
+html.dark .lastchangecell .temp-gate-cl {
+	color: #e0b84a; /* brighter goldenrod for dark backgrounds */
+}
+html.dark .cl-menu-button .btn.temp-gate-cl:hover {
+	color: #f0cf73;
+}
+
 /* ===== Dropdowns ===== */
 html.dark .dropdown-menu {
 	background-color: var(--rm-dropdown-bg);

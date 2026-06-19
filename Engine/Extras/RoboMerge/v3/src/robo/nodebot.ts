@@ -729,6 +729,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		throw err
 	}
 
+	setTemporaryGate(_1: number, _2: string, _3: string): Promise<number | null> {
+		const err = new Error('setTemporaryGate not implemented on NodeBot')
+		this.nodeBotLogger.printException(err)
+		throw err
+	}
+
+	clearTemporaryGate(_1: string, _2: string): void {
+		const err = new Error('clearTemporaryGate not implemented on NodeBot')
+		this.nodeBotLogger.printException(err)
+		throw err
+	}
+
 	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean) {
 		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip})
 	}

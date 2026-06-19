@@ -263,6 +263,27 @@ body.stpatricks {
 	text-decoration: underline;
 }
 
+/* Yellow temporary-gate CL button, mirroring the green gate chip. Rendered next to
+   it; this is the manual clamp / temp gate. */
+.cl-menu-button .btn.temp-gate-cl {
+	font-size: x-small;
+	color: #b8860b; /* dark goldenrod -- readable "yellow" on a light background */
+	background-color: transparent;
+	border: none;
+	padding: 0;
+	margin-right: 0.5em;
+	font-family: inherit;
+	line-height: normal;
+	display: inline-block;
+}
+
+.cl-menu-button .btn.temp-gate-cl:hover {
+	color: #8a6500;
+	background-color: transparent;
+	border: none;
+	text-decoration: underline;
+}
+
 #signed-in-user {
 	display: inline-flex;
 	align-items: center;

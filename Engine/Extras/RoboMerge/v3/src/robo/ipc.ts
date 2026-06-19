@@ -557,6 +557,34 @@ export class IPC {
 														`requested by ${query.who} (Reason: ${query.reason})`)
 			return OPERATION_SUCCESS
 
+		case 'set_temp_gate':
+			if (!edgeName) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
+
+			cl = parseInt(query.cl)
+
+			if (isNaN(cl) || cl <= 0) {
+				return {statusCode: 400, message: 'Invalid CL parameter: ' + query.cl}
+			}
+
+			let prevTempGateCl = await generalOpTarget.setTemporaryGate(cl, query.who, query.reason)
+
+			this.ipcLogger.info(`Setting temporary gate CL=${cl} on ${botname} : ${branch.name} (was CL ${prevTempGateCl}), ` +
+														`requested by ${query.who} (Reason: ${query.reason})`)
+			return OPERATION_SUCCESS
+
+		case 'remove_temp_gate':
+			if (!edgeName) {
+				return {statusCode: 400, message: 'Only valid to call for an edge'}
+			}
+
+			generalOpTarget.clearTemporaryGate(query.who, query.reason)
+
+			this.ipcLogger.info(`Removing temporary gate on ${botname} : ${branch.name}, ` +
+														`requested by ${query.who} (Reason: ${query.reason})`)
+			return OPERATION_SUCCESS
+
 		case 'reconsider':
 			const argMatch = query.cl.match(/^\s*(\d+)\s*(.*)/)
 			if (argMatch) {

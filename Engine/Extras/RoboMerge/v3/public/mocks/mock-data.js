@@ -396,7 +396,12 @@
 					lastGoodCL: 53_446_022,
 					lastGoodCLPath: '//Depot/Test2/gates/gated-target.json',
 					lastGoodCLDate: hoursAgo(2),
-					lastGoodCLJobLink: 'https://ci.example.com/job/12340'
+					lastGoodCLJobLink: 'https://ci.example.com/job/12340',
+					// Temporary gate clamping below the CIS gate -> green + yellow chips,
+					// ordered with the lower (holding) CL on top.
+					temporaryGateCL: 53_445_900,
+					temporaryGateDate: hoursAgo(5),
+					temporaryGateReason: "holding for hotfix verification"
 				})
 			}
 		},

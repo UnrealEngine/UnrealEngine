@@ -12,6 +12,7 @@ import { Context } from "./settings"
 
 const GATE_INFO_KEY = 'gate-info'
 const BYPASS_KEY = 'bypass'
+const TEMP_GATE_KEY = 'temporary-gate'
 
 
 type GateOptions = Partial<CommonOptionFields>
@@ -93,6 +94,35 @@ async function getRequestedGateCl(context: GateContext, previousGateInfo?: GateI
 	}
 
 	return result
+}
+
+// The temporary gate clamps the configured (branchmap) gate downward: the effective
+// gate is whichever has the lower CL.
+//   - no temporary gate       -> the configured gate (or null), unchanged
+//   - no configured gate      -> the temporary gate acts as the sole gate
+//   - temporary CL >= configured CL -> temporary doesn't clamp; use the configured gate
+//   - temporary CL <  configured CL -> clamp the ceiling down to the temporary CL,
+//        keeping the configured catch-up window (the clamp only lowers the target) but
+//        dropping the CIS link, since we're now held by a manual clamp rather than
+//        waiting on CIS (so the status reads 'paused at gate', not 'waiting for CIS').
+export function clampGate(configured: GateInfo | null, temporary: GateInfo | null): GateInfo | null {
+	if (!temporary) {
+		return configured
+	}
+	if (!configured || temporary.cl >= configured.cl) {
+		return configured || temporary
+	}
+	const clamped: GateInfo = { cl: temporary.cl }
+	if (temporary.timestamp !== undefined) {
+		clamped.timestamp = temporary.timestamp
+	}
+	if (configured.integrationWindow) {
+		clamped.integrationWindow = configured.integrationWindow
+		if (configured.invertIntegrationWindow) {
+			clamped.invertIntegrationWindow = true
+		}
+	}
+	return clamped
 }
 
 function readFileToString(filename: string) {
@@ -205,7 +235,17 @@ export class Gate {
 
 			const mostRecentGate = this.getMostRecentGate()
 
-			const gateInfo = await getRequestedGateCl(this.context, mostRecentGate)
+			// The configured (branchmap) gate is the base; the temporary gate clamps it
+			// downward (and acts as the sole gate when none is configured). The effective
+			// gate is the lower of the two -- see clampGate.
+			// Pass the previous *configured* gate (not mostRecentGate, which may be the
+			// clamped temp gate) so getRequestedGateCl can reuse the cached timestamp when
+			// the gate file is unchanged -- otherwise it re-describes every tick while clamping.
+			const configuredGate = this.context.options.lastGoodCLPath
+				? await getRequestedGateCl(this.context, this.lastConfiguredGate)
+				: null
+			this.lastConfiguredGate = configuredGate
+			const gateInfo = clampGate(configuredGate, this.temporaryGate)
 			if (!gateInfo) {
 				if (this.currentGateInfo) {
 					// we were waiting for a gate, so unpause and clear gate info
@@ -408,13 +448,26 @@ export class Gate {
 
 		outStatus.num_changes_remaining = this.numChangesRemaining
 
-		const mostRecentGate = this.getMostRecentGate()
-		if (mostRecentGate) {
-			outStatus.lastGoodCL = mostRecentGate.cl
+		// The configured (branchmap/CIS) gate renders as the green chip and keeps its
+		// link. Reported independently of the temporary gate so both can show at once.
+		const configured = this.context.options.lastGoodCLPath ? this.lastConfiguredGate : null
+		if (configured) {
+			outStatus.lastGoodCL = configured.cl
 			outStatus.lastGoodCLPath = this.context.options.lastGoodCLPath
-			outStatus.lastGoodCLJobLink = mostRecentGate.link
-			if (mostRecentGate.timestamp) {
-				outStatus.lastGoodCLDate = new Date(mostRecentGate.timestamp)
+			outStatus.lastGoodCLJobLink = configured.link
+			if (configured.timestamp) {
+				outStatus.lastGoodCLDate = new Date(configured.timestamp)
+			}
+		}
+
+		// The temporary gate renders as a separate yellow chip, keyed off temporaryGateCL.
+		if (this.temporaryGate) {
+			outStatus.temporaryGateCL = this.temporaryGate.cl
+			if (this.temporaryGate.timestamp) {
+				outStatus.temporaryGateDate = new Date(this.temporaryGate.timestamp)
+			}
+			if (this.temporaryGate.reason) {
+				outStatus.temporaryGateReason = this.temporaryGate.reason
 			}
 		}
 
@@ -504,6 +557,52 @@ export class Gate {
 		await p4.submit(workspace, cl)
 	
 		return prevCl.cl
+	}
+
+	isTemporaryGateActive() {
+		return !!this.temporaryGate
+	}
+
+	getTemporaryGateCl(): number | null {
+		return this.temporaryGate ? this.temporaryGate.cl : null
+	}
+
+	// Create or move the temporary gate. Used for both since moving is just setting a new CL.
+	// May be set even when a gate is configured in the branchmap -- it then clamps that
+	// gate downward (the effective gate is the lower of the two; see clampGate).
+	// Returns the new gate on success, null on failure.
+	async setTemporaryGate(value: number, culprit: string, reason: string): Promise<GateInfo | null> {
+		if (!Number.isInteger(value) || value <= 0) {
+			this.context.logger.error(`Invalid temporary gate CL ${value}`)
+			return null
+		}
+
+		const prev = this.temporaryGate
+		const prevCl = prev ? prev.cl : null
+
+		// timestamp records when the gate was set (shown on the chip tooltip), not the
+		// target CL's submit date. A reason-only edit (same CL) keeps the original set time.
+		const timestamp = (prev && prev.cl === value && prev.timestamp !== undefined) ? prev.timestamp : Date.now()
+		const gateInfo: GateInfo = {cl: value, timestamp}
+		if (reason) {
+			gateInfo.reason = reason
+		}
+
+		this.temporaryGate = gateInfo
+		this.persist()
+		this.context.logger.info(`Temporary gate set to ${value} by ${culprit} (was ${prevCl}). Reason: ${reason}`)
+		return gateInfo
+	}
+
+	// Remove the temporary gate. The next tick clears currentGateInfo/queue via the existing
+	// "gate removed" path, so the edge resumes integrating past it.
+	clearTemporaryGate(culprit: string, reason: string) {
+		if (!this.temporaryGate) {
+			return
+		}
+		this.context.logger.info(`Temporary gate ${this.temporaryGate.cl} removed by ${culprit}. Reason: ${reason}`)
+		this.temporaryGate = null
+		this.persist()
 	}
 
 	logSummary() {
@@ -646,6 +745,7 @@ export class Gate {
 		}
 		this.persistence.set(GATE_INFO_KEY, data)
 		this.persistence.set(BYPASS_KEY, this.bypass)
+		this.persistence.set(TEMP_GATE_KEY, this.temporaryGate)
 	}
 
 	private loadFromPersistence() {
@@ -681,6 +781,12 @@ export class Gate {
 			}
 		}
 		this.bypass = !!this.persistence.get(BYPASS_KEY)
+
+		const savedTempGate = this.persistence.get(TEMP_GATE_KEY)
+		if (savedTempGate) {
+			this.context.logger.info(`Restoring temporary gate: ${savedTempGate.cl}`)
+			this.temporaryGate = savedTempGate
+		}
 	}
 
 	getEventContextForTests() {
@@ -701,6 +807,18 @@ export class Gate {
 
 	private currentGateInfo: GateInfo | null = null
 	private queuedGates: GateInfo[] = []
+
+	// Runtime-only absolute gate. Clamps the configured branchmap gate downward when
+	// one exists (effective gate = lower of the two), or acts as the sole gate when
+	// none is configured. Persisted and restored on restart; removed only on explicit
+	// request -- it can safely outlive a branchmap gate appearing, since it only ever
+	// lowers the effective gate.
+	private temporaryGate: GateInfo | null = null
+
+	// The configured (branchmap) gate as last computed by tick, kept for status
+	// display so the green CIS gate + its link stay visible even while a temporary
+	// gate is clamping below it (the clamp folds a link-less gate into currentGateInfo).
+	private lastConfiguredGate: GateInfo | null = null
 
 	// info only
 
@@ -918,6 +1036,108 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	}
 
+	const temporaryGateTest = async () => {
+		// no gate configured in the branchmap
+		const options: GateOptions = {}
+
+		const [et, gate] = makeTestGate(1, options)
+		await gate.tick()
+		assert(gate.isGateOpen(), 'no gate initially')
+		assert(!gate.isTemporaryGateActive(), 'no temp gate initially')
+
+		// create a temporary gate at CL 2
+		await gate.setTemporaryGate(2, 'tester', 'test')
+		assert(gate.isTemporaryGateActive(), 'temp gate active')
+		assert(gate.getTemporaryGateCl() === 2, 'temp gate cl is 2')
+
+		await gate.tick()
+		assert(et.beginCalls === 1, 'catching up to temp gate')
+		assert(gate.isGateOpen(), 'gate open while catching up')
+
+		// integrate up to the gate -> paused at gate
+		gate.preIntegrate(2)
+		setLastCl(gate, 2)
+		await gate.tick()
+		assert(et.beginCalls === 1 && et.endCalls === 1, 'caught up to temp gate')
+		assert(!gate.isGateOpen() && gate.getGateClosedMessage()! == 'paused at gate', 'paused at temp gate')
+
+		// move the temp gate forward to 4 -> catching up again
+		await gate.setTemporaryGate(4, 'tester', 'move')
+		assert(gate.getTemporaryGateCl() === 4, 'temp gate moved to 4')
+		await gate.tick()
+		assert(et.beginCalls === 2, 'catching up after move')
+		assert(gate.isGateOpen(), 'gate open after move')
+
+		// remove the temp gate -> no gate, edge resumes
+		gate.clearTemporaryGate('tester', 'remove')
+		assert(!gate.isTemporaryGateActive(), 'temp gate removed')
+		await gate.tick()
+		assert(!gate.getGateClosedMessage(), 'no gate after removal')
+	}
+
+	// clampGate (pure) -- the temporary gate lowers the configured gate, never raises it.
+	const clampGateTest = async () => {
+		testName = 'clampGate'
+		const cfg: GateInfo = { cl: 60, link: 'http://cis/job', timestamp: 1000, integrationWindow: [{ startHourUTC: 1, durationHours: 2 }] }
+		const tmp: GateInfo = { cl: 50, timestamp: 2000 }
+
+		assert(clampGate(cfg, null)!.cl === 60, 'no temp -> configured')
+		assert(clampGate(null, tmp)!.cl === 50, 'no configured -> temp')
+		assert(clampGate(null, null) === null, 'neither -> null')
+
+		// temp lower -> clamps down
+		const lowered = clampGate(cfg, tmp)!
+		assert(lowered.cl === 50, 'temp lower clamps cl to 50')
+		assert(!lowered.link, 'clamped gate drops the CIS link (manual hold, not waiting on CIS)')
+		assert(!!lowered.integrationWindow, 'clamped gate keeps the configured catch-up window')
+		assert(lowered.timestamp === 2000, 'clamped gate uses the temp timestamp')
+
+		// temp >= configured -> no clamp, configured (with its link) preserved
+		const notClamped = clampGate(cfg, { cl: 70 })!
+		assert(notClamped.cl === 60 && notClamped.link === 'http://cis/job', 'temp above configured does not clamp')
+	}
+
+	// Temporary gate clamping a configured branchmap gate (numeric lastGoodCLPath).
+	const temporaryGateClampTest = async () => {
+		testName = 'temporary gate clamps configured gate'
+		const [, gate] = makeTestGate(1, { lastGoodCLPath: 60 })
+		await gate.tick()
+		assert(gate.getMostRecentGate()!.cl === 60, 'configured gate at 60')
+
+		// clamp down to 50
+		await gate.setTemporaryGate(50, 'tester', 'clamp')
+		await gate.tick()
+		assert(gate.getMostRecentGate()!.cl === 50, 'clamped down to 50')
+
+		// status reports BOTH gates: configured (green) at 60, temp (yellow) at 50
+		const clampStatus: { [key: string]: any } = {}
+		gate.applyStatus(clampStatus)
+		assert(clampStatus.lastGoodCL === 60, `status: configured gate stays 60, got ${clampStatus.lastGoodCL}`)
+		assert(clampStatus.temporaryGateCL === 50, `status: temp gate 50, got ${clampStatus.temporaryGateCL}`)
+
+		// catch up to the clamp -> paused at gate (manual hold)
+		gate.preIntegrate(50)
+		setLastCl(gate, 50)
+		await gate.tick()
+		assert(!gate.isGateOpen() && gate.getGateClosedMessage() === 'paused at gate', 'paused at the clamp')
+
+		// raise the temp above the configured gate -> no longer clamps, back to 60
+		await gate.setTemporaryGate(70, 'tester', 'raise')
+		await gate.tick()
+		assert(gate.getMostRecentGate()!.cl === 60, 'temp above configured does not clamp')
+
+		// status: configured still 60 (the effective/clamping gate), temp 70 present
+		const raisedStatus: { [key: string]: any } = {}
+		gate.applyStatus(raisedStatus)
+		assert(raisedStatus.lastGoodCL === 60, `status: configured 60, got ${raisedStatus.lastGoodCL}`)
+		assert(raisedStatus.temporaryGateCL === 70, `status: temp gate 70, got ${raisedStatus.temporaryGateCL}`)
+
+		// clear the temp -> configured gate remains
+		gate.clearTemporaryGate('tester', 'clear')
+		await gate.tick()
+		assert(gate.getMostRecentGate()!.cl === 60, 'configured gate remains after temp cleared')
+	}
+
 	////
 	testName = 'golden path'
 	const [et1, gate1] = makeTestGate(1)
@@ -1019,6 +1239,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 	///
 	testName = 'queue no window (skip integration)'
  	await queueNoWindow(false)
+
+	///
+	testName = 'temporary gate'
+	await temporaryGateTest()
+	await clampGateTest()
+	await temporaryGateClampTest()
 
 	// try to test the case where I was missing a caught up message
 
