@@ -84,12 +84,26 @@ namespace uba
 	#endif
 #endif
 
-#if defined(_MSC_VER)
-	#define UBA_LIFETIMEBOUND [[msvc::lifetimebound]]
-#elif defined(__clang__)
+#if defined(__clang__)
 	#define UBA_LIFETIMEBOUND [[clang::lifetimebound]]
+#elif defined(_MSC_VER)
+	#define UBA_LIFETIMEBOUND [[msvc::lifetimebound]]
 #else
 	#define UBA_LIFETIMEBOUND
+#endif
+
+#if defined(__clang__)
+	#define UBA_ASSUME(expr) __builtin_assume(expr)
+#elif defined(_MSC_VER)
+	#define UBA_ASSUME(expr) __assume(expr)
+#else
+	#define UBA_ASSUME(expr) ((void)0)
+#endif
+
+#if defined(__clang__)
+	#define UBA_ANALYZER_SUPPRESS [[clang::suppress]]
+#else
+	#define UBA_ANALYZER_SUPPRESS
 #endif
 
 #define UBA_USE_PARKINGLOT !PLATFORM_MAC

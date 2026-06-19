@@ -2400,7 +2400,7 @@ namespace uba
 				writePos += toCopy;
 				nextCopyBegin = sv.data;
 				StringBuffer<> temp;
-				temp.Append(toAdd).Append(m_shared.m_tempPath).Append('\0');
+				temp.Append(toAdd).Append(m_shared.m_tempPath).Append(tchar(0));
 				memcpy(writePos, temp.data, temp.count*sizeof(tchar));
 				writePos += temp.count;
 				if (!firstTempAdd)

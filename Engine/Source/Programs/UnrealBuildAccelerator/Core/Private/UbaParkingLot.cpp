@@ -1053,6 +1053,7 @@ namespace uba::ParkingLot::Private
 			};
 
 			// Add waiting threads to the new table.
+			UBA_ANALYZER_SUPPRESS
 			for (Thread* thread : threads)
 			{
 				const u32 hash = HashAddress(thread->waitAddress.load(std::memory_order_relaxed));
@@ -1062,6 +1063,7 @@ namespace uba::ParkingLot::Private
 			}
 
 			// Assign any available buckets to the table to avoid having to free them.
+			UBA_ANALYZER_SUPPRESS
 			for (u32 index = 0; !availableBuckets.empty() && index < newTable.bucketCount; ++index)
 			{
 				newTable.FindOrCreateBucket(index, allocateBucket);

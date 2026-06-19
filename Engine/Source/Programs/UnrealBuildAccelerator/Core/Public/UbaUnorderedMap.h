@@ -68,8 +68,8 @@ namespace uba
 			iterator() = default;
 			iterator(const UnorderedMap* m, size_type b, Node* n) : m_map(m), m_bucket(b), m_node(n) {}
 
-			reference operator*()  const { return m_node->kv; }
-			pointer   operator->() const { return &m_node->kv; }
+			reference operator*()  const { UBA_ASSUME(m_node); return m_node->kv; }
+			pointer   operator->() const { UBA_ASSUME(m_node); return &m_node->kv; }
 
 			iterator& operator++()
 			{
@@ -102,8 +102,8 @@ namespace uba
 			const_iterator(const UnorderedMap* m, size_type b, const Node* n) : m_map(m), m_bucket(b), m_node(n) {}
 			const_iterator(iterator it) : m_map(it.m_map), m_bucket(it.m_bucket), m_node(it.m_node) {}
 
-			reference operator*()  const { return m_node->kv; }
-			pointer   operator->() const { return &m_node->kv; }
+			reference operator*()  const { UBA_ASSUME(m_node); return m_node->kv; }
+			pointer   operator->() const { UBA_ASSUME(m_node); return &m_node->kv; }
 
 			const_iterator& operator++()
 			{
@@ -539,8 +539,8 @@ namespace uba
 			const_iterator() = default;
 			const_iterator(const UnorderedSet* m, size_type b, const Node* n) : m_set(m), m_bucket(b), m_node(n) {}
 
-			const Key& operator*()  const { return m_node->key; }
-			const Key* operator->() const { return &m_node->key; }
+			const Key& operator*()  const { UBA_ASSUME(m_node); return m_node->key; }
+			const Key* operator->() const { UBA_ASSUME(m_node); return &m_node->key; }
 
 			const_iterator& operator++()
 			{

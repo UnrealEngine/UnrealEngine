@@ -960,33 +960,31 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 bool FileMapping_UnmapPlaceholder(void* memory, u64 capacity, u64 mappedSize, u64* subMappings, u64 subMappingsCount)
 {
 #if PLATFORM_WINDOWS
-	bool res; (void)res;
 	if (mappedSize)
 	{
 		auto& kernelStats = KernelStats::GetCurrent();
 		{
 			TimerScope ts(kernelStats.unmapViewOfFile2);
-			res = UnmapViewOfFile2(GetCurrentProcess(), memory, MEM_PRESERVE_PLACEHOLDER);
-			UBA_ASSERT(res);
+			if (!UnmapViewOfFile2(GetCurrentProcess(), memory, MEM_PRESERVE_PLACEHOLDER))
+				UBA_ASSERTF(false, TC("UnmapViewOfFile2 failed (%u)"), GetLastError());
 		}
 
 		for (u64 i=0;i!=subMappingsCount; ++i)
 		{
 			TimerScope ts(kernelStats.unmapViewOfFile2);
-			res = UnmapViewOfFile2(GetCurrentProcess(), (u8*)memory + subMappings[i], MEM_PRESERVE_PLACEHOLDER);
-			UBA_ASSERT(res);
+			if (!UnmapViewOfFile2(GetCurrentProcess(), (u8*)memory + subMappings[i], MEM_PRESERVE_PLACEHOLDER))
+				UBA_ASSERTF(false, TC("UnmapViewOfFile2 failed (%u)"), GetLastError());
 		}
 
 		if (mappedSize < capacity || subMappingsCount)
 		{
 			TimerScope ts(kernelStats.virtualFree);
-			res = VirtualFree(memory, capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
-			UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
+			if (!VirtualFree(memory, capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS))
+				UBA_ASSERTF(false, TC("VirtualFree failed (%u)"), GetLastError());
 		}
-		mappedSize = 0;
 	}
-	res = VirtualFree(memory, 0, MEM_RELEASE);
-	UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
+	if (!VirtualFree(memory, 0, MEM_RELEASE))
+		UBA_ASSERTF(false, TC("VirtualFree failed (%u)"), GetLastError());
 #else
 	int res = FmMunmap(memory, capacity);
 	UBA_ASSERT(res == 0); (void)res;
