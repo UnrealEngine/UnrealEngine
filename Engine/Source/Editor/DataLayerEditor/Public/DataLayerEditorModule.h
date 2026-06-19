@@ -46,6 +46,11 @@ public:
 	 */
 	virtual void SyncDataLayerBrowserToDataLayer(const UDataLayerInstance* DataLayer);
 
+	/**
+	 * Creates the actor Details "External Data Layer Asset" row widget.
+	 */
+	virtual TSharedPtr<SWidget> CreateExternalDataLayerAssetValueWidget(const TArray<TWeakObjectPtr<AActor>>& InActors);
+
 	/** Delegates to be called to extend the DataLayers menus */
 	typedef TPair<TWeakObjectPtr<const UDataLayerInstance>, TWeakObjectPtr<const AActor>> FDataLayerActor;
 	DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<FExtender>, FDataLayersMenuExtender, const TSharedRef<FUICommandList>, const TSet<TWeakObjectPtr<const UDataLayerInstance>>& /*SelectedDataLayers*/,  const TSet<FDataLayerActor>& /*SelectedDataLayerActors*/);
@@ -59,6 +64,7 @@ private:
 	void RegisterMenus();
 	void MoveToExternalDataLayerMenu(UToolMenu* Menu);
 	bool MoveActorsToExternalDataLayer(const TArray<AActor*>& InSelectedActors, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutReason = nullptr);
+	bool MoveActorsToExternalDataLayerByAsset(const TArray<AActor*>& InActors, const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	TArray<AActor*> GetSelectedActors() const;
 
 	TWeakPtr<SWidget> DataLayerBrowser;

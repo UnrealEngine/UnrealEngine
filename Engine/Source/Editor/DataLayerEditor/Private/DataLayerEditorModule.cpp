@@ -9,26 +9,38 @@
 #include "DataLayer/DataLayerPropertyTypeCustomizationHelper.h"
 #include "DataLayer/SDataLayerBrowser.h"
 #include "WorldPartition/WorldPartitionLog.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "AssetRegistry/AssetData.h"
+#include "DetailLayoutBuilder.h"
 #include "EditorWidgetsModule.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HAL/Platform.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectNameEditSinkRegistry.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/Text/STextBlock.h"
 #include "LevelEditorMenuContext.h"
 #include "ToolMenus.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "Selection.h"
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Editor.h"
 
@@ -113,6 +125,157 @@ namespace UE::Private::DataLayerEditorModule
 		WarningInfo.HyperlinkText = LOCTEXT("ShowMessageLogHyperlink", "Show Output Log");
 		FSlateNotificationManager::Get().AddNotification(WarningInfo);
 	}
+}
+
+bool FDataLayerEditorModule::MoveActorsToExternalDataLayerByAsset(const TArray<AActor*>& InActors, const UExternalDataLayerAsset* InExternalDataLayerAsset)
+{
+	// Filter to the actors the move would actually change.
+	TArray<AActor*> AffectedActors = InActors.FilterByPredicate([InExternalDataLayerAsset](const AActor* Actor)
+	{
+		return Actor && Actor->GetExternalDataLayerAsset() != InExternalDataLayerAsset;
+	});
+	if (AffectedActors.IsEmpty())
+	{
+		return true;
+	}
+
+	const FText WarningMessage = InExternalDataLayerAsset
+		? LOCTEXT("MoveActorsToExternalDataLayerFailed", "Failed to move actor(s) to External Data Layer")
+		: LOCTEXT("RemoveActorsFromExternalDataLayerFailed", "Failed to remove actor(s) from External Data Layer");
+
+	FText FailureReason;
+
+	const UExternalDataLayerInstance* ExternalDataLayerInstance = nullptr;
+	if (InExternalDataLayerAsset)
+	{
+		UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(AffectedActors[0]);
+		ExternalDataLayerInstance = ExternalDataLayerManager ? ExternalDataLayerManager->GetExternalDataLayerInstance(InExternalDataLayerAsset) : nullptr;
+		if (!ExternalDataLayerInstance)
+		{
+			UE::Private::DataLayerEditorModule::LogWarningAndNotify(WarningMessage, FailureReason);
+			return false;
+		}
+	}
+
+	FScopedTransaction Transaction(InExternalDataLayerAsset
+		? LOCTEXT("MoveActorsToExternalDataLayer", "Move Actor(s) To External Data Layer")
+		: LOCTEXT("RemoveActorsFromExternalDataLayer", "Remove Actor(s) From External Data Layer"));
+	if (!MoveActorsToExternalDataLayer(AffectedActors, ExternalDataLayerInstance, &FailureReason))
+	{
+		Transaction.Cancel();
+		UE::Private::DataLayerEditorModule::LogWarningAndNotify(WarningMessage, FailureReason);
+		return false;
+	}
+
+	return true;
+}
+
+TSharedPtr<SWidget> FDataLayerEditorModule::CreateExternalDataLayerAssetValueWidget(const TArray<TWeakObjectPtr<AActor>>& InActors)
+{
+	// Assignment relocates the actor's external package, which only some actors support.
+	const bool bAllActorsSupportAssignment = !InActors.IsEmpty() && Algo::AllOf(InActors, [](const TWeakObjectPtr<AActor>& Actor)
+	{
+		UWorld* World = Actor.IsValid() ? Actor->GetTypedOuter<UWorld>() : nullptr;
+		return World && !World->IsGameWorld() && UWorld::IsPartitionedWorld(World) && !Actor->IsTemplate() && Actor->IsUserManaged();
+	});
+	if (!bAllActorsSupportAssignment)
+	{
+		return nullptr;
+	}
+
+	TArray<TWeakObjectPtr<AActor>> WeakActors = InActors;
+	auto GetActors = [WeakActors]()
+	{
+		TArray<AActor*> Actors;
+		Actors.Reserve(WeakActors.Num());
+		for (const TWeakObjectPtr<AActor>& WeakActor : WeakActors)
+		{
+			if (AActor* Actor = WeakActor.Get())
+			{
+				Actors.Add(Actor);
+			}
+		}
+		return Actors;
+	};
+
+	// Unset = mixed values across actors; set-but-null = no EDL on any actor.
+	auto GetCommonExternalDataLayer = [WeakActors]() -> TOptional<const UExternalDataLayerAsset*>
+	{
+		TOptional<const UExternalDataLayerAsset*> CommonAsset;
+		for (const TWeakObjectPtr<AActor>& WeakActor : WeakActors)
+		{
+			const AActor* Actor = WeakActor.Get();
+			if (!Actor)
+			{
+				continue;
+			}
+			const UExternalDataLayerAsset* Asset = Actor->GetExternalDataLayerAsset();
+			if (CommonAsset.IsSet() && CommonAsset.GetValue() != Asset)
+			{
+				return TOptional<const UExternalDataLayerAsset*>();
+			}
+			CommonAsset = Asset;
+		}
+		return CommonAsset;
+	};
+
+	// There's no property handle because a VisibleAnywhere property bound through a handle would be read-only, and
+	// assignment relocates the actor's external package rather than writing the property.
+	return SNew(SWidgetSwitcher)
+	.WidgetIndex_Lambda([GetCommonExternalDataLayer]() { return GetCommonExternalDataLayer().IsSet() ? 0 : 1; })
+	+ SWidgetSwitcher::Slot()
+	[
+		SNew(SObjectPropertyEntryBox)
+		.AllowedClass(UExternalDataLayerAsset::StaticClass())
+		.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
+		.AllowClear(true)
+		.DisplayUseSelected(false)
+		.ObjectPath_Lambda([GetCommonExternalDataLayer]() -> FString
+		{
+			const TOptional<const UExternalDataLayerAsset*> CommonAsset = GetCommonExternalDataLayer();
+			return CommonAsset.IsSet() && CommonAsset.GetValue() ? CommonAsset.GetValue()->GetPathName() : FString();
+		})
+		.OnShouldFilterAsset_Lambda([GetActors](const FAssetData& AssetData)
+		{
+			const UExternalDataLayerAsset* Asset = FindObject<UExternalDataLayerAsset>(nullptr, *AssetData.GetObjectPathString());
+			if (!Asset)
+			{
+				return true;
+			}
+			const TArray<AActor*> Actors = GetActors();
+			if (Actors.IsEmpty())
+			{
+				return true;
+			}
+			for (const AActor* Actor : Actors)
+			{
+				const UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Actor);
+				const UDataLayerInstance* DataLayerInstance = DataLayerManager ? DataLayerManager->GetDataLayerInstanceFromAsset(Asset) : nullptr;
+				if (!DataLayerInstance || DataLayerInstance->IsReadOnly())
+				{
+					return true;
+				}
+			}
+			return false;
+		})
+		.OnObjectChanged_Lambda([this, GetActors](const FAssetData& AssetData)
+		{
+			const UExternalDataLayerAsset* Asset = AssetData.IsValid() ? Cast<UExternalDataLayerAsset>(AssetData.GetAsset()) : nullptr;
+			if (AssetData.IsValid() && !Asset)
+			{
+				return;
+			}
+			MoveActorsToExternalDataLayerByAsset(GetActors(), Asset);
+		})
+	]
+	+ SWidgetSwitcher::Slot()
+	.VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("ExternalDataLayerMultipleValues", "Multiple Values"))
+		.ToolTipText(LOCTEXT("ExternalDataLayerMultipleValues_ToolTip", "Selected actors are assigned to different External Data Layers. Use the actor context menu (Data Layer > External Data Layer > Move Actor(s) To) to assign them to one."))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	];
 }
 
 void FDataLayerEditorModule::RegisterMenus()

@@ -80,6 +80,7 @@ public class DetailCustomizations : ModuleRules
 			new string[] {
 				"Media",
 				"LandscapeEditor",
+				"DataLayerEditor",
 				"Layers",
 				"GameProjectGeneration",
 				"MeshMergeUtilities",
@@ -90,6 +91,7 @@ public class DetailCustomizations : ModuleRules
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
+				"DataLayerEditor",
 				"Layers",
 				"GameProjectGeneration",
 				"MeshMergeUtilities",

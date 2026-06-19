@@ -56,7 +56,9 @@
 #include "ScopedTransaction.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartition.h"
+#include "DataLayerEditorModule.h"
 #include "Algo/AnyOf.h"
+#include "IDetailPropertyRow.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_AddDelegate.h"
@@ -159,6 +161,29 @@ void FActorDetails::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 			DetailLayout.HideProperty(DetailLayout.GetProperty(AActor::GetDataLayerAssetsPropertyName(), AActor::StaticClass()));
 			DetailLayout.HideProperty(DetailLayout.GetProperty(AActor::GetExternalDataLayerAssetPropertyName(), AActor::StaticClass()));
 			DetailLayout.HideProperty(DetailLayout.GetProperty(AActor::GetHLODLayerPropertyName(), AActor::StaticClass()));
+		}
+		else
+		{
+			// DataLayerEditor decides whether the selection supports External Data Layer assignment and owns the interactive widget; null keeps the stock read-only row.
+			TSharedRef<IPropertyHandle> ExternalDataLayerAssetProperty = DetailLayout.GetProperty(AActor::GetExternalDataLayerAssetPropertyName(), AActor::StaticClass());
+			FDataLayerEditorModule& DataLayerEditorModule = FModuleManager::LoadModuleChecked<FDataLayerEditorModule>(TEXT("DataLayerEditor"));
+			TSharedPtr<SWidget> ValueWidget = ExternalDataLayerAssetProperty->IsValidHandle() ? DataLayerEditorModule.CreateExternalDataLayerAssetValueWidget(SelectedActors) : nullptr;
+			if (ValueWidget)
+			{
+				if (IDetailPropertyRow* Row = DetailLayout.EditDefaultProperty(ExternalDataLayerAssetProperty))
+				{
+					Row->CustomWidget()
+					.NameContent()
+					[
+						ExternalDataLayerAssetProperty->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					.MinDesiredWidth(250.0f)
+					[
+						ValueWidget.ToSharedRef()
+					];
+				}
+			}
 		}
 
 		OnExtendActorDetails.Broadcast(DetailLayout, FGetSelectedActors::CreateSP(this, &FActorDetails::GetSelectedActors));
