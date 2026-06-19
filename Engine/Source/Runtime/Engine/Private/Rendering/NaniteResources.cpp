@@ -2288,7 +2288,8 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+	OutInfo.NumAssemblyParts = Resources->NumAssemblyTransforms;
+	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
@@ -3139,7 +3140,8 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+	OutInfo.NumAssemblyParts = Resources->NumAssemblyTransforms;
+	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.

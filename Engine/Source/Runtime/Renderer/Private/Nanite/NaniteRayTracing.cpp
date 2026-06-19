@@ -683,6 +683,7 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC>, RWBLASBuildDescs)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWCLASAddresses)
+			SHADER_PARAMETER(uint32, MaxCLASAddresses)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASDataBuffer)
 		END_SHADER_PARAMETER_STRUCT()
@@ -1155,7 +1156,7 @@ namespace Nanite
 			Data->NumSegments = MeshInfo.NumSegments;
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
-			Data->bAssembly = MeshInfo.bAssembly;
+			Data->NumAssemblyParts = MeshInfo.NumAssemblyParts;
 			Data->DebugName = MeshInfo.DebugName;
 
 			Data->NumResidentClusters = 0;
@@ -1667,7 +1668,7 @@ namespace Nanite
  				//check(Data.NumResidentClustersUpdate <= Data.NumClusters); // Temporary workaround: NumClusters from cooked data is not always correct for Geometry Collections: UE-194917
 
 				// TODO: Investigate a more conservative MaxNumTriangles for assemblies
-				const uint32 MaxNumTriangles = Data.bAssembly ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
+				const uint32 MaxNumTriangles = Data.NumAssemblyParts > 0 ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
 				const uint64 MaxNumAuxiliaryDataEntries = CalculateAuxiliaryDataSizeInUints(MaxNumTriangles);
 				const uint64 NewNumAuxiliaryDataEntries = NumAuxiliaryDataEntries + MaxNumAuxiliaryDataEntries;
 				const uint64 NewAuxiliaryDataBufferSize = NewNumAuxiliaryDataEntries * AuxiliaryEntrySize;
@@ -2022,7 +2023,7 @@ namespace Nanite
 					auto Header = (const FStreamOutMeshDataHeader*)(MeshDataReadbackBufferPtr + Data.BaseMeshDataOffset);
 					auto Segments = (const FStreamOutMeshDataSegment*)(Header + 1);
 
-					if (!Data.bAssembly)
+					if (Data.NumAssemblyParts == 0)
 					{
 						check(Header->NumClusters <= Data.NumResidentClusters);
 					}
@@ -2944,6 +2945,19 @@ namespace Nanite
 		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
 
+		auto GetMaxEmittedClusters = [](const FInternalData& Data) -> uint32
+			{
+				uint32 MaxEmittedClusters = Data.NumResidentClustersUpdate;
+
+				if (Data.NumAssemblyParts > 0)
+				{
+					// TODO: Investigate a more conservative NumCLAS for assemblies
+					MaxEmittedClusters *= Data.NumAssemblyParts;
+				}
+
+				return MaxEmittedClusters;
+			};
+
 		uint32 MaxCLASPerBLASCount = 0;
 		uint32 MaxTotalCLASCount = 0;
 
@@ -2954,8 +2968,10 @@ namespace Nanite
 		{
 			check(Data->NumResidentClustersUpdate > 0);
 
-			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, Data->NumResidentClustersUpdate);
-			MaxTotalCLASCount += Data->NumResidentClustersUpdate;
+			const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
+
+			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxEmittedClusters);
+			MaxTotalCLASCount += MaxEmittedClusters;
 		}
 
 		FRDGBufferDesc CLASAddressesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(GPU_VIRTUAL_ADDRESS), MaxTotalCLASCount);
@@ -2986,12 +3002,17 @@ namespace Nanite
 
 			for (FInternalData* Data : Geometries)
 			{
+				// Must match the per-geometry bound used to size CLASAddressesBuffer above,
+				// otherwise an assembly instanced clusters overrun into the next geometry's address slice.
+				const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
+
 				FGeometryClusterCutRequest& Request = UploadData[NumRequests];
 				Request.HierarchyOffset = Data->HierarchyOffset;
 				Request.BaseAddressIndex = BaseAddressIndex;
 				Request.RuntimeResourceID = Data->RuntimeResourceID;
+				Request.MaxClusters = MaxEmittedClusters;
 
-				BaseAddressIndex += Data->NumResidentClustersUpdate;
+				BaseAddressIndex += MaxEmittedClusters;
 				++NumRequests;
 			}
 
@@ -3184,6 +3205,7 @@ namespace Nanite
 
 				PassParameters->RWBLASBuildDescs = GraphBuilder.CreateUAV(BLASBuildBuffer);
 				PassParameters->RWCLASAddresses = GraphBuilder.CreateUAV(CLASAddressesBuffer);
+				PassParameters->MaxCLASAddresses = MaxTotalCLASCount;
 
 				PassParameters->BLASDataBuffer = GraphBuilder.CreateSRV(BLASDataBufferRDG);
 
