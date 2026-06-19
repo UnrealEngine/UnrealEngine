@@ -302,6 +302,7 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 	if (Result)
 	{
+		DNAAsset->MarkPackageDirty();
 		return EReimportResult::Succeeded;
 	}
 
