@@ -355,7 +355,15 @@ public:
 	/** Delegate used to determine if users should be able to enable the alpha-blended checkerboard for the level viewport */
 	DECLARE_DELEGATE_RetVal(bool, FGetVisualizeCheckerboardEnabled);
 	virtual FGetVisualizeCheckerboardEnabled& OnGetVisualizeCheckerboardEnabled() { return GetVisualizeCheckerboardEnabled; }
-	
+
+	/**
+	 * Delegate returning the tooltip text for the Level Editor major tab.
+	 * Lets a project replace the default tab-label tooltip.
+	 * Return an empty FText to keep the default tab-label tooltip.
+	 */
+	DECLARE_DELEGATE_RetVal(FText, FGetLevelEditorTabToolTipText);
+	virtual FGetLevelEditorTabToolTipText& OnGetLevelEditorTabToolTipText() { return GetLevelEditorTabToolTipTextDelegate; }
+
 	/**  Add a custom filter to the outliner filter bar. These are all AND'd together
 	 * @see FLevelEditorOutlinerSettings
 	 *   @see FGenericFilter on how to create generic filters
@@ -522,6 +530,12 @@ private:
 
 	/** Delegate used to determine if 'Visualize Alpha with Checkerboard' checkbox is enabled in the level viewports  */
 	FGetVisualizeCheckerboardEnabled GetVisualizeCheckerboardEnabled;
+
+	/** Delegate returning the tooltip text for the Level Editor major tab */
+	FGetLevelEditorTabToolTipText GetLevelEditorTabToolTipTextDelegate;
+
+	/** Resolves the Level Editor major tab tooltip: the bound override if any, otherwise the tab label (SDockTab default). */
+	FText GetLevelEditorTabToolTipText() const;
 	
 	/** All extender delegates for the level viewport menus */
 	TArray<FLevelViewportMenuExtender_SelectedObjects> LevelViewportDragDropContextMenuExtenders;

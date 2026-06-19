@@ -461,6 +461,7 @@ TSharedRef<SDockTab> FLevelEditorModule::SpawnLevelEditor( const FSpawnTabArgs& 
 		.OnExtendContextMenu(SDockTab::FExtendContextMenu::CreateRaw(this, &FLevelEditorModule::OnExtendTabContextMenu))
 		.TabRole(ETabRole::MajorTab)
 		.ContentPadding(FMargin(0))
+		.ToolTipText(TAttribute<FText>::CreateRaw(this, &FLevelEditorModule::GetLevelEditorTabToolTipText))
 		.IconColor(FAppStyle::Get().GetColor("LevelEditor.AssetColor")); // Same color as FAssetTypeActions_World
 
 	LevelEditorTab->SetTabIcon(FAppStyle::Get().GetBrush("LevelEditor.Tab"));
@@ -820,6 +821,26 @@ TWeakPtr<class ILevelEditor> FLevelEditorModule::GetLevelEditorInstance() const
 TWeakPtr<class SDockTab> FLevelEditorModule::GetLevelEditorInstanceTab() const
 {
 	return LevelEditorInstanceTabPtr;
+}
+
+FText FLevelEditorModule::GetLevelEditorTabToolTipText() const
+{
+	if (GetLevelEditorTabToolTipTextDelegate.IsBound())
+	{
+		const FText OverrideText = GetLevelEditorTabToolTipTextDelegate.Execute();
+		if (!OverrideText.IsEmpty())
+		{
+			return OverrideText;
+		}
+	}
+
+	// Preserve SDockTab's default behavior of showing the tab label as the tooltip.
+	if (const TSharedPtr<SDockTab> LevelEditorTab = LevelEditorInstanceTabPtr.Pin())
+	{
+		return LevelEditorTab->GetTabLabel();
+	}
+
+	return FText::GetEmpty();
 }
 
 TSharedPtr<FTabManager> FLevelEditorModule::GetLevelEditorTabManager() const
