@@ -2261,7 +2261,8 @@ void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
 		Em.Error(TEXT("No texture specified for this expression."));
 		return;
 	}
-	Em.Output(0, EmitTextureUniformPossiblyVT(Em, Texture->GetFName(), Texture, SamplerType));
+	// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+	Em.Output(0, EmitTextureUniformPossiblyVT(Em, NAME_None, Texture, SamplerType));
 }
 
 static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
@@ -2427,7 +2428,8 @@ static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTexture
 			return Em.Poison();
 		}
 
-		TextureValue = EmitTextureUniformPossiblyVT(Em, Expr->Texture->GetFName(), Expr->Texture.Get(), Expr->SamplerType);
+		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+		TextureValue = EmitTextureUniformPossiblyVT(Em, NAME_None, Expr->Texture.Get(), Expr->SamplerType);
 	}
 	return TextureValue;
 }
@@ -2485,7 +2487,8 @@ void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		TextureValue = EmitTextureUniformPossiblyVT(Em, Texture->GetFName(), Texture.Get(), SamplerType);
+		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+		TextureValue = EmitTextureUniformPossiblyVT(Em, NAME_None, Texture.Get(), SamplerType);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
@@ -2806,8 +2809,9 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
+		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
 		FValueRef OutputValue = Em.TextureSample(
-			Em.TextureUniform(Texture->GetFName(), Texture, ExpectedSamplerType),
+			Em.TextureUniform(NAME_None, Texture, ExpectedSamplerType),
 			MaterialToMIR::EmitTexCoord(Em, 0),
 			false,
 			{ MIR::EPrecisionFlags::None, SSM_FromTextureAsset, ExpectedSamplerType }
@@ -3046,7 +3050,8 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		else
 		{
 			// VirtualTexture is non-null here; the no-texture case is handled before the loop.
-			UniformName = VirtualTexture->GetFName();
+			// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+			UniformName = NAME_None;
 			SelectedVirtualTexture = VirtualTexture;
 		}
 
@@ -3279,7 +3284,8 @@ void UMaterialExpressionSparseVolumeTextureObject::Build(MIR::FEmitter& Em)
 		Em.Error(TEXT("No SparseVolumeTexture specified."));
 		return;
 	}
-	Em.Output(0, Em.TextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor));
+	// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+	Em.Output(0, Em.TextureUniform(NAME_None, SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor));
 }
 
 void UMaterialExpressionSparseVolumeTextureObjectParameter::Build(MIR::FEmitter& Em)
@@ -3626,7 +3632,8 @@ void UMaterialExpressionSparseVolumeTextureSample::Build(MIR::FEmitter& Em)
 			Em.Error(TEXT("No SparseVolumeTexture specified."));
 			return;
 		}
-		SVTValue = Em.TextureUniform(SparseVolumeTexture->GetFName(), SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor);
+		// Non-parameter texture reference: emit a nameless uniform (NAME_None) so material instance overrides don't bind to it.
+		SVTValue = Em.TextureUniform(NAME_None, SparseVolumeTexture.Get(), SAMPLERTYPE_LinearColor);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
