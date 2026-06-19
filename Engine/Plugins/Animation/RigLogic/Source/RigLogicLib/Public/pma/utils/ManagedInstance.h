@@ -40,7 +40,7 @@ public:
     PointerType create(Args&&... args) {
         pma::PolyAllocator<TTarget> alloc{pMemRes};
         auto deleter = [alloc](TBase* ptr) mutable { alloc.deleteObject(static_cast<TTarget*>(ptr)); };
-        return {alloc.newObject(std::forward<Args>(args)...), deleter};
+        RL_CLANG_SUPPRESS return {alloc.newObject(std::forward<Args>(args)...), deleter};
     }
 
 private:
