@@ -81,7 +81,7 @@ struct FMassCommandBuffer
 	{
 		COMMAND_PUSHING_CHECK();
 #if WITH_MASSENTITY_DEBUG
-		// Do not Forward into the check — a by-value CheckBreakpoints template would move the pack, leaving Instance.Add with moved-from args.
+		// Do not Forward into the check - a by-value CheckBreakpoints template would move the pack, leaving Instance.Add with moved-from args.
 		UE::Mass::Debug::CallCheckBreakpoints<TCommand<TArgs...>>(Entity, InArgs...);
 #endif // WITH_MASSENTITY_DEBUG
 

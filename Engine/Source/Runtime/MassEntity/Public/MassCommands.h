@@ -358,7 +358,7 @@ protected:
 //-----------------------------------------------------------------------------
 /**
  * Adds a single element type (fragment, tag, or sparse) to entities at runtime.
- * Requires PushUniqueCommand — each call creates a separate command instance (no cross-call batching).
+ * Requires PushUniqueCommand - each call creates a separate command instance (no cross-call batching).
  * Shared/const shared fragments are rejected at runtime (they require values).
  *
  * When to use: when the element type is only known at runtime and you need to add a single type.
@@ -421,7 +421,7 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
 
 /**
  * Removes a single element type from entities at runtime.
- * Requires PushUniqueCommand — each call creates a separate command instance (no cross-call batching).
+ * Requires PushUniqueCommand - each call creates a separate command instance (no cross-call batching).
  * Supports all element types including shared and const shared fragments.
  *
  * When to use: when the element type is only known at runtime and you need to remove a single type.
@@ -484,7 +484,7 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElement> final
 /**
  * Removes any mix of element types from entities at runtime.
  * Element types are provided as UScriptStruct* at construction time.
- * Requires PushUniqueCommand — each call creates a separate command instance
+ * Requires PushUniqueCommand - each call creates a separate command instance
  * (no cross-call batching, but entities batch within a single instance via Add()).
  * Performs a single entity move for all non-sparse types + in-place sparse removal.
  *
@@ -610,7 +610,7 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElementList> final
 
 /**
  * Removes any mix of element types from entities. This is the preferred command for element removal.
- * Types are template parameters — uses PushCommand for efficient cross-chunk batching
+ * Types are template parameters - uses PushCommand for efficient cross-chunk batching
  * (one Run() for all entities across all chunks that push into this command).
  * Performs a single entity move for all non-sparse types.
  *
@@ -705,10 +705,10 @@ protected:
 
 /**
  * Adds any mix of non-shared element types to entities. This is the preferred command for element addition.
- * Types are template parameters — uses PushCommand for efficient cross-chunk batching (one Run() for all entities
+ * Types are template parameters - uses PushCommand for efficient cross-chunk batching (one Run() for all entities
  * across all chunks that push into this command).
  * Performs a single entity move for all non-sparse types.
- * Shared/const shared fragments cannot be added — they require values (use AddSharedFragmentToEntity).
+ * Shared/const shared fragments cannot be added - they require values (use AddSharedFragmentToEntity).
  *
  * When to use: whenever you need to add fragments, tags, and/or sparse elements to entities and the types
  * are known at compile time. Replaces FMassCommandAddFragments and FMassCommandAddTags.
@@ -728,8 +728,8 @@ protected:
 template<typename... TTypes>
 struct FMassCommandAddElements : public FMassBatchedEntityCommand
 {
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...), "Shared fragments cannot be added via FMassCommandAddElements — they require a value.");
-	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...), "Const shared fragments cannot be added via FMassCommandAddElements — they require a value.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...), "Shared fragments cannot be added via FMassCommandAddElements - they require a value.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...), "Const shared fragments cannot be added via FMassCommandAddElements - they require a value.");
 
 	using Super = FMassBatchedEntityCommand;
 
@@ -805,7 +805,7 @@ private:
 /**
  * Adds any mix of non-shared element types to entities at runtime.
  * Element types are provided as UScriptStruct* at construction time.
- * Requires PushUniqueCommand — each call creates a separate command instance
+ * Requires PushUniqueCommand - each call creates a separate command instance
  * (no cross-call batching, but entities batch within a single instance via Add()).
  * Performs a single entity move for all non-sparse types + in-place sparse addition.
  *
@@ -968,7 +968,7 @@ struct FMassCommandAddElementsWithSharedFragments : public FMassBatchedCommand
 		(CategorizeElementType<TTypes>(), ...);
 	}
 
-	/** @note Callers must not Add() the same entity with different shared values — it would end up in two hash groups,
+	/** @note Callers must not Add() the same entity with different shared values - it would end up in two hash groups,
 	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
 	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments)
 	{
@@ -1103,7 +1103,7 @@ private:
  * Adds fragment types with per-entity values AND shared fragment values to existing entities in a single entity move.
  * Extends FMassCommandAddFragmentInstances with shared fragment value support; entities are partitioned by shared
  * fragment value hash at Add() time and dispatched in one BatchAddFragmentInstancesForEntities call per group.
- * When no shared fragment values are needed, prefer FMassCommandAddFragmentInstances — its flat single-batch
+ * When no shared fragment values are needed, prefer FMassCommandAddFragmentInstances - its flat single-batch
  * storage avoids the per-Add hash computation and TMap overhead.
  * Uses PushCommand for cross-chunk batching.
  *
@@ -1146,7 +1146,7 @@ struct FMassCommandAddFragmentInstancesWithSharedFragments : public FMassBatched
 		(CategorizeElementType<TTypes>(), ...);
 	}
 
-	/** @note Callers must not Add() the same entity with different shared values — it would end up in two hash groups,
+	/** @note Callers must not Add() the same entity with different shared values - it would end up in two hash groups,
 	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
 	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TTypes... InFragments)
 	{
@@ -1213,7 +1213,7 @@ protected:
 
 		for (auto& It : Data)
 		{
-			// Exclude tag types from the payload — tags have zero-size storage
+			// Exclude tag types from the payload - tags have zero-size storage
 			It.Value.Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
 
 			FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, It.Value.TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
@@ -1420,7 +1420,7 @@ using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime:
 //-----------------------------------------------------------------------------
 /**
  * Adds fragments with initial values to entities. Each entity receives typed fragment data.
- * Tags (FMassTag, FMassSparseTag) are also accepted — they participate in the composition change but are excluded from the value payload (tags have zero-size storage).
+ * Tags (FMassTag, FMassSparseTag) are also accepted - they participate in the composition change but are excluded from the value payload (tags have zero-size storage).
  * Uses PushCommand for cross-chunk batching. Sparse fragments are supported (handled internally).
  * All entities are accumulated in a single flat batch and dispatched in one BatchAddFragmentInstancesForEntities call.
  *
@@ -1494,7 +1494,7 @@ protected:
 
 		TArray<FStructArrayView, TInlineAllocator<8>> GenericMultiArray;
 		GenericMultiArray.Reserve(Fragments.GetNumArrays());
-		// Use GetAsNonTagGenericMultiArray to exclude tag types from the payload —
+		// Use GetAsNonTagGenericMultiArray to exclude tag types from the payload -
 		// tags have zero-size storage and BatchSetFragmentValues would crash on them.
 		Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
 
@@ -1608,7 +1608,7 @@ protected:
 				EntityManager.BatchBuildEntities(EntityCollections[0], FMassArchetypeCompositionDescriptor(MoveTemp(Composition)), FMassArchetypeSharedFragmentValues());
 			}
 
-			// Sparse elements are in-place — add after entities are built.
+			// Sparse elements are in-place - add after entities are built.
 			// Rebuild collections from TargetEntities since the original collections are stale after build.
 			if (!Super::SparseTypes.IsEmpty())
 			{
@@ -1716,7 +1716,7 @@ protected:
 					EntityManager.BatchBuildEntities(EntityCollections[0], FMassArchetypeCompositionDescriptor(MoveTemp(Composition)), It.Value.SharedFragmentValues);
 				}
 
-				// Sparse elements are in-place — add after entities are built.
+				// Sparse elements are in-place - add after entities are built.
 				// Rebuild collections from this group's TargetEntities since originals are stale after build.
 				if (!Super::SparseTypes.IsEmpty())
 				{
@@ -1758,7 +1758,7 @@ protected:
  *   FMassDeferredCreateCommand, FMassDeferredAddCommand, FMassDeferredRemoveCommand,
  *   FMassDeferredChangeCompositionCommand, FMassDeferredSetCommand, FMassDeferredDestroyCommand.
  *
- * Breakpoint support: No — the lambda is arbitrary user code; there is no type information available at push time.
+ * Breakpoint support: No - the lambda is arbitrary user code; there is no type information available at push time.
  * No type safety. No validation.
  */
 template<EMassCommandOperationType OpType>

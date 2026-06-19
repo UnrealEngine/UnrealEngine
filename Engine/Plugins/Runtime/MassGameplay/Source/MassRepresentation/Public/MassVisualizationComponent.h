@@ -226,7 +226,7 @@ protected:
 	TArray<FSkinnedMeshInstanceVisualizationDescHandle> InstancedSkinnedMeshComponentsRequiringConstructing;
 
 	/** Resolved animation state per entity, populated during EndVisualChanges().
-	 * Keyed by entity handle — one entry per entity regardless of how many ISKMs it has.
+	 * Keyed by entity handle - one entry per entity regardless of how many ISKMs it has.
 	 * Read by processors that need to push animation state to UAF during representation handoff. */
 	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState> ResolvedAnimStates;
 

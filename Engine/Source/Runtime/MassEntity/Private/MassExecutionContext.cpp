@@ -39,7 +39,7 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other,
 }
 
 // Hand-written because TUniquePtr<FMassSubsystemAccess> is not copyable (need deep copy via
-// MakeUnique), and because we intentionally skip QueriesStack and processing callbacks — callers
+// MakeUnique), and because we intentionally skip QueriesStack and processing callbacks - callers
 // manage those explicitly after copy. Every data member of FMassExecutionContext must appear here;
 // if you add a member to the struct, add it to this operator too.
 // @todo MassCore migration: once FMassSubsystemAccess no longer needs to be pimpl'd behind
@@ -62,9 +62,9 @@ FMassExecutionContext& FMassExecutionContext::operator=(const FMassExecutionCont
 		DebugColor = Other.DebugColor;
 #endif
 		EntityManager = Other.EntityManager;
-		// Note: QueriesStack is intentionally not copied — callers manage it explicitly.
+		// Note: QueriesStack is intentionally not copied - callers manage it explicitly.
 		// Note: PreQueryCallbackFunc, PostQueryCallbackFunc, and ChunkQueueFunc are intentionally
-		// not copied — they are set by the processing queue on the copy after construction
+		// not copied - they are set by the processing queue on the copy after construction
 		// (see FProcessorWorker::ExecuteProcessor in MassProcessingQueueTypes.cpp).
 		IteratorSerialNumberGenerator = Other.IteratorSerialNumberGenerator;
 		ExecutionType = Other.ExecutionType;

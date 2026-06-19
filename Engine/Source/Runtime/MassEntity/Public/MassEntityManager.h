@@ -640,13 +640,13 @@ public:
 	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd);
 
 	/**
-	 * Adds fragment types with per-entity values, tags, and shared fragment values — all in a single entity move.
+	 * Adds fragment types with per-entity values, tags, and shared fragment values - all in a single entity move.
 	 * Tags are included in composition but excluded from value payload. Shared fragment values are set per-chunk.
 	 */
 	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);
 
 	/**
-	 * Adds fragment types, sets their per-entity values, and adds shared fragment values — all in a single entity move.
+	 * Adds fragment types, sets their per-entity values, and adds shared fragment values - all in a single entity move.
 	 * Combines the functionality of BatchAddFragmentInstancesForEntities and BatchAddSharedFragmentsForEntities.
 	 */
 	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);

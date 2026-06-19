@@ -698,7 +698,7 @@ namespace UE::Mass::Test::SparseElements
 			EntityManager->BatchCreateEntities(IntsArchetype, NumPerArchetype, IntsEntities);
 			EntityManager->BatchCreateEntities(FloatsArchetype, NumPerArchetype, FloatsEntities);
 
-			// Interleave so neither archetype is contiguous in the input — CreateEntityRangesWithPayload
+			// Interleave so neither archetype is contiguous in the input - CreateEntityRangesWithPayload
 			// will reorder per archetype; we want to confirm payloads are reordered in lockstep.
 			TArray<FMassEntityHandle> AllEntities;
 			TArray<FTestFragment_SparseInt> Payload;
@@ -747,7 +747,7 @@ namespace UE::Mass::Test::SparseElements
 				return false;
 			}
 
-			// Storage-side pool count must equal entity count — no double-add, no leaks.
+			// Storage-side pool count must equal entity count - no double-add, no leaks.
 			UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
 			AITEST_EQUAL(TEXT("Storage pool count matches entity count"),
 				static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), NumEntities);
@@ -776,7 +776,7 @@ namespace UE::Mass::Test::SparseElements
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_Empty, "System.Mass.Sparse.BatchAddInstances.Empty");
 
-	/** Non-templated overload (raw FStructArrayView) — used internally by FMassDeferredAddCommand sites. */
+	/** Non-templated overload (raw FStructArrayView) - used internally by FMassDeferredAddCommand sites. */
 	struct FSparseElements_BatchAddInstances_RawView : FEntityTestBase
 	{
 		virtual bool InstantTest() override
@@ -839,7 +839,7 @@ namespace UE::Mass::Test::SparseElements
 			TArray<FMassEntityHandle> ValidEntities;
 			EntityManager->BatchCreateEntities(IntsArchetype, NumValid, ValidEntities);
 
-			// Interleave invalid handles with valid ones — the invalid ones must not displace the valid-side pairings.
+			// Interleave invalid handles with valid ones - the invalid ones must not displace the valid-side pairings.
 			TArray<FMassEntityHandle> AllHandles;
 			TArray<FTestFragment_SparseInt> Payload;
 			TArray<int32> ExpectedValid;

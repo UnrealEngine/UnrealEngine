@@ -684,7 +684,7 @@ struct FRemoveFragmentList_PreservesSharedFragmentValues : FEntityTestBase
 		// Start with an entity that has a float fragment (FloatsArchetype)
 		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
 
-		// Add a shared fragment — entity now lives in a new archetype: {float, SharedInt}
+		// Add a shared fragment - entity now lives in a new archetype: {float, SharedInt}
 		AITEST_TRUE("Adding shared fragment should succeed",
 			EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
 
@@ -692,7 +692,7 @@ struct FRemoveFragmentList_PreservesSharedFragmentValues : FEntityTestBase
 		AITEST_NOT_NULL("Entity should have the shared fragment before the remove", EntitySharedFragment);
 		AITEST_EQUAL("Shared fragment should hold the configured value", EntitySharedFragment->Value, TestIntValue);
 
-		// Remove the regular float fragment via RemoveFragmentListFromEntity — triggers an archetype change to {SharedInt}
+		// Remove the regular float fragment via RemoveFragmentListFromEntity - triggers an archetype change to {SharedInt}
 		const UScriptStruct* FragmentsToRemove[] = { FTestFragment_Float::StaticStruct() };
 		EntityManager->RemoveFragmentListFromEntity(EntityHandle, MakeArrayView(FragmentsToRemove));
 

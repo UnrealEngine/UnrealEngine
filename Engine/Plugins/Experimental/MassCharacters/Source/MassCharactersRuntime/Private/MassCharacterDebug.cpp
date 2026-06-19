@@ -676,7 +676,7 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 			const FVector BoxLocation = EntityLocation + FVector(0.0f, 0.0f, BoxHalfExtents.Z);
 			LineBatcher->DrawBox(BoxLocation, BoxHalfExtents, FLinearColor(DebugData.BoxColor), /*LifeTime=*/0.0f, /*DepthPriority=*/0, /*Thickness=*/0.0f);
 
-			// Text is rendered by DrawDebugTextCallback from this location — no DrawDebugString accumulation.
+			// Text is rendered by DrawDebugTextCallback from this location - no DrawDebugString accumulation.
 			DebugData.TextWorldLocation = EntityLocation + FVector(0.0f, 0.0f, BoxSize.Z + TextPaddingAboveBox);
 		}
 	});
