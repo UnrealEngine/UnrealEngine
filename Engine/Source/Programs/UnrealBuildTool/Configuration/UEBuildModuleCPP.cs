@@ -263,7 +263,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "StatusBar"),
 			new("UnrealEd", "SubobjectDataInterface"),
 			new("UnrealEd", "SubobjectEditor"),
-			new("UnrealEd", "ToolMenusEditor"),
 			new("UnrealEd", "UATHelper"),
 			new("UnrealEd", "UncontrolledChangelists"),
 			new("UnrealEd", "ViewportInteraction"),

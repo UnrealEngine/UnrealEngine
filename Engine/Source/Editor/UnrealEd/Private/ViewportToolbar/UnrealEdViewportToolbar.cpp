@@ -30,7 +30,6 @@
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
-#include "ToolMenusEditor.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Tests/ToolMenusTestUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"

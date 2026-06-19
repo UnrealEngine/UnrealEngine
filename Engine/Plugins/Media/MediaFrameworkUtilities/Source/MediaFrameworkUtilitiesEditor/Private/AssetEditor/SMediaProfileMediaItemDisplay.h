@@ -12,7 +12,6 @@
 #include "SceneView.h"
 #include "SMediaProfileViewport.h"
 #include "ToolMenus.h"
-#include "ToolMenusEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Profile/MediaProfile.h"
 #include "Styling/SlateIconFinder.h"

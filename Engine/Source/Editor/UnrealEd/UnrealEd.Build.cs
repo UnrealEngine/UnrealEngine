@@ -86,7 +86,6 @@ public class UnrealEd : ModuleRules
 				"InteractiveToolsFramework",
 				"TypedElementFramework",
 				"TypedElementRuntime",
-				"ToolMenusEditor",
 				"StatusBar",
 				"InterchangeCore",
 				"InterchangeEngine",
@@ -201,6 +200,7 @@ public class UnrealEd : ModuleRules
 			{
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
+				"ToolMenusEditor",
 				"ClothingSystemEditor",
 				"FontEditor",
 				"StaticMeshEditor",
@@ -285,7 +285,6 @@ public class UnrealEd : ModuleRules
 				"ViewportInteraction",
 				"VREditor",
 				"PropertyEditor",
-				"ToolMenusEditor",
 				"MaterialShaderQualitySettings",
 				"EditorInteractiveToolsFramework",
 				"AddContentDialog",
