@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedPlatformGroups("Desktop")]
 public class ShaderSymbolTool : ModuleRules
 {
 	public ShaderSymbolTool(ReadOnlyTargetRules Target) : base(Target)
@@ -19,7 +20,7 @@ public class ShaderSymbolTool : ModuleRules
 			"ApplicationCore",
 			"Core",
 			"DerivedDataCache",
-			"DesktopPlatform",
+			"NetworkCacheStores",
 			"Projects",
 		});
 	}
