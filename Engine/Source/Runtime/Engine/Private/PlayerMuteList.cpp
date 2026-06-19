@@ -4,27 +4,10 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#include "EngineLogs.h"
-#include "HAL/PlatformTime.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerMuteList)
 
 constexpr EVoiceBlockReasons ClientVisibleVoiceFilterReasons = EVoiceBlockReasons::Muted | EVoiceBlockReasons::Gameplay | EVoiceBlockReasons::Blocked;
-
-namespace
-{
-	// Throttled log for an id with no usable V1 net id (e.g. V2/FAccountId); rate limited so a bad caller cannot flood the log
-	void LogRejectedMuteListId(const TCHAR* CallerName)
-	{
-		static double LastLogSeconds = 0.0;
-		const double NowSeconds = FPlatformTime::Seconds();
-		if (NowSeconds - LastLogSeconds > 5.0)
-		{
-			LastLogSeconds = NowSeconds;
-			UE_LOG(LogNet, Warning, TEXT("FPlayerMuteList::%s ignored a unique id with no usable V1 net id"), CallerName);
-		}
-	}
-}
 
 FString LexToString(const EVoiceBlockReasons& Reason)
 {
@@ -69,13 +52,6 @@ bool FPlayerMuteList::AddVoiceBlockReason(const FUniqueNetIdPtr& PlayerId, EVoic
 {
 	check(VoiceBlockReason != EVoiceBlockReasons::None);
 
-	// A V2/FAccountId id resolves to a null V1 id here; reject before ToSharedRef() to avoid crashing the server
-	if (!PlayerId.IsValid())
-	{
-		LogRejectedMuteListId(TEXT("AddVoiceBlockReason"));
-		return false;
-	}
-
 	EVoiceBlockReasons& BlockReasons = VoicePacketFilterMap.FindOrAdd(PlayerId.ToSharedRef());
 	const EVoiceBlockReasons OldBlockReasons = BlockReasons;
 	EnumAddFlags(BlockReasons, VoiceBlockReason);
@@ -87,13 +63,6 @@ bool FPlayerMuteList::AddVoiceBlockReason(const FUniqueNetIdPtr& PlayerId, EVoic
 bool FPlayerMuteList::RemoveVoiceBlockReason(const FUniqueNetIdPtr& PlayerId, EVoiceBlockReasons VoiceBlockReason)
 {
 	check(VoiceBlockReason != EVoiceBlockReasons::None);
-
-	// A V2/FAccountId id resolves to a null V1 id here; reject before ToSharedRef() to avoid crashing the server
-	if (!PlayerId.IsValid())
-	{
-		LogRejectedMuteListId(TEXT("RemoveVoiceBlockReason"));
-		return false;
-	}
 
 	if (EVoiceBlockReasons* BlockReasons = VoicePacketFilterMap.Find(PlayerId.ToSharedRef()))
 	{
