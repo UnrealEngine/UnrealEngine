@@ -46,6 +46,7 @@ namespace UE::Editor::Outliner
 }
 
 struct FTypedElementWidgetConstructor;
+class FDragDropOperation;
 class SWidget;
 class SHorizontalBox;
 
@@ -60,6 +61,10 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
 		DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
+	// Lets type-aware code contribute legacy (non-TEDS) drag-drop operations for the dragged rows, so drop
+	// targets that have not been TEDS-ified can still consume drags originating from the TEDS Outliner. The
+	// returned operations are bundled into a composite alongside the FTedsDragDropOp by the mode.
+	DECLARE_DELEGATE_RetVal_OneParam(TArray<TSharedPtr<FDragDropOperation>>, FOnCreateCustomDragDropOps, DataStorage::FRowHandleArrayView /* DraggedRows */);
 
 struct FTedsOutlinerColumnParams
 {
@@ -202,6 +207,10 @@ struct FTedsOutlinerParams
 
 	// Delegate fired by the mode's CustomAddToBanner - extender adds widgets to the outliner top banner area.
 	FOnCustomAddToBanner OnCustomAddToBanner;
+
+	// Delegate fired by the mode's CreateDragDropOperation so type-aware code can contribute legacy drag-drop
+	// operations (e.g. an FActorDragDropOp) for backwards compatibility with non-TEDS-ified drop targets.
+	FOnCreateCustomDragDropOps OnCreateCustomDragDropOps;
 
 	// Delegate invoked once after the outliner is constructed so callers can register interactive filters via SSceneOutliner::AddInteractiveFilter.
 	FOnRegisterInteractiveFilters OnRegisterInteractiveFilters;

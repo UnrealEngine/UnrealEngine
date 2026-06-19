@@ -6,6 +6,7 @@
 #include "DataStorage/MapKey.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "DragAndDrop/ClassDragDropOp.h"
+#include "DragAndDrop/CompositeDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -78,6 +79,16 @@ bool GetRowsFromData(FRowHandleArray& OutRows, const FDragDropOperation& InData)
 				OutRows.Add(Row);
 			}
 			return bResult;
+		}
+	}
+	else if (InData.IsOfType<FCompositeDragDropOp>())
+	{
+		// The TEDS outliner may bundle its op inside a composite so classic drop targets can also consume the
+		// drag (see FTedsOutlinerMode::CreateDragDropOperation); recover the rows from the TEDS sub-op.
+		if (TSharedPtr<const Widgets::FTedsDragDropOp> TedsSubOp = static_cast<const FCompositeDragDropOp&>(InData).GetSubOp<Widgets::FTedsDragDropOp>())
+		{
+			OutRows = TedsSubOp->GetRowArray();
+			return true;
 		}
 	}
 	return false;

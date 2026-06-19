@@ -16,6 +16,7 @@
 #include "DragAndDrop/TedsDragDropOpUtility.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
+#include "SceneOutlinerDragDrop.h"
 #include "ScopedTransaction.h"
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
@@ -136,6 +137,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
 	OnCustomAddToBannerDelegate = InParams.OnCustomAddToBanner;
+	OnCreateCustomDragDropOpsDelegate = InParams.OnCreateCustomDragDropOps;
 
 	CanInteractSelectionOptions = FTypedElementSelectionOptions();
 	CanInteractSelectionOptions.SetAllowHidden(true);
@@ -391,16 +393,59 @@ TSharedPtr<FDragDropOperation> FTedsOutlinerMode::CreateDragDropOperation(const 
 		}
 	}
 
-	return Widgets::FTedsDragDropOp::New(MoveTemp(DraggedRowHandles));
+	// Give type-aware code (bound by the widget constructor) a chance to contribute legacy drag-drop
+	// operations for the dragged rows. This lets drop targets that have not been TEDS-ified (e.g. the Data
+	// Layers Outliner, which only understands FActorDragDropOp) keep accepting drags that originate from the
+	// TEDS Outliner, without the mode itself having any knowledge of actors/assets/etc.
+	TArray<TSharedPtr<FDragDropOperation>> CustomOperations;
+	if (OnCreateCustomDragDropOpsDelegate.IsBound())
+	{
+		CustomOperations = OnCreateCustomDragDropOpsDelegate.Execute(DraggedRowHandles.GetRows());
+	}
+
+	if (CustomOperations.IsEmpty())
+	{
+		return Widgets::FTedsDragDropOp::New(MoveTemp(DraggedRowHandles));
+	}
+
+	// Bundle the TEDS op and the custom ops into a composite: the TEDS op drives drops within TEDS-based
+	// outliners, while the custom ops let legacy targets accept the drop.
+	TSharedRef<FSceneOutlinerDragDropOp> OutlinerOp = MakeShared<FSceneOutlinerDragDropOp>();
+
+	// Added unconstructed (see FTedsDragDropOp::Init) so only the composite owns the cursor decorator window.
+	TSharedRef<Widgets::FTedsDragDropOp> TedsOperation = MakeShared<Widgets::FTedsDragDropOp>();
+	TedsOperation->Init(MoveTemp(DraggedRowHandles));
+	OutlinerOp->AddSubOp(TedsOperation);
+
+	for (const TSharedPtr<FDragDropOperation>& CustomOperation : CustomOperations)
+	{
+		if (CustomOperation)
+		{
+			OutlinerOp->AddSubOp(CustomOperation);
+		}
+	}
+
+	OutlinerOp->Construct();
+	return OutlinerOp;
 }
 
 bool FTedsOutlinerMode::ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const
 {
+	// The TEDS op may be the operation itself, or bundled as a sub-op of a composite (see
+	// CreateDragDropOperation) so classic drop targets can also consume the drag.
+	const Widgets::FTedsDragDropOp* TedsOperation = nullptr;
 	if (Operation.IsOfType<Widgets::FTedsDragDropOp>())
 	{
-		const Widgets::FTedsDragDropOp& TedsOperation = static_cast<const Widgets::FTedsDragDropOp&>(Operation);
+		TedsOperation = &static_cast<const Widgets::FTedsDragDropOp&>(Operation);
+	}
+	else if (Operation.IsOfType<FCompositeDragDropOp>())
+	{
+		TedsOperation = static_cast<const FCompositeDragDropOp&>(Operation).GetSubOp<Widgets::FTedsDragDropOp>().Get();
+	}
 
-		for (RowHandle SourceRow : TedsOperation.GetRows())
+	if (TedsOperation)
+	{
+		for (RowHandle SourceRow : TedsOperation->GetRows())
 		{
 			if (FSceneOutlinerTreeItemPtr Item = SceneOutliner->GetTreeItem(SourceRow))
 			{

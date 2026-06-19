@@ -130,6 +130,9 @@ protected:
 	FOnCustomAddToToolbar OnCustomAddToToolbarDelegate;
 	// Delegate that adds widgets to the outliner top banner area.
 	FOnCustomAddToBanner OnCustomAddToBannerDelegate;
+	// Delegate letting type-aware code contribute legacy drag-drop operations for the dragged rows so that
+	// drop targets which have not been TEDS-ified can still consume drags from the TEDS Outliner.
+	FOnCreateCustomDragDropOps OnCreateCustomDragDropOpsDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 

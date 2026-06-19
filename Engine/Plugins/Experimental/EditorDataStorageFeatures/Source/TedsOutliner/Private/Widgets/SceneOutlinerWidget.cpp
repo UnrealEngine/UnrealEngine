@@ -9,6 +9,9 @@
 #include "Columns/TedsLevelInstanceColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
+#include "DragAndDrop/ActorDragDropGraphEdOp.h"
+#include "Operations/DragAndDrop/ActorUtilities.h"
+#include "GameFramework/Actor.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
@@ -201,6 +204,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetOnGetSceneOutlinerMenuContext(Params);
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
 	GetExpansionStateBridge(Params);
+	GetOnCreateCustomDragDropOps(Params);
 	GetAdditionalObserverQueries(Params);
 	GetOnCustomAddToToolbar(Params, DataStorage);
 	GetOnCustomAddToBanner(Params, DataStorage, DataStorageUi);
@@ -943,6 +947,43 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 			
 			// All other types are treated as expanded by default
 			return true;
+		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnCreateCustomDragDropOps(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+
+	OutlinerParams.OnCreateCustomDragDropOps = UE::Editor::Outliner::FOnCreateCustomDragDropOps::CreateLambda(
+		[](FRowHandleArrayView DraggedRows) -> TArray<TSharedPtr<FDragDropOperation>>
+		{
+			TArray<TSharedPtr<FDragDropOperation>> CustomOperations;
+
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			if (!Storage)
+			{
+				return CustomOperations;
+			}
+
+			// Build a legacy actor op from any dragged rows that resolve to actors, so classic drop targets
+			// (e.g. the Data Layers Outliner) can accept actors dragged from the TEDS Outliner.
+			TArray<TWeakObjectPtr<AActor>> DraggedActors;
+			for (const RowHandle Row : DraggedRows)
+			{
+				if (AActor* Actor = Operations::Utilities::GetActorFromRow(*Storage, Row))
+				{
+					DraggedActors.Emplace(Actor);
+				}
+			}
+
+			if (!DraggedActors.IsEmpty())
+			{
+				TSharedRef<FActorDragDropGraphEdOp> ActorOperation = MakeShared<FActorDragDropGraphEdOp>();
+				ActorOperation->Init(DraggedActors);
+				CustomOperations.Add(ActorOperation);
+			}
+
+			return CustomOperations;
 		});
 }
 

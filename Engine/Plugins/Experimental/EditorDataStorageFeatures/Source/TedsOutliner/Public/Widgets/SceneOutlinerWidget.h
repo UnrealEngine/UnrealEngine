@@ -104,6 +104,8 @@ public:
 	TEDSOUTLINER_API virtual void GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Binds the delegate called on item expansion state change */
 	TEDSOUTLINER_API virtual void GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate that builds legacy drag-drop operations (e.g. an actor op) for the dragged rows */
+	TEDSOUTLINER_API virtual void GetOnCreateCustomDragDropOps(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Gets any additional observer queries */
 	TEDSOUTLINER_API virtual void GetAdditionalObserverQueries(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate fired by the mode's CustomAddToToolbar so the widget can extend the outliner toolbar */

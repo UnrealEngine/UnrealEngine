@@ -21,10 +21,11 @@ namespace UE::Editor::DataStorage::Widgets
 		FRowHandleArrayView    GetRows() const     { return DraggedRows.GetRows(); }
 		FRowHandleArray&       GetRowArray()       { return DraggedRows; }
 		const FRowHandleArray& GetRowArray() const { return DraggedRows; }
-		
-	protected:
-		void Init(FRowHandleArray InDraggedRows);
-		
+
+		// Initializes the operation without constructing a cursor decorator window (unlike New()), so it can
+		// be added as a sub-op of a composite operation that owns the decorator.
+		UE_API void Init(FRowHandleArray InDraggedRows);
+
 	protected:
 		FRowHandleArray DraggedRows;
 	};
