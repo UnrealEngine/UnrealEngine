@@ -1489,7 +1489,14 @@ namespace UE
 			{
 				// ToDo: This 110 (-55, 55) comes from TwinMotion who uses a hard-coded number of v-steps, may need adjusting.
 				const TArray<float> PitchValues = DistributeValuesInInterval(-55, 55, InPane.NumVerticalSteps, /*Inclusive Max*/true);
-				const TArray<float> YawValues = DistributeValuesInInterval(0, 360, InPane.NumHorizontalSteps, /*Inclusive Max*/false);
+
+				// For a full 360 sphere the yaw sweeps [0, 360) - the final pane wraps back onto the first, so the max
+				// is exclusive. For a partial arc (e.g. 180) we instead center the sweep on the camera's forward direction
+				// and make the endpoints inclusive, so the first and last panes land exactly on the arc's edges.
+				const bool bIsFullCircle = InPane.HorizontalCoverageDegrees >= 360.f - KINDA_SMALL_NUMBER;
+				const float YawMin = bIsFullCircle ? 0.f : -InPane.HorizontalCoverageDegrees * 0.5f;
+				const float YawMax = bIsFullCircle ? 360.f : InPane.HorizontalCoverageDegrees * 0.5f;
+				const TArray<float> YawValues = DistributeValuesInInterval(YawMin, YawMax, InPane.NumHorizontalSteps, /*Inclusive Max*/ !bIsFullCircle);
 
 				const float HorizontalRotationDeg = YawValues[InPane.HorizontalStepIndex];
 				const float VerticalRotationDeg = PitchValues[InPane.VerticalStepIndex];

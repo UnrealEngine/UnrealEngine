@@ -60,6 +60,9 @@ public:
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_PanoramicMode : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_NumHorizontalSteps : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -94,6 +97,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bWriteAllSamples : 1;
+
+	/**
+	* Controls how much of the scene is captured horizontally. 360° mode renders the full sphere (a 2:1 equirectangular image).
+	* 180° mode renders only the front-facing hemisphere centered on the camera, which is faster and is the common VR180 layout;
+	* it expects a square (1:1) output resolution.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_PanoramicMode"))
+	EMoviePipelinePanoramicMode PanoramicMode;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 8, ClampMin = 8), Category = "Sampling", meta = (EditCondition = "bOverride_NumHorizontalSteps"))
 	int32 NumHorizontalSteps;
