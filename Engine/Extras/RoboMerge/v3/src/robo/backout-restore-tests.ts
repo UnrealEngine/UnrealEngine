@@ -572,6 +572,66 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(notBackout.outcome === 'proceed', `expected proceed for non-backout, got ${notBackout.outcome}`)
 	}
 
+	// ---------------- multi-hop via an intermediate stream --------------------
+	// The original cascaded Up -> Mid -> Src -> Tgt, so it reached Src NOT directly
+	// from Up but via Mid. There is therefore no "Src integrated X_orig from Up"
+	// record, and chasing the upstream CL number across hops whiffs (the live
+	// failure). The backout CL on Src, however, reverts a concrete Src revision;
+	// the revision just before it holds the original content and its changelist is
+	// the real source-side original (S_ORIG). analyzeBackout must read that from the
+	// backout's own reverted revision rather than translate the upstream number.
+	{
+		const XO = 100        // original, on the upstream release stream (Up)
+		const S_ORIG = 150    // the Src CL the backout reverts (arrived via Mid, not direct from Up)
+		const XB = 200        // the backout, on Src
+		const Y_TGT = 175     // Tgt CL that integrated S_ORIG
+		const upF = '//d/Up/F'
+		const srcF = '//d/Src/F'
+		const tgtF = '//d/Tgt/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === XO) return { description: 'x', entries: [{ depotFile: upF, action: 'edit', rev: 2, type: 'text' }] }
+				// The backout on Src reverts Src#2 (its own rev is #3).
+				if (cl === XB) return { description: '[Backout]', entries: [{ depotFile: srcF, action: 'delete', rev: 3, type: 'text' }] }
+				if (cl === S_ORIG) return { description: 'x', entries: [{ depotFile: srcF, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					// deriveSourceOriginalFromBackout: rev before the backout (#2) -> S_ORIG.
+					case `${srcF}#2`: return [{ headRev: 2, headChange: S_ORIG, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					// findOriginalTargetCl + per-file classification, against translated xOrig=S_ORIG.
+					case `${srcF}@${S_ORIG}`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${srcF}@${S_ORIG - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					case `${tgtF}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${tgtF}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'Y', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tgtF) {
+					return [{ change: Y_TGT, how: 'edit', toFile: tgtF, fromFile: srcF, startFromRev: '#1', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				}
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tgtF && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: Y_TGT, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+			// Old upstream-root path would resolve Up here, then fail to find a direct
+			// Up->Src integration record (there is none) -- proving the backout-derived
+			// path is what resolves it, not stream-root resolution.
+			async streams() { return new Map<string, any>([['//d/Up', { stream: '//d/Up' }], ['//d/Src', { stream: '//d/Src' }]]) },
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: multi-hop via intermediate stream resolves original from the backout revision'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Src/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, logger, knownStreamRoots: ['//d/Src/...', '//d/Tgt/...'] })
+		assert(a.abortReason === null, `expected no abort (original derived from backout revision), got ${a.abortReason}`)
+		assert(a.originalTargetCl === Y_TGT, `expected Y=${Y_TGT}, got ${a.originalTargetCl}`)
+	}
+
 	if (fails > 0) {
 		logger.error(`backout-restore: ${fails} failure(s) of ${assertions} assertion(s)`)
 	}
