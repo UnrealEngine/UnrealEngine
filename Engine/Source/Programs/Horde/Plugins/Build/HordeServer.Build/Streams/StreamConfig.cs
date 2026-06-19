@@ -810,6 +810,7 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Pool of agents to use for this agent type
 		/// </summary>
+		[ConfigMergeStrategy(ConfigMergeStrategy.InheritWhenDefault)]
 		public PoolId Pool { get; set; }
 
 		/// <summary>

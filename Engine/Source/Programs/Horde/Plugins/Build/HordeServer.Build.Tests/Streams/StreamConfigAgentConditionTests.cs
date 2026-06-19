@@ -510,5 +510,78 @@ namespace HordeServer.Tests.Streams
 
 			Assert.ThrowsExactly<ConditionException>(() => RunPostLoad(stream));
 		}
+
+		// --------------------------------------------------------------------
+		// Agent-type base inheritance of the (non-nullable) Pool value type.
+		// Pool is annotated [ConfigMergeStrategy(ConfigMergeStrategy.InheritWhenDefault)]
+		// so an agent type that only sets Base inherits the base's Pool. Under the
+		// plain Default strategy this could not happen, because GetValue boxes the
+		// empty PoolId to a non-null object so the targetValue == null check never fires.
+		// --------------------------------------------------------------------
+
+		// (1) The fix: a child that sets only Base inherits the base's non-empty Pool.
+		[TestMethod]
+		public void AgentTypeWithOnlyBaseInheritsPool()
+		{
+			StreamConfig stream = CreateStreamConfig(
+				new List<StreamTag>(),
+				new Dictionary<string, AgentConfig>
+				{
+					["BaseAgent"] = new AgentConfig
+					{
+						Pool = new PoolId("base-pool"),
+						Workspace = "BaseWorkspace"
+					},
+					["ChildAgent"] = new AgentConfig
+					{
+						Base = "BaseAgent"
+					}
+				});
+
+			RunPostLoad(stream);
+
+			Assert.AreEqual(new PoolId("base-pool"), stream.AgentTypes["ChildAgent"].Pool);
+			Assert.AreEqual("BaseWorkspace", stream.AgentTypes["ChildAgent"].Workspace);
+		}
+
+		// (2) Multi-level chain C(base=B), B(base=A); only A sets Pool -> C resolves A's Pool.
+		[TestMethod]
+		public void AgentTypeInheritsPoolThroughMultiLevelBaseChain()
+		{
+			StreamConfig stream = CreateStreamConfig(
+				new List<StreamTag>(),
+				new Dictionary<string, AgentConfig>
+				{
+					["A"] = new AgentConfig { Pool = new PoolId("pool-a") },
+					["B"] = new AgentConfig { Base = "A" },
+					["C"] = new AgentConfig { Base = "B" }
+				});
+
+			RunPostLoad(stream);
+
+			Assert.AreEqual(new PoolId("pool-a"), stream.AgentTypes["B"].Pool);
+			Assert.AreEqual(new PoolId("pool-a"), stream.AgentTypes["C"].Pool);
+		}
+
+		// (3) Safety boundary: a child that sets its own Pool is NOT overwritten by the base.
+		[TestMethod]
+		public void AgentTypeWithOwnPoolNotOverwrittenByBase()
+		{
+			StreamConfig stream = CreateStreamConfig(
+				new List<StreamTag>(),
+				new Dictionary<string, AgentConfig>
+				{
+					["BaseAgent"] = new AgentConfig { Pool = new PoolId("base-pool") },
+					["ChildAgent"] = new AgentConfig
+					{
+						Base = "BaseAgent",
+						Pool = new PoolId("child-pool")
+					}
+				});
+
+			RunPostLoad(stream);
+
+			Assert.AreEqual(new PoolId("child-pool"), stream.AgentTypes["ChildAgent"].Pool);
+		}
 	}
 }

@@ -26,6 +26,11 @@ namespace HordeServer.Configuration
 		/// Recursively merge object properties
 		/// </summary>
 		Recursive,
+
+		/// <summary>
+		/// As <see cref="Default"/>, but for non-nullable value types also inherits the base value when the target equals the type's default value (e.g. an empty PoolId). Use only where the CLR default of the value type is semantically "unset".
+		/// </summary>
+		InheritWhenDefault,
 	}
 
 	/// <summary>
@@ -201,6 +206,15 @@ namespace HordeServer.Configuration
 						else if (sourceValue != null)
 						{
 							MergeDefaults(propertyInfo.PropertyType, targetValue, sourceValue);
+						}
+						break;
+					case ConfigMergeStrategy.InheritWhenDefault:
+						if (targetValue == null
+							|| (propertyInfo.PropertyType.IsValueType
+								&& Nullable.GetUnderlyingType(propertyInfo.PropertyType) == null
+								&& targetValue.Equals(Activator.CreateInstance(propertyInfo.PropertyType))))
+						{
+							propertyInfo.SetValue(target, sourceValue);
 						}
 						break;
 				}
