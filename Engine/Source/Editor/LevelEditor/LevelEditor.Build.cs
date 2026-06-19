@@ -52,7 +52,6 @@ public class LevelEditor : ModuleRules
 				"MessageLog",
 				"SourceControl",
 				"SourceControlWindows",
-				"StatsViewer",
 				"EditorFramework",
 				"UnrealEd", 
 				"DeviceProfileServices",
@@ -100,6 +99,7 @@ public class LevelEditor : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
 				"HierarchicalLODOutliner",
+				"StatsViewer",
 				"MainFrame",
 				"ClassViewer",
 				"DeviceManager",

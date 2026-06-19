@@ -45,7 +45,8 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
 #include "TutorialMetaData.h"
@@ -1260,11 +1261,12 @@ TSharedRef<SDockTab> SLevelEditor::SpawnLevelEditorTab( const FSpawnTabArgs& Arg
 	}
 	else if( TabIdentifier == LevelEditorTabIds::LevelEditorStatsViewer )
 	{
-		FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>( "StatsViewer" );
+		FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+		IStatsViewerProvider* StatsProvider = GetStatsViewerProvider();
 		return SNew( SDockTab )
 			.Label( NSLOCTEXT("LevelEditor", "StatsViewerTabTitle", "Statistics") )
 			[
-				StatsViewerModule.CreateStatsViewer()
+				StatsProvider ? StatsProvider->CreateStatsViewerWidget() : SNullWidget::NullWidget
 			];
 	}
 	else if (TabIdentifier == LevelEditorTabIds::WorldSettings)

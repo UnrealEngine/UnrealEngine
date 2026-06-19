@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
+#include "IStatsPage.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SStatsViewer.h"
 #include "StatsPageManager.h"
+#include "LightingBuildInfo.h"
 #include "StatsPages/CookerStatsPage.h"
 #include "StatsPages/LightingBuildInfoStatsPage.h"
 #include "StatsPages/PrimitiveStatsPage.h"
@@ -27,6 +30,58 @@ static const FName StaticMeshLightingInfoPage = FName("StaticMeshLightingInfo");
 static const FName TextureStatsPage = FName("TextureStats");
 static const FName ShaderCookerStatsPage = FName("ShaderCookerStats");
 
+namespace
+{
+	/** Forwards IStatsViewerProvider calls to the StatsViewer module so other editor modules avoid a hard dependency on it. */
+	class FStatsViewerProvider : public IStatsViewerProvider
+	{
+	public:
+		explicit FStatsViewerProvider(FStatsViewerModule& InModule) : Module(InModule) {}
+
+		virtual void ClearAllPages() override { Module.Clear(); }
+
+		virtual void ClearLightingBuildInfo() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::LightingBuildInfo)) { Page->Clear(); }
+		}
+		virtual void AddLightingBuildInfoEntry(UObject* Object, double LightingTime, float UnmappedTexelsPercentage, int32 UnmappedTexelsMemory, int32 TotalTexelMemory) override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::LightingBuildInfo))
+			{
+				ULightingBuildInfo* Info = NewObject<ULightingBuildInfo>();
+				Info->Set(Object, LightingTime, UnmappedTexelsPercentage, UnmappedTexelsMemory, TotalTexelMemory);
+				Page->AddEntry(Info);
+			}
+		}
+		virtual void RefreshLightingBuildInfo() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::LightingBuildInfo)) { Page->Refresh(); }
+		}
+		virtual void ShowLightingBuildInfo() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::LightingBuildInfo)) { Page->Show(); }
+		}
+		virtual void ShowStaticMeshLightingInfo() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::StaticMeshLightingInfo)) { Page->Show(); }
+		}
+		virtual void ShowPrimitiveStats() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::PrimitiveStats)) { Page->Show(); }
+		}
+		virtual void ShowTextureStats() override
+		{
+			if (TSharedPtr<IStatsPage> Page = Module.GetPage(EStatsPage::TextureStats)) { Page->Show(); }
+		}
+		virtual TSharedRef<SWidget> CreateStatsViewerWidget() override { return Module.CreateStatsViewer(); }
+
+	private:
+		FStatsViewerModule& Module;
+	};
+
+	TUniquePtr<FStatsViewerProvider> GStatsViewerProviderInstance;
+}
+
 namespace StatsViewerModuleUtils
 {
 	// Allocate new page and add it to the specified page manager.
@@ -47,10 +102,15 @@ void FStatsViewerModule::StartupModule()
 	FStatsPageManager::Get().RegisterPage( EStatsPage::StaticMeshLightingInfo, MakeShareable(&FStaticMeshLightingInfoStatsPage::Get()) );
 	FStatsPageManager::Get().RegisterPage( EStatsPage::TextureStats, MakeShareable(&FTextureStatsPage::Get()) );
 	FStatsPageManager::Get().RegisterPage( EStatsPage::ShaderCookerStats, MakeShareable(&FShaderCookerStatsPage::Get()) );
+
+	GStatsViewerProviderInstance = MakeUnique<FStatsViewerProvider>(*this);
+	SetStatsViewerProvider(GStatsViewerProviderInstance.Get());
 }
 
 void FStatsViewerModule::ShutdownModule()
 {
+	SetStatsViewerProvider(nullptr);
+	GStatsViewerProviderInstance.Reset();
 	FStatsPageManager::Get().UnregisterAllPages();
 }
 

@@ -55,7 +55,7 @@
 #include "Settings/LevelEditorPlaySettingsCustomization.h"
 #include "Settings/ProjectPackagingSettingsCustomization.h"
 #include "Settings/LevelEditorPlayNetworkEmulationSettings.h"
-#include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
 #include "SnappingUtils.h"
 #include "PackageAutoSaver.h"
 #include "PerformanceMonitor.h"
@@ -1211,8 +1211,11 @@ void UUnrealEdEngine::ShowLightingStaticMeshInfoWindow()
 	LevelEditorTabManager->TryInvokeTab(FName("LevelEditorStatsViewer"));
 
 	// then switch pages
-	FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-	StatsViewerModule.GetPage(EStatsPage::StaticMeshLightingInfo)->Show();
+	FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+	if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider())
+	{
+		StatsProvider->ShowStaticMeshLightingInfo();
+	}
 }
 
 
@@ -1224,8 +1227,11 @@ void UUnrealEdEngine::OpenSceneStatsWindow()
 	LevelEditorTabManager->TryInvokeTab(FName("LevelEditorStatsViewer"));
 
 	// then switch pages
-	FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-	StatsViewerModule.GetPage(EStatsPage::PrimitiveStats)->Show();
+	FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+	if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider())
+	{
+		StatsProvider->ShowPrimitiveStats();
+	}
 }
 
 
@@ -1237,8 +1243,11 @@ void UUnrealEdEngine::OpenTextureStatsWindow()
 	LevelEditorTabManager->TryInvokeTab(FName("LevelEditorStatsViewer"));
 
 	// then switch pages
-	FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-	StatsViewerModule.GetPage(EStatsPage::TextureStats)->Show();
+	FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+	if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider())
+	{
+		StatsProvider->ShowTextureStats();
+	}
 }
 
 

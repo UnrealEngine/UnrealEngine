@@ -142,7 +142,7 @@
 
 #include "Editor/ActorPositioning.h"
 
-#include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
 #include "ActorEditorUtils.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
@@ -2198,8 +2198,8 @@ UWorld* UEditorEngine::NewMap(bool bIsPartitionedWorld)
 	// Clear the lighting build results
 	FMessageLog("LightingResults").NewPage(LOCTEXT("LightingBuildNewLogPage", "Lighting Build"));
 
-	FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-	StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->Clear();
+	FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+	if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider()) { StatsProvider->ClearLightingBuildInfo(); }
 
 	// Destroy the old world if there is one
 	const FText CleanseText = LOCTEXT("LoadingMap_Template", "New Map");
@@ -2449,8 +2449,8 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					// Clear the lighting build results
 					FMessageLog("LightingResults").NewPage(LOCTEXT("LightingBuildNewLogPage", "Lighting Build"));
 
-					FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-					StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->Clear();
+					FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+					if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider()) { StatsProvider->ClearLightingBuildInfo(); }
 
 					ResetTransaction( LocalizedLoadingMap );
 

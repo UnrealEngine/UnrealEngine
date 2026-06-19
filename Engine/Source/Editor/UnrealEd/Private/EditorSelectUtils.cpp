@@ -25,7 +25,7 @@
 #include "Engine/LevelStreaming.h"
 #include "LevelUtils.h"
 #include "LevelEditorViewport.h"
-#include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
 #include "SnappingUtils.h"
 #include "Logging/MessageLog.h"
 #include "ActorGroupingUtils.h"
@@ -155,8 +155,11 @@ void UUnrealEdEngine::Cleanse( bool ClearSelection, bool Redraw, const FText& Re
 
 		FMessageLog("LightingResults").NewPage(LOCTEXT("LightingBuildNewLogPage", "Lighting Build"));
 
-		FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-		StatsViewerModule.Clear();
+		FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+		if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider())
+		{
+			StatsProvider->ClearAllPages();
+		}
 	}
 
 	Super::Cleanse( ClearSelection, Redraw, Reason, bResetTrans );

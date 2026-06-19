@@ -83,7 +83,7 @@ DEFINE_LOG_CATEGORY(LogStaticLightingSystem);
 #include "Lightmass/LightmassImportanceVolume.h"
 #include "Components/LightmassPortalComponent.h"
 #include "Lightmass/Lightmass.h"
-#include "StatsViewerModule.h"
+#include "IStatsViewerProvider.h"
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -555,8 +555,8 @@ bool FStaticLightingSystem::BeginLightmassProcess()
 		FMessageLog("LightingResults").NewPage(LightingResultsPageName);
 
 
-		FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-		StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->Clear();
+		FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+		if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider()) { StatsProvider->ClearLightingBuildInfo(); }
 
 		GLightmapCounter = 0;
 		GNumLightmapTotalTexels = 0;
@@ -2500,17 +2500,17 @@ bool FStaticLightingSystem::FinishLightmassProcess()
 			bBuildCanceled = bBuildCanceled || GEditor->GetMapBuildCancelled();
 			bSuccessful = bSuccessful && !bBuildCanceled;
 
-			FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
+			FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
 			if (bSuccessful)
 			{
-				StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->Refresh();
+				if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider()) { StatsProvider->RefreshLightingBuildInfo(); }
 			}
 		
 			bool bShowLightingBuildInfo = false;
 			GConfig->GetBool( TEXT("LightingBuildOptions"), TEXT("ShowLightingBuildInfo"), bShowLightingBuildInfo, GEditorPerProjectIni );
 			if( bShowLightingBuildInfo )
 			{
-				StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->Show();
+				if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider()) { StatsProvider->ShowLightingBuildInfo(); }
 			}
 		}
 

@@ -161,8 +161,7 @@ void FSwarmDebugOptions::Touch()
 
 #include "ImportExport.h"
 #include "MaterialExport.h"
-#include "StatsViewerModule.h"
-#include "LightingBuildInfo.h"
+#include "IStatsViewerProvider.h"
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -4842,10 +4841,12 @@ bool FLightmassProcessor::ImportTextureMapping(int32 Channel, FTextureMappingImp
 	int32 WastedMemory = FMath::TruncToInt(MemoryAmount * BytesPerPixel * MIP_FACTOR * LightMapTypeModifier);
 	int32 TotalMemory = FMath::TruncToInt(TotalMemoryAmount * BytesPerPixel * MIP_FACTOR * LightMapTypeModifier);
 	
-	FStatsViewerModule& StatsViewerModule = FModuleManager::Get().LoadModuleChecked<FStatsViewerModule>(TEXT("StatsViewer"));
-	ULightingBuildInfo* LightingBuildInfo = NewObject<ULightingBuildInfo>();
-	LightingBuildInfo->Set( MappedObject, TMImport.ExecutionTime, TMImport.UnmappedTexelsPercentage, WastedMemory, TotalMemory );
-	StatsViewerModule.GetPage(EStatsPage::LightingBuildInfo)->AddEntry( LightingBuildInfo );
+	// Lighting build info entry is constructed inside the StatsViewer module (avoids a hard dependency on StatsViewer).
+			FModuleManager::Get().LoadModule(TEXT("StatsViewer"));
+		if (IStatsViewerProvider* StatsProvider = GetStatsViewerProvider())
+		{
+			StatsProvider->AddLightingBuildInfoEntry( MappedObject, TMImport.ExecutionTime, TMImport.UnmappedTexelsPercentage, WastedMemory, TotalMemory );
+		}
 
 	return bResult;
 }
