@@ -399,7 +399,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bCompatibleWithLumenCardSharing(false)
 ,	bSupportsSortedTriangles(false)
 ,	bShouldNotifyOnWorldAddRemove(false)
-,	bWantsSelectionOutline(true)
+,	bWantsSelectionOutline(InProxyDesc.bWantsSelectionOutline)
 ,	bVerifyUsedMaterials(true)
 ,   bWantsEditorEffects(InProxyDesc.bWantsEditorEffects)
 ,	bAllowApproximateOcclusion(InProxyDesc.Mobility != EComponentMobility::Movable)
