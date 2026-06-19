@@ -638,7 +638,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	
 		bool bHasRun = false;
 		bool bHasRunOnMultiThread = false;
-		PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, GenericAttribute, bLockless, StartIndex](int32 ThreadIndex)
+		PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, GenericAttribute, bLockless, StartIndex, Chunks, ChunksPerThread, ElementsPerThreads](int32 ThreadIndex)
 		{
 			for (int32 j = 0; j < ChunksPerThread; ++j)
 			{
