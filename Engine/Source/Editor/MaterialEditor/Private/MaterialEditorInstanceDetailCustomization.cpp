@@ -1346,8 +1346,16 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 	const bool bIsWidgetDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 	const FText DisabledToolTipText = LOCTEXT("DisableUsageOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this usage flag would result in the generation of additional shader permutations.");
 
+	// Should we hide the 'used with' Cascade flags
+	const bool bShowCascadeFlags = FModuleManager::Get().ModuleExists(TEXT("CascadeEditor"));
+
 	for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
 	{
+		if (!bShowCascadeFlags && (UsageIndex == MATUSAGE_ParticleSprites || UsageIndex == MATUSAGE_BeamTrails || UsageIndex == MATUSAGE_MeshParticles))
+		{
+			continue;
+		}
+
 		const FText UsageName = FText::FromString(UMaterialInterface::GetUsageName((EMaterialUsage)UsageIndex));
 		const FText UsageToolTip = bIsWidgetDisabled ? DisabledToolTipText : FText::FromString(UsageEnum->GetMetaData(TEXT("ToolTip"), UsageIndex));
 

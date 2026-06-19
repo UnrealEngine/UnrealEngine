@@ -1200,6 +1200,29 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 		}
 	}
 
+	// Should we hide the 'used with' Cascade flags
+	if (!FModuleManager::Get().ModuleExists(TEXT("CascadeEditor")))
+	{
+		IDetailCategoryBuilder& UsageCategory = DetailLayout.EditCategory(TEXT("Usage"));
+
+		TArray<TSharedRef<IPropertyHandle>> AllProperties;
+		UsageCategory.GetDefaultProperties(AllProperties);
+
+		// Note: Need to disable deprecation otherwise the GET_MEMBER_NAME_CHECKED will fail
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		for (TSharedRef<IPropertyHandle>& PropertyHandle : AllProperties)
+		{
+			const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+			if ( PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithParticleSprites) ||
+				 PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithBeamTrails) ||
+				 PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithMeshParticles))
+			{
+				DetailLayout.HideProperty(PropertyHandle);
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	if (CVarMaterialEdUseGroupCustomUI.GetValueOnGameThread())
 	{
 		IDetailCategoryBuilder& GroupSortingCategory = DetailLayout.EditCategory("Group Sorting");
