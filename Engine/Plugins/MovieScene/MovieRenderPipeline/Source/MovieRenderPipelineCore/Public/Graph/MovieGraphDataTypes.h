@@ -428,6 +428,18 @@ namespace UE::MovieGraph
 
 		/** Time in UTC that the frame was fully rendered and merged together. */
 		FDateTime EndTime;
+
+		/** Peak physical system memory used, tracked across all render passes/layers of this frame. */
+		uint64 PeakUsedSystemMemoryBytes = 0;
+
+		/** Percentage of total physical system memory in use at the moment the system memory peak was observed. */
+		float PeakUsedSystemMemoryPercent = 0.f;
+
+		/** Peak GPU local (VRAM) memory used, tracked across all render passes/layers of this frame. */
+		uint64 PeakUsedVideoMemoryBytes = 0;
+
+		/** Percentage of the VRAM budget in use at the moment the VRAM peak was observed. */
+		float PeakUsedVideoMemoryPercent = 0.f;
 	};
 
 	struct FMovieGraphSampleState : IImagePixelDataPayload, public TSharedFromThis<FMovieGraphSampleState>

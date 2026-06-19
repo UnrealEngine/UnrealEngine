@@ -12,6 +12,7 @@
 #include "Graph/MovieGraphCVarManager.h"
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
+#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
 #include "Graph/MovieGraphOutputMerger.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
@@ -30,12 +31,28 @@
 #include "Graph/Nodes/MovieGraphRenderPassNode.h"
 
 #include "HAL/PlatformFileManager.h"
+#include "Internationalization/Text.h"
 #include "RenderingThread.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
+
+namespace UE::MovieGraph::Private
+{
+	/** Formats a byte count as a human-readable size (e.g. "1.50 GiB") for the memory report log lines. */
+	static FString FormatMemorySize(const uint64 InNumBytes)
+	{
+		return FText::AsMemory(InNumBytes).ToString();
+	}
+
+	/** Formats an already-computed memory usage percentage (e.g. "73.2%") for the memory report log lines. */
+	static FString FormatMemoryPercent(const float InPercent)
+	{
+		return FString::Printf(TEXT("%.1f%%"), InPercent);
+	}
+}
 
 FString UMovieGraphPipeline::DefaultPreviewWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/UI_MovieGraphPipelineScreenOverlay.UI_MovieGraphPipelineScreenOverlay_C");
 
@@ -873,6 +890,12 @@ void UMovieGraphPipeline::BeginShotSetup(const TObjectPtr<UMoviePipelineExecutor
 {
 	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
 
+	// Reset the per-shot peak memory trackers; they accumulate the maximum of each frame's peak as frames finish.
+	ShotPeakUsedSystemMemoryBytes = 0;
+	ShotPeakUsedSystemMemoryPercent = 0.f;
+	ShotPeakUsedVideoMemoryBytes = 0;
+	ShotPeakUsedVideoMemoryPercent = 0.f;
+
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
 
@@ -1061,6 +1084,15 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 
 		ExecutePostShotScripts(Params);
 	}
+
+	// All of the shot's frames have finished and been processed by this point, so report the shot's peak system/VRAM
+	// usage (the maximum of every frame's peak).
+	UE_LOGF(LogMovieRenderPipeline, Log, "MRG memory report for shot %ls -- Peak system memory used: %ls (%ls), Peak VRAM used: %ls (%ls)",
+		*InShot->OuterName,
+		*UE::MovieGraph::Private::FormatMemorySize(ShotPeakUsedSystemMemoryBytes),
+		*UE::MovieGraph::Private::FormatMemoryPercent(ShotPeakUsedSystemMemoryPercent),
+		*UE::MovieGraph::Private::FormatMemorySize(ShotPeakUsedVideoMemoryBytes),
+		*UE::MovieGraph::Private::FormatMemoryPercent(ShotPeakUsedVideoMemoryPercent));
 
 	// Check to see if this was the last shot in the Pipeline, otherwise on the next
 	// tick the new shot will be initialized and processed.
@@ -1590,6 +1622,33 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 
 			// int32 FrameNumber = OutputFrame.TraversalContext.Time.RenderedFrameNumber;
 			// UE_LOGF(LogTemp, Log, "Frame: %d Duration: %ls", FrameNumber, *DurationTimeStr);
+
+			// Now that the frame has finished rendering, report its peak system/VRAM usage (gathered across all of its
+			// render passes/layers) and fold it into the running per-shot maximum.
+			{
+				// Report against the same frame number the {frame_number} token resolves to for the files on disk, rather
+				// than the zero-based internal output frame index
+				const int32 DisplayFrameNumber = FMovieGraphFilenameResolveParams::GetResolvedOutputFrameNumber(
+					this, OutputFrame.TraversalContext, OutputFrame.EvaluatedConfig.Get());
+
+				UE_LOGF(LogMovieRenderPipeline, Log, "MRG memory report for frame %d -- Used system memory: %ls (%ls), Used VRAM: %ls (%ls)",
+					DisplayFrameNumber,
+					*UE::MovieGraph::Private::FormatMemorySize(TimeStats->PeakUsedSystemMemoryBytes),
+					*UE::MovieGraph::Private::FormatMemoryPercent(TimeStats->PeakUsedSystemMemoryPercent),
+					*UE::MovieGraph::Private::FormatMemorySize(TimeStats->PeakUsedVideoMemoryBytes),
+					*UE::MovieGraph::Private::FormatMemoryPercent(TimeStats->PeakUsedVideoMemoryPercent));
+
+				if (TimeStats->PeakUsedSystemMemoryBytes > ShotPeakUsedSystemMemoryBytes)
+				{
+					ShotPeakUsedSystemMemoryBytes = TimeStats->PeakUsedSystemMemoryBytes;
+					ShotPeakUsedSystemMemoryPercent = TimeStats->PeakUsedSystemMemoryPercent;
+				}
+				if (TimeStats->PeakUsedVideoMemoryBytes > ShotPeakUsedVideoMemoryBytes)
+				{
+					ShotPeakUsedVideoMemoryBytes = TimeStats->PeakUsedVideoMemoryBytes;
+					ShotPeakUsedVideoMemoryPercent = TimeStats->PeakUsedVideoMemoryPercent;
+				}
+			}
 		}
 
 		// How we choose which image gets sent to which output container is a little tricky. We use the CDO of each node type on purpose

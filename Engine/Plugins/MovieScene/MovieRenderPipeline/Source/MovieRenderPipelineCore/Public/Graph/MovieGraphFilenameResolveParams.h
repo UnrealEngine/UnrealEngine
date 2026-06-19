@@ -79,7 +79,17 @@ struct FMovieGraphFilenameResolveParams
 		const FMovieGraphTraversalContext& InTraversalContext,
 		const TMap<FString, FString>& InAdditionalFormatArgs = {},
 		const UE::MovieGraph::FMovieGraphSampleState* InSamplePayload = nullptr);
-	
+
+	/**
+	* Resolves the {frame_number} value the output files for this frame use - matching MakeResolveParams() and the
+	* filename resolver, including the relative-frame fallback used when time dilation / relative time is active.
+	* Lightweight: returns just the number without building a full set of resolve params.
+	*/
+	static UE_API int32 GetResolvedOutputFrameNumber(
+		const UMovieGraphPipeline* InPipeline,
+		const FMovieGraphTraversalContext& InTraversalContext,
+		const UMovieGraphEvaluatedConfig* InEvaluatedConfig);
+
 	/**
 	* This is used to fill out tokens related to the render data that the file represents.
 	* Used to fill out the {camera_name}, {layer_name}, {renderer_name}, {renderer_sub_name} tokens.
