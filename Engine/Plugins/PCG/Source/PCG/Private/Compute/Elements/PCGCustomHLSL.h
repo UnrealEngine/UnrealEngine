@@ -104,6 +104,12 @@ public:
 
 	/** Sets bPerPinAttributeCreationSettings. When false (default), authored CreatedKernelAttributeKeys are ignored and only HLSL inference applies. */
 	void SetPerPinAttributeCreationSettings(bool bInValue) { bPerPinAttributeCreationSettings = bInValue; }
+
+	/** Sets the kernel source override asset. */
+	void SetKernelSourceOverride(UComputeSource* InSource) { KernelSourceOverride = InSource; }
+
+	/** Sets the additional compute source assets. */
+	void SetAdditionalSources(const TArray<TObjectPtr<UComputeSource>>& InSources) { AdditionalSources = InSources; }
 #endif
 
 #if WITH_EDITOR
