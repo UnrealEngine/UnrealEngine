@@ -1863,9 +1863,10 @@ void entity::Initialize(entity* InParent)
 					{
 						DataStorageInterface->AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = ExistingRow });
 					}
-
-					DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
 				}
+
+				// Ensure that the object row is tagged as a placeholder even if it was already available in TEDS
+				DataStorageInterface->AddColumn<FTypedElementPropertyBagPlaceholderTag>(PlaceholderObjectRow);
 			});
 		}
 		
