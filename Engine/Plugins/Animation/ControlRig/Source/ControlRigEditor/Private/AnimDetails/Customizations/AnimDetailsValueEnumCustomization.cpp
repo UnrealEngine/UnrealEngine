@@ -2,12 +2,15 @@
 
 #include "AnimDetailsValueEnumCustomization.h"
 
+#include "Algo/AnyOf.h"
 #include "AnimDetails/AnimDetailsProxyManager.h"
+#include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
 #include "AnimDetails/Widgets/SAnimDetailsPropertySelectionBorder.h"
 #include "DetailWidgetRow.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
+#include "ScopedTransaction.h"
 #include "SEnumCombo.h"
 
 namespace UE::ControlRigEditor
@@ -86,7 +89,11 @@ namespace UE::ControlRigEditor
 						.Text(NSLOCTEXT("FAnimDetailsValueEnumCustomization", "MultipleValuesText", "Multiple Values"))
 					]
 				]
-			];
+			]
+			.OverrideResetToDefault(
+				FResetToDefaultOverride::Create(
+					TAttribute<bool>::CreateSP(this, &FAnimDetailsValueEnumCustomization::IsResetToDefaultVisible),
+					FSimpleDelegate::CreateSP(this, &FAnimDetailsValueEnumCustomization::OnResetToDefaultClicked)));
 	}
 
 	void FAnimDetailsValueEnumCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -174,5 +181,60 @@ namespace UE::ControlRigEditor
 		}
 
 		return 0;
+	}
+
+	bool FAnimDetailsValueEnumCustomization::IsResetToDefaultVisible() const
+	{
+		if (!EnumIndexPropertyHandle.IsValid() ||
+			!EnumIndexPropertyHandle->IsValidHandle())
+		{
+			return false;
+		}
+
+		const FName PropertyName = GET_MEMBER_NAME_CHECKED(FAnimDetailsEnum, EnumIndex);
+
+		TArray<UObject*> OuterObjects;
+		EnumIndexPropertyHandle->GetOuterObjects(OuterObjects);
+
+		return Algo::AnyOf(OuterObjects,
+			[&PropertyName](const UObject* OuterObject)
+			{
+				const UAnimDetailsProxyBase* Proxy = Cast<const UAnimDetailsProxyBase>(OuterObject);
+				return Proxy && !Proxy->HasDefaultValue(PropertyName);
+			});
+	}
+
+	void FAnimDetailsValueEnumCustomization::OnResetToDefaultClicked()
+	{
+		if (!EnumIndexPropertyHandle.IsValid() ||
+			!EnumIndexPropertyHandle->IsValidHandle())
+		{
+			return;
+		}
+
+		const FName PropertyName = GET_MEMBER_NAME_CHECKED(FAnimDetailsEnum, EnumIndex);
+
+		TArray<UObject*> OuterObjects;
+		EnumIndexPropertyHandle->GetOuterObjects(OuterObjects);
+
+		const FScopedTransaction ResetValueToDefaultTransaction(NSLOCTEXT("FAnimDetailsValueEnumCustomization", "ResetValueToDefaultTransaction", "Reset Value To Default"));
+
+		// Reset all then propagate all values so every proxy is evaluated in the new state
+		for (UObject* OuterObject : OuterObjects)
+		{
+			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
+			{
+				Proxy->Modify();
+				Proxy->ResetPropertyToDefault(PropertyName);
+			}
+		}
+
+		for (UObject* OuterObject : OuterObjects)
+		{
+			if (UAnimDetailsProxyBase* Proxy = Cast<UAnimDetailsProxyBase>(OuterObject))
+			{
+				Proxy->PropagateValues();
+			}
+		}
 	}
 }

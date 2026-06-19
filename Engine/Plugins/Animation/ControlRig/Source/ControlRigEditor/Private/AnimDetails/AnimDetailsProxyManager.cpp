@@ -206,6 +206,8 @@ bool UAnimDetailsProxyManager::UpdateSequencer()
 	SetupBingings();
 	RequestUpdateProxies();
 
+	LastScrubFrame = WeakSequencer.IsValid() ? WeakSequencer.Pin()->GetLocalTime() : FQualifiedFrameTime{};
+
 	return true;
 }
 
@@ -553,6 +555,37 @@ void UAnimDetailsProxyManager::ForceUpdateProxyValues()
 	if (ExternalSelection.IsEmpty())
 	{
 		return;
+	}
+
+	// Don't update values while the user is actively scrubbing, unless thee user 
+	// stopped moving the playhead for several consecutive frames.
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (Sequencer.IsValid() &&
+		Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Scrubbing)
+	{
+		const FQualifiedFrameTime CurrentFrame = Sequencer->GetLocalTime();
+		const bool bFrameUnchanged = CurrentFrame.Time == LastScrubFrame.Time;
+		LastScrubFrame = CurrentFrame;
+
+		// Defer while the playhead keeps moving; once it holds still past the threshold, let the update through.
+		const bool bShouldDeferScrubValueUpdate = [this, bFrameUnchanged]()
+		{
+			constexpr int32 FrameThreshold = 3;
+			UpdateDuringScrubCounter = bFrameUnchanged ? UpdateDuringScrubCounter + 1 : 0;
+			if (UpdateDuringScrubCounter <= FrameThreshold)
+			{
+				return true;
+			}
+
+			UpdateDuringScrubCounter = 0;
+			return false;
+		}();
+
+		if (bShouldDeferScrubValueUpdate)
+		{
+			RequestUpdateProxyValues();
+			return;
+		}
 	}
 
 	if (UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr)
