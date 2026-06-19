@@ -24,13 +24,16 @@ struct TTypeBitSetTraits final
  * TTypeBitSetBuilder is a template class for building and managing type-specific bitsets.
  * It extends TTypeBitSetBase to provide functionalities specific to bitset building.
  *
+ * @param TStructTrackerProvider a type exposing `static FStructTracker& GetStructTracker()` that returns the
+ *        single, process-wide FStructTracker for this domain. Because the provider resolves to one tracker, the
+ *        type->index mapping is stable, which lets GetTypeIndex<T>() cache the index in a function-local static.
  * @param TBaseStruct the base struct type that all stored types must derive from.
  * @param TUStructType Unreal's struct type, typically UScriptStruct or UClass.
  * @param bTestInheritanceAtRuntime flag to enable runtime inheritance checks.
  * @param TContainer the container type for storing bitsets (default is FStructTypeBitSet::FBitSetContainer).
  */
-template<typename TBaseStruct, typename TUStructType = UScriptStruct, bool bTestInheritanceAtRuntime=WITH_STRUCTUTILS_DEBUG, typename TContainer=FStructTypeBitSet::FBitSetContainer>
-struct TTypeBitSetBuilder : TTypeBitSetBase<TTypeBitSetBuilder<TBaseStruct, TUStructType, bTestInheritanceAtRuntime>, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>
+template<typename TStructTrackerProvider, typename TBaseStruct, typename TUStructType = UScriptStruct, bool bTestInheritanceAtRuntime=WITH_STRUCTUTILS_DEBUG, typename TContainer=FStructTypeBitSet::FBitSetContainer>
+struct TTypeBitSetBuilder : TTypeBitSetBase<TTypeBitSetBuilder<TStructTrackerProvider, TBaseStruct, TUStructType, bTestInheritanceAtRuntime>, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>
 {
 	/** Define the base class for easier reference */
 	using Super = TTypeBitSetBase<TTypeBitSetBuilder, TBaseStruct, TUStructType, TContainer&, bTestInheritanceAtRuntime>;
@@ -84,6 +87,9 @@ public:
 		: Super(const_cast<FBitSet&>(Source))
 		, StructTracker(InStructTracker)
 	{
+		// The builder caches type->index lookups against TStructTrackerProvider's single per-domain tracker,
+		// so every instance must be built against that same tracker.
+		checkSlow(&InStructTracker == &TStructTrackerProvider::GetStructTracker());
 	}
 
 private:
@@ -175,28 +181,20 @@ public:
 	/**
 	 * Template method to get the type index for a specific C++ type.
 	 * Ensures at compile-time that the type is valid.
+	 *
+	 * The index is resolved once and cached in a function-local static. This is safe because
+	 * TStructTrackerProvider exposes a single per-domain FStructTracker: every instantiation of this builder
+	 * type shares that one tracker, so the index for T never changes. For runtime UStruct instances (where
+	 * there is no compile-time T to key the cache on) use the non-template GetTypeIndex(const TUStructType*)
+	 * overload instead.
 	 * @param T the C++ type to get the index for.
 	 * @return The index of the struct type.
 	 */
 	template<typename T>
-	static int32 GetTypeIndex(FStructTracker& InStructTracker)
+	static int32 GetTypeIndex()
 	{
 		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
-		static const int32 TypeIndex = GetTypeIndex(InStructTracker, UE::StructUtils::GetAsUStruct<T>());
-		return TypeIndex;
-	}
-
-	/**
-	 * Template method to get the type index for a specific C++ type.
-	 * Ensures at compile-time that the type is valid.
-	 * @param T the C++ type to get the index for.
-	 * @return The index of the struct type.
-	 */
-	template<typename T>
-	int32 GetTypeIndex() const
-	{
-		static_assert(FTraits::template IsValidType<T>, "Given struct is not a valid type for this TypeBitSetBuilder.");
-		static const int32 TypeIndex = GetTypeIndex(UE::StructUtils::GetAsUStruct<T>());
+		static const int32 TypeIndex = TStructTrackerProvider::GetStructTracker().FindOrAddStructTypeIndex(UE::StructUtils::GetAsUStruct<T>());
 		return TypeIndex;
 	}
 

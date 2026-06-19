@@ -37,10 +37,10 @@ namespace UE::Mass
 	{
 		/**
 		 * Template class for registering and managing bitsets for Mass types (e.g., Fragments and Tags).
-		 * Provides functionality to create builders for constructing bitsets.
-		 * The type hosts a FStructTracker instance that stores information on all the types used to
-		 * build bitsets via it, and only those types - as opposed to TStructTypeBitSet, which is using
-		 * the same FStructTracker throughout the engine's instance lifetime.
+		 * Provides functionality to create builders for constructing bitsets, and serves as the
+		 * struct-tracker provider for those builders: it owns a single, process-wide FStructTracker for
+		 * the domain T (see GetStructTracker), which tracks the types registered through it. Keeping one
+		 * tracker per domain is what lets the builder cache type->index lookups in a function-local static.
 		 *
 		 * @param T the base Mass type (e.g., FMassFragment or FMassTag).
 		 * @param TUStructType the Unreal Engine struct type, default is UScriptStruct.
@@ -48,8 +48,12 @@ namespace UE::Mass
 		template<typename T, typename TUStructType = UScriptStruct>
 		struct TBitTypeRegistry
 		{
-			/** Alias for the bitset builder specific to the type T */
-			using FBitSetBuilder = TTypeBitSetBuilder<T, TUStructType, /*bTestInheritanceAtRuntime=*/TTypeBitSetTraits<T>::RequiresBaseType>;
+			/**
+			 * Alias for the bitset builder specific to the type T.
+			 * TBitTypeRegistry is its own struct-tracker provider (see GetStructTracker): the builder pulls the
+			 * single per-domain FStructTracker from it, which is what lets the builder cache GetTypeIndex<T>().
+			 */
+			using FBitSetBuilder = TTypeBitSetBuilder<TBitTypeRegistry, T, TUStructType, /*bTestInheritanceAtRuntime=*/TTypeBitSetTraits<T>::RequiresBaseType>;
 
 			/** The type representing the runtime-used bitset. Const by design. */
 			using FBitSet = typename FBitSetBuilder::FConstBitSet;
@@ -76,13 +80,11 @@ namespace UE::Mass
 			};
 
 			/**
-			 * Constructor that initializes the struct tracker.
-			 * Uses a lambda to retrieve the UStruct representing the base type T.
+			 * Returns the single, process-wide FStructTracker for this domain. Defined out of line per domain
+			 * (see MassBitSetRegistry.cpp) so there is exactly one tracker per domain - the invariant that makes
+			 * the builder's cached GetTypeIndex<T>() correct.
 			 */
-			TBitTypeRegistry()
-				: StructTracker([](){ return StructUtils::GetAsUStruct<T>(); })
-			{
-			}
+			static FStructTracker& GetStructTracker();
 
 			/**
 			 * Creates a bitset builder for an existing bitset.
@@ -91,7 +93,7 @@ namespace UE::Mass
 			 */
 			[[nodiscard]] inline FBitSetBuilder MakeBuilder(FBitSet& BitSet) const
 			{
-				return FBitSetBuilder(StructTracker, BitSet);
+				return FBitSetBuilder(GetStructTracker(), BitSet);
 			}
 
 			/**
@@ -100,7 +102,7 @@ namespace UE::Mass
 			 */
 			[[nodiscard]] inline FBitSetFactory MakeBuilder() const
 			{
-				return FBitSetFactory(StructTracker);
+				return FBitSetFactory(GetStructTracker());
 			}
 
 			/**
@@ -108,9 +110,9 @@ namespace UE::Mass
 			 * @param Type the UScriptStruct representing the type to register.
 			 * @return The index assigned to the registered type.
 			 */
-			inline int32 RegisterType(TNotNull<const UScriptStruct*> Type)
+			inline int32 RegisterType(TNotNull<const UScriptStruct*> Type) const
 			{
-				return StructTracker.Register(Type);
+				return GetStructTracker().Register(Type);
 			}
 
 			/**
@@ -119,9 +121,9 @@ namespace UE::Mass
 			 * @return The index assigned to the registered type.
 			 */
 			template<typename TType>
-			inline int32 RegisterType()
+			inline int32 RegisterType() const
 			{
-				return RegisterType(TType::StaticStrict());
+				return RegisterType(TType::StaticStruct());
 			}
 
 			/**
@@ -142,9 +144,6 @@ namespace UE::Mass
 					bIsSerializable = false;
 				}
 			};
-
-			/** Struct tracker for managing types */
-			mutable FBitSetStructTracker StructTracker;
 		};
 	} // namespace Private
 
@@ -166,12 +165,12 @@ namespace UE::Mass
 	/** Alias for the tag bitset factory */
 	using FTagBitSetFactory = FTagBitRegistry::FBitSetFactory;
 
-	/** Explicit template instantiation declarations for the registries */
+	/** The per-domain struct trackers are defined out of line in MassBitSetRegistry.cpp. */
 	template<>
-	MASSENTITY_API FFragmentBitRegistry::TBitTypeRegistry();
+	MASSENTITY_API FStructTracker& FFragmentBitRegistry::GetStructTracker();
 
 	template<>
-	MASSENTITY_API FTagBitRegistry::TBitTypeRegistry();
+	MASSENTITY_API FStructTracker& FTagBitRegistry::GetStructTracker();
 
 } // namespace UE::Mass
 
