@@ -132,8 +132,8 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 
 	CreateSimulationScene();
 
-	// On open, keep the persisted CacheParams.TimeRange and just sync the timeline UI; the animation length only re-derives it when the animation asset changes or the preview actor is swapped.
-	BroadcastTimeRangeUpdated();
+	// Recompute NumFrames from the persisted CacheParams.TimeRange on open (no timeline delegate is bound yet to broadcast to).
+	RecomputeNumFrames();
 
 	// apply settings
 	if (const UDataflowSimulationSettings* Settings = InEditor->FindEditorSettings<UDataflowSimulationSettings>())
@@ -142,7 +142,7 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 
 		// Initialize the locked state from the enabled state (matches RebuildSimulationScene). When the scene opens paused,
 		// this locks it into cache-playback so scrubbing the timeline replays the recorded cache instead of only animating.
-		bIsSimulationLocked = !IsSimulationEnabled();
+		SetSimulationLocked(!IsSimulationEnabled());
 
 		SceneDescription->CacheParams.bEnableAsyncCaching = Settings->bIsAsyncCachingSupported;
 		if (Settings->bIsAsyncCachingSupported)
@@ -260,9 +260,12 @@ void FDataflowSimulationScene::ResetSimulationScene()
 	UnbindSceneSelection();
 }
 
-void  FDataflowSimulationScene::SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying) 
-{ 
+void  FDataflowSimulationScene::SetSimulationLocked(const bool bSimulationLocked)
+{
 	bIsSimulationLocked = bSimulationLocked;
+	// Keep the viewport mode indicator in sync with the lock state.
+	PreviewMode = bSimulationLocked ? EDataflowPreviewMode::CachePlayback
+		: (IsSimulationEnabled() ? EDataflowPreviewMode::LiveSimulation : EDataflowPreviewMode::Animation);
 }
 
 void FDataflowSimulationScene::PauseSimulationScene() const
@@ -327,7 +330,7 @@ void FDataflowSimulationScene::RebuildSimulationScene()
 	}
 
 	// Set the locked simulation flag to false
-	bIsSimulationLocked = !IsSimulationEnabled();
+	SetSimulationLocked(!IsSimulationEnabled());
 
 	// Update simulation visualizations
 	for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowSimulationVisualization>>& Visualization : UE::Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().GetVisualizations())
@@ -385,10 +388,15 @@ void FDataflowSimulationScene::UpdateTimelinedataFromAnimations()
 	BroadcastTimeRangeUpdated();
 }
 
-void FDataflowSimulationScene::BroadcastTimeRangeUpdated()
+void FDataflowSimulationScene::RecomputeNumFrames()
 {
 	const float ActualLength = TimeRange[1] - TimeRange[0];
 	NumFrames = FMath::Max(1, (ActualLength > 0) ? FMath::Floor((ActualLength + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1);
+}
+
+void FDataflowSimulationScene::BroadcastTimeRangeUpdated()
+{
+	RecomputeNumFrames();
 	if (OnTimeRangeUpdated.IsBound())
 	{
 		OnTimeRangeUpdated.Broadcast(*this);
@@ -464,14 +472,14 @@ void FDataflowSimulationScene::RecordSimulationCache()
 			if(SimulationGenerator.IsValid())
 			{
 				SimulationGenerator->RequestGeneratorAction(UE::Dataflow::EDataflowGeneratorActions::StartGenerate);
-				bIsSimulationLocked = true;
 				// Async recording fills the cache in the background; the viewport replays it as it scrubs.
-				PreviewMode = EDataflowPreviewMode::CachePlayback;
+				SetSimulationLocked(true);
 			}
 		}
 		else
 		{
 			bIsRecordingCache = true;
+			// Recording is a preview mode SetSimulationLocked() does not derive, so set the unlocked flag directly and override the mode below.
 			bIsSimulationLocked = false;
 			// Synchronous recording runs the live solver in the viewport while writing into the cache.
 			PreviewMode = EDataflowPreviewMode::Recording;
@@ -513,9 +521,8 @@ void FDataflowSimulationScene::UpdateSimulationCache()
 			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER || CacheManager->ShouldStopRecording())
 			{
 				bIsRecordingCache = false;
-				bIsSimulationLocked = true;
 				// Recording finished: the cache is now replayable, so the viewport is in cache playback.
-				PreviewMode = EDataflowPreviewMode::CachePlayback;
+				SetSimulationLocked(true);
 
 				CacheManager->EndEvaluate();
 				GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(false);

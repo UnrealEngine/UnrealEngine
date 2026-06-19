@@ -65,6 +65,7 @@ struct FObservedComponent
 		bTriggered = OtherComponent.bTriggered;
 		AbsoluteTime = OtherComponent.AbsoluteTime;
 		TimeSinceTrigger = OtherComponent.TimeSinceTrigger;
+		LastRecordedTime = OtherComponent.LastRecordedTime;
 		Cache = OtherComponent.Cache;
 		TickRecord = OtherComponent.TickRecord;
 		BestFitAdapter = OtherComponent.BestFitAdapter;
@@ -81,11 +82,12 @@ struct FObservedComponent
 		bTriggered = OtherComponent.bTriggered;
 		AbsoluteTime = OtherComponent.AbsoluteTime;
 		TimeSinceTrigger = OtherComponent.TimeSinceTrigger;
+		LastRecordedTime = OtherComponent.LastRecordedTime;
 		Cache = OtherComponent.Cache;
 		TickRecord = OtherComponent.TickRecord;
 		BestFitAdapter = OtherComponent.BestFitAdapter;
 		SoftComponentRef = OtherComponent.SoftComponentRef;
-		
+
 		return *this;
 	}
 
@@ -157,6 +159,7 @@ private:
 	bool         bTriggered;          // Whether the observed component is active
 	Chaos::FReal AbsoluteTime;        // Time since BeginPlay
 	Chaos::FReal TimeSinceTrigger;    // Time since our trigger happened
+	Chaos::FReal LastRecordedTime;    // Stamp time of the last frame written this record session, used to gate non-advancing frames in the offset-aware clock.
 	UChaosCache* Cache;               // Cache to play - picked up in BeginPlay on the manager.
 	FPlaybackTickRecord TickRecord;   // Tick record to track where we are in playback
 

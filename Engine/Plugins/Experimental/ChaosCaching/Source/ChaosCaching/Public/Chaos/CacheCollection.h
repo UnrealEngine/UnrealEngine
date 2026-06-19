@@ -36,8 +36,8 @@ public:
 	/** Return the max number of frames of all the caches stored in the collection */
 	CHAOSCACHING_API uint32 GetMaxNumFrames() const;
 
-	/** Return the start time of the longest cache in the collection (its first recorded frame time) */
-	CHAOSCACHING_API float GetMaxDurationStartTime() const;
+	/** Return the cached time range [earliest start, latest end] across all caches in the collection. */
+	CHAOSCACHING_API void GetCachedTimeRange(float& OutStartTime, float& OutEndTime) const;
 
 	/** Set the interpolation mode on this cache collection */
 	CHAOSCACHING_API void SetInterpolationMode(EChaosCacheInterpolationMode Mode);

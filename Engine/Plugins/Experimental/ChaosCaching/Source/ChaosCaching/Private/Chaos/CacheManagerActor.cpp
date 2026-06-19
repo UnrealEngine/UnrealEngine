@@ -39,6 +39,7 @@ void FObservedComponent::ResetRuntimeData(const EStartMode ManagerStartMode)
 	bTriggered       = ManagerStartMode == EStartMode::Timed;
 	AbsoluteTime     = 0;
 	TimeSinceTrigger = 0;
+	LastRecordedTime = 0;
 	Cache            = nullptr;
 
 	TickRecord.Reset();
@@ -823,15 +824,19 @@ void AChaosCacheManager::HandlePostSolve(Chaos::FReal InDt, Chaos::FPhysicsSolve
 		if (ensure(Comp && InCache))
 		{
 			
-			// If we haven't advanced since the last record, don't push another frame
-			if (Observed.TimeSinceTrigger > InCache->GetDuration())
+			// Gate on ActualTime (the offset-aware stamp clock) versus the last written time, not the restart-relative TimeSinceTrigger versus the pre-existing GetDuration.
+			float ActualTime = Observed.TimeSinceTrigger;
+			if (bRestartSimulation)
 			{
+				ActualTime += RestartTimeStart;
+			}
+
+			// If we haven't advanced since the last record, don't push another frame
+			if (ActualTime > Observed.LastRecordedTime)
+			{
+				Observed.LastRecordedTime = ActualTime;
+
 				FPendingFrameWrite NewFrame;
-				float ActualTime = Observed.TimeSinceTrigger;
-				if (bRestartSimulation)
-				{
-					ActualTime += RestartTimeStart;
-				}
 				NewFrame.Time = ActualTime;
 				InAdapter->Record_PostSolve(Comp, Observed.TickRecord.GetSpaceTransform(), NewFrame, ActualTime);
 
