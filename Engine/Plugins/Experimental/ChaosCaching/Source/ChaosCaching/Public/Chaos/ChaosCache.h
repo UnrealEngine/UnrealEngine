@@ -375,8 +375,8 @@ public:
 	 */
 	CHAOSCACHING_API float GetDuration() const;
 
-	/** Gets the start time (first recorded frame time) of the cache. */
-	float GetStartTime() const { return MinTime; }
+	/** Gets the start time (first recorded frame time) of the cache, or 0 when nothing was recorded. */
+	float GetStartTime() const { return (MinTime == TNumericLimits<float>::Max()) ? 0.0f : MinTime; }
 
 	/**
 	 * Evaluate the cache with the specified parameters, returning the evaluated results

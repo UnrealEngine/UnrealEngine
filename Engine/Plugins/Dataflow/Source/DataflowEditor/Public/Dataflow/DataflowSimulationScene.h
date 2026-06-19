@@ -266,7 +266,7 @@ public:
 	void SetPreviewMode(EDataflowPreviewMode InPreviewMode) { PreviewMode = InPreviewMode; }
 
 	/** Set the locked simulation flag */
-	void SetSimulationLocked(const bool bSimulationLocked, const bool bIsPlaying);
+	void SetSimulationLocked(const bool bSimulationLocked);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeRangeUpdated, const FDataflowSimulationScene&);
 	FOnTimeRangeUpdated OnTimeRangeUpdated;
@@ -287,6 +287,9 @@ private:
 	void WritePreviewPropertiesToDataflowOwner() const;
 
 	void UpdateTimelinedataFromAnimations();
+
+	/** Recompute NumFrames from TimeRange. */
+	void RecomputeNumFrames();
 
 	/** Recompute NumFrames from TimeRange and broadcast OnTimeRangeUpdated. */
 	void BroadcastTimeRangeUpdated();

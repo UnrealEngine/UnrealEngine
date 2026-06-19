@@ -116,10 +116,13 @@ void UChaosCacheCollection::FlushAllCacheWrites()
 float UChaosCacheCollection::GetMaxDuration() const
 {
 	float MaxDuration = 0.0;
-    for( UChaosCache* CacheInstance : Caches)
-    {
-    	MaxDuration = FMath::Max(CacheInstance->GetDuration(), MaxDuration);
-    }
+	for (UChaosCache* CacheInstance : Caches)
+	{
+		if (CacheInstance)
+		{
+			MaxDuration = FMath::Max(CacheInstance->GetDuration(), MaxDuration);
+		}
+	}
 	return MaxDuration;
 }
 
@@ -129,7 +132,7 @@ uint32 UChaosCacheCollection::GetMaxNumFrames() const
 	uint32 MaxFramesCount = 0;
 	for(const UChaosCache* CacheInstance : Caches)
 	{
-		if(CacheInstance->GetDuration() >= MaxDuration)
+		if(CacheInstance && CacheInstance->GetDuration() >= MaxDuration)
 		{
 			MaxDuration = CacheInstance->GetDuration();
 			MaxFramesCount = CacheInstance->NumRecordedFrames;
@@ -138,19 +141,31 @@ uint32 UChaosCacheCollection::GetMaxNumFrames() const
 	return MaxFramesCount;
 }
 
-float UChaosCacheCollection::GetMaxDurationStartTime() const
+void UChaosCacheCollection::GetCachedTimeRange(float& OutStartTime, float& OutEndTime) const
 {
-	float MaxDuration = 0.0f;
-	float StartTime = 0.0f;
+	OutStartTime = 0.0f;
+	OutEndTime = 0.0f;
+	bool bHasCache = false;
 	for(const UChaosCache* CacheInstance : Caches)
 	{
-		if(CacheInstance->GetDuration() >= MaxDuration)
+		if(!CacheInstance || CacheInstance->GetDuration() <= 0.0f)
 		{
-			MaxDuration = CacheInstance->GetDuration();
-			StartTime = CacheInstance->GetStartTime();
+			continue;
+		}
+		const float CacheStart = CacheInstance->GetStartTime();
+		const float CacheEnd = CacheStart + CacheInstance->GetDuration();
+		if(!bHasCache)
+		{
+			OutStartTime = CacheStart;
+			OutEndTime = CacheEnd;
+			bHasCache = true;
+		}
+		else
+		{
+			OutStartTime = FMath::Min(OutStartTime, CacheStart);
+			OutEndTime = FMath::Max(OutEndTime, CacheEnd);
 		}
 	}
-	return StartTime;
 }
 
 #if WITH_EDITOR

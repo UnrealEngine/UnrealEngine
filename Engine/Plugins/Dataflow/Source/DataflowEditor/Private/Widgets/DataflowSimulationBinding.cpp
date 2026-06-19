@@ -53,13 +53,25 @@ int32 FDataflowSimulationBinding::GetNumCachedFrames() const
 float FDataflowSimulationBinding::GetCachedDuration() const
 {
 	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
-	return CacheAsset ? CacheAsset->GetMaxDuration() : 0.f;
+	if (!CacheAsset)
+	{
+		return 0.f;
+	}
+	float StartTime = 0.f, EndTime = 0.f;
+	CacheAsset->GetCachedTimeRange(StartTime, EndTime);
+	return EndTime - StartTime;
 }
 
 float FDataflowSimulationBinding::GetCachedStartTime() const
 {
 	const UChaosCacheCollection* const CacheAsset = GetCacheCollection();
-	return CacheAsset ? CacheAsset->GetMaxDurationStartTime() : 0.f;
+	if (!CacheAsset)
+	{
+		return 0.f;
+	}
+	float StartTime = 0.f, EndTime = 0.f;
+	CacheAsset->GetCachedTimeRange(StartTime, EndTime);
+	return StartTime;
 }
 
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const
@@ -224,7 +236,7 @@ void FDataflowSimulationBinding::SetSimulationLocked(const bool bIsSimulaitonLoc
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		PreviewScene->SetSimulationLocked(bIsSimulaitonLocked, false);
+		PreviewScene->SetSimulationLocked(bIsSimulaitonLocked);
 	}
 }
 
