@@ -29,6 +29,7 @@ namespace UE::Math
 	template <typename IntType> struct TIntVector3;
 	template <typename IntType> struct TIntVector4;
 	template<typename T> struct TRay;
+	template<typename T> struct TCapsuleShape;
 }
 
 // ISPC forward declarations
@@ -56,6 +57,7 @@ using FBox 			= UE::Math::TBox<double>;			// UE_DECLARE_LWC_TYPE(Box, 3);
 using FBox2D 		= UE::Math::TBox2<double>;			// UE_DECLARE_LWC_TYPE(Box2,, FBox2D);
 using FRotator 		= UE::Math::TRotator<double>;		// UE_DECLARE_LWC_TYPE(Rotator, 3);
 using FRay			= UE::Math::TRay<double>;			// UE_DECLARE_LWC_TYPE(Ray, 3);
+using FCapsuleShape	= UE::Math::TCapsuleShape<double>;	// UE_DECLARE_LWC_TYPE(CapsuleShape, 3);
 
 using FVector3d 	= UE::Math::TVector<double>;
 using FVector2d 	= UE::Math::TVector2<double>;
