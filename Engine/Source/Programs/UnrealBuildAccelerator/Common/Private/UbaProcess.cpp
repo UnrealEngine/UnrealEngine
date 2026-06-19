@@ -3022,6 +3022,27 @@ namespace uba
 		return 0;
 	}
 
+#if !PLATFORM_WINDOWS
+	#if PLATFORM_LINUX && !defined(__USE_MISC)
+	// glibc gates wait4() behind __USE_MISC (_DEFAULT_SOURCE), which UE's strict -std=c++20 disables; the symbol is always exported.
+	extern "C" pid_t wait4(pid_t, int*, int, struct rusage*) noexcept;
+	#endif
+
+	// Memory + CPU for a non-detoured process from its reaped rusage (ru_maxrss is kB on Linux, bytes on Mac).
+	static void CaptureRusageStats(ProcessStats& stats, const rusage& ru)
+	{
+		#if PLATFORM_LINUX
+		u64 memBytes = u64(ru.ru_maxrss) * 1024;
+		#else
+		u64 memBytes = u64(ru.ru_maxrss);
+		#endif
+		AtomicMax(stats.peakMemory, memBytes);
+		u64 cpuUs = u64(ru.ru_utime.tv_sec) * 1000000 + u64(ru.ru_utime.tv_usec)
+		          + u64(ru.ru_stime.tv_sec) * 1000000 + u64(ru.ru_stime.tv_usec);
+		stats.cpuTime = cpuUs * (GetFrequency() / 1000000);
+	}
+#endif
+
 	u32 ProcessImpl::InternalExitProcess(bool cancel)
 	{
 		SCOPED_FUTEX(m_initLock, lock);
@@ -3122,12 +3143,14 @@ namespace uba
 
 				// Bounded reap on the explicit cancel path; the leader is still a zombie until waited. FlushDeadProcesses picks up late-exiting descendants.
 				int status = 0;
+				rusage ru = {};
 				bool reaped = false;
+				bool reapedByUs = false;
 				for (int i = 0; i < 50 && !reaped; ++i) // ~500ms
 				{
-					pid_t r = waitpid(leaderPid, &status, WNOHANG);
+					pid_t r = wait4(leaderPid, &status, WNOHANG, &ru);
 					if (r == leaderPid)
-						reaped = true;
+						reaped = reapedByUs = true;
 					else if (r == -1)
 					{
 						if (errno == ECHILD) // already reaped by drainer
@@ -3143,6 +3166,8 @@ namespace uba
 						m_nativeProcessExitCode = WEXITSTATUS(status);
 					else if (WIFSIGNALED(status))
 						m_nativeProcessExitCode = WTERMSIG(status);
+					if (reapedByUs && !m_detourEnabled)
+						CaptureRusageStats(m_processStats, ru);
 				}
 			}
 			return m_nativeProcessExitCode;
@@ -3154,9 +3179,10 @@ namespace uba
 
 		// Process should have been waited on here because of IsActive
 		int status = 0;
+		rusage ru = {};
 		while (m_nativeProcessId)
 		{
-			int res = waitpid((pid_t)m_nativeProcessId, &status, 0);
+			int res = wait4((pid_t)m_nativeProcessId, &status, 0, &ru);
 			if (res == -1)
 			{
 				if (errno == ECHILD) // Already reaped by drainer; trust the earlier-captured m_nativeProcessExitCode.
@@ -3170,12 +3196,16 @@ namespace uba
 			if (WIFEXITED(status))
 			{
 				m_nativeProcessExitCode = WEXITSTATUS(status);
+				if (!m_detourEnabled)
+					CaptureRusageStats(m_processStats, ru);
 				break;
 			}
 			if (WIFSIGNALED(status))
 			{
 				//logger.Info(TC("SIGNALED"));
 				m_nativeProcessExitCode = WTERMSIG(status);
+				if (!m_detourEnabled)
+					CaptureRusageStats(m_processStats, ru);
 				break;
 			}
 			Sleep(1);
