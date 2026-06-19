@@ -259,6 +259,7 @@ void SetVertexParameterAttributeData(inout FMaterialVertexParameters VertexParam
 struct FNaniteTransformedVert
 {
 	uint VertIndex;
+	float3 PointLocal;
 	float3 PointPostDeform;
 	float3 PrevPointPostDeform;
 	float3 PointWorld;
@@ -375,6 +376,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			OutVerts[i].Color				= InVerts[i].Color;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
+			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
 			OutVerts[i].PointPostDeform		= InVerts[i].Position + LocalOffset;
 			OutVerts[i].PrevPointPostDeform	= InVerts[i].PrevPosition + PrevLocalOffset;
 			OutVerts[i].PointWorld			= VertexParameters.WorldPosition + WorldPositionOffset;
@@ -419,6 +421,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			OutVerts[i].Color				= InVerts[i].Color;
 			OutVerts[i].NormalClip			= mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
 			OutVerts[i].TangentBasis		= InVerts[i].TangentBasis;
+			OutVerts[i].PointLocal			= InVerts[i].PointLocal;
 			OutVerts[i].PointPostDeform		= InVerts[i].Position;
 			OutVerts[i].PrevPointPostDeform	= InVerts[i].PrevPosition;
 			OutVerts[i].PointWorld			= VertexParameters.WorldPosition;
@@ -504,6 +507,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 	Vert.CurveRadius		= InVert.CurveRadius;
 	Vert.Color				= InVert.Color;
 	Vert.TangentBasis		= InVert.TangentBasis;
+	Vert.PointLocal			= InVert.PointLocal;
 
 	const float3 NormalWorld = mul(float4(InVert.TangentBasis.TangentZ, 0), Transforms.LocalToTranslatedWorld).xyz;
 	Vert.NormalClip = mul(float4(NormalWorld, 0), Transforms.TranslatedWorldToClip);
@@ -619,12 +623,13 @@ FNaniteTransformedVert FetchTransformedNaniteVertex(
 	return TransformNaniteVertex(PrimitiveData, InstanceData, Transforms, Vert, bEvaluateWPO);
 }
 
-HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (136 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
+HLSL_STATIC_ASSERT(sizeof(FNaniteTransformedVert) == (148 + 8 * NUM_TEX_COORD_INTERPOLATORS), "Unexpected size of FNaniteTransformedVert. WaveReadLaneAt implementation needs to be updated.");
 FNaniteTransformedVert WaveReadLaneAt(FNaniteTransformedVert Vert, uint SrcIndex)
 {
 	FNaniteTransformedVert Result;
 
 	Result.VertIndex			= WaveReadLaneAt( Vert.VertIndex,			SrcIndex );
+	Result.PointLocal			= WaveReadLaneAt( Vert.PointLocal,			SrcIndex );
 	Result.PointPostDeform		= WaveReadLaneAt( Vert.PointPostDeform,		SrcIndex );
 	Result.PrevPointPostDeform	= WaveReadLaneAt( Vert.PrevPointPostDeform,	SrcIndex );
 	Result.PointWorld			= WaveReadLaneAt( Vert.PointWorld,			SrcIndex );
