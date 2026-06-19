@@ -250,7 +250,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "Kismet"),
 			new("UnrealEd", "LevelEditor"),
 			new("UnrealEd", "LevelSequence"),
-			new("UnrealEd", "LocalizationService"),
 			new("UnrealEd", "MaterialBaking"),
 			new("UnrealEd", "MaterialEditor"),
 			new("UnrealEd", "MaterialShaderQualitySettings"),

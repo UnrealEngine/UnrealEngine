@@ -120,7 +120,7 @@
 #include "SurfaceIterators.h"
 #include "ScopedTransaction.h"
 
-#include "ILocalizationServiceModule.h"
+#include "LocalizationServiceEditorTick.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelUtils.h"
 #include "Layers/LayersSubsystem.h"
@@ -2420,7 +2420,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	}
 
 	ISourceControlModule::Get().Tick();
-	ILocalizationServiceModule::Get().Tick();
+	TickLocalizationService();
 
 	if( FSlateThrottleManager::Get().IsAllowingExpensiveTasks() )
 	{

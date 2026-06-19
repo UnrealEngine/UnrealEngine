@@ -8,6 +8,10 @@
  
 #include "Features/IModularFeatures.h"
 
+#if WITH_EDITOR
+#include "LocalizationServiceEditorTick.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogLocalizationService);
 
 #define LOCTEXT_NAMESPACE "LocalizationService"
@@ -37,6 +41,11 @@ void FLocalizationServiceModule::StartupModule()
 	// bind default provider to editor
 	IModularFeatures::Get().RegisterModularFeature( LocalizationServiceFeatureName, &DefaultLocalizationServiceProvider );
 
+#if WITH_EDITOR
+	// Let the editor drive our tick via EditorFramework so UnrealEd doesn't take a dependency on this module.
+	SetLocalizationServiceTickHandler(FSimpleDelegate::CreateRaw(this, &FLocalizationServiceModule::Tick));
+#endif
+
 #if WITH_UNREAL_DEVELOPER_TOOLS
 	// create a message log for translation service to use
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -48,6 +57,10 @@ void FLocalizationServiceModule::ShutdownModule()
 {
 	// close the current provider
 	GetProvider().Close();
+
+#if WITH_EDITOR
+	SetLocalizationServiceTickHandler(FSimpleDelegate());
+#endif
 
 #if WITH_UNREAL_DEVELOPER_TOOLS
 	// unregister message log
