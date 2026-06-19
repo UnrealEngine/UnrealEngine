@@ -853,13 +853,51 @@ static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& Deta
 {
 	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
 
+	{
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		DetailLayout.GetObjectsBeingCustomized(Objects);
+
+		bool bNewTranslatorEffectivelyEnabled = Objects.Num() > 0;
+		for (const TWeakObjectPtr<UObject>& Object : Objects)
+		{
+			if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get()))
+			{
+				bNewTranslatorEffectivelyEnabled &= MaterialInterface->IsUsingNewHLSLGenerator();
+			}
+			else if (const UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Object.Get()))
+			{
+				bNewTranslatorEffectivelyEnabled &= MaterialFunction->IsUsingNewHLSLGenerator();
+			}
+			else
+			{
+				bNewTranslatorEffectivelyEnabled = false;
+			}
+		}
+
+		if (!bNewTranslatorEffectivelyEnabled)
+		{
+			if (TSharedPtr<IPropertyHandle> ProfileHandle = DetailLayout.GetProperty(FName(TEXT("MaterialTranslatorProfile"))))
+			{
+				DetailLayout.HideProperty(ProfileHandle);
+			}
+		}
+
+		// Flipping the new-translator toggle (or its override) changes whether the profile applies, so rebuild the layout.
+		const FSimpleDelegate ForceRefresh = FSimpleDelegate::CreateLambda([&DetailLayout]() { DetailLayout.ForceRefreshDetails(); });
+		PropertyHandle->SetOnPropertyValueChanged(ForceRefresh);
+		if (TSharedPtr<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(FName(TEXT("bEnableNewHLSLGeneratorOverridden"))))
+		{
+			OverriddenHandle->SetOnPropertyValueChanged(ForceRefresh);
+		}
+	}
+
 	// If cvar isn't enabled, hide the property instead.
 	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0)
 	{
 		DetailLayout.HideProperty(PropertyHandle);
 		return;
 	}
-	
+
 	const FText WarningText = LOCTEXT(
 		"NewMaterialTranslatorWarning",
 		"The new material translator is enabled for this material. This path is still experimental and incomplete. Please do not use it for production."
