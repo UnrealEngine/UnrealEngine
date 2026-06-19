@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "ProfilingDebugging/CsvProfilerTrace.h"
+
+#include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/CountersTrace.h"
-#include "HAL/PlatformTime.h"
-#include "UObject/NameTypes.h"
+#include "Trace/Config.h"
 #include "Trace/Trace.inl"
+#include "UObject/NameTypes.h"
 
+// The old tracing for CSV Profiler.
 #if CSVPROFILERTRACE_ENABLED
 
 UE_TRACE_EVENT_BEGIN(CsvProfiler, RegisterCategory, NoSync|Important)
@@ -259,4 +263,4 @@ void FCsvProfilerTrace::OutputMetadata(const TCHAR* Key, const TCHAR* Value)
 		<< Metadata.Value(Value);
 }
 
-#endif
+#endif // CSVPROFILERTRACE_ENABLED

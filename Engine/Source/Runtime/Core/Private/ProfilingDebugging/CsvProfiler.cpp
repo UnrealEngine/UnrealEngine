@@ -28,6 +28,7 @@
 #include "HAL/Runnable.h"
 #include "Misc/EngineVersion.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfilerTrace.h"
 #include "Stats/Stats.h"
 #include "Stats/ThreadIdleStats.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -324,6 +325,7 @@ static uint32 GCsvProcessingThreadId = 0;
 static bool GGameThreadIsCsvProcessingThread = true;
 
 static uint32 GCsvProfilerFrameNumber = 0;
+static uint32 GCsvProfilerFrameNumberRT = 0;
 
 static bool GCsvTrackWaitsOnAllThreads = false;
 static bool GCsvTrackWaitsOnGameThread = true;
@@ -966,7 +968,7 @@ public:
 					CategoryNameToIndex.Add(CategoryName.ToLower(), Index);
 					UpdateCategoryFromConfig(Index);
 				}
-				TRACE_CSV_PROFILER_REGISTER_CATEGORY(Index, *CategoryName);
+				TRACE_CSV_PROFILER_REGISTER_CATEGORY_STR(Index, CategoryName);
 			}
 		}
 		return Index;
@@ -999,6 +1001,16 @@ int32 FCsvProfiler::GetCategoryIndex(const FString& CategoryName)
 int32 FCsvProfiler::RegisterCategory(const FString& CategoryName, bool bEnableByDefault, bool bIsGlobal)
 {
 	return FCsvCategoryData::Get()->RegisterCategory(CategoryName, bEnableByDefault, bIsGlobal);
+}
+
+FString FCsvProfiler::GetCategoryNameByIndex(int32 Index)
+{
+	return FCsvCategoryData::Get()->GetCategoryNameByIndex(Index);
+}
+
+int32 FCsvProfiler::GetCategoryCount()
+{
+	return FCsvCategoryData::Get()->GetCategoryCount();
 }
 
 void FCsvProfiler::GetFrameExecCommands(TArray<FString>& OutFrameCommands)
@@ -2724,7 +2736,7 @@ public:
 	CSV_PROFILER_INLINE void AddTimestampBegin(const FName& StatName, int32 CategoryIndex)
 	{
 		uint64 Cycles = FPlatformTime::Cycles64();
-		TRACE_CSV_PROFILER_BEGIN_STAT(StatName, CategoryIndex, Cycles);
+		TRACE_CSV_PROFILER_BEGIN_STAT_FNAME(StatName, CategoryIndex, Cycles);
 		TimingMarkers.ReserveElement()->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::StatIDIsFName | FCsvStatBase::FFlags::TimestampBegin, Cycles);
 		TimingMarkers.CommitElement();
 	}
@@ -2732,16 +2744,16 @@ public:
 	CSV_PROFILER_INLINE void AddTimestampEnd(const FName& StatName, int32 CategoryIndex)
 	{
 		uint64 Cycles = FPlatformTime::Cycles64();
-		TRACE_CSV_PROFILER_END_STAT(StatName, CategoryIndex, Cycles);
+		TRACE_CSV_PROFILER_END_STAT_FNAME(StatName, CategoryIndex, Cycles);
 		TimingMarkers.ReserveElement()->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::StatIDIsFName, Cycles);
 		TimingMarkers.CommitElement();
 	}
 
 	CSV_PROFILER_INLINE void AddCustomStat(const char* StatName, const int32 CategoryIndex, const float Value, const ECsvCustomStatOp CustomStatOp)
 	{
-		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		uint64 Cycles = FPlatformTime::Cycles64();
 		TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		CustomStat->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::IsCustomStat, Cycles, uint8(CustomStatOp));
 		CustomStat->Value.AsFloat = Value;
 		CustomStats.CommitElement();
@@ -2749,9 +2761,9 @@ public:
 
 	CSV_PROFILER_INLINE void AddCustomStat(const FName& StatName, const int32 CategoryIndex, const float Value, const ECsvCustomStatOp CustomStatOp)
 	{
-		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		uint64 Cycles = FPlatformTime::Cycles64();
-		TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		TRACE_CSV_PROFILER_CUSTOM_STAT_FNAME(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		CustomStat->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::IsCustomStat | FCsvStatBase::FFlags::StatIDIsFName, Cycles, uint8(CustomStatOp));
 		CustomStat->Value.AsFloat = Value;
 		CustomStats.CommitElement();
@@ -2759,9 +2771,9 @@ public:
 
 	CSV_PROFILER_INLINE void AddCustomStat(const char* StatName, const int32 CategoryIndex, const int32 Value, const ECsvCustomStatOp CustomStatOp)
 	{
-		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		uint64 Cycles = FPlatformTime::Cycles64();
 		TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		CustomStat->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::IsCustomStat | FCsvStatBase::FFlags::IsInteger, Cycles, uint8(CustomStatOp));
 		CustomStat->Value.AsInt = Value;
 		CustomStats.CommitElement();
@@ -2769,9 +2781,9 @@ public:
 
 	CSV_PROFILER_INLINE void AddCustomStat(const FName& StatName, const int32 CategoryIndex, const int32 Value, const ECsvCustomStatOp CustomStatOp)
 	{
-		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		uint64 Cycles = FPlatformTime::Cycles64();
-		TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		TRACE_CSV_PROFILER_CUSTOM_STAT_FNAME(StatName, CategoryIndex, Value, uint8(CustomStatOp), Cycles);
+		FCsvCustomStat* CustomStat = CustomStats.ReserveElement();
 		CustomStat->Init(GetStatID(StatName), CategoryIndex, FCsvStatBase::FFlags::IsCustomStat | FCsvStatBase::FFlags::IsInteger | FCsvStatBase::FFlags::StatIDIsFName, Cycles, uint8(CustomStatOp));
 		CustomStat->Value.AsInt = Value;
 		CustomStats.CommitElement();
@@ -2779,9 +2791,9 @@ public:
 
 	CSV_PROFILER_INLINE void AddEvent(const FString& EventText, const int32 CategoryIndex)
 	{
-		FCsvEvent* Event = Events.ReserveElement();
 		uint64 Cycles = FPlatformTime::Cycles64();
-		TRACE_CSV_PROFILER_EVENT(*EventText, CategoryIndex, Cycles);
+		TRACE_CSV_PROFILER_EVENT_STR(EventText, CategoryIndex, Cycles);
+		FCsvEvent* Event = Events.ReserveElement();
 		Event->EventText = EventText;
 		Event->Timestamp = Cycles;
 		Event->CategoryIndex = CategoryIndex;
@@ -2790,7 +2802,7 @@ public:
 
 	CSV_PROFILER_INLINE void AddEventWithTimestamp(const FString& EventText, const int32 CategoryIndex, const uint64 Timestamp)
 	{
-		TRACE_CSV_PROFILER_EVENT(*EventText, CategoryIndex, Timestamp);
+		TRACE_CSV_PROFILER_EVENT_STR(EventText, CategoryIndex, Timestamp);
 		FCsvEvent* Event = Events.ReserveElement();
 		Event->EventText = EventText;
 		Event->Timestamp = Timestamp;
@@ -3869,6 +3881,11 @@ FCsvProfiler::~FCsvProfiler()
 /** Per-frame update */
 void FCsvProfiler::BeginFrame()
 {
+	if (GCsvProfilerIsCapturing)
+	{
+		TRACE_CSV_PROFILER_BEGIN_FRAME(GCsvProfilerFrameNumber);
+	}
+
 	LLM_SCOPE(ELLMTag::CsvProfiler);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCsvProfiler_BeginFrame);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(CsvProfiler);
@@ -4118,11 +4135,21 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 
 void FCsvProfiler::EndFrame()
 {
-	LLM_SCOPE(ELLMTag::CsvProfiler);
+	ON_SCOPE_EXIT
+	{
+		if (GCsvProfilerIsCapturing)
+		{
+			TRACE_CSV_PROFILER_END_FRAME(GCsvProfilerFrameNumber);
+		}
 
+		GCsvProfilerFrameNumber++;
+	};
+
+	LLM_SCOPE(ELLMTag::CsvProfiler);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(CsvProfiler);
 
 	check(IsInGameThread());
+
 	if (GCsvProfilerIsCapturing)
 	{
 		if (ProcessingThread)
@@ -4216,8 +4243,6 @@ void FCsvProfiler::EndFrame()
 			CommandQueue.Dequeue(CurrentCommand);
 		}
 	}
-
-	GCsvProfilerFrameNumber++;
 }
 
 bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand)
@@ -4331,10 +4356,16 @@ void FCsvProfiler::OnEndFramePostFork()
 /** Per-frame update */
 void FCsvProfiler::BeginFrameRT()
 {
-	LLM_SCOPE(ELLMTag::CsvProfiler);
-	RenderThreadId = FPlatformTLS::GetCurrentThreadId();
+	if (GCsvProfilerIsCapturing)
+	{
+		TRACE_CSV_PROFILER_BEGIN_FRAME_RT(GCsvProfilerFrameNumberRT);
+	}
 
+	LLM_SCOPE(ELLMTag::CsvProfiler);
+
+	RenderThreadId = FPlatformTLS::GetCurrentThreadId();
 	check(IsInRenderingThread());
+
 	if (GCsvProfilerIsCapturing)
 	{
 		// Mark where the renderthread frames begin
@@ -4355,8 +4386,20 @@ void FCsvProfiler::BeginFrameRT()
 
 void FCsvProfiler::EndFrameRT()
 {
+	ON_SCOPE_EXIT
+	{
+		if (GCsvProfilerIsCapturing)
+		{
+			TRACE_CSV_PROFILER_END_FRAME_RT(GCsvProfilerFrameNumberRT);
+		}
+
+		GCsvProfilerFrameNumberRT++;
+	};
+
 	LLM_SCOPE(ELLMTag::CsvProfiler);
+
 	check(IsInRenderingThread());
+
 	if (GCsvProfilerIsCapturing)
 	{
 		CaptureFrameNumberRT++;

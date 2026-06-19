@@ -24,6 +24,7 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "ProfilingDebugging/CsvProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfilerMinTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
@@ -415,6 +416,7 @@ class FCsvProfiler
 {
 	friend class FCsvProfilerProcessingThread;
 	friend class FCsvProfilerThreadData;
+	friend struct FCsvProfilerMinTrace;
 	friend struct FCsvCategory;
 public:
 	FCsvProfiler();
@@ -613,6 +615,9 @@ private:
 	void BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
 
 	bool TryEndCaptureInternal(const FCsvCaptureCommand& CurrentCommand);
+
+	FString GetCategoryNameByIndex(int32 Index);
+	int32 GetCategoryCount();
 
 	int32 NumFramesToCapture;
 	int32 CaptureFrameNumber;

@@ -6,8 +6,10 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "Misc/Build.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
+#include "ProfilingDebugging/CsvProfilerMinTrace.h"
 #include "Trace/Config.h"
 
+// The old tracing for CSV Profiler (non-shipping builds).
 // Note: Enabling this adds about 15% to the instrumentation overhead of the CSV profiler, even if Insights is not capturing
 #ifndef CSVPROFILERTRACE_ENABLED
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
@@ -19,6 +21,7 @@
 
 class FName;
 
+// The old tracing for CSV Profiler.
 #if CSVPROFILERTRACE_ENABLED
 
 struct FCsvProfilerTrace
@@ -43,8 +46,9 @@ struct FCsvProfilerTrace
 	static void OutputMetadata(const TCHAR* Key, const TCHAR* Value);
 };
 
-#define TRACE_CSV_PROFILER_REGISTER_CATEGORY(Index, Name) \
-	FCsvProfilerTrace::OutputRegisterCategory(Index, Name);
+#define TRACE_CSV_PROFILER_REGISTER_CATEGORY_STR(Index, Name) \
+	TRACE_MINIMAL_CSV_REGISTER_CATEGORY_STR(Index, Name); \
+	FCsvProfilerTrace::OutputRegisterCategory(Index, *Name);
 
 #define TRACE_CSV_PROFILER_INLINE_STAT(StatName, CategoryIndex) \
 	static TSAN_ATOMIC(bool) UE_JOIN(__CsvProfilerStat, __LINE__); \
@@ -62,48 +66,88 @@ struct FCsvProfilerTrace
 
 #define TRACE_CSV_PROFILER_DECLARED_STAT(StatName, CategoryIndex) \
 	FCsvProfilerTrace::OutputDeclaredStat(StatName, CategoryIndex);
-	
+
 #define TRACE_CSV_PROFILER_BEGIN_STAT(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_BEGIN_SCOPE(Cycles, CategoryIndex, StatName); \
+	FCsvProfilerTrace::OutputBeginStat(StatName, CategoryIndex, Cycles);
+
+#define TRACE_CSV_PROFILER_BEGIN_STAT_FNAME(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_BEGIN_SCOPE(Cycles, CategoryIndex, StatName); \
 	FCsvProfilerTrace::OutputBeginStat(StatName, CategoryIndex, Cycles);
 
 #define TRACE_CSV_PROFILER_END_STAT(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_END_SCOPE(Cycles, CategoryIndex, StatName); \
+	FCsvProfilerTrace::OutputEndStat(StatName, CategoryIndex, Cycles);
+
+#define TRACE_CSV_PROFILER_END_STAT_FNAME(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_END_SCOPE(Cycles, CategoryIndex, StatName); \
 	FCsvProfilerTrace::OutputEndStat(StatName, CategoryIndex, Cycles);
 
 #define TRACE_CSV_PROFILER_BEGIN_EXCLUSIVE_STAT(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_BEGIN_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, StatName); \
 	FCsvProfilerTrace::OutputBeginExclusiveStat(StatName, CategoryIndex, Cycles);
 
 #define TRACE_CSV_PROFILER_END_EXCLUSIVE_STAT(StatName, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_END_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, StatName); \
 	FCsvProfilerTrace::OutputEndExclusiveStat(StatName, CategoryIndex, Cycles);
 
 #define TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, OpType, Cycles) \
+	TRACE_MINIMAL_CSV_COUNTER(Cycles, CategoryIndex, StatName, OpType, Value); \
 	FCsvProfilerTrace::OutputCustomStat(StatName, CategoryIndex, Value, OpType, Cycles);
 
-#define TRACE_CSV_PROFILER_EVENT(Text, CategoryIndex, Cycles) \
-	FCsvProfilerTrace::OutputEvent(Text, CategoryIndex, Cycles);
+#define TRACE_CSV_PROFILER_CUSTOM_STAT_FNAME(StatName, CategoryIndex, Value, OpType, Cycles) \
+	TRACE_MINIMAL_CSV_COUNTER(Cycles, CategoryIndex, StatName, OpType, Value); \
+	FCsvProfilerTrace::OutputCustomStat(StatName, CategoryIndex, Value, OpType, Cycles);
+
+#define TRACE_CSV_PROFILER_EVENT_STR(EventText, CategoryIndex, Cycles) \
+	TRACE_MINIMAL_CSV_EVENT(Cycles, CategoryIndex, EventText); \
+	FCsvProfilerTrace::OutputEvent(*EventText, CategoryIndex, Cycles);
 
 #define TRACE_CSV_PROFILER_BEGIN_CAPTURE(Filename, RenderThreadId, RHIThreadId, DefaultWaitStatName, EnableCounts) \
+	TRACE_MINIMAL_CSV_BEGIN_CAPTURE(Filename); \
 	FCsvProfilerTrace::OutputBeginCapture(Filename, RenderThreadId, RHIThreadId, DefaultWaitStatName, EnableCounts);
 
 #define TRACE_CSV_PROFILER_END_CAPTURE() \
+	TRACE_MINIMAL_CSV_END_CAPTURE(); \
 	FCsvProfilerTrace::OutputEndCapture();
 
 #define TRACE_CSV_PROFILER_METADATA(Key, Value) \
+	TRACE_MINIMAL_CSV_METADATA(Key, Value); \
 	FCsvProfilerTrace::OutputMetadata(Key, Value);
 
-#else
+#define TRACE_CSV_PROFILER_BEGIN_FRAME(FrameNumber) \
+	TRACE_MINIMAL_CSV_BEGIN_FRAME(FrameNumber);
 
-#define TRACE_CSV_PROFILER_REGISTER_CATEGORY(...)
-#define TRACE_CSV_PROFILER_INLINE_STAT(...)
-#define TRACE_CSV_PROFILER_INLINE_STAT_EXCLUSIVE(...)
-#define TRACE_CSV_PROFILER_DECLARED_STAT(...)
-#define TRACE_CSV_PROFILER_BEGIN_STAT(...)
-#define TRACE_CSV_PROFILER_END_STAT(...)
-#define TRACE_CSV_PROFILER_BEGIN_EXCLUSIVE_STAT(...)
-#define TRACE_CSV_PROFILER_END_EXCLUSIVE_STAT(...)
-#define TRACE_CSV_PROFILER_CUSTOM_STAT(...)
-#define TRACE_CSV_PROFILER_EVENT(...)
-#define TRACE_CSV_PROFILER_BEGIN_CAPTURE(...)
-#define TRACE_CSV_PROFILER_END_CAPTURE(...)
-#define TRACE_CSV_PROFILER_METADATA(...)
+#define TRACE_CSV_PROFILER_END_FRAME(FrameNumber) \
+	TRACE_MINIMAL_CSV_END_FRAME(FrameNumber);
 
-#endif
+#define TRACE_CSV_PROFILER_BEGIN_FRAME_RT(FrameNumberRT) \
+	TRACE_MINIMAL_CSV_BEGIN_FRAME_RT(FrameNumberRT);
+
+#define TRACE_CSV_PROFILER_END_FRAME_RT(FrameNumberRT) \
+	TRACE_MINIMAL_CSV_END_FRAME_RT(FrameNumberRT);
+
+#else // CSVPROFILERTRACE_ENABLED
+
+#define TRACE_CSV_PROFILER_REGISTER_CATEGORY_STR(Index, Name) TRACE_MINIMAL_CSV_REGISTER_CATEGORY_STR(Index, Name)
+#define TRACE_CSV_PROFILER_INLINE_STAT(StatName, CategoryIndex)
+#define TRACE_CSV_PROFILER_INLINE_STAT_EXCLUSIVE(StatName)
+#define TRACE_CSV_PROFILER_DECLARED_STAT(StatName, CategoryIndex)
+#define TRACE_CSV_PROFILER_BEGIN_STAT(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_BEGIN_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_BEGIN_STAT_FNAME(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_BEGIN_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_END_STAT(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_END_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_END_STAT_FNAME(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_END_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_BEGIN_EXCLUSIVE_STAT(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_BEGIN_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_END_EXCLUSIVE_STAT(StatName, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_END_EXCLUSIVE_SCOPE(Cycles, CategoryIndex, StatName)
+#define TRACE_CSV_PROFILER_CUSTOM_STAT(StatName, CategoryIndex, Value, OpType, Cycles) TRACE_MINIMAL_CSV_COUNTER(Cycles, CategoryIndex, StatName, OpType, Value)
+#define TRACE_CSV_PROFILER_CUSTOM_STAT_FNAME(StatName, CategoryIndex, Value, OpType, Cycles) TRACE_MINIMAL_CSV_COUNTER(Cycles, CategoryIndex, StatName, OpType, Value)
+#define TRACE_CSV_PROFILER_EVENT_STR(EventText, CategoryIndex, Cycles) TRACE_MINIMAL_CSV_EVENT(Cycles, CategoryIndex, EventText)
+#define TRACE_CSV_PROFILER_BEGIN_CAPTURE(Filename, RenderThreadId, RHIThreadId, DefaultWaitStatName, EnableCounts) TRACE_MINIMAL_CSV_BEGIN_CAPTURE(Filename)
+#define TRACE_CSV_PROFILER_END_CAPTURE() TRACE_MINIMAL_CSV_END_CAPTURE()
+#define TRACE_CSV_PROFILER_METADATA(Key, Value) TRACE_MINIMAL_CSV_METADATA(Key, Value)
+#define TRACE_CSV_PROFILER_BEGIN_FRAME(FrameNumber) TRACE_MINIMAL_CSV_BEGIN_FRAME(FrameNumber)
+#define TRACE_CSV_PROFILER_END_FRAME(FrameNumber) TRACE_MINIMAL_CSV_END_FRAME(FrameNumber)
+#define TRACE_CSV_PROFILER_BEGIN_FRAME_RT(FrameNumberRT) TRACE_MINIMAL_CSV_BEGIN_FRAME_RT(FrameNumberRT)
+#define TRACE_CSV_PROFILER_END_FRAME_RT(FrameNumberRT) TRACE_MINIMAL_CSV_END_FRAME_RT(FrameNumberRT)
+
+#endif // CSVPROFILERTRACE_ENABLED
