@@ -16,6 +16,8 @@ namespace UnrealBuildTool.Rules
 	            // library are supplied by GameInputLibrary. This is its only dependency.
 	            PublicDependencyModuleNames.Add("GameInputLibrary");
 			}
+
+			PrivateDefinitions.Add("GAME_INPUT_SUPPORT=" + (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? "1" : "0"));
 		}
 	}
 }
