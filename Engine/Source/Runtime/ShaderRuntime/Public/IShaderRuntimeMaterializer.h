@@ -83,6 +83,11 @@ public:
 	virtual void Serialize(FShaderRuntimeCanonicalTable* Table, FArchive& Ar) = 0;
 
 	/**
+	 * Repopulate the dematerialization lookup tree, required after deserialization.
+	 */
+	virtual void BuildDematerializationTree(FShaderRuntimeCanonicalTable* Table) = 0;
+
+	/**
 	 * Dump a canonical table to log
 	 * @param Table Table to dump
 	 * @param bVerbose If true, performs a detailed dump of table contents

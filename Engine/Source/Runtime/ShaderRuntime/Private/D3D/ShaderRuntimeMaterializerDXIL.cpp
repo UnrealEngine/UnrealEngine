@@ -109,12 +109,16 @@ static constexpr uint32 MetadataRecordSelfReference = UINT32_MAX;
 /** Intermediate non-canonical bit allocation */
 static constexpr uint32 ValueRecordNonCanonicalBit = 1u << 31;
 
-/** Unique identifier for canonical header records */
-static constexpr uint32 CanonicalHeaderRecordId = 318372;
+/** Unique identifiers for canonical header records */
+static constexpr uint32 CanonicalKindHeaderRecordId    = 318373;
+static constexpr uint32 CanonicalGenericHeaderRecordId = 318372;
 
 /** TODO: Why is this separate from the above? */
 static constexpr uint64_t OperandCanonicalBit = 1ull << 63;
 static constexpr uint64_t OperandCanonicalMask = ~OperandCanonicalBit;
+
+/** To differentiate between inline symbols, we append a VBR6-friendly terminator */
+static constexpr uint32 SymbolInlineTerminator = 1;
 
 enum class EMaterializationValueType
 {
@@ -382,7 +386,7 @@ namespace Indexing
 	{
 		// Store all the canonical biases for local value indexing
 		LLVMRecord HeaderRecord;
-		HeaderRecord.id = CanonicalHeaderRecordId;
+		HeaderRecord.id = CanonicalGenericHeaderRecordId;
 		HeaderRecord.opCount = 3;
 		HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
 		HeaderRecord.ops[0] = Context.TypeTable.ValueHeads.CanonicalBias;
@@ -645,6 +649,24 @@ namespace Stitch
 		else
 		{
 			Record.ops[RecordOffset] = Ctx.MetaTable.CanonicalRemap[Ref];
+		}
+		
+		RecordOffset++;
+	}
+
+	/** Standard kind, absolute indexed */
+	static void KindHandler(FModuleMaterializationContext& Ctx, LLVMRecord& Record, uint32_t& RecordOffset)
+	{
+		uint32 Ref = Record.ops[RecordOffset];
+		
+		// Pass to the appropriate remap
+		if (Ref & ValueRecordNonCanonicalBit)
+		{
+			Record.ops[RecordOffset] = Ctx.KindTable.ValueRemap[Ref & ~ValueRecordNonCanonicalBit];
+		}
+		else
+		{
+			Record.ops[RecordOffset] = Ctx.KindTable.CanonicalRemap[Ref];
 		}
 		
 		RecordOffset++;
@@ -975,11 +997,16 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 					Record.abbreviation.type = LLVMRecordAbbreviationType::None;
 
 					// Convert to canonical
-					int32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 0));
-					
-					// No implicit reference, set as explicit
-					Record.opCount = 1;
-					Record.ops[0] = CanonicalIndex;
+					if (int32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 0)); CanonicalIndex != INDEX_NONE)
+					{
+						// No implicit reference, set as explicit
+						Record.opCount = 1;
+						Record.ops[0] = CanonicalIndex;
+					}
+					else
+					{
+						TerminateInlineSymbol(Context, Record);
+					}
 					break;
 				}
 			}
@@ -1158,10 +1185,19 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 					}
 					case LLVMModuleRecord::DataLayout:
 					{
-						LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[Record.ops[0]];
-						Record.opCount = Symbol.Name.Len();
-						Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
-						AnsiToRecord(Record, 0, Symbol.Name);
+						// Canonicalized?
+						if (Record.opCount == 1)
+						{
+							LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[Record.ops[0]];
+							Record.opCount = Symbol.Name.Len();
+							Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
+							AnsiToRecord(Record, 0, Symbol.Name);
+						}
+						else
+						{
+							// Remove terminator
+							Record.opCount--;
+						}
 						break;
 					}
 				}
@@ -1531,7 +1567,7 @@ struct FMaterializationPruneEntry
 	LLVMReservedBlock Block{};
 	
 	/** Record being considered */
-	const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedRecord& Record;
+	const FShaderRuntimeMaterializerDXIL::LLVMCanonicalizedHitRecord& Record;
 	
 	/** Originating canonical index */
 	uint32 CanonicalIndex = UINT32_MAX;
@@ -1572,10 +1608,20 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 	{
 		for (int32 CanonicalIndex = 0; CanonicalIndex < Bucket.Records.Num(); CanonicalIndex++)
 		{
-			const LLVMCanonicalizedRecord& Record = Bucket.Records[CanonicalIndex];
+			const auto& Record = Bucket.Records[CanonicalIndex];
+			
+			// Determine the cost
+			int32 Cost;
+			if constexpr (std::is_same_v<std::remove_cv_t<std::remove_reference_t<decltype(Record)>>, LLVMCanonicalSymbol>)
+			{
+				Cost = Record.Name.Len();
+			}
+			else
+			{
+				Cost = Record.BitRange.Num();
+			}
 	
 			// Determine the benefits and costs
-			const int32 Cost = Record.BitRange.Num();
 			const int64 Score = static_cast<int64>(FMath::Max(0, static_cast<int32>(Record.HitCount) - 1)) * Cost;
 
 			OutEntries.Add(FMaterializationPruneEntry{
@@ -1589,11 +1635,12 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 	};
 
 	// Gather all canonicals
-	// Note: We're not doing this for all right now, symbols and mod-funcs remain
 	TArray<FMaterializationPruneEntry> Entries;
 	Gather(LLVMReservedBlock::Type, Source->CanonicalType, Entries);
 	Gather(LLVMReservedBlock::Constants, Source->CanonicalConstant, Entries);
 	Gather(LLVMReservedBlock::Metadata, Source->CanonicalMetadata, Entries);
+	Gather(LLVMReservedBlock::ValueSymTab, Source->CanonicalSymbols, Entries);
+	Gather(LLVMReservedBlock::Function, Source->CanonicalModuleFunctions, Entries);
 
 	// Sort by score, we want to keep accommodating for the most impactful canonicals
 	Entries.Sort([](const FMaterializationPruneEntry& A, const FMaterializationPruneEntry& B)
@@ -1605,13 +1652,6 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 	for (const FMaterializationPruneEntry& Entry : Entries)
 	{
 		bool bRequiresResidency = false;
-		
-		// Currently module functions expect canonicalized types in their entirety
-		// TODO: This is a hack, should we formalize it?
-		if (Entry.Block == LLVMReservedBlock::Type && Entry.Record.Id == static_cast<uint32>(LLVMTypeRecord::Function))
-		{
-			bRequiresResidency = true;
-		}
 		
 		// If not, check if a good candidate to prune
 		if (!bRequiresResidency)
@@ -1656,25 +1696,22 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 				MergeMetadataIdentity(Dest, Source, static_cast<const LLVMCanonicalizedMetadataRecord&>(Entry.Record), Entry.CanonicalIndex, true);
 				break;
 			}
+			case LLVMReservedBlock::ValueSymTab:
+			{
+				MergeSymbolIdentity(Dest, Source, static_cast<const LLVMCanonicalSymbol&>(Entry.Record), true);
+				break;
+			}
+			case LLVMReservedBlock::Function:
+			{
+				MergeModuleFunctionIdentity(Dest, Source, static_cast<const LLVMCanonicalizedRecord&>(Entry.Record), true);
+				break;
+			}
 		}
 
 		// Book-keeping
 		UsedBytes += Entry.ResidentCost;
 		LocalStats.SavedBytes += Entry.Score;
 		LocalStats.AcceptedCount++;
-	}
-	
-	// Buckets without pruning
-	{
-		for (const LLVMCanonicalizedRecord& Record : Source->CanonicalModuleFunctions.Records)
-		{
-			MergeModuleFunctionIdentity(Dest, Source, Record, true);
-		}
-	
-		for (const LLVMCanonicalSymbol& Record : Source->CanonicalSymbols.Records)
-		{
-			MergeSymbolIdentity(Dest, Source, Record);
-		}
 	}
 
 	UE_LOG(
@@ -1691,6 +1728,52 @@ void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* Opaque
 	// Mark as committed
 	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
 	Table->bCommitted = true;
+}
+
+void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCanonicalTable* OpaqueTable)
+{
+	UE_LOG(LogShaderRuntime, Display, TEXT("Building canonical dematerialization tree"));
+	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
+
+	// Build helper
+	auto Build = [this, Table](LLVMReservedBlock Block, auto& Bucket)
+	{
+		Bucket.Ids.Empty(Bucket.Records.Num());
+		Bucket.MemoizedHashes.Empty(Bucket.Records.Num());
+
+		for (int32 CanonicalIndex = 0; CanonicalIndex < Bucket.Records.Num(); CanonicalIndex++)
+		{
+			FStructuralIdentityHash Hash = GetIdentityHash(Table, Block, Bucket.Records[CanonicalIndex], CanonicalIndex);
+			Bucket.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
+		}
+	};
+
+	// Build standard buckets
+	Build(LLVMReservedBlock::Type,      Table->CanonicalType);
+	Build(LLVMReservedBlock::Constants, Table->CanonicalConstant);
+	Build(LLVMReservedBlock::Metadata,  Table->CanonicalMetadata);
+
+	// Build symbols
+	{
+		Table->CanonicalSymbols.Ids.Empty(Table->CanonicalSymbols.Records.Num());
+		
+		for (int32 CanonicalIndex = 0; CanonicalIndex < Table->CanonicalSymbols.Records.Num(); CanonicalIndex++)
+		{
+			FStructuralIdentityHash Hash = GetSymbolIdentityHash(Table, Table->CanonicalSymbols.Records[CanonicalIndex]);
+			Table->CanonicalSymbols.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
+		}
+	}
+
+	// Build mod-functions
+	{
+		Table->CanonicalModuleFunctions.Ids.Empty(Table->CanonicalModuleFunctions.Records.Num());
+		
+		for (int32 CanonicalIndex = 0; CanonicalIndex < Table->CanonicalModuleFunctions.Records.Num(); CanonicalIndex++)
+		{
+			FStructuralIdentityHash Hash = GetFunctionIdentityHash(Table, Table->CanonicalModuleFunctions.Records[CanonicalIndex]);
+			Table->CanonicalModuleFunctions.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
+		}
+	}
 }
 
 void FShaderRuntimeMaterializerDXIL::DumpConstantTable(FCanonicalTable* Table, FStringBuilderBase& Builder)
@@ -2163,8 +2246,26 @@ void FShaderRuntimeMaterializerDXIL::DematerializeCanonicalTableBlock(
 
 void FShaderRuntimeMaterializerDXIL::DematerializeModuleFunctionRecord(FModuleDematerializationContext& Context, LLVMRecord& Record)
 {
+	uint32 TypeOperand = Record.Op32(0);
+	
+	// If the referenced type is inline, so is this
+	FMaterializationValue& Value = Context.TypeTable.Values[TypeOperand];
+	if (Value.Type == EMaterializationValueType::Runtime)
+	{
+		uint32 RecordOffset = 0;
+		Dematerialize::TypeHandler(Context, Record, RecordOffset);
+		
+		// Allocate value
+		Context.ValueTable.Values.Add(FMaterializationValue {
+			EMaterializationValueType::Runtime,
+			Context.ValueTable.ValueHeads.LinearDematerializedValueAllocator++
+		});
+		
+		return;
+	}
+	
 	// Dematerialize the type
-	const FMaterializationValue& TypeValue = Context.TypeTable.Values[Record.Op32(0)];
+	const FMaterializationValue& TypeValue = Context.TypeTable.Values[TypeOperand];
 	Record.ops[0] = TypeValue.ValueIndex;
 	
 	// At this point the function is pure literals or canonical indices, so just pack it down
@@ -2177,7 +2278,24 @@ void FShaderRuntimeMaterializerDXIL::DematerializeModuleFunctionRecord(FModuleDe
 	// New identity?
 	if (!Context.Table->CanonicalModuleFunctions.Ids.Contains(Hash))
 	{
-		checkf(!Context.Table->bCommitted, TEXT("Missing canonical record"));
+		// If committed, this entry was not accepted
+		// The record stays, with its potentially patched type
+		if (Context.Table->bCommitted)
+		{
+			Record.ops[0] = TypeOperand;
+			
+			// Dematerialize the type
+			uint32 RecordOffset = 0;
+			Dematerialize::TypeHandler(Context, Record, RecordOffset);
+			
+			// Allocate value
+			Context.ValueTable.Values.Add(FMaterializationValue {
+				EMaterializationValueType::Runtime,
+				Context.ValueTable.ValueHeads.LinearDematerializedValueAllocator++
+			});
+			
+			return;
+		}
 
 		// Add it
 		uint32 CanonicalIndex = Context.Table->CanonicalModuleFunctions.Records.Num();
@@ -2187,7 +2305,11 @@ void FShaderRuntimeMaterializerDXIL::DematerializeModuleFunctionRecord(FModuleDe
 	
 	// Get canonical index
 	int32 CanonicalIndex = Context.Table->CanonicalModuleFunctions.Ids.FindChecked(Hash);
-
+	if (!Context.Table->bCommitted)
+	{
+		Context.Table->CanonicalModuleFunctions.Records[CanonicalIndex].HitCount++;
+	}
+	
 	// Identity check
 	checkf(
 		Hash == GetFunctionIdentityHash(Context.Table, Context.Table->CanonicalModuleFunctions.Records[CanonicalIndex]),
@@ -2207,20 +2329,34 @@ void FShaderRuntimeMaterializerDXIL::DematerializeModuleFunctionRecord(FModuleDe
 
 void FShaderRuntimeMaterializerDXIL::MaterializeModuleFunctionRecord(FModuleMaterializationContext& Context, LLVMRecord& Record)
 {
-	// Function canonical
-	LLVMCanonicalizedRecord& CanonicalRecord = Context.Table->CanonicalModuleFunctions.Records[Record.Op32(0)];
+	if (Record.opCount == 1)
+	{
+		// Function canonical
+		LLVMCanonicalizedRecord& CanonicalRecord = Context.Table->CanonicalModuleFunctions.Records[Record.Op32(0)];
 	
-	// Unpack literals
-	TArray<uint64_t, TInlineAllocator<64>> Operands;
-	UnpackOperandRange(CanonicalRecord.BitRange, Operands);
+		// Unpack literals
+		TArray<uint64_t, TInlineAllocator<64>> Operands;
+		UnpackOperandRange(CanonicalRecord.BitRange, Operands);
 		
-	// Setup record
-	Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Operands.Num());
-	Record.opCount = Operands.Num();
-	FMemory::Memcpy(Record.ops, Operands.GetData(), Operands.NumBytes());
+		// Setup record
+		Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Operands.Num());
+		Record.opCount = Operands.Num();
+		FMemory::Memcpy(Record.ops, Operands.GetData(), Operands.NumBytes());
 	
-	// Materialize the function type
-	Record.ops[0] = MaterializeType(Context, Record.ops[0]);
+		// Materialize the function type
+		Record.ops[0] = MaterializeType(Context, Record.ops[0]);
+	}
+	else
+	{
+		uint32 RecordOffset = 0;
+		Materialize::TypeHandler(
+			Context, Record, RecordOffset,
+			[&](uint32 CanonicalIndex)
+			{
+				return MaterializeType(Context, CanonicalIndex);
+			}
+		);
+	}
 	
 	// Allocate value
 	Record.sourceAnchor = Context.ValueTable.ValueHeads.DematerializedValueAllocator++;
@@ -2351,7 +2487,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeFunctionTableReferences(FModul
 	
 	// Post-fix header record
 	LLVMRecord HeaderRecord;
-	HeaderRecord.id = CanonicalHeaderRecordId;
+	HeaderRecord.id = CanonicalGenericHeaderRecordId;
 	HeaderRecord.opCount = 1;
 	HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
 	HeaderRecord.ops[0] = Context.ValueTable.ValueHeads.CanonicalBias;
@@ -2390,7 +2526,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeFunctionTableReferences(FModuleM
 	// Pop header record for canonical bias
 	{
 		LLVMRecord HeaderRecord =  Block->records.Last();
-		check(HeaderRecord.id == CanonicalHeaderRecordId);
+		check(HeaderRecord.id == CanonicalGenericHeaderRecordId);
 		Context.ValueTable.ValueHeads.CanonicalBias = HeaderRecord.ops[0];
 		
 		// Remove from addressing
@@ -2531,7 +2667,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeTypeTableReferences(FModuleMater
 		{
 		default:
 			break;
-		case CanonicalHeaderRecordId:
+		case CanonicalGenericHeaderRecordId:
 			Indexing::HandleRecord(Context, Record);
 			continue;
 		case static_cast<uint32>(LLVMTypeRecord::StructName):
@@ -2548,11 +2684,20 @@ void FShaderRuntimeMaterializerDXIL::MaterializeTypeTableReferences(FModuleMater
 			LLVMRecord NameRecord = Block->records[LastNameRecord];
 			NameRecord.abbreviation.type = LLVMRecordAbbreviationType::None;
 			
-			// Fill name record
-			LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[NameRecord.ops[0]];
-			NameRecord.opCount = Symbol.Name.Len();
-			NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(NameRecord.opCount);
-			AnsiToRecord(NameRecord, 0, Symbol.Name);
+			// Canonicalized?
+			if (NameRecord.opCount == 1)
+			{
+				// Fill name record
+				LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[NameRecord.ops[0]];
+				NameRecord.opCount = Symbol.Name.Len();
+				NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(NameRecord.opCount);
+				AnsiToRecord(NameRecord, 0, Symbol.Name);
+			}
+			else
+			{
+				// Remove terminator
+				NameRecord.opCount--;
+			}
 
 			Context.TypeTable.EmitterBlock->AddRecord(NameRecord);
 			LastNameRecord = UINT32_MAX;
@@ -2599,7 +2744,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeConstantTableReferences(FModuleM
 		{
 		default:
 			break;
-		case CanonicalHeaderRecordId:
+		case CanonicalGenericHeaderRecordId:
 			Indexing::HandleRecord(Context, Record);
 			continue;
 		case static_cast<uint32>(LLVMConstantRecord::SetType):
@@ -2653,6 +2798,13 @@ void FShaderRuntimeMaterializerDXIL::MaterializeConstantTableReferences(FModuleM
 
 void FShaderRuntimeMaterializerDXIL::MaterializeMetadataTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block)
 {
+	// Special block, kinds are handled separately
+	if (!Block->records.IsEmpty() && Block->records[0].id == CanonicalKindHeaderRecordId)
+	{
+		MaterializeMetaKindTableReferences(Context, RootBlock, Block);
+		return;
+	}
+	
 	// Number of inlined records
 	uint32 NumSourceRecords = Block->records.Num();
 	
@@ -2673,7 +2825,7 @@ void FShaderRuntimeMaterializerDXIL::MaterializeMetadataTableReferences(FModuleM
 		{
 		default:
 			break;
-		case CanonicalHeaderRecordId:
+		case CanonicalGenericHeaderRecordId:
 			Indexing::HandleRecord(Context, Record);
 			continue;
 		case static_cast<uint32>(LLVMMetadataRecord::Name):
@@ -2689,12 +2841,21 @@ void FShaderRuntimeMaterializerDXIL::MaterializeMetadataTableReferences(FModuleM
 		{
 			LLVMRecord NameRecord = Block->records[LastNameRecord];
 			NameRecord.abbreviation.type = LLVMRecordAbbreviationType::None;
-
-			// Fill name record
-			LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[NameRecord.ops[0]];
-			NameRecord.opCount = Symbol.Name.Len();
-			NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(NameRecord.opCount);
-			AnsiToRecord(NameRecord, 0, Symbol.Name);
+			
+			// Canonicalized?
+			if (NameRecord.opCount == 1)
+			{
+				// Fill name record
+				LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[NameRecord.ops[0]];
+				NameRecord.opCount = Symbol.Name.Len();
+				NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(NameRecord.opCount);
+				AnsiToRecord(NameRecord, 0, Symbol.Name);
+			}
+			else
+			{
+				// Remove terminator
+				NameRecord.opCount--;
+			}
 
 			Context.MetaTable.EmitterBlock->AddRecord(NameRecord);
 			LastNameRecord = UINT32_MAX;
@@ -2716,6 +2877,45 @@ void FShaderRuntimeMaterializerDXIL::MaterializeMetadataTableReferences(FModuleM
 	
 	// Set limit
 	Context.MetaTable.ValueHeads.MaxDematerializedValueAllocator = Context.MetaTable.ValueHeads.DematerializedValueAllocator;
+}
+
+void FShaderRuntimeMaterializerDXIL::MaterializeMetaKindTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block)
+{
+	// Number of inlined records
+	uint32 NumSourceRecords = Block->records.Num();
+	
+	// Remove any record ordering
+	Block->elements.Empty();
+	
+	for (uint32_t i = 0; i < NumSourceRecords; i++)
+	{
+		// Copy due to TArray address check
+		LLVMRecord Record = Block->records[i];
+		Record.abbreviation.type = LLVMRecordAbbreviationType::None;
+		
+		// Special records
+		switch (Record.id)
+		{
+		default:
+			break;
+		case CanonicalKindHeaderRecordId:
+			Context.KindTable.ValueHeads.CanonicalBias = Record.ops[0];
+			continue;
+		}
+		
+		// Allocate canonical value
+		uint32 Id = Context.KindTable.ValueHeads.LinearCanonicalAllocator++;
+		Record.result = Id;
+		Record.userRecord = true;
+		
+		// Allocate LLVM value
+		Record.sourceAnchor = Context.KindTable.ValueHeads.DematerializedValueAllocator++;
+	
+		Context.KindTable.EmitterBlock->AddRecord(Record);
+	}
+	
+	// Set limit
+	Context.KindTable.ValueHeads.MaxDematerializedValueAllocator = Context.KindTable.ValueHeads.DematerializedValueAllocator;
 }
 
 void FShaderRuntimeMaterializerDXIL::DematerializeAttachmentTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block)
@@ -2791,28 +2991,75 @@ void FShaderRuntimeMaterializerDXIL::MaterializeAttachmentTableReferences(FModul
 
 void FShaderRuntimeMaterializerDXIL::DematerializeMetaKindTypeTable(FModuleDematerializationContext& Context, LLVMBlock* Block)
 {
-	for (const LLVMRecord& Record : Block->records)
+	TArray<uint32, TMemStackAllocator<>> InlineIndices;
+	
+	for (int32 i = 0; i < Block->records.Num(); i++)
 	{
-		// Copy over name
-		uint32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 1));
+		const LLVMRecord& Record = Block->records[i];
 		
+		// Grow on demand
 		if (static_cast<int32>(Record.Op32(0)) >= Context.KindTable.Values.Num())
 		{
 			Context.KindTable.Values.SetNum(Record.Op32(0) + 1);
 		}
 		
-		// Create allocation
-		Context.KindTable.Values[Record.Op32(0)] = FMaterializationValue {
-			EMaterializationValueType::Runtime,
-			static_cast<uint32>(CanonicalIndex)
-		};
+		// Try to canonicalize
+		if (uint32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 1)); CanonicalIndex != UINT32_MAX)
+		{
+			Context.KindTable.Values[Record.Op32(0)] = FMaterializationValue {
+				EMaterializationValueType::Canonical,
+				CanonicalIndex
+			};
+		}
+		else
+		{			
+			InlineIndices.Add(i);
+		}
 	}
+	
+	// We encode canonical indices after inline records
+	Context.KindTable.ValueHeads.CanonicalBias = InlineIndices.Num();
 	
 	// All implicitly referenced
 	Block->elements.Empty();
+	
+	if (InlineIndices.IsEmpty())
+	{
+		return;
+	}
+	
+	// Add header record
+	LLVMRecord HeaderRecord;
+	HeaderRecord.id = CanonicalKindHeaderRecordId;
+	HeaderRecord.opCount = 1;
+	HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
+	HeaderRecord.ops[0] = Context.KindTable.ValueHeads.CanonicalBias;
+	Block->AddRecord(HeaderRecord);
+	
+	// Add back inline records
+	for (uint32 InlineIndex : InlineIndices)
+	{
+		// Copy due to TArray address check
+		LLVMRecord Record = Block->records[InlineIndex];
+		Record.abbreviation.type = LLVMRecordAbbreviationType::None;
+		
+		// Linearize runtime index
+		uint32 Id = Context.KindTable.ValueHeads.LinearDematerializedValueAllocator++;
+		
+		Context.KindTable.Values[Record.Op32(0)] = FMaterializationValue {
+			EMaterializationValueType::Runtime,
+			Id
+		};
+	
+		// Linearize runtime index
+		Record.ops[0] = Id;
+		
+		// Add to remote block
+		Block->AddRecord(Record);
+	}
 }
 
-uint32 FShaderRuntimeMaterializerDXIL::CanonicalizeSymbol(FModuleDematerializationContext& Context, const FAnsiString& Symbol)
+int32 FShaderRuntimeMaterializerDXIL::CanonicalizeSymbol(FModuleDematerializationContext& Context, const FAnsiString& Symbol)
 {
 	LLVMCanonicalSymbol Canonical{};
 	Canonical.Name = Symbol;
@@ -2823,15 +3070,25 @@ uint32 FShaderRuntimeMaterializerDXIL::CanonicalizeSymbol(FModuleDematerializati
 	// New canonical?
 	if (!Context.Table->CanonicalSymbols.Ids.Contains(Hash))
 	{
-		checkf(!Context.Table->bCommitted, TEXT("Missing canonical record"));
+		// If already committed, symbol isn't part of the table
+		if (Context.Table->bCommitted)
+		{
+			return INDEX_NONE;
+		}
 		
 		// Add it
 		uint32 CanonicalIndex = Context.Table->CanonicalSymbols.Records.Num();
 		Context.Table->CanonicalSymbols.Records.Add(Canonical);
 		Context.Table->CanonicalSymbols.Ids.Add(Hash, CanonicalIndex);
 	}
-		
-	return Context.Table->CanonicalSymbols.Ids.FindChecked(Hash);
+	
+	int32 CanonicalIndex = Context.Table->CanonicalSymbols.Ids.FindChecked(Hash);
+	if (!Context.Table->bCommitted)
+	{
+		Context.Table->CanonicalSymbols.Records[CanonicalIndex].HitCount++;
+	}
+	
+	return CanonicalIndex;
 }
 
 FAnsiString FShaderRuntimeMaterializerDXIL::RecordToAnsi(const LLVMRecord& Record, uint32 OpOffset)
@@ -2866,15 +3123,21 @@ void FShaderRuntimeMaterializerDXIL::DematerializeSymbolTableBlock(FModuleDemate
 			}
 			case LLVMSymTabRecord::Entry:
 			{
-				// TODO: Patch value indices!
+				// TODO: Patch value indices (0)!
 					
-				// Get the canonical index
-				int32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 1));
-	
-				// Nothing implicitly references symbols, so we instead just keep the index around
-				Record.abbreviation.type = LLVMRecordAbbreviationType::None;
-				Record.opCount = 2;
-				Record.ops[1] = CanonicalIndex;
+				// Try to canonicalize
+				if (int32 CanonicalIndex = CanonicalizeSymbol(Context, RecordToAnsi(Record, 1)); CanonicalIndex != INDEX_NONE)
+				{
+					// Nothing implicitly references symbols, so we instead just keep the index around
+					Record.abbreviation.type = LLVMRecordAbbreviationType::None;
+					Record.opCount = 2;
+					Record.ops[1] = CanonicalIndex;
+				}
+				else
+				{
+					// Write terminator to differentiate
+					TerminateInlineSymbol(Context, Record);
+				}
 			}
 		}
 	}
@@ -2892,19 +3155,72 @@ void FShaderRuntimeMaterializerDXIL::MaterializeSymbolTableBlock(FModuleMaterial
 			}
 			case LLVMSymTabRecord::Entry:
 			{
-				// TODO: Patch value indices!
-				uint32 ValueIndex = Record.ops[0];
+				// Canonicalized?
+				if (Record.opCount == 2)
+				{
+					// TODO: Patch value indices!
+					uint32 ValueIndex = Record.ops[0];
 
-				// Fill symtab record
-				LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[Record.ops[1]];
-				Record.opCount = 1 + Symbol.Name.Len();
-				Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
-				Record.ops[0] = ValueIndex;
-				AnsiToRecord(Record, 1, Symbol.Name);
+					// Fill symtab record
+					LLVMCanonicalSymbol& Symbol = Context.Table->CanonicalSymbols.Records[Record.ops[1]];
+					Record.opCount = 1 + Symbol.Name.Len();
+					Record.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount);
+					Record.ops[0] = ValueIndex;
+					AnsiToRecord(Record, 1, Symbol.Name);
+				}
+				else
+				{
+					// Remove terminator
+					Record.opCount--;
+				}
 				break;
 			}
 		}
 	}
+}
+
+template<typename T>
+void FShaderRuntimeMaterializerDXIL::CreateCanonicalizedNameRecord(FModuleDematerializationContext& Context, LLVMBlock* Block, T id, const FAnsiString& Name)
+{
+	if (int32 CanonicalNameIndex = CanonicalizeSymbol(Context, Name); CanonicalNameIndex != INDEX_NONE)
+	{
+		LLVMRecord NameRecord{};
+		NameRecord.id = static_cast<uint32>(id);
+		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(1);
+		NameRecord.opCount = 1;
+		NameRecord.ops[0] = CanonicalNameIndex;
+		Block->AddRecord(NameRecord);
+	}
+	else
+	{
+		LLVMRecord NameRecord{};
+		NameRecord.id = static_cast<uint32>(id);
+		NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(Name.Len() + 1);
+		NameRecord.opCount = Name.Len() + 1;
+		NameRecord.ops[0] = CanonicalNameIndex;
+		
+		// Copy over inline
+		for (int32 i = 0; i < Name.Len(); i++)
+		{
+			NameRecord.ops[i] = Name[i];
+		}
+		
+		// Write terminator to differentiate
+		NameRecord.ops[Name.Len()] = SymbolInlineTerminator;
+		
+		Block->AddRecord(NameRecord);
+	}
+}
+
+void FShaderRuntimeMaterializerDXIL::TerminateInlineSymbol(FModuleDematerializationContext& Context, LLVMRecord& Record)
+{
+	// Copy over old operands
+	uint64_t* ops = Context.RecordAllocator.AllocateArray<uint64_t>(Record.opCount + 1 );
+	FMemory::Memcpy(ops, Record.ops, sizeof(uint64_t) * Record.opCount);
+	
+	// Write terminator
+	ops[Record.opCount++] = SymbolInlineTerminator;
+	Record.ops = ops;
 }
 
 void FShaderRuntimeMaterializerDXIL::DematerializeTypeTableBlock(FModuleDematerializationContext& Context, LLVMBlock* Block)
@@ -2997,7 +3313,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeTypeTableBlock(FModuleDemateri
 				// TODO: Hack!
 				if (!Canonical.Name.IsEmpty())
 				{
-					CanonicalizeSymbol(Context, Canonical.Name);
+					(void)CanonicalizeSymbol(Context, Canonical.Name);
 				}
 			}
 
@@ -3008,14 +3324,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeTypeTableBlock(FModuleDemateri
 			// Record was inlined, add name if needed
 			if (!Canonical.Name.IsEmpty())
 			{
-				int32 CanonicalNameIndex = CanonicalizeSymbol(Context, Canonical.Name);
-				
-				LLVMRecord NameRecord{};
-				NameRecord.id = static_cast<uint32>(LLVMTypeRecord::StructName);
-				NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(1);
-				NameRecord.opCount = 1;
-				NameRecord.ops[0] = CanonicalNameIndex;
-				Context.TypeTable.Block->AddRecord(NameRecord);
+				CreateCanonicalizedNameRecord(Context, Context.TypeTable.Block, LLVMTypeRecord::StructName, Canonical.Name);
 			}
 				
 			// Patch the type references of the inlined record
@@ -3316,14 +3625,7 @@ void FShaderRuntimeMaterializerDXIL::DematerializeMetaTableBlock(FModuleDemateri
 		// Keep the name records alive
 		if (!Canonical.Name.IsEmpty())
 		{
-			int32 CanonicalNameIndex = CanonicalizeSymbol(Context, Canonical.Name);
-			
-			LLVMRecord NameRecord{};
-			NameRecord.id = static_cast<uint32>(LLVMMetadataRecord::Name);
-			NameRecord.opCount = 1;
-			NameRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(1);
-			NameRecord.ops[0] = CanonicalNameIndex;
-			Context.MetaTable.Block->AddRecord(NameRecord);
+			CreateCanonicalizedNameRecord(Context, Context.MetaTable.Block, LLVMMetadataRecord::Name, Canonical.Name);
 		}
 			
 		// The metadata was inlined, patch the references
@@ -3515,6 +3817,9 @@ void FShaderRuntimeMaterializerDXIL::StitchAttachmentTable(FModuleMaterializatio
 		{
 			// Kinds do not follow value indexing, they instead hardcode indices within the record
 			
+			uint32 KindOffset = i + 0;
+			Stitch::KindHandler(Context, Record, KindOffset);
+			
 			uint32 RecordOffset = i + 1;
 			Stitch::MetadataHandler(Context, Record, RecordOffset);
 		}
@@ -3611,6 +3916,9 @@ void FShaderRuntimeMaterializerDXIL::StitchConstantTable(FModuleMaterializationC
 
 void FShaderRuntimeMaterializerDXIL::StitchMetadataTable(FModuleMaterializationContext& Context, LLVMBlock* Block)
 {
+	// Special block, kinds are handled separately
+	StitchMetaKindTable(Context, Block);
+	
 	for (const LLVMBlockElement& Element : Block->elements)
 	{
 		if (!Element.Is(LLVMBlockElementType::Record))
@@ -3712,6 +4020,37 @@ void FShaderRuntimeMaterializerDXIL::StitchMetadataTable(FModuleMaterializationC
 			{
 				Context.MetaTable.CanonicalRemap[Record.result] = Context.MetaTable.ValueHeads.LinearValueAllocator++;
 			}
+		}
+	}
+}
+
+void FShaderRuntimeMaterializerDXIL::StitchMetaKindTable(FModuleMaterializationContext& Context, LLVMBlock* Block)
+{
+	for (const LLVMBlockElement& Element : Block->elements)
+	{
+		if (!Element.Is(LLVMBlockElementType::Record))
+		{
+			continue;
+		}
+		
+		LLVMRecord& Record = Block->records[Element.id];
+		
+		if (!Record.Is(LLVMMetadataRecord::Kind))
+		{
+			continue;
+		}
+		
+		// Replace index
+		Record.ops[0] = Context.KindTable.ValueHeads.LinearValueAllocator;
+		
+		// While we share the final value head, the remapped bucket is different
+		if (Record.userRecord)
+		{
+			Context.KindTable.ValueRemap[Record.sourceAnchor] = Context.KindTable.ValueHeads.LinearValueAllocator++;
+		}
+		else
+		{
+			Context.KindTable.CanonicalRemap[Record.result] = Context.KindTable.ValueHeads.LinearValueAllocator++;
 		}
 	}
 }
@@ -4004,7 +4343,7 @@ void FShaderRuntimeMaterializerDXIL::Merge(FCanonicalTable* Dest, FCanonicalTabl
 	for (int32 i = 0; i < Source->CanonicalSymbols.Records.Num(); i++)
 	{
 		Logger(TEXT("Symbols"), i, Source->CanonicalSymbols.Records.Num());
-		MergeSymbolIdentity(Dest, Source, Source->CanonicalSymbols.Records[i]);
+		MergeSymbolIdentity(Dest, Source, Source->CanonicalSymbols.Records[i], true);
 	}
 }
 
@@ -4247,7 +4586,7 @@ uint32 FShaderRuntimeMaterializerDXIL::MergeModuleFunctionIdentity(FCanonicalTab
 	return CanonicalIndex;
 }
 
-uint32 FShaderRuntimeMaterializerDXIL::MergeSymbolIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalSymbol& SourceRecord)
+uint32 FShaderRuntimeMaterializerDXIL::MergeSymbolIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalSymbol& SourceRecord, bool bRegisterHits)
 {
 	FStructuralIdentityHash Hash = GetSymbolIdentityHash(Source, SourceRecord);
 
@@ -4255,6 +4594,11 @@ uint32 FShaderRuntimeMaterializerDXIL::MergeSymbolIdentity(FCanonicalTable* Dest
 	if (uint32_t* ExistingCanonicalIndex = Dest->CanonicalSymbols.Ids.Find(Hash))
 	{
 		LLVMCanonicalSymbol& Record = Dest->CanonicalSymbols.Records[*ExistingCanonicalIndex];	
+		
+		if (bRegisterHits)
+		{
+			Record.HitCount += SourceRecord.HitCount;
+		}
 		
 		checkf(
 			Hash == GetSymbolIdentityHash(Dest, Record),
@@ -4641,6 +4985,7 @@ uint32_t FShaderRuntimeMaterializerDXIL::MaterializeKind(FModuleMaterializationC
 	
 	// Allocate canonical index
 	uint32 Id = Context.KindTable.ValueHeads.LinearCanonicalAllocator++;
+	Record.result = Id;
 	Record.ops[0] = Id;
 	
 	for (int32 i = 0; i < CanonicalRecord.Name.Len(); i++)

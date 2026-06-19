@@ -29,6 +29,7 @@ public:
 	virtual bool Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual void Serialize(FShaderRuntimeCanonicalTable* Table, FArchive& Ar) override;
+	virtual void BuildDematerializationTree(FShaderRuntimeCanonicalTable* Table) override;
 	virtual void Dump(FShaderRuntimeCanonicalTable* Table, bool bVerbose) override;
 	virtual void Dump(bool bVerbose) override;
 	virtual void Clear() override;
@@ -105,7 +106,14 @@ public:
 		TArray<uint64_t> Operands;
 	};
 	
-	struct LLVMCanonicalizedRecord
+	struct LLVMCanonicalizedHitRecord
+	{
+		bool operator==(const LLVMCanonicalizedHitRecord& Other) const = default;
+		
+		uint32 HitCount = 0;
+	};
+	
+	struct LLVMCanonicalizedRecord : LLVMCanonicalizedHitRecord
 	{
 		LLVMCanonicalizedRecord() = default;
 		
@@ -123,7 +131,6 @@ public:
 		}
 		
 		uint32 Id = 0;
-		uint32 HitCount = 0;
 		TArray<uint8> BitRange;
 	};
 	
@@ -187,7 +194,7 @@ public:
 		FAnsiString OptionalName;
 	};
 	
-	struct LLVMCanonicalSymbol
+	struct LLVMCanonicalSymbol : LLVMCanonicalizedHitRecord
 	{
 		bool operator==(const LLVMCanonicalSymbol& Other) const = default;
 		
@@ -289,9 +296,10 @@ private:
 	void MaterializeTypeTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block);
 	void MaterializeConstantTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block);
 	void MaterializeMetadataTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block);
+	void MaterializeMetaKindTableReferences(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block);
 	void MaterializeAttachmentTableReferences(FModuleMaterializationContext& Context, LLVMBlock* Block);
 	void MaterializeSymbolTableBlock(FModuleMaterializationContext& Context, LLVMBlock* RootBlock, LLVMBlock* Block);
-	
+
 	/** Dematerialization */
 	void DematerializeFunctionTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block);
 	void DematerializeAttachmentTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block);
@@ -307,6 +315,7 @@ private:
 	void StitchTypeTable(FModuleMaterializationContext& Context, LLVMBlock* Block);
 	void StitchConstantTable(FModuleMaterializationContext& Context, LLVMBlock* Block);
 	void StitchMetadataTable(FModuleMaterializationContext& Context, LLVMBlock* Block);
+	void StitchMetaKindTable(FModuleMaterializationContext& Context, LLVMBlock* Block);
 	
 	/** Check if a hash should be canonicalized or not */
 	template<typename T>
@@ -314,13 +323,20 @@ private:
 	
 private:
 	/** Canonicalize a symbol */
-	uint32 CanonicalizeSymbol(FModuleDematerializationContext& Context, const FAnsiString& Symbol);
+	int32 CanonicalizeSymbol(FModuleDematerializationContext& Context, const FAnsiString& Symbol);
 	
 	/** Get the ansi string from a record  */
 	FAnsiString RecordToAnsi(const LLVMRecord& Record, uint32 OpOffset);
 	
 	/** Fill a record with an ansi string */
 	void AnsiToRecord(LLVMRecord& Record, uint32 OpOffset, const FAnsiString& Ansi);
+	
+	/** Create a name record, attempt canonicalization */
+	template<typename T>
+	void CreateCanonicalizedNameRecord(FModuleDematerializationContext& Context, LLVMBlock* Block, T id, const FAnsiString& Name);
+	
+	/** Terminate a symbolic record */
+	void TerminateInlineSymbol(FModuleDematerializationContext& Context, LLVMRecord& Record);
 	
 private:
 	/** Get an opaque identity hash */
@@ -386,8 +402,8 @@ private:
 	uint32 MergeConstantIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalizedConstantRecord& SourceRecord, uint32 MemoizationCanonicalIndex, bool bRegisterHits);
 	uint32 MergeMetadataIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalizedMetadataRecord& SourceRecord, uint32 MemoizationCanonicalIndex, bool bRegisterHits);
 	uint32 MergeModuleFunctionIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalizedRecord& SourceRecord, bool bRegisterHits);
-	uint32 MergeSymbolIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalSymbol& SourceRecord);
-	
+	uint32 MergeSymbolIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalSymbol& SourceRecord, bool bRegisterHits);
+
 private:
 	/** Record reference materialization */
 	EMaterializationResult MaterializeTypeReferences(FModuleMaterializationContext& Context, LLVMRecord& Record, bool bInCanonicalSpace);
