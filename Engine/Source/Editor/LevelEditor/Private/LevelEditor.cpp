@@ -29,7 +29,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Model.h"
 #include "Modules/ModuleManager.h"
-#include "PixelInspectorModule.h"
+#include "IPixelInspectorProvider.h"
 #include "PlatformInfo.h"
 #include "ProjectDescriptor.h"
 #include "SLevelEditor.h"
@@ -611,7 +611,11 @@ void FLevelEditorModule::StartupModule()
 
 	FModuleManager::LoadModuleChecked<ISlateReflectorModule>("SlateReflector").RegisterTabSpawner(MenuStructure.GetDeveloperToolsDebugCategory());
 
-	FModuleManager::LoadModuleChecked<FPixelInspectorModule>("PixelInspectorModule").RegisterTabSpawner(MenuStructure.GetDeveloperToolsDebugCategory());
+	FModuleManager::Get().LoadModule("PixelInspectorModule");
+	if (IPixelInspectorProvider* PixelInspector = GetPixelInspectorProvider())
+	{
+		PixelInspector->RegisterTabSpawner(MenuStructure.GetDeveloperToolsDebugCategory());
+	}
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing("BuildAndSubmitErrors", LOCTEXT("BuildAndSubmitErrors", "Build and Submit Errors"));

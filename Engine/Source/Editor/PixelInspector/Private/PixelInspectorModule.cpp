@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelInspectorModule.h"
+#include "IPixelInspectorProvider.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Textures/SlateIcon.h"
@@ -13,14 +14,43 @@
 
 #include "Widgets/Docking/SDockTab.h"
 
+namespace
+{
+	/** Forwards IPixelInspectorProvider calls to the module so other editor modules avoid a hard dependency on it. */
+	class FPixelInspectorProvider : public IPixelInspectorProvider
+	{
+	public:
+		explicit FPixelInspectorProvider(FPixelInspectorModule& InModule) : Module(InModule) {}
+
+		virtual bool IsPixelInspectorEnable() override { return Module.IsPixelInspectorEnable(); }
+		virtual void ReadBackSync() override { Module.ReadBackSync(); }
+		virtual bool GetViewportRealtime(int32 ViewportUid, bool IsCurrentlyRealtime, bool IsMouseInsideViewport) override { return Module.GetViewportRealtime(ViewportUid, IsCurrentlyRealtime, IsMouseInsideViewport); }
+		virtual void GetCoordinatePosition(FIntPoint& InspectViewportCoordinate, uint32& InspectViewportId) override { Module.GetCoordinatePosition(InspectViewportCoordinate, InspectViewportId); }
+		virtual void SetCoordinatePosition(FIntPoint& InspectViewportCoordinate, bool ReleaseAllRequest) override { Module.SetCoordinatePosition(InspectViewportCoordinate, ReleaseAllRequest); }
+		virtual void SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize) override { Module.SetViewportInformation(ViewportUniqueId, ViewportSize); }
+		virtual void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId, FSceneInterface* SceneInterface, bool bInGameViewMode, float InPreExposure) override { Module.CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode, InPreExposure); }
+		virtual void RegisterTabSpawner(const TSharedPtr<FWorkspaceItem>& WorkspaceGroup) override { Module.RegisterTabSpawner(WorkspaceGroup); }
+
+	private:
+		FPixelInspectorModule& Module;
+	};
+
+	TUniquePtr<FPixelInspectorProvider> GPixelInspectorProviderInstance;
+}
+
 void FPixelInspectorModule::StartupModule()
 {
 	HPixelInspectorWindow = nullptr;
 	bHasRegisteredTabSpawners = false;
+
+	GPixelInspectorProviderInstance = MakeUnique<FPixelInspectorProvider>(*this);
+	SetPixelInspectorProvider(GPixelInspectorProviderInstance.Get());
 }
 
 void FPixelInspectorModule::ShutdownModule()
 {
+	SetPixelInspectorProvider(nullptr);
+	GPixelInspectorProviderInstance.Reset();
 	FPixelInspectorStyle::Shutdown();
 }
 

@@ -43,7 +43,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SEditorViewport.h"
 #include "AssetEditorModeManager.h"
-#include "PixelInspectorModule.h"
+#include "IPixelInspectorProvider.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
@@ -212,9 +212,9 @@ float ComputeOrthoZoomFactor(const float ViewportWidth)
 
 void PixelInspectorRealtimeManagement(FEditorViewportClient *CurrentViewport, bool bMouseEnter)
 {
-	FPixelInspectorModule& PixelInspectorModule = FModuleManager::LoadModuleChecked<FPixelInspectorModule>(TEXT("PixelInspectorModule"));
+	IPixelInspectorProvider* PixelInspector = GetPixelInspectorProvider();
 	bool bViewportIsRealtime = CurrentViewport->IsRealtime();
-	bool bViewportShouldBeRealtime = PixelInspectorModule.GetViewportRealtime(CurrentViewport->ViewIndex, bViewportIsRealtime, bMouseEnter);
+	bool bViewportShouldBeRealtime = PixelInspector ? PixelInspector->GetViewportRealtime(CurrentViewport->ViewIndex, bViewportIsRealtime, bMouseEnter) : bViewportIsRealtime;
 	if (bViewportIsRealtime != bViewportShouldBeRealtime)
 	{
 		CurrentViewport->SetRealtime(bViewportShouldBeRealtime);
@@ -4685,28 +4685,28 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	GetMeshEdgesViewSettings(View).Opacity = WireframeOpacity;
 	
 	//Look if the pixel inspector tool is on
-	FPixelInspectorModule& PixelInspectorModule = FModuleManager::LoadModuleChecked<FPixelInspectorModule>(TEXT("PixelInspectorModule"));
-	bool IsInspectorActive = PixelInspectorModule.IsPixelInspectorEnable();
+	IPixelInspectorProvider* PixelInspector = GetPixelInspectorProvider();
+	bool IsInspectorActive = PixelInspector && PixelInspector->IsPixelInspectorEnable();
 	FIntPoint InspectViewportPos = FIntPoint(-1, -1);
 	if (IsInspectorActive)
 	{
 		if (CurrentMousePos == FIntPoint(-1, -1))
 		{
 			uint32 CoordinateViewportId = 0;
-			PixelInspectorModule.GetCoordinatePosition(InspectViewportPos, CoordinateViewportId);
+			PixelInspector->GetCoordinatePosition(InspectViewportPos, CoordinateViewportId);
 
 			bool IsCoordinateInViewport = InspectViewportPos.X <= Viewport->GetSizeXY().X && InspectViewportPos.Y <= Viewport->GetSizeXY().Y;
 			IsInspectorActive = IsCoordinateInViewport && (CoordinateViewportId == View.State->GetViewKey());
 			if (IsInspectorActive)
 			{
-				PixelInspectorModule.SetViewportInformation(View.State->GetViewKey(), Viewport->GetSizeXY());
+				PixelInspector->SetViewportInformation(View.State->GetViewKey(), Viewport->GetSizeXY());
 			}
 		}
 		else
 		{
 			InspectViewportPos = CurrentMousePos;
-			PixelInspectorModule.SetViewportInformation(View.State->GetViewKey(), Viewport->GetSizeXY());
-			PixelInspectorModule.SetCoordinatePosition(InspectViewportPos, false);
+			PixelInspector->SetViewportInformation(View.State->GetViewKey(), Viewport->GetSizeXY());
+			PixelInspector->SetCoordinatePosition(InspectViewportPos, false);
 		}
 	}
 	View.bUsePixelInspector = IsInspectorActive;
@@ -4720,7 +4720,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 		InspectViewportUV -= FVector2f(View.UnscaledViewRect.Min); // Offset for aspect ratio constrained viewports
 		InspectViewportUV /= FVector2f(View.UnscaledViewRect.Size());
 
-		PixelInspectorModule.CreatePixelInspectorRequest(FDeprecateSlateVector2D(InspectViewportUV), View.State->GetViewKey(), SceneInterface, bInGameViewMode, View.State->GetPreExposure());
+		PixelInspector->CreatePixelInspectorRequest(FDeprecateSlateVector2D(InspectViewportUV), View.State->GetViewKey(), SceneInterface, bInGameViewMode, View.State->GetPreExposure());
 	}
 	else if (!View.bUsePixelInspector && CurrentMousePos != FIntPoint(-1, -1))
 	{
@@ -5911,7 +5911,7 @@ void FEditorViewportClient::SetRequiredCursor(const bool bHardwareCursorVisible,
 	RequiredCursorVisibiltyAndAppearance.bSoftwareCursorVisible = bSoftwareCursorVisible;
 }
 
-void FEditorViewportClient::ApplyRequiredCursorVisibility( bool bUpdateSoftwareCursorPostion )
+void FEditorViewportClient::ApplyRequiredCursorVisibility( bool bUpdateSoftwareCursorPosition )
 {
 	if( RequiredCursorVisibiltyAndAppearance.bDontResetCursor == true )
 	{
@@ -5922,7 +5922,7 @@ void FEditorViewportClient::ApplyRequiredCursorVisibility( bool bUpdateSoftwareC
 
 	Viewport->ShowCursor( RequiredCursorVisibiltyAndAppearance.bHardwareCursorVisible );
 	Viewport->ShowSoftwareCursor( RequiredCursorVisibiltyAndAppearance.bSoftwareCursorVisible );
-	if( bUpdateSoftwareCursorPostion == true )
+	if( bUpdateSoftwareCursorPosition == true )
 	{
 		//if we made the software cursor visible set its position
 		if( bOldSoftwareCursorVisibility != Viewport->IsSoftwareCursorVisible() )

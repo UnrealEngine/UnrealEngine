@@ -230,7 +230,6 @@ namespace UnrealBuildTool
 			new("Landscape", "UnrealEd"),
 			new("MovieSceneTools", "Sequencer"),
 			new("NavigationSystem", "UnrealEd"),
-			new("PixelInspectorModule", "UnrealEd"),
 			new("Sequencer", "MovieSceneTools"),
 			new("SourceControl", "UnrealEd"),
 			new("UMGEditor", "Blutility"),

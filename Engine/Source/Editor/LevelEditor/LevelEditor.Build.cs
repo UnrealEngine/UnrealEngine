@@ -68,7 +68,6 @@ public class LevelEditor : ModuleRules
 				"Foliage",
 				"HierarchicalLODUtilities",
 				"MaterialShaderQualitySettings",
-				"PixelInspectorModule",
 				"CommonMenuExtensions",
 				"ToolMenus",
 				"StatusBar",
@@ -100,6 +99,7 @@ public class LevelEditor : ModuleRules
 			new string[] {
 				"HierarchicalLODOutliner",
 				"StatsViewer",
+				"PixelInspectorModule",
 				"MainFrame",
 				"ClassViewer",
 				"DeviceManager",

@@ -42,12 +42,6 @@ public class PixelInspectorModule : ModuleRules
     				"SlateCore",
                 }
             );
-
-            CircularlyReferencedDependentModules.AddRange(
-                new string[] {
-                    "UnrealEd"
-                }
-            );
         }
 	}
 }

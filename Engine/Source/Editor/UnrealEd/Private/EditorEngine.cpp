@@ -224,7 +224,7 @@
 #include "DistanceFieldAtlas.h"
 #include "MeshCardRepresentation.h"
 
-#include "PixelInspectorModule.h"
+#include "IPixelInspectorProvider.h"
 
 #include "SourceCodeNavigation.h"
 #include "GameProjectUtils.h"
@@ -2337,10 +2337,10 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	bool bAnyLevelEditorsDrawn = false;
 	if (!bAllWindowsHidden || bRunDrawWithEditorHidden)
 	{
-		FPixelInspectorModule& PixelInspectorModule = FModuleManager::LoadModuleChecked<FPixelInspectorModule>(TEXT("PixelInspectorModule"));
-		if (!bAllWindowsHidden && PixelInspectorModule.IsPixelInspectorEnable())
+		IPixelInspectorProvider* PixelInspector = GetPixelInspectorProvider();
+		if (!bAllWindowsHidden && PixelInspector && PixelInspector->IsPixelInspectorEnable())
 		{
-			PixelInspectorModule.ReadBackSync();
+			PixelInspector->ReadBackSync();
 		}
 
 		// Render view parents, then view children.
