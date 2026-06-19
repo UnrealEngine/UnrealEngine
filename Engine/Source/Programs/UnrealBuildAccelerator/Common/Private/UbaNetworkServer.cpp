@@ -325,16 +325,19 @@ namespace uba
 		{
 			auto& conn = *(Connection*)context;
 			u32 clientVersion = *(u32*)headerData;
-			if (clientVersion != SystemNetworkVersion)
+
+			if (clientVersion < SystemNetworkVersionMin || clientVersion > SystemNetworkVersionRoute)
 			{
 				conn.SendInitialResponse(1);
 				return false;
 			}
+			conn.m_clientVersion = clientVersion;
 
 			// Ok, we got a version, meaning that there is someone on the other side of the connection. Set to the actual timeout.. 10 minutes or so
 			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, conn.m_server.m_receiveTimeoutMs, &conn, DefaultRecvTimeout);
 
-			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, sizeof(Guid), ReceiveClientUid, nullptr, TC("ReceiveClientUid"));
+			bool hasRoute = clientVersion >= SystemNetworkVersionRoute;
+			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, hasRoute ? sizeof(Guid)*2 : sizeof(Guid), ReceiveClientUid, nullptr, TC("ReceiveClientUid"));
 
 			return true;
 		}
@@ -359,9 +362,16 @@ namespace uba
 		static bool ReceiveClientUid(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 		{
 			auto& conn = *(Connection*)context;
-			auto& server = conn.m_server;
-
 			Guid clientUid = *(Guid*)headerData;
+			if (conn.m_clientVersion >= SystemNetworkVersionRoute)
+				conn.m_route = *(Guid*)(headerData + sizeof(Guid));
+			return conn.ProcessConnectedClient(clientUid, connectionUid);
+		}
+
+		bool ProcessConnectedClient(const Guid& clientUid, const Guid& connectionUid)
+		{
+			auto& conn = *this;
+			auto& server = conn.m_server;
 
 			if (!server.m_allowNewClients)
 			{
@@ -376,12 +386,14 @@ namespace uba
 				}
 			}
 
+			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, server.m_receiveTimeoutMs, &conn, DefaultRecvTimeout);
+
 			constexpr u32 HeaderSize = 6;
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, HeaderSize, ReceiveMessageHeader, ReceiveMessageBody, TC("ReceiveMessage"));
 
 			// If keep alive we change timeout to 60 seconds
 			if (server.m_useKeepAlive)
-				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, KeepAliveRecvTimeout);
+				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, &conn, KeepAliveRecvTimeout);
 
 			Guid cryptoIV;
 			if (conn.m_cryptoKey != InvalidCryptoKey)
@@ -593,6 +605,8 @@ namespace uba
 		sockaddr m_remoteSockAddr;
 		CryptoKey m_cryptoKey;
 		Guid m_cryptoIV;
+		Guid m_route;
+		u32 m_clientVersion = 0;
 		Event m_disconnectCallbackCalled;
 		Atomic<int> m_refCount = 2; // Starts at 2: Disconnect() drops the connection ref, TestDisconnect() drops the guard ref on its way out.
 		Atomic<int> m_disconnectCalled = 0;
