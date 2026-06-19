@@ -297,6 +297,11 @@ void SDragAndDropVerticalBox::OnDragEnter(FGeometry const& MyGeometry, FDragDrop
 
 void SDragAndDropVerticalBox::OnDragLeave(FDragDropEvent const& DragDropEvent)
 {
+	if (ItemDropZone.IsSet())
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
 	ItemDropZone = TOptional<EItemDropZone>();
 	CurrentDragOperationScreenSpaceLocation = FVector2f::ZeroVector;
 	CurrentDragOverSlotIndex = INDEX_NONE;
@@ -355,7 +360,13 @@ FReply SDragAndDropVerticalBox::OnDragOver(const FGeometry& MyGeometry, const FD
 				{
 					SVerticalBox::FSlot* Slot = static_cast<SVerticalBox::FSlot*>(&static_cast<FSlotBase&>(Children[DragOverSlotIndex]));
 
-					ItemDropZone = OnCanAcceptDropAdvanced.Execute(DragDropEvent, ItemHoverZone, DragOverSlotIndex, Slot);
+					const TOptional<EItemDropZone> NewItemDropZone = OnCanAcceptDropAdvanced.Execute(DragDropEvent, ItemHoverZone, DragOverSlotIndex, Slot);
+					if (NewItemDropZone != ItemDropZone || DragOverSlotIndex != CurrentDragOverSlotIndex)
+					{
+						Invalidate(EInvalidateWidgetReason::Paint);
+					}
+
+					ItemDropZone = NewItemDropZone;
 					CurrentDragOperationScreenSpaceLocation = DragDropEvent.GetScreenSpacePosition();
 					CurrentDragOverSlotIndex = DragOverSlotIndex;
 
@@ -402,6 +413,11 @@ FReply SDragAndDropVerticalBox::OnDrop(const FGeometry& MyGeometry, const FDragD
 						Children.Move(DragOp->SlotIndexBeingDragged, NodeUnderPositionIndex);
 					}
 				}
+			}
+
+			if (ItemDropZone.IsSet())
+			{
+				Invalidate(EInvalidateWidgetReason::Paint);
 			}
 
 			ItemDropZone = TOptional<EItemDropZone>();

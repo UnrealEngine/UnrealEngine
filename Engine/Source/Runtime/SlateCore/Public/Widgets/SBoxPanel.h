@@ -589,6 +589,15 @@ public:
 	virtual ~FDragAndDropVerticalBoxOp() = default;
 };
 
+
+class SDragAndDropVerticalBox;
+
+template <>
+struct TWidgetTypeTraits<SDragAndDropVerticalBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Vertical Box Panel. See SBoxPanel for more info. */
 class SDragAndDropVerticalBox : public SVerticalBox
 {
