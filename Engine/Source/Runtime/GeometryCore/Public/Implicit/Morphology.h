@@ -111,7 +111,7 @@ public:
 		if ((Source && Source->TriangleCount() == 0) || !ensure(Validate()))
 		{
 			// return an empty result if input is empty or parameters are not valid
-			return MarchingCubes;
+			UE_CLANG_SUPPRESS return MarchingCubes;
 		}
 
 		double UnsignedOffset = FMathd::Abs(Distance);
@@ -131,7 +131,7 @@ public:
 			ComputeSecondPass(UnsignedOffset, -SignedOffset);
 		}
 
-		return MarchingCubes;
+		UE_CLANG_SUPPRESS return MarchingCubes;
 	}
 
 protected:

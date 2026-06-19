@@ -88,11 +88,9 @@ UActorModifierCoreStack* FAvaModifierTestUtils::GenerateModifierStackForActor(AA
 
 FActorModifierCoreStackInsertOp FAvaModifierTestUtils::GenerateInsertOp(FName InModifierName)
 {
-	FText OutFailReason = FText::GetEmpty();
-	FText* OutFailReasonPtr = &OutFailReason;
 	FActorModifierCoreStackInsertOp InsertOp;
 	InsertOp.NewModifierName = InModifierName;
-	InsertOp.FailReason = OutFailReasonPtr;
+	InsertOp.FailReason = nullptr;
 	return InsertOp;
 }
 

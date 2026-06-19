@@ -1435,7 +1435,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 			}
 		}, __FUNCTION__);
 
-	return OutClaimHandle;
+	UE_CLANG_SUPPRESS return OutClaimHandle;
 }
 
 bool USmartObjectSubsystem::CanBeClaimed(const FSmartObjectSlotHandle& SlotHandle, ESmartObjectClaimPriority ClaimPriority) const
