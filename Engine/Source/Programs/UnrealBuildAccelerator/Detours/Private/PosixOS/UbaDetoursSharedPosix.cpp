@@ -706,7 +706,9 @@ namespace uba
 
 		for (u32 i = 0; envp[i]; ++i)
 		{
-			if (StartsWith(envp[i], "UBA_")) // Remove all  UBA_ variables. On some distros they are removed and some not.. easier to just redo
+			// Remove all UBA_ variables (some distros strip them, some don't — easier to just redo) EXCEPT the
+			// file-mapping backing selection, which is session-constant and must reach every descendant verbatim.
+			if (StartsWith(envp[i], "UBA_") && !StartsWith(envp[i], "UBA_FILE_MAPPING_"))
 				continue;
 
 			if (StartsWith(envp[i], libPathName.data, false))
