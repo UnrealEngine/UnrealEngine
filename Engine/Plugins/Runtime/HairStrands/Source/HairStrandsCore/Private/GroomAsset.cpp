@@ -3986,6 +3986,7 @@ bool UGroomAsset::IsMaterialSlotNameValid(FName MaterialSlotName) const
 TArray<FName> UGroomAsset::GetMaterialSlotNames() const
 {
 	TArray<FName> MaterialNames;
+	MaterialNames.Reserve(GetHairGroupsMaterials().Num());
 	for (const FHairGroupsMaterial& Material : GetHairGroupsMaterials())
 	{
 		MaterialNames.Add(Material.SlotName);

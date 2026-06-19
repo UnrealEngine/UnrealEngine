@@ -2900,6 +2900,7 @@ TArray<FName> UStaticMeshComponent::GetMaterialSlotNames() const
 	TArray<FName> MaterialNames;
 	if (UStaticMesh* Mesh = GetStaticMesh())
 	{
+		MaterialNames.Reserve(Mesh->GetStaticMaterials().Num());
 		for (int32 MaterialIndex = 0; MaterialIndex < Mesh->GetStaticMaterials().Num(); ++MaterialIndex)
 		{
 			const FStaticMaterial &StaticMaterial = Mesh->GetStaticMaterials()[MaterialIndex];

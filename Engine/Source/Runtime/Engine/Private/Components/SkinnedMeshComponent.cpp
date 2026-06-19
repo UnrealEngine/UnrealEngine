@@ -2041,6 +2041,7 @@ TArray<FName> USkinnedMeshComponent::GetMaterialSlotNames() const
 	if (GetSkinnedAsset())
 	{
 		const TArray<FSkeletalMaterial>& SkeletalMeshMaterials = GetSkinnedAsset()->GetMaterials();
+		MaterialNames.Reserve(SkeletalMeshMaterials.Num());
 		for (int32 MaterialIndex = 0; MaterialIndex < SkeletalMeshMaterials.Num(); ++MaterialIndex)
 		{
 			const FSkeletalMaterial &SkeletalMaterial = SkeletalMeshMaterials[MaterialIndex];
