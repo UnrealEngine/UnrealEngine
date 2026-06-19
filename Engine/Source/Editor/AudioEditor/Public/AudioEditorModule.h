@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioMixerEditorDelegates.h"
 #include "ComponentAssetBroker.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -41,12 +42,6 @@ public:
 	UClass* GetSupportedAssetClass() override;
 	virtual bool AssignAssetToComponent(UActorComponent* InComponent, UObject* InAsset) override;
 	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent) override;
-};
-
-struct FAudioEditorDeviceSettings
-{
-	bool bUseSystemDevice = true;
-	FString DeviceId;
 };
 
 /** Sound class editor module interface */

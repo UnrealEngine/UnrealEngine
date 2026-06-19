@@ -2,8 +2,6 @@
 
 #include "Commandlets/SwapSoundForDialogueInCuesCommandlet.h"
 #include "Modules/ModuleManager.h"
-#include "SoundCueGraph/SoundCueGraph.h"
-#include "SoundCueGraph/SoundCueGraphNode.h"
 #include "AssetRegistry/AssetData.h"
 #include "Sound/SoundWave.h"
 #include "Sound/DialogueWave.h"
@@ -12,7 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Sound/SoundNodeDialoguePlayer.h"
 #include "Sound/SoundNodeWavePlayer.h"
-#include "AudioEditorModule.h"
+#include "IAudioEditorProvider.h"
 #include "LocalizedAssetUtil.h"
 #include "LocalizationSourceControlUtil.h"
 
@@ -147,8 +145,14 @@ int32 USwapSoundForDialogueInCuesCommandlet::Main(const FString& Params)
 					continue;
 				}
 
-				IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-				AudioEditorModule->ReplaceSoundNodesInGraph(SoundCue, DialogueWave, NodesToReplace, ContextMapping);
+				FModuleManager::Get().LoadModule(TEXT("AudioEditor"));
+				IAudioEditorProvider* AudioEditorProvider = GetAudioEditorProvider();
+				if (!AudioEditorProvider)
+				{
+					UE_LOGF(LogSwapSoundForDialogueInCuesCommandlet, Error, "AudioEditor provider unavailable; cannot replace sound nodes in sound cue (%ls). Skipping without saving.", *SoundCue->GetName());
+					continue;
+				}
+				AudioEditorProvider->ReplaceSoundNodesInGraph(SoundCue, DialogueWave, NodesToReplace, ContextMapping);
 
 				// Execute save.
 				if (!FLocalizedAssetSCCUtil::SaveAssetWithSCC(SourceControlInfo, SoundCue))

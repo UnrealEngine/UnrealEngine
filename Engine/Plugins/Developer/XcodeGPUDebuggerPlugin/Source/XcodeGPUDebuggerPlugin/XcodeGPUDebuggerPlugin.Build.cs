@@ -41,6 +41,10 @@ namespace UnrealBuildTool.Rules
 					, "GameProjectGeneration"
 					, "ToolMenus"
 				});
+
+				PrivateIncludePathModuleNames.AddRange([
+					"LevelEditor",
+				]);
 			}
 		}
 	}

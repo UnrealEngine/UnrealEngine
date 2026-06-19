@@ -288,7 +288,7 @@
 #include "Engine/TimecodeProvider.h"
 #include "TargetReceipt.h"
 
-#include "AudioEditorSettings.h"
+#include "IAudioEditorProvider.h"
 #include "Settings/HomeScreenCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
@@ -2960,9 +2960,8 @@ UAudioComponent* UEditorEngine::ResetPreviewAudioComponent(USoundBase* Sound, US
 
 	// 2. Determine whether or not to apply submix behavior
 	{
-		const UAudioEditorSettings* AudioEditorSettings = GetDefault<UAudioEditorSettings>();
-		check(AudioEditorSettings);
-		PreviewAudioComponent->bIsDryPreviewPlayback = !AudioEditorSettings->bUseSubmixesForPreviewSound;
+		const bool bUseSubmixesForPreviewSound = GetAudioEditorProvider() && GetAudioEditorProvider()->ShouldUseSubmixesForPreviewSound();
+		PreviewAudioComponent->bIsDryPreviewPlayback = !bUseSubmixesForPreviewSound;
 		if (const USoundBase* PreviewSound = PreviewAudioComponent->Sound)
 		{
 			if (PreviewSound->EditorData.OverrideUseSubmixesOnPreview != EUseSubmixOnPreviewMode::UseEditorPreference)

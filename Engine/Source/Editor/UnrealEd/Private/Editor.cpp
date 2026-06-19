@@ -15,7 +15,6 @@
 #include "Factories/ReimportFbxSkeletalMeshFactory.h"
 #include "Factories/ReimportFbxStaticMeshFactory.h"
 #include "Factories/ReimportFbxSceneFactory.h"
-#include "Factories/ReimportSoundFactory.h"
 #include "Factories/ReimportTextureFactory.h"
 #include "Factories/PhysicalMaterialMaskFactory.h"
 #include "Engine/BlueprintGeneratedClass.h"

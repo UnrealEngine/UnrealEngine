@@ -2,9 +2,12 @@
 
 #include "AudioEditorModule.h"
 
+#include "IAudioEditorProvider.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
 #include "AudioEditorSettings.h"
+#include "AudioMixerEditorDelegates.h"
+#include "Misc/CoreDelegates.h"
 #include "ClassTemplateEditorSubsystem.h"
 #include "ComponentAssetBroker.h"
 #include "Components/SynthComponent.h"
@@ -96,6 +99,34 @@ UObject* FAudioComponentBroker::GetAssetFromComponent(UActorComponent* InCompone
 	return NULL;
 }
 
+namespace
+{
+	/** Forwards IAudioEditorProvider calls so other editor modules avoid a hard dependency on AudioEditor. */
+	class FAudioEditorProvider : public IAudioEditorProvider
+	{
+	public:
+		explicit FAudioEditorProvider(IAudioEditorModule& InModule) : Module(InModule) {}
+
+		virtual USoundWave* ImportSoundWave(UPackage* SoundWavePackage, const FString& InSoundWaveAssetName, const FString& InWavFilename) override
+		{
+			return Module.ImportSoundWave(SoundWavePackage, InSoundWaveAssetName, InWavFilename);
+		}
+		virtual void ReplaceSoundNodesInGraph(USoundCue* SoundCue, UDialogueWave* DialogueWave, TArray<USoundNode*>& NodesToReplace, const FDialogueContextMapping& ContextMapping) override
+		{
+			Module.ReplaceSoundNodesInGraph(SoundCue, DialogueWave, NodesToReplace, ContextMapping);
+		}
+		virtual bool ShouldUseSubmixesForPreviewSound() override
+		{
+			return GetDefault<UAudioEditorSettings>()->bUseSubmixesForPreviewSound;
+		}
+
+	private:
+		IAudioEditorModule& Module;
+	};
+
+	TUniquePtr<FAudioEditorProvider> GAudioEditorProviderInstance;
+}
+
 class FAudioEditorModule : public IAudioEditorModule
 {
 public:
@@ -109,6 +140,24 @@ public:
 	virtual void StartupModule() override
 	{
 		LLM_SCOPE(ELLMTag::AudioMisc);
+
+		GAudioEditorProviderInstance = MakeUnique<FAudioEditorProvider>(*this);
+		SetAudioEditorProvider(GAudioEditorProviderInstance.Get());
+
+		FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().BindRaw(this, &FAudioEditorModule::GetAudioEditorDeviceSettings);
+
+		// Effect preset asset actions need CDOs + the AssetDefinitionRegistry. If the engine has already finished
+		// initializing (module loaded on-demand, e.g. from a commandlet, after PostEngineInit), register immediately;
+		// otherwise defer to end-of-engine-init. RegisterEffectPresetAssetActions is idempotent, so a double-call is safe.
+		if (GIsRunning)
+		{
+			RegisterEffectPresetAssetActions();
+		}
+		else
+		{
+			FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAudioEditorModule::RegisterEffectPresetAssetActions);
+		}
+
 		SoundClassExtensibility.Init();
 		SoundCueExtensibility.Init();
 		SoundSubmixExtensibility.Init();
@@ -178,6 +227,12 @@ public:
 	virtual void ShutdownModule() override
 	{
 		LLM_SCOPE(ELLMTag::AudioMisc);
+
+		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+		FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().Unbind();
+
+		SetAudioEditorProvider(nullptr);
+		GAudioEditorProviderInstance.Reset();
 #if WITH_SNDFILE_IO
 		Audio::SoundFileUtils::ShutdownSoundFileIOManager();
 #endif // WITH_SNDFILE_IO

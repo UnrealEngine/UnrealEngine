@@ -5,7 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioCompressionSettingsUtils.h"
-#include "AudioEditorModule.h"
+#include "IAudioEditorProvider.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -519,8 +519,9 @@ USoundWave* UImportLocalizedDialogueCommandlet::ImportSoundWave(const FString& I
 	// Make sure the destination package is loaded
 	SoundWavePackage->FullyLoad();
 
-	IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-	USoundWave* const SoundWave = AudioEditorModule->ImportSoundWave(SoundWavePackage, *InSoundWaveAssetName, *InWavFilename);
+	FModuleManager::Get().LoadModule(TEXT("AudioEditor"));
+	IAudioEditorProvider* AudioEditorProvider = GetAudioEditorProvider();
+	USoundWave* const SoundWave = AudioEditorProvider ? AudioEditorProvider->ImportSoundWave(SoundWavePackage, *InSoundWaveAssetName, *InWavFilename) : nullptr;
 	if (!SoundWave)
 	{
 		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Failed to import the sound wave asset '%ls.%ls' from '%ls'", *InSoundWavePackageName, *InSoundWaveAssetName, *InWavFilename);

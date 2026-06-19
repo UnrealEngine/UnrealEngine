@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Commandlets/GatherTextCommandletBase.h"
-#include "Factories/SoundFactory.h"
 #include "ImportLocalizedDialogueCommandlet.generated.h"
 
 class UDialogueWave;

@@ -47,7 +47,6 @@
 #include "EditorSupportDelegates.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "Toolkits/AssetEditorCommonCommands.h"
-#include "SoundCueGraphEditorCommands.h"
 #include "CurveEditorCommands.h"
 #include "EditorBuildUtils.h"
 #include "Logging/TokenizedMessage.h"

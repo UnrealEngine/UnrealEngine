@@ -235,7 +235,6 @@ namespace UnrealBuildTool
 			new("UMGEditor", "Blutility"),
 			new("UnrealEd", "AddContentDialog"),
 			new("UnrealEd", "AnimationBlueprintLibrary"),
-			new("UnrealEd", "AudioEditor"),
 			new("UnrealEd", "AutomationController"),
 			new("UnrealEd", "CommonMenuExtensions"),
 			new("UnrealEd", "CurveEditor"),

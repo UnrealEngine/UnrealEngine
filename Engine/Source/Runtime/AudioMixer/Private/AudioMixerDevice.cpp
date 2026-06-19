@@ -38,12 +38,15 @@
 #include "Sound/AudioFormatSettings.h"
 #include "HAL/PlatformMisc.h"
 
-#if WITH_EDITOR
-#include "AudioEditorModule.h"
-#include "AudioEditorSettings.h"
-#endif // WITH_EDITOR
+#include "AudioMixerEditorDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerDevice)
+
+FGetAudioEditorDeviceSettingsDelegate& FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings()
+{
+	static FGetAudioEditorDeviceSettingsDelegate Delegate;
+	return Delegate;
+}
 
 #ifndef CASE_ENUM_TO_TEXT
 #define CASE_ENUM_TO_TEXT(X) case X: return TEXT(#X);
@@ -1188,17 +1191,18 @@ namespace Audio
 			OpenStreamParams.SampleRate = SampleRate;
 			OpenStreamParams.AudioMixer = this;
 			OpenStreamParams.MaxSources = GetMaxSources();
-#if WITH_EDITOR
 			{
-				IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-				TOptional<FAudioEditorDeviceSettings> DeviceSettings = AudioEditorModule.GetAudioEditorDeviceSettings();
+				TOptional<FAudioEditorDeviceSettings> DeviceSettings;
+				if (FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().IsBound())
+				{
+					DeviceSettings = FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().Execute();
+				}
 				if (DeviceSettings.IsSet())
 				{
 					OpenStreamParams.bUseSystemAudioDevice = DeviceSettings->bUseSystemDevice;
 					OpenStreamParams.AudioDeviceId = DeviceSettings->DeviceId;
 				}
 			}
-#endif //WITH_EDITOR
 
 			FString DefaultDeviceName = AudioMixerPlatform->GetDefaultDeviceName();
 

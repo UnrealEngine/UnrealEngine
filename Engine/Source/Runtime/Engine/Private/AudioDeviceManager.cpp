@@ -25,7 +25,6 @@
 
 
 #if WITH_EDITOR
-#include "AudioEditorModule.h"
 #include "Settings/LevelEditorMiscSettings.h"
 #endif
 
@@ -453,11 +452,6 @@ bool FAudioDeviceManager::InitializeManager()
 			AudioSettings->RegisterParameterInterfaces();
 
 			FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
-
-#if WITH_EDITOR
-			IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-			AudioEditorModule->RegisterEffectPresetAssetActions();
-#endif
 
 			FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddRaw(this, &FAudioDeviceManager::AppWillEnterBackground);
 

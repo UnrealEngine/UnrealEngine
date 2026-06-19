@@ -264,7 +264,6 @@ class FFeedbackContext;
 #if WITH_EDITOR && WITH_ENGINE
 	#include "FeedbackContextEditor.h"
 	static FFeedbackContextEditor UnrealEdWarn;
-	#include "AudioEditorModule.h"
 #endif	// WITH_EDITOR
 
 #if UE_EDITOR
@@ -4738,13 +4737,6 @@ bool FEngineLoop::LoadStartupCoreModules()
 	// Ability tasks are based on GameplayTasks, so we need to make sure that module is loaded as well
 	FModuleManager::Get().LoadModule(TEXT("GameplayTasksEditor"));
 #endif
-
-#if WITH_EDITOR
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-	AudioEditorModule->RegisterAssetActions();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
 
 #if (WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)) // todo: revisit
 	// Load the StringTableEditor module to register its asset actions
