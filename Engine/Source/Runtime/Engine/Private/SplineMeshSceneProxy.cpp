@@ -526,13 +526,13 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
 #if RHI_RAYTRACING
-	const bool bNeedsVertexFactoriesRT = bSupportRayTracing;
+	const bool bNeedsVertexFactories = bSupportRayTracing || NANITE_ENABLE_DEBUG_RENDERING;
 #else
-	const bool bNeedsVertexFactoriesRT = false;
+	const bool bNeedsVertexFactories = NANITE_ENABLE_DEBUG_RENDERING;
 #endif
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 
-	if (bNeedsVertexFactoriesRT || NANITE_ENABLE_DEBUG_RENDERING)
+	if (bNeedsVertexFactories)
 	{
 		// We only need to init vertex factories for Nanite spline meshes if they can be ray traced or if debug rendering is enabled
 		for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
