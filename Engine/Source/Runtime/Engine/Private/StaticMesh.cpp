@@ -3084,16 +3084,24 @@ void FStaticMeshRenderData::ResolveSectionInfo(UStaticMesh* Owner)
 	for (; LODIndex < MaxLODs; ++LODIndex)
 	{
 		FStaticMeshLODResources& LOD = LODResources[LODIndex];
+
+		// The builder seeds generated-LOD entries in the shared SectionInfoMap only on a DDC miss, so
+		// these flags otherwise depend on cook order / DDC warmth; inherit the base LOD's instead
+		// (dropping any per-generated-LOD override).
+		const bool bIsGeneratedLOD = LODIndex > 0 && (!Owner->IsMeshDescriptionValid(LODIndex) || Owner->IsReductionActive(LODIndex));
+
 		for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
 		{
 			FMeshSectionInfo Info = Owner->GetSectionInfoMap().Get(LODIndex,SectionIndex);
 			FStaticMeshSection& Section = LOD.Sections[SectionIndex];
 			Section.MaterialIndex = Info.MaterialIndex;
-			Section.bEnableCollision = Info.bEnableCollision;
-			Section.bCastShadow = Info.bCastShadow;
-			Section.bVisibleInRayTracing = Info.bVisibleInRayTracing;
-			Section.bAffectDistanceFieldLighting = Info.bAffectDistanceFieldLighting;
-			Section.bForceOpaque = Info.bForceOpaque;
+
+			const FMeshSectionInfo FlagInfo = bIsGeneratedLOD ? Owner->GetSectionInfoMap().Get(0, SectionIndex) : Info;
+			Section.bEnableCollision = FlagInfo.bEnableCollision;
+			Section.bCastShadow = FlagInfo.bCastShadow;
+			Section.bVisibleInRayTracing = FlagInfo.bVisibleInRayTracing;
+			Section.bAffectDistanceFieldLighting = FlagInfo.bAffectDistanceFieldLighting;
+			Section.bForceOpaque = FlagInfo.bForceOpaque;
 		}
 
 		if (Owner->GetAutoComputeLODScreenSize())
