@@ -664,6 +664,8 @@ TRACE_DECLARE_ATOMIC_MEMORY_COUNTER(AsyncLoadingTotalLoaded, TEXT("AsyncLoading/
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingFileSystemLoads, TEXT("AsyncLoadingThread/FileSystemLoads"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AsyncLoadingIoStoreLoads, TEXT("AsyncLoadingThread/IoStoreLoads"));
 
+DEFINE_LOG_CATEGORY(LogStreamingMissing);
+
 FString FormatPackageId(FPackageId PackageId)
 {
 #if WITH_PACKAGEID_NAME_MAP
@@ -12786,32 +12788,35 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 {
 	const FName FailedPackageName = PackageDesc.UPackageName;
 
-	static TSet<FName> SkippedPackages;
-	bool bIsAlreadySkipped = false;
+	if (UE_LOG_ACTIVE(LogStreamingMissing, Warning))
+	{
+		static TSet<FName> SkippedPackages;
+		bool bIsAlreadySkipped = false;
 
-	SkippedPackages.Add(FailedPackageName, &bIsAlreadySkipped);
-
-	bool bIssueWarning = !bIsAlreadySkipped;
+		SkippedPackages.Add(FailedPackageName, &bIsAlreadySkipped);
+	
+		bool bIssueWarning = !bIsAlreadySkipped;
 #if WITH_EDITOR
-	bIssueWarning &= ((PackageDesc.LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0);
+		bIssueWarning &= ((PackageDesc.LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0);
 #endif
-	if (bIssueWarning)
-	{
-		bool bIsScriptPackage = FPackageName::IsScriptPackage(WriteToString<FName::StringBufferSize>(FailedPackageName));
-		bIssueWarning &= !bIsScriptPackage;
-	}
-
-	if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
-	{
-		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
-			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later.",
-			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
-	}
-	else
-	{
-		UE_CLOGF(bIssueWarning, LogStreaming, Warning,
-			"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load does not exist on disk or in the loader",
-			*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
+		if (bIssueWarning)
+		{
+			bool bIsScriptPackage = FPackageName::IsScriptPackage(WriteToString<FName::StringBufferSize>(FailedPackageName));
+			bIssueWarning &= !bIsScriptPackage;
+		}
+	
+		if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
+		{
+			UE_CLOGF(bIssueWarning, LogStreamingMissing, Warning,
+				"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later.",
+				*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
+		}
+		else
+		{
+			UE_CLOGF(bIssueWarning, LogStreamingMissing, Warning,
+				"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load does not exist on disk or in the loader",
+				*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
+		}
 	}
 
 	if (PackageProgressDelegate.IsValid())
