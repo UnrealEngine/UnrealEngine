@@ -11,7 +11,6 @@
 #include "EditorSubsystem.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
-#include "ILevelEditor.h"
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/NotifyHook.h"

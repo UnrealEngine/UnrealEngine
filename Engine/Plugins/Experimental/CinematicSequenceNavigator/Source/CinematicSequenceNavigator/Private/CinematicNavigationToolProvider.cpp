@@ -25,7 +25,6 @@
 #include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
 #include "INavigationTool.h"
 #include "ISequencer.h"
-#include "ISettingsModule.h"
 #include "ISourceControlModule.h"
 #include "ItemActions/NavigationToolAddItem.h"
 #include "Items/NavigationToolItemParameters.h"

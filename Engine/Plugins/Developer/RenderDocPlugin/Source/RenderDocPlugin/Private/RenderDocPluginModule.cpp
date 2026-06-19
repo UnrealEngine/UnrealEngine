@@ -25,8 +25,6 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Interfaces/IMainFrameModule.h"
-#include "ISettingsModule.h"
-#include "ISettingsSection.h"
 #include "LevelEditor.h"
 #include "SRenderDocPluginEditorExtension.h"
 #endif // WITH_EDITOR

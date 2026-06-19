@@ -18,7 +18,6 @@
 #include "Engine/TextureCube.h"
 #include "SceneInterface.h"
 #include "Framework/Layout/ScrollyZoomy.h"
-#include "ISettingsModule.h"
 #include "ITG_Editor.h"
 #include "ImageUtils.h"
 #include "PreviewProfileController.h"

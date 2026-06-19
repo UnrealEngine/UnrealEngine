@@ -5,10 +5,6 @@
 #include "RemoteControlProtocolDMX.h"
 #include "RemoteControlProtocolDMXSettings.h"
 
-#if WITH_EDITOR
-#include "ISettingsModule.h"
-#endif // WITH_EDITOR
-
 #define LOCTEXT_NAMESPACE "RemoteControlProtocolDMXModule"
 
 /**

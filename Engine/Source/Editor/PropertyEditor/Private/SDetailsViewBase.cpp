@@ -18,7 +18,6 @@
 #include "DetailLayoutHelpers.h"
 #include "Editor.h"
 #include "IDetailCustomization.h"
-#include "LevelEditorActions.h"
 #include "ObjectPropertyNode.h"
 #include "PropertyEditorCommands.h"
 #include "PropertyPermissionList.h"

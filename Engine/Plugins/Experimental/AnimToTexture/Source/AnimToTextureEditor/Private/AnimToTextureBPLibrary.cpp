@@ -5,7 +5,7 @@
 #include "AnimToTextureUtils.h"
 #include "AnimToTextureSkeletalMesh.h"
 
-#include "LevelEditor.h"
+#include "Editor.h"
 #include "RawMesh.h"
 #include "MeshUtilities.h"
 #include "Modules/ModuleManager.h"
