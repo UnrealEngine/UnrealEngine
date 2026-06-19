@@ -271,6 +271,66 @@ async function findOriginalTargetCl(
 	return best
 }
 
+// Derive the source-side original changelist from the backout CL's own reverted
+// revisions. The [Backout] header's CL number may live several streams upstream,
+// but the backout CL itself reverts concrete revisions on THIS stream: for each
+// file it touches under srcRoot, the revision immediately before the backout
+// revision is the content being undone here, and that revision's changelist is the
+// original on this stream. Reading actual revision history makes this independent
+// of how many intermediate streams the change cascaded through. Votes across files;
+// ties break to the most recent CL. Returns null if nothing resolves.
+async function deriveSourceOriginalFromBackout(
+	p4Source: PerforceContext,
+	srcRootTrimmed: string,
+	xBack: number,
+	logger: ContextualLogger
+): Promise<number | null> {
+	const xBackDesc = await p4Source.describe(xBack)
+	if (!xBackDesc || !xBackDesc.entries || xBackDesc.entries.length === 0) {
+		return null
+	}
+	const clVotes = new Map<number, number>()
+	for (const entry of xBackDesc.entries) {
+		const depotFile = entry.depotFile
+		if (!depotFile.startsWith(srcRootTrimmed)) {
+			continue
+		}
+		const backoutRev = Number(entry.rev)
+		if (!Number.isInteger(backoutRev) || backoutRev < 2) {
+			continue   // rev 1 has no prior revision to revert
+		}
+		const priorRev = backoutRev - 1
+		let recs: any[]
+		try {
+			recs = await p4Source.fstat(null, `${depotFile}#${priorRev}`, { quiet: true }) as any[]
+		}
+		catch (err) {
+			logger.warn(sanitizeError(`Backout restore: fstat failed for ${depotFile}#${priorRev}: ${err}`))
+			continue
+		}
+		const headChange = recs && recs[0] && recs[0].headChange
+		const cl = headChange != null ? parseInt(String(headChange), 10) : NaN
+		if (!isNaN(cl) && cl < xBack) {
+			clVotes.set(cl, (clVotes.get(cl) || 0) + 1)
+		}
+	}
+	if (clVotes.size === 0) {
+		return null
+	}
+	let best: number | null = null
+	let bestVotes = -1
+	for (const [cl, votes] of clVotes) {
+		if (votes > bestVotes || (votes === bestVotes && cl > (best ?? -Infinity))) {
+			best = cl
+			bestVotes = votes
+		}
+	}
+	if (best !== null) {
+		logger.info(`Backout restore: derived effective original CL ${best} from backout CL ${xBack}'s reverted revisions (${bestVotes}/${clVotes.size} files agreed)`)
+	}
+	return best
+}
+
 // Decide whether to restore each file in the backout. xOrig is the CL being
 // backed out (info.backoutSourceCl), xBack the CL doing the backout (info.cl).
 //
@@ -311,42 +371,42 @@ export async function analyzeBackout(args: {
 
 	let isUnderSrcRoot = xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
 	if (!isUnderSrcRoot) {
-		// Multi-hop translation: find the srcRoot CL that integrated xOrig from
-		// upstream. Resolve xOrig's stream from real stream roots (not the file
-		// geometry, and not the description -- so it works in incognito). Try the
-		// bot's own streams first (fast), then the server's full stream registry,
-		// since the original can originate on a stream a *different* bot manages
-		// (e.g. a release stream that flows into this bot's source via another bot).
-		const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
-		let upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
-		if (!upstreamRoot) {
-			try {
-				const serverStreams = await p4Source.streams()
-				upstreamRoot = pickUpstreamRoot(xOrigPaths, Array.from(serverStreams.keys()))
-			}
-			catch (err) {
-				logger.warn(sanitizeError(`multi-hop: p4 streams lookup failed for X_orig CL ${xOrig}: ${err}`))
-			}
-		}
-		if (!upstreamRoot || !upstreamRoot.startsWith('//')) {
-			return { abortReason: `multi-hop: cannot determine upstream stream root for X_orig CL ${xOrig}`, originalTargetCl: null, entries: [] }
-		}
-		const upstreamPairs = xOrigDesc.entries.map(e => ({
-			srcFile: e.depotFile,
-			tgtFile: rebasePath(e.depotFile, upstreamRoot, srcRoot),
-		}))
-		if (upstreamPairs.length === 0) {
-			return { abortReason: `multi-hop: X_orig CL ${xOrig} has no file entries to translate`, originalTargetCl: null, entries: [] }
-		}
-		logger.info(`Multi-hop: X_orig CL ${xOrig} lives on ${upstreamRoot}, translating to a CL on ${srcRootTrimmed}`)
-		// Same server assumption: most robomerge deployments share a Perforce
-		// server across upstream/downstream streams. Cross-server multi-hop
-		// would need an explicit p4Upstream context plumbed through; not
-		// supported yet -- if the upstream is on a different server we'll just
-		// find no matching integrated records and fall through to the abort.
-		const translated = await findOriginalTargetCl(p4Source, p4Source, upstreamRoot, xOrig, xBack, upstreamPairs, logger)
+		// The [Backout] header points at the upstream-most CL (on a different
+		// stream), but the backout CL itself reverts concrete revisions on THIS
+		// stream. Primary: read those reverted revisions to get the source-side
+		// original directly -- robust no matter how many intermediate streams the
+		// change cascaded through (the cause of the live false-positive blocks).
+		let translated = await deriveSourceOriginalFromBackout(p4Source, srcRootTrimmed, xBack, logger)
+
+		// Fallback: older single-hop translation. Resolve xOrig's upstream stream
+		// root (from the bot's known roots, then the server's full registry, so it
+		// works for a stream another bot manages) and find the srcRoot CL that
+		// integrated xOrig directly from it. Used only when the backout's reverted
+		// revisions don't resolve. Same-server assumption (no cross-server hop).
 		if (translated === null) {
-			return { abortReason: `multi-hop: no ${srcRootTrimmed} CL found that integrated X_orig ${xOrig} from ${upstreamRoot}`, originalTargetCl: null, entries: [] }
+			const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
+			let upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
+			if (!upstreamRoot) {
+				try {
+					const serverStreams = await p4Source.streams()
+					upstreamRoot = pickUpstreamRoot(xOrigPaths, Array.from(serverStreams.keys()))
+				}
+				catch (err) {
+					logger.warn(sanitizeError(`multi-hop: p4 streams lookup failed for X_orig CL ${xOrig}: ${err}`))
+				}
+			}
+			if (upstreamRoot && upstreamRoot.startsWith('//')) {
+				const upstreamPairs = xOrigDesc.entries.map(e => ({
+					srcFile: e.depotFile,
+					tgtFile: rebasePath(e.depotFile, upstreamRoot, srcRoot),
+				}))
+				logger.info(`Multi-hop: X_orig CL ${xOrig} lives on ${upstreamRoot}, translating to a CL on ${srcRootTrimmed}`)
+				translated = await findOriginalTargetCl(p4Source, p4Source, upstreamRoot, xOrig, xBack, upstreamPairs, logger)
+			}
+		}
+
+		if (translated === null) {
+			return { abortReason: `multi-hop: could not locate the ${srcRootTrimmed} revision backed out by CL ${xBack} (original CL ${xOrig})`, originalTargetCl: null, entries: [] }
 		}
 		xOrig = translated
 		xOrigDesc = await p4Source.describe(xOrig)
