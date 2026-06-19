@@ -3247,6 +3247,15 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 {
 	bool bSameControlRig = (ControlRig == InControlRig);
 	SetControlRig(InControlRig);
+
+	// When the control rig is being cleared (e.g. its owning object was deleted during a
+	// construction-script rerun / object replacement), there are no controls to rebuild
+	// channels from. SetControlRig() has already performed the necessary teardown, so bail
+	// out rather than dereferencing the now-null ControlRig below.
+	if (ControlRig == nullptr)
+	{
+		return;
+	}
 	/* Don't delete old tracks but eventually show that they aren't associated.. but
 	then how to delete?
 	BoolParameterNamesAndCurves.Empty();
