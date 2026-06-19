@@ -317,6 +317,12 @@ namespace UE
 	static TMap<FBlake3Hash, TSharedPtr<TCacheItem<UInstanceDataObjectClass>>> IDOClassCache;
 	static FSharedMutex IDOClassCacheMutex;
 
+	static TMap<FBlake3Hash, TSharedPtr<TCacheItem<UInstanceDataObjectStruct>>> StructCache;
+	static FSharedMutex StructCacheMutex;
+
+	static TMap<FBlake3Hash, TSharedPtr<TCacheItem<UEnum>>> EnumCache;
+	static FSharedMutex EnumCacheMutex;
+
 	static void OnInstanceDataObjectSupportChanged(IConsoleVariable*);
 
 	bool bEverCreatedIDO = false;
@@ -954,6 +960,25 @@ namespace UE
 		}
 	}
 
+	void PurgeInstanceDataObjectTypeCaches()
+	{
+		// The caches hold weak pointers, so emptying them does not destroy any live
+		// type; it only drops the memoized lookups so the next load rebuilds its own
+		// IDO types instead of reusing ones an earlier load happened to create first.
+		{
+			TUniqueLock Lock(IDOClassCacheMutex);
+			IDOClassCache.Empty();
+		}
+		{
+			TUniqueLock Lock(StructCacheMutex);
+			StructCache.Empty();
+		}
+		{
+			TUniqueLock Lock(EnumCacheMutex);
+			EnumCache.Empty();
+		}
+	}
+
 	static UScriptStruct* CreateInstanceDataObjectStruct(const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, UScriptStruct* OwnerStruct, UObject* Outer, const FGuid& Guid, const TCHAR* OriginalName);
 
 	static UStruct* CreateInstanceDataObjectStructRec(const UClass* StructClass, UStruct* TemplateStruct, UObject* Outer, const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames);
@@ -1050,9 +1075,6 @@ namespace UE
 		}
 
 		// Check if a cached enum exists for this key.
-		static TMap<FBlake3Hash, TSharedPtr<TCacheItem<UEnum>>> EnumCache;
-		static FSharedMutex EnumCacheMutex;
-
 		TSharedPtr<TCacheItem<UEnum>> Item;
 		{
 			TSharedLock Lock(EnumCacheMutex);
@@ -1804,8 +1826,6 @@ namespace UE
 			Key = KeyBuilder.Finalize();
 		}
 
-		static TMap<FBlake3Hash, TSharedPtr<TCacheItem<UInstanceDataObjectStruct>>> StructCache;
-		static FSharedMutex StructCacheMutex;
 		TSharedPtr<TCacheItem<UInstanceDataObjectStruct>> Item;
 		{
 			TSharedLock Lock(StructCacheMutex);
