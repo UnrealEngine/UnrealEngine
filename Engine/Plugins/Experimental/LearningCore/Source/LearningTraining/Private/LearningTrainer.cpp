@@ -1133,6 +1133,12 @@ namespace UE::Learning::Trainer
 				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
 			}
 
+			for (int i = 0; i < Parameters.MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
 			return;
 		}
 		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusiveCrossAttention"))
@@ -1143,14 +1149,17 @@ namespace UE::Learning::Trainer
 			TArray<FJsonObject::FStringType> ElementNames;
 			SubObject->Values.GetKeys(ElementNames);
 
-			for (const FJsonObject::FStringType& ElementName : ElementNames)
+			TArray<bool> SourceElementMatched;
+			SourceElementMatched.SetNumZeroed(ElementNames.Num());
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
 			{
-				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementNames[SourceIdx]);
 
 				bool bFound = false;
 				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
 				{
-					if (ElementName == Parameters.ElementNames[ElementIdx])
+					if (ElementNames[SourceIdx] == Parameters.ElementNames[ElementIdx])
 					{
 						bFound = true;
 						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
@@ -1158,11 +1167,22 @@ namespace UE::Learning::Trainer
 					}
 				}
 
+				SourceElementMatched[SourceIdx] = bFound;
+
 				if (!bFound)
 				{
 					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
 					NextIndex += VectorSize;
 				}
+			}
+
+			for (int32 SourceIdx = 0; SourceIdx < ElementNames.Num(); SourceIdx++)
+			{
+				if (SourceElementMatched[SourceIdx])
+				{
+					Indices.Add(NextIndex);
+				}
+				NextIndex++;
 			}
 
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
@@ -1176,6 +1196,12 @@ namespace UE::Learning::Trainer
 			for (int i = 0; i < Parameters.MaxNum; i++)
 			{
 				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+			}
+
+			for (int i = 0; i < Parameters.MaxNum; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
 			}
 
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("QueryElement")).ToSharedRef(), ObservationSchema, Parameters.QueryElement);
