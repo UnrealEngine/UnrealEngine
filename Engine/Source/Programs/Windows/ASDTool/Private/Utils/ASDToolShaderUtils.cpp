@@ -48,6 +48,16 @@ static void DecompressAndExtract(
 	}
 	uint32 ShaderCodeSize = Entry.GetUncompressedSize() - ShaderCodeStart;
 
+	// Strip the optional-data trailer that UE appends after the DXBC container.
+	uint32 OptionalDataSize = 0;
+	if (ShaderCodeSize > sizeof(uint32))
+	{
+		const uint8* End = UncompressedBuffer.GetData() + UncompressedBuffer.Num();
+		OptionalDataSize = ((const unaligned_uint32*)End)[-1];
+		OptionalDataSize = FMath::Min(OptionalDataSize, ShaderCodeSize);
+		ShaderCodeSize -= OptionalDataSize;
+	}
+
 	OutSRTData    = TArrayView64<const uint8>(UncompressedBuffer.GetData(), ShaderCodeStart);
 	OutShaderCode = TArrayView64<const uint8>(UncompressedBuffer.GetData() + ShaderCodeStart, ShaderCodeSize);
 }
