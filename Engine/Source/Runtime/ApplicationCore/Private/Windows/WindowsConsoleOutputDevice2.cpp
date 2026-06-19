@@ -625,9 +625,51 @@ public:
 		int32 RightCount = ActivityCount - LeftCount;
 
 		int32 LeftColumnMinWidth = 600;
-		int32 RightColumnWidth = 200;
+		int32 RightColumnMinWidth = 200;
+		int32 DefaultNameSlotWidth = 90;
 		int32 LeftColumnCount = 1;
 		int32 RightColumnCount = 1;
+
+		// Size the slots such that the names of the activities aren't elided
+		int32 LeftNameSlotWidth = DefaultNameSlotWidth;
+		int32 RightNameSlotWidth = DefaultNameSlotWidth;
+		int32 RightColumnWidth = RightColumnMinWidth;
+		{
+			HDC Hdc = GetDC(MainHwnd);
+			HGDIOBJ PrevFont = SelectObject(Hdc, Font);
+
+			auto TextWidth = [&](const TCHAR* Text, int32 Len) -> int32
+			{
+				if (Len <= 0)
+					return 0;
+				SIZE TextSize;
+				GetTextExtentPoint32(Hdc, Text, Len, &TextSize);
+				return FromScale(int32(TextSize.cx));
+			};
+
+			const int32 NameStatusGap = 8;
+			for (const Activity* A : LeftActivities)
+				LeftNameSlotWidth = FMath::Max(LeftNameSlotWidth, TextWidth(*A->Name, A->Name.Len()) + NameStatusGap);
+
+			int32 RightStatusWidth = 0;
+			for (const Activity* A : RightActivities)
+			{
+				RightNameSlotWidth = FMath::Max(RightNameSlotWidth, TextWidth(*A->Name, A->Name.Len()) + NameStatusGap);
+				TStringBuilder<256> Status;
+				ExtractHyperLinks(Status, nullptr, A->Status);
+				RightStatusWidth = FMath::Max(RightStatusWidth, TextWidth(*Status, Status.Len()));
+			}
+
+			SelectObject(Hdc, PrevFont);
+			ReleaseDC(MainHwnd, Hdc);
+
+			if (RightCount > 0)
+			{
+				const int32 DesiredWidth = RightNameSlotWidth + RightStatusWidth;
+				const int32 RightColumnMaxWidth = FMath::Max(RightColumnMinWidth, Width - LeftColumnMinWidth);
+				RightColumnWidth = FMath::Clamp(DesiredWidth, RightColumnMinWidth, RightColumnMaxWidth);
+			}
+		}
 
 		int32 RowCount = FMath::Max(LeftCount, RightCount);
 
@@ -653,7 +695,7 @@ public:
 		int32 ColWidth;
 		int32 ColOffset;
 
-		auto IterateActivities = [&](TArray<Activity*, TInlineAllocator<32>>& SortedActivities)
+		auto IterateActivities = [&](TArray<Activity*, TInlineAllocator<32>>& SortedActivities, int32 NameSlotWidth)
 		{
 			for (int32 i = 0, e = SortedActivities.Num(); i != e; ++i)
 			{
@@ -661,7 +703,7 @@ public:
 				if (A.Name.IsEmpty())
 					continue;
 
-				InLamda(A, X, Y, ColWidth, RowIndex);
+				InLamda(A, X, Y, ColWidth, NameSlotWidth, RowIndex);
 				Y += RowHeight;
 				++RowIndex;
 				if (RowIndex < RowCount)
@@ -672,21 +714,21 @@ public:
 			}
 		};
 
-		X = 7;
+		X = 0;
 		Y = StartY;
 		RowIndex = 0;
 		int TotalLeftWidth = Width - RightColumnCount * RightColumnWidth - X;
 		ColWidth = TotalLeftWidth / LeftColumnCount;
 		ColOffset = ColWidth - 2;
-		IterateActivities(LeftActivities);
+		IterateActivities(LeftActivities, LeftNameSlotWidth);
 
-		X = Width - RightColumnWidth + 8;
+		X = Width - RightColumnWidth;
 		Y = StartY;
 		RowIndex = 0;
-		ColWidth = RightColumnWidth - 8;
+		ColWidth = RightColumnWidth;
 		ColOffset = -RightColumnWidth;
 
-		IterateActivities(RightActivities);
+		IterateActivities(RightActivities, RightNameSlotWidth);
 		return TotalHeight;
 	}
 
@@ -753,11 +795,11 @@ public:
 		int32 Flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
 		if (!bRedraw)
 			Flags |= SWP_NOREDRAW;
-		return TraverseActivityPositions(ClientWidth, ClientHeight, [&](Activity& A, int32 X, int32 Y, int32 Width, int32 RowIndex)
+		return TraverseActivityPositions(ClientWidth, ClientHeight, [&](Activity& A, int32 X, int32 Y, int32 Width, int32 NameSlotWidth, int32 RowIndex)
 			{
 				X += 16;
 				Width -= 16;
-				int32 NameWidth = FMath::Min(90, Width);
+				int32 NameWidth = FMath::Min(NameSlotWidth, Width);
 				SetWindowPosScale(A.NameHwnd, 0, X, Y, NameWidth, 18, Flags);
 				SetWindowLong(A.NameHwnd, GWLP_USERDATA, RowIndex);
 				int32 StatusWidth = FMath::Max(Width - NameWidth, 0);
@@ -1842,7 +1884,7 @@ public:
 			GetClientRect(MainHwnd, &Rect);
 			Rect = FromScale(Rect);
 
-			int NewActivitiesTotalHeight = TraverseActivityPositions(Rect.right, Rect.bottom, [](Activity& A, int32 X, int32 Y, int32 Width, int32 RowIndex) {});
+			int NewActivitiesTotalHeight = TraverseActivityPositions(Rect.right, Rect.bottom, [](Activity& A, int32 X, int32 Y, int32 Width, int32 NameSlotWidth, int32 RowIndex) {});
 			if (NewActivitiesTotalHeight == ActivitiesTotalHeight)
 			{
 				UpdateActivityPositions(Rect.right, Rect.bottom, false);
@@ -2392,7 +2434,7 @@ public:
 			RECT Rect;
 			GetClientRect(hWnd, &Rect);
 
-			TraverseActivityPositions(FromScale(Rect.right), FromScale(Rect.bottom), [&](Activity& A, int32 X, int32 Y, int32 Width, int32 RowIndex)
+			TraverseActivityPositions(FromScale(Rect.right), FromScale(Rect.bottom), [&](Activity& A, int32 X, int32 Y, int32 Width, int32 NameSlotWidth, int32 RowIndex)
 				{
 					if (A.Light == 0)
 						return;
