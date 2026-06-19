@@ -403,9 +403,15 @@ static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContaine
 	static_assert((int)EVersePackageScope::InternalAPI == (int)::EVerseScope::InternalAPI, "");
 	static_assert((int)EVersePackageScope::PublicUser == (int)::EVerseScope::PublicUser, "");
 	static_assert((int)EVersePackageScope::InternalUser == (int)::EVerseScope::InternalUser, "");
+	static_assert((int)EVersePackageRole::Source == (int)uLang::EPackageRole::Source, "");
+	static_assert((int)EVersePackageRole::External == (int)uLang::EPackageRole::External, "");
+	static_assert((int)EVersePackageRole::GeneralCompatConstraint == (int)uLang::EPackageRole::GeneralCompatConstraint, "");
+	static_assert((int)EVersePackageRole::PersistenceCompatConstraint == (int)uLang::EPackageRole::PersistenceCompatConstraint, "");
+	static_assert((int)EVersePackageRole::PersistenceSoftCompatConstraint == (int)uLang::EPackageRole::PersistenceSoftCompatConstraint, "");
 
 	OutPackageSettings.VersePath = FULangConversionUtils::ULangStrToFString(SourcePackageSettings._VersePath);
 	OutPackageSettings.VerseScope = EVersePackageScope(SourcePackageSettings._VerseScope);
+	OutPackageSettings.VerseRole = EVersePackageRole(SourcePackageSettings._VersePackageRole);
 	for (const Verse::CUTF8String& DependencyPackage : SourcePackageSettings._DependencyPackages)
 	{
 		OutPackageSettings.DependencyPackages.Add(FULangConversionUtils::ULangStrToFString(DependencyPackage));

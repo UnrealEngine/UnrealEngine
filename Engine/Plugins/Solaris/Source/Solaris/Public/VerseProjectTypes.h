@@ -22,6 +22,9 @@ struct FVersePackageContainerSettings
 	EVersePackageScope VerseScope = EVersePackageScope::PublicUser; // Origin/visibility of Verse code in this package
 
 	UPROPERTY()
+	EVersePackageRole VerseRole = EVersePackageRole::Source; // What state the package is currently in.
+
+	UPROPERTY()
 	TOptional<uint32> VerseVersion; // The language version the package targets.
 
 	UPROPERTY()

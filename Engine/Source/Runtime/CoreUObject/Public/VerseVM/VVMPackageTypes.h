@@ -26,6 +26,17 @@ enum class EVersePackageType : uint8
 	Assets            // A package associated with the reflected binary assets of a plugin
 };
 
+/// This mirrors `uLang::EPackageRole`.
+UENUM()
+enum class EVersePackageRole : uint8
+{
+	Source,
+	External,
+	GeneralCompatConstraint,
+	PersistenceCompatConstraint,
+	PersistenceSoftCompatConstraint
+};
+
 static inline TOptional<EVersePackageType> ToVersePackageType(const FStringView String)
 {
 	if (String == TEXT("VNI"))
