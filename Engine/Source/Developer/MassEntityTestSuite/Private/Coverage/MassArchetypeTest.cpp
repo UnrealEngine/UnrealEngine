@@ -29,7 +29,7 @@ struct FArchetype_VersionedHandleInvalidation : FEntityTestBase
 
 		AITEST_TRUE("Versioned handle is valid initially", VersionedHandle.IsValid());
 
-		// Mutate entities — destroying should change entity order version
+		// Mutate entities - destroying should change entity order version
 		EntityManager->DestroyEntity(Entities[0]);
 		EntityManager->DestroyEntity(Entities[5]);
 
@@ -53,7 +53,7 @@ struct FArchetype_SharedFragmentPerChunkStorage : FEntityTestBase
 		Composition.Add<FTestConstSharedFragment_Int>();
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(Composition);
 
-		// Create entities with DIFFERENT shared values — they should be in the SAME archetype
+		// Create entities with DIFFERENT shared values - they should be in the SAME archetype
 		// (shared fragment TYPES define archetype composition, VALUES are per-chunk)
 		FMassArchetypeSharedFragmentValues SharedValuesA;
 		SharedValuesA.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(42));

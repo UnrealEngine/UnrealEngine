@@ -59,7 +59,7 @@ namespace UE::Mass::Test
 			FTypeManager::FStaticTypeRegistrationHandle Handle = FTypeManager::RegisterStaticType<UMassTestWorldSubsystem>();
 			AITEST_TRUE("Handle is valid after registration", Handle.IsValid());
 
-			// Create a fresh entity manager and initialize it — this triggers RegisterBuiltInTypes
+			// Create a fresh entity manager and initialize it - this triggers RegisterBuiltInTypes
 			TSharedRef<FMassEntityManager> TestEntityManager = MakeInitializedEntityManager();
 
 			// The statically registered type should be in the new TypeManager
@@ -137,7 +137,7 @@ namespace UE::Mass::Test
 				TargetHandle = MoveTemp(SourceHandle);
 				AITEST_FALSE("Moved-from handle is invalid", SourceHandle.IsValid());
 				AITEST_TRUE("Move target handle is valid", TargetHandle.IsValid());
-				// SourceHandle goes out of scope — should NOT deregister
+				// SourceHandle goes out of scope - should NOT deregister
 			}
 
 			// Type should still be in the static registry because TargetHandle holds ownership
@@ -149,7 +149,7 @@ namespace UE::Mass::Test
 
 			TestEntityManager->Deinitialize();
 
-			// Now destroy target handle — cleanup
+			// Now destroy target handle - cleanup
 			TargetHandle = FTypeManager::FStaticTypeRegistrationHandle();
 			return true;
 		}
@@ -177,7 +177,7 @@ namespace UE::Mass::Test
 				Manager1->Deinitialize();
 			}
 
-			// Second entity manager lifecycle — static registration should still be there
+			// Second entity manager lifecycle - static registration should still be there
 			{
 				TSharedRef<FMassEntityManager> Manager2 = MakeInitializedEntityManager();
 				const FTypeInfo* TypeInfo = Manager2->GetTypeManager().GetTypeInfo(TypeHandle);
@@ -185,7 +185,7 @@ namespace UE::Mass::Test
 				Manager2->Deinitialize();
 			}
 
-			// Third — for good measure
+			// Third - for good measure
 			{
 				TSharedRef<FMassEntityManager> Manager3 = MakeInitializedEntityManager();
 				const FTypeInfo* TypeInfo = Manager3->GetTypeManager().GetTypeInfo(TypeHandle);
@@ -269,13 +269,13 @@ namespace UE::Mass::Test
 			// Create a manager, register the same type with different traits BEFORE PostInitialize
 			TSharedRef<FMassEntityManager> TestManager = MakeInitializedEntityManager(/*bCallPostInitialize=*/false);
 
-			// Simulate what a subsystem's Initialize() would do — register before PostInitialize
+			// Simulate what a subsystem's Initialize() would do - register before PostInitialize
 			FSubsystemTypeTraits InstanceTraits;
 			InstanceTraits.bGameThreadOnly = true;
 			InstanceTraits.bThreadSafeWrite = false;
 			TestManager->GetTypeManager().RegisterType(UMassTestEngineSubsystem::StaticClass(), MoveTemp(InstanceTraits));
 
-			// Now PostInitialize — this drains static types (which re-registers with static traits)
+			// Now PostInitialize - this drains static types (which re-registers with static traits)
 			TestManager->PostInitialize();
 
 			const FTypeHandle TypeHandle = FTypeManager::MakeTypeHandle(UMassTestEngineSubsystem::StaticClass());
@@ -328,7 +328,7 @@ namespace UE::Mass::Test
 			FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(FragmentList);
 			EntityManager->CreateEntity(Archetype);
 
-			// Execute the query — verify the subsystem is accessible
+			// Execute the query - verify the subsystem is accessible
 			UMassTestEngineSubsystem* ActualSubsystem = GEngine ? GEngine->GetEngineSubsystem<UMassTestEngineSubsystem>() : nullptr;
 			const UMassTestEngineSubsystem* AccessedSubsystem = nullptr;
 			bool bQueryExecuted = false;

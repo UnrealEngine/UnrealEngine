@@ -91,7 +91,7 @@ struct FProcessor_OneShot : FEntityTestBase
 		Processor->MakeOneShot();
 		AITEST_TRUE("OneShot processor is active before first execution", Processor->IsActive());
 
-		// First execution — should run
+		// First execution - should run
 		{
 			FMassProcessingContext ProcessingContext(*EntityManager, 0.f);
 			UE::Mass::Executor::Run(*Processor, ProcessingContext);
@@ -99,7 +99,7 @@ struct FProcessor_OneShot : FEntityTestBase
 		AITEST_EQUAL("OneShot processor executed on first run", ExecutionCount, 1);
 		AITEST_FALSE("OneShot processor is inactive after first execution", Processor->IsActive());
 
-		// Second execution — should NOT run
+		// Second execution - should NOT run
 		{
 			FMassProcessingContext ProcessingContext(*EntityManager, 0.f);
 			UE::Mass::Executor::Run(*Processor, ProcessingContext);

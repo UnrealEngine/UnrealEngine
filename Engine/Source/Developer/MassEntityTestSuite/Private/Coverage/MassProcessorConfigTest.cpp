@@ -66,7 +66,7 @@ struct FProcessor_QueryBasedPruning : FEntityTestBase
 			++ExecutionCount;
 		};
 
-		// Execute — processor should not execute because no entities match
+		// Execute - processor should not execute because no entities match
 		FMassProcessingContext ProcessingContext(*EntityManager, 0.f);
 		UE::Mass::Executor::Run(*Processor, ProcessingContext);
 

@@ -36,7 +36,7 @@ struct FQuery_ChunkFilter_Basic : FEntityTestBase
 		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 		Query.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::ReadWrite);
 
-		// Set chunk fragment values to distinguish chunks — we'll write a value per chunk
+		// Set chunk fragment values to distinguish chunks - we'll write a value per chunk
 		// First iteration: set chunk fragment values
 		{
 			int32 ChunkIndex = 0;
@@ -182,7 +182,7 @@ struct FQuery_ChunkFilter_WithCollections : FEntityTestBase
 			return Context.GetChunkFragment<FTestChunkFragment_Int>().Value > 0;
 		});
 
-		// Execute on collection with chunk filter — should only visit chunk 1 entities
+		// Execute on collection with chunk filter - should only visit chunk 1 entities
 		int32 VisitedCount = 0;
 		{
 			FMassExecutionContext ExecContext(*EntityManager);

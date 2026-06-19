@@ -127,7 +127,7 @@ struct FBreakpoint_TagAddDoesNotMatchFragment : FEntityTestBase
 			UE::Mass::Debug::FBreakpoint::ETriggerType::TagAdd,
 			FTestTag_A::StaticStruct());
 
-		// Check against a fragment type — should NOT match a TagAdd breakpoint
+		// Check against a fragment type - should NOT match a TagAdd breakpoint
 		const bool bHit = UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FTestFragment_Int::StaticStruct());
 		AITEST_FALSE("TagAdd breakpoint should not match a different fragment type", bHit);
 
@@ -149,7 +149,7 @@ struct FBreakpoint_FragmentAddDoesNotMatchDifferentTag : FEntityTestBase
 			UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentAdd,
 			FTestFragment_Int::StaticStruct());
 
-		// Check against a tag type — should NOT match because the UScriptStruct doesn't match
+		// Check against a tag type - should NOT match because the UScriptStruct doesn't match
 		const bool bHit = UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FTestTag_A::StaticStruct());
 		AITEST_FALSE("FragmentAdd breakpoint for Int should not match tag type", bHit);
 
@@ -175,7 +175,7 @@ struct FBreakpoint_SwapTagsTriggersRemove : FEntityTestBase
 			UE::Mass::Debug::FBreakpoint::ETriggerType::TagRemove,
 			FTestTag_A::StaticStruct());
 
-		// Push SwapTags — should trigger TagRemove for TOld
+		// Push SwapTags - should trigger TagRemove for TOld
 		EntityManager->Defer().SwapTags<FTestTag_A, FTestTag_B>(Entity);
 
 		// Find the breakpoint and check HitCount
@@ -407,7 +407,7 @@ struct FBreakpoint_AddElements_Tag : FEntityTestBase
 IMPLEMENT_AI_INSTANT_TEST(FBreakpoint_AddElements_Tag, "System.Mass.Coverage.Breakpoint.AddElements_Tag");
 
 //=============================================================================
-// FMassCommandRemoveElements<T> (compile-time) — Fragment and Tag classes
+// FMassCommandRemoveElements<T> (compile-time) - Fragment and Tag classes
 //=============================================================================
 
 struct FBreakpoint_RemoveElements_Fragment : FEntityTestBase
@@ -604,7 +604,7 @@ IMPLEMENT_AI_INSTANT_TEST(FBreakpoint_BuildEntityWithSharedFragments_SharedFragm
 	"System.Mass.Coverage.Breakpoint.BuildEntityWithSharedFragments_SharedFragmentAdd");
 
 //=============================================================================
-// FMassCommandAddElementsWithSharedFragments — non-shared TTypes class
+// FMassCommandAddElementsWithSharedFragments - non-shared TTypes class
 //=============================================================================
 
 struct FBreakpoint_AddElementsWithSharedFragments_NonSharedType : FEntityTestBase
@@ -868,9 +868,9 @@ struct FBreakpoint_NoBreakpointSet_NoHit : FEntityTestBase
 		CA_ASSUME(EntityManager);
 		const FMassEntityHandle Entity = EntityManager->CreateEntity(EmptyArchetype);
 
-		// No breakpoints set — should not hit
+		// No breakpoints set - should not hit
 		const bool bHit = UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FTestFragment_Int::StaticStruct());
-		AITEST_FALSE("No breakpoints set — should not hit", bHit);
+		AITEST_FALSE("No breakpoints set - should not hit", bHit);
 
 		return true;
 	}
