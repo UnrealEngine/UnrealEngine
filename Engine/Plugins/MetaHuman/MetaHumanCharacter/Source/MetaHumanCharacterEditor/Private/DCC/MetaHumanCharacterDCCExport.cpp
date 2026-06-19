@@ -330,17 +330,32 @@ namespace UE::MetaHuman
 		// TODO: not use actor body skel mesh?
 		if (const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(InMetaHumanCharacter))
 		{
-			// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
-			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+			TArray<uint8> BodyBuffer;
+			TSharedPtr<IDNAReader> BodyDnaReader;
+			if (InMetaHumanCharacter->bFixedBodyType && InMetaHumanCharacter->HasBodyDNA())
 			{
-				TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
+				// Fixed body type: body DNA buffer is the authoritative source. Don't use StateToDNA
+				BodyBuffer = InMetaHumanCharacter->GetBodyDNABuffer();
+				BodyDnaReader = ReadDNAFromBuffer(&BodyBuffer, EDNADataLayer::All);
+			}
+			else
+			{
+				// Parametric body: use StateToDNA
+				// Cast away const-ness. The mesh will not be modified.
+				USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh); 
+				if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+				{
+					BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(MeshDNAReader->Unwrap());
+				}
+			}
 
-				// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
-				// Force the body DNA into Source space to match the face DNA above.
-				const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
-				const TSharedPtr<IDNAReader> ExportBodyReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader.ToSharedPtr(), TargetConfig);
+			// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig.
+			// Force the body DNA into Source space to match the face DNA above.
+			const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
+			const TSharedPtr<IDNAReader> ExportBodyReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader, TargetConfig);
 
+			if (BodyDnaReader.IsValid())
+			{
 				TArray<uint8> BodyDnaBuffer;
 				SaveDNAToBuffer(ExportBodyReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
 				bool bBodyWritten = false;

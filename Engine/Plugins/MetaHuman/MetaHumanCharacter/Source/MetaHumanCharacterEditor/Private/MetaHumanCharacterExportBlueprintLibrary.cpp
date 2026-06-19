@@ -253,16 +253,34 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 	// Export Body DNA
 	if (InParams.bDNABody)
 	{
-		const USkeletalMesh* ConstBodySkeletalMesh = Subsystem->GetBodyEditMesh(InCharacter);
-		USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+		TArray<uint8> BodyBuffer;
+		TSharedPtr<IDNAReader> BodyDnaReader;
+		if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
 		{
-			TSharedRef<IDNAReader> BodyDnaReader = Subsystem->GetBodyState(InCharacter)->StateToDna(DNAReader->Unwrap());
+			// Fixed body type: body DNA buffer is the authoritative source. Don't use StateToDNA
+			BodyBuffer = InCharacter->GetBodyDNABuffer();
+			BodyDnaReader = ReadDNAFromBuffer(&BodyBuffer, EDNADataLayer::All);
+		}
+		else
+		{
+			// Parametric body: use StateToDNA
+			// Cast away const-ness. The mesh will not be modified.
+			const USkeletalMesh* ConstBodySkeletalMesh = Subsystem->GetBodyEditMesh(InCharacter);
+			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
+			if (TSharedPtr<IDNAReader> MeshDNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+			{
+				BodyDnaReader = Subsystem->GetBodyState(InCharacter)->StateToDna(MeshDNAReader->Unwrap());
+			}
+		}
+
+		if (BodyDnaReader.IsValid())
+		{
+			TSharedRef<IDNAReader> BodyDnaReaderRef = BodyDnaReader.ToSharedRef();
 			const FString BodyAssetName = FString::Printf(TEXT("%s_Body"), *CharacterName);
 			if (bValidProjectPath)
 			{
 				const FString BodyPackagePath = InParams.ProjectPath / BodyAssetName;
-				UDNA* NewBodyDNAAsset = UE::MetaHuman::DNAExportInternal::CreateDNAAsset(BodyPackagePath, BodyAssetName, BodyDnaReader, InParams.bOverwriteExistingAssets);
+				UDNA* NewBodyDNAAsset = UE::MetaHuman::DNAExportInternal::CreateDNAAsset(BodyPackagePath, BodyAssetName, BodyDnaReaderRef, InParams.bOverwriteExistingAssets);
 				if (IsValid(NewBodyDNAAsset))
 				{
 					AssetToSyncContentBrowser.Add(NewBodyDNAAsset);
@@ -277,7 +295,7 @@ void UMetaHumanCharacterExportBlueprintLibrary::ExportDNA(UMetaHumanCharacter* I
 			{
 				// UEMHC Legacy case, see UDNA::RestoreLegacyUEMHCCompatibility where DNA data != DNAConfig
 				const FDNAConfig TargetConfig = FDNAConfig::Source(ECoordinateSystemTransformPolicy::Transform);
-				const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReader.ToSharedPtr(), TargetConfig);
+				const TSharedPtr<IDNAReader> ExportReader = UE::MetaHuman::DNAExportInternal::NormalizeReaderForLegacyUEMHCExport(BodyDnaReaderRef.ToSharedPtr(), TargetConfig);
 				bHasErrors |= !UE::MetaHuman::DNAExportInternal::WriteDNAFile(InParams.ExternalPath, FString::Printf(TEXT("%s_Body.dna"), *CharacterName), ExportReader.Get());
 			}
 
