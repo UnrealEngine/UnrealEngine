@@ -99,6 +99,15 @@ public:
 		}
 	}
 
+	/** Try to lock the associated mutex. This lock must have a mutex and must not be locked. */
+	bool TryLock()
+	{
+		check(!bLocked);
+		check(Mutex);
+		bLocked = Mutex->TryLock();
+		return bLocked;
+	}
+
 	/** Lock the associated mutex. This lock must have a mutex and must not be locked. */
 	void Lock()
 	{
