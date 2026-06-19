@@ -33,6 +33,23 @@ const FName FoliageEditAppIdentifier = FName(TEXT("FoliageEdApp"));
 #include "FoliageType_ActorThumbnailRenderer.h"
 #include "EditorModeManager.h"
 #include "LevelEditorViewport.h"
+#include "IFoliageEditProvider.h"
+#include "FoliageEditUtility.h"
+
+namespace
+{
+	/** Forwards IFoliageEditProvider calls to FoliageEdit's static utilities so other editor modules avoid a hard dependency on this module. */
+	class FFoliageEditProvider : public IFoliageEditProvider
+	{
+	public:
+		virtual UFoliageType* DuplicateFoliageTypeToNewPackage(const FString& InPackageName, UFoliageType* InFoliageType) override
+		{
+			return FFoliageEditUtility::DuplicateFoliageTypeToNewPackage(InPackageName, InFoliageType);
+		}
+	};
+
+	FFoliageEditProvider GFoliageEditProviderInstance;
+}
 
 /**
  * Foliage Edit Mode module
@@ -88,6 +105,8 @@ public:
 		UThumbnailManager::Get().RegisterCustomRenderer(UFoliageType_Actor::StaticClass(), UFoliageType_ActorThumbnailRenderer::StaticClass());
 
 		IFoliageEditModuleBase::SetFoliageEditModulePtr(this);
+
+		SetFoliageEditProvider(&GFoliageEditProviderInstance);
 	}
 
 	/**
@@ -96,6 +115,8 @@ public:
 	virtual void ShutdownModule() override
 	{
 		IFoliageEditModuleBase::SetFoliageEditModulePtr(nullptr);
+
+		SetFoliageEditProvider(nullptr);
 
 		if (GUnrealEd)
 		{

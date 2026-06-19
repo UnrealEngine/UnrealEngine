@@ -150,7 +150,6 @@ public class UnrealEd : ModuleRules
 				"JsonUtilities",
 				"Landscape",
 				"Foliage",
-				"FoliageEdit",
 				"MaterialUtilities",
 				"LevelEditor",
 				"AddContentDialog",
@@ -200,6 +199,7 @@ public class UnrealEd : ModuleRules
 				"ToolMenusEditor",
 				"StatsViewer",
 				"PixelInspectorModule",
+				"FoliageEdit",
 				"ClothingSystemEditor",
 				"FontEditor",
 				"StaticMeshEditor",
@@ -305,7 +305,6 @@ public class UnrealEd : ModuleRules
 				"UATHelper",
 				"UncontrolledChangelists",
 				"SubobjectEditor",
-				"FoliageEdit",
 				"MaterialBaking",
 				"MovieSceneTracks",
 			}

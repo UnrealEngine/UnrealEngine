@@ -243,7 +243,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "Documentation"),
 			new("UnrealEd", "EditorInteractiveToolsFramework"),
 			new("UnrealEd", "EditorWidgets"),
-			new("UnrealEd", "FoliageEdit"),
 			new("UnrealEd", "GameProjectGeneration"),
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "HierarchicalLODUtilities"),

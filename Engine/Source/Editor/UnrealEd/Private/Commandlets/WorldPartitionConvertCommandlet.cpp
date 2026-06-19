@@ -43,7 +43,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
-#include "FoliageEditUtility.h"
+#include "IFoliageEditProvider.h"
 #include "FoliageHelper.h"
 #include "Engine/WorldComposition.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
@@ -901,7 +901,11 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 					const FString BaseAssetName = (FoliageSource != nullptr) ? FoliageSource->GetName() : FoliageType->GetName();
 					FString PackageName = FoliageTypePath / BaseAssetName + TEXT("_FoliageType");
 
-					NewFoliageType = FFoliageEditUtility::DuplicateFoliageTypeToNewPackage(PackageName, FoliageType);
+					FModuleManager::Get().LoadModule(TEXT("FoliageEdit"));
+					if (IFoliageEditProvider* FoliageEditProvider = GetFoliageEditProvider())
+					{
+						NewFoliageType = FoliageEditProvider->DuplicateFoliageTypeToNewPackage(PackageName, FoliageType);
+					}
 				}
 
 				if (NewFoliageType == nullptr)

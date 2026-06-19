@@ -10,7 +10,6 @@
 #include "LandscapeEditorModule.h"
 #include "ActorPickerMode.h"
 #include "SceneDepthPickerMode.h"
-#include "FoliageEditModule.h"
 #include "VirtualTexturingEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -51,7 +50,7 @@ void FEditorModeRegistry::Initialize()
 	FModuleManager::LoadModuleChecked<FActorPickerModeModule>(TEXT("ActorPickerMode"));
 	FModuleManager::LoadModuleChecked<FSceneDepthPickerModeModule>(TEXT("SceneDepthPickerMode"));
 	FModuleManager::LoadModuleChecked<ILandscapeEditorModule>(TEXT("LandscapeEditor"));
-	FModuleManager::LoadModuleChecked<IFoliageEditModule>(TEXT("FoliageEdit"));
+	FModuleManager::Get().LoadModule(TEXT("FoliageEdit"));
 	FModuleManager::LoadModuleChecked<IVirtualTexturingEditorModule>(TEXT("VirtualTexturingEditor"));
 
 	bInitialized = true;
