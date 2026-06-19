@@ -3611,7 +3611,7 @@ namespace uba
 
 		static HMODULE shellDll = LoadLibrary(TC("Shell32.dll"));
 		using SHGetFolderPathAndSubDirWFunc = HRESULT(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPCWSTR pszSubDir, LPWSTR pszPath);
-		static SHGetFolderPathAndSubDirWFunc* SHGetFolderPathAndSubDirW = (SHGetFolderPathAndSubDirWFunc*)GetProcAddress(shellDll, "SHGetFolderPathAndSubDirW");
+		static SHGetFolderPathAndSubDirWFunc* SHGetFolderPathAndSubDirW = (SHGetFolderPathAndSubDirWFunc*)(void*)GetProcAddress(shellDll, "SHGetFolderPathAndSubDirW");
 
 		tchar path[MAX_PATH];
 		HRESULT res = SHGetFolderPathAndSubDirW(0, csidl, NULL, flags, subdir, path);
