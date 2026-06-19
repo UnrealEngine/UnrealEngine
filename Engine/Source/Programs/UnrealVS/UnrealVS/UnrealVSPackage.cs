@@ -401,14 +401,14 @@ namespace UnrealVS
 					return;
 				}
 
-				string SolutionFileName = UnrealVSPackage.Instance.DTE.Solution.FileName;
-				string SolutionName = Path.GetFileNameWithoutExtension(SolutionFileName);
-
-				// Only affect UE5 solution
-				if (SolutionName != "UE5")
+				// Only affect UE solution
+				if (!Utils.IsUnrealEngineSolution())
 				{
 					return;
 				}
+
+				string SolutionFileName = UnrealVSPackage.Instance.DTE.Solution.FileName;
+				string SolutionName = Path.GetFileNameWithoutExtension(SolutionFileName);
 
 				string FolderName = Path.GetFileName(Path.GetDirectoryName(SolutionFileName));
 				string Mode = "";

@@ -162,7 +162,7 @@ namespace UnrealVS
 			ThreadHelper.ThrowIfNotOnUIThread();
 
 			// Sort projects by game y/n then alphabetically
-			_CachedStartupProjects = (_CachedStartupProjects.OrderBy(ProjectRef => ProjectRef.Name == "UE5" ? 0 : 1)
+			_CachedStartupProjects = (_CachedStartupProjects.OrderBy(ProjectRef => Utils.IsUnrealEngineProject(ProjectRef.Project) ? 0 : 1)
 				.ThenBy(ProjectRef => Utils.IsGameProject(ProjectRef.Project) ? 0 : 1)
 				.ThenBy(ProjectRef => ProjectRef.Name)).ToList();
 		}

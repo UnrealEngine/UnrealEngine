@@ -1,3 +1,6 @@
+1.90.0.0
+* Update the solution name to use UE.sln. It still works with UE4 and UE5 for backward compatibility.
+
 1.89.1.2
 * Add the GetPathName watch command in Watch.json
 * Add a Watch.json schema version.

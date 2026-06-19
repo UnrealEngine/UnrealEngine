@@ -575,6 +575,18 @@ namespace UnrealVS
 			return Result;
 		}
 
+		public static bool IsUnrealEngineSolution()
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+			return GetUProjects().Count > 0; // does it contains at least one .uproject
+		}
+
+		public static bool IsUnrealEngineProject(Project Project)
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+			return (Project.Name == "UE") || (Project.Name == "UE5") || (Project.Name == "UE4");
+		}
+
 		public static bool IsGameProject(Project Project)
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();

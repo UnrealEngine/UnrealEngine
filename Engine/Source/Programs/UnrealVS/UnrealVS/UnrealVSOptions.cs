@@ -58,8 +58,8 @@ namespace UnrealVS
 		public string ReconcileExtensions { get; set; } = "c*;h*;ini;uproject;uplugin";
 
 		[Category("General")]
-		[DisplayName("Prefix UE5 Solution Name with Folder")]
-		[Description("Will include name of folder that UE5.sln is located in to Visual Studio window title.")]
+		[DisplayName("Prefix UE Solution Name with Folder")]
+		[Description("Will include name of folder that UE.sln is located in to Visual Studio window title.")]
 		public bool IncludeFolderInUE5SolutionName { get; set; } = true;
 
 		[Category("File Browser")]
