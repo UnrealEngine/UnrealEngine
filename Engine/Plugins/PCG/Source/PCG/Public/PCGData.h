@@ -387,6 +387,12 @@ struct FPCGDataCollection
 		return false;
 	}
 
+	/** Initialize all output pins as inactive. */
+	UE_API void MarkAllOutputPinsAsInactive(int32 NumPins);
+
+	/** Mark a pin as active */
+	UE_API void MarkOutputPinAsActive(int32 InPinIndex);
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	TArray<FPCGTaggedData> TaggedData;
 

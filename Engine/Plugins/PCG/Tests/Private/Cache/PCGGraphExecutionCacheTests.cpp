@@ -63,10 +63,10 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::GetExecutionCache
 {
 	FPCGPerExecutionCache Cache;
 
-	UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 	Source->SetTaskId(1);
 
-	UPCGTestExecutionSource* NoTaskSource = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* NoTaskSource = NewObject<UPCGCacheTestExecutionSource>();
 	// NoTaskSource has TaskId == InvalidPCGTaskId by default.
 
 	SECTION("Returns unset optional when no entry exists for the task")
@@ -100,10 +100,10 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::TaskIsolation", "
 {
 	FPCGPerExecutionCache Cache;
 
-	UPCGTestExecutionSource* SourceA = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* SourceA = NewObject<UPCGCacheTestExecutionSource>();
 	SourceA->SetTaskId(1);
 
-	UPCGTestExecutionSource* SourceB = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* SourceB = NewObject<UPCGCacheTestExecutionSource>();
 	SourceB->SetTaskId(2);
 
 	Cache.SetExecutionCacheEntry(SourceA, PCGExecutionCacheTests::TestEntry, 10, /*bValidateWritable=*/false);
@@ -126,7 +126,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::CacheIdIsolation"
 {
 	FPCGPerExecutionCache Cache;
 
-	UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 	Source->SetTaskId(1);
 
 	Cache.SetExecutionCacheEntry(Source, PCGExecutionCacheTests::TestEntry, 7, /*bValidateWritable=*/false);
@@ -148,7 +148,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::Clear", "[PCG][Ex
 {
 	FPCGPerExecutionCache Cache;
 
-	UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 	Source->SetTaskId(1);
 
 	Cache.SetExecutionCacheEntry(Source, PCGExecutionCacheTests::TestEntry, 5, /*bValidateWritable=*/false);
@@ -170,7 +170,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::GetOrCreateWithNo
 {
 	FPCGPerExecutionCache Cache;
 
-	UPCGTestExecutionSource* NoTaskSource = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* NoTaskSource = NewObject<UPCGCacheTestExecutionSource>();
 	// NoTaskSource has TaskId == InvalidPCGTaskId by default.
 
 	SECTION("Lambda is called and its value is returned")
@@ -210,7 +210,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::CachingWithValidT
 	FPCGPerExecutionCache Cache;
 	constexpr FPCGTaskId TaskId = 1;
 
-	UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+	UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 	Source->SetTaskId(TaskId);
 
 	int32 LambdaCallCount = 0;
@@ -321,14 +321,14 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::GrowthDoesNotInva
 	{
 		FPCGPerExecutionCache Cache;
 
-		UPCGTestExecutionSource* SentinelSource = NewObject<UPCGTestExecutionSource>();
+		UPCGCacheTestExecutionSource* SentinelSource = NewObject<UPCGCacheTestExecutionSource>();
 		SentinelSource->SetTaskId(SentinelTaskId);
 		Cache.SetExecutionCacheEntry(SentinelSource, PCGExecutionCacheTests::TestEntry, SentinelValue, /*bValidateWritable=*/false);
 
 		// Insert entries under distinct task IDs to grow the outer TMap.
 		for (int32 i = 0; i < NumExtraEntries; ++i)
 		{
-			UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+			UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 			Source->SetTaskId(static_cast<FPCGTaskId>(SentinelTaskId + 1 + i));
 			Cache.SetExecutionCacheEntry(Source, PCGExecutionCacheTests::TestEntry, i, /*bValidateWritable=*/false);
 		}
@@ -342,7 +342,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::GrowthDoesNotInva
 	{
 		FPCGPerExecutionCache Cache;
 
-		UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+		UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 		Source->SetTaskId(SentinelTaskId);
 		Cache.SetExecutionCacheEntry(Source, PCGExecutionCacheTests::TestEntry, SentinelValue, /*bValidateWritable=*/false);
 
@@ -388,7 +388,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::ReentrantMakeEntr
 	{
 		FPCGPerExecutionCache Cache;
 
-		UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+		UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 		Source->SetTaskId(TaskId);
 
 		// Build the dynamic IDs ahead of time so we can re-query them after the outer call.
@@ -430,15 +430,15 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTest, "PCG::ExecutionCache::ReentrantMakeEntr
 	{
 		FPCGPerExecutionCache Cache;
 
-		UPCGTestExecutionSource* Source = NewObject<UPCGTestExecutionSource>();
+		UPCGCacheTestExecutionSource* Source = NewObject<UPCGCacheTestExecutionSource>();
 		Source->SetTaskId(TaskId);
 
 		// Build the inner sources ahead of time so we can re-query them after the outer call.
-		TArray<UPCGTestExecutionSource*> InnerSources;
+		TArray<UPCGCacheTestExecutionSource*> InnerSources;
 		InnerSources.Reserve(NumInnerEntries);
 		for (int32 i = 0; i < NumInnerEntries; ++i)
 		{
-			UPCGTestExecutionSource* InnerSource = NewObject<UPCGTestExecutionSource>();
+			UPCGCacheTestExecutionSource* InnerSource = NewObject<UPCGCacheTestExecutionSource>();
 			InnerSource->SetTaskId(static_cast<FPCGTaskId>(TaskId + 1 + i));
 			InnerSources.Add(InnerSource);
 		}

@@ -2,7 +2,12 @@
 
 #include "PCGTestsCommon.h"
 
+#include "PCGCommon.h"
+#include "PCGGraph.h"
 #include "PCGModule.h"
+#include "PCGParamData.h"
+#include "PCGSubgraph.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Logging/StructuredLog.h"
 
 namespace PCGTests
@@ -94,5 +99,114 @@ namespace PCGTests
 		}
 
 		bReentryGuard = false;
+	}
+
+	FPCGElementPtr UPCGInputForwardingSettings::CreateElement() const
+	{
+		return MakeShared<FPCGInputForwardingElement>(InputData);
+	}
+
+	TArray<FPCGPinProperties> UPCGInputForwardingSettings::InputPinProperties() const
+	{
+		return {};
+	}
+
+	TArray<FPCGPinProperties> UPCGInputForwardingSettings::OutputPinProperties() const
+	{
+		TArray<FPCGPinProperties> Properties;
+		Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Any);
+		return Properties;
+	}
+
+	FPCGElementPtr UPCGTestExecutionSettings::CreateElement() const
+	{
+		return MakeShared<FPCGTestExecutionElement>();
+	}
+
+	static const FString InputDataNumString = TEXT("InputDataNum");
+
+	int32 UPCGTestExecutionSettings::ExtractInputDataNumFromTags(const FPCGTaggedData& InData)
+	{
+		for (const FString& InTag : InData.Tags)
+		{
+			if (InTag.Contains(InputDataNumString))
+			{
+				return FCString::Atoi(*InTag.RightChop(13));	
+			}
+		}
+
+		return -1;
+	}
+
+	TArray<FPCGPinProperties> UPCGTestExecutionSettings::OutputPinProperties() const
+	{
+		TArray<FPCGPinProperties> Properties;
+		Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
+		return Properties;
+	}
+
+	bool FPCGTestExecutionElement::ExecuteInternal(FPCGContext* Context) const
+	{
+		check(Context);
+		const UPCGTestExecutionSettings* Settings = Context->GetInputSettings<UPCGTestExecutionSettings>();
+		check(Settings);
+
+		FPCGTaggedData& OutData = Context->OutputData.TaggedData.Emplace_GetRef();
+		OutData.Data = NewObject<UPCGParamData>();
+		OutData.Pin = PCGPinConstants::DefaultOutputLabel;
+		OutData.Tags.Add(Settings->TagToAppend);
+		OutData.Tags.Add(FString::Printf(TEXT("%ls:%d"), *InputDataNumString, Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel).Num()));
+
+		return true;
+	}
+
+	FPCGGraphExecutionTest::FPCGGraphExecutionTest()
+		: Executor(MakeShared<FPCGGraphExecutor>())
+		, ExecutionSource(NewObject<UPCGTestExecutionSource>())
+	{
+	}
+
+	FPCGGraphExecutionTest::~FPCGGraphExecutionTest() = default;
+
+	/**
+	 * The execution is in 2 parts (same as a PCG Component)
+	 * We first schedule the graph, keep the task ID.
+	 * And then schedule a generic task that will have a data dependency on the generation task
+	 * This allow to capture the Output Data of the graph.
+	 */
+	void FPCGGraphExecutionTest::Execute(UPCGGraph* InGraph)
+	{
+		check(Executor && ExecutionSource);
+
+		static_cast<FPCGTestExecutionState&>(ExecutionSource->GetExecutionState()).Reset();
+
+		ExecutionSource->SetGraphInterface(InGraph);
+		FPCGTaskId GenerationTaskId = Executor->Schedule(ExecutionSource.Get());
+
+		REQUIRE_NOT_EQUAL(GenerationTaskId, InvalidPCGTaskId);
+
+		FPCGScheduleGenericParams Params([this](FPCGContext* InContext) -> bool
+		{
+			static_cast<FPCGTestExecutionState&>(ExecutionSource->GetExecutionState()).OnPostProcess(InContext->InputData);
+			return true;
+		}, ExecutionSource.Get());
+
+		Params.DataDependencies = {GenerationTaskId};
+
+		FPCGTaskId WaitTaskId = Executor->ScheduleGeneric(Params);
+		REQUIRE_NOT_EQUAL(WaitTaskId, InvalidPCGTaskId);
+
+		do
+		{
+			Executor->Execute();
+		} while (Executor->IsAnyGraphCurrentlyExecuting());
+
+		REQUIRE(static_cast<const FPCGTestExecutionState&>(ExecutionSource->GetExecutionState()).bDoneExecuting);
+	}
+
+	const FPCGDataCollection& FPCGGraphExecutionTest::GetOutputData() const
+	{
+		check(ExecutionSource);
+		return static_cast<const FPCGTestExecutionState&>(ExecutionSource->GetExecutionState()).OutputData;
 	}
 }

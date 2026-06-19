@@ -58,6 +58,9 @@ bool FPCGFilterByIndexElement::ExecuteInternal(FPCGContext* Context) const
 
 	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
+	// Mark all output pins inactive up-front so an empty input still deactivates the downstream pins when bDisableEmptyOutputs is set.
+	PCGFilterDataBase::InitInactiveOutputPins(Context->OutputData, Settings->bDisableEmptyOutputs);
+
 	if (Inputs.IsEmpty())
 	{
 		return true;
@@ -98,14 +101,7 @@ bool FPCGFilterByIndexElement::ExecuteInternal(FPCGContext* Context) const
 
 		bIndexIsFiltered = Settings->bInvertFilter ? !bIndexIsFiltered : bIndexIsFiltered;
 
-		if (bIndexIsFiltered)
-		{
-			Outputs[Index].Pin = PCGPinConstants::DefaultInFilterLabel;
-		}
-		else
-		{
-			Outputs[Index].Pin = PCGPinConstants::DefaultOutFilterLabel;
-		}
+		PCGFilterDataBase::AssignPinLabelToOutput(Context->OutputData, Outputs[Index], bIndexIsFiltered);
 	}
 
 	return true;

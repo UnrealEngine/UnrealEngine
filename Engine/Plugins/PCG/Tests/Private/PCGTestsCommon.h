@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGContext.h"
+#include "PCGDefaultExecutionSource.h"
 
 #include "CoreMinimal.h"
 #include "TestHarness.h"
@@ -12,6 +13,9 @@
 
 #include "Misc/FeedbackContext.h"
 
+#include "PCGTestsCommon.generated.h"
+
+class FPCGGraphExecutor;
 class FPCGModule;
 class UPCGBasePointData;
 
@@ -195,5 +199,105 @@ public:
 	bool bSuppressErrors = false;
 	int NumErrors = 0;
 	int NumWarnings = 0;
-};	
+};
+
+/** Execution state to execute graphs for tests, will store the Output node data on it. */
+class FPCGTestExecutionState final : public FPCGDefaultExecutionState
+{
+public:
+	explicit FPCGTestExecutionState(UPCGDefaultExecutionSource* InSource) 
+		: FPCGDefaultExecutionState(InSource)
+	{
+		SetPostProcessCallback(FPCGGenerationPostProcessCallback::CreateLambda([this](const FPCGDataCollection& InDataCollection)
+		{
+			OutputData = InDataCollection;
+			bDoneExecuting = true;
+		}));
+	}
+
+	void Reset()
+	{
+		bDoneExecuting = false;
+		OutputData.Reset();
+	}
+
+	bool bDoneExecuting = false;
+	FPCGDataCollection OutputData;
+};
+
+/** Execution source to execute graph for tests*/
+UCLASS()
+class UPCGTestExecutionSource : public UPCGDefaultExecutionSource
+{
+	GENERATED_BODY()
+
+public:
+	UPCGTestExecutionSource()
+	{
+		State = MakeUnique<FPCGTestExecutionState>(this);
+	}
+};
+
+/**
+ * Base settings class to setup some data collection to inject in the graph.
+ */
+UCLASS()
+class UPCGInputForwardingSettings : public UPCGSettings
+{
+	GENERATED_BODY()
+
+public:
+	virtual FPCGElementPtr CreateElement() const override;
+
+protected:
+	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+
+public:
+	FPCGDataCollection InputData;
+};
+
+/**
+* Simple element to test execution, will add an empty ParamData with the given tag to it and another tag indicating the number of data as input (InputDataNum:%d).
+*/
+UCLASS()
+class UPCGTestExecutionSettings : public UPCGSettings
+{
+	GENERATED_BODY()
+
+public:
+	virtual FPCGElementPtr CreateElement() const override;
+
+	/** Try to find InputDataNum tag, return -1 if not found. */
+	static int32 ExtractInputDataNumFromTags(const FPCGTaggedData& InData);
+
+protected:
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+
+public:
+	FString TagToAppend;
+};
+
+class FPCGTestExecutionElement : public IPCGElement
+{
+protected:
+	bool ExecuteInternal(FPCGContext* Context) const override;
+};
+
+/**
+ * Base class to execute a graph and can access the result of the generation
+ */
+class FPCGGraphExecutionTest : public FPCGBaseTest
+{
+public:
+	FPCGGraphExecutionTest();
+	virtual ~FPCGGraphExecutionTest();
+
+	void Execute(UPCGGraph* InGraph);
+	const FPCGDataCollection& GetOutputData() const;
+
+private:
+	TSharedPtr<FPCGGraphExecutor> Executor;
+	TStrongObjectPtr<UPCGTestExecutionSource> ExecutionSource;
+};
 }

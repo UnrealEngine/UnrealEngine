@@ -73,6 +73,8 @@ bool FPCGFilterByTypeElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData> Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
 
+	PCGFilterDataBase::InitInactiveOutputPins(InContext->OutputData, Settings->bDisableEmptyOutputs);
+
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		bool bDataIsInFilter = false;
@@ -96,7 +98,7 @@ bool FPCGFilterByTypeElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
-		Output.Pin = bDataIsInFilter ? PCGPinConstants::DefaultInFilterLabel : PCGPinConstants::DefaultOutFilterLabel;
+		PCGFilterDataBase::AssignPinLabelToOutput(InContext->OutputData, Output, bDataIsInFilter);
 	}
 
 	return true;

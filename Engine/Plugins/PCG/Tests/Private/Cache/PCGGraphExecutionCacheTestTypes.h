@@ -24,10 +24,10 @@ struct FPCGTestCacheEntry : public FPCGPerExecutionCacheData
 };
 
 /** Execution state stub for cache tests — overrides only GetGenerationTaskId(). */
-class FPCGTestExecutionState final : public FPCGDefaultExecutionState
+class FPCGCacheTestExecutionState final : public FPCGDefaultExecutionState
 {
 public:
-	explicit FPCGTestExecutionState(UPCGDefaultExecutionSource* InSource) : FPCGDefaultExecutionState(InSource) {}
+	explicit FPCGCacheTestExecutionState(UPCGDefaultExecutionSource* InSource) : FPCGDefaultExecutionState(InSource) {}
 
 	virtual FPCGTaskId GetGenerationTaskId() const override { return TaskId; }
 
@@ -36,18 +36,18 @@ public:
 
 /** Execution source stub for cache tests — exposes a settable task ID. */
 UCLASS()
-class UPCGTestExecutionSource : public UPCGDefaultExecutionSource
+class UPCGCacheTestExecutionSource : public UPCGDefaultExecutionSource
 {
 	GENERATED_BODY()
 
 public:
-	UPCGTestExecutionSource()
+	UPCGCacheTestExecutionSource()
 	{
-		State = MakeUnique<FPCGTestExecutionState>(this);
+		State = MakeUnique<FPCGCacheTestExecutionState>(this);
 	}
 
 	void SetTaskId(FPCGTaskId InTaskId)
 	{
-		static_cast<FPCGTestExecutionState&>(*State).TaskId = InTaskId;
+		static_cast<FPCGCacheTestExecutionState&>(*State).TaskId = InTaskId;
 	}
 };

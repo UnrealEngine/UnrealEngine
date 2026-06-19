@@ -662,6 +662,26 @@ int32 FPCGDataCollection::StripEmptyPointData()
 	});
 }
 
+void FPCGDataCollection::MarkAllOutputPinsAsInactive(int32 NumPins)
+{
+	if (!ensure(NumPins >= 0 && NumPins <= PCGPinIdHelpers::MaxOutputPins))
+	{
+		return;
+	}
+	
+	InactiveOutputPinBitmask = (1llu << NumPins) - 1;
+}
+
+void FPCGDataCollection::MarkOutputPinAsActive(int32 InPinIndex)
+{
+	if (!ensure(InPinIndex >= 0 && InPinIndex < PCGPinIdHelpers::MaxOutputPins))
+	{
+		return;
+	}
+
+	InactiveOutputPinBitmask = (InactiveOutputPinBitmask & ~(1llu << InPinIndex));
+}
+
 TArray<UPCGData*> UPCGDataFunctionLibrary::GetInputsByPredicate(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TFunctionRef<bool(const FPCGTaggedData&)> InPredicate)
 {
 	TArray<UPCGData*> Inputs;

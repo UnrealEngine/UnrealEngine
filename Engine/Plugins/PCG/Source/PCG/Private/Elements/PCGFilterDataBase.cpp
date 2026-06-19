@@ -30,3 +30,20 @@ TArray<FPCGPinProperties> UPCGFilterDataBaseSettings::OutputPinProperties() cons
 
 	return PinProperties;
 }
+
+void PCGFilterDataBase::InitInactiveOutputPins(FPCGDataCollection& OutCollection, bool bDisableEmptyOutputs)
+{
+	// At the start all pins are inactive (if we want to disable empty outputs)
+	// When a pin has some data, we switch the bit to 0.
+	if (bDisableEmptyOutputs)
+	{
+		OutCollection.MarkAllOutputPinsAsInactive(/*NumPins=*/2);
+	}
+}
+
+void PCGFilterDataBase::AssignPinLabelToOutput(FPCGDataCollection& OutCollection, FPCGTaggedData& OutData, bool bFilteredIn)
+{
+	// Implementation note: This fragilely depends on OutputPinProperties to return DefaultInFilterLabel and DefaultOutFilterLabel as index 0 and 1.
+	OutData.Pin = bFilteredIn ? PCGPinConstants::DefaultInFilterLabel : PCGPinConstants::DefaultOutFilterLabel;
+	OutCollection.MarkOutputPinAsActive(/*InPinIndex=*/ bFilteredIn ? 0 : 1);
+}

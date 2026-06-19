@@ -385,6 +385,9 @@ bool FPCGFilterByAttributeElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> MaxThresholdData = Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterMaxLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
+	// Mark all output pins inactive up-front so an empty input still deactivates the downstream pins when bDisableEmptyOutputs is set.
+	PCGFilterDataBase::InitInactiveOutputPins(Context->OutputData, Settings->bDisableEmptyOutputs);
+
 	if (Inputs.IsEmpty())
 	{
 		return true;
@@ -420,7 +423,6 @@ bool FPCGFilterByAttributeElement::ExecuteInternal(FPCGContext* Context) const
 	{
 		const FPCGTaggedData& Input = Inputs[i];
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
-		Output.Pin = PCGPinConstants::DefaultOutFilterLabel;
 
 		bool bInFilter = false;
 		switch (Settings->FilterMode)
@@ -445,10 +447,7 @@ bool FPCGFilterByAttributeElement::ExecuteInternal(FPCGContext* Context) const
 			break;
 		}
 
-		if (bInFilter)
-		{
-			Output.Pin = PCGPinConstants::DefaultInFilterLabel;
-		}
+		PCGFilterDataBase::AssignPinLabelToOutput(Context->OutputData, Output, bInFilter);
 	}
 
 	return true;

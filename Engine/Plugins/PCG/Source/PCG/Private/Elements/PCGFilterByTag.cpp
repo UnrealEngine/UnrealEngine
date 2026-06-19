@@ -88,10 +88,11 @@ bool FPCGFilterByTagElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
+	PCGFilterDataBase::InitInactiveOutputPins(Context->OutputData, Settings->bDisableEmptyOutputs);
+
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
-		Output.Pin = PCGPinConstants::DefaultOutFilterLabel;
 
 		bool bHasCommonTags = false;
 
@@ -106,10 +107,7 @@ bool FPCGFilterByTagElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 
-		if (bKeepIfTag == bHasCommonTags)
-		{
-			Output.Pin = PCGPinConstants::DefaultInFilterLabel;
-		}
+		PCGFilterDataBase::AssignPinLabelToOutput(Context->OutputData, Output, /*bFilteredIn=*/ bKeepIfTag == bHasCommonTags);
 	}
 
 	return true;

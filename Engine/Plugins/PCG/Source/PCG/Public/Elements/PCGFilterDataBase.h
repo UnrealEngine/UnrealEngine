@@ -21,10 +21,24 @@ public:
 #endif // WITH_EDITOR
 
 	virtual bool HasDynamicPins() const override { return true; }
+	virtual bool OutputPinsCanBeDeactivated() const override { return bDisableEmptyOutputs; }
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	//~End UPCGSettings interface
+
+public:
+	/** Mimic branch node when the filtering yield no data on the output pins. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bDisableEmptyOutputs = false;
 };
+
+namespace PCGFilterDataBase
+{
+	UE_API void InitInactiveOutputPins(FPCGDataCollection& OutCollection, bool bDisableEmptyOutputs);
+
+	// Only usable if the OutputPins are DefaultInFilterLabel and DefaultOutFilterLabel
+	UE_API void AssignPinLabelToOutput(FPCGDataCollection& OutCollection, FPCGTaggedData& OutData, bool bFilteredIn);
+}
 
 #undef UE_API
