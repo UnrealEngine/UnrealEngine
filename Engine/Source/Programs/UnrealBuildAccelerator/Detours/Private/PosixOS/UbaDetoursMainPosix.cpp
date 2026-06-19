@@ -118,7 +118,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 	if (!rptr)
 	{
-		printf("UbaDetours: Failed to mmap fd: %llu\n", comIdUid);
+		fprintf(stderr, "UbaDetours[%d]: Failed to attach comm mapping uid=%llu (err %u)\n", getpid(), comIdUid, GetLastError());
 		return;
 	}
 

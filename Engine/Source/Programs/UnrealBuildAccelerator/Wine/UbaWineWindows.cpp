@@ -249,10 +249,10 @@ extern "C" u8* WINAPI FileMapping_MapFromHost2(FileMappingHandle handle, u64 siz
 }
 
 extern "C" char* CDECL wine_get_unix_file_name(const wchar_t* dosW); // wine kernelbase
-namespace uba { bool FileMapping_ResolveBackingUnix(uba::Logger&, const char* preferredDirUnix, u64 shmFloorBytes); }
+namespace uba { bool FileMapping_ResolveBackingUnix(uba::Logger&, const char* preferredDirUnix, u64 shmFloorBytes, char* outEnv, int outEnvCap); }
 
-extern "C" bool WINAPI FileMapping_ResolveBacking(uba::Logger& logger, const tchar* preferredDir, u64 shmFloorBytes)
+extern "C" bool WINAPI FileMapping_ResolveBacking(uba::Logger& logger, const tchar* preferredDir, u64 shmFloorBytes, char* outEnv, int outEnvCap)
 {
 	char* unixDir = preferredDir ? wine_get_unix_file_name(preferredDir) : nullptr; // HeapAlloc'd, leaked once per session
-	return uba::FileMapping_ResolveBackingUnix(logger, unixDir, shmFloorBytes);
+	return uba::FileMapping_ResolveBackingUnix(logger, unixDir, shmFloorBytes, outEnv, outEnvCap);
 }

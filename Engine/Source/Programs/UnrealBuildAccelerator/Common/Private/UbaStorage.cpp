@@ -1035,6 +1035,8 @@ namespace uba
 		return success;
 	}
 
+	char g_fileMappingBackingEnv[512] = {};
+
 	FileMappingBackend& GetFileMappingBackend(const StorageCreateInfo& info, Logger& logger)
 	{
 		#if PLATFORM_WINDOWS
@@ -1082,9 +1084,18 @@ namespace uba
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
-		// Pick memfd/shm/disk backing before the shared memory is created below. 1GB floor: a smaller
-		// /dev/shm can't back the mapping working set and would SIGBUS mid-build.
-		GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024);
+		// The mapping backing (memfd/shm/disk) is process-wide (setenv + pidfd + g_fileMappingBackingEnv),
+		// so resolve once even if multiple StorageImpls construct in parallel. 1GB floor below which
+		// /dev/shm can't back the working set.
+		static Futex s_backingLock;
+		static bool s_backingResolved = false;
+		SCOPED_FUTEX(s_backingLock, backingLock);
+		if (!s_backingResolved)
+		{
+			GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024, g_fileMappingBackingEnv, sizeof_array(g_fileMappingBackingEnv));
+			s_backingResolved = true;
+		}
+		backingLock.Leave();
 
 		if (m_writeToDisk)
 		{

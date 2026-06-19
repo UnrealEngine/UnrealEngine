@@ -127,30 +127,26 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	// mmap-style return: r1 in [-4095, -1] is -errno, anything else is the mapped address.
 	inline bool UbaSyscallIsErr(long r) { return (unsigned long)r > (unsigned long)-4096L; }
 
-	// UBA_FILE_MAPPING_DIR set => back mappings with files under it; else POSIX shm in /dev/shm (tmpfs,
-	// often tiny in containers — overflow SIGBUSes mid-build). Host + every child read the same env so
-	// they derive the same path from the wire uid and stay in sync.
+	// UBA_FILE_MAPPING_DIR => disk files under it; else /dev/shm. Uncached: ResolveBacking's setenv may run after an early mapping.
 	inline const char* FmBackingDir()
 	{
 #if UBA_STUB_BUILD
 		extern const char* g_ubaFileMappingDir; // stub getenv() is a nullptr stub; set by its envp scan
 		return (g_ubaFileMappingDir && *g_ubaFileMappingDir) ? g_ubaFileMappingDir : nullptr;
 #else
-		static const char* cached = (const char*)-1; // benign race: all threads resolve the same env
-		if (cached == (const char*)-1) { const char* d = getenv("UBA_FILE_MAPPING_DIR"); cached = (d && *d) ? d : nullptr; }
-		return cached;
+		const char* d = getenv("UBA_FILE_MAPPING_DIR");
+		return (d && *d) ? d : nullptr;
 #endif
 	}
-	// memfd mode: wire handle is (pid,fd) attached via pidfd_getfd, not a shm/disk uid — host + children MUST agree.
+	// memfd mode: wire handle is (pid,fd) via pidfd_getfd, not a uid — host + children must agree.
 	inline bool FmUseMemfd()
 	{
 #if UBA_STUB_BUILD
 		extern bool g_ubaUseMemfd; // set by the stub's envp scan
 		return g_ubaUseMemfd;
 #else
-		static int cached = -1; // benign race: all threads resolve the same env
-		if (cached < 0) { const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); cached = (m && *m == '1') ? 1 : 0; }
-		return cached != 0;
+		const char* m = getenv("UBA_FILE_MAPPING_MEMFD");
+		return m && *m == '1';
 #endif
 	}
 #if !UBA_STUB_BUILD
@@ -162,9 +158,8 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 		return RawSyscallDirect(UBA_NR_CLONE, 17 /*SIGCHLD*/, 0, 0, 0, 0).r1;
 	#endif
 	}
-	// memfd is usable only if a child can pidfd_getfd back to us — fork a child that tries exactly that.
-	// PR_SET_PTRACER_ANY lets it through under yama scope=1 (rejected by some LSMs; the probe still
-	// confirms). On failure fills outWhy with the failing step + errno (folded into the decision log).
+	// memfd works only if a child can pidfd_getfd back to us — fork a child that tries it. PR_SET_PTRACER_ANY
+	// lifts yama scope=1 (some LSMs still reject). outWhy gets the failing step+errno on false.
 	inline bool FmMemfdProbe(char* outWhy, int whyCap)
 	{
 		RawSyscallDirect(UBA_NR_PRCTL, 0x59616d61 /*PR_SET_PTRACER*/, -1L /*PR_SET_PTRACER_ANY*/, 0, 0, 0);
@@ -450,17 +445,21 @@ bool GarbageCollectFileMappings(Logger& logger)
 // no glibc, no Logger). Gating these out avoids unresolved Logger:: symbols at stub link.
 #if !UBA_STUB_BUILD
 
-bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix, u64 shmFloorBytes)
+// outEnv gets the env var the caller injects into children ("UBA_FILE_MAPPING_MEMFD=1"/"..._DIR=<dir>"/"").
+bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix, u64 shmFloorBytes, char* outEnv, int outEnvCap)
 {
+	if (outEnv && outEnvCap) outEnv[0] = 0;
 #if PLATFORM_LINUX
 	// Already decided by a parent (env inherited)? Honor it — never re-probe/re-decide down the tree.
 	if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '1')
 	{
+		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
 		logger.Info("FileMapping backing: memfd (inherited)");
 		return true;
 	}
 	if (const char* cur = getenv("UBA_FILE_MAPPING_DIR"); cur && *cur)
 	{
+		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", cur);
 		logger.Info("FileMapping backing: disk %s (UBA_FILE_MAPPING_DIR override)", cur);
 		return true; // operator (or a parent) already chose disk-backed
 	}
@@ -469,6 +468,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 	if (FmMemfdProbe(why, sizeof(why))) // memfd first — anonymous RAM, no /dev/shm or disk limits
 	{
 		setenv("UBA_FILE_MAPPING_MEMFD", "1", 1);
+		if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_MEMFD=1");
 		logger.Info("FileMapping backing: memfd");
 		return true;
 	}
@@ -498,6 +498,7 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 
 	RawSyscallDirect(UBA_NR_MKDIRAT, UBA_AT_FDCWD, (long)dir, 0777); // best-effort; EEXIST is fine
 	setenv("UBA_FILE_MAPPING_DIR", dir, 1);
+	if (outEnv) snprintf(outEnv, outEnvCap, "UBA_FILE_MAPPING_DIR=%s", dir);
 	logger.Info("FileMapping backing: disk %s (/dev/shm %lluMB < floor %lluMB; memfd: %s)", dir, total >> 20, shmFloorBytes >> 20, why);
 	return true;
 #else
@@ -506,8 +507,9 @@ bool FileMapping_ResolveBackingUnix(Logger& logger, const char* preferredDirUnix
 #endif
 }
 
-bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes)
+bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes, char* outEnv, int outEnvCap)
 {
+	if (outEnv && outEnvCap) outEnv[0] = 0;
 #if PLATFORM_WINDOWS
 	(void)logger; (void)preferredDir; (void)shmFloorBytes;
 	return false; // native Windows host: SEC_RESERVE + pagefile commit, no tmpfs limit
@@ -517,7 +519,7 @@ bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 
 	(void)logger; (void)preferredDir; (void)shmFloorBytes;
 	return false;
 #else
-	return FileMapping_ResolveBackingUnix(logger, preferredDir, shmFloorBytes);
+	return FileMapping_ResolveBackingUnix(logger, preferredDir, shmFloorBytes, outEnv, outEnvCap);
 #endif
 }
 
@@ -1012,6 +1014,7 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	int pidfd = (int)rp.r1;
 	if (pidfd < 0)
 	{
+		SetLastError(-pidfd);
 		UBA_ASSERTF(false, "pidfd_open(%u) failed for %s (errno %d)", creatorPid, hint, -pidfd);
 		return {};
 	}
@@ -1020,6 +1023,7 @@ FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const 
 	RawSyscallDirect(UBA_NR_CLOSE, pidfd, 0, 0);
 	if (shmFd < 0)
 	{
+		SetLastError(-shmFd);
 		UBA_ASSERTF(false, "pidfd_getfd(pid=%u fd=%u) failed for %s (errno %d)", creatorPid, creatorFd, hint, -shmFd);
 		return {};
 	}

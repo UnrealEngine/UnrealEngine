@@ -54,8 +54,10 @@ namespace uba
 	u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
 	u8* FileMapping_MapFromHost2(FileMappingHandle handle, u64 size, u64 offset, MemoryMapType mapType, void* targetAddress, const char* hint);
 
-	// Pick memfd/shm/disk backing once before any mapping is created; publishes the choice via env for children. Linux only.
-	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes);
+	// Pick memfd/shm/disk backing once before any mapping is created (Linux). outEnv gets the env var to inject into children.
+	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes, char* outEnv = nullptr, int outEnvCap = 0);
+	extern char g_fileMappingBackingEnv[512]; // ResolveBacking's choice; the session injects it into children
+
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
