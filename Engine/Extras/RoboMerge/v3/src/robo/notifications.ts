@@ -214,7 +214,7 @@ export class SlackMessages {
 			findResult.messageOpts = message
 			await this.update(findResult)
 
-			return findResult.permalink
+			return { permalink: findResult.permalink, timestamp: findResult.timestamp }
 		}
 		// Otherwise, we will need to create a new one
 		else {
@@ -238,7 +238,7 @@ export class SlackMessages {
 				this.persistedMessages.add(message, timestamp, permalink)
 			}
 
-			return permalink
+			return { permalink, timestamp }
 		}
 	}
 
@@ -375,11 +375,13 @@ export class SlackMessages {
 			dm.channel = channelId
 			// Add the channel/conversation ID to the messageOpts and proceed normally.
 			this.smLogger.info(`Creating direct message for ${emailAddress} (key: ${PersistedSlackMessages.generateKey(cl, branchArg, channelId)})`)
-			await this.postOrUpdate(cl, branchArg, dm, persistMessage)
+			const result = await this.postOrUpdate(cl, branchArg, dm, persistMessage)
+			return result?.timestamp
 		}
+		return undefined
 	}
 
-	async postFileToDM(emailAddress: string|Promise<string|null>|null, cl: number, branchArg: BranchArg, file: SlackFile) {
+	async postFileToDM(emailAddress: string|Promise<string|null>|null, cl: number, file: SlackFile) {
 
 		emailAddress = await emailAddress
 		const channelId = await this.getDMChannelId(emailAddress, cl)
@@ -387,7 +389,12 @@ export class SlackMessages {
 			return
 		}
 		file.channels = channelId
-		await this.postFile(cl, branchArg, file)
+		try {
+			await this.slack.uploadFile(file)
+		}
+		catch (err) {
+			console.error('Error uploading file to Slack! ' + String(err))
+		}
 	}
 
 	findAll(cl: number, branchArg: BranchArg) {
@@ -668,7 +675,7 @@ export class BotNotifications implements BotEventHandler {
 					await this.slackMessages.postReply(changeInfo.cl, branchArg, { ...messageToPost.message, channel })
 				}
 				else {
-					threadLinks.push(await this.slackMessages.postOrUpdate(changeInfo.cl, branchArg, { ...messageToPost.message, channel }))
+					threadLinks.push((await this.slackMessages.postOrUpdate(changeInfo.cl, branchArg, { ...messageToPost.message, channel }))?.permalink)
 				}
 			}
 		}

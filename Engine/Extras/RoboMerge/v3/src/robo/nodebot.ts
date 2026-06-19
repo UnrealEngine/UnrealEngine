@@ -2828,16 +2828,17 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 				
 				let emailAddress = await this.findEmail(owner)
-				await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm, false)
+				const dmTimestamp = await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm, false)
 
 				if (failure.details) {
 					let file: SlackFile = {
 						content: failure.details,
 						channels: "",
-						filename: "failuredetails.txt"
+						filename: "failuredetails.txt",
+						thread_ts: dmTimestamp
 					}
-					this.slackMessages.postFileToDM(emailAddress, pending.newCl, this.branch, file)
-				}				
+					this.slackMessages.postFileToDM(emailAddress, pending.newCl, file)
+				}
 			}
 			else {
 				this.sendErrorEmail(new Recipients(owner), shortMessage, message)
