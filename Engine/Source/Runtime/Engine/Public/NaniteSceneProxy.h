@@ -476,6 +476,7 @@ protected:
 	uint8 bHasCurves : 1;
 	uint8 bReverseCulling : 1;
 	uint8 bHasPerClusterDisplacementFallbackRaster : 1;
+	uint8 bUsesInstancePayloadExtension	: 1 = false;
 #if WITH_EDITOR
 	uint8 bHasSelectedInstances : 1;
 #endif
@@ -677,7 +678,7 @@ protected:
 	uint32 bDrawMeshCollisionIfComplex : 1;
 
 	/** Draw mesh collision if used for simple collision */
-	uint32 bDrawMeshCollisionIfSimple : 1;
+	uint32 bDrawMeshCollisionIfSimple : 1;	
 #endif
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING

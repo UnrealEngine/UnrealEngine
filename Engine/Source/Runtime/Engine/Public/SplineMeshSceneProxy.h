@@ -116,6 +116,8 @@ protected:
 	bool OnMeshCardsTransformChanged(const FVector& LocalToWorldScale);
 
 	FMatrix GetMeshCardsToWorld(const FMatrix& LocalToWorld) const;
+	
+	void SetupMeshBatchForSplineWithFactories(const FStaticMeshVertexFactories& VFs, FMeshBatch& OutMeshBatch) const;
 
 protected:
 	/** Parameters that define the spline, used to deform mesh */
@@ -190,6 +192,17 @@ public:
 	virtual SIZE_T GetTypeHash() const override;
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 	virtual FMatrix GetMeshCardsToWorld(int32 InstanceIndex) const override;
+
+#if NANITE_ENABLE_DEBUG_RENDERING
+	ENGINE_API virtual bool GetCollisionMeshElement(
+		int32 LODIndex,
+		int32 BatchIndex,
+		int32 ElementIndex,
+		uint8 InDepthPriorityGroup,
+		const FMaterialRenderProxy* RenderProxy,
+		FMeshBatch& OutMeshBatch) const;
+#endif
+
 #if RHI_RAYTRACING
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 	virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const override;

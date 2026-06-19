@@ -108,6 +108,15 @@ void FSplineMeshSceneProxyCommon::RepackSplineMeshParamsInternal()
 
 	bUpdateRayTracingGeometry = true;
 }
+	
+void FSplineMeshSceneProxyCommon::SetupMeshBatchForSplineWithFactories(const FStaticMeshVertexFactories& VFs, FMeshBatch& OutMeshBatch) const
+{
+	check(OutMeshBatch.Elements.Num() == 1);
+	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
+	check(OutMeshBatch.VertexFactory);
+	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
+	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
+}
 
 FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) :
 	FSplineMeshSceneProxy(FStaticMeshSceneProxyDesc(InComponent), FSplineMeshSceneProxyDesc(InComponent))
@@ -192,23 +201,13 @@ SIZE_T FSplineMeshSceneProxy::GetTypeHash() const
 void FSplineMeshSceneProxy::SetupMeshBatchForSpline(int32 InLODIndex, FMeshBatch& OutMeshBatch) const
 {
 	const FStaticMeshVertexFactories& VFs = RenderData->LODVertexFactories[InLODIndex];
-	check(OutMeshBatch.Elements.Num() == 1);
-	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
-	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
-	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
-	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
+	SetupMeshBatchForSplineWithFactories(VFs, OutMeshBatch);
 }
 
 void FSplineMeshSceneProxy::SetupRayTracingMeshBatchForSpline(int32 InLODIndex, FMeshBatch& OutMeshBatch) const
 {
 	const FStaticMeshVertexFactories& VFs = (*RenderData->RayTracingProxy->LODVertexFactories)[InLODIndex];
-	check(OutMeshBatch.Elements.Num() == 1);
-	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
-	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].PrimitiveUniformBuffer = GetUniformBuffer();
-	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
-	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
+	SetupMeshBatchForSplineWithFactories(VFs, OutMeshBatch);
 }
 
 bool FSplineMeshSceneProxy::GetShadowMeshElement(int32 LODIndex, int32 BatchIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch, bool bDitheredLODTransition) const
@@ -494,6 +493,7 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	Nanite::FSceneProxy(NaniteMaterials, InMeshDesc)
 {
 	bSupportsDistanceFieldRepresentation = false;
+	bUsesInstancePayloadExtension = true;
 	
 	// Mark ourselves as a spline mesh
 	bSplineMesh = true;
@@ -524,14 +524,17 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	SplineMeshInstanceData.Setup(SplineParams);
 	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 
+#if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
 #if RHI_RAYTRACING
-	if (bSupportRayTracing)
-	{
-		bHasRayTracingRepresentation = true;
-		bDynamicRayTracingGeometry = true;
+	const bool bNeedsVertexFactoriesRT = bSupportRayTracing;
+#else
+	const bool bNeedsVertexFactoriesRT = false;
+#endif
+	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 
-		// We only need to init vertex factories for Nanite spline meshes if they can be ray traced
-		const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
+	if (bNeedsVertexFactoriesRT || NANITE_ENABLE_DEBUG_RENDERING)
+	{
+		// We only need to init vertex factories for Nanite spline meshes if they can be ray traced or if debug rendering is enabled
 		for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
 		{
 			FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, nullptr); // we always need this one for shadows etc
@@ -540,6 +543,14 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 				FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, InMeshDesc.LODData[LODIndex].OverrideVertexColors);
 			}
 		}
+	}
+#endif
+
+#if RHI_RAYTRACING
+	if (bSupportRayTracing)
+	{
+		bHasRayTracingRepresentation = true;
+		bDynamicRayTracingGeometry = true;
 
 		const int32 NumRayTracingLods = InMeshDesc.GetStaticMesh() && !InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->bUsingRenderingLODs ? InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->LODs.Num() : 0;
 		for (int32 LODIndex = 0; LODIndex < NumRayTracingLods; LODIndex++)
@@ -646,6 +657,25 @@ FMatrix FNaniteSplineMeshSceneProxy::GetMeshCardsToWorld(int32 InstanceIndex) co
 {
 	return FSplineMeshSceneProxyCommon::GetMeshCardsToWorld(GetLocalToWorld());
 }
+
+#if NANITE_ENABLE_DEBUG_RENDERING
+bool FNaniteSplineMeshSceneProxy::GetCollisionMeshElement(
+	int32 LODIndex,
+	int32 BatchIndex,
+	int32 SectionIndex,
+	uint8 InDepthPriorityGroup,
+	const FMaterialRenderProxy* RenderProxy,
+	FMeshBatch& OutMeshBatch) const
+{
+	if (Nanite::FSceneProxy::GetCollisionMeshElement(LODIndex, BatchIndex, SectionIndex, InDepthPriorityGroup, RenderProxy, OutMeshBatch))
+	{
+		const FStaticMeshVertexFactories& VFs = RenderData->LODVertexFactories[LODIndex];
+		SetupMeshBatchForSplineWithFactories(VFs, OutMeshBatch);
+		return true;
+	}
+	return false;
+}
+#endif
 
 #if RHI_RAYTRACING
 

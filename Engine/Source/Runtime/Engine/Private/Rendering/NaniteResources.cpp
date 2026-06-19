@@ -40,7 +40,7 @@
 #include "PSOPrecacheSettings.h"
 #include "ShaderPlatformConfig.h"
 #include "ShaderCompilerCore.h"
-
+ 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
@@ -1627,7 +1627,10 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 
 		// Nanite's mesh-batch fallback path has no instance vertex factory, so the complex-collision
 		// draw must override PrimitiveUniformBufferResource per instance to render all of them.
-		Ctx.bComplexCollisionIteratesInstances = true;
+		// Callers that rely on GPUScene per-instance payload data (e.g. spline meshes, whose
+		// deformation params live in the instance payload extension) must opt out, since the
+		// per-instance dynamic primitive uniform buffer override would strip that payload.
+		Ctx.bComplexCollisionIteratesInstances = !bUsesInstancePayloadExtension;
 	
 		DrawStaticMeshCollision(
 			Ctx,
