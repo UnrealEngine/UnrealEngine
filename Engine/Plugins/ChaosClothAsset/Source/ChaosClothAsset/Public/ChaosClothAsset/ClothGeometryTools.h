@@ -33,6 +33,9 @@ namespace UE::Chaos::ClothAsset
 		/** Delete the sim mesh data. */
 		static UE_API void DeleteSimMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
+		/** Delete all the fabrics. */
+		static UE_API void DeleteFabrics(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+
 		/** Remove all tethers. */
 		static UE_API void DeleteTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 

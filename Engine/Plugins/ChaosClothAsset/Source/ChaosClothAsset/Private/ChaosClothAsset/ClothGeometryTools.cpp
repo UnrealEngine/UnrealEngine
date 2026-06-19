@@ -499,6 +499,12 @@ namespace UE::Chaos::ClothAsset
 		ClothFacade.SetNumSeams(0);
 	}
 
+	void FClothGeometryTools::DeleteFabrics(const TSharedRef<FManagedArrayCollection>& ClothCollection)
+	{
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		ClothFacade.SetNumFabrics(0);
+	}
+
 	void FClothGeometryTools::DeleteTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);

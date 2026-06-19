@@ -231,9 +231,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 	// Empty the current sim mesh, fabrics, and any previously created selection set
 	FClothGeometryTools::DeleteSimMesh(ClothCollection);
 	FClothGeometryTools::DeleteSelections(ClothCollection, ClothCollectionGroup::SimFaces);
-
-	// TODO: Move to FClothGeometryTools::DeleteFabrics(ClothCollection);
-	ClothFacade.SetNumFabrics(0);
+	FClothGeometryTools::DeleteFabrics(ClothCollection);
 
 	ON_SCOPE_EXIT
 		{
