@@ -8,6 +8,9 @@
 #include "Engine/Texture.h"
 #include "Factories/Factory.h"
 #include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "SourceCodeNavigation.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Images/SImage.h"
@@ -630,6 +633,86 @@ namespace PropertyCustomizationHelpers
 			.OnClickAction( OnFindClicked )
 			.IsEnabled(IsEnabled)
 			.IsFocusable( false );
+	}
+
+	namespace OpenAssetOrClassButtonPrivate
+	{
+		static void OpenClass(UClass* InClass)
+		{
+			if (!InClass || !GEditor)
+			{
+				return;
+			}
+
+			if (UBlueprint* GeneratingBlueprint = Cast<UBlueprint>(InClass->ClassGeneratedBy))
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(GeneratingBlueprint);
+				return;
+			}
+
+			if (FSourceCodeNavigation::CanNavigateToClass(InClass))
+			{
+				FSourceCodeNavigation::NavigateToClass(InClass);
+			}
+		}
+
+		static void OpenAssetOrClass(UObject* Obj)
+		{
+			if (!Obj || !GEditor)
+			{
+				return;
+			}
+
+			if (UClass* AsClass = Cast<UClass>(Obj))
+			{
+				OpenClass(AsClass);
+				return;
+			}
+
+			if (Obj->IsAsset())
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Obj);
+				return;
+			}
+
+			// Inline-instanced sub-object: no asset to open — fall back to the class.
+			OpenClass(Obj->GetClass());
+		}
+	}
+
+	TSharedRef<SWidget> MakeOpenAssetOrClassButton(TAttribute<UObject*> InGetObject, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled)
+	{
+		FSimpleDelegate OnClicked = FSimpleDelegate::CreateLambda([InGetObject]()
+		{
+			OpenAssetOrClassButtonPrivate::OpenAssetOrClass(InGetObject.Get());
+		});
+
+		TAttribute<EVisibility> VisibilityAttr = TAttribute<EVisibility>::CreateLambda([InGetObject]()
+		{
+			return InGetObject.Get() != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
+		});
+
+		// If the caller didn't supply a tooltip, build a dynamic one that names the
+		// currently configured source-code IDE (Rider, Visual Studio, etc.) so the
+		// button advertises *where* the source will open.
+		const bool bUseDefaultTooltip = !OptionalToolTipText.IsBound() && OptionalToolTipText.Get().IsEmpty();
+		TAttribute<FText> TooltipAttr = bUseDefaultTooltip
+			? TAttribute<FText>::CreateLambda([]()
+			{
+				return FText::Format(
+					LOCTEXT("OpenAssetOrClassButtonToolTipFmt", "Open asset in editor or source file in {0}"),
+					FSourceCodeNavigation::GetSelectedSourceCodeIDE());
+			})
+			: OptionalToolTipText;
+
+		return
+			SNew(SPropertyEditorButton)
+			.Text(TooltipAttr)
+			.Image(FAppStyle::GetBrush("SystemWideCommands.SummonOpenAssetDialog"))
+			.OnClickAction(OnClicked)
+			.IsEnabled(IsEnabled)
+			.Visibility(VisibilityAttr)
+			.IsFocusable(false);
 	}
 
 	TSharedRef<SWidget> MakeNewBlueprintButton( FSimpleDelegate OnNewBlueprintClicked, TAttribute<FText> OptionalToolTipText, TAttribute<bool> IsEnabled )

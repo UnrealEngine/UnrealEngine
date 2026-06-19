@@ -3,7 +3,9 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorEditInline.h"
 #include "Algo/AnyOf.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyCustomizationHelpers.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SBoxPanel.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyRestriction.h"
 #include "ObjectPropertyNode.h"
@@ -134,34 +136,57 @@ void SPropertyEditorEditInline::Construct( const FArguments& InArgs, const TShar
 
 	TWeakPtr<IPropertyHandle> WeakHandlePtr = InPropertyEditor->GetPropertyHandle();
 
+	TAttribute<UObject*> GetCurrentObjectAttr = TAttribute<UObject*>::CreateLambda([WeakHandlePtr]() -> UObject*
+	{
+		TSharedPtr<IPropertyHandle> Handle = WeakHandlePtr.Pin();
+		UObject* Value = nullptr;
+		if (Handle.IsValid() && Handle->IsValidHandle())
+		{
+			Handle->GetValue(Value);
+		}
+		return Value;
+	});
+
 	ChildSlot
 	[
-		SAssignNew(ComboButton, SComboButton)
-		.IsEnabled(this, &SPropertyEditorEditInline::IsValueEnabled, WeakHandlePtr)
-		.OnGetMenuContent(FOnGetContent::CreateStatic(&SPropertyEditorEditInline::GenerateClassPicker, 
-														InPropertyEditor->GetPropertyHandle(), 
-														FOnClassPicked::CreateSP(this, &SPropertyEditorEditInline::OnClassPickedInternal, InPropertyEditor->GetPropertyHandle()),
-														TSharedPtr<IClassViewerFilter>(nullptr)))
-		.ContentPadding(0.0f)
-		.ToolTipText(InPropertyEditor, &FPropertyEditor::GetValueAsText )
-		.ButtonContent()
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			SAssignNew(ComboButton, SComboButton)
+			.IsEnabled(this, &SPropertyEditorEditInline::IsValueEnabled, WeakHandlePtr)
+			.OnGetMenuContent(FOnGetContent::CreateStatic(&SPropertyEditorEditInline::GenerateClassPicker,
+															InPropertyEditor->GetPropertyHandle(),
+															FOnClassPicked::CreateSP(this, &SPropertyEditorEditInline::OnClassPickedInternal, InPropertyEditor->GetPropertyHandle()),
+															TSharedPtr<IClassViewerFilter>(nullptr)))
+			.ContentPadding(0.0f)
+			.ToolTipText(InPropertyEditor, &FPropertyEditor::GetValueAsText )
+			.ButtonContent()
 			[
-				SNew( SImage )
-				.Image( this, &SPropertyEditorEditInline::GetDisplayValueIcon )
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew( SImage )
+					.Image( this, &SPropertyEditorEditInline::GetDisplayValueIcon )
+				]
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				[
+					SNew( STextBlock )
+					.Text( this, &SPropertyEditorEditInline::GetDisplayValueAsString )
+					.Font( InArgs._Font )
+				]
 			]
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			[
-				SNew( STextBlock )
-				.Text( this, &SPropertyEditorEditInline::GetDisplayValueAsString )
-				.Font( InArgs._Font )
-			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+		[
+			PropertyCustomizationHelpers::MakeOpenAssetOrClassButton(GetCurrentObjectAttr)
 		]
 	];
 }
