@@ -78,7 +78,8 @@ void STableViewBase::PrivateRegisterAttributes(FSlateAttributeInitializer& Attri
 			TableView->PreviousSelectionMode = TableView->GetSelectionMode();
 			TableView->OnSelectionModeChanged(OldSelectionMode, TableView->GetSelectionMode());
 		}));
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BackgroundBrushAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BackgroundBrushAttribute, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, ShowSoftwareCursorAttribute, EInvalidateWidgetReason::Paint);
 }
 
 TSharedRef<SWidget> STableViewBase::ConstructVerticalShadowBox(TSharedRef<SWidget> Content)
@@ -300,14 +301,14 @@ bool STableViewBase::SupportsKeyboardFocus() const
 
 void STableViewBase::OnFocusLost( const FFocusEvent& InFocusEvent )
 {
-	bShowSoftwareCursor = false;
+	SetShowSoftwareCursor(false);
 }
 
 void STableViewBase::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
 	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
 
-	bShowSoftwareCursor = false;
+	SetShowSoftwareCursor(false);
 }
 
 EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime, float InDeltaTime)
@@ -583,7 +584,7 @@ FReply STableViewBase::OnMouseButtonUp( const FGeometry& MyGeometry, const FPoin
 		OnRightMouseButtonUp( MouseEvent );
 
 		FReply Reply = FReply::Handled().ReleaseMouseCapture();
-		bShowSoftwareCursor = false;
+		SetShowSoftwareCursor(false);
 
 		// If we have mouse capture, snap the mouse back to the closest location that is within the list's bounds
 		if ( HasMouseCapture() )
@@ -642,7 +643,7 @@ FReply STableViewBase::OnMouseMove( const FGeometry& MyGeometry, const FPointerE
 			{
 				Reply.CaptureMouse( AsShared() ).UseHighPrecisionMouseMovement( AsShared() );
 				SoftwareCursorPosition = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
-				bShowSoftwareCursor = true;
+				SetShowSoftwareCursor(true);
 			}
 
 			// Check if the mouse has moved.
@@ -891,7 +892,7 @@ int32 STableViewBase::OnPaint( const FPaintArgs& Args, const FGeometry& Allotted
 
 	NewLayerId = SCompoundWidget::OnPaint( Args, AllottedGeometry, MyCullingRect, OutDrawElements, NewLayerId, InWidgetStyle, bParentEnabled );
 
-	if( !bShowSoftwareCursor )
+	if( !GetShowSoftwareCursor() )
 	{
 		return NewLayerId;
 	}
@@ -917,7 +918,6 @@ STableViewBase::STableViewBase( ETableViewMode::Type InTableViewMode )
 	, LastGenerateResults( 0,0,0,false )
 	, bWasAtEndOfList(false)
 	, SoftwareCursorPosition( ForceInitToZero )
-	, bShowSoftwareCursor( false )
 	, WheelScrollMultiplier(GetGlobalScrollAmount())
 	, bShouldUseShadowBoxStyle(false)
 	, bIsScrollingActiveTimerRegistered( false )
@@ -929,6 +929,7 @@ STableViewBase::STableViewBase( ETableViewMode::Type InTableViewMode )
 	, SelectionModeAttribute(*this, ESelectionMode::Multi)
 	, PreviousSelectionMode(ESelectionMode::Multi)
 	, BackgroundBrushAttribute(*this, FStyleDefaults::GetNoBrush())
+	, ShowSoftwareCursorAttribute(*this, false)
 {
 	FixedLineScrollOffset = 0.25f;
 }
@@ -1312,7 +1313,7 @@ void STableViewBase::OnRightMouseButtonUp(const FPointerEvent& MouseEvent)
 
 		if (MenuContent.IsValid())
 		{
-			bShowSoftwareCursor = false;
+			SetShowSoftwareCursor(false);
 
 			FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 			FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));

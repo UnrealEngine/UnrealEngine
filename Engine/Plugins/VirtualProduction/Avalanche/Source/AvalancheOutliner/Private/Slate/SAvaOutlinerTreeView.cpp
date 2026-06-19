@@ -209,7 +209,7 @@ FReply SAvaOutlinerTreeView::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 			{
 				Reply.CaptureMouse(AsShared()).UseHighPrecisionMouseMovement(AsShared());
 				SoftwareCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-				bShowSoftwareCursor    = true;
+				SetShowSoftwareCursor(true);
 			}
 
 			// Check if the mouse has moved.
@@ -231,7 +231,7 @@ FReply SAvaOutlinerTreeView::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 	{
 		FReply Reply = FReply::Handled().ReleaseMouseCapture();
 		AmountScrolledWhileRightMouseDown = 0;
-		bShowSoftwareCursor = false;
+		SetShowSoftwareCursor(false);
 
 		// If we have mouse capture, snap the mouse back to the closest location that is within the list's bounds
 		if (HasMouseCapture())

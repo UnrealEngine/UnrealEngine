@@ -486,6 +486,19 @@ protected:
 		return TSlateAttributeRef<FSlateBrushCached>{SharedThis(this), BackgroundBrushAttribute};
 	}
 
+	void SetShowSoftwareCursor(bool bInShowSoftwareCursor)
+	{
+		ShowSoftwareCursorAttribute.Set(*this, bInShowSoftwareCursor);
+	}
+	bool GetShowSoftwareCursor() const
+	{
+		return ShowSoftwareCursorAttribute.Get();
+	}
+	TSlateAttributeRef<bool> GetShowSoftwareCursorAttribute() const
+	{
+		return TSlateAttributeRef<bool>{SharedThis(this), ShowSoftwareCursorAttribute};
+	}
+
 protected:
 	/** The panel which holds the visible widgets in this list */
 	TSharedPtr< SListPanel > ItemsPanel;
@@ -596,8 +609,10 @@ protected:
 	/**	The current position of the software cursor */
 	FVector2f SoftwareCursorPosition;
 
-	/**	Whether the software cursor should be drawn in the viewport */
-	bool bShowSoftwareCursor;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.9, "Use SetShowSoftwareCursor / GetShowSoftwareCursor / GetShowSoftwareCursorAttribute")
+	bool bShowSoftwareCursor = false;
+#endif
 
 	/** How much to scroll when using mouse wheel */
 	float WheelScrollMultiplier;
@@ -692,6 +707,9 @@ private:
 	ESelectionMode::Type PreviousSelectionMode;
 
 	TSlateAttribute<FSlateBrushCached> BackgroundBrushAttribute;
+
+	/** Whether the software cursor should be drawn in the viewport */
+	TSlateAttribute<bool> ShowSoftwareCursorAttribute;
 
 	union
 	{

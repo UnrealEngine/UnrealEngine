@@ -229,7 +229,7 @@ FReply SNavigationToolTreeView::OnMouseMove(const FGeometry& InGeometry, const F
 			{
 				Reply.CaptureMouse(AsShared()).UseHighPrecisionMouseMovement(AsShared());
 				SoftwareCursorPosition = InGeometry.AbsoluteToLocal(InPointerEvent.GetScreenSpacePosition());
-				bShowSoftwareCursor    = true;
+				SetShowSoftwareCursor(true);
 			}
 
 			// Check if the mouse has moved.
@@ -251,7 +251,7 @@ FReply SNavigationToolTreeView::OnMouseButtonUp(const FGeometry& InGeometry, con
 	{
 		FReply Reply = FReply::Handled().ReleaseMouseCapture();
 		AmountScrolledWhileRightMouseDown = 0;
-		bShowSoftwareCursor = false;
+		SetShowSoftwareCursor(false);
 
 		// If we have mouse capture, snap the mouse back to the closest location that is within the list's bounds
 		if (HasMouseCapture())
