@@ -540,11 +540,11 @@ TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
  * Implementation of the derived data cache
  * This API is fully threadsafe
 **/
-class FDerivedDataCache final : public FDerivedDataCacheInterface, public IDDCCleanup
+class FLegacyDerivedDataCache final : public FDerivedDataCacheInterface, public IDDCCleanup
 {
 public:
 	/** Constructor, called once to cereate a singleton **/
-	FDerivedDataCache()
+	FLegacyDerivedDataCache()
 		: Cache(CreateStaticCache(GraphName))
 		, Owner(Cache->GetCacheStoreOwner())
 		, CurrentHandle(19248) // we will skip some potential handles to catch errors
@@ -556,7 +556,7 @@ public:
 	}
 
 	/** Destructor, flushes all sync tasks **/
-	~FDerivedDataCache()
+	~FLegacyDerivedDataCache()
 	{
 		WaitForQuiescence(true);
 		FScopeLock ScopeLock(&SynchronizationObject);
@@ -568,7 +568,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetSynchronous);
 		check(DataDeriver);
-		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
+		FString CacheKey = FLegacyDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%ls'", *CacheKey, *DataDeriver->GetDebugContextString());
 		FLegacyFetchOrBuildTask PendingTask(*Cache, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
 		PendingTask.ExecuteSync();
@@ -584,7 +584,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetAsynchronous);
 		const uint32 Handle = NextHandle();
-		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
+		FString CacheKey = FLegacyDerivedDataCache::BuildCacheKey(DataDeriver);
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%ls', Handle %d", *CacheKey, *DataDeriver->GetDebugContextString(), Handle);
 		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(*Cache, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
@@ -958,7 +958,7 @@ private:
 void CreateCache(ICacheEx*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)
 {
 	LLM_SCOPE_BYTAG(DerivedDataCache);
-	FDerivedDataCache* Cache = new FDerivedDataCache;
+	FLegacyDerivedDataCache* Cache = new FLegacyDerivedDataCache;
 	OutCache = Cache->GetCache();
 	OutLegacyCache = Cache;
 }
