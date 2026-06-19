@@ -2,6 +2,7 @@
 
 #include "FeaturePackContentSource.h"
 
+#include "AddContentDialogSaveDelegate.h"
 #include "AssetCompilingManager.h"
 #include "AssetToolsModule.h"
 #include "Containers/Map.h"
@@ -12,7 +13,6 @@
 #include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "FileHelpers.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -317,9 +317,15 @@ bool FFeaturePackContentSource::InstallToProject(FString InstallPath)
 				{
 					ToSave.AddUnique(ImportedObject->GetOutermost());
 				}
-				FEditorFileUtils::PromptForCheckoutAndSave(ToSave, /*bCheckDirty=*/ false, /*bPromptToSave=*/ false);
-
-				bResult = true;
+				if (GetAddContentDialogSaveDelegate().IsBound())
+				{
+					GetAddContentDialogSaveDelegate().Execute(ToSave);
+					bResult = true;
+				}
+				else
+				{
+					UE_LOGF(LogFeaturePack, Error, "AddContentDialog save delegate is not bound; imported assets for pack %ls were not saved. Reporting failure.", *InstallPath);
+				}
 			}
 		}
 		
@@ -577,7 +583,14 @@ void FFeaturePackContentSource::ParseAndImportPacks()
 				// Make sure any async compilation kicked off during ImportAssets is completed before we save.
 				FAssetCompilingManager::Get().FinishAllCompilation();
 
-				FEditorFileUtils::PromptForCheckoutAndSave(ToSave, /*bCheckDirty=*/ false, /*bPromptToSave=*/ false);
+				if (GetAddContentDialogSaveDelegate().IsBound())
+				{
+					GetAddContentDialogSaveDelegate().Execute(ToSave);
+				}
+				else
+				{
+					UE_LOGF(LogFeaturePack, Error, "AddContentDialog save delegate is not bound; imported assets for pack %ls were not saved.", *EachPackData.PackSource);
+				}
 				PacksInserted++;
 			}
 		}

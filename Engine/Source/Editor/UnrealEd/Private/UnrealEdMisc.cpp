@@ -42,6 +42,7 @@
 #include "EditorModeRegistry.h"
 #include "EditorModeManager.h"
 #include "FileHelpers.h"
+#include "AddContentDialogSaveDelegate.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
 #include "EditorSupportDelegates.h"
@@ -316,6 +317,12 @@ void FUnrealEdMisc::OnInit()
 	GEngine->OnLevelActorAdded().AddRaw( this, &FUnrealEdMisc::CB_LevelActorsAdded );
 
 	FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FUnrealEdMisc::OnObjectSaved);
+
+	// Invert the AddContentDialog -> UnrealEd dependency: AddContentDialog raises this delegate to save imported packages.
+	GetAddContentDialogSaveDelegate().BindLambda([](const TArray<UPackage*>& ToSave)
+	{
+		FEditorFileUtils::PromptForCheckoutAndSave(ToSave, /*bCheckDirty=*/ false, /*bPromptToSave=*/ false);
+	});
 
 #if USE_UNIT_TESTS
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PreAutomationTesting);

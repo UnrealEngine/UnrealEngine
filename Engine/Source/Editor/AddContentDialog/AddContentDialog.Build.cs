@@ -30,7 +30,6 @@ public class AddContentDialog : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",
-				"UnrealEd",
 				"WidgetCarousel"
 			}
 		);
