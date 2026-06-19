@@ -12,6 +12,8 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "IO/PackageId.h"
+#include "Logging/LogCategory.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/Archive.h"
 #include "Serialization/BulkDataCookedIndex.h"
@@ -30,6 +32,8 @@ class FArchive;
 class FIoDispatcher;
 class IAsyncPackageLoader;
 class UPackage;
+
+DECLARE_LOG_CATEGORY_EXTERN(LogStreamingMissing, Display, All);
 
 class FPackageImportReference
 {
