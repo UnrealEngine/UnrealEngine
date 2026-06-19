@@ -676,18 +676,28 @@ namespace HordeServer.Jobs
 
 				HashSet<(ArtifactName, JobStepId)> addedArtifacts = new HashSet<(ArtifactName, JobStepId)>();
 
+				// Index of uploaded artifacts by (name, type, step), so graph-declared artifacts below can be linked
+				// to the actual upload and made downloadable. This includes artifact types that are otherwise excluded
+				// from the listing (e.g. step-saved), which are not shown directly but may be declared in the graph.
+				Dictionary<(ArtifactName, ArtifactType, JobStepId), ArtifactId> uploadedArtifactIds = new Dictionary<(ArtifactName, ArtifactType, JobStepId), ArtifactId>();
+
 				string artifactKey = $"job:{job.Id}";
 				string artifactStepKeyPrefix = $"job:{job.Id}/step:";
 				await foreach (IArtifact artifact in _artifactCollection.FindAsync(keys: new[] { artifactKey }, maxResults: 5000, cancellationToken: cancellationToken))
 				{
+					string? stepKey = artifact.Keys.FirstOrDefault(x => x.StartsWith(artifactStepKeyPrefix, StringComparison.Ordinal));
+					if (stepKey == null || !JobStepId.TryParse(stepKey.Substring(artifactStepKeyPrefix.Length), out JobStepId jobStepId))
+					{
+						continue;
+					}
+
+					// Remember the (most recent) uploaded artifact for this step, even if it isn't listed directly below.
+					uploadedArtifactIds.TryAdd((artifact.Name, artifact.Type, jobStepId), artifact.Id);
+
 					if (IncludeArtifactInResponse(artifact))
 					{
-						string? stepKey = artifact.Keys.FirstOrDefault(x => x.StartsWith(artifactStepKeyPrefix, StringComparison.Ordinal));
-						if (stepKey != null && JobStepId.TryParse(stepKey.Substring(artifactStepKeyPrefix.Length), out JobStepId jobStepId))
-						{
-							response.Artifacts.Add(new GetJobArtifactResponse(artifact.Id, artifact.Name, artifact.Type, artifact.Description, artifact.Keys.ToList(), artifact.Metadata.ToList(), jobStepId));
-							addedArtifacts.Add((artifact.Name, jobStepId));
-						}
+						response.Artifacts.Add(new GetJobArtifactResponse(artifact.Id, artifact.Name, artifact.Type, artifact.Description, artifact.Keys.ToList(), artifact.Metadata.ToList(), jobStepId));
+						addedArtifacts.Add((artifact.Name, jobStepId));
 					}
 				}
 
@@ -715,13 +725,15 @@ namespace HordeServer.Jobs
 						IGraphArtifact? graphArtifact;
 						if (nodeNameToArtifact.TryGetValue(node.Name, out graphArtifact) && !addedArtifacts.Contains((graphArtifact.Name, step.Id)))
 						{
-							response.Artifacts.Add(new GetJobArtifactResponse(null, graphArtifact.Name, graphArtifact.Type, graphArtifact.Description, graphArtifact.Keys.ToList(), graphArtifact.Metadata.ToList(), step.Id));
+							ArtifactId? artifactId = uploadedArtifactIds.TryGetValue((graphArtifact.Name, graphArtifact.Type, step.Id), out ArtifactId uploadedId) ? uploadedId : null;
+							response.Artifacts.Add(new GetJobArtifactResponse(artifactId, graphArtifact.Name, graphArtifact.Type, graphArtifact.Description, graphArtifact.Keys.ToList(), graphArtifact.Metadata.ToList(), step.Id));
 						}
 						foreach (string outputName in node.OutputNames)
 						{
 							if (outputNameToArtifact.TryGetValue(outputName, out graphArtifact) && !addedArtifacts.Contains((graphArtifact.Name, step.Id)))
 							{
-								response.Artifacts.Add(new GetJobArtifactResponse(null, graphArtifact.Name, graphArtifact.Type, graphArtifact.Description, graphArtifact.Keys.ToList(), graphArtifact.Metadata.ToList(), step.Id));
+								ArtifactId? artifactId = uploadedArtifactIds.TryGetValue((graphArtifact.Name, graphArtifact.Type, step.Id), out ArtifactId uploadedId) ? uploadedId : null;
+								response.Artifacts.Add(new GetJobArtifactResponse(artifactId, graphArtifact.Name, graphArtifact.Type, graphArtifact.Description, graphArtifact.Keys.ToList(), graphArtifact.Metadata.ToList(), step.Id));
 							}
 						}
 					}
