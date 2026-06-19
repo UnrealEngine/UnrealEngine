@@ -2367,19 +2367,24 @@ void FMacCrashContext::GenerateInfoInFolder(char const* const InfoFolder) const
 			write(LogDst, SysLogHeader, strlen(SysLogHeader));
 			
 			int SysLogSrc = open("/var/log/system.log", O_RDONLY);
-			
-			// Attempt to capture only the system log from while our application was running but
-			if (lseek(SysLogSrc, GMacAppInfo.SystemLogSize, SEEK_SET) != GMacAppInfo.SystemLogSize)
+			if (SysLogSrc != -1)
 			{
-				close(SysLogSrc);
-				SysLogSrc = open("/var/log/system.log", O_RDONLY);
+				// Attempt to capture only the system log from while our application was running but
+				if (lseek(SysLogSrc, GMacAppInfo.SystemLogSize, SEEK_SET) != GMacAppInfo.SystemLogSize)
+				{
+					close(SysLogSrc);
+					SysLogSrc = open("/var/log/system.log", O_RDONLY);
+				}
+
+				if (SysLogSrc != -1)
+				{
+					while((Bytes = read(SysLogSrc, Data, PATH_MAX)) > 0)
+					{
+						write(LogDst, Data, Bytes);
+					}
+					close(SysLogSrc);
+				}
 			}
-			
-			while((Bytes = read(SysLogSrc, Data, PATH_MAX)) > 0)
-			{
-				write(LogDst, Data, Bytes);
-			}
-			close(SysLogSrc);
 		}
 		
 		close(LogDst);

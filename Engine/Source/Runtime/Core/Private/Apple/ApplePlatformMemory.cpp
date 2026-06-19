@@ -73,7 +73,7 @@ enum class MmapTag : int32
 static void* MmapWithTag(void* __nullable Addr, const size_t Len, const int Prot, const int Flags, const MmapTag Tag, const off_t Offset)
 {
 	// Replace Tag with -1 to disable
-	return mmap(Addr, Len, Prot, Flags, (int32)Tag, Offset);
+	UE_CLANG_SUPPRESS return mmap(Addr, Len, Prot, Flags, (int32)Tag, Offset);
 }
 
 static void* FApplePlatformAllocatorAllocate(CFIndex AllocSize, CFOptionFlags Hint, void* Info)
