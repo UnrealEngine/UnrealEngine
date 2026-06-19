@@ -81,8 +81,7 @@ private:
 
 	EVisibility GetActorsVisibility() const;
 
-	void GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node);
-	void AddObjectNode(TSharedPtr<FObjectNode> InObjectNode);
+	void GatherObjectNodesRec(const TSharedPtr<FBaseTreeNode>& Node);
 
 private:
 	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;

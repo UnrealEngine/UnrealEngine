@@ -650,7 +650,6 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	SelectedAssetClassName = NAME_None;
 	AssetEntries.Reset();
 
-	int32 UniqueActorSetCount = 0;
 	UniqueActorSets.Reset();
 
 	{
@@ -686,8 +685,6 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 
 		for (const FActorSet* ActorSet : UniqueActorSets)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SetSelectedNodes_MergeActorSet);
-
 			for (const FActorInfo& Actor : ActorSet->GetActors())
 			{
 				bool bIsAlreadyInSet = false;
@@ -716,14 +713,14 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	{
 		SelectedObjectNode = SelectedObjectNodes[0];
 
+		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+		if (AssetInfoProvider)
+		{
+			AssetInfoProvider->GetAssetData(*SelectedObjectNode, SelectedAssetData);
+		}
+
 		TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass();
 		SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
-
-	}
-	else if (SelectedObjectNodes.Num() > 1)
-	{
-		// Reset AssetData if multiple objects are selected.
-		SelectedAssetData = FAssetData();
 	}
 
 #if WITH_EDITOR
@@ -746,38 +743,24 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectDetailsView::GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node)
+void SObjectDetailsView::GatherObjectNodesRec(const TSharedPtr<FBaseTreeNode>& Node)
 {
 	if (Node->Is<FObjectNode>())
 	{
-		TSharedPtr<FObjectNode> ObjectNode = StaticCastSharedPtr<FObjectNode>(Node);
-		AddObjectNode(ObjectNode);
+		const TSharedPtr<FObjectNode> ObjectNode = StaticCastSharedPtr<FObjectNode>(Node);
+
+		SelectedObjectNodes.Add(ObjectNode);
+
+		const FActorSet* ActorSet = ObjectNode->GetMatchedActors();
+		if (ActorSet)
+		{
+			UniqueActorSets.Add(ActorSet);
+		}
 	}
 
-	for (FBaseTreeNodePtr ChildPtr : Node->GetChildren())
+	for (const TSharedPtr<FBaseTreeNode>& ChildPtr : Node->GetChildren())
 	{
 		GatherObjectNodesRec(ChildPtr);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
-{
-	SelectedObjectNodes.Add(InObjectNode);
-
-	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
-	if (!AssetInfoProvider)
-	{
-		return;
-	}
-
-	AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
-
-	const FActorSet* ActorSet = InObjectNode->GetMatchedActors();
-	if (ActorSet)
-	{
-		UniqueActorSets.Add(ActorSet);
 	}
 }
 
