@@ -771,11 +771,9 @@ void FMacWindow::UpdateFullScreenState(bool bToggleFullScreen)
 
 void FMacWindow::WaitForFullScreenTransition()
 {
-	bool bModeChanged = false;
-	do
+	while (WindowHandle && [WindowHandle windowMode] != WindowHandle.TargetWindowMode)
 	{
 		FPlatformProcess::Sleep(0.0f);
 		FPlatformApplicationMisc::PumpMessages(true);
-		bModeChanged = [WindowHandle windowMode] == WindowHandle.TargetWindowMode;
-	} while (!bModeChanged);
+	}
 }
