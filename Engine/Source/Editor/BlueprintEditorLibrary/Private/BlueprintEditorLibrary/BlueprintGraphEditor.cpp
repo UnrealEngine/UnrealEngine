@@ -35,6 +35,7 @@
 #include "K2Node_FormatText.h"
 #include "K2Node_Select.h"
 #include "K2Node_Switch.h"
+#include "K2Node_Variable.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -1048,6 +1049,16 @@ UK2Node_VariableSet* UBlueprintGraphEditor::AddSetMemberVariableNode(FName Membe
 
 	HandleNodeSpawned(Result);
 	return Result;
+}
+
+FString UBlueprintGraphEditor::GetVariableNodeSourceClassPath(const UK2Node_Variable* Node) const
+{
+	if(!IsValid() || !::IsValid(Node))
+	{
+		return FString();
+	}
+	const UClass* SourceClass = Node->GetVariableSourceClass();
+	return SourceClass ? SourceClass->GetPathName() : FString();
 }
 
 UK2Node_VariableGet* UBlueprintGraphEditor::AddGetLocalVariableNode(FName LocalName)

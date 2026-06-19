@@ -21,6 +21,7 @@ class UK2Node_MacroInstance;
 class UK2Node_IfThenElse;
 class UK2Node_Select;
 class UK2Node_FunctionResult;
+class UK2Node_Variable;
 class UK2Node_VariableGet;
 class UK2Node_VariableSet;
 class UK2Node_ComponentBoundEvent;
@@ -355,6 +356,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UK2Node_VariableSet* AddSetMemberVariableNode(FName MemberName, const FString& ClassPath = FString());
+	/**
+	 * Returns the object path of the class a variable node looks its member up in - e.g.
+	 * "/Script/Engine.Character" for an inherited component fetched off another object.
+	 * Empty when Node is not a variable node. Pair with the ClassPath argument of
+	 * AddGet/SetMemberVariableNode to recreate an accessor for a member of another class.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FString GetVariableNodeSourceClassPath(const UK2Node_Variable* Node) const;
 	/**
 	 * Creates a UK2Node_VariableGet for the provided local variable identified by LocalName
 	 */

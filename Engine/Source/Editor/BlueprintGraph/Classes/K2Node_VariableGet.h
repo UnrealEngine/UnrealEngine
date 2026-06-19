@@ -72,7 +72,8 @@ public:
 	 *
 	 * @param  bNewPurity  The new value for bNewPurity.
 	 */
-	void SetPurity(bool bNewPurity);
+	UFUNCTION(BlueprintCallable, Category = "Blueprint|VariableGet")
+	UE_API void SetPurity(bool bNewPurity);
 
 private:
 
