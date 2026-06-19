@@ -21,4 +21,9 @@ namespace PCGPointDataHelpers
 	 * @param bApplyOnMetadata     If the metadata should also do the average
 	 */
 	void WeightedAverage(const UPCGBasePointData* InPointData, TConstArrayView<TPair<int32, float>> Coefficients, UPCGBasePointData* OutPointData, int32 OutPointIndex, bool bApplyOnMetadata);
+
+	/**
+	 * Prime octrees for all the input data in parallel (if more than 1)
+	 */
+	void BulkPrimePointOctrees(TArrayView<const UPCGBasePointData*> InputData);
 }

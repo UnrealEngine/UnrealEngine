@@ -274,6 +274,7 @@ public:
 	virtual bool IsPointOctreeDirty() const { return bOctreeIsDirty; }
 	UE_API virtual const PCGPointOctree::FPointOctree& GetPointOctree() const;
 	UE_API virtual FBox GetBounds() const override;
+	UE_API void PrimePointOctree() const;
 		
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName="Set Points From"))
 	UE_API void BP_SetPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices);

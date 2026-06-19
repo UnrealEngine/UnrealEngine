@@ -828,6 +828,12 @@ void UPCGBasePointData::RecomputeBounds() const
 	bBoundsAreDirty = false;
 }
 
+void UPCGBasePointData::PrimePointOctree() const
+{
+	// Call Get Point Octree (virtual call) but discard the result. Tag it maybe_unused to avoid compiler warnings/errors.
+	[[maybe_unused]] const PCGPointOctree::FPointOctree& Octree = GetPointOctree();
+}
+
 const PCGPointOctree::FPointOctree& UPCGBasePointData::GetPointOctree() const
 {
 	RebuildOctreeIfNeeded();

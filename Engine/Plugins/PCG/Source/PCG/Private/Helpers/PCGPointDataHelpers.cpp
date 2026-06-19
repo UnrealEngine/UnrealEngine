@@ -2,6 +2,7 @@
 
 #include "Helpers/PCGPointDataHelpers.h"
 
+#include "Async/ParallelFor.h"
 #include "Data/PCGBasePointData.h"
 
 void PCGPointDataHelpers::WeightedAverage(const UPCGBasePointData* InPointData, TConstArrayView<TPair<int32, float>> Coefficients, UPCGBasePointData* OutPointData, int32 OutPointIndex, bool bApplyOnMetadata)
@@ -109,4 +110,36 @@ void PCGPointDataHelpers::WeightedAverage(const UPCGBasePointData* InPointData, 
 			OutPointValueRanges.MetadataEntryRange[OutPointIndex] = InPointValueRanges.MetadataEntryRange[StrongestIndex];
 		}
 	}
+}
+
+void PCGPointDataHelpers::BulkPrimePointOctrees(TArrayView<const UPCGBasePointData*> InputData)
+{
+	// Make sure to only have different valid point data
+	TArray<const UPCGBasePointData*> UniquePointData;
+	UniquePointData.Reserve(InputData.Num());
+	for (const UPCGBasePointData* PointData : InputData)
+	{
+		if (PointData)
+		{
+			UniquePointData.AddUnique(PointData);
+		}
+	}
+	
+	if (UniquePointData.IsEmpty())
+	{
+		return;
+	}
+	
+	if (UniquePointData.Num() == 1)
+	{
+		check(UniquePointData.Last());
+		UniquePointData.Last()->PrimePointOctree();
+		return;
+	}
+	
+	ParallelFor(UniquePointData.Num(), [&UniquePointData](int32 Index)
+	{
+		check(UniquePointData[Index]);
+		UniquePointData[Index]->PrimePointOctree();
+	});
 }
