@@ -248,7 +248,8 @@ static bool DispatchUbaBatches(
 
 		// Virtual files: ship SODB bytes as InputFileData so the agent reads from memory.
 		// Non-virtual: agent reads the real file path (must be accessible).
-		TaskData.InputFileName = TempSODB;
+		TaskData.InputFileName  = TempSODB;
+		TaskData.OutputFileName = TempPSDB;
 		if (bUseVirtualFiles)
 		{
 			TArray<uint8> SodbBytes;
@@ -264,6 +265,17 @@ static bool DispatchUbaBatches(
 					i + 1, NumBatches);
 			}
 		}
+
+		// Provide a custom output validator so HandleUbaJobFinished can validate PSDB
+		// format instead
+		TaskData.OutputValidator = [](TArrayView<const uint8> Data) -> bool
+		{
+			// Uncompressed PSDB: SQLite header magic (16 bytes at offset 0).
+			// "SQLite format 3\0"
+			static const uint8 SqliteMagic[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0};
+			return Data.Num() >= 16 &&
+				FMemory::Memcmp(Data.GetData(), SqliteMagic, 16) == 0;
+		};
 
 		FUbaBatch& Batch = OutBatchesData.Emplace_GetRef();
 		Batch.TempSODBPath = TempSODB;
@@ -306,6 +318,15 @@ static TArray<FPSDBEntry> CollectUbaResults(
 				GlobalFailContent += FString::Printf(TEXT("index=%d hresult=0x%08X\n"), GlobalIdx, (uint32)E_FAIL);
 			}
 			continue;
+		}
+
+		// When using virtual files (ShouldWriteToDisk=false), the output data arrives
+		// via TaskResult.OutputData rather than being written to disk by the agent.
+		// Materialize it so ReadPSDBEntries can find it at the expected path. 
+		// It reads sql directly from file path
+		if (TaskResult.OutputData.Num() > 0)
+		{
+			FFileHelper::SaveArrayToFile(TaskResult.OutputData, *B.TempPSDBPath);
 		}
 
 		// Read the compiled PSDB shard written by the agent.
