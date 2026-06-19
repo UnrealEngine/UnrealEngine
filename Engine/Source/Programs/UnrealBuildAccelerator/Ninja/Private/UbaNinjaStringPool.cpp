@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaNinjaStringPool.h"
+#include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
 // SIMD for hash table probing (cross-platform)

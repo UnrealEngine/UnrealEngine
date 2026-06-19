@@ -431,7 +431,6 @@ namespace uba
 				}
 				}
 			}
-			return newBlockInfo;
 		}
 
 		bool ReadAbbrevRecord()
@@ -1099,7 +1098,5 @@ namespace uba
 			//logger.Log(LogEntryType_Info, blob);
 			#endif
 		}
-
-		return true;
 	}
 }

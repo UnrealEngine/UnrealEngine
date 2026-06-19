@@ -585,6 +585,8 @@ namespace uba
 			func(thread, callstack, callstackCount, nullptr);
 		}
 #endif
+#if !PLATFORM_WINDOWS
 		return true;
+#endif
 	}
 }
