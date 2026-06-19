@@ -2899,7 +2899,14 @@ namespace MaterialInstanceImpl
 			}
 #endif // WITH_EDITOR
 
-			UE_ASSET_LOG(LogMaterial, Warning, This, TEXT("%s"), *ErrorString);
+			if (ShouldMaterialLogErrorOnFailure())
+			{
+				UE_ASSET_LOG(LogMaterial, Error, This, TEXT("%s"), *ErrorString);
+			}
+			else
+			{
+				UE_ASSET_LOG(LogMaterial, Warning, This, TEXT("%s"), *ErrorString);
+			}
 		}
 	}
 }

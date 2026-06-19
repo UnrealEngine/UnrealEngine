@@ -54,6 +54,9 @@ bool AreShaderErrorsFatal();
 bool CreateShadersOnLoad();
 bool UseMaterialVSUniformBuffer();
 
+// Returns true if a material shader map failing to produce a complete result should be logged as an Error rather than a Warning (r.MaterialLogErrorOnFailure).
+bool ShouldMaterialLogErrorOnFailure();
+
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();
 

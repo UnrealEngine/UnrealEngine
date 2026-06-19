@@ -208,6 +208,18 @@ bool AreShaderErrorsFatal()
 	return CVarAreShaderErrorsFatal.GetValueOnAnyThread();
 }
 
+static TAutoConsoleVariable<bool> CVarMaterialLogErrorOnFailure(
+	TEXT("r.MaterialLogErrorOnFailure"),
+	false,
+	TEXT("When enabled, when a material fails to compile it will issue an Error instead of a Warning.\n")
+	TEXT("Default: false"),
+	ECVF_RenderThreadSafe);
+
+bool ShouldMaterialLogErrorOnFailure()
+{
+	return CVarMaterialLogErrorOnFailure.GetValueOnAnyThread();
+}
+
 
 namespace ShaderCompiler
 {
@@ -2335,7 +2347,14 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 					}
 
 					// Use structured logs to avoid build machine string matching heuristic that will cause a cook to fail
-					UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
+					if (ShouldMaterialLogErrorOnFailure())
+					{
+						UE_LOGFMT(LogShaderCompilers, Error, "{DiagnosticMessage}", ErrorString);
+					}
+					else
+					{
+						UE_LOGFMT(LogShaderCompilers, Warning, "{DiagnosticMessage}", ErrorString);
+					}
 				}
 
 				if (bReleaseCompilingId)

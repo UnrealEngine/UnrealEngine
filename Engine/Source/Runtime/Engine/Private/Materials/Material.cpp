@@ -126,13 +126,6 @@
 
 #define LOCTEXT_NAMESPACE "Material"
 
-static TAutoConsoleVariable<bool> CVarMaterialLogErrorOnFailure(
-	TEXT("r.MaterialLogErrorOnFailure"),
-	false,
-	TEXT("When enabled, when a material fails to compile it will issue an Error instead of a Warning.\n")
-	TEXT("Default: false"),
-	ECVF_RenderThreadSafe);
-	
 static TAutoConsoleVariable<bool> CVarMaterialsDuplicateVerbatim(
 	TEXT("r.MaterialsDuplicateVerbatim"),
 	false,
@@ -2750,7 +2743,7 @@ namespace MaterialImpl
 					UE_ASSET_LOG(LogMaterial, Error, This, TEXT("%s"), *ErrorString);
 				}
 			}
-			else if (CVarMaterialLogErrorOnFailure.GetValueOnAnyThread())
+			else if (ShouldMaterialLogErrorOnFailure())
 			{
 				UE_ASSET_LOG(LogMaterial, Error, This, TEXT("%s"), *ErrorString);
 			}
