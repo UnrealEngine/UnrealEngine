@@ -38,6 +38,7 @@
 #include "Framework/SlateDelegates.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "GameProjectGenerationModule.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
@@ -116,6 +117,21 @@ struct FGeometry;
 struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "SClassViewer"
+
+namespace ClassViewerConsoleVariables
+{
+	// When a class has no node in the hierarchy (most commonly because it is CLASS_Hidden and was skipped
+	// during node creation), its subclasses are normally dropped from the class viewer because their direct
+	// parent cannot be found. When this cvar is enabled, such classes are instead re-parented to the nearest
+	// ancestor that does have a node, so children of hidden intermediate classes remain visible in class
+	// pickers. The hidden class itself still has no node and stays invisible.
+	static bool ReparentChildrenOfHiddenClasses = true;
+	static FAutoConsoleVariableRef CVarReparentChildrenOfHiddenClasses(
+		TEXT("ClassViewer.ReparentChildrenOfHiddenClasses"),
+		ReparentChildrenOfHiddenClasses,
+		TEXT("If true, subclasses of a hidden (node-less) class are re-parented to the nearest visible ancestor instead of being dropped from the class viewer. Default: true"),
+		ECVF_Default);
+}
 
 //////////////////////////////////////////////////////////////
 
@@ -1245,6 +1261,19 @@ void FClassHierarchy::AddAsset(const FAssetData& InAddedAssetData)
 		FString ParentClassPath = NewNode->ParentClassPath.ToString();
 		UClass* ParentClass = FindObject<UClass>(nullptr, *ParentClassPath);
 		TSharedPtr< FClassViewerNode > ParentNode = FindParent(ObjectClassRoot, NewNode->ParentClassPath, ParentClass); 
+
+		// If the immediate parent has no node, walk up to the nearest ancestor that does have a node so this class is not dropped. 
+		// Matches the behavior in PopulateClassHierarchy and is gated behind the same cvar.
+		if (!ParentNode.IsValid() && ClassViewerConsoleVariables::ReparentChildrenOfHiddenClasses)
+		{
+			for (const UClass* AncestorClass = ParentClass ? ParentClass->GetSuperClass() : nullptr;
+				 AncestorClass && !ParentNode.IsValid();
+				 AncestorClass = AncestorClass->GetSuperClass())
+			{
+				ParentNode = FindParent(ObjectClassRoot, AncestorClass->GetClassPathName(), AncestorClass);
+			}
+		}
+
 		if (ParentNode.IsValid())
 		{
 			ParentNode->AddChild(NewNode);
@@ -1454,6 +1483,22 @@ void FClassHierarchy::PopulateClassHierarchy()
 				FSoftObjectPath SoftParentClass(Node->ParentClassPath);
 				UAssetRegistryHelpers::FixupRedirectedAssetPath(SoftParentClass);
 				ParentNodePtr = ClassPathToNode.Find(FTopLevelAssetPath(SoftParentClass.ToString()));
+			}
+		}
+		if (!ParentNodePtr && ClassViewerConsoleVariables::ReparentChildrenOfHiddenClasses && !Node->ParentClassPath.IsNull())
+		{
+			// The immediate parent has no node, most commonly because it is CLASS_Hidden and was skipped in
+			// CreateNodesForLoadedClasses. Rather than dropping this class (and, transitively, its entire
+			// subtree), walk up the inheritance chain to the nearest ancestor that does have a node and attach
+			// there, so children of hidden intermediate classes stay visible.
+			UClass* AncestorClass = FindObject<UClass>(nullptr, *Node->ParentClassPath.ToString());
+			while (AncestorClass && !ParentNodePtr)
+			{
+				AncestorClass = AncestorClass->GetSuperClass();
+				if (AncestorClass)
+				{
+					ParentNodePtr = ClassPathToNode.Find(AncestorClass->GetClassPathName());
+				}
 			}
 		}
 		if (!ParentNodePtr)
