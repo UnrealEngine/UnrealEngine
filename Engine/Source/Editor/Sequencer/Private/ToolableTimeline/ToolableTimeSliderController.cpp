@@ -409,6 +409,8 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 
 	const bool bControllerDragTarget = ActiveDragTarget.IsSet() && ActiveDragTarget->IsControllerOwned();
 	const bool bControllerOwnedPress = FactoryToActivate.IsValid() || bControllerDragTarget;
+	const bool bToolFactoryOverridesControllerTarget = FactoryToActivate.IsValid()
+		&& ActiveDragTarget.IsSet() && ActiveDragTarget->IsScrubber();
 
 	bool bToolWantsInputPrepass = ActiveTool.IsValid() && ActiveTool->WantsInputPrepass(MouseInput);
 
@@ -427,7 +429,7 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	}
 
 	// 2) Activate any new tool only if no current active tool handled the click
-	if (FactoryToActivate.IsValid() && !bControllerDragTarget)
+	if (FactoryToActivate.IsValid() && (!bControllerDragTarget || bToolFactoryOverridesControllerTarget))
 	{
 		const TSharedRef<FToolableTimelineBaseTool> NewPendingTool = FactoryToActivate->CreateTool(Timeline);
 
