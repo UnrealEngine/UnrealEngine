@@ -51,6 +51,7 @@ namespace UE::Editor::DataStorage
 		bExpandNewRows = InArgs._ExpandNewRows;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		bShowWires = InArgs._ShowWires;
+		bShowDropIndicator = InArgs._ShowDropIndicator;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
@@ -596,6 +597,7 @@ namespace UE::Editor::DataStorage
 				.WidgetRowHandle(TableViewerRowUIRow == InvalidRowHandle ? GetWidgetRowHandle() : TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.ShowWires(bShowWires)
+				.ShowDropIndicator(bShowDropIndicator)
 				.Item(InItem)
 				.GenerateToolTip(bGenerateRowToolTip);
 	}

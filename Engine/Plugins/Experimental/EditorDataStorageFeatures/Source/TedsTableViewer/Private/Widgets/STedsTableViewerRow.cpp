@@ -25,6 +25,7 @@ namespace UE::Editor::DataStorage
 		TableViewerWidgetRowHandle = InArgs._TableViewerWidgetRowHandle;
 		ItemHeight = InArgs._ItemHeight;
 		bShowWires = InArgs._ShowWires;
+		bShowDropIndicator = InArgs._ShowDropIndicator;
 
 		const auto Args = FSuperRowType::FArguments()
 		.Padding(InArgs._Padding)
@@ -32,6 +33,7 @@ namespace UE::Editor::DataStorage
 		.OnDragDetected(this, &STedsTableViewerRow::HandleOnDragDetected)
 		.OnDragEnter(this, &STedsTableViewerRow::HandleOnDragEnter)
 		.OnDragLeave(this, &STedsTableViewerRow::HandleOnDragLeave)
+		.OnDrop(this, &STedsTableViewerRow::HandleOnDrop)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 
 		bHasRowToolTip = InArgs._GenerateToolTip && Item != InvalidRowHandle;
@@ -124,6 +126,11 @@ namespace UE::Editor::DataStorage
 		{
 			Storage->AddColumn(TableViewerWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = Item});
 		}
+
+		if (bShowDropIndicator)
+		{
+			SetItemDropZone(EItemDropZone::BelowItem);
+		}
 	}
 
 	void STedsTableViewerRow::HandleOnDragLeave(const FDragDropEvent& DragDropEvent)
@@ -137,6 +144,22 @@ namespace UE::Editor::DataStorage
 				DropInfoColumn->DropTarget = InvalidRowHandle;
 			}
 		}
+
+		if (bShowDropIndicator)
+		{
+			SetItemDropZone(TOptional<EItemDropZone>());
+		}
+	}
+
+	FReply STedsTableViewerRow::HandleOnDrop(const FDragDropEvent& DragDropEvent)
+	{
+		if (bShowDropIndicator)
+		{
+			SetItemDropZone(TOptional<EItemDropZone>());
+		}
+
+		// Return Unhandled so the event bubbles to SHierarchyViewer's OnDrop.
+		return FReply::Unhandled();
 	}
 
 	TSharedRef<SWidget> SHierarchyViewerRow::GenerateWidgetForColumn(const FName& ColumnName)

@@ -77,6 +77,7 @@ namespace UE::Editor::DataStorage
 			, _ExpandNewRows(true)
 			, _AllowInvisibleItemSelection(false)
 			, _ShowWires(false)
+			, _ShowDropIndicator(false)
 			, _ShowHiddenRows(false)
 			, _GenerateRowToolTip(false)
 		{
@@ -137,6 +138,9 @@ namespace UE::Editor::DataStorage
 		
 		// Whether to show hierarchy lines visually
         SLATE_ARGUMENT(bool, ShowWires);
+
+		// Whether to show STableRow's built-in drop indicator during drag-and-drop
+		SLATE_ARGUMENT(bool, ShowDropIndicator);
 
 		// If true, rows tagged with FHideRowFromUITag will still be displayed
 		SLATE_ARGUMENT(bool, ShowHiddenRows)
@@ -299,6 +303,9 @@ namespace UE::Editor::DataStorage
 		
 		// Whether to show hierarchy lines visually
 		bool bShowWires = false;
+
+		// Whether to show STableRow's built-in drop indicator during drag-and-drop
+		bool bShowDropIndicator = false;
 
 		// When true, MakeTableRowWidget forwards GenerateToolTip to each SHierarchyViewerRow.
 		bool bGenerateRowToolTip = false;

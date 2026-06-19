@@ -43,6 +43,7 @@ namespace UE::Editor::DataStorage
 			, _Padding(FMargin(0.f, 4.f))
 			, _ItemHeight()
 			, _ShowWires(false)
+			, _ShowDropIndicator(false)
 			, _GenerateToolTip(false)
 		{}
 
@@ -63,6 +64,9 @@ namespace UE::Editor::DataStorage
 
 		/** Whether to draw when showing hierarchies */
 		SLATE_ARGUMENT( bool, ShowWires )
+
+		/** When true, shows STableRow's built-in drop indicator during drag-and-drop */
+		SLATE_ARGUMENT( bool, ShowDropIndicator )
 
 		/** When true, each row builds an SRowToolTip bound to its data Item and tags every cell widget row with FTedsTableViewerHasTooltipTag.
 			Slate resolves tooltips per hover: a cell's own SetToolTip wins when hovering that cell, the row tooltip shows when hovering uncovered row space. 
@@ -90,6 +94,7 @@ namespace UE::Editor::DataStorage
 		void HandleOnDragEnter(const FDragDropEvent& DragDropEvent);
 		void HandleOnDragLeave(const FDragDropEvent& DragDropEvent);
 		FReply HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+		FReply HandleOnDrop(const FDragDropEvent& DragDropEvent);
 
 	protected:
 		TAttribute<float> ItemHeight;
@@ -99,6 +104,7 @@ namespace UE::Editor::DataStorage
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
 		bool bShowWires = false;
+		bool bShowDropIndicator = false;
 		bool bHasRowToolTip = false;
 	};
 

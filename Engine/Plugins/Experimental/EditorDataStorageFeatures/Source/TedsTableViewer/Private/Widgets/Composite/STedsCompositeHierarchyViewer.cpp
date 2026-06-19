@@ -212,6 +212,7 @@ namespace UE::Editor::DataStorage
 			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn)
 			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection)
 			.ShowWires(HierarchyViewerArgs._ShowWires)
+			.ShowDropIndicator(HierarchyViewerArgs._ShowDropIndicator)
 			.OnModelChanged(InArgs._OnModelChanged);
 
 		ContentWidget->AddSlot()
