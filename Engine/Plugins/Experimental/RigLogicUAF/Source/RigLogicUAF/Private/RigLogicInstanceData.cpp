@@ -83,10 +83,10 @@ namespace UE::UAF
 		InitBoneMappings(RefSkeleton, BoneTypedSet);
 		InitDriverJointMappings(RefSkeleton, BoneTypedSet);
 
-		if (const FAttributeTypedSetPtr FloatTypedSet = NamedSet->FindTypedSet<FFloatAnimationAttribute>())
-		{
-			InitCurveIndexMaps(FloatTypedSet);
-		}
+		// Always build the curve index maps so they are sized to match the DNA curve lists, even when the
+		// skeleton has no Curve Metadata. In that case we fall back to name-based lookups in the unbound float map.
+		const FAttributeTypedSetPtr FloatTypedSet = NamedSet->FindTypedSet<FFloatAnimationAttribute>();
+		InitCurveIndexMaps(FloatTypedSet);
 	}
 
 	void FRigLogicInstanceData::InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSetPtr& BoneTypedSet)
@@ -193,7 +193,7 @@ namespace UE::UAF
 
 		SourceCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& Curve)
 		{
-			IndexMap.Add(FloatTypedSet->FindIndex(Curve.Name));
+			IndexMap.Add(FloatTypedSet ? FloatTypedSet->FindIndex(Curve.Name) : FAttributeSetIndex());
 		});
 
 		return IndexMap;

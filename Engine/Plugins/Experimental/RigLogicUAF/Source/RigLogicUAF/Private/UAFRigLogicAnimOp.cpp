@@ -21,6 +21,83 @@
 namespace UE::UAF
 {
 	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
+
+	/**
+	 * Unifies access to a pose's float curves across the two storage layouts, which can coexist:
+	 *   - Bound:   Curves backed by Curve Metadata live in a typed set addressed by a pre-cached FAttributeSetIndex (O(1)).
+	 *   - Unbound: Curves without metadata live in a name-keyed map looked up by FName (O(log N).
+	 * Each curve is routed individually: A valid bound index reads/writes the bound set, otherwise the
+	 * unbound map (by name). The unbound map is resolved read-only on construction and is created lazily
+	 * on the first write of a curve that has no bound slot, so reads never mutate the pose.
+	 */
+	struct FFloatCurveAccessor
+	{
+		FPoseValueBundle* Pose = nullptr;
+		TBoundValueMap<FFloatAnimationAttribute>* Bound = nullptr;
+		TUnboundValueMap<FFloatAnimationAttribute>* Unbound = nullptr;
+
+		/**
+		 * Build an accessor over a pose. Resolves the bound typed set and any existing unbound map.
+		 * Does not create the unbound map, that happens lazily in Set, so constructing/reading never mutates the pose.
+		 */
+		[[nodiscard]] static FFloatCurveAccessor For(FPoseValueBundle& InPose)
+		{
+			FFloatCurveAccessor Accessor;
+			Accessor.Pose = &InPose;
+			Accessor.Bound = InPose.FindFloatCurves();
+			Accessor.Unbound = InPose.GetUnboundValueMaps().Find<FFloatAnimationAttribute>();
+			return Accessor;
+		}
+
+		[[nodiscard]] bool IsValid() const { return Pose != nullptr; }
+
+		/** Reads a curve value. A valid bound index reads the bound set, otherwise the unbound map by name.
+		 *  Returns false if the curve is in neither. */
+		[[nodiscard]] bool TryGet(FName Name, FAttributeSetIndex BoundIndex, float& OutValue) const
+		{
+			if (Bound && BoundIndex.IsValid())
+			{
+				OutValue = (*Bound)[BoundIndex].Value;
+				return true;
+			}
+			if (Unbound)
+			{
+				if (const FFloatAnimationAttribute* Attr = Unbound->Find(Name))
+				{
+					OutValue = Attr->Value;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** Writes a curve value. A valid bound index writes the bound set, otherwise the unbound
+		 *  map by name, creating the unbound map on the pose on first use. */
+		void Set(FName Name, FAttributeSetIndex BoundIndex, float Value)
+		{
+			if (Bound && BoundIndex.IsValid())
+			{
+				(*Bound)[BoundIndex].Value = Value;
+				return;
+			}
+			if (!Unbound && Pose)
+			{
+				Unbound = Pose->GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
+			}
+			if (Unbound)
+			{
+				if (FFloatAnimationAttribute* Existing = Unbound->Find(Name))
+				{
+					Existing->Value = Value;
+				}
+				else
+				{
+					Unbound->Add(Name, FFloatAnimationAttribute{Value});
+				}
+			}
+		}
+	};
+
 		
 	// ---------------------------------------------------------------------------
 	// Helper functions for the RigLogic evaluation steps.
@@ -47,7 +124,7 @@ namespace UE::UAF
 
 	static void RunUpdateControlCurves(
 		FRigInstance* InRigInstance,
-		const TBoundValueMap<FFloatAnimationAttribute>* FloatMap,
+		const FFloatCurveAccessor& FloatCurves,
 		const FCachedIndexedCurve& ControlAttributeCurves,
 		const FCachedCurveIndexMap& ControlCurveIndexMap,
 		const FCachedIndexedCurve& MLMaskCurves,
@@ -59,33 +136,29 @@ namespace UE::UAF
 	{
 		constexpr uint16 ATTR_COUNT_PER_JOINT = FUAFRigLogicAnimOp::ATTR_COUNT_PER_JOINT;
 
-		// Feed facial expression control curves from the value bundle's float attributes.
-		if (FloatMap)
+		TArrayView<float> RawControlBuffer = InRigInstance->GetRawControlValues();
+
+		// Feed facial expression control curves.
+		int32 CurveIdx = 0;
+		ControlAttributeCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& ControlCurve)
 		{
-			int32 CurveIdx = 0;
-			ControlAttributeCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& ControlCurve)
+			float Value;
+			if (ControlCurve.Index != INDEX_NONE && FloatCurves.TryGet(ControlCurve.Name, ControlCurveIndexMap[CurveIdx], Value))
 			{
-				if (ControlCurve.Index != INDEX_NONE)
-				{
-					const FAttributeSetIndex FloatIndex = ControlCurveIndexMap[CurveIdx];
-					if (FloatIndex.IsValid())
-					{
-						InRigInstance->SetRawControl(ControlCurve.Index, (*FloatMap)[FloatIndex].Value);
-					}
-				}
-				CurveIdx++;
-			});
-		}
+				RawControlBuffer[ControlCurve.Index] = Value;
+			}
+			CurveIdx++;
+		});
 
 		// Sparse driver joints are not guaranteed to supply all quaternion attributes.
 		for (const FDriverJointMapping& Mapping : SparseDriverMappings)
 		{
 			const tdm::fquat Delta = ComputeDriverJointDelta(*BoneTransforms, Mapping, NeutralJointValues.GetData(), ATTR_COUNT_PER_JOINT);
 
-			if (Mapping.RotationX != INDEX_NONE) { InRigInstance->SetRawControl(Mapping.RotationX, Delta.x); }
-			if (Mapping.RotationY != INDEX_NONE) { InRigInstance->SetRawControl(Mapping.RotationY, Delta.y); }
-			if (Mapping.RotationZ != INDEX_NONE) { InRigInstance->SetRawControl(Mapping.RotationZ, Delta.z); }
-			if (Mapping.RotationW != INDEX_NONE) { InRigInstance->SetRawControl(Mapping.RotationW, Delta.w); }
+			if (Mapping.RotationX != INDEX_NONE) { RawControlBuffer[Mapping.RotationX] = Delta.x; }
+			if (Mapping.RotationY != INDEX_NONE) { RawControlBuffer[Mapping.RotationY] = Delta.y; }
+			if (Mapping.RotationZ != INDEX_NONE) { RawControlBuffer[Mapping.RotationZ] = Delta.z; }
+			if (Mapping.RotationW != INDEX_NONE) { RawControlBuffer[Mapping.RotationW] = Delta.w; }
 		}
 
 		// Dense driver joints are guaranteed to supply all quaternion attributes.
@@ -93,27 +166,24 @@ namespace UE::UAF
 		{
 			const tdm::fquat Delta = ComputeDriverJointDelta(*BoneTransforms, Mapping, NeutralJointValues.GetData(), ATTR_COUNT_PER_JOINT);
 
-			InRigInstance->SetRawControl(Mapping.RotationX, Delta.x);
-			InRigInstance->SetRawControl(Mapping.RotationY, Delta.y);
-			InRigInstance->SetRawControl(Mapping.RotationZ, Delta.z);
-			InRigInstance->SetRawControl(Mapping.RotationW, Delta.w);
+			RawControlBuffer[Mapping.RotationX] = Delta.x;
+			RawControlBuffer[Mapping.RotationY] = Delta.y;
+			RawControlBuffer[Mapping.RotationZ] = Delta.z;
+			RawControlBuffer[Mapping.RotationW] = Delta.w;
 		}
 
-		// ML mask buffer
-		if (MLMaskCurves.Num() != 0 && FloatMap)
+		// ML mask buffer.
+		if (MLMaskCurves.Num() != 0)
 		{
 			TArrayView<float> MaskBuffer = InRigInstance->GetMLMaskValues();
 
 			int32 MaskIdx = 0;
 			MLMaskCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& MaskCurve)
 			{
-				if (MaskCurve.Index != INDEX_NONE)
+				float Value;
+				if (MaskCurve.Index != INDEX_NONE && FloatCurves.TryGet(MaskCurve.Name, MLMaskCurveIndexMap[MaskIdx], Value))
 				{
-					const FAttributeSetIndex FloatIndex = MLMaskCurveIndexMap[MaskIdx];
-					if (FloatIndex.IsValid())
-					{
-						MaskBuffer[MaskCurve.Index] = (*FloatMap)[FloatIndex].Value;
-					}
+					MaskBuffer[MaskCurve.Index] = Value;
 				}
 				MaskIdx++;
 			});
@@ -151,43 +221,19 @@ namespace UE::UAF
 		}
 	}
 
-	static void RunUpdateBlendShapeCurves(
-		const FCachedIndexedCurve& MorphTargetCurves,
-		const TArrayView<const float> BlendShapeValues,
-		TBoundValueMap<FFloatAnimationAttribute>* FloatMap,
-		const FCachedCurveIndexMap& MorphCurveIndexMap)
-	{
-		int32 CurveIdx = 0;
-		MorphTargetCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& MorphCurve)
-		{
-			if (BlendShapeValues.IsValidIndex(MorphCurve.Index))
-			{
-				const FAttributeSetIndex FloatIndex = MorphCurveIndexMap[CurveIdx];
-				if (FloatIndex.IsValid())
-				{
-					(*FloatMap)[FloatIndex].Value = BlendShapeValues[MorphCurve.Index];
-				}
-			}
-			CurveIdx++;
-		});
-	}
 
-	static void RunUpdateAnimMapCurves(
-		const FCachedIndexedCurve& MaskMultiplierCurves,
-		const TArrayView<const float> AnimMapOutputs,
-		TBoundValueMap<FFloatAnimationAttribute>* FloatMap,
-		const FCachedCurveIndexMap& MaskCurveIndexMap)
+	static void RunUpdateOutputCurves(
+		const FCachedIndexedCurve& Curves,
+		const TArrayView<const float> RigOutputs,
+		const FCachedCurveIndexMap& CurveIndexMap,
+		FFloatCurveAccessor& FloatCurves)
 	{
 		int32 CurveIdx = 0;
-		MaskMultiplierCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& MaskCurve)
+		Curves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& Curve)
 		{
-			if (AnimMapOutputs.IsValidIndex(MaskCurve.Index))
+			if (RigOutputs.IsValidIndex(Curve.Index))
 			{
-				const FAttributeSetIndex FloatIndex = MaskCurveIndexMap[CurveIdx];
-				if (FloatIndex.IsValid())
-				{
-					(*FloatMap)[FloatIndex].Value = AnimMapOutputs[MaskCurve.Index];
-				}
+				FloatCurves.Set(Curve.Name, CurveIndexMap[CurveIdx], RigOutputs[Curve.Index]);
 			}
 			CurveIdx++;
 		});
@@ -275,7 +321,10 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 	FPoseValueBundle* Pose = FPoseValueBundle::AsMutable(InputRef);
 
 	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
-	TBoundValueMap<FFloatAnimationAttribute>* FloatMap = Pose->FindFloatCurves();
+	// A curve may live in the bound typed set or the unbound map.
+	// The accessor routes each curve to whichever holds it, and lazily creates the unbound map
+	// only when we first write a curve that has no bound slot.
+	FFloatCurveAccessor FloatCurves = FFloatCurveAccessor::For(*Pose);
 
 	if (!BoneTransforms)
 	{
@@ -289,7 +338,7 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 
 	// 1. Feed input curves and joint rotations to RigLogic.
 	RunUpdateControlCurves(CurrentRigInstance,
-		FloatMap,
+		FloatCurves,
 		DNAIndexMapping->ControlAttributeCurves,
 		InstanceData->ControlCurveIndexMap,
 		DNAIndexMapping->MLMaskCurves,
@@ -314,19 +363,19 @@ void FUAFRigLogicAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvaluator& Evalu
 			BoneTransforms);
 	}
 
-	if (FloatMap)
+	if (FloatCurves.IsValid())
 	{
 		if (RigLogicConfig.LoadBlendShapes)
 		{
-			RunUpdateBlendShapeCurves(DNAIndexMapping->MorphTargetCurvesPerLOD[LODLevel],
-				CurrentRigInstance->GetBlendShapeOutputs(), FloatMap,
-				InstanceData->MorphTargetCurveIndexMapPerLOD[LODLevel]);
+			RunUpdateOutputCurves(DNAIndexMapping->MorphTargetCurvesPerLOD[LODLevel],
+				CurrentRigInstance->GetBlendShapeOutputs(),
+				InstanceData->MorphTargetCurveIndexMapPerLOD[LODLevel], FloatCurves);
 		}
 		if (RigLogicConfig.LoadAnimatedMaps)
 		{
-			RunUpdateAnimMapCurves(DNAIndexMapping->MaskMultiplierCurvesPerLOD[LODLevel],
-				CurrentRigInstance->GetAnimatedMapOutputs(), FloatMap,
-				InstanceData->MaskMultiplierCurveIndexMapPerLOD[LODLevel]);
+			RunUpdateOutputCurves(DNAIndexMapping->MaskMultiplierCurvesPerLOD[LODLevel],
+				CurrentRigInstance->GetAnimatedMapOutputs(),
+				InstanceData->MaskMultiplierCurveIndexMapPerLOD[LODLevel], FloatCurves);
 		}
 	}
 
