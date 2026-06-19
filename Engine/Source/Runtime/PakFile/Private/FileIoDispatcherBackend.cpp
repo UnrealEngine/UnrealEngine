@@ -28,6 +28,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/MemoryReader.h"
+#include "Templates/UnrealTemplate.h"
 
 #include <atomic>
 
@@ -177,6 +178,7 @@ struct FContainer
 	int32												MountOrder = MAX_int32;
 	uint32												InstanceId = 0;
 	std::atomic_int32_t									ActiveReadCount{0};
+	bool												bUnloading = false;
 };
 
 using FUniqueContainer = TUniquePtr<FContainer>;
@@ -462,6 +464,117 @@ FChunkInfo::FChunkInfo(FContainer* InContainer, const FIoOffsetAndLength* InOffs
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+class FContainersToUnload
+{
+public:
+			FContainersToUnload() = default;
+			~FContainersToUnload();
+	void	Add(FUniqueContainer&& Container);
+	void	TryUnload(bool bForce = false);
+
+private:
+	TArray<FUniqueContainer>	Containers;
+	FMutex						Mutex;
+	std::atomic<bool>			bPendingUnload{false};
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FContainersToUnload::~FContainersToUnload()
+{
+	const bool bForce = true;
+	TryUnload(bForce);
+}
+
+void FContainersToUnload::Add(FUniqueContainer&& Container)
+{
+	TUniqueLock Lock(Mutex);
+	Containers.Add(MoveTemp(Container));
+	bPendingUnload.store(true, std::memory_order_relaxed);
+}
+
+void FContainersToUnload::TryUnload(bool bForce)
+{
+	if (bForce == false && bPendingUnload.load(std::memory_order_relaxed) == false)
+	{
+		return;
+	}
+
+	TArray<FUniqueContainer> ToUnload;
+	{
+		TDynamicUniqueLock Lock = bForce ? TDynamicUniqueLock(Mutex) : TDynamicUniqueLock(Mutex, UE::FDeferLock());
+		if (bForce == false && Lock.TryLock() == false)
+		{
+			return;
+		}
+		check(Lock.OwnsLock());
+
+		if (Containers.IsEmpty())
+		{
+			bPendingUnload.store(false, std::memory_order_relaxed);
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(UnloadContainers);
+		const double StartTimeSeconds	= FPlatformTime::Seconds();
+		const double MaxWaitTimeSeconds	= FMath::Clamp(double(Config::FileIoStoreUnmountTimeOutSeconds), 1.0, 20.0);
+		for (;;)
+		{
+			for (auto It = Containers.CreateIterator(); It; ++It)
+			{
+				FUniqueContainer& Container = *It;
+				if (Container->ActiveReadCount.load(std::memory_order_seq_cst) > 0)
+				{
+					if (Container->bUnloading == false)
+					{
+						Container->bUnloading = true;
+						for (FContainerPartition& Part : Container->Partitions)
+						{
+							UE_LOGF(LogIoStore, Log, "Cancelling inflight read requests for file '%ls'", *Part.Filename);
+							UE::FPlatformIoDispatcher::Get().CancelAllRequests((Part.FileHandle));
+						}
+					}
+				}
+				else
+				{
+					ToUnload.Add(MoveTemp(Container));
+					It.RemoveCurrent();
+				}
+			}
+
+			if (bForce == false || Containers.IsEmpty())
+			{
+				break;
+			}
+
+			FPlatformProcess::SleepNoStats(0.001f);
+
+			const double WaitTimeSeconds = FPlatformTime::Seconds() - StartTimeSeconds;
+			if (WaitTimeSeconds > MaxWaitTimeSeconds)
+			{
+				UE_LOGF(LogIoStore, Warning, "Stopped waiting for read request(s) after %.2lf seconds", WaitTimeSeconds);
+				for (FUniqueContainer& Container : Containers)
+				{
+					ToUnload.Add(MoveTemp(Container));
+				}
+				Containers.Empty();
+				break;
+			}
+		}
+
+		bPendingUnload.store(Containers.IsEmpty() == false, std::memory_order_relaxed);
+	}
+
+	for (FUniqueContainer& Container : ToUnload)
+	{
+		for (FContainerPartition& Part : Container->Partitions)
+		{
+			UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
+		}
+		UE_LOGF(LogIoStore, Log, "Unloaded container '%ls.utoc'", *Container->BaseFilePath);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 class FFileIoStore
 {
 public:
@@ -471,9 +584,11 @@ public:
 	void							ReopenAllFileHandles();
 	FRWLock&						GetLock() { return RwLock; }
 	FRWLock&						GetLock() const { return RwLock; }
+	void							Tick();
 
 private:
 	TArray<FUniqueContainer>		MountedContainers;
+	FContainersToUnload				ContainersToUnload;
 	mutable FRWLock					RwLock;
 	std::atomic_uint32_t			ContainerInstanceId{1};
 };
@@ -564,34 +679,9 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 		return false;
 	}
 
-	if (ContainerToRemove->ActiveReadCount.load(std::memory_order_seq_cst) > 0)
-	{
-		for (FContainerPartition& Part : ContainerToRemove->Partitions)
-		{
-			UE_LOGF(LogIoStore, Log, "Cancelling inflight read requests for file '%ls'", *Part.Filename);
-			UE::FPlatformIoDispatcher::Get().CancelAllRequests((Part.FileHandle));
-		}
-
-		UE_LOGF(LogIoStore, Log, "Waiting for read request(s) to finish before unmounting '%ls.utoc'", TocPath);
-		const double MaxWaitTimeSeconds	= Config::FileIoStoreUnmountTimeOutSeconds;
-		const double StartTime			= FMath::Clamp(FPlatformTime::Seconds(), 5.0f, 30.0f);
-		while (ContainerToRemove->ActiveReadCount.load(std::memory_order_seq_cst) > 0)
-		{
-			FPlatformProcess::Sleep(0);
-			if (FPlatformTime::Seconds() - StartTime > MaxWaitTimeSeconds)
-			{
-				UE_LOGF(LogIoStore, Warning, "Stopped waiting for read request(s) after %.2lf seconds", MaxWaitTimeSeconds);
-				break;
-			}
-		}
-	}
-
-	for (FContainerPartition& Part : ContainerToRemove->Partitions)
-	{
-		UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
-	}
-
 	UE_LOGF(LogIoStore, Log, "Unmounted container '%ls'", TocPath);
+	ContainersToUnload.Add(MoveTemp(ContainerToRemove));
+
 	return true;
 }
 
@@ -627,6 +717,11 @@ void FFileIoStore::ReopenAllFileHandles()
 			Part.FileHandle = Handle.ConsumeValueOrDie();
 		}
 	}
+}
+
+void FFileIoStore::Tick()
+{
+	ContainersToUnload.TryUnload();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -727,7 +822,12 @@ TIoStatusOr<FIoContainerHeader> FFileIoDispatcherBackend::Mount(
 
 bool FFileIoDispatcherBackend::Unmount(const TCHAR* TocPath)
 {
-	return IoStore.Unmount(TocPath);
+	if (IoStore.Unmount(TocPath))
+	{
+		BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+		return true;
+	}
+	return false;
 }
 
 void FFileIoDispatcherBackend::ReopenAllFileHandles()
@@ -964,6 +1064,8 @@ FIoRequestImpl* FFileIoDispatcherBackend::GetCompletedIoRequests()
 		RequestAllocator.Destroy(&ResolvedRequest);
 		DispatcherRequest.BackendData = nullptr;
 	}
+
+	IoStore.Tick();
 
 	return LocalCompletedDispatcherRequests.GetHead();
 }
