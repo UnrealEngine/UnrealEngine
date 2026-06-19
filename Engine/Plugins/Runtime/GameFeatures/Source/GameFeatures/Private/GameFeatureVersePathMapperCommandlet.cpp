@@ -787,6 +787,8 @@ namespace GameFeatureVersePathMapper
 
 		UGameFeaturesSubsystem& GameFeaturesSubsystem = UGameFeaturesSubsystem::Get();
 		const UGameFeaturesProjectPolicies& Policy = GameFeaturesSubsystem.GetPolicy();
+		// Force single threaded in editor builds as there is some non-threadsafe code in the policy
+		const EParallelForFlags ParallelForFlags = WITH_EDITOR ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
 		ParallelFor(GFPToChunkOrBundle.Num(), [&GFPToChunkOrBundle, &PluginIsDynamicCooked, &PluginMan, &Policy, &ChunkIdStringOverride, &InstallBundleResolver, Options, TargetPlatformName, ChunkPatternFormat, bPlatformChunksAreAlwaysResident, bHasCookedData](int32 Index)
 			{
 				TPair<FString, FGFPBundleInfo>& PluginGFPInfoPair = GFPToChunkOrBundle.Get(FSetElementId::FromInteger(Index));
@@ -934,7 +936,7 @@ namespace GameFeatureVersePathMapper
 
 					ChunkOrBundle.GfpInfo.Dependencies.Emplace(FStringView(Dependency.Name));
 				}
-			});
+			}, ParallelForFlags);
 
 		FGameFeatureVersePathLookup Output;
 		Output.VersePathToGfpMap.Reserve(GFPToChunkOrBundle.Num());
