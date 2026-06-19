@@ -646,31 +646,19 @@ namespace SlateIM
 		}
 	}
 
-	bool SearchableComboBox_Impl(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
+	bool SearchableComboBox_Impl(const FBuildSelectionItems& BuildComboBoxItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
 	{
 		FWidgetScope<SSearchableComboBox> Scope;
 		TSharedPtr<SSearchableComboBox> ComboWidget = Scope.GetWidget();
 		
 		using FComboBoxData = FSlateIMDataStore<TArray<TSharedPtr<FString>>>;
 		
-		auto BuildComboOptions = [&]()
-		{
-			TArray<TSharedPtr<FString>> Options;
-			Options.Reserve(ComboItems.Num());
-
-			for (const FString& Item : ComboItems)
-			{
-				Options.Add(MakeShared<FString>(Item));
-			}
-			return Options;
-		};
-
 		bool bValueChanged = false;
 		if (!ComboWidget)
 		{
 
 			TSharedRef<STextBlock> ComboText = SNew(STextBlock);
-			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboOptions());
+			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboBoxItems());
 
 			SAssignNew(ComboWidget, SSearchableComboBox)
 			.OptionsSource(&WidgetIMData->Data)
@@ -714,7 +702,7 @@ namespace SlateIM
 			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
 			if (Params.bForceRefresh)
 			{
-				ComboBoxData->Data = BuildComboOptions();
+				ComboBoxData->Data = BuildComboBoxItems();
 				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
 				{
 					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
@@ -738,10 +726,11 @@ namespace SlateIM
 
 	bool SearchableComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
 	{
-		return SearchableComboBox_Impl(ComboItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
+		auto BuildComboBoxItems = [&] { return BuildSelectionItems_Impl(ComboItems); };
+		return SearchableComboBox_Impl(BuildComboBoxItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
 	}
 
-	bool ComboBox_Impl(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
+	bool ComboBox_Impl(const FBuildSelectionItems& BuildComboBoxItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
 	{
 		FWidgetScope<STextComboBox> Scope;
 		TSharedPtr<STextComboBox> ComboWidget = Scope.GetWidget();
@@ -751,22 +740,10 @@ namespace SlateIM
 		
 		using FComboBoxData = FSlateIMDataStore<TArray<TSharedPtr<FString>>>;
 		
-		auto BuildComboOptions = [&]()
-		{
-			TArray<TSharedPtr<FString>> Options;
-			Options.Reserve(ComboItems.Num());
-
-			for (const FString& Item : ComboItems)
-			{
-				Options.Add(MakeShared<FString>(Item));
-			}
-			return Options;
-		};
-
 		bool bValueChanged = false;
 		if (!ComboWidget)
 		{
-			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboOptions());
+			TSharedRef<FComboBoxData> WidgetIMData = MakeShared<FComboBoxData>(BuildComboBoxItems());
 
 			ComboWidget =
 				SNew(STextComboBox)
@@ -791,7 +768,7 @@ namespace SlateIM
 			TSharedPtr<FComboBoxData> ComboBoxData = ComboWidget->GetMetaData<FComboBoxData>();
 			if (Params.bForceRefresh)
 			{
-				ComboBoxData->Data = BuildComboOptions();
+				ComboBoxData->Data = BuildComboBoxItems();
 				if (InOutSelectedItemIndex != INDEX_NONE && !ComboWidget->IsOpen() && ComboBoxData->Data.IsValidIndex(InOutSelectedItemIndex))
 				{
 					ComboWidget->SetSelectedItem(ComboBoxData->Data[InOutSelectedItemIndex]);
@@ -827,17 +804,24 @@ namespace SlateIM
 
 	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FComboBoxStyle* InComboStyle)
 	{
-		return ComboBox_Impl(ComboItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
+		auto BuildComboBoxItems = [&] { return BuildSelectionItems_Impl(ComboItems); };
+		return ComboBox_Impl(BuildComboBoxItems, InOutSelectedItemIndex, {.bForceRefresh = bForceRefresh, .Style = InComboStyle});
 	}
 
 	bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
 	{
+		auto BuildComboBoxItems = [&] { return BuildSelectionItems_Impl(ComboItems); };
+		return ComboBox(BuildComboBoxItems, InOutSelectedItemIndex, Params);
+	}
+
+	bool ComboBox(const FBuildSelectionItems& BuildComboBoxItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params)
+	{
 		if (Params.bSearchable)
 		{
-			return SearchableComboBox_Impl(ComboItems, InOutSelectedItemIndex, Params);
+			return SearchableComboBox_Impl(BuildComboBoxItems, InOutSelectedItemIndex, Params);
 		}
 
-		return ComboBox_Impl(ComboItems, InOutSelectedItemIndex, Params);
+		return ComboBox_Impl(BuildComboBoxItems, InOutSelectedItemIndex, Params);
 	}
 
 	bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FTableViewStyle* InStyle)

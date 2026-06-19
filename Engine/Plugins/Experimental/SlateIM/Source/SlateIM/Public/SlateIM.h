@@ -916,6 +916,33 @@ namespace SlateIM
 	 */
 	SLATEIM_API void ProgressBar(TOptional<float> Percent, const FProgressBarParams& Params = FProgressBarParams());
 
+	using FBuildSelectionItems = TFunctionRef<TArray<TSharedPtr<FString>>()>;
+
+	template<typename T, typename Projection>
+	TArray<TSharedPtr<FString>> BuildSelectionItems_Impl(TArrayView<T> InItems, Projection Proj)
+	{
+		TArray<TSharedPtr<FString>> OutItems;
+		OutItems.Reserve(InItems.Num());
+		for (const T& Item : InItems)
+		{
+			OutItems.Add(MakeShared<FString>(Proj(Item)));
+		}
+		
+		return OutItems;
+	}
+
+	inline TArray<TSharedPtr<FString>> BuildSelectionItems_Impl(const TArray<FString>& InItems)
+	{
+		TArray<TSharedPtr<FString>> OutItems;
+		OutItems.Reserve(InItems.Num());
+		for (const FString& Item : InItems)
+		{
+			OutItems.Add(MakeShared<FString>(Item));
+		}
+		
+		return OutItems;
+	}
+	
 	/**
 	 * Display a dropdown of text options
 	 *
@@ -955,7 +982,19 @@ namespace SlateIM
 	 * @return Whether the user changed the selected option this frame
 	 */
 	SLATEIM_API bool ComboBox(const TArray<FString>& ComboItems, int32& InOutSelectedItemIndex, const FComboBoxParams& Params = FComboBoxParams());
+	SLATEIM_API bool ComboBox(const FBuildSelectionItems& Items, int32& InOutSelectedItemIndex, const FComboBoxParams& Params = FComboBoxParams());
 
+	template<typename T, typename Projection>
+	bool ComboBox(TArrayView<T> ComboItems, Projection Proj, int32& InOutSelectedItemIndex, const FComboBoxParams& Params = FComboBoxParams())
+	{
+		auto BuildComboBoxItems = [&]()
+		{
+			return BuildSelectionItems_Impl(ComboItems, Proj);
+		};
+
+		return ComboBox(BuildComboBoxItems, InOutSelectedItemIndex, Params);
+	}
+	
 	/**
 	 * Display a list of text options
 	 *
@@ -981,6 +1020,18 @@ namespace SlateIM
 	 * @return Whether the user changed the selected option this frame
 	 */
 	SLATEIM_API bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, const FSelectionListParams& Params = FSelectionListParams());
+	SLATEIM_API bool SelectionList(const FBuildSelectionItems& ListItems, int32& InOutSelectedItemIndex, const FSelectionListParams& Params = FSelectionListParams());
+	
+	template<typename T, typename Projection>
+	bool SelectionList(TArrayView<T> ListItems, Projection Proj, int32& InOutSelectedItemIndex, const FSelectionListParams& Params = FSelectionListParams())
+	{
+		auto BuildSelectionListItems = [&]()
+		{
+			return BuildSelectionItems_Impl(ListItems, Proj);
+		};
+
+		return SelectionList(BuildSelectionListItems, InOutSelectedItemIndex, Params);
+	}
 
 	/**
 	 * Create a block of empty space
