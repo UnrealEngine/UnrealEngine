@@ -185,6 +185,7 @@
 #include "Filters/CustomClassFilterData.h"
 
 #include "Widgets/SNiagaraDebugger.h"
+#include "Widgets/SNiagaraSearchTool.h"
 
 #include "NiagaraDebugVis.h"
 #include "NiagaraPerfBaseline.h"
@@ -1149,6 +1150,8 @@ void FNiagaraEditorModule::OnPreExit()
 	SNiagaraDebugger::UnregisterTabSpawner();
 #endif
 
+	SNiagaraSearchTool::UnregisterTabSpawner();
+
 	UDeviceProfileManager::Get().OnManagerUpdated().Remove(DeviceProfileManagerUpdatedHandle);
 
 	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
@@ -1951,6 +1954,8 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	Debugger->Init();
 	SNiagaraDebugger::RegisterTabSpawner();
 #endif
+
+	SNiagaraSearchTool::RegisterTabSpawner();
 }
 
 void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()
