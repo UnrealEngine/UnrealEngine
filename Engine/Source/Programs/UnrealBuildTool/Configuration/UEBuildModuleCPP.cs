@@ -259,7 +259,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "MaterialShaderQualitySettings"),
 			new("UnrealEd", "MaterialUtilities"),
 			new("UnrealEd", "MeshBuilder"),
-			new("UnrealEd", "MeshPaint"),
 			new("UnrealEd", "MovieSceneTracks"),
 			new("UnrealEd", "PropertyEditor"),
 			new("UnrealEd", "StatsViewer"),

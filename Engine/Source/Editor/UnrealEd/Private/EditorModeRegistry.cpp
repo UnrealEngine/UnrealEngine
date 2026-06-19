@@ -8,7 +8,6 @@
 
 #include "IPlacementModeModule.h"
 #include "LandscapeEditorModule.h"
-#include "MeshPaintModule.h"
 #include "ActorPickerMode.h"
 #include "SceneDepthPickerMode.h"
 #include "FoliageEditModule.h"
