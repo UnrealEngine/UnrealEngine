@@ -2796,6 +2796,15 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				}
 			}
 
+			// Pre-gather all instances of each old class once
+			TMap<UClass*, TArray<UObject*>> CachedObjectsByOldClass;
+			CachedObjectsByOldClass.Reserve(InOldToNewClassMap.Num());
+			for (const TPair<UClass*, UClass*>& OldToNewClass : InOldToNewClassMap)
+			{
+				TArray<UObject*>& CachedObjects = CachedObjectsByOldClass.Add(OldToNewClass.Key);
+				GetObjectsOfClass(OldToNewClass.Key, CachedObjects, /*bIncludeDerivedClasses=*/false);
+			}
+
 		// WARNING: for (TPair<UClass*, UClass*> OldToNewClass : InOldToNewClassMap) duplicated below 
 		// to handle reconstructing actors which need to be reinstanced after their owned components 
 		// have been updated:
@@ -2814,9 +2823,11 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 					bFixupSCS = (NewClass->IsChildOf<USceneComponent>() != OldClass->IsChildOf<USceneComponent>());
 				}
 
-				const bool bIncludeDerivedClasses = false;
 				ObjectsToReplace.Reset();
-				GetObjectsOfClass(OldClass, ObjectsToReplace, bIncludeDerivedClasses);
+				if (TArray<UObject*>* Cached = CachedObjectsByOldClass.Find(OldClass))
+				{
+					ObjectsToReplace = *Cached;
+				}
 
 				if (InstancesThatShouldUseOldClass)
 				{
@@ -2952,9 +2963,12 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 			check(OldClass && NewClass);
 
 			{
-				const bool bIncludeDerivedClasses = false;
 				ObjectsToReplace.Reset();
-				GetObjectsOfClass(OldClass, ObjectsToReplace, bIncludeDerivedClasses);
+				// Reuse the cache from the loop above (actors were not processed there and remain in the cached arrays with their original class)
+				if (TArray<UObject*>* Cached = CachedObjectsByOldClass.Find(OldClass))
+				{
+					ObjectsToReplace = *Cached;
+				}
 
 				// store old attachment data before we mess with components, etc:
 				TMap<UObject*, FActorAttachmentData> ActorAttachmentData;
