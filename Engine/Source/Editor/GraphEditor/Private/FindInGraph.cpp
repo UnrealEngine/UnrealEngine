@@ -202,6 +202,7 @@ TSharedRef<SWidget> FFindInGraphGroupResult::CreateIcon() const
 void SFindInGraph::Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit)
 {
 	AssetEditorToolkitPtr = InAssetEditorToolkit;
+	bJumpToResultOnSingleClick = InArgs._bJumpToResultOnSingleClick;
 
 	// Extension area to the right of the search box; subclasses populate it via OnExtendSearchBarRow.
 	TSharedRef<SHorizontalBox> InExtensionBox = SNew(SHorizontalBox);
@@ -584,7 +585,7 @@ void SFindInGraph::OnGetChildren(FSearchResult InItem, TArray< FSearchResult >& 
 
 void SFindInGraph::OnTreeSelectionChanged(FSearchResult Item, ESelectInfo::Type)
 {
-	if (Item.IsValid())
+	if (bJumpToResultOnSingleClick && Item.IsValid())
 	{
 		Item->OnClick(AssetEditorToolkitPtr);
 	}

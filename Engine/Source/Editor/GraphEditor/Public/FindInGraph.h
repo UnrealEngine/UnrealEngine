@@ -142,7 +142,11 @@ public:
 class SFindInGraph : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SFindInGraph){}
+	SLATE_BEGIN_ARGS(SFindInGraph)
+		: _bJumpToResultOnSingleClick(true)
+		{}
+		/** When true (default), a result opens on single-click; when false, on double-click. */
+		SLATE_ARGUMENT(bool, bJumpToResultOnSingleClick)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FAssetEditorToolkit> InAssetEditorToolkit);
@@ -256,6 +260,9 @@ protected:
 
 	/** The string to search for */
 	FString	SearchValue;
+
+	/** When false, a result opens only on double-click instead of the default single-click. */
+	bool bJumpToResultOnSingleClick = true;
 };
 
 #undef UE_API
