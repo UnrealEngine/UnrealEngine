@@ -347,17 +347,10 @@ inline void PrimeGlobalShaderSourceHashCache()
 	PrimeGlobalShaderSourceHashCache(Platform, nullptr);
 }
 
-/**
-  * Overload for the above GetGlobalShaderMap which takes a feature level and translates to the appropriate shader platform
-  *
-  * @param FeatureLevel - Which feature levels shader map to use
-  * @param bRefreshShaderMap If true, the existing global shader map will be tossed first
-  * @return A reference to the global shader map.
-  *
-  **/
+UE_DEPRECATED(6.0, "Use GetGlobalShaderMap(EShaderPlatform) instead. Use View.GetShaderPlatform(), Scene->GetShaderPlatform(), GShaderPlatformForFeatureLevel[FeatureLevel], or GMaxRHIShaderPlatform to obtain the platform.")
 inline FGlobalShaderMap* GetGlobalShaderMap(ERHIFeatureLevel::Type FeatureLevel)
-{ 
-	return GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]); 
+{
+	return GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 }
 
 

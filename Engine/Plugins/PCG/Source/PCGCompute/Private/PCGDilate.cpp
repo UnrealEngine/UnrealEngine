@@ -48,7 +48,7 @@ namespace PCGDilate
 
 		FRDGTextureRef Scratch = GraphBuilder.CreateTexture(ScratchDesc, TEXT("PCGDilate.Scratch"));
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FPCGDilatePS> PixelShader(ShaderMap);
 
 		const FIntPoint ResolutionMinusOne(FMath::Max(0, OutputDesc.Extent.X - 1), FMath::Max(0, OutputDesc.Extent.Y - 1));

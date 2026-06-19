@@ -295,7 +295,7 @@ namespace UE::DebugDraw::Private
 			ERenderTargetLoadAction::ENoAction,
 			FExclusiveDepthStencil::DepthWrite_StencilNop);
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 		const TShaderMapRef<FCopySceneDepthPS> CopyPS(GlobalShaderMap);
 
 		FPixelShaderUtils::AddFullscreenPass(
@@ -689,7 +689,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		return;
 	}
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 	// Strip the TAA jitter before projecting.
 	// We render after temporal accumulation, so the final framebuffer is jitter-resolved;
 	// using the jittered matrix would shift every line by sub-pixel amounts each frame and surface as visible jitter.

@@ -909,7 +909,7 @@ RENDERCORE_API ERecursiveShader GRequiredRecursiveShaders = ERecursiveShader::No
 
 void ForceInitGlobalShaderType(FShaderType& ShaderType)
 {
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	for (int32 Permutation = 0; Permutation < ShaderType.GetPermutationCount(); ++Permutation)
 	{
 		TShaderRef<FShader> ShaderRef = GlobalShaderMap->GetShader(&ShaderType, Permutation);

@@ -209,7 +209,7 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 			PassParameters->OutRoundTrip = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(RoundTripBuffer));
 
 			FACESOutputTransformTestCS::FPermutationDomain ScenePermutation;   // DISPLAY_SIDE_ROUNDTRIP = false
-			TShaderMapRef<FACESOutputTransformTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), ScenePermutation);
+			TShaderMapRef<FACESOutputTransformTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ScenePermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ACES2OutputTransformTest"), ComputeShader,
 				PassParameters, FIntVector(FMath::DivideAndRoundUp(NumColors, ThreadGroupSize), 1, 1));
 
@@ -232,7 +232,7 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 
 			FACESOutputTransformTestCS::FPermutationDomain DisplayPermutation;
 			DisplayPermutation.Set<FACESOutputTransformTestCS::FDisplaySideRoundTrip>(true);
-			TShaderMapRef<FACESOutputTransformTestCS> DisplayShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), DisplayPermutation);
+			TShaderMapRef<FACESOutputTransformTestCS> DisplayShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), DisplayPermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ACES2DisplayRoundTrip"), DisplayShader,
 				DisplayParameters, FIntVector(FMath::DivideAndRoundUp(NumDisplayColors, ThreadGroupSize), 1, 1));
 

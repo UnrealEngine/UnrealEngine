@@ -93,7 +93,7 @@ void ProvideCurveSimulationData(FCurveSkinningDataProvider::FProviderContext& Co
 		PassParameters->WaveAmplitude             = GCurveSimulationWaveAmplitude;
 		PassParameters->WaveFrequency             = GCurveSimulationWaveFrequency;
 
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FGlobalCurveSolverCS>();
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FGlobalCurveSolverCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

@@ -115,7 +115,7 @@ namespace PCGUnwrapMesh
 			return false;
 		}
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		FPCGUnwrapMeshPS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FPCGUnwrapMeshPS::FAttribute>(static_cast<int32>(Params.Attribute));

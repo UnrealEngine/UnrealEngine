@@ -90,7 +90,7 @@ void FDisplayClusterShadersTransformTexture::AddTransformTexturePass(FRDGBuilder
 	}
 
 	// Initialize shaders
-	const FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 	const TShaderMapRef<FTransformTexturePS> PixelShader(GlobalShaderMap);
 

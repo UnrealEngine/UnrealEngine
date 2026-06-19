@@ -1571,7 +1571,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	{
 		FRDGBufferUAVRef FreeListUAV = GraphBuilder.CreateUAV(FreeListRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		TShaderMapRef<FDynamicWindFreeListInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindFreeListInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		for (int32 AssetIndex : State.PendingSeeds)
 		{
@@ -1599,7 +1599,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	{
 		FRDGBufferUAVRef TrackSlotsClearUAV = GraphBuilder.CreateUAV(TrackSlotsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		TShaderMapRef<FDynamicWindSlotClearInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindSlotClearInitCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 		for (const TPair<uint32, uint32>& Range : State.PendingSlotClears)
 		{
@@ -1996,7 +1996,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		HashClearParams->HashTableBuffer = GraphBuilder.CreateUAV(HashTableRDG);
 		HashClearParams->NumHashEntries  = NumHashEntries;
 
-		TShaderMapRef<FDynamicWindHashClearCS> HashClearShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindHashClearCS> HashClearShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.HashClear"),
 			ComputePassFlags,
@@ -2017,7 +2017,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		SweepPassParameters->DeltaSeconds       = DeltaSeconds;
 		SweepPassParameters->GracePeriodSeconds = GracePeriodSeconds;
 
-		TShaderMapRef<FDynamicWindSweepCS> SweepShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindSweepCS> SweepShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.Sweep"),
 			ComputePassFlags,
@@ -2063,7 +2063,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
 				ChunkPassParameters->NumCullSpheres    = NumCullSpheres;
 
-				TShaderMapRef<FDynamicWindChunkCullCS> ChunkCullShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				TShaderMapRef<FDynamicWindChunkCullCS> ChunkCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 				FComputeShaderUtils::AddPass(GraphBuilder,
 					RDG_EVENT_NAME("DynamicWind.ChunkCull [Chunks: %u]", NumAllocatedChunks),
 					ComputePassFlags,
@@ -2090,7 +2090,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			FDynamicWindInstanceCullCS::FPermutationDomain InstanceCullPermutation;
 			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FUseDeformingHintDim>(bUseDeformingHint);
 
-			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), InstanceCullPermutation);
+			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), InstanceCullPermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder,
 				RDG_EVENT_NAME("DynamicWind.InstanceCull%s", bUseDeformingHint ? TEXT(" [DeformingHint]") : TEXT("")),
 				ComputePassFlags,
@@ -2120,7 +2120,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ReconcilePassParameters->MaxPerSlotForces     = MaxPerSlotForcesTotal;
 		ReconcilePassParameters->MaxPerSlotCapsules   = MaxPerSlotCapsulesTotal;
 
-		TShaderMapRef<FDynamicWindReconcileCS> ReconcileShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindReconcileCS> ReconcileShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.Reconcile"),
 			ComputePassFlags,
@@ -2141,7 +2141,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->IndirectArgs        = GraphBuilder.CreateUAV(IndirectArgsRDG, PF_R32_UINT);
 		PassParameters->NumTracks           = NumTracks;
 
-		TShaderMapRef<FDynamicWindEmitTrackHeadersCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FDynamicWindEmitTrackHeadersCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.EmitTrackHeaders"),
 			ComputePassFlags,
@@ -2201,7 +2201,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 			FDynamicWindIntegrateCS::FPermutationDomain PermutationVectorCS;
 			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
-			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVectorCS);
+			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorCS);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("DynamicWind.Integrate [Groups: %d]", DispatchGroups.Num()),
@@ -2242,7 +2242,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 			FDynamicWindConcatenateScatterCS::FPermutationDomain EvalPermutation;
 			EvalPermutation.Set<FDynamicWindConcatenateScatterCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
-			TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), EvalPermutation);
+			TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), EvalPermutation);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("DynamicWind.ConcatenateScatter [Groups: %d]", DispatchGroups.Num()),

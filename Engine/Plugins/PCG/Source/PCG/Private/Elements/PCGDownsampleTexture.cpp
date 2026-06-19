@@ -261,7 +261,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 					// Populate mip 0
 					if (InputTexture->Desc.Format != OutputTexture->Desc.Format)
 					{
-						const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+						const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 						FRDGDrawTextureInfo DrawInfo;
 						DrawInfo.Size = OutputTexture->Desc.Extent;

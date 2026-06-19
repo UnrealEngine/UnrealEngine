@@ -421,7 +421,7 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 		// If formats differ on Vulkan this requires an explicit conversion (e.g. A2B10G10R10 src vs RGBA8 backbuffer on Vulkan)
 		FRDGDrawTextureInfo DrawInfo;
 		DrawInfo.Size = FIntPoint(CopyInfo.Size.X, CopyInfo.Size.Y);
-		AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), SrcTexture, BackBuffer, DrawInfo);
+		AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), SrcTexture, BackBuffer, DrawInfo);
 	}
 	else
 	{

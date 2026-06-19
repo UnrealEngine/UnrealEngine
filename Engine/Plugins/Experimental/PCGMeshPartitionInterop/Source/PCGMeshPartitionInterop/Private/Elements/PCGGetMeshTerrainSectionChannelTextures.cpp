@@ -436,7 +436,7 @@ bool FPCGGetMeshTerrainSectionChannelTexturesElement::ExecuteInternal(FPCGContex
 					const FRDGTextureDesc DstDesc = FRDGTextureDesc::Create2DArray(Resolution, DstFormat, FClearValueBinding::Transparent, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::TargetArraySlicesIndependently, static_cast<uint16>(SliceMapping.Num()), /*NumMips=*/1);
 					FRDGTextureRef DstRDG = GraphBuilder.CreateTexture(DstDesc, TEXT("PCGCompositedChannelArray"));
 
-					const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 					for (int32 DstSlice = 0; DstSlice < SliceMapping.Num(); ++DstSlice)
 					{
