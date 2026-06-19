@@ -774,15 +774,26 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		DNAConfig.Layers = DNA_Helpers::AutoSelectImplicitlyLoadedLayers(DNAConfig.Layers);
 
-		UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
-		pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
-		pma::ScopedPtr<dna::BinaryStreamWriter> DNAWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
-		DNAWriter->setFrom(DNAReader->Unwrap());
-		DNAWriter->write();
-		MemoryStream->seek(0);
-		DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
-		InvalidateRigRuntimeContext();
-		InitializeRigRuntimeContext(DNAReader);
+		const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+		if (DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem &&
+			DNAConfig.RotationSign == LegacyConfig.RotationSign &&
+			DNAConfig.RotationSequence == LegacyConfig.RotationSequence &&
+			DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder)
+		{
+			RestoreLegacyUEMHCCompatibility();
+		}
+		else
+		{
+			UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
+			pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
+			pma::ScopedPtr<dna::BinaryStreamWriter> DNAWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+			DNAWriter->setFrom(DNAReader->Unwrap());
+			DNAWriter->write();
+			MemoryStream->seek(0);
+			DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
+			InvalidateRigRuntimeContext();
+			InitializeRigRuntimeContext(DNAReader);
+		}
 
 		// Editing DNAConfig changes which LODs (and which Definition-layer entries)
 		// the reader exposes. Cached FDNAIndexMapping entries were built against the
