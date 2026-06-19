@@ -1017,10 +1017,11 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 		{
 			const UPCGSettings* Settings = PCGNodeBeingInspected->GetSettings();
 			const bool bGPUNode = Settings && Settings->bEnabled && Settings->ShouldExecuteOnGPU();
+			const FPCGGraphExecutionInspection& Inspection = PCGSource->GetExecutionState().GetInspection();
 
-			// Display grayed out if no inspection data has been stored for this node, and node does not run on GPU,
-			// because we don't opportunistically store inspection data for GPU nodes.
-			bDisplayGrayedOut = !bGPUNode && !PCGSource->GetExecutionState().GetInspection().HasNodeProducedData(PCGNodeBeingInspected.Get(), Stack);
+			// For GPU nodes we don't opportunistically read back output data, so HasNodeProducedData is only populated for the execution source actively being inspected. Fall back to whether the node's kernel actually executed
+			// for this stack, which is recorded for every execution source. Note this grays out based on execution rather than data production, so a GPU node that ran but produced no data will still display as active.
+			bDisplayGrayedOut = bGPUNode ? !Inspection.WasNodeExecuted(PCGNodeBeingInspected.Get(), Stack) : !Inspection.HasNodeProducedData(PCGNodeBeingInspected.Get(), Stack);
 		}
 
 		UPCGComponent* PCGComponent = Cast<UPCGComponent>(PCGSource);
