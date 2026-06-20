@@ -23,6 +23,7 @@ public class MediaPlateEditor : ModuleRules
 				"CinematicCamera",
 				"CoreUObject",
 				"DesktopWidgets",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"GeometryCore",

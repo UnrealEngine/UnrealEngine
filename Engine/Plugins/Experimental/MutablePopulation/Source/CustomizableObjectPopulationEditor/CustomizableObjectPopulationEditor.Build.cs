@@ -16,8 +16,9 @@ public class CustomizableObjectPopulationEditor : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
-				
+
 				"Slate",
 				"SlateCore",
 				"RenderCore",

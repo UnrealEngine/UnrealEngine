@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"Core",
 					"CoreUObject",
+					"EditorFramework",
 					"Engine",
 					"AssetTools",
 					"AssetDefinition",

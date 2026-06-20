@@ -27,6 +27,7 @@ public class CompositeEditor : ModuleRules
 				"ContentBrowserData",
 				"CoreUObject",
 				"DetailCustomizations",
+				"EditorFramework",
 				"EditorWidgets",
 				"EditorScriptingUtilities",
 				"Engine",

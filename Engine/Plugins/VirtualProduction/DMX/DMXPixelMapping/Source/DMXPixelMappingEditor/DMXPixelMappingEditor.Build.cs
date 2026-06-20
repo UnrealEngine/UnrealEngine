@@ -22,6 +22,7 @@ public class DMXPixelMappingEditor : ModuleRules
 			"DMXPixelMappingRenderer",
 			"DMXPixelMappingBlueprintGraph",
 			"DMXRuntime",
+			"EditorFramework",
 			"EditorStyle",
 			"Engine",
 			"InputCore",

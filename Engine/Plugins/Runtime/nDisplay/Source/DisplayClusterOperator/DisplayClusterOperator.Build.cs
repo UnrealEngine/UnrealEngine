@@ -18,6 +18,7 @@ public class DisplayClusterOperator : ModuleRules
 
 				"Core",
 				"CoreUObject",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

@@ -16,6 +16,7 @@ public class VerseAssetsEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DetailCustomizations",
+				"EditorFramework",
 				"Engine",
 				"EnhancedInput",
 				"EditorWidgets",

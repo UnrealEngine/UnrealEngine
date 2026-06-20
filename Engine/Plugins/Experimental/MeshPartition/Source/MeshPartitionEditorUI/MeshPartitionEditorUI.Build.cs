@@ -31,6 +31,7 @@ public class MeshPartitionEditorUI : ModuleRules
 			{
 				"CoreUObject",
 				"DynamicMesh",
+				"EditorFramework",
 				"Engine",
 				"GeometryCore",
 				"GeometryFramework",

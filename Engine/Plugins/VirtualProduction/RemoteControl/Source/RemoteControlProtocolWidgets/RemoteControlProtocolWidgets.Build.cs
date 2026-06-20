@@ -10,6 +10,7 @@ public class RemoteControlProtocolWidgets : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"EditorFramework",
 			"EditorStyle",
 			"EditorSubsystem",
 			"EditorWidgets",

@@ -13,6 +13,7 @@ public class AnimationModifiers : ModuleRules
                 "Core",
                 "CoreUObject",
                 "Engine",
+                "EditorFramework",
                 "InputCore",
                 "Slate",
                 "SlateCore",

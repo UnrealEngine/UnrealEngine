@@ -16,6 +16,7 @@ public class VerseTagsEditor : ModuleRules
 				"ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"AssetDefinition",
 					"UnrealEd",
+					"EditorFramework",
 					"EditorWidgets",
 					"ToolWidgets",
 					"ToolMenus",

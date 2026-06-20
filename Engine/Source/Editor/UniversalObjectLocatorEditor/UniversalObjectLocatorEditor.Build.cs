@@ -21,6 +21,7 @@ public class UniversalObjectLocatorEditor : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"EditorFramework",
 				"EditorWidgets",
 				"Engine",
 				"MessageLog",

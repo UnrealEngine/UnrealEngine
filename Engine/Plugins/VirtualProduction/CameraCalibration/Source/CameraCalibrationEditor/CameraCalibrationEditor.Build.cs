@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 	                "CurveEditor",
 					"DesktopPlatform",
 					"DeveloperSettings",
+					"EditorFramework",
 					"EditorStyle",
 					"EditorWidgets",
 					"Engine",

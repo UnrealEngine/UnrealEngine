@@ -24,6 +24,7 @@ public class ColorGradingEditor : ModuleRules
 				"CoreUObject",
 				"CinematicCamera",
 				"DetailCustomizations",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

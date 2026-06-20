@@ -36,6 +36,7 @@ public class MetasoundExperimentalEditor : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
 				"MetasoundExperimentalRuntime",
 				"MetasoundExperimentalEngineRuntime",

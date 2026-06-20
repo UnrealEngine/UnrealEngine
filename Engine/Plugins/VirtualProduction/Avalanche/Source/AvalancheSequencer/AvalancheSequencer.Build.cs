@@ -36,6 +36,7 @@ public class AvalancheSequencer : ModuleRules
 				"ClassViewer",
 				"CustomDetailsView",
 				"DeveloperSettings",
+				"EditorFramework",
 				"EditorSubsystem",
 				"Engine",
 				"GeometryCacheTracks",

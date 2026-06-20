@@ -30,6 +30,7 @@ public class DMXControlConsoleEditor : ModuleRules
 				"DMXProtocol",
 				"DMXProtocolEditor",
 				"DMXRuntime",
+				"EditorFramework",
 				"Engine",
 				"InputCore",
 				"LevelEditor",

@@ -25,6 +25,7 @@ public class DisplayClusterColorGrading : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DetailCustomizations",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

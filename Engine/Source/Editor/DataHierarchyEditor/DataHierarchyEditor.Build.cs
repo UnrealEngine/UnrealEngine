@@ -22,6 +22,7 @@ public class DataHierarchyEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "EditorFramework",
                 "Engine",
                 "Slate",
                 "UnrealEd",

@@ -11,6 +11,7 @@ public class Layers : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
                 "InputCore",
 				"Slate",

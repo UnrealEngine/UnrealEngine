@@ -36,6 +36,7 @@ public class MeshModelingToolsEditorOnly : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
 				"RenderCore",
 				"InputCore",

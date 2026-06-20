@@ -51,6 +51,7 @@ public class MovieRenderPipelineCore : ModuleRules
 		        {
 			        "ClassViewer",
 			        "ContentBrowserData",
+			        "EditorFramework",
 			        "DataLayerEditor",
 			        "EditorWidgets",
 			        "Layers",

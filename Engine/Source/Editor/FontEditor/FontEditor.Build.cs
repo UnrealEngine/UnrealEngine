@@ -16,6 +16,7 @@ public class FontEditor : ModuleRules
 				"ContentBrowser",
 				"DesktopPlatform",
 				"DesktopWidgets",
+				"EditorFramework",
 				"Engine",
                 "InputCore",
 				"RenderCore",

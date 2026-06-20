@@ -27,6 +27,7 @@ public class AvalancheViewport : ModuleRules
 			{
 				"AvalancheEditorCore",
 				"AvalancheShapes",
+				"EditorFramework",
 				"InputCore",
 				"Json",
 				"Projects",

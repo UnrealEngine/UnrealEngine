@@ -36,6 +36,7 @@ public class UAFLayeringUncookedOnly : ModuleRules
 			new string[]
 			{
 				"UAFLayering",
+				"EditorFramework",
 				"RigVM",
 				"RigVMDeveloper",
 				"UAFAnimGraph",

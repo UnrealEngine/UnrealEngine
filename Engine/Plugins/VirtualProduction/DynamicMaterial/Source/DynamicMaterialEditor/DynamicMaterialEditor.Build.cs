@@ -41,6 +41,7 @@ public class DynamicMaterialEditor : ModuleRules
 				"DynamicMaterialShaders",
 				"DynamicMaterialTextureSet",
 				"DynamicMaterialTextureSetEditor",
+				"EditorFramework",
 				"EditorSubsystem",
 				"EditorWidgets",
 				"InputCore",

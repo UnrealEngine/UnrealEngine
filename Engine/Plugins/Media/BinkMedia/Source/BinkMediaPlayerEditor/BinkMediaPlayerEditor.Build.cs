@@ -15,7 +15,8 @@ public class BinkMediaPlayerEditor : ModuleRules
 			new string[] {
 				"ContentBrowser",
 				"Core",
-				"CoreUObject",			
+				"CoreUObject",
+				"EditorFramework",
 				"Engine",
 				"InputCore",
 				"PropertyEditor",

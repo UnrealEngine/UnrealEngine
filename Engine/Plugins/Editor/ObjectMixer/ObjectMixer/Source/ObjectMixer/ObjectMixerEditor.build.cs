@@ -39,6 +39,7 @@ public class ObjectMixerEditor : ModuleRules
 				"DeveloperSettings",
 				"Engine",
 				"EditorConfig",
+				"EditorFramework",
 				"EditorStyle",
 				"EditorWidgets",
 				"EngineAssetDefinitions",

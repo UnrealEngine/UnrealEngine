@@ -28,6 +28,7 @@ public class AvalancheOutliner : ModuleRules
 				"AvalancheEditorCore",
 				"AvalancheSceneTree",
 				"BlueprintGraph",
+				"EditorFramework",
 				"EditorWidgets",
 				"InputCore",
 				"Projects",

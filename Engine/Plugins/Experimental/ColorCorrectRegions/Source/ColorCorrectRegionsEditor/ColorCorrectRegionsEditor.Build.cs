@@ -13,6 +13,7 @@ public class ColorCorrectRegionsEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"EditorFramework",
 				"LevelEditor",
 				"Projects",
 				"UnrealEd",

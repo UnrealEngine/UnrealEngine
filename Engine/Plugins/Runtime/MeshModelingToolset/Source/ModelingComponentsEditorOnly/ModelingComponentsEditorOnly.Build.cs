@@ -31,6 +31,7 @@ public class ModelingComponentsEditorOnly : ModuleRules
 			{
 				"BSPUtils",
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
 				"InputCore",
                 "RenderCore",

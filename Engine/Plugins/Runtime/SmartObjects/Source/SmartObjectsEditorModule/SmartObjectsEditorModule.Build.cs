@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 				"AssetDefinition",
 				"BlueprintGraph",
 				"ComponentVisualizers",
+				"EditorFramework",
 				"InputCore",
 				"PropertyAccessEditor",
 				"PropertyBindingUtils",

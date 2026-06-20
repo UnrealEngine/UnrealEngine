@@ -20,6 +20,7 @@ public class RemoteControlUI : ModuleRules
 				"ContentBrowser",
 				"DesktopWidgets",
 				"DeveloperSettings",
+				"EditorFramework",
 				"EditorWidgets",
 				"EditorStyle",
 				"Engine",

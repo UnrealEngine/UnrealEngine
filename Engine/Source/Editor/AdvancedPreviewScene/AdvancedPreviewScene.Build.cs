@@ -19,6 +19,7 @@ public class AdvancedPreviewScene : ModuleRules
                 "Core",
                 "CoreUObject",
                 "Engine",
+				"EditorFramework",
 				"EditorInteractiveToolsFramework",
                 "InputCore",
                 "Slate",

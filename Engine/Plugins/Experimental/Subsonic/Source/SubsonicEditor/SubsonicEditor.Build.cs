@@ -26,6 +26,7 @@ public class SubsonicEditor : ModuleRules
 				"AudioWidgets",
 				"BlueprintGraph",
 				"ContentBrowser",
+				"EditorFramework",
 				"EditorSubsystem",
 				"Engine",
 				"GameplayTags",

@@ -18,6 +18,7 @@ public class GeometryMaskEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"EditorFramework",
 				"Engine",
 				"InputCore",
 				"Slate",

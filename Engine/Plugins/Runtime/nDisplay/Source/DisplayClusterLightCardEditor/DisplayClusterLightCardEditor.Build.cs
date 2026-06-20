@@ -26,6 +26,7 @@ public class DisplayClusterLightCardEditor : ModuleRules
 				"DisplayClusterLightCardExtender",
 				"DisplayClusterLightCardEditorShaders",
 				"DisplayClusterScenePreview",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

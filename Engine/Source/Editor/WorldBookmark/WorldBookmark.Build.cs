@@ -18,6 +18,7 @@ public class WorldBookmark : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
+				"EditorFramework",
 				"EditorSubsystem",
 				"EditorConfig",
 				"Engine",

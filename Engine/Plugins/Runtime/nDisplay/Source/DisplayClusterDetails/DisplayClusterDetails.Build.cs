@@ -20,6 +20,7 @@ public class DisplayClusterDetails : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DetailCustomizations",
+				"EditorFramework",
 				"EditorStyle",
 				"Engine",
 				"InputCore",

@@ -27,6 +27,7 @@ public class AvalancheTransitionEditor : ModuleRules
                 "AvalancheCore",
                 "AvalancheTransition",
                 "DeveloperSettings",
+                "EditorFramework",
                 "EditorStyle",
                 "Engine",
                 "InputCore",

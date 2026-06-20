@@ -21,6 +21,7 @@ public class TedsPropertyEditor : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"EditorFramework",
 					"Engine",
 					"SceneOutliner",
 					"Slate",
