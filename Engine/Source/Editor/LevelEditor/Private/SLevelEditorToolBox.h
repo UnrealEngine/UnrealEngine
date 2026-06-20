@@ -12,7 +12,6 @@
 #include "Editor.h"
 #include "ILevelEditor.h"
 #include "Misc/NotifyHook.h"
-#include "StatusBarSubsystem.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Docking/TabManager.h"
 #include "SLevelEditorToolBox.generated.h"

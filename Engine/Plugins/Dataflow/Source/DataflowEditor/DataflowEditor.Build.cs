@@ -30,6 +30,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateIncludePathModuleNames.AddRange([
+					"StatusBar",
+			]);
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

@@ -26,6 +26,7 @@
 #include "ContentBrowserDataSource.h"
 #include "IPersonaPreviewScene.h"
 #include "Engine/SkeletalMesh.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::FAbstractSkeletonEditor"
 

@@ -1,11 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAFCompilationScope.h"
 
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Editor.h"
-#include "StatusBarSubsystem.h"
 #include "UncookedOnlyUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Logging/MessageLog.h"

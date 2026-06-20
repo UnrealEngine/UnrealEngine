@@ -7,6 +7,7 @@
 #include "AssetViewerSettings.h"
 #include "Framework/Application/SlateApplication.h"
 
+#include "Framework/Notifications/NotificationManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "Async/Async.h"
 

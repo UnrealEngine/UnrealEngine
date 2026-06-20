@@ -10,6 +10,7 @@
 #include "IPersonaEditorModeManager.h"
 #include "ISkeletonTreeItem.h"
 #include "PersonaTabs.h"
+#include "Widgets/Docking/SDockTab.h"
 
 void FPersonaAssetEditorToolkit::CreateEditorModeManager()
 {

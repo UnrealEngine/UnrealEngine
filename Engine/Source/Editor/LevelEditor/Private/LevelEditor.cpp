@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditor.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "MaterialQualityLevel.h"
 
 #include "CommonMenuExtensionsModule.h"

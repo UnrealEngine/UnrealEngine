@@ -23,6 +23,7 @@
 #include "IPersonaPreviewScene.h"
 #include "UAF/AbstractSkeleton/Labels/SLabelBinding.h"
 #include "UAF/AbstractSkeleton/Labels/SLabelSkeletonTree.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::FLabelBindingEditor"
 

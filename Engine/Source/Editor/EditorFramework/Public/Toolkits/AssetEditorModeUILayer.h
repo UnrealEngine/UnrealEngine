@@ -14,7 +14,6 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/NotifyHook.h"
-#include "StatusBarSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "Toolkits/IToolkitHost.h"

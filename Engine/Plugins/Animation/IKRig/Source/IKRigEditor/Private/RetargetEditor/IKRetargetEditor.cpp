@@ -27,8 +27,8 @@
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "RetargetEditor/IKRetargetOverridesTabSummoner.h"
 #include "RetargetEditor/IKRetargetVariablesTabSummoner.h"
-
 #include "Styling/AppStyle.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargeterEditor"
 

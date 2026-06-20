@@ -10,7 +10,6 @@
 #include "Editor.h"
 #include "PersonaDelegates.h"
 #include "Factories/FbxImportUI.h"
-#include "SPersonaToolBox.h"
 #include "IBlendProfilePickerExtender.h"
 
 #define UE_API PERSONA_API

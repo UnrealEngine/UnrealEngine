@@ -8,6 +8,7 @@
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "ISceneOutlinerTreeItem.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceItemMenuContext.h"
 #include "IWorkspaceEditor.h"
 #include "PersonaModule.h"
