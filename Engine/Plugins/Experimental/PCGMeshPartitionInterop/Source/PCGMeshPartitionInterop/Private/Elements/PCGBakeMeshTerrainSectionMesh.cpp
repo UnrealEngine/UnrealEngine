@@ -417,6 +417,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 				FTextureRHIRef TargetRHI = RTResource ? RTResource->GetRenderTargetTexture() : FTextureRHIRef();
 				if (!TargetRHI)
 				{
+					UE_LOG(LogPCGMegaMeshInterop, Verbose, TEXT("Bake mesh terrain section: render target RHI not resolved; output mask will be empty."));
 					return;
 				}
 

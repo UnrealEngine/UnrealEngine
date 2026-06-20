@@ -387,6 +387,7 @@ namespace PCGComputeHelpers
 		}
 
 		// Some platforms (notably OpenGL ES 3.1 / Adreno) do not support image store to single- or two-channel 8-bit formats (R8/RG8), so promote those to RGBA8 which is a supported format on all platforms.
+		UE_LOGF(LogPCG, Verbose, "GetUAVCompatibleOutputFormat: promoting %ls -> PF_B8G8R8A8 (not a typed-UAV-store format on this platform).", GetPixelFormatString(InFormat));
 		return PF_B8G8R8A8;
 	}
 

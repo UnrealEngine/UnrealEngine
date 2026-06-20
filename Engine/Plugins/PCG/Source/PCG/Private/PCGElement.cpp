@@ -795,7 +795,12 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 			if (OutputData.bIsUsedMultipleTimes && !InputData.Contains(OutputData.Data))
 			{
 #if !UE_BUILD_SHIPPING
-				OutputData.OriginatingNode = Context->Node;
+				// Don't clobber an already-resolved originating node with null. Compute graph elements have no Context->Node (anonymous task) but set OriginatingNode
+				// per data item from the producing kernel/node, which we want to keep for diagnostics (pcg.GraphExecution.LogOutputData).
+				if (Context->Node)
+				{
+					OutputData.OriginatingNode = Context->Node;
+				}
 #endif //!UE_BUILD_SHIPPING
 				OutputData.bIsUsedMultipleTimes = false;
 			}

@@ -3,6 +3,7 @@
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
 #include "PCGContext.h"
+#include "PCGDataLog.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
@@ -159,10 +160,12 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 	// Debug/inspection functionality for GPU-produced data.
 	if (!IsProducedByCPU())
 	{
+		[[maybe_unused]] const UPCGSettings* LocalProducerSettings = GetProducerSettings();
+
 #if WITH_EDITOR
-		// Some exportable data providers don't support inspect/debug because their producer settings are not available (e.g. GridLinkage).
-		const UPCGSettings* LocalProducerSettings = GetProducerSettings();
-		const bool bCanInspectOrDebug = LocalProducerSettings && (!GetProducerKernel() || !GetProducerKernel()->IsPinInternal(GetOutputPinLabel()) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread());
+		// Inspection and debug visualization are editor-only. Internal kernel pins are only eligible when the inspection cvar opts them in.
+		const bool bInternalPinsAllowed = PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread();
+		const bool bCanInspectOrDebug = LocalProducerSettings && (!GetProducerKernel() || !GetProducerKernel()->IsPinInternal(GetOutputPinLabel()) || bInternalPinsAllowed);
 
 		if (bCanInspectOrDebug)
 		{
@@ -177,6 +180,15 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 			{
 				ExportMode |= EPCGExportMode::DebugVisualization;
 			}
+		}
+#endif // WITH_EDITOR
+
+#if !NO_LOGGING
+		// When LogOutputData is on, capture internal kernel pins for the log. Skip ComputeGraphOutput pins: those final outputs are already logged via the compute graph
+		// element's standard data logging path, so capturing them here would double-log. Unlike inspect/debug, this includes internal pins - the data LogOutputData exists to surface.
+		if (LocalProducerSettings && PCGDataLog::IsLoggingOutputData() && !(ExportMode & EPCGExportMode::ComputeGraphOutput))
+		{
+			ExportMode |= EPCGExportMode::LogOutputData;
 		}
 #endif
 	}

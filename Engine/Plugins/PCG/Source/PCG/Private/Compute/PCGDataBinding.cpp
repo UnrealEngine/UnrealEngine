@@ -19,6 +19,48 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataBinding)
 
+#if !UE_BUILD_SHIPPING
+namespace PCGDataBinding
+{
+	// Resolves the owning PCG node for a GPU output, matching producer settings against the compute graph's kernels (KernelToNode equivalent). Diagnostic attribution only.
+	static const UPCGNode* ResolveProducerNode(const UPCGComputeGraph* InGraph, const UPCGSettings* InProducerSettings)
+	{
+		const int32 NumKernels = InGraph ? InGraph->GetNumKernels() : 0;
+
+		const UPCGNode* SingleKernelNode = nullptr;
+		int32 NodeBearingKernelCount = 0;
+
+		for (int32 KernelIndex = 0; KernelIndex < NumKernels; ++KernelIndex)
+		{
+			const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(InGraph->GetKernel(KernelIndex));
+			const UPCGSettings* KernelSettings = Kernel ? Kernel->GetSettings() : nullptr;
+			const UPCGNode* KernelNode = Kernel ? Kernel->GetNode() : nullptr;
+
+			// Primary: exact settings match.
+			if (InProducerSettings && KernelSettings == InProducerSettings && KernelNode)
+			{
+				return KernelNode;
+			}
+
+			if (KernelNode)
+			{
+				++NodeBearingKernelCount;
+				SingleKernelNode = KernelNode;
+			}
+		}
+
+		// Fallback: graph has a single node-bearing kernel (common split-graph case, one CustomHLSL per compute graph). Attribute to it even when producer settings is
+		// null or its pointer didn't match the kernel's compiled settings instance.
+		if (NodeBearingKernelCount == 1 && SingleKernelNode)
+		{
+			return SingleKernelNode;
+		}
+
+		return InProducerSettings ? Cast<UPCGNode>(InProducerSettings->GetOuter()) : nullptr;
+	}
+}
+#endif // !UE_BUILD_SHIPPING
+
 void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::Initialize);
@@ -89,6 +131,7 @@ void UPCGDataBinding::ReleaseTransientResources()
 	CompletedMeshSpawners.Empty();
 	DataToDebug.Empty();
 	DataToInspect.Empty();
+	DataToLog.Empty();
 	ContextHandle.Reset();
 	DataDescriptionCache.Empty();
 	AttributeTable.Empty();
@@ -692,6 +735,11 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCG
 		TaggedData.Pin = InPinLabelAlias;
 		TaggedData.Data = InData;
 		TaggedData.Tags = AdditionalTags;
+
+#if !UE_BUILD_SHIPPING
+		// Record the producing node so diagnostics (e.g. pcg.GraphExecution.LogOutputData) can identify which kernel/node in a collapsed compute graph emitted this data.
+		TaggedData.OriginatingNode = PCGDataBinding::ResolveProducerNode(Graph, InProducerSettings);
+#endif
 	}
 
 	auto SetupDataToDebug = [&](FPCGDataToDebug& Data)
@@ -712,4 +760,11 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCG
 	{
 		SetupDataToDebug(DataToInspect.Emplace_GetRef());
 	}
+
+#if !NO_LOGGING
+	if (!!(InExportMode & EPCGExportMode::LogOutputData))
+	{
+		SetupDataToDebug(DataToLog.Emplace_GetRef());
+	}
+#endif
 }

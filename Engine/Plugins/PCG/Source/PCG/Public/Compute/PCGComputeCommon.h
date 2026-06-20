@@ -45,6 +45,8 @@ enum class EPCGExportMode : uint8
 	Inspection = 1 << 1,
 	/** Producer node is being debugged, read back data and execute debug visualization. */
 	DebugVisualization = 1 << 2,
+	/** Producer pin's data should be read back and dumped to the log (pcg.GraphExecution.LogOutputData). Works in cooked/standalone, unlike Inspection/DebugVisualization. */
+	LogOutputData = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EPCGExportMode);
 

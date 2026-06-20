@@ -9,6 +9,7 @@
 class IPCGElement;
 class UPCGBasePointData;
 class UPCGData;
+class UPCGDataBinding;
 struct FPCGContext;
 
 struct FPCGDescriptionParams
@@ -25,8 +26,14 @@ struct FPCGDescriptionParams
 
 namespace PCGDataLog
 {
+	/** True when pcg.GraphExecution.LogOutputData is enabled. Used to decide whether intermediate compute graph data should be read back for logging. */
+	bool IsLoggingOutputData();
+
 	/** Generates a description of an executed element's output data to the log. */
 	void LogElementOutput(const IPCGElement& InElement, const FPCGContext& InContext);
+
+	/** Logs the internal data captured from a compute graph's kernels, one block per producing kernel. */
+	void LogComputeGraphInternalData(const UPCGDataBinding& InDataBinding);
 
 	/** Standard ASCII texture thumbnail grid size, shared by the single-texture and texture-array descriptions. */
 	constexpr int32 ThumbnailCols = 16;

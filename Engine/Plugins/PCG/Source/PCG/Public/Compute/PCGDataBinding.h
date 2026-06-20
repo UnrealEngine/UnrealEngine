@@ -161,6 +161,12 @@ public:
 	TArray<FPCGDataToDebug>& GetDataToDebugMutable();
 	TArray<FPCGDataToDebug>& GetDataToInspectMutable();
 
+#if !NO_LOGGING
+	/** Intermediate compute graph data captured for log dumping (pcg.GraphExecution.LogOutputData). */
+	const TArray<FPCGDataToDebug>& GetDataToLog() const { return DataToLog; }
+	TArray<FPCGDataToDebug>& GetDataToLogMutable() { return DataToLog; }
+#endif
+
 	void AddCompletedMeshSpawnerKernel(TObjectPtr<const UComputeKernel> InCompletedMeshSpawnerKernel);
 	bool IsMeshSpawnerKernelComplete(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel) const;
 
@@ -209,6 +215,10 @@ private:
 
 	UPROPERTY()
 	TArray<FPCGDataToDebug> DataToInspect;
+
+	/** Intermediate compute graph data captured for log dumping (pcg.GraphExecution.LogOutputData). UPROPERTY keeps the contained UPCGData alive until they are logged. */
+	UPROPERTY()
+	TArray<FPCGDataToDebug> DataToLog;
 
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 

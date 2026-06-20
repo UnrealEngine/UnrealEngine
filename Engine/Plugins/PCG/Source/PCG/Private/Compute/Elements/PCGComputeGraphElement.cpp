@@ -3,6 +3,7 @@
 #include "Compute/Elements/PCGComputeGraphElement.h"
 
 #include "PCGComponent.h"
+#include "PCGDataLog.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
@@ -723,7 +724,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->OutputData = Context->DataBinding->GetOutputDataCollection();
 		}
 
-#if WITH_EDITOR
+		// DebugAndInspection handles editor debug-draw/inspection and (in any logging-enabled build) the readback + dump of internal compute graph data.
+#if WITH_EDITOR || !NO_LOGGING
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::DebugAndInspection;
 
 		if (Context->AsyncState.ShouldStop())
@@ -744,8 +746,10 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 	case EPCGComputeGraphExecutionPhase::DebugAndInspection: // Fallthrough
 	{
+#if WITH_EDITOR || !NO_LOGGING
 #if WITH_EDITOR
 		CollectDebugDataPrepareActions(Context);
+#endif
 
 		bool bAllReady = true;
 
@@ -768,15 +772,25 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
+#if WITH_EDITOR
 		ExecuteDebugDraw(Context);
 		StoreDataForInspection(Context);
+#endif
+
+#if !NO_LOGGING
+		if (Context->DataBinding)
+		{
+			PCGDataLog::LogComputeGraphInternalData(*Context->DataBinding);
+			Context->DataBinding->GetDataToLogMutable().Empty();
+		}
+#endif
 
 #if HAS_GPU_STATS
 		Context->ExecutionSubPhase = Context->KernelTimingFutures.IsEmpty() ? EPCGComputeGraphExecutionPhase::Done : EPCGComputeGraphExecutionPhase::WaitForPerformanceData;
 #else
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 #endif
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || !NO_LOGGING
 	}
 #if HAS_GPU_STATS
 	case EPCGComputeGraphExecutionPhase::WaitForPerformanceData:

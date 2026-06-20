@@ -13,6 +13,10 @@
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
+#include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGComputeKernel.h"
+#include "Compute/PCGDataBinding.h"
+#include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Data/PCGBasePointData.h"
 #include "Graph/PCGStackContext.h"
 #include "Metadata/PCGMetadata.h"
@@ -50,6 +54,11 @@ static constexpr float PollTimeoutSeconds = 30.0f;
 
 // Pure-ASCII luminance ramp from darkest to brightest.
 static const FString LuminanceRamp = TEXT(" .,:;i1tfLCG08@");
+
+bool IsLoggingOutputData()
+{
+	return GLogOutputData > 0;
+}
 
 bool IsStringLike(EPCGMetadataTypes Type)
 {
@@ -626,7 +635,15 @@ FString RemoveVirtualPinLabelPrefix(const FName InPinLabel)
 FString MakeDataHeader(int32 InDataIndex, const FPCGTaggedData& InTaggedData)
 {
 	FString Header = FString::Printf(TEXT("  Data %d  [Pin: %s]"), InDataIndex, *RemoveVirtualPinLabelPrefix(InTaggedData.Pin));
-	
+
+#if !UE_BUILD_SHIPPING
+	// A collapsed compute graph element outputs data from many kernels under one element; the originating node names the actual producer (e.g. "Windowed Positions").
+	if (const UPCGNode* OriginatingNode = InTaggedData.OriginatingNode.Get())
+	{
+		Header += FString::Printf(TEXT(" [Node: %ls]"), *PCGLog::GetNodeName(OriginatingNode));
+	}
+#endif
+
 	if (!InTaggedData.Tags.IsEmpty())
 	{
 		FString TagsString;
@@ -840,20 +857,122 @@ bool ShouldSkipElementOutput(const FPCGContext& InContext)
 	return false;
 }
 
+// Builds the description params from the current cvar state. Shared by element-output and internal compute-graph logging.
+FPCGDescriptionParams MakeDescriptionParamsFromCVars()
+{
+	FPCGDescriptionParams DescriptionParams;
+	DescriptionParams.bDeepDescription = (GLogOutputData >= 2);
+	DescriptionParams.MaxElementCount = static_cast<uint32>(FMath::Max(0, GLogOutputDataMaxElements));
+	return DescriptionParams;
+}
+
 void LogElementOutput(const IPCGElement& InElement, const FPCGContext& InContext)
 {
-	const int32 Mode = GLogOutputData;
-	if (Mode <= 0 || ShouldSkipElementOutput(InContext))
+	if (!IsLoggingOutputData() || ShouldSkipElementOutput(InContext))
 	{
 		return;
 	}
 
-	FPCGDescriptionParams DescriptionParams;
-	DescriptionParams.bDeepDescription = (Mode >= 2);
-	DescriptionParams.MaxElementCount = static_cast<uint32>(FMath::Max(0, GLogOutputDataMaxElements));
+	FString Label = BuildElementLabel(InElement, InContext);
 
-	const FString Label = BuildElementLabel(InElement, InContext);
-	LogData(InContext.OutputData, *Label, DescriptionParams);
+#if !UE_BUILD_SHIPPING
+	// A collapsed compute graph element runs many kernels under one anonymous element; BuildElementLabel can only name the wrapping subgraph (e.g. the loop subregion),
+	// which is the same for every split compute graph and so useless for navigation. Tag the header with the compute graph index (CG<n>) to match the GPU shader/profile
+	// names; the actual producing node is reported per data item via the [Node:] annotation (see MakeDataHeader).
+	if (InContext.IsComputeContext())
+	{
+		const int32 ComputeGraphIndex = static_cast<const FPCGComputeGraphContext&>(InContext).ComputeGraphIndex;
+		const FString IndexSuffix = (ComputeGraphIndex != INDEX_NONE) ? FString::Printf(TEXT(" CG%d"), ComputeGraphIndex) : FString();
+		Label = FString::Printf(TEXT("Compute Graph%s"), *IndexSuffix);
+	}
+#endif
+
+	LogData(InContext.OutputData, *Label, MakeDescriptionParamsFromCVars());
+}
+
+// Resolves the producing kernel for a set of producer settings, using the compute graph's kernel list (KernelToNode equivalent). Null if not found.
+const UPCGComputeKernel* ResolveProducerKernel(const UPCGComputeGraph* InComputeGraph, const UPCGSettings* InProducerSettings)
+{
+	if (InComputeGraph && InProducerSettings)
+	{
+		for (int32 KernelIndex = 0; KernelIndex < InComputeGraph->GetNumKernels(); ++KernelIndex)
+		{
+			if (const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(InComputeGraph->GetKernel(KernelIndex)))
+			{
+				if (Kernel->GetSettings() == InProducerSettings)
+				{
+					return Kernel;
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+// Builds a navigable label for an internal compute graph block, led by the human-readable node name (e.g. "Analyze Input") which matches the profiling table.
+FString BuildInternalLabel(const UPCGComputeKernel* InKernel, const UPCGSettings* InProducerSettings)
+{
+	const UPCGNode* Node = InKernel ? InKernel->GetNode() : nullptr;
+	if (!Node && InProducerSettings)
+	{
+		Node = Cast<UPCGNode>(InProducerSettings->GetOuter());
+	}
+
+	const FString NodeName = Node ? PCGLog::GetNodeName(Node) : (InProducerSettings ? InProducerSettings->GetClass()->GetName() : FString(TEXT("anonymous")));
+
+	return FString::Printf(TEXT("Internal compute graph data - Node '%ls'"), *NodeName);
+}
+
+void LogComputeGraphInternalData(const UPCGDataBinding& InDataBinding)
+{
+	if (!IsLoggingOutputData())
+	{
+		return;
+	}
+
+	const TArray<FPCGDataToDebug>& DataToLog = InDataBinding.GetDataToLog();
+	if (DataToLog.IsEmpty())
+	{
+		return;
+	}
+
+	const FPCGDescriptionParams DescriptionParams = MakeDescriptionParamsFromCVars();
+	const UPCGComputeGraph* ComputeGraph = InDataBinding.GetComputeGraph();
+
+	// Group the captured internal data by producing kernel so each kernel gets its own clearly-named log block. A single node can compile to multiple kernels, so
+	// grouping by kernel (rather than node) keeps e.g. "WindowedPositions" and "Windowed_Masks" as distinct, navigable blocks. Settings is the fallback key when the kernel can't be resolved.
+	struct FKernelData
+	{
+		FPCGDataCollection Data;
+		const UPCGComputeKernel* Kernel = nullptr;
+		const UPCGSettings* Settings = nullptr;
+	};
+
+	TMap<const void*, FKernelData> Groups;
+
+	for (const FPCGDataToDebug& Entry : DataToLog)
+	{
+		const UPCGSettings* ProducerSettings = Entry.ProducerSettings.Get();
+		const UPCGComputeKernel* Kernel = ResolveProducerKernel(ComputeGraph, ProducerSettings);
+		const void* GroupKey = Kernel ? static_cast<const void*>(Kernel) : static_cast<const void*>(ProducerSettings);
+
+		FKernelData& Group = Groups.FindOrAdd(GroupKey);
+		Group.Kernel = Kernel;
+		Group.Settings = ProducerSettings;
+
+		FPCGTaggedData& TaggedData = Group.Data.TaggedData.Emplace_GetRef();
+		TaggedData.Data = Entry.Data;
+		TaggedData.Pin = Entry.PinLabel;
+		TaggedData.Tags = Entry.Tags;
+	}
+
+	for (TPair<const void*, FKernelData>& KeyAndGroup : Groups)
+	{
+		const FKernelData& Group = KeyAndGroup.Value;
+		const FString Label = BuildInternalLabel(Group.Kernel, Group.Settings);
+		LogData(Group.Data, *Label, DescriptionParams);
+	}
 }
 
 }
