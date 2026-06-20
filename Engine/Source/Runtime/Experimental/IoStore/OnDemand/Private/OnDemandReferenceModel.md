@@ -42,6 +42,49 @@ on-demand-served but isn't currently pinned. Seeing `AsyncLoadNotInstalled` rath
 `AsyncLoadFailed` already tells you the content is present and the question is about the
 pin, not about whether the asset shipped.
 
+## Missing dependencies: on-demand install vs. regular load
+
+`Missing` is not only "the top-level package isn't in this build" — it is also how on-demand
+install reports a **missing dependency of a package that did ship**. This is a structural gap
+between on-demand install and regular content access, and the two paths react to the *same*
+dangling reference in opposite ways.
+
+**Regular load treats a missing reference as intentional.** When the ordinary async-loading path
+resolves an import to a package that was not cooked, it assumes the content was *intentionally*
+stripped from this build — cooked out by a platform/feature gate, an optimization, or because it
+became editor-only — and resolves the import to **null**. The load proceeds; a null reference is a
+normal, expected outcome. Cooks routinely drop content and rely on this.
+
+**On-demand install treats the same missing reference as a hard error.** On-demand install resolves
+a package's whole dependency closure (it walks the referencing package's dependencies and installs
+each — see `VisitPackageDependencies`) and must obtain every one. When a dependency is in no mounted
+on-demand container, install cannot tell *"never cooked / intentionally absent"* apart from *"should
+exist but is currently unreachable"*: on-demand content is by design not all resident, so "I can't
+find it" is ambiguous. Unlike a local pakchunk — where absence is conclusive — the resolver cannot
+prove intent, so it is conservative and fails. The unresolved dependency enters the `Missing` set,
+is confirmed absent by the `DoesChunkExist` gate, and surfaces as `ChunkMissingError`, failing the
+whole install.
+
+**The asymmetry.** A build with a dangling dependency — a cooked asset that retains a reference to
+an asset that was *not* cooked — loads cleanly through the regular path (the reference nulls) but
+hard-fails through on-demand install (`ChunkMissingError`) for that exact same reference. The fault
+is not "on-demand lost a chunk"; it is that on-demand install **cannot tolerate a dangling
+dependency that regular loading silently absorbs.** It bites hardest where a referencing asset's
+dependency closure is enumerated for install up front — GameFeature `AssetDependencyStreaming` and
+the Verse / GameFeature dependency-install bundles (`/deps`): if any enumerated dependency was never
+cooked, the install fails even though loading the same content the ordinary way would have nulled
+the reference and carried on.
+
+**Recognizing it (the inverse of the pin/`NotInstalled` class).** The fingerprint is the opposite of
+the snapshot-lag class: the failure is `ChunkMissingError` / `Missing` (not `NotInstalled`); the
+failing chunk has **no package name** and `DiscoveredChunks: 0` (it is in no container); the
+*referencing* asset is cooked and present while the *dependency* is absent from the entire build —
+confirm by looking up both in the container/dependency data: the edge is present, the target asset
+is not. IAS fetch errors are zero because nothing was ever fetched (the chunk was never discoverable
+to fetch). When you see this, the question is not IAX delivery or the pin — it is **why the
+depended-on asset was not cooked** (an intentional strip the referencer should have dropped, or an
+unintended cook gap). Route it to the content/cook owner, not to IAX core.
+
 ## The download context, and the invariant
 
 A streamable request can carry a **download context** (download params -> a download
