@@ -36,6 +36,7 @@
 #include "Components/BrushComponent.h"
 #include "Algo/Transform.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/CustomizableTextObjectFactory.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorObject, Log, All);
 
@@ -1084,6 +1085,30 @@ const TCHAR* ImportObjectProperties(
 	}
 
 	return ImportObjectProperties( Params );
+}
+
+
+namespace UE::EditorObject::Private
+{
+	// Backend that lets FCustomizableTextObjectFactory (CoreUObject) reach the editor-only
+	// ImportObjectProperties primitive without CoreUObject depending on UnrealEd.
+	class FCustomizableTextObjectImporter : public ICustomizableTextObjectImporter
+	{
+	public:
+		virtual bool ImportObjectProperties(UObject* CreatedObject, const TCHAR* PropText, FFeedbackContext* Warn, FObjectInstancingGraph* InstanceGraph) override
+		{
+			return ::ImportObjectProperties((uint8*)CreatedObject, PropText, CreatedObject->GetClass(), CreatedObject, CreatedObject, Warn, 0, 0, InstanceGraph) != nullptr;
+		}
+	};
+
+	static FCustomizableTextObjectImporter GCustomizableTextObjectImporter;
+
+	struct FCustomizableTextObjectImporterRegistrar
+	{
+		FCustomizableTextObjectImporterRegistrar()  { SetCustomizableTextObjectImporter(&GCustomizableTextObjectImporter); }
+		~FCustomizableTextObjectImporterRegistrar() { SetCustomizableTextObjectImporter(nullptr); }
+	};
+	static FCustomizableTextObjectImporterRegistrar GCustomizableTextObjectImporterRegistrar;
 }
 
 
