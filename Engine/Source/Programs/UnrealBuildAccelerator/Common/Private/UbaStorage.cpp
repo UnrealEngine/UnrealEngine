@@ -46,6 +46,7 @@ namespace uba
 		table.GetValueAsBytes(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
+		table.GetValueAsBool(allowMemfd, TC("AllowMemfd"));
 		table.GetValueAsBool(skipCleanupOnShutdown, TC("SkipCleanupOnShutdown"));
 		table.GetValueAsBool(allowUnDropOfCas, TC("AllowUnDropOfCas"));
 		table.GetValueAsBool(sideStepWineForSharedMemory, TC("SideStepWineForSharedMemory"));
@@ -1090,8 +1091,19 @@ namespace uba
 		static Futex s_backingLock;
 		static bool s_backingResolved = false;
 		SCOPED_FUTEX(s_backingLock, backingLock);
+#if PLATFORM_LINUX
+		// Backing is auto-resolved to memfd at startup. If a later storage can't use memfd, force a
+		// re-resolve to /dev/shm before its mappings (comm + on-demand file) are created.
+		const char* curMemfd = getenv("UBA_FILE_MAPPING_MEMFD");
+		if (!info.allowMemfd && curMemfd && *curMemfd == '1')
+			s_backingResolved = false;
+#endif
 		if (!s_backingResolved)
 		{
+#if PLATFORM_LINUX
+			if (!info.allowMemfd)
+				setenv("UBA_FILE_MAPPING_MEMFD", "0", 1);
+#endif
 			GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024, g_fileMappingBackingEnv, sizeof_array(g_fileMappingBackingEnv));
 			s_backingResolved = true;
 		}

@@ -162,6 +162,9 @@ static void InternalDiscard(Logger& logger, u8* mem, u64 size, const tchar* from
 	// lifts yama scope=1 (some LSMs still reject). outWhy gets the failing step+errno on false.
 	inline bool FmMemfdProbe(char* outWhy, int whyCap)
 	{
+		// Config can force memfd off (the host's detoured children can't attach memfd mappings).
+		if (const char* m = getenv("UBA_FILE_MAPPING_MEMFD"); m && *m == '0') { snprintf(outWhy, whyCap, "not allowed by config"); return false; }
+
 		RawSyscallDirect(UBA_NR_PRCTL, 0x59616d61 /*PR_SET_PTRACER*/, -1L /*PR_SET_PTRACER_ANY*/, 0, 0, 0);
 		long probeFd = RawSyscallDirect(UBA_NR_MEMFD_CREATE, (long)"ubaprobe", UBA_MFD_CLOEXEC, 0).r1;
 		if (UbaSyscallIsErr(probeFd)) { snprintf(outWhy, whyCap, "memfd_create errno=%ld", -probeFd); return false; }

@@ -133,6 +133,7 @@ namespace uba
 		bool writeToDisk = true;
 		bool allowDeleteVerified = false;
 		bool allowDeferredDeletes = true;
+		bool allowMemfd = true;
 		bool skipCleanupOnShutdown = false;
 		bool allowUnDropOfCas = true;
 		bool sideStepWineForSharedMemory = true;
