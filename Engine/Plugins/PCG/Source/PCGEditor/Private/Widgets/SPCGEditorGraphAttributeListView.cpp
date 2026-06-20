@@ -774,7 +774,26 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 				[
 					SNew(SCircularThrobber)
 					.Radius(12.0f)
-					.Visibility_Lambda([this](){return CurrentUpdateTask.IsValid() && !CurrentUpdateTask->IsCompleted() ? EVisibility::Visible : EVisibility::Hidden; })
+					.Visibility_Lambda([this]()
+					{
+						// Existing case: a list update task is running.
+						if (CurrentUpdateTask.IsValid() && !CurrentUpdateTask->IsCompleted())
+						{
+							return EVisibility::Visible;
+						}
+
+						// Also show while waiting for inspection data: no table yet, a debug object is selected, and generation is in progress.
+						if (ListViewItems.IsEmpty() && ListViewHeader->GetColumns().IsEmpty())
+						{
+							const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorPtr.Pin();
+							if (SharedPtr.IsValid() && SharedPtr->GetStackBeingInspected() && SharedPtr->IsCurrentlyGenerating())
+							{
+								return EVisibility::Visible;
+							}
+						}
+
+						return EVisibility::Hidden;
+					})
 				]
 			]
 			+SHorizontalBox::Slot()
