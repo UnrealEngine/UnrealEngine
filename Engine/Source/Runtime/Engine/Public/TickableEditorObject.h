@@ -10,6 +10,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Tickable.h"
 
+#if WITH_EDITOR
 
 /**
  * This class provides common registration for gamethread editor only tickable objects. It is an
@@ -56,10 +57,10 @@ public:
 
 private:
 	/** Set if we are in the Tick function for an editor tickable object */
-	static UNREALED_API FTickableObjectBase* ObjectBeingTicked;
+	static ENGINE_API FTickableObjectBase* ObjectBeingTicked;
 
 	/** Returns the tracking struct for this type */
-	static UNREALED_API FTickableStatics& GetStatics();
+	static ENGINE_API FTickableStatics& GetStatics();
 };
 
 /**
@@ -112,8 +113,10 @@ public:
 private:
 
 	/** Set if we are in the Tick function for an editor tickable object */
-	static UNREALED_API FTickableObjectBase* ObjectBeingTicked;
+	static ENGINE_API FTickableObjectBase* ObjectBeingTicked;
 
 	/** Returns the tracking struct for this type */
-	static UNREALED_API FTickableStatics& GetStatics();
+	static ENGINE_API FTickableStatics& GetStatics();
 };
+
+#endif // WITH_EDITOR
