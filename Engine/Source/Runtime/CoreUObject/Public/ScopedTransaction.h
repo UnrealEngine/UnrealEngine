@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#if WITH_EDITOR
+
 /**
  * Delineates a transactable block; Begin()s a transaction when entering scope,
  * and End()s a transaction when leaving scope.
@@ -18,25 +20,25 @@ public:
 	 * @param PrimaryObject				The main object being edited (if known)
 	 * @param bShouldActuallyTransact	If false the transaction is ignored. Good for creating optional transactions based on condition
 	 */
-	UE_NODISCARD_CTOR UNREALED_API FScopedTransaction(const TCHAR* TransactionContext, const FText& SessionName, UObject* PrimaryObject, const bool bShouldActuallyTransact = true);
+	UE_NODISCARD_CTOR COREUOBJECT_API FScopedTransaction(const TCHAR* TransactionContext, const FText& SessionName, UObject* PrimaryObject, const bool bShouldActuallyTransact = true);
 
 	/**
 	 * Construct an FScopedTransaction with minimal context 
 	 * @param SessionName				The description of this transaction, ie what is occurring
 	 * @param bShouldActuallyTransact	If false the transaction is ignored. Good for creating optional transactions based on condition 
 	 */
-	UE_NODISCARD_CTOR UNREALED_API FScopedTransaction(const FText& SessionName, const bool bShouldActuallyTransact = true);
-	UNREALED_API ~FScopedTransaction();
+	UE_NODISCARD_CTOR COREUOBJECT_API FScopedTransaction(const FText& SessionName, const bool bShouldActuallyTransact = true);
+	COREUOBJECT_API ~FScopedTransaction();
 
 	/**
 	 * Cancels the transaction.  Reentrant.
 	 */
-	UNREALED_API void Cancel();
+	COREUOBJECT_API void Cancel();
 
 	/**
 	 * @return	true if the transaction is still outstanding (that is, has not been canceled).
 	 */
-	UNREALED_API bool IsOutstanding() const;
+	COREUOBJECT_API bool IsOutstanding() const;
 
 private:
 	/** Helper method to share construction of the transaction */
@@ -45,3 +47,5 @@ private:
 	/** Stores the transaction index, which is used to cancel the transaction. */
 	int32 Index;
 };
+
+#endif // WITH_EDITOR

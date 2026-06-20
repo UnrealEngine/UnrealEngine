@@ -2,8 +2,9 @@
 
 
 #include "ScopedTransaction.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Editor.h"
+#include "ScopedTransactionProvider.h"
+
+#if WITH_EDITOR
 
 FScopedTransaction::FScopedTransaction(const FText& SessionName, const bool bShouldActuallyTransact )
 {
@@ -17,14 +18,13 @@ FScopedTransaction::FScopedTransaction(const TCHAR* TransactionContext, const FT
 
 void FScopedTransaction::Construct (const TCHAR* TransactionContext, const FText& SessionName, UObject* PrimaryObject, const bool bShouldActuallyTransact)
 {
-	if( bShouldActuallyTransact && GEditor && GEditor->CanTransact() && ensure(!GIsTransacting))
+	Index = -1;
+	if( bShouldActuallyTransact )
 	{
-		Index = GEditor->BeginTransaction( TransactionContext, SessionName, PrimaryObject );
-		check( IsOutstanding() );
-	}
-	else
-	{
-		Index = -1;
+		if( IScopedTransactionProvider* Provider = GetScopedTransactionProvider() )
+		{
+			Index = Provider->BeginTransaction( TransactionContext, SessionName, PrimaryObject );
+		}
 	}
 }
 
@@ -32,7 +32,10 @@ FScopedTransaction::~FScopedTransaction()
 {
 	if ( IsOutstanding() )
 	{
-		GEditor->EndTransaction();
+		if( IScopedTransactionProvider* Provider = GetScopedTransactionProvider() )
+		{
+			Provider->EndTransaction();
+		}
 	}
 }
 
@@ -43,7 +46,10 @@ void FScopedTransaction::Cancel()
 {
 	if ( IsOutstanding() )
 	{
-		GEditor->CancelTransaction( Index );
+		if( IScopedTransactionProvider* Provider = GetScopedTransactionProvider() )
+		{
+			Provider->CancelTransaction( Index );
+		}
 		Index = -1;
 	}
 }
@@ -55,3 +61,5 @@ bool FScopedTransaction::IsOutstanding() const
 {
 	return Index >= 0;
 }
+
+#endif // WITH_EDITOR

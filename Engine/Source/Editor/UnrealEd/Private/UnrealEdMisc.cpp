@@ -44,6 +44,7 @@
 #include "FileHelpers.h"
 #include "AddContentDialogSaveDelegate.h"
 #include "AnimationBlueprintLibraryDelegates.h"
+#include "ScopedTransactionProvider.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
@@ -294,6 +295,27 @@ FUnrealEdMisc& FUnrealEdMisc::Get()
 	return UnrealEdMisc;
 }
 
+namespace UnrealEdMiscTransaction
+{
+	/** GEditor-backed transaction backend for FScopedTransaction (which now lives in CoreUObject). */
+	class FUnrealEdScopedTransactionProvider : public IScopedTransactionProvider
+	{
+	public:
+		virtual int32 BeginTransaction(const TCHAR* TransactionContext, const FText& Description, UObject* PrimaryObject) override
+		{
+			if (GEditor && GEditor->CanTransact() && ensure(!GIsTransacting))
+			{
+				const int32 Index = GEditor->BeginTransaction(TransactionContext, Description, PrimaryObject);
+				check(Index >= 0);
+				return Index;
+			}
+			return INDEX_NONE;
+		}
+		virtual void EndTransaction() override { if (GEditor) { GEditor->EndTransaction(); } }
+		virtual void CancelTransaction(int32 Index) override { if (GEditor) { GEditor->CancelTransaction(Index); } }
+	};
+}
+
 void FUnrealEdMisc::OnInit()
 {
 	if ( bInitialized )
@@ -331,6 +353,10 @@ void FUnrealEdMisc::OnInit()
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 	});
+
+	// FScopedTransaction now lives in CoreUObject; register the GEditor-backed transaction backend.
+	static UnrealEdMiscTransaction::FUnrealEdScopedTransactionProvider GUnrealEdScopedTransactionProvider;
+	SetScopedTransactionProvider(&GUnrealEdScopedTransactionProvider);
 
 #if USE_UNIT_TESTS
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PreAutomationTesting);
@@ -1142,7 +1168,9 @@ void FUnrealEdMisc::OnExit()
 		return;
 	}
 	bInitialized = false;
-	
+
+	SetScopedTransactionProvider(nullptr);
+
 	if (bIsSurveyingPerformance)
 	{
 		CancelPerformanceSurvey();
