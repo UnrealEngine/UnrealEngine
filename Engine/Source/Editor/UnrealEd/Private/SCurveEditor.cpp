@@ -41,7 +41,7 @@
 
 #define LOCTEXT_NAMESPACE "SCurveEditor"
  
-DEFINE_LOG_CATEGORY(LogCurveEditor);
+DEFINE_LOG_CATEGORY(LogSCurveEditor);
 
 const static FVector2D	CONST_KeySize		= FVector2D(11,11);
 const static FVector2D	CONST_TangentSize	= FVector2D(7,7);
@@ -2218,7 +2218,7 @@ void SCurveEditor::LogAndToastCurveTimeWarning(FRealCurve* Curve)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOGF(LogCurveEditor, Warning, "%ls", *Error.ToString());
+	UE_LOGF(LogSCurveEditor, Warning, "%ls", *Error.ToString());
 }
 
 TOptional<float> SCurveEditor::OnGetValue() const
@@ -3329,7 +3329,7 @@ void SCurveEditor::OnBakeCurveSampleRateCommitted(const FText& InText, ETextComm
 		}
 		if (NewBakeSampleRate <= 0.0)
 		{
-			UE_LOGF(LogCurveEditor, Error, "Invalid Bake Sample Rate");
+			UE_LOGF(LogSCurveEditor, Error, "Invalid Bake Sample Rate");
 			return;
 		}
 
@@ -3368,7 +3368,7 @@ void SCurveEditor::OnBakeCurveSampleRateCommitted(const FText& InText, ETextComm
 				}
 				else
 				{
-					UE_LOGF(LogCurveEditor, Warning, "Unable to bake single-point curve. Check if you don't have a single key selected before Baking.");
+					UE_LOGF(LogSCurveEditor, Warning, "Unable to bake single-point curve. Check if you don't have a single key selected before Baking.");
 				}
 			}
 		}

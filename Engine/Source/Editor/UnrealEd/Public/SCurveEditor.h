@@ -32,7 +32,7 @@ class UCurveEditorSettings;
 class UCurveFactory;
 enum class ECheckBoxState : uint8;
 
-UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogCurveEditor, Log, All);
+UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogSCurveEditor, Log, All);
 
 //////////////////////////////////////////////////////////////////////////
 // FTrackScaleInfo
