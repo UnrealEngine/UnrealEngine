@@ -14,10 +14,9 @@
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/RichCurve.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
+#include "EditorUndoClientRegistrar.h"
 #include "Exporters/Exporter.h"
-#include "Factories.h"
+#include "UObject/CustomizableTextObjectFactory.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
@@ -43,7 +42,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
-#include "SCurveEditor.h" // for access to LogCurveEditor
+#include "CurveEditorLog.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorView.h"
 #include "ScopedTransaction.h"
@@ -69,6 +68,8 @@
 #include "Selection/SelectionUtils.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
+DEFINE_LOG_CATEGORY(LogCurveEditor);
 
 #define LOCTEXT_NAMESPACE "CurveEditor"
 
@@ -145,7 +146,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	
 	SuspendBroadcastCount = 0;
 	// Listen to global undo so we can fix up our selection state for keys that no longer exist.
-	GEditor->RegisterForUndo(this);
+	RegisterEditorUndoClient(this);
 	TransactionManager = MakeUnique<UE::CurveEditor::FTransactionManager>(SharedThis(this));
 
 	SelectionCleanser = MakePimpl<UE::CurveEditor::FSelectionCleanser>(SharedThis(this));

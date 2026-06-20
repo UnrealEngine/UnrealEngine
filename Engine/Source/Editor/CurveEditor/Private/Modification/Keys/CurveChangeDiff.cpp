@@ -13,7 +13,7 @@
 #include "Modification/Keys/Data/GenericCurveChangeData.h"
 #include "Modification/Keys/ECurveChangeFlags.h"
 #include "Modification/Keys/MoveKeysChangeUtils.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 #include "Diff/AllCurvesGenericChangeBuilder.h"
 #include "Modification/Keys/Diff/IMultiCurveChangeVisitor.h"
 #include "Modification/Keys/Diff/ISingleCurveChangeVisitor.h"

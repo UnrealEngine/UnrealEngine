@@ -16,7 +16,6 @@
 #include "CurveModel.h"
 #include "Curves/KeyHandle.h"
 #include "Delegates/Delegate.h"
-#include "Editor.h"
 #include "Filters/FilterUtils.h"
 #include "Filters/CurveEditorBakeFilter.h"
 #include "Filters/CurveEditorReduceFilter.h"

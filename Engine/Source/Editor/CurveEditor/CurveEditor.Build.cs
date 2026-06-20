@@ -21,7 +21,6 @@ public class CurveEditor : ModuleRules
 				"SlateCore",
 				"TimeManagement",
 				"UMG",
-				"UnrealEd",
 				"ToolMenus",
 				"TraceLog"
 			}

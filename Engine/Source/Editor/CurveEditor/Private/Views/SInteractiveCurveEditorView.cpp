@@ -93,10 +93,8 @@ namespace CurveViewConstants
 }
 
 #if WITH_EDITOR
-#include "Editor/EditorEngine.h"
+#include "Containers/Ticker.h"
 #include "EngineUtils.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
 
@@ -1786,12 +1784,17 @@ void SInteractiveCurveEditorView::OnMouseCaptureLost(const FCaptureLostEvent& Ca
 {
 	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
 #if WITH_EDITOR
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("SInteractiveCurveEditorView.OnMouseCaptureLost"), 0.0f,
+		[WeakThis = StaticCastWeakPtr<SInteractiveCurveEditorView>(AsWeak())](float) -> bool
 	{
-		if (!HasMouseCapture())
+		if (TSharedPtr<SInteractiveCurveEditorView> This = WeakThis.Pin())
 		{
-			DragOperation.Reset();
+			if (!This->HasMouseCapture())
+			{
+				This->DragOperation.Reset();
+			}
 		}
+		return false;
 	});
 #endif
 }

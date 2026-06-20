@@ -6,7 +6,7 @@
 #include "CurveEditorScreenSpace.h"
 #include "CurveEditorZoomScaleConfig.h"
 #include "ICurveEditorBounds.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 #include "Input/Events.h"
 #include "Math/UnrealMathUtility.h"
 #include "SCurveEditorView.h"

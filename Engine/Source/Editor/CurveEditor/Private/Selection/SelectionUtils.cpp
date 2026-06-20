@@ -5,7 +5,7 @@
 #include "CurveEditor.h"
 #include "CurveEditorTrace.h"
 #include "ITimeSlider.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 #include "Selection/ScopedSelectionChangeEventSuppression.h"
 
 namespace UE::CurveEditor

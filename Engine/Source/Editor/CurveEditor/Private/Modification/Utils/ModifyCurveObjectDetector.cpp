@@ -5,7 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "CurveEditor.h"
 #include "Modification/Keys/Data/CurvesSnapshot.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 
 namespace UE::CurveEditor
 {

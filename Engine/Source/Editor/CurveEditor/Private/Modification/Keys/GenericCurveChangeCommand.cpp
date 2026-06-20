@@ -6,7 +6,7 @@
 #include "CurveEditor.h"
 #include "HAL/IConsoleManager.h"
 #include "Modification/Keys/GenericCurveChangeUtils.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 #include "Modification/Resolution/ResolveCurveModelPasskey.h"
 
 namespace UE::CurveEditor

@@ -284,7 +284,6 @@ public class UnrealEd : ModuleRules
 				"EditorInteractiveToolsFramework",
 				"AutomationController",
 				"CommonMenuExtensions",
-				"CurveEditor",
 				"HierarchicalLODUtilities",
 				"MaterialUtilities",
 				"SubobjectDataInterface",

@@ -47,10 +47,8 @@ class FWidgetStyle;
 #define LOCTEXT_NAMESPACE "SCurveEditorViewContainer"
 
 #if WITH_EDITOR
-#include "Editor/EditorEngine.h"
+#include "Containers/Ticker.h"
 #include "EngineUtils.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
 void SCurveEditorViewContainer::Construct(const FArguments& InArgs, TSharedRef<FCurveEditor> InCurveEditor)
@@ -433,13 +431,18 @@ void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& Capt
 	{
 		return;
 	}
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("SCurveEditorViewContainer.OnMouseCaptureLost"), 0.0f,
+		[WeakThis = StaticCastWeakPtr<SCurveEditorViewContainer>(AsWeak())](float) -> bool
 		{
-			if (!HasMouseCapture())
+			if (TSharedPtr<SCurveEditorViewContainer> This = WeakThis.Pin())
 			{
-				DragOperation->Cancel();
-				DragOperation.Reset();
+				if (!This->HasMouseCapture())
+				{
+					This->DragOperation->Cancel();
+					This->DragOperation.Reset();
+				}
 			}
+			return false;
 		});
 #endif
 }

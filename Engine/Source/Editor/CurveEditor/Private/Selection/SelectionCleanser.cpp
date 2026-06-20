@@ -3,8 +3,8 @@
 #include "SelectionCleanser.h"
 
 #include "CurveEditor.h"
-#include "Editor.h"
-#include "SCurveEditor.h"
+#include "EditorUndoClientRegistrar.h"
+#include "CurveEditorLog.h"
 #include "SelectionUtils.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 
@@ -18,19 +18,13 @@ FSelectionCleanser::FSelectionCleanser(const TSharedRef<FCurveEditor>& InCurveEd
 		TransactionManager->OnCurvesChanged().AddRaw(this, &FSelectionCleanser::OnCurvesChanged);
 	}
 
-	if (GEditor)
-	{
-		GEditor->RegisterForUndo(this);
-	}
+	RegisterEditorUndoClient(this);
 }
 
 FSelectionCleanser::~FSelectionCleanser()
 {
-	if (GEditor)
-	{
-		GEditor->UnregisterForUndo(this);
-	}
-	
+	UnregisterEditorUndoClient(this);
+
 	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
 	if (!CurveEditorPin)
 	{

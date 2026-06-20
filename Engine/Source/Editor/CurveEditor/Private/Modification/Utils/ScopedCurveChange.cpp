@@ -14,7 +14,7 @@
 #include "Modification/Keys/GenericCurveChangeUtils.h"
 #include "Modification/Keys/SnapshotPerfDebugUtils.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "SCurveEditor.h"
+#include "CurveEditorLog.h"
 #include "Modification/Keys/Diff/MultiGenericCommandAppender.h"
 #include "UObject/Object.h"
 
