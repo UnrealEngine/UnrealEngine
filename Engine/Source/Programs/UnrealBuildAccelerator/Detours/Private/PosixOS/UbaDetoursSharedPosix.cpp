@@ -1382,7 +1382,7 @@ namespace uba
 		if (u64 privateBytes = Shared_GetPrivateMemoryBytes())
 			AtomicMax(g_stats.peakMemory, privateBytes);
 
-		g_stats.cpuTime = Shared_GetCpuTimeTicks();
+		AtomicMax(g_stats.cpuTime, Shared_GetCpuTimeTicks());
 
 		RPC_MESSAGE(Exit, log)
 		writer.WriteU32(exitCode);

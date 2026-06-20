@@ -658,6 +658,17 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
 	AtomicMax(g_stats.peakMemory, pmc.PagefileUsage);
 
+	FILETIME creationTime, exitTimeFt, kernelTime, userTime;
+	if (GetProcessTimes(GetCurrentProcess(), &creationTime, &exitTimeFt, &kernelTime, &userTime))
+	{
+		ULARGE_INTEGER k, u;
+		k.LowPart = kernelTime.dwLowDateTime;
+		k.HighPart = kernelTime.dwHighDateTime;
+		u.LowPart = userTime.dwLowDateTime;
+		u.HighPart = userTime.dwHighDateTime;
+		AtomicMax(g_stats.cpuTime, u64(k.QuadPart + u.QuadPart));
+	}
+
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
 

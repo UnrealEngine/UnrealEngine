@@ -856,7 +856,7 @@ namespace uba
 		{
 			JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation = {};
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectBasicAccountingInformation, &accountingInformation, sizeof(accountingInformation), NULL))
-				m_processStats.cpuTime = accountingInformation.TotalUserTime.QuadPart + accountingInformation.TotalKernelTime.QuadPart;
+				AtomicMax(m_processStats.cpuTime, u64(accountingInformation.TotalUserTime.QuadPart + accountingInformation.TotalKernelTime.QuadPart));
 			JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = {};
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectExtendedLimitInformation, &limitInformation, sizeof(limitInformation), NULL))
 			{
@@ -3039,7 +3039,7 @@ namespace uba
 		AtomicMax(stats.peakMemory, memBytes);
 		u64 cpuUs = u64(ru.ru_utime.tv_sec) * 1000000 + u64(ru.ru_utime.tv_usec)
 		          + u64(ru.ru_stime.tv_sec) * 1000000 + u64(ru.ru_stime.tv_usec);
-		stats.cpuTime = cpuUs * (GetFrequency() / 1000000);
+		AtomicMax(stats.cpuTime, cpuUs * (GetFrequency() / 1000000));
 	}
 #endif
 
