@@ -45,6 +45,7 @@
 #include "AddContentDialogSaveDelegate.h"
 #include "AnimationBlueprintLibraryDelegates.h"
 #include "ScopedTransactionProvider.h"
+#include "EditorUndoClientRegistrar.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
@@ -314,6 +315,14 @@ namespace UnrealEdMiscTransaction
 		virtual void EndTransaction() override { if (GEditor) { GEditor->EndTransaction(); } }
 		virtual void CancelTransaction(int32 Index) override { if (GEditor) { GEditor->CancelTransaction(Index); } }
 	};
+
+	/** GEditor-backed registrar for FEditorUndoClient (which now lives in EditorFramework). */
+	class FUnrealEdEditorUndoClientRegistrar : public IEditorUndoClientRegistrar
+	{
+	public:
+		virtual void RegisterClient(FEditorUndoClient* Client) override { if (GEditor) { GEditor->RegisterForUndo(Client); } }
+		virtual void UnregisterClient(FEditorUndoClient* Client) override { if (GEditor) { GEditor->UnregisterForUndo(Client); } }
+	};
 }
 
 void FUnrealEdMisc::OnInit()
@@ -357,6 +366,9 @@ void FUnrealEdMisc::OnInit()
 	// FScopedTransaction now lives in CoreUObject; register the GEditor-backed transaction backend.
 	static UnrealEdMiscTransaction::FUnrealEdScopedTransactionProvider GUnrealEdScopedTransactionProvider;
 	SetScopedTransactionProvider(&GUnrealEdScopedTransactionProvider);
+
+	static UnrealEdMiscTransaction::FUnrealEdEditorUndoClientRegistrar GUnrealEdEditorUndoClientRegistrar;
+	SetEditorUndoClientRegistrar(&GUnrealEdEditorUndoClientRegistrar);
 
 #if USE_UNIT_TESTS
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PreAutomationTesting);
@@ -1169,6 +1181,7 @@ void FUnrealEdMisc::OnExit()
 	}
 	bInitialized = false;
 
+	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
 
 	if (bIsSurveyingPerformance)

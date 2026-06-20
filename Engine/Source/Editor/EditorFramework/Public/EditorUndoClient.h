@@ -18,7 +18,7 @@ class FEditorUndoClient
 {
 public:
 	/** Always unregister for undo on destruction, just in case. */
-	UNREALED_API virtual ~FEditorUndoClient();
+	EDITORFRAMEWORK_API virtual ~FEditorUndoClient();
 
 	/**
 	 * Called to see if the context of the current undo/redo operation is a match for the client
@@ -52,7 +52,7 @@ class FSelfRegisteringEditorUndoClient : public FEditorUndoClient
 {
 public:
 	/** Register in constructor */
-	UNREALED_API FSelfRegisteringEditorUndoClient();
+	EDITORFRAMEWORK_API FSelfRegisteringEditorUndoClient();
 
 	/** FEditorUndoClient already unregisters in its destructor */
 };

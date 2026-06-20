@@ -1,20 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorUndoClient.h"
-#include "Editor.h"
+#include "EditorUndoClientRegistrar.h"
 
 FEditorUndoClient::~FEditorUndoClient()
 {
-	if (GEditor)
-	{
-		GEditor->UnregisterForUndo(this);
-	}
+	UnregisterEditorUndoClient(this);
 }
 
 FSelfRegisteringEditorUndoClient::FSelfRegisteringEditorUndoClient()
 {
-	if (GEditor)
-	{
-		GEditor->RegisterForUndo(this);
-	}
+	RegisterEditorUndoClient(this);
 }
