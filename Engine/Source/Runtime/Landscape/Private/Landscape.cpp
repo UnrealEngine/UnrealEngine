@@ -7246,8 +7246,16 @@ void ULandscapeComponent::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	// Initialize MapBuildDataId to something unique, in case this is a new ULandscapeComponent
-	MapBuildDataId = FGuid::NewGuid();
+	// Initialize MapBuildDataId to something unique, in case this is a new ULandscapeComponent.
+	// Skip the class-default object: PostInitProperties runs once per process for the CDO, so calling
+	// FGuid::NewGuid() here would give the CDO a different MapBuildDataId every process. The CDO is
+	// serialized when hashing native-class cook dependencies, so a per-process-random value makes that
+	// hash non-deterministic. Real instances either generate their own id (this path) or deserialize
+	// a stored one, so leaving the CDO's id at its default (zero) is both stable and harmless.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		MapBuildDataId = FGuid::NewGuid();
+	}
 }
 
 ULandscapeWeightmapUsage::ULandscapeWeightmapUsage(const FObjectInitializer& ObjectInitializer)
