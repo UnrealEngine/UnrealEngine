@@ -27,24 +27,23 @@
 	<Option Name="DDCVerifyDefaultRate" Restrict="\d*" DefaultValue="1" Description="The default verification rate in percent"/>
 	<Option Name="DDCVerifyCustomBucketRates" DefaultValue="" Description="Bucket names and associated custom verification rates that differ from the default rate.  Uses plus or comma as separators."/>
 	<Option Name="DDCVerifyArtifactStoragePath" DefaultValue="" Description="Folder to store verify artifacts as a zip archive."/>
-	<Option Name="LocalDDCOnly" Restrict="true|false" DefaultValue="false" Description="Run with a local DDC only, isolated to this workspace."/>
 	<Option Name="WithPrimingCook" Restrict="true|false" DefaultValue="false" Description="Perform a priming cook to populate the DDC before the DDC-Verify run."/>
+	<Option Name="PrecedingZenCommand" DefaultValue="" Description="Perform a Zen command before any cook operation."/>
 
 	<Property Name="DDCVerifyArgs" Value="-DDC-Verify"/>
 	<Property Name="DDCVerifyArgs" Value="$(DDCVerifyArgs)=$(DDCVerifyCustomBucketRates)" If="'$(DDCVerifyCustomBucketRates)' != ''"/>
 	<Property Name="DDCVerifyArgs" Value="$(DDCVerifyArgs) -DDC-VerifyRate=$(DDCVerifyDefaultRate)"/>
 
-
 	<Property Name="DDCGraphArgs" Value=""/>
-	<Property Name="DDCGraphArgs" Value="-ddc=$(DDCGraph)" If="'$(DDCGraph)' != ''"/>
+	<Property Name="DDCGraphArgs" Value="-ddc=&quot;$(DDCGraph)&quot; -DDC-NoDefaultGraph" If="'$(DDCGraph)' != ''"/>
 
-	<Property Name="LocalDDCArgs" Value=""/>
-	<Property Name="LocalDDCArgs" Value="-LocalDataCachePath=$(RootDir)/LocalDDC -ZenSharedDataCacheHost=None -CloudDataCacheHost=None" If="$(LocalDDCOnly)"/>
+	<Property Name="ZenUtilitySpawnPath" Value="$(RootDir)/Engine/Binaries/Win64/zen.exe"/>
+	<Property Name="ZenUtilitySpawnPath" Value="$(RootDir)/Engine/Binaries/$(HostPlatform)/zen" If="'$(HostPlatform)' != 'Win64'"/>
 
 	<!--========================================-->
 	<Property Name="EditorPlatform" Value="Win64"/>
 	<!-- Base cook args shared by the (optional) priming cook and the verify cook. -->
-	<Property Name="BaseCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCGraphArgs) $(LocalDDCArgs) -skiponlyeditoronly=true"/>
+	<Property Name="BaseCookArgs" Value="-targetplatform=$(TargetPlatform) $(DDCGraphArgs) -skiponlyeditoronly=true"/>
 	<Property Name="DDCVerifyCookArgs" Value="$(DDCVerifyArgs) $(BaseCookArgs)"/>
 	<!-- Priming cook populates the DDC without performing verification. -->
 	<Property Name="PrimingCookArgs" Value="$(BaseCookArgs)"/>
@@ -59,6 +58,10 @@
 		<Node Name="$(CompileNodeName)" Requires="Update Version Files">
 			<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 			<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
+		</Node>
+
+		<Node Name="Preceding Zen Command" Requires="$(CompileNodeName)">
+			<Spawn Exe="$(ZenUtilitySpawnPath)" Arguments="$(PrecedingZenCommand)"/>
 		</Node>
 
 		<Property Name="DDCVerifyRequires" Value="$(CompileNodeName)"/>
@@ -80,6 +83,7 @@
 	</Agent>
 
 	<Property Name="DDCVerifyTargets" Value="DDC Verify"/>
+	<Property Name="DDCVerifyTargets" Value="Preceding Zen Command;$(DDCVerifyTargets)" If="'$(PrecedingZenCommand)' != ''"/>
 	<Property Name="DDCVerifyTargets" Value="$(DDCVerifyTargets);DDC Verify Archive Storage" If="'$(DDCVerifyArtifactStoragePath)' != ''"/>
 	<Aggregate Name="DDCVerify" Requires="$(DDCVerifyTargets)"/>
 
