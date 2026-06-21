@@ -17,7 +17,7 @@
 #include "ICollectionSource.h"
 #include "IContentBrowserSingleton.h"
 #include "IDocumentation.h"
-#include "StatusBarSubsystem.h"
+#include "StatusBarService.h"
 #include "ToolMenus.h"
 #include "WidgetDrawerConfig.h"
 #include "Framework/Commands/GenericCommands.h"

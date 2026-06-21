@@ -11,8 +11,9 @@
 #include "SStatusBar.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Editor.h"
-#include "Toolkits/GlobalEditorCommonCommands.h"
+#include "Containers/Ticker.h"
+#include "Framework/Commands/InputBindingManager.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -35,6 +36,16 @@
 #define LOCTEXT_NAMESPACE "StatusBar"
 
 DEFINE_LOG_CATEGORY_STATIC(LogStatusBar, Log, All);
+
+namespace
+{
+	// FGlobalEditorCommonCommands lives in UnrealEd; look its commands up by name via the binding
+	// manager (Slate) so StatusBar doesn't depend on UnrealEd just to read their key chords.
+	TSharedPtr<const FUICommandInfo> FindSystemWideCommand(const FName CommandName)
+	{
+		return FInputBindingManager::Get().FindCommandInContext(TEXT("SystemWideCommands"), CommandName);
+	}
+}
 
 int32 UStatusBarSubsystem::MessageHandleCounter = 0;
 
@@ -219,7 +230,7 @@ class SNewUserTipNotification : public SCompoundWidget
 								[
 									SNew(STextBlock)
 									.TextStyle(FAppStyle::Get(), "DialogButtonText")
-									.Text(FGlobalEditorCommonCommands::Get().OpenContentBrowserDrawer->GetActiveChord(EMultipleKeyBindingIndex::Primary)->GetModifierText(FText::GetEmpty()))
+									.Text(FindSystemWideCommand(TEXT("OpenContentBrowserDrawer"))->GetActiveChord(EMultipleKeyBindingIndex::Primary)->GetModifierText(FText::GetEmpty()))
 									.ColorAndOpacity(FStyleColors::ForegroundHover)
 								]
 							]
@@ -241,7 +252,7 @@ class SNewUserTipNotification : public SCompoundWidget
 								[
 									SNew(STextBlock)
 									.TextStyle(FAppStyle::Get(), "DialogButtonText")
-									.Text(FGlobalEditorCommonCommands::Get().OpenContentBrowserDrawer->GetActiveChord(EMultipleKeyBindingIndex::Primary)->Key.GetDisplayName(false))
+									.Text(FindSystemWideCommand(TEXT("OpenContentBrowserDrawer"))->GetActiveChord(EMultipleKeyBindingIndex::Primary)->Key.GetDisplayName(false))
 									.ColorAndOpacity(FStyleColors::ForegroundHover)
 								]
 							]
@@ -289,6 +300,9 @@ void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	FSourceControlCommands::Register();
 
+	// Expose ourselves so UnrealEd can drive the status bar without depending on StatusBar.
+	SetStatusBarService(this);
+
 	IMainFrameModule& MainFrameModule = IMainFrameModule::Get();
 	if (MainFrameModule.IsWindowInitialized())
 	{
@@ -307,6 +321,8 @@ void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UStatusBarSubsystem::Deinitialize()
 {
+	SetStatusBarService(nullptr);
+
 	FSourceControlCommands::Unregister();
 
 	FSlateNotificationManager::Get().SetProgressNotificationHandler(nullptr);
@@ -496,7 +512,15 @@ bool UStatusBarSubsystem::TriggerContentBrowser(EDrawerTriggerMode DrawerTrigger
 	if(!bWasAlreadyOpened && EnumHasAllFlags(DrawerTriggerMode, EDrawerTriggerMode::Open))
 	{
 		TSharedPtr<SWindow> Window = ParentWindow;
-		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UStatusBarSubsystem::HandleDeferredOpenContentBrowser, Window));
+		TWeakObjectPtr<UStatusBarSubsystem> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Window](float) -> bool
+		{
+			if (UStatusBarSubsystem* Self = WeakThis.Get())
+			{
+				Self->HandleDeferredOpenContentBrowser(Window);
+			}
+			return false; // one-shot, next tick
+		}), 0.0f);
 	}
 
 	return true;
@@ -523,7 +547,7 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 		ContentBrowserDrawer.OnDrawerOpenedDelegate.BindUObject(this, &UStatusBarSubsystem::OnContentBrowserOpened);
 		ContentBrowserDrawer.OnDrawerDismissedDelegate.BindUObject(this, &UStatusBarSubsystem::OnContentBrowserDismissed);
 		ContentBrowserDrawer.ButtonText = LOCTEXT("StatusBar_ContentBrowserButton", "Content Drawer");
-		ContentBrowserDrawer.ToolTipText = FText::Format(LOCTEXT("StatusBar_ContentBrowserDrawerToolTip", "Opens a temporary content browser above this status which will dismiss when it loses focus ({0})"), FGlobalEditorCommonCommands::Get().OpenContentBrowserDrawer->GetInputText());
+		ContentBrowserDrawer.ToolTipText = FText::Format(LOCTEXT("StatusBar_ContentBrowserDrawerToolTip", "Opens a temporary content browser above this status which will dismiss when it loses focus ({0})"), FindSystemWideCommand(TEXT("OpenContentBrowserDrawer"))->GetInputText());
 		ContentBrowserDrawer.Icon = FAppStyle::Get().GetBrush("ContentBrowser.TabIcon");
 
 		for (const TUniquePtr<IGlobalStatusBarExtension>& Extension : GlobalStatusBarExtensions)
@@ -584,7 +608,7 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 		OutputLogDrawer.CustomWidget = OutputLog;
 
 		OutputLogDrawer.ButtonText = LOCTEXT("StatusBar_OutputLogButton", "Output Log");
-		OutputLogDrawer.ToolTipText = FText::Format(LOCTEXT("StatusBar_OutputLogButtonTip", "Opens the output log drawer. ({0}) cycles between focusing the console command box, opening the output log drawer, and closing it.\nThe output log drawer may also be toggled directly with ({1})"), FGlobalEditorCommonCommands::Get().OpenConsoleCommandBox->GetInputText(), FGlobalEditorCommonCommands::Get().OpenOutputLogDrawer->GetInputText());
+		OutputLogDrawer.ToolTipText = FText::Format(LOCTEXT("StatusBar_OutputLogButtonTip", "Opens the output log drawer. ({0}) cycles between focusing the console command box, opening the output log drawer, and closing it.\nThe output log drawer may also be toggled directly with ({1})"), FindSystemWideCommand(TEXT("OpenConsoleCommandBox"))->GetInputText(), FindSystemWideCommand(TEXT("OpenOutputLogDrawer"))->GetInputText());
 		OutputLogDrawer.Icon = FAppStyle::Get().GetBrush("Log.TabIcon");
 
 		for (const TUniquePtr<IGlobalStatusBarExtension>& Extension : GlobalStatusBarExtensions)

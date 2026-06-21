@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SOneTimeIndustryQuery.h"
+#include "Engine/Engine.h"
 #include "Widgets/Notifications/SNotificationBackground.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Layout/SBox.h"
@@ -12,7 +13,6 @@
 #include "SPrimaryButton.h"
 #include "EngineAnalytics.h"
 #include "Misc/EngineBuildSettings.h"
-#include "Editor/EditorEngine.h"
 #include "Analytics/AnalyticsPrivacySettings.h"
 
 #define LOCTEXT_NAMESPACE "OneTimeIndustryQuery"

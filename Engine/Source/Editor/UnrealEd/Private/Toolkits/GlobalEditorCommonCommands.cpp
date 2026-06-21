@@ -13,7 +13,7 @@
 #include "LevelEditorActions.h"
 #include "Modules/ModuleManager.h"
 #include "OutputLogModule.h"
-#include "StatusBarSubsystem.h"
+#include "StatusBarService.h"
 #include "Styling/AppStyle.h"
 #include "Toolkits/SGlobalOpenAssetDialog.h"
 #include "Toolkits/SGlobalTabSwitchingDialog.h"
@@ -265,7 +265,8 @@ void FGlobalEditorCommonCommands::OnSummonedConsoleCommandBox()
 		TSharedRef<SWindow> WindowRef = ParentWindow.ToSharedRef();
 		FOutputLogModule& OutputLogModule = FModuleManager::LoadModuleChecked<FOutputLogModule>(TEXT("OutputLog"));
 
-		if (!GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->ToggleDebugConsole(ParentWindow.ToSharedRef()))
+		IStatusBarService* StatusBarService = GetStatusBarService();
+		if (!StatusBarService || !StatusBarService->ToggleDebugConsole(ParentWindow.ToSharedRef()))
 		{
 			// A status bar was not found, pop open a floating window instead
 			FDebugConsoleDelegates Delegates;
@@ -279,12 +280,18 @@ void FGlobalEditorCommonCommands::OnSummonedConsoleCommandBox()
 
 void FGlobalEditorCommonCommands::OnOpenContentBrowserDrawer()
 {
-	GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->ToggleContentBrowserDrawer();
+	if (IStatusBarService* StatusBarService = GetStatusBarService())
+	{
+		StatusBarService->ToggleContentBrowserDrawer();
+	}
 }
 
 void FGlobalEditorCommonCommands::OnOpenOutputLogDrawer()
 {
-	GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->OpenOutputLogDrawer();
+	if (IStatusBarService* StatusBarService = GetStatusBarService())
+	{
+		StatusBarService->OpenOutputLogDrawer();
+	}
 }
 
 void FGlobalEditorCommonCommands::OnOpenFindInAllBlueprints()

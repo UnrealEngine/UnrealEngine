@@ -18,6 +18,7 @@ public class EditorFramework : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"Analytics",
 				"Core",
 				"CoreUObject",
 				"Engine",

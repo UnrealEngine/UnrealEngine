@@ -8,7 +8,7 @@
 #include "SourceControlProviders.h"
 #include "SourceControlWindows.h"
 #include "UnsavedAssetsTrackerModule.h"
-#include "FileHelpers.h"
+#include "EditorFileSaveProvider.h"
 #include "Logging/MessageLog.h"
 #include "ToolMenuContext.h"
 #include "ToolMenus.h"
@@ -18,9 +18,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Images/SLayeredImage.h"
-#include "PackageTools.h"
-#include "Editor.h"
-#include "EditorModeManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
@@ -218,7 +215,8 @@ bool FSourceControlCommands::CheckOutModifiedFiles_CanExecute()
 	if (ISourceControlModule::Get().IsEnabled() &&
 		ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		return FEditorFileUtils::HasDirtyPackages();
+		IEditorFileSaveProvider* SaveProvider = GetEditorFileSaveProvider();
+		return SaveProvider && SaveProvider->HasDirtyPackages();
 	}
 
 	return false;
@@ -231,15 +229,12 @@ bool FSourceControlCommands::CheckOutModifiedFiles_IsVisible()
 
 void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
 {
-	TArray<UPackage*> PackagesToSave;
-	FEditorFileUtils::GetDirtyPackages(PackagesToSave);
-
-	FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-	SaveParams.bCheckDirty = true;
-	SaveParams.bPromptToSave = false;
-	SaveParams.bIsExplicitSave = true;
-
-	FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, SaveParams);
+	if (IEditorFileSaveProvider* SaveProvider = GetEditorFileSaveProvider())
+	{
+		TArray<UPackage*> PackagesToSave;
+		SaveProvider->GetDirtyPackages(PackagesToSave);
+		SaveProvider->PromptForCheckoutAndSave(PackagesToSave, /*bCheckDirty=*/true, /*bPromptToSave=*/false, /*bIsExplicitSave=*/true);
+	}
 }
 
 bool FSourceControlCommands::RevertAllModifiedFiles_CanExecute()
@@ -271,7 +266,10 @@ void FSourceControlCommands::RevertAllModifiedFiles_Clicked()
 		const bool bFastSave = false;
 		const bool bNotifyNoPackagesSaved = false;
 		const bool bCanBeDeclined = false;
-		FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined);
+		if (IEditorFileSaveProvider* SaveProvider = GetEditorFileSaveProvider())
+		{
+			SaveProvider->SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined);
+		}
 
 		FSourceControlWindows::RevertAllChangesAndReloadWorld();
 	}

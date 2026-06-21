@@ -2,20 +2,18 @@
 
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "TimerManager.h"
-#include "Editor.h"
+#include "Containers/Ticker.h"
 
 #if (WITH_EDITOR || IS_PROGRAM) && !UE_BUILD_SHIPPING
 
 struct FTestAsyncTask
 {
 	FProgressNotificationHandle ProgressHandle;
-	FTimerHandle TimerHandle;
+	FTSTicker::FDelegateHandle TickerHandle;
 	int32 WorkDone;
 };
 
 static TArray<FTestAsyncTask> Tasks;
-FTimerHandle TestTimerHandle;
 
 static void StartTask(FString TaskName, int32 TotalWork, int32 IncAmount)
 {
@@ -27,27 +25,23 @@ static void StartTask(FString TaskName, int32 TotalWork, int32 IncAmount)
 
 	int32 TaskIndex = Tasks.Num();
 
-	GEditor->GetTimerManager()->SetTimer(
-		TestTask.TimerHandle,
-		FTimerDelegate::CreateLambda
+	TestTask.TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda
 		(
-			[TaskIndex, TotalWork, IncAmount]()
+			[TaskIndex, TotalWork, IncAmount](float) -> bool
 			{
 				FTestAsyncTask& CurrentTask = Tasks[TaskIndex];
 				if (CurrentTask.WorkDone >= TotalWork)
 				{
-					GEditor->GetTimerManager()->ClearTimer(CurrentTask.TimerHandle);
+					return false; // done -> stop ticking
+				}
 
-				}
-				else
-				{
-					CurrentTask.WorkDone += IncAmount;
-					FSlateNotificationManager::Get().UpdateProgressNotification(CurrentTask.ProgressHandle, CurrentTask.WorkDone);
-				}
+				CurrentTask.WorkDone += IncAmount;
+				FSlateNotificationManager::Get().UpdateProgressNotification(CurrentTask.ProgressHandle, CurrentTask.WorkDone);
+				return true;
 			}
 		),
-		1.0f,
-		true
+		1.0f
 	);
 
 	Tasks.Add(MoveTemp(TestTask));

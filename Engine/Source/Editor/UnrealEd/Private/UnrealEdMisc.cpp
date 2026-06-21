@@ -45,6 +45,7 @@
 #include "AddContentDialogSaveDelegate.h"
 #include "AnimationBlueprintLibraryDelegates.h"
 #include "ScopedTransactionProvider.h"
+#include "EditorFileSaveProvider.h"
 #include "EditorUndoClientRegistrar.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Dialogs/Dialogs.h"
@@ -323,6 +324,26 @@ namespace UnrealEdMiscTransaction
 		virtual void RegisterClient(FEditorUndoClient* Client) override { if (GEditor) { GEditor->RegisterForUndo(Client); } }
 		virtual void UnregisterClient(FEditorUndoClient* Client) override { if (GEditor) { GEditor->UnregisterForUndo(Client); } }
 	};
+
+	/** FEditorFileUtils-backed editor file-save provider (which now lives in EditorFramework). */
+	class FUnrealEdEditorFileSaveProvider : public IEditorFileSaveProvider
+	{
+	public:
+		virtual bool HasDirtyPackages() override { return FEditorFileUtils::HasDirtyPackages(); }
+		virtual void GetDirtyPackages(TArray<UPackage*>& OutDirtyPackages) override { FEditorFileUtils::GetDirtyPackages(OutDirtyPackages); }
+		virtual void PromptForCheckoutAndSave(const TArray<UPackage*>& Packages, bool bCheckDirty, bool bPromptToSave, bool bIsExplicitSave) override
+		{
+			FEditorFileUtils::FPromptForCheckoutAndSaveParams Params;
+			Params.bCheckDirty = bCheckDirty;
+			Params.bPromptToSave = bPromptToSave;
+			Params.bIsExplicitSave = bIsExplicitSave;
+			FEditorFileUtils::PromptForCheckoutAndSave(Packages, Params);
+		}
+		virtual void SaveDirtyPackages(bool bPromptUserToSave, bool bSaveMapPackages, bool bSaveContentPackages, bool bFastSave, bool bNotifyNoPackagesSaved, bool bCanBeDeclined) override
+		{
+			FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined);
+		}
+	};
 }
 
 void FUnrealEdMisc::OnInit()
@@ -369,6 +390,10 @@ void FUnrealEdMisc::OnInit()
 
 	static UnrealEdMiscTransaction::FUnrealEdEditorUndoClientRegistrar GUnrealEdEditorUndoClientRegistrar;
 	SetEditorUndoClientRegistrar(&GUnrealEdEditorUndoClientRegistrar);
+
+	// FEditorFileUtils save/SCC-prompt now reachable from low editor modules (e.g. StatusBar) via EditorFramework.
+	static UnrealEdMiscTransaction::FUnrealEdEditorFileSaveProvider GUnrealEdEditorFileSaveProvider;
+	SetEditorFileSaveProvider(&GUnrealEdEditorFileSaveProvider);
 
 #if USE_UNIT_TESTS
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PreAutomationTesting);
@@ -1181,6 +1206,7 @@ void FUnrealEdMisc::OnExit()
 	}
 	bInitialized = false;
 
+	SetEditorFileSaveProvider(nullptr);
 	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
 

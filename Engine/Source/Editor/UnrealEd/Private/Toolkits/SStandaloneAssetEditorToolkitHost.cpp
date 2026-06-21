@@ -12,7 +12,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "UObject/Package.h"
-#include "StatusBarSubsystem.h"
+#include "StatusBarService.h"
 #include "ToolMenus.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
@@ -225,9 +225,9 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 		AssetEditorContent = PanelDrawer.ToSharedRef();
 	}
 
-	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+	if (IStatusBarService* StatusBarService = GetStatusBarService())
 	{
-		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab.ToSharedRef(), StatusBarCreationOptions);
+		StatusBarWidget = StatusBarService->MakeStatusBarWidget(StatusBarName, HostTab.ToSharedRef(), StatusBarCreationOptions);
 	}
 
 	this->ChildSlot
@@ -321,7 +321,10 @@ void SStandaloneAssetEditorToolkitHost::RegisterDrawer(FWidgetDrawerConfig&& Dra
 {
 	if (StatusBarWidget.IsValid())
 	{
-		GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->RegisterDrawer(StatusBarName, MoveTemp(Drawer), SlotIndex);
+		if (IStatusBarService* StatusBarService = GetStatusBarService())
+		{
+			StatusBarService->RegisterDrawer(StatusBarName, MoveTemp(Drawer), SlotIndex);
+		}
 	}
 }
 

@@ -13,7 +13,6 @@ public class StatusBar : ModuleRules
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
-				"EditorStyle",
 				"EditorSubsystem",
 				"Engine",
 				"InputCore",
@@ -25,7 +24,6 @@ public class StatusBar : ModuleRules
 				"UnsavedAssetsTracker",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd",
 				"AssetTools",
 				"SourceControl"
 			});

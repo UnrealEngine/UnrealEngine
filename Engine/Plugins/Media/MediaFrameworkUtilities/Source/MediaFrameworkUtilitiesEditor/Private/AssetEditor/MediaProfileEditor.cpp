@@ -22,7 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
-#include "StatusBarSubsystem.h"
+#include "StatusBarService.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Serialization/JsonSerializer.h"

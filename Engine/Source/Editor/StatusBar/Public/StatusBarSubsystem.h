@@ -13,6 +13,7 @@
 #include "Styling/SlateColor.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
+#include "StatusBarService.h"
 #include "StatusBarSubsystem.generated.h"
 
 #define UE_API STATUSBAR_API
@@ -57,19 +58,6 @@ private:
 	int32 Id;
 };
 
-namespace UE::Editor::Toolbars
-{
-	/** Options used to specify what parts (if any) of the status bar should be hidden. */
-	enum class ECreateStatusBarOptions : uint8
-	{
-		Default = 0,
-		HideContentBrowser = 1,
-		HideOutputLog = 1 << 1,
-		HideSourceControl = 1 << 2
-	};
-	ENUM_CLASS_FLAGS(ECreateStatusBarOptions);
-}
-
 struct FStatusBarData
 {
 	TWeakPtr<SStatusBar> StatusBarWidget;
@@ -77,7 +65,7 @@ struct FStatusBarData
 };
 
 UCLASS(MinimalAPI)
-class UStatusBarSubsystem : public UEditorSubsystem, public IProgressNotificationHandler
+class UStatusBarSubsystem : public UEditorSubsystem, public IProgressNotificationHandler, public IStatusBarService
 {
 	GENERATED_BODY()
 
@@ -100,14 +88,14 @@ public:
 	 * @param bAlwaysToggleDrawer	If true, the output log drawer will be toggled without focusing the debug console first
 	 * @return true if a status bar debug console was found and focused 
 	 */
-	UE_API bool ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, bool bAlwaysToggleDrawer=false);
+	UE_API virtual bool ToggleDebugConsole(TSharedRef<SWindow> ParentWindow, bool bAlwaysToggleDrawer=false) override;
 
 	/**
 	 * Opens the output log drawer for a status bar residing in the active window
 	 *
 	 * @return true if the output log was opened
 	 */
-	UE_API bool OpenOutputLogDrawer();
+	UE_API virtual bool OpenOutputLogDrawer() override;
 
 	/**
 	 * Opens the content browser drawer for a status bar residing in the active window 
@@ -121,7 +109,7 @@ public:
 	 * 
 	 * @return true if the content browser was toggled or false if no status bar in the active window was found
 	 */
-	UE_API bool ToggleContentBrowserDrawer();
+	UE_API virtual bool ToggleContentBrowserDrawer() override;
 
 	/**
 	 * Closes the content browser drawer for a status bar residing in the active window 
@@ -146,7 +134,7 @@ public:
 	 * @param StatusBarName	The name of the status bar for updating it later. This name must be unique. You can use the instance number of an fname to generate a unique fname for comparison but a non-unique one for serialization of status bar data. I.E all asset editors of a specific type will be saved the same but at runtime will be indentified uniquely. This is usally what you want.
 	 * @param ParentTab	Parent tab of the status bar.
 	 */
-	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
+	UE_API virtual TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default) override;
 
 	/**
 	 * @return true if a status bar was found for the active window
@@ -165,7 +153,7 @@ public:
 	 * @param Drawer		The drawer to add to the status bar
 	 * @param SlotIndex		The position at which to add the new drawer
 	 */
-	UE_API void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
+	UE_API virtual void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE) override;
 
 	/**
 	 * Unregisters and destroys the drawer with the given DrawerId 

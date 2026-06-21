@@ -26,7 +26,8 @@ public class BaseCharacterFXEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				// ... add other public dependencies that you statically link with here ...
+				// Public header BaseCharacterFXEditorModeToolkit.h exposes FStatusBarMessageHandle by value.
+				"StatusBar",
 			}
 			);
 			
@@ -54,7 +55,6 @@ public class BaseCharacterFXEditor : ModuleRules
 				"GeometryCore",
 				"GeometryFramework",
 				"LevelEditor",
-				"StatusBar",
 				"ToolMenus",
 				"ToolWidgets",
 				"WorkspaceMenuStructure",
