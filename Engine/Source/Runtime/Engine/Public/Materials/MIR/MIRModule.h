@@ -41,7 +41,10 @@ public:
 
 		// Number of texture coordinates used by the material in the pixel/compute stages.
 		int32 NumInterpolatedTexCoords{};
-		
+
+		// Number of texture coordinates used by the material in the vertex stage.
+		int32 NumVertexTexCoords{};
+
 		// Total number of user vertex-interpolator float registers used by the material.
 		int32 NumUsedVertexInterpolatorFloatRegisters{};
 

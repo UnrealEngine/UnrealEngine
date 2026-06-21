@@ -2974,8 +2974,13 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 		
 	// texcoords parameters
 	{
+		// Mesh UV-attribute count: drives the vertex factory's TexCoord vertex-input declaration and its capacity check,
+		// so it must NOT include user interpolators. The array that also holds those interpolators is sized separately
+		// in the template as the larger of this and NUM_TEX_COORD_INTERPOLATORS.
+		const int32 NumVertexTexCoords = FMath::Max(ModuleStatistics.NumVertexTexCoords, ModuleStatistics.NumInterpolatedTexCoords);
+
 		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
-		OutParameters.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
+		OutParameters.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(NumVertexTexCoords));
 		OutParameters.Add(TEXT("num_custom_vertex_interpolators"), FString::FromInt(NumUserVertexInterpolators));
 		OutParameters.Add(TEXT("num_tex_coord_interpolators"), FString::FromInt(ShaderTexCoordsArrayLength));
 	}

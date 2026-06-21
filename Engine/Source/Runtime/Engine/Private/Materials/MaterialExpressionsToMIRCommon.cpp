@@ -361,19 +361,18 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 
 		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
 		{
-			// @massimo.tristano I think we can avoid fully interpolating texture coordinates when they're
-			// only used inside a vertex stage. We should make a different #define to store the number of
-			// texture coordinates we need in the MaterialVertexParameter, so that it is not automatically
-			// interpolated for the pixel shader, saving perf. 
-			// 	 if (Stage == MIR::EStage::Stage_Vertex)
-			// 	 {
-			//       <here bump the number of texcoords only used in vertex shader>
-			//       return;
-			// 	 }
-
-			// @massimo.tristano this follows the logic in the old translator. A better way would instead be
-			// to **allocate** an index to a texture coordinate based on usage and map that index here. 
 			MIR::FModule::FStatistics& Statistics = Context.Module->GetStatistics();
+
+			// A texcoord used only in the vertex stage does not need to cross the VS->PS boundary, so it
+			// must not claim a pixel interpolant slot. Track vertex-stage usage separately so it only sizes
+			// the vertex MaterialVertexParameters fetch, not the interpolated set.
+			if (Stage == MIR::EStage::Stage_Vertex)
+			{
+				Statistics.NumVertexTexCoords = FMath::Max(Statistics.NumVertexTexCoords, Index + 1);
+				return;
+			}
+
+			// Pixel/Compute stages: these texcoords are interpolated across the VS->PS boundary.
 			Statistics.NumInterpolatedTexCoords = FMath::Max(Statistics.NumInterpolatedTexCoords, Index + 1);
 			Statistics.InterpolatedTexCoordsMask |= 1 << Index;
 		}
