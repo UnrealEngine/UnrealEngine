@@ -9,6 +9,7 @@
 #include "MotionWarpingAdapter.h"
 #include "DrawDebugHelpers.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RootMotionModifier)
 
@@ -374,10 +375,33 @@ void URootMotionModifier::OnStateChanged(ERootMotionModifierState LastState)
 
 			TotalRootMotionWithinWindow = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Animation.Get(), StartTime, EndTime);
 
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const URootMotionModifier_Warp* WarpMod = Cast<URootMotionModifier_Warp>(this);
+				const AActor* Owner = OwnerComp->GetOwner();
+				UE_VLOG(Owner, LogMotionWarping, Log, TEXT("Modifier ACTIVE: %s Target:%s Anim:%s Time:[%.2f-%.2f] Pos:%s"),
+					*GetNameSafe(this), WarpMod ? *WarpMod->WarpTargetName.ToString() : TEXT("N/A"),
+					*GetNameSafe(Animation.Get()), StartTime, EndTime, *CurrentLocation.ToCompactString());
+			}
+#endif
+
 			OnActivateDelegate.ExecuteIfBound(OwnerComp, this);
 		}
 		else if (LastState == ERootMotionModifierState::Active && (State == ERootMotionModifierState::Disabled || State == ERootMotionModifierState::MarkedForRemoval))
 		{
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const URootMotionModifier_Warp* WarpMod = Cast<URootMotionModifier_Warp>(this);
+				const AActor* Owner = OwnerComp->GetOwner();
+				const TCHAR* StateStr = State == ERootMotionModifierState::Disabled ? TEXT("DISABLED") : TEXT("REMOVED");
+				UE_VLOG(Owner, LogMotionWarping, Log, TEXT("Modifier %s: %s Target:%s Anim:%s Time:[%.2f-%.2f]"),
+					StateStr, *GetNameSafe(this), WarpMod ? *WarpMod->WarpTargetName.ToString() : TEXT("N/A"),
+					*GetNameSafe(Animation.Get()), StartTime, EndTime);
+			}
+#endif
+
 			OnDeactivateDelegate.ExecuteIfBound(OwnerComp, this);
 		}
 	}

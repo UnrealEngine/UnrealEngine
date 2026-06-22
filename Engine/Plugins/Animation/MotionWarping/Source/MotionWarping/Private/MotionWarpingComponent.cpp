@@ -18,6 +18,7 @@
 #include "MotionWarpingSwitchOffCondition.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotionWarpingComponent)
 
@@ -639,6 +640,32 @@ FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTr
 			TextLocation.Z += VerticalTextOffset;
 		}
 
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const AActor* Owner = GetOwner();
+			const FTransform TargetTransform = WarpingTarget.GetTargetTrasform();
+			const FVector TargetLoc = TargetTransform.GetLocation();
+			const FVector TargetFwd = TargetTransform.GetRotation().GetForwardVector();
+
+			UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, TargetLoc, 10.f, WarpTargetColor, TEXT("%s"), *WarpingTarget.Name.ToString());
+			UE_VLOG_ARROW(Owner, LogMotionWarping, Log, TargetLoc, TargetLoc + TargetFwd * 40.f, WarpTargetColor, TEXT(""));
+			UE_VLOG_SEGMENT(Owner, LogMotionWarping, Log, ActorLocation, TargetLoc, FColor::Yellow, TEXT("%s d=%.1f"), *WarpingTarget.Name.ToString(), FVector::Dist(ActorLocation, TargetLoc));
+
+			if (OwnerAdapter)
+			{
+				const FVector FeetLoc = OwnerAdapter->GetVisualRootLocation();
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, FeetLoc, 5.f, FColor::Blue, TEXT("Feet"));
+			}
+
+			if (OriginalRootMotionAccum.IsSet() && WarpedRootMotionAccum.IsSet())
+			{
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, OriginalRootMotionAccum.GetValue(), 4.f, FColor::Red, TEXT("OrigRM"));
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, WarpedRootMotionAccum.GetValue(), 4.f, FColor::Green, TEXT("WarpRM"));
+			}
+		}
+#endif
+
 		if (bDebugSwitchOffCondition)
 		{
 			if (FSwitchOffConditionData* ConditionData = FindSwitchOffConditionData(WarpingTarget.Name))
@@ -703,13 +730,38 @@ void UMotionWarpingComponent::AddOrUpdateWarpTarget(const FMotionWarpingTarget& 
 		{
 			MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 		}
+
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const AActor* Owner = GetOwner();
+			const FTransform TargetTransform = WarpTarget.GetTargetTrasform();
+			const FVector TargetLoc = TargetTransform.GetLocation();
+			const FVector OwnerLoc = Owner ? Owner->GetActorLocation() : FVector::ZeroVector;
+
+			UE_VLOG_LOCATION(Owner, LogMotionWarping, Verbose, TargetLoc, 8.f, FColor::Cyan, TEXT("WarpTarget [%s]"), *WarpTarget.Name.ToString());
+			UE_VLOG_ARROW(Owner, LogMotionWarping, Verbose, TargetLoc, TargetLoc + TargetTransform.GetRotation().GetForwardVector() * 30.f, FColor::Cyan, TEXT(""));
+			UE_VLOG_SEGMENT(Owner, LogMotionWarping, Verbose, OwnerLoc, TargetLoc, FColor::Yellow, TEXT("-> %s (%.1f)"), *WarpTarget.Name.ToString(), FVector::Dist(OwnerLoc, TargetLoc));
+			UE_VLOG(Owner, LogMotionWarping, Verbose, TEXT("AddOrUpdateWarpTarget: %s Loc:%s Rot:%s Dynamic:%d"), *WarpTarget.Name.ToString(), *TargetLoc.ToCompactString(), *TargetTransform.Rotator().ToCompactString(), WarpTarget.bFollowComponent ? 1 : 0);
+		}
+#endif
 	}
 }
 
 int32 UMotionWarpingComponent::RemoveWarpTarget(FName WarpTargetName)
 {
 	const int32 NumRemoved = WarpTargets.RemoveAll([&WarpTargetName](const FMotionWarpingTarget& WarpTarget) { return WarpTarget.Name == WarpTargetName; });
-	
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		if (NumRemoved > 0)
+		{
+			UE_VLOG(GetOwner(), LogMotionWarping, Verbose, TEXT("RemoveWarpTarget: %s"), *WarpTargetName.ToString());
+		}
+	}
+#endif
+
 	if (NumRemoved > 0 && !bPredictingTrajectory)
 	{
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
@@ -832,6 +884,16 @@ bool UMotionWarpingComponent::IsPredictingTrajectory() const
 int32 UMotionWarpingComponent::RemoveAllWarpTargets()
 {
 	const int32 NumRemoved = WarpTargets.Num();
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		if (NumRemoved > 0)
+		{
+			UE_VLOG(GetOwner(), LogMotionWarping, Verbose, TEXT("RemoveAllWarpTargets: Clearing %d target(s)"), NumRemoved);
+		}
+	}
+#endif
 
 	for (const FMotionWarpingTarget& Target : WarpTargets)
 	{
