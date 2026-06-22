@@ -1,0 +1,100 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Delegates/DelegateCombinations.h"
+#include "Features/IModularFeature.h"
+#include "Features/IModularFeatures.h"
+#include "UObject/NameTypes.h"
+
+/** Fired when a gameplay-capture recording starts; carries the replay/take name. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameplayCaptureRecordingStarted, const FString& /* ReplayName */);
+
+/** Fired when a gameplay-capture recording stops. */
+DECLARE_MULTICAST_DELEGATE(FOnGameplayCaptureRecordingStopped);
+
+/**
+ * Modular feature: the control surface for driving gameplay capture, including start/stop recording, take naming, timing controls, etc.
+ */
+class IGameplayCaptureController : public IModularFeature
+{
+public:
+	virtual ~IGameplayCaptureController() = default;
+
+	/** Stable name used to register and look up this modular feature. */
+	static FName GetFeatureName()
+	{
+		static const FName Name("GameplayCaptureController");
+		return Name;
+	}
+
+	/** Returns the registered implementation, or nullptr when no capture implementation is present */
+	static IGameplayCaptureController* Get()
+	{
+		IModularFeatures& Features = IModularFeatures::Get();
+		const FName FeatureName = GetFeatureName();
+		return Features.IsModularFeatureAvailable(FeatureName) ? &Features.GetModularFeature<IGameplayCaptureController>(FeatureName) : nullptr;
+	}
+
+	/**
+	 * Start a gameplay capture using the current slate + take number, composed as "<Slate>_<NNN>" (e.g. "Take_001").
+	 * On success the take number auto-increments so the next take is unique.
+	 */
+	virtual void StartRecording() = 0;
+
+	/** Start a gameplay capture using the input take name. */
+	virtual void StartRecording(const FString& TakeName) = 0;
+
+	/** Stop the active gameplay capture. */
+	virtual void StopRecording() = 0;
+
+	/** Whether a gameplay capture recording is currently in progress. */
+	virtual bool IsRecording() const = 0;
+
+	/** Returns the current length of the in-progress gameplay capture (in seconds), or 0 when not recording. */
+	virtual float GetRecordingTimeSeconds() const = 0;
+
+	/** Get the slate name used to compose the take name. */
+	virtual FString GetSlateName() const = 0;
+
+	/** Set the slate name. Changing it resets the take number back to 1. */
+	virtual void SetSlateName(const FString& InSlateName) = 0;
+
+	/** Get the current take number.  */
+	virtual int32 GetTakeNumber() const = 0;
+
+	/** Set the take number directly. */
+	virtual void SetTakeNumber(int32 InTakeNumber) = 0;
+
+	/** Toggle global TimeDilation on/off. */
+	virtual void ToggleTimeDilation() = 0;
+
+	/** Whether global TimeDilation is currently applied. */
+	virtual bool IsTimeDilationActive() const = 0;
+
+	/** Get the global TimeDilation value that the toggle applies. */
+	virtual float GetTimeDilationValue() const = 0;
+
+	/** Set the global TimeDilation value that the toggle applies. */
+	virtual void SetTimeDilationValue(float Value) = 0;
+
+	/** Toggle the engine fixed frame rate on/off. */
+	virtual void ToggleFixedFrameRate() = 0;
+
+	/** Whether a fixed frame rate is currently applied. */
+	virtual bool IsFixedFrameRateActive() const = 0;
+
+	/** Get the fixed frame rate (fps) that the toggle applies. */
+	virtual float GetFixedFrameRate() const = 0;
+
+	/** Set the fixed frame rate (fps) that the toggle applies. */
+	virtual void SetFixedFrameRate(float Fps) = 0;
+
+	/** Delegate broadcast when a recording starts. */
+	virtual FOnGameplayCaptureRecordingStarted& OnRecordingStarted() = 0;
+
+	/** Delegate broadcast when a recording stops. */
+	virtual FOnGameplayCaptureRecordingStopped& OnRecordingStopped() = 0;
+};
