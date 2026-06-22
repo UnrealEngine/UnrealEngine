@@ -19,6 +19,16 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
+namespace UE::StateTree::Editor::Private
+{
+	static TAutoConsoleVariable<bool> CVarShowHiddenSchemas(
+		TEXT("StateTree.Editor.ShowHiddenSchemas"),
+		false,
+		TEXT("If true, schemas marked with UCLASS(HideDropDown) are shown in the New StateTree schema picker. ")
+		TEXT("Default false matches production behavior; useful when authoring test fixtures schemas that aren't meant for regular asset creation."),
+		ECVF_Default);
+}
+
 /////////////////////////////////////////////////////
 // FStateTreeClassFilter
 
@@ -99,7 +109,12 @@ bool UStateTreeFactory::ConfigureProperties()
 		}
 	}
 
-	Filter->DisallowedClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract | CLASS_HideDropDown;
+	EClassFlags DisallowedFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
+	if (!UE::StateTree::Editor::Private::CVarShowHiddenSchemas.GetValueOnGameThread())
+	{
+		DisallowedFlags |= CLASS_HideDropDown;
+	}
+	Filter->DisallowedClassFlags = DisallowedFlags;
 	Filter->AllowedChildrenOfClasses.Add(UStateTreeSchema::StaticClass());
 
 	const FText TitleText = LOCTEXT("CreateStateTree", "Pick Schema for State Tree");
