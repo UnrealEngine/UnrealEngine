@@ -12,6 +12,11 @@ namespace UE::DerivedData
 static_assert(sizeof(FCacheKeyProxy) == sizeof(FCacheKeyProxy));
 static_assert(alignof(FCacheKeyProxy) == alignof(FCacheKeyProxy));
 
+FCacheKeyProxy::FCacheKeyProxy()
+{
+	new(AsCacheKey()) FCacheKey();
+}
+
 FCacheKeyProxy::FCacheKeyProxy(const FCacheKey& InKey)
 {
 	new(AsCacheKey()) FCacheKey(InKey);

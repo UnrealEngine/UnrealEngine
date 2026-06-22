@@ -28,7 +28,7 @@ const Nanite::FResources* FMassBaseStaticMeshRenderStateHelper::GetNaniteResourc
 {
 	if (GetStaticMesh() && GetStaticMesh()->GetRenderData())
 	{
-		return GetStaticMesh()->GetRenderData()->NaniteResourcesPtr.Get();
+		return GetStaticMesh()->GetRenderData()->GetNaniteResources();
 	}
 	return nullptr;
 }

@@ -684,7 +684,7 @@ static void PrepareNaniteRequests(TMap<Nanite::FResources*, int32>& InOutNaniteR
 
 	if (InStaticMesh->HasValidNaniteData())
 	{
-		int32& NumFramesUntilRender = InOutNaniteRequests.FindOrAdd(InStaticMesh->GetRenderData()->NaniteResourcesPtr.Get());
+		int32& NumFramesUntilRender = InOutNaniteRequests.FindOrAdd(InStaticMesh->GetRenderData()->GetNaniteResources());
 		NumFramesUntilRender = FMath::Max(InNumFramesUntilRender, 1);
 	}
 }

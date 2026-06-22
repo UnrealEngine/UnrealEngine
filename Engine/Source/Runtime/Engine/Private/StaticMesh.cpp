@@ -68,8 +68,12 @@
 #include "Hash/xxhash.h"
 
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheKeyBuilder.h"
 #include "DerivedDataRequestOwner.h"
+#include "Serialization/CompactBinary.h"
 #include "StaticMeshDescriptionCache.h"
+#include "StaticMeshLODCache.h"
+#include "StaticMeshNaniteDataCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 #include "Framework/Docking/TabManager.h"
@@ -79,6 +83,7 @@
 #endif // #if WITH_EDITOR
 
 #include "MaterialCachedData.h"
+#include "StaticMeshNaniteData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "MaterialDomain.h"
 #include "EditorFramework/AssetImportData.h"
@@ -181,6 +186,14 @@ static TAutoConsoleVariable<bool> CVarStaticMeshRayTracingProxies(
 	TEXT("r.StaticMesh.RayTracingProxies"),
 	true,
 	TEXT("Whether to use dedicated ray tracing LODs."),
+	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<bool> CVarStaticMeshPerLODCacheRecords(
+	TEXT("r.StaticMesh.PerLODCacheRecords"),
+	true,
+	TEXT("Store each non-inlined (streamed) static mesh LOD's render buffers as its own derived data cache record\n")
+	TEXT("instead of appending them into the monolithic render data record. The framing is folded into the derived\n")
+	TEXT("data key, so toggling this never corrupts the cache — it re-keys and rebuilds."),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarStaticMeshRayTracingProxiesLOD1MaxNumOfTriangles(
@@ -2348,7 +2361,6 @@ void FStaticMeshRayTracingProxy::Serialize(FArchive& Ar, UObject* Owner, FStatic
 FStaticMeshRenderData::FStaticMeshRenderData()
 	: Bounds(ForceInitToZero)
 	, bLODsShareStaticLighting(false)
-	, bHasNaniteFallbackMesh(false)
 	, bReadyForStreaming(false)
 	, NumInlinedLODs(0)
 	, CurrentFirstLODIdx(0)
@@ -2359,7 +2371,17 @@ FStaticMeshRenderData::FStaticMeshRenderData()
 		ScreenSize[LODIndex] = 0.0f;
 	}
 
-	ClearNaniteResources(NaniteResourcesPtr);
+	NaniteData = MakeUnique<FStaticMeshNaniteData>();
+}
+
+Nanite::FResources* FStaticMeshRenderData::GetNaniteResources()
+{
+	return &NaniteData->Resources;
+}
+
+const Nanite::FResources* FStaticMeshRenderData::GetNaniteResources() const
+{
+	return &NaniteData->Resources;
 }
 
 FStaticMeshRenderData::~FStaticMeshRenderData()
@@ -2507,9 +2529,9 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 #if WITH_EDITORONLY_DATA
 	if (!bCooked)
 	{
+		// NOTE: The Nanite size estimates live in the NaniteMesh cache record's BuildInfo value, not
+		// in this stream; Cache()/the builder restore them onto NaniteData.
 		Ar << MaterialIndexToImportIndex;
-		Ar << EstimatedNaniteTotalCompressedSize;
-		Ar << EstimatedNaniteStreamingCompressedSize;
 	}
 
 #endif // #if WITH_EDITORONLY_DATA
@@ -2588,8 +2610,13 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		}
 	}
 
-	check(NaniteResourcesPtr.IsValid());
-	NaniteResourcesPtr->Serialize(Ar, Owner, bCooked);
+	check(NaniteData.IsValid());
+	if (bCooked)
+	{
+		// Cooked packages inline the Nanite resources; uncooked render data does not carry them —
+		// they live in the NaniteMesh cache record, fetched and attached by Cache().
+		NaniteData->Serialize(Ar, Owner, bCooked);
+	}
 
 	{
 		bool bHasRayTracingProxy = (RayTracingProxy != nullptr);
@@ -2705,9 +2732,9 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 #endif // !UE_BUILD_SHIPPING
 
 #if WITH_EDITORONLY_DATA
-	if (bHasNaniteFallbackMesh && Ar.IsCooking() && Ar.IsSaving())
+	if (NaniteData->bHasNaniteFallbackMesh && Ar.IsCooking() && Ar.IsSaving())
 	{
-		bHasNaniteFallbackMesh = (Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled || !Ar.CookingTarget()->ShouldStripNaniteFallbackMeshes());
+		NaniteData->bHasNaniteFallbackMesh = (Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled || !Ar.CookingTarget()->ShouldStripNaniteFallbackMeshes());
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -2717,17 +2744,17 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 
 	uint8 bRenderDataFlags = 0;
 	bRenderDataFlags |= bLODsShareStaticLighting ? LODsShareStaticLightingFlag : 0;
-	bRenderDataFlags |= bHasNaniteFallbackMesh ? HasNaniteFallbackMeshFlag : 0;
+	bRenderDataFlags |= NaniteData->bHasNaniteFallbackMesh ? HasNaniteFallbackMeshFlag : 0;
 
 	Ar << bRenderDataFlags;
 
 	bLODsShareStaticLighting = (bRenderDataFlags & LODsShareStaticLightingFlag) != 0;
-	bHasNaniteFallbackMesh = (bRenderDataFlags & HasNaniteFallbackMeshFlag) != 0;
+	NaniteData->bHasNaniteFallbackMesh = (bRenderDataFlags & HasNaniteFallbackMeshFlag) != 0;
 
 #if WITH_EDITORONLY_DATA
-	// store a copy of NaniteSettings.GenerateFallback in FStaticMeshRenderData
+	// store a copy of NaniteSettings.GenerateFallback in the Nanite data
 	// to be used in HasNaniteFallbackMesh(...) since we don't have access to the owner's UStaticMesh at that point
-	bForceGenerateNaniteFallbackMesh = Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled;
+	NaniteData->bForceGenerateNaniteFallbackMesh = Owner->GetNaniteSettings().GenerateFallback == ENaniteGenerateFallback::Enabled;
 #endif
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::TextureStreamingMeshUVChannelData)
@@ -2826,8 +2853,8 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 		}
 	}
 
-	check(NaniteResourcesPtr.IsValid());
-	NaniteResourcesPtr->InitResources(Owner);
+	check(NaniteData.IsValid());
+	NaniteData->InitResources(Owner);
 
 	if (RayTracingProxy != nullptr)
 	{
@@ -2935,8 +2962,8 @@ void FStaticMeshRenderData::ReleaseResources()
 	}
 #endif
 
-	check(NaniteResourcesPtr.IsValid());
-	NaniteResourcesPtr->ReleaseResources();
+	check(NaniteData.IsValid());
+	NaniteData->ReleaseResources();
 }
 
 void FStaticMeshRenderData::AllocateLODResources(int32 NumLODs)
@@ -3028,25 +3055,12 @@ void UStaticMesh::RequestUpdateCachedRenderState() const
 
 bool FStaticMeshRenderData::HasValidNaniteData() const
 {
-	return NaniteResourcesPtr->PageStreamingStates.Num() > 0;
+	return NaniteData->HasValidNaniteData();
 }
 
 bool FStaticMeshRenderData::HasNaniteFallbackMesh(EShaderPlatform ShaderPlatform) const
 {
-	checkf(HasValidNaniteData(), TEXT("Should only call HasNaniteFallbackMesh(...) if HasValidNaniteData() returns true."));
-
-#if WITH_EDITORONLY_DATA
-	// fallback meshes are always available in editor
-	// so here we emulate the value for the requested platform
-	if (AreNaniteFallbackMeshesEnabledForPlatform(ShaderPlatform))
-	{
-		return true;
-	}
-
-	return bForceGenerateNaniteFallbackMesh;
-#else
-	return bHasNaniteFallbackMesh;
-#endif
+	return NaniteData->HasNaniteFallbackMesh(ShaderPlatform);
 }
 
 #if WITH_EDITOR
@@ -3725,7 +3739,188 @@ static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
 		*KeySuffix);
 }
 
-static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, const FStaticMeshLODGroup& LODGroup)
+/** The bUsesNaniteBuild gate: whether the cached payload for this platform depends on the Nanite build. */
+static bool UsesNaniteBuild(const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh)
+{
+	// Include the Nanite contribution only when the cached payload depends on it, meaning the target uses the Nanite
+	// resources, or the fallback is built by Nanite reduction. Unreduced fallbacks simply use the input mesh data, so we can
+	// reduce churn of unaffected assets by excluding the Nanite part of the key for those platforms/assets.
+	if (!Mesh->IsNaniteEnabled())
+	{
+		return false;
+	}
+
+	if (DoesTargetPlatformSupportNanite(TargetPlatform))
+	{
+		return true;
+	}
+
+	const bool bHasHiResSource = !const_cast<UStaticMesh*>(Mesh)->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
+	if (bHasHiResSource)
+	{
+		return false;
+	}
+
+	return Mesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
+		Mesh->GetRayTracingProxySettings().IsPotentiallyReduced();
+}
+
+/**
+ * Appends every per-mesh input that shapes the Nanite build output, recursing into assembly
+ * references (parts are rebuilt from part source data, so part source inputs suffice). The
+ * visited set deduplicates repeated parts and guards against reference cycles; structural
+ * part/node layout is covered by the NaniteAssemblyData hash inside the settings serializer.
+ */
+static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh, TSet<const UStaticMesh*>& Visited)
+{
+	bool bAlreadyVisited = false;
+	Visited.Add(Mesh, &bAlreadyVisited);
+	if (bAlreadyVisited)
+	{
+		return;
+	}
+
+	UStaticMesh* MutableMesh = const_cast<UStaticMesh*>(Mesh);
+
+	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
+	Key << bTargetSupportsNanite;
+
+	// LOD0 identity is always an input: hi-res content problems (empty description, section
+	// count mismatch) make the builder fall back to LOD0, a content-dependent decision.
+	FMeshDescriptionCacheId LOD0Id;
+	if (Mesh->IsSourceModelValid(0))
+	{
+		LOD0Id = MutableMesh->GetSourceModel(0).GetMeshDescriptionBulkData()->GetUnversionedCacheId();
+	}
+	Key << LOD0Id.Hash;
+
+	// Hi-res identity participates only when the target can consume it, mirroring the
+	// monolithic key's hi-res gate.
+	FMeshDescriptionCacheId HiResId;
+	if (bTargetSupportsNanite && !MutableMesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty())
+	{
+		HiResId = MutableMesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedCacheId();
+	}
+	Key << HiResId.Hash;
+
+	// Uncorrected settings, to a single source of truth with the build (CorrectFallbackSettings
+	// is deterministic from keyed inputs). Includes the NaniteAssemblyData structural hash.
+	SerializeNaniteSettingsForDDC(Key, MutableMesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
+
+	if (Mesh->IsNaniteAssembly() && NaniteAssembliesSupported())
+	{
+		check(Mesh->HasCachedNaniteAssemblyReferences());
+		for (UStaticMesh* Reference : Mesh->GetCachedNaniteAssemblyReferences())
+		{
+			if (Reference != nullptr)
+			{
+				AppendNaniteMeshKeyInputs(Key, TargetPlatform, Reference, Visited);
+			}
+			else
+			{
+				FString MissingReference(TEXT("!!!MISSING!!!"));
+				Key << MissingReference;
+			}
+		}
+	}
+
+	// LOD0 build settings shape the Nanite input mesh (build scale, tangent policy, lightmap
+	// UV generation). Deliberate slight over-keying: the full settings are serialized.
+	if (Mesh->IsSourceModelValid(0))
+	{
+		FStaticMeshSourceModel& LOD0SourceModel = MutableMesh->GetSourceModel(0);
+		SerializeBuildSettingsForDDC(Key, LOD0SourceModel.BuildSettings);
+
+		// Lightmap UV generation runs on the Nanite input path and consumes this version.
+		int32 LightmapUVVersion = Mesh->GetLightmapUVVersion();
+		Key << LightmapUVVersion;
+
+		if (!LOD0SourceModel.BuildSettings.BuildScale3D.AllComponentsEqual())
+		{
+			bool bLegacyTangentScaling = Mesh->GetLegacyTangentScaling();
+			Key << bLegacyTangentScaling;
+		}
+	}
+
+	// LOD0 section material indices are baked into the Nanite material triangles.
+	{
+		const FMeshSectionInfoMap& SectionInfoMap = MutableMesh->GetSectionInfoMap();
+		int32 NumLOD0Sections = SectionInfoMap.GetSectionNumber(0);
+		Key << NumLOD0Sections;
+		for (int32 SectionIndex = 0; SectionIndex < NumLOD0Sections; ++SectionIndex)
+		{
+			int32 MaterialIndex = SectionInfoMap.Get(0, SectionIndex).MaterialIndex;
+			Key << MaterialIndex;
+		}
+	}
+
+	// The ray tracing fallback is built by the same Nanite builder invocation, so its shaping
+	// settings are inputs of this record (mirrors PrepareRayTracingFallbackBuild's gates).
+	const bool bUsesRayTracingProxy = Mesh->bSupportRayTracing && TargetPlatform->UsesRayTracing()
+		&& CVarStaticMeshRayTracingProxies.GetValueOnAnyThread()
+		&& (Mesh->GetRayTracingProxySettings().bEnabled || ShouldGenerateRayTracingProxiesByDefault());
+	Key << bUsesRayTracingProxy;
+	if (bUsesRayTracingProxy)
+	{
+		SerializeRayTracingProxySettingsForDDC(Key, MutableMesh->GetRayTracingProxySettings());
+		int32 LOD1MaxNumOfTriangles = CVarStaticMeshRayTracingProxiesLOD1MaxNumOfTriangles.GetValueOnAnyThread();
+		Key << LOD1MaxNumOfTriangles;
+	}
+}
+
+namespace UE::StaticMesh
+{
+
+bool TryMakeNaniteMeshCacheKey(const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh, DerivedData::FCacheKey& OutKey)
+{
+	if (!UsesNaniteBuild(TargetPlatform, Mesh))
+	{
+		return false;
+	}
+
+	// Bump to orphan all existing Nanite build records when the record layout or key
+	// composition changes.
+	static const FGuid SchemaVersion(TEXT("8F3A2C71-6E04-4D9B-B5A8-1C7E0D62F394"));
+
+	DerivedData::FCacheKeyBuilder Key;
+	Key << SchemaVersion;
+
+	FString BuilderVersion = Nanite::IBuilderModule::Get().GetVersionString();
+	Key << BuilderVersion;
+
+	TSet<const UStaticMesh*> Visited;
+	AppendNaniteMeshKeyInputs(Key, TargetPlatform, Mesh, Visited);
+
+	// TODO: This CVar is invariant of Nanite settings and technically applies to both static and
+	// skeletal mesh; it belongs in the Nanite builder version when a Nanite key bump is
+	// acceptable (it would invalidate skeletal meshes too). If you are bumping the Nanite key,
+	// remove this block and uncomment the one found in Nanite::FBuilderModule::GetVersionString.
+	{
+		// Value of this CVar may effect adaptive tessellation
+		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
+		if (CVar)
+		{
+			const int32 Mode = CVar->GetValueOnAnyThread();
+			if (Mode != 0)
+			{
+				// no invalidation needed for mode 0, which corresponds to behavior before CVar was introduced
+				Key << Mode;
+			}
+		}
+	}
+
+	if (GIsAutomationTesting && Mesh->BuildCacheAutomationTestGuid.IsValid())
+	{
+		Key << Mesh->BuildCacheAutomationTestGuid;
+	}
+
+	OutKey = Key.Build(GetNaniteMeshCacheBucket());
+	return true;
+}
+
+} // namespace UE::StaticMesh
+
+static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, const FStaticMeshLODGroup& LODGroup, UE::DerivedData::FCacheKey* OutNaniteMeshKey = nullptr)
 {
 	FString KeySuffix;
 	TArray<uint8> TempBytes;
@@ -3734,29 +3929,19 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	const bool bHasHiResSource = !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 
-	// Include the Nanite version and settings only when the cached payload depends on it, meaning the target uses the Nanite
-	// resources, or the fallback is built by Nanite reduction. Unreduced fallbacks simply use the input mesh data, so we can
-	// reduce churn of unaffected assets by excluding the Nanite part of the key for those platforms/assets.
-	bool bUsesNaniteBuild = false;
-	if (Mesh->IsNaniteEnabled())
+	// The Nanite contribution to this key is the chained NaniteMesh record key: it covers the
+	// builder version, the Nanite settings, the input identities, and (for assemblies) every
+	// referenced part's inputs. Nanite-only input changes therefore re-key this record without
+	// invalidating anything the LOD chain alone depends on, and vice versa.
+	UE::DerivedData::FCacheKey NaniteMeshKey;
+	const bool bUsesNaniteBuild = UE::StaticMesh::TryMakeNaniteMeshCacheKey(TargetPlatform, Mesh, NaniteMeshKey);
+	if (OutNaniteMeshKey != nullptr)
 	{
-		if (bTargetSupportsNanite)
-		{
-			bUsesNaniteBuild = true;
-		}
-		else if (!bHasHiResSource)
-		{
-			bUsesNaniteBuild = Mesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
-				Mesh->GetRayTracingProxySettings().IsPotentiallyReduced();
-		}
+		*OutNaniteMeshKey = bUsesNaniteBuild ? NaniteMeshKey : UE::DerivedData::FCacheKey();
 	}
-
-	// TODO: This is added to the suffix first in the interest of keeping the key unchanged for existing data and not causing a
-	// rebuild of all static meshes. Clean this up and merge it into the branch below with the same condition when a static mesh
-	// key bump is required in the future.
 	if (bUsesNaniteBuild)
 	{
-		KeySuffix.Appendf(TEXT("%s_"), *Nanite::IBuilderModule::Get().GetVersionString());
+		KeySuffix.Appendf(TEXT("%s_"), *LexToString(NaniteMeshKey.Hash));
 	}
 
 	// Add LightmapUVVersion to key going forward
@@ -3774,44 +3959,8 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 
 	if (bUsesNaniteBuild)
 	{
-		TempBytes.Reset();
-		FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-		SerializeNaniteSettingsForDDC(Ar, Mesh->GetNaniteSettings(), Mesh->IsNaniteForceEnabled());
-
-		if (Mesh->IsNaniteAssembly() && NaniteAssembliesSupported())
-		{
-			// include a hash of the references' DDC keys to invalidate the assembly when its references change
-			check(Mesh->HasCachedNaniteAssemblyReferences());
-
-			TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
-			HashAr.SetIsPersistent(true);
-		
-			for (UStaticMesh* Reference : Mesh->GetCachedNaniteAssemblyReferences())
-			{
-				if (Reference != nullptr)
-				{
-					const FStaticMeshLODGroup& RefLODGroup = TargetPlatform->GetStaticMeshLODSettings().GetLODGroup(Reference->GetLODGroup());
-					FString RefKey = BuildStaticMeshDerivedDataKey(BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Reference, RefLODGroup));
-					HashAr << RefKey;
-				}
-				else
-				{
-					static FString MissingKey = "!!!MISSING!!!";
-					HashAr << MissingKey;
-				}
-			}
-			
-			uint64 AssemblyDataHash = HashAr.Finalize().Hash;
-			Ar << AssemblyDataHash;
-		}
-
-		const uint8* SettingsAsBytes = TempBytes.GetData();
-		KeySuffix.Reserve(KeySuffix.Len() + TempBytes.Num() + 1);
-		for (int32 ByteIndex = 0; ByteIndex < TempBytes.Num(); ++ByteIndex)
-		{
-			ByteToHex(SettingsAsBytes[ByteIndex], KeySuffix);
-		}
-
+		// These shape the render data payload (fallback stripping, UV density computation), not
+		// the Nanite record's content, so they stay in this key rather than the chained one.
 		if (ShouldStripNaniteFallbackMesh(TargetPlatform, Mesh))
 		{
 			KeySuffix += TEXT("NFMSV2");
@@ -3820,23 +3969,6 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		if (ShouldUseSourceMeshForUVDensity(Mesh->GetNaniteSettings()))
 		{
 			KeySuffix += TEXT("_SMUVD_");
-		}
-
-		// TODO: Since this is invariant of Nanite settings and technically applies to both static and skeletal mesh, it should be
-		// moved to the Nanite builder version when a static mesh key bump is required in the future. If you are bumping the Nanite
-		// key, please remove this block and uncomment the one found in Nanite::FBuilderModule::GetVersionString
-		{
-			// Value of this CVar may effect adaptive tessellation
-			static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AdaptiveTessellation.Mode"));
-			if (CVar)
-			{
-				const int32 Mode = CVar->GetValueOnAnyThread();
-				if (Mode != 0)
-				{
-					// no invalidation needed for mode 0, which corresponds to behavior before CVar was introduced
-					KeySuffix += FString::Printf(TEXT("_AT%d"), CVar->GetValueOnAnyThread());
-				}
-			}
 		}
 	}
 
@@ -3977,13 +4109,21 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		KeySuffix += TEXT("_MinMLOD");
 	}
 
-	// Append the section material slot mappings for LOD0, as they are baked into the Nanite build.	
+	// Append the section material slot mappings for LOD0, as they are baked into the Nanite build.
 	const FMeshSectionInfoMap& SectionInfoMap = Mesh->GetSectionInfoMap();
 	int32 NumLOD0Sections = SectionInfoMap.GetSectionNumber(0);
 	KeySuffix += TEXT("_");
 	for (int32 SectionIndex = 0; SectionIndex < NumLOD0Sections; SectionIndex++)
 	{
 		KeySuffix += LexToString(SectionInfoMap.Get(0, SectionIndex).MaterialIndex);
+	}
+
+	// Fold the per-LOD record framing into the key so a record's non-inlined LOD buffers are
+	// always read back with the same framing they were written with; toggling the cvar re-keys
+	// and rebuilds rather than misinterpreting a record built with the other framing.
+	if (CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread())
+	{
+		KeySuffix += TEXT("_PLR");
 	}
 
 #if PLATFORM_CPU_ARM_FAMILY
@@ -4201,9 +4341,8 @@ void UStaticMesh::ApplyBuildOutputs(const FStaticMeshBuildOutputs& BuildOutputs)
 {
 	if (BuildOutputs.bSectionInfoMapModified)
 	{
-		// CopyFrom merges entries; the builder's working maps were seeded from the live maps and
-		// only ever gained entries, so this reproduces exactly the state the previous mid-build
-		// Set() calls used to leave behind.
+		// The build's working maps are seeded from the live maps and only gain entries, so merging
+		// them in commits the section info the build produced for generated/reduced LODs.
 		GetSectionInfoMap().CopyFrom(BuildOutputs.SectionInfoMap);
 		GetOriginalSectionInfoMap().CopyFrom(BuildOutputs.OriginalSectionInfoMap);
 	}
@@ -4224,8 +4363,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		ShowNaniteAssembliesDisabledWarningNotification();
 	}
 
-	check(NaniteResourcesPtr.IsValid());
-	Nanite::FResources& NaniteResources = *NaniteResourcesPtr.Get();
+	check(NaniteData.IsValid());
+	Nanite::FResources& NaniteResources = NaniteData->Resources;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshRenderData::Cache);
@@ -4235,7 +4374,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		double T0 = FPlatformTime::Seconds();
 		int32 NumLODs = Owner->GetNumSourceModels();
 		const FStaticMeshLODGroup& LODGroup = LODSettings.GetLODGroup(Owner->GetLODGroup());
-		const FString KeySuffix = BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Owner, LODGroup);
+		UE::DerivedData::FCacheKey NaniteMeshKey;
+		const FString KeySuffix = BuildStaticMeshDerivedDataKeySuffix(TargetPlatform, Owner, LODGroup, &NaniteMeshKey);
 #if CPUPROFILERTRACE_ENABLED
 		UE_TRACE_LOG_SCOPED_T(Cpu, StaticMeshCache, CpuChannel)
 			<< StaticMeshCache.KeySuffix(*KeySuffix);
@@ -4259,15 +4399,18 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		using namespace UE::DerivedData;
 
 		static const FValueId MeshDataId = FValueId::FromName("MeshData");
-		static const FValueId NaniteStreamingDataId = FValueId::FromName("NaniteStreamingData");
 		static const double DDCSizeToEstimateFactor = 0.9;	// Hack: DDC uses fast compression. Compressed data is typically at least 10% smaller in shipped build, so use that as our estimate.
 
 		FCacheKey CacheKey;
 		CacheKey.Bucket = FCacheBucket(TEXT("StaticMesh"));
 		CacheKey.Hash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DerivedDataKey)));
 
+		const bool bUsesNaniteBuild = !NaniteMeshKey.Hash.IsZero();
+
 		uint64 EstimatedMeshDataCompressedSize = 0;
 		FSharedBuffer MeshDataBuffer;
+		FSharedBuffer NaniteResourcesBuffer;
+		FSharedBuffer NaniteBuildInfoBuffer;
 		FIoHash NaniteStreamingDataHash;
 
 		bool bTryLoadingFromDDC = !NaniteResources.HasBuildFromDDCError();
@@ -4275,25 +4418,60 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GetDDC);
 
-			FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::KeepAlive);
-			PolicyBuilder.AddValuePolicy(NaniteStreamingDataId, ECachePolicy::Default | ECachePolicy::SkipData);
-			
-			FCacheGetRequest Request;
-			Request.Name = Owner->GetPathName();
-			Request.Key = CacheKey;
-			Request.Policy = PolicyBuilder.Build();
+			// Batch the render data record and the Nanite build record into one request: a hit
+			// needs both, since the uncooked MeshData stream does not contain the Nanite resources.
+			TArray<FCacheGetRequest, TInlineAllocator<2>> Requests;
+			{
+				FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::KeepAlive);
+				FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
+				Request.Name = Owner->GetPathName();
+				Request.Key = CacheKey;
+				Request.Policy = PolicyBuilder.Build();
+				Request.UserData = 0;
+			}
+			if (bUsesNaniteBuild)
+			{
+				// Only the resources and metadata are needed here; the fallback values are
+				// builder inputs and the streaming pages are chunk-fetched by the streamer.
+				FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::KeepAlive);
+				PolicyBuilder.AddValuePolicy(UE::StaticMesh::GetNaniteStreamingDataValueId(), ECachePolicy::Default | ECachePolicy::SkipData);
+				PolicyBuilder.AddValuePolicy(UE::StaticMesh::GetNaniteFallbackMeshValueId(), ECachePolicy::Default | ECachePolicy::SkipData);
+				PolicyBuilder.AddValuePolicy(UE::StaticMesh::GetNaniteRayTracingFallbackMeshValueId(), ECachePolicy::Default | ECachePolicy::SkipData);
+				FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
+				Request.Name = Owner->GetPathName();
+				Request.Key = NaniteMeshKey;
+				Request.Policy = PolicyBuilder.Build();
+				Request.UserData = 1;
+			}
 
 			FRequestOwner RequestOwner(EPriority::Blocking);
-			GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-				[&MeshDataBuffer, &EstimatedMeshDataCompressedSize, &NaniteStreamingDataHash](FCacheGetResponse&& Response)
+			GetCache().Get(Requests, RequestOwner,
+				[&MeshDataBuffer, &EstimatedMeshDataCompressedSize, &NaniteResourcesBuffer, &NaniteBuildInfoBuffer, &NaniteStreamingDataHash](FCacheGetResponse&& Response)
 				{
-					if(Response.Status == EStatus::Ok)
+					if (Response.Status != EStatus::Ok)
+					{
+						return;
+					}
+
+					if (Response.UserData == 0)
 					{
 						const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(MeshDataId).GetData();
 						MeshDataBuffer = CompressedBuffer.Decompress();
 						EstimatedMeshDataCompressedSize = uint64(CompressedBuffer.GetCompressedSize() * DDCSizeToEstimateFactor);
-
-						NaniteStreamingDataHash = Response.Record.GetValue(NaniteStreamingDataId).GetRawHash();
+					}
+					else
+					{
+						const FCompressedBuffer& ResourcesData = Response.Record.GetValue(UE::StaticMesh::GetNaniteResourcesValueId()).GetData();
+						if (!ResourcesData.IsNull())
+						{
+							NaniteResourcesBuffer = ResourcesData.Decompress();
+						}
+						const FCompressedBuffer& BuildInfoData = Response.Record.GetValue(UE::StaticMesh::GetNaniteBuildInfoValueId()).GetData();
+						if (!BuildInfoData.IsNull())
+						{
+							NaniteBuildInfoBuffer = BuildInfoData.Decompress();
+						}
+						NaniteStreamingDataHash = Response.Record.GetValue(UE::StaticMesh::GetNaniteStreamingDataValueId()).GetRawHash();
 					}
 				});
 			RequestOwner.Wait();
@@ -4304,50 +4482,155 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			return;
 		}
 
-		if (!MeshDataBuffer.IsNull())
-		{
-			COOK_STAT(Timer.AddHit(MeshDataBuffer.GetSize()));
+		// A render data hit with an incomplete or independently evicted Nanite record falls
+		// through to a rebuild, which re-puts both records.
+		const bool bNaniteRecordComplete = !bUsesNaniteBuild || (!NaniteResourcesBuffer.IsNull() && !NaniteBuildInfoBuffer.IsNull());
 
+		bool bLoadedFromCache = false;
+		if (!MeshDataBuffer.IsNull() && bNaniteRecordComplete)
+		{
 			FMemoryReaderView Ar(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
 			Serialize(Ar, Owner, /*bCooked=*/ false);
 
+			if (bUsesNaniteBuild)
+			{
+				FMemoryReaderView ResourcesAr(NaniteResourcesBuffer.GetView(), /*bIsPersistent=*/ true);
+				NaniteResources.Serialize(ResourcesAr, Owner, /*bCooked=*/ false);
+
+				const FCbObject NaniteBuildInfoObject(NaniteBuildInfoBuffer);
+				NaniteData->EstimatedNaniteTotalCompressedSize = NaniteBuildInfoObject["EstimatedTotalCompressedSize"].AsUInt64();
+				NaniteData->EstimatedNaniteStreamingCompressedSize = NaniteBuildInfoObject["EstimatedStreamingCompressedSize"].AsUInt64();
+			}
+
 			// Reconstruct EstimatedCompressedSize
 			// It is not serialized as it is not known before the serialized data has been compressed and we don't want to compress twice.
-			EstimatedCompressedSize = EstimatedMeshDataCompressedSize + EstimatedNaniteStreamingCompressedSize;
+			EstimatedCompressedSize = EstimatedMeshDataCompressedSize + NaniteData->EstimatedNaniteStreamingCompressedSize;
 
 			check(NaniteResources.StreamablePages.GetBulkDataSize() == 0);
 			if (NaniteResources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC)
 			{
-				NaniteResources.DDCKeyHash = CacheKey.Hash;
+				NaniteResources.DDCKey = FCacheKeyProxy(NaniteMeshKey);
 				NaniteResources.DDCRawHash = NaniteStreamingDataHash;
 			}
 
-			for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
+			// Load the non-inlined LODs' render buffers. In per-LOD framing each lives in its own
+			// record (keyed by its per-LOD derived data key); the composition stream above does not
+			// carry them. A record missing to independent eviction makes this an incomplete hit, so
+			// the deserialized render data is discarded and the build below re-puts everything.
+			bool bAllLODRecordsComplete = true;
+			const bool bPerLODRecords = CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread();
+			if (bPerLODRecords)
 			{
-				FStaticMeshLODResources& LODResource = LODResources[LODIdx];
-				if (LODResource.bBuffersInlined)
+				TArray<int32, TInlineAllocator<MAX_STATIC_MESH_LODS>> NonInlinedLODs;
+				TArray<FCacheGetRequest, TInlineAllocator<MAX_STATIC_MESH_LODS>> LODRequests;
+				for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
 				{
-					break;
+					if (LODResources[LODIdx].bBuffersInlined)
+					{
+						break;
+					}
+					LODResources[LODIdx].DerivedDataKey = BuildStaticMeshLODDerivedDataKey(KeySuffix, LODIdx);
+					FCacheGetRequest& LODRequest = LODRequests.AddDefaulted_GetRef();
+					LODRequest.Name = Owner->GetPathName();
+					LODRequest.Key = UE::StaticMesh::MakeStaticMeshLODCacheKey(LODResources[LODIdx].DerivedDataKey);
+					LODRequest.Policy = ECachePolicy::Default | ECachePolicy::KeepAlive;
+					LODRequest.UserData = (uint64)NonInlinedLODs.Num();
+					NonInlinedLODs.Add(LODIdx);
 				}
-				// TODO: can we postpone the loading to streaming time?
-				LODResource.DerivedDataKey = BuildStaticMeshLODDerivedDataKey(KeySuffix, LODIdx);
-				typename FStaticMeshLODResources::FStaticMeshBuffersSize DummyBuffersSize;
-				LODResource.SerializeBuffers(Ar, Owner, 0, DummyBuffersSize);
-				typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-				Ar << LODBuffersSize;
-				LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
-				check(LODResource.BuffersSize == DummyBuffersSize.CalcBuffersSize());
+
+				TArray<FSharedBuffer, TInlineAllocator<MAX_STATIC_MESH_LODS>> LODBufferPayloads;
+				LODBufferPayloads.SetNum(NonInlinedLODs.Num());
+				if (LODRequests.Num() > 0)
+				{
+					FRequestOwner LODGetOwner(EPriority::Blocking);
+					GetCache().Get(LODRequests, LODGetOwner,
+						[&LODBufferPayloads](FCacheGetResponse&& Response)
+						{
+							if (Response.Status == EStatus::Ok)
+							{
+								const FCompressedBuffer& Data = Response.Record.GetValue(UE::StaticMesh::GetStaticMeshLODBuffersValueId()).GetData();
+								if (!Data.IsNull())
+								{
+									LODBufferPayloads[Response.UserData] = Data.Decompress();
+								}
+							}
+						});
+					LODGetOwner.Wait();
+				}
+
+				for (int32 RecordIndex = 0; RecordIndex < NonInlinedLODs.Num() && bAllLODRecordsComplete; ++RecordIndex)
+				{
+					bAllLODRecordsComplete = !LODBufferPayloads[RecordIndex].IsNull();
+				}
+
+				if (bAllLODRecordsComplete)
+				{
+					for (int32 RecordIndex = 0; RecordIndex < NonInlinedLODs.Num(); ++RecordIndex)
+					{
+						FStaticMeshLODResources& LODResource = LODResources[NonInlinedLODs[RecordIndex]];
+						FMemoryReaderView LODAr(LODBufferPayloads[RecordIndex].GetView(), /*bIsPersistent=*/ true);
+						typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
+						LODResource.SerializeBuffers(LODAr, Owner, 0, LODBuffersSize);
+						LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
+					}
+				}
+			}
+			else
+			{
+				for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
+				{
+					FStaticMeshLODResources& LODResource = LODResources[LODIdx];
+					if (LODResource.bBuffersInlined)
+					{
+						break;
+					}
+					LODResource.DerivedDataKey = BuildStaticMeshLODDerivedDataKey(KeySuffix, LODIdx);
+					typename FStaticMeshLODResources::FStaticMeshBuffersSize DummyBuffersSize;
+					LODResource.SerializeBuffers(Ar, Owner, 0, DummyBuffersSize);
+					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
+					Ar << LODBuffersSize;
+					LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
+					check(LODResource.BuffersSize == DummyBuffersSize.CalcBuffersSize());
+				}
 			}
 
-			int32 T1 = FPlatformTime::Cycles();
-			UE_LOGF(LogStaticMesh,Verbose,"Static mesh found in DDC [%fms] %ls",
-				FPlatformTime::ToMilliseconds(T1-T0),
-				*Owner->GetPathName()
-				);
-			FPlatformAtomics::InterlockedAdd(&StaticMeshDerivedDataTimings::GetCycles, T1 - T0);
+			if (bAllLODRecordsComplete)
+			{
+				COOK_STAT(Timer.AddHit(MeshDataBuffer.GetSize()));
+
+				int32 T1 = FPlatformTime::Cycles();
+				UE_LOGF(LogStaticMesh,Verbose,"Static mesh found in DDC [%fms] %ls",
+					FPlatformTime::ToMilliseconds(T1-T0),
+					*Owner->GetPathName()
+					);
+				FPlatformAtomics::InterlockedAdd(&StaticMeshDerivedDataTimings::GetCycles, T1 - T0);
+				bLoadedFromCache = true;
+			}
+			else
+			{
+				// Incomplete per-LOD records: discard the deserialized render data so the build
+				// below starts from a clean (empty) render data, as a fresh miss would.
+				FreeLODResources();
+				LODVertexFactories.Empty();
+				if (RayTracingProxy != nullptr)
+				{
+					delete RayTracingProxy;
+					RayTracingProxy = nullptr;
+				}
+				// Replaces the object the NaniteResources reference was bound to; the rebuild path
+				// below must use NaniteData->Resources rather than that now-stale reference.
+				NaniteData = MakeUnique<FStaticMeshNaniteData>();
+			}
 		}
-		else
+
+		if (!bLoadedFromCache)
 		{
+			// Discard any fetched data so the post-put reconciliation below starts clean.
+			MeshDataBuffer.Reset();
+			NaniteResourcesBuffer.Reset();
+			NaniteBuildInfoBuffer.Reset();
+			EstimatedMeshDataCompressedSize = 0;
+
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("StaticMeshName"), FText::FromString( Owner->GetName() ) );
 			Args.Add(TEXT("EstimatedMemory"), FText::FromString( FString::SanitizeFloat(double(Owner->GetBuildRequiredMemoryEstimate()) / (1024.0 * 1024.0), 3) ));
@@ -4443,32 +4726,15 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 
 			int64 TotalPushedBytes = 0;
 			FCacheRecordBuilder RecordBuilder(CacheKey);
-			if (NaniteResources.PageStreamingStates.Num() > 0)
+
+			// The Nanite resources, streaming pages, and size estimates were stored as the
+			// NaniteMesh record by the builder (whether built fresh or fetched); only the
+			// fallback availability flag derives from them here.
+			if (NaniteData->HasValidNaniteData())
 			{
-				if (NaniteResources.HasStreamingData())
-				{
-					// Compress streaming data and add it to record builder
-					FByteBulkData& BulkData = NaniteResources.StreamablePages;
-					TotalPushedBytes += BulkData.GetBulkDataSize();
-
-					FValue Value = FValue::Compress(FSharedBuffer::MakeView(BulkData.LockReadOnly(), BulkData.GetBulkDataSize()));
-					RecordBuilder.AddValue(NaniteStreamingDataId, Value);
-					EstimatedNaniteStreamingCompressedSize = uint64(Value.GetData().GetCompressedSize() * DDCSizeToEstimateFactor);
-					BulkData.Unlock();
-					NaniteResources.ResourceFlags |= NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC;
-					NaniteResources.DDCKeyHash = CacheKey.Hash;
-					NaniteResources.DDCRawHash = Value.GetRawHash();
-				}
-				
-				// Compress non-streaming data for size estimation
-				FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
-				NaniteResources.Serialize(Ar, Owner, /*bCooked=*/ false);
-				FCompressedBuffer CompressedBuffer = FCompressedBuffer::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
-				EstimatedNaniteTotalCompressedSize = EstimatedNaniteStreamingCompressedSize + uint64(CompressedBuffer.GetCompressedSize() * DDCSizeToEstimateFactor);
-
-				bHasNaniteFallbackMesh = true;
+				NaniteData->bHasNaniteFallbackMesh = true;
 			}
-			
+
 			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 			{
 				return;
@@ -4478,6 +4744,14 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 			Serialize(Ar, Owner, /*bCooked=*/ false);
 
+			// In per-LOD-record framing each non-inlined LOD's buffers are stored in their own
+			// record (keyed by the per-LOD derived data key, which the framing token folds into
+			// the composition key); the composition stream above already carries only LOD metadata
+			// and inlined buffers. The legacy framing appends the streamed buffers to the
+			// composition stream. The two are never confused because the framing token re-keys.
+			const bool bPerLODRecords = CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread();
+			const bool bSuppressLODRecordPut = GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid();
+			FRequestOwner LODRecordPutOwner(EPriority::Normal);
 			for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
 			{
 				FStaticMeshLODResources& LODResource = LODResources[LODIdx];
@@ -4485,19 +4759,39 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				{
 					break;
 				}
-				typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
-				const uint8 LODStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(Ar, Owner, LODIdx);
-				LODResource.SerializeBuffers(Ar, Owner, LODStripFlags, LODBuffersSize);
-				Ar << LODBuffersSize;
 				LODResource.DerivedDataKey = BuildStaticMeshLODDerivedDataKey(KeySuffix, LODIdx);
-				// TODO: Save non-inlined LODs separately
+
+				if (bPerLODRecords)
+				{
+					FLargeMemoryWriter LODAr(0, /*bIsPersistent=*/ true);
+					const uint8 LODStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(LODAr, Owner, LODIdx);
+					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
+					LODResource.SerializeBuffers(LODAr, Owner, LODStripFlags, LODBuffersSize);
+					LODResource.BuffersSize = LODBuffersSize.CalcBuffersSize();
+
+					if (!bSuppressLODRecordPut)
+					{
+						UE::StaticMesh::PutStaticMeshLODCacheRecord(LODRecordPutOwner, FSharedString(Owner->GetPathName()),
+							LODResource.DerivedDataKey,
+							FSharedBuffer::MakeView(LODAr.GetData(), LODAr.TotalSize()),
+							LODBuffersSize.SerializedBuffersSize, LODBuffersSize.DepthOnlyIBSize, LODBuffersSize.ReversedIBsSize);
+					}
+				}
+				else
+				{
+					typename FStaticMeshLODResources::FStaticMeshBuffersSize LODBuffersSize;
+					const uint8 LODStripFlags = FStaticMeshLODResources::GenerateClassStripFlags(Ar, Owner, LODIdx);
+					LODResource.SerializeBuffers(Ar, Owner, LODStripFlags, LODBuffersSize);
+					Ar << LODBuffersSize;
+				}
 			}
+			LODRecordPutOwner.KeepAlive();
 
 			bool bSaveDDC = true;
 #if WITH_EDITOR
 			//Do not save ddc when we are forcing the regeneration of ddc in automation test
 			//No need to take more space in the ddc.
-			if (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid() && !NaniteResources.HasStreamingData())
+			if (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid() && !NaniteData->Resources.HasStreamingData())
 			{
 				bSaveDDC = false;
 			}
@@ -4507,7 +4801,6 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SaveDDC);
 
-				bool bInvalidateNaniteStreaming = false;
 				FValue Value = FValue::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
 				RecordBuilder.AddValue(MeshDataId, Value);
 				TotalPushedBytes += Ar.TotalSize();
@@ -4519,28 +4812,19 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				FRequestOwner RequestOwner(UE::DerivedData::EPriority::Blocking);
 				const FCachePutRequest PutRequest = { FSharedString(Owner->GetPathName()), RecordBuilder.Build(), PolicyBuilder.Build() };
 				GetCache().Put(MakeArrayView(&PutRequest, 1), RequestOwner,
-					[&bSavedToDDC, &bInvalidateNaniteStreaming, &PutRequest, &MeshDataBuffer,
-					 &EstimatedMeshDataCompressedSize, &NaniteStreamingDataHash](FCachePutResponse&& Response)
+					[&bSavedToDDC, &PutRequest, &MeshDataBuffer, &EstimatedMeshDataCompressedSize](FCachePutResponse&& Response)
 					{
 						if (Response.Status == EStatus::Ok)
 						{
 							bSavedToDDC = true;
 
 							const FValueWithId& ResponseMeshValue = Response.Record.GetValue(MeshDataId);
-							const FValueWithId& ResponseNaniteStreamingValue = Response.Record.GetValue(NaniteStreamingDataId);
-
 							if (ResponseMeshValue != PutRequest.Record.GetValue(MeshDataId))
 							{
 								// The request and response differ, so we're going to reserialize with what is actually in the cache
 								const FCompressedBuffer& CompressedBuffer = ResponseMeshValue.GetData();
 								MeshDataBuffer = CompressedBuffer.Decompress();
 								EstimatedMeshDataCompressedSize = uint64(CompressedBuffer.GetCompressedSize() * DDCSizeToEstimateFactor);
-							}
-
-							NaniteStreamingDataHash = ResponseNaniteStreamingValue.GetRawHash();
-							if (ResponseNaniteStreamingValue != PutRequest.Record.GetValue(NaniteStreamingDataId))
-							{
-								bInvalidateNaniteStreaming = true;
 							}
 						}
 					});
@@ -4549,53 +4833,31 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 
 				if (bSavedToDDC)
 				{
-					NaniteResources.SetHasBuildFromDDCError(false);
-					if (bInvalidateNaniteStreaming || (NaniteResources.HasStreamingData() && !IsRunningCookCommandlet()))
-					{
-						// Drop streaming data from memory when it has been successfully committed to DDC or if the streaming data we have doesn't match the cache record
-						NaniteResources.DropBulkData();
+					NaniteData->Resources.SetHasBuildFromDDCError(false);
 
-						if (bInvalidateNaniteStreaming)
-						{
-							UE_LOGFMT(LogStaticMesh, Display,
-								"StaticMesh Nanite streaming data saved to DDC mismatched the data that was already in the cache. Dropping data and replacing the hash. Asset: {Asset}. Cache Key: {CacheKey}",
-								UE::FAssetLog(Owner), CacheKey);
-							NaniteResources.DDCRawHash = NaniteStreamingDataHash;
-						}
+					// Streaming pages were committed to the NaniteMesh record by the builder;
+					// outside of cooks, drop them from memory now that they can be streamed.
+					// DropBulkData is a no-op unless NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC
+					// was set by a successful record put.
+					if (!IsRunningCookCommandlet())
+					{
+						NaniteData->Resources.DropBulkData();
 					}
 
 					if (!MeshDataBuffer.IsNull())
 					{
-						// The mesh data record in cache differs from what we tried to put, so we'll override it with what's in the cache
+						// The mesh data record in cache differs from what we tried to put, so we'll override it with what's in the cache.
+						// The uncooked stream does not contain the Nanite resources, so this cannot disturb the Nanite state.
 						UE_LOGFMT(LogStaticMesh, Display,
 							"StaticMesh data saved to DDC mismatched the data that was already in the cache. Serializing from cached data. Asset: {Asset}. Cache Key: {CacheKey}",
 							UE::FAssetLog(Owner), CacheKey);
 
 						FMemoryReaderView ReadAr(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
 						Serialize(ReadAr, Owner, /*bCooked=*/ false);
-
-						// Always reset the DDC hashes in case the presence of streaming data changed in re-serialization
-						if (NaniteResources.HasStreamingData())
-						{
-							NaniteResources.DDCKeyHash = CacheKey.Hash;
-							NaniteResources.DDCRawHash = NaniteStreamingDataHash;
-						}
-						else
-						{
-							NaniteResources.DDCKeyHash.Reset();
-							NaniteResources.DDCRawHash.Reset();
-						}
 					}
 				}
 
-				EstimatedCompressedSize = EstimatedMeshDataCompressedSize + EstimatedNaniteStreamingCompressedSize;
-			}
-
-			if (NaniteResources.HasStreamingData() && !bSavedToDDC)
-			{
-				// Streaming data was not pushed to DDC. Disable DDC streaming flag.
-				check(NaniteResources.StreamablePages.GetBulkDataSize() > 0);
-				NaniteResources.ResourceFlags &= ~NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC;
+				EstimatedCompressedSize = EstimatedMeshDataCompressedSize + NaniteData->EstimatedNaniteStreamingCompressedSize;
 			}
 
 			double T1 = FPlatformTime::Seconds();
@@ -5046,7 +5308,7 @@ void FStaticMeshRenderData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourc
 	}
 #endif // #if WITH_EDITORONLY_DATA
 
-	GetNaniteResourcesSizeEx(NaniteResourcesPtr, CumulativeResourceSize);
+	NaniteData->GetResourceSizeEx(CumulativeResourceSize);
 }
 
 SIZE_T FStaticMeshRenderData::GetCPUAccessMemoryOverhead() const
@@ -5099,7 +5361,7 @@ int32 UStaticMesh::GetNumNaniteVertices() const
 	int32 NumVertices = 0;
 	if (HasValidNaniteData())
 	{
-		const Nanite::FResources& Resources = *GetRenderData()->NaniteResourcesPtr.Get();
+		const Nanite::FResources& Resources = *GetRenderData()->GetNaniteResources();
 		if (Resources.RootData.Num() > 0)
 		{
 			NumVertices = Resources.NumInputVertices;
@@ -5113,7 +5375,7 @@ int32 UStaticMesh::GetNumNaniteTriangles() const
 	int32 NumTriangles = 0;
 	if (HasValidNaniteData())
 	{
-		const Nanite::FResources& Resources = *GetRenderData()->NaniteResourcesPtr.Get();
+		const Nanite::FResources& Resources = *GetRenderData()->GetNaniteResources();
 		if (Resources.RootData.Num() > 0)
 		{
 			NumTriangles = Resources.NumInputTriangles;
@@ -6381,7 +6643,7 @@ void UStaticMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	if (GetRenderData())
 	{
 		EstimatedCompressedSize = (int32)GetRenderData()->EstimatedCompressedSize;
-		EstimatedNaniteCompressedSize =  (int32)GetRenderData()->EstimatedNaniteTotalCompressedSize;
+		EstimatedNaniteCompressedSize =  (int32)GetRenderData()->NaniteData->EstimatedNaniteTotalCompressedSize;
 	}
 #endif
 
@@ -6752,14 +7014,14 @@ void UStaticMesh::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPla
 		// When running the cook commandlet multiple platforms might share the same FStaticMeshRenderData,
 		// so we defer the dropping to ClearAllCachedCookedPlatformData.
 		FStaticMeshRenderData& PlatformRenderData = GetPlatformStaticMeshRenderData(this, TargetPlatform);
-		PlatformRenderData.NaniteResourcesPtr->DropBulkData();
+		PlatformRenderData.GetNaniteResources()->DropBulkData();
 	}
 }
 
 void UStaticMesh::ClearAllCachedCookedPlatformData()
 {
 	GetRenderData()->NextCachedRenderData.Reset();
-	GetRenderData()->NaniteResourcesPtr->DropBulkData();
+	GetRenderData()->GetNaniteResources()->DropBulkData();
 	GetRenderData()->NumCacheAttempts = 0;
 }
 
@@ -6783,7 +7045,7 @@ bool UStaticMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Target
 	FStaticMeshRenderData& PlatformRenderData = GetPlatformStaticMeshRenderData(this, TargetPlatform);
 
 	bool bFailed = false;
-	if (!PlatformRenderData.NaniteResourcesPtr->RebuildBulkDataFromCacheAsync(this, bFailed))
+	if (!PlatformRenderData.GetNaniteResources()->RebuildBulkDataFromCacheAsync(this, bFailed))
 	{
 		return false;
 	}
@@ -6809,9 +7071,9 @@ bool UStaticMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Target
 		new (&PlatformRenderData) FStaticMeshRenderData();
 
 		PlatformRenderData.CopyCacheRetryData(CopyData);
-		if (PlatformRenderData.NaniteResourcesPtr.IsValid())
+		if (PlatformRenderData.NaniteData.IsValid())
 		{
-			PlatformRenderData.NaniteResourcesPtr->SetHasBuildFromDDCError(true);
+			PlatformRenderData.GetNaniteResources()->SetHasBuildFromDDCError(true);
 		}
 		PlatformRenderData.Cache(TargetPlatform, this, TargetPlatform->GetStaticMeshLODSettings());
 		return false;
@@ -8147,6 +8409,106 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 	}
 }
 
+#if WITH_EDITOR
+void UStaticMesh::RebuildSectionInfoMap()
+{
+	// The material assignment is sourced from data that does NOT depend on the (possibly
+	// derived-data-cache-fetched) render data, so built output cannot feed back into the
+	// derived data key (the LOD0 section material indices are a key input via
+	// BuildStaticMeshDerivedDataKeySuffix and TryMakeNaniteMeshCacheKey). Precedence:
+	//   1. the persisted SectionInfoMap when its material index is still valid (keeps the
+	//      user-edited per-section flags), then
+	//   2. OriginalSectionInfoMap — the import-time, source-derived material assignment (material
+	//      compaction at load deliberately leaves LOD0 untouched, so the LOD0 entries that feed
+	//      the key are never made stale by it), then
+	//   3. as a last resort for legacy assets carrying neither, the render data — which warrants
+	//      a resave so the asset builds deterministically.
+	auto GetOriginalSectionMaterialIndex = [this](int32 LODResourceIndex, int32 SectionIndex, int32& OutMaterialIndex) -> bool
+	{
+		if (GetOriginalSectionInfoMap().IsValidSection(LODResourceIndex, SectionIndex))
+		{
+			const int32 MaterialIndex = GetOriginalSectionInfoMap().Get(LODResourceIndex, SectionIndex).MaterialIndex;
+			if (GetStaticMaterials().IsValidIndex(MaterialIndex))
+			{
+				OutMaterialIndex = MaterialIndex;
+				return true;
+			}
+		}
+		return false;
+	};
+
+	FMeshSectionInfoMap TempOldSectionInfoMap = GetSectionInfoMap();
+	GetSectionInfoMap().Clear();
+	if (GetRenderData())
+	{
+		bool bUsedRenderDataFallback = false;
+		for (int32 LODResourceIndex = 0; LODResourceIndex < GetRenderData()->LODResources.Num(); ++LODResourceIndex)
+		{
+			FStaticMeshLODResources& LOD = GetRenderData()->LODResources[LODResourceIndex];
+			for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
+			{
+				int32 OriginalMaterialIndex = INDEX_NONE;
+				const bool bHasOriginalMaterial = GetOriginalSectionMaterialIndex(LODResourceIndex, SectionIndex, OriginalMaterialIndex);
+
+				if (TempOldSectionInfoMap.IsValidSection(LODResourceIndex, SectionIndex))
+				{
+					FMeshSectionInfo Info = TempOldSectionInfoMap.Get(LODResourceIndex, SectionIndex);
+					if (GetStaticMaterials().IsValidIndex(Info.MaterialIndex))
+					{
+						//Reuse the valid persisted data (includes user-edited section flags)
+						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
+					}
+					else if (bHasOriginalMaterial)
+					{
+						//The persisted material index is stale; restore it from the import-time
+						//source assignment while keeping the persisted flags.
+						Info.MaterialIndex = OriginalMaterialIndex;
+						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
+					}
+					else
+					{
+						//Legacy fallback: neither the persisted nor the import-time material index
+						//is usable, so derive from the render data (load-dependent — resave to fix).
+						const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
+						if (GetStaticMaterials().IsValidIndex(MaterialIndex))
+						{
+							Info.MaterialIndex = MaterialIndex;
+							GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
+							bUsedRenderDataFallback = true;
+						}
+					}
+				}
+				else if (bHasOriginalMaterial)
+				{
+					//No persisted entry: derive from the import-time source assignment.
+					GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetOriginalSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+				}
+				else
+				{
+					//Legacy fallback: create from the render data.
+					const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
+					if (GetStaticMaterials().IsValidIndex(MaterialIndex))
+					{
+						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, FMeshSectionInfo(MaterialIndex));
+						bUsedRenderDataFallback = true;
+					}
+				}
+				//Make sure the OriginalSectionInfoMap has some information, the post load only add missing slot, this data should be set when importing/re-importing the asset
+				if (!GetOriginalSectionInfoMap().IsValidSection(LODResourceIndex, SectionIndex))
+				{
+					GetOriginalSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetSectionInfoMap().Get(LODResourceIndex, SectionIndex));
+				}
+			}
+		}
+
+		if (bUsedRenderDataFallback)
+		{
+			UE_LOGF(LogStaticMesh, Warning, "Mesh %ls derived section material assignments from cached render data because its source section info is incomplete. Please resave %ls so it builds deterministically.", *GetName(), *GetPathName());
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 {
 #if WITH_EDITOR
@@ -8421,62 +8783,10 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 		ConvertLegacyLODScreenArea();
 	}
 
-	// Always redo the whole SectionInfoMap to be sure it contain only valid data
-	// This will reuse everything valid from the just serialize SectionInfoMap.
-	//
-	// TODO: KNOWN IMPURITY (deferred to the static mesh DDC key split): this rebuilds the
-	// SectionInfoMap FROM the render data, which may have been fetched from the derived data
-	// cache, and the LOD0 section material indices feed the derived data key
-	// (BuildStaticMeshDerivedDataKeySuffix). Built output thus feeds back into key inputs at
-	// load time. The build pipeline itself no longer mutates these maps mid-build (see
-	// FStaticMeshBuildOutputs / UStaticMesh::ApplyBuildOutputs); resolving this load-time
-	// feedback loop requires section info to become a pure function of source data, planned
-	// for the phase that gives the MeshDescription its own cache entry.
-	FMeshSectionInfoMap TempOldSectionInfoMap = GetSectionInfoMap();
-	GetSectionInfoMap().Clear();
-	if (GetRenderData())
-	{
-		for (int32 LODResourceIndex = 0; LODResourceIndex < GetRenderData()->LODResources.Num(); ++LODResourceIndex)
-		{
-			FStaticMeshLODResources& LOD = GetRenderData()->LODResources[LODResourceIndex];
-			for (int32 SectionIndex = 0; SectionIndex < LOD.Sections.Num(); ++SectionIndex)
-			{
-				if (TempOldSectionInfoMap.IsValidSection(LODResourceIndex, SectionIndex))
-				{
-					FMeshSectionInfo Info = TempOldSectionInfoMap.Get(LODResourceIndex, SectionIndex);
-					if (GetStaticMaterials().IsValidIndex(Info.MaterialIndex))
-					{
-						//Reuse the valid data that come from the serialize
-						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
-					}
-					else
-					{
-						//Use the render data material index, but keep the flags (collision, shadow...)
-						const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
-						if (GetStaticMaterials().IsValidIndex(MaterialIndex))
-						{
-							Info.MaterialIndex = MaterialIndex;
-							GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, Info);
-						}
-					}
-				}
-				else
-				{
-					//Create a new SectionInfoMap from the render data
-					const int32 MaterialIndex = LOD.Sections[SectionIndex].MaterialIndex;
-					if (GetStaticMaterials().IsValidIndex(MaterialIndex))
-					{
-						GetSectionInfoMap().Set(LODResourceIndex, SectionIndex, FMeshSectionInfo(MaterialIndex));
-					}
-				}
-				//Make sure the OriginalSectionInfoMap has some information, the post load only add missing slot, this data should be set when importing/re-importing the asset
-				if (!GetOriginalSectionInfoMap().IsValidSection(LODResourceIndex, SectionIndex))
-				{
-					GetOriginalSectionInfoMap().Set(LODResourceIndex, SectionIndex, GetSectionInfoMap().Get(LODResourceIndex, SectionIndex));
-				}
-			}
-		}
-	}
+	// Always redo the whole SectionInfoMap to be sure it contain only valid data, sourced from
+	// data independent of the (possibly cache-fetched) render data so built output cannot feed
+	// back into the derived data key.
+	RebuildSectionInfoMap();
 
 	// Additionally cache derived data for any other platforms we care about.
 	// This must be done after the sectioninfomap fixups to make sure the DDC key matches

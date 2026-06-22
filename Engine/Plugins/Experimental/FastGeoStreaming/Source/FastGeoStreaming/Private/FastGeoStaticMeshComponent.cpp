@@ -135,7 +135,7 @@ const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() 
 {
 	if (GetStaticMesh() && GetStaticMesh()->GetRenderData())
 	{
-		return GetStaticMesh()->GetRenderData()->NaniteResourcesPtr.Get();
+		return GetStaticMesh()->GetRenderData()->GetNaniteResources();
 	}
 	return nullptr;
 }

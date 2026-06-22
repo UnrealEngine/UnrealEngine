@@ -797,7 +797,7 @@ namespace UsdGeomMeshTranslatorImpl
 			// Include the Nanite mesh bounds as well. This is important for Nanite Assemblies
 			if (RenderData.HasValidNaniteData())
 			{
-				const FBoxSphereBounds3f NaniteBounds3f = RenderData.NaniteResourcesPtr->MeshBounds;
+				const FBoxSphereBounds3f NaniteBounds3f = RenderData.GetNaniteResources()->MeshBounds;
 				FBoxSphereBounds NaniteBounds;
 				NaniteBounds.Origin = FVector(NaniteBounds3f.Origin);
 				NaniteBounds.BoxExtent = FVector(NaniteBounds3f.BoxExtent);

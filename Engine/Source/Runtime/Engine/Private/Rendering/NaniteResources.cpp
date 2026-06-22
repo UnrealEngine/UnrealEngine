@@ -535,10 +535,8 @@ void FResources::BeginRebuildBulkDataFromCache(const UObject* Owner)
 
 	using namespace UE::DerivedData;
 
-	FCacheKey Key;
-	Key.Bucket = FCacheBucket(TEXT("StaticMesh"));
-	Key.Hash = DDCKeyHash;
-	check(!DDCKeyHash.IsZero());
+	const FCacheKey& Key = *DDCKey.AsCacheKey();
+	check(!Key.Hash.IsZero());
 
 	FCacheGetChunkRequest Request;
 	Request.Name = Owner->GetPathName();

@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"MeshBoneReduction",
 					"SkeletalMeshUtilitiesCommon",
 					"MeshBuilderCommon",
+					"DerivedDataCache",
 				}
 			);
 

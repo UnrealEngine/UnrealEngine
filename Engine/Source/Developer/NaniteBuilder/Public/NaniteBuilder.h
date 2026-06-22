@@ -113,6 +113,67 @@ public:
 		FMeshDataSectionArray Sections;
 	};
 
+	/**
+	 * Serializes a builder output mesh for storage in a cache record. Deliberately unversioned:
+	 * the record key carries a schema version that orphans old records on layout changes.
+	 * Editor-only section skinning data and UV densities are not serialized — skinning is
+	 * skeletal-only and UV densities are recomputed after the build (ComputeUVDensities).
+	 */
+	static void SerializeOutputMeshDataForCache(FArchive& Ar, FOutputMeshData& MeshData)
+	{
+		if (Ar.IsSaving())
+		{
+			// Static mesh outputs carry no skinning or curve channels.
+			check(MeshData.Vertices.BoneIndices.IsEmpty() && MeshData.Vertices.BoneWeights.IsEmpty() && MeshData.Vertices.CurveRadius.IsEmpty());
+		}
+
+		Ar << MeshData.Vertices.Position;
+		Ar << MeshData.Vertices.TangentX;
+		Ar << MeshData.Vertices.TangentY;
+		Ar << MeshData.Vertices.TangentZ;
+		Ar << MeshData.Vertices.Color;
+
+		int32 NumUVChannels = MeshData.Vertices.UVs.Num();
+		Ar << NumUVChannels;
+		if (Ar.IsLoading())
+		{
+			MeshData.Vertices.UVs.SetNum(NumUVChannels);
+		}
+		for (int32 UVIndex = 0; UVIndex < NumUVChannels; ++UVIndex)
+		{
+			Ar << MeshData.Vertices.UVs[UVIndex];
+		}
+
+		Ar << MeshData.TriangleIndices;
+
+		int32 NumSections = MeshData.Sections.Num();
+		Ar << NumSections;
+		if (Ar.IsLoading())
+		{
+			MeshData.Sections.SetNum(NumSections);
+		}
+		for (FMeshDataSection& Section : MeshData.Sections)
+		{
+			Ar << Section.MaterialIndex;
+			Ar << Section.FirstIndex;
+			Ar << Section.NumTriangles;
+			Ar << Section.MinVertexIndex;
+			Ar << Section.MaxVertexIndex;
+
+			uint32 SectionFlags = static_cast<uint32>(Section.Flags);
+			Ar << SectionFlags;
+			Section.Flags = static_cast<EMeshDataSectionFlags>(SectionFlags);
+
+#if WITH_EDITORONLY_DATA
+			if (Ar.IsLoading())
+			{
+				FMemory::Memzero(Section.UVDensities);
+				FMemory::Memzero(Section.Weights);
+			}
+#endif
+		}
+	}
+
 	virtual FAssemblyPartResourceRef BuildAssemblyPart(
 		FInputMeshData& InputMeshData,
 		const FMeshNaniteSettings& Settings)

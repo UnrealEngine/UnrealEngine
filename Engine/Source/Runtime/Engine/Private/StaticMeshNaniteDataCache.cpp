@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StaticMeshNaniteDataCache.h"
+
+#if WITH_EDITOR
+
+namespace UE::StaticMesh
+{
+
+// TryMakeNaniteMeshCacheKey is implemented in StaticMesh.cpp alongside the monolithic key
+// construction: the two share the bUsesNaniteBuild gate and the file-local settings serializers,
+// and must not drift.
+
+const DerivedData::FCacheBucket& GetNaniteMeshCacheBucket()
+{
+	static const DerivedData::FCacheBucket Bucket(ANSITEXTVIEW("NaniteMesh"));
+	return Bucket;
+}
+
+const DerivedData::FValueId& GetNaniteResourcesValueId()
+{
+	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("NaniteResources"));
+	return Id;
+}
+
+const DerivedData::FValueId& GetNaniteStreamingDataValueId()
+{
+	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("NaniteStreamingData"));
+	return Id;
+}
+
+const DerivedData::FValueId& GetNaniteFallbackMeshValueId()
+{
+	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("FallbackMesh"));
+	return Id;
+}
+
+const DerivedData::FValueId& GetNaniteRayTracingFallbackMeshValueId()
+{
+	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("RayTracingFallbackMesh"));
+	return Id;
+}
+
+const DerivedData::FValueId& GetNaniteBuildInfoValueId()
+{
+	static const DerivedData::FValueId Id = DerivedData::FValueId::FromName(ANSITEXTVIEW("BuildInfo"));
+	return Id;
+}
+
+} // namespace UE::StaticMesh
+
+#endif // WITH_EDITOR

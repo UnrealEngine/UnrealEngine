@@ -2475,7 +2475,7 @@ const Nanite::FResources* UStaticMeshComponent::GetNaniteResources() const
 	}
 	else if (GetStaticMesh() && GetStaticMesh()->GetRenderData())
 	{
-		return GetStaticMesh()->GetRenderData()->NaniteResourcesPtr.Get();
+		return GetStaticMesh()->GetRenderData()->GetNaniteResources();
 	}
 
 	return nullptr;

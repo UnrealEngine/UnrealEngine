@@ -56,7 +56,8 @@ public class EditorTests : ModuleRules
 				"Blutility",
 				"UMGEditor",
 				"UMG",
-				"DerivedDataCache"
+				"DerivedDataCache",
+				"TargetPlatform"
 			}
 		);
 	}

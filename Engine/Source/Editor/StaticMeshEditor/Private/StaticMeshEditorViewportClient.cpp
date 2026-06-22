@@ -17,6 +17,7 @@
 #include "IStaticMeshEditor.h"
 #include "UnrealEngine.h"
 
+#include "StaticMeshNaniteData.h"
 #include "StaticMeshResources.h"
 #include "DistanceFieldAtlas.h"
 #include "SEditorViewport.h"
@@ -850,7 +851,7 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 
 		if (StaticMesh->GetRenderData())
 		{
-			const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->NaniteResourcesPtr.Get();
+			const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->GetNaniteResources();
 			if (Resources.RootData.Num() > 0)
 			{
 				const FString PositionStr = TNaniteStaticMeshSettings::PositionPrecisionValueToDisplayString(Resources.PositionPrecision);
@@ -905,7 +906,7 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 
 	if (StaticMesh->IsNaniteEnabled() && StaticMesh->GetRenderData())
 	{
-		const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->NaniteResourcesPtr.Get();
+		const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->GetNaniteResources();
 		if (Resources.RootData.Num() > 0)
 		{
 			// Nanite Mesh Information
@@ -1002,7 +1003,7 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 		TextItems.Emplace(
 			FText::Format(NSLOCTEXT("UnrealEd", "EstimatedCompressedSize", "Estimated Compressed Disk Size: {0} MB ({1} MB Nanite)"),
 			FText::AsNumber(StaticMesh->GetRenderData()->EstimatedCompressedSize / 1048576.0f, &NumberOptions),
-			FText::AsNumber(StaticMesh->GetRenderData()->EstimatedNaniteTotalCompressedSize / 1048576.0f, &NumberOptions)));
+			FText::AsNumber(StaticMesh->GetRenderData()->NaniteData->EstimatedNaniteTotalCompressedSize / 1048576.0f, &NumberOptions)));
 	}
 
 	if (StaticMeshComponent && StaticMeshComponent->SectionIndexPreview != INDEX_NONE)

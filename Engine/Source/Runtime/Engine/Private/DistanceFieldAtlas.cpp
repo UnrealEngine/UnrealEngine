@@ -217,9 +217,9 @@ void BuildSignedDistanceFieldBuildSectionData(
 			SectionData.bTwoSided = MaterialInterface->IsTwoSided();
 		}
 
-		if (RenderData.NaniteResourcesPtr.IsValid())
+		if (RenderData.NaniteData.IsValid())
 		{
-			SectionData.bTwoSided |= (RenderData.NaniteResourcesPtr->VoxelMaterialsMask & (1ull << MaterialIndex)) != 0;
+			SectionData.bTwoSided |= (RenderData.GetNaniteResources()->VoxelMaterialsMask & (1ull << MaterialIndex)) != 0;
 		}
 	}
 }

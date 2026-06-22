@@ -3212,9 +3212,8 @@ void FStreamingManager::RecordGPURequests()
 
 FCacheGetChunkRequest FStreamingManager::BuildDDCRequest(const FResources& Resources, const FPageStreamingState& PageStreamingState, const uint32 PendingPageIndex)
 {
-	FCacheKey Key;
-	Key.Bucket = FCacheBucket(TEXT("StaticMesh"));
-	Key.Hash = Resources.DDCKeyHash;
+	const FCacheKey& Key = *Resources.DDCKey.AsCacheKey();
+	check(!Key.Hash.IsZero());
 	check(!Resources.DDCRawHash.IsZero());
 
 	FCacheGetChunkRequest Request;

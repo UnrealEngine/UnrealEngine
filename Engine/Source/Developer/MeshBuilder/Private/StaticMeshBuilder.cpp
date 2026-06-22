@@ -23,7 +23,33 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderMath.h"
 
+#include "DerivedDataCache.h"
+#include "DerivedDataCachePolicy.h"
+#include "DerivedDataCacheRecord.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataValue.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryReader.h"
+#include "StaticMeshNaniteData.h"
+#include "StaticMeshNaniteDataCache.h"
+
 DEFINE_LOG_CATEGORY(LogStaticMeshBuilder);
+
+static TAutoConsoleVariable<bool> CVarNaniteMeshCacheRecord(
+	TEXT("r.StaticMesh.NaniteMeshCacheRecord"),
+	true,
+	TEXT("Fetch and store static mesh Nanite build outputs as their own cache records. The record only provides build avoidance:\n")
+	TEXT("with this disabled, every static mesh cache miss re-runs the Nanite build, but invalidation stays correct because the\n")
+	TEXT("monolithic key chains the Nanite record key regardless."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarNaniteMeshCacheRecordPutInTests(
+	TEXT("r.StaticMesh.NaniteMeshCacheRecord.PutInTests"),
+	false,
+	TEXT("Allow automation-test builds (salted by BuildCacheAutomationTestGuid) to store Nanite build records."),
+	ECVF_Default);
 
 void BuildAllBufferOptimizations(
 	struct FStaticMeshLODResources& StaticMeshLOD,
@@ -614,11 +640,338 @@ struct FRayTracingFallbackBuildContext
 	}
 };
 
+static bool HasValidSections(const Nanite::IBuilderModule::FOutputMeshData& MeshData)
+{
+	for (const Nanite::FMeshDataSection& Section : MeshData.Sections)
+	{
+		if (Section.NumTriangles > 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Populates LOD0 render resources and the LOD0 mesh description from a Nanite fallback mesh
+ * output, regardless of whether the output came from a fresh build or a cache record.
+ */
+static void ApplyNaniteFallbackToLOD0(
+	FStaticMeshNaniteBuildContext& Context,
+	Nanite::IBuilderModule::FOutputMeshData& FallbackMeshData,
+	FStaticMeshLODResources& LOD0Resources,
+	FMeshDescription& LOD0MeshDescription)
+{
+	const FMeshBuildSettings& BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
+
+	// If there are valid sections then copy over data to the LODResource
+	if (HasValidSections(FallbackMeshData))
+	{
+		bool bNeeds32BitIndices = false;
+		for (Nanite::FMeshDataSection& Section : FallbackMeshData.Sections)
+		{
+			bNeeds32BitIndices |= Section.MaxVertexIndex > MAX_uint16;
+		}
+
+		LOD0Resources.Sections = Nanite::BuildStaticMeshSections(FallbackMeshData.Sections);
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build::BufferInit);
+
+		FStaticMeshVertexBufferFlags StaticMeshVertexBufferFlags;
+		StaticMeshVertexBufferFlags.bNeedsCPUAccess = true;
+		StaticMeshVertexBufferFlags.bUseBackwardsCompatibleF16TruncUVs = BuildSettings.bUseBackwardsCompatibleF16TruncUVs;
+
+		const FConstMeshBuildVertexView OutputMeshVertices = MakeConstMeshBuildVertexView(FallbackMeshData.Vertices);
+		LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(BuildSettings.bUseHighPrecisionTangentBasis);
+		LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(BuildSettings.bUseFullPrecisionUVs);
+		LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.Init(OutputMeshVertices, StaticMeshVertexBufferFlags);
+		LOD0Resources.VertexBuffers.PositionVertexBuffer.Init(OutputMeshVertices);
+		LOD0Resources.VertexBuffers.ColorVertexBuffer.Init(OutputMeshVertices);
+
+		const EIndexBufferStride::Type IndexBufferStride = bNeeds32BitIndices ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
+		LOD0Resources.IndexBuffer.SetIndices(FallbackMeshData.TriangleIndices, IndexBufferStride);
+
+		BuildAllBufferOptimizations(LOD0Resources, BuildSettings, FallbackMeshData.TriangleIndices, bNeeds32BitIndices, OutputMeshVertices);
+
+		// Fill out the mesh description for non-Nanite build/reduction
+		BuildNaniteFallbackMeshDescription(Context, FallbackMeshData, LOD0MeshDescription);
+	}
+	else
+	{
+		// Initialize the mesh description as empty
+		FStaticMeshAttributes(LOD0MeshDescription).Register();
+	}
+}
+
+/**
+ * Attempts to satisfy the Nanite build from its cache record. Returns true only when the record
+ * exists with every value the build would have produced (the key encodes all shaping inputs, so
+ * the expected shape is deterministic); partial records — e.g. value eviction skew — fall back
+ * to a rebuild that re-puts fresh data.
+ */
+static bool TryFetchNaniteMeshCacheRecord(
+	FStaticMeshNaniteBuildContext& Context,
+	const UE::DerivedData::FCacheKey& CacheKey,
+	bool bExpectNaniteResources,
+	bool bExpectFallbackMesh,
+	bool bExpectRayTracingFallbackMesh,
+	FStaticMeshLODResources& LOD0Resources,
+	FMeshDescription& LOD0MeshDescription,
+	FStaticMeshNaniteData& NaniteData,
+	FRayTracingFallbackBuildContext& RayTracingFallbackBuildContext)
+{
+	using namespace UE::DerivedData;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::TryFetchNaniteMeshCacheRecord);
+
+	FSharedBuffer ResourcesBuffer;
+	FSharedBuffer FallbackBuffer;
+	FSharedBuffer RayTracingFallbackBuffer;
+	FSharedBuffer BuildInfoBuffer;
+	FIoHash StreamingRawHash;
+	bool bFoundRecord = false;
+
+	{
+		FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default);
+		PolicyBuilder.AddValuePolicy(UE::StaticMesh::GetNaniteStreamingDataValueId(), ECachePolicy::Default | ECachePolicy::SkipData);
+
+		FCacheGetRequest Request;
+		Request.Name = Context.StaticMesh->GetPathName();
+		Request.Key = CacheKey;
+		Request.Policy = PolicyBuilder.Build();
+
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().Get(MakeArrayView(&Request, 1), BlockingOwner,
+			[&bFoundRecord, &ResourcesBuffer, &FallbackBuffer, &RayTracingFallbackBuffer, &BuildInfoBuffer, &StreamingRawHash](FCacheGetResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok)
+				{
+					bFoundRecord = true;
+
+					auto DecompressValue = [&Response](const FValueId& ValueId) -> FSharedBuffer
+					{
+						const FCompressedBuffer& Data = Response.Record.GetValue(ValueId).GetData();
+						return Data.IsNull() ? FSharedBuffer() : Data.Decompress();
+					};
+
+					ResourcesBuffer = DecompressValue(UE::StaticMesh::GetNaniteResourcesValueId());
+					FallbackBuffer = DecompressValue(UE::StaticMesh::GetNaniteFallbackMeshValueId());
+					RayTracingFallbackBuffer = DecompressValue(UE::StaticMesh::GetNaniteRayTracingFallbackMeshValueId());
+					BuildInfoBuffer = DecompressValue(UE::StaticMesh::GetNaniteBuildInfoValueId());
+					StreamingRawHash = Response.Record.GetValue(UE::StaticMesh::GetNaniteStreamingDataValueId()).GetRawHash();
+				}
+			});
+		BlockingOwner.Wait();
+	}
+
+	// Completeness is judged purely from value presence (the key encodes which outputs this build
+	// produces, so a present value is the build's value and a missing expected value is eviction
+	// skew → rebuild). The BuildInfo value is required because its bounds/estimates cannot be
+	// recomputed on a hit.
+	if (!bFoundRecord || BuildInfoBuffer.IsNull() ||
+		(bExpectNaniteResources && ResourcesBuffer.IsNull()) ||
+		(bExpectFallbackMesh && FallbackBuffer.IsNull()) ||
+		(bExpectRayTracingFallbackMesh && RayTracingFallbackBuffer.IsNull()))
+	{
+		return false;
+	}
+
+	const FCbObject BuildInfoObject(BuildInfoBuffer);
+
+	if (bExpectNaniteResources)
+	{
+		// Deserialize into a local so the streaming-data check below can still return false without
+		// mutating the output Resources - the rebuild path needs a fresh FResources. Commit only on success.
+		Nanite::FResources Resources;
+		FMemoryReaderView Ar(ResourcesBuffer.GetView(), /*bIsPersistent=*/ true);
+		Resources.Serialize(Ar, Context.StaticMesh, /*bCooked=*/ false);
+
+		if (Resources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC)
+		{
+			if (StreamingRawHash.IsZero())
+			{
+				return false;
+			}
+			Resources.DDCKey = FCacheKeyProxy(CacheKey);
+			Resources.DDCRawHash = StreamingRawHash;
+		}
+
+		NaniteData.Resources = MoveTemp(Resources);
+	}
+
+#if WITH_EDITORONLY_DATA
+	NaniteData.EstimatedNaniteTotalCompressedSize = BuildInfoObject["EstimatedTotalCompressedSize"].AsUInt64();
+	NaniteData.EstimatedNaniteStreamingCompressedSize = BuildInfoObject["EstimatedStreamingCompressedSize"].AsUInt64();
+#endif
+
+	// The bounds of the Nanite input mesh are computed during input preparation, which a record
+	// hit skips entirely; restore them from the record instead.
+	LOD0Resources.SourceMeshBounds = FBoxSphereBounds(
+		FVector(BuildInfoObject["BoundsOriginX"].AsDouble(), BuildInfoObject["BoundsOriginY"].AsDouble(), BuildInfoObject["BoundsOriginZ"].AsDouble()),
+		FVector(BuildInfoObject["BoundsExtentX"].AsDouble(), BuildInfoObject["BoundsExtentY"].AsDouble(), BuildInfoObject["BoundsExtentZ"].AsDouble()),
+		BuildInfoObject["BoundsRadius"].AsDouble());
+
+	if (bExpectFallbackMesh)
+	{
+		Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
+		FMemoryReaderView Ar(FallbackBuffer.GetView(), /*bIsPersistent=*/ true);
+		Nanite::IBuilderModule::SerializeOutputMeshDataForCache(Ar, FallbackMeshData);
+		ApplyNaniteFallbackToLOD0(Context, FallbackMeshData, LOD0Resources, LOD0MeshDescription);
+	}
+
+	if (bExpectRayTracingFallbackMesh)
+	{
+		Nanite::IBuilderModule::FOutputMeshData RayTracingFallbackMeshData;
+		FMemoryReaderView Ar(RayTracingFallbackBuffer.GetView(), /*bIsPersistent=*/ true);
+		Nanite::IBuilderModule::SerializeOutputMeshDataForCache(Ar, RayTracingFallbackMeshData);
+		if (HasValidSections(RayTracingFallbackMeshData))
+		{
+			BuildNaniteFallbackMeshDescription(Context, RayTracingFallbackMeshData, RayTracingFallbackBuildContext.MeshDescriptions[0]);
+		}
+		else
+		{
+			FStaticMeshAttributes(RayTracingFallbackBuildContext.MeshDescriptions[0]).Register();
+		}
+	}
+
+	return true;
+}
+
+/** Stores the outputs of a completed Nanite build as the mesh's NaniteMesh cache record. */
+static void PutNaniteMeshCacheRecord(
+	FStaticMeshNaniteBuildContext& Context,
+	const UE::DerivedData::FCacheKey& CacheKey,
+	FStaticMeshNaniteData& NaniteData,
+	bool bBuiltNaniteResources,
+	Nanite::IBuilderModule::FOutputMeshData* FallbackMeshData,
+	Nanite::IBuilderModule::FOutputMeshData* RayTracingFallbackMeshData,
+	const FBoxSphereBounds& SourceMeshBounds)
+{
+	using namespace UE::DerivedData;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::PutNaniteMeshCacheRecord);
+
+	Nanite::FResources& NaniteResources = NaniteData.Resources;
+
+	// Mirror the render data record's automation suppression: salted test builds must not
+	// pollute the cache, unless streaming data exists (the streamer needs the record) or the
+	// test explicitly opts in.
+	if (GIsAutomationTesting && Context.StaticMesh->BuildCacheAutomationTestGuid.IsValid()
+		&& !CVarNaniteMeshCacheRecordPutInTests.GetValueOnAnyThread()
+		&& !NaniteResources.HasStreamingData())
+	{
+		return;
+	}
+
+	// Hack: DDC uses fast compression. Compressed data is typically at least 10% smaller in shipped build, so use that as our estimate.
+	static const double DDCSizeToEstimateFactor = 0.9;
+
+	FCacheRecordBuilder RecordBuilder(CacheKey);
+	uint64 EstimatedStreamingCompressedSize = 0;
+	uint64 EstimatedResourcesCompressedSize = 0;
+
+	if (bBuiltNaniteResources)
+	{
+		if (NaniteResources.HasStreamingData())
+		{
+			FByteBulkData& BulkData = NaniteResources.StreamablePages;
+			FValue StreamingValue = FValue::Compress(FSharedBuffer::MakeView(BulkData.LockReadOnly(), BulkData.GetBulkDataSize()));
+			BulkData.Unlock();
+			RecordBuilder.AddValue(UE::StaticMesh::GetNaniteStreamingDataValueId(), StreamingValue);
+			EstimatedStreamingCompressedSize = uint64(StreamingValue.GetData().GetCompressedSize() * DDCSizeToEstimateFactor);
+
+			NaniteResources.ResourceFlags |= NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC;
+			NaniteResources.DDCKey = FCacheKeyProxy(CacheKey);
+			NaniteResources.DDCRawHash = StreamingValue.GetRawHash();
+		}
+
+		// NOTE: Serialized after the streaming flag and hashes are set, so a fetched record
+		// arrives with the flag already in place.
+		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
+		NaniteResources.Serialize(Ar, Context.StaticMesh, /*bCooked=*/ false);
+		FValue ResourcesValue = FValue::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize()));
+		RecordBuilder.AddValue(UE::StaticMesh::GetNaniteResourcesValueId(), ResourcesValue);
+		EstimatedResourcesCompressedSize = uint64(ResourcesValue.GetData().GetCompressedSize() * DDCSizeToEstimateFactor);
+	}
+
+#if WITH_EDITORONLY_DATA
+	NaniteData.EstimatedNaniteStreamingCompressedSize = EstimatedStreamingCompressedSize;
+	NaniteData.EstimatedNaniteTotalCompressedSize = EstimatedStreamingCompressedSize + EstimatedResourcesCompressedSize;
+#endif
+
+	auto AddOutputMeshValue = [&RecordBuilder](const FValueId& ValueId, Nanite::IBuilderModule::FOutputMeshData& MeshData)
+	{
+		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
+		Nanite::IBuilderModule::SerializeOutputMeshDataForCache(Ar, MeshData);
+		RecordBuilder.AddValue(ValueId, FValue::Compress(FSharedBuffer::MakeView(Ar.GetData(), Ar.TotalSize())));
+	};
+	if (FallbackMeshData != nullptr)
+	{
+		AddOutputMeshValue(UE::StaticMesh::GetNaniteFallbackMeshValueId(), *FallbackMeshData);
+	}
+	if (RayTracingFallbackMeshData != nullptr)
+	{
+		AddOutputMeshValue(UE::StaticMesh::GetNaniteRayTracingFallbackMeshValueId(), *RayTracingFallbackMeshData);
+	}
+
+	// Build outputs the consumer needs on a record hit but cannot recompute without redoing input
+	// preparation: the source mesh bounds (skipped on a hit) and the compressed-size estimates
+	// (only known after the build compresses its output). These are read back, so they are a value.
+	FCbWriter BuildInfoWriter;
+	BuildInfoWriter.BeginObject();
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsOriginX"), SourceMeshBounds.Origin.X);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsOriginY"), SourceMeshBounds.Origin.Y);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsOriginZ"), SourceMeshBounds.Origin.Z);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsExtentX"), SourceMeshBounds.BoxExtent.X);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsExtentY"), SourceMeshBounds.BoxExtent.Y);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsExtentZ"), SourceMeshBounds.BoxExtent.Z);
+	BuildInfoWriter.AddFloat(ANSITEXTVIEW("BoundsRadius"), SourceMeshBounds.SphereRadius);
+	BuildInfoWriter.AddInteger(ANSITEXTVIEW("EstimatedTotalCompressedSize"), EstimatedStreamingCompressedSize + EstimatedResourcesCompressedSize);
+	BuildInfoWriter.AddInteger(ANSITEXTVIEW("EstimatedStreamingCompressedSize"), EstimatedStreamingCompressedSize);
+	BuildInfoWriter.EndObject();
+	RecordBuilder.AddValue(UE::StaticMesh::GetNaniteBuildInfoValueId(), FValue::Compress(BuildInfoWriter.Save().GetBuffer()));
+
+	// Purely descriptive info — a schema tag and which values this build produced — goes to record
+	// metadata, not a value: it is excluded from content addressing and determinism checks, and the
+	// consumer derives value presence directly from the fetched values rather than relying on these.
+	FCbWriter MetaWriter;
+	MetaWriter.BeginObject();
+	MetaWriter.AddInteger(ANSITEXTVIEW("MetaDataSchema"), 1);
+	MetaWriter.AddBool(ANSITEXTVIEW("bHasNaniteResources"), bBuiltNaniteResources);
+	MetaWriter.AddBool(ANSITEXTVIEW("bHasFallbackMesh"), FallbackMeshData != nullptr);
+	MetaWriter.AddBool(ANSITEXTVIEW("bHasRayTracingFallbackMesh"), RayTracingFallbackMeshData != nullptr);
+	MetaWriter.EndObject();
+	RecordBuilder.SetMeta(MetaWriter.Save().AsObject());
+
+	// The build is a pure function of the key inputs, so racing builds for the same key produce
+	// identical content; no response reconciliation is needed, as an already-present record is
+	// equivalent to ours. On a backend failure, clear the streaming-in-cache state so the pages
+	// stay resident.
+	bool bSavedToCache = false;
+	{
+		const FCachePutRequest PutRequest{ UE::FSharedString(Context.StaticMesh->GetPathName()), RecordBuilder.Build() };
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().Put(MakeArrayView(&PutRequest, 1), BlockingOwner,
+			[&bSavedToCache](FCachePutResponse&& Response)
+			{
+				bSavedToCache = Response.Status == EStatus::Ok;
+			});
+		BlockingOwner.Wait();
+	}
+
+	if (!bSavedToCache && (NaniteResources.ResourceFlags & NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC))
+	{
+		NaniteResources.ResourceFlags &= ~NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC;
+		NaniteResources.DDCKey = FCacheKeyProxy();
+		NaniteResources.DDCRawHash = FIoHash::Zero;
+	}
+}
+
 static bool BuildNanite(
 	FStaticMeshNaniteBuildContext& Context,
 	FStaticMeshLODResources& LOD0Resources,
 	FMeshDescription& LOD0MeshDescription,
-	Nanite::FResources& NaniteResources,
+	FStaticMeshNaniteData& NaniteData,
 	FRayTracingFallbackBuildContext& RayTracingFallbackBuildContext
 )
 {
@@ -628,7 +981,40 @@ static bool BuildNanite(
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE( FStaticMeshBuilder::BuildNanite );
-	
+
+	Nanite::FResources& NaniteResources = NaniteData.Resources;
+
+	// We don't need to generate a fallback when using a high res source model. Regular static mesh build will handle it
+	const bool bGenerateFallback = !Context.bHiResSourceModel;
+	const bool bGenerateRayTracingFallback = RayTracingFallbackBuildContext.NumFallbackLODs() > 0;
+
+	// Decide if we need to build the resources or if we can skip them, as an optimization.
+	// NOTE: Using the original settings instead of the corrected here to match exactly what we use to build the DDC key.
+	// Otherwise, in Auto fallback mode, we could decide to NOT reduce the mesh and that would leave empty resources for any shared Nanite platform
+	const bool bUsedForReduction = Context.StaticMesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
+		Context.StaticMesh->GetRayTracingProxySettings().IsPotentiallyReduced();
+	const bool bShouldBuildNaniteResources = Context.bTargetSupportsNanite || (!Context.bHiResSourceModel && bUsedForReduction);
+
+	// Try to satisfy the entire Nanite build — assembly part builds, input preparation, and the
+	// encode — from the NaniteMesh cache record. A chunk-fetch failure on a previous load
+	// (HasBuildFromDDCError) disables the probe so the rebuild genuinely re-puts fresh bytes.
+	UE::DerivedData::FCacheKey CacheKey;
+	const bool bUseCacheRecord = CVarNaniteMeshCacheRecord.GetValueOnAnyThread()
+		&& !NaniteResources.HasBuildFromDDCError()
+		&& UE::StaticMesh::TryMakeNaniteMeshCacheKey(Context.TargetPlatform, Context.StaticMesh, CacheKey);
+
+	if (bUseCacheRecord
+		&& TryFetchNaniteMeshCacheRecord(Context, CacheKey, bShouldBuildNaniteResources, bGenerateFallback, bGenerateRayTracingFallback,
+			LOD0Resources, LOD0MeshDescription, NaniteData, RayTracingFallbackBuildContext))
+	{
+		return true;
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	// If applicable, recursively gather and build assembly references, and form their final hierarchy
 	Nanite::FInputAssemblyData InputAssemblyData;
 	if (Context.bIsAssembly && !InitNaniteAssemblyData(Context, InputAssemblyData))
@@ -643,23 +1029,13 @@ static bool BuildNanite(
 		return false;
 	}
 
-	// We don't need to generate a fallback when using a high res source model. Regular static mesh build will handle it
-	const bool bGenerateFallback = !Context.bHiResSourceModel;
-	const bool bGenerateRayTracingFallback = RayTracingFallbackBuildContext.NumFallbackLODs() > 0;
 	Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
 	Nanite::IBuilderModule::FOutputMeshData RayTracingFallbackMeshData;
-	
+
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return false;
 	}
-
-	// Decide if we need to build the resources or if we can skip them, as an optimization.
-	// NOTE: Using the original settings instead of the corrected here to match exactly what we use to build the DDC key.
-	// Otherwise, in Auto fallback mode, we could decide to NOT reduce the mesh and that would leave empty resources for any shared Nanite platform
-	const bool bUsedForReduction = Context.StaticMesh->GetNaniteSettings().IsFallbackPotentiallyReduced() ||
-		Context.StaticMesh->GetRayTracingProxySettings().IsPotentiallyReduced();
-	const bool bShouldBuildNaniteResources = Context.bTargetSupportsNanite || (!Context.bHiResSourceModel && bUsedForReduction);
 
 	bool bBuildSucceeded;
 	if (bShouldBuildNaniteResources)
@@ -697,22 +1073,6 @@ static bool BuildNanite(
 		return false;
 	}
 
-	const FMeshBuildSettings& BuildSettings = Context.StaticMesh->GetSourceModel(0).BuildSettings;
-
-	auto HasValidSections = [](Nanite::IBuilderModule::FOutputMeshData& MeshData)
-	{
-		bool bHasValidSections = false;
-		for (const Nanite::FMeshDataSection& Section : MeshData.Sections)
-		{
-			if (Section.NumTriangles > 0)
-			{
-				bHasValidSections = true;
-				break;
-			}
-		}
-		return bHasValidSections;
-	};
-
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 	{
 		return false;
@@ -723,43 +1083,7 @@ static bool BuildNanite(
 	// TODO: Is this ever the case with LOD 0 though?
 	if (bGenerateFallback)
 	{
-		// If there are valid sections then copy over data to the LODResource
-		if (HasValidSections(FallbackMeshData))
-		{
-			bool bNeeds32BitIndices = false;
-			for (Nanite::FMeshDataSection& Section : FallbackMeshData.Sections)
-			{
-				bNeeds32BitIndices |= Section.MaxVertexIndex > MAX_uint16;
-			}
-
-			LOD0Resources.Sections = Nanite::BuildStaticMeshSections(FallbackMeshData.Sections);
-
-			TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshBuilder::Build::BufferInit);
-
-			FStaticMeshVertexBufferFlags StaticMeshVertexBufferFlags;
-			StaticMeshVertexBufferFlags.bNeedsCPUAccess = true;
-			StaticMeshVertexBufferFlags.bUseBackwardsCompatibleF16TruncUVs = BuildSettings.bUseBackwardsCompatibleF16TruncUVs;
-
-			const FConstMeshBuildVertexView OutputMeshVertices = MakeConstMeshBuildVertexView(FallbackMeshData.Vertices);
-			LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(BuildSettings.bUseHighPrecisionTangentBasis);
-			LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(BuildSettings.bUseFullPrecisionUVs);
-			LOD0Resources.VertexBuffers.StaticMeshVertexBuffer.Init(OutputMeshVertices, StaticMeshVertexBufferFlags);
-			LOD0Resources.VertexBuffers.PositionVertexBuffer.Init(OutputMeshVertices);
-			LOD0Resources.VertexBuffers.ColorVertexBuffer.Init(OutputMeshVertices);
-
-			const EIndexBufferStride::Type IndexBufferStride = bNeeds32BitIndices ? EIndexBufferStride::Force32Bit : EIndexBufferStride::Force16Bit;
-			LOD0Resources.IndexBuffer.SetIndices(FallbackMeshData.TriangleIndices, IndexBufferStride);
-
-			BuildAllBufferOptimizations(LOD0Resources, BuildSettings, FallbackMeshData.TriangleIndices, bNeeds32BitIndices, OutputMeshVertices);
-
-			// Fill out the mesh description for non-Nanite build/reduction
-			BuildNaniteFallbackMeshDescription(Context, FallbackMeshData, LOD0MeshDescription);
-		}
-		else
-		{
-			// Initialize the mesh description as empty
-			FStaticMeshAttributes(LOD0MeshDescription).Register();
-		}
+		ApplyNaniteFallbackToLOD0(Context, FallbackMeshData, LOD0Resources, LOD0MeshDescription);
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -779,6 +1103,14 @@ static bool BuildNanite(
 			// Initialize the mesh description as empty
 			FStaticMeshAttributes(RayTracingFallbackBuildContext.MeshDescriptions[0]).Register();
 		}
+	}
+
+	if (bUseCacheRecord)
+	{
+		PutNaniteMeshCacheRecord(Context, CacheKey, NaniteData, bShouldBuildNaniteResources,
+			bGenerateFallback ? &FallbackMeshData : nullptr,
+			bGenerateRayTracingFallback ? &RayTracingFallbackMeshData : nullptr,
+			LOD0Resources.SourceMeshBounds);
 	}
 
 	return true;
@@ -923,12 +1255,12 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	{
 		SlowTask.EnterProgressFrame( 1 );
 
-		Nanite::FResources& NaniteResources = *StaticMeshRenderData.NaniteResourcesPtr.Get();
+		Nanite::FResources& NaniteResources = *StaticMeshRenderData.GetNaniteResources();
 		bool bBuildSuccess = BuildNanite(
 			NaniteBuildContext,
 			StaticMeshRenderData.LODResources[0],
 			MeshDescriptions[0],
-			NaniteResources,
+			*StaticMeshRenderData.NaniteData,
 			RayTracingFallbackBuildContext);
 
 		if (bBuildSuccess)

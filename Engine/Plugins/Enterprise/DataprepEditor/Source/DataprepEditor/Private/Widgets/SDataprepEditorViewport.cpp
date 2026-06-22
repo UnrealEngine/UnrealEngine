@@ -614,7 +614,7 @@ void SDataprepEditorViewport::UpdateOverlayText()
 
 			if (StaticMesh->IsNaniteEnabled() && StaticMesh->HasValidNaniteData())
 			{
-				const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->NaniteResourcesPtr.Get();
+				const Nanite::FResources& Resources = *StaticMesh->GetRenderData()->GetNaniteResources();
 				if (Resources.RootData.Num() > 0)
 				{
 					NaniteTrianglesCount += bShowNaniteFallbackMenuChecked ? LODResource.GetNumTriangles() : Resources.NumInputTriangles;

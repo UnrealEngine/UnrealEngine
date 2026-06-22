@@ -786,7 +786,17 @@ public:
 	/** Screen size to switch LODs */
 	FPerPlatformFloat ScreenSize[MAX_STATIC_MESH_LODS];
 
-	TPimplPtr<Nanite::FResources> NaniteResourcesPtr;
+	/**
+	 * Nanite-specific derived data (resources, fallback metadata, size estimates). Always
+	 * allocated alongside the render data; use HasValidNaniteData to distinguish meshes that
+	 * actually built Nanite data. Most consumers only need GetNaniteResources below; include
+	 * StaticMeshNaniteData.h for the full type.
+	 */
+	TUniquePtr<class FStaticMeshNaniteData> NaniteData;
+
+	/** Convenience access to the Nanite resource data within NaniteData. */
+	ENGINE_API Nanite::FResources* GetNaniteResources();
+	ENGINE_API const Nanite::FResources* GetNaniteResources() const;
 
 	/** Ray tracing representation of this mesh, null if not present.  */
 	FStaticMeshRayTracingProxy* RayTracingProxy = nullptr;
@@ -809,8 +819,6 @@ public:
 
 	/** True if LODs share static lighting data. */
 	bool bLODsShareStaticLighting;
-
-	bool bHasNaniteFallbackMesh;
 
 	/** True if rhi resources are initialized */
 	bool bReadyForStreaming;
@@ -851,15 +859,6 @@ public:
 
 	/** Estimate of total compressed size of all rendering data, including Nanite data. */
 	uint64 EstimatedCompressedSize = 0;
-
-	/** Estimate of total compressed size of Nanite data. Includes streaming and non-streaming data. */
-	uint64 EstimatedNaniteTotalCompressedSize = 0;
-
-	/** Estimate of compressed size of Nanite streaming data. */
-	uint64 EstimatedNaniteStreamingCompressedSize = 0;
-
-	/** Derived from NaniteSettings to be used in HasNaniteFallbackMesh(...) in builds with editor-only data. */
-	bool bForceGenerateNaniteFallbackMesh = false;
 
 	/**
 	 * Outputs produced by the mesh builder that must be committed back to the owning UStaticMesh

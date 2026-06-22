@@ -12,6 +12,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Serialization/BulkData.h"
 #include "Misc/MemoryReadStream.h"
+#include "DerivedDataCacheKeyProxy.h"
 #include "NaniteDefinitions.h"
 #include "NaniteInterface.h"
 #include "Templates/DontCopy.h"
@@ -490,7 +491,13 @@ struct FResources
 
 #if WITH_EDITOR
 	FString							ResourceName;
-	FIoHash							DDCKeyHash;
+	/**
+	 * Cache key (bucket + hash) of the record holding this resource's streaming pages under the
+	 * "NaniteStreamingData" value; assigned by the owning asset's cache code. Carrying the full
+	 * key lets different asset types store their Nanite data in their own buckets while sharing
+	 * the streaming manager's chunk-fetch path.
+	 */
+	UE::DerivedData::FCacheKeyProxy	DDCKey;
 	FIoHash							DDCRawHash;
 private:
 	TDontCopy<TPimplPtr<UE::DerivedData::FRequestOwner>> DDCRequestOwner;

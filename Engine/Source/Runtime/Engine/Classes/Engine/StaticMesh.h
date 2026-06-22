@@ -1999,6 +1999,18 @@ public:
 	ENGINE_API FMeshSectionInfoMap& GetOriginalSectionInfoMap();
 	ENGINE_API const FMeshSectionInfoMap& GetOriginalSectionInfoMap() const;
 
+#if WITH_EDITOR
+	/**
+	 * Rebuilds the SectionInfoMap so its material assignments are a pure function of source data
+	 * (the persisted SectionInfoMap and OriginalSectionInfoMap) rather than the possibly
+	 * derived-data-cache-fetched render data, keeping built output out of the derived data key.
+	 * The section domain (which LOD/section pairs exist) is taken from the render data, which must
+	 * be present. Called during PostLoad; exposed for testing the render-data-independence of the
+	 * derivation.
+	 */
+	ENGINE_API void RebuildSectionInfoMap();
+#endif
+
 	ENGINE_API bool IsAsyncTaskComplete() const;
 	
 	/** Try to cancel any pending async tasks.

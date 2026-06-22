@@ -95,7 +95,7 @@ void UMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties(
 
 		if (FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
 		{
-			SceneProxyDesc.NaniteResources = RenderData->NaniteResourcesPtr.Get();
+			SceneProxyDesc.NaniteResources = RenderData->GetNaniteResources();
 		}
 
 		GetMaterialsFromComponent(OverrideMaterials);
@@ -317,7 +317,7 @@ const Nanite::FResources* UMeshEntityComponentImpl_Static::GetNaniteResources() 
 {
 	if (GetStaticMesh() && GetStaticMesh()->GetRenderData())
 	{
-		return GetStaticMesh()->GetRenderData()->NaniteResourcesPtr.Get();
+		return GetStaticMesh()->GetRenderData()->GetNaniteResources();
 	}
 	return nullptr;
 }

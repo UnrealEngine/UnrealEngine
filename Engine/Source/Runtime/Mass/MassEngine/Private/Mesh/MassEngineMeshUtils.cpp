@@ -113,7 +113,7 @@ namespace UE::MassEngine::Mesh
 		// This should maybe be done by the RenderStateHelpers
 		if (FStaticMeshRenderData* RenderData = StaticMeshSceneProxyDesc.StaticMesh ? StaticMeshSceneProxyDesc.StaticMesh->GetRenderData() : nullptr)
 		{
-			StaticMeshSceneProxyDesc.NaniteResources = RenderData->NaniteResourcesPtr.Get();
+			StaticMeshSceneProxyDesc.NaniteResources = RenderData->GetNaniteResources();
 		}
 #if WITH_EDITOR
 		StaticMeshSceneProxyDesc.TextureStreamingTransformScale = TransformFragment.GetTransform().GetMaximumAxisScale();
