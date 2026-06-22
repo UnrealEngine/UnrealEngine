@@ -30,7 +30,7 @@ class FSubcommand_CookMeta : public FSubcommand
 
 	bool bShadersRaw = false;
 
-	void Main();
+	FResult Main();
 };
 
 FSubcommand_CookMeta GSubcommand_CookMeta;
@@ -38,7 +38,7 @@ FSubcommand_CookMeta GSubcommand_CookMeta;
 void FSubcommand_CookMeta::RegisterSubcommand(FSharedParameters* InShared, CLI::App* App)
 {
 	CLI::App* Sub_CookMeta = App->add_subcommand("CookMeta", "Tools for operating on .ucookmeta files from cooked content.")
-		->final_callback([this]() { Main(); })
+		->final_callback(WrapResult([this]{ return Main(); }))
 		->require_subcommand();
 	CLI::App* Sub_Dump = Sub_CookMeta->add_subcommand("Dump", "Dump the context of a ucookmeta file to text/json");
 
@@ -56,22 +56,36 @@ void FSubcommand_CookMeta::RegisterSubcommand(FSharedParameters* InShared, CLI::
 	Sub_Dump->add_flag("--shaders-raw", bShadersRaw, "Dump VERY LARGE raw information about shaders. Not included in --all.");
 }
 
-void FSubcommand_CookMeta::Main()
+FResult FSubcommand_CookMeta::Main()
 {
 	IFileManager& FM = IFileManager::Get();
 	TUniquePtr<FArchive> Ar(FM.CreateFileReader(*InputFilename));
 	if (!Ar)
 	{
-		throw CLI::Error("FailedToOpenInputFile", "Failed to open input file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::OpenForRead, InputFilename));
 	}
 
 	UE::Cook::FCookMetadataState CookMeta;
 	if (!CookMeta.Serialize(*Ar))
 	{
-		throw CLI::Error("FailedToReadInputFile", "Failed to deserialize input file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::Read, InputFilename));
 	}
 
-	FStructuredOutput Out{OutputFilename.IsEmpty() ? CreateUnstructuredOutput() : CreateUnstructuredOutputFile(*OutputFilename)};
+	FOutput RawOut;
+	if (OutputFilename.IsEmpty())
+	{
+		RawOut = CreateUnstructuredOutput();
+	}
+	else
+	{
+		TResult<FOutput> Opened = CreateUnstructuredOutputFile(*OutputFilename);
+		if (Opened.HasError())
+		{
+			return MakeError(Opened.StealError());
+		}
+		RawOut = Opened.StealValue();
+	}
+	FStructuredOutput Out{ MoveTemp(RawOut) };
 	FStructuredArchive::FRecord Root = Out->Open().EnterRecord();
 
 	FString InvalidPluginString("INVALID");
@@ -196,6 +210,8 @@ void FSubcommand_CookMeta::Main()
 			}
 		}
 	}
+
+	return MakeValue();
 }
 
 }

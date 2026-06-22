@@ -87,15 +87,34 @@ FSharedParameters::FSharedParameters(CLI::App* InApp)
 }
 
 // Utility archive for printing json/package info to stdout
+FArchiveStdOut::FArchiveStdOut(bool bInBinaryUtf8)
+	: bBinaryUtf8(bInBinaryUtf8)
+{
+}
+
 FArchiveStdOut::~FArchiveStdOut()
 {
 	fflush(stdout);
 }
 
 // Both formatter types provide utf8 text
-void FArchiveStdOut::Serialize(void* Data, int64 Len) 
+void FArchiveStdOut::Serialize(void* Data, int64 Len)
 {
 #if PLATFORM_WINDOWS
+	if (bBinaryUtf8)
+	{
+		// Piped into a loader: emit the UTF-8 bytes verbatim. wprintf would convert wide->ANSI (mangling
+		// non-ASCII bytes) and a text-mode stdout would translate \n->\r\n; binary mode + fwrite avoids both.
+		if (!bStdoutBinaryModeSet)
+		{
+			fflush(stdout);
+			_setmode(_fileno(stdout), _O_BINARY);
+			bStdoutBinaryModeSet = true;
+		}
+		fwrite(Data, 1, (size_t)Len, stdout);
+		Pos += Len;
+		return;
+	}
 	// replace \r with a space to avoid CRT printf's function expanding \r\n to \r\r\n
 	for (UTF8CHAR* C = (UTF8CHAR*)Data, *End = C + Len / sizeof(UTF8CHAR); C != End; ++C)
 	{
@@ -165,9 +184,9 @@ TArray<FString> GatherAssetsInPaths(TConstArrayView<FString> Roots, bool bRecurs
 		}
 		else
 		{
-			UE_LOGF(LogUnrealPackageTool, Error, "Input path %ls is neither a file nor directory", *Path);
+			UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::InputPathNotFound(Path));
 		}
-		
+
 	}, EParallelForFlags::Unbalanced);
 
 	TArray<FString> OutPaths;
@@ -224,17 +243,17 @@ struct FSubcommand_LicenseeVersionIsError
 			{
 				if (Summary.CompatibleWithEngineVersion.IsLicenseeVersion())
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Package has a licensee version: %ls", Path);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::PackageHasLicenseeVersion(FString(Path)));
 				}
 			}
 			else
 			{
-				UE_LOGF(LogUnrealPackageTool, Warning, "Failed to read package file summary: %ls", Path);
+				UE_LOGFMT(LogUnrealPackageTool, Warning, "{Error}", Errors::FileIOError(EFileOperation::Read, FString(Path)));
 			}
 		}
 		else
 		{
-			UE_LOGF(LogUnrealPackageTool, Warning, "Failed to open package: %ls", Path);
+			UE_LOGFMT(LogUnrealPackageTool, Warning, "{Error}", Errors::FileIOError(EFileOperation::OpenForRead, FString(Path)));
 		}
 	}
 };
@@ -731,10 +750,10 @@ struct FSubcommand_PackageInfo
 			->fallthrough()
 			->preparse_callback([this](std::size_t)
 			{
-				 PackagePaths.Reset(); 
+				 PackagePaths.Reset();
 				 Filter.Reset();
 			})
-			->parse_complete_callback([this]() { Main(); } );
+			->parse_complete_callback(WrapResult([this]{ return Main(); }));
 		
 		Sub->add_flag("--debug,--wait-for-debugger", bWaitForDebugger, "Wait for a debugger to be attached before continuing");
 		
@@ -789,7 +808,7 @@ struct FSubcommand_PackageInfo
 		OutputGroup->required(1);
 	}
 	
-	void Main()
+	FResult Main()
 	{
 		// If "-waitforattach" or "-WaitForDebugger" was specified, halt startup and wait for a debugger to attach before continuing
 		if (bWaitForDebugger)
@@ -819,13 +838,11 @@ struct FSubcommand_PackageInfo
 		{
 			if (FM.FileExists(*OutPath))
 			{
-				UE_LOGF(LogUnrealPackageTool, Error, "Cannot output multiple packages to directory %ls, a file with that name exists", *OutPath);
-				return;
+				return MakeError(Errors::OutputPathIsFile(OutPath));
 			}
-			else if (!IFileManager::Get().MakeDirectory(*OutPath, true))
+			if (!IFileManager::Get().MakeDirectory(*OutPath, true))
 			{
-				UE_LOGF(LogUnrealPackageTool, Error, "Failed to create output directory %ls", *OutPath);
-				return;
+				return MakeError(Errors::FileIOError(EFileOperation::MakeDirectory, OutPath));
 			}
 		}
 		
@@ -891,7 +908,8 @@ struct FSubcommand_PackageInfo
 
 			if (!bContinue)
 			{
-				UE_LOGF(LogUnrealPackageTool, Error, "Error opening package file %ls: %ls", *PackagePath, LexToString(ErrorCode)); 
+				// Best-effort across a batch of packages: report this one and move on to the next.
+				UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToOpenPackage(PackagePath, ErrorCode));
 				continue;
 			}
 			
@@ -929,7 +947,7 @@ struct FSubcommand_PackageInfo
 				Output.Reset(FM.CreateFileWriter(*OutFilePath));
 				if (!Output.IsValid())
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error opening output file %ls", *OutFilePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FileIOError(EFileOperation::OpenForWrite, OutFilePath));
 					continue;
 				}
 
@@ -965,7 +983,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading name table for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("name table"))));
 				}
 			}
 
@@ -978,7 +996,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading soft object path table for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("soft object path table"))));
 				}
 			}
 			
@@ -987,19 +1005,19 @@ struct FSubcommand_PackageInfo
 			{
 				if (!Reader.GetImports(Tables.ImportMap))
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading import table for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("import table"))));
 				}
 				if (!Reader.GetExports(Tables.ExportMap))
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading export table for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("export table"))));
 				}
 				if (!Reader.GetDependsMap(Tables.DependsMap))
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading depends map for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("depends map"))));
 				}
 				if (!Reader.GetSoftPackageReferenceList(Tables.SoftPackageReferenceList))
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading soft package reference list for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("soft package reference list"))));
 				}
 			}
 			
@@ -1195,7 +1213,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading gatherable text data map for package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("gatherable text data map"))));
 				}
 			}
 
@@ -1215,7 +1233,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading thumbnail map package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("thumbnail map"))));
 				}
 			}
 			
@@ -1270,7 +1288,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOGF(LogUnrealPackageTool, Error, "Error reading asset registry data from package file %ls", *PackagePath);
+					UE_LOGFMT(LogUnrealPackageTool, Error, "{Error}", Errors::FailedToReadPackageSection(PackagePath, FString(TEXT("asset registry data"))));
 				}
 			}
 
@@ -1364,6 +1382,8 @@ struct FSubcommand_PackageInfo
 				}
 			}
 		}
+
+		return MakeValue();
 	}
 };
 
@@ -1372,30 +1392,30 @@ FOutput CreateUnstructuredOutput()
 	return FOutput{ TUniquePtr<FArchive>( new FArchiveStdOut ) };
 }
 
-FOutput CreateUnstructuredOutputFile(const TCHAR* OutputFilename)
+TResult<FOutput> CreateUnstructuredOutputFile(const TCHAR* OutputFilename)
 {
 	TUniquePtr<FArchive> Output(IFileManager::Get().CreateFileWriter(OutputFilename));
 	if (!Output.Get())
 	{
-		throw CLI::Error("FailedToOpenOutFile", "Failed to open output file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::OpenForWrite, FString(OutputFilename)));
 	}
-	return FOutput{ MoveTemp(Output) };
+	return MakeValue(FOutput{ MoveTemp(Output) });
 }
 
-FOutput CreateUnstructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
+TResult<FOutput> CreateUnstructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
 {
 	IFileManager& FM = IFileManager::Get();
 	FString FilePath = FPaths::Combine(OutputDirectory, Filename);
 	if (!FM.MakeDirectory(*FPaths::GetPath(FilePath), true))
 	{
-		throw CLI::Error("FailedToCreateOutDirectory", "Failed to create output directory", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::MakeDirectory, FPaths::GetPath(FilePath)));
 	}
 	TUniquePtr<FArchive> Output(FM.CreateFileWriter(*FilePath));
 	if (!Output.Get())
 	{
-		throw CLI::Error("FailedToOpenOutFile", "Failed to open output file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::OpenForWrite, FilePath));
 	}
-	return FOutput{ MoveTemp(Output) };
+	return MakeValue(FOutput{ MoveTemp(Output) });
 }
 
 FStructuredOutput::FStructuredOutput(FOutput InUnstructured)
@@ -1434,14 +1454,24 @@ FStructuredOutput CreateStructuredOutput()
 {
 	return FStructuredOutput(CreateUnstructuredOutput());
 }
-FStructuredOutput CreateStructuredOutputFile(const TCHAR* OutputFilename)
+TResult<TUniquePtr<FStructuredOutput>> CreateStructuredOutputFile(const TCHAR* OutputFilename)
 {
-	return FStructuredOutput(CreateUnstructuredOutputFile(OutputFilename));
+	TResult<FOutput> Output = CreateUnstructuredOutputFile(OutputFilename);
+	if (Output.HasError())
+	{
+		return MakeError(Output.StealError());
+	}
+	return MakeValue(MakeUnique<FStructuredOutput>(Output.StealValue()));
 }
 
-FStructuredOutput CreateStructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
+TResult<TUniquePtr<FStructuredOutput>> CreateStructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename)
 {
-	return FStructuredOutput(CreateUnstructuredOutputInDirectory(OutputDirectory, Filename));
+	TResult<FOutput> Output = CreateUnstructuredOutputInDirectory(OutputDirectory, Filename);
+	if (Output.HasError())
+	{
+		return MakeError(Output.StealError());
+	}
+	return MakeValue(MakeUnique<FStructuredOutput>(Output.StealValue()));
 }
 
 } // UE::PackageTool
@@ -1509,6 +1539,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		Out->Logf(TEXT("Unknown error"));
 		Ret = 1;
+	}
+
+	// Report any error a subcommand recorded during parsing. The subcommand body returns FResult;
+	// its callback stashes any error here via RecordError; the error is surfaced now with its code
+	// as the process exit code.
+	if (TOptional<FError> Pending = ConsumePendingError(); Pending.IsSet())
+	{
+		Out->Logf(TEXT("Error: %s"), *Pending->CreateErrorMessage().ToString());
+		Ret = Pending->GetErrorCode();
 	}
 
 	RequestEngineExit(TEXT("Exiting"));

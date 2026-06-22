@@ -15,7 +15,8 @@ public class UnrealPackageTool : ModuleRules
 				"Projects",
 				"SQLiteCore",
 				"AssetRegistry",
-				"CookMetadata"
+				"CookMetadata",
+				"Json" // Compact JSON serialization for the AssetRegistry Export NDJSON producer
 			}
 		);
 

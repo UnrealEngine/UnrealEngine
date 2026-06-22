@@ -24,10 +24,10 @@ class FSubcommand_Names : public FSubcommand
 	FString OutputFilename;
 	
 #if ALLOW_NAME_BATCH_SAVING
-	void Main_CreateBatch();
+	FResult Main_CreateBatch();
 #endif // ALLOW_NAME_BATCH_SAVING
 
-	void Main_ReadBatch();
+	FResult Main_ReadBatch();
 };
 
 void FSubcommand_Names::RegisterSubcommand(FSharedParameters* InShared, CLI::App* App)
@@ -40,7 +40,7 @@ void FSubcommand_Names::RegisterSubcommand(FSharedParameters* InShared, CLI::App
 
 #if ALLOW_NAME_BATCH_SAVING
 	CLI::App* Sub_CreateBatch = Sub_Names->add_subcommand("CreateBatch", "Create a binary file containing a batch of names for loading")
-		->final_callback([this]() { Main_CreateBatch(); });
+		->final_callback(WrapResult([this]{ return Main_CreateBatch(); }));
 	Sub_CreateBatch->add_option("--input,-i", "Input text file containing one name per line")
 		->each([this](const std::string& s) { InputFilename = ConvertPathParameter(s); })
 		->required();
@@ -50,7 +50,7 @@ void FSubcommand_Names::RegisterSubcommand(FSharedParameters* InShared, CLI::App
 #endif // ALLOW_NAME_BATCH_SAVING
 
 	CLI::App* Sub_ReadBatch = Sub_Names->add_subcommand("ReadBatch", "Read a binary file containing a batch of names")
-		->final_callback([this]() { Main_ReadBatch(); });
+		->final_callback(WrapResult([this]{ return Main_ReadBatch(); }));
 	Sub_ReadBatch->add_option("--input,-i", "Input binary file containing name batch")
 		->each([this](const std::string& s) { InputFilename = ConvertPathParameter(s); })
 		->required();
@@ -59,18 +59,18 @@ void FSubcommand_Names::RegisterSubcommand(FSharedParameters* InShared, CLI::App
 }
 
 #if ALLOW_NAME_BATCH_SAVING
-void FSubcommand_Names::Main_CreateBatch()
+FResult FSubcommand_Names::Main_CreateBatch()
 {
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *InputFilename))
 	{
-		throw CLI::Error("FailedToReadInputFile", "Failed to read input file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::Read, InputFilename));
 	}
 
 	TUniquePtr<FArchive> OutArchive(IFileManager::Get().CreateFileWriter(*OutputFilename));
 	if (!OutArchive)
 	{
-		throw CLI::Error("FailedToOpenOutputFile", "Failed to open output file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::OpenForWrite, OutputFilename));
 	}
 
 	TArray<FDisplayNameEntryId> Names;
@@ -83,17 +83,19 @@ void FSubcommand_Names::Main_CreateBatch()
 	SaveNameBatch(MakeArrayView(Names), *OutArchive);
 	if (OutArchive->IsError())
 	{
-		throw CLI::Error("FailedToWriteOutputFile", "Failed to write output file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::Write, OutputFilename));
 	}
+
+	return MakeValue();
 }
 #endif // ALLOW_NAME_BATCH_SAVING
 
-void FSubcommand_Names::Main_ReadBatch()
+FResult FSubcommand_Names::Main_ReadBatch()
 {
 	TUniquePtr<FArchive> InArchive(IFileManager::Get().CreateFileReader(*InputFilename));
 	if (!InArchive)
 	{
-		throw CLI::Error("FailedToReadInputFile", "Failed to read input file", 1);
+		return MakeError(Errors::FileIOError(EFileOperation::OpenForRead, InputFilename));
 	}
 
 	IFileManager& FM = IFileManager::Get();
@@ -107,7 +109,7 @@ void FSubcommand_Names::Main_ReadBatch()
 		Output.Reset(FM.CreateFileWriter(*OutputFilename));
 		if (!Output)
 		{
-			throw CLI::Error("FailedToOpenOutputFile", "Failed to open output file", 1);
+			return MakeError(Errors::FileIOError(EFileOperation::OpenForWrite, OutputFilename));
 		}
 	}
 
@@ -117,6 +119,8 @@ void FSubcommand_Names::Main_ReadBatch()
 		TUtf8StringBuilder<FName::StringBufferSize> Buffer(InPlace, Name.ToName(NAME_NO_NUMBER_INTERNAL), "\n");
 		Output->Serialize((void*)GetData(Buffer), GetNum(Buffer) * sizeof(UTF8CHAR));
 	}
+
+	return MakeValue();
 }
 
 FSubcommand_Names GSubcommand_Names;

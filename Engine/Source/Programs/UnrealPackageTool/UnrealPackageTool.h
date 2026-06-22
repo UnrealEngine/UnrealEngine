@@ -8,6 +8,8 @@
 #include "Misc/TVariant.h"
 #include "Serialization/StructuredArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
+#include "Templates/UniquePtr.h"
+#include "UPT_Errors.h"
 
 #include <string>
 
@@ -46,18 +48,30 @@ struct FSubcommand
 // Convert a utf8 command line parameter to an FString path, treating relative paths as relative to the working directory rather than the engine base dir
 FString ConvertPathParameter(const std::string& InParam);
 
-// Utility archive for printing json/package info to stdout
+// Utility archive for printing json/package info to stdout.
+//
+// Two modes:
+//   * default -- convert to wide and wprintf, so the console renders the text and CRLF translation
+//     happens. Intended for human-facing text/JSON shown in a terminal.
+//   * binary UTF-8 (bBinaryUtf8) -- put stdout in binary mode and fwrite the UTF-8 bytes verbatim, with
+//     no wide->ANSI conversion and no \n->\r\n translation. Required when the stream is piped into a
+//     database loader (psql \copy / mongoimport), which expects byte-exact UTF-8 and bare-LF lines.
 struct FArchiveStdOut : public FArchive
 {
 	int64 Pos = 0;
 
+	explicit FArchiveStdOut(bool bInBinaryUtf8 = false);
 	~FArchiveStdOut();
-	
+
 	// Both formatter types provide utf8 text
 	virtual void Serialize(void* Data, int64 Len) override;
-	
+
 	// Required for correct formatting of JSON output
 	virtual int64 Tell() override;
+
+private:
+	bool bBinaryUtf8 = false;
+	bool bStdoutBinaryModeSet = false;
 };
 
 // Structured archive formatter to print column-aligned human readable data.
@@ -201,20 +215,21 @@ inline void WriteString(FStringView S, FArchive& Ar)
 	Ar.Serialize((void*)GetData(Converted), GetNum(Converted) * sizeof(UTF8CHAR));
 }
 
-// Helpers to create output objects. Throw CLI::Error on failure.
+// Helpers to create output objects. The fallible variants return an FError instead of opening a file.
 
 // Creates output for stdout
 FOutput CreateUnstructuredOutput();
 // Creates output in the destination file
-FOutput CreateUnstructuredOutputFile(const TCHAR* OutputFilename);
+[[nodiscard]] TResult<FOutput> CreateUnstructuredOutputFile(const TCHAR* OutputFilename);
 // Opens a file called Filename in the destination directory for output
-FOutput CreateUnstructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename);
+[[nodiscard]] TResult<FOutput> CreateUnstructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename);
 
-// Creates output for stdout
+// Creates structured output for stdout
 FStructuredOutput CreateStructuredOutput();
-// Creates output in the destination file
-FStructuredOutput CreateStructuredOutputFile(const TCHAR* OutputFilename);
-// Opens a file called Filename in the destination directory for output
-FStructuredOutput CreateStructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename);
+// Creates structured output in the destination file. FStructuredOutput is non-movable, so a fallible
+// result hands it back via a TUniquePtr handle.
+[[nodiscard]] TResult<TUniquePtr<FStructuredOutput>> CreateStructuredOutputFile(const TCHAR* OutputFilename);
+// Opens a file called Filename in the destination directory for structured output
+[[nodiscard]] TResult<TUniquePtr<FStructuredOutput>> CreateStructuredOutputInDirectory(const TCHAR* OutputDirectory, FStringView Filename);
 
 }
