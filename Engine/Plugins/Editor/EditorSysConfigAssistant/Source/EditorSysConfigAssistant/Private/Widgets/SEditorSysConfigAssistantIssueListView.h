@@ -25,6 +25,8 @@ public:
 
 	SLATE_BEGIN_ARGS(SEditorSysConfigAssistantIssueListView) { }
 		SLATE_EVENT(FOnApplySysConfigChange, OnApplySysConfigChange)
+		SLATE_EVENT(FOnIgnoreSysConfigIssueForSession, OnIgnoreSysConfigIssueForSession)
+		SLATE_EVENT(FOnIgnoreSysConfigIssueForever, OnIgnoreSysConfigIssueForever)
 	SLATE_END_ARGS()
 
 public:
@@ -67,4 +69,10 @@ private:
 
 	/** Holds a delegate to be invoked when an issue applies a config change. */
 	FOnApplySysConfigChange OnApplySysConfigChange;
+
+	/** Holds a delegate to be invoked when the user dismisses an issue for the current session. */
+	FOnIgnoreSysConfigIssueForSession OnIgnoreSysConfigIssueForSession;
+
+	/** Holds a delegate to be invoked when the user permanently dismisses an issue. */
+	FOnIgnoreSysConfigIssueForever OnIgnoreSysConfigIssueForever;
 };

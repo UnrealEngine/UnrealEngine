@@ -52,6 +52,8 @@ protected:
 
 private:
 	void OnApplySysConfigChange(const TSharedPtr<FEditorSysConfigIssue>& Issue);
+	void OnIgnoreSysConfigIssueForSession(const TSharedPtr<FEditorSysConfigIssue>& Issue);
+	void OnIgnoreSysConfigIssueForever(const TSharedPtr<FEditorSysConfigIssue>& Issue);
 
 private:
 	TSharedPtr<SEditorSysConfigAssistantIssueListView> IssueListView;

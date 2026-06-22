@@ -11,6 +11,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -54,6 +55,8 @@ bool UEditorSysConfigAssistantSubsystem::ShouldCreateSubsystem(UObject* Outer) c
 void UEditorSysConfigAssistantSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	LoadIgnoredFeatureVersions();
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddUObject(this,&UEditorSysConfigAssistantSubsystem::HandleAssistantInitializationEvent);
 }
@@ -240,6 +243,13 @@ void UEditorSysConfigAssistantSubsystem::OnRestartDismissClicked()
 void UEditorSysConfigAssistantSubsystem::AddIssue(const FEditorSysConfigIssue& Issue)
 {
 	FWriteScopeLock _(IssuesLock);
+
+	// Drop issues whose feature version has been permanently ignored on this machine.
+	if (Issue.Feature && PermanentlyIgnoredVersions.Contains(Issue.Feature->GetVersion()))
+	{
+		return;
+	}
+
 	const TSharedPtr<FEditorSysConfigIssue>* ExistingIssue = Issues.FindByPredicate([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
 		{
 			return ExistingIssue->Feature == Issue.Feature;
@@ -294,6 +304,13 @@ void UEditorSysConfigAssistantSubsystem::ApplySysConfigChanges(TArrayView<const 
 		AccumulatedFlags |= Flags;
 
 		Issue->Feature->ApplySysConfigChanges(ElevatedCommands);
+
+		// Features flagged RequiresManualResolution own their own dismissal.
+		// Leave the issue in the list and skip the recheck, because we can't verify their fix from the editor
+		if (EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresManualResolution))
+		{
+			continue;
+		}
 
 #if PLATFORM_WINDOWS
 		if (!EnumHasAnyFlags(Flags, EEditorSysConfigFeatureRemediationFlags::RequiresSystemRestart | EEditorSysConfigFeatureRemediationFlags::RequiresApplicationRestart))
@@ -354,12 +371,90 @@ void UEditorSysConfigAssistantSubsystem::ApplySysConfigChanges(TArrayView<const 
 	}
 }
 
+void UEditorSysConfigAssistantSubsystem::IgnoreIssueForSession(const TSharedPtr<FEditorSysConfigIssue>& Issue)
+{
+	if (!Issue.IsValid())
+	{
+		return;
+	}
+
+	FWriteScopeLock _(IssuesLock);
+	Issues.RemoveAll([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
+		{
+			return ExistingIssue->Feature == Issue->Feature;
+		});
+}
+
+void UEditorSysConfigAssistantSubsystem::IgnoreIssueForever(const TSharedPtr<FEditorSysConfigIssue>& Issue)
+{
+	if (!Issue.IsValid() || !Issue->Feature)
+	{
+		return;
+	}
+
+	const FGuid VersionToSuppress = Issue->Feature->GetVersion();
+
+	{
+		FWriteScopeLock _(IssuesLock);
+		PermanentlyIgnoredVersions.Add(VersionToSuppress);
+		Issues.RemoveAll([&Issue](const TSharedPtr<FEditorSysConfigIssue>& ExistingIssue)
+			{
+				return ExistingIssue->Feature == Issue->Feature;
+			});
+	}
+
+	SaveIgnoredFeatureVersions();
+}
+
 void UEditorSysConfigAssistantSubsystem::DismissSystemConfigNotification()
 {
 	if (IssueNotificationItem.IsValid())
 	{
 		IssueNotificationItem->ExpireAndFadeout();
 	}
+}
+
+namespace UE::EditorSysConfigAssistant::Private
+{
+	static const TCHAR* IgnoredVersionsSection = TEXT("EditorSysConfigAssistant");
+	static const TCHAR* IgnoredVersionsKey = TEXT("IgnoredFeatureVersions");
+}
+
+void UEditorSysConfigAssistantSubsystem::LoadIgnoredFeatureVersions()
+{
+	using namespace UE::EditorSysConfigAssistant::Private;
+
+	TArray<FString> SerializedGuids;
+	GConfig->GetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
+
+	FWriteScopeLock _(IssuesLock);
+	PermanentlyIgnoredVersions.Reset();
+	for (const FString& SerializedGuid : SerializedGuids)
+	{
+		FGuid ParsedGuid;
+		if (FGuid::Parse(SerializedGuid, ParsedGuid))
+		{
+			PermanentlyIgnoredVersions.Add(ParsedGuid);
+		}
+	}
+}
+
+void UEditorSysConfigAssistantSubsystem::SaveIgnoredFeatureVersions()
+{
+	using namespace UE::EditorSysConfigAssistant::Private;
+
+	TArray<FString> SerializedGuids;
+	{
+		FReadScopeLock _(IssuesLock);
+		SerializedGuids.Reserve(PermanentlyIgnoredVersions.Num());
+		for (const FGuid& IgnoredVersion : PermanentlyIgnoredVersions)
+		{
+			SerializedGuids.Add(IgnoredVersion.ToString(EGuidFormats::DigitsWithHyphens));
+		}
+	}
+
+	GConfig->SetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
+	GConfig->Flush(/*bRemoveFromCache*/ false, GEditorSettingsIni);
 }
 
 #undef LOCTEXT_NAMESPACE

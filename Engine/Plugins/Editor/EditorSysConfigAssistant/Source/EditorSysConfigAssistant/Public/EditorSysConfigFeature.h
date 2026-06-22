@@ -21,6 +21,11 @@ enum class EEditorSysConfigFeatureRemediationFlags : uint32
 	// Windows specific support for system restart
 	RequiresSystemRestart		= 1 << 3,
 #endif
+	// When set, ApplySysConfigChanges still runs the feature's action but the issue is NOT
+	// auto-removed from the list and StartSystemCheck is NOT re-run. Use for features whose
+	// remediation we cannot verify from the editor (e.g. opening a Settings page the user must
+	// interact with). The Ignore button is the only way to dismiss such issues.
+	RequiresManualResolution	= 1 << 4,
 };
 ENUM_CLASS_FLAGS(EEditorSysConfigFeatureRemediationFlags);
 

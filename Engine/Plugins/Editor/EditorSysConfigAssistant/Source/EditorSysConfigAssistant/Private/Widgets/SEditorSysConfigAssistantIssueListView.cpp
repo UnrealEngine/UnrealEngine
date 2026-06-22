@@ -26,6 +26,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SEditorSysConfigAssistantIssueListView::Construct(const FArguments& InArgs)
 {
 	OnApplySysConfigChange = InArgs._OnApplySysConfigChange;
+	OnIgnoreSysConfigIssueForSession = InArgs._OnIgnoreSysConfigIssueForSession;
+	OnIgnoreSysConfigIssueForever = InArgs._OnIgnoreSysConfigIssueForever;
 
 	SAssignNew(IssueListView, SListView<TSharedPtr<FEditorSysConfigIssue>>)
 		.SelectionMode(ESelectionMode::None)
@@ -74,6 +76,8 @@ TSharedRef<ITableRow> SEditorSysConfigAssistantIssueListView::HandleIssueListVie
 {
 	return SNew(SEditorSysConfigAssistantIssueListRow, OwnerTable)
 		.OnApplySysConfigChange(OnApplySysConfigChange)
+		.OnIgnoreSysConfigIssueForSession(OnIgnoreSysConfigIssueForSession)
+		.OnIgnoreSysConfigIssueForever(OnIgnoreSysConfigIssueForever)
 		.Issue(InItem)
 		.IsEnabled(this, &SEditorSysConfigAssistantIssueListView::HandleIssueListRowIsEnabled, InItem);
 }

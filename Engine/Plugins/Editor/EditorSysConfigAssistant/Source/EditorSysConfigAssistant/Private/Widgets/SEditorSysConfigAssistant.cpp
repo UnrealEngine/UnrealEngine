@@ -116,6 +116,8 @@ void SEditorSysConfigAssistant::Construct(const FArguments& InArgs, const TShare
 			[
 				SAssignNew(IssueListView, SEditorSysConfigAssistantIssueListView)
 				.OnApplySysConfigChange(this, &SEditorSysConfigAssistant::OnApplySysConfigChange)
+				.OnIgnoreSysConfigIssueForSession(this, &SEditorSysConfigAssistant::OnIgnoreSysConfigIssueForSession)
+				.OnIgnoreSysConfigIssueForever(this, &SEditorSysConfigAssistant::OnIgnoreSysConfigIssueForever)
 			]
 		]
 		
@@ -140,6 +142,30 @@ void SEditorSysConfigAssistant::OnApplySysConfigChange(const TSharedPtr<FEditorS
 	}
 
 	Subsystem->ApplySysConfigChanges({Issue});
+	IssueListView->RefreshIssueList();
+}
+
+void SEditorSysConfigAssistant::OnIgnoreSysConfigIssueForSession(const TSharedPtr<FEditorSysConfigIssue>& Issue)
+{
+	UEditorSysConfigAssistantSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->IgnoreIssueForSession(Issue);
+	IssueListView->RefreshIssueList();
+}
+
+void SEditorSysConfigAssistant::OnIgnoreSysConfigIssueForever(const TSharedPtr<FEditorSysConfigIssue>& Issue)
+{
+	UEditorSysConfigAssistantSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEditorSysConfigAssistantSubsystem>();
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	Subsystem->IgnoreIssueForever(Issue);
 	IssueListView->RefreshIssueList();
 }
 

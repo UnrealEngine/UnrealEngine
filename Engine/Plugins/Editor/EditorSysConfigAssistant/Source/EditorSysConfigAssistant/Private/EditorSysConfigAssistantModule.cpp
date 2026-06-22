@@ -15,6 +15,7 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/EditorSysConfigFeatureLastAccessTime.h"
+#include "Windows/EditorSysConfigFeatureSmartAppControl.h"
 #include "Windows/EditorSysConfigFeatureUSNJournal.h"
 #endif
 
@@ -36,6 +37,7 @@ public:
 private:
 #if PLATFORM_WINDOWS
 	FEditorSysConfigFeatureLastAccessTime LastAccessTimeFeature;
+	FEditorSysConfigFeatureSmartAppControl SmartAppControlFeature;
 	FEditorSysConfigFeatureUSNJournal USNJournalFeature;
 #endif // PLATFORM_WINDOWS
 };
@@ -60,6 +62,7 @@ void FEditorSysConfigAssistantModule::StartupModule()
 
 #if PLATFORM_WINDOWS
 	IModularFeatures::Get().RegisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
+	IModularFeatures::Get().RegisterModularFeature(SmartAppControlFeature.GetModularFeatureName(), &SmartAppControlFeature);
 	IModularFeatures::Get().RegisterModularFeature(USNJournalFeature.GetModularFeatureName(), &USNJournalFeature);
 #endif // PLATFORM_WINDOWS
 }
@@ -68,6 +71,7 @@ void FEditorSysConfigAssistantModule::ShutdownModule()
 {
 #if PLATFORM_WINDOWS
 	IModularFeatures::Get().UnregisterModularFeature(USNJournalFeature.GetModularFeatureName(), &USNJournalFeature);
+	IModularFeatures::Get().UnregisterModularFeature(SmartAppControlFeature.GetModularFeatureName(), &SmartAppControlFeature);
 	IModularFeatures::Get().UnregisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
 #endif // PLATFORM_WINDOWS
 }

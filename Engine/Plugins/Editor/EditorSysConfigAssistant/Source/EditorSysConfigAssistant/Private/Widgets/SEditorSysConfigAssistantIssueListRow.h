@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "EditorSysConfigIssue.h"
+#include "Framework/Text/SlateHyperlinkRun.h"
+#include "HAL/PlatformProcess.h"
 #include "Input/Reply.h"
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
@@ -19,7 +21,9 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
+#include "SSimpleButton.h"
 #include "Widgets/SEditorSysConfigAssistantIssueApplyButton.h"
+#include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -40,7 +44,17 @@ public:
 		* The Callback for when the button to resolve an issue is clicked.
 		*/
 		SLATE_EVENT(FOnApplySysConfigChange, OnApplySysConfigChange)
-	
+
+		/**
+		 * The Callback for when the button to dismiss an issue for the current session is clicked.
+		 */
+		SLATE_EVENT(FOnIgnoreSysConfigIssueForSession, OnIgnoreSysConfigIssueForSession)
+
+		/**
+		 * The Callback for when the button to permanently dismiss an issue is clicked.
+		 */
+		SLATE_EVENT(FOnIgnoreSysConfigIssueForever, OnIgnoreSysConfigIssueForever)
+
 		/**
 		 * The issue shown in this row.
 		 */
@@ -62,6 +76,8 @@ public:
 
 		Issue = InArgs._Issue.ToSharedRef();
 		OnApplySysConfigChange = InArgs._OnApplySysConfigChange;
+		OnIgnoreSysConfigIssueForSession = InArgs._OnIgnoreSysConfigIssueForSession;
+		OnIgnoreSysConfigIssueForever = InArgs._OnIgnoreSysConfigIssueForever;
 
 		TSharedRef<SUniformGridPanel> NameGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(0.0f, 1.0f));
 		TSharedRef<SUniformGridPanel> ValueGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(0.0f, 1.0f));
@@ -112,9 +128,11 @@ public:
 						.AutoHeight()
 						.Padding(2, 4, 2, 9)
 						[
-							SNew(STextBlock)
+							SNew(SRichTextBlock)
 							.AutoWrapText(true)
+							.DecoratorStyleSet(&FAppStyle::Get())
 							.Text(this, &SEditorSysConfigAssistantIssueListRow::HandleIssueDescriptionText)
+							+ SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic(&SEditorSysConfigAssistantIssueListRow::HandleHyperlinkClicked))
 						]
 					]
 
@@ -160,8 +178,37 @@ public:
 					.VAlign(VAlign_Center)
 					.Padding(20, 0, 20, 0)
 					[
-						SNew(SEditorSysConfigAssistantIssueApplyButton, true)
-						.OnClicked(this, &SEditorSysConfigAssistantIssueListRow::OnApplySysConfigChangeClicked)
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0, 0, 8, 0)
+						[
+							SNew(SEditorSysConfigAssistantIssueApplyButton, true)
+							.OnClicked(this, &SEditorSysConfigAssistantIssueListRow::OnApplySysConfigChangeClicked)
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0, 0, 8, 0)
+						[
+							SNew(SSimpleButton)
+							.Icon(FAppStyle::Get().GetBrush("Icons.X"))
+							.ToolTipText(LOCTEXT("IgnoreForSessionButtonTooltip", "Dismiss this issue for the current editor session. It will be re-detected on next editor start."))
+							.OnClicked(this, &SEditorSysConfigAssistantIssueListRow::OnIgnoreSysConfigIssueForSessionClicked)
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SSimpleButton)
+							.Icon(FAppStyle::Get().GetBrush("Icons.Delete"))
+							.ToolTipText(LOCTEXT("IgnoreForeverButtonTooltip", "Permanently ignore this issue on this machine."))
+							.OnClicked(this, &SEditorSysConfigAssistantIssueListRow::OnIgnoreSysConfigIssueForeverClicked)
+						]
 					]
 				]
 			]
@@ -176,6 +223,26 @@ private:
 		if (OnApplySysConfigChange.IsBound())
 		{
 			OnApplySysConfigChange.Execute(Issue);
+		}
+
+		return FReply::Handled();
+	}
+
+	FReply OnIgnoreSysConfigIssueForSessionClicked()
+	{
+		if (OnIgnoreSysConfigIssueForSession.IsBound())
+		{
+			OnIgnoreSysConfigIssueForSession.Execute(Issue);
+		}
+
+		return FReply::Handled();
+	}
+
+	FReply OnIgnoreSysConfigIssueForeverClicked()
+	{
+		if (OnIgnoreSysConfigIssueForever.IsBound())
+		{
+			OnIgnoreSysConfigIssueForever.Execute(Issue);
 		}
 
 		return FReply::Handled();
@@ -198,6 +265,16 @@ private:
 		return Issue->Feature->GetDisplayDescription();
 	}
 
+	// Opens hyperlinks embedded in issue descriptions via <a id="browser" href="..."> markup.
+	static void HandleHyperlinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata)
+	{
+		const FString* URL = Metadata.Find(TEXT("href"));
+		if (URL)
+		{
+			FPlatformProcess::LaunchURL(**URL, nullptr, nullptr);
+		}
+	}
+
 private:
 
 	// Holds a reference to the issue that is displayed in this row.
@@ -205,6 +282,12 @@ private:
 
 	// Holds a delegate to be invoked when a change is applied.
 	FOnApplySysConfigChange OnApplySysConfigChange;
+
+	// Holds a delegate to be invoked when the user dismisses an issue for the current editor session.
+	FOnIgnoreSysConfigIssueForSession OnIgnoreSysConfigIssueForSession;
+
+	// Holds a delegate to be invoked when the user permanently dismisses an issue.
+	FOnIgnoreSysConfigIssueForever OnIgnoreSysConfigIssueForever;
 };
 
 
