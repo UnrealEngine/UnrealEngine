@@ -525,10 +525,12 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
-#if RHI_RAYTRACING
-	const bool bNeedsVertexFactories = bSupportRayTracing || NANITE_ENABLE_DEBUG_RENDERING;
+#if NANITE_ENABLE_DEBUG_RENDERING
+	const bool bNeedsVertexFactories = true;
+#elif RHI_RAYTRACING
+	const bool bNeedsVertexFactories = bSupportRayTracing;
 #else
-	const bool bNeedsVertexFactories = NANITE_ENABLE_DEBUG_RENDERING;
+	const bool bNeedsVertexFactories = false;
 #endif
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 
