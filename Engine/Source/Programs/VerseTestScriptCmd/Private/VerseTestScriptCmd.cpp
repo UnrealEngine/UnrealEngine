@@ -1160,6 +1160,17 @@ bool IsEvaluationAssertMacroName(const CUTF8String& MacroName)
            MacroName == "assert_success_or_runtime_error";
 }
 
+bool IsAssertMacroName(const CUTF8String& MacroName)
+{
+    return IsEvaluationAssertMacroName(MacroName) || MacroName == "assert_valid" ||
+           MacroName == "assert_auto_qualification" || MacroName == "assert_valid_syntax" ||
+           MacroName == "assert_syntax_error" || MacroName == "assert_semantic_error" ||
+           MacroName == "assert_ir_error" || MacroName == "assert_link_error" ||
+           MacroName == "assert_link_valid" || MacroName == "assert_roundtrip" ||
+           MacroName == "assert_digest_generated" || MacroName == "assert_used_assets" ||
+           MacroName == "assert_persistence_snapshot";
+}
+
 void ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode,
                          Verse::Vst::Node& ParentNode,
                          const SBuildContext& BuildContext)
@@ -2348,6 +2359,1200 @@ uLang::CUTF8String DeduplicateNewlinesAndTrailingWhitespace(const uLang::CUTF8St
     return StringBuilder.MoveToString();
 }
 
+/// Used by `toggle_compile_features`.
+struct STestFeatures
+{
+    bool bExportMetadata = false;
+};
+
+STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause,
+                                const SBuildContext& BuildContext)
+{
+    using namespace Verse::Vst;
+
+    STestFeatures Features;
+    for (const TNodeRef<Node>& Arg : ArgClause->GetChildren())
+    {
+        const Definition* Def = Arg->AsNullable<Definition>();
+        if (!Def || Def->GetChildCount() != 2)
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                              "Malformed `toggle_compile_features` argument: expected `Enabled := (\"Feature\", ...)`."),
+                SGlitchLocus(Arg));
+            continue;
+        }
+
+        const Identifier* Name = Def->GetOperandLeft()->AsNullable<Identifier>();
+        if (!Name)
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                              "`toggle_compile_features` argument name must be an identifier (expected `Enabled`)."),
+                SGlitchLocus(Def->GetOperandLeft()));
+            continue;
+        }
+        if (Name->GetSourceText() != "Enabled")
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                              CUTF8String("`toggle_compile_features` only supports the `Enabled` argument, got `%s`.",
+                                          Name->GetSourceText().AsCString())),
+                SGlitchLocus(Def->GetOperandLeft()));
+            continue;
+        }
+
+        const Clause* FeaturesClause = Def->GetOperandRight()->AsNullable<Clause>();
+        if (!FeaturesClause || FeaturesClause->GetChildCount() != 1)
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                              "Unrecognized feature."),
+                SGlitchLocus(Def->GetOperandRight()));
+            continue;
+        }
+
+        const Parens* FeaturesParens = FeaturesClause->GetChildren()[0]->AsNullable<Parens>();
+        if (!FeaturesParens)
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                              "Unrecognized feature syntax."),
+                SGlitchLocus(FeaturesClause->GetChildren()[0]));
+            continue;
+        }
+
+        for (const TNodeRef<Node>& Element : FeaturesParens->GetChildren())
+        {
+            const StringLiteral* Literal = Element->AsNullable<StringLiteral>();
+            if (!Literal)
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                                  "`toggle_compile_features` feature names must be string literals."),
+                    SGlitchLocus(Element));
+                continue;
+            }
+
+            if (Literal->GetStringValue() == "ExportMetadata")
+            {
+                Features.bExportMetadata = true;
+            }
+            else
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                                  CUTF8String("Unrecognized `toggle_compile_features` feature: `%s`.",
+                                              Literal->GetStringValue().AsCString())),
+                    SGlitchLocus(Element));
+                continue;
+            }
+        }
+    }
+    return Features;
+}
+
+class AUTORTFM_DISABLE FScopedTestFeatures
+{
+public:
+    explicit FScopedTestFeatures(const STestFeatures& Features)
+    {
+        if (Features.bExportMetadata && !Verse::CVarUseExportMetadata.GetValueOnAnyThread())
+        {
+            Verse::CVarUseExportMetadata->Set(true);
+            _bEnabledExportMetadata = true;
+            _ExportMetadataRegistration.Emplace();
+        }
+    }
+
+    ~FScopedTestFeatures()
+    {
+        if (_bEnabledExportMetadata)
+        {
+            Verse::CVarUseExportMetadata->Set(false);
+        }
+    }
+
+    FScopedTestFeatures(const FScopedTestFeatures&) = delete;
+    FScopedTestFeatures& operator=(const FScopedTestFeatures&) = delete;
+
+private:
+    bool _bEnabledExportMetadata = false;
+    uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>> _ExportMetadataRegistration;
+};
+
+// Process a single test-script command macro. Removal of macros from the top-level is handled in-place.
+AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
+                                         Verse::Vst::TNodeRef<Verse::Vst::Node>& TopLevelNode,
+                                         int32& TopLevelChildIndex,
+                                         const CUTF8String* SourceText,
+                                         const Verse::Vst::TNodeRef<Verse::Vst::Clause>& TestScriptModuleBody,
+                                         const SBuildContext& BuildContext)
+{
+    using Verse::SLocus;
+    using namespace Verse::Vst;
+    if (const Identifier* MacroIdentifier = MacroNode.GetName()->AsNullable<Identifier>())
+    {
+        const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
+        // When auto-qualifying identifiers we don't process asserts; instead we wrap each assert
+        // (and any `toggle_compile_features` wrapper) in `assert keep` so it round-trips verbatim. The
+        // asserts may contain code that won't compile, and auto-qualification needs a valid VST. The
+        // VST is then converted back to text with all asserts recreated from their original source.
+        // The next pass runs with auto-qualification off and actually processes them. Note that this
+        // means auto-qualification isn't done for code inside asserts.
+        if (BuildContext._Params._bQualifyIdentifiers)
+        {
+            if (MacroName == "toggle_compile_features" || IsAssertMacroName(MacroName))
+            {
+                TNodeRef<Identifier> Name =
+                    TNodeRef<Identifier>::New(CUTF8String("assert keep"), MacroNode.Whence());
+                if (SourceText)
+                {
+                    CUTF8StringView Source = TextRangeToStringView(*SourceText, TopLevelNode->Whence());
+                    const TNodeRef<Node> Literal = TNodeRef<StringLiteral>::New(MacroNode.Whence(), Source);
+                    TNodeRef<Clause> Body =
+                        TNodeRef<Clause>::New(Literal, MacroNode.Whence(), Clause::EForm::Synthetic);
+                    MacroNode.ReplaceWith(Name, Body);
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "Could not find source text for test script."),
+                        SGlitchLocus(&MacroNode));
+                }
+            }
+            return;
+        }
+
+        if (MacroName == "toggle_compile_features")
+        {
+            TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+            if (MacroNode.GetChildCount() != 3)
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                                  "Invalid usage of `toggle_compile_features`; it should be "
+                                  "`toggle_compile_features(Enabled := (...)) { ... }`"),
+                    SGlitchLocus(&MacroNode));
+                return;
+            }
+            const TNodeRef<Clause> BodyClause = MacroNode.GetClause(1);
+            if (BodyClause->GetChildCount() == 0)
+            {
+                return;
+            }
+
+            const STestFeatures Features = ParseTestFeatures(MacroNode.GetClause(0), BuildContext);
+            const FScopedTestFeatures ScopedFeatures(Features);
+
+            for (int32 BodyChildIndex = 0; BodyChildIndex < BodyClause->GetChildCount(); ++BodyChildIndex)
+            {
+                TNodeRef<Node> BodyChildNode = BodyClause->GetChildren()[BodyChildIndex];
+                if (BodyChildNode->IsA<Macro>())
+                {
+                    ProcessAssertMacro(BodyChildNode->As<Macro>(),
+                                       BodyChildNode,
+                                       BodyChildIndex,
+                                       SourceText,
+                                       TestScriptModuleBody,
+                                       BuildContext);
+                }
+            }
+            return;
+        }
+
+        {
+            if (IsEvaluationAssertMacroName(MacroName))
+            {
+                // Remove the assert{...} macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                ProcessEvaluationAssertMacro(TestScriptModuleBody,
+                                             MacroName,
+                                             MacroNode,
+                                             "__TestScript",
+                                             ISolIdeDataSource::DefaultDataSourceName,
+                                             DefaultVersePath,
+                                             BuildContext);
+            }
+            else if (MacroName == "assert_valid")
+            {
+                // Remove the assert_valid{...} macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+
+                // Validate the macro has a single clause containing 1+ children.
+                if (MacroNode.GetChildCount() != 2 && MacroNode.GetChildCount() != 3)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "'assert_valid' macro must have exactly 1 or 2 clauses."),
+                        SGlitchLocus(&MacroNode));
+                }
+                else
+                {
+                    TNodePtr<Clause> ArgClause;
+                    if (MacroNode.GetChildCount() == 3)
+                    {
+                        if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of)
+                        {
+                            // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              CUTF8String("'%s' macro with 2 clauses must have both an of "
+                                                          "clause and an in clause.",
+                                                          MacroName.AsCString())),
+                                SGlitchLocus(&MacroNode));
+                        }
+                        else
+                        {
+                            ArgClause = MacroNode.GetClause(0);
+                        }
+                    }
+
+                    const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(MacroNode.GetChildCount() - 2);
+                    if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                    {
+                        // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(
+                                EDiagnostic::ErrSemantic_Internal,
+                                CUTF8String(
+                                    "'%s' macro with 2 clauses must have both an of clause and an in clause.",
+                                    MacroName.AsCString())),
+                            SGlitchLocus(&MacroNode));
+                    }
+
+                    // Process the assertion.
+                    ++GState.NumAssertValidCommands;
+                    ProcessAssertValid(MacroNode.Whence(),
+                                       AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                       ArgClause,
+                                       BodyClause,
+                                       BuildContext);
+                }
+            }
+            else if (MacroName == "assert_auto_qualification")
+            {
+                // Valid usage:
+                //   assert_auto_qualification(input){expected result}
+
+                // Remove the assert_auto_qualification{...} macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+
+                // Validate the macro has a single clause containing the expected number of childrens.
+                if (MacroNode.GetChildCount() != 3)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "'assert_auto_qualification' macro must have exactly 2 clauses."),
+                        SGlitchLocus(&MacroNode));
+                }
+                else
+                {
+                    const TNodeRef<Clause>& ArgClause = MacroNode.GetClause(0);
+                    if (ArgClause->GetTag<vsyntax::res_t>() != vsyntax::res_of)
+                    {
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(
+                                EDiagnostic::ErrSemantic_Internal,
+                                CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
+                                            "an in clause, first clause is not an of clause.",
+                                            MacroName.AsCString())),
+                            SGlitchLocus(&MacroNode));
+                    }
+
+                    const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(1);
+                    if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                    {
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(
+                                EDiagnostic::ErrSemantic_Internal,
+                                CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
+                                            "an in clause, second clause is not an in clause.",
+                                            MacroName.AsCString())),
+                            SGlitchLocus(&MacroNode));
+                    }
+
+                    const SClauseToStringResult ExpectedOutput = ClauseToStringView(*SourceText, *BodyClause);
+                    const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
+                        FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
+                            .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
+
+                    // Process the assertion.
+                    ++GState.NumAssertValidCommands;
+                    ProcessAssertAutoQualification(
+                        MacroNode.Whence(),
+                        AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                        ExpectedString,
+                        ArgClause,
+                        BuildContext);
+                }
+            }
+            else if (MacroName == "assert_valid_syntax")
+            {
+                // Validate the macro has a single clause containing 1+ children.
+                if (MacroNode.GetChildCount() != 2)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "'assert_valid_syntax' macro must have exactly 1 clause."),
+                        SGlitchLocus(&MacroNode));
+                }
+                else if (MacroNode.GetClause(0)->GetChildCount() == 0)
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(
+                            EDiagnostic::ErrSemantic_Internal,
+                            "'assert_valid_syntax' macro clause must contain at least one expression."),
+                        SGlitchLocus(MacroNode.GetClause(0)));
+                }
+                else
+                {
+                    // Validate that the sole clause is 1+ strings, and concatenate them together into a
+                    // single string.
+                    CUTF8StringBuilder ValidSourceText;
+                    bool bHasSourceText = true;
+                    for (const TNodeRef<Node>& Child : MacroNode.GetClause(0)->GetChildren())
+                    {
+                        if (!Child->IsA<StringLiteral>())
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrSemantic_Internal,
+                                    "assert_valid_syntax's 'in' clause must only contain literal strings."),
+                                SGlitchLocus(&MacroNode));
+                            bHasSourceText = false;
+                        }
+                        else
+                        {
+                            StringLiteral& StringNode = Child->As<StringLiteral>();
+                            ValidSourceText.Append(StringNode.GetStringValue());
+                        }
+                    }
+
+                    // Only execute the command if the 'in' clause syntax was correct.
+                    if (bHasSourceText)
+                    {
+                        ++GState.NumAssertValidSyntaxCommands;
+
+                        // Process the assert_syntax_error.
+                        ProcessAssertValidSyntax(MacroNode, ValidSourceText.MoveToString());
+                    }
+                }
+
+                // Afterwards, remove the assert_valid_syntax{...} macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+            }
+            else if ((MacroName == "assert_syntax_error") || (MacroName == "assert_semantic_error") ||
+                     (MacroName == "assert_ir_error") || (MacroName == "assert_link_error") ||
+                     (MacroName == "assert_link_valid"))
+            {
+                // Validate the macro's syntax.
+                if (MacroNode.GetChildCount() != 3 ||
+                    MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of ||
+                    MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
+                {
+                    // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("'%s' macro must have both an of clause and an in clause.",
+                                                  MacroName.AsCString())),
+                        SGlitchLocus(&MacroNode));
+                }
+                else if (!MacroNode.GetClause(1)->GetChildCount())
+                {
+                    // Require that the 'in' clause is not empty.
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("%s's 'in' clause must have at least one child.",
+                                                  MacroName.AsCString())),
+                        SGlitchLocus(&MacroNode));
+                }
+                else
+                {
+                    if (MacroName == "assert_link_valid")
+                    {
+                        // For 'assert_link_valid', the list of expected error codes (the 'of' clause) must be
+                        // empty.
+                        if (!MacroNode.GetClause(0)->IsEmpty())
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrSemantic_Internal,
+                                    CUTF8String("%s must not specify any error codes.", MacroName.AsCString())),
+                                SGlitchLocus(MacroNode.GetClause(0)));
+                        }
+                        else if (!GState.bStopAfterSemanticAnalysis)
+                        {
+                            ++GState.NumAssertLinkValidCommands;
+
+                            ProcessAssertLink(MacroNode.Whence(),
+                                              "assert_link_valid",
+                                              /*ExpectedErrorCodes*/ {},
+                                              AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                              MacroNode.GetClause(1));
+                        }
+                    }
+                    else
+                    {
+                        // For other error type, the 'of' clause must contain a list of integers representing
+                        // Verse error codes.
+                        TArray<uint16_t> ExpectedErrorCodes;
+                        if (ParseExpectedErrorIntLiterals(MacroNode,
+                                                          MacroName,
+                                                          MacroNode.GetClause(0)->GetChildren(),
+                                                          ExpectedErrorCodes,
+                                                          BuildContext))
+                        {
+                            if (MacroName == "assert_semantic_error")
+                            {
+                                ++GState.NumAssertSemanticErrorCommands;
+
+                                ProcessAssertSemanticError(
+                                    MacroNode.Whence(),
+                                    ExpectedErrorCodes,
+                                    AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                    MacroNode.GetClause(1));
+                            }
+                            else if (MacroName == "assert_ir_error")
+                            {
+                                if (!GState.bStopAfterSemanticAnalysis)
+                                {
+                                    ++GState.NumAssertIrErrorCommands;
+
+                                    ProcessAssertIrError(
+                                        MacroNode.Whence(),
+                                        ExpectedErrorCodes,
+                                        AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                        MacroNode.GetClause(1));
+                                }
+                            }
+                            else if (MacroName == "assert_link_error")
+                            {
+                                if (!GState.bStopAfterSemanticAnalysis)
+                                {
+                                    ++GState.NumAssertLinkErrorCommands;
+
+                                    ProcessAssertLink(
+                                        MacroNode.Whence(),
+                                        "assert_link_error",
+                                        ExpectedErrorCodes,
+                                        AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
+                                        MacroNode.GetClause(1));
+                                }
+                            }
+                            else if (MacroName == "assert_syntax_error")
+                            {
+                                // Validate that the 'in' clause is a sequence of strings, and concatenate them
+                                // together into a single string.
+                                CUTF8StringBuilder MalformedSourceText;
+                                bool bHasMalformedSourceText = true;
+                                for (const TNodeRef<Node>& Child : MacroNode.GetClause(1)->GetChildren())
+                                {
+                                    if (!Child->IsA<StringLiteral>())
+                                    {
+                                        BuildContext._Diagnostics->AppendGlitch(
+                                            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                                          "assert_syntax_error's 'in' clause must only contain "
+                                                          "literal strings."),
+                                            SGlitchLocus(&MacroNode));
+                                        bHasMalformedSourceText = false;
+                                    }
+                                    else
+                                    {
+                                        StringLiteral& StringNode = Child->As<StringLiteral>();
+                                        MalformedSourceText.Append(StringNode.GetStringValue());
+                                    }
+                                }
+
+                                // Only execute the command if the 'in' clause syntax was correct.
+                                if (bHasMalformedSourceText)
+                                {
+                                    ++GState.NumAssertSyntaxErrorCommands;
+
+                                    // Process the assert_syntax_error.
+                                    CUTF8String MalformedStr(MalformedSourceText.MoveToString());
+                                    ProcessAssertSyntaxError(MacroNode, ExpectedErrorCodes, MalformedStr);
+                                }
+                            }
+                            else
+                            {
+                                ULANG_UNREACHABLE();
+                            }
+                        }
+                    }
+                }
+
+                // Afterwards, remove the macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+            }
+            else if (MacroName == "assert_roundtrip")
+            {
+                GState.NumAssertRoundtripCommands++;
+
+                // Valid usage:
+                //   # When input is the same as the expected result:
+                //   assert_roundtrip{ input }
+                //
+                //   # When we expect the input to be reformatted, use:
+                //   assert_roundtrip( input ){ expected_result }
+                const bool bExactRoundtrip =
+                    MacroNode.GetChildCount() == 2 &&
+                    MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
+
+                const bool bUserProvidedGold =
+                    MacroNode.GetChildCount() == 3 &&
+                    MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_of &&
+                    MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
+
+                if (!bUserProvidedGold && !bExactRoundtrip)
+                {
+                    GState.NumErrors++;
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      CUTF8String("'%s' valid usage is 'assert_roundtrip{ input }' or "
+                                                  "'assert_roundtrip( input ){ expected_result }'.",
+                                                  MacroName.AsCString())),
+                        SGlitchLocus(&MacroNode));
+                }
+                else
+                {
+                    if (!SourceText)
+                    {
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                          "Could not find source text for assert_roundtrip."),
+                            SGlitchLocus(&MacroNode));
+                    }
+                    else
+                    {
+                        auto const SourceCode = ClauseToStringView(*SourceText, *MacroNode.GetClause(0));
+                        auto const ExpectedOutput =
+                            (bUserProvidedGold) ? ClauseToStringView(*SourceText, *MacroNode.GetClause(1))
+                                                : SourceCode;
+
+                        // TODO: (YiLiangSiew) This is not ideal, but for now, this basically means
+                        // "roundtripping ignores Windows/Unix line endings as differences." Ideally this check
+                        // _should_ be on, but requires `PrettyPrintVst` to actually allow specifying the
+                        // correct line endings first.
+                        // TODO: (yiliang.siew) We also force the first element inside the clause being printed
+                        // to drop any leading newline information it might be carrying, to ensure that it
+                        // roundtrips correctly (since the `assert_roundtrip` macro technically is ignored
+                        // during printing)
+                        TNodeRef<Clause> ClauseToPrettyPrint = MacroNode.GetClause(0).As<Verse::Vst::Clause>();
+                        if (ClauseToPrettyPrint->GetChildren().IsFilled())
+                        {
+                            ClauseToPrettyPrint->AccessChildren()[0]->SetNumNewLinesBefore(0);
+                        }
+                        const CUTF8String PrintedSourceUtf8 = FULangConversionUtils::FStringToULangStr(
+                            FULangConversionUtils::ULangStrToFString(
+                                Verse::PrettyPrintClause(
+                                    ClauseToPrettyPrint, 0, SourceCode.bBracedClause ? "; " : ""))
+                                .Replace(TEXT("\r\n"), TEXT("\n")));
+
+                        const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
+                            FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
+                                .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
+                        const bool bMatchedExpectedResult = PrintedSourceUtf8 == ExpectedString;
+                        if (!bMatchedExpectedResult)
+                        {
+                            GState.NumErrors++;
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrSemantic_Internal,
+                                    CUTF8String("assert_roundtrip produced:\n'%s'\nbut expected:\n'%s'",
+                                                PrintedSourceUtf8.AsCString(),
+                                                ExpectedString.AsCString())),
+                                SGlitchLocus(&MacroNode));
+                        }
+                    }
+                }
+
+                // Afterwards, remove the macro from the top-level scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+            }
+            else if (MacroName == "assert_digest_generated")
+            {
+                const char* UsageMessage = "Invalid usage. Correct usage is: `assert_digest_generated( "
+                                           "<input> ) { <expected output> }`.";
+                // TODO: (yiliang.siew) Extend this macro to allow validating against different variants of the
+                // digest. Afterwards, remove the special implementation-specific macro from the top-level
+                // scope.
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                ++GState.NumAssertDigestGeneratedCommands;
+
+                /*
+                 * Expected usage of this macro is:
+                 * ```
+                 * assert_digest_generated { vpackage(P0, /A, ?Scope := PublicUser) { snippet {
+                 * input_source_text }} expected_digest(P0, Variant := PublicOnly) { expected_output_text} ... }
+                 * ```
+                 */// Identifier and two clauses
+                // TODO: (yiliang.siew) Allow for also requesting a digest variant based on a given set of Verse
+                // paths that the current user has access to.
+
+                // The `assert_digest_generated` macro should have just the name identifier and one argument.
+                if (MacroNode.GetChildCount() != 2)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                // It should have a `vpackage` macro and then at least one `expected_digest` macro after that to
+                // test generating different digest variants.
+                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
+                if (ArgClause->GetChildCount() < 2)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro = ArgClause->GetChildren()[0];
+                if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                // Force digests to be generated regardless of whatever mode the test was run with, since we are
+                // checking the digest output.
+                uLang::SBuildContext TempContext = {};
+                TempContext._AddedInjections = BuildContext._AddedInjections;
+                TempContext._BuiltInPackageNames = BuildContext._BuiltInPackageNames;
+                if (BuildContext._PackageUsage)
+                {
+                    TempContext._PackageUsage.SetNew(SPackageUsage{});
+                    TempContext._PackageUsage->_Packages = BuildContext._PackageUsage->_Packages;
+                }
+                TempContext._Params._bSemanticAnalysisOnly = false;
+                TempContext._Params._bGenerateDigests = true;
+                TempContext._Params._bGenerateCode = false;
+                TempContext._Params._bQualifyIdentifiers = false;
+
+                const Verse::SLocus AssertLocus = MacroNode.Whence();
+                TraceLog("TRACE: %s(%d,%d, %d,%d): Executing `assert_digest_generated`...",
+                         GState.CurrentSourceFilePath.AsCString(),
+                         AssertLocus.BeginRow() + 1,
+                         AssertLocus.BeginColumn() + 1,
+                         AssertLocus.EndRow() + 1,
+                         AssertLocus.EndColumn() + 1);
+
+                const uLang::SBuildManagerParams BuildManagerParams = {};
+                uLang::TSRef<uLang::CProgramBuildManager> ProgramBuildManager =
+                    uLang::TSRef<uLang::CProgramBuildManager>::New(BuildManagerParams);
+
+                Verse::Vst::TNodeRef<Verse::Vst::Project> AssertProject =
+                    Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
+                Verse::Vst::TNodeRef<Verse::Vst::Package> AssertPackage =
+                    Verse::Vst::TNodeRef<Verse::Vst::Package>::New("AssertDigestGeneratedPackage");
+                Verse::Vst::TNodeRef<Verse::Vst::Snippet> AssertSnippet =
+                    Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(MacroNode.GetSnippetPath());
+                const SAssertValidOrInvalidAttributes Attributes =
+                    AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux());
+                FillInProjectAndPackage(AssertProject,
+                                        AssertPackage,
+                                        AssertLocus,
+                                        Attributes,
+                                        TempContext,
+                                        EAssertValidOrInvalidStage::Link);
+                AssertSnippet->SetWhence(AssertLocus);
+                Verse::Vst::Node::TransferChildren(
+                    ArgClause,
+                    AssertSnippet,
+                    0,
+                    0); // We only want to transfer the `vpackage` clause, and nothing else.
+                AssertPackage->AppendChild(AssertSnippet);
+                uLang::TOptional<uLang::TSRef<uLang::CSemanticProgram>> Program;
+                const int32 UserCodeStart = AssertProject->GetChildCount();
+                ProcessTopLevelModules(*AssertSnippet, TempContext);
+
+                const uLang::CUTF8String PackageName =
+                    AssertProject->GetChildren().Last().As<Verse::Vst::Package>()->_Name;
+
+                ECompilerResult CompileResult =
+                    ProgramBuildManager->SemanticAnalyzeVst(Program, AssertProject, TempContext);
+                if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext) || !Program)
+                {
+                    return;
+                }
+
+                CompileResult = ProgramBuildManager->IrGenerateProgram(*Program, TempContext);
+                if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
+                {
+                    return;
+                }
+
+                CompileResult = ProgramBuildManager->AssembleProgram(*Program, TempContext);
+                if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
+                {
+                    return;
+                }
+
+                TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
+
+                const uint32 NumMacros = ArgClause->GetChildCount();
+                const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ArgClauseChildren =
+                    ArgClause->GetChildren();
+                bool bError = false;
+                // NOTE: (yiliang.siew) The `vpackage` clause was already transferred out above,
+                // so we can iterate over all the remaining `expected_digest` clauses here.
+                for (uint32 Index = 0; Index < NumMacros; ++Index)
+                {
+                    if (bError)
+                    {
+                        break;
+                    }
+                    const Verse::Vst::Macro* ExpectedDigestMacro =
+                        ArgClauseChildren[Index]->AsNullable<Verse::Vst::Macro>();
+                    // Should have the `expected_digest` identifier, the scope argument, and the actual expected
+                    // digest text as the last argument.
+                    if (ExpectedDigestMacro->GetChildCount() != 3 ||
+                        !ValidateMacroIdentifier(*ExpectedDigestMacro, "expected_digest"))
+                    {
+                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ExpectedDigestMacro);
+                        bError = true;
+                        break;
+                    }
+                    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestSettingsClause =
+                        ExpectedDigestMacro->GetClause(0);
+                    const SExpectedDigestArguments ExpectedDigestSettings =
+                        ParseExpectedDigestArguments(ExpectedDigestSettingsClause, BuildContext);
+                    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestTextClause =
+                        ExpectedDigestMacro->GetClause(1);
+                    const CUTF8String* CurrentSourceText =
+                        GState.PathToSource.Find(GState.CurrentSourceFilePath);
+                    const SClauseToStringResult ExpectedDigestStringResult =
+                        ClauseToStringView(*CurrentSourceText, *ExpectedDigestTextClause);
+                    const uLang::CUTF8String ExpectedDigestText = FULangConversionUtils::FStringToULangStr(
+                        FULangConversionUtils::ULangStrToFString(
+                            Verse::PrettyPrintClause(ExpectedDigestTextClause,
+                                                     0,
+                                                     ExpectedDigestStringResult.bBracedClause ? "; " : ""))
+                            .Replace(TEXT("\r\n"), TEXT("\n")));
+
+                    ::TOptional<FVersionedDigestCode> MaybeDigest;
+                    switch (ExpectedDigestSettings.Variant)
+                    {
+                    case EVerseDigestVariant::PublicAndEpicInternal:
+                        MaybeDigest = SolarisRuntime->GetPublicAndEpicInternalDigestCodeForPackage(
+                            FName{ExpectedDigestSettings.PackageName.AsCString()});
+                        break;
+                    case EVerseDigestVariant::PublicOnly:
+                        MaybeDigest = SolarisRuntime->GetDigestCodeForPackage(
+                            FName{ExpectedDigestSettings.PackageName.AsCString()});
+                        break;
+                    default:
+                        ULANG_UNREACHABLE();
+                    }
+                    if (!MaybeDigest)
+                    {
+                        ++GState.NumErrors;
+                        BuildContext._Diagnostics->AppendGlitch(
+                            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                          CUTF8String("`assert_digest_generated` failed to generate the "
+                                                      "requested digest variant.")),
+                            SGlitchLocus(ExpectedDigestMacro));
+                        bError = true;
+                    }
+                    else
+                    {
+                        const uLang::CUTF8StringView DigestText{
+                            reinterpret_cast<const char*>(MaybeDigest->Code.GetData()),
+                            static_cast<size_t>(MaybeDigest->Code.Num())};
+
+                        // NOTE: (yiliang.siew) As an artifact of how the pretty printer works, it'll introduce
+                        // stray newlines after the digest clause, and also introduce additional newlines in
+                        // certain contexts, which might be impossible to replicate in the expected case. To
+                        // avoid false positives, we just remove all trailing newlines from both the
+                        // expected/actual digests. We really should just fix the pretty-printer to have this
+                        // behaviour be customizable and overhaul the VST/generator to capture all whitespace.
+                        const uLang::CUTF8String ActualText =
+                            StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(DigestText));
+                        const uLang::CUTF8String ExpectedText =
+                            StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(ExpectedDigestText));
+                        if (ActualText != ExpectedText)
+                        {
+                            ++GState.NumErrors;
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrSemantic_Internal,
+                                    uLang::CUTF8String(
+                                        "`assert_digest_generated` produced:\n%s\nbut expected:\n%s\n",
+                                        ActualText.AsCString(),
+                                        ExpectedText.AsCString())),
+                                SGlitchLocus(ExpectedDigestMacro));
+                        }
+                    }
+                }
+                if (bError)
+                {
+                    return;
+                }
+            }
+            else if (MacroName == "assert_used_assets")
+            {
+                const char* UsageMessage =
+                    "Invalid usage. Correct usage is: `assert_used_assets "
+                    "{ vpackage(...){} expected_used_assets:= array{\"/asset/path\", ...}`.";
+                // Remove top-level macro
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                ++GState.NumAssertUsedAssetsCommands;
+
+                /*
+                 * Expected usage of this macro is:
+                 * ```
+                 * assert_used_assets {
+                 *      vpackage(Assets, /A, ?PackageType=Asset := InternalUser) { snippet {...} }
+                 *      expected_used_assets := array{"/asset/path1", "/asset/path2"}
+                 * ```
+                 */
+
+                // The `assert_used_assets` macro should have just the name identifier and one argument.
+                if (MacroNode.GetChildCount() != 2)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                // It should have at least one pair of `vpackage` and `expected_used_assets` macros to
+                // validate the used assets determined from the compile of the vpackage and its dependencies
+                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
+                if (ArgClause->GetChildCount() < 2 || (ArgClause->GetChildCount() & 1) != 0)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                const uint32 NumMacros = ArgClause->GetChildCount();
+                TMap<CUTF8String, FVersePackageContainer> PackageMap;
+                for (uint32 Index = 0; Index < NumMacros; Index += 2)
+                {
+                    bool bError = false;
+                    const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro =
+                        ArgClause->GetChildren()[Index];
+                    const Verse::Vst::TNodeRef<Verse::Vst::Node>& ExpectedUsedAssetsNode =
+                        ArgClause->GetChildren()[Index + 1];
+                    if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
+                    {
+                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                        continue;
+                    }
+
+                    // Determine the expected set of used assets after our compile
+                    TSet<FName> ExpectedUsedAssets;
+                    {
+                        if (!ValidateDefinition(*ExpectedUsedAssetsNode, "expected_used_assets"))
+                        {
+                            bError = true;
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Macro>& ArrayMacroNode =
+                            ExpectedUsedAssetsNode->As<Verse::Vst::Definition>()
+                                .GetOperandRight()
+                                .As<Verse::Vst::Macro>();
+                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArrayMacro =
+                            ArrayMacroNode->GetChildren()[0];
+                        if (!ValidateMacroIdentifier(*ArrayMacro, "array"))
+                        {
+                            bError = true;
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                            continue;
+                        }
+
+                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> ArrayElement :
+                             ArrayMacro->GetChildren()[1]->GetChildren())
+                        {
+                            Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> AssetPath =
+                                ArrayElement.As<Verse::Vst::StringLiteral>();
+                            if (!AssetPath)
+                            {
+                                bError = true;
+                                ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ArrayElement);
+                                break;
+                            }
+
+                            ExpectedUsedAssets.Insert(
+                                FULangConversionUtils::ULangStrToFName(AssetPath->GetSourceText()));
+                        }
+                    }
+                    if (bError)
+                    {
+                        continue;
+                    }
+
+                    // Process the VST to pull out enough information to create the higher-level constructs for
+                    // projects, packages and source files so we can perform a build through SolarisIde.
+                    FVerseProjectContainer ProjectContainer;
+                    {
+                        uLang::SBuildContext TempContext = {};
+                        Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject =
+                            Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
+                        ProcessPackageMacro(VPackageMacro->As<Macro>(), *VstProject, TempContext);
+
+                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
+                        {
+                            Verse::Vst::TNodeRef<Verse::Vst::Package> Package =
+                                ProjectChild.As<Verse::Vst::Package>();
+                            FVersePackageContainer& PackageContainer =
+                                ProjectContainer.Packages.AddDefaulted_GetRef();
+
+                            PackageContainer.Name = FULangConversionUtils::ULangStrToFString(Package->_Name);
+                            PackageContainer.DirPath = TEXT("/generated_in_memory/");
+                            PackageContainer.PackageType =
+                                Verse::FPackageName::GetPackageType(*PackageContainer.Name);
+                            PackageContainer.Settings.VerseScope = (EVersePackageScope)Package->_VerseScope;
+                            PackageContainer.Settings.bAllowExperimental = Package->_bAllowExperimental;
+                            PackageContainer.Settings.bEnableSceneGraph = Package->_bEnableSceneGraph;
+                            PackageContainer.Settings.bEnableSceneGraphAnimation =
+                                Package->_bEnableSceneGraphAnimation;
+                            PackageContainer.Settings.VersePath =
+                                FULangConversionUtils::ULangStrToFString(Package->_VersePath);
+                            if (Package->_VerseVersion)
+                            {
+                                PackageContainer.Settings.VerseVersion = *Package->_VerseVersion;
+                            }
+                            if (Package->_VniDestDir)
+                            {
+                                PackageContainer.Settings.VniDestDir =
+                                    FULangConversionUtils::ULangStrToFString(*Package->_VniDestDir);
+                            }
+                            for (const CUTF8String& DependentPackage : Package->_DependencyPackages)
+                            {
+                                PackageContainer.Settings.DependencyPackages.Add(
+                                    FULangConversionUtils::ULangStrToFString(DependentPackage));
+                                if (FVersePackageContainer* ExistingPackage = PackageMap.Find(DependentPackage))
+                                {
+                                    ProjectContainer.Packages.Add(*ExistingPackage);
+                                }
+                            }
+                            CUTF8StringBuilder CodeBuilder;
+                            for (Verse::Vst::TNodeRef<Verse::Vst::Node> PackageChild : Package->GetChildren())
+                            {
+                                Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
+                                    PackageChild.As<Verse::Vst::Snippet>();
+                                FVerseSourceFile SourceFile;
+                                SourceFile.Filename = PackageContainer.DirPath +
+                                                      FULangConversionUtils::ULangStrToFString(Snippet->_Path);
+
+                                FVerseSourceCode SourceCode;
+                                CodeBuilder.Reset();
+                                Verse::VstAsCodeSourceAppend(Snippet, CodeBuilder);
+                                SourceFile.SetSourceCode(
+                                    {(uint8*)CodeBuilder.AsCString(), CodeBuilder.ByteLen()});
+
+                                PackageContainer.SourceFiles.Add(MoveTemp(SourceFile));
+                            }
+
+                            PackageMap.Insert(Package->_Name, PackageContainer);
+                        }
+                    }
+// Due to the reliance on the Compiled Package Registry, incremental fingerprints and asset
+// usage testing
+// can currently only run when using the BPVM
+#if WITH_VERSE_BPVM
+                    // Compile via SolarisIde with the packages established above.
+                    // This enables us to go through all fingerprint codepaths to ensure incremental compilation
+                    // and asset generate works as we swap unchanging packages between source and digest forms
+                    {
+                        ISolarisModule& SolarisModule = ISolarisModule::Get();
+                        TSharedRef<ISolarisIde> SolarisIde =
+                            SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage));
+                        TSharedRef<ISolIdeSourceProject> NewSourceProject =
+                            *ISolarisModule::Get().CreateProjectSource(
+                                TEXT("AssertUsedAssetsProject"),
+                                ISolarisModule::EBuildMode::Incremental,
+                                MakeIdeDiagnostics([](const FSolDiagnostic& Diagnostic) {
+                                    uLang::ReportSolDiagnostic(Diagnostic);
+                                }),
+                                &ProjectContainer);
+                        SolarisIde->SetSourceProject(NewSourceProject);
+
+                        FSolIdeBuildSettings Settings;
+                        Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
+                        Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
+                        Settings.bVerbose = GState.bVerbose;
+                        Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
+                        Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+                        const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                                                              ._bGenerateCode = true};
+
+                        // Ensure any packages that have not changed are set to External
+                        ISolarisModule::Get().IncrementalizeProjectSource(NewSourceProject, BuildParams);
+
+                        if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+                        {
+                            bError = true;
+                            ++GState.NumErrors;
+                            continue;
+                        }
+
+                        // Verify the Actual UsedAssets matches the Expected
+                        FVersePackageContainer& UserPackage = ProjectContainer.Packages[0];
+                        TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
+                        const ::TArray<FName>* UsedAssets = nullptr;
+                        ::TMap<FString, ::TArray<FName>> PackageAssetMap;
+                        bool bSuccess = SolarisIde->GetUsedAssetDependencies(PackageAssetMap);
+                        if (bSuccess)
+                        {
+                            bSuccess = false;
+                            UsedAssets = PackageAssetMap.Find(UserPackage.Name);
+                            if (UsedAssets)
+                            {
+                                bSuccess = UsedAssets->Num() == ExpectedUsedAssets.Num();
+                                if (bSuccess)
+                                {
+                                    for (FName AssetPath : *UsedAssets)
+                                    {
+                                        bSuccess &= ExpectedUsedAssets.Contains(AssetPath);
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!bSuccess)
+                        {
+                            CUTF8StringBuilder ErrorBuilder;
+                            auto PrintContainer = [](auto& Container, CUTF8StringBuilder& Builder) {
+                                Builder.AppendFormat("[");
+                                for (const FName AssetPath : Container)
+                                {
+                                    Builder.AppendFormat(
+                                        "%s, ", FULangConversionUtils::FNameToULangStr(AssetPath).AsCString());
+                                }
+                                if (!Container.IsEmpty())
+                                {
+                                    Builder.TrimEnd(' ');
+                                    Builder.TrimEnd(',');
+                                }
+                                Builder.Append("]");
+                            };
+                            ErrorBuilder.AppendFormat("\n\tExpected: ");
+                            PrintContainer(ExpectedUsedAssets, ErrorBuilder);
+                            ErrorBuilder.AppendFormat("\n\tActual: ");
+                            PrintContainer(UsedAssets ? *UsedAssets : ::TArray<FName>{}, ErrorBuilder);
+
+                            ++GState.NumErrors;
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(
+                                    EDiagnostic::ErrToolchain_Injection,
+                                    uLang::CUTF8String(
+                                        "`assert_used_assets` found mismatch for vpackage %s version=%d:%s",
+                                        FULangConversionUtils::FStringToULangStr(UserPackage.Name).AsCString(),
+                                        UserPackage.Settings.VerseVersion.Get(1),
+                                        ErrorBuilder.AsCString())),
+                                SGlitchLocus(ExpectedUsedAssetsNode));
+                        }
+                    }
+#endif // #if WITH_VERSE_BPVM
+                }
+            }
+            else if (MacroName == "assert_persistence_snapshot")
+            {
+                // FORT-1079606 skeleton: validate structure only. JSON deserialization /
+                // round-trip comparison TODO below — will follow the `assert_digest_generated`
+                // vpackage-transfer-then-compile pattern (see line ~2878 above).
+                //
+                // Expected usage:
+                //     assert_persistence_snapshot {
+                //         vpackage(P0, /A):
+                //             snippet: <type & Equal() definitions>
+                //         serialized:
+                //             expected := <type>: <fields>
+                //         deserialized(UploadedAtFNVersion := <int>): "<json>"
+                //         ...
+                //     }
+                const char* UsageMessage = "Invalid usage. Correct usage is: `assert_persistence_snapshot { "
+                                           "vpackage(P0, /A): snippet: <type defs> "
+                                           "serialized: expected := <type>: <fields> "
+                                           "deserialized(UploadedAtFNVersion := <int>): \"<json>\" ... }`.";
+                TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                ++GState.NumAssertPersistenceSnapshotCommands;
+
+                if (MacroNode.GetChildCount() != 2)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                // Body must contain at minimum: vpackage(...), serialized:..., and one deserialized(...):...
+                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause = MacroNode.GetClause(0);
+                if (BodyClause->GetChildCount() < 3)
+                {
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
+                    return;
+                }
+
+                const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& BodyChildren =
+                    BodyClause->GetChildren();
+
+                // Child 0: vpackage(...) macro holding the type and Equal() definitions.
+                const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageNode = BodyChildren[0];
+                if (!ValidateMacroIdentifier(*VPackageNode, "vpackage"))
+                {
+                    ReportErrorAndDetailCorrectUsage(
+                        "First child of `assert_persistence_snapshot` must be a `vpackage(...)` clause "
+                        "containing the type and `Equal()` definitions.",
+                        BuildContext,
+                        *VPackageNode);
+                    return;
+                }
+
+                // Child 1: serialized: <expected := <type>: <fields>>
+                const Verse::Vst::TNodeRef<Verse::Vst::Node>& SerializedNode = BodyChildren[1];
+                const Verse::Vst::Macro* SerializedMacro = SerializedNode->AsNullable<Verse::Vst::Macro>();
+                if (!SerializedMacro || !ValidateMacroIdentifier(*SerializedNode, "serialized") ||
+                    SerializedMacro->GetChildCount() != 2)
+                {
+                    ReportErrorAndDetailCorrectUsage("Second child of `assert_persistence_snapshot` must be "
+                                                     "`serialized: expected := <type>: <fields>`.",
+                                                     BuildContext,
+                                                     *SerializedNode);
+                    return;
+                }
+                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& SerializedBody = SerializedMacro->GetClause(0);
+                if (SerializedBody->GetChildCount() != 1 ||
+                    !ValidateDefinition(*SerializedBody->GetChildren()[0], "expected"))
+                {
+                    ReportErrorAndDetailCorrectUsage("`serialized:` clause must contain exactly one "
+                                                     "`expected := <type>: <fields>` definition.",
+                                                     BuildContext,
+                                                     *SerializedNode);
+                    return;
+                }
+
+                // Children 2..N: each must be `deserialized(UploadedAtFNVersion := <int>): "<json>"`.
+                const uint32 NumChildren = BodyClause->GetChildCount();
+                bool bStructureError = false;
+                for (uint32 Index = 2; Index < NumChildren; ++Index)
+                {
+                    const Verse::Vst::TNodeRef<Verse::Vst::Node>& ChildNode = BodyChildren[Index];
+                    const Verse::Vst::Macro* DeserializedMacro = ChildNode->AsNullable<Verse::Vst::Macro>();
+                    if (!DeserializedMacro || !ValidateMacroIdentifier(*ChildNode, "deserialized") ||
+                        DeserializedMacro->GetChildCount() != 3)
+                    {
+                        ReportErrorAndDetailCorrectUsage("Children after `serialized:` must each be "
+                                                         "`deserialized(UploadedAtFNVersion := <int>): "
+                                                         "\"<json>\"`.",
+                                                         BuildContext,
+                                                         *ChildNode);
+                        bStructureError = true;
+                        break;
+                    }
+                    // TODO(FORT-1079606): transfer-compile vpackage (cf. assert_digest_generated
+                    // at ~L2878), parse UploadedAtFNVersion int from settings clause, run
+                    // Persistence.FromJson on the body string, compare result against `expected`
+                    // via vpackage's Equal().
+                }
+                if (bStructureError)
+                {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& VstSnippet,
                                   const SBuildContext& BuildContext)
 {
@@ -2399,7 +3604,7 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
         }
     }
 
-    // Find top-level test script commands
+    // Find top-level test script commands.
     const CUTF8String* SourceText = GState.PathToSource.Find(GState.CurrentSourceFilePath);
     for (int32_t TopLevelChildIndex = 0; TopLevelChildIndex < VstSnippet->GetChildCount(); ++TopLevelChildIndex)
     {
@@ -2407,1037 +3612,8 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
         if (TopLevelNode->IsA<Macro>())
         {
             Macro& MacroNode = TopLevelNode->As<Macro>();
-
-            if (const Identifier* MacroIdentifier = MacroNode.GetName()->AsNullable<Identifier>())
-            {
-                const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
-                if (BuildContext._Params._bQualifyIdentifiers)
-                {
-                    // When qualifying identifiers, wrap all asserts in "assert keep". This is needed since asserts may
-                    // contain incorrect code that wont compile, and auto qualification needs a VST to work. After the
-                    // VST is auto qualified it will be converted to text, with all asserts recreated with their
-                    // original source text. The next time through the compiler auto qualification wont be set and the
-                    // asserts will be processed. Note that this means that auto qualification isn't done for code
-                    // inside asserts.
-                    if (MacroName == "assert" || MacroName == "assert_runtime_error" ||
-                        MacroName == "assert_success_or_runtime_error" || MacroName == "assert_valid" ||
-                        MacroName == "assert_auto_qualification" || MacroName == "assert_valid_syntax" ||
-                        MacroName == "assert_syntax_error" || MacroName == "assert_semantic_error" ||
-                        MacroName == "assert_ir_error" || MacroName == "assert_link_error" ||
-                        MacroName == "assert_link_valid" || MacroName == "assert_roundtrip" ||
-                        MacroName == "assert_digest_generated" || MacroName == "assert_used_assets" ||
-                        MacroName == "assert_persistence_snapshot")
-                    {
-                        TNodeRef<Identifier> Name =
-                            TNodeRef<Identifier>::New(CUTF8String("assert keep"), MacroNode.Whence());
-                        if (SourceText)
-                        {
-                            CUTF8StringView Source = TextRangeToStringView(*SourceText, TopLevelNode->Whence());
-                            const TNodeRef<Node> Literal = TNodeRef<StringLiteral>::New(MacroNode.Whence(), Source);
-                            TNodeRef<Clause> Body =
-                                TNodeRef<Clause>::New(Literal, MacroNode.Whence(), Clause::EForm::Synthetic);
-                            MacroNode.ReplaceWith(Name, Body);
-                        }
-                        else
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              "Could not find source text for test script."),
-                                SGlitchLocus(&MacroNode));
-                        }
-                    }
-                }
-                else
-                {
-                    if (IsEvaluationAssertMacroName(MacroName))
-                    {
-                        // Remove the assert{...} macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                        ProcessEvaluationAssertMacro(TestScriptModuleBody,
-                                                     MacroName,
-                                                     MacroNode,
-                                                     "__TestScript",
-                                                     ISolIdeDataSource::DefaultDataSourceName,
-                                                     DefaultVersePath,
-                                                     BuildContext);
-                    }
-                    else if (MacroName == "assert_valid")
-                    {
-                        // Remove the assert_valid{...} macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-
-                        // Validate the macro has a single clause containing 1+ children.
-                        if (MacroNode.GetChildCount() != 2 && MacroNode.GetChildCount() != 3)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              "'assert_valid' macro must have exactly 1 or 2 clauses."),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else
-                        {
-                            TNodePtr<Clause> ArgClause;
-                            if (MacroNode.GetChildCount() == 3)
-                            {
-                                if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of)
-                                {
-                                    // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                                      CUTF8String("'%s' macro with 2 clauses must have both an of "
-                                                                  "clause and an in clause.",
-                                                                  MacroName.AsCString())),
-                                        SGlitchLocus(&MacroNode));
-                                }
-                                else
-                                {
-                                    ArgClause = MacroNode.GetClause(0);
-                                }
-                            }
-
-                            const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(MacroNode.GetChildCount() - 2);
-                            if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
-                            {
-                                // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(
-                                        EDiagnostic::ErrSemantic_Internal,
-                                        CUTF8String(
-                                            "'%s' macro with 2 clauses must have both an of clause and an in clause.",
-                                            MacroName.AsCString())),
-                                    SGlitchLocus(&MacroNode));
-                            }
-
-                            // Process the assertion.
-                            ++GState.NumAssertValidCommands;
-                            ProcessAssertValid(MacroNode.Whence(),
-                                               AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                               ArgClause,
-                                               BodyClause,
-                                               BuildContext);
-                        }
-                    }
-                    else if (MacroName == "assert_auto_qualification")
-                    {
-                        // Valid usage:
-                        //   assert_auto_qualification(input){expected result}
-
-                        // Remove the assert_auto_qualification{...} macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-
-                        // Validate the macro has a single clause containing the expected number of childrens.
-                        if (MacroNode.GetChildCount() != 3)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              "'assert_auto_qualification' macro must have exactly 2 clauses."),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else
-                        {
-                            const TNodeRef<Clause>& ArgClause = MacroNode.GetClause(0);
-                            if (ArgClause->GetTag<vsyntax::res_t>() != vsyntax::res_of)
-                            {
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(
-                                        EDiagnostic::ErrSemantic_Internal,
-                                        CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
-                                                    "an in clause, first clause is not an of clause.",
-                                                    MacroName.AsCString())),
-                                    SGlitchLocus(&MacroNode));
-                            }
-
-                            const TNodeRef<Clause>& BodyClause = MacroNode.GetClause(1);
-                            if (BodyClause->GetTag<vsyntax::res_t>() != vsyntax::res_none)
-                            {
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(
-                                        EDiagnostic::ErrSemantic_Internal,
-                                        CUTF8String("'%s' macro with 2 clauses must have both an of clause and "
-                                                    "an in clause, second clause is not an in clause.",
-                                                    MacroName.AsCString())),
-                                    SGlitchLocus(&MacroNode));
-                            }
-
-                            const SClauseToStringResult ExpectedOutput = ClauseToStringView(*SourceText, *BodyClause);
-                            const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
-                                FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
-                                    .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
-
-                            // Process the assertion.
-                            ++GState.NumAssertValidCommands;
-                            ProcessAssertAutoQualification(
-                                MacroNode.Whence(),
-                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                ExpectedString,
-                                ArgClause,
-                                BuildContext);
-                        }
-                    }
-                    else if (MacroName == "assert_valid_syntax")
-                    {
-                        // Validate the macro has a single clause containing 1+ children.
-                        if (MacroNode.GetChildCount() != 2)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              "'assert_valid_syntax' macro must have exactly 1 clause."),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else if (MacroNode.GetClause(0)->GetChildCount() == 0)
-                        {
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(
-                                    EDiagnostic::ErrSemantic_Internal,
-                                    "'assert_valid_syntax' macro clause must contain at least one expression."),
-                                SGlitchLocus(MacroNode.GetClause(0)));
-                        }
-                        else
-                        {
-                            // Validate that the sole clause is 1+ strings, and concatenate them together into a
-                            // single string.
-                            CUTF8StringBuilder ValidSourceText;
-                            bool bHasSourceText = true;
-                            for (const TNodeRef<Node>& Child : MacroNode.GetClause(0)->GetChildren())
-                            {
-                                if (!Child->IsA<StringLiteral>())
-                                {
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrSemantic_Internal,
-                                            "assert_valid_syntax's 'in' clause must only contain literal strings."),
-                                        SGlitchLocus(&MacroNode));
-                                    bHasSourceText = false;
-                                }
-                                else
-                                {
-                                    StringLiteral& StringNode = Child->As<StringLiteral>();
-                                    ValidSourceText.Append(StringNode.GetStringValue());
-                                }
-                            }
-
-                            // Only execute the command if the 'in' clause syntax was correct.
-                            if (bHasSourceText)
-                            {
-                                ++GState.NumAssertValidSyntaxCommands;
-
-                                // Process the assert_syntax_error.
-                                ProcessAssertValidSyntax(MacroNode, ValidSourceText.MoveToString());
-                            }
-                        }
-
-                        // Afterwards, remove the assert_valid_syntax{...} macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                    }
-                    else if ((MacroName == "assert_syntax_error") || (MacroName == "assert_semantic_error") ||
-                             (MacroName == "assert_ir_error") || (MacroName == "assert_link_error") ||
-                             (MacroName == "assert_link_valid"))
-                    {
-                        // Validate the macro's syntax.
-                        if (MacroNode.GetChildCount() != 3 ||
-                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_of ||
-                            MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
-                        {
-                            // Require that there is both an 'of' clause (parenthesized), and an 'in' clause.
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              CUTF8String("'%s' macro must have both an of clause and an in clause.",
-                                                          MacroName.AsCString())),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else if (!MacroNode.GetClause(1)->GetChildCount())
-                        {
-                            // Require that the 'in' clause is not empty.
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              CUTF8String("%s's 'in' clause must have at least one child.",
-                                                          MacroName.AsCString())),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else
-                        {
-                            if (MacroName == "assert_link_valid")
-                            {
-                                // For 'assert_link_valid', the list of expected error codes (the 'of' clause) must be
-                                // empty.
-                                if (!MacroNode.GetClause(0)->IsEmpty())
-                                {
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrSemantic_Internal,
-                                            CUTF8String("%s must not specify any error codes.", MacroName.AsCString())),
-                                        SGlitchLocus(MacroNode.GetClause(0)));
-                                }
-                                else if (!GState.bStopAfterSemanticAnalysis)
-                                {
-                                    ++GState.NumAssertLinkValidCommands;
-
-                                    ProcessAssertLink(MacroNode.Whence(),
-                                                      "assert_link_valid",
-                                                      /*ExpectedErrorCodes*/ {},
-                                                      AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                                      MacroNode.GetClause(1));
-                                }
-                            }
-                            else
-                            {
-                                // For other error type, the 'of' clause must contain a list of integers representing
-                                // Verse error codes.
-                                TArray<uint16_t> ExpectedErrorCodes;
-                                if (ParseExpectedErrorIntLiterals(MacroNode,
-                                                                  MacroName,
-                                                                  MacroNode.GetClause(0)->GetChildren(),
-                                                                  ExpectedErrorCodes,
-                                                                  BuildContext))
-                                {
-                                    if (MacroName == "assert_semantic_error")
-                                    {
-                                        ++GState.NumAssertSemanticErrorCommands;
-
-                                        ProcessAssertSemanticError(
-                                            MacroNode.Whence(),
-                                            ExpectedErrorCodes,
-                                            AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                            MacroNode.GetClause(1));
-                                    }
-                                    else if (MacroName == "assert_ir_error")
-                                    {
-                                        if (!GState.bStopAfterSemanticAnalysis)
-                                        {
-                                            ++GState.NumAssertIrErrorCommands;
-
-                                            ProcessAssertIrError(
-                                                MacroNode.Whence(),
-                                                ExpectedErrorCodes,
-                                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                                MacroNode.GetClause(1));
-                                        }
-                                    }
-                                    else if (MacroName == "assert_link_error")
-                                    {
-                                        if (!GState.bStopAfterSemanticAnalysis)
-                                        {
-                                            ++GState.NumAssertLinkErrorCommands;
-
-                                            ProcessAssertLink(
-                                                MacroNode.Whence(),
-                                                "assert_link_error",
-                                                ExpectedErrorCodes,
-                                                AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux()),
-                                                MacroNode.GetClause(1));
-                                        }
-                                    }
-                                    else if (MacroName == "assert_syntax_error")
-                                    {
-                                        // Validate that the 'in' clause is a sequence of strings, and concatenate them
-                                        // together into a single string.
-                                        CUTF8StringBuilder MalformedSourceText;
-                                        bool bHasMalformedSourceText = true;
-                                        for (const TNodeRef<Node>& Child : MacroNode.GetClause(1)->GetChildren())
-                                        {
-                                            if (!Child->IsA<StringLiteral>())
-                                            {
-                                                BuildContext._Diagnostics->AppendGlitch(
-                                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                                                  "assert_syntax_error's 'in' clause must only contain "
-                                                                  "literal strings."),
-                                                    SGlitchLocus(&MacroNode));
-                                                bHasMalformedSourceText = false;
-                                            }
-                                            else
-                                            {
-                                                StringLiteral& StringNode = Child->As<StringLiteral>();
-                                                MalformedSourceText.Append(StringNode.GetStringValue());
-                                            }
-                                        }
-
-                                        // Only execute the command if the 'in' clause syntax was correct.
-                                        if (bHasMalformedSourceText)
-                                        {
-                                            ++GState.NumAssertSyntaxErrorCommands;
-
-                                            // Process the assert_syntax_error.
-                                            CUTF8String MalformedStr(MalformedSourceText.MoveToString());
-                                            ProcessAssertSyntaxError(MacroNode, ExpectedErrorCodes, MalformedStr);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        ULANG_UNREACHABLE();
-                                    }
-                                }
-                            }
-                        }
-
-                        // Afterwards, remove the macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                    }
-                    else if (MacroName == "assert_roundtrip")
-                    {
-                        GState.NumAssertRoundtripCommands++;
-
-                        // Valid usage:
-                        //   # When input is the same as the expected result:
-                        //   assert_roundtrip{ input }
-                        //
-                        //   # When we expect the input to be reformatted, use:
-                        //   assert_roundtrip( input ){ expected_result }
-                        const bool bExactRoundtrip =
-                            MacroNode.GetChildCount() == 2 &&
-                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
-
-                        const bool bUserProvidedGold =
-                            MacroNode.GetChildCount() == 3 &&
-                            MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() == vsyntax::res_of &&
-                            MacroNode.GetClause(1)->GetTag<vsyntax::res_t>() == vsyntax::res_none;
-
-                        if (!bUserProvidedGold && !bExactRoundtrip)
-                        {
-                            GState.NumErrors++;
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                              CUTF8String("'%s' valid usage is 'assert_roundtrip{ input }' or "
-                                                          "'assert_roundtrip( input ){ expected_result }'.",
-                                                          MacroName.AsCString())),
-                                SGlitchLocus(&MacroNode));
-                        }
-                        else
-                        {
-                            if (!SourceText)
-                            {
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                                  "Could not find source text for assert_roundtrip."),
-                                    SGlitchLocus(&MacroNode));
-                            }
-                            else
-                            {
-                                auto const SourceCode = ClauseToStringView(*SourceText, *MacroNode.GetClause(0));
-                                auto const ExpectedOutput =
-                                    (bUserProvidedGold) ? ClauseToStringView(*SourceText, *MacroNode.GetClause(1))
-                                                        : SourceCode;
-
-                                // TODO: (YiLiangSiew) This is not ideal, but for now, this basically means
-                                // "roundtripping ignores Windows/Unix line endings as differences." Ideally this check
-                                // _should_ be on, but requires `PrettyPrintVst` to actually allow specifying the
-                                // correct line endings first.
-                                // TODO: (yiliang.siew) We also force the first element inside the clause being printed
-                                // to drop any leading newline information it might be carrying, to ensure that it
-                                // roundtrips correctly (since the `assert_roundtrip` macro technically is ignored
-                                // during printing)
-                                TNodeRef<Clause> ClauseToPrettyPrint = MacroNode.GetClause(0).As<Verse::Vst::Clause>();
-                                if (ClauseToPrettyPrint->GetChildren().IsFilled())
-                                {
-                                    ClauseToPrettyPrint->AccessChildren()[0]->SetNumNewLinesBefore(0);
-                                }
-                                const CUTF8String PrintedSourceUtf8 = FULangConversionUtils::FStringToULangStr(
-                                    FULangConversionUtils::ULangStrToFString(
-                                        Verse::PrettyPrintClause(
-                                            ClauseToPrettyPrint, 0, SourceCode.bBracedClause ? "; " : ""))
-                                        .Replace(TEXT("\r\n"), TEXT("\n")));
-
-                                const CUTF8String ExpectedString = FULangConversionUtils::FStringToULangStr(
-                                    FULangConversionUtils::ULangStrToFString(ExpectedOutput.Text)
-                                        .Replace(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive));
-                                const bool bMatchedExpectedResult = PrintedSourceUtf8 == ExpectedString;
-                                if (!bMatchedExpectedResult)
-                                {
-                                    GState.NumErrors++;
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrSemantic_Internal,
-                                            CUTF8String("assert_roundtrip produced:\n'%s'\nbut expected:\n'%s'",
-                                                        PrintedSourceUtf8.AsCString(),
-                                                        ExpectedString.AsCString())),
-                                        SGlitchLocus(&MacroNode));
-                                }
-                            }
-                        }
-
-                        // Afterwards, remove the macro from the top-level scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                    }
-                    else if (MacroName == "assert_digest_generated")
-                    {
-                        const char* UsageMessage = "Invalid usage. Correct usage is: `assert_digest_generated( "
-                                                   "<input> ) { <expected output> }`.";
-                        // TODO: (yiliang.siew) Extend this macro to allow validating against different variants of the
-                        // digest. Afterwards, remove the special implementation-specific macro from the top-level
-                        // scope.
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                        ++GState.NumAssertDigestGeneratedCommands;
-
-                        /*
-                         * Expected usage of this macro is:
-                         * ```
-                         * assert_digest_generated { vpackage(P0, /A, ?Scope := PublicUser) { snippet {
-                         * input_source_text }} expected_digest(P0, Variant := PublicOnly) { expected_output_text} ... }
-                         * ```
-                         */// Identifier and two clauses
-                        // TODO: (yiliang.siew) Allow for also requesting a digest variant based on a given set of Verse
-                        // paths that the current user has access to.
-
-                        // The `assert_digest_generated` macro should have just the name identifier and one argument.
-                        if (MacroNode.GetChildCount() != 2)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        // It should have a `vpackage` macro and then at least one `expected_digest` macro after that to
-                        // test generating different digest variants.
-                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
-                        if (ArgClause->GetChildCount() < 2)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro = ArgClause->GetChildren()[0];
-                        if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        // Force digests to be generated regardless of whatever mode the test was run with, since we are
-                        // checking the digest output.
-                        uLang::SBuildContext TempContext = {};
-                        TempContext._AddedInjections = BuildContext._AddedInjections;
-                        TempContext._BuiltInPackageNames = BuildContext._BuiltInPackageNames;
-                        if (BuildContext._PackageUsage)
-                        {
-                            TempContext._PackageUsage.SetNew(SPackageUsage{});
-                            TempContext._PackageUsage->_Packages = BuildContext._PackageUsage->_Packages;
-                        }
-                        TempContext._Params._bSemanticAnalysisOnly = false;
-                        TempContext._Params._bGenerateDigests = true;
-                        TempContext._Params._bGenerateCode = false;
-                        TempContext._Params._bQualifyIdentifiers = false;
-
-                        const Verse::SLocus AssertLocus = MacroNode.Whence();
-                        TraceLog("TRACE: %s(%d,%d, %d,%d): Executing `assert_digest_generated`...",
-                                 GState.CurrentSourceFilePath.AsCString(),
-                                 AssertLocus.BeginRow() + 1,
-                                 AssertLocus.BeginColumn() + 1,
-                                 AssertLocus.EndRow() + 1,
-                                 AssertLocus.EndColumn() + 1);
-
-                        const uLang::SBuildManagerParams BuildManagerParams = {};
-                        uLang::TSRef<uLang::CProgramBuildManager> ProgramBuildManager =
-                            uLang::TSRef<uLang::CProgramBuildManager>::New(BuildManagerParams);
-
-                        Verse::Vst::TNodeRef<Verse::Vst::Project> AssertProject =
-                            Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
-                        Verse::Vst::TNodeRef<Verse::Vst::Package> AssertPackage =
-                            Verse::Vst::TNodeRef<Verse::Vst::Package>::New("AssertDigestGeneratedPackage");
-                        Verse::Vst::TNodeRef<Verse::Vst::Snippet> AssertSnippet =
-                            Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(MacroNode.GetSnippetPath());
-                        const SAssertValidOrInvalidAttributes Attributes =
-                            AnalyzeAssertValidOrInvalidAttributes(MacroIdentifier->GetAux());
-                        FillInProjectAndPackage(AssertProject,
-                                                AssertPackage,
-                                                AssertLocus,
-                                                Attributes,
-                                                TempContext,
-                                                EAssertValidOrInvalidStage::Link);
-                        AssertSnippet->SetWhence(AssertLocus);
-                        Verse::Vst::Node::TransferChildren(
-                            ArgClause,
-                            AssertSnippet,
-                            0,
-                            0); // We only want to transfer the `vpackage` clause, and nothing else.
-                        AssertPackage->AppendChild(AssertSnippet);
-                        uLang::TOptional<uLang::TSRef<uLang::CSemanticProgram>> Program;
-                        const int32 UserCodeStart = AssertProject->GetChildCount();
-                        ProcessTopLevelModules(*AssertSnippet, TempContext);
-
-                        const uLang::CUTF8String PackageName =
-                            AssertProject->GetChildren().Last().As<Verse::Vst::Package>()->_Name;
-
-                        ECompilerResult CompileResult =
-                            ProgramBuildManager->SemanticAnalyzeVst(Program, AssertProject, TempContext);
-                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext) || !Program)
-                        {
-                            continue;
-                        }
-
-                        CompileResult = ProgramBuildManager->IrGenerateProgram(*Program, TempContext);
-                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
-                        {
-                            continue;
-                        }
-
-                        CompileResult = ProgramBuildManager->AssembleProgram(*Program, TempContext);
-                        if (!CheckCompileResultAndReportDiagnostics(CompileResult, TempContext))
-                        {
-                            continue;
-                        }
-
-                        TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
-
-                        const uint32 NumMacros = ArgClause->GetChildCount();
-                        const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ArgClauseChildren =
-                            ArgClause->GetChildren();
-                        bool bError = false;
-                        // NOTE: (yiliang.siew) The `vpackage` clause was already transferred out above,
-                        // so we can iterate over all the remaining `expected_digest` clauses here.
-                        for (uint32 Index = 0; Index < NumMacros; ++Index)
-                        {
-                            if (bError)
-                            {
-                                break;
-                            }
-                            const Verse::Vst::Macro* ExpectedDigestMacro =
-                                ArgClauseChildren[Index]->AsNullable<Verse::Vst::Macro>();
-                            // Should have the `expected_digest` identifier, the scope argument, and the actual expected
-                            // digest text as the last argument.
-                            if (ExpectedDigestMacro->GetChildCount() != 3 ||
-                                !ValidateMacroIdentifier(*ExpectedDigestMacro, "expected_digest"))
-                            {
-                                ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ExpectedDigestMacro);
-                                bError = true;
-                                break;
-                            }
-                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestSettingsClause =
-                                ExpectedDigestMacro->GetClause(0);
-                            const SExpectedDigestArguments ExpectedDigestSettings =
-                                ParseExpectedDigestArguments(ExpectedDigestSettingsClause, BuildContext);
-                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ExpectedDigestTextClause =
-                                ExpectedDigestMacro->GetClause(1);
-                            const CUTF8String* CurrentSourceText =
-                                GState.PathToSource.Find(GState.CurrentSourceFilePath);
-                            const SClauseToStringResult ExpectedDigestStringResult =
-                                ClauseToStringView(*CurrentSourceText, *ExpectedDigestTextClause);
-                            const uLang::CUTF8String ExpectedDigestText = FULangConversionUtils::FStringToULangStr(
-                                FULangConversionUtils::ULangStrToFString(
-                                    Verse::PrettyPrintClause(ExpectedDigestTextClause,
-                                                             0,
-                                                             ExpectedDigestStringResult.bBracedClause ? "; " : ""))
-                                    .Replace(TEXT("\r\n"), TEXT("\n")));
-
-                            ::TOptional<FVersionedDigestCode> MaybeDigest;
-                            switch (ExpectedDigestSettings.Variant)
-                            {
-                            case EVerseDigestVariant::PublicAndEpicInternal:
-                                MaybeDigest = SolarisRuntime->GetPublicAndEpicInternalDigestCodeForPackage(
-                                    FName{ExpectedDigestSettings.PackageName.AsCString()});
-                                break;
-                            case EVerseDigestVariant::PublicOnly:
-                                MaybeDigest = SolarisRuntime->GetDigestCodeForPackage(
-                                    FName{ExpectedDigestSettings.PackageName.AsCString()});
-                                break;
-                            default:
-                                ULANG_UNREACHABLE();
-                            }
-                            if (!MaybeDigest)
-                            {
-                                ++GState.NumErrors;
-                                BuildContext._Diagnostics->AppendGlitch(
-                                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                                  CUTF8String("`assert_digest_generated` failed to generate the "
-                                                              "requested digest variant.")),
-                                    SGlitchLocus(ExpectedDigestMacro));
-                                bError = true;
-                            }
-                            else
-                            {
-                                const uLang::CUTF8StringView DigestText{
-                                    reinterpret_cast<const char*>(MaybeDigest->Code.GetData()),
-                                    static_cast<size_t>(MaybeDigest->Code.Num())};
-
-                                // NOTE: (yiliang.siew) As an artifact of how the pretty printer works, it'll introduce
-                                // stray newlines after the digest clause, and also introduce additional newlines in
-                                // certain contexts, which might be impossible to replicate in the expected case. To
-                                // avoid false positives, we just remove all trailing newlines from both the
-                                // expected/actual digests. We really should just fix the pretty-printer to have this
-                                // behaviour be customizable and overhaul the VST/generator to capture all whitespace.
-                                const uLang::CUTF8String ActualText =
-                                    StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(DigestText));
-                                const uLang::CUTF8String ExpectedText =
-                                    StripTrailingNewlines(DeduplicateNewlinesAndTrailingWhitespace(ExpectedDigestText));
-                                if (ActualText != ExpectedText)
-                                {
-                                    ++GState.NumErrors;
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrSemantic_Internal,
-                                            uLang::CUTF8String(
-                                                "`assert_digest_generated` produced:\n%s\nbut expected:\n%s\n",
-                                                ActualText.AsCString(),
-                                                ExpectedText.AsCString())),
-                                        SGlitchLocus(ExpectedDigestMacro));
-                                }
-                            }
-                        }
-                        if (bError)
-                        {
-                            continue;
-                        }
-                    }
-                    else if (MacroName == "assert_used_assets")
-                    {
-                        const char* UsageMessage =
-                            "Invalid usage. Correct usage is: `assert_used_assets "
-                            "{ vpackage(...){} expected_used_assets:= array{\"/asset/path\", ...}`.";
-                        // Remove top-level macro
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                        ++GState.NumAssertUsedAssetsCommands;
-
-                        /*
-                         * Expected usage of this macro is:
-                         * ```
-                         * assert_used_assets {
-                         *      vpackage(Assets, /A, ?PackageType=Asset := InternalUser) { snippet {...} }
-                         *      expected_used_assets := array{"/asset/path1", "/asset/path2"}
-                         * ```
-                         */
-
-                        // The `assert_used_assets` macro should have just the name identifier and one argument.
-                        if (MacroNode.GetChildCount() != 2)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        // It should have at least one pair of `vpackage` and `expected_used_assets` macros to
-                        // validate the used assets determined from the compile of the vpackage and its dependencies
-                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause = MacroNode.GetClause(0);
-                        if (ArgClause->GetChildCount() < 2 || (ArgClause->GetChildCount() & 1) != 0)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        const uint32 NumMacros = ArgClause->GetChildCount();
-                        TMap<CUTF8String, FVersePackageContainer> PackageMap;
-                        for (uint32 Index = 0; Index < NumMacros; Index += 2)
-                        {
-                            bool bError = false;
-                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageMacro =
-                                ArgClause->GetChildren()[Index];
-                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& ExpectedUsedAssetsNode =
-                                ArgClause->GetChildren()[Index + 1];
-                            if (!ValidateMacroIdentifier(*VPackageMacro, "vpackage"))
-                            {
-                                ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                                continue;
-                            }
-
-                            // Determine the expected set of used assets after our compile
-                            TSet<FName> ExpectedUsedAssets;
-                            {
-                                if (!ValidateDefinition(*ExpectedUsedAssetsNode, "expected_used_assets"))
-                                {
-                                    bError = true;
-                                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                                    continue;
-                                }
-                                const Verse::Vst::TNodeRef<Verse::Vst::Macro>& ArrayMacroNode =
-                                    ExpectedUsedAssetsNode->As<Verse::Vst::Definition>()
-                                        .GetOperandRight()
-                                        .As<Verse::Vst::Macro>();
-                                const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArrayMacro =
-                                    ArrayMacroNode->GetChildren()[0];
-                                if (!ValidateMacroIdentifier(*ArrayMacro, "array"))
-                                {
-                                    bError = true;
-                                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                                    continue;
-                                }
-
-                                for (Verse::Vst::TNodeRef<Verse::Vst::Node> ArrayElement :
-                                     ArrayMacro->GetChildren()[1]->GetChildren())
-                                {
-                                    Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> AssetPath =
-                                        ArrayElement.As<Verse::Vst::StringLiteral>();
-                                    if (!AssetPath)
-                                    {
-                                        bError = true;
-                                        ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *ArrayElement);
-                                        break;
-                                    }
-
-                                    ExpectedUsedAssets.Insert(
-                                        FULangConversionUtils::ULangStrToFName(AssetPath->GetSourceText()));
-                                }
-                            }
-                            if (bError)
-                            {
-                                continue;
-                            }
-
-                            // Process the VST to pull out enough information to create the higher-level constructs for
-                            // projects, packages and source files so we can perform a build through SolarisIde.
-                            FVerseProjectContainer ProjectContainer;
-                            {
-                                uLang::SBuildContext TempContext = {};
-                                Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject =
-                                    Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertDigestGeneratedProject");
-                                ProcessPackageMacro(VPackageMacro->As<Macro>(), *VstProject, TempContext);
-
-                                for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
-                                {
-                                    Verse::Vst::TNodeRef<Verse::Vst::Package> Package =
-                                        ProjectChild.As<Verse::Vst::Package>();
-                                    FVersePackageContainer& PackageContainer =
-                                        ProjectContainer.Packages.AddDefaulted_GetRef();
-
-                                    PackageContainer.Name = FULangConversionUtils::ULangStrToFString(Package->_Name);
-                                    PackageContainer.DirPath = TEXT("/generated_in_memory/");
-                                    PackageContainer.PackageType =
-                                        Verse::FPackageName::GetPackageType(*PackageContainer.Name);
-                                    PackageContainer.Settings.VerseScope = (EVersePackageScope)Package->_VerseScope;
-                                    PackageContainer.Settings.bAllowExperimental = Package->_bAllowExperimental;
-                                    PackageContainer.Settings.bEnableSceneGraph = Package->_bEnableSceneGraph;
-                                    PackageContainer.Settings.bEnableSceneGraphAnimation =
-                                        Package->_bEnableSceneGraphAnimation;
-                                    PackageContainer.Settings.VersePath =
-                                        FULangConversionUtils::ULangStrToFString(Package->_VersePath);
-                                    if (Package->_VerseVersion)
-                                    {
-                                        PackageContainer.Settings.VerseVersion = *Package->_VerseVersion;
-                                    }
-                                    if (Package->_VniDestDir)
-                                    {
-                                        PackageContainer.Settings.VniDestDir =
-                                            FULangConversionUtils::ULangStrToFString(*Package->_VniDestDir);
-                                    }
-                                    for (const CUTF8String& DependentPackage : Package->_DependencyPackages)
-                                    {
-                                        PackageContainer.Settings.DependencyPackages.Add(
-                                            FULangConversionUtils::ULangStrToFString(DependentPackage));
-                                        if (FVersePackageContainer* ExistingPackage = PackageMap.Find(DependentPackage))
-                                        {
-                                            ProjectContainer.Packages.Add(*ExistingPackage);
-                                        }
-                                    }
-                                    CUTF8StringBuilder CodeBuilder;
-                                    for (Verse::Vst::TNodeRef<Verse::Vst::Node> PackageChild : Package->GetChildren())
-                                    {
-                                        Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
-                                            PackageChild.As<Verse::Vst::Snippet>();
-                                        FVerseSourceFile SourceFile;
-                                        SourceFile.Filename = PackageContainer.DirPath +
-                                                              FULangConversionUtils::ULangStrToFString(Snippet->_Path);
-
-                                        FVerseSourceCode SourceCode;
-                                        CodeBuilder.Reset();
-                                        Verse::VstAsCodeSourceAppend(Snippet, CodeBuilder);
-                                        SourceFile.SetSourceCode(
-                                            {(uint8*)CodeBuilder.AsCString(), CodeBuilder.ByteLen()});
-
-                                        PackageContainer.SourceFiles.Add(MoveTemp(SourceFile));
-                                    }
-
-                                    PackageMap.Insert(Package->_Name, PackageContainer);
-                                }
-                            }
-
-// Due to the reliance on the Compiled Package Registry, incremental fingerprints and asset
-// usage testing
-// can currently only run when using the BPVM
-#if WITH_VERSE_BPVM
-                            // Compile via SolarisIde with the packages established above.
-                            // This enables us to go through all fingerprint codepaths to ensure incremental compilation
-                            // and asset generate works as we swap unchanging packages between source and digest forms
-                            {
-                                ISolarisModule& SolarisModule = ISolarisModule::Get();
-                                TSharedRef<ISolarisIde> SolarisIde =
-                                    SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage));
-                                TSharedRef<ISolIdeSourceProject> NewSourceProject =
-                                    *ISolarisModule::Get().CreateProjectSource(
-                                        TEXT("AssertUsedAssetsProject"),
-                                        ISolarisModule::EBuildMode::Incremental,
-                                        MakeIdeDiagnostics([](const FSolDiagnostic& Diagnostic) {
-                                            uLang::ReportSolDiagnostic(Diagnostic);
-                                        }),
-                                        &ProjectContainer);
-                                SolarisIde->SetSourceProject(NewSourceProject);
-
-                                FSolIdeBuildSettings Settings;
-                                Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
-                                Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
-                                Settings.bVerbose = GState.bVerbose;
-                                Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
-                                Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
-                                const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
-                                                                      ._bGenerateCode = true};
-
-                                // Ensure any packages that have not changed are set to External
-                                ISolarisModule::Get().IncrementalizeProjectSource(NewSourceProject, BuildParams);
-
-                                if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
-                                {
-                                    bError = true;
-                                    ++GState.NumErrors;
-                                    continue;
-                                }
-
-                                // Verify the Actual UsedAssets matches the Expected
-                                FVersePackageContainer& UserPackage = ProjectContainer.Packages[0];
-                                TSharedRef<ISolarisRuntime> SolarisRuntime = ISolarisModule::Get().GetRuntime();
-                                const ::TArray<FName>* UsedAssets = nullptr;
-                                ::TMap<FString, ::TArray<FName>> PackageAssetMap;
-                                bool bSuccess = SolarisIde->GetUsedAssetDependencies(PackageAssetMap);
-                                if (bSuccess)
-                                {
-                                    bSuccess = false;
-                                    UsedAssets = PackageAssetMap.Find(UserPackage.Name);
-                                    if (UsedAssets)
-                                    {
-                                        bSuccess = UsedAssets->Num() == ExpectedUsedAssets.Num();
-                                        if (bSuccess)
-                                        {
-                                            for (FName AssetPath : *UsedAssets)
-                                            {
-                                                bSuccess &= ExpectedUsedAssets.Contains(AssetPath);
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (!bSuccess)
-                                {
-                                    CUTF8StringBuilder ErrorBuilder;
-                                    auto PrintContainer = [](auto& Container, CUTF8StringBuilder& Builder) {
-                                        Builder.AppendFormat("[");
-                                        for (const FName AssetPath : Container)
-                                        {
-                                            Builder.AppendFormat(
-                                                "%s, ", FULangConversionUtils::FNameToULangStr(AssetPath).AsCString());
-                                        }
-                                        if (!Container.IsEmpty())
-                                        {
-                                            Builder.TrimEnd(' ');
-                                            Builder.TrimEnd(',');
-                                        }
-                                        Builder.Append("]");
-                                    };
-                                    ErrorBuilder.AppendFormat("\n\tExpected: ");
-                                    PrintContainer(ExpectedUsedAssets, ErrorBuilder);
-                                    ErrorBuilder.AppendFormat("\n\tActual: ");
-                                    PrintContainer(UsedAssets ? *UsedAssets : ::TArray<FName>{}, ErrorBuilder);
-
-                                    ++GState.NumErrors;
-                                    BuildContext._Diagnostics->AppendGlitch(
-                                        SGlitchResult(
-                                            EDiagnostic::ErrToolchain_Injection,
-                                            uLang::CUTF8String(
-                                                "`assert_used_assets` found mismatch for vpackage %s version=%d:%s",
-                                                FULangConversionUtils::FStringToULangStr(UserPackage.Name).AsCString(),
-                                                UserPackage.Settings.VerseVersion.Get(1),
-                                                ErrorBuilder.AsCString())),
-                                        SGlitchLocus(ExpectedUsedAssetsNode));
-                                }
-                            }
-#endif // #if WITH_VERSE_BPVM
-                        }
-                    }
-                    else if (MacroName == "assert_persistence_snapshot")
-                    {
-                        // FORT-1079606 skeleton: validate structure only. JSON deserialization /
-                        // round-trip comparison TODO below — will follow the `assert_digest_generated`
-                        // vpackage-transfer-then-compile pattern (see line ~2878 above).
-                        //
-                        // Expected usage:
-                        //     assert_persistence_snapshot {
-                        //         vpackage(P0, /A):
-                        //             snippet: <type & Equal() definitions>
-                        //         serialized:
-                        //             expected := <type>: <fields>
-                        //         deserialized(UploadedAtFNVersion := <int>): "<json>"
-                        //         ...
-                        //     }
-                        const char* UsageMessage = "Invalid usage. Correct usage is: `assert_persistence_snapshot { "
-                                                   "vpackage(P0, /A): snippet: <type defs> "
-                                                   "serialized: expected := <type>: <fields> "
-                                                   "deserialized(UploadedAtFNVersion := <int>): \"<json>\" ... }`.";
-                        TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                        ++GState.NumAssertPersistenceSnapshotCommands;
-
-                        if (MacroNode.GetChildCount() != 2)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        // Body must contain at minimum: vpackage(...), serialized:..., and one deserialized(...):...
-                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause = MacroNode.GetClause(0);
-                        if (BodyClause->GetChildCount() < 3)
-                        {
-                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, MacroNode);
-                            continue;
-                        }
-
-                        const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& BodyChildren =
-                            BodyClause->GetChildren();
-
-                        // Child 0: vpackage(...) macro holding the type and Equal() definitions.
-                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& VPackageNode = BodyChildren[0];
-                        if (!ValidateMacroIdentifier(*VPackageNode, "vpackage"))
-                        {
-                            ReportErrorAndDetailCorrectUsage(
-                                "First child of `assert_persistence_snapshot` must be a `vpackage(...)` clause "
-                                "containing the type and `Equal()` definitions.",
-                                BuildContext,
-                                *VPackageNode);
-                            continue;
-                        }
-
-                        // Child 1: serialized: <expected := <type>: <fields>>
-                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& SerializedNode = BodyChildren[1];
-                        const Verse::Vst::Macro* SerializedMacro = SerializedNode->AsNullable<Verse::Vst::Macro>();
-                        if (!SerializedMacro || !ValidateMacroIdentifier(*SerializedNode, "serialized") ||
-                            SerializedMacro->GetChildCount() != 2)
-                        {
-                            ReportErrorAndDetailCorrectUsage("Second child of `assert_persistence_snapshot` must be "
-                                                             "`serialized: expected := <type>: <fields>`.",
-                                                             BuildContext,
-                                                             *SerializedNode);
-                            continue;
-                        }
-                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& SerializedBody = SerializedMacro->GetClause(0);
-                        if (SerializedBody->GetChildCount() != 1 ||
-                            !ValidateDefinition(*SerializedBody->GetChildren()[0], "expected"))
-                        {
-                            ReportErrorAndDetailCorrectUsage("`serialized:` clause must contain exactly one "
-                                                             "`expected := <type>: <fields>` definition.",
-                                                             BuildContext,
-                                                             *SerializedNode);
-                            continue;
-                        }
-
-                        // Children 2..N: each must be `deserialized(UploadedAtFNVersion := <int>): "<json>"`.
-                        const uint32 NumChildren = BodyClause->GetChildCount();
-                        bool bStructureError = false;
-                        for (uint32 Index = 2; Index < NumChildren; ++Index)
-                        {
-                            const Verse::Vst::TNodeRef<Verse::Vst::Node>& ChildNode = BodyChildren[Index];
-                            const Verse::Vst::Macro* DeserializedMacro = ChildNode->AsNullable<Verse::Vst::Macro>();
-                            if (!DeserializedMacro || !ValidateMacroIdentifier(*ChildNode, "deserialized") ||
-                                DeserializedMacro->GetChildCount() != 3)
-                            {
-                                ReportErrorAndDetailCorrectUsage("Children after `serialized:` must each be "
-                                                                 "`deserialized(UploadedAtFNVersion := <int>): "
-                                                                 "\"<json>\"`.",
-                                                                 BuildContext,
-                                                                 *ChildNode);
-                                bStructureError = true;
-                                break;
-                            }
-                            // TODO(FORT-1079606): transfer-compile vpackage (cf. assert_digest_generated
-                            // at ~L2878), parse UploadedAtFNVersion int from settings clause, run
-                            // Persistence.FromJson on the body string, compare result against `expected`
-                            // via vpackage's Equal().
-                        }
-                        if (bStructureError)
-                        {
-                            continue;
-                        }
-                    }
-                }
-            }
+            ProcessAssertMacro(
+                MacroNode, TopLevelNode, TopLevelChildIndex, SourceText, TestScriptModuleBody, BuildContext);
         }
     }
 
@@ -4930,15 +5106,6 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         const bool bPrintIr = uLang::CommandLine::Get()._Switches.Contains("-print-ir");
         uLang::TModularFeatureRegHandle<uLang::CPrintIrFilter> PrintIrFilterRegistration(bPrintIr);
-
-        // @export_metadata injection. Only registered here for tests; the production
-        // path registers it inside FSolarisIde gated by ESolIdeFlags::WithVerseExportMetadata.
-        // CVar mutation is scope-paired with the RAII registration handle: restored at
-        // the same scope exit so the injection's CVar invariant matches its lifetime.
-        const bool bPrevExportMetadataCVar = Verse::CVarUseExportMetadata.GetValueOnAnyThread();
-        Verse::CVarUseExportMetadata->Set(true, ECVF_SetByCode);
-        ON_SCOPE_EXIT { Verse::CVarUseExportMetadata->Set(bPrevExportMetadataCVar, ECVF_SetByCode); };
-        uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection> VerseExportMetadataInjectionRegistration;
 
         // Register VerseTestScriptCmd's BPVM exception handler.
         FBlueprintCoreDelegates::OnScriptException.AddStatic(&uLang::OnScriptException);
