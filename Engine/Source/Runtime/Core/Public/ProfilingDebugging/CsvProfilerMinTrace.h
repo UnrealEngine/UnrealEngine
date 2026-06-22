@@ -26,7 +26,7 @@ class FName;
 // The new minimal tracing for CSV Profiler.
 #if UE_CSV_PROFILER_TRACE_MINIMAL_ENABLED
 
-UE_TRACE_MINIMAL_CHANNEL_EXTERN(CsvChannel)
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_EXTERN(CsvChannel, FCsvChannel)
 
 struct FCsvProfilerMinTrace
 {

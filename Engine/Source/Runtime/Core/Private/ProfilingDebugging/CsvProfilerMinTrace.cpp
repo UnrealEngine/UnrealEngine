@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/StringsTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/Config.h"
+#include "Trace/Detail/Channel.h"
 #include "Trace/Trace.inl"
 #include "UObject/NameTypes.h"
 
@@ -19,7 +20,23 @@
 // If FStringTrace::GetNameRef() can be used or not...
 #define UE_CSV_PROFILER_TRACE_FNAME 0 //UE_TRACE_ENABLED
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(CsvChannel, "CSV Profiler Minimal Tracing", false)
+// Starts/stops CSV Profiler trace recording when the channel is enabled/disabled
+class FCsvChannel : public UE::Trace::FChannel
+{
+	virtual void OnToggled(bool bNewState) override
+	{
+		if (bNewState)
+		{
+			FCsvProfilerMinTrace::StartRecording();
+		}
+		else
+		{
+			FCsvProfilerMinTrace::StopRecording();
+		}
+	}
+};
+
+UE_TRACE_MINIMAL_CHANNEL_CUSTOM_DEFINE(CsvChannel, FCsvChannel, "CSV Profiler Minimal Tracing", false)
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CsvProfilerMin, BeginCapture, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycles)
@@ -141,7 +158,9 @@ static FAutoConsoleCommand CVarCsvStartTraceRecording(
 	TEXT("Start trace recording for CSV Profiler (minimal tracing)."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			FCsvProfilerMinTrace::StartRecording();
+			// Drive recording through the channel.
+			// FCsvChannel::OnToggled starts recording once the channel is enabled.
+			CsvChannel.Toggle(true);
 		})
 );
 static FAutoConsoleCommand CVarCsvStopTraceRecording(
@@ -149,13 +168,13 @@ static FAutoConsoleCommand CVarCsvStopTraceRecording(
 	TEXT("Stop trace recording for CSV Profiler (minimal tracing)."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			FCsvProfilerMinTrace::StopRecording();
+			// FCsvChannel::OnToggled stops recording once the channel is disabled.
+			CsvChannel.Toggle(false);
 		})
 );
 
 void FCsvProfilerMinTrace::Initialize()
 {
-	// TODO: Register callbacks for CsvChannel.Toggle --> Start/StopRecording()
 }
 
 void FCsvProfilerMinTrace::Shutdown()
@@ -186,7 +205,7 @@ void FCsvProfilerMinTrace::StartRecording()
 		return;
 	}
 
-#if 1 // DEBUG: Ensure trace is started (connected to UTS).
+#if 0 // DEBUG: Ensure trace is started (connected to UTS).
 	if (!UE::Trace::IsTracing())
 	{
 		//FTraceAuxiliary::FOptions Options;
@@ -217,9 +236,6 @@ void FCsvProfilerMinTrace::StartRecording()
 		UE_LOGF(LogCore, Error, "FCsvProfilerMinTrace: NOT TRACING :(");
 	}
 
-	// TODO: remove if channel callback is used
-	CsvChannel.Toggle(true);
-
 	bIsRecording = true;
 
 	FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
@@ -245,9 +261,6 @@ void FCsvProfilerMinTrace::StopRecording()
 	bIsRecording = false;
 
 	FCsvProfiler::Get()->EndCapture();
-
-	// TODO: remove if channel callback is used
-	CsvChannel.Toggle(false);
 }
 
 void FCsvProfilerMinTrace::OutputBeginCapture(const TCHAR* Filename)
