@@ -169,6 +169,13 @@ namespace CVars
 #endif
 	}
 
+	static TAutoConsoleVariable<bool> CVar_UseCreationTimeForPurgeDefrag(
+		TEXT("iostore.UseCreationTimeForPurgeDefrag"),
+		true,
+		TEXT("Purge and defrag sort by block creation time instead of last access time or fragmention ratio."),
+		ECVF_SaveForNextBoot
+	);
+
 	static TAutoConsoleVariable<bool> CVar_ChunkCreationTimeTrackingEnabled(
 		TEXT("iostore.ChunkCreationTimeTrackingEnabled"),
 		false,
@@ -4942,10 +4949,20 @@ FResult FOnDemandInstallCache::PurgeInternal(
 	const uint64 TotalBytesToPurge, 
 	uint64& OutTotalPurgedBytes)
 {
-	BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+	if (CVars::CVar_UseCreationTimeForPurgeDefrag.GetValueOnAnyThread())
 	{
-		return LHS.LastAccess < RHS.LastAccess;
-	});
+		BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+		{
+			return LHS.CreationTime < RHS.CreationTime;
+		});
+	}
+	else
+	{
+		BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+		{
+			return LHS.LastAccess < RHS.LastAccess;
+		});
+	}
 
 	OutTotalPurgedBytes = 0;
 
@@ -5074,11 +5091,22 @@ FResult FOnDemandInstallCache::Defrag(
 	// Build the list of blocks to defrag and determine if its possible to free enough data through defragging
 	TArray<FDefragBlock> BlocksToDefrag;
 	
-	// Start with the least referenced blocks
-	BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+	if (CVars::CVar_UseCreationTimeForPurgeDefrag.GetValueOnAnyThread())
 	{
-		return LHS.RefSize < RHS.RefSize;
-	});
+		// Start with oldest blocks
+		BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+		{
+			return LHS.CreationTime < RHS.CreationTime;
+		});
+	}
+	else
+	{
+		// Start with the least referenced blocks
+		BlockInfo.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+		{
+			return LHS.RefSize < RHS.RefSize;
+		});
+	}
 
 	// If an error occurs, cleanup any blocks marked as pending defrag
 	ON_SCOPE_EXIT
