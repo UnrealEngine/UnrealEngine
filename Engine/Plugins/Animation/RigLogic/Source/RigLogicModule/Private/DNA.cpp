@@ -429,7 +429,16 @@ void UDNA::RestoreLegacyUEMHCCompatibility()
 	InvalidateRigRuntimeContext();
 	InitializeRigRuntimeContext(LegacyReader);
 
-	DNAConfig = LegacyDNAConfig;
+	// Only overwrite the coord-system-related fields. Wholesale-assigning DNAConfig = LegacyDNAConfig
+	// here would silently reset user-tunable fields (Layers, MaxLODPerPlatform, MinLODPerPlatform,
+	// ExactLODs) to their UPROPERTY defaults, which causes property-panel edits routed through
+	// PostEditChangeProperty's Legacy-shape branch to revert on the next refresh.
+	DNAConfig.CoordinateSystemTransformPolicy = LegacyDNAConfig.CoordinateSystemTransformPolicy;
+	DNAConfig.CoordinateSystem = LegacyDNAConfig.CoordinateSystem;
+	DNAConfig.RotationSign = LegacyDNAConfig.RotationSign;
+	DNAConfig.RotationSequence = LegacyDNAConfig.RotationSequence;
+	DNAConfig.FaceWindingOrder = LegacyDNAConfig.FaceWindingOrder;
+
 	DNAReader = SourceReader;
 }
 
