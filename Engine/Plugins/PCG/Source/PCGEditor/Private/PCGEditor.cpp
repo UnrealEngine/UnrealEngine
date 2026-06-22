@@ -32,6 +32,7 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorTabFactories.h"
+#include "PCGGraphEditorTabFactory.h"
 #include "PCGEditorUtils.h"
 #include "Managers/PCGEditorInspectionDataManager.h"
 #include "Nodes/PCGEditorGraphNode.h"

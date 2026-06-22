@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGEditorTabFactories.h"
+#include "PCGGraphEditorTabFactory.h"
 
 #include "PCGGraph.h"
 #include "PCGEditor.h"
