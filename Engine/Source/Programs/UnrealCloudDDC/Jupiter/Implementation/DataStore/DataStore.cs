@@ -23,6 +23,11 @@ public class DataStoreSettings
 	/// The per-namespace idle threshold is configured via NamespacePolicy.DehydrationIdleThreshold.
 	/// </summary>
 	public bool DehydrationEnabled { get; set; } = false;
+
+	/// <summary>
+	/// Max number of parallel reconcile tasks to run, defaults to processor count. Set to -1 for no limit.
+	/// </summary>
+	public int MaxParallelReconcileTasks { get; set; } = Environment.ProcessorCount;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

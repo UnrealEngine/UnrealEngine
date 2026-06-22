@@ -158,7 +158,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			// only hydrate the blob and cid tables as these always needs to be available for performance reasons, refs can be dynamically hydrated
 			bool shouldHydrate = type == TableType.Blob || type == TableType.Cid;
 
-			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), token, async (tuple, innertoken) =>
+			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions, token, async (tuple, innertoken) =>
 			{
 				KeyspaceId keyspaceId = tuple.keyspace;
 				string prefix = tuple.prefix;
