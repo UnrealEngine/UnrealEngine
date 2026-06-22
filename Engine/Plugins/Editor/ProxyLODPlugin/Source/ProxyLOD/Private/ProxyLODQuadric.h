@@ -971,7 +971,13 @@ namespace ProxyLOD
 
 		// ( C - 1/a * B*Bt ) * p = -1/a * B*d - dn
 
-		checkSlow(a != 0.0);
+		// All adjacent triangles are zero-area, so the optimizer accumulated no area
+		// weight. Dividing by it would produce a non-finite optimal position, so fail
+		// and let the caller fall back to the edge midpoint.
+		if (a == 0.0)
+		{
+			return false;
+		}
 
 		// M = C - 1/a * B*Bt
 		double ia = 1.0 / a;
