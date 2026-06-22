@@ -38,6 +38,7 @@
 #include "Elements/Framework/EditorElements.h"
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
+#include "IAutomationControllerModule.h"
 
 #include "Animation/AnimCompress.h"
 
@@ -102,7 +103,10 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 	FSourceCodeNavigation::Initialize();
 
 	PackageAutoSaver.Reset(new FPackageAutoSaver);
-	PackageAutoSaver->LoadRestoreFile();	
+	PackageAutoSaver->LoadRestoreFile();
+
+	// Supply AutomationController with the play-map teardown action so it needn't depend on UnrealEd.
+	GetAutomationControllerRequestEndPlayMapDelegate().BindUObject(this, &UUnrealEdEngine::RequestEndPlayMap);
 
 #if !UE_BUILD_DEBUG
 	if( !GEditorSettingsIni.IsEmpty() )
@@ -468,6 +472,8 @@ void UUnrealEdEngine::MakeSortedSpriteInfo(TArray<FSpriteCategoryInfo>& OutSorte
 
 void UUnrealEdEngine::PreExit()
 {
+	GetAutomationControllerRequestEndPlayMapDelegate().Unbind();
+
 	FAssetSourceFilenameCache::Get().Shutdown();
 
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");

@@ -9,6 +9,16 @@
 
 struct FAutomationExecutionEntry;
 
+/** Editor-supplied action that ends the active PIE/play-map session. */
+DECLARE_DELEGATE(FAutomationControllerRequestEndPlayMapDelegate);
+
+/**
+ * Delegate bound by the editor (UUnrealEdEngine) so AutomationController can request that the active
+ * play-in-editor session be ended without AutomationController depending on UnrealEd. Unbound (no-op)
+ * outside the editor.
+ */
+AUTOMATIONCONTROLLER_API FAutomationControllerRequestEndPlayMapDelegate& GetAutomationControllerRequestEndPlayMapDelegate();
+
 /**
  * Emit test results in the format Gauntlet's AutomationLogParser expects.
  * Shares the file-scoped format #defines with ReportAutomationResult in

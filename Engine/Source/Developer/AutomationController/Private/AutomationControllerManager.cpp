@@ -28,9 +28,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 
 #if WITH_EDITOR
-#include "UnrealEdGlobals.h"
 #include "AssetEditorMessages.h"
-#include "Editor/UnrealEdEngine.h"
 #include "Logging/MessageLog.h"
 #include "Tests/AutomationCommon.h"
 #endif
@@ -480,11 +478,17 @@ void FAutomationControllerManager::StopTests()
 
 	// Close play window
 #if WITH_EDITOR
-	if (GUnrealEd && !bKeepPIEOpen)
+	if (!bKeepPIEOpen)
 	{
-		GUnrealEd->RequestEndPlayMap();
+		GetAutomationControllerRequestEndPlayMapDelegate().ExecuteIfBound();
 	}
 #endif
+}
+
+FAutomationControllerRequestEndPlayMapDelegate& GetAutomationControllerRequestEndPlayMapDelegate()
+{
+	static FAutomationControllerRequestEndPlayMapDelegate Delegate;
+	return Delegate;
 }
 
 void FAutomationControllerManager::Init()
@@ -627,9 +631,9 @@ void FAutomationControllerManager::ProcessAvailableTasks()
 
 					// Close play window
 					#if WITH_EDITOR
-					if (GUnrealEd && !bKeepPIEOpen)
+					if (!bKeepPIEOpen)
 					{
-						GUnrealEd->RequestEndPlayMap();
+						GetAutomationControllerRequestEndPlayMapDelegate().ExecuteIfBound();
 					}
 					#endif
 

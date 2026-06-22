@@ -35,7 +35,6 @@ namespace UnrealBuildTool.Rules
 						"EditorFramework",
 						"MessageLog",
 						"UnrealEdMessages",
-						"UnrealEd",
                         "Engine", // Needed for UWorld/GWorld to find current level
 				    }
                 );
