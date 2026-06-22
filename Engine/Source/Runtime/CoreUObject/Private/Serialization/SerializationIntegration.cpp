@@ -16,9 +16,9 @@ UE_INTERNAL COREUOBJECT_API UObject* ResolveResource(FLinkerLoad& LinkerLoad, FP
 	return LinkerLoad.ResolveResource(ResourceIndex);
 }
 
-UE_INTERNAL COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, UObject* Object)
+UE_INTERNAL COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, const UObject* Object)
 {
-	return LinkerSave.IsUnsaveable(Object);
+	return LinkerSave.IsUnsaveable(const_cast<UObject*>(Object));
 }
 
 UE_INTERNAL COREUOBJECT_API void HashObject(UObjectBase* Object)

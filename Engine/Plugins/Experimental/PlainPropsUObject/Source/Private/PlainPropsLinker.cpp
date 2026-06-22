@@ -11,7 +11,7 @@
 namespace UE::Private::Serialization
 {
 
-COREUOBJECT_API bool IsUnsaveable(const FLinkerSave&, UObject*);
+COREUOBJECT_API bool IsUnsaveable(const FLinkerSave&, const UObject*);
 COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 
 }
