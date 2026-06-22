@@ -2124,8 +2124,33 @@ void FSequencer::DeleteSelectedKeys()
 
 	FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
 	TSet<UObject*> ModifiedObjects;
-	FCriticalSection Mutex;
-	ParallelFor(KeysByChannel.SelectedChannels.Num(), [this, &KeysByChannel, &Mutex, &ModifiedObjects, &bAnythingRemoved](int32 Index)
+	for (const FSelectedChannelInfo& ChannelInfo : KeysByChannel.SelectedChannels)
+	{
+		if (ChannelInfo.OwningSection->IsReadOnly() || ChannelInfo.KeyHandles.Num() == 0)
+		{
+			continue;
+		}
+
+		UObject* Owner = nullptr;
+		const FMovieSceneChannelMetaData* ChannelMetaData = ChannelInfo.Channel.GetMetaData();
+		if (ChannelMetaData)
+		{
+			Owner = ChannelMetaData->WeakOwningObject.Get();
+		}
+		if (!Owner)
+		{
+			Owner = ChannelInfo.OwningSection;
+		}
+
+		if (!ModifiedObjects.Contains(Owner))
+		{
+			Owner->Modify();
+			ModifiedObjects.Add(Owner);
+			bAnythingRemoved = true;
+		}
+	}
+
+	ParallelFor(KeysByChannel.SelectedChannels.Num(), [this, &KeysByChannel](int32 Index)
 	{
 		const FSelectedChannelInfo& ChannelInfo = KeysByChannel.SelectedChannels[Index];
 
@@ -2151,26 +2176,6 @@ void FSequencer::DeleteSelectedKeys()
 			return;
 		}
 
-		UObject* Owner = nullptr;
-		const FMovieSceneChannelMetaData* ChannelMetaData = ChannelInfo.Channel.GetMetaData();
-		if (ChannelMetaData)
-		{
-			Owner = ChannelMetaData->WeakOwningObject.Get();
-		}
-		if (!Owner)
-		{
-			Owner = ChannelInfo.OwningSection;
-		}
-
-		{
-			FScopeLock Lock(&Mutex);
-			if (!ModifiedObjects.Contains(Owner))
-			{
-				Owner->Modify();
-				ModifiedObjects.Add(ChannelInfo.OwningSection);
-			}
-			bAnythingRemoved = true;
-		}
 		KeyArea->DeleteKeys(ChannelInfo.KeyHandles, GetLocalTime().Time.FloorToFrame());
 
 	},bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
