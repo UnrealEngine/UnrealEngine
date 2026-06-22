@@ -8,7 +8,7 @@
 
 #if WITH_NNE_RUNTIME_LITERT
 #if !defined(LITERT_SHAREDLIB_PATH)
-#error "WITH_NNE_RUNTIME_LITERT=1 requires LITERT_SHAREDLIB_PATH to be defined (coupled in NNELiteRT.Build.cs)."
+#error "WITH_NNE_RUNTIME_LITERT=1 requires LITERT_SHAREDLIB_PATH - coupled in the platform's NNELiteRT Build.cs."
 #endif
 
 #include "Interfaces/IPluginManager.h"
@@ -25,8 +25,7 @@ void FNNERuntimeLiteRTModule::StartupModule()
 #if WITH_NNE_RUNTIME_LITERT
 	using namespace UE::NNERuntimeLiteRT::Private;
 
-#if PLATFORM_ANDROID
-	// Pass just the filename; Android's linker resolves via the app's nativeLibraryDir.
+#if defined(LITERT_SHAREDLIB_FILENAME_ONLY)
 	const FString LiteRtSharedLibPath = FPaths::GetCleanFilename(TEXT(UE_STRINGIZE(LITERT_SHAREDLIB_PATH)));
 #else
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("NNERuntimeLiteRT");

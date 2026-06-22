@@ -14,12 +14,10 @@ public class NNERuntimeLiteRT : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"NNE",
-			// "NNELiteRT",
-			// "NNELiteRTAbseil",
-			// "NNELiteRTCxx",
+			"NNELiteRT",
+			"NNELiteRTAbseil",
+			"NNELiteRTCxx",
 			"Projects"
 		});
-
-		PublicDefinitions.Add("WITH_NNE_RUNTIME_LITERT=0");
 	}
 }

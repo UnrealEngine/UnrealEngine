@@ -1,0 +1,86 @@
+# NNERuntimeLiteRT -- build/install version manifest (single source of truth).
+#
+# Every build script -- the Scripts/ pipeline AND the per-module BuildForUE
+# bats under Source/ThirdParty/*/BuildForUE/ -- reads its versions, URLs and
+# toolchain pins from here (via Scripts/Windows/_ReadManifest.bat). Scripts
+# MUST NOT hard-code a tag, SHA, URL or toolset: change it once here and the
+# whole pipeline follows.
+#
+# Format: KEY=VALUE, one per line. A line starting with '#' is a comment (no
+# inline/trailing comments). No quoting; trailing whitespace is trimmed by the
+# reader. Keys are case-sensitive.
+#
+# Reader contract (see Scripts/Windows/_ReadManifest.bat):
+#   * A SHA256 value of TODO_FILL means "not yet pinned" -- any script that needs
+#     to verify that hash FAILS CLOSED with a message telling you to fetch the
+#     artifact once and paste its sha256 here. We never ship an unverified blob.
+#   * A *.Commit of TODO_FILL means the clone step records the resolved SHA the
+#     first time and prints it for you to paste back; subsequent builds verify
+#     against it.
+
+# ---------------------------------------------------------------------------
+# LiteRT upstream source (cloned by BuildLiteRT.bat)
+# ---------------------------------------------------------------------------
+LiteRT.GitRepository=https://github.com/google-ai-edge/LiteRT.git
+LiteRT.GitTag=v2.1.5
+# Resolved commit the tag points at -- clone the tag, then verify HEAD == this.
+LiteRT.GitCommitSha=9d26e89d8
+
+# ---------------------------------------------------------------------------
+# Prebuilt runtime binaries (downloaded, NOT built from source on Win64/Android)
+#
+# These ship from Google's GCS bucket, NOT the GitHub release. The GitHub
+# release asset litert_cc_sdk.zip is headers + C++-wrapper SOURCE only -- it does
+# not contain the runtime. The runtime DLL/.so live under:
+#   https://storage.googleapis.com/litert/binaries/<version>/<platform>/libLiteRt.<ext>
+# Fill the Sha256 from the actual download the first time (TODO_FILL = fail-closed).
+# ---------------------------------------------------------------------------
+LiteRT.Win64Dll.Url=https://storage.googleapis.com/litert/binaries/2.1.5/windows_x86_64/libLiteRt.dll
+LiteRT.Win64Dll.Sha256=4251b0efe8f683170f750b3c3fb87337a74e524fa664ad2a7ce86ee0e271433e
+LiteRT.AndroidSo.Url=https://storage.googleapis.com/litert/binaries/2.1.5/android_arm64/libLiteRt.so
+LiteRT.AndroidSo.Sha256=705971ff8e0538f47c8dc9332eaf6bf201ec7d6b7c94565f19b4224afa53eaf6
+
+# C++ SDK zip (headers + the .cc consumer-link sources NNELiteRTCxx compiles).
+LiteRT.CcSdk.Url=https://github.com/google-ai-edge/LiteRT/releases/download/v2.1.5/litert_cc_sdk.zip
+LiteRT.CcSdk.Sha256=7c056c5d701c1e2e1ed6579d7b5c322957421526ac8e9df4cf7feb46faf0dc72
+
+# ---------------------------------------------------------------------------
+# Heavy fetched dependency we pin/mirror for reproducible console builds.
+#
+# We pin ONLY TensorFlow here. TFLite's CMake FetchContent transitively pins
+# XNNPACK / ruy / cpuinfo / flatbuffers / gemmlowp / farmhash / fft2d / FP16 /
+# pthreadpool from this TensorFlow commit -- listing those separately would create
+# a second lockfile that drifts against TF's. Record only what we override.
+# ---------------------------------------------------------------------------
+TensorFlow.Commit=TODO_FILL
+
+# Consumer-side abseil we vendor (under a renamed inline namespace -- see Abseil.InlineNamespace below).
+# Built per platform by NNELiteRTAbseil/BuildForUE/* into the Abseil.Version
+# dir. The archive is vendored in P4 at the module root and is the source of
+# truth; Abseil.Url records provenance and lets the bats re-fetch a missing
+# archive (new-version setup). NB: GitHub TAG archives (unlike release assets)
+# are not contractually byte-stable -- a hash mismatch on re-fetch means GitHub
+# regenerated the archive: diff the content, then re-pin.
+# The bats derive the upstream namespace tag they patch (lts_<version-major>,
+# abseil's LTS convention) from Abseil.Version.
+Abseil.Version=20250814.1
+Abseil.Archive=abseil-cpp-20250814.1.zip
+Abseil.Url=https://github.com/abseil/abseil-cpp/archive/refs/tags/20250814.1.zip
+Abseil.Sha256=7a56c409044fe02851302fba09fd00c9e06bd8160278f88e51122c76b44b6c00
+Abseil.InlineNamespace=lts_litert_2_1_4
+
+# ---------------------------------------------------------------------------
+# Toolchain pins. Match the engine's pinned toolset; mismatches surface as
+# ABI/CRT breakage at consumer link. Enforcement is partial: _Preflight.bat
+# enforces the CMake MAJOR-version floor (CMake.MinVersion) + tool presence;
+# VcToolset / SdkVersion / NdkVersionFloor are recorded pins, NOT
+# version-checked at preflight.
+# ---------------------------------------------------------------------------
+Windows.VcToolset=14.44.35207
+Windows.SdkVersion=10.0.22621.0
+# CMake floor: 4.0.x -- the CMake-4 vendored deps need CMAKE_POLICY_VERSION_MINIMUM=3.5,
+# and the litert C-API layer needs >=4.0. (Public LiteRT CMake docs say 3.16+;
+# we pin higher for the dep graph.)
+CMake.MinVersion=4.0.1
+# Android NDK floor (LiteRT v2.1.0+).
+Android.NdkVersionFloor=26.0.0

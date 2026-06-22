@@ -9,14 +9,15 @@
 #include "NNELiteRT.h"
 #include "NNERuntimeLiteRTLog.h"
 
+DEFINE_LOG_CATEGORY(LogNNELiteRT);
+
 namespace UE::NNERuntimeLiteRT::Private
 {
 	namespace DllHelper
 	{
 		static bool GetDllHandle(const FString& DllPath, TArray<void*>& DllHandles)
 		{
-#if !PLATFORM_ANDROID
-			// Android's .so path isn't a real filesystem path (linker resolves via nativeLibraryDir); skip the existence check.
+#if !defined(LITERT_SHAREDLIB_FILENAME_ONLY)
 			if (!FPaths::FileExists(DllPath))
 			{
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "Failed to find the third party library %ls.", *DllPath);

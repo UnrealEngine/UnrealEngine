@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--NNERuntimeLiteRT plugin additions-->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- init section is always evaluated once per architecture -->
+  <init>
+    <log text="NNERuntimeLiteRT UPL init"/>
+    <setBool result="bSupported" value="false"/>
+    <isArch arch="arm64-v8a">
+      <setBool result="bSupported" value="true"/>
+    </isArch>
+    <if condition="bSupported">
+      <false>
+        <log text="NNERuntimeLiteRT: unsupported architecture $S(Architecture); libLiteRt.so will not be packaged."/>
+      </false>
+    </if>
+  </init>
+
+  <!-- Copy libLiteRt.so into Intermediate/Android/.../libs/<ABI>/ so the Android packager bundles it into the APK's lib/<ABI>/ directory -->
+  <resourceCopies>
+    <if condition="bSupported">
+      <true>
+        <copyFile src="$S(AbsPluginDir)/../../../Binaries/ThirdParty/NNELiteRT/Android/$S(Architecture)/libLiteRt.so" dst="$S(BuildDir)/libs/$S(Architecture)/libLiteRt.so"/>
+        <log text="NNERuntimeLiteRT: copied libLiteRt.so for $S(Architecture)"/>
+      </true>
+    </if>
+  </resourceCopies>
+</root>
