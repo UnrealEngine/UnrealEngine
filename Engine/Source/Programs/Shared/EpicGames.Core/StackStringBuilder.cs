@@ -121,6 +121,11 @@ namespace EpicGames.Core
 			char[] poolArray = ArrayPool<char>.Shared.Rent(newSize);
 			_chars.Slice(0, _pos).CopyTo(poolArray);
 			_chars = poolArray;
+
+			if (_arrayToReturnToPool is not null)
+			{
+				ArrayPool<char>.Shared.Return(_arrayToReturnToPool);
+			}
 			_arrayToReturnToPool = poolArray;
 		}
 	}
