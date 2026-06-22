@@ -147,6 +147,34 @@ struct FValidateAssetsResults
 	/** True if the user cancelled validation via the progress dialog. Partial results are still populated up to the cancel point. */
 	bool bWasCancelled = false;
 
+	/** Time the framework spent loading assets. Doesn't include time a validator might spend loading assets. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double LoadDurationSeconds = 0.0;
+
+	/** Number of asset load operations performed by the framework. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	int NumLoaded = 0;
+
+	/** Time the framework spent unloading assets. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double UnloadDurationSeconds = 0.0;
+
+	/** Time the framework spent waiting on outstanding asset compilation. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double CompileWaitSeconds = 0.0;
+
+	/** Time the framework spent loading external objects. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double ExternalObjectLoadDurationSeconds = 0.0;
+
+	/** Number of external object load operations performed by the framework. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	int NumExternalObjectsLoaded = 0;
+
+	/** Time the framework spent unloading external objects. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double ExternalObjectUnloadDurationSeconds = 0.0;
+
 	/** Per-validator statistics on assets validated and assets added for validation */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStatistics;

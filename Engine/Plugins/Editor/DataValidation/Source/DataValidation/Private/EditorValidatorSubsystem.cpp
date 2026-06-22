@@ -73,14 +73,17 @@ namespace UE::DataValidation
 	struct FAssetToValidate
 	{
 		const FAssetData* Data = nullptr;
+		// Whether the asset was loaded before validation started
 		bool bWasAlreadyLoaded = false;
 	};
 
 	struct FValidationAssetRange
 	{
 		FValidationAssetRange(const TSet<FAssetData>& InAllAssets, const FValidateAssetsSettings& InSettings,
-			TFunctionRef<bool(const FAssetData& Data)> InShouldSkipAsset, TFunction<void()> InOnAssetsLoaded)
+			TFunctionRef<bool(const FAssetData& Data)> InShouldSkipAsset, TFunction<void()> InOnAssetsLoaded,
+			FValidateAssetsResults& InResults)
 			: OnAssetsLoaded(InOnAssetsLoaded)
+			, Results(InResults)
 			, BatchSize(FMath::Max(1, AssetValidationBatchSize))
 			, bPreloadAssets(bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs)
 		{
@@ -120,9 +123,12 @@ namespace UE::DataValidation
 		~FValidationAssetRange()
 		{
 			// Flush any remaining async loads before unloading
-			for (const TArray<int32>& Batch : BatchRequestIds)
 			{
-				FlushAsyncLoading(Batch);
+				FScopedDurationTimer LoadTimer(Results.LoadDurationSeconds);
+				for (const TArray<int32>& Batch : BatchRequestIds)
+				{
+					FlushAsyncLoading(Batch);
+				}
 			}
 
 			UnloadTrackedPackages();
@@ -177,7 +183,11 @@ namespace UE::DataValidation
 				
 			TArray<UPackage*> LocalPackages;
 			CopyFromWeakArray(LocalPackages, PackagesToUnload);
-			UPackageTools::UnloadPackages(LocalPackages);
+
+			{
+				FScopedDurationTimer UnloadTimer(Results.UnloadDurationSeconds);
+				UPackageTools::UnloadPackages(LocalPackages);
+			}
 
 			// Remove entries that were successfully unloaded
 			// Keep entries still held alive by other preload handles and we'll try
@@ -189,16 +199,21 @@ namespace UE::DataValidation
 		{
 			TArray<int32> RequestIds;
 			RequestIds.Reserve(BatchSize);
+
+			// Count LoadPackageAsync dispatch toward load time
+			FScopedDurationTimer LoadTimer(Results.LoadDurationSeconds);
 			while (PrefetchIdx < Assets.Num() && RequestIds.Num() < BatchSize)
 			{
 				const FAssetToValidate& Asset = Assets[PrefetchIdx++];
-				if (Asset.bWasAlreadyLoaded)
+				// Asset may have already been loaded elsewhere during validation
+				if (Asset.bWasAlreadyLoaded || Asset.Data->FastGetAsset())
 				{
 					continue;
 				}
 
 				int32 RequestId = LoadPackageAsync(Asset.Data->PackageName.ToString());
 				RequestIds.Add(RequestId);
+				++Results.NumLoaded;
 			}
 
 			if (RequestIds.IsEmpty())
@@ -218,7 +233,11 @@ namespace UE::DataValidation
 
 			if (CurrentBatch < BatchRequestIds.Num())
 			{
-				FlushAsyncLoading(BatchRequestIds[CurrentBatch]);
+				{
+					FScopedDurationTimer LoadTimer(Results.LoadDurationSeconds);
+					FlushAsyncLoading(BatchRequestIds[CurrentBatch]);
+				}
+
 				OnAssetsLoaded();
 				bWaitedForCurrentBatch = true;
 			}
@@ -246,6 +265,7 @@ namespace UE::DataValidation
 		}
 
 		TFunction<void()> OnAssetsLoaded;
+		FValidateAssetsResults& Results;
 		TArray<FAssetToValidate> Assets;
 		TArray<TArray<int32>> BatchRequestIds;
 		TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;		
@@ -855,8 +875,14 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		DataValidationLog.Flush();
 	}
 
+	auto WaitForCompilationTimed = [this, &InSettings, &OutResults](bool bShowProgress)
+	{
+		FScopedDurationTimer CompileWaitTimer(OutResults.CompileWaitSeconds);
+		WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase, bShowProgress);
+	};
+
 	// Dont let other async compilation warnings be attributed incorrectly to the package that is loading.
-	WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase, !InSettings.bSilent);
+	WaitForCompilationTimed(!InSettings.bSilent);
 
 	OutResults.NumRequested = AssetDataList.Num();
 	
@@ -891,12 +917,12 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		return false;
 	};
 
-	auto OnAssetsLoaded = [&InSettings, this]()
+	auto OnAssetsLoaded = [&InSettings, &WaitForCompilationTimed]()
 	{
-		WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase, !InSettings.bSilent);
+		WaitForCompilationTimed(!InSettings.bSilent);
 	};
 
-	UE::DataValidation::FValidationAssetRange ValidationRange(AssetDataList, InSettings, ShouldSkipAsset, OnAssetsLoaded);
+	UE::DataValidation::FValidationAssetRange ValidationRange(AssetDataList, InSettings, ShouldSkipAsset, OnAssetsLoaded, OutResults);
 
 	OutResults.NumSkipped += ValidationRange.GetNumSkipped();
 
@@ -938,13 +964,18 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureAssetLoadLogs);
 			UE_LOG_CONTEXT("AssetBeingValidated", Data.GetSoftObjectPath());
 			
-			// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
-			// set if the settings allow for it.
-			LoadedAsset = Data.GetAsset();
+			{
+				FScopedDurationTimer LoadTimer(OutResults.LoadDurationSeconds);
+				// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
+				// set if the settings allow for it.
+				LoadedAsset = Data.GetAsset();
+			}
+
+			++OutResults.NumLoaded;
 
 			bWasLoadedForValidation = true;
 
-			WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase);
+			WaitForCompilationTimed(/*bShowProgress*/ true);
 
 			// Associate any load errors with this asset in the message log
 			TArray<FString> Warnings;
@@ -981,7 +1012,13 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 		if (LoadedAsset)
 		{
-			UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(LoadedAsset, ValidationContext, bLoadExternalObjects);
+			TOptional<UE::DataValidation::FScopedLoadExternalObjects> ExternalObjectsLoader;
+			{
+				FScopedDurationTimer ExternalObjectLoadTimer(OutResults.ExternalObjectLoadDurationSeconds);
+				ExternalObjectsLoader.Emplace(LoadedAsset, ValidationContext, bLoadExternalObjects);
+			}
+
+			OutResults.NumExternalObjectsLoaded += ExternalObjectsLoader->GetNumNewlyLoaded();
 
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureLogsDuringValidation);
 			AssetResult = ValidateObjectInternal(Data, LoadedAsset, ValidationContext, &OutResults.ValidatorStatistics, &SlowTask);
@@ -1010,6 +1047,11 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 					->AddToken(FAssetDataToken::Create(Data))
 					->AddText(LOCTEXT("DataValidation.DuringValidationErrors", "Errors logged while validating asset {0}"), FText::FromStringView(Buffer.ToView()));
 				AssetResult = EDataValidationResult::Invalid;
+			}
+
+			{
+				FScopedDurationTimer ExternalObjectUnloadTimer(OutResults.ExternalObjectUnloadDurationSeconds);
+				ExternalObjectsLoader.Reset();
 			}
 		}
 		else if (InSettings.bLoadAssetsForValidation)

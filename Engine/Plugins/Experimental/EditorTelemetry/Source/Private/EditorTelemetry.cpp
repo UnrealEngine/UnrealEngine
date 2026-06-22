@@ -1179,7 +1179,7 @@ void FEditorTelemetry::StartSession()
 			}
 			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.DataValidation.ValidateAssets"), 
 			{
-				{ TEXT("SchemaVersion"), 1 },
+				{ TEXT("SchemaVersion"), 2 },
 				{ TEXT("Duration"), Data.Duration },
 				{ TEXT("Mode"), LexToString(Data.Mode) },
 				{ TEXT("Result"), LexToString(Data.Result) },
@@ -1202,6 +1202,13 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("NumWarnings"), Data.NumWarnings },
 				{ TEXT("NumUnableToValidate"), Data.NumUnableToValidate },
 				{ TEXT("AssetLimitReached"), Data.bAssetLimitReached },
+				{ TEXT("LoadDurationSecs"), Data.LoadDurationSeconds },
+				{ TEXT("NumLoaded"), Data.NumLoaded },
+				{ TEXT("UnloadDurationSecs"), Data.UnloadDurationSeconds },
+				{ TEXT("CompileWaitSecs"), Data.CompileWaitSeconds },
+				{ TEXT("ExternalObjectLoadDurationSecs"), Data.ExternalObjectLoadDurationSeconds },
+				{ TEXT("NumExternalObjectsLoaded"), Data.NumExternalObjectsLoaded },
+				{ TEXT("ExternalObjectUnloadDurationSecs"), Data.ExternalObjectUnloadDurationSeconds },
 				{ TEXT("ValidatorStatistics"), FJsonFragment(MoveTemp(ValidatorStats)) },
 			});
 		});

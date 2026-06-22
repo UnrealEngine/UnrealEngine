@@ -38,6 +38,13 @@ void FValidateAssets::SetResults(EDataValidationResult InOverallResult, const FV
 	NumUnableToValidate = InResults.NumUnableToValidate;
 	bAssetLimitReached = InResults.bAssetLimitReached;
 	bWasCancelled = InResults.bWasCancelled;
+	LoadDurationSeconds = InResults.LoadDurationSeconds;
+	NumLoaded = InResults.NumLoaded;
+	UnloadDurationSeconds = InResults.UnloadDurationSeconds;
+	CompileWaitSeconds = InResults.CompileWaitSeconds;
+	ExternalObjectLoadDurationSeconds = InResults.ExternalObjectLoadDurationSeconds;
+	NumExternalObjectsLoaded = InResults.NumExternalObjectsLoaded;
+	ExternalObjectUnloadDurationSeconds = InResults.ExternalObjectUnloadDurationSeconds;
 	for (const TPair<FTopLevelAssetPath, ::FValidatorStatistics>& Pair : InResults.ValidatorStatistics)
 	{
 		FValidatorStatistics& Stats = ValidatorStatistics.FindOrAdd(Pair.Key);

@@ -107,6 +107,13 @@ FScopedLoadExternalObjects::FScopedLoadExternalObjects(UObject* InAsset, FDataVa
 			{
 				if (const FWorldPartitionActorDescInstance* ActorDesc = ContainersToValidate.GetActorDescInstanceByName(ActorData.AssetName))
 				{
+					// Note: Loads are deferred until the context exits the scope. This means one load could load a dependency
+					// and we'd count them both as separate loads since we wouldn't see the dependency as loaded yet here
+					if (!ActorDesc->IsLoaded(/*bEvenIfPendingKill*/true))
+					{
+						++NumNewlyLoaded;
+					}
+
 					ActorRefs.Add(FWorldPartitionReference(&ContainersToValidate, ActorDesc->GetGuid()));
 				}
 			}

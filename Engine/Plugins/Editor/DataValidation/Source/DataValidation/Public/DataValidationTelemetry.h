@@ -62,6 +62,15 @@ namespace UE::Telemetry::DataValidation
 		int NumUnableToValidate = 0;
 		bool bAssetLimitReached = false;
 		bool bWasCancelled = false;
+
+		double LoadDurationSeconds = 0.0;
+		int NumLoaded = 0;
+		double UnloadDurationSeconds = 0.0;
+		double CompileWaitSeconds = 0.0;
+		double ExternalObjectLoadDurationSeconds = 0.0;
+		int NumExternalObjectsLoaded = 0;
+		double ExternalObjectUnloadDurationSeconds = 0.0;
+
 		TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStatistics;
 	};
 };

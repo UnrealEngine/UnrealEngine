@@ -18,10 +18,14 @@ namespace UE::DataValidation
     {
         FScopedLoadExternalObjects(UObject* InAsset, FDataValidationContext& InContext, bool bEnabled);
         ~FScopedLoadExternalObjects();
- 
+
+        // Count of external objects that had to be loaded
+        int32 GetNumNewlyLoaded() const { return NumNewlyLoaded; }
+
     private:
         // Hard refs keeping actors loaded for the same lifetime as this object
         TArray<FWorldPartitionReference> ActorRefs;
+        int32 NumNewlyLoaded = 0;
         // Containers used for actor loading which must be explicitly uninitialized at the end of this object's lifetime
         TArray<TStrongObjectPtr<UActorDescContainerInstance>> ContainersToUninit;
     };
