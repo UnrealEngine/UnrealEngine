@@ -963,11 +963,20 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor)
 
 FEntityPrefabToolkit::~FEntityPrefabToolkit()
 {
-	// Clean up the scope row
-	if (DataStorage && DataStorage->IsRowAvailable(PrefabEditorScopeRow))
+	// Clean up the scope rows. OnTabClosed isn't guaranteed to fire when the whole editor closes, so
+	// make sure the details panel scope is removed here
+	if (DataStorage)
 	{
-		DataStorage->RemoveScopeRow(PrefabEditorScopeRow);
-		PrefabEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+		if (DataStorage->IsRowAvailable(DetailsPanelScopeRow))
+		{
+			DataStorage->RemoveScopeRow(DetailsPanelScopeRow);
+			DetailsPanelScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+		}
+		if (DataStorage->IsRowAvailable(PrefabEditorScopeRow))
+		{
+			DataStorage->RemoveScopeRow(PrefabEditorScopeRow);
+			PrefabEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+		}
 	}
 
 	if (OnPackageSavedHandle.IsValid())
@@ -2747,13 +2756,17 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Details(const FSpawnTabArgs&
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Scope;
 
-	RowHandle PanelScopeRow = InvalidRowHandle;
 	if (DataStorage)
 	{
-		PanelScopeRow = DataStorage->AddScopeRow(TEXT("Prefab Editor Details Panel"));
-		DataStorage->SetParentScope(PanelScopeRow, PrefabEditorScopeRow);
+		// Remove any row from a previously spawned Details tab before replacing it
+		if (DataStorage->IsRowAvailable(DetailsPanelScopeRow))
+		{
+			DataStorage->RemoveScopeRow(DetailsPanelScopeRow);
+		}
+		DetailsPanelScopeRow = DataStorage->AddScopeRow(TEXT("Prefab Editor Details Panel"));
+		DataStorage->SetParentScope(DetailsPanelScopeRow, PrefabEditorScopeRow);
 	}
-	FPushScopeGuard PushScopeGuard(PanelScopeRow);
+	FPushScopeGuard PushScopeGuard(DetailsPanelScopeRow);
 
 	const SSplitter::ESizeRule SubobjectSizeRule = UE::Editor::SceneGraph::IsCardlayoutEnabled() ? SSplitter::ESizeRule::SizeToContent : SSplitter::ESizeRule::FractionOfParent;
 	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
@@ -2836,12 +2849,15 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Details(const FSpawnTabArgs&
 			]
 		];
 
-	DetailsTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda(
-		[PanelScopeRow](TSharedRef<SDockTab>)
+	// Closing just the Details tab removes its scope row; closing the whole editor cleans scope through the destructor instead.
+	DetailsTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(
+		this,
+		[this](TSharedRef<SDockTab>)
 		{
-			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			if (DataStorage && DataStorage->IsRowAvailable(DetailsPanelScopeRow))
 			{
-				Storage->RemoveScopeRow(PanelScopeRow);
+				DataStorage->RemoveScopeRow(DetailsPanelScopeRow);
+				DetailsPanelScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 			}
 		}));
 
