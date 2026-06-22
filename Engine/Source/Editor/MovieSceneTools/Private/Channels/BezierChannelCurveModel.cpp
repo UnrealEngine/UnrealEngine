@@ -550,9 +550,18 @@ void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetCurveAttri
 template <typename ChannelType, typename ChannelValue, typename KeyType>
 void FBezierChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnPostOwnerChanged(TNotNull<UMovieSceneSignedObject*> InSignedOwner)
 {
+	this->LastSignature.Invalidate();
+
 	InSignedOwner->MarkAsChanged();
 	InSignedOwner->MarkPackageDirty();
-	
+
+	if (UMovieSceneSignedObject* SignedOwner = Cast<UMovieSceneSignedObject>(this->WeakOwningObject.Get());
+		SignedOwner && SignedOwner != InSignedOwner)
+	{
+		SignedOwner->MarkAsChanged();
+		SignedOwner->MarkPackageDirty();
+	}
+
 	this->CurveModifiedDelegate.Broadcast();
 }
 
