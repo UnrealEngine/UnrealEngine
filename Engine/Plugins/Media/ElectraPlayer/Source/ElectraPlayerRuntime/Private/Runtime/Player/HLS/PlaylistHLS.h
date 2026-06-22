@@ -554,7 +554,7 @@ public:
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType InStreamType) const override;
 	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
-	void PrepareForLooping(int32 InNumLoopsToAdd) override;
+	bool PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(EClockSyncType InClockSyncType) override;
 	void TriggerPlaylistRefresh() override;
 	void ReachedStableBuffer() override;
@@ -602,7 +602,7 @@ private:
 		void UpdateTimelineFromMediaSegment(TSharedPtrTS<FStreamSegmentRequestCommon> InSegment);
 		void ResetInternalTimeline();
 		void TransformIntoReplayEvent();
-		void PrepareReplayEventForLooping(int32 InNumLoopsToAdd);
+		bool PrepareReplayEventForLooping(int32 InNumLoopsToAdd);
 
 		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> GetCurrentPathway() const
 		{

@@ -2180,12 +2180,14 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 	}
 }
 
-void FActiveHLSPlaylist::FTimelineMediaAsset::PrepareReplayEventForLooping(int32 InNumLoopsToAdd)
+bool FActiveHLSPlaylist::FTimelineMediaAsset::PrepareReplayEventForLooping(int32 InNumLoopsToAdd)
 {
 	if (ReplayEvent.bIsReplay)
 	{
 		BaseTimeOffset += Duration * InNumLoopsToAdd;
+		return true;
 	}
+	return false;
 }
 
 
@@ -2565,12 +2567,13 @@ void FActiveHLSPlaylist::UpdateDynamicRefetchCounter()
 	// Not used with HLS
 }
 
-void FActiveHLSPlaylist::PrepareForLooping(int32 InNumLoopsToAdd)
+bool FActiveHLSPlaylist::PrepareForLooping(int32 InNumLoopsToAdd)
 {
 	if (TimelineMediaAsset.IsValid())
 	{
-		TimelineMediaAsset->PrepareReplayEventForLooping(InNumLoopsToAdd);
+		return TimelineMediaAsset->PrepareReplayEventForLooping(InNumLoopsToAdd);
 	}
+	return false;
 }
 
 void FActiveHLSPlaylist::TriggerClockSync(EClockSyncType InClockSyncType)

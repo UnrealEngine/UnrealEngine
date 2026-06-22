@@ -43,7 +43,7 @@ public:
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutMetadata, EStreamType StreamType) const override;
 	void UpdateRunningMetaData(TSharedPtrTS<FMetadataParser> InUpdatedMetaData) override;
 	void UpdateDynamicRefetchCounter() override;
-	void PrepareForLooping(int32 InNumLoopsToAdd) override;
+	bool PrepareForLooping(int32 InNumLoopsToAdd) override;
 	void TriggerClockSync(IManifest::EClockSyncType InClockSyncType) override;
 	void TriggerPlaylistRefresh() override;
 	void ReachedStableBuffer() override;

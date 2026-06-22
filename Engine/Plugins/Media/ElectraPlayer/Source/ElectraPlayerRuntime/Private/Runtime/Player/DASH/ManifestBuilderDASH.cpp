@@ -1237,7 +1237,7 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 	}
 }
 
-void FManifestDASHInternal::PrepareEpicEventForLooping(int32 InNumLoopsToAdd)
+bool  FManifestDASHInternal::PrepareEpicEventForLooping(int32 InNumLoopsToAdd)
 {
 	if (OriginalPresentationDuration.IsValid())
 	{
@@ -1254,7 +1254,9 @@ void FManifestDASHInternal::PrepareEpicEventForLooping(int32 InNumLoopsToAdd)
 			Period->StartAST += AddDur;
 			Period->EndAST += AddDur;
 		}
+		return true;
 	}
+	return false;
 }
 
 

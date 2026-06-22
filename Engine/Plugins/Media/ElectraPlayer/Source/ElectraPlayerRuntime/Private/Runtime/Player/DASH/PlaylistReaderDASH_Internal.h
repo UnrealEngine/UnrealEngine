@@ -814,7 +814,7 @@ public:
 
 	void InjectEpicTimingSources();
 	void TransformIntoEpicEvent();
-	void PrepareEpicEventForLooping(int32 InNumLoopsToAdd);
+	bool PrepareEpicEventForLooping(int32 InNumLoopsToAdd);
 
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(DASHManifest);
 

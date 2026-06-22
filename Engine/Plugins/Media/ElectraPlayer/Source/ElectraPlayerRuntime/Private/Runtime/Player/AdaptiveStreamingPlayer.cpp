@@ -2699,7 +2699,10 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 									// Advance single iterations (zero or one)
 									while(StartAt.Time >= Manifest->GetTotalTimeRange().End)
 									{
-										Manifest->PrepareForLooping(1);
+										if (!Manifest->PrepareForLooping(1))
+										{
+											break;
+										}
 									}
 								}
 								else

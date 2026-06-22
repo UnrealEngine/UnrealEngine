@@ -521,13 +521,14 @@ void FManifestDASH::UpdateDynamicRefetchCounter()
 	}
 }
 
-void FManifestDASH::PrepareForLooping(int32 InNumLoopsToAdd)
+bool FManifestDASH::PrepareForLooping(int32 InNumLoopsToAdd)
 {
 	TSharedPtrTS<FManifestDASHInternal> Manifest = CurrentManifest;
 	if (Manifest.IsValid() && Manifest->IsEpicEvent())
 	{
-		Manifest->PrepareEpicEventForLooping(InNumLoopsToAdd);
+		return Manifest->PrepareEpicEventForLooping(InNumLoopsToAdd);
 	}
+	return false;
 }
 
 

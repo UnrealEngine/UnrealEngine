@@ -97,8 +97,8 @@ public:
 	TSharedPtrTS<IProducerReferenceTimeInfo> GetProducerReferenceTimeInfo(int64 ID) const override;
 	void UpdateDynamicRefetchCounter() override
 	{ }
-	void PrepareForLooping(int32 InNumLoopsToAdd) override
-	{ }
+	bool PrepareForLooping(int32 InNumLoopsToAdd) override
+	{ return false; }
 	void TriggerClockSync(EClockSyncType InClockSyncType) override
 	{ }
 	void TriggerPlaylistRefresh() override

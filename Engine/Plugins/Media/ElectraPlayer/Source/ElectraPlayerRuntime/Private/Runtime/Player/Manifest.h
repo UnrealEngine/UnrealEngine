@@ -428,7 +428,7 @@ namespace Electra
 		 * in which case the internal timestamps may be modified such that the entire presentation is shifted into
 		 * the future by one presentation duration.
 		 */
-		virtual void PrepareForLooping(int32 InNumLoopsToAdd) = 0;
+		virtual bool PrepareForLooping(int32 InNumLoopsToAdd) = 0;
 
 		enum class EClockSyncType
 		{
