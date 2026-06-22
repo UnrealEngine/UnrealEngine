@@ -393,7 +393,7 @@
 				</Do>
 				<Compile Target="UnrealInsights" Platform="$(EditorPlatform)" Configuration="$(UnrealInsightsBuildConfiguration)" Arguments="$(GenericCompileArguments)" If="$(IncludeUnrealInsightsInToolCompile)"/>
 				<Compile Target="EpicWebHelper" Platform="$(EditorPlatform)" Configuration="Shipping" Arguments="$(GenericCompileArguments)" If="$(IncludeEpicWebHelperInToolCompile)"/>
-				<Compile Target="ASDTool" Platform="$(EditorPlatform)" Configuration="Development" Arguments="$(GenericCompileArguments)" If="$(WithASD)"/>
+				<Compile Target="ASDTool" Platform="$(EditorPlatform)" Configuration="Development" Arguments="$(GenericCompileArguments)" If="$(WithASD) and '$(EditorPlatform)' == 'Win64'"/>
 			</Node>
 			<Property Name="CompileArguments" Value="$(GenericCompileArguments)"/>
 			<Property Name="CompileArguments" Value="$(CompileArguments) $(ExtraWin64CompileArguments)" If="'$(EditorPlatform)' == 'Win64' and '$(ExtraWin64CompileArguments)' != ''"/>
@@ -730,11 +730,9 @@
 				<Property Name="HordeArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudArtifactPlatformPackagedNodeName" Value="$(PlatformPublishPackagedNodeName) (Cloud)" />
 				<Property Name="CloudArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
-				<Property Name="PlatformGenerateSODBNodeName" Value="$(PreNodeNameWithPlatform)Generate SODB $(TargetPlatform)$(VariationTitle)" />
-				<Property Name="PlatformSetupCompileJobsNodeName" Value="$(PreNodeNameWithPlatform)Setup ASD Compile Jobs $(TargetPlatform)$(VariationTitle)" />
-				<Property Name="PlatformCompilePSDBsNodeName" Value="$(PreNodeNameWithPlatform)Compile ASD PSDBs $(TargetPlatform)$(VariationTitle)" />
-				<Property Name="CloudPlatformSODBArtifactNodeName" Value="$(PlatformGenerateSODBNodeName) Publish (Cloud)" />
+				<Property Name="PlatformGeneratePSDBsNodeName" Value="$(PreNodeNameWithPlatform)Generate PSDBs $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(PlatformStageNodeName)" />
+				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(CloudPlatformStagedArtifactRequires);$(PlatformGeneratePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName)" />
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformStagedArtifactNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -742,10 +740,7 @@
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(CloudPlatformStagedArtifactNodeName)" If="!$(SkipPublish) And $(PublishCloudArtifacts)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName)" If="!$(SkipPublish) And $(PublishBuilds)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName) Server" If="!$(SkipPublish) And $(PublishBuilds) And $(DedicatedServer)"/>
-				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformGenerateSODBNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
-				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformSetupCompileJobsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
-				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformCompilePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
-				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(CloudPlatformSODBArtifactNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64' And $(PublishCloudArtifacts)"/>
+				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformGeneratePSDBsNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(RequirePlatformPackaged);$(HordeArtifactPlatformPackagedNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -875,25 +870,17 @@
 					<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
 					<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
 					<Property Name="ASDExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
-					<Property Name="ASDPluginDir" Value="$(RootDir)/Engine/Binaries/ThirdParty/D3D12CompilerPlugins" />
-					<Property Name="ASDProfileFile" Value="$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json" />
+					<Property Name="ASDPSDBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/PSDB" />
 
 					<Do If="'$(TargetPlatform)' == 'Win64'">
-						<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)">
+						<Node Name="$(PlatformGeneratePSDBsNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" >
 							<Delete Files="$(ASDSODBDir)/..." />
-							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean" />
-							<!-- Tag the SODB so the standalone SODB cloud artifact can pick it up. -->
-							<Tag Files="$(ASDSODBDir)/..." With="#$(PlatformGenerateSODBNodeName)" />
-						</Node>
-						<!-- Setup ASD Compile Jobs: discover IHV plugins + adapter families, apply the compile profile, and produce a job list JSON. -->
-						<Node Name="$(PlatformSetupCompileJobsNodeName)" Requires="$(PlatformGenerateSODBNodeName)">
-							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDSODBDir)/PSDB&quot; -PluginDir=&quot;$(ASDPluginDir)&quot; -CompileProfileFile=&quot;$(ASDProfileFile)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
-							<Tag Files="$(ASDSODBDir)/PSDB/compile_jobs.json" With="#$(PlatformSetupCompileJobsNodeName)" />
-						</Node>
-						<!-- Compile ASD PSDBs: dispatch one UBA task per job entry, merge shards, compress. -UBA enables distributed dispatch; -DDCCache to be added in a follow-up. -->
-						<Node Name="$(PlatformCompilePSDBsNodeName)" Requires="$(PlatformSetupCompileJobsNodeName)">
-							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDSODBDir)/PSDB/compile_jobs.json&quot; -UBA" />
-							<Tag Files="$(ASDSODBDir)/PSDB/..." With="#$(PlatformCompilePSDBsNodeName)" />
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean -NoCompress" />
+							<!-- PSDB compile: setup compile jobs from the generated SODB, then compile all PSDBs. -->
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="setupcompilejobs -SODBPath=&quot;$(ASDSODBDir)&quot; -OutputDir=&quot;$(ASDPSDBDir)&quot; -PluginDir=&quot;$(RootDir)/Engine/Restricted/NotForLicensees/Binaries/ThirdParty/Windows/D3D12CompilerPlugins&quot; -CompileProfileFile=&quot;$(RootDir)/$(ProjectPath)/Build/Windows/ASDCompileProfiles.json&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename)" />
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="compilepsdbs -JobListFile=&quot;$(ASDPSDBDir)/compile_jobs.json&quot; -UBA -DDCCache" />
+							<!-- Tag PSDB output so the staged artifact can include them as an additional build part. -->
+							<Tag Files="$(ASDPSDBDir)/..." With="#PSDBCompiledFiles"/>
 						</Node>
 					</Do>
 
@@ -1002,7 +989,15 @@
 						<Node Name="$(CloudPlatformStagedArtifactNodeName)" Requires="$(CloudPlatformStagedArtifactRequires)">
 							<Property Name="TargetDirectory" Value="$(ProjectOutputDirectory)/$(StagedPlatformFolder)"/>
 							<Expand Name="WriteArtifactMetadataFile" Type="staged-build" Platform="$(StagedPlatformFolder)$(VariationTitle)" Configuration="$(PackageConfigurations)" ArtifactDir="$(TargetDirectory)" />
-							<Tag Files="$(TargetDirectory)/..." With="#$(PlatformStageNodeName) Files"/>
+							<Property Name="ASDAdditionalBuildParts" Value=""/>
+							<Property Name="ASDAdditionalBuildParts" Value="PSDBCollection=#PSDBStagedFiles" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+							<!-- Copy compiled PSDBs into the staged dir and tag for AdditionalBuildParts.
+							     They are excluded from the main staged-file glob via Except below.
+							     The ASDAdditionalBuildParts property is empty when ASD is off so the
+							     tag lookup never runs for a non-existent #PSDBStagedFiles. -->
+							<Copy Files="..." Exclude="*.json;*.fail" From="$(ASDPSDBDir)" To="$(TargetDirectory)/PSDB" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+							<Tag Files="$(TargetDirectory)/..." Except="$(TargetDirectory)/PSDB/..." With="#$(PlatformStageNodeName) Files"/>
+							<Tag Files="$(TargetDirectory)/PSDB/..." With="#PSDBStagedFiles" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 
 							<CreateCloudArtifact 
 								Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-Staged" 
@@ -1013,25 +1008,9 @@
 								Project="$(TargetProject)" 
 								Platform="$(StagedPlatformFolder)" 
 								Files="#$(PlatformStageNodeName) Files"
+								AdditionalBuildParts="$(ASDAdditionalBuildParts)"
 							/>
 							<Delete Files="$(TargetDirectory)/artifactmetadata.json"/>
-						</Node>
-					</Do>
-
-					<!-- Publish (SODB) (Cloud): the SODB is an ASD PSDB-compile input, not part of the runtime
-					     image, so it ships as its own artifact. Win64 only: requires the Generate SODB node which only exists on Win64. -->
-					<Do If="'$(TargetPlatform)' == 'Win64'">
-						<Node Name="$(CloudPlatformSODBArtifactNodeName)" Requires="#$(PlatformGenerateSODBNodeName)">
-							<CreateCloudArtifact
-								Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-SODB"
-								BuildGroup="$(BuildVersion)"
-								Type="staged-build"
-								BaseDir="$(ASDSODBDir)"
-								Metadata="cookPlatform=$(StagedPlatformFolder)$(VariationTitle);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)"
-								Project="$(TargetProject)"
-								Platform="$(StagedPlatformFolder)"
-								Files="#$(PlatformGenerateSODBNodeName)"
-							/>
 						</Node>
 					</Do>
 
