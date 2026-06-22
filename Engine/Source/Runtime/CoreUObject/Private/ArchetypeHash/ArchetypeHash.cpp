@@ -160,7 +160,7 @@ static void HashToken(FBlake3& Hasher, FStringView Token)
 static bool IsCustomSerializerStruct(const FProperty* Prop)
 {
 	const FStructProperty* StructProp = CastField<FStructProperty>(Prop);
-	const UScriptStruct* Struct = StructProp ? StructProp->Struct : nullptr;
+	const UScriptStruct* Struct = StructProp ? StructProp->Struct.Get() : nullptr;
 	const UScriptStruct::ICppStructOps* Ops = Struct ? Struct->GetCppStructOps() : nullptr;
 	return Ops && (Ops->HasSerializer() || Ops->HasStructuredSerializer());
 }
