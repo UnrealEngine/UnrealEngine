@@ -137,6 +137,8 @@ struct FMeshVertexAttributePaintToolBrushProperties
 	UPROPERTY()
 	float AttributeValue = 1.0;
 
+	UE_API float GetBrushModeValueMax() const;
+
 	/** Area Mode specifies the shape of the brush and which triangles will be included relative to the cursor */
 	UPROPERTY(EditAnywhere, Category = Filters, meta = (DisplayName = "Brush Area Mode"))
 	EMeshVertexPaintBrushAreaType BrushAreaMode = EMeshVertexPaintBrushAreaType::Connected;
