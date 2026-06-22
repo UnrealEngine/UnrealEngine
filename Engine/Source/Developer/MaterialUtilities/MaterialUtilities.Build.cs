@@ -16,7 +16,6 @@ public class MaterialUtilities : ModuleRules
 				"RenderCore",
                 "Renderer",
                 "RHI",
-                "UnrealEd",
                 "MaterialBaking",
             }
 		);

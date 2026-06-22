@@ -13,8 +13,6 @@ public class MaterialBaking : ModuleRules
 				"Engine",
 				"RenderCore",
 				"RHI",
-				"UnrealEd",
-				"MainFrame",
 				"SlateCore",
 				"Slate",
 				"InputCore",

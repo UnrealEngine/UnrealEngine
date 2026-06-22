@@ -6,6 +6,7 @@
 #include "Materials/Material.h"
 #include "Engine/Texture2D.h"
 #include "Misc/App.h"
+#include "Misc/AutomationTest.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
@@ -54,7 +55,6 @@
 
 #if WITH_EDITOR
 #include "DeviceProfiles/DeviceProfile.h"
-#include "Tests/AutomationEditorCommon.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialUtilities)
@@ -1447,6 +1447,12 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 	return Material;
 }
 
+FMaterialUtilitiesNullReferencesDelegate& GetMaterialUtilitiesNullReferencesDelegate()
+{
+	static FMaterialUtilitiesNullReferencesDelegate Delegate;
+	return Delegate;
+}
+
 UMaterialInstanceConstant* FMaterialUtilities::CreateInstancedMaterial(UMaterialInterface* BaseMaterial, UPackage* InOuter, const FString& BaseName, EObjectFlags Flags)
 {
 	// Base name for a new assets
@@ -1475,7 +1481,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateInstancedMaterial(UMaterial
 	if (ExistingPackage && !ExistingPackage->IsA<UMaterialInstanceConstant>())
 	{
 #if WITH_AUTOMATION_TESTS
-		FAutomationEditorCommonUtils::NullReferencesToObject(ExistingPackage);		
+		GetMaterialUtilitiesNullReferencesDelegate().ExecuteIfBound(ExistingPackage);
 #endif // WITH_AUTOMATION_TESTS
 		ExistingPackage->MarkAsGarbage();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);

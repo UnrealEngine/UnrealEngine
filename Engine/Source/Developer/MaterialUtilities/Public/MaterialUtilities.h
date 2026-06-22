@@ -19,6 +19,11 @@
 
 #define UE_API MATERIALUTILITIES_API
 
+/** Nulls all references to an object before it is garbage-collected. Bound by the editor (automation tests) so
+ *  MaterialUtilities needn't depend on UnrealEd. */
+DECLARE_DELEGATE_OneParam(FMaterialUtilitiesNullReferencesDelegate, UObject*);
+UE_API FMaterialUtilitiesNullReferencesDelegate& GetMaterialUtilitiesNullReferencesDelegate();
+
 class Error;
 class UMaterial;
 class UMaterialInstanceConstant;

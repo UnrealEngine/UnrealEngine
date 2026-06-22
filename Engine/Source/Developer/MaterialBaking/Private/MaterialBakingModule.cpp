@@ -5,9 +5,9 @@
 #include "MaterialRenderItem.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ExportMaterialProxy.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "MaterialOptionsWindow.h"
 #include "MaterialOptions.h"
+#include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "MaterialOptionsCustomization.h"
 #include "UObject/UObjectGlobals.h"
@@ -18,7 +18,6 @@
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
-#include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "RenderingThread.h"
 #include "RHISurfaceDataConversion.h"
 #include "SceneView.h"
@@ -1116,11 +1115,10 @@ bool FMaterialBakingModule::SetupMaterialBakeSettings(TArray<TWeakObjectPtr<UObj
 		.SettingsObjects(OptionObjects)
 	);
 
-	TSharedPtr<SWindow> ParentWindow;
-	if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
+	// Parent window resolved via a delegate the editor binds, so MaterialBaking needn't depend on MainFrame/UnrealEd.
+	if (GetMaterialBakingGetParentWindowDelegate().IsBound())
 	{
-		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-		ParentWindow = MainFrame.GetParentWindow();
+		TSharedPtr<SWindow> ParentWindow = GetMaterialBakingGetParentWindowDelegate().Execute();
 		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
 		return !Options->WasUserCancelled();
 	}
@@ -1364,6 +1362,18 @@ void ProcessEmissiveOutput(const FFloat16Color* Color16, int32 Color16PitchPixel
 	EmissiveScale = GlobalMaxValue;
 }
 
+FMaterialBakingResolveSourceMaterialDelegate& GetMaterialBakingResolveSourceMaterialDelegate()
+{
+	static FMaterialBakingResolveSourceMaterialDelegate Delegate;
+	return Delegate;
+}
+
+FMaterialBakingGetParentWindowDelegate& GetMaterialBakingGetParentWindowDelegate()
+{
+	static FMaterialBakingGetParentWindowDelegate Delegate;
+	return Delegate;
+}
+
 void FMaterialBakingModule::OnObjectModified(UObject* Object)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialBakingModule::OnObjectModified)
@@ -1373,11 +1383,11 @@ void FMaterialBakingModule::OnObjectModified(UObject* Object)
 		UMaterialInterface* MaterialToInvalidate = Cast<UMaterialInterface>(Object);
 		if (!MaterialToInvalidate)
 		{
-			// Check to see if the object is a material editor instance constant and if so, retrieve its source instance
-			UMaterialEditorInstanceConstant* EditorInstance = Cast<UMaterialEditorInstanceConstant>(Object);
-			if (EditorInstance && EditorInstance->SourceInstance)
+			// Editor-only object types (e.g. UMaterialEditorInstanceConstant) are resolved to their source
+			// material via a delegate the editor binds, so MaterialBaking needn't depend on UnrealEd.
+			if (GetMaterialBakingResolveSourceMaterialDelegate().IsBound())
 			{
-				MaterialToInvalidate = EditorInstance->SourceInstance;
+				MaterialToInvalidate = GetMaterialBakingResolveSourceMaterialDelegate().Execute(Object);
 			}
 		}
 

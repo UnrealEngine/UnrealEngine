@@ -283,7 +283,6 @@ public class UnrealEd : ModuleRules
 				"EditorInteractiveToolsFramework",
 				"CommonMenuExtensions",
 				"HierarchicalLODUtilities",
-				"MaterialUtilities",
 				"SubobjectDataInterface",
 				"LevelEditor",
 				"LevelSequence",
@@ -296,7 +295,6 @@ public class UnrealEd : ModuleRules
 				"UATHelper",
 				"UncontrolledChangelists",
 				"SubobjectEditor",
-				"MaterialBaking",
 				"MovieSceneTracks",
 			}
 		);

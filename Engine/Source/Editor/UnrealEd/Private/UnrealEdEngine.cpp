@@ -39,6 +39,12 @@
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
 #include "IAutomationControllerModule.h"
+#include "IMaterialBakingModule.h"
+#include "Interfaces/IMainFrameModule.h"
+#include "MaterialEditor/MaterialEditorInstanceConstant.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "MaterialUtilities.h"
+#include "Tests/AutomationEditorCommon.h"
 
 #include "Animation/AnimCompress.h"
 
@@ -107,6 +113,30 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 	// Supply AutomationController with the play-map teardown action so it needn't depend on UnrealEd.
 	GetAutomationControllerRequestEndPlayMapDelegate().BindUObject(this, &UUnrealEdEngine::RequestEndPlayMap);
+
+	// Resolve editor-only material instance wrappers for MaterialBaking's proxy-cache invalidation.
+	GetMaterialBakingResolveSourceMaterialDelegate().BindLambda([](UObject* Object) -> UMaterialInterface*
+	{
+		if (UMaterialEditorInstanceConstant* EditorInstance = Cast<UMaterialEditorInstanceConstant>(Object))
+		{
+			return EditorInstance->SourceInstance.Get();
+		}
+		return nullptr;
+	});
+
+	// Parent MaterialBaking's modal options dialog to the main editor window.
+	GetMaterialBakingGetParentWindowDelegate().BindLambda([]() -> TSharedPtr<SWindow>
+	{
+		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
+		{
+			return FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame").GetParentWindow();
+		}
+		return nullptr;
+	});
+
+#if WITH_AUTOMATION_TESTS
+	GetMaterialUtilitiesNullReferencesDelegate().BindStatic(&FAutomationEditorCommonUtils::NullReferencesToObject);
+#endif
 
 #if !UE_BUILD_DEBUG
 	if( !GEditorSettingsIni.IsEmpty() )
@@ -473,6 +503,11 @@ void UUnrealEdEngine::MakeSortedSpriteInfo(TArray<FSpriteCategoryInfo>& OutSorte
 void UUnrealEdEngine::PreExit()
 {
 	GetAutomationControllerRequestEndPlayMapDelegate().Unbind();
+	GetMaterialBakingResolveSourceMaterialDelegate().Unbind();
+	GetMaterialBakingGetParentWindowDelegate().Unbind();
+#if WITH_AUTOMATION_TESTS
+	GetMaterialUtilitiesNullReferencesDelegate().Unbind();
+#endif
 
 	FAssetSourceFilenameCache::Get().Shutdown();
 

@@ -15,6 +15,22 @@ class UMaterialInterface;
 class FExportMaterialProxy;
 class FTextureRenderTargetResource;
 
+/**
+ * Resolves the source UMaterialInterface to invalidate from an arbitrary modified object (e.g. an editor-only
+ * material instance wrapper). Bound by the editor so MaterialBaking needn't depend on UnrealEd.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(UMaterialInterface*, FMaterialBakingResolveSourceMaterialDelegate, UObject*);
+MATERIALBAKING_API FMaterialBakingResolveSourceMaterialDelegate& GetMaterialBakingResolveSourceMaterialDelegate();
+
+class SWindow;
+
+/**
+ * Returns the window to parent MaterialBaking's modal options dialog to. Bound by the editor (MainFrame) so
+ * MaterialBaking needn't depend on UnrealEd/MainFrame.
+ */
+DECLARE_DELEGATE_RetVal(TSharedPtr<SWindow>, FMaterialBakingGetParentWindowDelegate);
+MATERIALBAKING_API FMaterialBakingGetParentWindowDelegate& GetMaterialBakingGetParentWindowDelegate();
+
 struct FMaterialData; 
 struct FMaterialDataEx;
 struct FMeshData;
