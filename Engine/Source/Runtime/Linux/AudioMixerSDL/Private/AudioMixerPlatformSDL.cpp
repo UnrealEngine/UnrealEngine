@@ -32,7 +32,7 @@ namespace Audio
 			{
 				MixerPlatform->HandleOnBufferEnd(Data, OutputBufferByteLength);
 				SDL_PutAudioStreamData(Stream, Data, OutputBufferByteLength);
-				SDL_stack_free(data);
+				SDL_stack_free(Data);
 			}
 		}
 	}
