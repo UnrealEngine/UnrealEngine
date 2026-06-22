@@ -40,9 +40,87 @@ void ObjWriteElement(std::ofstream& Out, const char* Token, const VectorType& Va
 	Out << '\n';
 }
 
-void ObjWriteString(std::ofstream& Out, const FString& Line) 
-{ 
+void ObjWriteString(std::ofstream& Out, const FString& Line)
+{
 	Out << TCHAR_TO_ANSI(*Line);
+}
+
+/**
+ * Read a newline-delimited line from Stream into OutLine, discarding the newline.
+ *
+ * Behaves like std::getline(Stream, OutLine) but reads through the stream buffer
+ * directly. Some platform C++ standard libraries route the free std::getline and
+ * operator>>(std::istream&, std::string&) overloads through their rvalue-stream
+ * counterparts, which fail to compile on those toolchains; going through rdbuf()
+ * sidesteps those overloads while keeping identical behaviour on every platform.
+ */
+std::istream& ObjReadLine(std::istream& Stream, std::string& OutLine)
+{
+	OutLine.clear();
+
+	const std::istream::sentry StreamSentry(Stream, true);
+	if (StreamSentry)
+	{
+		std::streambuf* Buffer = Stream.rdbuf();
+		for (;;)
+		{
+			const int Char = Buffer->sbumpc();
+			if (Char == std::char_traits<char>::eof())
+			{
+				// Match std::getline: flag failure only when no characters were read.
+				Stream.setstate(OutLine.empty() ? (std::ios_base::eofbit | std::ios_base::failbit) : std::ios_base::eofbit);
+				break;
+			}
+			if (Char == '\n')
+			{
+				break;
+			}
+			OutLine.push_back(static_cast<char>(Char));
+		}
+	}
+
+	return Stream;
+}
+
+/**
+ * Extract a whitespace-delimited token from Stream into OutToken.
+ *
+ * Behaves like (Stream >> OutToken) for std::string. See ObjReadLine for why the
+ * stream buffer is used directly instead of the free operator>> overload.
+ */
+std::istream& ObjReadToken(std::istream& Stream, std::string& OutToken)
+{
+	OutToken.clear();
+
+	// noskipws == false leaves the stream's skipws flag active, so leading whitespace is skipped.
+	const std::istream::sentry StreamSentry(Stream, false);
+	if (StreamSentry)
+	{
+		std::streambuf* Buffer = Stream.rdbuf();
+		for (;;)
+		{
+			const int Char = Buffer->sgetc();
+			if (Char == std::char_traits<char>::eof())
+			{
+				Stream.setstate(std::ios_base::eofbit);
+				break;
+			}
+			if (Char == ' ' || Char == '\t' || Char == '\n' || Char == '\r' || Char == '\f' || Char == '\v')
+			{
+				// Leave the delimiter in the stream, matching operator>>.
+				break;
+			}
+			OutToken.push_back(static_cast<char>(Char));
+			Buffer->sbumpc();
+		}
+
+		if (OutToken.empty())
+		{
+			Stream.setstate(std::ios_base::failbit);
+		}
+	}
+
+	return Stream;
 }
 
 } // end namespace MeshFileUtilsLocals
@@ -63,7 +141,7 @@ namespace UE::MeshFileUtils
 			OutTextureID = -1;
 			OutNormalID = -1;
 
-			if (InLineStream >> Blob)
+			if (UE::Private::MeshFileUtilsLocals::ObjReadToken(InLineStream, Blob))
 			{
 				const char* BlobCStr = Blob.c_str();
 				const char** Token = &BlobCStr;
@@ -151,7 +229,7 @@ namespace UE::MeshFileUtils
 		int32 GroupID = 1;
 		bool bHasGroups = false;
 		std::string Line;
-		while (std::getline(FileStream, Line))
+		while (UE::Private::MeshFileUtilsLocals::ObjReadLine(FileStream, Line))
 		{
 			if (Line.empty())
 			{
@@ -161,7 +239,7 @@ namespace UE::MeshFileUtils
 			std::stringstream LineStream(Line);
 			std::string Command;
 
-			if (LineStream >> Command)
+			if (UE::Private::MeshFileUtilsLocals::ObjReadToken(LineStream, Command))
 			{
 				if (Command.empty() || Command[0] == '#') // skip comment lines
 				{

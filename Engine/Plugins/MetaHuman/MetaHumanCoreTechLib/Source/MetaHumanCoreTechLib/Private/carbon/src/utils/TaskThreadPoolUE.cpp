@@ -7,6 +7,7 @@
 #include <Runtime/Core/Public/Misc/QueuedThreadPool.h>
 #include <Async/ParallelFor.h>
 #include <Tasks/Task.h>
+#include <algorithm>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 

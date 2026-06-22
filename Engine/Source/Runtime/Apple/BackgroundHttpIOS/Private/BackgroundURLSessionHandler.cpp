@@ -50,7 +50,9 @@ static FAutoConsoleVariableRef CVarBackgroundHttpReorderCDNsByReachability(
 
 #endif
 
+#include <atomic>
 #include <future>
+#include <memory>
 
 // Force cancel all pending downloads. See ClearPreExistingRequestsAtStartup()
 static bool bCancelExistingDownloads = false;

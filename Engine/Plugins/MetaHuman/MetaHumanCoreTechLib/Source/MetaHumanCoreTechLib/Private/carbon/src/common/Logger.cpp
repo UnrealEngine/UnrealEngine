@@ -3,6 +3,7 @@
 #include <carbon/common/Logger.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <cstdlib>
 #include <mutex>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)

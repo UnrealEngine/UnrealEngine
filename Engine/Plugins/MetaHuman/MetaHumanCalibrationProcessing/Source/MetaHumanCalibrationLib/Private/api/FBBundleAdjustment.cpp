@@ -9,6 +9,7 @@
 #include <calib/Calibration.h>
 #include <calib/Utilities.h>
 #include <robustfeaturematcher/UtilsCamera.h>
+#include <iterator>
 
 using namespace TITAN_NAMESPACE;
 
