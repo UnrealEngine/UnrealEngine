@@ -5991,7 +5991,7 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 		PositionInput = EmitTransformVector(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 
-	FValueRef FilterWidthInput = Em.InputDefaultFloat(&FilterWidth, 0.0f);
+	FValueRef FilterWidthInput = Em.CastToFloat(Em.InputDefaultFloat(&FilterWidth, 0.0f), 1);
 	FValueRef ScaleValue = Em.ConstantFloat(Scale);
 	FValueRef QualityValue = Em.ConstantInt(Quality);
 	FValueRef NoiseFunctionValue = Em.ConstantInt(NoiseFunction);
