@@ -294,7 +294,7 @@ namespace UE::SceneGraphUtil
 	 */
 	ENTITYLEVEL_API bool RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName);
 
-	ENTITYLEVEL_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> InEntity);
+	ENTITYLEVEL_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride = NAME_None);
 
 	ENTITYLEVEL_API bool IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, TNotNull<const verse::entity*> PossibleParent);
 	

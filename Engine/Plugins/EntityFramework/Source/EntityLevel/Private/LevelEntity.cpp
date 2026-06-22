@@ -187,17 +187,8 @@ namespace UE::LevelEntityUtils
 		if (!Entity->HasAnyFlags(RF_Transient))
 		{
 			// Entity needs a universally unique name in the outer context, to allow multiple users creating entities at the same time and avoid name clashes
-			FString BaseName;
-			UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
-			if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(NewEntityName, &Result))
-			{
-				BaseName = Result.PlainName.Left(Result.SuffixIndex);
-			}
-			else
-			{
-				BaseName = Entity->GetClass()->GetName();
-				BaseName.RemoveFromEnd(TEXT("_C"));
-			}
+			FString BaseName = UE::EntityNameHelpers::GetEntityNameWithoutGuid(NewEntityName).ToString();
+
 
 			NewEntityName = MakeUniversallyUniqueObjectName(Outer, *BaseName);
 
@@ -1859,7 +1850,7 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntity(const UE::SceneGraphUtil::FC
 	return NewEntity;
 }
 
-TNotNull<verse::entity*> ALevelEntity::DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy)
+TNotNull<verse::entity*> ALevelEntity::DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy, FName NameOverride)
 {
 	verse::entity* ParentEntity = SourceEntity->GetParentNative();
 #if WITH_EDITORONLY_DATA
@@ -1878,7 +1869,8 @@ TNotNull<verse::entity*> ALevelEntity::DuplicateEntity(TNotNull<const verse::ent
 
 	// Each entity needs a universally unique name within its outer context, to allow multiple users to create
 	// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
-	RenameDuplicatedEntityTree(NewEntity, DestProxy, Outer, SourceEntity->GetFName());
+	FName NewEntityName = NameOverride.IsNone() ? SourceEntity->GetFName() : NameOverride;
+	RenameDuplicatedEntityTree(NewEntity, DestProxy, Outer, NewEntityName);
 	
 #if WITH_EDITOR
 	if (bIsSubEntity && ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles())
@@ -2334,6 +2326,7 @@ TNotNull<verse::entity*> ALevelEntity::CreateEntityInternal(TNotNull<const UClas
 	// Entity needs a universally unique name in the outer context, to allow multiple users creating entities at the same time and avoid name clashes
 	if (!bForceExactName)
 	{
+		NewEntityName = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, NewEntityName.ToString());
 		NewEntityName = MakeUniversallyUniqueObjectName(EntityOuter, NewEntityName);
 	}
 #else

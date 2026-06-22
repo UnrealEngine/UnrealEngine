@@ -1063,9 +1063,10 @@ namespace UE::SceneGraphAPI
 	 * @note Method fires a check if the child entity couldn't be created or added
 	 * @param Entity The parent entity to add the new created child entity to
 	 * @param EntityType The subclass of 'entity' representing the type of entity to create
+	 * @param NamePrefix [optional] The prefix to use when creating the entity name, none will map to the class name
 	 * @return reference to the created child entity
 	 */
-	ENTITY_API TNotNull<verse::entity*> CreateEntity(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::entity>& EntityType = TSubclassOf<verse::entity>());
+	ENTITY_API TNotNull<verse::entity*> CreateEntity(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::entity>& EntityType = TSubclassOf<verse::entity>(), FName NamePrefix = NAME_None);
 
 	/**
 	 * Creates a new entity of the template type and adds it as a child of the specified entity.

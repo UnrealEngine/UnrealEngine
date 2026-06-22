@@ -31,6 +31,7 @@
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SEverythingPicker.h"
+#include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SceneGraphEditorUIUtil"
 
@@ -299,7 +300,14 @@ void UE::SceneGraphEditorUIUtil::FillAddEntityMenu(UToolMenu* InMenu, verse::ent
 						FExecuteAction::CreateLambda([Entry, OwningEntity, OnEntityCreated]()
 						{
 							GEditor->BeginTransaction(LOCTEXT("AddEntityTransactionName", "Add Entity"));
-							TNotNull<verse::entity*> NewEntity = UE::SceneGraphAPI::CreateEntity(OwningEntity, Entry->LoadVerseClass());
+							const TSubclassOf<verse::entity>& EntityType = Entry->LoadVerseClass();
+							const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
+							FString EntityClassName = EntityClass->GetName();
+							EntityClassName.RemoveFromEnd(TEXT("_C"));
+							FName DuplicateIncrementedName = UE::EntityNameHelpers::MakeIncrementedEntityName(OwningEntity, EntityClassName);
+
+							TNotNull<verse::entity*> NewEntity = UE::SceneGraphAPI::CreateEntity(OwningEntity, EntityType, DuplicateIncrementedName);
+
 
 							UE::SceneGraphUtil::AddChildEntityComponents(NewEntity);
 							if (OnEntityCreated)

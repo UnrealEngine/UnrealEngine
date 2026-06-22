@@ -777,6 +777,9 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 	// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
 	// This is also the step where the entity is reparented to the destination.  After this step, the PasteShim is no longer useful
 	
+	// map of duplicate suffix sets to be reused in duplicate name generation
+	TMap<const verse::entity*, TMap<FString, TSet<int32>>> LocalDuplicateSuffixesMap;
+	
 	int32 EntityCount = 0;
 	for (FImportedVerseEntity& Record : ImportedEntities)
 	{
@@ -818,7 +821,10 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 
 			TNotNull<verse::entity*> NotNullEntity(Record.ImportedEntity);
 			AEntityProxyActor* NullProxyActor = nullptr;
-			LevelEntityActor->RenameDuplicatedEntityTree(NotNullEntity, NullProxyActor, DestinationEntity);
+			FName DuplicateNameOverride = UE::EntityNameHelpers::GetEntityNameWithoutGuid(NotNullEntity->GetFName());
+			DuplicateNameOverride = UE::EntityNameHelpers::MakeIncrementedEntityName(DestinationEntity, DuplicateNameOverride.ToString(), &LocalDuplicateSuffixesMap);
+
+			LevelEntityActor->RenameDuplicatedEntityTree(NotNullEntity, NullProxyActor, DestinationEntity, DuplicateNameOverride);
 			if (!ensure(UE::SceneGraphAPI::AddEntity(DestinationEntity, NotNullEntity)))
 			{
 				Record.ImportedEntity->EditorDestroy();

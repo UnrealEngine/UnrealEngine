@@ -4295,10 +4295,10 @@ TNotNull<verse::entity*> UE::SceneGraphAPI::ConstructEntity(TNotNull<verse::enti
 	return NewEntity;
 }
 
-TNotNull<verse::entity*> UE::SceneGraphAPI::CreateEntity(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::entity>& EntityType)
+TNotNull<verse::entity*> UE::SceneGraphAPI::CreateEntity(TNotNull<verse::entity*> Entity, const TSubclassOf<verse::entity>& EntityType, FName NamePrefix)
 {
 	const TSubclassOf<verse::entity> EntityClass = EntityType.Get() ? EntityType.Get() : verse::entity::StaticClass();
-	verse::entity* NewEntity = ConstructEntity(Entity, EntityClass);
+	verse::entity* NewEntity = ConstructEntity(Entity, EntityClass, NamePrefix);
 
 #if WITH_EDITOR
 	if (Entity->GetSaveOwnedEntitiesAsExternalFiles())

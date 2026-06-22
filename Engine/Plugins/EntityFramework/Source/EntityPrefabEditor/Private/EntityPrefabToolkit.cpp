@@ -1526,11 +1526,16 @@ void FEntityPrefabToolkit::DuplicateSelectedEntities()
 	TArray<TWeakObjectPtr<verse::entity>> EntitiesToDuplicate = QuerySelectedEntities();
 	TArray<FTypedElementHandle> DuplicatedElementHandles;
 
+	TMap<const verse::entity*, TMap<FString, TSet<int32>>> LocalDuplicateSuffixesMap;
+
 	for (TWeakObjectPtr<verse::entity>& EntityWeak : EntitiesToDuplicate)
 	{
 		if(EntityWeak.Get())
 		{
-			TNotNull<verse::entity*> Entity = UE::SceneGraphUtil::DuplicateEntity(EntityWeak.Get());
+			FName DuplicateNameOverride = UE::EntityNameHelpers::GetEntityNameWithoutGuid(EntityWeak.Get()->GetFName());
+			DuplicateNameOverride = UE::EntityNameHelpers::MakeIncrementedEntityName(EntityWeak.Get()->GetParentNative(), DuplicateNameOverride.ToString(), &LocalDuplicateSuffixesMap);
+
+			TNotNull<verse::entity*> Entity = UE::SceneGraphUtil::DuplicateEntity(EntityWeak.Get(), DuplicateNameOverride);
 			DuplicatedElementHandles.Add(UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true));
 		}
 	}

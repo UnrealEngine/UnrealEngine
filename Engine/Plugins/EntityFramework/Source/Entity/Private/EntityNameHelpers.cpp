@@ -2,9 +2,14 @@
 
 #include "EntityNameHelpers.h"
 #include "UObject/UObjectGlobals.h"
+#include "Entity.h"
 
 namespace UE::EntityNameHelpers
 {
+
+// this indicates the first instance of an entity with a certain base name
+// the first instance of an entity does not have a duplicate suffix in the outliner, duplicate suffixes start at 2
+static constexpr int32 FirstInstanceNoDuplicateSuffix = 1;
 
 static uint8 TCharToByte(TCHAR c)
 {
@@ -13,6 +18,92 @@ static uint8 TCharToByte(TCHAR c)
 		return (uint8)(c - 'a' + 10);
 	}
 	return (uint8)(c - '0');
+}
+
+// Copied FActorLabelUtilities::SplitActorLabel here to avoid dependency on Actor functions
+// Splits a trailing integer off the base name. Absent suffix => FirstInstanceNoDuplicateSuffix.
+static void SplitDuplicateSuffixFromEntityBaseName(FString& InOutEntityBaseName, int32& OutDuplicateSuffix)
+{
+	OutDuplicateSuffix = FirstInstanceNoDuplicateSuffix;
+
+	// Look at the base name and see if it ends in a number and separate them
+	const TArray<TCHAR, FString::AllocatorType>& LabelCharArray = InOutEntityBaseName.GetCharArray();
+	for (int32 CharIdx = LabelCharArray.Num() - 1; CharIdx >= 0; CharIdx--)
+	{
+		if (CharIdx == 0 || !FChar::IsDigit(LabelCharArray[CharIdx - 1]))
+		{
+			const FString Idx = InOutEntityBaseName.RightChop(CharIdx);
+			if (Idx.Len() > 0)
+			{
+				InOutEntityBaseName.LeftInline(CharIdx);
+				OutDuplicateSuffix = FCString::Atoi(*Idx);
+			}
+			break;
+		}
+	}
+}
+
+// finds the next unused duplicate suffix for BaseName under ParentEntity, searching from Suffix, and reserves it
+static int32 FindNextUnusedDuplicateSuffix(const verse::entity* ParentEntity, const FString& BaseName, int32 Suffix,
+	TMap<const verse::entity*, TMap<FString, TSet<int32>>>* DuplicateSuffixesMap)
+{
+	if (!ensure(ParentEntity))
+	{
+		return FirstInstanceNoDuplicateSuffix;
+	}
+
+	// Use the caller's cross-call cache when batch-duplicating; otherwise a throwaway local map.
+	TMap<const verse::entity*, TMap<FString, TSet<int32>>> LocalMap;
+	TMap<const verse::entity*, TMap<FString, TSet<int32>>>& SuffixesMap = DuplicateSuffixesMap ? *DuplicateSuffixesMap : LocalMap;
+
+	if (!SuffixesMap.Contains(ParentEntity))
+	{
+		TMap<FString, TSet<int32>>& ParentEntityMap = SuffixesMap.FindOrAdd(ParentEntity);
+		TArray<TNonNullPtr<verse::entity>> SiblingEntities = ParentEntity->GetEntities();
+		for (verse::entity* SiblingEntity : SiblingEntities)
+		{
+			int32 SiblingDuplicateSuffix = FirstInstanceNoDuplicateSuffix;
+			FString SiblingBaseName = GetEntityNameWithoutGuid(SiblingEntity->GetFName()).ToString();
+			SplitDuplicateSuffixFromEntityBaseName(SiblingBaseName, SiblingDuplicateSuffix);
+			ParentEntityMap.FindOrAdd(SiblingBaseName).Add(SiblingDuplicateSuffix);
+		}
+	}
+
+	// advance past any suffix already taken for this base name, then reserve it
+	TSet<int32>& TakenSuffixes = SuffixesMap.Find(ParentEntity)->FindOrAdd(BaseName);
+	while (TakenSuffixes.Contains(Suffix))
+	{
+		++Suffix;
+	}
+	TakenSuffixes.Add(Suffix);
+	return Suffix;
+}
+
+FName MakeIncrementedEntityName(const verse::entity* ParentEntity, const FString& BaseName, TMap<const verse::entity*, TMap<FString, TSet<int32>>>* DuplicateSuffixesMap)
+{
+	FString IncrementedEntityName = BaseName;
+	int32 Suffix = FirstInstanceNoDuplicateSuffix;
+	SplitDuplicateSuffixFromEntityBaseName(IncrementedEntityName, Suffix);
+	const int32 NextUnusedSuffix = FindNextUnusedDuplicateSuffix(ParentEntity, IncrementedEntityName, Suffix, DuplicateSuffixesMap);
+
+	// don't append duplicate suffix if NextUnusedSuffix indicates first instance
+	if (NextUnusedSuffix != FirstInstanceNoDuplicateSuffix)
+	{
+		IncrementedEntityName.AppendInt(NextUnusedSuffix);
+	}
+	return FName(*IncrementedEntityName);
+}
+
+FName GetEntityNameWithoutGuid(FName FullName)
+{
+	UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
+	FName BaseName = FullName;
+	if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(FullName, &Result))
+	{
+		// Entity name without GUID
+		BaseName = FName(Result.PlainName.Left(Result.SuffixIndex));
+	}
+	return BaseName;
 }
 
 // Private specialization for string without FName data.

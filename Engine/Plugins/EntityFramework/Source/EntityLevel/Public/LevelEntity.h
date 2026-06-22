@@ -172,7 +172,7 @@ public:
 
 	// Entity manipulation methods
 	UE_API TNotNull<verse::entity*> CreateEntity(const UE::SceneGraphUtil::FCreateEntityParams& InParams);
-	UE_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy = nullptr);
+	UE_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy = nullptr, FName NameOverride = NAME_None);
 	UE_API void AssignDuplicatedEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy = nullptr);
 	UE_API void AddEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr);
 	UE_API void DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr, bool bKeepProxy = false);

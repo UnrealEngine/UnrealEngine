@@ -12,6 +12,7 @@
 #include "Operations/DragAndDrop/EntityUtilities.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsOperationInput.h"
+#include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "DragAndDrop_PlacePrefabAsset"
 
@@ -77,6 +78,11 @@ static TOptional<FResult> PlacePrefabAsset(ICoreProvider& Storage, RowHandle Inp
 
 	Utilities::FCreateEntityParams Params(TargetEntity, EntityClass);
 	Utilities::ParseCreateEntityParams(Params, Storage, InputRow);
+	if (!Params.bPreview)
+	{
+		FName DuplicateIncrementedName = UE::EntityNameHelpers::MakeIncrementedEntityName(Params.ParentEntity, Params.EntityName.ToString());
+		Params.SetEntityName(DuplicateIncrementedName);
+	}
 	Utilities::FCreateEntityResult ResultPair = Utilities::CreateEntity(Storage, Params);
 
 	FTypedElementHandle EntityElementHandle = EntityTypedElementSupport::AcquireTypedElementHandle(ResultPair.Entity, true);

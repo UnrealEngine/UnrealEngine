@@ -820,11 +820,11 @@ bool UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*> Entity, const FSt
 	return false;
 }
 
-TNotNull<verse::entity*> UE::SceneGraphUtil::DuplicateEntity(TNotNull<const verse::entity*> InEntity)
+TNotNull<verse::entity*> UE::SceneGraphUtil::DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride)
 {
 	TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(InEntity);
 
-	TNotNull<verse::entity*> DuplicatedEntity = LevelEntity->DuplicateEntity(InEntity);
+	TNotNull<verse::entity*> DuplicatedEntity = LevelEntity->DuplicateEntity(InEntity, /*DestProxy=*/ nullptr, NameOverride);
 
 	return DuplicatedEntity;
 }
