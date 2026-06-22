@@ -401,6 +401,9 @@ bool UText3DEditorFontSubsystem::RegisterSystemFont(const FText3DFontFamily& InF
 	UFontFileImportFactory* FontFaceFactory = NewObject<UFontFileImportFactory>();
 	FontFaceFactory->SetAutomatedAssetImportData(NewObject<UAutomatedAssetImportData>());
 
+	// System font faces are in-memory only and never saved as project assets, so the hash computed by ImportObject for reimport detection is wasted work.
+	FontFaceFactory->bSkipSourceFileHash = true;
+
 	for (const TPair<FString, FString>& FontFacePath : InFontFamily.FontFacePaths)
 	{
 		if (!IsFontFileSupported(FontFacePath.Value))

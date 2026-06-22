@@ -304,6 +304,7 @@ public:
 	/** Get the Hash for the file being imported. Provides enormous speed impovements for large CAD file imports  */
 	static FMD5Hash GetFileHash()
 	{
+		ensure(!bFileHashSkipped);
 		return FileHash;
 	}
 	//@third party code END SIMPLYGON
@@ -447,6 +448,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category=Misc)
 	uint32 bText:1;
 
+	/** When true, skip MD5 hashing of the source file in ImportObject. Use for in-memory-only imports where reimport detection is not needed. */
+	uint32 bSkipSourceFileHash:1 = false;
+
 	/** Determines the order in which factories are tried when importing or reimporting an object.
 	Factories with higher priority values will go first. Factories with negative priorities will be excluded. */
 	UPROPERTY()
@@ -487,4 +491,6 @@ protected:
 
 	TArray<UObject*> AdditionalImportedObjects;
 
+private:
+	static bool bFileHashSkipped;
 };

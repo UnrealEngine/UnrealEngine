@@ -31,6 +31,7 @@ FString UFactory::CurrentFilename(TEXT(""));
 
 //@third party BEGIN SIMPLYGON
 FMD5Hash UFactory::FileHash;
+bool UFactory::bFileHashSkipped = false;
 //@third party END SIMPLYGON
 
 // This needs to be greater than 0 to allow factories to have both higher and lower priority than the default
@@ -208,10 +209,11 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 	//@third party BEGIN SIMPLYGON
 	// Hack do not hash files that are huge.  They take forever anway
 	const int32 Gigabyte = 1024 * 1024 * 1024;
-	if(FileSize < Gigabyte)
+	if (!bSkipSourceFileHash && FileSize < Gigabyte)
 	{
 		FileHash = FMD5Hash::HashFile(*CurrentFilename);
 	}
+	bFileHashSkipped = bSkipSourceFileHash;
 
 	//@third party END SIMPLYGON
 
