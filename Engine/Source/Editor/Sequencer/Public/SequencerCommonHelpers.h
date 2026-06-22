@@ -72,9 +72,17 @@ public:
 	static void PerformDefaultSelection(FSequencer& Sequencer, const FPointerEvent& MouseEvent);
 	
 	/*
-	 * Remove duplicate keys 
+	 * Remove duplicate keys
 	 */
 	static void RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& KeySelection, TArrayView<FKeyHandle> KeyHandles);
+
+	/*
+	 * Remove duplicate keys, resolving the channel model that owns each key handle through the supplied
+	 * function rather than the Sequencer key selection. This lets callers that maintain their own key
+	 * selection (e.g. the Simple View tools) share the same duplicate-key removal logic.
+	 */
+	static void RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles
+		, TFunctionRef<UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>(FKeyHandle)> InGetChannelModelForKey);
 
 	/**
 	 * Attempt to summon a context menu for the current hotspot

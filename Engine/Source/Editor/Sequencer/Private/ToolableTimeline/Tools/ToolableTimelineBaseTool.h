@@ -3,6 +3,8 @@
 #pragma once
 
 #include "ScopedTransaction.h"
+#include "SequencerCommonHelpers.h"
+#include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
 #include "ToolableTimeline/Tools/IToolableTimelineEditTool.h"
 
 struct FFrameTime;
@@ -59,6 +61,39 @@ protected:
 	FToolableTimelineKeySelection& GetTimelineKeySelection() const;
 
 	bool HitTestLabelArea(const FMouseInputData& InMouseInput) const;
+
+	/**
+	 * Removes duplicate keys created when a tool drags keys on top of existing ones, routing through the
+	 * shared SequencerHelpers::RemoveDuplicateKeys path. Simple view keeps its own key selection, so the
+	 * drag cache supplies the owning channel model for each moved key. Shared here so every drag tool uses
+	 * one implementation regardless of its cache key type.
+	 */
+	template<typename TKeyCacheType>
+	static void RemoveDuplicateKeysForMovedKeys(FMultiChannelKeyCache<TKeyCacheType>& InChannelCache)
+	{
+		TArray<FKeyHandle> DraggedKeyHandles;
+		TMap<FKeyHandle, TViewModelPtr<FChannelModel>> KeyHandleToChannelModel;
+
+		InChannelCache.ForEachChannelKey([&DraggedKeyHandles, &KeyHandleToChannelModel]
+			(FChannelKeyRangeCache<TKeyCacheType>&
+				, const TViewModelPtr<FChannelModel>& InChannelModel
+				, const int32
+				, TKeyCacheType& InKeyCache)
+			{
+				if (InChannelModel.IsValid())
+				{
+					DraggedKeyHandles.AddUnique(InKeyCache.Handle);
+					KeyHandleToChannelModel.Add(InKeyCache.Handle, InChannelModel);
+				}
+				return true;
+			});
+
+		SequencerHelpers::RemoveDuplicateKeys(MakeArrayView(DraggedKeyHandles)
+			, [&KeyHandleToChannelModel](const FKeyHandle InKeyHandle)
+			{
+				return KeyHandleToChannelModel.FindRef(InKeyHandle);
+			});
+	}
 
 	TWeakPtr<FToolableTimeline> WeakTimeline;
 
