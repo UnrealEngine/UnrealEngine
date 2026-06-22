@@ -9,7 +9,6 @@
 #include "NiagaraSimCacheCapture.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Layout/SBox.h"
 #include "Styling/AppStyle.h"
 #include "ViewModels/NiagaraParameterViewModel.h"
 #include "INiagaraEditorTypeUtilities.h"
@@ -17,13 +16,19 @@
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Styling/StyleColors.h"
+#include "NiagaraEditorStyle.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraNodeInput.h"
 #include "GameDelegates.h"
 #include "IAssetTools.h"
 #include "IDetailChildrenBuilder.h"
 #include "NiagaraSettings.h"
-#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SNiagaraDebugger.h"
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "UserParameters/NiagaraComponentUserParametersBuilder.h"
@@ -200,88 +205,300 @@ void FNiagaraComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 	
 	IDetailCategoryBuilder& CustomCategory = DetailBuilder.EditCategory(ParamUtilitiesName, FText::GetEmpty(), ECategoryPriority::Important);
 
+	// The frame count feeds the Capture button, so pull it out of its own auto-generated row and inline it beside Capture below.
+	TSharedPtr<IPropertyHandle> NumFramesToCaptureHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraComponent, SimCacheDebugNumFramesToCapture));
+	if (NumFramesToCaptureHandle.IsValid())
+	{
+		NumFramesToCaptureHandle->MarkHiddenByCustomization();
+	}
+
+	auto MakeIconButton = [](const TAttribute<const FSlateBrush*>& Icon, const TAttribute<FText>& Tooltip, FOnClicked OnClicked) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.OnClicked(OnClicked)
+			.ToolTipText(Tooltip)
+			.ContentPadding(FMargin(2.0f))
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(Icon)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			];
+	};
+
 	CustomCategory.AddCustomRow(FText::GetEmpty())
 		.WholeRowContent()
 		.HAlign(HAlign_Left)
 		[
 			SNew(SBox)
-			.MaxDesiredWidth(300.f)
+			.Padding(FMargin(2.0f, 4.0f))
 			[
-				SNew(SUniformGridPanel)
-				.SlotPadding(2.0f)
-				+ SUniformGridPanel::Slot(0, 0)
+				SNew(SHorizontalBox)
+
+				// Transport controls. The play/pause control is a single toggle driven by the systems' current play state.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
 				[
-					SNew(SButton)
-					.OnClicked(this, &FNiagaraComponentDetails::OnDebugSelectedSystem)
-					.ToolTipText(LOCTEXT("DebugButtonTooltip", "Open Niagara Debugger and point to the first selected particle system"))
-					.HAlign(HAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("DebugButton", "Debug"))
-					]
+					MakeIconButton(
+						TAttribute<const FSlateBrush*>::CreateSP(this, &FNiagaraComponentDetails::GetPlayPauseIcon),
+						TAttribute<FText>::CreateSP(this, &FNiagaraComponentDetails::GetPlayPauseTooltip),
+						FOnClicked::CreateSP(this, &FNiagaraComponentDetails::OnTogglePlayPauseSelectedSystem))
 				]
-				+ SUniformGridPanel::Slot(1, 0)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
 				[
-					SNew(SButton)
-					.OnClicked(this, &FNiagaraComponentDetails::OnResetSelectedSystem)
-					.ToolTipText(LOCTEXT("ResetEmitterButtonTooltip", "Resets the selected particle systems."))
-					.HAlign(HAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("ResetEmitterButton", "Reset"))
-					]
+					MakeIconButton(
+						FAppStyle::Get().GetBrush("Icons.Toolbar.Stop"),
+						LOCTEXT("StopButtonTooltip", "Stop the selected particle systems."),
+						FOnClicked::CreateSP(this, &FNiagaraComponentDetails::OnStopSelectedSystem))
 				]
-				+ SUniformGridPanel::Slot(2,0)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
 				[
-					SNew(SButton)
-					.OnClicked(this, &FNiagaraComponentDetails::OnCaptureSelectedSystem)
-					.ToolTipText(LOCTEXT("CaptureSimCacheButtonToolTip", "Capture a temporary sim cache from the first selected particle system."))
-					.HAlign(HAlign_Center)
+					MakeIconButton(
+						FAppStyle::Get().GetBrush("Icons.Refresh"),
+						LOCTEXT("ResetEmitterButtonTooltip", "Reset the selected particle systems."),
+						FOnClicked::CreateSP(this, &FNiagaraComponentDetails::OnResetSelectedSystem))
+				]
+
+				// Separator between transport controls and utilities.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Vertical)
+				]
+
+				// Debugger.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeIconButton(
+						FAppStyle::Get().GetBrush("Debug"),
+						LOCTEXT("DebugButtonTooltip", "Open the Niagara Debugger and point it at the first selected particle system."),
+						FOnClicked::CreateSP(this, &FNiagaraComponentDetails::OnDebugSelectedSystem))
+				]
+
+				// Separator between the debugger and capture controls.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 2.0f)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Vertical)
+				]
+
+				// Capture, paired with the frame count it consumes.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					MakeIconButton(
+						FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Debugger.Outliner.Capture"),
+						LOCTEXT("CaptureSimCacheButtonToolTip", "Capture a temporary sim cache from the first selected particle system."),
+						FOnClicked::CreateSP(this, &FNiagaraComponentDetails::OnCaptureSelectedSystem))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("CaptureSimCacheButton", "Capture"))
+						.Text(LOCTEXT("CaptureFramesLabel", "Capture Frames"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SBox)
+							.MinDesiredWidth(56.0f)
+							[
+								SNew(SNumericEntryBox<int32>)
+								.AllowSpin(false)
+								.MinValue(1)
+								.ToolTipText(LOCTEXT("CaptureFramesTooltip", "Number of frames the Capture button records. Defaults to the project setting until overridden; clear with the X to follow the default again."))
+								.Value(this, &FNiagaraComponentDetails::GetCaptureFrameCount)
+								.OnValueCommitted(this, &FNiagaraComponentDetails::OnCaptureFrameCountCommitted)
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.ToolTipText(LOCTEXT("ClearCaptureFramesTooltip", "Clear the frame count back to the project default."))
+							.IsEnabled(this, &FNiagaraComponentDetails::IsCaptureFrameCountSet)
+							.OnClicked(this, &FNiagaraComponentDetails::OnClearCaptureFrameCount)
+							.ContentPadding(FMargin(1.0f))
+							[
+								SNew(SBox)
+								.WidthOverride(12.0f)
+								.HeightOverride(12.0f)
+								[
+									SNew(SImage)
+									.Image(FAppStyle::Get().GetBrush("Icons.X"))
+									.ColorAndOpacity(FStyleColors::AccentRed)
+								]
+							]
+						]
 					]
 				]
 			]
 		];
 }
 
+TOptional<int32> FNiagaraComponentDetails::GetCaptureFrameCount() const
+{
+	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
+	if (NiagaraComponents.Num() == 0)
+	{
+		return TOptional<int32>();
+	}
+
+	// An unset override still resolves to a concrete number (the project default), so display that rather than an empty field.
+	return NiagaraComponents[0]->SimCacheDebugNumFramesToCapture.Get(GetDefault<UNiagaraSettings>()->QuickSimCacheCaptureFrameCount);
+}
+
+bool FNiagaraComponentDetails::IsCaptureFrameCountSet() const
+{
+	// Reflects whether the component carries an explicit override, not the displayed value, so the clear button only lights up when there is an override to clear.
+	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
+	return NiagaraComponents.Num() > 0 && NiagaraComponents[0]->SimCacheDebugNumFramesToCapture.IsSet();
+}
+
+void FNiagaraComponentDetails::OnCaptureFrameCountCommitted(int32 NewValue, ETextCommit::Type CommitType)
+{
+	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
+	{
+		NiagaraComponent->SimCacheDebugNumFramesToCapture = FMath::Max(1, NewValue);
+	}
+}
+
+FReply FNiagaraComponentDetails::OnClearCaptureFrameCount()
+{
+	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
+	{
+		NiagaraComponent->SimCacheDebugNumFramesToCapture.Reset();
+	}
+
+	return FReply::Handled();
+}
+
+TArray<UNiagaraComponent*> FNiagaraComponentDetails::GetSelectedNiagaraComponents() const
+{
+	TArray<UNiagaraComponent*> NiagaraComponents;
+	if (!Builder)
+	{
+		return NiagaraComponents;
+	}
+
+	for (const TWeakObjectPtr<UObject>& WeakSelectedObject : Builder->GetSelectedObjects())
+	{
+		UObject* SelectedObject = WeakSelectedObject.Get();
+		if (!SelectedObject)
+		{
+			continue;
+		}
+
+		if (AActor* Actor = Cast<AActor>(SelectedObject))
+		{
+			for (UActorComponent* ActorComponent : Actor->GetComponents())
+			{
+				if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(ActorComponent))
+				{
+					NiagaraComponents.AddUnique(NiagaraComponent);
+				}
+			}
+		}
+		else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SelectedObject))
+		{
+			NiagaraComponents.AddUnique(NiagaraComponent);
+		}
+	}
+
+	return NiagaraComponents;
+}
+
+FReply FNiagaraComponentDetails::OnTogglePlayPauseSelectedSystem()
+{
+	// Drive the whole selection from the first system's state so they toggle together.
+	const bool bPause = AreSelectedSystemsPlaying();
+	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
+	{
+		if (bPause)
+		{
+			NiagaraComponent->SetPaused(true);
+		}
+		else
+		{
+			NiagaraComponent->SetPaused(false);
+			NiagaraComponent->Activate(false);
+		}
+	}
+
+	return FReply::Handled();
+}
+
+bool FNiagaraComponentDetails::AreSelectedSystemsPlaying() const
+{
+	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
+	if (NiagaraComponents.Num() == 0)
+	{
+		return false;
+	}
+
+	const UNiagaraComponent* NiagaraComponent = NiagaraComponents[0];
+	return NiagaraComponent->IsActive() && !NiagaraComponent->IsPaused();
+}
+
+const FSlateBrush* FNiagaraComponentDetails::GetPlayPauseIcon() const
+{
+	return FNiagaraEditorStyle::Get().GetBrush(AreSelectedSystemsPlaying()
+		? "NiagaraEditor.Debugger.PauseIcon"
+		: "NiagaraEditor.Debugger.PlayIcon");
+}
+
+FText FNiagaraComponentDetails::GetPlayPauseTooltip() const
+{
+	return AreSelectedSystemsPlaying()
+		? LOCTEXT("PauseButtonTooltip", "Pause the selected particle systems.")
+		: LOCTEXT("PlayButtonTooltip", "Play the selected particle systems.");
+}
+
+FReply FNiagaraComponentDetails::OnStopSelectedSystem()
+{
+	// Kill the system outright rather than letting existing particles play out, so Play is immediately available to restart it.
+	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
+	{
+		NiagaraComponent->DeactivateImmediate();
+	}
+
+	return FReply::Handled();
+}
+
 FReply FNiagaraComponentDetails::OnResetSelectedSystem()
 {
-	if (!Builder)
-		return FReply::Handled();
-
-	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
-
-	for (int32 Idx = 0; Idx < SelectedObjects.Num(); ++Idx)
+	// GetSelectedNiagaraComponents returns its own array, so ReregisterComponent mutating the actor's component list is safe to iterate over.
+	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
 	{
-		if (SelectedObjects[Idx].IsValid())
-		{
-			if (AActor* Actor = Cast<AActor>(SelectedObjects[Idx].Get()))
-			{
-				// Note: Must gather then reset as the array we are iterating will be modified with the ReregisterComponent call
-				TArray<UNiagaraComponent*> ComponentsToReset;
-				for (UActorComponent* AC : Actor->GetComponents())
-				{
-					if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC))
-					{
-						ComponentsToReset.Add(NiagaraComponent);
-					}
-				}
-
-				for (UNiagaraComponent* NiagaraComponent : ComponentsToReset)
-				{
-					NiagaraComponent->Activate(true);
-					NiagaraComponent->ReregisterComponent();
-				}
-			}
-			else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SelectedObjects[Idx].Get()))
-			{
-				NiagaraComponent->Activate(true);
-				NiagaraComponent->ReregisterComponent();
-			}
-			
-		}
+		NiagaraComponent->Activate(true);
+		NiagaraComponent->ReregisterComponent();
 	}
 
 	return FReply::Handled();
@@ -289,41 +506,11 @@ FReply FNiagaraComponentDetails::OnResetSelectedSystem()
 
 FReply FNiagaraComponentDetails::OnDebugSelectedSystem()
 {
-	if (!Builder)
-		return FReply::Handled();
-
-	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
-
-	UNiagaraComponent* NiagaraComponentToUse = nullptr;
-	for (int32 Idx = 0; Idx < SelectedObjects.Num(); ++Idx)
+	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
+	if (NiagaraComponents.Num() > 0)
 	{
-		if (SelectedObjects[Idx].IsValid())
-		{
-			if (AActor* Actor = Cast<AActor>(SelectedObjects[Idx].Get()))
-			{
-				for (UActorComponent* AC : Actor->GetComponents())
-				{
-					UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC);
-					if (NiagaraComponent)
-					{
-						NiagaraComponentToUse = NiagaraComponent;
-						break;
-					}
-				}
-			}
-			else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SelectedObjects[Idx].Get()))
-			{
-				NiagaraComponentToUse = NiagaraComponent;
-				break;
-			}
-		}
-	}
-
-	if (NiagaraComponentToUse)
-	{
-
 #if WITH_NIAGARA_DEBUGGER
-		SNiagaraDebugger::InvokeDebugger(NiagaraComponentToUse);
+		SNiagaraDebugger::InvokeDebugger(NiagaraComponents[0]);
 #endif
 	}
 
@@ -332,35 +519,8 @@ FReply FNiagaraComponentDetails::OnDebugSelectedSystem()
 
 FReply FNiagaraComponentDetails::OnCaptureSelectedSystem()
 {
-	if (!Builder)
-		return FReply::Handled();
-
-	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
-
-	UNiagaraComponent* NiagaraComponentToUse = nullptr;
-	for (int32 Idx = 0; Idx < SelectedObjects.Num(); ++Idx)
-	{
-		if (SelectedObjects[Idx].IsValid())
-		{
-			if (AActor* Actor = Cast<AActor>(SelectedObjects[Idx].Get()))
-			{
-				for (UActorComponent* AC : Actor->GetComponents())
-				{
-					UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(AC);
-					if (NiagaraComponent)
-					{
-						NiagaraComponentToUse = NiagaraComponent;
-						break;
-					}
-				}
-			}
-			else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(SelectedObjects[Idx].Get()))
-			{
-				NiagaraComponentToUse = NiagaraComponent;
-				break;
-			}
-		}
-	}
+	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
+	UNiagaraComponent* NiagaraComponentToUse = NiagaraComponents.Num() > 0 ? NiagaraComponents[0] : nullptr;
 
 	if (NiagaraComponentToUse)
 	{

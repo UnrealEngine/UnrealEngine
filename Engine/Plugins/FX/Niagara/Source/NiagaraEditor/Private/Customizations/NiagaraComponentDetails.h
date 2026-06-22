@@ -11,6 +11,7 @@
 #include "NiagaraComponentDetails.generated.h"
 
 class UNiagaraSystem;
+struct FSlateBrush;
 
 USTRUCT()
 struct FNiagaraEnumToByteHelper
@@ -46,9 +47,27 @@ protected:
 	void OnWorldDestroyed(class UWorld* InWorld);
 	void OnPiEEnd();
 
+	FReply OnTogglePlayPauseSelectedSystem();
+	FReply OnStopSelectedSystem();
 	FReply OnResetSelectedSystem();
 	FReply OnDebugSelectedSystem();
 	FReply OnCaptureSelectedSystem();
+
+	/** True when the first selected system is active and unpaused; drives the combined play/pause control's state. */
+	bool AreSelectedSystemsPlaying() const;
+
+	/** Icon and tooltip for the combined play/pause control, reflecting the current play state. */
+	const FSlateBrush* GetPlayPauseIcon() const;
+	FText GetPlayPauseTooltip() const;
+
+	/** Capture-frame-count control. Always displays a concrete number (the project default when not overridden); the clear button is enabled only while an explicit override exists. */
+	TOptional<int32> GetCaptureFrameCount() const;
+	bool IsCaptureFrameCountSet() const;
+	void OnCaptureFrameCountCommitted(int32 NewValue, ETextCommit::Type CommitType);
+	FReply OnClearCaptureFrameCount();
+
+	/** Gathers the unique Niagara components across the current selection (actors contribute all of their components). */
+	TArray<UNiagaraComponent*> GetSelectedNiagaraComponents() const;
 private:
 	TWeakObjectPtr<UNiagaraComponent> Component;
 	IDetailLayoutBuilder* Builder = nullptr;

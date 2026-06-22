@@ -3,6 +3,7 @@
 #include "SNiagaraDebugger.h"
 #include "Customizations/NiagaraDebugHUDCustomization.h"
 #include "Customizations/NiagaraOutlinerCustomization.h"
+#include "Editor.h"
 #include "EditorWidgetsModule.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/TabManager.h"
@@ -1298,29 +1299,6 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 				EUserInterfaceActionType::ToggleButton
 			);
 		}
-		// Loop Button
-		{
-			ToolbarBuilder.AddToolBarButton(
-				FUIAction(
-					FExecuteAction::CreateLambda([=]() 
-					{
-						Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Loop;
-						Settings->NotifyPropertyChanged(); 
-
-						//Reset all systems so that currently inactive systems will begin to loop.
-						FNiagaraSystemUpdateContext UpdateContext;
-						UpdateContext.AddAll(false);
-					}),
-					HudEnabledAction,
-					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Loop; })
-				),
-				NAME_None,
-				CreateTAttribute<FText>([=]() { return Settings->Data.bLoopTimeEnabled ? FText::Format(LOCTEXT("PlaybackLoopFormat", "Loop Every\n{0} Seconds"), FText::AsNumber(Settings->Data.LoopTime)) : LOCTEXT("Loop", "Loop"); }),
-				LOCTEXT("LoopTooltip", "Loop all simulations, i.e. one shot effects will loop"),
-				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.LoopIcon"),
-				EUserInterfaceActionType::ToggleButton
-			);
-		}
 		// Step Button
 		{
 			ToolbarBuilder.AddToolBarButton(
@@ -1333,6 +1311,54 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 				LOCTEXT("Step", "Step"),
 				LOCTEXT("StepTooltip", "Step all simulations a single frame then pause them"),
 				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.StepIcon"),
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
+		// Reset Button
+		{
+			ToolbarBuilder.AddToolBarButton(
+				FUIAction(
+					FExecuteAction::CreateLambda([]()
+					{
+						// Restart through the editor's "Reset All Particle Systems" path (Shift+/) so every FX type
+						// restarts, not just Niagara. Exec_Particle resets Cascade and broadcasts to the Niagara editor module.
+						// The current playback mode (Loop/Pause/Step) is left untouched - restarting shouldn't change the mode.
+						if (GEditor)
+						{
+							GEditor->Exec(GEditor->GetEditorWorldContext().World(), TEXT("PARTICLE RESET ALL"));
+						}
+					}),
+					HudEnabledAction
+				),
+				NAME_None,
+				LOCTEXT("DebuggerReset", "Reset"),
+				LOCTEXT("DebuggerResetTooltip", "Restart all simulations from the beginning"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh")
+			);
+		}
+
+		ToolbarBuilder.AddSeparator();
+
+		// Loop Button
+		{
+			ToolbarBuilder.AddToolBarButton(
+				FUIAction(
+					FExecuteAction::CreateLambda([=]()
+					{
+						Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Loop;
+						Settings->NotifyPropertyChanged();
+
+						//Reset all systems so that currently inactive systems will begin to loop.
+						FNiagaraSystemUpdateContext UpdateContext;
+						UpdateContext.AddAll(false);
+					}),
+					HudEnabledAction,
+					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Loop; })
+				),
+				NAME_None,
+				CreateTAttribute<FText>([=]() { return Settings->Data.bLoopTimeEnabled ? FText::Format(LOCTEXT("PlaybackLoopFormat", "Loop Every\n{0} Seconds"), FText::AsNumber(Settings->Data.LoopTime)) : LOCTEXT("Loop", "Loop"); }),
+				LOCTEXT("LoopTooltip", "Loop all simulations, i.e. one shot effects will loop"),
+				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.LoopIcon"),
 				EUserInterfaceActionType::ToggleButton
 			);
 		}
@@ -1370,7 +1396,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 				FUIAction(FExecuteAction::CreateLambda([Owner=Debugger]() { Owner->UpdateDebugHUDSettings(); })),
 				NAME_None,
 				LOCTEXT("Refresh", "Refresh"),
-				LOCTEXT("RefreshTooltip", "Refesh the settings on the target device.  Used if we get out of sync."),
+				LOCTEXT("RefreshTooltip", "Refresh the settings on the target device. Used if we get out of sync."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh")
 			);
 		}
