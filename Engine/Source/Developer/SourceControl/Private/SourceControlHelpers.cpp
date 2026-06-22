@@ -24,14 +24,47 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SourceControlHelpers)
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "EngineAnalytics.h"
-#include "PackageTools.h"
-#include "ObjectTools.h"
-#include "FileHelpers.h"
-#include "Bookmarks/BookmarkScoped.h"
 #include "Interfaces/IAnalyticsProvider.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #endif
+
+FSourceControlFindSubmittablePackagesDelegate& GetSourceControlFindSubmittablePackagesDelegate()
+{
+	static FSourceControlFindSubmittablePackagesDelegate Delegate;
+	return Delegate;
+}
+
+FSourceControlMarkFilesForAddDelegate& GetSourceControlMarkFilesForAddDelegate()
+{
+	static FSourceControlMarkFilesForAddDelegate Delegate;
+	return Delegate;
+}
+
+FSourceControlDeleteObjectsDelegate& GetSourceControlDeleteObjectsDelegate()
+{
+	static FSourceControlDeleteObjectsDelegate Delegate;
+	return Delegate;
+}
+
+FSourceControlReloadPackagesDelegate& GetSourceControlReloadPackagesDelegate()
+{
+	static FSourceControlReloadPackagesDelegate Delegate;
+	return Delegate;
+}
+
+FSourceControlBeginBookmarkScopeDelegate& GetSourceControlBeginBookmarkScopeDelegate()
+{
+	static FSourceControlBeginBookmarkScopeDelegate Delegate;
+	return Delegate;
+}
+
+FSourceControlCanDeleteAssetsDelegate& GetSourceControlCanDeleteAssetsDelegate()
+{
+	static FSourceControlCanDeleteAssetsDelegate Delegate;
+	return Delegate;
+}
 
 #define LOCTEXT_NAMESPACE "SourceControlHelpers"
 
@@ -1223,7 +1256,9 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	{
 		const double TimeStartedReload = FPlatformTime::Seconds();
 
-		FBookmarkScoped BookmarkScoped;
+		// Bookmark save/restore is editor functionality; the editor binds it so this module needn't depend on UnrealEd.
+		TSharedPtr<void> BookmarkScoped = GetSourceControlBeginBookmarkScopeDelegate().IsBound()
+			? GetSourceControlBeginBookmarkScopeDelegate().Execute() : nullptr;
 		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
 		SlowTaskScoped.MakeDialog();
 		SlowTaskScoped.EnterProgressFrame(1.f);
@@ -1251,7 +1286,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		if (LoadedNonWorldPackages.Num() > 0)
 		{
 			FText OutReloadErrorMsg;
-			UPackageTools::ReloadPackages(LoadedNonWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
+			GetSourceControlReloadPackagesDelegate().ExecuteIfBound(LoadedNonWorldPackages, OutReloadErrorMsg, bInteractive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
 				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
@@ -1262,7 +1297,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		if (LoadedWorldPackages.Num() > 0)
 		{
 			FText OutReloadErrorMsg;
-			UPackageTools::ReloadPackages(LoadedWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
+			GetSourceControlReloadPackagesDelegate().ExecuteIfBound(LoadedWorldPackages, OutReloadErrorMsg, bInteractive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
 				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
@@ -1290,7 +1325,9 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 	{
 		const double TimeStartedUnload = FPlatformTime::Seconds();
 
-		if (ObjectTools::DeleteObjectsUnchecked(ObjectsToDelete) != ObjectsToDelete.Num())
+		const int32 NumDeleted = GetSourceControlDeleteObjectsDelegate().IsBound()
+			? GetSourceControlDeleteObjectsDelegate().Execute(ObjectsToDelete) : 0;
+		if (NumDeleted != ObjectsToDelete.Num())
 		{
 			UE_LOGF(LogSourceControl, Warning, "Failed to unload some assets.");
 		}
@@ -1404,7 +1441,7 @@ bool USourceControlHelpers::ListRevertablePackages(TArray<FString>& OutRevertabl
 
 	// Get a list of all the revertable packages
 	TMap<FString, FSourceControlStatePtr> PackageStates;
-	FEditorFileUtils::FindAllSubmittablePackageFiles(PackageStates, true);
+	GetSourceControlFindSubmittablePackagesDelegate().ExecuteIfBound(PackageStates, true);
 
 	TArray<FString> PackageNames;
 	PackageStates.GetKeys(PackageNames);
@@ -1477,7 +1514,7 @@ bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPac
 
 				// The revert may have caused added files to return to an uncontrolled state when not deleting newly added files
 				// Handle that here, and return any newly uncontrolled files to the default uncontrolled changelist so they're not left in limbo
-				if (GEditor && !RevertOperation->ShouldDeleteNewFiles())
+				if (GIsEditor && !RevertOperation->ShouldDeleteNewFiles())
 				{
 					TArray<FSourceControlStateRef> SCStates;
 					if (ISourceControlModule::Get().GetProvider().GetState(InPackagesToRevert, SCStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
@@ -1494,8 +1531,7 @@ bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPac
 						if (NewlyUncontrolledFiles.Num() > 0)
 						{
 							FScopedDisableSourceControl DisableSourceControl;
-							GEditor->AddDeferredMarkForAddFiles(NewlyUncontrolledFiles);
-							GEditor->RunDeferredMarkForAddFiles();
+							GetSourceControlMarkFilesForAddDelegate().ExecuteIfBound(NewlyUncontrolledFiles);
 						}
 					}
 				}

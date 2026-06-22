@@ -48,7 +48,6 @@ public class SourceControl : ModuleRules
 				new string[] {
 					"EditorFramework",
 					"Engine",
-					"UnrealEd",
 				}
 			);
 
@@ -58,7 +57,6 @@ public class SourceControl : ModuleRules
 				}
 			);
 
-			CircularlyReferencedDependentModules.Add("UnrealEd");
 		}
 
 		if (Target.bBuildDeveloperTools)

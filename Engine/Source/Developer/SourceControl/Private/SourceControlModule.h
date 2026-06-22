@@ -131,8 +131,8 @@ private:
 	void HandleModularFeatureUnregistered(const FName& Type, IModularFeature* ModularFeature);
 
 #if WITH_EDITOR
-	/** Delegate called when trying to delete asset(s) to verify that it is allowed by the SourceControl */
-	void OnAssetsCanDelete(const TArray<UObject*>& InObjects, FCanDeleteAssetResult& OutCanDeleteAssetResult) const;
+	/** Returns false if any asset is blocked from deletion by source control. Provided to the editor via a delegate. */
+	bool CanDeleteAssets(const TArray<UObject*>& InObjects) const;
 #endif
 private:
 	/** The settings object */

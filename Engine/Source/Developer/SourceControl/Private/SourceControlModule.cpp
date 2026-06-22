@@ -23,7 +23,6 @@
 #endif
 
 #if WITH_EDITOR
-	#include "Editor.h"
 	#include "EngineAnalytics.h"
 	#include "Interfaces/IAnalyticsProvider.h"
 #endif
@@ -86,7 +85,7 @@ void FSourceControlModule::StartupModule()
 	AssetDataCache.Startup();
 
 #if WITH_EDITOR
-	FEditorDelegates::OnAssetsCanDelete.AddRaw(this, &FSourceControlModule::OnAssetsCanDelete);
+	GetSourceControlCanDeleteAssetsDelegate().BindRaw(this, &FSourceControlModule::CanDeleteAssets);
 #endif
 	
 	SourceControlFileStatusMonitor = MakeShared<FSourceControlFileStatusMonitor>();
@@ -115,7 +114,7 @@ void FSourceControlModule::ShutdownModule()
 	IModularFeatures::Get().OnModularFeatureUnregistered().RemoveAll(this);
 
 #if WITH_EDITOR
-	FEditorDelegates::OnAssetsCanDelete.RemoveAll(this);
+	GetSourceControlCanDeleteAssetsDelegate().Unbind();
 #endif
 
 	SourceControlFileStatusMonitor.Reset();
@@ -502,7 +501,7 @@ void FSourceControlModule::HandleModularFeatureUnregistered(const FName& Type, I
 }
 
 #if WITH_EDITOR
-void FSourceControlModule::OnAssetsCanDelete(const TArray<UObject*>& InObjects, FCanDeleteAssetResult& OutCanDeleteAssetResult) const
+bool FSourceControlModule::CanDeleteAssets(const TArray<UObject*>& InObjects) const
 {
 	ISourceControlProvider& SourceControlProvider = GetProvider();
 	if (IsEnabled() && SourceControlProvider.IsAvailable())
@@ -536,13 +535,14 @@ void FSourceControlModule::OnAssetsCanDelete(const TArray<UObject*>& InObjects, 
 			{
 				if (!SCCState->CanDelete())
 				{
-					OutCanDeleteAssetResult.Set(false);
 					UE_LOGF(LogSourceControl, Warning, "Asset(s) can't be deleted because at least one is currently checked out by another user and/or not at latest.");
-					return;
+					return false;
 				}
 			}
 		}
 	}
+
+	return true;
 }
 #endif
 

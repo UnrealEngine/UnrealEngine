@@ -53,6 +53,9 @@
 #include "BSPOps.h"
 #include "Model.h"
 #include "Engine/Polys.h"
+#include "FileHelpers.h"
+#include "PackageTools.h"
+#include "Bookmarks/BookmarkScoped.h"
 #include "MaterialUtilities.h"
 #include "Tests/AutomationEditorCommon.h"
 
@@ -219,6 +222,39 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		Volume->PostEditChange();
 
 		return Volume;
+	});
+
+	// SourceControl editor bridges (submittable-package scan, mark-for-add, package reload/delete, bookmark scope).
+	GetSourceControlFindSubmittablePackagesDelegate().BindLambda([](TMap<FString, FSourceControlStatePtr>& OutStates, bool bIncludeChecked)
+	{
+		FEditorFileUtils::FindAllSubmittablePackageFiles(OutStates, bIncludeChecked);
+	});
+	GetSourceControlMarkFilesForAddDelegate().BindLambda([](const TArray<FString>& Files)
+	{
+		if (GEditor)
+		{
+			GEditor->AddDeferredMarkForAddFiles(Files);
+			GEditor->RunDeferredMarkForAddFiles();
+		}
+	});
+	GetSourceControlDeleteObjectsDelegate().BindLambda([](const TArray<UObject*>& Objects) -> int32
+	{
+		return ObjectTools::DeleteObjectsUnchecked(Objects);
+	});
+	GetSourceControlReloadPackagesDelegate().BindLambda([](TArray<UPackage*>& Packages, FText& OutErrorMsg, bool bInteractive)
+	{
+		UPackageTools::ReloadPackages(Packages, OutErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
+	});
+	GetSourceControlBeginBookmarkScopeDelegate().BindLambda([]() -> TSharedPtr<void>
+	{
+		return MakeShared<FBookmarkScoped>();
+	});
+	FEditorDelegates::OnAssetsCanDelete.AddLambda([](const TArray<UObject*>& InObjects, FCanDeleteAssetResult& OutCanDeleteAssetResult)
+	{
+		if (GetSourceControlCanDeleteAssetsDelegate().IsBound() && !GetSourceControlCanDeleteAssetsDelegate().Execute(InObjects))
+		{
+			OutCanDeleteAssetResult.Set(false);
+		}
 	});
 
 #if !UE_BUILD_DEBUG
@@ -595,6 +631,11 @@ void UUnrealEdEngine::PreExit()
 	GetHLODForceReplaceReferencesDelegate().Unbind();
 	GetHLODSaveLODActorsToHLODPackagesDelegate().Unbind();
 	GetHLODCreateVolumeDelegate().Unbind();
+	GetSourceControlFindSubmittablePackagesDelegate().Unbind();
+	GetSourceControlMarkFilesForAddDelegate().Unbind();
+	GetSourceControlDeleteObjectsDelegate().Unbind();
+	GetSourceControlReloadPackagesDelegate().Unbind();
+	GetSourceControlBeginBookmarkScopeDelegate().Unbind();
 
 	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.Unbind();
 
