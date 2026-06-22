@@ -64,6 +64,9 @@ Texture2D<tsr_ushort_resource> ThinGeometryTexture;
 Texture2D<float2> ClosestDepthTexture;
 
 RWTexture2DArray<tsr_half4_resource> HistoryGuideOutput;
+#if CONFIG_SCENE_COLOR_ALPHA
+	RWTexture2DArray<tsr_half_resource> HistoryGuideUncertaintyOutput;
+#endif
 RWTexture2DArray<tsr_half4_resource> HistoryMoireOutput;
 RWTexture2D<tsr_half4_resource>  HistoryRejectionOutput;
 RWTexture2DArray<uint>  ReprojectionFieldOutput;
@@ -896,7 +899,7 @@ void RejectShadingCS(
 
 			#if CONFIG_SCENE_COLOR_ALPHA
 				HistoryGuideOutput[tsr_short3(OutputHistoryPixelPos, 0)] = FinalGuideColor;
-				HistoryGuideOutput[tsr_short3(OutputHistoryPixelPos, 1)] = tsr_half4(InputUncertainty.GetElement(ElementIndex), 0, 0, 0);
+				HistoryGuideUncertaintyOutput[tsr_short3(OutputHistoryPixelPos, 0)] = InputUncertainty.GetElement(ElementIndex);
 			#else
 				HistoryGuideOutput[tsr_short3(OutputHistoryPixelPos, 0)] = tsr_half4(FinalGuideColor.xyz, InputUncertainty.GetElement(ElementIndex));
 			#endif

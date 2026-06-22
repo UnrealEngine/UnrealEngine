@@ -985,6 +985,9 @@ struct FTSRHistory
 
 	// Input resolution representation of the output
 	TRefCountPtr<IPooledRenderTarget> GuideArray;
+	// Single-channel (PF_R16F_FILTER) companion to GuideArray storing the guide uncertainty scalar in alpha mode.
+	// Null when alpha is not in use, where the uncertainty is carried in GuideArray's alpha channel.
+	TRefCountPtr<IPooledRenderTarget> GuideUncertaintyArray;
 	TRefCountPtr<IPooledRenderTarget> MoireArray;
 	TRefCountPtr<IPooledRenderTarget> CoverageArray;
 
