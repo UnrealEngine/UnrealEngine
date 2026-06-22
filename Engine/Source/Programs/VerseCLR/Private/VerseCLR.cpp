@@ -552,13 +552,13 @@ namespace verse {
 void VerseCLR::Print(const verse::string& String)
 {
     // VerseCLR Print is purposefully allowed to be in closed code.
-    AutoRTFM::Open([&] AUTORTFM_DISABLE { ULANG_LOGF(Display, "%s", *String); });
+    AutoRTFM::Open([&] { ULANG_LOGF(Display, "%s", *String); });
 }
 
 void VerseCLR::DebugBreak()
 {
     // VerseCLR DebugBreak is purposefully allowed to be in closed code.
-    AutoRTFM::Open([&] AUTORTFM_DISABLE { ULANG_BREAK(); });
+    AutoRTFM::Open([&] { ULANG_BREAK(); });
 }
 
 FVerseResult VerseCLR::NextTick(TVerseCall<void> Call)

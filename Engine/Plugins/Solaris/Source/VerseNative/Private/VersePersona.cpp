@@ -424,7 +424,7 @@ static TSharedPtr<FJsonObject> ToJson(FCustomToJson CustomToJson, FProperty* Pro
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 static TSharedPtr<FJsonValue> ToJson(FCustomToJson CustomToJson, const type& Type, TMap<const void*, Verse::EVisitState>& VisitedObjects, FJsonObject& Defs)
 {
-	return AutoRTFM::Open([&] AUTORTFM_DISABLE
+	return AutoRTFM::Open([&]
 	{
 		using namespace Verse;
 		auto ToJsonCallback = [CustomToJson](FRunningContext, VValue Value, EValueJSONFormat, TMap<const void*, EVisitState>&, uint32, FJsonObject*) -> TSharedPtr<FJsonValue> {
@@ -454,7 +454,7 @@ TOptional<string> Persona::ToJson(FCustomToJson CustomToJson, type Type)
 {
 	if (AutoRTFM::IsClosed())
 	{
-		return AutoRTFM::Open([&] AUTORTFM_DISABLE { return ToJson(CustomToJson, Type); });
+		return AutoRTFM::Open([&] { return ToJson(CustomToJson, Type); });
 	}
 
 	TMap<const void*, Verse::EVisitState> VisitedObjects;
@@ -916,7 +916,7 @@ TOptional<FVerseValue> Persona::FromJson(FCustomFromJson CustomFromJson, const s
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	Verse::VValue Value;
-	AutoRTFM::Open([&] AUTORTFM_DISABLE {
+	AutoRTFM::Open([&] {
 		Context.EnterVM([&] {
 			Value = Type.FromJSON(
 				Context,
@@ -976,7 +976,7 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::VValue Value;
-		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		AutoRTFM::Open([&] {
 			Context.EnterVM([&] {
 				Value = Types[I].FromJSON(
 					Context,

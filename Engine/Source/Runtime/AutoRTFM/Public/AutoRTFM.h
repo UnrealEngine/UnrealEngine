@@ -555,7 +555,7 @@ enum class EOpenFlags
 // TAssignFromOpenToClosed must have a specialization for the type that is being returned.
 template <EOpenFlags Flags = EOpenFlags::Default, typename FunctorType = void,
 	typename ReturnType = decltype(std::declval<FunctorType>()())>
-UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
+UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(AUTORTFM_IMPLICIT_DISABLE const FunctorType& Functor)
 {
 #if UE_AUTORTFM
 	if (!autortfm_is_closed())

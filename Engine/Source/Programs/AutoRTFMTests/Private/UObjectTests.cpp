@@ -629,7 +629,7 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 			AutoRTFM::Open([&]
 			{
 				REQUIRE(AnnotationMap.GetAnnotation(Key) == ValueA);
-				});
+			});
 		});
 
 		REQUIRE(AnnotationMap.GetAnnotation(Key2) == ValueB);

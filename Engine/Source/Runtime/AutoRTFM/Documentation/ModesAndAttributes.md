@@ -238,7 +238,10 @@ The mode used is determined by the following rules, starting with the highest pr
    For example the lambda passed to `AutoRTFM::Transact([] { /* ... */ })` is
    not explicitly annotated, and the single `AutoRTFM::Transact()` parameter
    is annotated with `AUTORTFM_IMPLICIT_ENABLE`, so the lambda will be [enabled](#autortfm-enabled),
-   regardless of the outer function or class attributes.
+   regardless of the outer function or class attributes. \
+   Conversely, the lambda passed to `AutoRTFM::Open([] { /* ... */ })` will be
+   [disabled](#autortfm-disabled), as the `AutoRTFM::Open()` parameter is
+   annotated with `AUTORTFM_IMPLICIT_DISABLE`.
 4. A function scoped lambda, or function scoped class will use the AutoRTFM mode
    of the parent function.
 5. An unannotated (or annotated with an conditionally-false [AutoRTFM mode attribute](#mode-attributes))
@@ -255,8 +258,10 @@ The mode used is determined by the following rules, starting with the highest pr
    disabled copy/move constructor. \
    Note: Functions with explicit AutoRTFM attributes (rule 2) are never
    affected by this heuristic. AutoRTFM runtime functions that intentionally
-   accept disabled functors (e.g. `AutoRTFM::Open`, `AutoRTFM::OnCommit`) must
-   be explicitly annotated with `AUTORTFM_ENABLE` to prevent inference. \
+   accept disabled functors (e.g. `AutoRTFM::Open`, `AutoRTFM::OnCommit`)
+   annotate the functor parameter with `AUTORTFM_IMPLICIT_DISABLE` (rule 3) so
+   that a "naked" lambda passed to them is disabled, regardless of the caller's
+   mode. \
    Note: `extern template` declarations and `dllimport` functions are excluded
    from this heuristic because their bodies are not available for analysis.
 8. An unnested `class` or `struct` will be [AutoRTFM-enabled](#autortfm-enabled)

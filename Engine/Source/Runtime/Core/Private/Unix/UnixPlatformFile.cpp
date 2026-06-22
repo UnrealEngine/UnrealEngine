@@ -776,7 +776,7 @@ public:
 		}
 
 		EMapResult Found = EMapResult::NotFound;
-		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &Found] AUTORTFM_DISABLE
+		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &Found]
 		{
 			// Try the filename as given first.
 			struct stat StatInfo;

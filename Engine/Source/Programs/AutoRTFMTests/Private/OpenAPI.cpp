@@ -23,7 +23,7 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 		// Recorded ValueB as starting at 0.
 		ValueB = 20;
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&ValueB);
@@ -49,7 +49,7 @@ TEST_CASE("OpenAPI.CommitScopedFromOpen")
 {
 	AutoRTFM::ETransactionResult TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::CommitTransaction();
 		});
@@ -78,7 +78,7 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 	int Value = 0;
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::Assign(Value, 1);
 		});
@@ -92,7 +92,7 @@ TEST_CASE("OpenAPI.AbortTransaction.Lambda")
 {
 	auto TransactResult = AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::AbortTransaction();
 		});
@@ -270,7 +270,7 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 		if (!AutoRTFM::IsClosed()) FAIL("A - NOT CLOSED AS EXPECTED!");
 
 		// -------------------------------------
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			// B - WE ARE OPEN 
 			REQUIRE(!AutoRTFM::IsClosed());
@@ -282,7 +282,7 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 				if (!AutoRTFM::IsClosed()) FAIL("C - NOT CLOSED AS EXPECTED!");
 
 				// -------------------------------------
-				AutoRTFM::Open([&] AUTORTFM_DISABLE
+				AutoRTFM::Open([&]
 				{
 					// D - WE ARE OPEN AGAIN
 					REQUIRE(!AutoRTFM::IsClosed());
@@ -306,7 +306,7 @@ TEST_CASE("OpenAPI.OpenCloseOpenClose")
 				AutoRTFM::AbortTransaction();
 
 				// -------------------------------------
-				AutoRTFM::Open([&] AUTORTFM_DISABLE
+				AutoRTFM::Open([&]
 				{
 					// F - WE ARE OPEN AGAIN //
 					REQUIRE(!AutoRTFM::IsClosed());
@@ -367,7 +367,7 @@ TEST_CASE("OpenAPI.Commit_TransactOpenCloseCommit")
 	{
 		if (!AutoRTFM::IsClosed()) FAIL("Not Closed");
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
@@ -409,7 +409,7 @@ TEST_CASE("OpenAPI.Commit_TransactOpenCloseRollback")
 	{
 		if (!AutoRTFM::IsClosed()) FAIL("Not Closed");
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
@@ -505,7 +505,7 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen1")
 	int Value = 0;
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 			AutoRTFM::Assign(Value, 10);
@@ -521,13 +521,13 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
 			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
-				AutoRTFM::Open([&] AUTORTFM_DISABLE
+				AutoRTFM::Open([&]
 				{
 					AutoRTFM::Assign(Value, 10);
 				});
@@ -548,7 +548,7 @@ TEST_CASE("OpenAPI.Open(StartTransaction, StackWrite, AbortTransaction)")
 	bool bRanPostOpen = false;
 	AutoRTFM::Testing::Commit([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 			AutoRTFM::Assign(Value, 10);
@@ -567,7 +567,7 @@ TEST_CASE("OpenAPI.Open(StackWrite, AbortTransaction)")
 	bool bRanPostOpen = false;
 	AutoRTFM::Testing::Abort([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::Assign(Value, 10);
 			AutoRTFM::AbortTransaction();
@@ -585,7 +585,7 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen3_Illegal")
 	AutoRTFM::Transact([&]()
 	{
 		int Value = 0;
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&Value);
@@ -603,7 +603,7 @@ TEST_CASE("OpenAPI.WriteMemory1")
 {
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 			
@@ -631,7 +631,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
@@ -677,7 +677,7 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 
 	AutoRTFM::Transact([&]()
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 				
@@ -734,7 +734,7 @@ TEST_CASE("OpenAPI.Footgun1")
 			// Recorded ValueB as starting at 0.
 			ValueB = 123;
 
-			AutoRTFM::Open([&] AUTORTFM_DISABLE
+			AutoRTFM::Open([&]
 			{
 				// Unrecorded assignments in the open
 				ValueA = 10;
@@ -772,7 +772,7 @@ TEST_CASE("OpenAPI.Footgun2")
 			// Recorded ValueB as starting at 0.
 			ValueB = 20;
 
-			AutoRTFM::Open([&] AUTORTFM_DISABLE
+			AutoRTFM::Open([&]
 			{
 				// Unrecorded assignments in the open
 				ValueB = 10;
@@ -844,7 +844,7 @@ TEST_CASE("OpenAPI.TransOpenStartCloseAbortAbort")
 
 	AutoRTFM::Transact([&]() 
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
@@ -890,7 +890,7 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 	AutoRTFM::Transact([&]() 
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::Transact([&]()
 			{

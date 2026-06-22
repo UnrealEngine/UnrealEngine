@@ -236,7 +236,7 @@ private:
 
 	verse::string GetDiagnosticString() const
 	{
-		return AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		return AutoRTFM::Open([&] {
 			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 			TUtf8StringBuilder<128> Builder;
 			TSet<const void*> VisitedObjects;

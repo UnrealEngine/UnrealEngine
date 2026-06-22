@@ -40,7 +40,7 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
 {
     ISolarisModule& Solaris = ISolarisModule::Get();
     Key->SetValid(true);
-    AutoRTFM::Open([&] AUTORTFM_DISABLE {
+    AutoRTFM::Open([&] {
 #if WITH_VERSE_BPVM
         Solaris.GetPersistence()->AddPersistentPair(FString(Path), Key.Get(), Value.GetDataPointer());
 #else
@@ -134,7 +134,7 @@ TOptional<string> Persistence::ToJson(const FVerseValue& VerseValue)
 {
     if (AutoRTFM::IsClosed())
     {
-        return AutoRTFM::Open([&] AUTORTFM_DISABLE { return ToJson(VerseValue); });
+        return AutoRTFM::Open([&] { return ToJson(VerseValue); });
     }
 
 #if WITH_VERSE_VM
@@ -188,7 +188,7 @@ FromJson(Verse::FPersistentContext Context, const string& String, type Type, FJs
         if (Verse::VClass* VClass = VerseClass->Class.Get())
         {
             Verse::VValue Value;
-            AutoRTFM::Open([&] AUTORTFM_DISABLE {
+            AutoRTFM::Open([&] {
                 Value = VClass->FromJSON(Context, *JsonValue, Verse::EValueJSONFormat::Persistence, [](auto&&...) {
                     return Verse::VValue{};
                 });

@@ -269,7 +269,7 @@ TEST_CASE("Abort.CascadingAbortRollbackTransaction")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::CascadingAbortTransaction();
 			bExecutedCodeAfterCascadingRollback = true;
@@ -296,7 +296,7 @@ TEST_CASE("Abort.CascadeThroughOpen")
 			bOnAbortCallbackWasExecuted = true;
 		});
 		
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
@@ -326,7 +326,7 @@ TEST_CASE("Abort.CascadeWithOnCompleteThroughOpen")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
@@ -422,7 +422,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			AutoRTFM::StartTransaction();
 
@@ -775,7 +775,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 					AutoRTFM::AbortTransaction();
 				});
 
-				AutoRTFM::Open([&] AUTORTFM_DISABLE
+				AutoRTFM::Open([&]
 				{
 					REQUIRE(Value == 101);
 				});
@@ -968,7 +968,7 @@ TEST_CASE("Abort.LanguageThroughOpen")
 	{
 		bTouched = true;
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
 			{
@@ -991,7 +991,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 
 	AutoRTFM::Testing::Abort([&]
 	{
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			std::array<int, 64> Values{};
 
@@ -1520,7 +1520,7 @@ TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 	{
 		void* Data = FMemory::Malloc(100);
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE
+		AutoRTFM::Open([&]
 		{
 			FMemory::Free(Data);
 		});

@@ -399,7 +399,7 @@ void PrintScriptCallStackImpl()
 	TStringBuilder<4096> ScriptStack;
 
 #if WITH_VERSE_VM
-	FString VerseVMStack = AutoRTFM::Open([] AUTORTFM_DISABLE
+	FString VerseVMStack = AutoRTFM::Open([]
 	{
 		TStringBuilder<4096> VerseVMBuilder;
 
@@ -415,12 +415,12 @@ void PrintScriptCallStackImpl()
 				/*PC*/ nullptr,
 				/*Frame*/ nullptr,
 				/*Task*/ nullptr,
-				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FOp* PC, const Verse::VFrame* Frame)
+				[&VerseVMBuilder] (const Verse::FOp* PC, const Verse::VFrame* Frame)
 				{
 					Frame->GetStackDescription(VerseVMBuilder, PC);
 					return false;
 				},
-				[&VerseVMBuilder] AUTORTFM_DISABLE (const Verse::FNativeFrame* Frame)
+				[&VerseVMBuilder] (const Verse::FNativeFrame* Frame)
 				{
 					Frame->GetStackDescription(VerseVMBuilder);
 					return false;

@@ -622,7 +622,7 @@ struct FVerseFunction
 	{
 		Verse::FAllocationContext Context = ExecContext.GetContext();
 
-		Verse::FOpResult LoadResult = AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		Verse::FOpResult LoadResult = AutoRTFM::Open([&] {
 			Verse::VUniqueString& Name = Verse::VUniqueString::New(Context, DecoratedFunctionName);
 			return UVerseClass::LoadField(Context, InContext, Name);
 		});
@@ -634,7 +634,7 @@ struct FVerseFunction
 	{
 		Verse::FAllocationContext Context = ExecContext.GetContext();
 
-		Verse::VFunction* LookupResult = AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		Verse::VFunction* LookupResult = AutoRTFM::Open([&] {
 			Verse::VPackage* Package = Verse::GlobalProgram->LookupPackage(VersePackageName);
 			// Function names are decorated twice: Once with the scope path they are defined in,
 			// and once with the scope path of their base definition (usually these two are the same)

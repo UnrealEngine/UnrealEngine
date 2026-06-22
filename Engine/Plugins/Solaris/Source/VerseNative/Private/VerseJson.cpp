@@ -176,7 +176,7 @@ AUTORTFM_DISABLE static TSharedPtr<FJsonObject> ObjectToJson(const UObject* ForO
 
 TSharedPtr<FJsonObject> ObjectToJson(const UObject* ForObject, ::Verse::FRunningContext* Context)
 {
-	return AutoRTFM::Open([&] AUTORTFM_DISABLE
+	return AutoRTFM::Open([&]
 	{
 		TMap<const void*, ::Verse::EVisitState> VisitedObjects;
 		return ObjectToJson(ForObject, VisitedObjects, /*RecursionDepth*/ 0, Context);

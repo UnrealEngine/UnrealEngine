@@ -198,7 +198,7 @@ public:
 	TVerseCall(Verse::FRunningContext Context)
 	{
 		Verse::VTask* Task = nullptr;
-		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		AutoRTFM::Open([&] {
 			if (const Verse::FNativeFrame* NativeFrame = Context.NativeFrame())
 			{
 				Task = NativeFrame->Task;
@@ -277,7 +277,7 @@ public:
 
 	// Run `F` when the caller is resumed, or the task is canceled or terminated.
 	template<typename TFunc>
-	void Defer(verse::FExecutionContext ExecContext, TFunc F) const;
+	void Defer(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_ENABLE TFunc F) const;
 
 	// Clear Defer callback
 	V_AUTORTFM_OPEN void ClearDefer() const;
@@ -417,7 +417,7 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T
 	{
 		verse::FContentScopeGuard Guard(_Scope.ToSharedRef());
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		AutoRTFM::Open([&] {
 			Verse::FRunningContext Context = ExecContext.GetContext();
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 			CheckForUseAfterFree(Context);
@@ -448,7 +448,7 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext) c
 	{
 		verse::FContentScopeGuard Guard(_Scope.ToSharedRef());
 
-		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		AutoRTFM::Open([&] {
 			Verse::FRunningContext Context = ExecContext.GetContext();
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 			CheckForUseAfterFree(Context);

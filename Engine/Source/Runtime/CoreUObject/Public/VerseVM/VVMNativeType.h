@@ -105,7 +105,7 @@ public:
 		}
 		else
 		{
-			VNamedType* ImportedType = AutoRTFM::Open([Context, &ImportedType, InType] AUTORTFM_DISABLE {
+			VNamedType* ImportedType = AutoRTFM::Open([Context, &ImportedType, InType] {
 				return GlobalProgram->LookupImport(Context, InType);
 			});
 			V_DIE_UNLESS(ImportedType);

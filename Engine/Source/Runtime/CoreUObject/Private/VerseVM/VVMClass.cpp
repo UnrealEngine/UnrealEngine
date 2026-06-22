@@ -440,7 +440,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 
 			// Mark properties that were initialized by the engine as created and initialized.
-			AutoRTFM::Open([&] AUTORTFM_DISABLE {
+			AutoRTFM::Open([&] {
 				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
 				VEmergentType* EmergentType = Wrapper.GetEmergentType();
 				for (auto It = Shape->CreateFieldsIterator(); It; ++It)
@@ -469,7 +469,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 
 			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 
-			AutoRTFM::Open([&] AUTORTFM_DISABLE {
+			AutoRTFM::Open([&] {
 				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
 				Result = &Wrapper;
 			});

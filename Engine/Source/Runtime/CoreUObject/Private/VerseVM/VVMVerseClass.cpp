@@ -992,7 +992,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
-	AutoRTFM::Open([&] AUTORTFM_DISABLE {
+	AutoRTFM::Open([&] {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
 			// We may be running on an object of some prefab subclass that was never reflected to Verse.
@@ -1260,7 +1260,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 	else if (FVRestValueProperty* ValueProp = CastField<FVRestValueProperty>(RefProperty))
 	{
 		const bool bTransactional = AutoRTFM::IsClosed();
-		AutoRTFM::Open([&] AUTORTFM_DISABLE {
+		AutoRTFM::Open([&] {
 			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
 			for (int32 Index = 0; Index < ValueProp->ArrayDim; ++Index)

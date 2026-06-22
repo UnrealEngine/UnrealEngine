@@ -387,7 +387,7 @@ TSharedPtr<FJsonValue> ToPersistentJson(
 #if WITH_VERSE_VM
 TSharedPtr<FJsonValue> ToPersistentJson(FPersistentContext Context, VValue Value)
 {
-	return AutoRTFM::Open([&] AUTORTFM_DISABLE
+	return AutoRTFM::Open([&]
 	{
 		return ToJSON(Context, Value, EValueJSONFormat::Persistence, [](FRunningContext Context, VValue Value, EValueJSONFormat, TMap<const void*, EVisitState>&, uint32, FJsonObject*) -> TSharedPtr<FJsonValue> {
 			UObject* Object = Value.ExtractUObject();

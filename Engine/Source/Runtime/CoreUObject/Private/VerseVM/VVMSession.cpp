@@ -33,7 +33,7 @@ void FSession::ResetWeakMaps()
 	}
 #if WITH_VERSE_VM
 	FRunningContext Context = FRunningContextPromise();
-	AutoRTFM::Open([this, Context] AUTORTFM_DISABLE {
+	AutoRTFM::Open([this, Context] {
 		UE::TUniqueLock Lock(CensusMutex);
 		for (TWeakBarrier<VRef>& MapReference : SessionMapVRefs)
 		{
