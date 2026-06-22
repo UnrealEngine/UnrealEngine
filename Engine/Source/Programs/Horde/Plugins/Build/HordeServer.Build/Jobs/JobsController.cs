@@ -180,6 +180,8 @@ namespace HordeServer.Jobs
 						string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
 						environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
 					}
+
+					environment.Add("UE_HORDE_PREFLIGHT_CL", preflightChange.Value.ToString());
 				}
 				else
 				{

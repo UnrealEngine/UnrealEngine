@@ -31,6 +31,7 @@ public static class HordeEnvKeys
 	public const string StreamId = "UE_HORDE_STREAMID";
 	public const string TemplateId = "UE_HORDE_TEMPLATEID";
 	public const string TemplateName = "UE_HORDE_TEMPLATENAME";
+	public const string PreflightChange = "UE_HORDE_PREFLIGHT_CL";
 }
 
 /// <summary>
@@ -68,5 +69,17 @@ public static class HordeEnvVars
 	public static string? StepName => Environment.GetEnvironmentVariable(HordeEnvKeys.StepName);
 	public static string? StreamId => Environment.GetEnvironmentVariable(HordeEnvKeys.StreamId);
 	public static string? TemplateId => Environment.GetEnvironmentVariable(HordeEnvKeys.TemplateId);
-	public static string? TemplateName => Environment.GetEnvironmentVariable(HordeEnvKeys.TemplateName);
+	public static int? PreflightChange
+	{
+		get
+		{
+			string? value = Environment.GetEnvironmentVariable(HordeEnvKeys.PreflightChange);
+			if (String.IsNullOrWhiteSpace(value))
+			{
+				return null;
+			}
+
+			return Int32.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int result) ? result : null;
+		}
+	}
 }
