@@ -224,40 +224,6 @@ void GatherDerivedDataCacheSummaryStats(FDerivedDataCacheSummaryStats& DDCSummar
 /** Whether we want to verify the DDC (pass in -VerifyDDC on the command line)*/
 bool GVerifyDDC = false;
 
-namespace UE::DerivedData
-{
-
-FCachePutResponse FCachePutRequest::MakeResponse(const EStatus Status) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	return {Name, Record.GetKey(), ApplySkipPolicy(Record, Policy), UserData, Status};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
-FCacheGetResponse FCacheGetRequest::MakeResponse(const EStatus Status) const
-{
-	return {Name, FCacheRecord(Key), UserData, Status};
-}
-
-FCachePutValueResponse FCachePutValueRequest::MakeResponse(const EStatus Status) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	return {Name, Key, ApplySkipPolicy(Value, Policy), UserData, Status};
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
-FCacheGetValueResponse FCacheGetValueRequest::MakeResponse(const EStatus Status) const
-{
-	return {Name, Key, {}, UserData, Status};
-}
-
-FCacheGetChunkResponse FCacheGetChunkRequest::MakeResponse(const EStatus Status) const
-{
-	return {Name, Key, Id, RawOffset, 0, {}, {}, UserData, Status};
-}
-
-} // UE::DerivedData
-
 namespace UE::DerivedData::Private
 {
 
@@ -533,7 +499,6 @@ private:
 };
 
 const TCHAR* GetDefaultCacheGraphName();
-TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
 
 /**
  * Implementation of the derived data cache
@@ -543,12 +508,12 @@ class FLegacyDerivedDataCache final : public FDerivedDataCacheInterface, public 
 {
 public:
 	/** Constructor, called once to cereate a singleton **/
-	FLegacyDerivedDataCache()
-		: Cache(CreateStaticCache(GraphName))
+	FLegacyDerivedDataCache(TNotNull<ICacheEx*> InCache, FSharedString InGraphName)
+		: GraphName(MoveTemp(InGraphName))
+		, Cache(InCache)
 		, Owner(Cache->GetCacheStoreOwner())
 		, CurrentHandle(19248) // we will skip some potential handles to catch errors
 	{
-
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
 		UE_CLOGF(GVerifyDDC, LogDerivedDataCache, Display, "Items retrieved from the DDC will be verified (-VerifyDDC)");
@@ -560,7 +525,6 @@ public:
 		WaitForQuiescence(true);
 		FScopeLock ScopeLock(&SynchronizationObject);
 		PendingTasks.Empty();
-		delete Cache;
 	}
 
 	virtual bool GetSynchronous(FDerivedDataPluginInterface* DataDeriver, TArray<uint8>& OutData, bool* bDataWasBuilt) override
@@ -954,12 +918,10 @@ private:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
-void CreateCache(ICacheEx*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)
+FDerivedDataCacheInterface* CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName)
 {
 	LLM_SCOPE_BYTAG(DerivedDataCache);
-	FLegacyDerivedDataCache* Cache = new FLegacyDerivedDataCache;
-	OutCache = Cache->GetCache();
-	OutLegacyCache = Cache;
+	return new FLegacyDerivedDataCache(Cache, MoveTemp(GraphName));
 }
 
 } // UE::DerivedData::Private

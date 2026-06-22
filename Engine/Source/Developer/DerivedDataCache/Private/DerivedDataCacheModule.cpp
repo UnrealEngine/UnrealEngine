@@ -38,16 +38,16 @@ namespace UE::DerivedData::Private
 
 FQueuedThreadPool* GCacheThreadPool;
 
-// Implemented in DerivedDataCache.cpp
-void CreateCache(ICacheEx*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache);
+// Implemented in LegacyDerivedDataCache.cpp
+FDerivedDataCacheInterface* CreateLegacyCache(TNotNull<ICacheEx*> Cache, FSharedString GraphName);
 
 // Implemented in DerivedDataCacheFactory.cpp
+TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
 ICache* TryCreateCache(FStringView GraphNameOrConfig);
 
 // Implemented in DerivedDataCacheFactory.cpp
 void LoadReplaysFromCommandLine(TArray<FCacheReplayReader>& OutReplays);
 
-static FDerivedDataCacheInterface* GDerivedDataLegacyCache;
 static ICacheEx* GDerivedDataCache;
 static IBuild* GDerivedDataBuild;
 
@@ -56,14 +56,19 @@ class FDerivedDataCacheModule final : public IDerivedDataCacheModule
 public:
 	FDerivedDataCacheInterface* const* CreateOrGetCache() final
 	{
-		CreateCacheOnce();
-		check(GDerivedDataLegacyCache);
-		return &GDerivedDataLegacyCache;
+		TDynamicUniqueLock Lock(CreateMutex);
+		if (!LegacyCache)
+		{
+			CreateCacheOnce();
+			LegacyCache = CreateLegacyCache(GDerivedDataCache, CacheGraphName);
+			check(LegacyCache);
+		}
+		return &LegacyCache;
 	}
 
 	FDerivedDataCacheInterface* const* GetCache() final
 	{
-		return &GDerivedDataLegacyCache;
+		return &LegacyCache;
 	}
 
 	void CreateThreadPoolOnce()
@@ -88,9 +93,9 @@ public:
 		TDynamicUniqueLock Lock(CreateMutex);
 		if (!GDerivedDataCache)
 		{
-			CreateCache(GDerivedDataCache, GDerivedDataLegacyCache);
-			check(GDerivedDataCache);
-			check(GDerivedDataLegacyCache);
+			CreateThreadPoolOnce();
+
+			GDerivedDataCache = CreateStaticCache(CacheGraphName);
 
 			// Load replays when the cache is first created.
 			Lock.Unlock();
@@ -129,17 +134,23 @@ public:
 		LoadReplayCommand.Reset();
 		Replays.Empty();
 
+		delete LegacyCache;
+		LegacyCache = nullptr;
+
 		delete GDerivedDataBuild;
 		GDerivedDataBuild = nullptr;
-		delete GDerivedDataLegacyCache;
+		delete GDerivedDataCache;
 		GDerivedDataCache = nullptr;
-		GDerivedDataLegacyCache = nullptr;
+
+		CacheGraphName.Reset();
 	}
 
 private:
 	void LoadReplayCommandHandler(const TArray<FString>& Args);
 
 	FRecursiveMutex CreateMutex;
+	FSharedString CacheGraphName;
+	FDerivedDataCacheInterface* LegacyCache = nullptr;
 	TUniquePtr<FAutoConsoleCommand> LoadReplayCommand;
 	TArray<FCacheReplayReader> Replays;
 };
@@ -160,7 +171,6 @@ void FDerivedDataCacheModule::LoadReplayCommandHandler(const TArray<FString>& Ar
 	}
 
 	// Ensure the cache exists because the command may be invoked before anything else touches it.
-	CreateThreadPoolOnce();
 	CreateCacheOnce();
 
 	ICacheEx* Cache = GDerivedDataCache;
@@ -267,7 +277,6 @@ ICache& GetCache()
 	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
 	{
-		Module->CreateThreadPoolOnce();
 		Module->CreateCacheOnce();
 	}
 	ICache* Cache = Private::GDerivedDataCache;
