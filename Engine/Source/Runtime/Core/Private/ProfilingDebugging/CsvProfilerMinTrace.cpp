@@ -255,7 +255,7 @@ void FCsvProfilerMinTrace::StopRecording()
 {
 	if (!bIsRecording)
 	{
-		UE_LOGF(LogCore, Warning, "FCsvProfilerMinTrace: StopRecording: Trace recording is not active!");
+		UE_LOGF(LogCore, Log, "FCsvProfilerMinTrace: StopRecording: Trace recording is not active!");
 		return;
 	}
 	bIsRecording = false;
