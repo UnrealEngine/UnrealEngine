@@ -525,7 +525,7 @@ FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTask
 	FStateTreeBlueprintTaskWrapper TaskWrapper;
 	TaskWrapper.TaskClass = GlobalTask;
 	EditorNode.InitializeAs<FStateTreeBlueprintTaskWrapper>(this, MoveTemp(TaskWrapper));
-	return EditorNode.GetNodeID();
+	return EditorNode.ID;
 }
 
 FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
@@ -537,7 +537,7 @@ FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
 
 	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 	EditorNode.InitializeAs(this, GlobalTask);
-	return EditorNode.GetNodeID();
+	return EditorNode.ID;
 }
 
 FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator)
