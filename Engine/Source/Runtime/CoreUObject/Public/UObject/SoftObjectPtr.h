@@ -437,6 +437,17 @@ public:
 	}
 
 	/**  
+	 * Test if this points to a live UObject
+	 *
+	 * @return true if Get() would return a valid non-null pointer
+	 */
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsLoaded() const
+	{
+		// This does the runtime type check
+		return Get() != nullptr;
+	}
+
+	/**  
 	 * Test if this does not point to a live UObject, but may in the future
 	 *
 	 * @return true if this does not point to a real object, but could possibly
@@ -687,6 +698,17 @@ public:
 	 * @return true if Get() would return a valid non-null pointer
 	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValid() const
+	{
+		// This also does the UClass type check
+		return Get() != nullptr;
+	}
+
+	/**  
+	 * Test if this points to a live UObject
+	 *
+	 * @return true if Get() would return a valid non-null pointer
+	 */
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsLoaded() const
 	{
 		// This also does the UClass type check
 		return Get() != nullptr;
