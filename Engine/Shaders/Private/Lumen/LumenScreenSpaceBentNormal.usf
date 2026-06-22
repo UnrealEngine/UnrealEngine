@@ -411,7 +411,7 @@ void CalculateAOHorizonSearch(
 	Newline(Context);
 #endif
 
-	float2 UniformRandom = BlueNoiseVec2(Coord.SvPosition, ScreenProbeGatherStateFrameIndex);
+	float2 UniformRandom = BlueNoiseVec2(Coord.DownsampledCoord.xy, ScreenProbeGatherStateFrameIndex);
 	
 	float Visibility = 0;
 	float Correction = 0;
