@@ -140,6 +140,73 @@ namespace UE::UAF::Tests
 					ReleaseBoundValueMap(BoneToAttrMapCopy);
 				}
 
+				// FillWithIdentity re-initializes every value to its struct default; the additive flag has no effect
+				{
+					FBoundValueMap* BoneToAttrMapIdentity = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+
+					// Seed with non-default values so we can prove the fill overwrites them
+					for (int32 Index = 0; Index < BoneToAttrMapIdentity->Num(); ++Index)
+					{
+						BoneToAttrMapIdentity->SetValue(FAttributeSetIndex(Index), FUAFTestAttribute{ 100 + Index });
+					}
+
+					// The default-constructed FUAFTestAttribute::Value is 42
+					const FUAFTestAttribute DefaultAttribute;
+
+					BoneToAttrMapIdentity->FillWithIdentity(false);
+					for (int32 Index = 0; Index < BoneToAttrMapIdentity->Num(); ++Index)
+					{
+						CHECK_MESSAGE("Identity should match struct default", BoneToAttrMapIdentity->GetValue<FUAFTestAttribute>(FAttributeSetIndex(Index)).Value == DefaultAttribute.Value);
+					}
+
+					// Re-seed and verify the additive flag has no effect
+					for (int32 Index = 0; Index < BoneToAttrMapIdentity->Num(); ++Index)
+					{
+						BoneToAttrMapIdentity->SetValue(FAttributeSetIndex(Index), FUAFTestAttribute{ 200 + Index });
+					}
+
+					BoneToAttrMapIdentity->FillWithIdentity(true);
+					for (int32 Index = 0; Index < BoneToAttrMapIdentity->Num(); ++Index)
+					{
+						CHECK_MESSAGE("Additive identity should match struct default", BoneToAttrMapIdentity->GetValue<FUAFTestAttribute>(FAttributeSetIndex(Index)).Value == DefaultAttribute.Value);
+					}
+
+					ReleaseBoundValueMap(BoneToAttrMapIdentity);
+				}
+
+				// SetValueWithSetter / GetValueWithGetter move values through a type-erased callback
+				// that also receives the map's value type
+				{
+					FBoundValueMap* BoneToAttrMapFunctor = FValueRuntimeRegistry::Get().ConstructBoundValueMap(FBoundValueMap::FConstructArgs(FullBodyBoneSet, FUAFTestAttribute::StaticStruct(), Allocator));
+
+					const int32 ExpectedValue = 777;
+
+					bool bSetterValueTypeMatches = false;
+					BoneToAttrMapFunctor->SetValueWithSetter(FAttributeSetIndex(1),
+						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						{
+							bSetterValueTypeMatches = ValueType == FUAFTestAttribute::StaticStruct();
+							reinterpret_cast<FUAFTestAttribute*>(OutValuePtr)->Value = ExpectedValue;
+						});
+
+					CHECK_MESSAGE("Setter should receive the map's value type", bSetterValueTypeMatches);
+					CHECK_MESSAGE("Setter should write through to the map", BoneToAttrMapFunctor->GetValue<FUAFTestAttribute>(FAttributeSetIndex(1)).Value == ExpectedValue);
+
+					bool bGetterValueTypeMatches = false;
+					int32 ReadBackValue = 0;
+					BoneToAttrMapFunctor->GetValueWithGetter(FAttributeSetIndex(1),
+						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						{
+							bGetterValueTypeMatches = ValueType == FUAFTestAttribute::StaticStruct();
+							ReadBackValue = reinterpret_cast<const FUAFTestAttribute*>(ValuePtr)->Value;
+						});
+
+					CHECK_MESSAGE("Getter should receive the map's value type", bGetterValueTypeMatches);
+					CHECK_MESSAGE("Getter should read the value set previously", ReadBackValue == ExpectedValue);
+
+					ReleaseBoundValueMap(BoneToAttrMapFunctor);
+				}
+
 				ReleaseBoundValueMap(BoneToAttrMap);
 			}
 		}
