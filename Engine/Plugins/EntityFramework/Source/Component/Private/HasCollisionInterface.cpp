@@ -770,6 +770,7 @@ namespace verse
 
 		// Get a list of proxies for the bodies in this mesh part, and cache the phys scene
 		TArray<const IPhysicsProxyBase*> Proxies;
+		TSet<int32> OwnShapeIndices;
 		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor& PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
@@ -781,7 +782,18 @@ namespace verse
 				{
 					PhysScene = Body->GetPhysicsScene();
 				}
+
+				if (PerRigidBody.ShapeIndices)
+				{
+					OwnShapeIndices.Append(*PerRigidBody.ShapeIndices);
+				}
 			}
+		}
+
+		// No associated shapes = no data has_collision can act upon = collision events shouldn't fire
+		if (OwnShapeIndices.IsEmpty())
+		{
+			return;
 		}
 
 		if (!ensureMsgf(PhysScene, TEXT("Phys scene is null!")))
@@ -803,7 +815,14 @@ namespace verse
 					const bool bSwapOrder = CollidingDataIndex.GetProxyIndex() != 0;
 					const IPhysicsProxyBase* OtherProxy = bSwapOrder ? Hit.Proxy1 : Hit.Proxy2;
 					component* OtherComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(OtherProxy);
+					const int32 OwnShapeIndex = bSwapOrder ? Hit.ShapeIndex2 : Hit.ShapeIndex1;
 					const int32 OtherShapeIndex = bSwapOrder ? Hit.ShapeIndex1 : Hit.ShapeIndex2;
+
+					// Skip contacts that aren't on one of the shapes of this mesh_part
+					if (!OwnShapeIndices.Contains(OwnShapeIndex))
+					{
+						continue; // Collision was with this body, but different mesh_part
+					}
 
 					// Try to find the corresponding mesh parts on the other side of this collision
 					if (TObjectPtr<mesh_component> OtherMeshComponent = Cast<mesh_component>(OtherComponent))
