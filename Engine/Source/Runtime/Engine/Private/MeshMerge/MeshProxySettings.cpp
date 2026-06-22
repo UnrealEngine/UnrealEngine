@@ -15,6 +15,7 @@ FMeshProxySettings::FMeshProxySettings()
 	, bExportRoughnessMap_DEPRECATED(false)
 	, bExportSpecularMap_DEPRECATED(false)
 	, bBakeVertexData_DEPRECATED(false)
+	, bCalculateCorrectLODModel_DEPRECATED(false)
 	, bGenerateNaniteEnabledMesh_DEPRECATED(false)
 	, NaniteProxyTrianglePercent_DEPRECATED(100)
 #endif
@@ -25,7 +26,8 @@ FMeshProxySettings::FMeshProxySettings()
 	, LightMapResolution(256)
 	, NormalCalculationMethod(EProxyNormalComputationMethod::AngleWeighted)
 	, LandscapeCullingPrecision(ELandscapeCullingPrecision::Medium)
-	, bCalculateCorrectLODModel(false)
+	, LODSelectionType(EMeshLODSelectionType::SpecificLOD)
+	, SpecificLOD(0)
 	, bOverrideVoxelSize(false)
 	, bOverrideTransferDistance(false)
 	, bUseHardAngleThreshold(false)
@@ -56,7 +58,8 @@ bool FMeshProxySettings::operator==(const FMeshProxySettings& Other) const
 		&& LightMapResolution == Other.LightMapResolution
 		&& NormalCalculationMethod == Other.NormalCalculationMethod
 		&& LandscapeCullingPrecision == Other.LandscapeCullingPrecision
-		&& bCalculateCorrectLODModel == Other.bCalculateCorrectLODModel
+		&& LODSelectionType == Other.LODSelectionType
+		&& SpecificLOD == Other.SpecificLOD
 		&& bOverrideVoxelSize == Other.bOverrideVoxelSize
 		&& bOverrideTransferDistance == Other.bOverrideTransferDistance
 		&& bUseHardAngleThreshold == Other.bUseHardAngleThreshold
@@ -85,6 +88,13 @@ void FMeshProxySettings::PostSerialize(const FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		MaterialSettings.MaterialMergeType = EMaterialMergeType::MaterialMergeType_Simplygon;
+
+		// Older data stored a single bool: off meant LOD0 (the new SpecificLOD/0 default), on meant a screen-size derived LOD.
+		FMeshProxySettings DefaultObject;
+		if (bCalculateCorrectLODModel_DEPRECATED != DefaultObject.bCalculateCorrectLODModel_DEPRECATED)
+		{
+			LODSelectionType = EMeshLODSelectionType::CalculateLOD;
+		}
 
 		if (bGenerateNaniteEnabledMesh_DEPRECATED)
 		{

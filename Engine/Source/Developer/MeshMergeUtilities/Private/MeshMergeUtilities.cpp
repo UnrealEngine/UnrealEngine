@@ -1587,12 +1587,28 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 
 	auto SelectLODFunc = [&InMeshProxySettings, &Utilities, EstimatedDistance] (const UStaticMeshComponent* Component)
 	{
-		int32 LODIndex = 0;
-		if (InMeshProxySettings.bCalculateCorrectLODModel)
+		int32 LowestDetailLOD = 0;
+		if (const UStaticMesh* StaticMesh = Component->GetStaticMesh())
 		{
-			LODIndex = Utilities->GetLODLevelForScreenSize(Component, Utilities->CalculateScreenSizeFromDrawDistance(Component->Bounds.SphereRadius, ProjectionMatrix, EstimatedDistance));
+			LowestDetailLOD = FMath::Max(0, StaticMesh->GetNumLODs() - 1);
 		}
-		return LODIndex;
+
+		switch (InMeshProxySettings.LODSelectionType)
+		{
+		case EMeshLODSelectionType::SpecificLOD:
+			return FMath::Min(LowestDetailLOD, InMeshProxySettings.SpecificLOD);
+
+		case EMeshLODSelectionType::CalculateLOD:
+			return FMath::Min(LowestDetailLOD, Utilities->GetLODLevelForScreenSize(Component, Utilities->CalculateScreenSizeFromDrawDistance(Component->Bounds.SphereRadius, ProjectionMatrix, EstimatedDistance)));
+
+		case EMeshLODSelectionType::LowestDetailLOD:
+			return LowestDetailLOD;
+
+		case EMeshLODSelectionType::AllLODs:
+		default:
+			// A proxy collapses everything into one mesh, so there is no per-LOD output; use the highest-detail source LOD.
+			return 0;
+		}
 	};
 
 	SlowTask.EnterProgressFrame(5.0f, LOCTEXT("CreateProxyMesh_CollectingMeshes", "Collecting Input Static Meshes"));

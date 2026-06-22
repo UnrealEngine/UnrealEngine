@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/MaterialMerging.h"
+#include "MeshMerge/MeshLODSelectionType.h"
 #include "MeshProxySettings.generated.h"
 
 
@@ -67,6 +68,9 @@ struct FMeshProxySettings
 	uint8 bBakeVertexData_DEPRECATED:1;
 
 	UPROPERTY()
+	uint8 bCalculateCorrectLODModel_DEPRECATED:1;
+
+	UPROPERTY()
 	uint8 bGenerateNaniteEnabledMesh_DEPRECATED : 1;
 	
 	UPROPERTY()
@@ -101,9 +105,13 @@ struct FMeshProxySettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = LandscapeCulling, meta = (EditCondition="bUseLandscapeCulling", DisplayAfter="bUseLandscapeCulling"))
 	TEnumAsByte<ELandscapeCullingPrecision::Type> LandscapeCullingPrecision;
 
-	/** Determines whether or not the correct LOD models should be calculated given the source meshes and transition size */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ProxySettings, meta=(DisplayAfter="ScreenSize"))
-	uint8 bCalculateCorrectLODModel:1;
+	/** Which selection mode should be used when generating the proxy mesh */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ProxySettings, meta = (DisplayAfter = "ScreenSize", DisplayName = "LOD Selection Type", ValidEnumValues = "SpecificLOD, CalculateLOD, LowestDetailLOD"))
+	EMeshLODSelectionType LODSelectionType;
+
+	/** A given LOD level to export from the source meshes, used if LOD Selection Type is set to SpecificLOD */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ProxySettings, meta = (DisplayAfter = "LODSelectionType", EditCondition = "LODSelectionType == EMeshLODSelectionType::SpecificLOD", ClampMin = "0", ClampMax = "7", UIMin = "0", UIMax = "7"))
+	int32 SpecificLOD;
 
 	/** If true, Spatial Sampling Distance will not be automatically computed based on geometry and you must set it directly */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, AdvancedDisplay, Category = ProxySettings, meta = (InlineEditConditionToggle))
