@@ -411,6 +411,19 @@ public:
 		FFrameNumber StartFrame, EControlRigReduceKeysType ReduceType, const FSmartReduceParams& ReduceParams, FFrameNumber BakeInterval, bool bResetControls,const TOptional<TRange<FFrameNumber>> &InFrameRamge,
 		bool bOntoSelectedControls, UMovieSceneControlRigParameterSection* ParamSection);
 
+	//** Loads an animation sequence into a Control Rig parameter section, additive-aware.
+	//** Absolute/Override sections forward straight to UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection.
+	//** Additive sections bake the raw "total" values, then convert each baked key into a weighted additive delta via
+	//** track interrogation (the same math as ModifyOurGeneratedKeysByCurrentAndWeight) so the layer reproduces the
+	//** source animation. All anim-import call sites should route through this instead of calling
+	//** LoadAnimSequenceIntoThisSection directly.
+	//** InSequencer is optional: the modern (ECS) interrogation works without it; legacy-template projects need it for
+	//** the additive conversion and otherwise fall back to the plain bake.
+	static bool LoadAnimSequenceIntoSection(UMovieSceneControlRigParameterSection* ParamSection, UAnimSequence* AnimSequence,
+		const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject,
+		const UMovieSceneControlRigParameterSection::FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation,
+		const TSharedPtr<ISequencer>& InSequencer = nullptr);
+
 	//** Function to smart reduce all keys on all channels based on the parameters.
 	//** If InReduceRange is set, only keys within that range (section tick resolution) are reduced.
 	static void SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InReduceRange = TOptional<TRange<FFrameNumber>>());

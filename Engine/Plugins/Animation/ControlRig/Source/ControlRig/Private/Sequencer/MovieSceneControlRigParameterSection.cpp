@@ -3990,7 +3990,7 @@ namespace UE::Private
 	}
 }
 
-void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bbOntoSelectedControls)
+void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bbOntoSelectedControls, bool bForceRecordAbsoluteValue)
 {
 	if (ControlRig && ControlRig->GetHierarchy())
 	{
@@ -4027,8 +4027,9 @@ void UMovieSceneControlRigParameterSection::RecordControlRigKey(FFrameNumber Fra
 		TArray<FRigControlElement*> Controls;
 		ControlRig->GetControlsInOrder(Controls);
 		
-		//if additive zero out scale
-		const bool bIsAdditive = GetBlendType() == EMovieSceneBlendType::Additive;
+		//if additive zero out scale, unless we've been asked to record the raw absolute ("total") values
+		//(an editor-side pass then converts the totals into weighted additive deltas via track interrogation)
+		const bool bIsAdditive = !bForceRecordAbsoluteValue && GetBlendType() == EMovieSceneBlendType::Additive;
 		TArray<FName> SelectedControls;
 		if (bbOntoSelectedControls)
 		{
@@ -4439,7 +4440,7 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		}
 		ControlRig->Execute(FRigUnit_InverseExecution::EventName);
 
-		RecordControlRigKey(FrameNumber, KeyIndex == 0, InInterpolation, LoadData.bOntoSelectedControls);
+		RecordControlRigKey(FrameNumber, KeyIndex == 0, InInterpolation, LoadData.bOntoSelectedControls, LoadData.bForceRecordAbsoluteValue);
 		Progress.EnterProgressFrame(1);
 		if (Progress.ShouldCancel())
 		{
