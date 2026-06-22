@@ -3566,7 +3566,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// No translation needed
 					break;
 				}
-				const uint32 UndeadCharCode = ::MapVirtualKeyW(Win32Key, MAPVK_VK_TO_CHAR) & 0x7FFFFFFF;
 				const bool bKeyDown = !(Flags & RI_KEY_BREAK);
 				switch (ActualKey)
 				{
@@ -3601,6 +3600,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 				{
+					const uint32 CharCode = (!bKeyDown || !bRawKeyDown[ActualKey])
+						? ::MapVirtualKeyW(Win32Key, MAPVK_VK_TO_CHAR)
+						: 0;
+
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 					FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
@@ -3608,16 +3611,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						if (!bRawKeyDown[ActualKey])
 						{
-							MessageHandler->OnKeyDown(ActualKey, UndeadCharCode, false);
-							if (UndeadCharCode)
+							MessageHandler->OnKeyDown(ActualKey, CharCode, false);
+
+							// Close the window for Alt+F4
+							if ((ActualKey == VK_F4) &&
+								(ModifierKeyState[EModifierKey::LeftAlt] || ModifierKeyState[EModifierKey::RightAlt]) &&
+								!ModifierKeyState[EModifierKey::LeftControl] &&
+								!ModifierKeyState[EModifierKey::RightControl])
 							{
-								MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(UndeadCharCode), false);
+								UE_LOGF(LogWindowsDesktop, Log, "Alt-F4 pressed during WM_UE_RAWINPUT_KEYBOARD!");
+								::PostMessageW(hwnd, WM_CLOSE, 0, 0);
 							}
 						}
 					}
 					else
 					{
-						MessageHandler->OnKeyUp(ActualKey, UndeadCharCode, false);
+						MessageHandler->OnKeyUp(ActualKey, CharCode, false);
 					}
 
 					bRawKeyDown[ActualKey] = bKeyDown;
@@ -3625,16 +3634,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				else
 				{
 					checkNoEntry();
-				}
-
-				// Close the window for Alt+F4
-				if ((ActualKey == VK_F4) &&
-					(ModifierKeyState[EModifierKey::LeftAlt] || ModifierKeyState[EModifierKey::RightAlt]) &&
-					!ModifierKeyState[EModifierKey::LeftControl] &&
-					!ModifierKeyState[EModifierKey::RightControl])
-				{
-					UE_LOGF(LogWindowsDesktop, Log, "Alt-F4 pressed during WM_UE_RAWINPUT_KEYBOARD!");
-					::PostMessageW(hwnd, WM_CLOSE, 0, 0);
 				}
 
 				return 0;
