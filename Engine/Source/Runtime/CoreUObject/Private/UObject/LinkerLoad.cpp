@@ -6274,10 +6274,21 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 
 		// Find object after making sure it isn't already set. This would be bad as the code below NULLs it in a certain
 		// case, which if it had been set would cause a linker detach mismatch.
+		// We compare against the template object as well since Verse reflected assets can change type after reinstancing, and
+		// if the object we want to load is in memory, but we have reset our linker, we won't have a patched linker to point 
+		// to the in-memory object and will see a class mismatch. However, our template object should be using the correct class 
+		// so if we find our object in memory and the class matches the template's class, we can safely use that object 
+		// instead of loading the old object and reinstancing it again later.
 		check(Export.Object == nullptr);
-		if (ActualObjectWithTheName && (ActualObjectWithTheName->GetClass() == LoadClass))
+		if (ActualObjectWithTheName)
 		{
-			Export.Object = ActualObjectWithTheName;
+			const UClass* ActualObjectClass = ActualObjectWithTheName->GetClass();
+			const UClass* TemplateClass = Template->GetClass();
+			if ((ActualObjectClass == LoadClass) ||
+				(ActualObjectClass == TemplateClass && TemplateClass->IsChildOf(ActualObjectClass)))
+			{
+				Export.Object = ActualObjectWithTheName;
+			}
 		}
 
 		// Object is found in memory.
