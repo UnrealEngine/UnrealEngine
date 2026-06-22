@@ -2,7 +2,7 @@ import { DirectionalHint, DropdownMenuItemType, IconButton, IDropdownOption, ISe
 import { GetBuildHealthFilterResponse, GetThinUserInfoResponse } from "horde/backend/Api";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { BuildHealthFilterModal, BuildHealthFilterModalProps } from "./BuildHealthFilterModal";
 import { parseBuildHealthQueryParams, upgradeBuildHealthQueryParams, loadBuildHealthOptionsFromParams, toNavigationQuery } from "./BuildHealthOptions";
@@ -139,6 +139,8 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     let selectedProject: string | null = buildHealthOptions.getCurrentProject();
     const [filterText, setFilterText] = useState("");
     const [linkCopied, setLinkCopied] = useState(false);
+    const groupRefs = useRef<(HTMLDivElement | null)[]>([]);
+    useEffect(() => { groupRefs.current = []; }, [selectedProject, filterText]);
 
     let generateToolTip = (castedOption: IDropdownOption<BuildHealthFilterOptionData>): JSX.Element | undefined => {
         if (!castedOption.data || castedOption.data.underylingObject === undefined) {
@@ -260,6 +262,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
             </TooltipHost>
             <Stack horizontal tokens={{ childrenGap: 8 }}>
                 <SearchableDropdown
+                    groupRefs={groupRefs}
                     options={filteredOptions}
                     styles={{ dropdown: { width: 300 } }}
                     selectedKey={computedSelectedKey}
@@ -294,7 +297,8 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
 
                         if (castedOption.itemType === DropdownMenuItemType.Header) {
                             return (
-                                <div style={{ fontWeight: 600, opacity: 0.75, padding: '4px 0' }}>
+                                <div ref={el => { groupRefs.current[castedOption.key as string] = el; }}
+                                    style={{ fontWeight: 600, opacity: 0.75, padding: '4px 0' }}>
                                     {castedOption.text}
                                 </div>
                             );
