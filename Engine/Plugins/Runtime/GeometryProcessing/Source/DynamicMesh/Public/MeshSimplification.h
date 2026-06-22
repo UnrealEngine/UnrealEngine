@@ -122,7 +122,9 @@ public:
 	ERegularizeSimplificationMethod RegularizeMethod = ERegularizeSimplificationMethod::NormalLine;
 
 	/** When using the constraint system, these options will apply to the appropriate boundaries. */
-	EEdgeRefineFlags MeshBoundaryConstraint, GroupBoundaryConstraint, MaterialBoundaryConstraint;
+	EEdgeRefineFlags MeshBoundaryConstraint = EEdgeRefineFlags::NoFlip;
+	EEdgeRefineFlags GroupBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
+	EEdgeRefineFlags MaterialBoundaryConstraint = EEdgeRefineFlags::NoConstraint;
 
 
 	/** Ways to measure geometric error */
