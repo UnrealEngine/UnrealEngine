@@ -85,9 +85,10 @@ void FVerseEventCallbackList::Signal(FVerseValue const& Arguments)
 			{
 				TVerseFunction<void(FVerseValue const&)> Callback = (*this)[Key].template Get<1>();
 				FContentScopeGuard ContentScopeGuard({ Scope.ToSharedRef() });
-				AutoRTFM::Transact([this, &Callback, &ExecContext, &Arguments]
+				FDecidesContext::Transact([this, &Callback, &ExecContext, &Arguments](FDecidesContext) -> TOptional<int>
 					{
 						Callback(ExecContext, Arguments);
+						return 0;
 					});
 			}
 		}
