@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HierarchicalLODUtilities.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "GameFramework/Actor.h"
 #include "Components/StaticMeshComponent.h"
 #include "StaticMeshAttributes.h"
@@ -17,24 +19,18 @@
 
 #include "MeshUtilities.h"
 #include "StaticMeshResources.h"
-#include "HierarchicalLODVolume.h"
 
 #include "Interfaces/IProjectManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 
-#include "BSPOps.h"
-#include "Builders/CubeBuilder.h"
 
 #include "AssetRegistry/AssetRegistryModule.h" 
 #include "Engine/LevelStreaming.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "ScopedTransaction.h"
-#include "PackageTools.h"
-#include "Settings/EditorExperimentalSettings.h"
 #endif // WITH_EDITOR
 
 #include "MaterialUtilities.h"
@@ -48,16 +44,46 @@
 #include "Algo/Transform.h"
 #include "ObjectTools.h"
 #include "Engine/HLODProxy.h"
-#include "HierarchicalLOD.h"
 #include "LevelUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/UObjectHash.h"
 #include "HLOD/HLODSetup.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHierarchicalLODUtilities, Verbose, All);
 
 #define LOCTEXT_NAMESPACE "HierarchicalLODUtils"
+
+FHLODActorAddedDelegate& GetHLODActorAddedDelegate()
+{
+	static FHLODActorAddedDelegate Delegate;
+	return Delegate;
+}
+
+FHLODForceReplaceReferencesDelegate& GetHLODForceReplaceReferencesDelegate()
+{
+	static FHLODForceReplaceReferencesDelegate Delegate;
+	return Delegate;
+}
+
+FSimpleMulticastDelegate& GetHLODProxyProcessorResetDelegate()
+{
+	static FSimpleMulticastDelegate Delegate;
+	return Delegate;
+}
+
+FHLODSaveLODActorsToHLODPackagesDelegate& GetHLODSaveLODActorsToHLODPackagesDelegate()
+{
+	static FHLODSaveLODActorsToHLODPackagesDelegate Delegate;
+	return Delegate;
+}
+
+FHLODCreateVolumeDelegate& GetHLODCreateVolumeDelegate()
+{
+	static FHLODCreateVolumeDelegate Delegate;
+	return Delegate;
+}
 
 void FHierarchicalLODUtilities::ExtractSubActorsFromLODActor(AActor* Actor, TArray<AActor*>& InOutActors)
 {
@@ -585,7 +611,7 @@ FHLODBuildResults GenerateHLODMesh_Approximate(const FHLODBuildParams& InBuildPa
 		{
 			// Replace references
 			TArray<UObject*> ObjectsToReplace(&AssetToReplace, 1);
-			ObjectTools::ForceReplaceReferences(NewAsset, ObjectsToReplace);
+			GetHLODForceReplaceReferencesDelegate().ExecuteIfBound(NewAsset, ObjectsToReplace);
 
 			// Move the previous asset to the transient package
 			AssetToReplace->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
@@ -1004,8 +1030,9 @@ ALODActor* FHierarchicalLODUtilities::CreateNewClusterActor(UWorld* InWorld, con
 	}
 
 	// LODActors that are saved to HLOD packages must be transient
+	const bool bSaveLODActorsToHLODPackages = GetHLODSaveLODActorsToHLODPackagesDelegate().IsBound() && GetHLODSaveLODActorsToHLODPackagesDelegate().Execute();
 	FActorSpawnParameters ActorSpawnParams;
-	ActorSpawnParams.ObjectFlags = GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages ? EObjectFlags::RF_Transient | EObjectFlags::RF_DuplicateTransient : EObjectFlags::RF_NoFlags;
+	ActorSpawnParams.ObjectFlags = bSaveLODActorsToHLODPackages ? EObjectFlags::RF_Transient | EObjectFlags::RF_DuplicateTransient : EObjectFlags::RF_NoFlags;
 
 	// Spawn and setup actor
 	ALODActor* NewActor = InWorld->SpawnActor<ALODActor>(ALODActor::StaticClass(), ActorSpawnParams);
@@ -1060,7 +1087,7 @@ ALODActor* FHierarchicalLODUtilities::CreateNewClusterFromActors(UWorld* InWorld
 	// Update sub actor LOD parents to populate 
 	NewCluster->UpdateSubActorLODParents();
 
-	if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
+	if (GetHLODSaveLODActorsToHLODPackagesDelegate().IsBound() && GetHLODSaveLODActorsToHLODPackagesDelegate().Execute())
 	{
 		UHLODProxy* Proxy = CreateOrRetrieveLevelHLODProxy(InWorld->PersistentLevel, NewCluster->LODLevel - 1);
 		Proxy->AddLODActor(NewCluster);
@@ -1119,9 +1146,7 @@ const bool FHierarchicalLODUtilities::AddActorToCluster(AActor* InActor, ALODAct
 	// Add InActor to InParentActor cluster
 	InParentActor->AddSubActor(InActor);
 
-#if WITH_EDITOR
-	GEditor->BroadcastHLODActorAdded(InActor, InParentActor);
-#endif // WITH_EDITOR
+	GetHLODActorAddedDelegate().ExecuteIfBound(InActor, InParentActor);
 
 	return true;
 }
@@ -1325,49 +1350,9 @@ int32 FHierarchicalLODUtilities::GetLODLevelForScreenSize(const UStaticMeshCompo
 
 AHierarchicalLODVolume* FHierarchicalLODUtilities::CreateVolumeForLODActor(ALODActor* InLODActor, UWorld* InWorld)
 {
-	FBox BoundingBox = InLODActor->GetComponentsBoundingBox(true);
-
-	// If no world is provided, spawn the volume in the same level as InLODActor
-	UWorld* WorldToSpawnIn = InWorld ? InWorld : InLODActor->GetWorld();
-	FActorSpawnParameters ActorSpawnParameters;
-	ActorSpawnParameters.OverrideLevel = InWorld == nullptr ? InLODActor->GetLevel() : nullptr;
-
-	AHierarchicalLODVolume* Volume = WorldToSpawnIn->SpawnActor<AHierarchicalLODVolume>(AHierarchicalLODVolume::StaticClass(), FTransform(BoundingBox.GetCenter()), ActorSpawnParameters);
-
-	// this code builds a brush for the new actor
-	Volume->PreEditChange(NULL);
-
-	Volume->PolyFlags = 0;
-	Volume->Brush = NewObject<UModel>(Volume, NAME_None, RF_Transactional);
-	Volume->Brush->Initialize(nullptr, true);
-	Volume->Brush->Polys = NewObject<UPolys>(Volume->Brush, NAME_None, RF_Transactional);
-	Volume->GetBrushComponent()->Brush = Volume->Brush;
-	Volume->BrushBuilder = NewObject<UCubeBuilder>(Volume, NAME_None, RF_Transactional);
-
-	UCubeBuilder* CubeBuilder = static_cast<UCubeBuilder*>(Volume->BrushBuilder);
-
-	CubeBuilder->X = BoundingBox.GetSize().X * 1.5f;
-	CubeBuilder->Y = BoundingBox.GetSize().Y * 1.5f;
-	CubeBuilder->Z = BoundingBox.GetSize().Z * 1.5f;
-
-	Volume->BrushBuilder->Build(WorldToSpawnIn, Volume);
-
-	FBSPOps::csgPrepMovingBrush(Volume);
-
-	// Set the texture on all polys to NULL.  This stops invisible textures
-	// dependencies from being formed on volumes.
-	if (Volume->Brush)
-	{
-		for (int32 poly = 0; poly < Volume->Brush->Polys->Element.Num(); ++poly)
-		{
-			FPoly* Poly = &(Volume->Brush->Polys->Element[poly]);
-			Poly->Material = NULL;
-		}
-	}
-
-	Volume->PostEditChange();
-
-	return Volume;
+	// The volume is an editor brush actor built via UCubeBuilder/BSP; the editor binds the implementation
+	// so this module needn't depend on UnrealEd.
+	return GetHLODCreateVolumeDelegate().IsBound() ? GetHLODCreateVolumeDelegate().Execute(InLODActor, InWorld) : nullptr;
 }
 
 void FHierarchicalLODUtilities::HandleActorModified(AActor* InActor)
@@ -1408,10 +1393,8 @@ bool FHierarchicalLODUtilities::IsWorldUsedForStreaming(const UWorld* InWorld)
 			// Retrieve the referencing UPackage and check if it contains a map asset
 			if (ReferencingPackage && ReferencingPackage->ContainsMap())
 			{
-				TArray<UPackage*> Packages;
-				Packages.Add(ReferencingPackage);
 				TArray<UObject*> Objects;
-				UPackageTools::GetObjectsInPackages(&Packages, Objects);
+				GetObjectsWithPackage(ReferencingPackage, Objects);
 
 				// Loop over all objects in package and try to find a world
 				for (UObject* Object : Objects)

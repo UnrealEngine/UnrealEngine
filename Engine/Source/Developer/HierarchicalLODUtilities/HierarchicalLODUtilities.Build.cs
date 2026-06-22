@@ -22,7 +22,6 @@ public class HierarchicalLODUtilities : ModuleRules
 				"MaterialUtilities",
 				"MeshDescription",
 				"StaticMeshDescription",
-				"UnrealEd",
                 "Projects",
 			}
         );

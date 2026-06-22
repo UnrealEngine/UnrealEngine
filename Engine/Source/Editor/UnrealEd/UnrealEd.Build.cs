@@ -282,7 +282,6 @@ public class UnrealEd : ModuleRules
 				"PropertyEditor",
 				"EditorInteractiveToolsFramework",
 				"CommonMenuExtensions",
-				"HierarchicalLODUtilities",
 				"SubobjectDataInterface",
 				"LevelEditor",
 				"LevelSequence",

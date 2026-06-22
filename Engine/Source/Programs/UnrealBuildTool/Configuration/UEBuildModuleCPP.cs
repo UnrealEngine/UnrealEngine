@@ -243,7 +243,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "EditorWidgets"),
 			new("UnrealEd", "GameProjectGeneration"),
 			new("UnrealEd", "GraphEditor"),
-			new("UnrealEd", "HierarchicalLODUtilities"),
 			new("UnrealEd", "Kismet"),
 			new("UnrealEd", "LevelEditor"),
 			new("UnrealEd", "LevelSequence"),

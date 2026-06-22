@@ -43,6 +43,15 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "IHierarchicalLODUtilities.h"
+#include "ObjectTools.h"
+#include "HierarchicalLOD.h"
+#include "HierarchicalLODVolume.h"
+#include "Engine/LODActor.h"
+#include "Builders/CubeBuilder.h"
+#include "BSPOps.h"
+#include "Model.h"
+#include "Engine/Polys.h"
 #include "MaterialUtilities.h"
 #include "Tests/AutomationEditorCommon.h"
 
@@ -137,6 +146,67 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 #if WITH_AUTOMATION_TESTS
 	GetMaterialUtilitiesNullReferencesDelegate().BindStatic(&FAutomationEditorCommonUtils::NullReferencesToObject);
 #endif
+
+	// Forward HLOD actor-added broadcast, reference replacement, and editor map-change resets so
+	// HierarchicalLODUtilities needn't depend on UnrealEd.
+	GetHLODActorAddedDelegate().BindUObject(this, &UEditorEngine::BroadcastHLODActorAdded);
+	GetHLODForceReplaceReferencesDelegate().BindLambda([](UObject* NewObject, TArray<UObject*>& ObjectsToReplace)
+	{
+		ObjectTools::ForceReplaceReferences(NewObject, ObjectsToReplace);
+	});
+	FEditorDelegates::MapChange.AddLambda([](uint32) { GetHLODProxyProcessorResetDelegate().Broadcast(); });
+	FEditorDelegates::NewCurrentLevel.AddLambda([]() { GetHLODProxyProcessorResetDelegate().Broadcast(); });
+
+	GetHLODSaveLODActorsToHLODPackagesDelegate().BindLambda([]()
+	{
+		return GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages;
+	});
+	GetHLODCreateVolumeDelegate().BindLambda([](ALODActor* InLODActor, UWorld* InWorld) -> AHierarchicalLODVolume*
+	{
+		FBox BoundingBox = InLODActor->GetComponentsBoundingBox(true);
+
+		// If no world is provided, spawn the volume in the same level as InLODActor
+		UWorld* WorldToSpawnIn = InWorld ? InWorld : InLODActor->GetWorld();
+		FActorSpawnParameters ActorSpawnParameters;
+		ActorSpawnParameters.OverrideLevel = InWorld == nullptr ? InLODActor->GetLevel() : nullptr;
+
+		AHierarchicalLODVolume* Volume = WorldToSpawnIn->SpawnActor<AHierarchicalLODVolume>(AHierarchicalLODVolume::StaticClass(), FTransform(BoundingBox.GetCenter()), ActorSpawnParameters);
+
+		// this code builds a brush for the new actor
+		Volume->PreEditChange(NULL);
+
+		Volume->PolyFlags = 0;
+		Volume->Brush = NewObject<UModel>(Volume, NAME_None, RF_Transactional);
+		Volume->Brush->Initialize(nullptr, true);
+		Volume->Brush->Polys = NewObject<UPolys>(Volume->Brush, NAME_None, RF_Transactional);
+		Volume->GetBrushComponent()->Brush = Volume->Brush;
+		Volume->BrushBuilder = NewObject<UCubeBuilder>(Volume, NAME_None, RF_Transactional);
+
+		UCubeBuilder* CubeBuilder = static_cast<UCubeBuilder*>(Volume->BrushBuilder);
+
+		CubeBuilder->X = BoundingBox.GetSize().X * 1.5f;
+		CubeBuilder->Y = BoundingBox.GetSize().Y * 1.5f;
+		CubeBuilder->Z = BoundingBox.GetSize().Z * 1.5f;
+
+		Volume->BrushBuilder->Build(WorldToSpawnIn, Volume);
+
+		FBSPOps::csgPrepMovingBrush(Volume);
+
+		// Set the texture on all polys to NULL.  This stops invisible textures
+		// dependencies from being formed on volumes.
+		if (Volume->Brush)
+		{
+			for (int32 poly = 0; poly < Volume->Brush->Polys->Element.Num(); ++poly)
+			{
+				FPoly* Poly = &(Volume->Brush->Polys->Element[poly]);
+				Poly->Material = NULL;
+			}
+		}
+
+		Volume->PostEditChange();
+
+		return Volume;
+	});
 
 #if !UE_BUILD_DEBUG
 	if( !GEditorSettingsIni.IsEmpty() )
@@ -508,6 +578,10 @@ void UUnrealEdEngine::PreExit()
 #if WITH_AUTOMATION_TESTS
 	GetMaterialUtilitiesNullReferencesDelegate().Unbind();
 #endif
+	GetHLODActorAddedDelegate().Unbind();
+	GetHLODForceReplaceReferencesDelegate().Unbind();
+	GetHLODSaveLODActorsToHLODPackagesDelegate().Unbind();
+	GetHLODCreateVolumeDelegate().Unbind();
 
 	FAssetSourceFilenameCache::Get().Shutdown();
 

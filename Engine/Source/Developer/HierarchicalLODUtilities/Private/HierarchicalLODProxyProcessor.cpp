@@ -6,7 +6,6 @@
 #include "Engine/LODActor.h"
 #include "IHierarchicalLODUtilities.h"
 #include "HierarchicalLODUtilitiesModule.h"
-#include "Editor.h"
 
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IProjectManager.h"
@@ -15,23 +14,20 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Engine/HLODProxy.h"
-#include "HierarchicalLOD.h"
 #include "Algo/Transform.h"
 #include "Modules/ModuleManager.h"
 
 FHierarchicalLODProxyProcessor::FHierarchicalLODProxyProcessor()
 {
 #if WITH_EDITOR
-	FEditorDelegates::MapChange.AddRaw(this, &FHierarchicalLODProxyProcessor::OnMapChange);
-	FEditorDelegates::NewCurrentLevel.AddRaw(this, &FHierarchicalLODProxyProcessor::OnNewCurrentLevel);
+	GetHLODProxyProcessorResetDelegate().AddRaw(this, &FHierarchicalLODProxyProcessor::ClearProcessingData);
 #endif // WITH_EDITOR
 }
 
 FHierarchicalLODProxyProcessor::~FHierarchicalLODProxyProcessor()
 {
 #if WITH_EDITOR
-	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
+	GetHLODProxyProcessorResetDelegate().RemoveAll(this);
 #endif // WITH_EDITOR
 }
 
@@ -182,16 +178,6 @@ FCreateProxyDelegate& FHierarchicalLODProxyProcessor::GetCallbackDelegate()
 bool FHierarchicalLODProxyProcessor::IsProxyGenerationRunning() const
 {
 	return JobActorMap.Num() > 0 || ToProcessJobs.Num() > 0;
-}
-
-void FHierarchicalLODProxyProcessor::OnMapChange(uint32 MapFlags)
-{
-	ClearProcessingData();
-}
-
-void FHierarchicalLODProxyProcessor::OnNewCurrentLevel()
-{
-	ClearProcessingData();
 }
 
 void FHierarchicalLODProxyProcessor::ClearProcessingData()

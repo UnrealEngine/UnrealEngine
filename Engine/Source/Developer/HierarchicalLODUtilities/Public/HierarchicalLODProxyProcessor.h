@@ -43,12 +43,6 @@ public:
 		
 	HIERARCHICALLODUTILITIES_API bool IsProxyGenerationRunning() const;
 protected:
-	/** Called when the map has changed*/
-	HIERARCHICALLODUTILITIES_API void OnMapChange(uint32 MapFlags);
-
-	/** Called when the current level has changed */
-	HIERARCHICALLODUTILITIES_API void OnNewCurrentLevel();
-
 	/** Clears the processing data array/map */
 	HIERARCHICALLODUTILITIES_API void ClearProcessingData();
 protected:

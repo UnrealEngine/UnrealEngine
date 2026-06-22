@@ -15,6 +15,24 @@ class UStaticMeshComponent;
 struct FHierarchicalSimplification;
 class UHLODProxy;
 
+DECLARE_DELEGATE_TwoParams(FHLODActorAddedDelegate, const AActor* /*InActor*/, const AActor* /*InParentActor*/);
+DECLARE_DELEGATE_TwoParams(FHLODForceReplaceReferencesDelegate, UObject* /*NewObject*/, TArray<UObject*>& /*ObjectsToReplace*/);
+
+/** Calls UEditorEngine::BroadcastHLODActorAdded; bound by the editor so this module needn't depend on UnrealEd. */
+HIERARCHICALLODUTILITIES_API FHLODActorAddedDelegate& GetHLODActorAddedDelegate();
+/** Calls ObjectTools::ForceReplaceReferences; bound by the editor. */
+HIERARCHICALLODUTILITIES_API FHLODForceReplaceReferencesDelegate& GetHLODForceReplaceReferencesDelegate();
+/** Broadcast on editor map/level change so the proxy processor clears pending jobs; forwarded by the editor. */
+HIERARCHICALLODUTILITIES_API FSimpleMulticastDelegate& GetHLODProxyProcessorResetDelegate();
+
+DECLARE_DELEGATE_RetVal(bool, FHLODSaveLODActorsToHLODPackagesDelegate);
+DECLARE_DELEGATE_RetVal_TwoParams(AHierarchicalLODVolume*, FHLODCreateVolumeDelegate, ALODActor* /*InLODActor*/, UWorld* /*InWorld*/);
+
+/** Returns UHierarchicalLODSettings::bSaveLODActorsToHLODPackages; bound by the editor. */
+HIERARCHICALLODUTILITIES_API FHLODSaveLODActorsToHLODPackagesDelegate& GetHLODSaveLODActorsToHLODPackagesDelegate();
+/** Builds the editor brush volume for an LOD actor (UCubeBuilder/BSP); bound by the editor. */
+HIERARCHICALLODUTILITIES_API FHLODCreateVolumeDelegate& GetHLODCreateVolumeDelegate();
+
 enum class EClusterGenerationError : uint32
 {
 	None = 0,
