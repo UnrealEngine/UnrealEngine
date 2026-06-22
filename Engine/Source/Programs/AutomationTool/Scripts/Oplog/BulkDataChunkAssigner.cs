@@ -9,12 +9,16 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using UnrealBuildTool;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace AutomationScripts.Oplog
 {
 #nullable enable
 	/// <summary>
-	/// A custom chunk assigner that assigns bulk data into mid/high resolution container file(s).
+	/// A custom chunk assigner that show cases different ways that ChunkAssigner can be used.
+	/// By default it will attempt to assign via bulkdata size.
+	/// If '-AssignOptional' is used then it will try to assign certain texture mips as optional.
+	/// If '-AssignOnDemand' is used then it will try to assign certain texture mips as ondemand.
 	/// </summary>
 	[ChunkAssigner("BulkDataChunkAssigner")]
 	public sealed class BulkDataChunkAssigner : ChunkAssigner
@@ -38,6 +42,13 @@ namespace AutomationScripts.Oplog
 			}
 		}
 
+		// -----------------------------------------------------------------------------
+		// Assigners
+		// -----------------------------------------------------------------------------
+
+		/// <summary>
+		/// Assigns export data to container 'pakchunk0' and bulkdata to either 'pakchunk1' or 'pakchunk2' depending on the bulkdata size
+		/// </summary>
 		private ChunkAssignments AssignBySize(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
@@ -150,6 +161,14 @@ namespace AutomationScripts.Oplog
 			return assignments;
 		}
 
+		/// <summary>
+		/// Assigned export data to container 'pakBase' and bulkdata to either 'pakBulkData' or if it is optional to 'pakBulkDataOptional'.
+		/// This assigner ignores any optional flags that were designated at cook time and instead only marks certain mips of textures as
+		/// optional depending on the logic of ::ShouldMipBeOptional.
+		/// 
+		/// Note that this assigner uses IoChunk splitting to assign bulkdata payloads to different containers, ignoring the IoChunk
+		/// assignments created during cooking!.
+		/// </summary>
 		private ChunkAssignments AssignAsOptional(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
@@ -265,6 +284,14 @@ namespace AutomationScripts.Oplog
 			return assignments;
 		}
 
+		/// <summary>
+		/// Assigned export data to container 'pakStartup' and bulkdata to either 'pakData' or if it is onDemand to 'pakOnDemand'.
+		/// The function ::HasOnDemandBulkData is used to determin if a bulkdata payload should be on demand or not.
+		/// 
+		/// Note that this assigner uses IoChunk splitting to assign bulkdata payloads to different containers, ignoring the IoChunk
+		/// assignments created during cooking!
+		/// </summary>
+		/// <returns></returns>
 		private ChunkAssignments AssignAsOnDemand(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
@@ -368,9 +395,13 @@ namespace AutomationScripts.Oplog
 			return assignments;
 		}
 
+		// -----------------------------------------------------------------------------
+		// Utility Methods
+		// -----------------------------------------------------------------------------
+
 		private const string UfsPrefix = "../../../";
 
-		private int AssignPackageToContainer(ContainerChunk container, PackageMetadata meta)
+		private static int AssignPackageToContainer(ContainerChunk container, PackageMetadata meta)
 		{
 			int totalFiles = 0;
 
@@ -401,7 +432,7 @@ namespace AutomationScripts.Oplog
 			return totalFiles;
 		}
 
-		private void AssignBulkDataToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkdataIoChunk, BulkDataPayloadMetaData bulkMetaData, BulkDataFlags Flags, byte CookedIndex)
+		private static void AssignBulkDataToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkdataIoChunk, BulkDataPayloadMetaData bulkMetaData, BulkDataFlags Flags, byte CookedIndex)
 		{
 			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
 				bulkdataIoChunk.Size,
@@ -419,12 +450,12 @@ namespace AutomationScripts.Oplog
 			bulkdataIoChunk.Size += bulkMetaData.Size;
 		}
 
-		private bool IsTexture(BulkDataPayloadMetaData bulkMetaData)
+		private static bool IsTexture(BulkDataPayloadMetaData bulkMetaData)
 		{
 			return bulkMetaData.OwningClass == "/Script/Engine.Texture2D";
 		}
 
-		private bool IsVirtualTexture(BulkDataPayloadMetaData bulkMetaData)
+		private static bool IsVirtualTexture(BulkDataPayloadMetaData bulkMetaData)
 		{
 			if (bulkMetaData.Tags.TryGetValue("VirtualTexture", out var tagValue) && tagValue == "true")
 			{
@@ -434,7 +465,7 @@ namespace AutomationScripts.Oplog
 			return false;
 		}
 
-		private bool ShouldMipBeOptional(BulkDataPayloadMetaData bulkMetaData)
+		private static bool ShouldMipBeOptional(BulkDataPayloadMetaData bulkMetaData)
 		{
 			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
 			{
@@ -447,8 +478,24 @@ namespace AutomationScripts.Oplog
 			return false;
 		}
 
-		private bool ShouldMipBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
+		private static bool IsEnvironmentTexture(BulkDataPayloadMetaData bulkMetaData)
 		{
+			if (!bulkMetaData.Tags.TryGetValue("LODGroup", out var lodGroup))
+			{
+				return false;
+			}
+
+			return lodGroup == "TEXTUREGROUP_World" || lodGroup == "TEXTUREGROUP_WorldNormalMap" || lodGroup == "TEXTUREGROUP_WorldSpecular";
+		}
+
+		private static bool ShouldMipBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
+		{
+			// Only looking at environment textures
+			if (!IsEnvironmentTexture(bulkMetaData))
+			{
+				return false;
+			}
+
 			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
 			{
 				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 128)
@@ -460,7 +507,7 @@ namespace AutomationScripts.Oplog
 			return false;
 		}
 
-		private bool HasOnDemandBulkData(List<BulkDataPayloadMetaData> bulkMetas)
+		private static bool HasOnDemandBulkData(List<BulkDataPayloadMetaData> bulkMetas)
 		{
 			if (bulkMetas.Count == 0)
 			{
@@ -484,7 +531,7 @@ namespace AutomationScripts.Oplog
 			return hasEligableOnDemandData;
 		}
 
-		private bool ShouldBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
+		private static bool ShouldBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
 		{
 			return IsTexture(bulkMetaData) && !IsVirtualTexture(bulkMetaData) && ShouldMipBeOnDemand(bulkMetaData);
 		}
@@ -500,7 +547,7 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		/// <param name="bulkMetaData"></param>
 		/// <returns></returns>
-		private bool DoesPreventIoChunkSplitting(BulkDataPayloadMetaData bulkMetaData)
+		private static bool DoesPreventIoChunkSplitting(BulkDataPayloadMetaData bulkMetaData)
 		{
 			BulkDataIoChunkId chunkId = bulkMetaData.ChunkId.AsBulkData;
 			if (chunkId.MultiOutputIndexEnabled)
