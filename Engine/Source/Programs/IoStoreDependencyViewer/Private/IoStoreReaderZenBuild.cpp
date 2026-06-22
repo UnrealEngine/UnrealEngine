@@ -974,14 +974,32 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		PartitionName += FString::Printf(TEXT("_s%d"), Requests[0]->PartitionIndex);
 	}
 
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
 	for (const TSharedPtr<FZenChunkFetchRequest>& Request : Requests)
 	{
 		// Construct the .part file path based on offset
 		FString PartFilePath = FPaths::Combine(BatchDirectory, FString::Printf(TEXT("%s.part%llu.ucas"), *PartitionName, Request->Offset));
 
+		// zen.exe's process exit signals our IsProcRunning poll loop that the
+		// batch is done, but on Windows the file system can lag a few ms before
+		// the bytes a child wrote become visible to a sibling thread's open.
+		// Bounded FileExists retry covers the gap without a fixed delay on the
+		// happy path (Attempt==0 is the typical case).
+		bool bFileReady = false;
+		for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+		{
+			if (PlatformFile.FileExists(*PartFilePath))
+			{
+				bFileReady = true;
+				break;
+			}
+			FPlatformProcess::Sleep(0.05f);
+		}
+
 		// Read the .part file
 		TArray64<uint8> FileData;
-		if (!FFileHelper::LoadFileToArray(FileData, *PartFilePath))
+		if (!bFileReady || !FFileHelper::LoadFileToArray(FileData, *PartFilePath))
 		{
 			UE_LOGF(LogZenBuildReader, Error, "Failed to read .part file: %ls", *PartFilePath);
 			Request->bFailed = true;
