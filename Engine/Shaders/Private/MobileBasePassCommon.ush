@@ -21,9 +21,18 @@
 	#define PROJECT_MOBILE_DISABLE_VERTEX_FOG 0
 #endif
 
+#ifndef MATERIAL_COMPUTE_FOG_PER_PIXEL
+	#define MATERIAL_COMPUTE_FOG_PER_PIXEL 0
+#endif
+
+// Translucent (non-sky) materials that opt into per-pixel fogging via the material's ComputeFogPerPixel setting.
+// These evaluate fog in the pixel shader (see MobileBasePassPixelShader) instead of interpolating it from the vertex shader.
+#define MOBILE_USE_TRANSLUCENT_PIXEL_FOG	(MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && MATERIALBLENDING_ANY_TRANSLUCENT && MATERIAL_COMPUTE_FOG_PER_PIXEL && !MATERIAL_IS_SKY)
+
 // Use vertex fogging for translucency and opaque if project does not use per-pixel fog
 // And always use vertex fogging on sky for perf
-#define USE_VERTEX_FOG	(!PROJECT_MOBILE_DISABLE_VERTEX_FOG || MATERIAL_IS_SKY || (MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && (MATERIALBLENDING_ANY_TRANSLUCENT || MATERIAL_SHADINGMODEL_SINGLELAYERWATER)))
+// Translucent materials that opt into per-pixel fog are excluded so the pixel shader can evaluate fog at higher quality.
+#define USE_VERTEX_FOG	((!PROJECT_MOBILE_DISABLE_VERTEX_FOG || MATERIAL_IS_SKY || (MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && (MATERIALBLENDING_ANY_TRANSLUCENT || MATERIAL_SHADINGMODEL_SINGLELAYERWATER))) && !MOBILE_USE_TRANSLUCENT_PIXEL_FOG)
 
 // Local fog volumes are always evaluated per vertex for now, on mobile, it simply follow VertexFog.
 #define LOCAL_FOG_VOLUME_ON_TRANSLUCENT (PROJECT_LOCALFOGVOLUME_APPLYONTRANSLUCENT && USE_VERTEX_FOG && !MATERIAL_IS_SKY)

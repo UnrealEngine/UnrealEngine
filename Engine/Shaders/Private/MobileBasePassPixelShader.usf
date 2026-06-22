@@ -151,6 +151,13 @@
 #include "HairStrands/HairStrandsEnvironmentLightingCommon.ush"
 #endif
 
+#if MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+#include "HeightFogCommon.ush"
+#if PROJECT_SUPPORT_SKY_ATMOSPHERE
+#include "SkyAtmosphereCommon.ush"
+#endif
+#endif // MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+
 half3 FrameBufferBlendOp(half4 Source)
 {
 	half4 Dest = half4 (0,0,0,0);
@@ -299,8 +306,28 @@ void GetPrecomputedIndirectLightingAndSkyLight(VTPageTableResult LightmapVTPageT
 #endif
 }
 
+#if MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+// Per-pixel fog for translucent materials that opt into ComputeFogPerPixel.
+half4 GetMobileTranslucentPixelFog(FMaterialPixelParameters MaterialParameters, uint EyeIndex)
+{
+	float3 WorldPositionRelativeToCamera = MaterialParameters.WorldPosition_CamRelative;
+	half4 Fog = CalculateHeightFog(WorldPositionRelativeToCamera, EyeIndex, ResolvedView);
+
+#if PROJECT_SUPPORT_SKY_ATMOSPHERE
+	if (ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f)
+	{
+		// Sample the aerial perspective (AP).
+		float4 NDCPosition = mul(float4(WorldPositionRelativeToCamera, 1.0f), ResolvedView.TranslatedWorldToClip);
+		Fog = GetAerialPerspectiveLuminanceTransmittanceWithFogOver(ResolvedView.RealTimeReflectionCapture, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize, NDCPosition, WorldPositionRelativeToCamera * CM_TO_SKY_UNIT, View.CameraAerialPerspectiveVolume, View.CameraAerialPerspectiveVolumeSampler, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution, ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv, ResolvedView.OneOverPreExposure, Fog);
+	}
+#endif
+
+	return Fog;
+}
+#endif // MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+
 PIXELSHADER_EARLYDEPTHSTENCIL
-void Main( 
+void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants
 	, FMobileBasePassInterpolantsVSToPS BasePassInterpolants
 	, FStereoPSInput StereoInput
@@ -953,6 +980,10 @@ void Main(
 		Fogging = BasePassInterpolants.VertexFog;
 	  #endif
 	}
+	#elif MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+	{
+		Fogging = GetMobileTranslucentPixelFog(MaterialParameters, EyeIndex);
+	}
 	#endif
 
 	// Compute final value
@@ -1169,17 +1200,19 @@ void Main(
 	half3 Color = 0.0f;
 #endif
 
-	half4 VertexFog = half4(0, 0, 0, 1);
+	// Either interpolated vertex fog or, for ComputeFogPerPixel translucency, per-pixel fog.
+	half4 Fog = half4(0, 0, 0, 1);
 
 #if USE_VERTEX_FOG
 #if PACK_INTERPOLANTS
-	VertexFog = PackedInterpolants[0];
+	Fog = PackedInterpolants[0];
 #else
-	VertexFog = BasePassInterpolants.VertexFog;
+	Fog = BasePassInterpolants.VertexFog;
 #endif
+#elif MOBILE_USE_TRANSLUCENT_PIXEL_FOG
+	Fog = GetMobileTranslucentPixelFog(MaterialParameters, EyeIndex);
 #endif
-	// NEEDS_BASEPASS_PIXEL_FOGGING is not allowed on mobile for the sake of performance.
-	
+
 #if !MATERIAL_SHADINGMODEL_UNLIT && MOBILE_EMULATION
 	Color = lerp(Color, DiffuseColorForIndirect, ResolvedView.UnlitViewmodeMask);
 #endif
@@ -1215,9 +1248,9 @@ void Main(
 	#if MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE
 
 		// Add fog luminance according to surfacecoverage and reduce surface luminance according to fog coverage.
-		half3 AdjustedDualBlendAdd = DualBlendSurfaceCoverage * VertexFog.rgb + VertexFog.a * DualBlendSurfaceLuminancePostCoverage;
+		half3 AdjustedDualBlendAdd = DualBlendSurfaceCoverage * Fog.rgb + Fog.a * DualBlendSurfaceLuminancePostCoverage;
 		// Fade the surface color transmittance out to 1 according to the surface coverage, and take into account the fog coverage to the surface.
-		half3 AdjustedDualBlendMul = lerp(1.0f, VertexFog.a * DualBlendSurfaceTransmittancePreCoverage, DualBlendSurfaceCoverage);
+		half3 AdjustedDualBlendMul = lerp(1.0f, Fog.a * DualBlendSurfaceTransmittancePreCoverage, DualBlendSurfaceCoverage);
 
 		#if MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_SINGLE_SRC_BLENDING
 			// In the fallback case, use standard alpha blending(grey scale transmittance)
@@ -1229,19 +1262,19 @@ void Main(
 		#endif
 	// On mobile, water (an opaque material) is rendered as trnaslucent with forced premultiplied alpha blending (see MobileBasePass::SetTranslucentRenderState)
 	#elif MATERIALBLENDING_ALPHACOMPOSITE || MATERIAL_SHADINGMODEL_SINGLELAYERWATER
-		OutColor = half4(Color * VertexFog.a + VertexFog.rgb * Opacity, Opacity);
+		OutColor = half4(Color * Fog.a + Fog.rgb * Opacity, Opacity);
 	#elif MATERIALBLENDING_ALPHAHOLDOUT
 		// not implemented for holdout
-		OutColor = half4(Color * VertexFog.a + VertexFog.rgb * Opacity, Opacity);
+		OutColor = half4(Color * Fog.a + Fog.rgb * Opacity, Opacity);
 	#elif MATERIALBLENDING_TRANSLUCENT
-		OutColor = half4(Color * VertexFog.a + VertexFog.rgb, Opacity);
+		OutColor = half4(Color * Fog.a + Fog.rgb, Opacity);
 	#elif MATERIALBLENDING_ADDITIVE
-		OutColor = half4(Color * (VertexFog.a * Opacity.x), 0.0f);
+		OutColor = half4(Color * (Fog.a * Opacity.x), 0.0f);
 	#elif MATERIALBLENDING_MODULATE
-		half3 FoggedColor = lerp(half3(1, 1, 1), Color, VertexFog.aaa * VertexFog.aaa);
+		half3 FoggedColor = lerp(half3(1, 1, 1), Color, Fog.aaa * Fog.aaa);
 		OutColor = half4(FoggedColor, Opacity);
 	#else
-		OutColor.rgb = Color * VertexFog.a + VertexFog.rgb;
+		OutColor.rgb = Color * Fog.a + Fog.rgb;
 
 		#if !MATERIAL_USE_ALPHA_TO_COVERAGE
 			// Planar reflections and scene captures use scene color alpha to keep track of where content has been rendered, for compositing into a different scene later
