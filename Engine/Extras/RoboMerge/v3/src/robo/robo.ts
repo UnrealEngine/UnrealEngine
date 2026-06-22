@@ -208,7 +208,7 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		match: /^(-stompBackoutRestoreGloballyDisabled)$/,
 		parse: str => str === "false" ? false : true,
 		env: 'ROBO_STOMP_BACKOUT_RESTORE_GLOBALLY_DISABLED',
-		dflt: false
+		dflt: true
 	},
 
 	helpPageURL: {
