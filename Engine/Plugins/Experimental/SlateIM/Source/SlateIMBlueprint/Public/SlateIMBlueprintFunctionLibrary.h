@@ -340,6 +340,55 @@ public:
 	}
 
 	/**
+	 * Begin a user-draggable splitter that lays its children out along Orientation
+	 * Each child becomes one resizable slot
+	 *
+	 * @param SplitterId UID within current SlateIM root. Used to detect splitter re-creation
+	 * @param Orientation Orient_Horizontal lays out children left-to-right. Orient_Vertical lays them top-to-bottom
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Splitter")
+	static void BeginSplitter(FName SplitterId, TEnumAsByte<EOrientation> Orientation)
+	{
+		SlateIM::BeginSplitter(SplitterId, Orientation);
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Splitter")
+	static void EndSplitter()
+	{
+		SlateIM::EndSplitter();
+	}
+
+	/**
+	 * Assigns initial size coefficient for the next child of a Splitter
+	 * Overridden on drag (value only honored the first time a child slot is encountered for SplitterId
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Splitter")
+	static void SplitterSizeCoefficient(float SizeCoefficient)
+	{
+		SlateIM::SplitterSizeCoefficient(SizeCoefficient);
+	}
+
+	/**
+	 * Assigns minimum size along splitter orientation for next child
+	 * Drag handles clamp at the minimum
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Splitter")
+	static void SplitterChildMinSize(float MinSize)
+	{
+		SlateIM::SplitterChildMinSize(MinSize);
+	}
+
+	/**
+	 * Set physical handle thickness in Slate units for the current Splitter
+	 * Pass 0 for an invisible (still draggable) handle
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|Splitter")
+	static void SplitterHandleSize(float HandleSize)
+	{
+		SlateIM::SplitterHandleSize(HandleSize);
+	}
+
+	/**
 	 * Begin a container with a background image.
 	 *
 	 * @param BorderStyleName The name of the brush in FAppStyle to use as the background for this container
@@ -359,7 +408,7 @@ public:
 
 	/**
 	 * Begin a bordered collapsible panel with a clickable header that expands/collapses the panel body.
-	 * The outer slot always uses AutoSize so the panel hugs its content.
+	 * The panel will fill the outer slot by default (see FSlateIMCollapsiblePanelParams to tune behavior) 
 	 *
 	 * @param Title Header label (preceded by an expand/collapse arrow glyph)
 	 * @param bInOutExpanded Widget body expansion state
@@ -367,9 +416,9 @@ public:
 	 * @return Whether the panel is expanded. Caller draws body widgets when true.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SlateIM|Containers|CollapsiblePanel")
-	static bool BeginCollapsiblePanel(const FString& Title, UPARAM(Ref) bool& bInOutExpanded)
+	static bool BeginCollapsiblePanel(const FString& Title, UPARAM(Ref) bool& bInOutExpanded, const FSlateIMCollapsiblePanelParams& Params)
 	{
-		return SlateIM::BeginCollapsiblePanel(Title, bInOutExpanded);
+		return SlateIM::BeginCollapsiblePanel(Title, bInOutExpanded, Params);
 	}
 
 	/**

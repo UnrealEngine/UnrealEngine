@@ -11,6 +11,7 @@
 #include "Textures/SlateIcon.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Layout/Anchors.h"
+#include "Widgets/Layout/SSplitter.h"
 #if WITH_ENGINE
 #include "Engine/EngineTypes.h"
 #endif
@@ -543,6 +544,56 @@ namespace SlateIM
 	SLATEIM_API void Maximize();
 #pragma endregion Slots
 
+#pragma region Splitters
+	/**
+	 * Begin user-draggable splitter that lays out children along Orientation
+	 * 
+	 * Each child becomes one resizable slot. Per-slot size coefficients persist for the lifetime of the SlateIM root
+	 * NOTE: For use within Tabs, prefer BeginTabSplitter API 
+	 *
+	 * @param SplitterId  UID in current SlateIM root to detect splitter recreation. Changes discard drag-state and rebuilds using new coefficients
+	 * @param Orientation Orient_Horizontal lays out children left-to-right. Orient_Vertical lays them out top-to-bottom
+	 */
+	SLATEIM_API void BeginSplitter(FName SplitterId, EOrientation Orientation);
+
+	/**
+	 * Ends the current Splitter. Call is required even when no children are specified
+	 */
+	SLATEIM_API void EndSplitter();
+
+	/**
+	 * Set the size coefficient for the next splitter child. Drag actions override this property
+	 *
+	 * @param SizeCoefficient Relative weight (default 1.0) 
+	 * Example: Splitter with three children of coefficients [2, 1, 1] starts at 50/25/25 percent allocation
+	 */
+	SLATEIM_API void SplitterSizeCoefficient(float SizeCoefficient);
+
+	/**
+	 * Set minimum size (in Slate units) along the splitter's orientation axis
+	 * Drag stops widget size at this minimum size
+	 *
+	 * @param MinSize Per-slot minimum size along the splitter axis
+	 */
+	SLATEIM_API void SplitterChildMinSize(float MinSize);
+
+	/**
+	 * Set the size rule for the next splitter child
+	 * SizeToContent slots are not user-resizable and shrink to fit their child's desired size
+	 *
+	 * @param SizeRule SSplitter::FractionOfParent (default) or SSplitter::SizeToContent
+	 */
+	SLATEIM_API void SplitterSizeRule(SSplitter::ESizeRule SizeRule);
+
+	/**
+	 * Set the physical handle thickness in Slate units for the current Splitter
+	 * Pass 0 for an invisible (still draggable) handle
+	 *
+	 * @param HandleSize Visual handle thickness in Slate units
+	 */
+	SLATEIM_API void SplitterHandleSize(float HandleSize);
+#pragma endregion Splitters
+
 #pragma region Widgets
 	/**
 	 * Display a string of text
@@ -1050,14 +1101,15 @@ namespace SlateIM
 
 	/**
 	 * Begin a bordered collapsible panel with a clickable header that expands/collapses the panel body.
-	 * The outer slot always uses AutoSize so the panel hugs its content.
+	 * By default, the panel will fill it's slot (see FCollapsiblePanelParams to tune behavior)
 	 *
 	 * @param Title Header label (preceded by an expand/collapse arrow glyph)
 	 * @param bInOutExpanded Widget body expansion state
+	 * @param Params Options for this CollapsiblePanel (example: Fill entire slot vs use AutoSize)
 	 *
 	 * @return Whether the panel is expanded. Caller draws body widgets when true.
 	 */
-	SLATEIM_API bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded);
+	SLATEIM_API bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded, const FCollapsiblePanelParams& Params = FCollapsiblePanelParams());
 
 	/**
 	 * Ends the current CollapsiblePanel. Must be called even when BeginCollapsiblePanel returned false.

@@ -37,6 +37,7 @@ struct FSlateIMProgressBarParams;
 struct FSlateIMComboBoxParams;
 struct FSlateIMSelectionListParams;
 struct FSlateIMMenuButtonParams;
+struct FSlateIMCollapsiblePanelParams;
 struct FSlateIMIcon;
 struct FSlateIMTabParams;
 struct FSlateIMModalDialogParams;

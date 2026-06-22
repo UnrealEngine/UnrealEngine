@@ -20,6 +20,7 @@ public:
 	void DrawGraphs();
 	void DrawInputs();
 	void DrawTabs();
+	void DrawSplitters();
 	void DrawFilter();
 	
 private:
@@ -51,6 +52,10 @@ private:
 	TArray<int32> TableExampleSelectedItems;
 	bool bShouldAddCanada = true;
 	bool bShouldAddChildRow = false;
+	bool bSplitterTwoPaneTopExpanded = true;
+	bool bSplitterTwoPaneBottomExpanded = true;
+	bool bSplitterTwoPaneLeftExpanded = true;
+	bool bSplitterTwoPaneRightExpanded = true;
 	TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
 	bool bRefreshComboItems = false;
 	bool bIsButtonEnabled = true;

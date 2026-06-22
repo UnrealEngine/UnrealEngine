@@ -6,6 +6,7 @@
 #include "Containers/SImContextMenuAnchor.h"
 #include "Containers/SImPopUp.h"
 #include "Containers/SImScrollBox.h"
+#include "Containers/SImSplitter.h"
 #include "Containers/SImStackBox.h"
 #include "Containers/SImTableView.h"
 #include "Containers/SImWrapBox.h"
@@ -240,6 +241,83 @@ namespace SlateIM
 	void EndScrollBox()
 	{
 		FSlateIMManager::Get().PopContainer<SImScrollBox>();
+	}
+
+	void BeginSplitter(FName SplitterId, EOrientation Orientation)
+	{
+		TSharedPtr<SImSplitter> ContainerWidget;
+
+		// NOTE: Push container outside widget scope. In the same scope the container will be pushed into itself rather than onto the parent
+		{
+			FWidgetScope<SImSplitter> Scope;
+			ContainerWidget = Scope.GetWidget();
+			
+			// Reuse splitter if the ID is stable. This allows drag state to survive across redraws
+			// Different ID implies different splitter and forces clean rebuild when required
+			if (!ContainerWidget || ContainerWidget->GetSplitterId() != SplitterId)
+			{
+				ContainerWidget = SNew(SImSplitter).Orientation(Orientation);
+				ContainerWidget->SetSplitterId(SplitterId);
+				Scope.UpdateWidget(ContainerWidget);
+			}
+			else
+			{
+				ContainerWidget->SetOrientation(Orientation);
+			}
+		}
+
+		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
+	}
+
+	void EndSplitter()
+	{
+		FSlateIMManager::Get().PopContainer<SImSplitter>();
+	}
+
+	void SplitterSizeCoefficient(float SizeCoefficient)
+	{
+		TSharedPtr<SImSplitter> Splitter = FSlateIMManager::Get().GetCurrentContainer<SImSplitter>();
+		if (ensureMsgf(Splitter, TEXT("Cannot set the Splitter Size Coefficient - the current container is not a Splitter. Check if BeginSplitter and EndSplitter function calls are mismatched")))
+		{
+			Splitter->SetNextSizeCoefficient(SizeCoefficient);
+		}
+	}
+
+	void SplitterChildMinSize(float MinSize)
+	{
+		TSharedPtr<SImSplitter> Splitter = FSlateIMManager::Get().GetCurrentContainer<SImSplitter>();
+		if (ensureMsgf(Splitter, TEXT("Cannot set the Splitter Child MinSize - the current container is not a Splitter. Check if BeginSplitter and EndSplitter function calls are mismatched")))
+		{
+			Splitter->SetNextChildMinSize(MinSize);
+			// Live-apply to the upcoming slot so per-frame changes aren't dropped by the
+			// FWidgetScope dirty check (which only triggers UpdateChild on alignment-hash changes)
+			if (const FContainerNode* CurrentNode = FSlateIMManager::Get().GetCurrentContainerNode())
+			{
+				Splitter->ApplyLiveMinSize(CurrentNode->LastUsedChildIndex + 1, MinSize);
+			}
+		}
+	}
+
+	void SplitterSizeRule(SSplitter::ESizeRule SizeRule)
+	{
+		TSharedPtr<SImSplitter> Splitter = FSlateIMManager::Get().GetCurrentContainer<SImSplitter>();
+		if (ensureMsgf(Splitter, TEXT("Cannot set the Splitter Size Rule - the current container is not a Splitter. Check if BeginSplitter and EndSplitter function calls are mismatched")))
+		{
+			Splitter->SetNextSizeRule(SizeRule);
+			if (const FContainerNode* CurrentNode = FSlateIMManager::Get().GetCurrentContainerNode())
+			{
+				Splitter->ApplyLiveSizeRule(CurrentNode->LastUsedChildIndex + 1, SizeRule);
+			}
+		}
+	}
+
+	void SplitterHandleSize(float HandleSize)
+	{
+		TSharedPtr<SImSplitter> Splitter = FSlateIMManager::Get().GetCurrentContainer<SImSplitter>();
+		if (ensureMsgf(Splitter, TEXT("Cannot set the Splitter HandleSize - the current container is not a Splitter. Check if BeginSplitter and EndSplitter function calls are mismatched")))
+		{
+			Splitter->SetPhysicalHandleSize(HandleSize);
+		}
 	}
 
 	void BeginPopUp(const FName BorderStyleName, const FPopUpParams& Params)

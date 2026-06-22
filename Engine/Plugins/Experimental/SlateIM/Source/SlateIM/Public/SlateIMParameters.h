@@ -187,6 +187,13 @@ namespace SlateIM
 		/** The tooltip to display for the menu item */
 		FStringView ToolTipText = FStringView();
 	};
+	
+	// Sync with FSlateIMCollapsiblePanelParams
+	struct FCollapsiblePanelParams
+	{
+		/** Toggle if panel should fill parent slot. When disabled, allows parent splitters to determine slot size */
+		bool bFillSlot = true;
+	};
 
 	// Sync with FSlateIMTabParams
 	struct FTabParams
@@ -632,6 +639,21 @@ struct FSlateIMMenuButtonParams
 	operator SlateIM::FMenuButtonParams() const
 	{
 		return { ToolTipText };
+	}
+};
+
+USTRUCT(BlueprintType)
+struct FSlateIMCollapsiblePanelParams
+{
+	GENERATED_BODY()
+	
+	/** Toggle if panel should fill available slot (uses AutoSize if disabled) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bFillSlot = true;
+	
+	operator SlateIM::FCollapsiblePanelParams() const
+	{
+		return { bFillSlot };
 	}
 };
 

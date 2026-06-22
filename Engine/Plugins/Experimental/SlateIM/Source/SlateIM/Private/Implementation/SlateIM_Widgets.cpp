@@ -947,18 +947,29 @@ namespace SlateIM
 		}
 	}
 
-	bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded)
+	bool BeginCollapsiblePanel(const FStringView& Title, bool& bInOutExpanded, const FCollapsiblePanelParams& Params)
 	{
-		Spacer(FVector2D(1.0f, 2.0f));
-
-		// Panel hugs its content. HAlign_Fill so the panel spans the full width.
-		AutoSize();
+		if (!Params.bFillSlot)
+		{
+			// Hug content
+			Spacer(FVector2D(1.0f, 2.0f));
+			AutoSize();
+		}
+		else
+		{
+			// (Default) Splitter-child mode: the panel fills its slot vertically so dragging a splitter
+			// handle actually grows / shrinks the panel. the slot keeps its current fraction so the
+			// splitter handle remains draggable in every expansion state
+			Fill();
+			Padding(FMargin(0));
+		}
 		HAlign(HAlign_Fill);
 		BeginBorder(FName(TEXT("ToolPanel.GroupBorder")));
 
-		// Vertical stack inside the border holds the header and (optionally) the body.
+		// Vertical stack inside the border holds the header and (optionally) the body. 
+		// NOTE: In fill mode we maximize so the stack fills the border, which in turn fills the slot
 		HAlign(HAlign_Fill);
-		BeginVerticalStack();
+		BeginVerticalStack(Params.bFillSlot);
 
 		const TCHAR* Arrow = bInOutExpanded ? TEXT("\u25BC") : TEXT("\u25B6"); // down vs right triangle
 		const FString HeaderLabel = FString::Printf(TEXT("%s  %.*s"), Arrow, Title.Len(), Title.GetData());

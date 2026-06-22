@@ -169,6 +169,12 @@ void FSlateIMTestWidget::Draw()
 	}
 	SlateIM::EndTab();
 
+	if (SlateIM::BeginTab(TEXT("Splitters")))
+	{
+		DrawSplitters();
+	}
+	SlateIM::EndTab();
+
 	if (SlateIM::BeginTab(TEXT("Filter")))
 	{
 		DrawFilter();
@@ -1503,6 +1509,144 @@ void FSlateIMTestWidget::DrawTabs()
 		SlateIM::EndTabStack();
 		SlateIM::EndTabGroup();
 	}
+}
+
+void FSlateIMTestWidget::DrawSplitters()
+{
+	SCOPED_NAMED_EVENT_TEXT("Splitters", FColorList::Goldenrod);
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::Padding({ 5.f });
+	SlateIM::BeginVerticalStack();
+	{
+		// Two-pane horizontal splitter wrapping arbitrary widgets (no tabs).
+		SlateIM::Text(TEXT("Two-pane horizontal splitter (drag the handle between panels)"));
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::MinHeight(200.0f);
+		SlateIM::FCollapsiblePanelParams PanelParams(true);
+		SlateIM::BeginSplitter(TEXT("SlateIMSplitterTwoPane"), Orient_Horizontal);
+		{
+			SlateIM::SplitterSizeCoefficient(0.4f);
+			SlateIM::SplitterChildMinSize(80.0f);
+			if (SlateIM::BeginCollapsiblePanel(TEXT("Left"), bSplitterTwoPaneLeftExpanded, PanelParams))
+			{
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::Text(TEXT("Left starts at 40% width with an 80px minimum."));
+			}
+			SlateIM::EndCollapsiblePanel();
+
+			SlateIM::SplitterSizeCoefficient(0.6f);
+			SlateIM::SplitterChildMinSize(80.0f);
+			if (SlateIM::BeginCollapsiblePanel(TEXT("Right"), bSplitterTwoPaneRightExpanded, PanelParams))
+			{
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::Text(TEXT("Right starts at 60% width with an 80px minimum."));
+			}
+			SlateIM::EndCollapsiblePanel();
+		}
+		SlateIM::EndSplitter();
+
+		SlateIM::Spacer(FVector2D(1.f, 20.f));
+
+		// Inner stack must fill its outer slot so its splitter has room to grow into and the handle is draggable
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::MinHeight(200.0f);
+		SlateIM::Fill();
+		SlateIM::BeginVerticalStack();
+		{
+			// Two-pane vertical splitter: both panels fill their slots so the splitter fully owns the area
+			SlateIM::Text(TEXT("Two-pane vertical splitter (drag the handle between panels)"));
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::VAlign(VAlign_Fill);
+			SlateIM::BeginSplitter(TEXT("SlateIMSplitterTwoPaneVertical"), Orient_Vertical);
+			{
+				SlateIM::Fill();
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::VAlign(VAlign_Fill);
+				SlateIM::SplitterSizeCoefficient(0.8f);
+				// When collapsed, drop MinSize to 0 and switch to SizeToContent so the slot shrinks
+				// to the header and the sibling absorbs the slack.
+				SlateIM::SplitterChildMinSize(bSplitterTwoPaneTopExpanded ? 80.0f : 0.0f);
+				SlateIM::SplitterSizeRule(bSplitterTwoPaneTopExpanded ? SSplitter::FractionOfParent : SSplitter::SizeToContent);
+				if (SlateIM::BeginCollapsiblePanel(TEXT("Top"), bSplitterTwoPaneTopExpanded, PanelParams))
+				{
+					SlateIM::Text(TEXT("Top section fills its splitter slot. Drag the handle below to resize."));
+					const double NextSinX = SinGraphValues.Last().X + 1.0;
+					const double NextCosX = CosGraphValues.Last().X + 1.0;
+					const double NextTanX = TanGraphValues.Last().X + 1.0;
+					if (GFrameCounter % 4 == 0)
+					{
+						if (SinGraphValues.Num() >= 100)
+						{
+							SinGraphValues.PopFront();
+						}
+						SinGraphValues.Emplace(NextSinX, FMath::Sin(NextSinX/4.0));
+
+						if (CosGraphValues.Num() >= 100)
+						{
+							CosGraphValues.PopFront();
+						}
+						CosGraphValues.Emplace(NextCosX, FMath::Cos(NextCosX/4.0));
+
+						if (TanGraphValues.Num() >= 100)
+						{
+							TanGraphValues.PopFront();
+						}
+						TanGraphValues.Emplace(NextTanX, FMath::Tan(NextTanX/4.0));
+					}
+					SlateIM::HAlign(HAlign_Fill);
+					SlateIM::BeginSplitter(TEXT("NestedRootSplitter"), Orient_Horizontal);
+					{
+						SlateIM::HAlign(HAlign_Fill);
+						SlateIM::VAlign(VAlign_Fill);
+						SlateIM::BeginSplitter(TEXT("SlateIMSplitterNestedTwoPaneVertical"), Orient_Vertical);
+						{
+							SlateIM::SplitterSizeCoefficient(0.5f);
+							SlateIM::SplitterChildMinSize(80.0f);
+							SlateIM::BeginGraph();
+							SlateIM::GraphLine(SinGraphValues.Compact(), {.XViewRange = FDoubleRange(NextSinX - 100.0, NextSinX), .YViewRange = FDoubleRange(-1.5, 1.5), .LineColor = FColor::Orange});
+							SlateIM::EndGraph();
+
+							SlateIM::SplitterSizeCoefficient(0.5f);
+							SlateIM::SplitterChildMinSize(80.0f);
+							SlateIM::BeginGraph();
+							SlateIM::GraphLine(CosGraphValues.Compact(), {.XViewRange = FDoubleRange(NextCosX - 100.0, NextCosX), .YViewRange = FDoubleRange(-1.5, 1.5), .LineColor = FLinearColor::Green});
+							SlateIM::EndGraph();
+						}
+						SlateIM::EndSplitter();
+					
+						SlateIM::BeginSplitter(TEXT("SlateIMSplitterNestedTwoPaneHorizontal"), Orient_Horizontal);
+						{
+							SlateIM::SplitterSizeCoefficient(1.f);
+							SlateIM::SplitterChildMinSize(80.0f);
+							SlateIM::BeginGraph();
+							SlateIM::GraphLine(TanGraphValues.Compact(), {.XViewRange = FDoubleRange(NextTanX - 100.0, NextTanX), .YViewRange = FDoubleRange(-1.5, 1.5), .LineColor = FColor::Magenta});
+							SlateIM::EndGraph();
+						}
+						SlateIM::EndSplitter();
+					}
+					SlateIM::EndSplitter();
+				}
+				SlateIM::EndCollapsiblePanel();
+
+				SlateIM::SplitterSizeCoefficient(0.2f);
+				SlateIM::SplitterChildMinSize(bSplitterTwoPaneBottomExpanded ? 80.0f : 0.0f);
+				SlateIM::SplitterSizeRule(bSplitterTwoPaneBottomExpanded ? SSplitter::FractionOfParent : SSplitter::SizeToContent);
+				if (SlateIM::BeginCollapsiblePanel(TEXT("Bottom"), bSplitterTwoPaneBottomExpanded, PanelParams))
+				{
+					SlateIM::HAlign(HAlign_Fill);
+					SlateIM::Text(TEXT("Bottom section fills its splitter slot. Drag the handle above to resize."));
+				}
+				SlateIM::EndCollapsiblePanel();
+			}
+			SlateIM::EndSplitter();
+		}
+		SlateIM::EndVerticalStack();
+	}
+	SlateIM::EndVerticalStack();
 }
 
 void FSlateIMTestWidget::DrawFilter()
