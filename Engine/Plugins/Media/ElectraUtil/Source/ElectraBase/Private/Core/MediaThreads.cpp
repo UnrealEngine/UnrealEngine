@@ -4,23 +4,76 @@
 #include "Core/MediaMessageQueue.h"
 
 #include "HAL/RunnableThread.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
 
 
 namespace MediaRunnablePrivate
 {
-
-static TMediaMessageQueueDynamicNoTimeout<TFunction<void()>> AsyncFunctionsToRun;
+struct FAsyncRunFN
+{
+	TFunction<void()> FuncToCall;
+};
+struct FAsyncTimerFN
+{
+	TFunction<void(bool /*bWasAbandoned*/)> FuncToCall;
+	double RemainingDelay = 0.0;
+};
+static TMediaMessageQueueDynamicWithTimeout<FAsyncRunFN> AsyncFunctionsToRun;
+static FCriticalSection TimedAsyncFunctionsToRunLock;
+static TArray<FAsyncTimerFN> TimedAsyncFunctionsToRun;
 static volatile bool bEndForShutdown = false;
 static FMediaThread* AsyncExecutionThread = nullptr;
 static void AsyncWorkerThreadFN()
 {
+	double LastTime = FPlatformTime::Seconds();
 	while(!bEndForShutdown)
 	{
-		TFunction<void()> AsyncRunFN = AsyncFunctionsToRun.ReceiveMessage();
-		if (AsyncRunFN)
+		FAsyncRunFN AsyncRunFN;
+		// Wait for an async function to execute to arrive.
+		// We use a timeout of 100ms (100000 microseconds) since they do not occur that often.
+		// This timeout is also sufficient for the timed functions to be run below.
+		if (AsyncFunctionsToRun.ReceiveMessage(AsyncRunFN, 1000 * 100))
 		{
-			AsyncRunFN();
+			if (AsyncRunFN.FuncToCall)
+			{
+				AsyncRunFN.FuncToCall();
+			}
+		}
+		// Check for pending timed functions.
+		double Now = FPlatformTime::Seconds();
+		double Elapsed = Now - LastTime;
+		LastTime = Now;
+		TArray<FAsyncTimerFN> TimedFuncsToRunNow;
+		TimedAsyncFunctionsToRunLock.Lock();
+		for(int32 i=0; i<TimedAsyncFunctionsToRun.Num(); ++i)
+		{
+			if ((TimedAsyncFunctionsToRun[i].RemainingDelay -= Elapsed) <= 0.0)
+			{
+				TimedFuncsToRunNow.Emplace(MoveTemp(TimedAsyncFunctionsToRun[i]));
+				TimedAsyncFunctionsToRun.RemoveAt(i);
+				--i;
+			}
+		}
+		TimedAsyncFunctionsToRunLock.Unlock();
+		for(int32 i=0; i<TimedFuncsToRunNow.Num(); ++i)
+		{
+			if (TimedFuncsToRunNow[i].FuncToCall)
+			{
+				TimedFuncsToRunNow[i].FuncToCall(false);
+			}
+		}
+	}
+	// Call all waiting timed tasks.
+	TArray<FAsyncTimerFN> FinalTimedFuncsToCall;
+	TimedAsyncFunctionsToRunLock.Lock();
+	Swap(TimedAsyncFunctionsToRun, FinalTimedFuncsToCall);
+	TimedAsyncFunctionsToRunLock.Unlock();
+	for(int32 i=0; i<FinalTimedFuncsToCall.Num(); ++i)
+	{
+		if (FinalTimedFuncsToCall[i].FuncToCall)
+		{
+			FinalTimedFuncsToCall[i].FuncToCall(true);
 		}
 	}
 }
@@ -51,7 +104,19 @@ void FMediaRunnable::Shutdown()
 
 void FMediaRunnable::EnqueueAsyncTask(TFunction<void()>&& InFunctionToExecuteOnAsyncThread)
 {
-	MediaRunnablePrivate::AsyncFunctionsToRun.SendMessage(MoveTemp(InFunctionToExecuteOnAsyncThread));
+	MediaRunnablePrivate::FAsyncRunFN fn;
+	fn.FuncToCall = MoveTemp(InFunctionToExecuteOnAsyncThread);
+	MediaRunnablePrivate::AsyncFunctionsToRun.SendMessage(MoveTemp(fn));
+}
+
+void FMediaRunnable::EnqueueAsyncTaskWithDelay(TFunction<void(bool /*bWasAbandoned*/)>&& InFunctionToExecuteOnAsyncThread, double InTriggerAfterApproxSeconds)
+{
+	MediaRunnablePrivate::FAsyncTimerFN fn;
+	fn.FuncToCall = MoveTemp(InFunctionToExecuteOnAsyncThread);
+	fn.RemainingDelay = InTriggerAfterApproxSeconds;
+	MediaRunnablePrivate::TimedAsyncFunctionsToRunLock.Lock();
+	MediaRunnablePrivate::TimedAsyncFunctionsToRun.Emplace(MoveTemp(fn));
+	MediaRunnablePrivate::TimedAsyncFunctionsToRunLock.Unlock();
 }
 
 

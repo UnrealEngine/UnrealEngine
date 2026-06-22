@@ -240,7 +240,6 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			if (mimeType == Playlist::MIMETypeHLS)
 			{
 				ManifestReader = IPlaylistHandlerHLS::Create(this);
-				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
 			}
 			else if (mimeType == Playlist::MIMETypeMP4 || mimeType == Playlist::MIMETypeMP4A || mimeType == Playlist::MIMETypeQuickTime)
 			{
@@ -256,7 +255,6 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			else if (mimeType == Playlist::MIMETypeDASH)
 			{
 				ManifestReader = IPlaylistReaderDASH::Create(this);
-				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::DASH);
 			}
 			else if (mimeType == Playlist::MIMETypeMKV || mimeType == Playlist::MIMETypeMKA)
 			{
@@ -277,6 +275,10 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 
 			if (ManifestReader.IsValid())
 			{
+				FString CMCDConfig = GetOptionValue(OptionKeyCMCDConfiguration).SafeGetFString();
+				FString SessionID = GetOptionValue(OptionKeySessionID).SafeGetFString();
+				FString ContentID = GetOptionValue(OptionKeyContentID).SafeGetFString();
+
 				if (EventReplayParams.ParseFromURL(URL))
 				{
 					FLoopState ls;
@@ -284,6 +286,51 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 					URL = EventReplayParams.GetCleanedURL();
 					EventReplayParams.SetLoopingAtStart(ls.bIsEnabled);
 				}
+				for(auto p : EventReplayParams.GetUrlFragmentParams())
+				{
+					if (p.Name.Equals(CustomOptions::Custom_EpicCID))
+					{
+						ContentID = p.Value;
+					}
+					else if (p.Name.Equals(CustomOptions::Custom_EpicSID))
+					{
+						SessionID = p.Value;
+					}
+					else if (p.Name.Equals(CustomOptions::Custom_EpicCMCD))
+					{
+						FString newCfg;
+						if (FBase64::Decode(p.Value, newCfg))
+						{
+							CMCDConfig = MoveTemp(newCfg);
+						}
+					}
+				}
+				if (ContentID.IsEmpty())
+				{
+					FString UrlToHash(URL);
+					Electra::FURL_RFC3986 up;
+					if (up.Parse(UrlToHash))
+					{
+						UrlToHash = up.GetHost() + up.GetPath(false, false);
+					}
+					ContentID = FMD5::HashAnsiString(*UrlToHash);
+				}
+				if (SessionID.IsEmpty())
+				{
+					SessionID = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+				}
+
+				// Initialize the CMCD handler.
+				CMCDHandler->Initialize(ContentID, SessionID, CMCDConfig);
+				if (mimeType == Playlist::MIMETypeDASH)
+				{
+					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::DASH);
+				}
+				else if (mimeType == Playlist::MIMETypeHLS)
+				{
+					CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::HLS);
+				}
+
 				ManifestReader->LoadAndParse(URL, EventReplayParams);
 			}
 		}
@@ -394,8 +441,8 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 			}
 			case EMediaFormatType::DASH:
 			{
-				CMCDHandler->SetStreamingFormat(NewPresentation->GetLowLatencyDescriptor().IsValid() ? FCMCDHandler::EStreamingFormat::LowLatencyDASH : FCMCDHandler::EStreamingFormat::DASH);
-				CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : FCMCDHandler::EStreamType::Live);
+				CMCDHandler->SetStreamingFormat(FCMCDHandler::EStreamingFormat::DASH);
+				CMCDHandler->SetStreamType(NewPresentation->GetPresentationType() == IManifest::EType::OnDemand ? FCMCDHandler::EStreamType::VOD : (NewPresentation->GetLowLatencyDescriptor().IsValid() ? FCMCDHandler::EStreamType::LowLatencyLive : FCMCDHandler::EStreamType::Live));
 				break;
 			}
 			default:

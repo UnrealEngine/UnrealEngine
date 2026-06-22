@@ -5,6 +5,8 @@
 #include "Player/PlayerStreamReader.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/DASH/PlayerEventDASH.h"
+#include "Player/CMCDHandler.h"
+#include "Player/PlayerEntityCache.h"
 #include "MP4Boxes.h"
 #include "MP4Utilities.h"
 #include "Utilities/MP4Helpers.h"
@@ -764,6 +766,8 @@ private:
 		FCriticalSection MetricUpdateLock;
 		int32 ProgressReportCount = 0;
 		TSharedPtrTS<IAdaptiveStreamSelector> StreamSelector;
+		TSharedPtrTS<IPlayerEntityCache> EntityCache;
+		TSharedPtrTS<FCMCDHandler> CmcdHandler;
 		FString ABRAbortReason;
 
 		struct FNoInitSegmentData {int32 Zero=0;};

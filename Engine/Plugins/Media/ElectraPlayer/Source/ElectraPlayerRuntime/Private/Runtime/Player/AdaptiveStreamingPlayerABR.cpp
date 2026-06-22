@@ -92,6 +92,7 @@ namespace Electra
 		{ return BandwidthCeiling; }
 
 		void UpdateCurrentPlaybackPeriods();
+		void UpdateCMCDLimits();
 		ESegmentAction SelectSuitableStreamByType(FTimeValue& OutDelay, TSharedPtrTS<const IStreamSegment> CurrentSegment, TSharedPtrTS<IManifest::IPlayPeriod> CurrentPlayPeriod, EStreamType StreamType);
 
 		FTimeValue ABRGetPlayPosition() const override
@@ -324,6 +325,8 @@ namespace Electra
 			ABRMethod->RepresentationsChanged(EStreamType::Video, CurrentPlayPeriodVideo);
 			ABRMethod->RepresentationsChanged(EStreamType::Audio, CurrentPlayPeriodAudio);
 		}
+		// Update CMCD as well.
+		UpdateCMCDLimits();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -383,6 +386,42 @@ namespace Electra
 	{
 		FScopeLock lock(&AccessMutex);
 		BandwidthCeiling = InHighestManifestBitrate > 0 ? InHighestManifestBitrate : 0x7fffffff;
+		UpdateCMCDLimits();
+	}
+
+	//-----------------------------------------------------------------------------
+	/**
+	 * Updates the CMCD handler with current limits.
+	 */
+	void FAdaptiveStreamSelector::UpdateCMCDLimits()
+	{
+		if (auto cmcdHdlr = PlayerSessionServices->GetCMCDHandler())
+		{
+			// If we have video then this applies to video bitrate only.
+			auto GetLowest = [&](const TArray<TSharedPtrTS<FABRStreamInformation>>& InSI, int32 MaxW=0, int32 MaxH=0) -> int32
+			{
+				int32 Best = 0, Lowest = 0x7fffffff, Highest = 0;
+				for(auto &It : InSI)
+				{
+					Highest = It->Bitrate > Highest ? It->Bitrate : Highest;
+					Lowest = It->Bitrate < Lowest ? It->Bitrate : Lowest;
+					Best = (It->Bitrate > Best && It->Bitrate <= BandwidthCeiling && !It->Resolution.ExceedsLimit(MaxW, MaxH)) ? It->Bitrate : Best;
+				}
+				// If the current best is also the best overall, return 0 to indicate no artificial limit.
+				return Best == Highest ? 0 : Best > Lowest ? Best : Lowest;
+			};
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Video, 0);
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, 0);
+			cmcdHdlr->SetBandwidthLimit(EStreamType::Subtitle, 0);
+			if (StreamInformationVideo.Num())
+			{
+				cmcdHdlr->SetBandwidthLimit(EStreamType::Video, GetLowest(StreamInformationVideo, MaxStreamResolution.Width, MaxStreamResolution.Height));
+			}
+			else if (StreamInformationAudio.Num())
+			{
+				cmcdHdlr->SetBandwidthLimit(EStreamType::Audio, GetLowest(StreamInformationAudio));
+			}
+		}
 	}
 
 	//-----------------------------------------------------------------------------
@@ -397,6 +436,7 @@ namespace Electra
 		FScopeLock lock(&AccessMutex);
 		MaxStreamResolution.Width = InMaxWidth;
 		MaxStreamResolution.Height = InMaxHeight;
+		UpdateCMCDLimits();
 	}
 
 	//-----------------------------------------------------------------------------

@@ -10,6 +10,7 @@
 #include "Player/Playlist.h"
 #include "ElectraHTTPStream.h"
 #include "MediaStreamMetadata.h"
+#include "Misc/DateTime.h"
 
 namespace Electra
 {
@@ -139,6 +140,7 @@ namespace Metrics
 		// Inputs from stream request
 		EStreamType StreamType;					//!< Type of stream
 		ESegmentType SegmentType;				//!< Type of segment (init or media)
+		FMediaURL InitialURL;					//!< Initial URL the request was made to
 		FMediaURL URL;							//!< Effective URL used to download from
 		FString Range;							//!< Range used to download
 		FString MediaAssetID;
@@ -159,6 +161,8 @@ namespace Metrics
 		double AvailibilityDelay;				//!< Time the download had to wait for the segment to enter its availability window.
 		double DurationDownloaded;				//!< Duration of content successfully downloaded. May be less than Duration in case of errors.
 		double DurationDelivered;				//!< Duration of content delivered to buffer. If larger than DurationDownloaded indicates dummy data was inserted into buffer.
+		double DownloadStartTimeUTC;			//!< Wallclock time at which the download was initiated.
+		double TimeToResponse;					//!< Time in seconds until the first byte of the response was received
 		double TimeToFirstByte;					//!< Time in seconds until first data byte was received
 		double TimeToDownload;					//!< Total time in seconds for entire download
 		int64 ByteSize;							//!< Content-Length, may be -1 if unknown (either on error or chunked transfer)
@@ -182,6 +186,7 @@ namespace Metrics
 		{
 			StreamType = EStreamType::Unsupported;
 			SegmentType = ESegmentType::Undefined;
+			InitialURL.Empty();
 			URL.Empty();
 			Range.Empty();
 			MediaAssetID.Empty();
@@ -204,6 +209,8 @@ namespace Metrics
 			AvailibilityDelay = 0.0;
 			DurationDownloaded = 0.0;
 			DurationDelivered = 0.0;
+			DownloadStartTimeUTC = FDateTime::UtcNow().ToUnixTimestampDecimal();
+			TimeToResponse = 0.0;
 			TimeToFirstByte = 0.0;
 			TimeToDownload = 0.0;
 			ByteSize = 0;

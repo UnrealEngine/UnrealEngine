@@ -199,6 +199,8 @@ private:
 		FString AdaptationSetID;
 		FString RepresentationSetID;
 		FSegmentInformationCommon InitSegmentInfo;
+		EStreamType StreamType = EStreamType::Unsupported;
+		int32 Bitrate = 0;
 		bool bRequested = false;
 		TSharedPtrTS<FMPDLoadRequestDASH> LoadRequest;
 
@@ -1986,6 +1988,8 @@ void FDASHPlayPeriod::GetRepresentationInitSegmentsFromAdaptation(TArray<FInitSe
 				{
 					SegInfo.AdaptationSetID = AS->GetUniqueIdentifier();
 					SegInfo.RepresentationSetID = Repr->GetUniqueIdentifier();
+					SegInfo.Bitrate = Repr->GetBitrate();
+					SegInfo.StreamType = Repr->GetCodecInformation().GetStreamType();
 					OutInitSegInfos.Emplace(MoveTemp(SegInfo));
 				}
 			}
@@ -2042,6 +2046,8 @@ void FDASHPlayPeriod::HandleRepresentationInitSegmentLoading(const TArray<FInitS
 			{
 				is.LoadRequest = MakeSharedTS<FMPDLoadRequestDASH>();
 				is.LoadRequest->LoadType = FMPDLoadRequestDASH::ELoadType::InitSegment;
+				is.LoadRequest->SegmentStreamType = is.StreamType;
+				is.LoadRequest->Bitrate = is.Bitrate;
 				is.LoadRequest->Url.URL = is.InitSegmentInfo.InitializationURL.Url.URL;
 				is.LoadRequest->Range = is.InitSegmentInfo.InitializationURL.Range;
 				if (is.InitSegmentInfo.InitializationURL.CustomHeader.Len())

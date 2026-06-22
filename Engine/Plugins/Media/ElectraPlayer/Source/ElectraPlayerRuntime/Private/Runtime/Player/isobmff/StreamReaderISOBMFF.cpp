@@ -441,6 +441,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 	ds.Duration = Request->SegmentDuration.GetAsSeconds();
 	ds.DurationDownloaded = 0.0;
 	ds.DurationDelivered = 0.0;
+	ds.TimeToResponse = 0.0;
 	ds.TimeToFirstByte = 0.0;
 	ds.TimeToDownload = 0.0;
 	ds.ByteSize = -1;
@@ -747,6 +748,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 
 	// Set up download stat fields.
 	ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
+	ds.TimeToResponse = Request->ConnectionInfo.TimeUntilConnected;
 	ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 	ds.ByteSize = Request->ConnectionInfo.ContentLength;
@@ -795,6 +797,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 	ds.Duration = Request->SegmentDuration.GetAsSeconds();
 	ds.DurationDownloaded = 0.0;
 	ds.DurationDelivered = 0.0;
+	ds.TimeToResponse = 0.0;
 	ds.TimeToFirstByte = 0.0;
 	ds.TimeToDownload = 0.0;
 	ds.ByteSize = -1;
@@ -1047,6 +1050,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 
 	// Set up download stat fields.
 	ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
+	ds.TimeToResponse = Request->ConnectionInfo.TimeUntilConnected;
 	ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 	ds.ByteSize = Request->ConnectionInfo.ContentLength;

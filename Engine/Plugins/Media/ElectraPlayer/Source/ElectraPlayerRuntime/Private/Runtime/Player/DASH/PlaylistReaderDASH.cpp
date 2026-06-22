@@ -1282,14 +1282,14 @@ void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<T
 		for(int32 j=0; j<cdrt.Num(); ++j)
 		{
 			const TArray<FString>& ServiceLocations = cdrt[j]->GetServiceLocations();
-			if (cdrt[j]->GetCMCDParameters_Elements().Num())
+			const TArray<FString>& AdaptationSets = cdrt[j]->GetAdaptationSets();
+			for(int32 k=0,kMax=cdrt[j]->GetCMCDParameters_Elements().Num(); k<kMax; ++k)
 			{
-				// This may be an array, but the spec allows for 1 entry at most.
-				const TSharedPtrTS<FDashMPD_CMCDParametersType>& pt = cdrt[j]->GetCMCDParameters_Elements()[0];
+				const TSharedPtrTS<FDashMPD_CMCDParametersType>& pt = cdrt[j]->GetCMCDParameters_Elements()[k];
 				// The keys are mandatory, so if they are not present we ignore this entry.
-				if (pt->GetVersion() == 1 && !pt->GetKeys().IsEmpty())
+				if (!pt->GetKeys().IsEmpty())
 				{
-					FString cfg(FString::Printf(TEXT("{\"%s\":\"request\",\"%s\":1"), FCMCDHandler::Key_Type(), FCMCDHandler::Key_Version()));
+					FString cfg(FString::Printf(TEXT("{\"%s\":\"request\",\"%s\":%d"), FCMCDHandler::Key_Type(), FCMCDHandler::Key_Version(), pt->GetVersion()));
 					cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_Mode(), *pt->GetMode()));
 					if (pt->GetContentID().Len())
 					{
@@ -1316,6 +1316,10 @@ void FPlaylistReaderDASH::UpdateCMCDParamsFromServiceDescriptions(const TArray<T
 					if (ServiceLocations.Num())
 					{
 						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_CDNs(), *MakeList(ServiceLocations)));
+					}
+					if (AdaptationSets.Num())
+					{
+						cfg.Append(FString::Printf(TEXT(",\"%s\":\"%s\""), FCMCDHandler::Key_AdaptationSets(), *MakeList(AdaptationSets)));
 					}
 					TArray<FString> IncludeIn;
 					for(auto& InR : pt->GetIncludeInRequests())

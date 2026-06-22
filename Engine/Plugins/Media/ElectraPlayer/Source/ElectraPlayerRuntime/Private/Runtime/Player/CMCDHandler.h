@@ -15,6 +15,8 @@
 #include "StreamTypes.h"
 #include "Player/AdaptiveStreamingPlayerMetrics.h"
 #include "MediaStreamMetadata.h"
+#include "Http.h"
+#include <atomic>
 
 
 namespace Electra
@@ -27,11 +29,7 @@ class IPlayerSessionServices;
 /**
  * Common Media Client Data (CMCD) Handler
  *
- * This handler implements v1 of CTA-5004.
- *
- * Version 2 is still under development and changes often.
- * We recognize elements here but do not process them yet.
- *
+ * This handler implements v2 of CTA-5004-B.
  */
 class FCMCDHandler : public IAdaptiveStreamingPlayerMetrics
 {
@@ -41,20 +39,14 @@ public:
 
 	enum class EStreamingFormat
 	{
-		// CMCD v1 defines HLS, DASH and SmoothStreaming, while CMCD v2 also adds
-		// low latency flavors. Upon requesting the main playlist it is not clear however if the
+		// Upon requesting the main playlist it is not clear however if the
 		// stream will be low latency or not, so the `ot=m` type can't reflect the low latency
 		// version without externally provided means.
 		Undefined,				// not known, used as a placeholder to omit the object type in requests
 		HLS,
 		DASH,
 		SmoothStreaming,		// not supported
-		// v2
-		HESP,					// not supported
-		LowLatencyDASH,
-		LowLatencyLowDelayDASH,
-		LowLatencyHLS,
-
+		HESP,					// not supported (new in v2)
 		Other
 	};
 
@@ -62,7 +54,8 @@ public:
 	{
 		Undefined,
 		VOD,
-		Live
+		Live,
+		LowLatencyLive			// v2
 	};
 
 	enum class EObjectType
@@ -111,8 +104,20 @@ public:
 	static const TCHAR* Key_Version() { return TEXT("v"); }
 	static const TCHAR* Key_IncludeInRequests() { return TEXT("include"); }
 	static const TCHAR* Key_CDNs() { return TEXT("cdns"); }
+	static const TCHAR* Key_AdaptationSets() { return TEXT("adaptationsets"); }
 	static const TCHAR* Key_Mode() { return TEXT("mode"); }
 	static const TCHAR* Key_Keys() { return TEXT("keys"); }
+	static const TCHAR* Key_Events() { return TEXT("events"); }
+	static const TCHAR* Key_Target() { return TEXT("target"); }
+	static const TCHAR* Key_Batchsize() { return TEXT("batchsize"); }
+	static const TCHAR* Key_Interval() { return TEXT("interval"); }
+	static const TCHAR* Key_Authorization() { return TEXT("authorization"); }
+	static const TCHAR* Key_Urlfilter() { return TEXT("urlfilter"); }
+
+	static const TCHAR* KV_request() { return TEXT("request"); }
+	static const TCHAR* KV_headers() { return TEXT("headers"); }
+	static const TCHAR* KV_query() { return TEXT("query"); }
+	static const TCHAR* KV_event() { return TEXT("event"); }
 
 
 	/**
@@ -167,47 +172,19 @@ public:
 
 	/**
 	 * Sets the lowest and highest bitrates of a media type this platform is allowed to play.
-	 * Used for the `tb` (in v1; and later for v2 `tpb`, `lb`, `tab` and `lab`)
 	 */
 	void SetPlayableBitrateRange(Electra::EStreamType InStreamType, int32 InLowestBitrate, int32 InHighestBitrate);
 
+	/**
+	 * Sets a bandwidth limit of a media type this platform is currently allowed to play.
+	 */
+	void SetBandwidthLimit(Electra::EStreamType InStreamType, int32 InLimitedBitrate);
 
-	/*
-		Request object information that can be obtained through the metrics listener and
-		do not need to be provided in `FRequestObjectInfo`.
 
-		v1
-			- Buffer length (`bl`)
-			- Buffer starvation (`bs`)
-			- Measured throughput (`mtp`)
-			- Playback rate (`pr`)
-			- Startup (`su`)
-			- Top encoded bitrate (`tb`)
-
-		v2
-			still under development. Fields change periodically.
-			"Response" mode has been removed, so all fields related to it but still present in the document
-			are not relevant unless that mode gets reinstated.
-
-			- Playhead bitrate (`pb`)
-			- Buffer starvation duration (`bsd`)
-			- Live stream latency (`ltc`)
-			- Backgrounded (`bg`)
-			- Sequence Number (`sn`)
-			- State (`sta`)
-			- Timestamp (`ts`)
-			- Top playable bitrate (`tpb`)
-			- Lowest encoded bitrate (`lb`)
-			- Top aggregated encoded bitrate (`tab`)
-			- Lowest aggregated encoded bitrate (`lab`)
-			- Playhead time (`pt`)
-			- Player Error Code (`ec`)
-			- Media Start Delay (`msd`)
-			- Event (`e`)
-			- Dropped Frames (`df`)
-			- Non rendered (`nr`)
-	*/
-
+	/**
+	 * Request object information that can not be obtained through metrics listeners
+	 * and need to be provided on the side.
+	 */
 	struct FRequestObjectInfo
 	{
 		struct FNextObjectRequest
@@ -219,22 +196,11 @@ public:
 		// Internal media stream type for index and init segment where the `ot` is only `i` and not `a`,`v` or `av`.
 		TOptional<Electra::EStreamType> MediaStreamType;
 
-		// v1
 		TOptional<int32> EncodedBitrate;					// `br`
 		TOptional<int32> ObjectDuration;					// `d`
 		TOptional<int32> Deadline;							// `dl`
 		TArray<FNextObjectRequest> NextObjectRequest;		// `nor` and `nrr`
 		TOptional<int32> RequestedMaximumThroughput;		// `rtp`
-		/*
-			set via SetPlayableBitrateRange()
-		TOptional<int32> TopBitrate;						// `tb`
-		*/
-
-		// v2 (not yet supported)
-		/*
-		TOptional<int32> AggregateEncodedBitrate;			// `ab`
-		TOptional<int32> TargetBufferLength;				// `tbl`
-		*/
 	};
 
 
@@ -248,6 +214,14 @@ public:
 	 * Removes a `CMCD` query parameter from the URL.
 	 */
 	FString RemoveParamsFromURL(FString InURL);
+
+	/**
+	 * Reports the completion of a download request.
+	 * This is to be used instead of `ReportSegmentDownload()` which does not receive
+	 * initialization segment downloads.
+	 */
+	void ResponseReceived(const Metrics::FSegmentDownloadStats& InSegmentDownloadStats);
+
 
 private:
 	void ReportOpenSource(const FString& InURL) override;
@@ -280,26 +254,88 @@ private:
 	void ReportVideoFrameStats(const Metrics::FFrameStats& InFrameStats) override;
 	void ReportAudioFrameStats(const Metrics::FFrameStats& InFrameStats) override;
 
-	enum class EV1Keys : uint8
+	enum class EKeys : uint8
 	{
-		k_br,
-		k_bl,
-		k_bs,
-		k_d,
-		k_cid,
-		k_dl,
-		k_mtp,
-		k_nor,
-		k_nrr,
-		k_ot,
-		k_pr,
-		k_rtp,
-		k_sf,
-		k_sid,
-		k_st,
-		k_su,
-		k_tb,
-		k_v
+		// Version 1
+		k_br,				// encoded bitrate
+		k_bl,				// buffer length
+		k_bs,				// buffer starvation
+		k_d,				// object duration
+		k_cid,				// content id
+		k_dl,				// deadline
+		k_mtp,				// measured throughput
+		k_nor,				// next object request
+		k_nrr,				// next object request range (v1 only)
+		k_ot,				// object type
+		k_pr,				// playback rate
+		k_rtp,				// requested maximum throughput
+		k_sf,				// streaming format
+		k_sid,				// session id
+		k_st,				// stream type
+		k_su,				// startup
+		k_tb,				// top encoded bitrate
+		k_v,				// version
+		// Version 2
+		k_ab,				// aggregate encoded bitrate			(not sent as we know the individual track bitrates)
+		k_bg,				// backgrounded							(not supported)
+		k_bsa,				// buffer starvation absolute
+		k_bsd,				// buffer starvation duration
+		k_bsda,				// buffer starvation duration absolute
+		k_cen,				// custom event name
+		k_cmsdd,			// CMSD dynamic header					(not supported)
+		k_cmsds,			// CMSD static header					(not supported)
+		k_cs,				// content signature					(not supported)
+		k_dfa,				// dropped frames absolute
+		k_e,				// event
+		k_ec,				// player error code
+		k_h,				// hostname
+		k_lab,				// lowest aggregated encoded bitrate	(not sent as we know the individual track bitrates)
+		k_lb,				// lowest encoded bitrate
+		k_ltc,				// live stream latency
+		k_msd,				// media start delay
+		k_nr,				// not rendered							(not supported)
+		k_pb,				// playhead bitrate
+		k_pt,				// playhead time
+		k_rc,				// response code
+		k_smrt,				// SMRT data header						(not supported)
+		k_sn,				// sequence number
+		k_sta,				// state
+		k_tab,				// top aggregated encoded bitrate		(not sent as we know the individual track bitrates)
+		k_tbl,				// target buffer length
+		k_tpb,				// top playable bitrate
+		k_ts,				// timestamp
+		k_ttfb,				// time to first byte
+		k_ttfbb,			// time to first body byte
+		k_ttlb,				// time to last byte
+		k_url,				// request url
+	};
+
+
+	/**
+	 * Player events CMCD listens to to dispatch reports.
+	 * Not all events are generated by a media player or the engine and are thus not supported.
+	 */
+	enum class EEvents : uint8
+	{
+		k_abs,				// Ad break start			(not supported)
+		k_abe,				// Ad break end				(not supported)
+		k_ae,				// Ad end					(not supported)
+		k_as,				// Ad start					(not supported)
+		k_b,				// Background mode			(not supported)
+		k_bc,				// Bitrate change
+		k_c,				// Content ID changed		(not supported, CID is fixed per session)
+		k_ce,				// Custom event				(not supported)
+		k_e,				// Error
+		k_h,				// Hostname changed			(not supported)
+		k_m,				// Mute						(not supported)
+		k_pc,				// Player collapse			(not supported)
+		k_pe,				// Player expand			(not supported)
+		k_pr,				// Playback rate change		(not supported; changes frequently to maintain latency)
+		k_ps,				// Play state change
+		k_rr,				// Response received
+		k_sk,				// Skip						(not supported)
+		k_t,				// Time interval
+		k_um,				// Unmute					(not supported)
 	};
 
 
@@ -314,8 +350,9 @@ private:
 		enum EMode
 		{
 			Undefined,
-			Headers,
-			Query
+			Headers,		// For request type only
+			Query,			// For request type only
+			Body			// For event type only
 		};
 		EType Type = EType::Undefined;
 		int32 Version = 0;
@@ -325,19 +362,29 @@ private:
 		FString ContentID;
 		FString SessionID;
 		EMode Mode = EMode::Undefined;
-		int32 EnabledKeys = 0;
+		uint64 EnabledKeys = 0;
+		uint64 EnabledEvents = 0;
 		int32 EnabledRequestTypes = 0;
-		void EnableKey(EV1Keys InKey)
+		void EnableKey(EKeys InKey)
 		{
-			EnabledKeys |= 1 << (int32)InKey;
+			EnabledKeys |= (uint64)1 << (uint32)InKey;
 		}
-		void DisableKey(EV1Keys InKey)
+		void DisableKey(EKeys InKey)
 		{
-			EnabledKeys &= ~(1 << (int32)InKey);
+			EnabledKeys &= ~((uint64)1 << (uint32)InKey);
 		}
-		bool IsKeyEnabled(EV1Keys InKey) const
+		bool IsKeyEnabled(EKeys InKey) const
 		{
-			return !!(EnabledKeys & (1 << (int32)InKey));
+			return !!(EnabledKeys & ((uint64)1 << (uint32)InKey));
+		}
+
+		void EnableEvent(EEvents InEvent)
+		{
+			EnabledEvents |= (uint64)1 << (uint32)InEvent;
+		}
+		bool IsEventEnabled(EEvents InEvent) const
+		{
+			return !!(EnabledEvents & ((uint64)1 << (uint32)InEvent));
 		}
 
 		void EnableRequestType(ERequestType InType)
@@ -352,12 +399,129 @@ private:
 		{
 			return !!(EnabledRequestTypes & (1 << (int32)InType));
 		}
+
+		struct FVars
+		{
+			// Event mode
+			struct FEventData : public TSharedFromThis<FEventData, ESPMode::ThreadSafe>
+			{
+				enum class EUrlMode
+				{
+					Full,
+					FullNQ,
+					Path,
+					PathNQ,
+					Base,
+					BaseQ
+				};
+
+				struct Frr
+				{
+					FString RequestURL;
+					FString ot;
+					int64 StartTimeUTC = 0;
+					int64 TimeToFirstByte = 0;
+					int64 TimeToFirstBodyByte = 0;
+					int64 TimeToLastByte = 0;
+					int32 ResponseCode = 0;
+					int32 Bitrate = 0;
+					TCHAR BitrateCode = TCHAR('o');
+				};
+				void SetOrphaned()
+				{
+					bIsOrphaned = true;
+				}
+				bool IsOrphaned()
+				{
+					return bIsOrphaned;
+				}
+				bool IsDisabled()
+				{
+					return bIsDisabled;
+				}
+				bool IsSendInProgress()
+				{
+					FScopeLock lock(&EventLinesLock);
+					return NumEventLinesCurrentlySending != 0;
+				}
+				void AddEventLine(FString&& InLine)
+				{
+					FScopeLock lock(&EventLinesLock);
+					EventLinesToPost.Emplace(MoveTemp(InLine));
+				}
+				int32 GetNumEventLines()
+				{
+					FScopeLock lock(&EventLinesLock);
+					return EventLinesToPost.Num();
+				}
+				void SendReport();
+				void OnProcessRequestComplete(FHttpRequestPtr InSourceHttpRequest, FHttpResponsePtr InHttpResponse, bool bInSucceeded);
+
+				// Configuration
+				FString TargetHost;
+				FString TargetAuthHeader;
+				FString TargetAuthValue;
+				double ReportInterval = 30.0;
+				int32 BatchSize = 1;
+				EUrlMode UrlMode = EUrlMode::Full;
+
+				// Event reporting vars
+				FCriticalSection EventLinesLock;
+				TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> RequestHandle;
+				TSharedPtr<FEventData, ESPMode::ThreadSafe> SelfRef;
+				TArray<FString> EventLinesToPost;
+				double LastHandlingTime = 0.0;
+				double RetryAtTime = 0.0;
+				int32 NumEventLinesCurrentlySending = 0;
+				int32 NumRetries = 0;
+				bool bIsOrphaned = false;
+				bool bIsDisabled = false;
+			};
+
+			FVars()
+			{
+				Mutex = MakeShared<FCriticalSection, ESPMode::ThreadSafe>();
+				EventData = MakeShared<FEventData, ESPMode::ThreadSafe>();
+			}
+			~FVars()
+			{
+				EventData.Reset();
+				Mutex.Reset();
+			}
+			void Lock()
+			{
+				Mutex->Lock();
+			}
+			void Unlock()
+			{
+				Mutex->Unlock();
+			}
+			TSharedPtr<FCriticalSection, ESPMode::ThreadSafe> Mutex;
+			TSharedPtr<FEventData, ESPMode::ThreadSafe> EventData;
+			TArray<FString> RecentErrors;
+			double MediaStartDelay = -1.0;
+			uint32 NextN = 0;
+		};
+		mutable FVars Vars;
 	};
 
 	struct FBandwidths
 	{
 		int32 Lowest = 0;
 		int32 Highest = 0;
+	};
+
+	enum class EState
+	{
+		Starting,		// 's'
+		Playing,		// 'p'
+		Seeking,		// 'k'
+		Rebuffering,	// 'r'
+		Paused,			// 'a'
+		Ended,			// 'e'
+		FatalError,		// 'f'
+		Quit,			// 'q'
+		Preloading,		// 'd'
 	};
 
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
@@ -370,15 +534,61 @@ private:
 
 	EStreamingFormat StreamingFormat = EStreamingFormat::Undefined;
 	EStreamType StreamType = EStreamType::Undefined;
-	TArray<FReportElement> ReportElements;
+	FCriticalSection ReportElementsLock;
+	TArray<TSharedPtr<FReportElement, ESPMode::ThreadSafe>> ReportElements;
 	FString PlatformKey;
 	TMap<Electra::EStreamType, FBandwidths> Bandwidths;
+	TMap<Electra::EStreamType, int32> CurrentlyActiveBandwidths;
+	TMap<Electra::EStreamType, int32> BandwidthLimits;
+
+	FTimeValue MaxBufferDurationVideo;
+	FTimeValue MaxBufferDurationAudio;
+
 
 	struct FVars
 	{
+		EState State = EState::Starting;
 		bool bIsStartup = true;
-		bool bVideoStarved = false;
-		bool bAudioStarved = false;
+		uint32 LastVideoRebufferCount = 0;
+		uint32 LastAudioRebufferCount = 0;
+		bool bIsPlaying = false;
+		bool bHasEnded = false;
+		uint64 NumDroppedVideoFrames = 0;
+		int32 CurrentRenderBitrateVideo = 0;
+		int32 CurrentRenderBitrateAudio = 0;
+		double StartTime = -1.0;
+		double MediaStartDelay = -1.0;
+		double RebufferingStartTime = 0.0;
+		Electra::EStreamType RebufferingStreamType = Electra::EStreamType::Unsupported;
+		uint32 NumRebufferingsVideo = 0;
+		uint32 NumRebufferingsAudio = 0;
+		double TotalRebufferingDurationVideo = 0.0;
+		double TotalRebufferingDurationAudio = 0.0;
+		TArray<uint32> RebufferingDurationsVideoMillis;
+		TArray<uint32> RebufferingDurationsAudioMillis;
+
+		void Reset()
+		{
+			State = EState::Starting;
+			bIsStartup = true;
+			LastVideoRebufferCount = 0;
+			LastAudioRebufferCount = 0;
+			bIsPlaying = false;
+			bHasEnded = false;
+			NumDroppedVideoFrames = 0;
+			CurrentRenderBitrateVideo = 0;
+			CurrentRenderBitrateAudio = 0;
+			StartTime = -1.0;
+			MediaStartDelay = -1.0;
+			RebufferingStartTime = 0.0;
+			RebufferingStreamType = Electra::EStreamType::Unsupported;
+			NumRebufferingsVideo = 0;
+			NumRebufferingsAudio = 0;
+			TotalRebufferingDurationVideo = 0.0;
+			TotalRebufferingDurationAudio = 0.0;
+			RebufferingDurationsVideoMillis.Empty();
+			RebufferingDurationsAudioMillis.Empty();
+		}
 	};
 	FVars Vars;
 
@@ -391,6 +601,22 @@ private:
 	};
 
 	const TCHAR* GetOT(EObjectType InObject);
+	const TCHAR* GetStreamTypeToken(const FRequestObjectInfo& InObjectInfo);
+
+	static FString MakeList(const TArray<FString>& InList)
+	{
+		FString Result;
+		for(int32 i=0,iMax=InList.Num(); i<iMax; ++i)
+		{
+			if (i)
+			{
+				Result.Append(TEXT(","));
+			}
+			Result.Append(InList[i]);
+		}
+		return Result;
+	}
+
 
 	enum class EInitFrom
 	{
@@ -406,17 +632,20 @@ private:
 
 	void ApplyReport(FURL_RFC3986& InOutRequestHost, const FReportElement& InParams, ERequestType InRequestType, EObjectType InObject, FString& InOutRequestURL, TArray<HTTP::FHTTPHeader>& InOutRequestHeaders, const FRequestObjectInfo& InObjectInfo);
 
+	void Add_common(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_SegmentCommon(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
+	void Add_BufferLevel(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams);
 	void Add_br(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
-	void Add_bl(FReqHeaders& OutHeaders, const FReportElement& InParams, int32 InBufferLength);
+	void Add_bl(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams, int32 InBufferLengthVideo, int32 InBufferLengthAudio);
 	void Add_bs(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams);
 	void Add_cid(FReqHeaders& OutHeaders, const FReportElement& InParams);
 	void Add_d(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
-//	void Add_dl(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
+	//void Add_dl(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
 	void Add_mtp(FReqHeaders& OutHeaders, const FReportElement& InParams, int32 InMeasuredThroughput);
 	void Add_nornrr(FReqHeaders& OutHeaders, const FURL_RFC3986& InRequestHost, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
 	void Add_ot(FReqHeaders& OutHeaders, const FReportElement& InParams, const TCHAR* InOT);
 	void Add_pr(FReqHeaders& OutHeaders, const FReportElement& InParams, double InPlayRate);
-//	void Add_rtp(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
+	//void Add_rtp(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
 	void Add_sf(FReqHeaders& OutHeaders, const FReportElement& InParams);
 	void Add_sid(FReqHeaders& OutHeaders, const FReportElement& InParams);
 	void Add_st(FReqHeaders& OutHeaders, const FReportElement& InParams);
@@ -425,6 +654,31 @@ private:
 	void Add_v(FReqHeaders& OutHeaders, const FReportElement& InParams);
 	void Add_platform(FReqHeaders& OutHeaders, const FReportElement& InParams);
 
+	// Version 2 additions
+	void Add_ec(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_ltc(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_msd(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_pb(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_pt(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_sn(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_sta(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_bsa(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_bsd(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_bsda(FReqHeaders& OutHeaders, const FReportElement& InParams);
+	void Add_dfa(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams);
+	void Add_lb(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
+	void Add_tbl(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams);
+	void Add_tpb(FReqHeaders& OutHeaders, EObjectType InObject, const FReportElement& InParams);
+
+
+	// Events
+	void BuildEvent(EEvents InEvent, const FReportElement::FVars::FEventData::Frr* InRR=nullptr);
+	bool BuildEvent(FReportElement& InOutElement, EEvents InEvent, int64 InTS, const FReportElement::FVars::FEventData::Frr* InRR);
+	void BuildErrorEvent(const FString& InMsg);
+	void Evt_bc();
+	void Evt_e(const FReportElement::FVars::FEventData::Frr* InRR=nullptr);
+	void Evt_ps();
+	void Evt_rr(const FReportElement::FVars::FEventData::Frr& InRR);
 };
 
 } // namespace Electra

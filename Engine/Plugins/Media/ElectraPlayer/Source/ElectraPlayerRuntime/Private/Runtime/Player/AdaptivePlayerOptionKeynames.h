@@ -78,6 +78,9 @@ namespace Electra
 		const TCHAR* const Custom_EpicDynamicStart = TEXT("EpicDynamicStart");
 		const TCHAR* const Custom_EpicUTCUrl = TEXT("EpicUTCUrl");
 		const TCHAR* const Custom_EpicUTCNow = TEXT("EpicUTCNow");
+		const TCHAR* const Custom_EpicCID = TEXT("EpicCID");
+		const TCHAR* const Custom_EpicSID = TEXT("EpicSID");
+		const TCHAR* const Custom_EpicCMCD = TEXT("EpicCMCD");
 	}
 } // namespace Electra
 

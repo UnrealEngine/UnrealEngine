@@ -1603,8 +1603,8 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 				{
 					bIsClosing = true;
 					InternalStop(false);
-					InternalClose();
 					DispatchEvent(FMetricEvent::ReportPlaybackStopped());
+					InternalClose();
 				}
 				FWorkerThreadMessages::FMessage::FEvent& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FEvent>();
 				if (ev.Event)
@@ -4700,7 +4700,6 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 
 	// Create the CMCD handler.
 	CMCDHandler = MakeSharedTS<FCMCDHandler>(this);
-	CMCDHandler->Initialize(GetOptionValue(OptionKeyContentID).SafeGetFString(), GetOptionValue(OptionKeySessionID).SafeGetFString(), GetOptionValue(OptionKeyCMCDConfiguration).SafeGetFString(FString()));
 	AddMetricsReceiver(CMCDHandler.Get());
 
 	// Create renderers.
@@ -5021,6 +5020,7 @@ void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IPlayerABRLiveControl::FA
 		case EStreamType::Video:
 		{
 			OutBufferStats.PlayableContentDuration = VideoBufferStats.StreamBuffer.PlayableDuration;
+			OutBufferStats.MaxBufferContentDuration = PlayerConfig.StreamBufferConfigVideo.MaxDuration;
 			OutBufferStats.bReachedEnd = VideoBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = VideoBufferStats.StreamBuffer.bEndOfTrack;
 			break;
@@ -5028,6 +5028,7 @@ void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IPlayerABRLiveControl::FA
 		case EStreamType::Audio:
 		{
 			OutBufferStats.PlayableContentDuration = AudioBufferStats.StreamBuffer.PlayableDuration;
+			OutBufferStats.MaxBufferContentDuration = PlayerConfig.StreamBufferConfigAudio.MaxDuration;
 			OutBufferStats.bReachedEnd = AudioBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = AudioBufferStats.StreamBuffer.bEndOfTrack;
 			break;
@@ -5035,6 +5036,7 @@ void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IPlayerABRLiveControl::FA
 		case EStreamType::Subtitle:
 		{
 			OutBufferStats.PlayableContentDuration = TextBufferStats.StreamBuffer.PlayableDuration;
+			OutBufferStats.MaxBufferContentDuration = PlayerConfig.StreamBufferConfigText.MaxDuration;
 			OutBufferStats.bReachedEnd = TextBufferStats.StreamBuffer.bEndOfData;
 			OutBufferStats.bEndOfTrack = TextBufferStats.StreamBuffer.bEndOfTrack;
 			break;

@@ -31,9 +31,9 @@ namespace Electra
 		// Returns the fragment, if any, without the leading '#'. Escape sequences will already be decoded.
 		UE_API FString GetFragment() const;
 		// Returns the full URL with or without query and fragment parts. Characters will be escaped if necessary.
-		UE_API FString Get(bool bIncludeQuery=true, bool bIncludeFragment=true);
+		UE_API FString Get(bool bIncludeQuery=true, bool bIncludeFragment=true) const;
 		// Returns the path (no scheme or host) with or without query and fragment parts. Characters will be escaped if necessary.
-		UE_API FString GetPath(bool bIncludeQuery, bool bIncludeFragment);
+		UE_API FString GetPath(bool bIncludeQuery, bool bIncludeFragment) const;
 		// Returns whether or not this URL is absolute (the scheme not being empty).
 		UE_API bool IsAbsolute() const;
 		// Returns the path as individual components. Like GetPath() the components will have escape sequences already decoded.
@@ -107,15 +107,15 @@ namespace Electra
 
 		void Empty();
 		void Swap(FURL_RFC3986& Other);
-		inline bool IsColonSeparator(TCHAR c)
+		inline bool IsColonSeparator(TCHAR c) const
 		{ return c == TCHAR(':'); }
-		inline bool IsPathSeparator(TCHAR c)
+		inline bool IsPathSeparator(TCHAR c) const
 		{ return c == TCHAR('/'); }
-		inline bool IsQuerySeparator(TCHAR c)
+		inline bool IsQuerySeparator(TCHAR c) const
 		{ return c == TCHAR('?'); }
-		inline bool IsFragmentSeparator(TCHAR c)
+		inline bool IsFragmentSeparator(TCHAR c) const
 		{ return c == TCHAR('#'); }
-		inline bool IsQueryOrFragmentSeparator(TCHAR c)
+		inline bool IsQueryOrFragmentSeparator(TCHAR c) const
 		{ return IsQuerySeparator(c) || IsFragmentSeparator(c); }
 
 		bool ParseAuthority(StringHelpers::FStringIterator& it);

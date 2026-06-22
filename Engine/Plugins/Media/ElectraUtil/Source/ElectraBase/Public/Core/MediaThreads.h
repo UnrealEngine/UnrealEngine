@@ -40,6 +40,7 @@ public:
 	static UE_API void Startup();
 	static UE_API void Shutdown();
 	static UE_API void EnqueueAsyncTask(TFunction<void()>&& InFunctionToExecuteOnAsyncThread);
+	static UE_API void EnqueueAsyncTaskWithDelay(TFunction<void(bool /*bWasAbandoned*/)>&& InFunctionToExecuteOnAsyncThread, double InTriggerAfterApproxSeconds);
 
 	static UE_API FMediaRunnable* Create(int32 CoreAffinityMask, EThreadPriority Priority, uint32 StackSize, const FString& InThreadName);
 	static UE_API void Destroy(FMediaRunnable* Thread);

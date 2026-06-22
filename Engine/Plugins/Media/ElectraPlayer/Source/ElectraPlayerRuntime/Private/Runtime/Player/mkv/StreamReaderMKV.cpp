@@ -251,6 +251,7 @@ void FStreamReaderMKV::HTTPUpdateStats(const FTimeValue& CurrentTime, const IEle
 			ds.URL.URL = Request->ConnectionInfo.EffectiveURL;
 		}
 		ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
+		ds.TimeToResponse = Request->ConnectionInfo.TimeUntilConnected;
 		ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
 		ds.TimeToDownload = ((CurrentTime.IsValid() ? CurrentTime : Request->ConnectionInfo.RequestEndTime) - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 		ds.ByteSize = Request->ConnectionInfo.ContentLength;
@@ -351,6 +352,7 @@ void FStreamReaderMKV::HandleRequest()
 	ds.Duration = Request->SegmentDuration.GetAsSeconds();
 	ds.DurationDownloaded = 0.0;
 	ds.DurationDelivered = 0.0;
+	ds.TimeToResponse = 0.0;
 	ds.TimeToFirstByte = 0.0;
 	ds.TimeToDownload = 0.0;
 	ds.ByteSize = -1;
@@ -716,6 +718,7 @@ void FStreamReaderMKV::HandleRequest()
 	ds.HTTPStatusCode = Request->ConnectionInfo.StatusInfo.HTTPStatus;
 	ds.DurationDownloaded = DurationRead;
 	ds.DurationDelivered = DurationDelivered;
+	ds.TimeToResponse = Request->ConnectionInfo.TimeUntilConnected;
 	ds.TimeToFirstByte = Request->ConnectionInfo.TimeUntilFirstByte;
 	ds.TimeToDownload = (Request->ConnectionInfo.RequestEndTime - Request->ConnectionInfo.RequestStartTime).GetAsSeconds();
 	ds.ByteSize = Request->ConnectionInfo.ContentLength;

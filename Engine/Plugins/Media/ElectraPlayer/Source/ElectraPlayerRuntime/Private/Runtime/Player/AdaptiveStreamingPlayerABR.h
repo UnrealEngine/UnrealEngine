@@ -49,7 +49,8 @@ public:
 	// Returns the current stream access unit buffer stats.
 	struct FABRBufferStats
 	{
-		FTimeValue PlayableContentDuration;
+		FTimeValue PlayableContentDuration;		// current amount of playable content in the buffer
+		FTimeValue MaxBufferContentDuration;	// max duration the buffer can contain
 		bool bReachedEnd = false;
 		bool bEndOfTrack = false;
 	};

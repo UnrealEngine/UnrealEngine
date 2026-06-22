@@ -532,20 +532,8 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 
 	// Set the session ID to be the same we will use for analytics here (see below)
 	PlayerOptions.Set(Electra::OptionKeySessionID, Electra::FVariantValue(SessionID.ToString(EGuidFormats::DigitsWithHyphensLower)));
-	// Ask for content ID. If none is provided we construct one from the URL.
-	FString ContentID = InOptions->GetMediaOption(ElectraMediaOptions::ContentID, FString());
-	if (ContentID.IsEmpty())
-	{
-		FString UrlToHash(InUrl.TrimStartAndEnd());
-		Electra::FURL_RFC3986 up;
-		if (up.Parse(UrlToHash))
-		{
-			UrlToHash = up.GetHost() + up.GetPath(false, false);
-		}
-		ContentID = FMD5::HashAnsiString(*UrlToHash);
-	}
-	// Set the content ID.
-	PlayerOptions.Set(Electra::OptionKeyContentID, Electra::FVariantValue(ContentID));
+	// Set the content ID if provided. If not one will be created by the underlying player.
+	PlayerOptions.Set(Electra::OptionKeyContentID, Electra::FVariantValue(InOptions->GetMediaOption(ElectraMediaOptions::ContentID, FString())));
 
 	for(auto &CodecOption : ElectraMediaOptions::CodecOptions)
 	{

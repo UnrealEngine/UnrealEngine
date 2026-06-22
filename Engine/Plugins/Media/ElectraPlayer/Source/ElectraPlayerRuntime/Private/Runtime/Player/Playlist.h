@@ -21,11 +21,12 @@ namespace Electra
 
 			bool HaveReplayParams() const
 			{ return !UrlFragmentParams.IsEmpty(); }
-			
+
 			// Parse URL fragment parameters
 			bool ParseFromURL(const FString& InURL)
 			{
-				static const TArray<FString> FragmentParamsToParse { CustomOptions::Custom_EpicStaticStart, CustomOptions::Custom_EpicDynamicStart, CustomOptions::Custom_EpicUTCUrl, CustomOptions::Custom_EpicUTCNow };
+				static const TArray<FString> FragmentParamsToParse { CustomOptions::Custom_EpicStaticStart, CustomOptions::Custom_EpicDynamicStart, CustomOptions::Custom_EpicUTCUrl, CustomOptions::Custom_EpicUTCNow,
+																	 CustomOptions::Custom_EpicCID, CustomOptions::Custom_EpicSID, CustomOptions::Custom_EpicCMCD };
 				SourceURL = CleanedURL = InURL;
 				FURL_RFC3986 UrlParser;
 				if (UrlParser.Parse(SourceURL))

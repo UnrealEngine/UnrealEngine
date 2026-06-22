@@ -240,7 +240,7 @@ namespace Electra
 		return Fragment;
 	}
 
-	FString FURL_RFC3986::Get(bool bIncludeQuery, bool bIncludeFragment)
+	FString FURL_RFC3986::Get(bool bIncludeQuery, bool bIncludeFragment) const
 	{
 		if (bIsData)
 		{
@@ -288,7 +288,7 @@ namespace Electra
 		return URL;
 	}
 
-	FString FURL_RFC3986::GetPath(bool bIncludeQuery, bool bIncludeFragment)
+	FString FURL_RFC3986::GetPath(bool bIncludeQuery, bool bIncludeFragment) const
 	{
 		if (bIsData)
 		{
@@ -587,7 +587,7 @@ namespace Electra
 		}
 		else
 		{
-			// IPv6 adress in [xxx:xxx:xxx] notation?
+			// IPv6 address in [xxx:xxx:xxx] notation?
 			if (*it == TCHAR('['))
 			{
 				++it;
