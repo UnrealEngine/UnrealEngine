@@ -1727,7 +1727,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			// Only generate GetPartial<>() if parent is not partial (i.e., this is the first partial class in the hierarchy)
-			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Partial) && (classObj.SuperClass == null || !classObj.SuperClass.ClassFlags.HasAnyFlags(EClassFlags.Partial)))
+			if (classObj.ClassFlags.HasFlag(EClassFlags.Partial) && (classObj.SuperClass == null || !classObj.SuperClass.ClassFlags.HasFlag(EClassFlags.Partial)))
 			{
 				builder.Append("\ttemplate<typename T> T& GetPartial() { return *reinterpret_cast<T*>((uint8*)this + T::PartialOffset); } \\\r\n");
 				builder.Append("\ttemplate<typename T> const T& GetPartial() const { return *reinterpret_cast<const T*>((const uint8*)this + T::PartialOffset); } \\\r\n");

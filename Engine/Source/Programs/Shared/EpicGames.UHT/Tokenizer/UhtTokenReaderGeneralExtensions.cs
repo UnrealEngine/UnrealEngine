@@ -311,7 +311,7 @@ namespace EpicGames.UHT.Tokenizer
 						if (tokenReader.TryOptional("using"))
 						{
 							tokenReader
-								.RequireCppIdentifier(UhtCppIdentifierOptions.None, x => identifierBuilder.Append(x.ToString()))
+								.RequireCppIdentifier(UhtCppIdentifierOptions.None, x => x.Join(identifierBuilder, "::"))
 								.Require(':');
 						}
 						if (identifierBuilder.Length > 0)
@@ -323,10 +323,10 @@ namespace EpicGames.UHT.Tokenizer
 						// Attributes do allow patterns such as [[,]].
 						for (; ; )
 						{
-							token = tokenReader.PeekToken();
+							token = tokenReader.GetToken();
 							if (token.IsIdentifier())
 							{
-								tokenReader.RequireCppIdentifier(UhtCppIdentifierOptions.None, x => identifierBuilder.Append(x.ToString()));
+								tokenReader.RequireCppIdentifier(ref token, UhtCppIdentifierOptions.None, x => x.Join(identifierBuilder, "::"));
 
 								if (tokenReader.TryOptional('('))
 								{
@@ -354,12 +354,10 @@ namespace EpicGames.UHT.Tokenizer
 							}
 							else if (token.IsSymbol(','))
 							{
-								tokenReader.ConsumeToken();
 							}
 							else if (token.IsSymbol(']'))
 							{
 								// This isn't technically correct since it could be "] ]"
-								tokenReader.ConsumeToken();
 								tokenReader.Require(']');
 								break;
 							}

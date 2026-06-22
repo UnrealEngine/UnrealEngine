@@ -537,7 +537,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				HashSet<string> baseSparseDataTypes = new(classObj.SuperClass?.MetaData.GetStringArray(UhtNames.SparseClassDataTypes) ?? [], StringComparer.OrdinalIgnoreCase);
 				foreach (string sparseDataType in sparseDataTypes)
 				{
-					UhtScriptStruct? sparseScriptStruct = classObj.FindEngineType(UhtFindOptions.ScriptStruct | UhtFindOptions.NoSelf, sparseDataType) as UhtScriptStruct;
+					UhtScriptStruct? sparseScriptStruct = classObj.FindType(UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct | UhtFindOptions.NoSelf, sparseDataType) as UhtScriptStruct;
 					while (sparseScriptStruct != null && !baseSparseDataTypes.Contains(sparseScriptStruct.EngineName))
 					{
 						yield return sparseScriptStruct;

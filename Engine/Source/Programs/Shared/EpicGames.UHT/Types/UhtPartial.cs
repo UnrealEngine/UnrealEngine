@@ -129,7 +129,7 @@ namespace EpicGames.UHT.Types
 					// Resolve the owner class reference
 					if (!String.IsNullOrEmpty(OwnerClassName))
 					{
-						OwnerClass = Session.FindSourceType(Namespace, null, UhtFindOptions.Class, new UhtTokenList(OwnerClassName, false)) as UhtClass;
+						OwnerClass = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, OwnerClassName) as UhtClass;
 						if (OwnerClass == null)
 						{
 							this.LogError($"Partial '{SourceName}' extends unknown class '{OwnerClassName}'");
@@ -259,7 +259,7 @@ namespace EpicGames.UHT.Types
 		public void AddDeclaration(UhtCompilerDirective compilerDirectives, List<UhtToken> tokens, UhtFunction? function)
 		{
 			_declarations ??= [];
-			_declarations.Add(new(compilerDirectives, [.. tokens], function));
+			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = [.. tokens], Function = function });
 		}
 
 		#endregion

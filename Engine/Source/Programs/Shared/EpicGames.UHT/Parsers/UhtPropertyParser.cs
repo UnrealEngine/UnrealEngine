@@ -548,6 +548,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				propertyOptions |= UhtPropertyOptions.NoAutoConst;
 			}
+			bool inSymbolTable = type.EngineType.AddChildrenToSymbolTable();
 
 			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
 			UhtPropertySettings propertySettings = rentedSettings.Instance;
@@ -560,9 +561,9 @@ namespace EpicGames.UHT.Parsers
 					UhtProperty? resolved = ResolveProperty(UhtPropertyResolvePhase.Resolving, propertySettings);
 					if (resolved != null)
 					{
-						if (resolved != property)
+						if (inSymbolTable && resolved != property)
 						{
-							type.ReplaceTypeInSymbolTable(property, resolved);
+							type.Session.ReplaceTypeInSymbolTable(property, resolved);
 						}
 						type.Children[index] = resolved;
 					}
@@ -1221,11 +1222,12 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			UhtTokenList identifiers = tokenReader.GetCppIdentifier();
-			UhtType? type = propertySettings.Outer.FindSourceType(findOptions, identifiers, tokenReader);
+			UhtType? type = propertySettings.Outer.FindType(UhtFindOptions.SourceName | findOptions, identifiers, tokenReader);
 			if (type == null)
 			{
 				return null;
 			}
+			UhtTokenListCache.Return(identifiers);
 
 			if (type is UhtEnum enumObj)
 			{

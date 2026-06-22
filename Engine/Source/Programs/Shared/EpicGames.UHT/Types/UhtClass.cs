@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -255,7 +256,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Compiler directives when declaration was parsed
 		/// </summary>
-		public UhtCompilerDirective CompilerDirectives { get; }
+		public UhtCompilerDirective CompilerDirectives { get; set; }
 
 		/// <summary>
 		/// Collection of tokens parsed in the declaration
@@ -267,50 +268,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// If this declaration is part of a UFUNCTION, this will be set
 		/// </summary>
-		public UhtFunction? Function { get; }
-
-		/// <summary>
-		/// Is true if "virtual" was seen prior to the argument list
-		/// </summary>
-		public bool IsVirtual { get; }
-
-		/// <summary>
-		/// The function name found before the argument list start
-		/// </summary>
-		public string FunctionName { get; }
-
-		/// <summary>
-		/// The index of the first '(' found in the token stream
-		/// </summary>
-		public int ArgumentListStart { get; }
-
-		/// <summary>
-		/// Construct an instance from a collection of tokens
-		/// </summary>
-		/// <param name="compilerDirectives">Compiler directives when the declaration is parsed</param>
-		/// <param name="tokens">The collection of tokens</param>
-		/// <param name="function">Optionally associated function</param>
-		public UhtDeclaration(UhtCompilerDirective compilerDirectives, UhtToken[] tokens, UhtFunction? function)
-		{
-			CompilerDirectives = compilerDirectives;
-			Tokens = tokens;
-			Function = function;
-			IsVirtual = false;
-			ArgumentListStart = -1;
-			for (int index = 0; index < Tokens.Length; index++)
-			{
-				if (tokens[index].IsSymbol('('))
-				{
-					ArgumentListStart = index;
-					break;
-				}
-				else if (tokens[index].IsIdentifier("virtual"))
-				{
-					IsVirtual = true;
-				}
-			}
-			FunctionName = ArgumentListStart > 0 ? Tokens[ArgumentListStart - 1].Value.ToString() : String.Empty;
-		}
+		public UhtFunction? Function { get; set; }
 
 		/// <summary>
 		/// Construct a type from the cache
@@ -321,9 +279,6 @@ namespace EpicGames.UHT.Types
 			CompilerDirectives = (UhtCompilerDirective)reader.ReadUInt64();
 			Tokens = reader.ReadTokenArray()!;
 			Function = reader.ReadType() as UhtFunction;
-			IsVirtual = reader.ReadBoolean();
-			FunctionName = reader.ReadString();
-			ArgumentListStart = reader.ReadInt32();
 		}
 
 		/// <summary>
@@ -335,9 +290,6 @@ namespace EpicGames.UHT.Types
 			writer.WriteUInt64((ulong)CompilerDirectives);
 			writer.WriteVariableLengthTokenArray(Tokens);
 			writer.WriteType(Function);
-			writer.WriteBoolean(IsVirtual);
-			writer.WriteString(FunctionName);
-			writer.WriteInt32(ArgumentListStart);
 		}
 	}
 
@@ -721,7 +673,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
-		public List<UhtTokenList>? VerseInterfaceIdentifiers { get; set; } = null;
+		public List<UhtToken[]>? VerseInterfaceIdentifiers { get; set; } = null;
 
 		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
 		private List<UhtClass>? _verseInterfaces = null;
@@ -773,7 +725,7 @@ namespace EpicGames.UHT.Types
 			SparseClassDataTypes = reader.ReadList((reader) => reader.ReadString());
 			ClassGroupNames = reader.ReadList((reader) => reader.ReadString());
 			VerseInterfacesLine = reader.ReadInt32();
-			VerseInterfaceIdentifiers = reader.ReadOptionalList((reader) => new UhtTokenList(reader));
+			VerseInterfaceIdentifiers = reader.ReadOptionalList((reader) => reader.ReadTokenArray());
 		}
 
 		/// <summary>
@@ -807,7 +759,7 @@ namespace EpicGames.UHT.Types
 			writer.WriteVariableLengthArray(SparseClassDataTypes, (writer, x) => writer.WriteString(x));
 			writer.WriteVariableLengthArray(ClassGroupNames, (writer, x) => writer.WriteString(x));
 			writer.WriteInt32(VerseInterfacesLine);
-			writer.WriteOptionalVariableLengthArray(VerseInterfaceIdentifiers, (writer, x) => x.Write(writer));
+			writer.WriteOptionalVariableLengthArray(VerseInterfaceIdentifiers, (writer, x) => writer.WriteVariableLengthTokenArray(x.AsSpan()));
 		}
 
 		/// <summary>
@@ -819,7 +771,7 @@ namespace EpicGames.UHT.Types
 		public void AddDeclaration(UhtCompilerDirective compilerDirectives, List<UhtToken> tokens, UhtFunction? function)
 		{
 			_declarations ??= [];
-			_declarations.Add(new(compilerDirectives, [.. tokens], function));
+			_declarations.Add(new UhtDeclaration { CompilerDirectives = compilerDirectives, Tokens = [.. tokens], Function = function });
 		}
 
 		/// <summary>
@@ -836,16 +788,24 @@ namespace EpicGames.UHT.Types
 				{
 					foreach (UhtDeclaration declaration in Declarations)
 					{
-						if (declaration.FunctionName.Equals(name, StringComparison.Ordinal))
+						bool isVirtual = false;
+						for (int index = 0; index < declaration.Tokens.Length; ++index)
 						{
-							foundDeclaration = new UhtFoundDeclaration
+							if (declaration.Tokens[index].IsIdentifier("virtual"))
 							{
-								CompilerDirectives = declaration.CompilerDirectives,
-								Tokens = declaration.Tokens,
-								NameTokenIndex = declaration.ArgumentListStart - 1,
-								IsVirtual = declaration.IsVirtual,
-							};
-							return true;
+								isVirtual = true;
+							}
+							else if (declaration.Tokens[index].IsIdentifier(name))
+							{
+								foundDeclaration = new UhtFoundDeclaration
+								{
+									CompilerDirectives = declaration.CompilerDirectives,
+									Tokens = declaration.Tokens,
+									NameTokenIndex = index,
+									IsVirtual = isVirtual,
+								};
+								return true;
+							}
 						}
 					}
 				}
@@ -1099,12 +1059,12 @@ namespace EpicGames.UHT.Types
 				case UhtResolvePhase.Pairings:
 					if (ClassType == UhtClassType.Interface)
 					{
-						UhtTokenList nativeInterfaceName = new("I" + SourceName[1..], false);
-						UhtTokenList verseNativeInterfaceName = new("I" + SourceName, false);
-						UhtClass? nativeInterface = (UhtClass?)Session.FindSourceType(Namespace, null, UhtFindOptions.Class, nativeInterfaceName);
+						string nativeInterfaceName = "I" + SourceName[1..];
+						string verseNativeInterfaceName = "I" + SourceName;
+						UhtClass? nativeInterface = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, nativeInterfaceName);
 						if (nativeInterface == null && IsVerseField)
 						{
-							nativeInterface = (UhtClass?)Session.FindSourceType(Namespace, null, UhtFindOptions.Class, verseNativeInterfaceName);
+							nativeInterface = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, verseNativeInterfaceName);
 						}
 
 						if (nativeInterface == null)
@@ -1473,7 +1433,7 @@ namespace EpicGames.UHT.Types
 			// Process all of the class specifiers
 			if (!String.IsNullOrEmpty(ClassWithinIdentifier))
 			{
-				UhtClass? specifiedClassWithin = (UhtClass?)Session.FindEngineType(null, UhtFindOptions.Class, ClassWithinIdentifier);
+				UhtClass? specifiedClassWithin = (UhtClass?)Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.Class | UhtFindOptions.PathName, ClassWithinIdentifier);
 
 				if (specifiedClassWithin == null)
 				{
@@ -2222,21 +2182,21 @@ namespace EpicGames.UHT.Types
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
 					{
 						string name = property.RepNotifyName ?? String.Empty;
-						ValidateRepNotifyCallback(property, name, (UhtFunction?)FindEngineType(UhtFindOptions.Function, name.ToString()));
+						ValidateRepNotifyCallback(property, name, (UhtFunction?)FindType(UhtFindOptions.EngineName | UhtFindOptions.Function, name.ToString()));
 					}
 
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
 					{
 						if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
 						{
-							ValidateBlueprintPopertyGetter(property, getter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, getter));
+							ValidateBlueprintPopertyGetter(property, getter, (UhtFunction?)FindType(UhtFindOptions.EngineName | UhtFindOptions.Function, getter));
 						}
 
 						if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 						{
 							if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
 							{
-								ValidateBlueprintPopertySetter(property, setter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, setter));
+								ValidateBlueprintPopertySetter(property, setter, (UhtFunction?)FindType(UhtFindOptions.EngineName | UhtFindOptions.Function, setter));
 							}
 						}
 
@@ -2464,10 +2424,10 @@ namespace EpicGames.UHT.Types
 		{
 			if (VerseInterfaceIdentifiers != null)
 			{
-				foreach (UhtTokenList identifier in VerseInterfaceIdentifiers)
+				foreach (UhtToken[] identifier in VerseInterfaceIdentifiers)
 				{
 					// We really only case about interfaces, but we can also handle structs
-					UhtClass? verseInterface = (UhtClass?)FindSourceType(UhtFindOptions.Class | UhtFindOptions.NoSelf, identifier);
+					UhtClass? verseInterface = (UhtClass?)FindType(UhtFindOptions.Class | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, identifier);
 					if (verseInterface != null)
 					{
 						_verseInterfaces ??= [];
@@ -2475,7 +2435,8 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						this.LogError($"Verse interface {identifier} not found");
+						string fullIdentifier = String.Join("::", identifier.Select(x => x.Value));
+						this.LogError($"Verse interface {fullIdentifier} not found");
 					}
 				}
 			}

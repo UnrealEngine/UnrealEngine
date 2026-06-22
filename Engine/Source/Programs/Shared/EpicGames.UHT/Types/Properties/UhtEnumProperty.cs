@@ -2,7 +2,6 @@
 
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -218,8 +217,9 @@ namespace EpicGames.UHT.Types
 		public static bool SanitizeEnumDefaultValue(UhtProperty property, UhtEnum enumObj, IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
 		{
 			UhtTokenList cppIdentifier = defaultValueReader.GetCppIdentifier(UhtCppIdentifierOptions.None);
-			int skipCount = cppIdentifier.Tokens.Count > 1 ? 1 : 0;
-			innerDefaultValue.AppendJoin("::", cppIdentifier.Tokens.ToArray().Skip(skipCount).Select((x) => x.Value.ToString()));
+			UhtTokenList startingPoint = cppIdentifier.Next ?? cppIdentifier;
+			startingPoint.Join(innerDefaultValue, "::");
+			UhtTokenListCache.Return(cppIdentifier);
 
 			int entryIndex = enumObj.GetIndexByName(innerDefaultValue.ToString());
 			if (entryIndex == -1)
@@ -363,7 +363,7 @@ namespace EpicGames.UHT.Types
 				.Optional("enum")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList =>
 				{
-					enumObj = outer.FindSourceType(UhtFindOptions.Enum, tokenList, args.TokenReader) as UhtEnum;
+					enumObj = outer.FindType(UhtFindOptions.Enum | UhtFindOptions.SourceName, tokenList, args.TokenReader) as UhtEnum;
 				})
 				.Require('>');
 			return enumObj != null ? new UhtByteProperty(args.PropertySettings, UhtByteCppForm.UnsignedInt8, enumObj) : null;

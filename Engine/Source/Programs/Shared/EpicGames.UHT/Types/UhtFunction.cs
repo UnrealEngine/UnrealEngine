@@ -935,7 +935,7 @@ namespace EpicGames.UHT.Types
 						if (outerSuperStruct != null)
 						{
 							// We use the engine name as the find option for a caseless compare.
-							UhtType? overriddenFunction = outerSuperStruct.FindEngineType(UhtFindOptions.Function, SourceName);
+							UhtType? overriddenFunction = outerSuperStruct.FindType(UhtFindOptions.EngineName | UhtFindOptions.Function, SourceName);
 							if (overriddenFunction != null)
 							{
 								// Native function overrides should be done in CPP text, not in a UFUNCTION() declaration (you can't change flags, and it'd otherwise be a burden to keep them identical)
@@ -1071,7 +1071,7 @@ namespace EpicGames.UHT.Types
 					// Check for shadowing if requested
 					if (options.HasAnyFlags(UhtValidationOptions.Shadowing))
 					{
-						UhtType? existing = Outer!.FindEngineType(UhtFindOptions.DelegateFunction | UhtFindOptions.SelfOnly, EngineName);
+						UhtType? existing = Outer!.FindType(UhtFindOptions.DelegateFunction | UhtFindOptions.EngineName | UhtFindOptions.SelfOnly, EngineName);
 						if (existing != null && existing != this)
 						{
 							this.LogError($"Can't override delegate signature function '{SourceName}'");
@@ -1084,7 +1084,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Make sure this isn't a duplicate type.  In some ways this has already been check above
-			UhtType? existingType = Outer!.FindEngineType(UhtFindOptions.Function | UhtFindOptions.SelfOnly, EngineName);
+			UhtType? existingType = Outer!.FindType(UhtFindOptions.Function | UhtFindOptions.EngineName | UhtFindOptions.SelfOnly, EngineName);
 			if (existingType != null && existingType != this)
 			{
 				this.LogError($"'{EngineName}' conflicts with '{existingType.FullName}'");

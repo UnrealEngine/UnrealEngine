@@ -180,6 +180,27 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Return true if the type must be unique in the symbol table
+		/// </summary>
+		/// <param name="engineType">Type in question</param>
+		/// <returns>True if it must be unique</returns>
+		public static bool MustBeUnique(this UhtEngineType engineType)
+		{
+			switch (engineType)
+			{
+				case UhtEngineType.Class:
+				case UhtEngineType.Interface:
+				case UhtEngineType.NativeInterface:
+				case UhtEngineType.ScriptStruct:
+				case UhtEngineType.Enum:
+					return true;
+
+				default:
+					return false;
+			}
+		}
+
+		/// <summary>
 		/// Find options to be used when attempting to find a duplicate name
 		/// </summary>
 		/// <param name="engineType">Type in question</param>
@@ -198,7 +219,7 @@ namespace EpicGames.UHT.Types
 					return UhtFindOptions.Class;
 
 				default:
-					return UhtFindOptions.None;
+					return (UhtFindOptions)0;
 			}
 		}
 
@@ -231,6 +252,23 @@ namespace EpicGames.UHT.Types
 		public static bool HasEngineName(this UhtEngineType engineType)
 		{
 			return engineType != UhtEngineType.NativeInterface;
+		}
+
+		/// <summary>
+		/// Return true if the children of the type should be added to the symbol table
+		/// </summary>
+		/// <param name="engineType">Type in question</param>
+		/// <returns>True if children should be added</returns>
+		public static bool AddChildrenToSymbolTable(this UhtEngineType engineType)
+		{
+			switch (engineType)
+			{
+				case UhtEngineType.Property:
+					return false;
+
+				default:
+					return true;
+			}
 		}
 
 		/// <summary>
@@ -269,6 +307,16 @@ namespace EpicGames.UHT.Types
 		/// No find options
 		/// </summary>
 		None = 0,
+
+		/// <summary>
+		/// Search using the engine name.  This is the default if neither engine/source is specified.
+		/// </summary>
+		EngineName = 1 << 0,
+
+		/// <summary>
+		/// Search using the source name.  This can not be set if EngineName is also set.
+		/// </summary>
+		SourceName = 1 << 1,
 
 		/// <summary>
 		/// Search for UhtEnum types
@@ -331,14 +379,34 @@ namespace EpicGames.UHT.Types
 		NoSelf = 1 << 20,
 
 		/// <summary>
-		/// Search self and the supers only.  No outer, includes, or globals searched.
+		/// Only search the parent chain
 		/// </summary>
-		SelfAndParentsOnly = NoOuter | NoIncludes | NoGlobal,
+		ParentsOnly = NoOuter | NoIncludes | NoGlobal | NoSelf,
 
 		/// <summary>
 		/// Search only the children of the starting type
 		/// </summary>
-		SelfOnly = NoParents | SelfAndParentsOnly,
+		SelfOnly = NoParents | NoOuter | NoIncludes | NoGlobal,
+
+		/// <summary>
+		/// Case compare (usually for SourceName searches)
+		/// </summary>
+		CaseCompare = 1 << 21,
+
+		/// <summary>
+		/// Caseless compare (usually for EngineName searches)
+		/// </summary>
+		CaselessCompare = 1 << 22,
+
+		/// <summary>
+		/// Support long path /Script/MyModule.MyAsset
+		/// </summary>
+		PathName = 1 << 23,
+
+		/// <summary>
+		/// Mask of name flags
+		/// </summary>
+		NamesMask = EngineName | SourceName,
 
 		/// <summary>
 		/// Mask of type flags
@@ -813,11 +881,6 @@ namespace EpicGames.UHT.Types
 		public UhtModule Module { get; }
 
 		/// <summary>
-		/// Test to see if this type is associated with a header file. 
-		/// </summary>
-		public bool HasHeaderFile => _headerFile != null;
-
-		/// <summary>
 		/// The header file containing the type
 		/// </summary>
 		[JsonIgnore]
@@ -1101,11 +1164,6 @@ namespace EpicGames.UHT.Types
 					_children.Add(child);
 				}
 				source._children = null;
-				source.ResetLocalSymbolTable();
-				ResetLocalSymbolTable();
-
-				// Technically, this could add, but we should have already added the names.
-				PopulateLocalSymbolTable(Session.GetGlobalSymbolTableNoLock(), false); // don't populate children
 			}
 		}
 
@@ -1231,8 +1289,7 @@ namespace EpicGames.UHT.Types
 
 		/// <summary>
 		/// Remove any invalid children that were previously marked bad.  This is only
-		/// executed on a UhtPackage.  This exists because the InvalidCheck only removes
-		/// the type from the UhtHeaderFile so it remains in the UhtPackage.
+		/// executed on a UhtPackage
 		/// </summary>
 		public void RemoveInvalidChildren()
 		{
@@ -1282,51 +1339,16 @@ namespace EpicGames.UHT.Types
 
 		#region FindType support
 		/// <summary>
-		/// Remove all entries from the local symbol table.  This is used by the interface system when the native interface
-		/// elements are moved to the interface
+		/// Find the given type in the type hierarchy
 		/// </summary>
-		public virtual void ResetLocalSymbolTable()
+		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="name">Name of the type.</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtType? FindType(UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-		}
-
-		/// <summary>
-		/// For UhtStructs, populate the local symbol table with properties and functions so we don't pollute the symbol table
-		/// </summary>
-		/// <param name="globalSymbolTable">The global symbol table used to get symbol indices</param>
-		/// <param name="populateChildren">If true, also populate the children</param>
-		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, bool populateChildren)
-		{
-			if (populateChildren)
-			{
-				foreach (UhtType type in Children)
-				{
-					type.PopulateLocalSymbolTable(globalSymbolTable, true);
-				}
-			}
-		}
-
-		/// <summary>
-		/// Search the local symbol table, properties and functions, and try to match the given name
-		/// </summary>
-		/// <param name="typeTableType">Which of the two type tables to search</param>
-		/// <param name="options">Find options</param>
-		/// <param name="symbolIndex">Index of the symbol (relative to Engine/Source name)</param>
-		/// <returns>Collection of found symbols</returns>
-		public virtual UhtValueFastList<UhtType> FindLocalType(UhtTypeTableType typeTableType, UhtFindOptions options, int symbolIndex)
-		{
-			return new();
-		}
-
-		/// <summary>
-		/// Given an existing and a new instance, replace the given type in the symbol table.
-		/// This is used by the property resolution system to replace properties created during
-		/// the parsing phase that couldn't be resoled until after all headers are parsed.
-		/// </summary>
-		/// <param name="oldType"></param>
-		/// <param name="newType"></param>
-		public virtual void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
-		{
-			Session.ReplaceTypeInSymbolTable(oldType, newType);
+			return Session.FindType(this, options, name, messageSite, lineNumber);
 		}
 
 		/// <summary>
@@ -1335,11 +1357,10 @@ namespace EpicGames.UHT.Types
 		/// <param name="options">Options controlling what is searched</param>
 		/// <param name="name">Name of the type.</param>
 		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
-		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
 		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindEngineType(UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		public UhtType? FindType(UhtFindOptions options, ref UhtToken name, IUhtMessageSite? messageSite = null)
 		{
-			return Session.FindEngineType(this, options, name, messageSite, lineNumber);
+			return Session.FindType(this, options, ref name, messageSite);
 		}
 
 		/// <summary>
@@ -1350,10 +1371,22 @@ namespace EpicGames.UHT.Types
 		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
 		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
 		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindSourceType(UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		public UhtType? FindType(UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-			UhtNamespace? namespaceObj = this is UhtField fieldObj ? fieldObj.Namespace : null;
-			return Session.FindSourceType(namespaceObj, this, options, identifiers, messageSite, lineNumber);
+			return Session.FindType(this, options, identifiers, messageSite, lineNumber);
+		}
+
+		/// <summary>
+		/// Find the given type in the type hierarchy
+		/// </summary>
+		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="identifiers">Enumeration of identifiers.</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtType? FindType(UhtFindOptions options, UhtToken[] identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			return Session.FindType(this, options, identifiers, messageSite, lineNumber);
 		}
 		#endregion
 

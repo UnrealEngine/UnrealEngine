@@ -382,13 +382,13 @@ namespace EpicGames.UHT.Parsers
 			{
 				foreach (string entry in rawGroup.Split('|'))
 				{
-					UhtTokenList trimmed = new(entry.Trim(), false);
-					if (trimmed.Tokens.Count == 0)
+					string trimmed = entry.Trim();
+					if (String.IsNullOrEmpty(trimmed))
 					{
 						continue;
 					}
 
-					UhtType? foundField = type.FindSourceType(UhtFindOptions.SelfOnly | UhtFindOptions.Property, trimmed, type);
+					UhtType? foundField = type.FindType(UhtFindOptions.SourceName | UhtFindOptions.SelfOnly | UhtFindOptions.Property, trimmed, type);
 					if (foundField != null)
 					{
 						UhtProperty property = (UhtProperty)foundField;
