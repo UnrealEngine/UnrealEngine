@@ -512,7 +512,7 @@ namespace uba
 	#define TLocalTime(a, b) ::localtime_s(a, b) != 0
 	#endif
 
-	DateToText::DateToText(float seconds)
+	DateToText::DateToText(double seconds)
 	{
 		auto rawTime = (time_t)seconds;
 		struct tm timeinfo;

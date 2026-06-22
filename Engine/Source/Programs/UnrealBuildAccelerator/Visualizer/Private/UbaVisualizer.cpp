@@ -364,7 +364,7 @@ namespace uba
 
 	StringBuffer<128> Visualizer::GetWorldTime(float seconds)
 	{
-		return StringBuffer<128>(DateToText(float(m_traceView.traceSystemStartTimeUs / 1'000'000) + seconds).str);
+		return StringBuffer<128>(DateToText(double(m_traceView.traceSystemStartTimeUs) / 1'000'000.0 + double(seconds)).str);
 	}
 
 	void Visualizer::HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos)
