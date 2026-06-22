@@ -6,6 +6,8 @@
 #include "Device/DeviceManager.h"
 #include "Device/Device.h"
 
+#include <thread>
+
 DECLARE_CYCLE_STAT(TEXT("Scheduler_Update"), STAT_Scheduler_Update, STATGROUP_TextureGraphEngine);
 
 const double Scheduler::IdleTimeInterval = 500.0;
@@ -167,7 +169,7 @@ void Scheduler::Update(float dt)
 			bCaptureNextBatch = false;
 		}
 
-		CurrentBatch->Exec([this] (JobBatch*)	/// Instead of passing it as an argument, JobBatch should be a return type; this is to keep it from cyclic dependancy
+		CurrentBatch->Exec([this] (JobBatch*)	/// Instead of passing it as an argument, JobBatch should be a return type; this is to keep it from cyclic dependency
 			{
 				/// This closure will be called when all the jobs execution is really over
 				/// tell the world through the observer

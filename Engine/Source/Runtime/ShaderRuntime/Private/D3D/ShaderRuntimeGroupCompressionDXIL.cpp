@@ -6,6 +6,7 @@
 #include "GPUReshape/DXILPhysicalBlockScan.h"
 #include "GPUReshape/DXBC/DXBCPhysicalBlockScan.h"
 #include "GPUReshape/LLVM/LLVMBlockMetadata.h"
+#include <algorithm>
 #include <list>
 
 /**

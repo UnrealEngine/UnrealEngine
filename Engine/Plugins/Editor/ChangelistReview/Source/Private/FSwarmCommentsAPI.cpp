@@ -11,6 +11,8 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
 
+#include <cstdlib>
+
 THIRD_PARTY_INCLUDES_START
 // used to retrieve the swarm url from p4
 #include <p4/clientapi.h>

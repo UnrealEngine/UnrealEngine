@@ -6,6 +6,8 @@
 
 #include <TextureGraphEngine.h>
 
+#include <thread>
+
 std::atomic<int64_t> DeviceNativeTask::GTaskId;
 
 //////////////////////////////////////////////////////////////////////////

@@ -8,6 +8,8 @@
 #include <carbon/Common.h>
 #include <carbon/utils/TaskThreadPool.h>
 
+#include <mutex>
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::calib)
 
 struct ObjectDetectorImpl : ObjectDetector

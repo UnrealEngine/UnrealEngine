@@ -2,6 +2,8 @@
 
 #include "TG_HelperFunctions.h"
 
+#include <thread>
+
 #include "EngineAnalytics.h"
 #include "Job/Scheduler.h"
 #include "TG_Texture.h"
