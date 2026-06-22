@@ -155,7 +155,7 @@ namespace uba
 				out.is64Bit = (magic == 0x20B);
 
 				if (out.fileSize > offset + 0x18 + 0x70 + 4)
-					out.isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
+					out.isDotnet = (*(u32*)(data + offset + 0x18 + 0x70)) != 0;
 			}
 		}
 		return fa.Close();
@@ -760,6 +760,22 @@ namespace uba
 			bool cancelled = IsCancelled();
 			cancelLock.Leave();
 
+			auto& rules = *m_startInfo.rules;
+
+			bool writeSuccess = true;
+			auto writeFiles = MakeGuard([&]()
+				{
+					if (!cancelled && (m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(exitCode)))
+					{
+						if (!m_parentProcess && m_extractExportsVersion)
+							m_session.ExtractSymbolsForProcessTree(*this);
+						writeSuccess = WriteFilesToDisk();
+					}
+				});
+
+			if (rules.ShouldWriteFilesBeforeWaitOnExit())
+				writeFiles.Execute();
+
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
 
@@ -780,16 +796,13 @@ namespace uba
 				if (!m_parentProcess)
 					m_session.ProcessCancelled(*this);
 			}
-			else
+			else if (exitCode == 0)
 			{
-				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
-				{
-					if (!m_parentProcess && m_extractExportsVersion)
-						m_session.ExtractSymbolsForProcessTree(*this);
-					if (!WriteFilesToDisk())
-						exitCode = UBA_EXIT_CODE(1);
-				}
+				writeFiles.Execute(); // might already have been written
 			}
+
+			if (exitCode == 0 && !writeSuccess)
+				exitCode = UBA_EXIT_CODE(1);
 
 			u64 childMaxPeakMemory = 0;
 			u64 childMaxDetoursMemory = 0;
@@ -843,12 +856,17 @@ namespace uba
 		{
 			JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accountingInformation = {};
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectBasicAccountingInformation, &accountingInformation, sizeof(accountingInformation), NULL))
-				m_processStats.cpuTime = accountingInformation.TotalUserTime.QuadPart + accountingInformation.TotalKernelTime.QuadPart;
+				AtomicMax(m_processStats.cpuTime, u64(accountingInformation.TotalUserTime.QuadPart + accountingInformation.TotalKernelTime.QuadPart));
 			JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = {};
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectExtendedLimitInformation, &limitInformation, sizeof(limitInformation), NULL))
 			{
 				m_processStats.peakProcessMemory = limitInformation.PeakProcessMemoryUsed;
 				m_processStats.peakJobMemory = limitInformation.PeakJobMemoryUsed;
+
+				// Non-detoured processes never send an exit message, so peakMemory (the cross-platform field
+				// the trace/visualizer reports on) is otherwise left 0. Seed it from the job-object peak.
+				if (!m_detourEnabled)
+					AtomicMax(m_processStats.peakMemory, limitInformation.PeakJobMemoryUsed);
 			}
 			CloseHandle(m_accountingJobObject);
 		}
@@ -1136,7 +1154,7 @@ namespace uba
 		if (!rootsEntry)
 			return CancelWithError();
 
-		UBA_ASSERTF(rootsEntry->memory.size() <= ~u16(0), TC("HandleInit: rootsEntry memory size %llu exceeds u16 wire cap; would truncate"), (u64)rootsEntry->memory.size());
+		UBA_ASSERTF(rootsEntry->memory.size() <= u64(~u16(0)), TC("HandleInit: rootsEntry memory size %llu exceeds u16 wire cap; would truncate"), (u64)rootsEntry->memory.size());
 		writer.WriteU16(u16(rootsEntry->memory.size()));
 		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
@@ -2382,7 +2400,7 @@ namespace uba
 				writePos += toCopy;
 				nextCopyBegin = sv.data;
 				StringBuffer<> temp;
-				temp.Append(toAdd).Append(m_shared.m_tempPath).Append('\0');
+				temp.Append(toAdd).Append(m_shared.m_tempPath).Append(tchar(0));
 				memcpy(writePos, temp.data, temp.count*sizeof(tchar));
 				writePos += temp.count;
 				if (!firstTempAdd)
@@ -3004,6 +3022,27 @@ namespace uba
 		return 0;
 	}
 
+#if !PLATFORM_WINDOWS
+	#if PLATFORM_LINUX && !defined(__USE_MISC)
+	// glibc gates wait4() behind __USE_MISC (_DEFAULT_SOURCE), which UE's strict -std=c++20 disables; the symbol is always exported.
+	extern "C" pid_t wait4(pid_t, int*, int, struct rusage*) noexcept;
+	#endif
+
+	// Memory + CPU for a non-detoured process from its reaped rusage (ru_maxrss is kB on Linux, bytes on Mac).
+	static void CaptureRusageStats(ProcessStats& stats, const rusage& ru)
+	{
+		#if PLATFORM_LINUX
+		u64 memBytes = u64(ru.ru_maxrss) * 1024;
+		#else
+		u64 memBytes = u64(ru.ru_maxrss);
+		#endif
+		AtomicMax(stats.peakMemory, memBytes);
+		u64 cpuUs = u64(ru.ru_utime.tv_sec) * 1000000 + u64(ru.ru_utime.tv_usec)
+		          + u64(ru.ru_stime.tv_sec) * 1000000 + u64(ru.ru_stime.tv_usec);
+		AtomicMax(stats.cpuTime, cpuUs * (GetFrequency() / 1000000));
+	}
+#endif
+
 	u32 ProcessImpl::InternalExitProcess(bool cancel)
 	{
 		SCOPED_FUTEX(m_initLock, lock);
@@ -3104,12 +3143,14 @@ namespace uba
 
 				// Bounded reap on the explicit cancel path; the leader is still a zombie until waited. FlushDeadProcesses picks up late-exiting descendants.
 				int status = 0;
+				rusage ru = {};
 				bool reaped = false;
+				bool reapedByUs = false;
 				for (int i = 0; i < 50 && !reaped; ++i) // ~500ms
 				{
-					pid_t r = waitpid(leaderPid, &status, WNOHANG);
+					pid_t r = wait4(leaderPid, &status, WNOHANG, &ru);
 					if (r == leaderPid)
-						reaped = true;
+						reaped = reapedByUs = true;
 					else if (r == -1)
 					{
 						if (errno == ECHILD) // already reaped by drainer
@@ -3125,6 +3166,8 @@ namespace uba
 						m_nativeProcessExitCode = WEXITSTATUS(status);
 					else if (WIFSIGNALED(status))
 						m_nativeProcessExitCode = WTERMSIG(status);
+					if (reapedByUs && !m_detourEnabled)
+						CaptureRusageStats(m_processStats, ru);
 				}
 			}
 			return m_nativeProcessExitCode;
@@ -3136,9 +3179,10 @@ namespace uba
 
 		// Process should have been waited on here because of IsActive
 		int status = 0;
+		rusage ru = {};
 		while (m_nativeProcessId)
 		{
-			int res = waitpid((pid_t)m_nativeProcessId, &status, 0);
+			int res = wait4((pid_t)m_nativeProcessId, &status, 0, &ru);
 			if (res == -1)
 			{
 				if (errno == ECHILD) // Already reaped by drainer; trust the earlier-captured m_nativeProcessExitCode.
@@ -3152,12 +3196,16 @@ namespace uba
 			if (WIFEXITED(status))
 			{
 				m_nativeProcessExitCode = WEXITSTATUS(status);
+				if (!m_detourEnabled)
+					CaptureRusageStats(m_processStats, ru);
 				break;
 			}
 			if (WIFSIGNALED(status))
 			{
 				//logger.Info(TC("SIGNALED"));
 				m_nativeProcessExitCode = WTERMSIG(status);
+				if (!m_detourEnabled)
+					CaptureRusageStats(m_processStats, ru);
 				break;
 			}
 			Sleep(1);

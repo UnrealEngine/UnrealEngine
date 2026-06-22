@@ -2773,6 +2773,7 @@ namespace uba
 
 		u64 dataSize = 1024ull * 1024 * 1024;
 		u8* dest = new u8[dataSize];
+		auto destGuard = MakeGuard([&](){ delete[] dest; });
 
 		u64 messageCount = dataSize / (SendMaxSize - 10);
 

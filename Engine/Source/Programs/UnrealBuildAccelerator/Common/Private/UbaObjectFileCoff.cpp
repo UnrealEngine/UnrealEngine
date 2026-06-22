@@ -413,7 +413,7 @@ namespace uba
 					continue;
 				if (!writtenExports.insert(impKey).second)
 					continue;
-				writeExport(impSym, findIt->second.isData);
+				writeExport(impSym, findIt->second.isData != 0);
 			}
 
 			tmp = "ThisIsAnUnrealEngineModule";
@@ -426,7 +426,7 @@ namespace uba
 			// imports them, so they are not subject to the allExternalImports ∩ allExports intersection above.
 			for (auto& kv : allExplicitExports)
 				if (writtenExports.insert(kv.first).second)
-					writeExport(AnsiStringView(kv.second.symbol), kv.second.isData);
+					writeExport(AnsiStringView(kv.second.symbol), kv.second.isData != 0);
 
 			write("", 1);
 			directiveSection.SizeOfRawData = u32(memoryBlock.writtenSize) - directiveRawDataStart;

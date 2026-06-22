@@ -622,7 +622,7 @@ void CloseCaches()
 
 		// Let them leak
 		if (info.memoryFile && !info.memoryFile->isLocalOnly)
-			info.memoryFile->memoryView.Reset();
+			info.memoryFile->memoryView.DetachMemory();
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
 	}
@@ -657,6 +657,17 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	PROCESS_MEMORY_COUNTERS_EX pmc;
 	GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
 	AtomicMax(g_stats.peakMemory, pmc.PagefileUsage);
+
+	FILETIME creationTime, exitTimeFt, kernelTime, userTime;
+	if (GetProcessTimes(GetCurrentProcess(), &creationTime, &exitTimeFt, &kernelTime, &userTime))
+	{
+		ULARGE_INTEGER k, u;
+		k.LowPart = kernelTime.dwLowDateTime;
+		k.HighPart = kernelTime.dwHighDateTime;
+		u.LowPart = userTime.dwLowDateTime;
+		u.HighPart = userTime.dwHighDateTime;
+		AtomicMax(g_stats.cpuTime, u64(k.QuadPart + u.QuadPart));
+	}
 
 	if (g_consoleStringIndex)
 		Shared_WriteConsole(L"\n", 1, 0);
@@ -859,7 +870,7 @@ int DetourAttachFunctions(bool runningRemote)
 {
 	DetourTransactionBegin();
 
-	#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))GetProcAddress(moduleHandle, #Func);
+	#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"kernelbase.dll"))
 	{
@@ -962,7 +973,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
 	if (g_isRunningWine && !True_SymLoadModuleExW && name.Contains(L"dbghelp.dll"))
 	{
-		True_SymLoadModuleExW = (SymLoadModuleExWFunc*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
+		True_SymLoadModuleExW = (SymLoadModuleExWFunc*)(void*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
 		UBA_ASSERT(True_SymLoadModuleExW);
 		DetourTransactionBegin();
 		DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
@@ -972,7 +983,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 	// ImageGetDigestStream is buggy in wine so we have to detour it for ShaderCompileWorker
 	if (g_isRunningWine && !True_ImageGetDigestStream && name.Contains(L"imagehlp.dll"))
 	{
-		True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
+		True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)(void*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
 		UBA_ASSERT(True_ImageGetDigestStream);
 		DetourTransactionBegin();
 		DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
@@ -983,7 +994,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
 	{
 		DetourTransactionBegin();
-		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))GetProcAddress(moduleHandle, #Func);
+		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
 		DETOURED_FUNCTIONS_SHELL32
 		#undef DETOURED_FUNCTION
 		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);

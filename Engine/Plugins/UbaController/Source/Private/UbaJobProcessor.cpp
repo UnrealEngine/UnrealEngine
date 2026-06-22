@@ -258,17 +258,19 @@ void FUbaJobProcessor::CalculateKnownInputs()
 	}
 
 	// Get the compiler dependencies for all platforms)
-	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
-	for (ITargetPlatform* TargetPlatform : GetTargetPlatformManager()->GetTargetPlatforms())
+	if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
 	{
-		KnownFileNames.Empty();
-		TargetPlatform->GetShaderCompilerDependencies(KnownFileNames);
-
-		for (const FString& ExtraFilePartialPath : KnownFileNames)
+		for (ITargetPlatform* TargetPlatform : TargetPlatformManager->GetTargetPlatforms())
 		{
-			if (!ExtraFilePartialPath.Contains(TEXT("*"))) // Seems like there are some *.x paths in there.. TODO: Do a find files
+			KnownFileNames.Empty();
+			TargetPlatform->GetShaderCompilerDependencies(KnownFileNames);
+
+			for (const FString& ExtraFilePartialPath : KnownFileNames)
 			{
-				AddKnownInput(UbaJobProcessorOptions::ReplaceEnvironmentVariablesInPath(ExtraFilePartialPath));
+				if (!ExtraFilePartialPath.Contains(TEXT("*"))) // Seems like there are some *.x paths in there.. TODO: Do a find files
+				{
+					AddKnownInput(UbaJobProcessorOptions::ReplaceEnvironmentVariablesInPath(ExtraFilePartialPath));
+				}
 			}
 		}
 	}
@@ -727,20 +729,30 @@ void FUbaJobProcessor::StartThread()
 void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, TArray<uint8>&& OutputFileData, uint32 ExitCode)
 {
 	checkf(CompileTask, TEXT("Invalid FDistributedBuildTask processing finished UBA job"));
-	constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);
+
+	const FOutputDataValidator& CustomValidator = CompileTask->CommandData.OutputValidator;
 	bool bValidOutput = false;
-
 	int64 FileSize = 0;
-	if (OutputFileData.Num() > VersionAndFileSizeSize)
-	{
-		FMemoryReader OutputFile(OutputFileData);
-		int32 OutputVersion;
-		OutputFile << OutputVersion; // NOTE (SB): Do not care right now about the version.
-		OutputFile << FileSize;
 
-		if ((FileSize > 0) && (OutputFile.TotalSize() >= FileSize))
+	if (CustomValidator)
+	{
+		// Custom per-task output validation (e.g. PSDB SQLite/compressed format check).
+		bValidOutput = CustomValidator(OutputFileData);
+	}
+	else
+	{
+		// Default: validate as SCW output format (version uint32 + data-size uint64 header).
+		constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);
+		if (OutputFileData.Num() > VersionAndFileSizeSize)
 		{
-			bValidOutput = true;
+			FMemoryReader OutputFile(OutputFileData);
+			int32 OutputVersion;
+			OutputFile << OutputVersion; // NOTE (SB): Do not care right now about the version.
+			OutputFile << FileSize;
+			if ((FileSize > 0) && (OutputFile.TotalSize() >= FileSize))
+			{
+				bValidOutput = true;
+			}
 		}
 	}
 

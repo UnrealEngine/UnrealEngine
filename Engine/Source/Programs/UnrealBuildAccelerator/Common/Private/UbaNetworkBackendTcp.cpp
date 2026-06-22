@@ -1680,7 +1680,7 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		if (!GetTcpAutoTuning && IsRunningWine())
-			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
+			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
 		#else
 		GetTcpAutoTuning = UnixGetTcpAutoTuning;
 		#endif
@@ -1729,7 +1729,7 @@ namespace uba
 		if (IsRunningWine())
 		{
 			using KillTcpHogsFunc = bool(u16);
-			if (auto KillTcpHogs = (KillTcpHogsFunc*)GetProcAddress((HMODULE)GetUbaWineModule(), "KillTcpHogs"))
+			if (auto KillTcpHogs = (KillTcpHogsFunc*)(void*)GetProcAddress((HMODULE)GetUbaWineModule(), "KillTcpHogs"))
 				return KillTcpHogs(port);
 			return logger.Error(TC("Make sure UbaWine.dll.so is available to current binary"));
 		}
@@ -2130,9 +2130,13 @@ namespace uba
 
 	bool SetUserTimeout(Logger& logger, Socket socket, u32 timeoutMs)
 	{
-		if (SocketSetUserTimeout(socket, (int)timeoutMs) != 0)
-			return logger.Error(TC("SocketSetUserTimeout (error: %s)"), LastErrorToText(SocketGetLastError()).data);
-		return true;
+		if (SocketSetUserTimeout(socket, (int)timeoutMs) == 0)
+			return true;
+		#if PLATFORM_WINDOWS
+		if (IsRunningWine() && !GetUbaWineModule()) // Wine does not have TCP_MAXRT implemented (at least not 11.2)
+			return true;
+		#endif
+		return logger.Error(TC("SocketSetUserTimeout (error: %s)"), LastErrorToText(SocketGetLastError()).data);
 	}
 
 	#if !defined(TCP_INFO_v0) && PLATFORM_WINDOWS

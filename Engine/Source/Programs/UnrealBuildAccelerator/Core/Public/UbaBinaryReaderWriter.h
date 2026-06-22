@@ -151,8 +151,8 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#define UBA_ASSERT_WRITE(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryWriter overflow. Written: %llu, Capacity: %llu, Trying to write: %llu"), u64(m_pos - m_begin), u64(m_end - m_begin), u64(size))
-	#define UBA_ASSERT_READ(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryReader overflow. Addr: 0x%llx Offset: %llu, Size: %llu, Trying to read: %llu"), u64(m_begin), u64(m_pos - m_begin), u64(m_end - m_begin), u64(size))
+	#define UBA_ASSERT_WRITE(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryWriter overflow. Written: %llu, Capacity: %llu, Trying to write: %zu"), u64(m_pos - m_begin), u64(m_end - m_begin), size_t(size))
+	#define UBA_ASSERT_READ(size) UBA_ASSERTF(m_pos + size <= m_end, TC("BinaryReader overflow. Addr: 0x%llx Offset: %llu, Size: %llu, Trying to read: %zu"), u64(m_begin), u64(m_pos - m_begin), u64(m_end - m_begin), size_t(size))
 
 	template<typename CharType>
 	inline u64 GetUtf8WrittenBytes(const CharType* str, u64 strlen)

@@ -2508,7 +2508,7 @@ namespace uba
 
 		static HMODULE moduleHandle = LoadLibrary(L"Shell32.dll");
 		using SHGetKnownFolderPathFunc = HRESULT(const GUID& rfid, DWORD dwFlags, HANDLE hToken, PWSTR* ppszPath);
-		static SHGetKnownFolderPathFunc* SHGetKnownFolderPath = (SHGetKnownFolderPathFunc*)GetProcAddress(moduleHandle, "SHGetKnownFolderPath");;
+		static SHGetKnownFolderPathFunc* SHGetKnownFolderPath = (SHGetKnownFolderPathFunc*)(void*)GetProcAddress(moduleHandle, "SHGetKnownFolderPath");;
 		HRESULT res = SHGetKnownFolderPath(kfid, flags, NULL, &str);
 		writer.WriteU32(res);
 		if (res == S_OK)

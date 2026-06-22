@@ -13,6 +13,7 @@
 #include "UbaDetoursRealPosix.h"
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"
+#include <sys/syscall.h>
 #endif
 #if PLATFORM_MAC
 #include <signal.h>
@@ -22,6 +23,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -31,6 +33,7 @@
 
 #if PLATFORM_MAC
 #include <mach-o/dyld.h>
+#include <mach/mach.h>
 #endif
 
 // =========================================================================
@@ -706,7 +709,9 @@ namespace uba
 
 		for (u32 i = 0; envp[i]; ++i)
 		{
-			if (StartsWith(envp[i], "UBA_")) // Remove all  UBA_ variables. On some distros they are removed and some not.. easier to just redo
+			// Remove all UBA_ variables (some distros strip them, some don't — easier to just redo) EXCEPT the
+			// file-mapping backing selection, which is session-constant and must reach every descendant verbatim.
+			if (StartsWith(envp[i], "UBA_") && !StartsWith(envp[i], "UBA_FILE_MAPPING_"))
 				continue;
 
 			if (StartsWith(envp[i], libPathName.data, false))
@@ -1302,10 +1307,83 @@ namespace uba
 			DEBUG_LOG(TC("Adopted %u inherited write handle(s) from UBA_INHERIT_HANDLES"), n);
 	}
 
+#if PLATFORM_LINUX
+	static u64 Shared_ParseSmapsKbToBytes(const char* buf, u64 len, const char* key)
+	{
+		u64 keyLen = 0; while (key[keyLen]) ++keyLen;
+		for (u64 i = 0; i + keyLen <= len; ++i)
+		{
+			if ((i == 0 || buf[i - 1] == '\n') && memcmp(buf + i, key, keyLen) == 0)
+			{
+				u64 j = i + keyLen;
+				while (j < len && (buf[j] == ' ' || buf[j] == '\t')) ++j;
+				u64 kb = 0;
+				while (j < len && buf[j] >= '0' && buf[j] <= '9') { kb = kb * 10 + u64(buf[j] - '0'); ++j; }
+				return kb * 1024;
+			}
+		}
+		return 0;
+	}
+#endif
+
+	// Private working set in bytes (excludes UBA's shared injected mappings; total RSS would over-count them).
+	static u64 Shared_GetPrivateMemoryBytes()
+	{
+	#if PLATFORM_LINUX
+		int err = 0;
+		int fd = Real_open(err, "/proc/self/smaps_rollup", O_RDONLY, 0);
+		if (fd < 0)
+			return 0;
+		char buf[8192];
+		u64 total = 0;
+		for (;;)
+		{
+			long n = Real_read(err, fd, buf + total, sizeof(buf) - 1 - total);
+			if (n <= 0)
+				break;
+			total += u64(n);
+			if (total >= sizeof(buf) - 1)
+				break;
+		}
+		Real_close(err, fd);
+		return Shared_ParseSmapsKbToBytes(buf, total, "Private_Clean:") + Shared_ParseSmapsKbToBytes(buf, total, "Private_Dirty:");
+	#elif PLATFORM_MAC
+		task_vm_info_data_t info;
+		mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+		if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS)
+			return u64(info.phys_footprint);
+		return 0;
+	#else
+		return 0;
+	#endif
+	}
+
+	// User+system CPU time of this process in GetFrequency() ticks (the unit the host prints cpuTime in).
+	static u64 Shared_GetCpuTimeTicks()
+	{
+		struct rusage ru;
+	#if PLATFORM_LINUX
+		if (RawSyscallDirect(SYS_getrusage, RUSAGE_SELF, (long)&ru, 0).r1 != 0)
+			return 0;
+	#else
+		if (getrusage(RUSAGE_SELF, &ru) != 0)
+			return 0;
+	#endif
+		u64 cpuUs = u64(ru.ru_utime.tv_sec) * 1000000 + u64(ru.ru_utime.tv_usec)
+		          + u64(ru.ru_stime.tv_sec) * 1000000 + u64(ru.ru_stime.tv_usec);
+		return cpuUs * (GetFrequency() / 1000000);
+	}
+
 	// MessageType_Exit wire send. Fire-and-forget — host's HandleExit cleans up. Caller does the FD flush / stats fixup before invoking.
 	void Shared_SendExit(u32 exitCode)
 	{
 		g_stats.detoursMemory = g_memoryBlock.writtenSize;
+
+		if (u64 privateBytes = Shared_GetPrivateMemoryBytes())
+			AtomicMax(g_stats.peakMemory, privateBytes);
+
+		AtomicMax(g_stats.cpuTime, Shared_GetCpuTimeTicks());
+
 		RPC_MESSAGE(Exit, log)
 		writer.WriteU32(exitCode);
 		writer.WriteString(TC(""));

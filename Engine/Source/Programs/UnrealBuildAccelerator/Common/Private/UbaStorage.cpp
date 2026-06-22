@@ -46,6 +46,7 @@ namespace uba
 		table.GetValueAsBytes(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
+		table.GetValueAsBool(allowMemfd, TC("AllowMemfd"));
 		table.GetValueAsBool(skipCleanupOnShutdown, TC("SkipCleanupOnShutdown"));
 		table.GetValueAsBool(allowUnDropOfCas, TC("AllowUnDropOfCas"));
 		table.GetValueAsBool(sideStepWineForSharedMemory, TC("SideStepWineForSharedMemory"));
@@ -1035,6 +1036,8 @@ namespace uba
 		return success;
 	}
 
+	char g_fileMappingBackingEnv[512] = {};
+
 	FileMappingBackend& GetFileMappingBackend(const StorageCreateInfo& info, Logger& logger)
 	{
 		#if PLATFORM_WINDOWS
@@ -1082,6 +1085,30 @@ namespace uba
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
+		// The mapping backing (memfd/shm/disk) is process-wide (setenv + pidfd + g_fileMappingBackingEnv),
+		// so resolve once even if multiple StorageImpls construct in parallel. 1GB floor below which
+		// /dev/shm can't back the working set.
+		static Futex s_backingLock;
+		static bool s_backingResolved = false;
+		SCOPED_FUTEX(s_backingLock, backingLock);
+#if PLATFORM_LINUX
+		// Backing is auto-resolved to memfd at startup. If a later storage can't use memfd, force a
+		// re-resolve to /dev/shm before its mappings (comm + on-demand file) are created.
+		const char* curMemfd = getenv("UBA_FILE_MAPPING_MEMFD");
+		if (!info.allowMemfd && curMemfd && *curMemfd == '1')
+			s_backingResolved = false;
+#endif
+		if (!s_backingResolved)
+		{
+#if PLATFORM_LINUX
+			if (!info.allowMemfd)
+				setenv("UBA_FILE_MAPPING_MEMFD", "0", 1);
+#endif
+			GetFileMappingBackend(info, m_logger).ResolveBacking(m_logger, m_rootDir.data, 1ull*1024*1024*1024, g_fileMappingBackingEnv, sizeof_array(g_fileMappingBackingEnv));
+			s_backingResolved = true;
+		}
+		backingLock.Leave();
+
 		if (m_writeToDisk)
 		{
 			m_tempPath.Append(m_rootDir).Append(TCV("castemp"));
@@ -1098,7 +1125,8 @@ namespace uba
 		if (!m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse))
 			FatalError(9887, TC("Failed to create shared memory"));
 
-		m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024);
+		if (!m_casDataBuffer.Init(TC("CasData"), 32ull*1024*1024*1024, 1ull*1024*1024))
+			FatalError(9887, TC("Failed to initalize CasDataBuffer"));
 
 		if (info.sharedMemoryInitialCommit)
 			m_sharedMemory.Reserve(AlignUp(info.sharedMemoryInitialCommit, PageSize));

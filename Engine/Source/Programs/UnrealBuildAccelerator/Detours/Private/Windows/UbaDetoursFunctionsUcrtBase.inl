@@ -224,7 +224,7 @@ intptr_t Detoured__get_osfhandle(int fd)
 		if (fdTemp >= 0 && fdTemp <= 2)
 		{
 			intptr_t res = intptr_t(g_stdHandle[fdTemp]);
-			DEBUG_LOG_DETOURED(L"_get_osfhandle", L"(%i) -> %llu", fd, res);
+			DEBUG_LOG_DETOURED(L"_get_osfhandle", L"(%i) -> %llu", fd, u64(res));
 			return res;
 		}
 	}

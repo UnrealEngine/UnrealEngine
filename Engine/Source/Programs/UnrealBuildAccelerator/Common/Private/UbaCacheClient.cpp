@@ -357,7 +357,7 @@ namespace uba
 			CasKey casKey;
 
 			StringBuffer<512> path;
-			bool isOutput = outputsReader.GetLeft();
+			bool isOutput = outputsReader.GetLeft() != 0;
 			if (isOutput)
 				outputsReader.ReadString(path);
 			else if (inputsReader.GetLeft())
