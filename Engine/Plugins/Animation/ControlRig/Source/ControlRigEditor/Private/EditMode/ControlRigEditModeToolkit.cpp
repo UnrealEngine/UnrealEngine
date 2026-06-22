@@ -132,18 +132,6 @@ void FControlRigEditModeToolkit::BuildToolPalette(FName PaletteName, class FTool
 	}
 }
 
-void FControlRigEditModeToolkit::TryToggleToolkitUI(const FName InName)
-{
-	if (IsToolkitUIActive(InName))
-	{
-		TryCloseToolkitUI(InName);
-	}
-	else
-	{
-		TryInvokeToolkitUI(InName);
-	}
-}
-
 namespace UE::ControlRigEditor::ToolkitDetail
 {
 /**
@@ -191,6 +179,34 @@ static TOptional<FName> GetTabIdForUI(const FName InName)
 
 	return {};
 }
+}
+
+void FControlRigEditModeToolkit::TryToggleToolkitUI(const FName InName)
+{
+	// If the tab is docked to a sidebar, toggle its drawer (expand/collapse) rather than
+	// opening/closing the tab. When the tab is not in a sidebar, fall back to the regular
+	// open/close behaviour.
+	const TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+	const TOptional<FName> TabName = UE::ControlRigEditor::ToolkitDetail::GetTabIdForUI(InName);
+	if (ModeUILayerPtr && TabName)
+	{
+		const TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+		const TSharedPtr<SDockTab> LiveTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(FTabId(*TabName)) : nullptr;
+		if (LiveTab.IsValid() && LiveTab->IsInSidebar())
+		{
+			TabManager->TryToggleSidebarTab(FTabId(*TabName));
+			return;
+		}
+	}
+
+	if (IsToolkitUIActive(InName))
+	{
+		TryCloseToolkitUI(InName);
+	}
+	else
+	{
+		TryInvokeToolkitUI(InName);
+	}
 }
 
 void FControlRigEditModeToolkit::TryInvokeToolkitUI(const FName InName)
