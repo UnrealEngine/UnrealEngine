@@ -1012,8 +1012,10 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 		}
 
 		// If we're inspecting a node which has not logged inspection data in a previous execution, display grayed out.
+		// Never gray a source that is still generating: its data simply is not stored yet, not absent. This avoids the source
+		// flashing grayed then highlighted as a (re)generation progresses; it settles to the correct state once generation completes.
 		bool bDisplayGrayedOut = false;
-		if (PCGNodeBeingInspected.IsValid())
+		if (PCGNodeBeingInspected.IsValid() && !PCGSource->GetExecutionState().IsGenerating())
 		{
 			const UPCGSettings* Settings = PCGNodeBeingInspected->GetSettings();
 			const bool bGPUNode = Settings && Settings->bEnabled && Settings->ShouldExecuteOnGPU();

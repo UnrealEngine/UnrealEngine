@@ -4597,11 +4597,11 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 	// If we don't have a component, we refresh nonetheless.
 	bool bShouldRefresh = !Source || StackBeingInspected.GetRootSource() == Source || Source->GetExecutionState().GetGraph() == MainGraph;
 
-	// Additionally, if we are not inspecting but the component that's done executing contains this graph, then we should also update.
+	// Also refresh if the source that just finished executed MainGraph (including as a subgraph, e.g. a sibling partition actor).
 	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
-	if (!bShouldRefresh && !PCGSourceBeingInspected && MainGraph && PCGEditorModule)
+	if (!bShouldRefresh && MainGraph && PCGEditorModule)
 	{
-		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Source, MainGraph);
+		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Source, MainGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
 		bShouldRefresh |= !ExecutedStacksContainingThisGraph.IsEmpty();
 	}
 
