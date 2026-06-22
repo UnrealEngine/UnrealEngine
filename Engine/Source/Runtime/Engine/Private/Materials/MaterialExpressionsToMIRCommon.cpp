@@ -420,7 +420,7 @@ MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValue
 			return {
 				.Name  = TEXTVIEW("PotentiallyManipulatedTexCoord"),
 				.Type  = SourceType,
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::PassthroughDifferentials,
 			};
 		}
 

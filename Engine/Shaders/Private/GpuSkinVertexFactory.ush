@@ -369,8 +369,17 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.LWCData = MakeMaterialLWCData(Result);
 
 #if ENABLE_NEW_HLSL_GENERATOR
-	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
-	EvaluateVertexMaterialAttributes(Result);
+	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used.
+	// The previous-frame evaluator must be used when bIsPreviousFrame, otherwise Parameters.WorldPositionOffset
+	// (read back by GetMaterialPreviousWorldPositionOffsetRaw) holds the current-frame WPO and velocity is zero.
+	if (bIsPreviousFrame)
+	{
+		EvaluatePrevVertexMaterialAttributes(Result);
+	}
+	else
+	{
+		EvaluateVertexMaterialAttributes(Result);
+	}
 #endif
 
 	return Result;

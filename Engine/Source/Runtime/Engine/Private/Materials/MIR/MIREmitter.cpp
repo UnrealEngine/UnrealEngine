@@ -5426,6 +5426,15 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		{
 			FExtern* AsExtern = Value->As<FExtern>();
 			const FExternInfo& Info = AsExtern->GetInfo();
+
+			// Externs implemented as a passthrough (for analyze purposes) should return the analytic derivative of the underlying argument.
+			if ((Info.Flags & MIR::EExternFlags::PassthroughDifferentials) != MIR::EExternFlags::None)
+			{
+				TConstArrayView<FValue*> Args = AsExtern->GetArguments();
+				check(!Args.IsEmpty());
+				return AnalyticalPartialDerivativeImpl(E, Args[0], Axis, bReportErrors);
+			}
+
 			const FType DerivativeType = !Info.DifferentialType.IsPoison() ? Info.DifferentialType : Info.Type;
 
 			if ((Info.Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)

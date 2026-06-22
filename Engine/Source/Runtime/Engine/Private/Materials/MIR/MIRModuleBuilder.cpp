@@ -1052,10 +1052,11 @@ struct MIR::Internal::FModuleBuilderImpl
 				// SUBSTRATE_TODO Explain this case
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
 			}
-			else if (Property != MP_Normal && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
+			else if ((Property != MP_Normal || Emitter.BaseMaterial->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
 			{
-				// If non-Normal input is marked to use constant, assign this output to the specified constant value.
-				// The Normal attribute should never use the constant as they have special default values.
+				// If the input is marked to use a constant, assign this output to the specified constant value.
+				// Exception: a world-space Normal (bTangentSpaceNormal == false) ignores the inline constant and
+				// falls through to its default value (the vertex normal).
 				PropertyValue = Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);
 			}
 			else

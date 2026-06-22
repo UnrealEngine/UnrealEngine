@@ -86,6 +86,11 @@ enum class EExternFlags : uint8
 
 	//
 	ZeroDifferentials = 1 << 2,
+
+	// This extern is a verbatim passthrough of its first value argument: its analytical screen-space partial
+	// differential is the analytical differential of that argument.  Useful for marker/wrapper externs (e.g.
+	// PotentiallyManipulatedTexCoord) whose ToHLSL just re-emits arg 0.
+	PassthroughDifferentials = 1 << 3,
 };
 
 ENUM_CLASS_FLAGS(EExternFlags);
