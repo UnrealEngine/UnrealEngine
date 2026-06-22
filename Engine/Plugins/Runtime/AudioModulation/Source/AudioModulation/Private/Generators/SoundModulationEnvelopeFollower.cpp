@@ -8,6 +8,7 @@
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "AudioModulation.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundModulationEnvelopeFollower)
 
@@ -25,6 +26,16 @@ namespace AudioModulation
 		};
 
 		static const FString DebugName = TEXT("EnvelopeFollower");
+
+		static int32 DecimationCVar = 8;
+		FAutoConsoleVariableRef CVarEnvelopeFollowerGeneratorDecimation(
+			TEXT("au.Modulation.EnvelopeFollowerGenerator.Decimation"),
+			DecimationCVar,
+			TEXT("Decimation factor N applied to the audio bus signal before the envelope follower.\n")
+			TEXT("Only the final envelope value per update block is used, so running the follower at the full output sample rate is wasteful.\n")
+			TEXT("<=0: Disabled. Process the full-rate, multichannel signal (old behavior).\n")
+			TEXT(">=1: Take N frames at a time, fold them to a single mono sample equal to the max absolute value across those frames and channels, then run the follower on that decimated mono signal."),
+			ECVF_Default);
 	}
 
 	class AUDIOMODULATION_API FEnvelopeFollowerGenerator : public IGenerator
@@ -120,10 +131,10 @@ namespace AudioModulation
 				bInvert = Generator->bInvert;
 
 				EnvelopeFollower.SetAnalog(Generator->InitParams.bIsAnalog);
-				EnvelopeFollower.SetAttackTime(Generator->InitParams.AttackTimeMsec);
+				EnvelopeFollower.SetAttackTimeMsec(Generator->InitParams.AttackTimeMsec);
 				EnvelopeFollower.SetMode(Generator->InitParams.Mode);
-				EnvelopeFollower.SetNumChannels(Generator->InitParams.NumChannels);
-				EnvelopeFollower.SetReleaseTime(Generator->InitParams.ReleaseTimeMsec);
+				EnvelopeFollower.SetReleaseTimeMsec(Generator->InitParams.ReleaseTimeMsec);
+				EnvelopeFollower.SetNumInputChannels(Generator->InitParams.NumChannels);
 
 				if (Generator->BusId != BusId || !FMath::IsNearlyEqual(Gain, Generator->Gain))
 				{
@@ -153,7 +164,10 @@ namespace AudioModulation
 					}
 				}
 
-				EnvelopeFollower = Audio::FEnvelopeFollower(InitParams);
+				Audio::FDecimatedEnvelopeFollowerInitParams DecimatedInitParams;
+				DecimatedInitParams.EnvelopeFollowerParams = InitParams;
+				DecimatedInitParams.DecimationFactor = GeneratorEnvelopeFollowerPrivate::DecimationCVar;
+				EnvelopeFollower.Init(DecimatedInitParams);
 			}
 		}
 
@@ -164,15 +178,20 @@ namespace AudioModulation
 
 		virtual void Update(double InElapsed) override
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FEnvelopeFollowerGenerator::Update);
+
 			if (bBusRequiresPatch)
 			{
 				CreatePatchForBus();
 			}
 
+			EnvelopeFollower.SetDecimationFactor(GeneratorEnvelopeFollowerPrivate::DecimationCVar);
+
 			if (AudioBusPatch.IsValid())
 			{
+				const int32 NumInputChannels = EnvelopeFollower.GetNumInputChannels();
 				const int32 NumSamples = AudioBusPatch->GetNumSamplesAvailable();
-				const int32 NumFrames = NumSamples / EnvelopeFollower.GetNumChannels();
+				const int32 NumFrames = NumInputChannels > 0 ? NumSamples / NumInputChannels : 0;
 
 				if (NumSamples > 0)
 				{
@@ -214,7 +233,7 @@ namespace AudioModulation
 					{
 						if (UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>())
 						{
-							AudioBusPatch = AudioBusSubsystem->AddPatchOutputForAudioBus(Audio::FAudioBusKey(BusId), MixerDevice->GetNumOutputFrames(), EnvelopeFollower.GetNumChannels(), Gain);
+							AudioBusPatch = AudioBusSubsystem->AddPatchOutputForAudioBus(Audio::FAudioBusKey(BusId), MixerDevice->GetNumOutputFrames(), EnvelopeFollower.GetNumInputChannels(), Gain);
 							bBusRequiresPatch = false;
 						}
 					}
@@ -236,7 +255,7 @@ namespace AudioModulation
 	private:
 		Audio::FPatchOutputStrongPtr AudioBusPatch;
 		Audio::FAlignedFloatBuffer TempBuffer;
-		Audio::FEnvelopeFollower EnvelopeFollower;
+		Audio::FDecimatedEnvelopeFollower EnvelopeFollower;
 
 		Audio::FEnvelopeFollowerInitParams InitParams;
 

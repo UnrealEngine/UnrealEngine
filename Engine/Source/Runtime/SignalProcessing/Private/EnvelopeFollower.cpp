@@ -62,6 +62,35 @@ namespace Audio
 			return VectorGetComponent(MaxABCD, 0);
 		}
 
+		// Each block of 8 sample frames becomes a single maximum absolute value in
+		// the output. InData must hold at least NumGroups * 8 samples.
+		static void DecimateMaxAbs8(const float* RESTRICT InData, float* RESTRICT OutData, int32 NumGroups)
+		{
+			for (int32 Group = 0; Group < NumGroups; ++Group)
+			{
+				const float* RESTRICT GroupData = InData + (Group * 8);
+				const VectorRegister4Float Lo = VectorAbs(VectorLoad(GroupData));
+				const VectorRegister4Float Hi = VectorAbs(VectorLoad(GroupData + 4));
+				OutData[Group] = VectorReduceMax(VectorMax(Lo, Hi));
+			}
+		}
+
+		// Each block of 16 sample frames becomes a single maximum absolute value in
+		// the output. InData must hold at least NumGroups * 16 samples.
+		static void DecimateMaxAbs16(const float* RESTRICT InData, float* RESTRICT OutData, int32 NumGroups)
+		{
+			for (int32 Group = 0; Group < NumGroups; ++Group)
+			{
+				const float* RESTRICT GroupData = InData + (Group * 16);
+				const VectorRegister4Float V0 = VectorAbs(VectorLoad(GroupData));
+				const VectorRegister4Float V1 = VectorAbs(VectorLoad(GroupData + 4));
+				const VectorRegister4Float V2 = VectorAbs(VectorLoad(GroupData + 8));
+				const VectorRegister4Float V3 = VectorAbs(VectorLoad(GroupData + 12));
+				const VectorRegister4Float Max = VectorMax(VectorMax(V0, V1), VectorMax(V2, V3));
+				OutData[Group] = VectorReduceMax(Max);
+			}
+		}
+
 		alignas(AUDIO_SIMD_BYTE_ALIGNMENT) static const float TruePeakPolyphaseCoefficients[] =
 		{
 			+0.0017089843750f, -0.0291748046875f, -0.0189208984375f, -0.0083007812500f,
@@ -628,5 +657,145 @@ namespace Audio
 	const TArray<float>& FEnvelopeFollower::GetEnvelopeValues() const
 	{
 		return Smoother.GetEnvelopeValues();
+	}
+
+
+	FDecimatedEnvelopeFollower::FDecimatedEnvelopeFollower()
+	: FDecimatedEnvelopeFollower(FDecimatedEnvelopeFollowerInitParams{})
+	{
+	}
+
+	FDecimatedEnvelopeFollower::FDecimatedEnvelopeFollower(const FDecimatedEnvelopeFollowerInitParams& InParams)
+	{
+		Init(InParams);
+	}
+
+	void FDecimatedEnvelopeFollower::Init(const FDecimatedEnvelopeFollowerInitParams& InParams)
+	{
+		Settings = InParams.EnvelopeFollowerParams;
+		DecimationFactor = InParams.DecimationFactor;
+		Configure();
+	}
+
+	void FDecimatedEnvelopeFollower::Configure()
+	{
+		ensureMsgf(Settings.Mode != EPeakMode::TruePeak, TEXT("FDecimatedEnvelopeFollower is not designed to work with true peak mode."));
+
+		FEnvelopeFollowerInitParams Params = Settings;
+
+		if (DecimationFactor >= 1)
+		{
+			// Configure inner envelope follower for decimated mono input.
+			Params.SampleRate = Settings.SampleRate / static_cast<float>(DecimationFactor);
+			Params.NumChannels = 1;
+		}
+
+		EnvelopeFollower.Init(Params);
+	}
+
+	void FDecimatedEnvelopeFollower::SetDecimationFactor(int32 InDecimationFactor)
+	{
+		if (InDecimationFactor != DecimationFactor)
+		{
+			DecimationFactor = InDecimationFactor;
+			Configure();
+		}
+	}
+
+	void FDecimatedEnvelopeFollower::SetNumInputChannels(int32 InNumChannels)
+	{
+		if (InNumChannels != Settings.NumChannels)
+		{
+			Settings.NumChannels = InNumChannels;
+			Configure();
+		}
+	}
+
+	void FDecimatedEnvelopeFollower::SetAnalog(bool bInIsAnalog)
+	{
+		Settings.bIsAnalog = bInIsAnalog;
+		EnvelopeFollower.SetAnalog(bInIsAnalog);
+	}
+
+	void FDecimatedEnvelopeFollower::SetAttackTimeMsec(float InAttackTimeMsec)
+	{
+		Settings.AttackTimeMsec = InAttackTimeMsec;
+		EnvelopeFollower.SetAttackTime(InAttackTimeMsec);
+	}
+
+	void FDecimatedEnvelopeFollower::SetReleaseTimeMsec(float InReleaseTimeMsec)
+	{
+		Settings.ReleaseTimeMsec = InReleaseTimeMsec;
+		EnvelopeFollower.SetReleaseTime(InReleaseTimeMsec);
+	}
+
+	void FDecimatedEnvelopeFollower::SetMode(EPeakMode::Type InMode)
+	{
+		Settings.Mode = InMode;
+		EnvelopeFollower.SetMode(InMode);
+	}
+
+	const TArray<float>& FDecimatedEnvelopeFollower::GetEnvelopeValues() const
+	{
+		return EnvelopeFollower.GetEnvelopeValues();
+	}
+
+	void FDecimatedEnvelopeFollower::Reset()
+	{
+		EnvelopeFollower.Reset();
+	}
+
+	void FDecimatedEnvelopeFollower::ProcessAudio(const float* InBuffer, int32 InNumFrames)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DecimatedEnvelopeFollower::ProcessAudio);
+
+		if (DecimationFactor < 1)
+		{
+			// Passthrough: process the full-rate, multichannel signal directly.
+			EnvelopeFollower.ProcessAudio(InBuffer, InNumFrames);
+			return;
+		}
+
+		// Fold each group of DecimationFactor frames across all channels into one mono
+		// sample equal to the max absolute value in the group. Any trailing frames that
+		// do not fill a whole group are dropped.
+		const int32 NumInputChannels = Settings.NumChannels;
+		const int32 NumDecimatedFrames = InNumFrames / DecimationFactor;
+		const int32 NumSamplesPerGroup = DecimationFactor * NumInputChannels;
+
+		DecimatedBuffer.Reset();
+		DecimatedBuffer.AddUninitialized(NumDecimatedFrames);
+
+		if (NumDecimatedFrames > 0)
+		{
+			const float* RESTRICT InData = InBuffer;
+			float* RESTRICT OutData = DecimatedBuffer.GetData();
+
+			// SIMD-optimized paths for the common group sizes (decimation factor 8 on a
+			// mono or stereo input); otherwise fall back to a scalar reduction.
+			if (NumSamplesPerGroup == 8)
+			{
+				EnvelopeFollowerPrivate::DecimateMaxAbs8(InData, OutData, NumDecimatedFrames);
+			}
+			else if (NumSamplesPerGroup == 16)
+			{
+				EnvelopeFollowerPrivate::DecimateMaxAbs16(InData, OutData, NumDecimatedFrames);
+			}
+			else
+			{
+				for (int32 OutFrame = 0; OutFrame < NumDecimatedFrames; ++OutFrame)
+				{
+					const int32 GroupStart = OutFrame * NumSamplesPerGroup;
+					float MaxAbs = 0.f;
+					for (int32 SampleIndex = 0; SampleIndex < NumSamplesPerGroup; ++SampleIndex)
+					{
+						MaxAbs = FMath::Max(MaxAbs, FMath::Abs(InData[GroupStart + SampleIndex]));
+					}
+					OutData[OutFrame] = MaxAbs;
+				}
+			}
+		}
+
+		EnvelopeFollower.ProcessAudio(DecimatedBuffer.GetData(), NumDecimatedFrames);
 	}
 }

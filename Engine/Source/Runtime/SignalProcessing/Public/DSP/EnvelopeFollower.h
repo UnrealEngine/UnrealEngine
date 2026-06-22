@@ -332,6 +332,100 @@ namespace Audio
 		EPeakMode::Type EnvMode;
 	};
 
+	/** Initialization parameters for FDecimatedEnvelopeFollower. */
+	struct FDecimatedEnvelopeFollowerInitParams
+	{
+		/** Parameters for the underlying envelope follower. SampleRate and NumChannels
+		 *  describe the full-rate, interleaved input signal passed to ProcessAudio. */
+		FEnvelopeFollowerInitParams EnvelopeFollowerParams;
+
+		/** Decimation factor N applied before the envelope follower.
+		 *  <=0: passthrough. Process the input signal directly (no folding or decimation).
+		 *    1: fold each frame across channels to a single mono sample (no rate reduction).
+		 *  >=2: fold every N frames across channels to a single mono sample, reducing the input rate by N. */
+		int32 DecimationFactor = 0;
+	};
+
+	/** Wraps an FEnvelopeFollower, optionally decimating and folding its multichannel
+	 *  input down to mono before processing. This is useful when only the final envelope
+	 *  value per processing block is consumed, since running the follower at the full
+	 *  output sample rate is then wasteful. The case of decimation factor of 8 has custom
+	 *  SIMD optimizations so is especially efficient.
+	 *
+	 *  Decimating by N takes N frames at a time and reduces them to a single sample equal
+	 *  to the maximum absolute value across all channels in those frames.
+	 *  The follower's sample rate is scaled by 1/N so that attack/release times remain constant in wall-clock terms.
+	 */
+	class FDecimatedEnvelopeFollower
+	{
+	public:
+		/** Construct a decimated envelope follower. */
+		SIGNALPROCESSING_API FDecimatedEnvelopeFollower();
+
+		/** Construct a decimated envelope follower. */
+		SIGNALPROCESSING_API FDecimatedEnvelopeFollower(const FDecimatedEnvelopeFollowerInitParams& InParams);
+
+		/** Initialize or reinitialize with new settings. */
+		SIGNALPROCESSING_API void Init(const FDecimatedEnvelopeFollowerInitParams& InParams);
+
+		/** Set the decimation factor. See FDecimatedEnvelopeFollowerInitParams::DecimationFactor for details. */
+		SIGNALPROCESSING_API void SetDecimationFactor(int32 InDecimationFactor);
+
+		/** Set the number of channels in the (full-rate) interleaved input signal. */
+		SIGNALPROCESSING_API void SetNumInputChannels(int32 InNumChannels);
+
+		/** Sets whether or not to use analog or digital time constants. */
+		SIGNALPROCESSING_API void SetAnalog(bool bInIsAnalog);
+
+		/** Sets the envelope follower attack time (how fast the envelope responds to input). */
+		SIGNALPROCESSING_API void SetAttackTimeMsec(float InAttackTimeMsec);
+
+		/** Sets the envelope follower release time (how slow the envelope dampens from input). */
+		SIGNALPROCESSING_API void SetReleaseTimeMsec(float InReleaseTimeMsec);
+
+		/** Sets the input mode of the envelope follower. */
+		SIGNALPROCESSING_API void SetMode(EPeakMode::Type InMode);
+
+		/** Returns the configured decimation factor. */
+		int32 GetDecimationFactor() const { return DecimationFactor; }
+
+		/** Returns the number of channels in the input signal. */
+		int32 GetNumInputChannels() const { return Settings.NumChannels; }
+
+		/** Returns the envelope follower attack time in milliseconds. */
+		float GetAttackTimeMsec() const { return EnvelopeFollower.GetAttackTimeMsec(); }
+
+		/** Returns the envelope follower release time in milliseconds. */
+		float GetReleaseTimeMsec() const { return EnvelopeFollower.GetReleaseTimeMsec(); }
+
+		/** Calculate envelope.
+		 *
+		 * @param InBuffer - Interleaved input data at the full input rate.
+		 * @param InNumFrames - Number of frames in InBuffer.
+		 */
+		SIGNALPROCESSING_API void ProcessAudio(const float* InBuffer, int32 InNumFrames);
+
+		/** Retrieve the final envelope values. A single value when decimating, otherwise one per input channel. */
+		SIGNALPROCESSING_API const TArray<float>& GetEnvelopeValues() const;
+
+		/** Resets the state of the envelope follower. */
+		SIGNALPROCESSING_API void Reset();
+
+		/** Read-only access to the underlying envelope follower (e.g. to inspect its scaled sample rate or channel count). */
+		const FEnvelopeFollower& GetEnvelopeFollower() const { return EnvelopeFollower; }
+
+	private:
+		/** Reconfigure the underlying follower for the current decimation factor and input channel count. */
+		void Configure();
+
+		FEnvelopeFollower EnvelopeFollower;
+		FAlignedFloatBuffer DecimatedBuffer;
+
+		// Desired follower settings, where SampleRate and NumChannels describe the input signal.
+		FEnvelopeFollowerInitParams Settings;
+		int32 DecimationFactor = 0;
+	};
+
 	struct FInlineEnvelopeFollowerInitParams
 	{
 		/** Number of frames per a second. */
