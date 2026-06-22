@@ -1830,9 +1830,12 @@ void FCMCDHandler::ResponseReceived(const Metrics::FSegmentDownloadStats& InSegm
 		FString EscMsg = FString(TEXT("\"")) + InSegmentDownloadStats.FailureReason.ReplaceQuotesWithEscapedQuotes() + FString(TEXT("\""));
 		for(auto &Re : ReportElements)
 		{
-			Re->Vars.Lock();
-			Re->Vars.RecentErrors.Emplace(EscMsg);
-			Re->Vars.Unlock();
+			if (Re->IsEventEnabled(EEvents::k_e))
+			{
+				Re->Vars.Lock();
+				Re->Vars.RecentErrors.Emplace(EscMsg);
+				Re->Vars.Unlock();
+			}
 		}
 		Evt_e(&rr);
 	}
