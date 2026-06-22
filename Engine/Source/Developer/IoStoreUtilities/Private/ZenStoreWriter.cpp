@@ -924,10 +924,12 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			for (FPackageDataEntry& PkgData : PackageState->PackageData)
 			{
 				FCompressedBuffer Payload = PkgData.CompressedPayload.GetResult();
-				if (bComputeHash)
-				{
-					PackageState->PackageHashes->ChunkHashes.Add(PkgData.Info.ChunkId, Payload.GetRawHash());
-				}
+
+				// Note that we do not currently store the PackageData's PkgData.Info.ChunkId -> Payload.GetRawHash() data
+				// in the PackageHashes that we store in the AssetRegistry, both in this path and in the
+				// `else if (bComputeHash)` path below. The Payload data that we have at this point has not passed
+				// through the PackageOptimizer yet, so it has a different hash than the data that eventually ends up in
+				// IoStore containers. We omit it rather than storing that hash of the intermediate cooked output data.
 
 				FCbAttachment PkgDataAttachment = FCbAttachment(Payload);
 				PkgHashGen.Update(PkgDataAttachment.GetHash().GetBytes(), sizeof(FIoHash::ByteArray));
@@ -1150,6 +1152,10 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		{
 			FCompressedBuffer Payload = PkgData.CompressedPayload.GetResult();
 			FIoHash IoHash = Payload.GetRawHash();
+
+			// We do not currently store the PackageData's PkgData.Info.ChunkId -> Payload.GetRawHash() data in
+			// PackageHashes; see note above in the `if (bWriteOp)` path.
+
 			PkgHashGen.Update(IoHash.GetBytes(), sizeof(FIoHash::ByteArray));
 		}
 		

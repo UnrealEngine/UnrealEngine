@@ -946,8 +946,9 @@ public:
 
 	/** 
 		The hash of all the chunks written by the package writer for this package. This is only available after cooking.
-		(Note, this only includes the ExportBundleData chunk if using ZenStoreWriter, as that chunk contains both the uasset and uexp
-		data, which is managed separately in LooseCookedPackageWriter.)
+		Note, this only includes the hashes for additional files and bulk data, it does not include the hash for the
+		ExportBundleData chunk. Those chunks can be modified by the PackageOptimizer during IoStore staging, so the value
+		calculated during cook would not match the final value. We currently only need the BulkData hashes.
 	*/
 	TMap<FIoChunkId, FIoHash> ChunkHashes;
 
