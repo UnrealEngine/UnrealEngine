@@ -556,7 +556,12 @@ export class JobDetailsV2 extends PollBase {
       return reports.map(r => {
 
          if (r.content) {
-            return `**${r.name}**:  \n` + `${r.content}  \n  \n`            
+            // Report content may pack many lines into a single block separated by inline <br/> tags.
+            // markdown-to-jsx (used by the <Markdown> component) has catastrophic backtracking on blocks
+            // containing many inline HTML line breaks, which can hang the render thread. Convert <br/> to
+            // markdown hard line-breaks so the content renders reliably while preserving the line breaks.
+            const reportContent = r.content.replace(/<br\s*\/?>/gi, "  \n");
+            return `**${r.name}**:  \n` + `${reportContent}  \n  \n`
          }  else {
             return "";
          }
