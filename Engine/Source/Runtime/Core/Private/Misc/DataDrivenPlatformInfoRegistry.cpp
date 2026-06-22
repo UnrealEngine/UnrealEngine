@@ -74,78 +74,74 @@ static const TArray<FString> GetAllDataDrivenIniFilenames()
 	return DataDrivenIniFilenames;
 }
 
-static const TArray<FString> GetHostAndTargetDataDrivenIniFilenames()
+static const TArray<FString> GetHostAndTargetDataDrivenIniFilenames(const FString& TargetPlatformString)
 {
 	// grab all we find on disk, and filter only the Host/Target, likely a better way to only search on disk for our host/target but start with easier for now
 	TArray<FString> DataDrivenIniFilenames = GetAllDataDrivenIniFilenames();
 
-	FString TargetPlatformCmdLine;
-	if (FParse::Value(FCommandLine::Get(), TEXT("TargetPlatform="), TargetPlatformCmdLine) && TargetPlatformCmdLine != TEXT("All"))
+	TSet<FString> HostAndTargetPlatforms;
+	HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()))); // always add Host
+
+	TArray<FString> TargetPlatformNames;
+	TargetPlatformString.ParseIntoArray(TargetPlatformNames, TEXT("+"), true);
+
+	for (const FString& TargetPlatformName : TargetPlatformNames)
 	{
-		TSet<FString> HostAndTargetPlatforms;
-		HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()))); // always add Host
-
-		TArray<FString> TargetPlatformNames;
-		TargetPlatformCmdLine.ParseIntoArray(TargetPlatformNames, TEXT("+"), true);
-
-		for (const FString& TargetPlatformName : TargetPlatformNames)
+		FString Stripped = TargetPlatformName;
+		Stripped.RemoveFromEnd("Client");
+		Stripped.RemoveFromEnd("Server");
+		Stripped.RemoveFromEnd("Editor");
+		// Cook flavours, for e.g. Android, are defined as Android_ASTC etc.
+		int32 UnderscoreIdx = INDEX_NONE;
+		if (Stripped.FindChar(TEXT('_'), UnderscoreIdx))
 		{
-			FString Stripped = TargetPlatformName;
-			Stripped.RemoveFromEnd("Client");
-			Stripped.RemoveFromEnd("Server");
-			Stripped.RemoveFromEnd("Editor");
-			// Cook flavours, for e.g. Android, are defined as Android_ASTC etc.
-			int32 UnderscoreIdx = INDEX_NONE;
-			if (Stripped.FindChar(TEXT('_'), UnderscoreIdx))
-			{
-				Stripped.LeftInline(UnderscoreIdx);
-			}
-
-			// add any TargetPlatforms
-			HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), *Stripped));
+			Stripped.LeftInline(UnderscoreIdx);
 		}
 
-		TSet<FString> AllPlatforms(HostAndTargetPlatforms);
-		TSet<FString> PlatformsToCheck = HostAndTargetPlatforms;
-
-		while (PlatformsToCheck.Num() > 0)
-		{
-			TSet<FString> NewParentPlatforms;
-
-			for (const FString& DataDrivenIniFilename : DataDrivenIniFilenames)
-			{
-				for (const FString& Platform : PlatformsToCheck)
-				{
-					if (DataDrivenIniFilename.Contains(Platform))
-					{
-						FString ParentIniPlatform = GetParentIniFromDDPI(DataDrivenIniFilename);
-						if (!ParentIniPlatform.IsEmpty() && !AllPlatforms.Contains(ParentIniPlatform))
-						{
-							FString ParentIniWithSlash = FString(TEXT("/") + ParentIniPlatform + TEXT("/"));
-							AllPlatforms.Add(ParentIniWithSlash);
-							NewParentPlatforms.Add(ParentIniWithSlash);
-						}
-						break;
-					}
-				}
-			}
-
-			PlatformsToCheck = MoveTemp(NewParentPlatforms);
-		}
-
-		// remove any paths that are not part our Host or TargetPlatform list
-		DataDrivenIniFilenames.RemoveAll([&AllPlatforms](const FString& Filename)
-		{
-			for (const FString& Component : AllPlatforms)
-			{
-				if (Filename.Contains(Component))
-				{
-					return false;
-				}
-			}
-			return true;
-		});
+		// add any TargetPlatforms
+		HostAndTargetPlatforms.Add(FString::Printf(TEXT("/%s/"), *Stripped));
 	}
+
+	TSet<FString> AllPlatforms(HostAndTargetPlatforms);
+	TSet<FString> PlatformsToCheck = HostAndTargetPlatforms;
+
+	while (PlatformsToCheck.Num() > 0)
+	{
+		TSet<FString> NewParentPlatforms;
+
+		for (const FString& DataDrivenIniFilename : DataDrivenIniFilenames)
+		{
+			for (const FString& Platform : PlatformsToCheck)
+			{
+				if (DataDrivenIniFilename.Contains(Platform))
+				{
+					FString ParentIniPlatform = GetParentIniFromDDPI(DataDrivenIniFilename);
+					if (!ParentIniPlatform.IsEmpty() && !AllPlatforms.Contains(ParentIniPlatform))
+					{
+						FString ParentIniWithSlash = FString(TEXT("/") + ParentIniPlatform + TEXT("/"));
+						AllPlatforms.Add(ParentIniWithSlash);
+						NewParentPlatforms.Add(ParentIniWithSlash);
+					}
+					break;
+				}
+			}
+		}
+
+		PlatformsToCheck = MoveTemp(NewParentPlatforms);
+	}
+
+	// remove any paths that are not part our Host or TargetPlatform list
+	DataDrivenIniFilenames.RemoveAll([&AllPlatforms](const FString& Filename)
+	{
+		for (const FString& Component : AllPlatforms)
+		{
+			if (Filename.Contains(Component))
+			{
+				return false;
+			}
+		}
+		return true;
+	});
 
 	return DataDrivenIniFilenames;
 }
@@ -159,9 +155,12 @@ static const TArray<FString>& GetDataDrivenIniFilenames()
 	{
 		bHasSearchedForFiles = true;
 
-		if (FParse::Param(FCommandLine::Get(), TEXT("-LoadOnlyHostAndTargetPlatformModules")))
+		const TCHAR* CmdLine = FCommandLine::Get();
+		const bool bLoadAllDDPI = FParse::Param(CmdLine, TEXT("-LoadAllDDPI"));
+		FString TargetPlatformString;
+		if (!bLoadAllDDPI && FParse::Value(CmdLine, TEXT("TargetPlatform="), TargetPlatformString) && TargetPlatformString != TEXT("All"))
 		{
-			DataDrivenIniFilenames = GetHostAndTargetDataDrivenIniFilenames();
+			DataDrivenIniFilenames = GetHostAndTargetDataDrivenIniFilenames(TargetPlatformString);
 		}
 		else
 		{
