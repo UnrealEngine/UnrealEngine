@@ -29,7 +29,7 @@ namespace UE::UAF
 					const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
 					if (BoneSetIndex.IsValid())
 					{
-						(*BoneTransforms)[BoneSetIndex].Value = Input.LocalTransformsView[LODBoneIndex];
+						BoneTransforms->SetValue(BoneSetIndex, FBoneTransformAnimationAttribute{ Input.LocalTransformsView[LODBoneIndex] });
 					}
 				}
 			}
@@ -68,7 +68,7 @@ namespace UE::UAF
 				const FAttributeSetIndex BoneSetIndex = TypedSet->GetIndex(BoneBindingIndex);
 				if (BoneSetIndex.IsValid())
 				{
-					Output.LocalTransformsView[LODBoneIndex] = (*BoneTransforms)[BoneSetIndex].Value;
+					Output.LocalTransformsView[LODBoneIndex] = BoneTransforms->GetValue(BoneSetIndex).Value;
 				}
 				else
 				{
@@ -102,7 +102,7 @@ namespace UE::UAF
 					const FAttributeSetIndex CurveSetIndex = TypedSet->FindIndex(CurveElement.Name);
 					if (CurveSetIndex.IsValid())
 					{
-						(*FloatCurves)[CurveSetIndex].Value = CurveElement.Value;
+						FloatCurves->SetValue(CurveSetIndex, FFloatAnimationAttribute{ CurveElement.Value });
 					}
 					else
 					{
@@ -187,7 +187,7 @@ namespace UE::UAF
 
 			const auto GetValueFromIndex = [FloatCurves](int32 CurveIndex)
 				{
-					return (*FloatCurves)[FAttributeSetIndex(CurveIndex)].Value;
+					return FloatCurves->GetValue(FAttributeSetIndex(CurveIndex)).Value;
 				};
 
 			// Build bound floats into a temp and Combine into Output

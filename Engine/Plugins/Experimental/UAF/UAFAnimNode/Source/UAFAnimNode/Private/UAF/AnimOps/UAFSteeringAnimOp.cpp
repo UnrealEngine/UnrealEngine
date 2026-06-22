@@ -82,7 +82,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle->GetMutable().GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
 	checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output value bundle"));
 
-	ThisFrameRootMotionTransform = (*Map)[SetIndex].Value;
+	ThisFrameRootMotionTransform = Map->GetValue(SetIndex).Value;
 
 	float CurrentSpeed = ThisFrameRootMotionTransform.GetTranslation().Length() / DeltaTime;
 	if (CurrentSpeed < DisableSteeringBelowSpeed)
@@ -181,6 +181,6 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	}
 
 	// Set back the updated root motion transform
-	(*Map)[SetIndex].Value = ThisFrameRootMotionTransform;
+	Map->SetValue(SetIndex, FTransformAnimationAttribute{ ThisFrameRootMotionTransform });
 }
 }

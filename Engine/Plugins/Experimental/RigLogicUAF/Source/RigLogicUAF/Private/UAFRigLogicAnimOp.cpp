@@ -57,7 +57,7 @@ namespace UE::UAF
 		{
 			if (Bound && BoundIndex.IsValid())
 			{
-				OutValue = (*Bound)[BoundIndex].Value;
+				OutValue = Bound->GetValue(BoundIndex).Value;
 				return true;
 			}
 			if (Unbound)
@@ -77,7 +77,7 @@ namespace UE::UAF
 		{
 			if (Bound && BoundIndex.IsValid())
 			{
-				(*Bound)[BoundIndex].Value = Value;
+				Bound->SetValue(BoundIndex, FFloatAnimationAttribute{ Value });
 				return;
 			}
 			if (!Unbound && Pose)
@@ -110,7 +110,7 @@ namespace UE::UAF
 		const float* NeutralJointValues,
 		uint16 AttrCountPerJoint)
 	{
-		const FQuat Rotation = BoneTransforms[FAttributeSetIndex(Mapping.BoneIndex)].Value.GetRotation();
+		const FQuat Rotation = BoneTransforms.GetValue(FAttributeSetIndex(Mapping.BoneIndex)).Value.GetRotation();
 		const int32 AttrIndex = Mapping.DNAJointIndex * AttrCountPerJoint;
 
 		const tdm::fquat NeutralRotation{
@@ -217,7 +217,7 @@ namespace UE::UAF
 				N[AttrIndex + 8] + D[AttrIndex + 8],
 				N[AttrIndex + 9] + D[AttrIndex + 9]));
 
-			(*BoneTransforms)[FAttributeSetIndex(Mapping.BoneIndex)].Value = NewTransform;
+			BoneTransforms->SetValue(FAttributeSetIndex(Mapping.BoneIndex), FBoneTransformAnimationAttribute{ NewTransform });
 		}
 	}
 

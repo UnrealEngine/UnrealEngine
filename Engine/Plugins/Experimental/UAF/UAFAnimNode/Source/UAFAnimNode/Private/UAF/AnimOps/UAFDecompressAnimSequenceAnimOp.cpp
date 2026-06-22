@@ -97,7 +97,7 @@ namespace UE::UAF
 						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output value bundle"));
 
 						const FTransform RootMotionTransform = AnimSequence->ExtractRootMotion(ExtractionContext);
-						(*Map)[SetIndex].Value = RootMotionTransform;
+						Map->SetValue(SetIndex, FTransformAnimationAttribute{ RootMotionTransform });
 					}
 				}
 			}

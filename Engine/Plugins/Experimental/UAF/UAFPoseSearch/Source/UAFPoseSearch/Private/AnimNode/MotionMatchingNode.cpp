@@ -131,7 +131,7 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 		return;
 	}
 
-	FTransform& RootMotionDelta = (*Map)[RootMotionSetIndex].Value;
+	FTransform RootMotionDelta = Map->GetValue(RootMotionSetIndex).Value;
 
 	// Read warp ratio curves (FAnimNextMotionMatchingTask::Execute reads them from the keyframe curves)
 	float FinalWarpingRotationRatio = WarpingRotationRatio;
@@ -143,14 +143,14 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 		{
 			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(RotationCurveIndex))
 			{
-				FinalWarpingRotationRatio = (*Curves)[CurveSetIndex].Value;
+				FinalWarpingRotationRatio = Curves->GetValue(CurveSetIndex).Value;
 			}
 		}
 		if (const FAttributeBindingIndex TranslationCurveIndex = CurvesTypedSet->FindBindingIndex(WarpingTranslationCurveName))
 		{
 			if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(TranslationCurveIndex))
 			{
-				FinalWarpingTranslationRatio = (*Curves)[CurveSetIndex].Value;
+				FinalWarpingTranslationRatio = Curves->GetValue(CurveSetIndex).Value;
 			}
 		}
 	}
@@ -179,6 +179,7 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 
 	RootMotionDelta = DeltaAlignment * RootMotionDelta;
 	RootMotionDelta.NormalizeRotation();
+	Map->SetValue(RootMotionSetIndex, FTransformAnimationAttribute{ RootMotionDelta });
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG && WITH_EDITORONLY_DATA
 	if (FVisualLogger::IsRecording())

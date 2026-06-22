@@ -108,7 +108,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 		return;
 	}
 
-	FTransform& ThisFrameRootMotionTransform = (*Map)[SetIndex].Value;
+	FTransform ThisFrameRootMotionTransform = Map->GetValue(SetIndex).Value;
 
 	FVector RootMotionDeltaTranslation = ThisFrameRootMotionTransform.GetTranslation();
 	const FQuat PreviousRootMotionDeltaRotation = RootMotionDeltaRotation;
@@ -192,6 +192,8 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 		const FVector WarpedRootMotionTranslationDelta = FQuat(RotationAxisVector, OutTargetOrientationAngleRad).RotateVector(
 			RootMotionDeltaTranslation);
 		ThisFrameRootMotionTransform.SetTranslation(WarpedRootMotionTranslationDelta);
+
+		Map->SetValue(SetIndex, FTransformAnimationAttribute{ ThisFrameRootMotionTransform });
 	}
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
@@ -383,7 +385,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 						continue;
 					}
 
-					FTransform FootTargetTransform((*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetRotation(), (*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetTranslation());
+					FTransform FootTargetTransform = ComponentSpaceBoneTransforms->GetValue(LegTipIndex).Value;
 					FootTargetTransform.SetLocation(IKRootBoneRotation.RotateVector(FootTargetTransform.GetLocation()));
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
@@ -408,9 +410,9 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 							continue;
 						}
 
-						FTransform LegRootTransformCS((*ComponentSpaceBoneTransforms)[LegRootIndex].Value.GetRotation(), (*ComponentSpaceBoneTransforms)[LegRootIndex].Value.GetTranslation());
-						FTransform LegMidTransformCS((*ComponentSpaceBoneTransforms)[LegMidIndex].Value.GetRotation(), (*ComponentSpaceBoneTransforms)[LegMidIndex].Value.GetTranslation());
-						FTransform LegTipTransformCS((*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetRotation(), (*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetTranslation());
+						FTransform LegRootTransformCS = ComponentSpaceBoneTransforms->GetValue(LegRootIndex).Value;
+						FTransform LegMidTransformCS = ComponentSpaceBoneTransforms->GetValue(LegMidIndex).Value;
+						FTransform LegTipTransformCS = ComponentSpaceBoneTransforms->GetValue(LegTipIndex).Value;
 
 						// Calculate pole vector
 						// By using the side direction of the knee and the target, we can ensure the pole target is always 90 degrees from the target direction
@@ -443,13 +445,21 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 						// Figure out local root by applying difference in CS. We can't use the parent component space since it hasn't been updated (unlike the foot and knee)
 						// This avoids computing all the component space transforms again
 						// We can set the local transform of the root by applying the difference between the component space root transform
-						FQuat LocalRootRotationDiff = (*ComponentSpaceBoneTransforms)[LegRootIndex].Value.GetRotation().Inverse() * LegRootTransformCS.GetRotation();
+						FQuat LocalRootRotationDiff = ComponentSpaceBoneTransforms->GetValue(LegRootIndex).Value.GetRotation().Inverse() * LegRootTransformCS.GetRotation();
 
-						(*BoneTransforms)[LegTipIndex].Value.SetTranslation(LocalTip.GetLocation());
-						(*BoneTransforms)[LegTipIndex].Value.SetRotation(LocalTip.GetRotation());
-						(*BoneTransforms)[LegMidIndex].Value.SetTranslation(LocalMid.GetLocation());
-						(*BoneTransforms)[LegMidIndex].Value.SetRotation(LocalMid.GetRotation());
-						(*BoneTransforms)[LegRootIndex].Value.SetRotation((*BoneTransforms)[LegRootIndex].Value.GetRotation() * LocalRootRotationDiff);
+						FTransform LegTipTransform = BoneTransforms->GetValue(LegTipIndex).Value;
+						LegTipTransform.SetRotation(LocalTip.GetRotation());
+						LegTipTransform.SetTranslation(LocalTip.GetLocation());
+						BoneTransforms->SetValue(LegTipIndex, FBoneTransformAnimationAttribute{ LegTipTransform });
+
+						FTransform LegMidTransform = BoneTransforms->GetValue(LegMidIndex).Value;
+						LegMidTransform.SetRotation(LocalMid.GetRotation());
+						LegMidTransform.SetTranslation(LocalMid.GetLocation());
+						BoneTransforms->SetValue(LegMidIndex, FBoneTransformAnimationAttribute{ LegMidTransform });
+
+						FTransform LegRootTransform = BoneTransforms->GetValue(LegRootIndex).Value;
+						LegRootTransform.SetRotation(LegRootTransform.GetRotation() * LocalRootRotationDiff);
+						BoneTransforms->SetValue(LegRootIndex, FBoneTransformAnimationAttribute{ LegRootTransform });
 
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
@@ -461,9 +471,10 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 								const uint16 DebugDrawThickness = 1;
 								const float DebugDrawSpehereRadius = 10.f;
 								// Careful: FTransform multiplication is reveresed from quat!
-									
-								FTransform FootWorldTransformOriginal = FTransform((*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetRotation(), (*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetTranslation()) * RootBoneTransform;
-								FTransform FootWorldTransformTarget = FTransform((*ComponentSpaceBoneTransforms)[LegTipIndex].Value.GetRotation(), FootTargetTransform.GetLocation()) * RootBoneTransform;
+
+								const FTransform LegTip = ComponentSpaceBoneTransforms->GetValue(LegTipIndex).Value;
+								FTransform FootWorldTransformOriginal = FTransform(LegTip.GetRotation(), LegTip.GetTranslation()) * RootBoneTransform;
+								FTransform FootWorldTransformTarget = FTransform(LegTip.GetRotation(), FootTargetTransform.GetLocation()) * RootBoneTransform;
 								FTransform FootWorldTransformSolved = LegTipTransformCS * RootBoneTransform;
 								UE_VLOG_COORDINATESYSTEM(VLogObject, "OrientationWarping", Display, FootWorldTransformTarget.GetLocation(), FootWorldTransformTarget.GetRotation().Rotator(), DebugDrawScale, FColor::Green, DebugDrawThickness, TEXT(""));
 								UE_VLOG_COORDINATESYSTEM(VLogObject, "OrientationWarping", Display, FootWorldTransformOriginal.GetLocation(), FootWorldTransformOriginal.GetRotation().Rotator(), DebugDrawScale, FColor::Green, DebugDrawThickness, TEXT(""));
@@ -488,10 +499,10 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 						if (IKTargetParent.IsValid())
 						{
 							FTransform IKTargetCS = FootTargetTransform;
-							FTransform IKTargetParentCS = (*ComponentSpaceBoneTransforms)[IKTargetParent].Value;
+							FTransform IKTargetParentCS = ComponentSpaceBoneTransforms->GetValue(IKTargetParent).Value;
 							FTransform IKTargetLocal = IKTargetCS * IKTargetParentCS.Inverse();
 
-							(*BoneTransforms)[IKTargetIndex].Value = IKTargetLocal;
+							BoneTransforms->SetValue(IKTargetIndex, FBoneTransformAnimationAttribute{ IKTargetLocal });
 						}
 					}
 
@@ -513,18 +524,28 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 				if (BoneSet->GetParentIndex(BoneIndex) == RootBoneIndex)
 				{
 					// Is a child of the root
-					const FVector LocalRotationVector = (*ComponentSpaceBoneTransforms)[BoneIndex].Value.GetRotation().UnrotateVector(RotationAxisVector);
+					const FVector LocalRotationVector = ComponentSpaceBoneTransforms->GetValue(BoneIndex).Value.GetRotation().UnrotateVector(RotationAxisVector);
 					const FQuat RootRotation = FQuat(LocalRotationVector, RootOffset);
-					(*BoneTransforms)[BoneIndex].Value.SetRotation((*BoneTransforms)[BoneIndex].Value.GetRotation() * RootRotation);
+
+					FTransform BoneTransform = BoneTransforms->GetValue(BoneIndex).Value;
+
+					BoneTransform.SetRotation(BoneTransform.GetRotation() * RootRotation);
+					BoneTransform.NormalizeRotation();
+
+					BoneTransforms->SetValue(BoneIndex, FBoneTransformAnimationAttribute{ BoneTransform });
 				}
 			}
 		}
 		else
 		{
 			const FQuat RootRotation = FQuat(RotationAxisVector, RootOffset);
-			FQuat RootBoneRotation = (*BoneTransforms)[RootBoneIndex].Value.GetRotation() * RootRotation;
-			RootBoneRotation.Normalize();
-			(*BoneTransforms)[RootBoneIndex].Value.SetRotation(RootBoneRotation);
+
+			FTransform RootTransform = BoneTransforms->GetValue(RootBoneIndex).Value;
+
+			RootTransform.SetRotation(RootTransform.GetRotation() * RootRotation);
+			RootTransform.NormalizeRotation();
+			
+			BoneTransforms->SetValue(RootBoneIndex, FBoneTransformAnimationAttribute{ RootTransform });
 		}
 	}
 
@@ -553,13 +574,14 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 
 			// Important note! The root was moved in local space, so our component transform array is actually out of date
 			// However since we know everything rotated around RotationAxisVector, it doesn't matter for this calculation
-			const FVector LocalRotationVector = (*ComponentSpaceBoneTransforms)[BoneData.BoneIndex].Value.GetRotation().UnrotateVector(RotationAxisVector);
+			const FVector LocalRotationVector = ComponentSpaceBoneTransforms->GetValue(BoneData.BoneIndex).Value.GetRotation().UnrotateVector(RotationAxisVector);
 			const FQuat SpineBoneCounterRotation = FQuat(LocalRotationVector, -OrientationAngleForPoseWarpRad * SharedData->DistributedBoneOrientationAlpha * BoneData.Weight);
 
-			FQuat SpineBoneRotation = (*BoneTransforms)[BoneData.BoneIndex].Value.GetRotation() * SpineBoneCounterRotation;
-			SpineBoneRotation.Normalize();
+			FTransform BoneTransform = BoneTransforms->GetValue(BoneData.BoneIndex).Value;
+			BoneTransform.SetRotation(BoneTransform.GetRotation() * SpineBoneCounterRotation);
+			BoneTransform.NormalizeRotation();
 
-			(*BoneTransforms)[BoneData.BoneIndex].Value.SetRotation(SpineBoneRotation);
+			BoneTransforms->SetValue(BoneData.BoneIndex, FBoneTransformAnimationAttribute{ BoneTransform });
 		}
 	}
 }

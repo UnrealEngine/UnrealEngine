@@ -119,7 +119,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
 				if (Index.IsValid())
 				{
-					CHECK_MESSAGE("Bound curve value matches", (*BoundFloats)[Index].Value == BoundValue);
+					CHECK_MESSAGE("Bound curve value matches", BoundFloats->GetValue(Index).Value == BoundValue);
 				}
 			}
 			else
@@ -162,7 +162,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Bound curve index resolves", Index.IsValid());
 				if (Index.IsValid())
 				{
-					CHECK_MESSAGE("Bound curve value matches", (*BoundFloats)[Index].Value == BoundValue);
+					CHECK_MESSAGE("Bound curve value matches", BoundFloats->GetValue(Index).Value == BoundValue);
 				}
 			}
 			else
@@ -296,7 +296,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
-					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", BoundVecs->GetValue(Index).Value.Equals(BoundVecValue));
 				}
 			}
 
@@ -339,7 +339,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
-					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", BoundVecs->GetValue(Index).Value.Equals(BoundVecValue));
 				}
 			}
 
@@ -382,7 +382,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Bound vec index valid", Index.IsValid());
 				if (Index.IsValid())
 				{
-					CHECK_MESSAGE("Bound vec value matches", (*BoundVecs)[Index].Value.Equals(BoundVecValue));
+					CHECK_MESSAGE("Bound vec value matches", BoundVecs->GetValue(Index).Value.Equals(BoundVecValue));
 				}
 			}
 
@@ -571,14 +571,14 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
 				if (RootIndex.IsValid())
 				{
-					CHECK_MESSAGE("Root transform copied", (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
+					CHECK_MESSAGE("Root transform copied", BoneTransforms->GetValue(RootIndex).Value.Equals(RootTransform));
 				}
 
 				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
 				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
 				if (ChildAIndex.IsValid())
 				{
-					CHECK_MESSAGE("ChildA transform copied", (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
+					CHECK_MESSAGE("ChildA transform copied", BoneTransforms->GetValue(ChildAIndex).Value.Equals(ChildATransform));
 				}
 
 				// ChildB was not bound to the set, so it should not appear.
@@ -613,14 +613,14 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
 				if (RootIndex.IsValid())
 				{
-					CHECK_MESSAGE("Root transform copied", (*BoneTransforms)[RootIndex].Value.Equals(RootTransform));
+					CHECK_MESSAGE("Root transform copied", BoneTransforms->GetValue(RootIndex).Value.Equals(RootTransform));
 				}
 
 				const FAttributeSetIndex ChildAIndex = TypedSet->FindIndex(FName(TEXT("ChildA")));
 				CHECK_MESSAGE("ChildA index valid", ChildAIndex.IsValid());
 				if (ChildAIndex.IsValid())
 				{
-					CHECK_MESSAGE("ChildA transform copied", (*BoneTransforms)[ChildAIndex].Value.Equals(ChildATransform));
+					CHECK_MESSAGE("ChildA transform copied", BoneTransforms->GetValue(ChildAIndex).Value.Equals(ChildATransform));
 				}
 
 				// ChildB was not bound to the set, so it should not appear.

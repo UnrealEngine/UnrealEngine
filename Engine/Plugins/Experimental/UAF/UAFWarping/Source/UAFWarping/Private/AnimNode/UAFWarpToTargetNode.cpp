@@ -62,8 +62,9 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 		return;
 	}
 
-	FTransform& RootMotionTransform = (*Map)[SetIndex].Value;
+	FTransform RootMotionTransform = Map->GetValue(SetIndex).Value;
 	RootMotionTransform = TargetRootBoneTransform.GetRelativeTransform(RootBoneTransform);
+	Map->SetValue(SetIndex, FTransformAnimationAttribute{ RootMotionTransform });
 	
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())

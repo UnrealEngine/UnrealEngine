@@ -69,7 +69,7 @@ void FUAFAlignSequencePostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 		return;
 	}
 
-	FTransform& RootMotionTransform = (*Map)[SetIndex].Value;
+	FTransform RootMotionTransform = Map->GetValue(SetIndex).Value;
 
 	const FAnimExtractContext EndTimeExtractionCtx(0.0, true, FDeltaTimeRecord(EndTime), true);
 	const FAnimExtractContext AccumulatedTimeExtractionCtx(0.0, true, FDeltaTimeRecord(AccumulatedTime), true);
@@ -122,6 +122,7 @@ void FUAFAlignSequencePostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 	CurrentRootBoneTransform.BlendWith(RootBoneTransform, Alpha);
 
 	RootMotionTransform = CurrentRootBoneTransform.GetRelativeTransform(RootBoneTransform);
+	Map->SetValue(SetIndex, FBoneTransformAnimationAttribute{ RootMotionTransform });
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())

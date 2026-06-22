@@ -37,12 +37,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				FTransform::Multiply(&BoneTransform.Value, &BoneTransform.Value, &ParentBoneTransform.Value);
-
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -83,11 +84,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetToRelativeTransform(ParentBoneTransform.Value);
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -132,11 +135,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetRotation(ParentBoneTransform.Value.GetRotation() * BoneTransform.Value.GetRotation());
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -191,11 +196,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetRotation(ParentBoneTransform.Value.GetRotation().Inverse() * BoneTransform.Value.GetRotation());
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -242,11 +249,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetRotation(ParentBoneTransform.Value.GetRotation() * BoneTransform.Value.GetRotation());
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -303,11 +312,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetRotation(ParentBoneTransform.Value.GetRotation().Inverse() * BoneTransform.Value.GetRotation());
 				BoneTransform.Value.NormalizeRotation();
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -353,10 +364,12 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				BoneTransform.Value.SetScale3D(ParentBoneTransform.Value.GetScale3D() * BoneTransform.Value.GetScale3D());
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
@@ -413,11 +426,13 @@ namespace UE::UAF::Transformers
 			const FAttributeSetIndex ParentBoneSetIndex = BoneSet->GetParentIndex(BoneSetIndex);
 			if (ParentBoneSetIndex.IsValid())
 			{
-				const FBoneTransformAnimationAttribute& ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : (*BoneTransforms)[ParentBoneSetIndex];
-				FBoneTransformAnimationAttribute& BoneTransform = (*BoneTransforms)[BoneSetIndex];
+				const FBoneTransformAnimationAttribute ParentBoneTransform = ParentBoneSetIndex.IsRootBone() ? Identity : BoneTransforms->GetValue(ParentBoneSetIndex);
+				FBoneTransformAnimationAttribute BoneTransform = BoneTransforms->GetValue(BoneSetIndex);
 
 				const FVector ParentScaleInv = FTransform::GetSafeScaleReciprocal(ParentBoneTransform.Value.GetScale3D(), UE_SMALL_NUMBER);
 				BoneTransform.Value.SetScale3D(ParentScaleInv * BoneTransform.Value.GetScale3D());
+
+				BoneTransforms->SetValue(BoneSetIndex, BoneTransform);
 			}
 			else
 			{
