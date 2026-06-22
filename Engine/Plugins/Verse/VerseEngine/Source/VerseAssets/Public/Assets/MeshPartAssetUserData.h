@@ -129,7 +129,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Mesh Parts")
 	TArray<FMeshPartAssetAssociation> MeshPartAssetAssociations;
 
-	UE_API bool IsValid(FString* ErrorMessage = nullptr) const;
+	UE_API bool IsValid(FText* ErrorMessage = nullptr) const;
 
 	virtual void Serialize(FArchive& Ar) override;
 

@@ -25,6 +25,8 @@ private:
 	// Interface-agnostic: checks only structural association overlap, not interface data.
 	virtual bool DoPartsOverlapAssociations(FName PartA, FName PartB) const = 0;
 
+	virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const = 0;
+
 	virtual FName GetValidatorName() const = 0;
 
 	friend FMeshPartValidatorCumulative;
@@ -36,7 +38,6 @@ public:
 	using FBodyIndex = int32;
 	using FShapeIndex = int32;
 
-	FMeshPartValidatorPhysics() = default;
 	UE_API explicit FMeshPartValidatorPhysics(const UMeshPartAssetUserData* UserData);
 
 	virtual ~FMeshPartValidatorPhysics() = default;
@@ -48,6 +49,8 @@ public:
 		TFunctionRef<bool(FName, FName)> InterfacesOverlap, FText* ErrorMessage = nullptr) const;
 	UE_API bool SpeculativeAddShapeToAll(FBodyIndex BodyIndex, FName BodyName, FShapeIndex ShapeIndex, FName ShapeName,
 		TConstArrayView<FName> PartNames, TFunctionRef<bool(FName, FName)> InterfacesOverlap, FText* ErrorMessage = nullptr) const;
+
+	UE_API virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const;
 
 private:
 	// Begin IMeshPartValidator interface
@@ -65,17 +68,37 @@ private:
 	static bool DoStoredPartsOverlapAssociations(const FStoredPart& A, const FStoredPart& B);
 
 	TMap<FName, FStoredPart> StoredParts;
+
+	struct FBodyData
+	{
+		bool bComplexAsSimple = false;
+	};
+
+	// Map of body index to body data which is relevant for validation
+	TMap<FBodyIndex, FBodyData> BodyDataMap;
 };
 
 // Gathers all association-domain validators to check that an asset is valid in terms of mesh parts
 class FMeshPartValidatorCumulative // Intentionally not IMeshPartValidator
 {
 public:
-	FMeshPartValidatorCumulative() = default; // Fine if no UMeshPartAssetUserData on the asset yet; This validator just ends up saying that's valid
 	UE_API explicit FMeshPartValidatorCumulative(const UMeshPartAssetUserData* UserData);
 
-	// Returns false if any pair of parts has both overlapping interfaces and overlapping associations.
-	UE_API bool IsValid(FString* ErrorMessage = nullptr) const;
+	// Non-copyable and non-movable: Validators holds a pointer into this object's own ValidatorPhysics
+	// member, so a memberwise copy/move would leave that pointer aimed at the source object's storage
+	// (dangling once the source is destroyed or moved-from).
+	FMeshPartValidatorCumulative(const FMeshPartValidatorCumulative&) = delete;
+	FMeshPartValidatorCumulative& operator=(const FMeshPartValidatorCumulative&) = delete;
+	FMeshPartValidatorCumulative(FMeshPartValidatorCumulative&&) = delete;
+	FMeshPartValidatorCumulative& operator=(FMeshPartValidatorCumulative&&) = delete;
+
+	// Specific validator accessors
+	UE_API const FMeshPartValidatorPhysics& GetValidatorPhysics() const;
+
+	// Returns false if either: any pair of parts has both overlapping interfaces and overlapping
+	// associations; or a single part fails per-part validation (e.g. combining has_dynamics with a
+	// complex-as-simple body).
+	UE_API bool IsValid(FText* ErrorMessage = nullptr) const;
 
 	// Do two parts share any interface?
 	// Used as the InterfacesOverlap callback for FMeshPartValidatorPhysics::SpeculativeAddBody/Shape.
@@ -83,11 +106,11 @@ public:
 
 	// Speculative: would adding Interface to PartName result in overlapping mesh parts?
 	// Conflict = PartName would gain interface overlap with a part that already has association overlap with PartName.
-	UE_API bool SpeculativeAddInterface(FName Interface, FName PartName, FText* ErrorMessage = nullptr) const;
-	UE_API bool SpeculativeAddInterfaceToAll(FName Interface, TConstArrayView<FName> PartNames, FText* ErrorMessage = nullptr) const;
+	UE_API bool SpeculativeAddInterface(FName Interface, TConstArrayView<FName> PartNames, FText* ErrorMessage = nullptr) const;
 
 private:
-	TArray<TUniquePtr<IMeshPartValidator>> Validators;
+	TArray<IMeshPartValidator*> Validators;
+	FMeshPartValidatorPhysics ValidatorPhysics;
 
 	// Interface data per part
 	TMap<FName, TSet<FName>> PartInterfaces;

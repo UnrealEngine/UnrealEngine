@@ -1250,8 +1250,8 @@ namespace verse {
 				if (const UMeshPartAssetUserData* UserData = StaticMesh->GetAssetUserData<UMeshPartAssetUserData>())
 				{
 					FMeshPartValidatorCumulative Validator(UserData);
-					FString ErrorMessage;
-					ensureMsgf(Validator.IsValid(&ErrorMessage), TEXT("Mesh parts invalid for mesh %s. Validation failed with error: %s"), *GetFName().ToString(), *ErrorMessage);
+					FText ErrorMessage;
+					ensureMsgf(Validator.IsValid(&ErrorMessage), TEXT("Mesh parts invalid for mesh %s. Validation failed with error: %s"), *GetFName().ToString(), *ErrorMessage.ToString());
 				}
 			}
 		}

@@ -2,6 +2,8 @@
 
 #include "Assets/MeshPartValidator.h"
 #include "Assets/MeshPartAssetUserData.h"
+#include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
 
 #define LOCTEXT_NAMESPACE "VerseMeshPartValidator"
 
@@ -11,6 +13,19 @@ FMeshPartValidatorPhysics::FMeshPartValidatorPhysics(const UMeshPartAssetUserDat
 	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
 	{
 		AddPart(Association);
+	}
+
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(UserData->GetOuter()))
+	{
+		// For static meshes, there's only one body. Therefore body index is hardcoded at 0.
+		const int32 BodyIndex = 0;
+		FBodyData& BodyData = BodyDataMap.FindOrAdd(BodyIndex);
+
+		// Look at the body setup to determine the "complex as simple" state for the body
+		if (const UBodySetup* BodySetup = StaticMesh->GetBodySetup())
+		{
+			BodyData.bComplexAsSimple = (BodySetup->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
+		}
 	}
 }
 
@@ -77,6 +92,53 @@ bool FMeshPartValidatorPhysics::DoStoredPartsOverlapAssociations(const FStoredPa
 	// mesh_part Left = Body0's Shape0, has_collision
 	// mesh_part Right = Body0's Shape1, has_collision
 	return false;
+}
+
+bool FMeshPartValidatorPhysics::IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage) const
+{
+	const FStoredPart* StoredPart = StoredParts.Find(PartName);
+
+	// Something's wrong if we don't have a stored part
+	if (StoredPart == nullptr)
+	{
+		if (ErrorMessage)
+		{
+			*ErrorMessage = FText::FromString(TEXT("Unknown internal validator error"));
+		}
+		return false;
+	}
+
+	// Objects which are marked complex as simple cannot simulate, and therefore
+	// probably shouldn't have the has_dynamics interface. At the moment, it will
+	// throw an ensure, but in the future maybe we will support sim on complex objects.
+	if (InterfaceNames.Contains("has_dynamics"))
+	{
+		for (FBodyIndex BodyIndex : StoredPart->BodyClaims)
+		{
+			const FBodyData* BodyData = BodyDataMap.Find(BodyIndex);
+
+			// BodyDataMap is only populated for static-mesh outers (the only case where we can read a
+			// BodySetup's complex-as-simple flag). For any other outer there is no complex-as-simple data
+			// to check against, so an absent entry simply means there is nothing to reject for this body.
+			if (BodyData == nullptr)
+			{
+				continue;
+			}
+
+			// If we have complex as simple for this body, but we also have has_dynamics,
+			// fail validation
+			if (BodyData->bComplexAsSimple)
+			{
+				if (ErrorMessage)
+				{
+					*ErrorMessage = LOCTEXT("ComplexAsSimpleError", "Cannot add has_dynamics to a part associated with a body which has ComplexAsSimple collision");
+				}
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
 bool FMeshPartValidatorPhysics::SpeculativeAddBodyToAll(const FBodyIndex BodyIndex, const FName BodyName,
@@ -167,11 +229,11 @@ bool FMeshPartValidatorPhysics::SpeculativeAddShapeToAll(const FBodyIndex BodyIn
 }
 
 FMeshPartValidatorCumulative::FMeshPartValidatorCumulative(const UMeshPartAssetUserData* UserData)
+	: ValidatorPhysics(UserData)
 {
 	check(UserData);
 
-	// See note above IMeshPartValidator. Better pattern will be looked into later due to tight deadlines at the moment. 
-	Validators.Add(MakeUnique<FMeshPartValidatorPhysics>(UserData));
+	Validators.Add(&ValidatorPhysics);
 
 	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
 	{
@@ -183,16 +245,21 @@ FMeshPartValidatorCumulative::FMeshPartValidatorCumulative(const UMeshPartAssetU
 	}
 }
 
-bool FMeshPartValidatorCumulative::IsValid(FString* ErrorMessage) const
+const FMeshPartValidatorPhysics& FMeshPartValidatorCumulative::GetValidatorPhysics() const
+{
+	return ValidatorPhysics;
+}
+
+bool FMeshPartValidatorCumulative::IsValid(FText* ErrorMessage) const
 {
 	TArray<FName> PartNames;
 	PartInterfaces.GetKeys(PartNames);
 
 	for (int32 PartAIndex = 0; PartAIndex < PartNames.Num(); ++PartAIndex)
 	{
+		const FName& PartA = PartNames[PartAIndex];
 		for (int32 PartBIndex = PartAIndex + 1; PartBIndex < PartNames.Num(); ++PartBIndex)
 		{
-			const FName& PartA = PartNames[PartAIndex];
 			const FName& PartB = PartNames[PartBIndex];
 
 			if (!DoPartsOverlapInterfaces(PartA, PartB))
@@ -200,24 +267,35 @@ bool FMeshPartValidatorCumulative::IsValid(FString* ErrorMessage) const
 				continue;
 			}
 
-			for (const TUniquePtr<IMeshPartValidator>& Validator : Validators)
+			for (const IMeshPartValidator* Validator : Validators)
 			{
 				if (Validator->DoPartsOverlapAssociations(PartA, PartB))
 				{
 					if (ErrorMessage)
 					{
-						*ErrorMessage = FString::Printf(TEXT("Mesh parts \"%s\" and \"%s\" have overlapping interfaces and overlapping associations"),
-							*PartA.ToString(), *PartB.ToString());
+						*ErrorMessage = FText::Format(LOCTEXT("MeshPartOverlappingInterfaceError", "Mesh parts \"{PartAName}\" and \"{PartBName}\" have overlapping interfaces and overlapping associations"),
+							FFormatNamedArguments{
+								{ TEXT("PartAName"), FText::FromName(PartA) },
+								{ TEXT("PartBName"), FText::FromName(PartB) }
+							});
 					}
 					return false;
 				}
+			}
+		}
+
+		for (const IMeshPartValidator* Validator : Validators)
+		{
+			if (!Validator->IsValid(PartA, *PartInterfaces.Find(PartA), ErrorMessage))
+			{
+				return false;
 			}
 		}
 	}
 
 	if (ErrorMessage)
 	{
-		ErrorMessage->Empty();
+		*ErrorMessage = FText::GetEmpty();
 	}
 	return true;
 }
@@ -233,7 +311,7 @@ bool FMeshPartValidatorCumulative::DoPartsOverlapInterfaces(const FName PartA, c
 	return !InterfacesA->Intersect(*InterfacesB).IsEmpty();
 }
 
-bool FMeshPartValidatorCumulative::SpeculativeAddInterfaceToAll(
+bool FMeshPartValidatorCumulative::SpeculativeAddInterface(
 	const FName Interface, TConstArrayView<FName> PartNames, FText* ErrorMessage) const
 {
 	// Collect all parts that will have this interface after the operation:
@@ -259,7 +337,7 @@ bool FMeshPartValidatorCumulative::SpeculativeAddInterfaceToAll(
 			const FName& PartA = PartsWithInterface[PartAIndex];
 			const FName& PartB = PartsWithInterface[PartBIndex];
 
-			for (const TUniquePtr<IMeshPartValidator>& Validator : Validators)
+			for (const IMeshPartValidator* Validator : Validators)
 			{
 				if (Validator->DoPartsOverlapAssociations(PartA, PartB))
 				{
@@ -275,6 +353,27 @@ bool FMeshPartValidatorCumulative::SpeculativeAddInterfaceToAll(
 					}
 					return false;
 				}
+			}
+		}
+	}
+
+	// Per-part validity (e.g. has_dynamics on a complex-as-simple body) is independent of pair overlap, so
+	// mirror the check the final IsValid() performs. Adding Interface only changes the interface set of the
+	// incoming PartNames, so check each of those against the set it would have after the operation.
+	for (const FName& PartName : PartNames)
+	{
+		TSet<FName> PostInterfaces;
+		if (const TSet<FName>* Existing = PartInterfaces.Find(PartName))
+		{
+			PostInterfaces = *Existing;
+		}
+		PostInterfaces.Add(Interface);
+
+		for (const IMeshPartValidator* Validator : Validators)
+		{
+			if (!Validator->IsValid(PartName, PostInterfaces, ErrorMessage))
+			{
+				return false;
 			}
 		}
 	}

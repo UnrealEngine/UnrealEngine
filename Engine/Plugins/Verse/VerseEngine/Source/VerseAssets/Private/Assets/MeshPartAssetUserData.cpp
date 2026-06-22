@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "MeshPartAssetUserData"
 
-bool UMeshPartAssetUserData::IsValid(FString* ErrorMessage) const
+bool UMeshPartAssetUserData::IsValid(FText* ErrorMessage) const
 {
 	FMeshPartValidatorCumulative Validator(this);
 	return Validator.IsValid(ErrorMessage);
