@@ -210,10 +210,16 @@ namespace UE::PrivateSimplifyHelper
 			}
 		}
 
-		// do these flags matter here since we are not flipping??
+		// Note the simplifier uses NoFlip here to tag that boundary edges should be constrained / have topology preserved, while still allowing collapses
 		EEdgeRefineFlags MeshBoundaryConstraints = EEdgeRefineFlags::NoFlip;
 		EEdgeRefineFlags GroupBorderConstraints = EEdgeRefineFlags::NoConstraint;
 		EEdgeRefineFlags MaterialBorderConstraints = EEdgeRefineFlags::NoConstraint;
+
+		// The simplifier re-applies these to boundary/group/material edges when it updates constraints after a collapse,
+		// so we keep its members consistent with the initial constraints.
+		Simplifier.MeshBoundaryConstraint = MeshBoundaryConstraints;
+		Simplifier.GroupBoundaryConstraint = GroupBorderConstraints;
+		Simplifier.MaterialBoundaryConstraint = MaterialBorderConstraints;
 
 		FMeshConstraints Constraints;
 		FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
