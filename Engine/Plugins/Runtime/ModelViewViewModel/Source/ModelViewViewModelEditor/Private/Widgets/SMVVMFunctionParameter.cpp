@@ -1,17 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMVVMFunctionParameter.h" 
+#include "Bindings/MVVMConversionFunctionHelper.h"
+#include "DetailLayoutBuilder.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Framework/MVVMConversionHelper.h"
 #include "Framework/MVVMRowHelper.h"
+#include "K2Node_CallFunction.h"
+#include "Materials/MaterialInterface.h"
 #include "MVVMBlueprintFunctionReference.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMPropertyPath.h"
 #include "NodeFactory.h"
 #include "SGraphPin.h"
+#include "ScopedTransaction.h"
 #include "Styling/MVVMEditorStyle.h"
 #include "Types/MVVMBindingMode.h"
+#include "Validation/MVVMMaterialParameterValidator.h"
+#include "Widgets/Input/SComboBox.h"
 
 #include "WidgetBlueprint.h"
 #include "Widgets/Images/SImage.h"
@@ -27,6 +38,180 @@
 
 namespace UE::MVVM
 {
+
+namespace MaterialParameterPickerPrivate
+{
+	// Returns a sorted list of material parameter names for the binding's destination, or an empty list if the
+	// material is unresolvable at design time. Callers fall back to FNodeFactory::CreatePinWidget(Pin) on empty.
+	static TArray<TSharedPtr<FName>> BuildMaterialParameterNames(
+		UWidgetBlueprint* WidgetBlueprint,
+		UMVVMBlueprintViewConversionFunction* Conversion,
+		const UEdGraphPin* Pin)
+	{
+		using namespace UE::MVVM::MaterialParameterValidator;
+
+		TArray<TSharedPtr<FName>> Result;
+
+		if (!WidgetBlueprint || !Conversion || !Pin)
+		{
+			return Result;
+		}
+
+		const UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Pin->GetOwningNodeUnchecked());
+		if (!CallNode)
+		{
+			return Result;
+		}
+
+		const FMVVMBlueprintFunctionReference& FunctionRef = Conversion->GetConversionFunction();
+		const UFunction* Function = FunctionRef.GetFunction(WidgetBlueprint);
+		if (!IsInScopeConversionFunction(Function))
+		{
+			return Result;
+		}
+
+		// Find the "Material" argument pin on _MID variants; non-MID variants get nullptr here.
+		static const FName NAME_ArgMaterial(TEXT("Material"));
+		UEdGraphPin* MaterialArgPin = UE::MVVM::ConversionFunctionHelper::FindPin(CallNode, MakeArrayView({NAME_ArgMaterial}));
+
+		// Reverse-walk the destination argument (e.g. Brush, Font) back through any Make<Type>-node chain to a property path.
+		const FString DestArgName = FConversionHelper::GetBindToDestinationStringFromConversionFunction(WidgetBlueprint, Conversion);
+		if (DestArgName.IsEmpty())
+		{
+			return Result;
+		}
+		const FName DestArgFName(*DestArgName);
+		const FMVVMBlueprintPropertyPath DestPath = UE::MVVM::ConversionFunctionHelper::GetPropertyPathForArgument(
+			WidgetBlueprint, CallNode, DestArgFName, /*bSkipResolve=*/ false);
+
+		const UClass* SelfContext = WidgetBlueprint->SkeletonGeneratedClass
+			? WidgetBlueprint->SkeletonGeneratedClass
+			: WidgetBlueprint->GeneratedClass;
+
+		const UMaterialInterface* Material = nullptr;
+		EEdgeCaseScenario Scenario = EEdgeCaseScenario::Scenario_NullResourceObject;
+		ResolveMaterialForBinding(
+			Function,
+			DestPath,
+			MaterialArgPin,
+			WidgetBlueprint->WidgetTree,
+			SelfContext,
+			WidgetBlueprint,
+			Material,
+			Scenario);
+
+		if (!Material)
+		{
+			return Result;
+		}
+
+		TArray<FName> Names;
+		EnumerateParameters(Material, Function, Names);
+		Names.Sort(FNameLexicalLess());
+		Result.Reserve(Names.Num());
+		for (const FName& Name : Names)
+		{
+			Result.Add(MakeShared<FName>(Name));
+		}
+		return Result;
+	}
+
+	// Custom SGraphPin for the ParameterName argument of MVVM Conv_Set*Parameter conversions.
+	//
+	// Engine-stock SGraphPinNameList derives the closed-state field display from the selected
+	// list item via SNameComboBox::GetSelectedNameLabel(); if the stored pin default doesn't
+	// match an option in the list, the field renders blank. That hides authored ParameterName
+	// values from the designer whenever the bound material has been re-authored to drop or
+	// rename the parameter -- precisely the case the validator flags as Scenario_TypoOnResolvedMaterial.
+	//
+	// To keep the authored value visible while still restricting the dropdown list to valid
+	// material parameters, this widget splits the two surfaces: the closed-state field reads
+	// the stored pin value via an STextBlock attribute, and the dropdown list shows only the
+	// valid-parameter names passed at construction. SNameComboBox cannot do this directly --
+	// its API doesn't expose the closed-state content slot -- so we use SComboBox here.
+	class SMaterialParameterNamePin : public SGraphPin
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMaterialParameterNamePin) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj, const TArray<TSharedPtr<FName>>& InNameList)
+		{
+			NameList = InNameList;
+			SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
+		}
+
+	protected:
+		//~ Begin SGraphPin interface
+		virtual TSharedRef<SWidget> GetDefaultValueWidget() override
+		{
+			return SNew(SComboBox<TSharedPtr<FName>>)
+				.OptionsSource(&NameList)
+				.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
+				.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
+				.OnGenerateWidget(this, &SMaterialParameterNamePin::MakeRowWidget)
+				.OnSelectionChanged(this, &SMaterialParameterNamePin::OnSelectionChanged)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMaterialParameterNamePin::GetSelectedParameterText)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				];
+		}
+		//~ End SGraphPin interface
+
+	private:
+		// Closed-state field label: reads the stored pin default directly so authored values
+		// remain visible even when not present in the valid-parameter list.
+		FText GetSelectedParameterText() const
+		{
+			if (!GraphPinObj)
+			{
+				return FText::GetEmpty();
+			}
+			const FString& Value = GraphPinObj->GetDefaultAsString();
+			if (Value.IsEmpty())
+			{
+				return LOCTEXT("MaterialParameterPicker.None", "<select parameter>");
+			}
+			return FText::FromString(Value);
+		}
+
+		TSharedRef<SWidget> MakeRowWidget(TSharedPtr<FName> InItem) const
+		{
+			return SNew(STextBlock)
+				.Text(InItem.IsValid() ? FText::FromName(*InItem) : FText::GetEmpty())
+				.Font(IDetailLayoutBuilder::GetDetailFont());
+		}
+
+		void OnSelectionChanged(TSharedPtr<FName> Item, ESelectInfo::Type SelectInfo)
+		{
+			// Ignore the programmatic Direct path; only user picks should mutate the pin.
+			if (SelectInfo == ESelectInfo::Direct || !Item.IsValid() || !GraphPinObj)
+			{
+				return;
+			}
+			const FString NewValue = Item->IsNone() ? FString() : Item->ToString();
+			if (GraphPinObj->GetDefaultAsString() == NewValue)
+			{
+				return;
+			}
+			const FScopedTransaction Transaction(LOCTEXT(
+				"MaterialParameterPicker.SetParameterName.Transaction",
+				"Set MVVM Material Parameter Name"));
+			GraphPinObj->Modify();
+			if (const UEdGraphSchema* Schema = GraphPinObj->GetSchema())
+			{
+				Schema->TrySetDefaultValue(*GraphPinObj, NewValue);
+			}
+			else
+			{
+				GraphPinObj->DefaultValue = NewValue;
+			}
+		}
+
+		TArray<TSharedPtr<FName>> NameList;
+	};
+} // namespace MaterialParameterPickerPrivate
 
 void SFunctionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* InWidgetBlueprint)
 {
@@ -55,8 +240,30 @@ void SFunctionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* I
 	if (UEdGraphPin* Pin = EditorSubsystem->GetConversionFunctionArgumentPin(InWidgetBlueprint, *Binding, ParameterId, bSourceToDestination))
 	{
 		bIsBooleanPin = Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Boolean;
+
+		// If this is the ParameterName arg of an in-scope Conv_Set*Parameter conversion, build a
+		// MaterialParameterPickerPrivate::SMaterialParameterNamePin populated from the bound
+		// material's parameters. Empty list (material unresolvable at design time) falls through
+		// to the default Name pin so authors can free-text edit.
+		TSharedPtr<SGraphPin> PinWidget;
+		if (Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Name && Pin->GetFName() == TEXT("ParameterName"))
+		{
+			if (UMVVMBlueprintViewConversionFunction* Conversion = Binding->Conversion.GetConversionFunction(bSourceToDestination))
+			{
+				TArray<TSharedPtr<FName>> Names = MaterialParameterPickerPrivate::BuildMaterialParameterNames(InWidgetBlueprint, Conversion, Pin);
+				if (Names.Num() > 0)
+				{
+					PinWidget = SNew(MaterialParameterPickerPrivate::SMaterialParameterNamePin, Pin, Names);
+				}
+			}
+		}
+
 		// create a new pin widget so that we can get the default value widget out of it
-		if (TSharedPtr<SGraphPin> PinWidget = FNodeFactory::CreatePinWidget(Pin))
+		if (!PinWidget.IsValid())
+		{
+			PinWidget = FNodeFactory::CreatePinWidget(Pin);
+		}
+		if (PinWidget.IsValid())
 		{
 			GraphPin = PinWidget;
 			ValueWidget = PinWidget->GetDefaultValueWidget();
