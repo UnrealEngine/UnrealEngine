@@ -18,7 +18,8 @@ namespace UnrealBuildTool.Rules
 					"PlacementMode", 
 					"PCG",
 					"StructUtilsEditor",
-					"DataHierarchyEditor"
+					"DataHierarchyEditor",
+					"GraphEditor",
 				});
 
 			if (Target.WithAutomationTests)
@@ -53,7 +54,6 @@ namespace UnrealBuildTool.Rules
 					"EditorSubsystem",
 					"EditorWidgets",
 					"GameProjectGeneration",
-					"GraphEditor",
 					"InputCore",
 					"InteractiveToolsFramework",
 					"Kismet",

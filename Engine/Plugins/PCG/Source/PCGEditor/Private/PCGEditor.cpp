@@ -144,6 +144,9 @@ namespace FPCGEditor_private
 	constexpr int32 NodeLayoutVerticalGap = 50;
 }
 
+FPCGEditor::FPCGEditor() = default;
+FPCGEditor::~FPCGEditor() = default;
+
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph(UPCGGraph* InGraph)
 {
 	return InGraph ? InGraph->PCGEditorGraph : nullptr;

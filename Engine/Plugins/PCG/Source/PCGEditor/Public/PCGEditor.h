@@ -131,6 +131,9 @@ class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public 
 	friend class FPCGManualEditPanelManager;
 
 public:
+	PCGEDITOR_API FPCGEditor();
+	PCGEDITOR_API ~FPCGEditor();
+
 	/** Edits the specified PCGGraph */
 	PCGEDITOR_API void InitializePCGEditorGraph(UPCGGraph* InPCGGraph);
 	PCGEDITOR_API UPCGEditorGraph* GetOrCreatePCGEditorGraph(UPCGGraph* InPCGGraph);
