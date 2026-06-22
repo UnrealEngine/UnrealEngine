@@ -314,4 +314,158 @@ bool FPCGCustomHLSLTextureArraySizeOverrideTest::RunTest(const FString& Paramete
 	});
 }
 
+/**
+ * GPU test: two TextureArrayGenerators write per-slice sine waves which a Custom kernel multiplies texel-slice-wise.
+ *
+ *   TextureArrayGenerator A (sin varying with x + slice)  --\
+ *                                                            >- Custom (A_Load * B_Load) -> PointGenerator (samples each texel-slice) -> Gather
+ *   TextureArrayGenerator B (sin varying with y + slice)  --/
+ *
+ * Validates that each output texel-slice equals the exact CPU product of the two source samples across all
+ * three slices of a 2x2x3 array. RGBA16f storage keeps the negative lobes of the sine waves. Exercises a Custom
+ * kernel with two texture-array input pins and an output array initialized from the first input pin.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLTextureArrayCombineTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.TextureArray.Combine",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLTextureArrayCombineTest::RunTest(const FString& Parameters)
+{
+	FPCGGPUGraphTestRunner Runner;
+
+	constexpr int32 Width = 2;
+	constexpr int32 Height = 2;
+	constexpr int32 SliceCount = 3;
+	constexpr int32 TexelCount = Width * Height * SliceCount;
+
+	// Generator A: sine wave varying with column and slice. Stored in all channels so the product is per-channel uniform.
+	UPCGCustomHLSLSettings* GenASettings = nullptr;
+	UPCGNode* GenANode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(GenASettings);
+	GenASettings->SetKernelType(EPCGKernelType::TextureArrayGenerator);
+	GenASettings->NumElementsX = Width;
+	GenASettings->NumElementsY = Height;
+	GenASettings->NumElementsZ = SliceCount;
+	GenASettings->TextureFormat = EPCGRenderTargetFormat::RGBA16f;
+	GenASettings->SetSourceText(
+		TEXT("float Value = sin(float(ElementIndex.x + ElementIndex.z) * 0.9f + 0.3f);\n")
+		TEXT("Out_Store(Out_DataIndex, ElementIndex, Value.xxxx);\n")
+	);
+
+	// Generator B: sine wave varying with row and slice.
+	UPCGCustomHLSLSettings* GenBSettings = nullptr;
+	UPCGNode* GenBNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(GenBSettings);
+	GenBSettings->SetKernelType(EPCGKernelType::TextureArrayGenerator);
+	GenBSettings->NumElementsX = Width;
+	GenBSettings->NumElementsY = Height;
+	GenBSettings->NumElementsZ = SliceCount;
+	GenBSettings->TextureFormat = EPCGRenderTargetFormat::RGBA16f;
+	GenBSettings->SetSourceText(
+		TEXT("float Value = sin(float(ElementIndex.y + ElementIndex.z) * 0.6f + 0.1f);\n")
+		TEXT("Out_Store(Out_DataIndex, ElementIndex, Value.xxxx);\n")
+	);
+
+	// Combine: Custom kernel with two texture-array input pins, output initialized from pin A. One thread per
+	// output texel-slice (DispatchThreadCount defaults to FromFirstOutputPin), so A/B/Out indices align.
+	const FName PinALabel(TEXT("A"));
+	const FName PinBLabel(TEXT("B"));
+	UPCGCustomHLSLSettings* CombineSettings = nullptr;
+	UPCGNode* CombineNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(CombineSettings);
+	CombineSettings->SetKernelType(EPCGKernelType::Custom);
+	CombineSettings->InputPins = {
+		FPCGPinProperties(PinALabel, FPCGDataTypeInfoTexture2DArray::AsId(), /*bInAllowMultipleData=*/false),
+		FPCGPinProperties(PinBLabel, FPCGDataTypeInfoTexture2DArray::AsId(), /*bInAllowMultipleData=*/false),
+	};
+	CombineSettings->OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeInfoTexture2DArray::AsId()) };
+	CombineSettings->OutputPins[0].PropertiesGPU.InitializationMode = EPCGPinInitMode::FromInputPins;
+	CombineSettings->OutputPins[0].PropertiesGPU.PinsToInititalizeFrom = { PinALabel };
+	CombineSettings->SetSourceText(
+		TEXT("uint A_DataIndex;\n")
+		TEXT("uint3 A_TexelIndex;\n")
+		TEXT("if (!A_GetThreadData(ThreadIndex, A_DataIndex, A_TexelIndex)) return;\n")
+		TEXT("\n")
+		TEXT("uint B_DataIndex;\n")
+		TEXT("uint3 B_TexelIndex;\n")
+		TEXT("if (!B_GetThreadData(ThreadIndex, B_DataIndex, B_TexelIndex)) return;\n")
+		TEXT("\n")
+		TEXT("uint Out_DataIndex;\n")
+		TEXT("uint3 Out_TexelIndex;\n")
+		TEXT("if (!Out_GetThreadData(ThreadIndex, Out_DataIndex, Out_TexelIndex)) return;\n")
+		TEXT("\n")
+		TEXT("float4 ColorA = A_Load(A_DataIndex, A_TexelIndex);\n")
+		TEXT("float4 ColorB = B_Load(B_DataIndex, B_TexelIndex);\n")
+		TEXT("Out_Store(Out_DataIndex, Out_TexelIndex, ColorA * ColorB);\n")
+	);
+
+	// Sample every texel-slice of the combined array into one point each. Linear index decomposes as
+	// slice-major: Index = Slice * (Width * Height) + Y * Width + X.
+	const FName TexPinLabel(TEXT("Tex"));
+	UPCGCustomHLSLSettings* PointGenSettings = nullptr;
+	UPCGNode* PointGenNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(PointGenSettings);
+	PointGenSettings->SetKernelType(EPCGKernelType::PointGenerator);
+	PointGenSettings->NumElements = TexelCount;
+	PointGenSettings->InputPins.Add(FPCGPinProperties(TexPinLabel, FPCGDataTypeInfoTexture2DArray::AsId(), /*bInAllowMultipleData=*/false));
+	PointGenSettings->SetSourceText(
+		TEXT("uint Slice = ElementIndex / 4u;\n")
+		TEXT("uint Rem = ElementIndex % 4u;\n")
+		TEXT("uint Y = Rem / 2u;\n")
+		TEXT("uint X = Rem % 2u;\n")
+		TEXT("float4 Color = Tex_Load(0u, uint3(X, Y, Slice));\n")
+		TEXT("Out_SetColor(Out_DataIndex, ElementIndex, Color);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(GenANode,     PCGPinConstants::DefaultOutputLabel, CombineNode,  PinALabel);
+	Runner.Graph->AddEdge(GenBNode,     PCGPinConstants::DefaultOutputLabel, CombineNode,  PinBLabel);
+	Runner.Graph->AddEdge(CombineNode,  PCGPinConstants::DefaultOutputLabel, PointGenNode, TexPinLabel);
+	Runner.Graph->AddEdge(PointGenNode, PCGPinConstants::DefaultOutputLabel, GatherNode,   PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return false;
+	}
+
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Output is point data"), OutPoints))
+		{
+			return false;
+		}
+
+		if (!TestEqual(TEXT("Output point count matches texel-slice count"), OutPoints->GetNumPoints(), TexelCount))
+		{
+			return false;
+		}
+
+		bool bPassed = true;
+		const FConstPCGPointValueRanges Ranges(OutPoints);
+
+		for (int32 Index = 0; Index < TexelCount; ++Index)
+		{
+			const int32 Slice = Index / (Width * Height);
+			const int32 Rem = Index % (Width * Height);
+			const int32 Y = Rem / Width;
+			const int32 X = Rem % Width;
+
+			const float SinA = FMath::Sin(float(X + Slice) * 0.9f + 0.3f);
+			const float SinB = FMath::Sin(float(Y + Slice) * 0.6f + 0.1f);
+			const float Expected = SinA * SinB;
+
+			const FVector4 Color = Ranges.ColorRange[Index];
+			const FString P = FString::Printf(TEXT("Texel(%d,%d) slice %d expected=%.4f"), X, Y, Slice, Expected);
+			bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s R"), *P), (double)Color.X, (double)Expected, 0.02);
+			bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s G"), *P), (double)Color.Y, (double)Expected, 0.02);
+			bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s B"), *P), (double)Color.Z, (double)Expected, 0.02);
+			bPassed &= TestNearlyEqual(*FString::Printf(TEXT("%s A"), *P), (double)Color.W, (double)Expected, 0.02);
+		}
+
+		return bPassed;
+	});
+}
+
 #endif // WITH_EDITOR
