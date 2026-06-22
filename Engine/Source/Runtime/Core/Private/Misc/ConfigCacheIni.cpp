@@ -6951,6 +6951,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 				GConfig = new FConfigCacheIni(EConfigCacheType::Temporary, NAME_None /*Platform*/, true /* bInGloballyRegistered */);
 				GConfig->SerializeStateForBootstrap_Impl(MemoryReader);
 				GConfig->bIsReadyForUse = true;
+				TRACE_BOOKMARK(TEXT("GConfig.IsReadyForUse"));
 				TRACE_CPUPROFILER_EVENT_SCOPE(ConfigReadyForUseBroadcast);
 				FCoreDelegates::TSConfigReadyForUse().Broadcast();
 				return;
@@ -7006,6 +7007,7 @@ void FConfigCacheIni::InitializeConfigSystem()
 
 	// now we can make use of GConfig
 	GConfig->bIsReadyForUse = true;
+	TRACE_BOOKMARK(TEXT("GConfig.IsReadyForUse"));
 
 #if WITH_EDITOR && ALLOW_OTHER_PLATFORM_CONFIG
 	// this needs to be called after setting bIsReadyForUse, because it uses ProjectDir, and bIsReadyForUse can reset the 
@@ -7544,6 +7546,7 @@ const TSet<FString>* FConfigCacheIni::GetStagedGlobalConfigCache() const
 #if WITH_EDITOR
 void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::AsyncInitializeConfigForPlatforms);
 	// make sure any (non-const static) paths the worker threads will use are already initialized
 	FPaths::ProjectDir();
 	FPlatformMisc::GeneratedConfigDir(); // also inits FPaths::ProjectSavedDir
@@ -7563,6 +7566,7 @@ void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 		FName PlatformName = Pair.Key;
 		GetPlatformConfigFutures()[PlatformName] = Async(EAsyncExecution::ThreadPool, [PlatformName]
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(PlatformName);
 			double Start = FPlatformTime::Seconds();
 
 			FConfigCacheIni* NewConfig = ConfigForPlatform.FindChecked(PlatformName);
