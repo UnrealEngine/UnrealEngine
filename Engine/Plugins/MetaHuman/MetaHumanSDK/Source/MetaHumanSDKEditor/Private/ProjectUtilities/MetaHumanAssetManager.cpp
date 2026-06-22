@@ -443,18 +443,20 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 			}
 			else
 			{
-				// External dependency — remap into the archive under the asset's name folder.
-				// e.g. /Game/Outfits/CaptainOutfit/OA_Captain -> TestCharacter/Outfits/CaptainOutfit/OA_Captain.uasset
+				// External dependency — remap into the archive and record a PackageRedirects entry
+				// so references resolve to the bundled copy on import. CharacterAssembly externals
+				// are nested under AdditionalAssets/ to distinguish them from the assembly's own
+				// content; other asset types keep their externals at the asset's name folder.
 				FString ExternalRelativePath = DependencyStr;
 				ExternalRelativePath.RemoveFromStart(TEXT("/Game/"));
-				const FString ArchiveRelativePath = Asset.Name.ToString() / ExternalRelativePath + FPackageName::GetAssetPackageExtension();
+				const FString ExternalRoot = (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+					? Asset.Name.ToString() / TEXT("AdditionalAssets")
+					: Asset.Name.ToString();
+				const FString ArchiveRelativePackage = ExternalRoot / ExternalRelativePath;
+				const FString ArchiveRelativePath = ArchiveRelativePackage + FPackageName::GetAssetPackageExtension();
 
 				Private::WriteUAssetToArchiveAt(DependencyStr, ArchiveRelativePath, ArchiveWriter, Contents, ArchiveSubFolder);
 
-				// Record redirect: archive-relative package path -> original source path.
-				// On import, this tells the importer to register a redirect from the original
-				// path so that existing references in other assets resolve to the imported copy.
-				const FString ArchiveRelativePackage = Asset.Name.ToString() / ExternalRelativePath;
 				MutableAsset.PackageRedirects.Add(ArchiveRelativePackage, DependencyStr);
 			}
 		}
@@ -527,28 +529,16 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		}
 	}
 
-	FString RootPath = Asset.AssetData.PackagePath.ToString();
-	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
-	{
-		// CharacterAssembly goes one level up to include Common/ sibling folder.
-		RootPath = FPaths::GetPath(RootPath);
-	}
-	else
-	{
-		// Non-assembly types can reference dependencies anywhere under /Game/.
-		RootPath = TEXT("/Game");
-	}
-
-	WalkDependencies(Seeds, [&Asset, &RootPath](const FName& /*Source*/, const FName& Dependency) -> EVisitResult
+	WalkDependencies(Seeds, [&Asset](const FName& /*Source*/, const FName& Dependency) -> EVisitResult
 	{
 		// Skip excluded sub-asset roots and their entire dependency subtrees.
 		if (Asset.ExcludedSubAssetRoots.Contains(Dependency))
 		{
 			return EVisitResult::Skip;
 		}
-		// Exclude dependencies outside the allowed root. For CharacterAssembly this is
-		// the parent folder (to include Common/); for other types it is /Game/.
-		if (!FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+		// Out-of-tree dependencies (engine modules, plugin content) are left as leaves —
+		// they resolve against the target project's installed plugins at import time.
+		if (!FPaths::IsUnderDirectory(Dependency.ToString(), TEXT("/Game")))
 		{
 			return EVisitResult::Skip;
 		}
