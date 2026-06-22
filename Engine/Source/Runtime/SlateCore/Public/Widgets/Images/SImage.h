@@ -109,11 +109,11 @@ private:
 	/** The slate brush to draw for the ImageAttribute that we can invalidate. */
 	TSlateAttribute<const FSlateBrush*> ImageAttribute;
 
+	/** When specified, ignore the content's desired size and report the HeightOverride as the Box's desired height. */
+	TSlateAttribute<TOptional<FVector2D>> DesiredSizeOverrideAttribute;
+
 	/** Color and opacity scale for this ImageAttribute */
 	TSlateAttribute<FSlateColor> ColorAndOpacityAttribute;
-
-	/** When specified, ignore the content's desired size and report the.HeightOverride as the Box's desired height. */
-	TSlateAttribute<TOptional<FVector2D>> DesiredSizeOverrideAttribute;
 
 protected:
 	/** Flips the image if the localization's flow direction is RightToLeft */

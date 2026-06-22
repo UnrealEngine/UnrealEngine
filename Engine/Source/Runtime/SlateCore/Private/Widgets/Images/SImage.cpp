@@ -20,8 +20,8 @@ void SImage::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInit
 
 SImage::SImage()
 	: ImageAttribute(*this)
-	, ColorAndOpacityAttribute(*this)
 	, DesiredSizeOverrideAttribute(*this)
+	, ColorAndOpacityAttribute(*this)
 {
 	SetCanTick(false);
 	bCanSupportFocus = false;
