@@ -62,7 +62,7 @@ struct VPackage : VCell
 
 	COREUOBJECT_API UPackage* GetUPackage() const;
 	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
-	void AddRedirect(FCoreRedirect&& Redirect);
+	COREUOBJECT_API void AddRedirect(FCoreRedirect&& Redirect);
 	COREUOBJECT_API void ApplyRedirects();
 	COREUOBJECT_API void ResetRedirects();
 

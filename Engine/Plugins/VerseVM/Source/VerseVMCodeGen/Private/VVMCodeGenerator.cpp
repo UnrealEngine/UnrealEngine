@@ -11,6 +11,7 @@
 #include "Templates/Tuple.h"
 #include "ULangUEUtils.h"
 #include "UObject/Class.h"
+#include "UObject/CoreRedirects.h"
 #include "VVMLocationUtil.h"
 #include "VVMULangNames.h"
 #include "VVMULangUtils.h"
@@ -5234,9 +5235,9 @@ public:
 				const uLang::CExprDataDefinition& DataDefinition = static_cast<const uLang::CExprDataDefinition&>(*Member);
 				if (DataDefinition._DataMember->HasAttributeClass(Config.InProgram._localizes, Config.InProgram) && DataDefinition.Value())
 				{
-					VValue MessagePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-					Environment.Prepare(DataDefinition._DataMember.Get(), MessagePlaceholder);
-					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*DataDefinition._DataMember)), MessagePlaceholder);
+					VRestValue Message(0);
+					Environment.Prepare(DataDefinition._DataMember.Get(), Message.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(*DataDefinition._DataMember)), Message.Get(Config.Context));
 				}
 			}
 		}
@@ -6172,6 +6173,49 @@ public:
 		V_DIE_IF(Suspension);
 	}
 
+	static void CompileTypeAlias(const uLang::CTypeAlias& TypeAlias, VPackage& Package)
+	{
+		if (!CVarEnableAssetClassRedirectors.GetValueOnAnyThread())
+		{
+			return;
+		}
+
+		const uLang::CClass* Class = TypeAlias.GetType()->GetNormalType().AsNullable<uLang::CClass>();
+		if (!Class)
+		{
+			return;
+		}
+
+		FUtf8StringView OldVersePackageName = Package.GetName().AsStringView();
+		EVersePackageType OldPackageType;
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldPackageName = Verse::Names::GetUPackagePath(OldVersePackageName, &OldPackageType);
+		if (OldPackageType != EVersePackageType::VNI)
+		{
+			FUtf8StringView NewVersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Class->GetPackage()->_Name);
+			EVersePackageType NewPackageType;
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewPackageName = Verse::Names::GetUPackagePath(NewVersePackageName, &NewPackageType);
+
+			uLang::CUTF8String OldMangledNameString = TypeAlias.GetPath('-', uLang::EPathMode::PackageRelative);
+			FUtf8StringView OldMangledName = FULangConversionUtils::ULangStrToFUtf8StringView(OldMangledNameString);
+
+			uLang::CUTF8String NewMangledNameString = Class->GetParametricTypeScope().GetScopePath('-', uLang::EPathMode::PackageRelative);
+			FUtf8StringView NewMangledName = FULangConversionUtils::ULangStrToFUtf8StringView(NewMangledNameString);
+
+			// Redirect the type "OldPackage.Module-type" to "NewPackage.Module-type".
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldTypeName(InPlace, OldPackageName, '.', OldMangledName);
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewTypeName(InPlace, NewPackageName, '.', NewMangledName);
+			Package.AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Class, FString(OldTypeName), FString(NewTypeName)));
+
+			// Redirect the object "OldPackage.Default__Module-type" to "NewPackage.Default__Module-type".
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldCDOName(InPlace, OldPackageName, '.', DEFAULT_OBJECT_PREFIX, OldMangledName);
+			TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewCDOName(InPlace, NewPackageName, '.', DEFAULT_OBJECT_PREFIX, NewMangledName);
+			Package.AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Object, FString(OldCDOName), FString(NewCDOName)));
+
+			// TODO: To support new VM in editor, reinstance the old class if it exists.
+			// This will likely need to happen later in the compile, when the new UClass is guaranteed to exist.
+		}
+	}
+
 	static VFunction& CompilePackage(
 		const FVmCodeGeneratorConfig& Config,
 		const uLang::CAstPackage* AstPackage,
@@ -6201,41 +6245,46 @@ public:
 		TSet<const uLang::CModulePart*> ModuleParts;
 		for (const uLang::CDefinition* Definition : Definitions)
 		{
-			const uLang::CUTF8String DefinitionName = DecoratedName(*Definition);
-			VValue Placeholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-			Environment.Prepare(Definition, Placeholder);
-			Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DefinitionName), Placeholder);
 			switch (Definition->GetKind())
 			{
 				case uLang::CDefinition::EKind::Class:
 				{
-					const uLang::CClass& ClassDefinition = static_cast<const uLang::CClass&>(*Definition);
+					const uLang::CClass& Class = static_cast<const uLang::CClass&>(*Definition);
 
-					VValue ConstructorPlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-					Environment.Prepare({&ClassDefinition, ESymbolEntryType::Constructor}, ConstructorPlaceholder);
-					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(ClassDefinition)), ConstructorPlaceholder);
+					VRestValue ClassValue(0);
+					Environment.Prepare(&Class, ClassValue.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Class)), ClassValue.Get(Config.Context));
 
-					VValue ArchetypePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-					Environment.Prepare({&ClassDefinition, ESymbolEntryType::Archetype}, ArchetypePlaceholder);
-					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(ClassDefinition)), ArchetypePlaceholder);
+					VRestValue Constructor(0);
+					Environment.Prepare({&Class, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Class)), Constructor.Get(Config.Context));
+
+					VRestValue Archetype(0);
+					Environment.Prepare({&Class, ESymbolEntryType::Archetype}, Archetype.Get(Config.Context));
+					Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Class)), Archetype.Get(Config.Context));
 
 					if (!CVarUObjectLeniency.GetValueOnAnyThread())
 					{
-						if (ClassDefinition.GetClassKind() == uLang::EClassKind::Class)
+						if (Class.GetClassKind() == uLang::EClassKind::Class)
 						{
-							VValue BlocksPlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-							Environment.Prepare({&ClassDefinition, ESymbolEntryType::Blocks}, BlocksPlaceholder);
-							Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, BlocksDecoratedName(ClassDefinition)), BlocksPlaceholder);
+							VRestValue Blocks(0);
+							Environment.Prepare({&Class, ESymbolEntryType::Blocks}, Blocks.Get(Config.Context));
+							Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, BlocksDecoratedName(Class)), Blocks.Get(Config.Context));
 						}
 					}
 
-					PrepareClassOrInterfaceLocalizesMembers(Config, ClassDefinition, Environment, Package);
+					PrepareClassOrInterfaceLocalizesMembers(Config, Class, Environment, Package);
 					break;
 				}
 				case uLang::CDefinition::EKind::Enumeration:
 				{
-					const uLang::CEnumeration* Enumeration = static_cast<const uLang::CEnumeration*>(Definition);
-					for (const uLang::CEnumerator* Enumerator : Enumeration->GetDefinitionsOfKind<uLang::CEnumerator>())
+					const uLang::CEnumeration& Enumeration = static_cast<const uLang::CEnumeration&>(*Definition);
+
+					VRestValue EnumerationValue(0);
+					Environment.Prepare(&Enumeration, EnumerationValue.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Enumeration)), EnumerationValue.Get(Config.Context));
+
+					for (const uLang::CEnumerator* Enumerator : Enumeration.GetDefinitionsOfKind<uLang::CEnumerator>())
 					{
 						VUniqueString& UniqueEnumeratorName = ToUniqueString(Config.Context, Enumerator->GetName());
 						VEnumerator& EnumeratorCell = VEnumerator::New(Config.Context, &UniqueEnumeratorName, Enumerator->_IntValue);
@@ -6246,8 +6295,13 @@ public:
 				}
 				case uLang::CDefinition::EKind::Union:
 				{
-					const uLang::CUnion* Union = static_cast<const uLang::CUnion*>(Definition);
-					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union->GetVariants())
+					const uLang::CUnion& Union = static_cast<const uLang::CUnion&>(*Definition);
+
+					VRestValue UnionValue(0);
+					Environment.Prepare(&Union, UnionValue.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Union)), UnionValue.Get(Config.Context));
+
+					for (const uLang::TSRef<uLang::CUnionVariant>& Variant : Union.GetVariants())
 					{
 						VUniqueString& UniqueVariantName = ToUniqueString(Config.Context, Variant->GetName());
 						VEnumerator& VariantCell = VEnumerator::New(Config.Context, &UniqueVariantName, Variant->_TagOrdinal);
@@ -6259,26 +6313,43 @@ public:
 				case uLang::CDefinition::EKind::Function:
 				{
 					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
+
 					const uLang::CFunction& Function = static_cast<const uLang::CFunction&>(*Definition);
+
+					VRestValue FunctionValue(0);
+					Environment.Prepare(&Function, FunctionValue.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Function)), FunctionValue.Get(Config.Context));
+
 					if (Function.IsConstructor())
 					{
-						VValue ConstructorProcedurePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-						Environment.Prepare({&Function, ESymbolEntryType::Constructor}, ConstructorProcedurePlaceholder);
-						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Function)), ConstructorProcedurePlaceholder);
+						VRestValue Constructor(0);
+						Environment.Prepare({&Function, ESymbolEntryType::Constructor}, Constructor.Get(Config.Context));
+						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ConstructorDecoratedName(Function)), Constructor.Get(Config.Context));
 
-						VValue ArchetypePlaceholder = VValue::Placeholder(VPlaceholder::New(Config.Context, 0));
-						Environment.Prepare({&Function, ESymbolEntryType::Archetype}, ArchetypePlaceholder);
-						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Function)), ArchetypePlaceholder);
+						VRestValue Archetype(0);
+						Environment.Prepare({&Function, ESymbolEntryType::Archetype}, Archetype.Get(Config.Context));
+						Package.AddDefinition(Config.Context, VUniqueString::New(Config.Context, ArchetypeDecoratedName(Function)), Archetype.Get(Config.Context));
 					}
 					break;
 				}
 				case uLang::CDefinition::EKind::Data:
+				{
 					ModuleParts.Add(Definition->_EnclosingScope.GetModulePart());
+
+					const uLang::CDataDefinition& Data = static_cast<const uLang::CDataDefinition&>(*Definition);
+
+					VRestValue DataValue(0);
+					Environment.Prepare(&Data, DataValue.Get(Config.Context));
+					Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName(Data)), DataValue.Get(Config.Context));
+
+					break;
+				}
+				case uLang::CDefinition::EKind::TypeAlias:
+					// Type aliases do not need to be added to the environment or package.
 					break;
 				case uLang::CDefinition::EKind::Enumerator:
 				case uLang::CDefinition::EKind::Module:
 				case uLang::CDefinition::EKind::ModuleAlias:
-				case uLang::CDefinition::EKind::TypeAlias:
 				case uLang::CDefinition::EKind::TypeVariable:
 				default:
 					break;
@@ -6404,6 +6475,13 @@ public:
 					{
 						PackageCodeGenerator.CompileFunction(Function, Package);
 					}
+					break;
+				}
+
+				case uLang::CDefinition::EKind::TypeAlias:
+				{
+					const uLang::CTypeAlias& TypeAlias = static_cast<const uLang::CTypeAlias&>(*Definition);
+					CompileTypeAlias(TypeAlias, Package);
 					break;
 				}
 			}
@@ -6784,7 +6862,7 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 	{
 		case CDefinition::EKind::Class:
 		{
-			const CClass& Class = Definition.AsChecked<uLang::CClass>();
+			const CClass& Class = Definition.AsChecked<CClass>();
 			return Definition.GetIrNode(true) != nullptr && !Class.IsSubtypeOf(*Program._scopedClass);
 		}
 		case CDefinition::EKind::Data:
@@ -6794,10 +6872,11 @@ bool FVmCodeGenerator::ShouldCompileDefinition(const uLang::CSemanticProgram& Pr
 		case CDefinition::EKind::Function:
 			return Definition.GetIrNode(true) != nullptr
 				&& static_cast<const CFunction&>(Definition).HasImplementation();
+		case CDefinition::EKind::TypeAlias:
+			return true;
 		case CDefinition::EKind::Enumerator:
 		case CDefinition::EKind::Module:
 		case CDefinition::EKind::ModuleAlias:
-		case CDefinition::EKind::TypeAlias:
 		case CDefinition::EKind::TypeVariable:
 		case CDefinition::EKind::UnionVariant:
 		default:
