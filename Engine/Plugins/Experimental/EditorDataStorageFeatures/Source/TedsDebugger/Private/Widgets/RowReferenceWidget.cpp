@@ -51,6 +51,8 @@ namespace UE::Editor::DataStorage::Debug::Private
 
 			return;
 		}
+
+		UE::Editor::DataStorage::Debug::FTedsDebuggerModule::NavigateToRowHandle(TargetRowHandle);
 	}
 
 } // namespace UE::Editor::DataStorage::Debug::Private
@@ -91,26 +93,47 @@ TSharedPtr<SWidget> FRowReferenceWidgetConstructor::CreateWidget(UE::Editor::Dat
 	FNumberFormattingOptions NumberFormattingOptions;
 	NumberFormattingOptions.SetUseGrouping(false);
 	
-	return SNew(SBox)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-		[
-			SNew(SHyperlink)
-					.Text(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [NumberFormattingOptions] (const RowHandle& Row)
-					{
-						return FText::AsNumber(Row, &NumberFormattingOptions);
-					}))
-					.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-					.ToolTipText(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [DataStorage] (const RowHandle& Row)
-					{
-						if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(Row))
-						{
-							return FText::FromString(LabelColumn->Label);
-						}
+	UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = Arguments.FindGeneric("TedsDebugEnableHyperlinkNavToRowDetails");
+	const bool* bHyperlinkEnabled = MetaDataEntryView.TryGetExact<bool>();
 
-						return FText::GetEmpty();
-					}))
-					.OnNavigate(FSimpleDelegate::CreateStatic(&Debug::Private::OnNavigateHyperlink, DataStorage, TargetRow, WidgetRow))
+	FSimpleDelegate OnNavigateDelegate;
+	if (bHyperlinkEnabled && *bHyperlinkEnabled)
+	{
+		OnNavigateDelegate = FSimpleDelegate::CreateLambda([DataStorage, TargetRow]()
+			{
+				if (const FTypedElementRowReferenceColumn* Ref = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(TargetRow))
+				{
+					UE::Editor::DataStorage::Debug::FTedsDebuggerModule::NavigateToRowHandle(Ref->Row);
+				}
+			});
+	}
+	else
+	{
+		OnNavigateDelegate = FSimpleDelegate::CreateStatic(&Debug::Private::OnNavigateHyperlink, DataStorage, TargetRow, WidgetRow);
+	}
+
+	TSharedRef<SHyperlink> HyperLinkWidget = SNew(SHyperlink)
+		.Text(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [NumberFormattingOptions](const RowHandle& Row)
+			{
+				return FText::AsNumber(Row, &NumberFormattingOptions);
+			}))
+		.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
+		.ToolTipText(Binder.BindData(&FTypedElementRowReferenceColumn::Row, [DataStorage](const RowHandle& Row)
+			{
+				if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(Row))
+				{
+					return FText::FromString(LabelColumn->Label);
+				}
+
+				return FText::GetEmpty();
+			}))
+		.OnNavigate(OnNavigateDelegate);
+
+	return SNew(SBox)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			HyperLinkWidget
 		];
 }
 
