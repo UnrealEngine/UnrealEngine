@@ -55,7 +55,7 @@ namespace JobDriver.Commands.Utilities
 
 			using (LogParser filter = new LogParser(logger, new List<string>()))
 			{
-				using (ManagedProcessGroup processGroup = new ManagedProcessGroup())
+				using (ManagedProcessGroup processGroup = new ManagedProcessGroup(bForceTreeKill: true, logger: logger))
 				{
 					Dictionary<string, string> newEnvironment = ManagedProcess.GetCurrentEnvVars();
 					newEnvironment["UE_STDOUT_JSON"] = "1";

@@ -58,6 +58,34 @@ namespace JobDriver.Execution
 
 			// Sync the regular workspace
 			{
+				// On Windows, a previous lease that was cancelled mid-build can leave orphaned build processes
+				// (compiler/linker/build-tool host) alive, holding workspace files open via open handles or mapped
+				// sections. The sync below performs a clean that would then fail with ERROR_ACCESS_DENIED. Kill any
+				// such process whose image lives under the workspace - and their descendant trees first (while the
+				// parent links are still intact), since grandchildren like clang/lld may have images elsewhere.
+				if (OperatingSystem.IsWindows())
+				{
+					// Best-effort guard: a failure here (e.g. process enumeration error) must never abort the lease,
+					// since the sync below is what actually matters. Cancellation still propagates.
+					try
+					{
+						IReadOnlyList<int> workspaceProcessIds = ProcessUtils.GetProcessIds(x => x.IsUnderDirectory(_workspace.SyncDir), cancellationToken);
+						foreach (int processId in workspaceProcessIds)
+						{
+							ProcessUtils.TerminateDescendantProcesses(processId, logger, cancellationToken);
+						}
+						ProcessUtils.TerminateProcesses(x => x.IsUnderDirectory(_workspace.SyncDir), logger, cancellationToken);
+					}
+					catch (OperationCanceledException)
+					{
+						throw;
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning(ex, "Pre-sync orphan process sweep failed; proceeding with sync anyway: {Message}", ex.Message);
+					}
+				}
+
 				await _workspace.SyncAsync(Batch.Change, Batch.PreflightChange, new SyncOptions(), cancellationToken);
 
 				// TODO: Purging of cache for ManagedWorkspace did happen here in WorkspaceInfo
