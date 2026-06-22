@@ -1433,7 +1433,7 @@ void UPCGGraph::OnNodesAdded(TArrayView<UPCGNode*> InNodes, bool bNotify)
 
 	if (bNotify)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 }
@@ -1460,7 +1460,7 @@ void UPCGGraph::OnNodesRemoved(TArrayView<UPCGNode*> InNodes, bool bNotify)
 
 	if (bNotify)
 	{
-		NotifyGraphStructureChanged(bAnyGridSizeNodes ? (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid) : EPCGChangeType::Structural);
+		NotifyGraphChanged(bAnyGridSizeNodes ? (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid) : EPCGChangeType::Structural);
 	}
 #endif
 }
@@ -1518,7 +1518,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 	// After all nodes are notified, re-enable graph notifications and send graph change notification.
 	EnableNotificationsForEditor();
 
-	NotifyGraphStructureChanged(ChangeType);
+	NotifyGraphChanged(ChangeType);
 #endif
 
 	return bToPinBrokeOtherEdges;
@@ -1700,7 +1700,7 @@ bool UPCGGraph::RemoveEdge(UPCGNode* From, const FName& FromLabel, UPCGNode* To,
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -1783,7 +1783,7 @@ bool UPCGGraph::RemoveInboundEdges(UPCGNode* InNode, const FName& InboundLabel)
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -1813,7 +1813,7 @@ bool UPCGGraph::RemoveOutboundEdges(UPCGNode* InNode, const FName& OutboundLabel
 
 	if (TouchedNodes.Num() > 0)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 #endif
 
@@ -2213,29 +2213,9 @@ bool UPCGGraph::UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExis
 	return InOutUpdatedKeys.Num() != FoundKeys || !InExistingKeys.IsEmpty();
 }
 
+// Deprecated (5.9)
 void UPCGGraph::NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce)
 {
-	bool bExecutionAffected = true;
-
-	if (PCGGraph::CVarRecompileGraphOnChange.GetValueOnAnyThread())
-	{
-		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
-		// does not support settings changes.
-		if (!bForce && !(ChangeType & EPCGChangeType::Settings))
-		{
-			bExecutionAffected = Recompile();
-		}
-
-		if (!bExecutionAffected)
-		{
-			// Remove a range of change types related to graph editing which may prevent unnecessary execution. Note settings changes always recompile (checked above).
-			ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Edge);
-
-			// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
-			ChangeType |= EPCGChangeType::Cosmetic;
-		}
-	}
-
 	NotifyGraphChanged(ChangeType);
 }
 
@@ -2271,6 +2251,27 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		bDelayedChangeNotification = true;
 		DelayedChangeType |= ChangeType;
 		return;
+	}
+
+	if (bNonCosmeticChange && PCGGraph::CVarRecompileGraphOnChange.GetValueOnAnyThread())
+	{
+		bool bExecutionAffected = true;
+
+		// If settings were not changed, we can gate the change notification based on whether compiled graph output changed. This compilation check
+		// does not support settings changes.
+		if (!(ChangeType & EPCGChangeType::Settings))
+		{
+			bExecutionAffected = Recompile();
+		}
+
+		if (!bExecutionAffected)
+		{
+			// Remove a range of change types related to graph editing which may prevent unnecessary execution. Note settings changes always recompile (checked above).
+			ChangeType &= ~(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid | EPCGChangeType::Node | EPCGChangeType::Edge);
+
+			// Positively flagging as cosmetic is required because downstream things specifically test for this currently.
+			ChangeType |= EPCGChangeType::Cosmetic;
+		}
 	}
 
 	// Skip recursive cases which can happen either through direct recursivity (A -> A) or indirectly (A -> B -> A)
@@ -2345,7 +2346,7 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 
 	if ((ChangeType & ~EPCGChangeType::Cosmetic) != EPCGChangeType::None)
 	{
-		NotifyGraphStructureChanged(ChangeType);
+		NotifyGraphChanged(ChangeType);
 	}
 }
 
