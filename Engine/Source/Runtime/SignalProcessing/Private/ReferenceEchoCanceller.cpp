@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DSP/ReferenceEchoSuppressor.h"
+#include "DSP/ReferenceEchoCanceller.h"
 
 #include "DSP/AudioFFT.h"
 #include "DSP/FFTAlgorithm.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/IntegerDelay.h"
+#include "DSP/ReferenceDelayEstimator.h"
 #include "DSP/SlidingWindow.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace
 {
-	// Reference delay is bounded to one second; far more than the block-scale
-	// alignment v1 needs, and matches the prior delay-line capacity.
+	// Reference delay is bounded to one second — far more than the block-scale alignment needs.
 	int32 RefDelayCapacitySamples(float SampleRate)
 	{
 		return FMath::Max(1, FMath::CeilToInt(SampleRate));
@@ -26,7 +26,7 @@ namespace
 	}
 }
 
-FReferenceEchoSuppressor::FReferenceEchoSuppressor(const FSettings& InSettings)
+FReferenceEchoCanceller::FReferenceEchoCanceller(const FSettings& InSettings)
 	: Settings(InSettings)
 {
 	FFTSize = 1 << InSettings.Log2FFTSize;
@@ -49,8 +49,20 @@ FReferenceEchoSuppressor::FReferenceEchoSuppressor(const FSettings& InSettings)
 		RefDelayCapacitySamples(InSettings.SampleRate),
 		RefDelayMsToSamples(InSettings.ReferenceDelayMs, InSettings.SampleRate));
 
-	const float FloorLin = FMath::Pow(10.f, InSettings.SpectralFloorDb / 20.f);
-	SpectralFloorLinearSq = FloorLin * FloorLin;
+	// Only auto-align mode builds a delay estimator; it owns the delay and keeps cancellation
+	// bypassed (bCancellationActive = false) until it locks. Fixed-delay mode has no estimator
+	// and is active immediately at the configured ReferenceDelayMs.
+	if (InSettings.bAutoAlignDelay)
+	{
+		FReferenceDelayEstimator::FSettings EstimatorSettings;
+		EstimatorSettings.SampleRate = InSettings.SampleRate;
+		EstimatorSettings.MaxDelayMs = InSettings.MaxDelayMs;
+		EstimatorSettings.AcquireWindowSeconds = InSettings.AcquireWindowSeconds;
+		EstimatorSettings.MinPeakToMedian = InSettings.DelayMinPeakToMedian;
+		EstimatorSettings.MinAbsNCC = InSettings.DelayMinAbsNCC;
+		DelayEstimator = MakeUnique<FReferenceDelayEstimator>(EstimatorSettings);
+	}
+	bCancellationActive = !InSettings.bAutoAlignDelay;
 
 	const int32 NumBins = FFT->NumOutputFloats() / 2;
 
@@ -61,8 +73,17 @@ FReferenceEchoSuppressor::FReferenceEchoSuppressor(const FSettings& InSettings)
 	RefBlock.SetNumZeroed(FFTSize);
 	MicSpectrum.SetNumZeroed(FFT->NumOutputFloats());
 	RefSpectrum.SetNumZeroed(FFT->NumOutputFloats());
-	MicPower.SetNumZeroed(NumBins);
-	RefPower.SetNumZeroed(NumBins);
+
+	CrossPowerReal.SetNumZeroed(NumBins);
+	CrossPowerImag.SetNumZeroed(NumBins);
+	RefPowerSmoothed.SetNumZeroed(NumBins);
+
+	// a = 1 - exp(-hopDuration / tau): the one-pole step that reaches ~63% of a level
+	// change in one time constant, evaluated at the hop rate.
+	const float HopDurSec = static_cast<float>(HopSize) / InSettings.SampleRate;
+	const float TauSec = FMath::Max(1e-4f, InSettings.WienerSmoothingTimeConstantMs / 1000.f);
+	WienerSmoothingAlpha = 1.f - FMath::Exp(-HopDurSec / TauSec);
+
 	IfftOut.SetNumZeroed(FFTSize);
 	OlaBuffer.SetNumZeroed(FFTSize);
 	OutReady.Reserve(FFTSize * 4);
@@ -112,37 +133,20 @@ FReferenceEchoSuppressor::FReferenceEchoSuppressor(const FSettings& InSettings)
 	}
 }
 
-FReferenceEchoSuppressor::~FReferenceEchoSuppressor() = default;
+FReferenceEchoCanceller::~FReferenceEchoCanceller() = default;
 
-void FReferenceEchoSuppressor::SetOverSubtractionBeta(float InBeta)
-{
-	Settings.OverSubtractionBeta = FMath::Max(0.f, InBeta);
-}
-
-void FReferenceEchoSuppressor::SetSpectralFloorDb(float InFloorDb)
-{
-	Settings.SpectralFloorDb = InFloorDb;
-	const float FloorLin = FMath::Pow(10.f, InFloorDb / 20.f);
-	SpectralFloorLinearSq = FloorLin * FloorLin;
-}
-
-void FReferenceEchoSuppressor::SetReferenceGain(float InGain)
-{
-	Settings.ReferenceGain = FMath::Max(0.f, InGain);
-}
-
-void FReferenceEchoSuppressor::SetReferenceDelayMs(float InDelayMs)
+void FReferenceEchoCanceller::SetReferenceDelayMs(float InDelayMs)
 {
 	Settings.ReferenceDelayMs = FMath::Max(0.f, InDelayMs);
 	ReferenceDelay->SetDelayLengthSamples(RefDelayMsToSamples(Settings.ReferenceDelayMs, Settings.SampleRate));
 }
 
-void FReferenceEchoSuppressor::PrimeWarmupState()
+void FReferenceEchoCanceller::PrimeWarmupState()
 {
-	// Input: FFTSize-HopSize leading zeros => the first window each buffer emits is that
-	// many zeros followed by the first HopSize input samples — exactly the legacy
-	// pre-zeroed analysis ring at its first block. Reproduces the STFT warm-up block alignment
-	// (a fresh buffer would otherwise withhold its first window until FFTSize real samples).
+	// Input: FFTSize-HopSize leading zeros so the first window each buffer emits is that many
+	// zeros followed by the first HopSize input samples. This sets the STFT warm-up block
+	// alignment (a fresh buffer would otherwise withhold its first window until FFTSize real
+	// samples have arrived).
 	const int32 NumInputPrime = FMath::Max(0, FFTSize - HopSize);
 	if (NumInputPrime > 0)
 	{
@@ -152,33 +156,55 @@ void FReferenceEchoSuppressor::PrimeWarmupState()
 		RefSlidingBuffer->StoreForFutureWindows(ZeroPad);
 	}
 
-	// Output: HopSize-1 leading zeros. The legacy per-sample path interleaved the FIFO
-	// drain with block production, so the first HopSize-1 outputs were zero-filled
-	// *without* consuming the FIFO — worth HopSize-1 of latency (bringing the total to
-	// FFTSize-1) and keeping the read aligned to the global block schedule. Priming that
-	// cushion makes the batched drain below underrun-free and bit-identical to that path
-	// at any host block size.
+	// Output: HopSize-1 leading zeros. These zero-fill the first HopSize-1 outputs without
+	// consuming the FIFO, adding HopSize-1 of latency (bringing the total to FFTSize-1) and
+	// keeping the read aligned to the global block schedule. Priming that cushion makes the
+	// batched drain below underrun-free and bit-identical at any host block size.
 	OutReady.Reset();
 	OutReady.AddZeroed(FMath::Max(0, HopSize - 1));
 	OutReadyHead = 0;
 }
 
-void FReferenceEchoSuppressor::Reset()
+void FReferenceEchoCanceller::Reset()
 {
 	Audio::ArraySetToConstantInplace(OlaBuffer, 0.f);
+	Audio::ArraySetToConstantInplace(CrossPowerReal, 0.f);
+	Audio::ArraySetToConstantInplace(CrossPowerImag, 0.f);
+	Audio::ArraySetToConstantInplace(RefPowerSmoothed, 0.f);
 	ReferenceDelay->Reset();
 	MicSlidingBuffer->Reset();
 	RefSlidingBuffer->Reset();
 	PrimeWarmupState();
+
+	if (DelayEstimator.IsValid())
+	{
+		DelayEstimator->Reset();
+	}
+	bCancellationActive = !Settings.bAutoAlignDelay;
 }
 
-void FReferenceEchoSuppressor::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicBlock, Audio::FAlignedFloatBuffer& InRefBlock)
+bool FReferenceEchoCanceller::IsDelayLocked() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoSuppressor::ProcessOneBlock);
+	return DelayEstimator.IsValid() ? DelayEstimator->IsLocked() : true;
+}
+
+float FReferenceEchoCanceller::GetLockedDelayMs() const
+{
+	return DelayEstimator.IsValid() ? DelayEstimator->GetLockedDelayMs() : Settings.ReferenceDelayMs;
+}
+
+float FReferenceEchoCanceller::GetDelayConfidence() const
+{
+	return DelayEstimator.IsValid() ? DelayEstimator->GetConfidence() : 0.f;
+}
+
+void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicBlock, Audio::FAlignedFloatBuffer& InRefBlock)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock);
 
 	// Analysis: window the latest FFTSize samples and transform mic + reference.
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoSuppressor::Analyze);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Analyze);
 
 		// InMicBlock/InRefBlock each hold one raw FFTSize block (linear, oldest at [0])
 		// just emitted by the sliding buffer; window them in place ahead of the FFT.
@@ -189,43 +215,66 @@ void FReferenceEchoSuppressor::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMic
 		FFT->ForwardRealToComplex(InRefBlock.GetData(), RefSpectrum.GetData());
 	}
 
-	// --- Per-bin flat-gain Wiener suppression (operates on MicSpectrum in place) ---
-	// H(k) = max(|Mic|^2 - Beta*(G*|Ref|)^2, 0) / |Mic|^2, floored to a spectral
-	// floor; applied as a magnitude gain so the mic phase is preserved. Beta=0 or a
-	// silent reference leaves the spectrum unchanged (the COLA identity path).
+	// --- Per-bin complex Wiener cancellation (operates on MicSpectrum in place) ---
+	// Ĥ(k) = <Mic·conj(Ref)> / (<|Ref|^2> + eps); cleaned(k) = Mic(k) - Ĥ(k)·Ref(k).
+	// Complex subtraction preserves the mic phase, so an uncorrelated near-end voice
+	// (no matching reference) is left intact. Skipped while auto-align is still acquiring.
+	if (bCancellationActive)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoSuppressor::Suppress);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Cancellation);
 
-		Audio::ArrayComplexToPower(MicSpectrum, MicPower);
-		Audio::ArrayComplexToPower(RefSpectrum, RefPower);
+		const int32 NumBins = FFT->NumOutputFloats() / 2;
+		const float Alpha = WienerSmoothingAlpha;
+		const float Eps = Settings.WienerEpsilon;
+		const bool bBatch = Settings.bBatchEstimation;
 
-		const float Beta = Settings.OverSubtractionBeta;
-		const float GSq = Settings.ReferenceGain * Settings.ReferenceGain;
-		const int32 NumBins = MicPower.Num();
-
-		// Raw pointers to skip TArray bounds checks in the per-bin hot loop.
 		float* RESTRICT MicSpec = MicSpectrum.GetData();
-		const float* RESTRICT MicPowerData = MicPower.GetData();
-		const float* RESTRICT RefPowerData = RefPower.GetData();
+		const float* RESTRICT RefSpec = RefSpectrum.GetData();
+		float* RESTRICT Smr_r = CrossPowerReal.GetData();
+		float* RESTRICT Smr_i = CrossPowerImag.GetData();
+		float* RESTRICT Srr = RefPowerSmoothed.GetData();
 
 		for (int32 k = 0; k < NumBins; ++k)
 		{
-			const float MicMagSq = MicPowerData[k];
-			const float EchoMagSq = GSq * RefPowerData[k];   // |E|^2 = (G*|Ref|)^2
+			const float Mr = MicSpec[2 * k];
+			const float Mi = MicSpec[2 * k + 1];
+			const float Rr = RefSpec[2 * k];
+			const float Ri = RefSpec[2 * k + 1];
 
-			float H = FMath::SafeDivide(MicMagSq - Beta * EchoMagSq, MicMagSq);
-			H = FMath::Max(H, SpectralFloorLinearSq);
-			H = FMath::Clamp(H, 0.f, 1.f);
+			// Instantaneous cross-power Mic·conj(Ref) and reference power |Ref|^2.
+			const float CrossR = Mr * Rr + Mi * Ri;
+			const float CrossI = Mi * Rr - Mr * Ri;
+			const float RefP = Rr * Rr + Ri * Ri;
 
-			const float Gain = FMath::Sqrt(H);
-			MicSpec[2 * k]     *= Gain;
-			MicSpec[2 * k + 1] *= Gain;
+			if (bBatch)
+			{
+				Smr_r[k] += CrossR;
+				Smr_i[k] += CrossI;
+				Srr[k] += RefP;
+			}
+			else
+			{
+				Smr_r[k] += Alpha * (CrossR - Smr_r[k]);
+				Smr_i[k] += Alpha * (CrossI - Smr_i[k]);
+				Srr[k] += Alpha * (RefP - Srr[k]);
+			}
+
+			// Ĥ(k) = Smr / (Srr + eps)  (complex numerator, real denominator).
+			const float InvDen = 1.f / (Srr[k] + Eps);
+			const float Hr = Smr_r[k] * InvDen;
+			const float Hi = Smr_i[k] * InvDen;
+
+			// Echo estimate Ĥ·Ref, then complex subtraction in place.
+			const float EchoR = Hr * Rr - Hi * Ri;
+			const float EchoI = Hr * Ri + Hi * Rr;
+			MicSpec[2 * k] = Mr - EchoR;
+			MicSpec[2 * k + 1] = Mi - EchoI;
 		}
 	}
 
 	// Synthesis: inverse transform and overlap-add the block into the output FIFO.
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoSuppressor::Synthesize);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Sythesize);
 
 		FFT->InverseComplexToReal(MicSpectrum.GetData(), IfftOut.GetData());
 
@@ -244,9 +293,22 @@ void FReferenceEchoSuppressor::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMic
 	}
 }
 
-void FReferenceEchoSuppressor::ProcessAudio(const float* InMic, const float* InReference, float* OutClean, int32 InNumSamples)
+void FReferenceEchoCanceller::ProcessAudio(const float* InMic, const float* InReference, float* OutClean, int32 InNumSamples)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoSuppressor::ProcessAudio);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessAudio);
+
+	// Auto-align: feed the estimator the raw (pre-delay) mic + reference. On the lock
+	// transition, align the reference to the measured delay once and engage cancellation for
+	// the rest of the session; until then bCancellationActive stays false (identity passthrough).
+	if (DelayEstimator.IsValid() && !bCancellationActive)
+	{
+		DelayEstimator->ProcessBlock(InMic, InReference, InNumSamples);
+		if (DelayEstimator->IsLocked())
+		{
+			SetReferenceDelayMs(DelayEstimator->GetLockedDelayMs());
+			bCancellationActive = true;
+		}
+	}
 
 	// Delay-align the reference up front (no-op at D=0).
 	DelayedRef.SetNumUninitialized(InNumSamples);
