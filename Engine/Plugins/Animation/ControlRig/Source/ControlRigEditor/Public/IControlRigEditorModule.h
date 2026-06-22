@@ -31,6 +31,10 @@ public:
 
 	UE_API virtual bool MatchesFilter(const FAssetData& AssetData);
 
+	/** Toggles whether assets are filtered against the construction skeleton. The owning view
+	 *  (e.g. SControlRigAssetReferencePicker) must be refreshed afterward to re-run the filter. */
+	void SetFilterAssetBySkeleton(bool bInFilterAssetBySkeleton) { bFilterAssetBySkeleton = bInFilterAssetBySkeleton; }
+
 private:
 	bool bFilterAssetBySkeleton;
 	bool bFilterExposesAnimatableControls;

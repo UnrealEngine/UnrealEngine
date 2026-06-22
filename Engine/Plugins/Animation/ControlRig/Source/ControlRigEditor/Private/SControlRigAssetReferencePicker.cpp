@@ -142,6 +142,11 @@ void SControlRigAssetReferencePicker::OnFilterTextChanged(const FText& InFilterT
 	}
 	
 	FilterText = InFilterText.ToString();
+	RefreshAssetList();
+}
+
+void SControlRigAssetReferencePicker::RefreshAssetList()
+{
 	RefreshFilteredEntries();
 	if (AssetList.IsValid())
 	{

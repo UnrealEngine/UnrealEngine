@@ -37,6 +37,10 @@ class SControlRigAssetReferencePicker : public SCompoundWidget
 	static FControlRigAssetSoftReference GetContentBrowserSelectionAsReference();
 	void OnFilterTextChanged(const FText& InFilterText);
 	void RefreshFilteredEntries();
+
+	/** Re-applies the current filter and refreshes the list rows. Call after mutating the filter
+	 *  (e.g. toggling "Filter Asset By Skeleton") so the displayed assets update in place. */
+	void RefreshAssetList();
 	
 	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SListView<TSharedRef<FControlRigAssetSoftReference>>> AssetList;
