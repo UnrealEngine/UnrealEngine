@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 #if WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)
 
 #include "Engine/DataAsset.h"

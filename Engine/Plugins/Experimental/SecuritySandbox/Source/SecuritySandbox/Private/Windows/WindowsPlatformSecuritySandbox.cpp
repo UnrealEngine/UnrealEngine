@@ -6,8 +6,8 @@
 
 // Needed for opening URLs via WinRT APIs when restricted.
 #include "Windows/AllowWindowsPlatformTypes.h"
-	#include <wrl\client.h>
-	#include <wrl\wrappers\corewrappers.h>
+	#include <wrl/client.h>
+	#include <wrl/wrappers/corewrappers.h>
 	#include <Windows.System.h>
 	#include <Windows.Foundation.h>
 	#include <processthreadsapi.h>

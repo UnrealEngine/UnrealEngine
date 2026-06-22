@@ -29,7 +29,7 @@ inline FLinearColor ColorMapViridis(float T)
 	constexpr int32 NumColors = UE_ARRAY_COUNT(Colors);
 	const float ScaledT = T * (NumColors - 1);
 	const int32 Index = FMath::Min(FMath::FloorToInt(ScaledT), NumColors - 2);
-	const float Fraction = ScaledT - Index;
+	const float Fraction = ScaledT - static_cast<float>(Index);
 
 	return FMath::Lerp(Colors[Index], Colors[Index + 1], Fraction);
 }
@@ -54,7 +54,7 @@ inline FLinearColor ColorMapInferno(float T)
 	constexpr int32 NumColors = UE_ARRAY_COUNT(Colors);
 	const float ScaledT = T * (NumColors - 1);
 	const int32 Index = FMath::Min(FMath::FloorToInt(ScaledT), NumColors - 2);
-	const float Fraction = ScaledT - Index;
+	const float Fraction = ScaledT - static_cast<float>(Index);
 
 	return FMath::Lerp(Colors[Index], Colors[Index + 1], Fraction);
 }

@@ -5,6 +5,7 @@
 #include "UObject/Object.h"
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/Texture2D.h"
 
 #include "PPMChainGraph.generated.h"
 

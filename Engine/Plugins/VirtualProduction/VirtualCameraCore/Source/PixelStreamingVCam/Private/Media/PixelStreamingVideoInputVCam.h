@@ -7,13 +7,13 @@
 /*
  * Use this if you want to send VCam output as video input.
  */
-class PIXELSTREAMINGVCAM_API FPixelStreamingVideoInputVCam : public FPixelStreamingVideoInputRHI
+class FPixelStreamingVideoInputVCam : public FPixelStreamingVideoInputRHI
 {
 public:
-	static TSharedPtr<FPixelStreamingVideoInputVCam> Create();
-	virtual ~FPixelStreamingVideoInputVCam();
+	PIXELSTREAMINGVCAM_API static TSharedPtr<FPixelStreamingVideoInputVCam> Create();
+	PIXELSTREAMINGVCAM_API virtual ~FPixelStreamingVideoInputVCam();
 
-	virtual FString ToString() override;
+	PIXELSTREAMINGVCAM_API virtual FString ToString() override;
 
 protected:
 	virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, FIntPoint OutputResolution) override;

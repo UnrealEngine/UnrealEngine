@@ -392,6 +392,8 @@ private:
 		// Create permutation set for the given path, but no authored permutation.
 		_PrimPermutationState(const pxr::SdfPath& path);
 
+		~_PrimPermutationState();
+
 		// Return true if the state has a valid authored permutation.
 		bool HasAuthoredPermutation() const;
 
@@ -403,7 +405,7 @@ private:
 		PrimPermutationConstRefPtr authoredPerm = nullptr;
 
 		// The full set of possible permutations, as they are discovered.
-		internal::PrimPermutationSetPtr permSet = nullptr;
+		internal::PrimPermutationSetPtr permSet;
 
 		// Variant sets blocked during previous iterations.
 		std::set<std::string> blockedVariantSets;

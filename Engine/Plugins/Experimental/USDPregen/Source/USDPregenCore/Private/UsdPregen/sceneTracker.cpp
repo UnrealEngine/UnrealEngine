@@ -1377,6 +1377,8 @@ SceneTracker::_MakeItemView() const
 SceneTracker::_PrimPermutationState::_PrimPermutationState(
 	const PrimPermutationConstRefPtr& authoredPerm)
 	: authoredPerm(authoredPerm)
+	// Explicitly initialize here so we can forward declare PrimPermutationSet in the header
+	, permSet(nullptr)
 {
 }
 
@@ -1384,6 +1386,8 @@ SceneTracker::_PrimPermutationState::_PrimPermutationState(const pxr::SdfPath& p
 	: permSet(std::make_unique<PrimPermutationSet>(path))
 {
 }
+
+SceneTracker::_PrimPermutationState::~_PrimPermutationState() = default;
 
 bool
 SceneTracker::_PrimPermutationState::HasAuthoredPermutation() const
