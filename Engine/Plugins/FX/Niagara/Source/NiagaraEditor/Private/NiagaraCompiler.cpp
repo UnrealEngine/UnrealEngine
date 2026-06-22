@@ -2391,6 +2391,7 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 	//Ideally we can tidy this up in future.
 	//Doing this as a minimal risk free fix for not having errors passed through into the compile results.
 	Results.NumErrors = CompileResults.NumErrors;
+	Results.NumWarnings = CompileResults.NumWarnings;
 	Results.CompileEvents = CompileResults.CompileEvents;
 	Results.Data->CompileTags = CompileResults.Data->CompileTags;
 	Results.Data->CompileTagsEditorOnly = CompileResults.Data->CompileTagsEditorOnly;

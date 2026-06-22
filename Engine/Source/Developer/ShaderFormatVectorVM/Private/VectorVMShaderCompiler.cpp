@@ -5,7 +5,6 @@
 #include "CrossCompiler.h"
 #include "CrossCompilerCommon.h"
 #include "HAL/CriticalSection.h"
-#include "Misc/FileHelper.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCore.h"
@@ -81,25 +80,6 @@ bool CompileVectorVMShader(
 		Converted.Add(0);
 
 		VMCompilationOutput.Errors = Converted.GetData();
-
-		// Dump preprocessed and generated source to debug info folder (or artifacts)
-		FString VectorVMPreprocessedLines;
-		PreprocessOutput.ForEachLine(
-			[&VectorVMPreprocessedLines](FAnsiStringView Line, int32 LineIndex)
-			{
-				VectorVMPreprocessedLines.Appendf(TEXT("/*%d*/%.*hs"), LineIndex, Line.Len(), Line.GetData());
-			}
-		);
-		const FString DebugInfoPath = Input.GetOrCreateShaderDebugInfoPath();
-		FFileHelper::SaveStringToFile(VectorVMPreprocessedLines, *FPaths::Combine(DebugInfoPath, TEXT("VectorVMPreprocessOutput.txt")));
-
-		if (ShaderSource)
-		{
-			FFileHelper::SaveStringToFile(ANSI_TO_TCHAR(ShaderSource), *FPaths::Combine(DebugInfoPath, TEXT("VectorVMShaderOutput.usf")));
-		}
-
-		UE_LOGF(LogVectorVMShaderCompiler, Warning, "Warnings while processing %ls", *Input.DebugGroupName);
-		UE_LOGF(LogVectorVMShaderCompiler, Warning, "%ls", *VMCompilationOutput.Errors);
 
 		free(ErrorLog);
 	}
