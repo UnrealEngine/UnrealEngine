@@ -108,6 +108,11 @@ void UTypedElementSCCWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataS
 	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FTypedElementPackageUnresolvedReference>() || TColumn<FTypedElementPackageReference>());
 
+	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FTypedElementPackageReference>());
+	
+
 	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCHeaderConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementPackageReference>());
@@ -160,7 +165,7 @@ void UTypedElementSCCWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 				);
 			})
 		.Where()
-			.Any<FTypedElementSCCWidgetTag>()
+			.Any<FSccWidgetTag>()
 		.DependsOn()
 			.SubQuery({ WidgetToObjectQuery, ObjectToSCCQuery })
 		.Compile());
@@ -235,7 +240,7 @@ FText FTypedElementSCCWidgetConstructor::CreateWidgetDisplayNameText(UE::Editor:
 TConstArrayView<const UScriptStruct*> FTypedElementSCCWidgetConstructor::GetAdditionalColumnsList() const
 {
 	using namespace UE::Editor::DataStorage;
-	static TTypedElementColumnTypeList<FTypedElementSCCWidgetTag> Columns;
+	static TTypedElementColumnTypeList<FSccWidgetTag> Columns;
 	return Columns;
 }
 

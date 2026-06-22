@@ -95,9 +95,3 @@ protected:
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
-
-USTRUCT(meta = (DisplayName = "Source control widget"))
-struct FTypedElementSCCWidgetTag : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
-};

@@ -355,19 +355,19 @@ public:
 
 protected:
 	
-	UE_API void ClearSelection() const;
-	UE_API void PostDataStorageUpdate();
+	void ClearSelection() const;
+	void PostDataStorageUpdate();
 
-	UE_API void CreateFilterQueries();
+	void CreateFilterQueries();
 
 	// Check if this row can be displayed in this table viewer
-	UE_API bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
+	bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
 
 	// Register this Teds Outliner with TEDS
-	UE_API void RegisterTedsOutliner();
+	void RegisterTedsOutliner();
 
-	UE_API void ClearColumns() const;
-	UE_API void RegenerateColumns(const FTedsOutlinerColumnDescription& ColumnDescription);
+	void ClearColumns() const;
+	void RegenerateColumns(const FTedsOutlinerColumnDescription& ColumnDescription);
 	
 private:
 	void OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet);

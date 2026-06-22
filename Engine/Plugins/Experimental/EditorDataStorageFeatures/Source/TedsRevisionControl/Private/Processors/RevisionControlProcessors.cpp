@@ -3,6 +3,8 @@
 #include "Processors/RevisionControlProcessors.h"
 
 #include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "SourceControlMonitoringPolicy.h"
 #include "RevisionControlOverlaySettings.h"
 #include "SourceControlFileStatusMonitor.h"
 #include "GameFramework/Actor.h"
@@ -145,6 +147,15 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::RevisionControl::Private;
 	
+	CachedDataStorage = &DataStorage;
+
+	if (!ProviderChangedHandle.IsValid())
+	{
+		ProviderChangedHandle = ISourceControlModule::Get().RegisterProviderChanged(
+			FSourceControlProviderChanged::FDelegate::CreateUObject(
+				this, &URevisionControlDataStorageFactory::OnSourceControlProviderChanged));
+	}
+
 	CVarAutoPopulateState->AsVariable()->OnChangedDelegate().AddLambda(
 		[this, &DataStorage](IConsoleVariable* AutoPopulate)
 		{
@@ -156,6 +167,18 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 			{
 				DataStorage.UnregisterQuery(MonitorNewPackagesHandle);
 				MonitorNewPackagesHandle = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(OnWidgetConstructed);
+				OnWidgetConstructed = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(TagAllPackagesRequiredQuery);
+				TagAllPackagesRequiredQuery = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(TagVisiblePackagesRequiredQuery);
+				TagVisiblePackagesRequiredQuery = InvalidQueryHandle;
+
+				DataStorage.UnregisterQuery(ClearSccStateQuery);
+				ClearSccStateQuery = InvalidQueryHandle;
 
 				DataStorage.UnregisterQuery(FetchUpdates);
 				FetchUpdates = InvalidQueryHandle;
@@ -237,14 +260,23 @@ void URevisionControlDataStorageFactory::UpdateOverlayColors(UE::Editor::DataSto
 	DataStorage->ActivateQueries(TEXT("UpdateOverlayForActors"));
 }
 
-void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::RevisionControl::Private;
+
 	
-	FSourceControlFileStatusMonitor& FileStatusMonitor = ISourceControlModule::Get().GetSourceControlFileStatusMonitor();
+	const bool bLazy = UE::Editor::RevisionControl::ShouldUseLazySCCMonitoring();
+	const bool bActiveLazyProvider = UE::Editor::RevisionControl::IsLazySCCProviderActive();
+	
+	// Two mutually-exclusive monitoring modes, both gated on auto-populate:
+	// bRegisterOnNewPackages is for non lazy mode. all new packages coming in are automatically monitored
+	// bRegisterOnWidgetLifecycle is for the lazy mode with an active provider (perforce, svn, platic... all except Urc/Lore)
+	// 
+	const bool bRegisterOnNewPackages = bAutoPopulateRevisionControlState && !bLazy;	
+	const bool bRegisterOnWidgetLifecycle = bAutoPopulateRevisionControlState && bActiveLazyProvider;
 
-
-	if (MonitorNewPackagesHandle == InvalidQueryHandle)
+	if (bRegisterOnNewPackages && MonitorNewPackagesHandle == InvalidQueryHandle)
 	{
 		MonitorNewPackagesHandle = DataStorage.RegisterQuery(
 			Select(
@@ -257,6 +289,112 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 				})
 			.Compile());
 	}
+	else if (!bRegisterOnNewPackages && MonitorNewPackagesHandle != InvalidQueryHandle)
+	{
+		DataStorage.UnregisterQuery(MonitorNewPackagesHandle);
+		MonitorNewPackagesHandle = InvalidQueryHandle;
+	}
+
+	if (bRegisterOnWidgetLifecycle && OnWidgetConstructed == InvalidQueryHandle)
+	{
+		// An SCC status widget was constructed for an outliner row (i.e. the row is visible) -> start
+		// monitoring.
+		//
+		OnWidgetConstructed = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Start SCC monitoring when an SCC widget is constructed"),
+				FObserver::OnAdd<FSccWidgetTag>()
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[&DataStorage](IQueryContext& Context, const FTypedElementRowReferenceColumn& Target)
+				{
+					if (DataStorage.GetColumn<FTypedElementPackageReference>(Target.Row))
+					{
+						Context.AddColumns<FSCCStatusUpdateRequiredTag>(Target.Row);
+					}
+				})
+			.Compile());
+
+		// TODO: implement a mecanism to stop monitoring a file that has gone out of view
+		// we cannot simply use FObserver::OnRemove<FSccWidgetTag>() because of how teds handles the
+		// widget and the tags when it creates it.
+		// 
+		// Thes idea is as follow (will come in next submit)
+		//  - On Destroy: don't stop immediately — schedule a stop a few frames out (record the object row + the current frame).
+		//  -On Construct : cancel any pending stop for that row(the widget came right back → it was a rebuild, not a scroll - off).
+		//	- A small per - frame processor : for rows whose pending - stop has survived N frames(widget stayed gone = genuine scroll - off) → add Ended on the package row → StopMonitoringFile, and clear the
+		//	schedule.
+		//
+	}
+	else if (!bRegisterOnWidgetLifecycle && OnWidgetConstructed != InvalidQueryHandle)
+	{
+		DataStorage.UnregisterQuery(OnWidgetConstructed);
+		OnWidgetConstructed = InvalidQueryHandle;
+	}
+}
+
+void URevisionControlDataStorageFactory::OnSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider)
+{
+	using namespace UE::Editor::RevisionControl::Private;
+
+	if (!CachedDataStorage)
+	{
+		return;
+	}
+
+	// Switch the monitoring mode (non lazy <-> lazy widget-lifecycle bridge observers) for the new provider.
+	RegisterLazyMonitoringProcessors(*CachedDataStorage);
+
+	// Drop all monitored files
+	ISourceControlModule::Get().GetSourceControlFileStatusMonitor().StopMonitoringFiles(reinterpret_cast<uintptr_t>(this));
+
+	// Reset every package's cached SCC state to a clean default so statuses from the previous provider
+	// don't linger (e.g. checked-out icons after disconnecting). Any re-fetch below repopulates fresh state.
+	CachedDataStorage->ActivateQueries(TEXT("ClearAllSccState"));
+
+	// force a refresh of the source provider status
+	if (bAutoPopulateRevisionControlState)
+	{		
+		if (!UE::Editor::RevisionControl::ShouldUseLazySCCMonitoring())
+		{
+			// non lazy, refresh all packages
+			CachedDataStorage->ActivateQueries(TEXT("TagAllPackagesRequired"));
+		}		
+		else if (UE::Editor::RevisionControl::IsLazySCCProviderActive())
+		{
+			// lazy with valid provider, refresh only packages whose SCC widget is currently shown
+			CachedDataStorage->ActivateQueries(TEXT("TagVisiblePackagesRequired"));
+		}
+		else
+		{
+			// No active provider: nothing to query, so nothing to re-fetch (the monitor was already cleared).
+		}
+	}
+
+	// Refresh overlays so the cleared (and any re-fetched) state is reflected. Unconditional so overlays
+	// clear on disconnect even when AutoPopulateState is off.
+	CachedDataStorage->ActivateQueries(TEXT("UpdateSCCForActors"));
+}
+
+void URevisionControlDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	if (ProviderChangedHandle.IsValid())
+	{
+		if (ISourceControlModule* SourceControlModule = FModuleManager::GetModulePtr<ISourceControlModule>("SourceControl"))
+		{
+			SourceControlModule->UnregisterProviderChanged(ProviderChangedHandle);
+		}
+		ProviderChangedHandle.Reset();
+	}
+	CachedDataStorage = nullptr;
+}
+
+void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	FSourceControlFileStatusMonitor& FileStatusMonitor = ISourceControlModule::Get().GetSourceControlFileStatusMonitor();
+
+	RegisterLazyMonitoringProcessors(DataStorage);
 
 	if (FetchUpdates == InvalidQueryHandle)
 	{
@@ -355,6 +493,61 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 				})
 			.Where()
 			.All<FSccStateDirtyTag>()
+			.Compile());
+	}
+
+	// Activatable one-shot: tag EVERY package reference Required.
+	if (TagAllPackagesRequiredQuery == InvalidQueryHandle)
+	{
+		TagAllPackagesRequiredQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Re-tag all package references Required"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+					.SetExecutionMode(EExecutionMode::GameThread)
+					.MakeActivatable(TEXT("TagAllPackagesRequired")),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementPackageReference& PackageReference)
+				{
+					Context.AddColumns<FSCCStatusUpdateRequiredTag>(Row);
+				})
+			.Compile());
+	}
+
+	// Activatable one-shot: re-tag only the rows whose SCC widget currently exists (i.e. visible) Required.
+	if (TagVisiblePackagesRequiredQuery == InvalidQueryHandle)
+	{
+		TagVisiblePackagesRequiredQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Re-tag visible package references Required"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+					.SetExecutionMode(EExecutionMode::GameThread)
+					.MakeActivatable(TEXT("TagVisiblePackagesRequired")),
+				[&DataStorage](IQueryContext& Context, const FTypedElementRowReferenceColumn& Target)
+				{
+					if (DataStorage.GetColumn<FTypedElementPackageReference>(Target.Row))
+					{
+						Context.AddColumns<FSCCStatusUpdateRequiredTag>(Target.Row);
+					}
+				})
+			.Where()
+			.All<FSccWidgetTag>()
+			.Compile());
+	}
+
+	// Activatable one-shot: reset every package row's SCC state to a clean default. Activated on provider
+	// change/disconnect so stale statuses (and their overlays / outliner icons) don't linger.
+	if (ClearSccStateQuery == InvalidQueryHandle)
+	{
+		ClearSccStateQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Clear all revision control state"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+					.SetExecutionMode(EExecutionMode::GameThread)
+					.MakeActivatable(TEXT("ClearAllSccState")),
+				[](IQueryContext& Context, RowHandle Row, FSccStateColumn& SccState)
+				{
+					SccState = FSccStateColumn{};
+					Context.AddColumns<FSccStateDirtyTag>(Row);
+				})
 			.Compile());
 	}
 }

@@ -6,15 +6,6 @@
 
 #include "TedsRevisionControlColumns.generated.h"
 
-/**
- * Row-mapping-domain identifier for TEDS source-control package rows. Lives here
- * (TypedElementFramework) rather than in the TedsRevisionControl plugin because
- * non-plugin engine modules (e.g. UnsavedAssetsTracker) and engine plugins that
- * ship to all licensees (e.g. PerforceSourceControl) need to consume these columns
- * without taking a hard dependency on the experimental EditorDataStorageFeatures
- * plugin. Behaviour (helper, processors, queries, table registration) still lives
- * in TedsRevisionControl; only the type definitions are framework-level.
- */
 namespace UE::Editor::RevisionControl
 {
 	inline static const FName MappingDomain = "SourceControl";
@@ -35,10 +26,6 @@ enum class ESCCModification
  * Aggregated revision control state for a package row.
  * Modification == ESCCModification::None means the file is source-controlled and has no local change.
  *
- * IconStyleName / IconOverlayName / DisplayTooltip are populated authoritatively by the
- * active source-control provider (in its UpdateEditorDataStorage) from
- * FSourceControlState::GetIcon() and GetDisplayTooltip(). Consumers that only need to
- * render the row should use those directly without reinterpreting the booleans below.
  */
 USTRUCT(meta = (DisplayName = "Revision control state"))
 struct FSccStateColumn final : public FEditorDataStorageColumn
@@ -82,6 +69,14 @@ struct FSCCStatusUpdateEndedTag final : public FEditorDataStorageTag
 // tag to indicate the Scc state has changed.
 USTRUCT(meta = (DisplayName = "SCC state dirty"))
 struct FSccStateDirtyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// Marker placed on an SCC status widget's row while that widget exists (i.e. its outliner row is
+// generated / on screen) and removed when the widget is released.
+USTRUCT(meta = (DisplayName = "Source control widget"))
+struct FSccWidgetTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

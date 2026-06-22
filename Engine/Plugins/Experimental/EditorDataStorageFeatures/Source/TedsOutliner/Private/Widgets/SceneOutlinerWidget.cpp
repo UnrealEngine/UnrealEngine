@@ -17,6 +17,8 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "ILevelEditor.h"
 #include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "SourceControlMonitoringPolicy.h"
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "LevelEditorMenuContext.h"
@@ -146,9 +148,35 @@ void UTedsOutlinerWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	
+
 	DataStorageUi.RegisterWidgetFactory<FTedsSceneOutlinerWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, "TedsOutliner").GeneratePurposeID()));
+}
+
+void UTedsOutlinerWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	// Whether the SCC filters are shown depends on the active source-control provider (see AddSCCFilters).
+	if (!SourceControlProviderChangedHandle.IsValid())
+	{
+		SourceControlProviderChangedHandle = ISourceControlModule::Get().RegisterProviderChanged(
+			FSourceControlProviderChanged::FDelegate::CreateLambda(
+				[](ISourceControlProvider& /*OldProvider*/, ISourceControlProvider& /*NewProvider*/)
+				{
+					UE::Editor::Outliner::Helpers::RefreshLevelEditorOutliners();
+				}));
+	}
+}
+
+void UTedsOutlinerWidgetFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	if (SourceControlProviderChangedHandle.IsValid())
+	{
+		if (ISourceControlModule* SourceControlModule = FModuleManager::GetModulePtr<ISourceControlModule>("SourceControl"))
+		{
+			SourceControlModule->UnregisterProviderChanged(SourceControlProviderChangedHandle);
+		}
+		SourceControlProviderChangedHandle.Reset();
+	}
 }
 
 FTedsSceneOutlinerWidgetConstructor::FTedsSceneOutlinerWidgetConstructor()
@@ -1313,8 +1341,17 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 	
 	// Only show the filters if we are populating TEDS with revision control data
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.RevisionControl.AutoPopulateState"));
-	
+
 	if(!CVar || !CVar->GetBool())
+	{
+		return;
+	}
+
+	// Providers that use lazy, Outliner-driven monitoring, do not have filtering options.
+	// When an item is in view, the revision control provider is queried for updating the state of the item.
+	// So having a global filter that works only on visible items does not bring value.
+	//
+	if (UE::Editor::RevisionControl::ShouldUseLazySCCMonitoring())
 	{
 		return;
 	}

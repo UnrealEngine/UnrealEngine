@@ -49,6 +49,9 @@ public:
 	UE_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
+	UE_API void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	UE_API void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+
 	/** Allows external filters to be provided to the Outliner */
 	using FExternalFilterProvider = TFunction<void(TArray<TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>&, UE::Editor::DataStorage::ICoreProvider*)>;
 	UE_API void RegisterExternalFilterProvider(FName ProviderName, FExternalFilterProvider Provider);
@@ -57,6 +60,8 @@ public:
 
 private:
 	TMap<FName, FExternalFilterProvider> ExternalFilterProviders;
+
+	FDelegateHandle SourceControlProviderChangedHandle;
 };
 
 USTRUCT()

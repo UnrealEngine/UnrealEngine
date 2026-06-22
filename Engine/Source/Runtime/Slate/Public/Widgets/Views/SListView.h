@@ -1461,6 +1461,12 @@ public:
 		OnEntryInitialized = Delegate;
 	}
 
+	/** Sets the OnRowReleased delegate. This delegate is invoked when a row widget is released because its item is no longer in view (e.g. scrolled off / recycled). */
+	void SetOnRowReleased(const FOnWidgetToBeRemoved& Delegate)
+	{
+		OnRowReleased = Delegate;
+	}
+
 	/**
 	 * Remove any items that are no longer in the list from the selection set.
 	 */

@@ -8,10 +8,12 @@
 
 #include "RevisionControlProcessors.generated.h"
 
+class ISourceControlProvider;
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
-} // namepsace UE::Editor::DataStorage
+} // namespace UE::Editor::DataStorage
 
 UCLASS()
 class URevisionControlDataStorageFactory : public UEditorDataStorageFactory
@@ -23,6 +25,7 @@ public:
 
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	// Update the overlays for all SCC rows that contain the Column specified
 	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
@@ -36,6 +39,8 @@ private:
 	void RegisterApplyOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterRemoveOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterGeneralQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterLazyMonitoringProcessors(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void OnSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider);
 
 	UE::Editor::DataStorage::QueryHandle MonitorNewPackagesHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle FetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
@@ -47,6 +52,14 @@ private:
 	UE::Editor::DataStorage::QueryHandle SelectionRemoved = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle PackageReferenceAdded = UE::Editor::DataStorage::InvalidQueryHandle;
 
+	UE::Editor::DataStorage::QueryHandle OnWidgetConstructed = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	UE::Editor::DataStorage::QueryHandle TagAllPackagesRequiredQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle TagVisiblePackagesRequiredQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	// Activatable one-shot that resets every package's FSccStateColumn to a clean default on provider change.
+	UE::Editor::DataStorage::QueryHandle ClearSccStateQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
 	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateEndedTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle RemoveStatusUpdateRequiredTagQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 
@@ -54,5 +67,9 @@ private:
 
 	// Query to fetch all rows with overlays
 	UE::Editor::DataStorage::QueryHandle UpdateOverlays = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	UE::Editor::DataStorage::ICoreProvider* CachedDataStorage = nullptr;
+
+	FDelegateHandle ProviderChangedHandle;
 
 };
