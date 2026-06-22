@@ -107,10 +107,11 @@ void UMetasoundEditorGraphNode::SyncCommentFromFrontendNode()
 {
 	using namespace Metasound::Frontend;
 
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	const FMetasoundFrontendNodeStyle& Style = NodeHandle->GetNodeStyle();
-	NodeComment = Style.Display.Comment;
-	bCommentBubbleMakeVisible = Style.Display.bCommentVisible;
+	if (const FMetasoundFrontendNode* Node = GetBuilderChecked().GetConstBuilder().FindNode(GetNodeID()))
+	{
+		NodeComment = Node->Style.Display.Comment;
+		bCommentBubbleMakeVisible = Node->Style.Display.bCommentVisible;
+	}
 }
 
 bool UMetasoundEditorGraphNode::SyncLocationFromFrontendNode(bool bUpdateEditorNodeID)
@@ -377,20 +378,32 @@ void UMetasoundEditorGraphNode::AllocateDefaultPins()
 void UMetasoundEditorGraphNode::SyncChangeIDs()
 {
 	using namespace Metasound::Frontend;
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
 
-	MetadataChangeID = NodeHandle->GetClassMetadata().GetChangeID();
-	InterfaceChangeID = NodeHandle->GetClassInterface().GetChangeID();
-	StyleChangeID = NodeHandle->GetClassStyle().GetChangeID();
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	if (const FMetasoundFrontendNode* Node = Builder.FindNode(GetNodeID()))
+	{
+		if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+		{
+			MetadataChangeID = Class->Metadata.GetChangeID();
+			InterfaceChangeID = Class->GetInterfaceForNode(*Node).GetChangeID();
+			StyleChangeID = Class->Style.GetChangeID();
+		}
+	}
 }
 
 void UMetasoundEditorGraphNode::CacheTitle()
 {
-	using namespace Metasound;
-	using namespace Metasound::Frontend;
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	if (const FMetasoundFrontendNode* Node = Builder.FindNode(GetNodeID()))
+	{
+		if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+		{
+			CachedTitle = Class->Metadata.GetDisplayName();
+			return;
+		}
+	}
 
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	CachedTitle = NodeHandle->GetDisplayTitle();
+	CachedTitle = FText::GetEmpty();
 }
 
 void UMetasoundEditorGraphNode::Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const
@@ -454,11 +467,18 @@ void UMetasoundEditorGraphNode::Validate(const FMetaSoundFrontendDocumentBuilder
 bool UMetasoundEditorGraphNode::ContainsClassChange() const
 {
 	using namespace Metasound::Frontend;
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
 
-	return InterfaceChangeID != NodeHandle->GetClassInterface().GetChangeID()
-	|| StyleChangeID != NodeHandle->GetClassStyle().GetChangeID()
-	|| MetadataChangeID != NodeHandle->GetClassMetadata().GetChangeID();
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	const FMetasoundFrontendNode* Node = Builder.FindNode(GetNodeID());
+	const FMetasoundFrontendClass* Class = Node ? Builder.FindDependency(Node->ClassID) : nullptr;
+	if (!Class)
+	{
+		return false;
+	}
+
+	return InterfaceChangeID != Class->GetInterfaceForNode(*Node).GetChangeID()
+	|| StyleChangeID != Class->Style.GetChangeID()
+	|| MetadataChangeID != Class->Metadata.GetChangeID();
 }
 
 void UMetasoundEditorGraphNode::ReconstructNode()
@@ -549,42 +569,48 @@ void UMetasoundEditorGraphNode::GetPinHoverText(const UEdGraphPin& Pin, FString&
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+
 	if (Pin.Direction == EGPD_Input)
 	{
-		// Report if connected to reroute network is not connected to concrete output 
-		FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(&Pin);
-		if (Pin.bOrphanedPin && InputHandle->IsValid())
+		// Input pins resolve directly (no reroute walk).
+		const FMetasoundFrontendVertex* Vertex = FGraphBuilder::GetPinVertex(Builder, &Pin);
+
+		// Report if connected to reroute network is not connected to concrete output
+		// (a resolved, non-null vertex indicates a valid connection).
+		if (Pin.bOrphanedPin && Vertex)
 		{
-			OutHoverText = FString::Format(*GraphNodePrivate::MissingConcreteOutputConnectionFormat, { InputHandle->GetDisplayName().ToString() });
+			OutHoverText = FString::Format(*GraphNodePrivate::MissingConcreteOutputConnectionFormat, { FGraphBuilder::GetPinDisplayName(Builder, &Pin).ToString() });
 		}
 		else
 		{
-			OutHoverText = InputHandle->GetTooltip().ToString();
+			OutHoverText = FGraphBuilder::GetPinTooltip(Builder, &Pin).ToString();
 		}
 
-		if (ShowNodeDebugData())
+		if (ShowNodeDebugData() && Vertex)
 		{
 			OutHoverText = FString::Format(TEXT("Description: {0}\nVertex Name: {1}\nDataType: {2}\nID: {3}"),
 			{
 				OutHoverText,
-				InputHandle->GetName().ToString(),
-				InputHandle->GetDataType().ToString(),
-				InputHandle->GetID().ToString(),
+				Vertex->Name.ToString(),
+				Vertex->TypeName.ToString(),
+				Vertex->VertexID.ToString(),
 			});
 		}
 	}
 	else // Pin.Direction == EGPD_Output
 	{
-		FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedConstOutputHandleFromPin(&Pin);
-		OutHoverText = OutputHandle->GetTooltip().ToString();
+		// Output pins are resolved through any reroute nodes.
+		const FMetasoundFrontendVertex* Vertex = FGraphBuilder::FindReroutedOutputVertex(Builder, &Pin);
+		OutHoverText = FGraphBuilder::GetPinTooltip(Builder, &Pin).ToString();
 		if (ShowNodeDebugData())
 		{
 			OutHoverText = FString::Format(TEXT("Description: {0}\nVertex Name: {1}\nDataType: {2}\nID: {3}"),
 			{
 				OutHoverText,
-				OutputHandle->GetName().ToString(),
-				OutputHandle->GetDataType().ToString(),
-				OutputHandle->GetID().ToString(),
+				Vertex ? Vertex->Name.ToString() : FString(),
+				Vertex ? Vertex->TypeName.ToString() : FString(),
+				Vertex ? Vertex->VertexID.ToString() : FGuid().ToString(),
 			});
 		}
 	}
@@ -732,13 +758,7 @@ void UMetasoundEditorGraphNode::OnUpdateCommentText(const FString& NewComment)
 		Modify();
 		NodeComment = NewComment;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FNodeHandle NodeHandle = GetNodeHandle();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		FMetasoundFrontendNodeStyle Style = NodeHandle->GetNodeStyle();
-		Style.Display.Comment = NewComment;
-		NodeHandle->SetNodeStyle(Style);
+		GetBuilderChecked().GetBuilder().SetNodeComment(GetNodeID(), FString(NewComment));
 	}
 }
 
@@ -877,24 +897,45 @@ FText UMetasoundEditorGraphNode::GetTooltipText() const
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	FConstNodeHandle Node = GetConstNodeHandle();
-	FText Description = Node->GetDescription();
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	const FGuid NodeID = GetNodeID();
 
-	if (ShowNodeDebugData())
+	FText Description;
+	if (const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID))
 	{
-		Description = FText::Format(LOCTEXT("Metasound_DebugNodeTooltipText", "Description: {0}\nClass Name: {1}\nNode ID: {2}"),
-			Description,
-			FText::FromString(Node->GetClassMetadata().GetClassName().ToString()),
-			FText::FromString(Node->GetID().ToString())
-		);
+		Description = GetTooltipDescription(Builder, *Node);
+
+		if (ShowNodeDebugData())
+		{
+			if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+			{
+				FString ClassNameString = Class->Metadata.GetClassName().ToString();
+				Description = FText::Format(LOCTEXT("Metasound_DebugNodeTooltipText", "Description: {0}\nClass Name: {1}\nNode ID: {2}"),
+					Description,
+					FText::FromString(ClassNameString),
+					FText::FromString(NodeID.ToString())
+				);
+			}
+		}
 	}
+
 	return Description;
+}
+
+FText UMetasoundEditorGraphNode::GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const
+{
+	if (const FMetasoundFrontendClass* Class = InBuilder.FindDependency(InNode.ClassID))
+	{
+		return Class->Metadata.GetDescription();
+	}
+
+	return { };
 }
 
 FText UMetasoundEditorGraphNode::GetDisplayName() const
 {
 	constexpr bool bIncludeNamespace = true;
-	return Metasound::Editor::FGraphBuilder::GetDisplayName(*GetConstNodeHandle(), bIncludeNamespace);
+	return Metasound::Editor::FGraphBuilder::GetNodeDisplayName(GetBuilderChecked().GetConstBuilder(), GetNodeID(), bIncludeNamespace);
 }
 
 FString UMetasoundEditorGraphNode::GetDocumentationExcerptName() const
@@ -978,8 +1019,8 @@ void UMetasoundEditorGraphOutputNode::PinDefaultValueChanged(UEdGraphPin* InPin)
 		UObject& MetaSound = GetMetasoundChecked();
 		MetaSound.Modify();
 		
-		FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(InPin);
-		if (InputHandle->IsValid())
+		const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+		if (FGraphBuilder::GetPinVertex(Builder, InPin) != nullptr)
 		{
 			FMetasoundFrontendLiteral LiteralValue;
 			if (FGraphBuilder::GetPinLiteral(*InPin, LiteralValue))
@@ -1026,13 +1067,32 @@ void UMetasoundEditorGraphOutputNode::ReconstructNode()
 		UMetasoundEditorGraph* Graph = CastChecked<UMetasoundEditorGraph>(GetGraph());
 		if (ensure(Graph))
 		{
-			Graph->IterateOutputs([&Graph, this](UMetasoundEditorGraphOutput& TestOutput)
+			const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+			Graph->IterateOutputs([this, &Builder](UMetasoundEditorGraphOutput& TestOutput)
 			{
-				FConstNodeHandle OutputHandle = TestOutput.GetConstNodeHandle();
-				FConstInputHandle TestInput = OutputHandle->GetConstInputs().Last();
-				const bool bTypeMatches = TestInput->GetDataType() == Breadcrumb.DataType;
-				const bool bAccessMatches = TestInput->GetVertexAccessType() == Breadcrumb.AccessType;
-				const bool bNameMatches = OutputHandle->GetNodeName() == Breadcrumb.MemberName;
+				const FGuid& TestNodeID = TestOutput.NodeID;
+				const TArray<const FMetasoundFrontendVertex*> TestInputs = Builder.FindNodeInputs(TestNodeID);
+				if (TestInputs.IsEmpty())
+				{
+					return;
+				}
+
+				const FMetasoundFrontendVertex* TestInput = TestInputs.Last();
+				if (!TestInput)
+				{
+					return;
+				}
+
+				const bool bTypeMatches = TestInput->TypeName == Breadcrumb.DataType;
+				const bool bAccessMatches = Builder.GetNodeInputAccessType(TestNodeID, TestInput->VertexID) == Breadcrumb.AccessType;
+
+				// Match against the frontend node's Name.
+				bool bNameMatches = false;
+				if (const FMetasoundFrontendNode* TestNode = Builder.FindNode(TestNodeID))
+				{
+					bNameMatches = TestNode->Name == Breadcrumb.MemberName;
+				}
+
 				if (bTypeMatches && bAccessMatches && bNameMatches)
 				{
 					Output = &TestOutput;
@@ -1073,14 +1133,17 @@ bool UMetasoundEditorGraphOutputNode::EnableInteractWidgets() const
 {
 	using namespace Metasound::Frontend;
 
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	const FGuid NodeID = GetNodeID();
+
 	bool bEnabled = true;
-	GetConstNodeHandle()->IterateConstInputs([bIsEnabled = &bEnabled](FConstInputHandle InputHandle)
+	for (const FMetasoundFrontendVertex* InputVertex : Builder.FindNodeInputs(NodeID))
 	{
-		if (InputHandle->IsConnectionUserModifiable())
+		if (InputVertex && Builder.IsNodeInputConnectionUserModifiable(NodeID, InputVertex->VertexID))
 		{
-			*bIsEnabled &= !InputHandle->IsConnected();
+			bEnabled &= !Builder.IsNodeInputConnected(NodeID, InputVertex->VertexID);
 		}
-	});
+	}
 	return bEnabled;
 }
 
@@ -1154,6 +1217,18 @@ void UMetasoundEditorGraphOutputNode::CacheBreadcrumb()
 	}
 }
 
+void UMetasoundEditorGraphOutputNode::CacheTitle()
+{
+	if (Output)
+	{
+		CachedTitle = Output->GetGraphMemberLabel();
+	}
+	else
+	{
+		Super::CacheTitle();
+	}
+}
+
 FGuid UMetasoundEditorGraphOutputNode::GetNodeID() const
 {
 	if (Output)
@@ -1207,6 +1282,21 @@ UMetasoundEditorGraphMember* UMetasoundEditorGraphOutputNode::GetMember() const
 	return Output;
 }
 
+FText UMetasoundEditorGraphOutputNode::GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const
+{
+	using namespace Metasound::Frontend;
+
+	if (!InNode.Interface.Inputs.IsEmpty())
+	{
+		if (const FMetasoundFrontendClassOutput* ClassOutput = InBuilder.FindGraphOutput(InNode.Interface.Inputs.Last().Name))
+		{
+			return ClassOutput->Metadata.GetDescription();
+		}
+	}
+
+	return Super::GetTooltipDescription(InBuilder, InNode);
+}
+
 void UMetasoundEditorGraphExternalNode::ReconstructNode()
 {
 	using namespace Metasound::Editor;
@@ -1222,9 +1312,20 @@ FMetasoundFrontendVersionNumber UMetasoundEditorGraphExternalNode::FindHighestVe
 	FMetasoundFrontendClass HighestVersionClass;
 	FMetasoundFrontendVersionNumber HighestVersionNumber = FMetasoundFrontendVersionNumber::GetInvalid();
 
-	Metasound::Frontend::FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	const FMetasoundFrontendClassMetadata& Metadata = NodeHandle->GetClassMetadata();
-	if (ISearchEngine::Get().FindClassWithHighestVersion(Metadata.GetClassName(), HighestVersionClass))
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+	const FMetasoundFrontendNode* Node = Builder.FindNode(GetNodeID());
+	if (!Node)
+	{
+		return HighestVersionNumber;
+	}
+
+	const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID);
+	if (!Class)
+	{
+		return HighestVersionNumber;
+	}
+
+	if (ISearchEngine::Get().FindClassWithHighestVersion(Class->Metadata.GetClassName(), HighestVersionClass))
 	{
 		HighestVersionNumber = HighestVersionClass.Metadata.GetVersion();
 	}
@@ -1295,8 +1396,7 @@ void UMetasoundEditorGraphExternalNode::CacheTitle()
 	using namespace Metasound::Frontend;
 
 	constexpr bool bIncludeNamespace = false;
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	CachedTitle = FGraphBuilder::GetDisplayName(*NodeHandle, bIncludeNamespace);
+	CachedTitle = FGraphBuilder::GetNodeDisplayName(GetBuilderChecked().GetConstBuilder(), GetNodeID(), bIncludeNamespace);
 }
 
 void UMetasoundEditorGraphExternalNode::GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const
@@ -1784,27 +1884,26 @@ UMetasoundEditorGraphMember* UMetasoundEditorGraphVariableNode::GetMember() cons
 
 bool UMetasoundEditorGraphVariableNode::EnableInteractWidgets() const
 {
-	using namespace Metasound::Frontend;
-
 	bool bEnabled = false;
 
 	if (Variable)
 	{
-		FConstVariableHandle VariableHandle = Variable->GetConstVariableHandle();
-		FConstNodeHandle MutatorNode = VariableHandle->FindMutatorNode();
-		if (MutatorNode->IsValid())
+		const FMetaSoundFrontendDocumentBuilder& Builder = Variable->GetFrontendBuilderChecked();
+		if (const FMetasoundFrontendVariable* FrontendVariable = Variable->GetFrontendVariable())
 		{
-			if (MutatorNode->GetID() == NodeID)
+			// Only the variable's mutator node (set node) exposes an editable default;
+			// accessor/deferred-accessor nodes for the same variable do not.
+			if (FrontendVariable->MutatorNodeID == NodeID)
 			{
 				bEnabled = true;
-				MutatorNode->IterateConstInputs([bIsEnabled = &bEnabled](FConstInputHandle InputHandle)
+				for (const FMetasoundFrontendVertex* InputVertex : Builder.FindNodeInputs(NodeID))
 				{
-					if (InputHandle->IsConnectionUserModifiable())
+					if (InputVertex && Builder.IsNodeInputConnectionUserModifiable(NodeID, InputVertex->VertexID))
 					{
 						// Don't enable if variable input is connected
-						*bIsEnabled &= !InputHandle->IsConnected();
+						bEnabled &= !Builder.IsNodeInputConnected(NodeID, InputVertex->VertexID);
 					}
-				});
+				}
 			}
 		}
 	}
@@ -1858,17 +1957,17 @@ void UMetasoundEditorGraphVariableNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 		UObject& MetaSound = GetMetasoundChecked();
 		MetaSound.Modify();
 
-		FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(Pin);
-		if (InputHandle->IsValid())
+		const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
+		if (FGraphBuilder::GetPinVertex(Builder, Pin) != nullptr)
 		{
 			FMetasoundFrontendLiteral LiteralValue;
 			if (FGraphBuilder::GetPinLiteral(*Pin, LiteralValue))
 			{
 				// If this is the mutator node, synchronize the variable default literal with this default.
-				FConstNodeHandle MutatorNode = Variable->GetConstVariableHandle()->FindMutatorNode();
-				if (MutatorNode->IsValid())
+				const FMetasoundFrontendVariable* FrontendVariable = Builder.FindGraphVariableByNodeID(NodeID);
+				if (FrontendVariable)
 				{
-					if (MutatorNode->GetID() == NodeID)
+					if (FrontendVariable->MutatorNodeID == NodeID)
 					{
 						UMetasoundEditorGraphMemberDefaultLiteral* Literal = Variable->GetLiteral();
 						if (ensure(Literal))

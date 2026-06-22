@@ -104,6 +104,10 @@ namespace Metasound
 			// only DisplayName, then the VariableName is used. 
 			static FText GetDisplayName(const Frontend::IVariableController& InFrontendVariable, bool bInIncludeNamespace = false);
 
+			// Display-string helper for a node, keyed by NodeID by class type: input/output nodes
+			// use the owning graph member's metadata; all others use the node's class metadata.
+			static FText GetNodeDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, bool bInIncludeNamespace);
+
 			// Adds a new EdGraph comment node associated with the given MetaSoundFrontendGraph comment ID
 			static UMetasoundEditorGraphCommentNode* CreateCommentNode(UObject& InMetaSound, bool bInSelectNewNode = true, FGuid InCommentID = FGuid::NewGuid());
 
@@ -167,6 +171,17 @@ namespace Metasound
 			static FName GetPinDataType(const UEdGraphPin* InPin);
 			static FMetasoundFrontendVertexHandle GetPinVertexHandle(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin);
 			static const FMetasoundFrontendVertex* GetPinVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** Node = nullptr);
+
+			// Returns the hover/tooltip text for the given editor pin. Graph input/output member nodes use
+			// the owning graph member's description; all other nodes use the vertex's class interface
+			// description. Input pins are resolved directly; output pins are resolved through any reroute nodes.
+			static FText GetPinTooltip(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin);
+
+			// Returns the display name for the given editor pin. Input-node output pins and output-node input
+			// pins combine the graph member display name with the vertex's class display name ("{Vertex} {Member}")
+			// when a class vertex exists; otherwise the graph member display name is used. Other nodes use the
+			// vertex's class display name.
+			static FText GetPinDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin);
 
 			// Get the output handle from an output pin.  Ensures pin is an output pin.
 			// TODO: use IDs to connect rather than names. Likely need an UMetasoundEditorGraphPin

@@ -31,8 +31,14 @@
 
 void UMetasoundEditorGraphInputNode::CacheTitle()
 {
-	static FText InputDisplayTitle = LOCTEXT("InputNode_Title", "Input");
-	CachedTitle = InputDisplayTitle;
+	if (Input)
+	{
+		CachedTitle = Input->GetGraphMemberLabel();
+	}
+	else
+	{
+		Super::CacheTitle();
+	}
 }
 
 const FMetasoundEditorGraphVertexNodeBreadcrumb& UMetasoundEditorGraphInputNode::GetBreadcrumb() const
@@ -274,6 +280,21 @@ FText UMetasoundEditorGraphInputNode::GetTooltipText() const
 	}
 
 	return Super::GetTooltipText();
+}
+
+FText UMetasoundEditorGraphInputNode::GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const
+{
+	using namespace Metasound::Frontend;
+
+	if (!InNode.Interface.Outputs.IsEmpty())
+	{
+		if (const FMetasoundFrontendClassInput* ClassInput = InBuilder.FindGraphInput(InNode.Interface.Outputs.Last().Name))
+		{
+			return ClassInput->Metadata.GetDescription();
+		}
+	}
+
+	return FText::GetEmpty();
 }
 
 bool UMetasoundEditorGraphInputNode::EnableInteractWidgets() const

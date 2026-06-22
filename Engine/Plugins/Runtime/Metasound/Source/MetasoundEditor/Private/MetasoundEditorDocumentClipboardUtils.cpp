@@ -68,13 +68,20 @@ namespace Metasound::Editor
 
 				bool bNameMatchFound = false;
 				const FMetasoundEditorGraphVertexNodeBreadcrumb& Breadcrumb = InputNode->GetBreadcrumb();
-				Graph.IterateInputs([&Input, &InputNode, &Graph, &Breadcrumb, &bNameMatchFound](UMetasoundEditorGraphInput& TestInput)
+				Graph.IterateInputs([&Input, &Builder, &Breadcrumb, &bNameMatchFound](UMetasoundEditorGraphInput& TestInput)
 				{
-					FConstNodeHandle InputHandle = TestInput.GetConstNodeHandle();
-					FConstOutputHandle TestOutput = InputHandle->GetConstOutputs().Last();
-					const bool bTypeMatches = TestOutput->GetDataType() == Breadcrumb.DataType;
-					const bool bAccessMatches = TestOutput->GetVertexAccessType() == Breadcrumb.AccessType;
-					const bool bNameMatches = InputHandle->GetNodeName() == Breadcrumb.MemberName;
+					const FMetasoundFrontendNode* InputFrontendNode = Builder.FindNode(TestInput.NodeID);
+					if (!InputFrontendNode || InputFrontendNode->Interface.Outputs.IsEmpty())
+					{
+						return;
+					}
+
+					const FMetasoundFrontendVertex& OutputVertex = InputFrontendNode->Interface.Outputs.Last();
+					const FMetasoundFrontendClassInput* ClassInput = Builder.FindGraphInput(TestInput.GetMemberName());
+
+					const bool bTypeMatches = OutputVertex.TypeName == Breadcrumb.DataType;
+					const bool bAccessMatches = ClassInput && ClassInput->AccessType == Breadcrumb.AccessType;
+					const bool bNameMatches = InputFrontendNode->Name == Breadcrumb.MemberName;
 					bNameMatchFound |= bNameMatches;
 					if (bTypeMatches && bAccessMatches && bNameMatches)
 					{
@@ -572,24 +579,30 @@ namespace Metasound::Editor
 					continue;
 				}
 
-				FInputHandle InputHandle = FGraphBuilder::GetInputHandleFromPin(Pin);
-				if (InputHandle->IsValid() && InputHandle->GetDataType() != GetMetasoundDataTypeName<FTrigger>())
+				FMetaSoundFrontendDocumentBuilder& Builder = FGraphBuilder::GetBuilderFromPinChecked(*Pin).GetBuilder();
+				const FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(Builder, Pin);
+				const FMetasoundFrontendVertex* InputVertex = InputVertexHandle.IsSet() ? Builder.FindNodeInput(InputVertexHandle.NodeID, InputVertexHandle.VertexID) : nullptr;
+				if (InputVertex && InputVertex->TypeName != GetMetasoundDataTypeName<FTrigger>())
 				{
 					FMetasoundFrontendLiteral LiteralValue;
 					if (FGraphBuilder::GetPinLiteral(*Pin, LiteralValue))
 					{
-						if (const FMetasoundFrontendLiteral* ClassDefault = InputHandle->GetClassDefaultLiteral())
+						// Resolve the node's class default literal for the default page.
+						const FMetasoundFrontendLiteral* ClassDefault = nullptr;
+						if (const TArray<FMetasoundFrontendClassInputDefault>* ClassInputDefaults = Builder.FindNodeClassInputDefaults(InputVertexHandle.NodeID, InputVertex->Name))
 						{
-							// Check equivalence with class default and don't set if they are equal. Copied node
-							// pin has no information to indicate whether or not the literal was already set.
-							if (!LiteralValue.IsEqual(*ClassDefault))
+							auto IsDefaultPage = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.PageID == Frontend::DefaultPageID; };
+							if (const FMetasoundFrontendClassInputDefault* PageDefault = ClassInputDefaults->FindByPredicate(IsDefaultPage))
 							{
-								InputHandle->SetLiteral(LiteralValue);
+								ClassDefault = &PageDefault->Literal;
 							}
 						}
-						else
+
+						// Check equivalence with class default and don't set if they are equal. Copied node
+						// pin has no information to indicate whether or not the literal was already set.
+						if (!ClassDefault || !LiteralValue.IsEqual(*ClassDefault))
 						{
-							InputHandle->SetLiteral(LiteralValue);
+							Builder.SetNodeInputDefault(InputVertexHandle.NodeID, InputVertexHandle.VertexID, LiteralValue);
 						}
 					}
 				}

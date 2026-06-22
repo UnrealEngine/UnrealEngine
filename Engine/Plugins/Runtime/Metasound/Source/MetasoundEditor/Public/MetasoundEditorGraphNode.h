@@ -251,6 +251,11 @@ protected:
 
 	static bool ShowNodeDebugData();
 
+	// Returns the description portion of the node's tooltip (prior to any debug data being appended).
+	// Base implementation returns the node's Frontend class description. Member node subclasses
+	// override to source the description from their associated graph input/output metadata.
+	virtual FText GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const;
+
 	UE_DEPRECATED(5.4, "Now set directly on implementing nodes")
 	virtual void SetNodeID(FGuid InNodeID) { }
 };
@@ -292,9 +297,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMetasoundEditorGraphOutput> Output;
 
-	const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
+	virtual void CacheBreadcrumb() override;
+	virtual void CacheTitle() override;
 
-	virtual void CacheBreadcrumb() override;	
+	const FMetasoundEditorGraphVertexNodeBreadcrumb& GetBreadcrumb() const;
 
 	virtual FGuid GetNodeID() const override;
 	virtual UMetasoundEditorGraphMember* GetMember() const override;
@@ -322,6 +328,7 @@ protected:
 
 	virtual FLinearColor GetNodeTitleTextColor() const override;
 	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
+	virtual FText GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const override;
 	UE_DEPRECATED_OVERRIDE(5.4, "Now set directly on implementing nodes")
 	virtual void SetNodeID(FGuid InNodeID) override;
 

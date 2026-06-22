@@ -96,6 +96,23 @@ namespace Metasound
 				return nullptr;
 			}
 
+			// Resolves the class-interface vertex (the FMetasoundFrontendClassVertex whose
+			// Name matches the resolved node vertex's Name) from the node's class interface.
+			const FMetasoundFrontendClassVertex* FindClassVertexForNodeVertex(
+				const FMetasoundFrontendClass& InClass,
+				const FMetasoundFrontendNode& InNode,
+				const FMetasoundFrontendVertex& InVertex,
+				EEdGraphPinDirection InDirection)
+			{
+				auto MatchesName = [&InVertex](const FMetasoundFrontendClassVertex& ClassVertex) { return ClassVertex.Name == InVertex.Name; };
+				const FMetasoundFrontendClassInterface& Interface = InClass.GetInterfaceForNode(InNode);
+				if (InDirection == EGPD_Input)
+				{
+					return Interface.Inputs.FindByPredicate(MatchesName);
+				}
+				return Interface.Outputs.FindByPredicate(MatchesName);
+			}
+
 			void RecurseClearDocumentModified(FMetasoundAssetBase& InAssetBase)
 			{
 				using namespace Metasound::Frontend;
@@ -348,6 +365,64 @@ namespace Metasound
 			}
 
 			return DisplayName;
+		}
+
+		FText FGraphBuilder::GetNodeDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, bool bInIncludeNamespace)
+		{
+			const FMetasoundFrontendNode* Node = InBuilder.FindNode(InNodeID);
+			if (!Node)
+			{
+				return FText::GetEmpty();
+			}
+
+			const FMetasoundFrontendClass* Class = InBuilder.FindDependency(Node->ClassID);
+			if (!Class)
+			{
+				return FText::GetEmpty();
+			}
+
+			// Input/output nodes show the owning graph member's display name; all others show the class display name.
+			FText NodeDisplayName;
+			switch (Class->Metadata.GetType())
+			{
+				case EMetasoundFrontendClassType::Input:
+				{
+					if (!Node->Interface.Outputs.IsEmpty())
+					{
+						if (const FMetasoundFrontendClassInput* ClassInput = InBuilder.FindGraphInput(Node->Interface.Outputs.Last().Name))
+						{
+							NodeDisplayName = ClassInput->Metadata.GetDisplayName();
+						}
+					}
+					break;
+				}
+
+				case EMetasoundFrontendClassType::Output:
+				{
+					if (!Node->Interface.Inputs.IsEmpty())
+					{
+						if (const FMetasoundFrontendClassOutput* ClassOutput = InBuilder.FindGraphOutput(Node->Interface.Inputs.Last().Name))
+						{
+							NodeDisplayName = ClassOutput->Metadata.GetDisplayName();
+						}
+					}
+					break;
+				}
+
+				default:
+				{
+					NodeDisplayName = Class->Metadata.GetDisplayName();
+					break;
+				}
+			}
+
+			if (!NodeDisplayName.IsEmptyOrWhitespace())
+			{
+				return NodeDisplayName;
+			}
+
+			// Fall back to the asset-name / namespace-aware class display name.
+			return GetDisplayName(Class->Metadata, Node->Name, bInIncludeNamespace);
 		}
 
 		UMetasoundEditorGraphExternalNode* FGraphBuilder::AddTemplateNode(UObject& InMetaSound, const FGuid& InNodeID, const FMetasoundFrontendClassMetadata& InMetadata, bool bInSelectNewNode)
@@ -845,6 +920,128 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return InPin->Direction == EGPD_Input
 						? InBuilder.FindNodeInput(NodeID, InPin->GetFName())
 						: InBuilder.FindNodeOutput(NodeID, InPin->GetFName());
+				}
+			}
+		}
+
+		FText FGraphBuilder::GetPinTooltip(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin)
+		{
+			if (!InPin)
+			{
+				return FText::GetEmpty();
+			}
+
+			// Input pins resolve directly; output pins resolve through any reroute nodes.
+			const FMetasoundFrontendNode* Node = nullptr;
+			const FMetasoundFrontendVertex* Vertex = InPin->Direction == EGPD_Input
+				? GetPinVertex(InBuilder, InPin, &Node)
+				: FindReroutedOutputVertex(InBuilder, InPin, &Node);
+
+			if (!Vertex || !Node)
+			{
+				return FText::GetEmpty();
+			}
+
+			const FMetasoundFrontendClass* Class = InBuilder.FindDependency(Node->ClassID);
+			if (!Class)
+			{
+				return FText::GetEmpty();
+			}
+
+			switch (Class->Metadata.GetType())
+			{
+				case EMetasoundFrontendClassType::Input:
+				{
+					if (const FMetasoundFrontendClassInput* GraphInput = InBuilder.FindGraphInput(Vertex->Name))
+					{
+						return GraphInput->Metadata.GetDescription();
+					}
+					return FText::GetEmpty();
+				}
+
+				case EMetasoundFrontendClassType::Output:
+				{
+					if (const FMetasoundFrontendClassOutput* GraphOutput = InBuilder.FindGraphOutput(Vertex->Name))
+					{
+						return GraphOutput->Metadata.GetDescription();
+					}
+					return FText::GetEmpty();
+				}
+
+				default:
+				{
+					if (const FMetasoundFrontendClassVertex* ClassVertex = GraphBuilderPrivate::FindClassVertexForNodeVertex(*Class, *Node, *Vertex, InPin->Direction))
+					{
+						return ClassVertex->Metadata.GetDescription();
+					}
+					return FText::GetEmpty();
+				}
+			}
+		}
+
+		FText FGraphBuilder::GetPinDisplayName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin)
+		{
+			if (!InPin)
+			{
+				return FText::GetEmpty();
+			}
+
+			const FMetasoundFrontendNode* Node = nullptr;
+			const FMetasoundFrontendVertex* Vertex = InPin->Direction == EGPD_Input
+				? GetPinVertex(InBuilder, InPin, &Node)
+				: FindReroutedOutputVertex(InBuilder, InPin, &Node);
+
+			if (!Vertex || !Node)
+			{
+				return FText::GetEmpty();
+			}
+
+			const FMetasoundFrontendClass* Class = InBuilder.FindDependency(Node->ClassID);
+			if (!Class)
+			{
+				return FText::GetEmpty();
+			}
+
+			switch (Class->Metadata.GetType())
+			{
+				case EMetasoundFrontendClassType::Input:
+				{
+					// An input node only presents an output pin in the editor: combine the graph input member
+					// display name with the vertex's class display name when present, otherwise just the member display name.
+					if (const FMetasoundFrontendClassInput* GraphInput = InBuilder.FindGraphInput(Vertex->Name))
+					{
+						if (const FMetasoundFrontendClassVertex* ClassVertex = GraphBuilderPrivate::FindClassVertexForNodeVertex(*Class, *Node, *Vertex, InPin->Direction))
+						{
+							return FText::Format(LOCTEXT("PinDisplayName_InputFormat", "{1} {0}"), GraphInput->Metadata.GetDisplayName(), ClassVertex->Metadata.GetDisplayName());
+						}
+						return GraphInput->Metadata.GetDisplayName();
+					}
+					return FText::GetEmpty();
+				}
+
+				case EMetasoundFrontendClassType::Output:
+				{
+					// An output node only presents an input pin in the editor: combine the graph output member
+					// display name with the vertex's class display name when present, otherwise just the member display name.
+					if (const FMetasoundFrontendClassOutput* GraphOutput = InBuilder.FindGraphOutput(Vertex->Name))
+					{
+						if (const FMetasoundFrontendClassVertex* ClassVertex = GraphBuilderPrivate::FindClassVertexForNodeVertex(*Class, *Node, *Vertex, InPin->Direction))
+						{
+							return FText::Format(LOCTEXT("PinDisplayName_OutputFormat", "{1} {0}"), GraphOutput->Metadata.GetDisplayName(), ClassVertex->Metadata.GetDisplayName());
+						}
+						return GraphOutput->Metadata.GetDisplayName();
+					}
+					return FText::GetEmpty();
+				}
+
+				default:
+				{
+					// Display name = the vertex's class interface display name.
+					if (const FMetasoundFrontendClassVertex* ClassVertex = GraphBuilderPrivate::FindClassVertexForNodeVertex(*Class, *Node, *Vertex, InPin->Direction))
+					{
+						return ClassVertex->Metadata.GetDisplayName();
+					}
+					return FText::GetEmpty();
 				}
 			}
 		}

@@ -55,6 +55,8 @@ public:
 	UE_API virtual FText GetTooltipText() const override;
 
 protected:
+	UE_API virtual FText GetTooltipDescription(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode) const override;
+
 	// Breadcrumb used if associated FrontendNode cannot be found or has been unlinked
 	UPROPERTY()
 	FMetasoundEditorGraphVertexNodeBreadcrumb Breadcrumb;
