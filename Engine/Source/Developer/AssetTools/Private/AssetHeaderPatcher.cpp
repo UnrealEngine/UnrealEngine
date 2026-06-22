@@ -137,10 +137,12 @@ FAssetHeaderPatcher::FContext::FContext(
 	const FString& InDstBaseDir,
 	const TMap<FString, FString>& InSrcAndDstFilePaths,
 	const TMap<FString, FString>& InMountPointReplacements,
-	const TArray<FString>* InSrcFilePathsToPatch)
+	const TArray<FString>* InSrcFilePathsToPatch,
+	const FString& InDstVerseSubFolder)
 	: FilePathRenameMap(InSrcAndDstFilePaths)
 	, StringMountReplacements(InMountPointReplacements)
 {
+	VerseClassRelocation = BuildVerseClassRelocation(InSrcRoot, InDstRoot, InDstVerseSubFolder);
 
 	// If we have a patch file list, verify we have mappings for the passed in files and update our FilePathsToPatchMap.
 	// Otherwise use the complete mapping information from InSrcAndDstFilePaths.
@@ -268,7 +270,7 @@ void FAssetHeaderPatcher::FContext::GeneratePackagePathsFromFilePaths(
 
 void FAssetHeaderPatcher::FContext::GatherDependentPackages()
 {
-	// Paths under the __External root drop the package root, so create mappings, per plugin, 
+	// Paths under the __External root drop the package root, so create mappings, per plugin,
 	// we can leverage when handling those cases where the package path may have been remapped
 	TMap<FString, TMap<FString, FString>> PluginExternalMappings;
 	for (const TPair<FString, FString>& SrcDstPair : PackagePathRenameMap)
@@ -684,6 +686,38 @@ void FAssetHeaderPatcher::FContext::GenerateAdditionalRemappings()
 	StringMountReplacements = MoveTemp(FormattedStringMountReplacements);
 }
 
+FAssetHeaderPatcher::FContext::FVerseClassRelocation FAssetHeaderPatcher::FContext::BuildVerseClassRelocation(
+	const FString& InSrcRoot, const FString& InDstRoot, const FString& InDstVerseSubFolder)
+{
+	// Capture what the Verse class fold needs (see TryRemapVerseClassReference): content Verse classes share one
+	// "/<Mount>/_Verse" package and encode the folder in the object name, so the file/package map can't express their
+	// relocation. Stash the mount prefixes and submodule prefix ('/' segments joined with '-') to splice in instead.
+	FVerseClassRelocation Relocation;
+	if (InDstVerseSubFolder.IsEmpty())
+	{
+		return Relocation;
+	}
+
+	// Split into clean segments (drop empty/leading/trailing) for a well-formed submodule prefix.
+	TArray<FString> SubFolderSegments;
+	InDstVerseSubFolder.Replace(TEXT("\\"), TEXT("/")).ParseIntoArray(SubFolderSegments, TEXT("/"));
+	if (SubFolderSegments.IsEmpty())
+	{
+		return Relocation;
+	}
+
+	for (const FString& SubFolderSegment : SubFolderSegments)
+	{
+		ensureMsgf(!FPackageName::DoesPackageNameContainInvalidCharacters(SubFolderSegment),
+			TEXT("Destination Content subfolder segment '%s' contains characters that are invalid in a package name"),
+ 			*SubFolderSegment);
+	}
+	Relocation.SrcMountPrefix = FString(TEXT("/")) + InSrcRoot + TEXT("/");
+	Relocation.DstMountPrefix = FString(TEXT("/")) + InDstRoot + TEXT("/");
+	Relocation.VerseSubmodulePrefix = FString::Join(SubFolderSegments, TEXT("-")) + TEXT("-");
+	return Relocation;
+}
+
 // To override writing of FName's to ensure they have been patched
 class FNamePatchingWriter final : public FArchiveProxy
 {
@@ -924,11 +958,18 @@ public:
 		int32 FileOffset = 0;
 	};
 
-	FAssetHeaderPatcherInner(const FString& InSrcAsset, const FString& InDstAsset, const TMap<FString, FString>& InVerseStringReplacements, const TMap<FString, FString>& InStringMountPointReplacements, FArchive* InDstArchive = nullptr)
+	FAssetHeaderPatcherInner(
+		const FString& InSrcAsset,
+		const FString& InDstAsset,
+		const TMap<FString, FString>& InVerseStringReplacements,
+		const TMap<FString, FString>& InStringMountPointReplacements,
+		const FAssetHeaderPatcher::FContext::FVerseClassRelocation& InVerseClassRelocation = FAssetHeaderPatcher::FContext::FVerseClassRelocation(),
+		FArchive* InDstArchive = nullptr)
 		: SrcAsset(InSrcAsset)
 		, DstAsset(InDstAsset)
 		, VerseStringReplacements(InVerseStringReplacements)
 		, StringMountPointReplacements(InStringMountPointReplacements)
+		, VerseClassRelocation(InVerseClassRelocation)
 		, DstArchive(InDstArchive)
 		, bPatchPrimaryAssetTag(false)
 		, bIsPackagePathInNametable(false)
@@ -975,6 +1016,94 @@ public:
 	bool ShouldReplaceMountPoint(const FStringView InPath, FStringView& OutSrcMountPoint, FStringView& OutDstMountPoint);
 	FCoreRedirectObjectName GetFullObjectNameFromObjectResource(const FObjectResource& InResource, bool bIsExport, bool bWalkImportsOnly = false);
 
+	// Prepends the destination submodule prefix to a content Verse type's object name, the way the compiler mangles it
+	// under the subfolder (see Verse::VNamedType::AppendMangledName). Cases, all case-sensitive:
+	//  - "_Root" (root-module substitute) becomes the bare subfolder module name, not "<SubFolder>-_Root".
+	//  - A CDO ("Default__" + name) keeps the prefix and folds the wrapped name.
+	//  - Any other mangled name gets the "<SubFolder>-" prefix.
+	FString FoldVerseSubmodulePrefix(FStringView TypeName) const
+	{
+		// "_Root" -> the subfolder module name (the submodule prefix without its trailing '-').
+		if (TypeName.Equals(TEXTVIEW("_Root"), ESearchCase::CaseSensitive))
+		{
+			return FString(FStringView(VerseClassRelocation.VerseSubmodulePrefix).LeftChop(1));
+		}
+
+		const FStringView DefaultObjectPrefix(DEFAULT_OBJECT_PREFIX);
+		if (TypeName.StartsWith(DefaultObjectPrefix, ESearchCase::CaseSensitive))
+		{
+			return FString(DefaultObjectPrefix) + FoldVerseSubmodulePrefix(TypeName.RightChop(DefaultObjectPrefix.Len()));
+		}
+
+		return VerseClassRelocation.VerseSubmodulePrefix + FString(TypeName);
+	}
+
+	// Remaps a Verse package reference under the source mount into the destination subfolder. Only Verse packages need
+	// this: they share one "/<Src>/_Verse" package per plugin (no on-disk file), so the file-map redirects can't carry
+	// their relocation; everything else is left to those redirects. Handles:
+	//  - Content Verse classes ("_Verse" / "_Verse/Assets"): mount swap, subfolder folded into the object name
+	//    (see FoldVerseSubmodulePrefix).
+	//  - Other Verse-generated packages ("_Verse/..."): mount swap only.
+	// Returns false for anything else.
+	bool TryRemapVerseClassReference(const FCoreRedirectObjectName& InSrc, FCoreRedirectObjectName& OutDst) const
+	{
+		if (VerseClassRelocation.VerseSubmodulePrefix.IsEmpty() || InSrc.PackageName.IsNone())
+		{
+			return false;
+		}
+
+		const FString Package = InSrc.PackageName.ToString();
+		if (!Package.StartsWith(VerseClassRelocation.SrcMountPrefix))
+		{
+			return false;
+		}
+
+		const FStringView Rest = FStringView(Package).RightChop(VerseClassRelocation.SrcMountPrefix.Len());
+
+		// A '.' means a dotted object path stored as one name (package names have no dots); the mount swap below would
+		// corrupt it, so leave it to the regular redirects.
+		int32 UnusedDotIndex;
+		if (Rest.FindChar(TEXT('.'), UnusedDotIndex))
+		{
+			return false;
+		}
+
+		// Content Verse classes: swap mount, fold the subfolder into the object name (see FoldVerseSubmodulePrefix).
+		if (Rest == TEXTVIEW("_Verse") || Rest == TEXTVIEW("_Verse/Assets"))
+		{
+			const FName DstPackage(*(VerseClassRelocation.DstMountPrefix + FString(Rest)));
+			if (!InSrc.OuterName.IsNone())
+			{
+				// Subobject: the type is the leading outer component, so fold only that (nested names kept).
+				const FString Outer = InSrc.OuterName.ToString();
+				int32 DotIndex;
+				const bool bHasDot = Outer.FindChar(TEXT('.'), DotIndex);
+				const FStringView Leading = bHasDot ? FStringView(Outer).Left(DotIndex) : FStringView(Outer);
+				const FStringView Trailing = bHasDot ? FStringView(Outer).RightChop(DotIndex) : FStringView();
+				OutDst = FCoreRedirectObjectName(InSrc.ObjectName, FName(*(FoldVerseSubmodulePrefix(Leading) + FString(Trailing))), DstPackage);
+			}
+			else if (!InSrc.ObjectName.IsNone())
+			{
+				OutDst = FCoreRedirectObjectName(FName(*FoldVerseSubmodulePrefix(InSrc.ObjectName.ToString())), NAME_None, DstPackage);
+			}
+			else
+			{
+				// The "_Verse" package import itself: only the mount changes.
+				OutDst = FCoreRedirectObjectName(NAME_None, NAME_None, DstPackage);
+			}
+			return true;
+		}
+
+		// Other Verse-generated packages (legacy per-class, VNI): mount swap only (relocation lives in object names).
+		if (Rest.StartsWith(TEXTVIEW("_Verse/")))
+		{
+			OutDst = FCoreRedirectObjectName(InSrc.ObjectName, InSrc.OuterName, FName(*(VerseClassRelocation.DstMountPrefix + FString(Rest))));
+			return true;
+		}
+
+		return false;
+	}
+
 	struct FExportPatch
 	{
 		int32 TableIndex;
@@ -1011,6 +1140,8 @@ public:
 	const FString& DstAsset;
 	const TMap<FString, FString>& VerseStringReplacements;
 	const TMap<FString, FString>& StringMountPointReplacements;
+	// Verse class relocation; empty VerseSubmodulePrefix disables the Verse class fold.
+	FAssetHeaderPatcher::FContext::FVerseClassRelocation VerseClassRelocation;
 	FArchive* DstArchive = nullptr;
 	TUniquePtr<FArchive> DstArchiveOwner;
 
@@ -1083,7 +1214,13 @@ public:
 
 FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext)
 {
-	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.VerseStringReplacements, InContext.StringMountReplacements);
+	FAssetHeaderPatcherInner Inner(
+		InSrcAsset,
+		InDstAsset,
+		InContext.VerseStringReplacements,
+		InContext.StringMountReplacements,
+		InContext.VerseClassRelocation);
+
 	if (!FFileHelper::LoadFileToArray(Inner.SrcBuffer, *Inner.SrcAsset))
 	{
 		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to load %ls", *Inner.SrcAsset);
@@ -1693,21 +1830,29 @@ bool FAssetHeaderPatcherInner::DoPatch(FString& InOutString)
 			}
 
 			FCoreRedirectObjectName SrcName = FString(InMaybePath);
+
+			// Fold a content Verse class reference first; the generic redirect below can't.
+			FCoreRedirectObjectName SubFolderDstName;
+			if (TryRemapVerseClassReference(SrcName, SubFolderDstName))
+			{
+				OutRedirectedString = SubFolderDstName.ToString();
+				return true;
+			}
+
 			FCoreRedirectObjectName DstName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, SrcName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
 			if (SrcName != DstName)
 			{
 				OutRedirectedString = DstName.ToString();
 				return true;
 			}
-			else
+
+			FStringView MaybeReplacement = Find(VerseStringReplacements, InMaybePath);
+			if (!MaybeReplacement.IsEmpty())
 			{
-				FStringView MaybeReplacement = Find(VerseStringReplacements, InMaybePath);
-				if (!MaybeReplacement.IsEmpty())
-				{
-					OutRedirectedString = MaybeReplacement;
-					return true;
-				}
+				OutRedirectedString = MaybeReplacement;
+				return true;
 			}
+
 			return false;
 		};
 
@@ -1980,7 +2125,14 @@ bool FAssetHeaderPatcherInner::DoPatch(FName& InOutName)
 	// If we are given an FName to patch we have no real context as to what that FName is
 	// so we conservatively assume it is a package path and attempt to patch that only
 	FCoreRedirectObjectName SrcPackageName(NAME_None, NAME_None, InOutName);
-	FCoreRedirectObjectName DstPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackageName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	// Fold a Verse class package reference; others fall to the generic redirect.
+	FCoreRedirectObjectName DstPackageName;
+	if (!TryRemapVerseClassReference(SrcPackageName, DstPackageName))
+	{
+		DstPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackageName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+	}
+
 	if (RemapFName(SrcPackageName.PackageName, DstPackageName.PackageName))
 	{
 		InOutName = DstPackageName.PackageName;
@@ -2035,7 +2187,13 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::GetImportTablePatches(TAr
 
 		// For each FObjectResource, immediately patch the FNames that do not impact other imports or exports.
 		const FCoreRedirectObjectName SrcImportClass(Import.ClassName, NAME_None, Import.ClassPackage);
-		const FCoreRedirectObjectName DstImportClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package, SrcImportClass, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+		// Fold the import's class first, so a content-Verse-class kind matches its folded class object.
+		FCoreRedirectObjectName DstImportClass;
+		if (!TryRemapVerseClassReference(SrcImportClass, DstImportClass))
+		{
+			DstImportClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package, SrcImportClass, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+		}
 
 		Import.ClassName = RemapFName(SrcImportClass.ObjectName, DstImportClass.ObjectName)
 			? DstImportClass.ObjectName : SrcImportClass.ObjectName;
@@ -2045,7 +2203,14 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::GetImportTablePatches(TAr
 
 #if WITH_EDITORONLY_DATA
 		const FCoreRedirectObjectName SrcImportPackageName(NAME_None, NAME_None, Import.PackageName);
-		const FCoreRedirectObjectName DstImportPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcImportPackageName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+		FCoreRedirectObjectName DstImportPackageName;
+		// Fold a Verse class package reference, else fall back to the generic redirect.
+		if (!TryRemapVerseClassReference(SrcImportPackageName, DstImportPackageName))
+		{
+			DstImportPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcImportPackageName, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+		}
+
 		Import.PackageName = RemapFName(SrcImportPackageName.PackageName, DstImportPackageName.PackageName)
 			? DstImportPackageName.PackageName : SrcImportPackageName.PackageName;
 #endif
@@ -2053,6 +2218,16 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::GetImportTablePatches(TAr
 		// Look up whether there is a specific redirect for the full path of the import.
 		PatchDataForImport.SrcImportPath = GetFullObjectNameFromObjectResource(Import, false /*bIsExport*/, false /*bWalkImportsOnly*/);
 		PatchDataForImport.DstImportPath = FCoreRedirects::GetRedirectedName(FCoreRedirects::GetFlagsForTypeName(Import.ClassPackage, Import.ClassName), PatchDataForImport.SrcImportPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+		// Fold the full import path for a content Verse class; it mirrors a direct full-path redirect, so the
+		// patched-state logic below handles it like any other.
+		{
+			FCoreRedirectObjectName SubFolderDstImportPath;
+			if (TryRemapVerseClassReference(PatchDataForImport.SrcImportPath, SubFolderDstImportPath))
+			{
+				PatchDataForImport.DstImportPath = SubFolderDstImportPath;
+			}
+		}
 
 		// Record the remapping of the FName in the FObjectResource (whether or not it was redirected)
 		FName SrcObjectResourceName = GetObjectResourceNameFromCoreRedirectObjectName(PatchDataForImport.SrcImportPath);
@@ -2410,7 +2585,17 @@ bool FAssetHeaderPatcherInner::DoPatch(FSoftObjectPath& InOutSoft)
 	// name should be marked as unchanging (causing any future patching to the name to be an add in the NameTable). If we have a redirect 
 	// but not remapping, the failed remapping could marked the srcname as unchanging erroneously.
 	FTopLevelAssetPath SrcTopLevelAssetPath = InOutSoft.GetAssetPath();
-	const FCoreRedirectObjectName DstTopLevelAssetPathObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, SrcTopLevelAssetPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+	FCoreRedirectObjectName DstTopLevelAssetPathObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, SrcTopLevelAssetPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	// Fold a content Verse class reference.
+	{
+		FCoreRedirectObjectName SubFolderDstName;
+		if (TryRemapVerseClassReference(FCoreRedirectObjectName(SrcTopLevelAssetPath), SubFolderDstName))
+		{
+			DstTopLevelAssetPathObjectName = SubFolderDstName;
+		}
+	}
+
 	FTopLevelAssetPath DstTopLevelAssetPath(DstTopLevelAssetPathObjectName.ToString());
 	bool bPatched = SrcTopLevelAssetPath != DstTopLevelAssetPath;
 	if (bPatched)
@@ -2508,7 +2693,17 @@ FCoreRedirectObjectName FAssetHeaderPatcherInner::GetFullObjectNameFromObjectRes
 
 bool FAssetHeaderPatcherInner::DoPatch(FTopLevelAssetPath& InOutPath)
 {
-	const FCoreRedirectObjectName SrcTopLevelAssetPath = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, InOutPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+	FCoreRedirectObjectName SrcTopLevelAssetPath = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, InOutPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	// Fold a content Verse class reference.
+	{
+		FCoreRedirectObjectName SubFolderDstName;
+		if (TryRemapVerseClassReference(FCoreRedirectObjectName(InOutPath), SubFolderDstName))
+		{
+			SrcTopLevelAssetPath = SubFolderDstName;
+		}
+	}
+
 	const FTopLevelAssetPath DstTopLevelAssetPath(SrcTopLevelAssetPath.ToString());
 
 	bool bPatched = RemapFName(InOutPath.GetAssetName(), DstTopLevelAssetPath.GetAssetName());
@@ -2547,7 +2742,17 @@ bool FAssetHeaderPatcherInner::DoPatch(FGatherableTextData& InOutGatherableTextD
 		}
 
 		FTopLevelAssetPath TopLevelAssetPath = SiteDescriptionPath.GetAssetPath();
-		const FCoreRedirectObjectName RedirectedTopLevelAssetPath = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, TopLevelAssetPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+		FCoreRedirectObjectName RedirectedTopLevelAssetPath = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_AllMask, TopLevelAssetPath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+		// Fold a content Verse class reference.
+		{
+			FCoreRedirectObjectName SubFolderDstName;
+			if (TryRemapVerseClassReference(FCoreRedirectObjectName(TopLevelAssetPath), SubFolderDstName))
+			{
+				RedirectedTopLevelAssetPath = SubFolderDstName;
+			}
+		}
+
 		const FTopLevelAssetPath PatchedTopLevelAssetPath(RedirectedTopLevelAssetPath.ToString());
 		if (TopLevelAssetPath == PatchedTopLevelAssetPath)
 		{
@@ -2633,13 +2838,29 @@ bool FAssetHeaderPatcherInner::DoPatch(UE::Serialization::Private::FTypeResource
 	// create the type hierarchy again here. This will be done the next type the patched asset is saved.
 
 	const FCoreRedirectObjectName SrcClass(InOutTypeResource.ClassName, NAME_None, InOutTypeResource.ClassPackageName);
-	const FCoreRedirectObjectName DstClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package, SrcClass, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	// Fold the class kind first, mirroring the import table (usually a native "/Script/..." type the fold ignores, so
+	// defensive symmetry).
+	FCoreRedirectObjectName DstClass;
+	if (!TryRemapVerseClassReference(SrcClass, DstClass))
+	{
+		DstClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package, SrcClass, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+	}
 
 	bDidPatch |= PatchObjectName(InOutTypeResource.ClassName, SrcClass, DstClass, *this);
 	bDidPatch |= PatchPackageName(InOutTypeResource.ClassPackageName, SrcClass, DstClass, *this);
 
 	const FCoreRedirectObjectName SrcObj(InOutTypeResource.TypeName, NAME_None, InOutTypeResource.PackageName);
-	const FCoreRedirectObjectName DstObj = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Object | ECoreRedirectFlags::Type_Package, SrcObj, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+	FCoreRedirectObjectName DstObj = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Object | ECoreRedirectFlags::Type_Package, SrcObj, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+	// Fold a content Verse class reference.
+	{
+		FCoreRedirectObjectName SubFolderDstObj;
+		if (TryRemapVerseClassReference(SrcObj, SubFolderDstObj))
+		{
+			DstObj = SubFolderDstObj;
+		}
+	}
 
 	bDidPatch |= PatchObjectName(InOutTypeResource.TypeName, SrcObj, DstObj, *this);
 	bDidPatch |= PatchPackageName(InOutTypeResource.PackageName, SrcObj, DstObj, *this);
@@ -2699,7 +2920,14 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_PatchSections
 	for (FName& Reference : SoftPackageReferencesTable)
 	{
 		FCoreRedirectObjectName SrcPackagePath(NAME_None, NAME_None, Reference);
-		FCoreRedirectObjectName DstPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackagePath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+		// Fold a Verse class package reference first; "_Verse" has no on-disk file, so the generic redirect below can't.
+		FCoreRedirectObjectName DstPackageName;
+		if (!TryRemapVerseClassReference(SrcPackagePath, DstPackageName))
+		{
+			DstPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackagePath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+		}
+
 		bool* UsedInGame = AssetRegistryData.SoftPackageReferenceUsedInGame.Find(SrcPackagePath.PackageName);
 		bool bUsedInGame = UsedInGame ? *UsedInGame : true;
 		AssetRegistryData.SoftPackageReferenceUsedInGame.Add(DstPackageName.PackageName, bUsedInGame);
@@ -2885,8 +3113,14 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_PatchSections
 		for (const TPair<FName, EExtraDependencyFlags>& Pair : Dependencies)
 		{
 			FCoreRedirectObjectName SrcPackagePath(NAME_None, NAME_None, Pair.Key);
-			FCoreRedirectObjectName DstPackageName =
-				FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackagePath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+
+			// Fold a Verse class package reference first (see the soft package references above).
+			FCoreRedirectObjectName DstPackageName;
+			if (!TryRemapVerseClassReference(SrcPackagePath, DstPackageName))
+			{
+				DstPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, SrcPackagePath, ECoreRedirectMatchFlags::DisallowPartialLHSMatch);
+			}
+
 			if (RemapFName(SrcPackagePath.PackageName, DstPackageName.PackageName))
 			{
 				AddedKeys.Add({ DstPackageName.PackageName, Pair.Value});
@@ -3847,7 +4081,7 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 
 #include "Tests/TestHarnessAdapter.h"
 
-TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPatcher][EngineFilter]")
+TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetTools.AssetHeaderPatcher.Redirects", "[AssetHeaderPatcher][EngineFilter]")
 {
 // Useful when iterating so you halt if something fails while a debugger is attached
 #if DEBUG_ASSET_HEADER_PATCHING
@@ -5100,6 +5334,188 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 				CheckFNames(Actual.OldClassName, NAME_None);
 #endif
 			}
+		}
+	}
+}
+
+TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatcher.VerseClassRelocation", "[AssetHeaderPatcher][EngineFilter]")
+{
+	using FVerseClassRelocation = FAssetHeaderPatcher::FContext::FVerseClassRelocation;
+
+	// Verse subfolder normalization in the file-based context constructor
+	{
+		struct FTestVerseClassContext : FAssetHeaderPatcher::FContext
+		{
+			explicit FTestVerseClassContext(const FString& InDstVerseSubFolder)
+				: FAssetHeaderPatcher::FContext(
+					TEXT("SrcMount"), TEXT("DstMount"), TEXT("/Some/SrcDir"), TEXT("/Some/DstDir"),
+					TMap<FString, FString>(), TMap<FString, FString>(), nullptr, InDstVerseSubFolder)
+			{
+			}
+
+			const FVerseClassRelocation& GetVerseClassRelocation() const
+			{
+				return VerseClassRelocation;
+			}
+		};
+
+		const FTestVerseClassContext Normalized(TEXT("\\Foo\\\\Bar/"));
+		CHECK_EQUALS(TEXT("Verse submodule prefix"), Normalized.GetVerseClassRelocation().VerseSubmodulePrefix, FString(TEXT("Foo-Bar-")));
+		CHECK_EQUALS(TEXT("Source mount prefix"), Normalized.GetVerseClassRelocation().SrcMountPrefix, FString(TEXT("/SrcMount/")));
+		CHECK_EQUALS(TEXT("Destination mount prefix"), Normalized.GetVerseClassRelocation().DstMountPrefix, FString(TEXT("/DstMount/")));
+
+		// Separator-only input disables the relocation rather than producing empty segments
+		const FTestVerseClassContext Disabled(TEXT("/\\/"));
+		CHECK(Disabled.GetVerseClassRelocation().VerseSubmodulePrefix.IsEmpty());
+	}
+
+	// TryRemapVerseClassReference reference shapes
+	{
+		FVerseClassRelocation VerseClassRelocation;
+		VerseClassRelocation.SrcMountPrefix = TEXT("/SrcMount/");
+		VerseClassRelocation.DstMountPrefix = TEXT("/DstMount/");
+		VerseClassRelocation.VerseSubmodulePrefix = TEXT("Sub-");
+
+		const FString DummySrcDstAsset = TEXT("/SrcMount/Dummy");
+		const TMap<FString, FString> EmptyStringMap;
+		FAssetHeaderPatcherInner Patcher(DummySrcDstAsset, DummySrcDstAsset, EmptyStringMap, EmptyStringMap, VerseClassRelocation);
+
+		auto Ref = [](const TCHAR* InObject, const TCHAR* InOuter, const TCHAR* InPackage)
+			{
+				return FCoreRedirectObjectName(FName(InObject), FName(InOuter), FName(InPackage));
+			};
+		auto CheckRemap = [&Patcher](const FCoreRedirectObjectName& InSrc, const FCoreRedirectObjectName& InExpectedDst)
+			{
+				FCoreRedirectObjectName Dst;
+				CHECK(Patcher.TryRemapVerseClassReference(InSrc, Dst));
+				CHECK_EQUALS(TEXT("Remapped reference"), Dst.ToString(), InExpectedDst.ToString());
+			};
+		auto CheckNoRemap = [&Patcher](const FCoreRedirectObjectName& InSrc)
+			{
+				FCoreRedirectObjectName Dst;
+				CHECK(!Patcher.TryRemapVerseClassReference(InSrc, Dst));
+			};
+
+		// Only Verse packages are folded here. References outside the source mount, and non-Verse references under it
+		// (general assets), are deliberately left to the regular redirects (which remap them from the file map).
+		CheckNoRemap(Ref(TEXT(""), TEXT(""), TEXT("/OtherMount/Folder/Asset")));
+		CheckNoRemap(Ref(TEXT(""), TEXT(""), TEXT("/SrcMount/Folder/Asset")));
+		CheckNoRemap(Ref(TEXT("Asset"), TEXT(""), TEXT("/SrcMount/Folder/Asset")));
+
+		// Content Verse classes: the package only swaps mount and the subfolder is folded into the object name
+		CheckRemap(
+			Ref(TEXT("Module-class"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Sub-Module-class"), TEXT(""), TEXT("/DstMount/_Verse")));
+		CheckRemap(
+			Ref(TEXT("Default__Module-class"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Default__Sub-Module-class"), TEXT(""), TEXT("/DstMount/_Verse")));
+		CheckRemap(
+			Ref(TEXT("_Root"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Sub"), TEXT(""), TEXT("/DstMount/_Verse")));
+
+		// User types named like the generated/derived forms fold normally (the special-name matches are case-sensitive)
+		CheckRemap(
+			Ref(TEXT("task_runner"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Sub-task_runner"), TEXT(""), TEXT("/DstMount/_Verse")));
+		CheckRemap(
+			Ref(TEXT("_root"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Sub-_root"), TEXT(""), TEXT("/DstMount/_Verse")));
+		CheckRemap(
+			Ref(TEXT("default__x"), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Sub-default__x"), TEXT(""), TEXT("/DstMount/_Verse")));
+
+		// Subobject of a content Verse type: only the leading outer component is folded
+		CheckRemap(
+			Ref(TEXT("Component"), TEXT("Module-class.Nested"), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT("Component"), TEXT("Sub-Module-class.Nested"), TEXT("/DstMount/_Verse")));
+
+		// The "_Verse" package import itself, and the asset-reflection package
+		CheckRemap(
+			Ref(TEXT(""), TEXT(""), TEXT("/SrcMount/_Verse")),
+			Ref(TEXT(""), TEXT(""), TEXT("/DstMount/_Verse")));
+		CheckRemap(
+			Ref(TEXT("Module-asset"), TEXT(""), TEXT("/SrcMount/_Verse/Assets")),
+			Ref(TEXT("Sub-Module-asset"), TEXT(""), TEXT("/DstMount/_Verse/Assets")));
+
+		// Other Verse-generated packages (legacy per-class, VNI): mount swap only
+		CheckRemap(
+			Ref(TEXT("class"), TEXT(""), TEXT("/SrcMount/_Verse/Module_class")),
+			Ref(TEXT("class"), TEXT(""), TEXT("/DstMount/_Verse/Module_class")));
+		CheckRemap(
+			Ref(TEXT(""), TEXT(""), TEXT("/SrcMount/_Verse/VNI/SomeModule")),
+			Ref(TEXT(""), TEXT(""), TEXT("/DstMount/_Verse/VNI/SomeModule")));
+
+		// External actor/object trees are not Verse packages, so the fold leaves them to the regular redirects (which
+		// remap them from the file map).
+		const FString ExternalActorsFolder(FPackagePath::GetExternalActorsFolderName());
+		const FString ExternalObjectsFolder(FPackagePath::GetExternalObjectsFolderName());
+		CheckNoRemap(Ref(TEXT(""), TEXT(""), *(TEXT("/SrcMount/") + ExternalActorsFolder + TEXT("/Maps/Main/ABCD"))));
+		CheckNoRemap(Ref(TEXT(""), TEXT(""), *(TEXT("/SrcMount/") + ExternalObjectsFolder + TEXT("/Maps/Main/ABCD"))));
+
+		// End-to-end type-hierarchy entries: the type is folded while its class kind (a native "/Script/..." type) is
+		// untouched, and a source-mount class kind takes the fold (defensive symmetry with the import table)
+		{
+			auto AddToNameTable = [&Patcher](const TCHAR* InName)
+				{
+					const FName Name(InName);
+					Patcher.NameToIndexMap.Add(Name.GetDisplayIndex(), Patcher.NameTable.Num());
+					Patcher.NameTable.Add(Name);
+				};
+			AddToNameTable(TEXT("Module-classB"));
+			AddToNameTable(TEXT("/SrcMount/_Verse"));
+			AddToNameTable(TEXT("VerseClass"));
+			AddToNameTable(TEXT("/Script/CoreUObject"));
+			AddToNameTable(TEXT("Module-classKind"));
+
+			UE::Serialization::Private::FTypeResource SuperType;
+			SuperType.TypeName = FName(TEXT("Module-classB"));
+			SuperType.PackageName = FName(TEXT("/SrcMount/_Verse"));
+			SuperType.ClassName = FName(TEXT("VerseClass"));
+			SuperType.ClassPackageName = FName(TEXT("/Script/CoreUObject"));
+			CHECK(Patcher.DoPatch(SuperType));
+			CHECK_EQUALS(TEXT("Folded super type name"), SuperType.TypeName.ToString(), FString(TEXT("Sub-Module-classB")));
+			CHECK_EQUALS(TEXT("Folded super type package"), SuperType.PackageName.ToString(), FString(TEXT("/DstMount/_Verse")));
+			CHECK_EQUALS(TEXT("Untouched class kind"), SuperType.ClassName.ToString(), FString(TEXT("VerseClass")));
+			CHECK_EQUALS(TEXT("Untouched class kind package"), SuperType.ClassPackageName.ToString(), FString(TEXT("/Script/CoreUObject")));
+
+			UE::Serialization::Private::FTypeResource SourceMountKind;
+			SourceMountKind.TypeName = FName(TEXT("Module-classB"));
+			SourceMountKind.PackageName = FName(TEXT("/SrcMount/_Verse"));
+			SourceMountKind.ClassName = FName(TEXT("Module-classKind"));
+			SourceMountKind.ClassPackageName = FName(TEXT("/SrcMount/_Verse"));
+			CHECK(Patcher.DoPatch(SourceMountKind));
+			CHECK_EQUALS(TEXT("Folded source-mount class kind"), SourceMountKind.ClassName.ToString(), FString(TEXT("Sub-Module-classKind")));
+			CHECK_EQUALS(TEXT("Folded source-mount class kind package"), SourceMountKind.ClassPackageName.ToString(), FString(TEXT("/DstMount/_Verse")));
+
+			// FName references: a Verse package path folds; a dotted object path stored as a single FName is left alone
+			FName VersePackageFName(TEXT("/SrcMount/_Verse"));
+			CHECK(Patcher.DoPatch(VersePackageFName));
+			CHECK_EQUALS(TEXT("Folded Verse package FName"), VersePackageFName.ToString(), FString(TEXT("/DstMount/_Verse")));
+
+			AddToNameTable(TEXT("/SrcMount/_Verse.MyClass"));
+			FName DottedFName(TEXT("/SrcMount/_Verse.MyClass"));
+			CHECK(!Patcher.DoPatch(DottedFName));
+			CHECK_EQUALS(TEXT("Dotted FName left alone"), DottedFName.ToString(), FString(TEXT("/SrcMount/_Verse.MyClass")));
+
+			// Soft object paths, top-level asset paths and tag strings fold the Verse object name end-to-end
+			FSoftObjectPath SoftPath(TEXT("/SrcMount/_Verse.Module-classB"));
+			CHECK(Patcher.DoPatch(SoftPath));
+			CHECK_EQUALS(TEXT("Folded soft object path"), SoftPath.ToString(), FString(TEXT("/DstMount/_Verse.Sub-Module-classB")));
+
+			FTopLevelAssetPath TopLevelPath(FName(TEXT("/SrcMount/_Verse")), FName(TEXT("Module-classB")));
+			CHECK(Patcher.DoPatch(TopLevelPath));
+			CHECK_EQUALS(TEXT("Folded top-level asset path"), TopLevelPath.ToString(), FString(TEXT("/DstMount/_Verse.Sub-Module-classB")));
+
+			FString TagString(TEXT("/SrcMount/_Verse.Module-classB"));
+			CHECK(Patcher.DoPatch(TagString));
+			CHECK_EQUALS(TEXT("Folded tag string"), TagString, FString(TEXT("/DstMount/_Verse.Sub-Module-classB")));
+		}
+
+		// With no Verse relocation configured, the fold stays out of the way even for a Verse package
+		{
+			FAssetHeaderPatcherInner DisabledPatcher(DummySrcDstAsset, DummySrcDstAsset, EmptyStringMap, EmptyStringMap);
+			FCoreRedirectObjectName Dst;
+			CHECK(!DisabledPatcher.TryRemapVerseClassReference(Ref(TEXT("Module-class"), TEXT(""), TEXT("/SrcMount/_Verse")), Dst));
 		}
 	}
 }

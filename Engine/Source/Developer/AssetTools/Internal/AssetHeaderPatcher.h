@@ -39,6 +39,19 @@ UE_INTERNAL struct FAssetHeaderPatcher
 
 	UE_INTERNAL struct FContext
 	{
+		/**
+		 * What the Verse class fold needs (see TryRemapVerseClassReference): content Verse classes share one
+		 * "/<Mount>/_Verse" package per plugin and encode the submodule in the object name, so they can't be remapped
+		 * through the file/package map; the subfolder is spliced into the object name as "<SubFolder>-<Name>" instead.
+		 * Empty VerseSubmodulePrefix means no fold.
+		 */
+		struct FVerseClassRelocation
+		{
+			FString SrcMountPrefix;        // "/<SrcMountPoint>/"
+			FString DstMountPrefix;        // "/<DstMountPoint>/"
+			FString VerseSubmodulePrefix;  // "<SubFolder>-" ('/' in multi-segment subfolders replaced with '-')
+		};
+
 		FContext() = default;
 
 		/**
@@ -82,9 +95,13 @@ UE_INTERNAL struct FAssetHeaderPatcher
 					be corrected when patching assets. If a subset of files should be written to disk during patching, 
 					pass that list in InSrcFilePathsToPatch.
 		 * @param	InMountPointReplacements Map of root mountpoints (name only, no "/" prefix or suffix) to replace when patching
-		 * @param	InSrcFilePathsToPatch Optional. List of filepaths for the files to be patched on disk. This set of files must be a 
-					subset or complete set of the keys in InSrcAndDstFilePathsForRemapping. If not provided the keys in InSrcAndDstFilePathsForRemapping 
+		 * @param	InSrcFilePathsToPatch Optional. List of filepaths for the files to be patched on disk. This set of files must be a
+					subset or complete set of the keys in InSrcAndDstFilePathsForRemapping. If not provided the keys in InSrcAndDstFilePathsForRemapping
 					will be used instead.
+		 * @param	InDstVerseSubFolder Optional. Destination Content subfolder, used ONLY to remap content Verse class
+					references: they have no on-disk package, so the file map can't express them and the subfolder is
+					folded into the object name instead. Other reference forms ignore this and use the file map. Each
+					segment must be a valid package name segment.
 		 **/
 		UE_API FContext(
 			const FString& InSrcRoot,
@@ -93,7 +110,8 @@ UE_INTERNAL struct FAssetHeaderPatcher
 			const FString& InDstBaseDir,
 			const TMap<FString, FString>& InSrcAndDstFilePathsForRemapping,
 			const TMap<FString, FString>& InMountPointReplacements,
-			const TArray<FString>* InSrcFilePathsToPatch = nullptr);
+			const TArray<FString>* InSrcFilePathsToPatch = nullptr,
+			const FString& InDstVerseSubFolder = FString());
 
 		/*
 		* Returns the mapping of source long package names to destination package paths used when patching.
@@ -114,6 +132,7 @@ UE_INTERNAL struct FAssetHeaderPatcher
 		UE_API void GenerateFilePathsFromPackagePaths(const TArray<FString>* InFilePathsToPatch = nullptr);
 		UE_API void GeneratePackagePathsFromFilePaths(const FString& InSrcRoot, const FString& InDstRoot, const FString& InSrcBaseDir, const FString& InDstBaseDir);
 		UE_API void GenerateAdditionalRemappings();
+		static FVerseClassRelocation BuildVerseClassRelocation(const FString& InSrcRoot, const FString& InDstRoot, const FString& InDstVerseSubFolder);
 	
 		TArray<FString> VerseMountPoints;
 		// PackagePath remapping information to use while patching
@@ -127,10 +146,12 @@ UE_INTERNAL struct FAssetHeaderPatcher
 		TArray<FCoreRedirect> Redirects;
 		mutable FCoreRedirectsContext RedirectsContext;
 
-		// String mappings are only used for best-effort replacements. These will be error-prone 
+		// String mappings are only used for best-effort replacements. These will be error-prone
 		// and we should strive for more structured data formats to guard against errors here
-		TMap<FString, FString> VerseStringReplacements;	
+		TMap<FString, FString> VerseStringReplacements;
 		TMap<FString, FString> StringMountReplacements;
+
+		FVerseClassRelocation VerseClassRelocation;
 	};
 
 	FAssetHeaderPatcher() = default;
