@@ -639,10 +639,13 @@ struct FContextualAnimSceneBindings
 	const TScriptInterface <IContextualAnimOverrideInterface>& GetOverrideProvider() const { return OverrideProviderInterface;}
 
 	/*
-	* Updates Each Bindings Overrides, Including Animation, Alignment IK, ETC 
+	* Updates Each Bindings Overrides, Including Animation, Alignment IK, ETC
 	* Returns True is there is a valid Scene and Override Provider
 	*/
 	UE_API bool UpdateBindingOverridesIfNeeded();
+
+	/** Returns the override warp point transform if one exists, otherwise falls back to AnimSet->WarpPoints. */
+	UE_API const FTransform* FindWarpPointTransform(const struct FContextualAnimSet& AnimSet, const FName& WarpTargetName) const;
 
 private:
 
@@ -668,6 +671,10 @@ private:
 	
 	UPROPERTY()
 	TScriptInterface<IContextualAnimOverrideInterface> OverrideProviderInterface = nullptr;
+
+	/** Warp point transforms recalculated for override animations. Replaces AnimSet->WarpPoints entries during alignment. */
+	UPROPERTY(NotReplicated)
+	TMap<FName, FTransform> WarpPointOverrides;
 };
 
 // DEPRECATED: Kept around only to do not break existing content. It will go away in the future.

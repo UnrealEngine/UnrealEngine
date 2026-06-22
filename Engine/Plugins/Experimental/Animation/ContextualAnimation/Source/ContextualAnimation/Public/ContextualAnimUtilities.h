@@ -224,6 +224,31 @@ public:
 	
 	static UE_API void GenerateAlignmentTracksForBindings(UContextualAnimSceneAsset& SceneAsset, FContextualAnimSceneBindings& InBindings);
 	static UE_API void GenerateAlignmentTrackForBinding(UContextualAnimSceneAsset& SceneAsset, const FName& Role, FContextualAnimSceneBinding& Binding);
+
+	/** Per-role data needed for warp point computation. */
+	struct FWarpPointRoleData
+	{
+		const UAnimSequenceBase* Animation = nullptr;
+		FTransform MeshToScene = FTransform::Identity;
+		TWeakObjectPtr<AActor> Actor;
+	};
+
+	/** Build the role data map from scene bindings (uses potentially overridden animation/MeshToScene). */
+	static UE_API void BuildWarpPointRoleData(const FContextualAnimSceneBindings& Bindings, TMap<FName, FWarpPointRoleData>& OutRoleData);
+
+	/** Build the role data map from an AnimSet's tracks (uses authored animation/MeshToScene). */
+	static UE_API void BuildWarpPointRoleData(const FContextualAnimSet& AnimSet, TMap<FName, FWarpPointRoleData>& OutRoleData);
+
+	/**
+	 * Compute warp point transforms in scene-local space.
+	 * Each entry maps a WarpTargetName to its scene-space transform, derived from the role data's
+	 * animation root position at time 0 and MeshToScene.
+	 */
+	static UE_API void ComputeWarpPointTransforms(
+		const UContextualAnimSceneAsset& SceneAsset,
+		const FContextualAnimSceneSection& Section,
+		const TMap<FName, FWarpPointRoleData>& RoleData,
+		TMap<FName, FTransform>& OutWarpPoints);
 };
 
 #undef UE_API

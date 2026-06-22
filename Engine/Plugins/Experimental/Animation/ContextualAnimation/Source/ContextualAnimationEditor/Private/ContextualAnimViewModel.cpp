@@ -1728,69 +1728,27 @@ void FContextualAnimViewModel::UpdateRoles()
 
 void FContextualAnimViewModel::CacheWarpPoints()
 {
-	for(FContextualAnimSceneSection& Section : SceneAsset->Sections)
+	for (FContextualAnimSceneSection& Section : SceneAsset->Sections)
 	{
 		for (FContextualAnimSet& AnimSet : Section.AnimSets)
 		{
-			AnimSet.WarpPoints.Reset();
+			TMap<FName, UContextualAnimUtilities::FWarpPointRoleData> RoleData;
+			UContextualAnimUtilities::BuildWarpPointRoleData(AnimSet, RoleData);
 
-			for (const FContextualAnimWarpPointDefinition& WarpPointDef : Section.WarpPointDefinitions)
+			// Socket mode needs actor references from bindings if available
+			if (SceneBindings.IsValid())
 			{
-				if (WarpPointDef.Mode == EContextualAnimWarpPointDefinitionMode::PrimaryActor)
+				const FName PrimaryRole = SceneAsset->GetPrimaryRole();
+				if (UContextualAnimUtilities::FWarpPointRoleData* PrimaryData = RoleData.Find(PrimaryRole))
 				{
-					const FName PrimaryRole = SceneAsset->GetPrimaryRole();
-					const FContextualAnimTrack* AnimTrack = AnimSet.Tracks.FindByPredicate([PrimaryRole](const FContextualAnimTrack& AnimTrack) { return AnimTrack.Role == PrimaryRole; });
-					if (AnimTrack)
+					if (const FContextualAnimSceneBinding* PrimaryBinding = SceneBindings.GetPrimaryBinding())
 					{
-						const FTransform RootTransform = AnimTrack->Animation ? UContextualAnimUtilities::ExtractRootTransformFromAnimation(AnimTrack->Animation, 0.f) : FTransform::Identity;
-						const FTransform WarpPointTransform = (FTransform(SceneAsset->GetMeshToComponentForRole(AnimTrack->Role).GetRotation()).Inverse() * (RootTransform * AnimTrack->MeshToScene));
-						AnimSet.WarpPoints.Add(WarpPointDef.WarpTargetName, WarpPointTransform);
+						PrimaryData->Actor = PrimaryBinding->GetActor();
 					}
-				}
-				else if (WarpPointDef.Mode == EContextualAnimWarpPointDefinitionMode::Socket)
-				{
-					if (const FContextualAnimSceneBinding* Primary = SceneBindings.GetPrimaryBinding())
-					{
-						if (UMeshComponent* MeshComp = UContextualAnimUtilities::TryGetMeshComponentWithSocket(Primary->GetActor(), WarpPointDef.SocketName))
-						{
-							const FTransform WarpPointTransform = MeshComp->GetSocketTransform(WarpPointDef.SocketName, ERelativeTransformSpace::RTS_Actor);
-							AnimSet.WarpPoints.Add(WarpPointDef.WarpTargetName, WarpPointTransform);
-						}
-					}
-				}
-				else if (WarpPointDef.Mode == EContextualAnimWarpPointDefinitionMode::Custom)
-				{
-					const FContextualAnimWarpPointCustomParams& Params = WarpPointDef.Params;
-
-					FTransform WarpPointTransform = FTransform::Identity;
-					FContextualAnimTrack* AnimTrack = AnimSet.Tracks.FindByPredicate([&Params](const FContextualAnimTrack& AnimTrack) { return AnimTrack.Role == Params.Origin; });
-					if (AnimTrack)
-					{
-						if (Params.bAlongClosestDistance)
-						{
-							FContextualAnimTrack* OtherAnimTrack = AnimSet.Tracks.FindByPredicate([&Params](const FContextualAnimTrack& AnimTrack) { return AnimTrack.Role == Params.OtherRole; });
-							if (OtherAnimTrack)
-							{
-								FTransform T1 = AnimTrack->Animation ? UContextualAnimUtilities::ExtractRootTransformFromAnimation(AnimTrack->Animation, 0.f) : FTransform::Identity;
-								T1 = (FTransform(SceneAsset->GetMeshToComponentForRole(AnimTrack->Role).GetRotation()).Inverse() * (T1 * AnimTrack->MeshToScene));
-
-								FTransform T2 = OtherAnimTrack->Animation ? UContextualAnimUtilities::ExtractRootTransformFromAnimation(OtherAnimTrack->Animation, 0.f) : FTransform::Identity;
-								T2 = (FTransform(SceneAsset->GetMeshToComponentForRole(OtherAnimTrack->Role).GetRotation()).Inverse() * (T2 * OtherAnimTrack->MeshToScene));
-
-								WarpPointTransform.SetLocation(FMath::Lerp<FVector>(T1.GetLocation(), T2.GetLocation(), Params.Weight));
-								WarpPointTransform.SetRotation((T2.GetLocation() - T1.GetLocation()).GetSafeNormal2D().ToOrientationQuat());
-							}
-						}
-						else
-						{
-							const FTransform RootTransform = AnimTrack->Animation ? UContextualAnimUtilities::ExtractRootTransformFromAnimation(AnimTrack->Animation, 0.f) : FTransform::Identity;
-							WarpPointTransform = (FTransform(SceneAsset->GetMeshToComponentForRole(AnimTrack->Role).GetRotation()).Inverse() * (RootTransform * AnimTrack->MeshToScene));
-						}
-					}
-
-					AnimSet.WarpPoints.Add(WarpPointDef.WarpTargetName, WarpPointTransform);
 				}
 			}
+
+			UContextualAnimUtilities::ComputeWarpPointTransforms(*SceneAsset, Section, RoleData, AnimSet.WarpPoints);
 		}
 	}
 }

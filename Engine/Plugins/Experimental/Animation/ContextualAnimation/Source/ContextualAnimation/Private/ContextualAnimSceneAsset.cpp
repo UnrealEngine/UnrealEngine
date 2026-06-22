@@ -817,7 +817,7 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 
 	const UAnimSequenceBase* Animation = InBinding.GetAnimation();
 
-	if (const FTransform* WarpPointTransformPtr = AnimSet->WarpPoints.Find(WarpPointName))
+	if (const FTransform* WarpPointTransformPtr = InBindings.FindWarpPointTransform(*AnimSet, WarpPointName))
 	{
 		// TODO: Add possible override the Role Mesh to Component As Well
 		const FName Role = InBindings.GetRoleFromBinding(InBinding);

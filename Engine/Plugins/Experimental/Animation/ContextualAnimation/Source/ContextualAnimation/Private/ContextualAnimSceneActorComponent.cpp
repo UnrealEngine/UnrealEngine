@@ -25,6 +25,7 @@
 #include "SceneView.h"
 #include "TimerManager.h"
 #include "Engine/CollisionProfile.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimSceneActorComponent)
 
@@ -106,6 +107,23 @@ static int32 CalculateWarpPointsForBindings(const FContextualAnimSceneBindings& 
 		if (Bindings.CalculateWarpPoint(WarpPointDef, WarpPoint))
 		{
 			OutWarpPoints.Add(WarpPoint);
+
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding();
+				const AActor* VLogOwner = PrimaryBinding ? PrimaryBinding->GetActor() : nullptr;
+				if (VLogOwner)
+				{
+					const FVector WarpLoc = WarpPoint.Transform.GetLocation();
+					const FVector WarpFwd = WarpPoint.Transform.GetRotation().GetForwardVector();
+					UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, WarpLoc, 12.f, FColor::Magenta, TEXT("WarpPt [%s]"), *WarpPoint.Name.ToString());
+					UE_VLOG_ARROW(VLogOwner, LogContextualAnim, Log, WarpLoc, WarpLoc + WarpFwd * 35.f, FColor::Magenta, TEXT(""));
+					UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CalcWarpPoint: %s Loc:%s Mode:%d Sect:%d Set:%d"),
+						*WarpPoint.Name.ToString(), *WarpLoc.ToCompactString(), (int32)WarpPointDef.Mode, SectionIdx, AnimSetIdx);
+				}
+			}
+#endif
 		}
 	}
 
@@ -241,6 +259,16 @@ void UContextualAnimSceneActorComponent::SyncMontageWithLeader()
 void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
 	UAnimSequenceBase* Animation = Binding.GetAnimation();
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("PlayAnimAndUpdateWarp: Actor:%s Anim:%s Start:%.2f Sync:%d WarpPts:%d ExtTargets:%d Sect:%d Set:%d"),
+			*GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime ? 1 : 0,
+			WarpPoints.Num(), ExternalWarpTargets.Num(), Binding.GetSectionIdx(), Binding.GetAnimSetIdx());
+	}
+#endif
+
 	if (Animation)
 	{
 		const float PlayRate = bApplyCatchUpPlayRate ? CalculatePredictionCatchUpPlayRate(Animation->GetPlayLength() - StartTime) : 1.f;
@@ -308,8 +336,8 @@ void UContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 SectionIdx
 				return;
 			}
 
-			UAnimSequenceBase* AniamtionSequence = Binding->GetAnimation();
-			if (AniamtionSequence == nullptr)
+			UAnimSequenceBase* AnimationSequence = Binding->GetAnimation();
+			if (AnimationSequence == nullptr)
 			{
 				return;
 			}
@@ -319,11 +347,39 @@ void UContextualAnimSceneActorComponent::AddOrUpdateWarpTargets(int32 SectionIdx
 				if (WarpPoint.Name != NAME_None)
 				{
 					float StartTime, EndTime;
-					UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(AniamtionSequence, WarpPoint.Name, StartTime, EndTime);
+					UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(AnimationSequence, WarpPoint.Name, StartTime, EndTime);
 					const FTransform TransformRelativeToWarpPoint = Asset->GetAlignmentTransform(*Binding, Bindings, WarpPoint.Name, EndTime);
 					const FTransform WarpTargetTransform = TransformRelativeToWarpPoint * WarpPoint.Transform;
 					MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
 					WarpTargetNamesCache.AddUnique(WarpPoint.Name);
+
+#if ENABLE_VISUAL_LOG
+					if (FVisualLogger::IsRecording())
+					{
+						const FVector WarpPtLoc = WarpPoint.Transform.GetLocation();
+						const FVector WarpTargetLoc = WarpTargetTransform.GetLocation();
+						const FVector AlignLoc = TransformRelativeToWarpPoint.GetLocation();
+						const FVector ActorLoc = GetOwner()->GetActorLocation();
+
+						UE_VLOG_LOCATION(GetOwner(), LogContextualAnim, Log, WarpPtLoc, 12.f, FColor::Magenta, TEXT("%s (WarpPt)"), *WarpPoint.Name.ToString());
+						UE_VLOG_LOCATION(GetOwner(), LogContextualAnim, Log, WarpTargetLoc, 12.f, FColor::Green, TEXT("%s (Target)"), *WarpPoint.Name.ToString());
+						UE_VLOG_ARROW(GetOwner(), LogContextualAnim, Log, WarpTargetLoc, WarpTargetLoc + WarpTargetTransform.GetRotation().GetForwardVector() * 60.f, FColor::Green, TEXT("Fwd"));
+						UE_VLOG_ARROW(GetOwner(), LogContextualAnim, Log, WarpTargetLoc, WarpTargetLoc + WarpTargetTransform.GetRotation().GetRightVector() * 30.f, FColor::Red, TEXT(""));
+						UE_VLOG_ARROW(GetOwner(), LogContextualAnim, Log, ActorLoc, WarpTargetLoc, FColor::Yellow, TEXT("%s d=%.1f"), *WarpPoint.Name.ToString(), FVector::Dist(ActorLoc, WarpTargetLoc));
+						UE_VLOG_ARROW(GetOwner(), LogContextualAnim, Log, WarpPtLoc, WarpTargetLoc, FColor::Cyan, TEXT("Align"));
+						float MontagePos = -1.f;
+						if (OwnerAnimInstance.IsValid())
+						{
+							if (const FAnimMontageInstance* MontageInst = OwnerAnimInstance->GetActiveMontageInstance())
+							{
+								MontagePos = MontageInst->GetPosition();
+							}
+						}
+						UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("CAS WarpTarget: %s WarpPt:%s Align:%s Target:%s Anim:%s WarpTime:[%.2f-%.2f] MontagePos:%.2f HasOverride:%d"),
+							*WarpPoint.Name.ToString(), *WarpPtLoc.ToCompactString(), *AlignLoc.ToCompactString(), *WarpTargetLoc.ToCompactString(),
+							*GetNameSafe(AnimationSequence), StartTime, EndTime, MontagePos, Bindings.GetOverrideProvider() != nullptr ? 1 : 0);
+					}
+#endif
 				}
 			}
 		}
@@ -652,6 +708,15 @@ void UContextualAnimSceneActorComponent::HandleTransitionSelf(int32 NewSectionId
 	Bindings.TransitionTo(NewSectionIdx, NewAnimSetIdx);
 
 	const FContextualAnimSceneBinding& Binding = *Bindings.FindBindingByActor(GetOwner());
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("HandleTransitionSelf: Actor:%s NewSect:%d NewSet:%d Anim:%s WarpPts:%d ExtTargets:%d"),
+			*GetNameSafe(GetOwner()), NewSectionIdx, NewAnimSetIdx, *GetNameSafe(Binding.GetAnimation()), WarpPoints.Num(), ExternalWarpTargets.Num());
+	}
+#endif
+
 	PlayAnimationAndUpdateWarpTargets(Binding, 0.f, Bindings.ShouldBindingSyncAnimation(Binding), WarpPoints, ExternalWarpTargets);
 
 	const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(Binding);
@@ -918,6 +983,21 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 {
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::StartContextualAnim Actor: %ls",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		const FContextualAnimSceneBinding* PrimaryBinding = InBindings.IsValid() ? InBindings.GetPrimaryBinding() : nullptr;
+		UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("StartContextualAnimScene: Asset:%s Bindings:%d HasOverride:%d NumExtWarpTargets:%d"),
+			*GetNameSafe(InBindings.GetSceneAsset()), InBindings.Num(), InBindings.GetOverrideProvider() != nullptr ? 1 : 0, ExternalWarpTargets.Num());
+		for (const FContextualAnimSceneBinding& Binding : InBindings)
+		{
+			UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("  Binding: Actor:%s Role:%s Anim:%s Sect:%d Set:%d"),
+				*GetNameSafe(Binding.GetActor()), *InBindings.GetRoleFromBinding(Binding).ToString(),
+				*GetNameSafe(Binding.GetAnimation()), Binding.GetSectionIdx(), Binding.GetAnimSetIdx());
+		}
+	}
+#endif
 
 	const FContextualAnimSceneBinding* OwnerBinding = InBindings.FindBindingByActor(GetOwner());
 	if (ensureAlways(OwnerBinding))
@@ -1503,10 +1583,21 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 	if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		OnPreLeaveScene(*Binding);
-		
+
 		UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::LeaveScene Actor: %ls Role: %ls Current Bindings Id: %d Asset: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *Bindings.GetRoleFromBinding(*Binding).ToString(),
 			Bindings.GetID(), *GetNameSafe(Bindings.GetSceneAsset()));
+
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const FVector ActorLoc = GetOwner()->GetActorLocation();
+			UE_VLOG_LOCATION(GetOwner(), LogContextualAnim, Log, ActorLoc, 8.f, FColor::Red, TEXT("LeaveScene"));
+			UE_VLOG(GetOwner(), LogContextualAnim, Log, TEXT("LeaveScene: Actor:%s Role:%s Pos:%s Anim:%s Sect:%d Set:%d Asset:%s"),
+				*GetNameSafe(GetOwner()), *Bindings.GetRoleFromBinding(*Binding).ToString(), *ActorLoc.ToCompactString(),
+				*GetNameSafe(Binding->GetAnimation()), Binding->GetSectionIdx(), Binding->GetAnimSetIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
+		}
+#endif
 
 		if (OwnerAnimInstance.IsValid())
 		{

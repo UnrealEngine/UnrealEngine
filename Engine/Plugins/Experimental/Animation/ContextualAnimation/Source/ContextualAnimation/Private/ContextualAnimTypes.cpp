@@ -15,6 +15,7 @@
 #include "MotionWarpingComponent.h"
 #include "Algo/RandomShuffle.h"
 #include "ContextualAnimOverrideInterface.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimTypes)
 
@@ -951,11 +952,35 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 	if (!IsValid())
 	{
 		const UContextualAnimSceneAsset* Asset = SceneAsset.Get();
-		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Invalid Bindings. Id: %d Asset: %ls HasValidData: %d Num: %d", 
-			GetID(), *GetNameSafe(Asset), Asset ? Asset->HasValidData() : 0, Num());  
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Invalid Bindings. Id: %d Asset: %ls HasValidData: %d Num: %d",
+			GetID(), *GetNameSafe(Asset), Asset ? Asset->HasValidData() : 0, Num());
 
 		return false;
 	}
+
+#if ENABLE_VISUAL_LOG
+	// Helper to VLog a successful warp point calculation
+	auto VLogWarpPointSuccess = [this, &WarpPointDef, &OutWarpPoint](const TCHAR* ModeName)
+	{
+		if (!FVisualLogger::IsRecording())
+		{
+			return;
+		}
+		const FContextualAnimSceneBinding* VLogBinding = GetPrimaryBinding();
+		const AActor* VLogOwner = VLogBinding ? VLogBinding->GetActor() : nullptr;
+		if (VLogOwner)
+		{
+			const FVector Loc = OutWarpPoint.Transform.GetLocation();
+			const FQuat Rot = OutWarpPoint.Transform.GetRotation();
+			UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, Loc, 12.f, FColor::Orange, TEXT("%s (%s)"), *OutWarpPoint.Name.ToString(), ModeName);
+			UE_VLOG_ARROW(VLogOwner, LogContextualAnim, Log, Loc, Loc + Rot.GetForwardVector() * 60.f, FColor::Orange, TEXT("Fwd"));
+			UE_VLOG_ARROW(VLogOwner, LogContextualAnim, Log, Loc, Loc + Rot.GetRightVector() * 30.f, FColor::Red, TEXT(""));
+			UE_VLOG_ARROW(VLogOwner, LogContextualAnim, Log, Loc, Loc + Rot.GetUpVector() * 30.f, FColor::Blue, TEXT(""));
+			UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CalculateWarpPoint OK: %s Mode:%s Loc:%s Rot:%s Asset:%s"),
+				*OutWarpPoint.Name.ToString(), ModeName, *Loc.ToCompactString(), *OutWarpPoint.Transform.Rotator().ToCompactString(), *GetNameSafe(SceneAsset.Get()));
+		}
+	};
+#endif
 
 	if (WarpPointDef.Mode == EContextualAnimWarpPointDefinitionMode::PrimaryActor)
 	{
@@ -963,6 +988,10 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 		{
 			OutWarpPoint.Name = WarpPointDef.WarpTargetName;
 			OutWarpPoint.Transform = PrimaryBinding->GetTransform();
+
+#if ENABLE_VISUAL_LOG
+			VLogWarpPointSuccess(TEXT("PrimaryActor"));
+#endif
 			return true;
 		}
 		else
@@ -983,6 +1012,19 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 
 				OutWarpPoint.Name = WarpPointDef.WarpTargetName;
 				OutWarpPoint.Transform = WarpPointTransform;
+
+#if ENABLE_VISUAL_LOG
+				if (FVisualLogger::IsRecording())
+				{
+					const AActor* VLogOwner = PrimaryBinding->GetActor();
+					const FVector Loc = WarpPointTransform.GetLocation();
+					const FVector SocketLoc = (SocketTransform * PrimaryBinding->GetTransform()).GetLocation();
+					UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, Loc, 8.f, FColor::Orange, TEXT("CalcWP [%s] (Socket)"), *OutWarpPoint.Name.ToString());
+					UE_VLOG_SEGMENT(VLogOwner, LogContextualAnim, Log, PrimaryBinding->GetTransform().GetLocation(), SocketLoc, FColor::Purple, TEXT("Socket:%s"), *WarpPointDef.SocketName.ToString());
+					UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CalculateWarpPoint OK: %s Mode:Socket Socket:%s Loc:%s Actor:%s"),
+						*OutWarpPoint.Name.ToString(), *WarpPointDef.SocketName.ToString(), *Loc.ToCompactString(), *GetNameSafe(PrimaryBinding->GetActor()));
+				}
+#endif
 				return true;
 			}
 			else
@@ -1013,6 +1055,20 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 
 					OutWarpPoint.Transform.SetLocation(FMath::Lerp<FVector>(T1.GetLocation(), T2.GetLocation(), Params.Weight));
 					OutWarpPoint.Transform.SetRotation((T2.GetLocation() - T1.GetLocation()).GetSafeNormal2D().ToOrientationQuat());
+
+#if ENABLE_VISUAL_LOG
+					if (FVisualLogger::IsRecording())
+					{
+						const AActor* VLogOwner = Binding->GetActor();
+						const FVector Loc = OutWarpPoint.Transform.GetLocation();
+						UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, Loc, 8.f, FColor::Orange, TEXT("CalcWP [%s] (Custom Lerp)"), *OutWarpPoint.Name.ToString());
+						UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, T1.GetLocation(), 5.f, FColor::White, TEXT("Origin:%s"), *Params.Origin.ToString());
+						UE_VLOG_LOCATION(VLogOwner, LogContextualAnim, Log, T2.GetLocation(), 5.f, FColor::White, TEXT("Other:%s"), *Params.OtherRole.ToString());
+						UE_VLOG_SEGMENT(VLogOwner, LogContextualAnim, Log, T1.GetLocation(), T2.GetLocation(), FColor::White, TEXT("w=%.2f"), Params.Weight);
+						UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CalculateWarpPoint OK: %s Mode:Custom(Lerp) Origin:%s Other:%s Weight:%.2f Loc:%s"),
+							*OutWarpPoint.Name.ToString(), *Params.Origin.ToString(), *Params.OtherRole.ToString(), Params.Weight, *Loc.ToCompactString());
+					}
+#endif
 					return true;
 				}
 				else
@@ -1024,6 +1080,10 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 			else
 			{
 				OutWarpPoint.Transform = Binding->GetTransform();
+
+#if ENABLE_VISUAL_LOG
+				VLogWarpPointSuccess(TEXT("Custom"));
+#endif
 				return true;
 			}
 		}
@@ -1033,6 +1093,19 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 				*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString(), *Params.Origin.ToString());
 		}
 	}
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		const FContextualAnimSceneBinding* VLogBinding = GetPrimaryBinding();
+		const AActor* VLogOwner = VLogBinding ? VLogBinding->GetActor() : nullptr;
+		if (VLogOwner)
+		{
+			UE_VLOG(VLogOwner, LogContextualAnim, Warning, TEXT("CalculateWarpPoint FAILED: %s Mode:%d Asset:%s"),
+				*WarpPointDef.WarpTargetName.ToString(), (int32)WarpPointDef.Mode, *GetNameSafe(SceneAsset.Get()));
+		}
+	}
+#endif
 
 	return false;
 }
@@ -1048,6 +1121,26 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 
 	if (const FContextualAnimSet* AnimSet = SceneAsset->GetAnimSet(NewSectionIdx, NewAnimSetIdx))
 	{
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const FContextualAnimSceneBinding* PrimaryBinding = GetPrimaryBinding();
+			const AActor* VLogOwner = PrimaryBinding ? PrimaryBinding->GetActor() : nullptr;
+			if (VLogOwner)
+			{
+				const FContextualAnimSceneSection* OldSection = PrimaryBinding ? SceneAsset->GetSection(PrimaryBinding->GetSectionIdx()) : nullptr;
+				UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("TransitionTo: OldSect:%d OldSet:%d -> NewSect:%d NewSet:%d Asset:%s"),
+					PrimaryBinding ? PrimaryBinding->GetSectionIdx() : -1, PrimaryBinding ? PrimaryBinding->GetAnimSetIdx() : -1,
+					NewSectionIdx, NewAnimSetIdx, *GetNameSafe(SceneAsset.Get()));
+				for (const FContextualAnimSceneBinding& Binding : Data)
+				{
+					UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("  TransitionTo Binding: Actor:%s Role:%s OldAnim:%s"),
+						*GetNameSafe(Binding.GetActor()), *GetRoleFromBinding(Binding).ToString(), *GetNameSafe(Binding.GetAnimation()));
+				}
+			}
+		}
+#endif
+
 		for (FContextualAnimSceneBinding& Binding : Data)
 		{
 			if (const FContextualAnimTrack* AnimTrack = SceneAsset->GetAnimTrack(NewSectionIdx, NewAnimSetIdx, GetRoleFromBinding(Binding)))
@@ -1074,9 +1167,18 @@ bool FContextualAnimSceneBindings::RemoveActor(AActor& ActorRef)
 	return false;
 }
 
+const FTransform* FContextualAnimSceneBindings::FindWarpPointTransform(const FContextualAnimSet& AnimSet, const FName& WarpTargetName) const
+{
+	if (const FTransform* Override = WarpPointOverrides.Find(WarpTargetName))
+	{
+		return Override;
+	}
+	return AnimSet.WarpPoints.Find(WarpTargetName);
+}
+
 void FContextualAnimSceneBindings::SetOverrideProvider(const TScriptInterface <IContextualAnimOverrideInterface>& Provider)
 {
-	OverrideProviderInterface = Provider;	
+	OverrideProviderInterface = Provider;
 	UpdateBindingOverridesIfNeeded();
 }
 
@@ -1084,11 +1186,13 @@ bool FContextualAnimSceneBindings::UpdateBindingOverridesIfNeeded()
 {
 	if (OverrideProviderInterface == nullptr)
 	{
+		WarpPointOverrides.Reset();
 		return false;
 	}
 
 	if (SceneAsset == nullptr)
 	{
+		WarpPointOverrides.Reset();
 		return false;
 	}
 
@@ -1101,7 +1205,60 @@ bool FContextualAnimSceneBindings::UpdateBindingOverridesIfNeeded()
 			if (OverrideProviderInterface->GetCASAnimationDataOverride(Binding, *this, *AnimTrack, OverrideData))
 			{
 				Binding.SetOverrideData(OverrideData);
+
+#if ENABLE_VISUAL_LOG
+				if (FVisualLogger::IsRecording())
+				{
+					const AActor* VLogOwner = Binding.GetActor();
+					const FName Role = GetRoleFromBinding(Binding);
+					const bool bAnimChanged = OverrideData.AnimSequence != AnimTrack->Animation;
+					UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CAS Override applied: Role:%s OrigAnim:%s OverrideAnim:%s AnimChanged:%d"),
+						*Role.ToString(), *GetNameSafe(AnimTrack->Animation), *GetNameSafe(OverrideData.AnimSequence), bAnimChanged ? 1 : 0);
+				}
+#endif
 			}
+		}
+	}
+
+	// Recalculate warp point transforms when overrides change animations.
+	// AnimSet->WarpPoints are authored for the original animations. When an override changes
+	// the animation, the root position at time 0 (which defines the warp point in scene space)
+	// may differ, producing wrong alignment transforms. Recompute and store overrides here.
+	{
+		const FContextualAnimSceneBinding* PrimaryBinding = GetPrimaryBinding();
+		const FContextualAnimSceneSection* Section = PrimaryBinding ? SceneAsset->GetSection(PrimaryBinding->GetSectionIdx()) : nullptr;
+		if (Section)
+		{
+			TMap<FName, UContextualAnimUtilities::FWarpPointRoleData> RoleData;
+			UContextualAnimUtilities::BuildWarpPointRoleData(*this, RoleData);
+			UContextualAnimUtilities::ComputeWarpPointTransforms(*SceneAsset, *Section, RoleData, WarpPointOverrides);
+
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const FContextualAnimSet* AnimSet = Section->GetAnimSet(PrimaryBinding->GetAnimSetIdx());
+				const AActor* VLogOwner = PrimaryBinding->GetActor();
+				for (const TPair<FName, FTransform>& Pair : WarpPointOverrides)
+				{
+					const FTransform* OriginalWP = AnimSet ? AnimSet->WarpPoints.Find(Pair.Key) : nullptr;
+					if (OriginalWP)
+					{
+						const float Dist = FVector::Dist(OriginalWP->GetLocation(), Pair.Value.GetLocation());
+						UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s Original:%s New:%s Diff:%.2f"),
+							*Pair.Key.ToString(), *OriginalWP->GetLocation().ToCompactString(), *Pair.Value.GetLocation().ToCompactString(), Dist);
+					}
+					else
+					{
+						UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s New:%s (no original)"),
+							*Pair.Key.ToString(), *Pair.Value.GetLocation().ToCompactString());
+					}
+				}
+			}
+#endif
+		}
+		else
+		{
+			WarpPointOverrides.Reset();
 		}
 	}
 
