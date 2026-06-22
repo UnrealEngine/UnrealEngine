@@ -218,25 +218,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// <returns>Token reader</returns>
 		public static IUhtTokenReader RequireCppIdentifier(this IUhtTokenReader tokenReader, UhtCppIdentifierOptions options, UhtTokenListDelegate tokenListDelegate)
 		{
-			UhtTokenList tokenList = tokenReader.GetCppIdentifier(options);
-			tokenListDelegate(tokenList);
-			UhtTokenListCache.Return(tokenList);
-			return tokenReader;
-		}
-
-		/// <summary>
-		/// Parse a required cpp identifier
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="initialIdentifier">Initial token of the identifier</param>
-		/// <param name="options">Parsing options</param>
-		/// <param name="tokenListDelegate">Invoked when identifier is parsed</param>
-		/// <returns>Token reader</returns>
-		public static IUhtTokenReader RequireCppIdentifier(this IUhtTokenReader tokenReader, ref UhtToken initialIdentifier, UhtCppIdentifierOptions options, UhtTokenListDelegate tokenListDelegate)
-		{
-			UhtTokenList tokenList = tokenReader.GetCppIdentifier(ref initialIdentifier, options);
-			tokenListDelegate(tokenList);
-			UhtTokenListCache.Return(tokenList);
+			tokenListDelegate(tokenReader.GetCppIdentifier(options));
 			return tokenReader;
 		}
 
@@ -248,31 +230,30 @@ namespace EpicGames.UHT.Tokenizer
 		/// <returns>Token list</returns>
 		public static UhtTokenList GetCppIdentifier(this IUhtTokenReader tokenReader, UhtCppIdentifierOptions options = UhtCppIdentifierOptions.None)
 		{
-			tokenReader.Optional("::");
-			UhtToken token = tokenReader.GetIdentifier();
-			return tokenReader.GetCppIdentifier(ref token, options);
-		}
+			UhtTokenList tokens = new();
+			if (tokenReader.TryOptional("::"))
+			{
+				tokens.IsAbsolute = true;
+			}
+			tokens.AddToken(tokenReader.GetIdentifier());
 
-		/// <summary>
-		/// Get a required cpp identifier
-		/// </summary>
-		/// <param name="tokenReader">Token reader</param>
-		/// <param name="initialIdentifier">Initial token of the identifier</param>
-		/// <param name="options">Parsing options</param>
-		/// <returns>Token list</returns>
-		public static UhtTokenList GetCppIdentifier(this IUhtTokenReader tokenReader, ref UhtToken initialIdentifier, UhtCppIdentifierOptions options = UhtCppIdentifierOptions.None)
-		{
-			UhtTokenList listHead = UhtTokenListCache.Borrow(initialIdentifier);
-			UhtTokenList listTail = listHead;
-
+			// The reconstructing of templates isn't perfect but at this point it isn't needed.  The only place we handle parsing template
+			// identifiers is when gathering the base class types (but not the super).  Even then, the results aren't important since
+			// we don't match template identifiers with know defined types (which can't be templates).  Only property types support
+			// templates and the code that parses those don't use this code.
 			if (options.HasAnyFlags(UhtCppIdentifierOptions.AllowTemplates))
 			{
 				while (true)
 				{
 					if (tokenReader.TryPeekOptional('<'))
 					{
-						listTail.Next = UhtTokenListCache.Borrow(tokenReader.GetToken());
-						listTail = listTail.Next;
+						tokens.AddToken(tokenReader.GetToken());
+						tokens.IsTemplate = true;
+						if (tokenReader.TryPeekOptional("::"))
+						{
+							tokens.AddToken(tokenReader.GetToken());
+						}
+
 						int nestedScopes = 1;
 						while (nestedScopes > 0)
 						{
@@ -281,10 +262,16 @@ namespace EpicGames.UHT.Tokenizer
 							{
 								throw new UhtTokenException(tokenReader, token, new List<string> { "<", ">" }, "template");
 							}
-							listTail.Next = UhtTokenListCache.Borrow(token);
-							listTail = listTail.Next;
+							if (!token.IsSymbol("::"))
+							{
+								tokens.AddToken(token);
+							}
 							if (token.IsSymbol('<'))
 							{
+								if (tokenReader.TryPeekOptional("::"))
+								{
+									tokens.AddToken(tokenReader.GetToken());
+								}
 								++nestedScopes;
 							}
 							else if (token.IsSymbol('>'))
@@ -294,25 +281,24 @@ namespace EpicGames.UHT.Tokenizer
 						}
 					}
 
+					// TODO: Any leading "::" in the template name will be stripped...  This might become 
+					// a problem in the future.
 					if (!tokenReader.TryPeekOptional("::"))
 					{
 						break;
 					}
-					listTail.Next = UhtTokenListCache.Borrow(tokenReader.GetToken());
-					listTail = listTail.Next;
-					listTail.Next = UhtTokenListCache.Borrow(tokenReader.GetIdentifier());
-					listTail = listTail.Next;
+					tokenReader.ConsumeToken();
+					tokens.AddToken(tokenReader.GetIdentifier());
 				}
 			}
 			else if (tokenReader.PeekToken().IsSymbol("::"))
 			{
 				tokenReader.While("::", () =>
 				{
-					listTail.Next = UhtTokenListCache.Borrow(tokenReader.GetIdentifier());
-					listTail = listTail.Next;
+					tokens.AddToken(tokenReader.GetIdentifier());
 				});
 			}
-			return listHead;
+			return tokens;
 		}
 	}
 }

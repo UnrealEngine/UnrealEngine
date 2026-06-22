@@ -22,6 +22,8 @@ namespace EpicGames.UHT.Types
 	[UhtEngineClass(Name = "Struct")]
 	public abstract class UhtStruct : UhtField
 	{
+		private readonly UhtTypeTable _sourceNameTable = new();
+		private readonly UhtTypeTable _engineNameTable = new();
 
 		/// <summary>
 		/// Generated code version of the type.  Set via specifiers
@@ -98,14 +100,14 @@ namespace EpicGames.UHT.Types
 		/// Super identifier
 		/// </summary>
 		[JsonIgnore]
-		public UhtToken[] SuperIdentifier { get; set; } = [];
+		public UhtTokenList SuperIdentifier { get; set; } = new();
 
 		/// <summary>
 		/// Base identifiers
 		/// </summary>
 		[JsonIgnore]
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
-		public List<UhtToken[]>? BaseIdentifiers { get; set; } = null;
+		public List<UhtTokenList>? BaseIdentifiers { get; set; } = null;
 
 		/// <summary>
 		/// Super struct type
@@ -156,8 +158,8 @@ namespace EpicGames.UHT.Types
 		protected UhtStruct(UhtInputCacheReader reader, UhtType outer) : base(reader, outer)
 		{
 			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadUInt8();
-			SuperIdentifier = reader.ReadTokenArray();
-			BaseIdentifiers = reader.ReadOptionalList<UhtToken[]>((reader) => reader.ReadTokenArray());
+			SuperIdentifier = new UhtTokenList(reader);
+			BaseIdentifiers = reader.ReadOptionalList<UhtTokenList>((reader) => new UhtTokenList(reader));
 		}
 
 		/// <summary>
@@ -168,8 +170,8 @@ namespace EpicGames.UHT.Types
 		{
 			base.Write(writer);
 			writer.WriteUInt8((byte)GeneratedCodeVersion);
-			writer.WriteVariableLengthTokenArray(SuperIdentifier);
-			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => writer.WriteVariableLengthTokenArray(tokens));
+			SuperIdentifier.Write(writer);
+			writer.WriteOptionalVariableLengthArray(BaseIdentifiers, (writer, tokens) => tokens.Write(writer));
 		}
 
 		/// <summary>
@@ -197,6 +199,55 @@ namespace EpicGames.UHT.Types
 		private List<UhtStruct>? _bases = null;
 
 		#region Resolution support
+
+		/// <inheritdoc/>
+		public override void ResetLocalSymbolTable()
+		{
+			_sourceNameTable.Reset();
+			_engineNameTable.Reset();
+			base.ResetLocalSymbolTable();
+		}
+
+		/// <inheritdoc/>
+		public override void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, bool populateChildren)
+		{
+			foreach (UhtType type in Children)
+			{
+				_sourceNameTable.Add(type, globalSymbolTable.SourceIndices.Add(type.SourceName));
+				if (type.EngineType.HasEngineName())
+				{
+					_engineNameTable.Add(type, globalSymbolTable.EngineIndices.Add(type.EngineName));
+				}
+			}
+			base.PopulateLocalSymbolTable(globalSymbolTable, populateChildren);
+		}
+
+		/// <inheritdoc/>
+		public override void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
+		{
+			UhtGlobalSymbolTable globalSymbolTable = newType.Session.GetGlobalSymbolTableNoLock();
+			bool replaced = _sourceNameTable.Replace(oldType, newType, globalSymbolTable.SourceIndices.Find(oldType.SourceName), false);
+			if (oldType.EngineType.HasEngineName())
+			{
+				replaced |= _engineNameTable.Replace(oldType, newType, globalSymbolTable.EngineIndices.Find(oldType.EngineName), false);
+			}
+			if (!replaced)
+			{
+				base.ReplaceTypeInSymbolTable(oldType, newType);
+			}
+		}
+
+		/// <inheritdoc/>
+		public override UhtValueFastList<UhtType> FindLocalType(UhtTypeTableType typeTableType, UhtFindOptions options, int symbolIndex)
+		{
+			return typeTableType switch
+			{
+				UhtTypeTableType.Engine => _engineNameTable.FindTypes(options, symbolIndex),
+				UhtTypeTableType.Source => _sourceNameTable.FindTypes(options, symbolIndex),
+				_ => new(),
+			};
+		}
+
 		/// <inheritdoc/>
 		protected override void ResolveSuper(UhtResolvePhase resolvePhase)
 		{
@@ -292,15 +343,14 @@ namespace EpicGames.UHT.Types
 		/// <param name="superIdentifier">Token that represent the super</param>
 		/// <param name="findOptions">Find options to restrict types</param>
 		/// <exception cref="UhtException">Thrown if super can not be found</exception>
-		public void BindSuper(UhtToken[] superIdentifier, UhtFindOptions findOptions)
+		public void BindSuper(UhtTokenList superIdentifier, UhtFindOptions findOptions)
 		{
-			if (superIdentifier.Length > 0)
+			if (superIdentifier.Tokens.Count > 0)
 			{
-				Super = (UhtStruct?)FindType(findOptions | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, superIdentifier);
+				Super = (UhtStruct?)FindSourceType(findOptions | UhtFindOptions.NoSelf, superIdentifier);
 				if (Super == null)
 				{
-					string fullIdentifier = String.Join("::", superIdentifier.Select(x => x.Value));
-					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText()} type for '{SourceName}' named '{fullIdentifier}'");
+					throw new UhtException(this, $"Unable to find parent {EngineType.ShortLowercaseText()} type for '{SourceName}' named '{superIdentifier}'");
 				}
 				HeaderFile.AddReferencedHeader(Super);
 				MetaData.Parent = Super.MetaData;
@@ -313,14 +363,14 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="baseIdentifiers">Collection of bases</param>
 		/// <param name="findOptions">Options to restrict types being searched</param>
-		public void BindBases(List<UhtToken[]>? baseIdentifiers, UhtFindOptions findOptions)
+		public void BindBases(List<UhtTokenList>? baseIdentifiers, UhtFindOptions findOptions)
 		{
 			if (baseIdentifiers != null)
 			{
-				foreach (UhtToken[] baseIdentifier in baseIdentifiers)
+				foreach (UhtTokenList baseIdentifier in baseIdentifiers)
 				{
 					// We really only case about interfaces, but we can also handle structs
-					UhtStruct? baseStruct = (UhtStruct?)FindType(findOptions | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, baseIdentifier);
+					UhtStruct? baseStruct = (UhtStruct?)FindSourceType(findOptions | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.NoSelf, baseIdentifier);
 					if (baseStruct != null)
 					{
 						_bases ??= [];
@@ -494,7 +544,7 @@ namespace EpicGames.UHT.Types
 
 			foreach (string sparseClassDataTypeName in sparseClassDataTypes)
 			{
-				SparseClassDataStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
+				SparseClassDataStruct = Session.FindEngineType(null, UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
 
 				// make sure the sparse class data struct actually exists
 				if (SparseClassDataStruct == null)
@@ -533,7 +583,7 @@ namespace EpicGames.UHT.Types
 					{
 						foreach (string superSparseClassDataTypeName in superSparseClassDataTypes)
 						{
-							UhtScriptStruct? superSparseScriptStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
+							UhtScriptStruct? superSparseScriptStruct = Session.FindEngineType(null, UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
 							if (superSparseScriptStruct != null)
 							{
 								if (!SparseClassDataStruct.IsChildOf(superSparseScriptStruct))

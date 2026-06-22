@@ -267,7 +267,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				if (!UhtUtilities.IsValidLongPathName(element))
 				{
-					UhtType? found = type.FindType(UhtFindOptions.TypesMask | UhtFindOptions.EngineName | UhtFindOptions.NoSelf, element);
+					UhtType? found = type.FindEngineType(UhtFindOptions.TypesMask | UhtFindOptions.NoSelf, element);
 					string message = found is not null
 						? $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Did you mean '{found.PathName}' ?"
 						: $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Replace it with a full path name specifying the package containing the type.";

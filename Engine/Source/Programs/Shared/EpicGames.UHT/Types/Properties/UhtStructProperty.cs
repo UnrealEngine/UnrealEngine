@@ -714,12 +714,12 @@ namespace EpicGames.UHT.Types
 				tokenReader.Require('<');
 			}
 
-			UhtTokenList? identifier = null;
+			UhtTokenList identifier = new();
 			tokenReader
 				.Optional("struct")
 				.Optional("class")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, token => { identifier = token; });
-			if (identifier == null)
+			if (identifier.Tokens.Count == 0)
 			{
 				throw new UhtIceException("Expected an identifier list");
 			}
@@ -728,7 +728,7 @@ namespace EpicGames.UHT.Types
 			UhtStructProperty instancedStructProperty = new(propertySettings, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
-			UhtType? foundType = propertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.TypesMask, identifier);
+			UhtType? foundType = propertySettings.Outer.FindSourceType(UhtFindOptions.TypesMask, identifier);
 			if (foundType is UhtStruct foundStruct)
 			{
 				if (foundStruct.IsChildOf(args.Session.UObject))
@@ -747,7 +747,7 @@ namespace EpicGames.UHT.Types
 			else
 			{
 				// It's a primitive or unknown type.
-				rootSettings.MetaData.Add(RefTypeName, identifier.Join("::"));
+				rootSettings.MetaData.Add(RefTypeName, identifier.ToString());
 			}
 
 			if (isRefToArray || isByteEnum)

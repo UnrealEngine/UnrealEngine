@@ -26,7 +26,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				using UhtTokenSaveState saveState = new(topScope.TokenReader);
 				UhtToken sourceName = new();
-				UhtToken[] superName = [];
+				UhtTokenList superName;
 				if (TryParseIInterface(topScope, out sourceName, out superName))
 				{
 					saveState.AbandonState();
@@ -60,7 +60,7 @@ namespace EpicGames.UHT.Parsers
 		}
 		#endregion
 
-		private static bool TryParseIInterface(UhtParsingScope parentScope, out UhtToken sourceName, out UhtToken[] superName)
+		private static bool TryParseIInterface(UhtParsingScope parentScope, out UhtToken sourceName, out UhtTokenList superName)
 		{
 			IUhtTokenReader tokenReader = parentScope.TokenReader;
 
@@ -74,14 +74,14 @@ namespace EpicGames.UHT.Parsers
 			sourceName = tokenReader.GetIdentifier();
 
 			// Old UHT would still parse the inheritance
-			superName = [];
+			superName = new();
 			if (tokenReader.TryOptional(':'))
 			{
 				if (!tokenReader.TryOptional("public"))
 				{
 					return false;
 				}
-				superName = tokenReader.GetCppIdentifier(UhtCppIdentifierOptions.None).ToArray();
+				superName = tokenReader.GetCppIdentifier(UhtCppIdentifierOptions.None);
 			}
 
 			// Only process classes starting with 'I'
@@ -104,7 +104,7 @@ namespace EpicGames.UHT.Parsers
 			return true;
 		}
 
-		private static void ParseIInterface(UhtParsingScope parentScope, ref UhtToken token, UhtToken sourceName, UhtToken[] superName)
+		private static void ParseIInterface(UhtParsingScope parentScope, ref UhtToken token, UhtToken sourceName, UhtTokenList superName)
 		{
 			IUhtTokenReader tokenReader = parentScope.TokenReader;
 
