@@ -588,23 +588,23 @@ public:
 		// Note: The array to index has views created in that specific order.
 
 		// we don't care about the Nop versions so less views are needed
-		// we combine Nop and Write
+		// we combine Nop and Read
 		switch (Value)
 		{
-		case DepthWrite_StencilNop:
-		case DepthNop_StencilWrite:
 		case DepthWrite_StencilWrite:
-		case DepthNop_StencilNop:
 			return 0; // old DSAT_Writable
 
-		case DepthRead_StencilNop:
+		case DepthNop_StencilWrite:
 		case DepthRead_StencilWrite:
 			return 1; // old DSAT_ReadOnlyDepth
 
-		case DepthNop_StencilRead:
+		case DepthWrite_StencilNop:
 		case DepthWrite_StencilRead:
 			return 2; // old DSAT_ReadOnlyStencil
 
+		case DepthNop_StencilNop:
+		case DepthRead_StencilNop:
+		case DepthNop_StencilRead:
 		case DepthRead_StencilRead:
 			return 3; // old DSAT_ReadOnlyDepthAndStencil
 		}
