@@ -10,7 +10,6 @@ using System.Xml;
 using AutomationUtils;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
-using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Utilities;
