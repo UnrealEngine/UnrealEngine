@@ -43,8 +43,54 @@ protected:
 	bool bOrientTowardMovement = false;
 };
 
+/** Alternative to UMassCharacterInterpolationTrait that uses buffered interpolation
+ *  with extrapolation fallback. Entities render slightly behind real-time but produce
+ *  visually smooth and correct positions under normal conditions. */
+UCLASS(MinimalAPI, meta=(DisplayName="Character Buffered Interpolation"))
+class UMassCharacterBufferedInterpTrait : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+protected:
+	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
+
+	// How far behind real-time we render. Roughly one replication interval.
+	UPROPERTY(EditAnywhere, Category = Interpolation, meta = (ClampMin = "0.01", UIMin = "0.01"))
+	float BufferDelay = 0.1f;
+
+	// Maximum time to extrapolate when buffer runs dry
+	UPROPERTY(EditAnywhere, Category = Interpolation, meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float MaxExtrapolationTime = 0.2f;
+
+	// How fast do we interpolate the final character rotation
+	UPROPERTY(EditAnywhere, Category = Interpolation)
+	float RotationLerpSpeed = 5.f;
+
+	// Should we use replicated look direction or orient toward movement?
+	UPROPERTY(EditAnywhere, Category = Interpolation)
+	bool bOrientTowardMovement = false;
+
+	// Adapt buffer delay per-entity based on network conditions.
+	// Grows when packets are late (extrapolating), shrinks when stable.
+	UPROPERTY(EditAnywhere, Category = "Interpolation|Adaptive")
+	bool bAdaptiveBufferDelay = false;
+
+	// Upper bound for adaptive delay (seconds). BufferDelay is the lower bound.
+	UPROPERTY(EditAnywhere, Category = "Interpolation|Adaptive", meta = (ClampMin = "0.01", UIMin = "0.01", EditCondition = "bAdaptiveBufferDelay"))
+	float AdaptiveDelayMax = 0.25f;
+
+	// How fast (seconds per second) the delay grows when extrapolating
+	UPROPERTY(EditAnywhere, Category = "Interpolation|Adaptive", meta = (ClampMin = "0.01", UIMin = "0.01", EditCondition = "bAdaptiveBufferDelay"))
+	float AdaptiveGrowRate = 0.5f;
+
+	// How fast (seconds per second) the delay shrinks back when interpolating normally
+	UPROPERTY(EditAnywhere, Category = "Interpolation|Adaptive", meta = (ClampMin = "0.01", UIMin = "0.01", EditCondition = "bAdaptiveBufferDelay"))
+	float AdaptiveShrinkRate = 0.1f;
+};
+
 /**
- * 
+ *
  */
 UCLASS(MinimalAPI, meta=(DisplayName="Character Visualization"))
 class UMassCharacterVisualizationTrait : public UMassVisualizationTrait

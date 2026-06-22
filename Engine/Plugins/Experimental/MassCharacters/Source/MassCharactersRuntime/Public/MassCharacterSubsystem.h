@@ -76,7 +76,7 @@ public:
 	
 	void RegisterForIrisFilter(const UMassCharacterComponent* Component, UReplicationSystem* ReplicationSystem) const;
 
-	bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
+	UE_API bool MakeSkinnedMeshVisualizationDescFromDataAsset(const UMassCharacterISKMDataAsset* InDataAsset, FSkinnedMeshInstanceVisualizationDesc& OutDesc);
 
 	/** Server-side. Clamps Config against the per-trait ranges and replaces the (PC, prefix) entry.
 	 *  bOptedIn OFF->ON transitions are recorded for ConsumePendingReplicationInit. */

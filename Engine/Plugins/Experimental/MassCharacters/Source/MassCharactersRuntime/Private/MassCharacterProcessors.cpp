@@ -92,18 +92,22 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 			const FMassNetworkIDFragment& NetIDFragment = NetIDList[EntityIt];
 			FMassCharacterReplicatedTransformFragment& InterpolatedTransformFragment = InterpolatedTransformList[EntityIt];
 			const FTransform& RawTransform = FTransform(FQuat::MakeFromEuler(FVector(0.f, 0.f, InterpolatedTransformFragment.ReplicatedYaw)), InterpolatedTransformFragment.ReplicatedLocation);
-			FTransform& InterpolatedTransform = TransformFragment.GetMutableTransform();
-			// If this is the first time we're running for this entity, just copy transforms
-			if (InterpolatedTransform.Equals(FTransform::Identity))
+			FTransform& CurrentTransform = InterpolatedTransformFragment.CurrentInterpolatedTransform;
+
+			// If this is the first time we're running for this entity, snap
+			if (CurrentTransform.Equals(FTransform::Identity))
 			{
-				InterpolatedTransform = RawTransform;
+				CurrentTransform = RawTransform;
+				TransformFragment.GetMutableTransform() = RawTransform;
 				continue;
 			}
 
 			// If there's a Pawn spawned for this entity, copy its transform
 			if (CharacterSubsystem->IsPawnVisualizationEnabledForEntity(NetIDFragment.NetID))
 			{
-				InterpolatedTransform = CharacterSubsystem->GetSpawnedPawnTransformForEntity(NetIDFragment.NetID);
+				const FTransform PawnTransform = CharacterSubsystem->GetSpawnedPawnTransformForEntity(NetIDFragment.NetID);
+				CurrentTransform = PawnTransform;
+				TransformFragment.GetMutableTransform() = PawnTransform;
 				continue;
 			}
 
@@ -133,10 +137,9 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 			const float DistanceToTarget = FVector::Dist2D(InterpolatedTransformFragment.TargetInterpolatedLocation,
 				InterpolatedTransformFragment.ExtrapolatedLocation);
 			const float WeightedConvergenceSpeed = InterpolationParameters.ExtrapolatedPositionLerpSpeed * DistanceToTarget;
-			
+
 			if (WeightedConvergenceSpeed < InterpolatedTransformFragment.LastMoveSpeed)
 			{
-				// Interpolate linearly when we're close (to avoid very slowly approaching target when character is idle)
 				InterpolatedTransformFragment.TargetInterpolatedLocation = FMath::VInterpConstantTo(
 					InterpolatedTransformFragment.TargetInterpolatedLocation,
 					InterpolatedTransformFragment.ExtrapolatedLocation,
@@ -151,14 +154,14 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 					InterpolatedTransformFragment.ExtrapolatedLocation,
 					Context.GetDeltaTimeSeconds(), InterpolationParameters.ExtrapolatedPositionLerpSpeed);
 			}
-			
-			// Move towards target location
-			FVector InterpolatedLocation = FMath::VInterpConstantTo(InterpolatedTransform.GetLocation(),
+
+			// Move towards target location (chase from our own state, not FTransformFragment)
+			FVector InterpolatedLocation = FMath::VInterpConstantTo(CurrentTransform.GetLocation(),
 				InterpolatedTransformFragment.TargetInterpolatedLocation, Context.GetDeltaTimeSeconds(),
 				InterpolationParameters.ChaseSpeedMultiplier * InterpolatedTransformFragment.LastMoveSpeed);
-			
+
 			// Calculate current velocity
-			FVector FrameMovement = InterpolatedLocation - InterpolatedTransform.GetLocation();
+			FVector FrameMovement = InterpolatedLocation - CurrentTransform.GetLocation();
 			float DeltaTimeSeconds = Context.GetDeltaTimeSeconds();
 			if (!FMath::IsNearlyZero(DeltaTimeSeconds))
 			{
@@ -169,13 +172,12 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 			bool bUpdateRotation = false;
 			if (InterpolationParameters.bOrientTowardMovement)
 			{
-				// Rotate transform in the direction of current velocity if we're moving
 				FVector LocalVelocityXY = InterpolatedTransformFragment.LocalVelocity;
 				LocalVelocityXY.Z = 0;
 				if (LocalVelocityXY.SizeSquared2D() > 100)
 				{
 					bUpdateRotation = true;
-					TargetLookRotation = FRotationMatrix::MakeFromXZ(LocalVelocityXY, FVector::UpVector).ToQuat();					
+					TargetLookRotation = FRotationMatrix::MakeFromXZ(LocalVelocityXY, FVector::UpVector).ToQuat();
 				}
 			}
 			else
@@ -185,12 +187,311 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 			}
 			if (bUpdateRotation)
 			{
-				InterpolatedTransform.SetRotation(FMath::QInterpTo(InterpolatedTransform.GetRotation(), TargetLookRotation,
+				CurrentTransform.SetRotation(FMath::QInterpTo(CurrentTransform.GetRotation(), TargetLookRotation,
 					Context.GetDeltaTimeSeconds(), InterpolationParameters.RotationLerpSpeed));
 			}
 
-			// Update interpolated position
-			InterpolatedTransform.SetLocation(InterpolatedLocation);
+			// Update internal state and write out to FTransformFragment
+			CurrentTransform.SetLocation(InterpolatedLocation);
+			TransformFragment.GetMutableTransform() = CurrentTransform;
+		}
+	});
+}
+
+UMassCharacterBufferedInterpTransformProcessor::UMassCharacterBufferedInterpTransformProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
+
+	bAutoRegisterWithProcessingPhases = true;
+
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CharacterInterpolation;
+}
+
+void UMassCharacterBufferedInterpTransformProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassCharacterBufferedInterpTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddConstSharedRequirement<FMassCharacterBufferedInterpParameters>();
+	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadOnly);
+}
+
+void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager& InEntityManager, FMassExecutionContext& Context)
+{
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+	{
+		const UMassCharacterSubsystem* CharacterSubsystem = Context.GetSubsystem<UMassCharacterSubsystem>();
+		if (!ensure(CharacterSubsystem))
+		{
+			return;
+		}
+
+		const TArrayView<FTransformFragment> TransformList = Context.GetMutableFragmentView<FTransformFragment>();
+		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList = Context.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TArrayView<FMassVelocityFragment> VelocityList = Context.GetMutableFragmentView<FMassVelocityFragment>();
+		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
+		const TArrayView<FMassCharacterBufferedInterpTransformFragment> BufferedInterpList = Context.GetMutableFragmentView<FMassCharacterBufferedInterpTransformFragment>();
+		const FMassCharacterBufferedInterpParameters& Params = Context.GetConstSharedFragment<FMassCharacterBufferedInterpParameters>();
+
+		const double CurrentWorldTime = Context.GetWorld()->GetTimeSeconds();
+		const float DeltaTime = Context.GetDeltaTimeSeconds();
+		const float BaseBufferDelay = FMath::Max(Params.BufferDelay, 0.01f);
+
+		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			FTransformFragment& TransformFragment = TransformList[EntityIt];
+			const FMassCharacterReplicatedTransformFragment& ReplicatedTransform = ReplicatedTransformList[EntityIt];
+			FMassVelocityFragment& VelocityFragment = VelocityList[EntityIt];
+			const FMassNetworkIDFragment& NetIDFragment = NetIDList[EntityIt];
+			FMassCharacterBufferedInterpTransformFragment& BufferedInterp = BufferedInterpList[EntityIt];
+
+			FTransform& InterpolatedTransform = TransformFragment.GetMutableTransform();
+
+			// 1. First-frame init: snap to replicated position and seed the buffer
+			if (!BufferedInterp.bInitialized)
+			{
+				const FQuat InitRotation = FQuat::MakeFromEuler(FVector(0.f, 0.f, ReplicatedTransform.ReplicatedYaw));
+				InterpolatedTransform = FTransform(InitRotation, ReplicatedTransform.ReplicatedLocation);
+				BufferedInterp.CurrentRotation = InitRotation;
+				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
+				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+
+				// Seed the buffer with the initial position so we don't stall on the next frame
+				FReplicatedTransformSnapshot InitSnapshot;
+				InitSnapshot.Location = ReplicatedTransform.ReplicatedLocation;
+				InitSnapshot.Yaw = ReplicatedTransform.ReplicatedYaw;
+				InitSnapshot.Velocity = VelocityFragment.Value;
+				InitSnapshot.ReceiveTime = CurrentWorldTime;
+				BufferedInterp.PushSnapshot(InitSnapshot);
+				BufferedInterp.bInitialized = true;
+				BufferedInterp.AdaptiveDelay = BaseBufferDelay;
+				continue;
+			}
+
+			// 2. Pawn visualization handling.
+			// When pawn viz is fully active, lock to the pawn transform and flush stale buffer data.
+			// When a pawn exists but viz is not yet active (cosmetics loading), rapidly converge
+			// toward the pawn so the ISM->Actor transition is seamless when viz flips on.
+			const bool bPawnVizActive = CharacterSubsystem->IsPawnVisualizationEnabledForEntity(NetIDFragment.NetID);
+			if (bPawnVizActive)
+			{
+				const FTransform PawnTransform = CharacterSubsystem->GetSpawnedPawnTransformForEntity(NetIDFragment.NetID);
+				InterpolatedTransform = PawnTransform;
+				BufferedInterp.CurrentRotation = PawnTransform.GetRotation();
+				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
+				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+
+				// Seed the buffer with the pawn's current position so that when pawn viz
+				// turns off, normal interpolation can resume immediately from here instead
+				// of stalling while the buffer refills.
+				BufferedInterp.FlushBuffer();
+				FReplicatedTransformSnapshot PawnSnapshot;
+				PawnSnapshot.Location = PawnTransform.GetLocation();
+				PawnSnapshot.Yaw = PawnTransform.GetRotation().Rotator().Yaw;
+				PawnSnapshot.Velocity = VelocityFragment.Value;
+				PawnSnapshot.ReceiveTime = CurrentWorldTime;
+				BufferedInterp.PushSnapshot(PawnSnapshot);
+				continue;
+			}
+
+			const ACharacter* SpawnedPawn = CharacterSubsystem->GetPawnForEntity(NetIDFragment.NetID);
+			if (SpawnedPawn != nullptr)
+			{
+				// Pawn exists but viz not ready yet. Rapidly converge the ISM position toward
+				// the pawn so the handoff is smooth when cosmetics finish loading.
+				const FTransform PawnTransform = CharacterSubsystem->GetSpawnedPawnTransformForEntity(NetIDFragment.NetID);
+
+				// Guard: if the subsystem returned identity, the pawn is in a bad state.
+				// Fall through to normal interpolation instead of converging toward origin.
+				if (PawnTransform.Equals(FTransform::Identity))
+				{
+					// Still update last-processed so we don't stale-detect on normal path
+					BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
+					BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+				}
+				else
+				{
+					const FVector OldLocation = InterpolatedTransform.GetLocation();
+
+					constexpr float ConvergenceSpeed = 15.f;
+					const FVector ConvergedLocation = FMath::VInterpTo(
+						OldLocation, PawnTransform.GetLocation(),
+						DeltaTime, ConvergenceSpeed);
+					const FQuat ConvergedRotation = FMath::QInterpTo(
+						BufferedInterp.CurrentRotation, PawnTransform.GetRotation(),
+						DeltaTime, ConvergenceSpeed);
+					BufferedInterp.CurrentRotation = ConvergedRotation;
+
+					InterpolatedTransform.SetLocation(ConvergedLocation);
+					InterpolatedTransform.SetRotation(ConvergedRotation);
+
+					if (!FMath::IsNearlyZero(DeltaTime))
+					{
+						BufferedInterp.LocalVelocity = (ConvergedLocation - OldLocation) / DeltaTime;
+					}
+
+					// Seed the buffer with the converged position so that if the pawn
+					// despawns mid-convergence, normal interpolation resumes smoothly
+					// from wherever we are rather than freezing.
+					BufferedInterp.FlushBuffer();
+					FReplicatedTransformSnapshot ConvergenceSnapshot;
+					ConvergenceSnapshot.Location = ConvergedLocation;
+					ConvergenceSnapshot.Yaw = ConvergedRotation.Rotator().Yaw;
+					ConvergenceSnapshot.Velocity = BufferedInterp.LocalVelocity;
+					ConvergenceSnapshot.ReceiveTime = CurrentWorldTime;
+					BufferedInterp.PushSnapshot(ConvergenceSnapshot);
+
+					BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
+					BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+					continue;
+				}
+			}
+
+			// 3. Ingest new replication data (detect changes in location OR yaw)
+			const bool bLocationChanged = !ReplicatedTransform.ReplicatedLocation.Equals(
+				BufferedInterp.LastProcessedReplicatedLocation, 0.01f);
+			const bool bYawChanged = !FMath::IsNearlyEqual(
+				ReplicatedTransform.ReplicatedYaw, BufferedInterp.LastProcessedReplicatedYaw, 0.1f);
+
+			if (bLocationChanged || bYawChanged)
+			{
+				// Teleport detection: if the position jumped too far, flush and snap
+				bool bTeleported = false;
+				if (bLocationChanged && FVector::DistSquared(
+					ReplicatedTransform.ReplicatedLocation,
+					BufferedInterp.LastProcessedReplicatedLocation) > FMassCharacterBufferedInterpTransformFragment::TeleportThresholdSq)
+				{
+					BufferedInterp.FlushBuffer();
+					const FQuat TeleportRotation = FQuat::MakeFromEuler(FVector(0.f, 0.f, ReplicatedTransform.ReplicatedYaw));
+					InterpolatedTransform.SetLocation(ReplicatedTransform.ReplicatedLocation);
+					InterpolatedTransform.SetRotation(TeleportRotation);
+					BufferedInterp.CurrentRotation = TeleportRotation;
+					BufferedInterp.LocalVelocity = FVector::ZeroVector;
+					bTeleported = true;
+				}
+
+				FReplicatedTransformSnapshot Snapshot;
+				Snapshot.Location = ReplicatedTransform.ReplicatedLocation;
+				Snapshot.Yaw = ReplicatedTransform.ReplicatedYaw;
+				Snapshot.Velocity = bTeleported ? FVector::ZeroVector : VelocityFragment.Value;
+				Snapshot.ReceiveTime = CurrentWorldTime;
+				BufferedInterp.PushSnapshot(Snapshot);
+				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
+				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+			}
+
+			// 4. Compute render time (use per-entity adaptive delay if enabled)
+			const float EffectiveBufferDelay = Params.bAdaptiveBufferDelay
+				? FMath::Max(BufferedInterp.AdaptiveDelay, BaseBufferDelay)
+				: BaseBufferDelay;
+			const double RenderTime = CurrentWorldTime - EffectiveBufferDelay;
+
+			// 5. Sample the buffer
+			if (BufferedInterp.SnapshotCount == 0)
+			{
+				continue;
+			}
+
+			const FVector OldLocation = InterpolatedTransform.GetLocation();
+			FVector NewLocation = OldLocation;
+			float SampledYaw = 0.f;
+
+			const FReplicatedTransformSnapshot& Newest = BufferedInterp.GetSnapshot(BufferedInterp.SnapshotCount - 1);
+
+			if (RenderTime > Newest.ReceiveTime)
+			{
+				// Past newest snapshot: extrapolate
+				const double TimePastNewest = RenderTime - Newest.ReceiveTime;
+				BufferedInterp.bIsExtrapolating = true;
+
+				const double ClampedTime = FMath::Min(TimePastNewest, static_cast<double>(Params.MaxExtrapolationTime));
+				NewLocation = Newest.Location + Newest.Velocity * ClampedTime;
+				SampledYaw = Newest.Yaw;
+			}
+			else
+			{
+				FVector InterpolatedLocation;
+				float InterpolatedYaw;
+				BufferedInterp.SampleAtTime(RenderTime, InterpolatedLocation, InterpolatedYaw);
+
+				if (BufferedInterp.bIsExtrapolating)
+				{
+					// Transitioning from extrapolation back to interpolation. The visual
+					// position may have drifted (e.g. entity changed direction during
+					// packet loss). Blend from the current visual position toward the
+					// correct interpolated position to avoid a hard pop.
+					constexpr float RecoverySpeed = 10.f;
+					NewLocation = FMath::VInterpTo(OldLocation, InterpolatedLocation, DeltaTime, RecoverySpeed);
+					const FQuat TargetRot = FQuat::MakeFromEuler(FVector(0.f, 0.f, InterpolatedYaw));
+					SampledYaw = FMath::QInterpTo(BufferedInterp.CurrentRotation, TargetRot, DeltaTime, RecoverySpeed).Rotator().Yaw;
+				}
+				else
+				{
+					NewLocation = InterpolatedLocation;
+					SampledYaw = InterpolatedYaw;
+				}
+				BufferedInterp.bIsExtrapolating = false;
+			}
+
+			// 5b. Adaptive buffer delay: grow when extrapolating, shrink when stable
+			if (Params.bAdaptiveBufferDelay)
+			{
+				if (BufferedInterp.bIsExtrapolating)
+				{
+					BufferedInterp.AdaptiveDelay = FMath::Min(
+						BufferedInterp.AdaptiveDelay + Params.AdaptiveGrowRate * DeltaTime,
+						Params.AdaptiveDelayMax);
+				}
+				else
+				{
+					BufferedInterp.AdaptiveDelay = FMath::Max(
+						BufferedInterp.AdaptiveDelay - Params.AdaptiveShrinkRate * DeltaTime,
+						BaseBufferDelay);
+				}
+			}
+
+			// 6. Derive velocity and write back to the velocity fragment
+			if (!FMath::IsNearlyZero(DeltaTime))
+			{
+				BufferedInterp.LocalVelocity = (NewLocation - OldLocation) / DeltaTime;
+				VelocityFragment.Value = BufferedInterp.LocalVelocity;
+			}
+
+			// 7. Rotation
+			FQuat TargetRotation;
+			bool bUpdateRotation = false;
+
+			if (Params.bOrientTowardMovement)
+			{
+				FVector VelocityXY = BufferedInterp.LocalVelocity;
+				VelocityXY.Z = 0.f;
+				if (VelocityXY.SizeSquared2D() > 100.f)
+				{
+					bUpdateRotation = true;
+					TargetRotation = FRotationMatrix::MakeFromXZ(VelocityXY, FVector::UpVector).ToQuat();
+				}
+			}
+			else
+			{
+				bUpdateRotation = true;
+				TargetRotation = FQuat::MakeFromEuler(FVector(0.f, 0.f, SampledYaw));
+			}
+
+			if (bUpdateRotation)
+			{
+				BufferedInterp.CurrentRotation = FMath::QInterpTo(
+					BufferedInterp.CurrentRotation, TargetRotation,
+					DeltaTime, Params.RotationLerpSpeed);
+				InterpolatedTransform.SetRotation(BufferedInterp.CurrentRotation);
+			}
+
+			// 8. Update position
+			InterpolatedTransform.SetLocation(NewLocation);
 		}
 	});
 }
@@ -634,12 +935,15 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 			ForcedSet.Reset();
 			if (ForcedCount > 0 && ProximityCandidates.Num() > 0)
 			{
-				ProximityCandidates.Sort([](const FProximityCandidate& A, const FProximityCandidate& B) { return A.SqrDistance < B.SqrDistance; });
+				ProximityCandidates.Sort([](const FProximityCandidate& A, const FProximityCandidate& B)
+			{
+				return A.SqrDistance < B.SqrDistance;
+			});
 				const uint32 NumForced = FMath::Min(ForcedCount, static_cast<uint32>(ProximityCandidates.Num()));
 				ForcedSet.Reserve(NumForced);
-				for (uint32 i = 0; i < NumForced; ++i)
+				for (uint32 Idx = 0; Idx < NumForced; ++Idx)
 				{
-					ForcedSet.Add(ProximityCandidates[i].EntityHandle);
+					ForcedSet.Add(ProximityCandidates[Idx].EntityHandle);
 				}
 			}
 
@@ -648,14 +952,17 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 			static TArray<float> NonForcedSignificances;
 			NonForcedSignificances.Reset();
 			NonForcedSignificances.Reserve(EntitySignificances.Num());
-			for (int32 i = 0; i < EntitySignificances.Num(); ++i)
+			for (int32 Idx = 0; Idx < EntitySignificances.Num(); ++Idx)
 			{
-				if (!ForcedSet.Contains(EntityHandles[i]))
+				if (!ForcedSet.Contains(EntityHandles[Idx]))
 				{
-					NonForcedSignificances.Add(EntitySignificances[i]);
+					NonForcedSignificances.Add(EntitySignificances[Idx]);
 				}
 			}
-			NonForcedSignificances.Sort([](const float& A, const float& B) { return A > B; });
+			NonForcedSignificances.Sort([](const float& A, const float& B)
+			{
+				return A > B;
+			});
 
 			uint32 ReplicatedPawnCount = 0;
 			// Calculate whether to replicate pawns with hysteresis

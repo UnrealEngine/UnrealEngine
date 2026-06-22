@@ -35,13 +35,19 @@ namespace UE::MassCharacters::Private
 		{
 			if (!FChar::IsAlnum(Ch) && Ch != TEXT('_'))
 			{
-				if (OutReason) { *OutReason = FString::Printf(TEXT("invalid character '%c' in CVarPrefix"), Ch); }
+				if (OutReason)
+			{
+				*OutReason = FString::Printf(TEXT("invalid character '%c' in CVarPrefix"), Ch);
+			}
 				return false;
 			}
 		}
 		if (FChar::IsDigit(Str[0]))
 		{
-			if (OutReason) { *OutReason = TEXT("CVarPrefix cannot start with a digit"); }
+			if (OutReason)
+		{
+			*OutReason = TEXT("CVarPrefix cannot start with a digit");
+		}
 			return false;
 		}
 		return true;
@@ -62,6 +68,39 @@ void UMassCharacterInterpolationTrait::BuildTemplate(FMassEntityTemplateBuildCon
 
 	BuildContext.AddFragment<FMassCharacterReplicatedTransformFragment>();
 	BuildContext.AddFragment<FMassVelocityFragment>();
+}
+
+void UMassCharacterBufferedInterpTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
+{
+	FMassCharacterBufferedInterpParameters SharedParams;
+	SharedParams.BufferDelay = BufferDelay;
+	SharedParams.MaxExtrapolationTime = MaxExtrapolationTime;
+	SharedParams.RotationLerpSpeed = RotationLerpSpeed;
+	SharedParams.bOrientTowardMovement = bOrientTowardMovement;
+	SharedParams.bAdaptiveBufferDelay = bAdaptiveBufferDelay;
+	SharedParams.AdaptiveDelayMax = AdaptiveDelayMax;
+	SharedParams.AdaptiveGrowRate = AdaptiveGrowRate;
+	SharedParams.AdaptiveShrinkRate = AdaptiveShrinkRate;
+
+	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
+	const FConstSharedStruct ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(SharedParams);
+	BuildContext.AddConstSharedFragment(ParamsFragment);
+
+	BuildContext.AddFragment<FMassCharacterReplicatedTransformFragment>();
+	BuildContext.AddFragment<FMassCharacterBufferedInterpTransformFragment>();
+	BuildContext.AddFragment<FMassVelocityFragment>();
+}
+
+bool UMassCharacterBufferedInterpTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
+{
+	if (BuildContext.HasConstSharedFragment<FMassCharacterInterpolationParameters>())
+	{
+		UE_LOGF(LogMassCharacters, Error,
+			"Entity config has both UMassCharacterInterpolationTrait and UMassCharacterBufferedInterpTrait. "
+			"These are mutually exclusive. Remove one.");
+		return false;
+	}
+	return true;
 }
 
 UMassCharacterVisualizationTrait::UMassCharacterVisualizationTrait()

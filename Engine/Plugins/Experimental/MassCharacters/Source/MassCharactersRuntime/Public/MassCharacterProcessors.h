@@ -28,6 +28,25 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
+/** Buffered interpolation alternative to UMassCharacterSmoothReplicationTransformProcessor.
+ *  Renders with a deliberate time delay so we interpolate between known-good snapshots
+ *  instead of always extrapolating. Extrapolation is used only as a fallback when the
+ *  buffer runs dry (late/missing packets). */
+UCLASS(MinimalAPI, meta = (DisplayName = "Character Buffered Interpolation Transform"))
+class UMassCharacterBufferedInterpTransformProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UMassCharacterBufferedInterpTransformProcessor();
+
+protected:
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};
+
 UCLASS(MinimalAPI, meta = (DisplayName = "Character Instance Updater"))
 class UMassCharacterInstanceProcessor : public UMassProcessor
 {

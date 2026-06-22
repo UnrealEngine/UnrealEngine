@@ -103,7 +103,7 @@ FMassEntityTemplateID UMassCharacterSubsystem::RegisterCharacterComponent(UMassC
 	TObjectPtr<const UMassEntityConfigAsset> EntityConfigAsset = CharacterComponent->EntityConfigAsset;
 	if (!EntityConfigAsset)
 	{
-		UE_LOG(LogMassCharacters, Error, TEXT("Invalid Entity Config Asset for component [%s]"), *GetNameSafe(CharacterComponent));
+		UE_LOGF(LogMassCharacters, Error, "Invalid Entity Config Asset for component [%ls]", *GetNameSafe(CharacterComponent));
 		return FMassEntityTemplateID();
 	}
 
@@ -244,13 +244,14 @@ FTransform UMassCharacterSubsystem::GetSpawnedPawnTransformForEntity(FMassNetwor
 	if (ACharacter* CharacterOwner = CharacterComponent->GetOwner<ACharacter>())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(FixHeight)
-		
-		FTransform ActorTransform;
-		
-		float HalfHeight = CharacterOwner->GetRootComponent()->Bounds.BoxExtent.Z;
-		ActorTransform = CharacterOwner->GetTransform();
-		ActorTransform.AddToTranslation(FVector(0, 0, -HalfHeight));
-		
+
+		FTransform ActorTransform = CharacterOwner->GetTransform();
+		if (const USceneComponent* RootComp = CharacterOwner->GetRootComponent())
+		{
+			const float HalfHeight = RootComp->Bounds.BoxExtent.Z;
+			ActorTransform.AddToTranslation(FVector(0, 0, -HalfHeight));
+		}
+
 		return ActorTransform;
 	}
 
@@ -415,7 +416,7 @@ void UMassCharacterSubsystem::RegisterForIrisFilter(const UMassCharacterComponen
 {
 	if (!Component)
 	{
-		UE_LOG(LogMassCharacters, Warning, TEXT("RegisterForIrisFilter: Null Component"));
+		UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: Null Component");
 		return;
 	}
 	
@@ -435,12 +436,12 @@ void UMassCharacterSubsystem::RegisterForIrisFilter(const UMassCharacterComponen
 		}
 		else
 		{
-			UE_LOG(LogMassCharacters, Warning, TEXT("RegisterForIrisFilter: ReplicationHandle Invalid (%s)"), *GetNameSafe(Owner));
+			UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: ReplicationHandle Invalid (%ls)", *GetNameSafe(Owner));
 		}
 	}
 	else
 	{
-		UE_LOG(LogMassCharacters, Warning, TEXT("RegisterForIrisFilter: Failed to find Bridge"));
+		UE_LOGF(LogMassCharacters, Warning, "RegisterForIrisFilter: Failed to find Bridge");
 	}
 }
 

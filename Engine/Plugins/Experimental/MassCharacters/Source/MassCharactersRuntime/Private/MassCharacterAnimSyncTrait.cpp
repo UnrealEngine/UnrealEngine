@@ -2,9 +2,9 @@
 
 #include "MassCharacterAnimSyncTrait.h"
 
-#include "MassCharacterFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityUtils.h"
+#include "MassRepresentationFragments.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCharacterAnimSyncTrait)
 
@@ -17,5 +17,5 @@ void UMassCharacterAnimSyncTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 	const FConstSharedStruct ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(Params);
 	BuildContext.AddConstSharedFragment(ParamsFragment);
 
-	BuildContext.RequireFragment<FMassCharacterInstancedAnimationFragment>();
+	BuildContext.RequireFragment<FMassRepresentationAnimationFragment>();
 }
