@@ -27,6 +27,7 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/ScopeRWLock.h"
 #include "Templates/AlignmentTemplates.h"
 
 DECLARE_CYCLE_STAT(TEXT("System Activate [GT]"), STAT_NiagaraSystemActivate, STATGROUP_Niagara);
@@ -738,7 +739,10 @@ void FNiagaraSystemInstance::OnPooledReuse(UWorld& NewWorld)
 	World = &NewWorld;
 
 	WorldTransform = FTransform();
-	FixedBounds_GT.Init();
+	{
+		FRWScopeLock ScopeLock(FixedBoundsGuard, SLT_Write);
+		FixedBounds_GT.Init();
+	}
 	FixedBounds_CNC.Init();
 	PreviousLocation.Reset();
 
@@ -2633,7 +2637,10 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 	}
 
 	CachedDeltaSeconds = DeltaSeconds;
-	FixedBounds_CNC = FixedBounds_GT;
+	{
+		FRWScopeLock ScopeLock(FixedBoundsGuard, SLT_ReadOnly);
+		FixedBounds_CNC = FixedBounds_GT;
+	}
 
 	TickInstanceParameters_GameThread(DeltaSeconds);
 
@@ -3022,18 +3029,25 @@ TConstArrayView<FNiagaraEmitterExecutionIndex> FNiagaraSystemInstance::GetEmitte
 	return MakeArrayView<FNiagaraEmitterExecutionIndex>(nullptr, 0);
 }
 
+void FNiagaraSystemInstance::SetSystemFixedBounds(const FBox& InLocalBounds)
+{
+	FRWScopeLock ScopeLock(FixedBoundsGuard, SLT_Write);
+	FixedBounds_GT = InLocalBounds;
+}
+
 FBox FNiagaraSystemInstance::GetSystemFixedBounds() const
 {
-	if (FixedBounds_GT.IsValid)
 	{
-		return FixedBounds_GT;
-	}
-	else
-	{
-		if (::IsValid(System) && System->bFixedBounds)
+		FRWScopeLock ScopeLock(FixedBoundsGuard, SLT_ReadOnly);
+		if (FixedBounds_GT.IsValid)
 		{
-			return System->GetFixedBounds();
+			return FixedBounds_GT;
 		}
+	}
+
+	if (::IsValid(System) && System->bFixedBounds)
+	{
+		return System->GetFixedBounds();
 	}
 	return FBox(ForceInit);
 }

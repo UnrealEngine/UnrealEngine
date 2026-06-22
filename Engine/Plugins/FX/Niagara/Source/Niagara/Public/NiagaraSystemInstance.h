@@ -284,7 +284,7 @@ public:
 	inline const FVector3f& GetLWCTile() const { return LWCTile;  }
 	NIAGARA_API TConstArrayView<FNiagaraEmitterExecutionIndex> GetEmitterExecutionOrder() const;
 
-	inline void SetSystemFixedBounds(const FBox& InLocalBounds) { FixedBounds_GT = InLocalBounds; }
+	NIAGARA_API void SetSystemFixedBounds(const FBox& InLocalBounds);
 	NIAGARA_API FBox GetSystemFixedBounds() const;
 	NIAGARA_API void SetEmitterFixedBounds(FName EmitterName, const FBox& InLocalBounds);
 	NIAGARA_API FBox GetEmitterFixedBounds(FName EmitterName) const;
@@ -656,6 +656,7 @@ private:
 	float TimeSinceLastForceUpdateTransform;
 
 	/** Optional user specified bounds. */
+	mutable FRWLock FixedBoundsGuard;
 	FBox FixedBounds_GT;
 	FBox FixedBounds_CNC;
 
