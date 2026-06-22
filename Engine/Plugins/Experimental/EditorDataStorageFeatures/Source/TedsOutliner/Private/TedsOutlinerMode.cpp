@@ -18,6 +18,7 @@
 #include "DragAndDrop/DropOperationSystem.h"
 #include "SceneOutlinerDragDrop.h"
 #include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
@@ -501,6 +502,33 @@ FSceneOutlinerDragValidationInfo FTedsOutlinerMode::ValidateDrop(const ISceneOut
 	}
 
 	return { ESceneOutlinerDropCompatibility::IncompatibleGeneric, LOCTEXT("DropUnsupported", "Drop operation is unsupported.") };
+}
+
+bool FTedsOutlinerMode::UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const
+{
+	// When dragging from the TEDS Outliner we bundle the TEDS operation together with legacy ops (e.g. an actor op)
+	// into a FSceneOutlinerDragDropOp composite. That composite is not an FDecoratedDragDropOp so the default decorator
+	// handling cannot set its tooltip and it falls back to sub-op decorators instead of the validation text. Handle here instead
+	FDragDropOperation* Operation = Event.GetOperation().Get();
+	if (!Operation || !Operation->IsOfType<FSceneOutlinerDragDropOp>())
+	{
+		return false;
+	}
+
+	FSceneOutlinerDragDropOp& OutlinerOp = static_cast<FSceneOutlinerDragDropOp&>(*Operation);
+	if (ValidationInfo)
+	{
+		const FSlateBrush* Icon = ValidationInfo->IsValid()
+			? FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"))
+			: FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+		OutlinerOp.SetTooltip(ValidationInfo->ValidationText, Icon);
+	}
+	else
+	{
+		OutlinerOp.ResetTooltip();
+	}
+		
+	return true;
 }
 
 void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const
