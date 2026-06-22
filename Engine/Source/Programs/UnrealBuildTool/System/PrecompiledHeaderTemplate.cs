@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 	/// <param name="HeaderFile">The header file to generate a PCH from</param>
 	/// <param name="OutputDir">Output directory for instances of this PCH</param>
 	/// <param name="ModuleDependencies">All the module dependencies this template has</param>
-	record class PrecompiledHeaderTemplate(UEBuildModuleCPP Module, CppCompileEnvironment BaseCompileEnvironment, FileItem HeaderFile, DirectoryReference OutputDir, IReadOnlySet<UEBuildModule> ModuleDependencies)
+	record class PrecompiledHeaderTemplate(UEBuildModuleCPP Module, CppCompileEnvironment BaseCompileEnvironment, FileItem HeaderFile, DirectoryReference OutputDir, IReadOnlySet<string> ModuleDependencies)
 	{
 		/// <summary>
 		/// Instances of this PCH

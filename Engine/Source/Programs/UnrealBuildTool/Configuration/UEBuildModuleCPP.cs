@@ -4,9 +4,12 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Hashing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.CodeAnalysis;
@@ -1299,7 +1302,7 @@ namespace UnrealBuildTool
 			return HeaderFileItems;
 		}
 
-		static readonly ConcurrentDictionary<string, Lazy<HashSet<string>>> s_sharedPchModuleDependenciesCache = [];
+		static readonly ConcurrentDictionary<UInt128, Lazy<FrozenSet<string>>> s_sharedPchModuleDependenciesCache = [];
 
 		/// <summary>
 		/// Gets the list of module dependencies that this module declares and then tries to optimize the list to what is actually used by the header.
@@ -1308,36 +1311,27 @@ namespace UnrealBuildTool
 		/// <param name="PCHHeaderFile">PCH header file</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <returns>Returns an optimized list of modules this module's shared PCH uses</returns>
-		private HashSet<UEBuildModule> GetSharedPCHModuleDependencies(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger)
+		private FrozenSet<string> GetSharedPCHModuleDependencies(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger)
 		{
 			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new();
 			FindModulesInPublicCompileEnvironment(ModuleToIncludePathsOnlyFlag);
 
-			string key = PCHHeaderFile.FullName + CompileEnvironment.Platform;
-			HashSet<string> moduleNames = s_sharedPchModuleDependenciesCache.GetOrAdd(key, (k) => new Lazy<HashSet<string>>(() =>
+			// Modules can have different dependencies per target due to conditionals in the Build.cs.
+			// As such, we have to key by the actual included public modules.
+			Span<char> Buffer = stackalloc char[8192];
+			StackStringBuilder Sb = new(Buffer);
+			Sb.Append(PCHHeaderFile.FullName);
+			Sb.Append(CompileEnvironment.Platform.ToString());
+			foreach (string ModuleName in ModuleToIncludePathsOnlyFlag.Keys.Select(x => x.Name).OrderBy(x => x))
+			{
+				Sb.Append(ModuleName);
+			}
+			UInt128 Key = XxHash128.HashToUInt128(MemoryMarshal.AsBytes(Sb.AsSpan()));
+			return s_sharedPchModuleDependenciesCache.GetOrAdd(Key, (k) => new Lazy<FrozenSet<string>>(() =>
 			{
 				HashSet<UEBuildModule> modules = GetSharedPCHModuleDependenciesUncached(CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
-				return modules.Select(m => m.Name).ToHashSet();
+				return modules.Select(x => x.Name).ToFrozenSet();
 			})).Value;
-
-			HashSet<UEBuildModule> modules = [];
-			foreach (UEBuildModule module in ModuleToIncludePathsOnlyFlag.Keys)
-			{
-				if (moduleNames.Contains(module.Name))
-				{
-					modules.Add(module);
-				}
-			}
-
-			// This can actually diff because Engine Shared Pch in editor builds can reach UnrealEd includes which is bad
-			if (modules.Count != moduleNames.Count)
-			{
-				throw new Exception($"This should never happen. {PCHHeaderFile} is found with different number of module dependencies");
-			}
-
-			return modules;
-
-			//return GetSharedPCHModuleDependenciesUncached(CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
 		}
 
 		private HashSet<UEBuildModule> GetSharedPCHModuleDependenciesUncached(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger, Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
@@ -1408,7 +1402,6 @@ namespace UnrealBuildTool
 							dirItem.TryGetFile(FileRef.GetFileName(), out FileItem? fileItem);
 							return fileItem;
 						}
-						;
 
 						// check to see if the file is a relative path first
 						FileItem? IncludeFileItem = SearchForFileItem(FileToSearch.Directory);
@@ -2207,7 +2200,7 @@ namespace UnrealBuildTool
 					HashSet<UEBuildModule> AllDependencies = rented.Value;
 					GetAllDependencyModulesForPCH(AllDependencies, true);
 
-					PrecompiledHeaderTemplate? Template = CompileEnvironment.SharedPCHs.FirstOrDefault(x => !x.ModuleDependencies.Contains(this) && AllDependencies.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
+					PrecompiledHeaderTemplate? Template = CompileEnvironment.SharedPCHs.FirstOrDefault(x => !x.ModuleDependencies.Contains(Name) && AllDependencies.Contains(x.Module) && x.IsValidFor(CompileEnvironment));
 
 					if (Template != null)
 					{
