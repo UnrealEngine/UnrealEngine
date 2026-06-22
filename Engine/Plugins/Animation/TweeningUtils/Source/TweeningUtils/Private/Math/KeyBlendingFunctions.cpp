@@ -49,8 +49,21 @@ double Blend_Neighbor(double InBlendValue, const FVector2d& InBeforeBlendRange, 
 	}
 	return NewValue;
 }
-	
-double Blend_Relative(double InBlendValue, 
+
+double Blend_ScaleFromNeighborLeft(double InBlendValue, const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent)
+{
+	// Scale the current key toward the left neighbor: the factor of 2 makes a blend of -0.5 land exactly on the
+	// neighbor and -1.0 overshoot to its mirror (2*Neighbor - Current). 0 is identity.
+	return InCurrent.Y + 2.0 * (InCurrent.Y - InBeforeBlendRange.Y) * InBlendValue;
+}
+
+double Blend_ScaleFromNeighborRight(double InBlendValue, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange)
+{
+	// Mirror of Blend_ScaleFromNeighborLeft: a blend of +0.5 lands on the right neighbor and +1.0 overshoots to its mirror.
+	return InCurrent.Y + 2.0 * (InAfterBlendRange.Y - InCurrent.Y) * InBlendValue;
+}
+
+double Blend_Relative(double InBlendValue,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InFirstBlended,
 	const FVector2d& InCurrent,
 	const FVector2d& InLastBlended, const FVector2d& InAfterBlendRange

@@ -46,6 +46,11 @@ enum class EBlendFunction : uint8
 	// Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves.
 	BlendToBuffer,
 
+	// Scales each selected key toward and past the unselected neighbor on its left or right (lands on the neighbor at
+	// half strength, overshoots to its mirror at full strength).
+	ScaleFromNeighborLeft,
+	ScaleFromNeighborRight,
+
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).
 	// 2. Extend this enum

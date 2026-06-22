@@ -27,10 +27,12 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 12, "You probably want to add the new tween function here.");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "You probably want to add the new tween function here.");
 
 	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
 	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
+	AddCurveTweenable.template operator()<EBlendFunction::ScaleFromNeighborLeft>();
+	AddCurveTweenable.template operator()<EBlendFunction::ScaleFromNeighborRight>();
 	AddCurveTweenable.template operator()<EBlendFunction::PushPull>();
 	AddCurveTweenable.template operator()<EBlendFunction::BlendEase>();
 	AddCurveTweenable.template operator()<EBlendFunction::EasyEase>();
