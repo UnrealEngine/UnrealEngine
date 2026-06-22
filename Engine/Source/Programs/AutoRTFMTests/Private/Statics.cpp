@@ -294,14 +294,41 @@ TEST_CASE("Static.IsTransactional")
 			bool bWasTransactionalAtConstruction = AutoRTFM::IsTransactional();
 		};
 
-		AutoRTFM::Testing::Commit([&]
+		SECTION("AUTORTFM_ENABLE")
 		{
-			AutoRTFM::Open([&]
+			AutoRTFM::Testing::Commit([&]
 			{
-				static MyStruct Mine;
-				REQUIRE(false == Mine.bWasTransactionalAtConstruction);
+				AutoRTFM::Open([&] AUTORTFM_ENABLE
+				{
+					static MyStruct Mine;
+					REQUIRE(false == Mine.bWasTransactionalAtConstruction);
+				});
 			});
-		});
+		}
+
+		SECTION("AUTORTFM_DISABLE")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Open([&] AUTORTFM_DISABLE
+				{
+					static MyStruct Mine;
+					REQUIRE(false == Mine.bWasTransactionalAtConstruction);
+				});
+			});
+		}
+
+		SECTION("AUTORTFM_OPEN")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				[] AUTORTFM_OPEN ()
+				{
+					static MyStruct Mine;
+					REQUIRE(false == Mine.bWasTransactionalAtConstruction);
+				}();
+			});
+		}
 	}
 }
 

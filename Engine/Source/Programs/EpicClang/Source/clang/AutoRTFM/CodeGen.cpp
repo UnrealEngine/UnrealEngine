@@ -176,7 +176,8 @@ std::optional<autortfm_mode> ResolveMarkerMode(CodeGenFunction& CGF,
     // lambda inside an AUTORTFM_DISABLE outer function would otherwise
     // resolve the caller as the outer disable function and skip
     // wrapping calls to open/internal callees - leaving the open call
-    // unbracketed. See the matching note in ShouldWrapStaticInit.
+    // unbracketed. BeginStaticInitMarker uses CurCodeDecl for the same
+    // reason.
     if (const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl)) {
         CallerMode = Tracker->ResolveMode(CallerFD);
     }
@@ -287,44 +288,6 @@ void EmitNoexceptEHEndModeBlock(CodeGenFunction& CGF,
     II->setUnwindDest(CleanupBB);
 }
 
-// True iff the static-local VarDecl `D` being emitted inside the
-// current function should have its initializer wrapped with AutoRTFM
-// open-mode markers + pre/post runtime hooks. Only enable-mode callers
-// need the wrap (other modes have no closed clone and the static-init
-// body would not be cloned-and-instrumented).
-bool ShouldWrapStaticInit(CodeGenFunction& CGF, const VarDecl& D) {
-    if (!CGF.getLangOpts().AutoRTFM) {
-        return false;
-    }
-    if (!D.isStaticLocal()) {
-        return false;
-    }
-    // Use CurCodeDecl, not CurFuncDecl. For a lambda's call operator,
-    // CGF.CurFuncDecl is the *non-closure* enclosing function (i.e. the
-    // outer function the lambda is defined in) - see
-    // CodeGenFunction::StartFunction:
-    //   CurCodeDecl = D;
-    //   CurFuncDecl = (D ? D->getNonClosureContext() : nullptr);
-    //
-    // For a `static MyStruct Mine;` declared INSIDE an AUTORTFM_ENABLE
-    // lambda living in an AUTORTFM_DISABLE outer function, the static
-    // init runs while the lambda's call op is being codegen'd - but
-    // CurFuncDecl points at the outer disable function, making our
-    // earlier check resolve to disable and skip the wrap. CurCodeDecl
-    // points at the lambda's call op itself, which is what actually
-    // executes the init and whose enable mode is what should govern
-    // whether the open-mode bracket gets emitted.
-    const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
-    if (!CallerFD) {
-        return false;
-    }
-    clang::AutoRTFM::ModeTracker* Tracker = CGF.getContext().AutoRTFMModeTracker;
-    if (!Tracker) {
-        return false;
-    }
-    return Tracker->ResolveMode(CallerFD) == autortfm_mode_enable;
-}
-
 }  // namespace
 
 CallSiteMarker BeginCallSiteMarker(CodeGenFunction& CGF, const Decl* TargetDecl,
@@ -427,9 +390,30 @@ void EndCallSiteMarker(CodeGenFunction& CGF, const CallSiteMarker& Marker,
 
 StaticInitMarker BeginStaticInitMarker(CodeGenFunction& CGF, const VarDecl& D) {
     StaticInitMarker Marker;
-    if (!ShouldWrapStaticInit(CGF, D)) {
+
+    // Wrap every mode except internal. The pre/post hooks flip the
+    // context status from OnTrack to InStaticLocalInitializer so reads
+    // of IsTransactional() inside the init body see "not transactional"
+    // - the invariant being that static-local init runs as if outside
+    // any active transaction. That invariant has to hold for all three
+    // user-facing modes (enable closed clones run in closed mode,
+    // disable lambdas are reached from closed via the autortfm_open()
+    // runtime trampoline used by AutoRTFM::Open / UE_AUTORTFM_OPEN,
+    // open functions are reached via the __RTFM.<name> trampoline).
+    // Internal callers are AutoRTFM runtime plumbing; their
+    // static-locals are runtime state and the existing test
+    // Statics.cpp::AutoRTFMInternal asserts no wrap is emitted.
+    //
+    // Caller mode comes from CurCodeDecl (the lambda's call op for a
+    // lambda body) not CurFuncDecl (the non-closure enclosing
+    // function) - see the rationale on ResolveMarkerMode above.
+    auto* Tracker = CGF.getContext().AutoRTFMModeTracker;
+    const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
+    if (!CGF.getLangOpts().AutoRTFM || !D.isStaticLocal() || !CallerFD ||
+        !Tracker || Tracker->ResolveMode(CallerFD) == autortfm_mode_internal) {
         return Marker;
     }
+
     // Emit begin_mode(open) BEFORE the pre-hook so the
     // autortfm_pre_static_local_initializer call resolves to its
     // (only) open variant. The runtime function is AUTORTFM_DISABLE

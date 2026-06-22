@@ -127,11 +127,14 @@ struct StaticInitMarker {
     llvm::BasicBlock* StartBlock = nullptr;
 };
 
-// If `D` is a static-local in an enable-mode caller and AutoRTFM is
-// enabled, emits the prologue (autortfm_pre_static_local_initializer +
-// autortfm_begin_mode(open) + handle alloca + EH cleanup push) and
-// returns an active StaticInitMarker. Otherwise returns an inactive
-// marker.
+// If `D` is a static-local and AutoRTFM is enabled, emits the prologue
+// (autortfm_pre_static_local_initializer + autortfm_begin_mode(open) +
+// handle alloca + EH cleanup push) and returns an active
+// StaticInitMarker for every caller mode except internal (i.e. enable,
+// disable, and open all get wrapped). Internal-mode callers are
+// AutoRTFM runtime plumbing and are left unwrapped. Returns an inactive
+// marker when AutoRTFM is disabled, `D` is not a static-local, or the
+// caller mode is internal.
 StaticInitMarker BeginStaticInitMarker(
     clang::CodeGen::CodeGenFunction& CGF,
     const clang::VarDecl& D);
