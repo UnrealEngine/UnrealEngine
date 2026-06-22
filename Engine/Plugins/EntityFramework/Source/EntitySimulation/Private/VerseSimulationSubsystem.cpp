@@ -41,7 +41,7 @@ FAutoConsoleVariableRef CVarCheckNetIdMapOnLogout(TEXT("verse.SceneGraph.CheckNe
 bool CVar_ReplicateAgents = true;
 FAutoConsoleVariableRef CVarReplicateAgents(TEXT("verse.SceneGraph.ReplicateAgents"), CVar_ReplicateAgents, TEXT(""));
 
-bool CVar_EnableAIAgentReplication = false;
+bool CVar_EnableAIAgentReplication = true;
 FAutoConsoleVariableRef CVarEnableAIAgentReplication(TEXT("verse.SceneGraph.EnableAIAgentReplication"), CVar_EnableAIAgentReplication, TEXT(""));
 
 
