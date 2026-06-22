@@ -170,28 +170,28 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 	FString FilePath = FString(Context.Get<FStringView>(TEXT("-Path")));
 	if (FilePath.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid filename");
+		UE_LOGF(LogIoStoreOnDemand, Error, "Required parameter '-Path=...' was not provided");
 		return -1;
 	}
 
 	FString OutFilePath = FString(Context.Get<FStringView>(TEXT("-Out")));
 	if (OutFilePath.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid JSON output filename");
+		UE_LOGF(LogIoStoreOnDemand, Error, "Required parameter '-Out=...' was not provided");
 		return -1;
 	}
 
 	const FString Ext = FPaths::GetExtension(OutFilePath).ToLower();
 	if (Ext != TEXT("json") && Ext != TEXT("csv"))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid output file extension");
+		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid file extension '%ls' for '-Out=...', use .json or .csv", *Ext);
 		return -1;
 	}
 
 	TArray<FOnDemandTocReader> Readers = LoadContainerTocs(FilePath);
 	if (Readers.IsEmpty())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find container TOC file(s)");
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find container TOC file(s) at: '%ls'", *FilePath);
 		return -1;
 	}
 
