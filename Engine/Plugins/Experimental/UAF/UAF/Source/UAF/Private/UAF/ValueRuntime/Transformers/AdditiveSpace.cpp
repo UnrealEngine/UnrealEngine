@@ -1656,8 +1656,9 @@ namespace UE::UAF::Transformers
 
 				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
 				{
-					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, PerValueWeightsPtr->Value).GetNormalized();
-					OutputQuaternionPtr->Value = BaseQuaternionPtr->Value + WeightedRotation;
+					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, PerValueWeightsPtr->Value);
+					OutputQuaternionPtr->Value = WeightedRotation * BaseQuaternionPtr->Value;
+					OutputQuaternionPtr->Value.Normalize();
 					
 					BaseQuaternionPtr++;
 					AdditiveQuaternionPtr++;
@@ -1669,8 +1670,9 @@ namespace UE::UAF::Transformers
 			{
 				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
 				{
-					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, DefaultWeight).GetNormalized();
-					OutputQuaternionPtr->Value = BaseQuaternionPtr->Value + WeightedRotation;
+					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, DefaultWeight);
+					OutputQuaternionPtr->Value = WeightedRotation * BaseQuaternionPtr->Value;
+					OutputQuaternionPtr->Value.Normalize();
 
 					BaseQuaternionPtr++;
 					AdditiveQuaternionPtr++;
@@ -1699,7 +1701,8 @@ namespace UE::UAF::Transformers
 					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternion, AdditiveWeight).GetNormalized();
 
 					FQuaternionAnimationAttribute Output;
-					Output.Value = BaseQuaternion + WeightedRotation;
+					Output.Value = WeightedRotation * BaseQuaternion;
+					Output.Value.Normalize();
 
 					OutputQuaternions->Append(Name, Output);
 				},

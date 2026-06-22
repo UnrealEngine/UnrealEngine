@@ -868,6 +868,7 @@ namespace UE::UAF::Transformers
 				while (QuaternionPtrA < QuaternionPtrAEnd)
 				{
 					OutputQuaternionPtr->Value = FQuat::FastLerp(QuaternionPtrA->Value, QuaternionPtrB->Value, PerValueWeightsBPtr->Value * PerValueWeightsScaleFactor);
+					OutputQuaternionPtr->Value.Normalize();
 
 					QuaternionPtrA++;
 					QuaternionPtrB++;
@@ -880,6 +881,7 @@ namespace UE::UAF::Transformers
 				while (QuaternionPtrA < QuaternionPtrAEnd)
 				{
 					OutputQuaternionPtr->Value = FQuat::FastLerp(QuaternionPtrA->Value, QuaternionPtrB->Value, WeightB);
+					OutputQuaternionPtr->Value.Normalize();
 
 					QuaternionPtrA++;
 					QuaternionPtrB++;
@@ -906,6 +908,7 @@ namespace UE::UAF::Transformers
 
 					FQuaternionAnimationAttribute Output;
 					Output.Value = FQuat::FastLerp(ValueA, ValueB, WeightB);
+					Output.Value.Normalize();
 
 					OutputQuaternions->Append(Name, Output);
 				},
