@@ -31,7 +31,13 @@ DEFINE_LOG_CATEGORY(LogDerivedDataCache);
 
 #define LOCTEXT_NAMESPACE "DerivedDataBackendGraph"
 
-static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
+static TAutoConsoleVariable<bool> CVarUseQueue(
+	TEXT("DDC.UseQueue"),
+	false,
+	TEXT("If true, use the queue-based Derived Data Cache."),
+	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<FString> CVarCacheGraphName(
 	TEXT("DDC.Graph"),
 	TEXT(""),
 	TEXT("Name or config of the graph to use for the Derived Data Cache."),
@@ -40,6 +46,7 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 namespace UE::DerivedData
 {
 
+ICacheEx* CreateCache();
 ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
 
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -174,7 +181,15 @@ private:
 	{
 		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", ActiveGraphNameOrConfig);
 
-		Cache = CreateCacheStoreHierarchy(Owner);
+		if (CVarUseQueue.GetValueOnGameThread())
+		{
+			Cache = CreateCache();
+			Owner = &Cache->GetCacheStoreOwner();
+		}
+		else
+		{
+			Cache = CreateCacheStoreHierarchy(Owner);
+		}
 
 		TStringBuilder<256> GraphConfig;
 		if (!TryFindCacheGraphConfig(ActiveGraphNameOrConfig, GraphConfig))
@@ -237,7 +252,7 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 	}
 
 	// Add the graph from the CVar as a candidate.
-	if (FString GraphNameOrConfig = GDerivedDataCacheGraphName.GetValueOnGameThread(); !GraphNameOrConfig.IsEmpty())
+	if (FString GraphNameOrConfig = CVarCacheGraphName.GetValueOnGameThread(); !GraphNameOrConfig.IsEmpty())
 	{
 		CandidateGraphs.Add(MoveTemp(GraphNameOrConfig));
 	}

@@ -2494,46 +2494,7 @@ void FCacheStoreHierarchy::GatherVerifyStats(FDerivedDataCacheVerificationStats&
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStoreStats& Stats)
-{
-	EDerivedDataCacheStatus StatusCode;
-	switch (Stats.StatusCode)
-	{
-	default:
-		checkNoEntry();
-		[[fallthrough]];
-	case ECacheStoreStatusCode::None:
-		StatusCode = EDerivedDataCacheStatus::None;
-		break;
-	case ECacheStoreStatusCode::Warning:
-		StatusCode = EDerivedDataCacheStatus::Warning;
-		break;
-	case ECacheStoreStatusCode::Error:
-		StatusCode = EDerivedDataCacheStatus::Error;
-		break;
-	}
-
-	TUniqueLock StatsLock(Stats.Mutex);
-	OutNode = FDerivedDataCacheStatsNode(Stats.Type, Stats.Path, EnumHasAnyFlags(Stats.Flags, ECacheStoreFlags::Local), StatusCode, *Stats.Status.ToString());
-
-#if ENABLE_COOK_STATS
-	FDerivedDataCacheUsageStats& UsageStats = OutNode.UsageStats.FindOrAdd({});
-	UsageStats.GetStats = Stats.GetStats;
-	UsageStats.PutStats = Stats.PutStats;
-
-	for (const TTuple<FString, FString>& Attribute : Stats.Attributes)
-	{
-		OutNode.CustomStats.Emplace(WriteToString<64>(Stats.Name, TEXT('.'), Attribute.Key), Attribute.Value);
-	}
-#endif
-
-	FMonotonicTimePoint Now = FMonotonicTimePoint::Now();
-	OutNode.SpeedStats.LatencyMS = Stats.AverageLatency.GetValue(Now) * 1000.0;
-	OutNode.SpeedStats.ReadSpeedMBs = Stats.AveragePhysicalReadSize.GetRate(Now) / 1024.0 / 1024.0;
-	OutNode.SpeedStats.WriteSpeedMBs = Stats.AveragePhysicalWriteSize.GetRate(Now) / 1024.0 / 1024.0;
-
-	OutNode.SetTotalPhysicalSize(Stats.TotalPhysicalSize);
-}
+void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStoreStats& Stats);
 
 void FCacheStoreHierarchy::LegacyStats(FDerivedDataCacheStatsNode& OutNode) const
 {
