@@ -505,7 +505,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private StringBuilder AppendScriptStruct(StringBuilder builder, UhtScriptStruct scriptStruct)
 		{
 			string singleton = GetSingletonName(scriptStruct, UhtSingletonType.Registered);
-			builder.Append("struct Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics;\r\n");
+			builder.Append($"struct {GetSingletonName(scriptStruct, UhtSingletonType.Statics)};\r\n");
 			builder.Append(Module.Api).Append("UScriptStruct* ").Append(singleton).Append("(ETypeConstructPhase);\r\n");
 			builder.Append("\r\n");
 
@@ -515,7 +515,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				using (UhtMacroCreator macro = new(builder, this, scriptStruct, GeneratedBodyMacroSuffix))
 				{
-					builder.Append("\tfriend struct ::Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics; \\\r\n");
+					builder.Append($"\tfriend struct ::{GetSingletonName(scriptStruct, UhtSingletonType.Statics)}; \\\r\n");
 					builder.Append('\t');
 					builder.Append("UE_NODEBUG ");
 					builder.Append("static UScriptStruct* StaticStruct() { return ").Append(singleton).Append("(ETypeConstructPhase::Inner); } \\\r\n");
