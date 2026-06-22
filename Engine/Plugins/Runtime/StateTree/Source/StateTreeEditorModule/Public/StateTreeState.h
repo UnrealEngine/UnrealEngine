@@ -144,7 +144,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta=(DisplayName="Transition To"))
 	FStateTreeStateLink State;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	FGuid ID;
 
 	/** Listener to the selected delegate dispatcher. */
@@ -578,11 +578,11 @@ public:
 	TArray<FStateTreeEditorNode> Tasks;
 
 	/** Expression used to calculate a selection utility score for state weighing. */
-	UPROPERTY(EditDefaultsOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
 	TArray<FStateTreeEditorNode> Considerations;
 
 	// Single item used when schema calls for single task per state.
-	UPROPERTY(EditDefaultsOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	FStateTreeEditorNode SingleTask;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transitions")
@@ -591,7 +591,7 @@ public:
 	UPROPERTY(Instanced, BlueprintReadOnly, Category = "State")
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
-	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
 	FGuid ID;
 
 	UPROPERTY(meta = (ExcludeFromHash))
