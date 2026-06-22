@@ -337,6 +337,8 @@ static uint64 ConvertLuidToUint64(LUID Luid)
 
 uint64 FWindowsD3D::ChooseD3D11Adapter(uint64 DesiredAdapterLuid)
 {
+	SCOPED_BOOT_TIMING("ChooseD3D11Adapter");
+
 	static uint64 CachedAdapterLuid = 0;
 	if (!DesiredAdapterLuid && CachedAdapterLuid)
 	{
@@ -492,6 +494,8 @@ uint64 FWindowsD3D::ChooseD3D11Adapter(uint64 DesiredAdapterLuid)
 
 uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 {
+	SCOPED_BOOT_TIMING("ChooseD3D12Adapter");
+
 	static uint64 CachedAdapterLuid = 0;
 	if (!DesiredAdapterLuid && CachedAdapterLuid)
 	{

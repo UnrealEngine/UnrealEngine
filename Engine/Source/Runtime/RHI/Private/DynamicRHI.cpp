@@ -309,7 +309,11 @@ void RHIInit(bool bHasEditorToken)
 		{
 			LLM_SCOPE(ELLMTag::RHIMisc);
 
-			GDynamicRHI = PlatformCreateDynamicRHI();
+			{
+				SCOPED_BOOT_TIMING("PlatformCreateDynamicRHI");
+				GDynamicRHI = PlatformCreateDynamicRHI();
+			}
+			
 			if (GDynamicRHI)
 			{
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX
@@ -332,7 +336,10 @@ void RHIInit(bool bHasEditorToken)
 				RHIDetectAndWarnOfBadDrivers(bHasEditorToken);
 #endif
 
-				GDynamicRHI->Init();
+				{
+					SCOPED_BOOT_TIMING("GDynamicRHI Init");
+					GDynamicRHI->Init();
+				}
 
 				// Validation of contexts.
 				FRHICommandListImmediate::Get().GetContext();

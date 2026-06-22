@@ -550,6 +550,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 #if NV_AFTERMATH
 	if (IsRHIDeviceNVIDIA())
 	{
+		SCOPED_BOOT_TIMING("Nvidia Aftermath");
 		UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation();
 		UE::RHICore::Nvidia::Aftermath::SetLateShaderAssociateCallback(UE::RHICore::Nvidia::Aftermath::D3D12::CreateShaderAssociations);
 	}
@@ -757,6 +758,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		// Creating the Direct3D device.
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(D3D12CreateDevice);
+			SCOPED_BOOT_TIMING("D3D12CreateDevice");
 			VERIFYD3D12RESULT(D3D12CreateDevice(
 				GetAdapter(),
 				GetFeatureLevel(),
