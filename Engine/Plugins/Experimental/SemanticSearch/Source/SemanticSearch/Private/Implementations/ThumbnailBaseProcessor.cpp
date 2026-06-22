@@ -99,6 +99,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 		CaptionRequest.AssetPath = InAsset->GetObjectPathString();
 		CaptionRequest.AssetType = InAsset->AssetClassPath.ToString();
 		CaptionRequest.Metadata  = GetMetadata(InAsset);
+		CaptionRequest.UserPrompt = GetUserPrompt(InAsset);
 		OnRequestComplete(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
 		return;
 	}
@@ -168,6 +169,7 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 			Req.AssetPath = InAsset->GetObjectPathString();
 			Req.AssetType = InAsset->AssetClassPath.ToString();
 			Req.Metadata  = GetMetadata(InAsset);
+			Req.UserPrompt = GetUserPrompt(InAsset);
 			for (FCaptureResult& R : Results)
 			{
 				Req.AssetMedia.Add(MoveTemp(R.Media));

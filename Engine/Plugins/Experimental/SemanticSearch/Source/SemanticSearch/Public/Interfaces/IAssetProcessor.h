@@ -46,6 +46,9 @@ public:
 	/** Returns structured metadata for the asset. Called from GenerateCaptionRequest. */
 	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const = 0;
 
+	/** Returns optional additional instructions for the LLM captioning model. Called from GenerateCaptionRequest. */
+	virtual FString GetUserPrompt(const TSharedRef<const FAssetData>& InAsset) const { return FString(); }
+
 	/** Bump this to invalidate previously cached derived data. */
 	virtual int32 GetRevision() const { return 1; }
 

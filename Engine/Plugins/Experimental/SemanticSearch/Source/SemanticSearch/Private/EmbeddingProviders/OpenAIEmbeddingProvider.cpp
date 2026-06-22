@@ -229,17 +229,25 @@ void FOpenAIEmbeddingProvider::GenerateCaptionAsync(
 		}
 	}
 
-	// Messages: [system, user(content_array)].
+	// Messages: [system, user(prompt)?, user(content_array)].
 	TSharedRef<FJsonObject> SystemMessage = MakeShared<FJsonObject>();
 	SystemMessage->SetStringField(TEXT("role"), TEXT("system"));
 	SystemMessage->SetStringField(TEXT("content"), GUEAssetTagAndCaptionSystemPrompt);
 
+	TArray<TSharedPtr<FJsonValue>> Messages;
+	Messages.Add(MakeShared<FJsonValueObject>(SystemMessage));
+
+	if (!Request.UserPrompt.IsEmpty())
+	{
+		TSharedRef<FJsonObject> PromptMessage = MakeShared<FJsonObject>();
+		PromptMessage->SetStringField(TEXT("role"), TEXT("user"));
+		PromptMessage->SetStringField(TEXT("content"), Request.UserPrompt);
+		Messages.Add(MakeShared<FJsonValueObject>(PromptMessage));
+	}
+
 	TSharedRef<FJsonObject> UserMessage = MakeShared<FJsonObject>();
 	UserMessage->SetStringField(TEXT("role"), TEXT("user"));
 	UserMessage->SetArrayField(TEXT("content"), UserContent);
-
-	TArray<TSharedPtr<FJsonValue>> Messages;
-	Messages.Add(MakeShared<FJsonValueObject>(SystemMessage));
 	Messages.Add(MakeShared<FJsonValueObject>(UserMessage));
 
 	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
