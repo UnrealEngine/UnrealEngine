@@ -2254,7 +2254,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 					{
 						if (Material->IsUsedForMaterialStats())
 						{
-							Material->SetGameThreadShaderMapForStats(CompilingShaderMap);
+							Material->SetGameThreadShaderMapForStats(CompilingShaderMap->AcquireFinalizedClone());
 							Material->NotifyCompilationFinished();
 						}
 						else
