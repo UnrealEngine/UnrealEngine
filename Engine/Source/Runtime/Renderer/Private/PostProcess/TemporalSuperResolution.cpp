@@ -459,6 +459,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTSRHistoryTextures, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ColorArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, MetadataArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, GuideArray)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, GuideUncertaintyArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, MoireArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, CoverageArray)
 END_SHADER_PARAMETER_STRUCT()
@@ -903,6 +904,7 @@ class FTSRDecimateHistoryCS : public FTSRShader
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRPrevHistoryParameters, PrevHistoryParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryGuide)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryGuideUncertainty)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryMoire)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryCoverage)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, PrevGuideInfo)
@@ -918,6 +920,7 @@ class FTSRDecimateHistoryCS : public FTSRShader
 		SHADER_PARAMETER(FMatrix44f, ClipToResurrectionClip)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectedHistoryGuideOutput)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectedHistoryGuideUncertaintyOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectedHistoryMoireOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectedHistoryCoverageOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectionFieldOutput)
@@ -1007,6 +1010,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestDepthTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryGuideOutput)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryGuideUncertaintyOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryMoireOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, HistoryRejectionOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectionFieldOutput)
@@ -2192,7 +2196,6 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	bool bWriteOutputMip1 = PassInputs.bGenerateOutputMip1 && PassConfig.MotionBlurValidInCurrentFrame;
 
 	FTSRHistoryTextures History;
-	const int32 HistoryColorGuideSliceCountWithoutResurrection = bSupportsAlpha ? 2 : 1;
 	{
 		{
 			bool bRequires2Mips = HistorySize == OutputRect.Size() && bAllocateOutputMip1;
@@ -2224,8 +2227,19 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				bSupportsAlpha ? PF_FloatRGBA : PF_A2B10G10R10,
 				FClearValueBinding::None,
 				TexCreate_ShaderResource | TexCreate_UAV,
-				HistorySliceSequence.FrameStorageCount * HistoryColorGuideSliceCountWithoutResurrection);
+				HistorySliceSequence.FrameStorageCount);
 			History.GuideArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.Guide"));
+		}
+
+		if (bSupportsAlpha)
+		{
+			FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
+				HistoryGuideExtent,
+				PF_R16F_FILTER,
+				FClearValueBinding::None,
+				TexCreate_ShaderResource | TexCreate_UAV,
+				HistorySliceSequence.FrameStorageCount);
+			History.GuideUncertaintyArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.GuideUncertainty"));
 		}
 
 		{
@@ -2262,6 +2276,8 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		History.ColorArray->Desc.ArraySize != InputHistory.ColorArray->GetDesc().ArraySize ||
 		History.GuideArray->Desc.Extent != InputHistory.GuideArray->GetDesc().Extent ||
 		History.GuideArray->Desc.Format != InputHistory.GuideArray->GetDesc().Format ||
+		(History.GuideUncertaintyArray && InputHistory.GuideUncertaintyArray && History.GuideUncertaintyArray->Desc.Extent != InputHistory.GuideUncertaintyArray->GetDesc().Extent) ||
+		(History.GuideUncertaintyArray && InputHistory.GuideUncertaintyArray && History.GuideUncertaintyArray->Desc.Format != InputHistory.GuideUncertaintyArray->GetDesc().Format) ||
 		(History.CoverageArray && InputHistory.CoverageArray && History.CoverageArray->Desc.Extent != InputHistory.CoverageArray->GetDesc().Extent) ||
 		(History.CoverageArray && InputHistory.CoverageArray && History.CoverageArray->Desc.Format != InputHistory.CoverageArray->GetDesc().Format) ||
 		false;
@@ -2280,6 +2296,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PrevHistory.ColorArray = BlackArrayDummy;
 		PrevHistory.MetadataArray = BlackArrayDummy;
 		PrevHistory.GuideArray = BlackArrayDummy;
+		PrevHistory.GuideUncertaintyArray = BlackArrayDummy;
 		PrevHistory.MoireArray = BlackArrayDummy;
 		PrevHistory.CoverageArray = BlackArrayDummy;
 
@@ -2304,6 +2321,9 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PrevHistory.ColorArray = GraphBuilder.RegisterExternalTexture(InputHistory.ColorArray);
 		PrevHistory.MetadataArray = GraphBuilder.RegisterExternalTexture(InputHistory.MetadataArray);
 		PrevHistory.GuideArray = GraphBuilder.RegisterExternalTexture(InputHistory.GuideArray);
+		PrevHistory.GuideUncertaintyArray = InputHistory.GuideUncertaintyArray.IsValid()
+			? GraphBuilder.RegisterExternalTexture(InputHistory.GuideUncertaintyArray)
+			: BlackArrayDummy;
 		PrevHistory.MoireArray = InputHistory.MoireArray.IsValid()
 			? GraphBuilder.RegisterExternalTexture(InputHistory.MoireArray)
 			: BlackArrayDummy;
@@ -2331,6 +2351,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				History.ColorArray = PrevHistory.ColorArray;
 				History.MetadataArray = PrevHistory.MetadataArray;
 				History.GuideArray = PrevHistory.GuideArray;
+				if (bSupportsAlpha)
+				{
+					History.GuideUncertaintyArray = PrevHistory.GuideUncertaintyArray;
+				}
 				History.MoireArray = PrevHistory.MoireArray;
 				
 				// Reuse same history for coverage when it has already been allocated or we do not need coverage pass
@@ -2597,6 +2621,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 	// Decimate input to flicker at same frequency as input.
 	FRDGTextureRef ReprojectedHistoryGuideTexture = nullptr;
+	FRDGTextureRef ReprojectedHistoryGuideUncertaintyTexture = nullptr;
 	FRDGTextureRef ReprojectedHistoryMoireTexture = nullptr;
 	FRDGTextureRef ReprojectedHistoryCoverageTexture = nullptr;
 
@@ -2618,8 +2643,19 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				History.GuideArray->Desc.Format,
 				FClearValueBinding::None,
 				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV,
-				/* InArraySize = */ (bCanResurrectHistory ? 2 : 1) * HistoryColorGuideSliceCountWithoutResurrection);
+				/* InArraySize = */ (bCanResurrectHistory ? 2 : 1));
 			ReprojectedHistoryGuideTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.ReprojectedHistoryGuide"));
+		}
+
+		if (bSupportsAlpha)
+		{
+			FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
+				InputExtent,
+				History.GuideUncertaintyArray->Desc.Format,
+				FClearValueBinding::None,
+				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV,
+				/* InArraySize = */ (bCanResurrectHistory ? 2 : 1));
+			ReprojectedHistoryGuideUncertaintyTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.ReprojectedHistoryGuideUncertainty"));
 		}
 
 		if (FlickeringFramePeriod > 0.0f)
@@ -2659,6 +2695,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		{
 			FScreenPassTextureViewport PrevHistoryGuideViewport(PrevHistory.GuideArray->Desc.Extent, InputHistory.InputViewportRect - InputHistory.InputViewportRect.Min);
 			PassParameters->PrevHistoryGuide = PrevHistory.GuideArray;
+			PassParameters->PrevHistoryGuideUncertainty = bSupportsAlpha ? PrevHistory.GuideUncertaintyArray : BlackArrayDummy;
 			PassParameters->PrevHistoryMoire = PrevHistory.MoireArray;
 			PassParameters->PrevHistoryCoverage = PrevHistory.CoverageArray;
 			PassParameters->PrevGuideInfo = GetScreenPassTextureViewportParameters(PrevHistoryGuideViewport);
@@ -2682,6 +2719,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->ClipToResurrectionClip = ClipToResurrectionClip;
 
 		PassParameters->ReprojectedHistoryGuideOutput = GraphBuilder.CreateUAV(ReprojectedHistoryGuideTexture);
+		if (ReprojectedHistoryGuideUncertaintyTexture)
+		{
+			PassParameters->ReprojectedHistoryGuideUncertaintyOutput = GraphBuilder.CreateUAV(ReprojectedHistoryGuideUncertaintyTexture);
+		}
 		if (ReprojectedHistoryMoireTexture)
 		{
 			PassParameters->ReprojectedHistoryMoireOutput = GraphBuilder.CreateUAV(ReprojectedHistoryMoireTexture);
@@ -3027,23 +3068,23 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		}
 		PassParameters->InputSceneTranslucencyTexture = SeparateTranslucencyTexture;
 		PassParameters->ReprojectedHistoryGuideTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(
-			ReprojectedHistoryGuideTexture, /* SliceIndex = */ 0 * HistoryColorGuideSliceCountWithoutResurrection));
+			ReprojectedHistoryGuideTexture, /* SliceIndex = */ 0));
 		if (bSupportsAlpha)
 		{
 			PassParameters->ReprojectedHistoryGuideMetadataTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(
-				ReprojectedHistoryGuideTexture, /* SliceIndex = */ 0 * HistoryColorGuideSliceCountWithoutResurrection + 1));
+				ReprojectedHistoryGuideUncertaintyTexture, /* SliceIndex = */ 0));
 		}
 		PassParameters->ReprojectedHistoryMoireTexture = ReprojectedHistoryMoireTexture ? GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(
 			ReprojectedHistoryMoireTexture, /* SliceIndex = */ 0)) : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
 		if (bCanResurrectHistory)
 		{
 			PassParameters->ResurrectedHistoryGuideTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(
-				ReprojectedHistoryGuideTexture, /* SliceIndex = */ 1 * HistoryColorGuideSliceCountWithoutResurrection + 0));
+				ReprojectedHistoryGuideTexture, /* SliceIndex = */ 1));
 
 			if (bSupportsAlpha)
 			{
 				PassParameters->ResurrectedHistoryGuideMetadataTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(
-					ReprojectedHistoryGuideTexture, /* SliceIndex = */ 1 * HistoryColorGuideSliceCountWithoutResurrection + 1));
+					ReprojectedHistoryGuideUncertaintyTexture, /* SliceIndex = */ 1));
 			}
 		}
 		else
@@ -3061,14 +3102,27 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			if (View.bStatePrevViewInfoIsReadOnly)
 			{
 				PassParameters->HistoryGuideOutput = CreateDummyUAVArray(GraphBuilder, History.GuideArray->Desc.Format);
+				if (bSupportsAlpha)
+				{
+					PassParameters->HistoryGuideUncertaintyOutput = CreateDummyUAVArray(GraphBuilder, History.GuideUncertaintyArray->Desc.Format);
+				}
 			}
 			else
 			{
 				FRDGTextureUAVDesc GuideUAVDesc(History.GuideArray);
-				GuideUAVDesc.FirstArraySlice = CurrentFrameSliceIndex * HistoryColorGuideSliceCountWithoutResurrection;
-				GuideUAVDesc.NumArraySlices = HistoryColorGuideSliceCountWithoutResurrection;
+				GuideUAVDesc.FirstArraySlice = CurrentFrameSliceIndex;
+				GuideUAVDesc.NumArraySlices = 1;
 
 				PassParameters->HistoryGuideOutput = GraphBuilder.CreateUAV(GuideUAVDesc);
+
+				if (bSupportsAlpha)
+				{
+					FRDGTextureUAVDesc GuideUncertaintyUAVDesc(History.GuideUncertaintyArray);
+					GuideUncertaintyUAVDesc.FirstArraySlice = CurrentFrameSliceIndex;
+					GuideUncertaintyUAVDesc.NumArraySlices = 1;
+
+					PassParameters->HistoryGuideUncertaintyOutput = GraphBuilder.CreateUAV(GuideUncertaintyUAVDesc);
+				}
 			}
 
 			// Output history for the anti-flickering heuristic that know how something flicker overtime.
@@ -3507,6 +3561,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 		// Extract history guide
 		GraphBuilder.QueueTextureExtraction(History.GuideArray, &OutputHistory.GuideArray);
+		if (bSupportsAlpha && History.GuideUncertaintyArray)
+		{
+			GraphBuilder.QueueTextureExtraction(History.GuideUncertaintyArray, &OutputHistory.GuideUncertaintyArray);
+		}
 
 		if (FlickeringFramePeriod > 0.0f)
 		{

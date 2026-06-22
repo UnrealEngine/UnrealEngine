@@ -140,6 +140,11 @@ uint64 FTSRHistory::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(GuideArray, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(MoireArray, bLogSizes);
 
+	if (GuideUncertaintyArray.IsValid())
+	{
+		TotalSize += GetRenderTargetGPUSizeBytes(GuideUncertaintyArray, bLogSizes);
+	}
+
 	if (CoverageArray.IsValid())
 	{
 		TotalSize += GetRenderTargetGPUSizeBytes(CoverageArray, bLogSizes);
