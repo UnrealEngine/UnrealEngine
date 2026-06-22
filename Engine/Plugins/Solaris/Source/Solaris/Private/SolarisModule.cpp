@@ -697,6 +697,15 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 			// of all user source packages and all compat constraint packages regardless of state in the CPR.
 			bNeedRebuild = !IsPackageExternal(PackageName, BuildMode);
 		}
+		
+		// Avoid recompiling VNI packages except on load - 
+		// IsCompiled==None means not-yet-deployed (must build to register bindings)
+		const bool bIsVniPackage = SourcePackage->GetSettings()._VniDestDir.IsSet();
+		if (bIsVniPackage
+			&& SolRuntime->IsCompiled(PackageName) != Verse::EVersePackageCompiled::None)
+		{
+			bNeedRebuild = false;
+		}
 
 		// Mark already compiled packages as external so they won't get compiled again
 		// In this scenario if we don't mark a package as external, the compiler will obliterate (VERSE_DEAD) that package's generated types but the package won't be recompiled
