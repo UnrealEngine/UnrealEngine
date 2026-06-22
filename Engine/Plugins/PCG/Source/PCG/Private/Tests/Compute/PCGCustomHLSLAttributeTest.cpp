@@ -646,4 +646,247 @@ bool FPCGCustomHLSLAtomicsTest::RunTest(const FString& Parameters)
     });
 }
 
+/**
+ * GPU test: attribute values survive a round-trip through the data collection data interface for each type.
+ *
+ *   CreateAttributeSet (one typed 'Value' attribute) -> CustomHLSL AttributeSetProcessor (read 'Value', write it back) -> Gather
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGCustomHLSLAttributeValueRoundTripTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.CustomHLSL.AttributeValueRoundTrip",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLAttributeValueRoundTripTest::RunTest(const FString& Parameters)
+{
+    const FName AttributeName(TEXT("Value"));
+
+    // Build a CreateAttributeSet -> AttributeSetProcessor (read + write 'Value') -> Gather graph, run it, and
+    // hand the output metadata to Validate. ConfigureAttribute sets the attribute type and value; HLSL is the
+    // passthrough kernel body for that type.
+    auto RunRoundTrip = [this, AttributeName](TFunctionRef<void(UPCGCreateAttributeSetSettings*)> ConfigureAttribute, const TCHAR* HLSL, TFunctionRef<bool(const UPCGMetadata*)> Validate) -> bool
+    {
+        FPCGGPUGraphTestRunner Runner;
+
+        UPCGCreateAttributeSetSettings* CreateAttrSettings = nullptr;
+        UPCGNode* CreateAttrNode = Runner.Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(CreateAttrSettings);
+        ConfigureAttribute(CreateAttrSettings);
+        CreateAttrSettings->OutputTarget.SetAttributeName(AttributeName);
+
+        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+        UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+        HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+        HLSLSettings->SetSourceText(HLSL);
+
+        UPCGGatherSettings* GatherSettings = nullptr;
+        UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+        Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+        Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+        TArray<FPCGDataCollection> OutNodeData;
+        if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+        {
+            return false;
+        }
+
+        return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+        {
+            const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
+            if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
+            {
+                return false;
+            }
+            const UPCGMetadata* Metadata = OutParams->ConstMetadata();
+            if (!TestNotNull(TEXT("Output has metadata"), Metadata))
+            {
+                return false;
+            }
+            return Validate(Metadata);
+        });
+    };
+
+    bool bAllPassed = true;
+
+    // Int (int32).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Integer32;
+            Settings->AttributeTypes.Int32Value = 7;
+        },
+        TEXT("int v = In_GetInt(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetInt(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<int32>* Attr = Metadata->GetConstTypedAttribute<int32>(AttributeName);
+            return TestNotNull(TEXT("Int: 'Value' attribute present"), Attr)
+                && TestEqual(TEXT("Int value round-trips"), Attr->GetValueFromItemKey(0), 7);
+        });
+
+    // Float.
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Float;
+            Settings->AttributeTypes.FloatValue = 1.5f;
+        },
+        TEXT("float v = In_GetFloat(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetFloat(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<float>* Attr = Metadata->GetConstTypedAttribute<float>(AttributeName);
+            return TestNotNull(TEXT("Float: 'Value' attribute present"), Attr)
+                && TestNearlyEqual(TEXT("Float value round-trips"), (double)Attr->GetValueFromItemKey(0), 1.5, 0.001);
+        });
+
+    // Float2 (FVector2D).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Vector2;
+            Settings->AttributeTypes.Vector2Value = FVector2D(1.0, 2.0);
+        },
+        TEXT("float2 v = In_GetFloat2(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetFloat2(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FVector2D>* Attr = Metadata->GetConstTypedAttribute<FVector2D>(AttributeName);
+            if (!TestNotNull(TEXT("Float2: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FVector2D Value = Attr->GetValueFromItemKey(0);
+            bool bPassed = TestNearlyEqual(TEXT("Float2.X round-trips"), Value.X, 1.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float2.Y round-trips"), Value.Y, 2.0, 0.001);
+            return bPassed;
+        });
+
+    // Float3 (FVector).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Vector;
+            Settings->AttributeTypes.VectorValue = FVector(1.0, 2.0, 3.0);
+        },
+        TEXT("float3 v = In_GetFloat3(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetFloat3(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FVector>* Attr = Metadata->GetConstTypedAttribute<FVector>(AttributeName);
+            if (!TestNotNull(TEXT("Float3: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FVector Value = Attr->GetValueFromItemKey(0);
+            bool bPassed = TestNearlyEqual(TEXT("Float3.X round-trips"), Value.X, 1.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float3.Y round-trips"), Value.Y, 2.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float3.Z round-trips"), Value.Z, 3.0, 0.001);
+            return bPassed;
+        });
+
+    // Float4 (FVector4).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Vector4;
+            Settings->AttributeTypes.Vector4Value = FVector4(1.0, 2.0, 3.0, 4.0);
+        },
+        TEXT("float4 v = In_GetFloat4(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetFloat4(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FVector4>* Attr = Metadata->GetConstTypedAttribute<FVector4>(AttributeName);
+            if (!TestNotNull(TEXT("Float4: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FVector4 Value = Attr->GetValueFromItemKey(0);
+            bool bPassed = TestNearlyEqual(TEXT("Float4.X round-trips"), Value.X, 1.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float4.Y round-trips"), Value.Y, 2.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float4.Z round-trips"), Value.Z, 3.0, 0.001);
+            bPassed &= TestNearlyEqual(TEXT("Float4.W round-trips"), Value.W, 4.0, 0.001);
+            return bPassed;
+        });
+
+    // Bool.
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Boolean;
+            Settings->AttributeTypes.BoolValue = true;
+        },
+        TEXT("bool v = In_GetBool(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetBool(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<bool>* Attr = Metadata->GetConstTypedAttribute<bool>(AttributeName);
+            return TestNotNull(TEXT("Bool: 'Value' attribute present"), Attr)
+                && TestEqual(TEXT("Bool value round-trips"), Attr->GetValueFromItemKey(0), true);
+        });
+
+    // Rotator (FRotator). Passthrough is component-mapping agnostic - whatever goes in must come out.
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Rotator;
+            Settings->AttributeTypes.RotatorValue = FRotator(10.0, 20.0, 30.0);
+        },
+        TEXT("float3 v = In_GetRotator(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetRotator(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FRotator>* Attr = Metadata->GetConstTypedAttribute<FRotator>(AttributeName);
+            if (!TestNotNull(TEXT("Rotator: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FRotator Value = Attr->GetValueFromItemKey(0);
+            return TestTrue(TEXT("Rotator value round-trips"), Value.Equals(FRotator(10.0, 20.0, 30.0), 0.01));
+        });
+
+    // Quat (FQuat).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Quaternion;
+            Settings->AttributeTypes.QuatValue = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(90.0));
+        },
+        TEXT("float4 v = In_GetQuat(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetQuat(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FQuat>* Attr = Metadata->GetConstTypedAttribute<FQuat>(AttributeName);
+            if (!TestNotNull(TEXT("Quat: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FQuat Value = Attr->GetValueFromItemKey(0);
+            return TestTrue(TEXT("Quat value round-trips"), Value.Equals(FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(90.0)), 0.01));
+        });
+
+    // Transform (FTransform).
+    bAllPassed &= RunRoundTrip(
+        [](UPCGCreateAttributeSetSettings* Settings)
+        {
+            Settings->AttributeTypes.Type = EPCGMetadataTypes::Transform;
+            Settings->AttributeTypes.TransformValue = FTransform(FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(45.0)), FVector(10.0, 20.0, 30.0), FVector(2.0, 3.0, 4.0));
+        },
+        TEXT("float4x4 v = In_GetTransform(In_DataIndex, ElementIndex, 'Value');\n")
+        TEXT("Out_SetTransform(Out_DataIndex, ElementIndex, 'Value', v);\n"),
+        [this, AttributeName](const UPCGMetadata* Metadata)
+        {
+            const FPCGMetadataAttribute<FTransform>* Attr = Metadata->GetConstTypedAttribute<FTransform>(AttributeName);
+            if (!TestNotNull(TEXT("Transform: 'Value' attribute present"), Attr))
+            {
+                return false;
+            }
+            const FTransform Value = Attr->GetValueFromItemKey(0);
+            const FTransform Expected(FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(45.0)), FVector(10.0, 20.0, 30.0), FVector(2.0, 3.0, 4.0));
+            return TestTrue(TEXT("Transform value round-trips"), Value.Equals(Expected, 0.01));
+        });
+
+    return bAllPassed;
+}
+
 #endif // WITH_EDITOR
