@@ -106,6 +106,14 @@ protected:
 	/** The owning Game Input device that this device is associated with */
 	IGameInputDevice* Device;
 
+	/**
+	 * Cached "v0" DLI synchronization interface for this device, resolved once whenever Device is
+	 * (re)assigned. Held as IUnknown so the GDK "v0" GameInput header does not leak into this module.
+	 * Null when the device does not support synchronization. This reference also keeps the underlying
+	 * device alive for the lifetime of the container, so it cannot be released out from under us.
+	 */
+	TComPtr<IUnknown> SynchronizationInterface;
+
 	/** The kinds of Input that are allowed to be created for this device. */
 	GameInputKind AllowedGameInputKinds;
 

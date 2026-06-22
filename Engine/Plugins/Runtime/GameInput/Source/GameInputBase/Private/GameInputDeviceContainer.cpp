@@ -20,6 +20,8 @@
 
 #if GAME_INPUT_SUPPORT
 
+#include "GameInputSynchronization.h"
+
 FGameInputDeviceContainer::FGameInputDeviceContainer(
 	const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler,
 	IGameInputDevice* InDevice,
@@ -43,6 +45,16 @@ FGameInputDeviceContainer::FGameInputDeviceContainer(
 	if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
 	{
 		LocalDeviceId = Info->deviceId;
+
+		// Resolve the "v0" DLI synchronization interface once, here, rather than QueryInterface-ing the
+		// device every frame in ProcessInput. Restrict it to controller-class devices: DLI only applies to
+		// them, and QueryInterface for the v0 interface faults inside the GameInput runtime on non-controller
+		// devices - e.g. a chatpad that enumerates as a Keyboard - even though direct calls on the same
+		// object succeed. Caching the result also holds a strong reference that keeps the device alive.
+		if ((Info->supportedInput & GameInputKindController) != 0)
+		{
+			SynchronizationInterface.Attach(UE::GameInput::QuerySynchronizationInterfaceV0(Device));
+		}
 	}
 }
 
@@ -215,25 +227,15 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 
 	const bool bDoNotProcessDuplicateCapabilitiesForSingleUser = GetDefault<UGameInputDeveloperSettings>()->bDoNotProcessDuplicateCapabilitiesForSingleUser;
 
-#if UE_GAME_INPUT_SUPPORTS_DLI
 	// We can send a Synchronization Hint to Game Input to make possible improvements to input latency with
-	// Dynamic Latency Input (DLI) interface. The docs say to send this hint just before the first read of any input
-	// on the device for the simulation, which will be directly below in the "GetCurrentReading" call.
-	// 
-	// For supported devices, DLI will then attempt to sync the reporting rate of the controller 
-	// with that of the game simulation, providing better input latency.
+	// the Dynamic Latency Input (DLI) interface. The docs say to send this hint just before the first read of
+	// any input on the device for the simulation, which will be directly below in the "GetCurrentReading" call.
 	//
+	// For supported devices, DLI will then attempt to sync the reporting rate of the controller
+	// with that of the game simulation, providing better input latency.
 	// Note: If you call this at higher than 125hz, the DLI interface will disable itself
-	{
-		const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
-		
-		if (Info && (Info->capabilities & GameInputDeviceCapabilitySynchronization) != 0)
-		{
-			Device->SendInputSynchronizationHint();
-		}
-	}
-#endif	// #if UE_GAME_INPUT_SUPPORTS_DLI
-	
+	UE::GameInput::SendInputSynchronizationHintV0(SynchronizationInterface.Get());
+
 	// keep reading the input snapshots for this device
 	if (!LastReading.IsValid())
 	{				
@@ -370,18 +372,29 @@ void FGameInputDeviceContainer::SetGameInputDevice(IGameInputDevice* InDevice)
 
 	Device = InDevice;
 
+	// The device changed, so drop any cached synchronization interface; it is re-resolved below for a
+	// valid controller-class device (and stays null for a null or non-controller device).
+	SynchronizationInterface.Reset();
+
 	if (Device)
 	{
 		// Ensure that the local app device ID is the same as it was before
-		// Every input device that is connected to game input has a unique App Local ID, so if we are 
+		// Every input device that is connected to game input has a unique App Local ID, so if we are
 		// using the same container then it should be the same.
-		// 
-		// In this case, we would get here if the IGameInputDevice pointer was set to null upon disconnection, 
+		//
+		// In this case, we would get here if the IGameInputDevice pointer was set to null upon disconnection,
 		// and then the device was re-connected.
 		if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
 		{
 			const bool bAppIdsAreTheSame = (FMemory::Memcmp(&Info->deviceId, &LocalDeviceId, sizeof(LocalDeviceId)) == 0);
 			ensure(bAppIdsAreTheSame);
+
+			// See the constructor: only controller-class devices get the v0 DLI query - it faults inside
+			// the GameInput runtime on others.
+			if ((Info->supportedInput & GameInputKindController) != 0)
+			{
+				SynchronizationInterface.Attach(UE::GameInput::QuerySynchronizationInterfaceV0(Device));
+			}
 		}
 	}
 }
