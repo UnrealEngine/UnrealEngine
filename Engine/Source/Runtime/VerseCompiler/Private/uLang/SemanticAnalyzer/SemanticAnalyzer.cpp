@@ -6341,12 +6341,42 @@ private:
                     }
                 });
 
+            TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+            TArray<SAttribute> AllDefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Union._EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
+
+            TArray<SAttribute> AccessNameAttributes;
+            TArray<SAttribute> NameAttributes;
+            SeparateAccessAttributes(AccessNameAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+            TArray<SAttribute> AccessDefAttributes;
+            TArray<SAttribute> DefAttributes;
+            SeparateAccessAttributes(AccessDefAttributes, DefAttributes, AllDefAttributes, ExprCtx, ExprArgs);
+
+            for (auto&& [DeferredPri, Attributes, AttributeSource] : SAttributesRefs{
+                {Deferred_AccessSpecifiers, AccessNameAttributes, EAttributeSource::Name},
+                {Deferred_AccessSpecifiers, AccessDefAttributes, EAttributeSource::Definition},
+                {Deferred_Attributes, NameAttributes, EAttributeSource::Name},
+                {Deferred_Attributes, DefAttributes, EAttributeSource::Definition} })
+            {
+                DeferredAnalyzeAttributes(DeferredPri, &Union._EnclosingScope, Attributes,
+                    [this, &Union, AttributeSource](TArray<SAttribute> AnalyzedAttributes) {
+                        DeferredValidateAndPropagateAttributes(AnalyzedAttributes, CAttributable::EAttributableScope::Union, AttributeSource);
+                        Union.GetAttributes()._Attributes += Move(AnalyzedAttributes);
+                    });
+            }
+
+            EnqueueDeferredTask(Deferred_AccessSpecifiers,
+                [this, &Union]() {
+                    Union.SetAccessLevel(GetAccessLevelFromAttributes(*Union.GetAstNode()->GetMappedVstNode(), Union.GetAttributes()));
+                });
+
             DeferredAnalyzeAttributes(Deferred_Attributes, &Union._EnclosingScope, Union._EffectAttributable._Attributes,
                 [this, &Union](TArray<SAttribute> Attributes)
                 {
                     DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Union, EAttributeSource::UnionEffect);
                     Union._EffectAttributable._Attributes = Move(Attributes);
+
+                    GetAccessLevelFromAttributes(*Union.GetAstNode()->GetMappedVstNode(), Union._EffectAttributable);
                 });
 
             ProcessQualifier(_Context._Scope, &Union, ExprArgs.MacroCallDefinitionContext->_Qualifier, UnionDefinitionAst, ExprCtx);

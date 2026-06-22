@@ -13,6 +13,7 @@
 #include "uLang/HostServices/FileSystem.h"
 #include "uLang/Semantics/ModuleAlias.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
@@ -183,8 +184,8 @@ private:
 				case uLang::CDefinition::EKind::ModuleAlias: WriteModuleAlias(Definition->AsChecked<uLang::CModuleAlias>()); break;
 				case uLang::CDefinition::EKind::TypeAlias: WriteTypeAlias(Definition->AsChecked<uLang::CTypeAlias>()); break;
 				case uLang::CDefinition::EKind::TypeVariable: WriteTypeVariable(Definition->AsChecked<uLang::CTypeVariable>()); break;
-				case uLang::CDefinition::EKind::Union:
-				case uLang::CDefinition::EKind::UnionVariant:
+				case uLang::CDefinition::EKind::Union: WriteUnion(Definition->AsChecked<uLang::CUnion>()); break;
+				case uLang::CDefinition::EKind::UnionVariant: WriteUnionVariant(Definition->AsChecked<uLang::CUnionVariant>()); break;
 				default: ULANG_UNREACHABLE();
 				}
 			}
@@ -387,6 +388,53 @@ private:
 		Writer.Int(static_cast<int>(Enumerator._IntValue));
 		Writer.Key("comments");
 		WriteComments(Enumerator);
+		Writer.EndObject();
+	}
+
+	void WriteUnion(const uLang::CUnion& Union)
+	{
+		Writer.StartObject();
+		Writer.Key("id");
+		Writer.Uint(GetID(Union, true));
+		Writer.Key("kind");
+		Writer.String("type");
+		Writer.Key("comments");
+		WriteMacroDefinitionComments(Union);
+		Writer.Key("tag");
+		Writer.String("union");
+		Writer.Key("union");
+		Writer.StartObject();
+		Writer.Key("name");
+		Writer.String(Union.AsNameCString());
+		WriteAttributes(Union.GetAttributes());
+		Writer.Key("enclosing");
+		Writer.Uint(GetID(Union._EnclosingScope, false));
+		Writer.Key("variants");
+		Writer.StartArray();
+		WriteLogicalScope(Union);
+		Writer.EndArray();
+		Writer.EndObject();
+		Writer.EndObject();
+	}
+
+	void WriteUnionVariant(const uLang::CUnionVariant& Variant)
+	{
+		Writer.StartObject();
+		Writer.Key("name");
+		Writer.String(Variant.AsNameCString());
+		Writer.Key("tagOrdinal");
+		Writer.Int(static_cast<int>(Variant._TagOrdinal));
+		Writer.Key("payloadType");
+		if (Variant.GetPayloadField() && Variant.GetPayloadField()->GetType())
+		{
+			WriteTypeReference(*Variant.GetPayloadField()->GetType());
+		}
+		else
+		{
+			Writer.Null();
+		}
+		Writer.Key("comments");
+		WriteComments(Variant);
 		Writer.EndObject();
 	}
 
@@ -1057,6 +1105,9 @@ private:
 		case uLang::ETypeKind::Enumeration:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CEnumeration>(), false));
 			break;
+		case uLang::ETypeKind::Union:
+			Writer.Uint(GetID(NormalType.AsChecked<uLang::CUnion>(), false));
+			break;
 		case uLang::ETypeKind::Variable:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CTypeVariable>(), false));
 			break;
@@ -1115,7 +1166,6 @@ private:
 			Writer.Key("extradata");
 			WriteNamedType(NormalType.AsChecked<uLang::CNamedType>());
 			break;
-		case uLang::ETypeKind::Union:
 		default:
 			ULANG_UNREACHABLE();
 		}
@@ -1186,6 +1236,9 @@ private:
 		case uLang::ETypeKind::Enumeration:
 			WriteEnumeration(NormalType.AsChecked<uLang::CEnumeration>());
 			break;
+		case uLang::ETypeKind::Union:
+			WriteUnion(NormalType.AsChecked<uLang::CUnion>());
+			break;
 		case uLang::ETypeKind::Array:
 			WriteArrayType(NormalType.AsChecked<uLang::CArrayType>());
 			break;
@@ -1219,7 +1272,6 @@ private:
 		case uLang::ETypeKind::Named:
 			WriteNamedType(NormalType.AsChecked<uLang::CNamedType>());
 			break;
-		case uLang::ETypeKind::Union:
 		default:
 			ULANG_UNREACHABLE();
 		}

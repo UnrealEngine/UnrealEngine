@@ -690,6 +690,7 @@ void CSemanticProgram::AddStandardAccessLevelAttributes(CAttributable* NewAccess
     NewAccessLevel->AddAttributeClass(_attributeScopeData);
     NewAccessLevel->AddAttributeClass(_attributeScopeEnum);
     NewAccessLevel->AddAttributeClass(_attributeScopeEnumerator);
+    NewAccessLevel->AddAttributeClass(_attributeScopeUnion);
     NewAccessLevel->AddAttributeClass(_attributeScopeAttributeClass);
     NewAccessLevel->AddAttributeClass(_attributeScopeInterface);
     NewAccessLevel->AddAttributeClass(_attributeScopeName);

@@ -12,6 +12,7 @@
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "uLang/Semantics/SemanticUnion.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -129,8 +130,8 @@ private:
             case CDefinition::EKind::ModuleAlias: bGeneratedAnything |= GenerateForModuleAlias(Definition->AsChecked<CModuleAlias>(), Parent); break;
             case CDefinition::EKind::TypeAlias: bGeneratedAnything |= GenerateForTypeAlias(Definition->AsChecked<CTypeAlias>(), Parent); break;
             case CDefinition::EKind::TypeVariable: /* TODO */ break;
-            case CDefinition::EKind::Union: break;
-            case CDefinition::EKind::UnionVariant: break;
+            case CDefinition::EKind::Union: bGeneratedAnything |= GenerateForUnion(Definition->AsChecked<CUnion>(), Parent); break;
+            case CDefinition::EKind::UnionVariant: bGeneratedAnything |= GenerateForUnionVariant(Definition->AsChecked<CUnionVariant>(), Parent); break;
             default: ULANG_UNREACHABLE();
             }
         }
@@ -704,6 +705,73 @@ private:
         return true;
     }
 
+    bool GenerateForUnion(const CUnion& Union, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
+    {
+        using namespace Verse::Vst;
+
+        // Cull inaccessible unions
+        if (!ShouldGenerate(Union))
+        {
+            return false;
+        }
+
+        TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Union.GetAstNode());
+
+        // Create union definition
+        TNodeRef<Clause> InnerClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
+        InnerClause->SetNewLineAfter(true);
+        GenerateForScope(Union, InnerClause);
+        SetLastChildNewLinesAfter(*InnerClause);
+        TNodeRef<Identifier> Name = GenerateDefinitionIdentifier(Union);
+        TNodeRef<Identifier> UnionIdentifierVst = GenerateUseOfIntrinsic("union");
+        GenerateForAttributes(
+            Union._EffectAttributable,
+            TOptional<SAccessLevel>{},
+            UnionIdentifierVst);
+        TNodeRef<Definition> DefinitionVst = TNodeRef<Definition>::New(
+            NullWhence(),
+            Name,
+            TNodeRef<Macro>::New(
+                NullWhence(),
+                UnionIdentifierVst,
+                ClauseArray{ InnerClause }));
+        DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
+        GenerateForAttributes(Union, Name, DefinitionVst);
+        Parent->AppendChild(DefinitionVst);
+
+        return true;
+    }
+
+    bool GenerateForUnionVariant(const CUnionVariant& Variant, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
+    {
+        using namespace Verse::Vst;
+
+        // Cull inaccessible unions
+        if (!ShouldGenerate(Variant))
+        {
+            return false;
+        }
+
+        TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, Variant.GetAstNode());
+
+        TNodeRef<Identifier> NameNode = GenerateDefinitionIdentifier(Variant);
+        const TSPtr<CDataDefinition>& PayloadField = Variant.GetPayloadField();
+        const CTypeBase* PayloadType = PayloadField ? PayloadField->GetType() : nullptr;
+        TNodeRef<Node> PayloadTypeNode = PayloadType
+            ? GenerateForType(PayloadType)
+            : GenerateUseOfIntrinsic("void").As<Node>();
+
+        TNodeRef<TypeSpec> TypeSpecNode = TNodeRef<TypeSpec>::New(
+            NullWhence(),
+            NameNode,
+            Move(PayloadTypeNode));
+        TypeSpecNode->SetNewLineAfter(true);
+        GenerateForAttributes(Variant, NameNode, TypeSpecNode);
+        Parent->AppendChild(TypeSpecNode);
+
+        return true;
+    }
+
     bool GenerateForScopedPaths(const CScopedAccessLevelDefinition& ScopedAccessLevel, const Verse::Vst::TNodeRef<Verse::Vst::Node>& Parent) const
     {
         using namespace Verse::Vst;
@@ -1256,6 +1324,11 @@ private:
             const CEnumeration& Enumeration = Type.AsChecked<CEnumeration>();
             return GenerateUseOfDefinition(Enumeration);
         }
+        case ETypeKind::Union:
+        {
+            const CUnion& Union = Type.AsChecked<CUnion>();
+            return GenerateUseOfDefinition(Union);
+        }
         case ETypeKind::Option:
         {
             TNodeRef<PrePostCall> Option = TNodeRef<PrePostCall>::New(NullWhence());
@@ -1353,7 +1426,6 @@ private:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
         case ETypeKind::Concrete:
-        case ETypeKind::Union:
         default:
             ULANG_ERRORF("Digest generation for %s '%s' is unimplemented.", TypeKindAsCString(Type.GetKind()), Type.AsCode().AsCString());
         };
