@@ -92,6 +92,7 @@ namespace PCGTestsCommon
 		else if constexpr (std::is_same_v<T, FTransform>) { Attr.Type = EPCGMetadataTypes::Transform;  Attr.TransformValue = Value; }
 		else if constexpr (std::is_same_v<T, FString>)    { Attr.Type = EPCGMetadataTypes::String;     Attr.StringValue = Value; }
 		else if constexpr (std::is_same_v<T, FName>)      { Attr.Type = EPCGMetadataTypes::Name;       Attr.NameValue = Value; }
+		else if constexpr (std::is_same_v<T, FSoftObjectPath>) { Attr.Type = EPCGMetadataTypes::SoftObjectPath; Attr.SoftObjectPathValue = Value; }
 		else { static_assert(sizeof(T) == 0, "Unsupported type for AddCreateAttributeSetNode"); }
 
 		return Node;
