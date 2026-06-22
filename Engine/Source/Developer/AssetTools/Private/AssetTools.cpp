@@ -464,14 +464,21 @@ namespace UE::AssetTools::Private
 	static FAutoConsoleVariableRef CVarEnablePublicAssetFeature(
 		TEXT("AssetTools.EnablePublicAssetFeature"),
 		bEnablePublicAssetFeature,
-		TEXT("Enables the Experimental Public Asset Feature (False: disabled, True:enabled")
+		TEXT("Enables the Experimental Public Asset Feature (False: disabled, True:enabled)")
 	);
 
 	static bool bEnableEpicInternalAssetFeature = false;
 	static FAutoConsoleVariableRef CVarEnableEpicInternalAssetFeature(
 		TEXT("AssetTools.EnableEpicInternalAssetFeature"),
 		bEnableEpicInternalAssetFeature,
-		TEXT("Enables the Epic Internal Asset Feature UI (False: disabled, True: enabled")
+		TEXT("Enables the Epic Internal Asset Feature UI (False: disabled, True: enabled)")
+	);
+
+	static bool bEnableSourceControlSaveOnDuplicate = true;
+	static FAutoConsoleVariableRef CVarEnableSourceControlSaveOnDuplicate(
+		TEXT("AssetTools.EnableSourceControlSaveOnDuplicate"),
+		bEnableSourceControlSaveOnDuplicate,
+		TEXT("Enables saving the asset to disk immediately when duplicating an asset with source control enabled")
 	);
 
 	/** 
@@ -2200,7 +2207,9 @@ UObject* UAssetToolsImpl::PerformDuplicateAsset(const FString& AssetName, const 
 			FAssetRegistryModule::AssetCreated(NewObject);
 		}
 
-		if ( ISourceControlModule::Get().IsEnabled() )
+		const bool bIsSourceControlEnabled = ISourceControlModule::Get().IsEnabled();
+		const bool bIsSourceControlSaveOnDuplicateEnabled = UE::AssetTools::Private::bEnableSourceControlSaveOnDuplicate;
+		if (bIsSourceControlEnabled && bIsSourceControlSaveOnDuplicateEnabled)
 		{
 			// Save package here if SCC is enabled because the user can use SCC to revert a change
 			TArray<UPackage*> OutermostPackagesToSave;
