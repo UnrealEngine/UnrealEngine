@@ -1069,4 +1069,274 @@ bool FPCGCustomHLSLNonASCIIWhitespaceTest::RunTest(const FString& Parameters)
 	});
 }
 
+/**
+ * GPU test: a PointProcessor removes points by a property threshold via Out_RemovePoint.
+ *
+ *   CreatePoints (6 points with distinct densities) -> CustomHLSL (passthrough; remove where Density < 0.5) -> Gather
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLRemovePointByDensityTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.RemovePoint",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLRemovePointByDensityTest::RunTest(const FString& Parameters)
+{
+	const TArray<float> InputDensities = { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f, 0.2f };
+
+	FPCGGPUGraphTestRunner Runner;
+
+	UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
+	UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
+	CreatePointsSettings->PointsToCreate.Empty();
+	for (float Density : InputDensities)
+	{
+		FPCGPoint& Point = CreatePointsSettings->PointsToCreate.AddDefaulted_GetRef();
+		Point.Density = Density;
+	}
+	CreatePointsSettings->CoordinateSpace = EPCGCoordinateSpace::World;
+
+	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+	HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings->SetSourceText(
+		TEXT("float Density = In_GetDensity(In_DataIndex, ElementIndex);\n")
+		TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Density);\n")
+		TEXT("if (Density < 0.5f) Out_RemovePoint(Out_DataIndex, ElementIndex);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return false;
+	}
+
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
+		{
+			return false;
+		}
+
+		// Densities >= 0.5 are 0.5, 0.7, 0.9 -> 3 survive.
+		if (!TestEqual(TEXT("Surviving point count"), OutPoints->GetNumPoints(), 3))
+		{
+			return false;
+		}
+
+		bool bTestPassed = true;
+		const FConstPCGPointValueRanges Ranges(OutPoints);
+		for (int32 i = 0; i < OutPoints->GetNumPoints(); ++i)
+		{
+			const float Density = Ranges.DensityRange[i];
+			bTestPassed &= TestTrue(*FString::Printf(TEXT("Surviving point density %.2f is >= 0.5"), Density), Density >= 0.5f - 0.001f);
+		}
+		return bTestPassed;
+	});
+}
+
+/**
+ * GPU test: a PointProcessor removes points by thread-index parity via Out_RemovePoint.
+ *
+ *   CreatePoints (8 points, Density = index) -> CustomHLSL (passthrough; remove where ThreadIndex % 2 == 0) -> Gather
+ *
+ * Even thread indices are removed, so the odd-indexed points survive; densities encode the input index,
+ * letting the test assert exactly which points remain.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLRemovePointByIndexParityTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.RemovePointByIndexParity",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLRemovePointByIndexParityTest::RunTest(const FString& Parameters)
+{
+	constexpr int32 NumInputPoints = 8;
+
+	FPCGGPUGraphTestRunner Runner;
+
+	UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
+	UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
+	CreatePointsSettings->PointsToCreate.Empty();
+	for (int32 i = 0; i < NumInputPoints; ++i)
+	{
+		CreatePointsSettings->PointsToCreate.AddDefaulted_GetRef().Density = static_cast<float>(i);
+	}
+	CreatePointsSettings->CoordinateSpace = EPCGCoordinateSpace::World;
+
+	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+	HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
+	HLSLSettings->SetSourceText(
+		TEXT("float Density = In_GetDensity(In_DataIndex, ElementIndex);\n")
+		TEXT("Out_SetDensity(Out_DataIndex, ElementIndex, Density);\n")
+		TEXT("if (ThreadIndex % 2 == 0) Out_RemovePoint(Out_DataIndex, ElementIndex);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return false;
+	}
+
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
+		{
+			return false;
+		}
+
+		// Indices 1, 3, 5, 7 survive -> 4 points.
+		if (!TestEqual(TEXT("Surviving point count"), OutPoints->GetNumPoints(), NumInputPoints / 2))
+		{
+			return false;
+		}
+
+		bool bTestPassed = true;
+		const FConstPCGPointValueRanges Ranges(OutPoints);
+		for (int32 i = 0; i < OutPoints->GetNumPoints(); ++i)
+		{
+			const float Density = Ranges.DensityRange[i];
+			const int32 OriginalIndex = FMath::RoundToInt(Density);
+			bTestPassed &= TestTrue(*FString::Printf(TEXT("Surviving point density %.2f is an odd input index"), Density), (OriginalIndex % 2) == 1 && FMath::IsNearlyEqual(Density, static_cast<float>(OriginalIndex), 0.001f));
+		}
+		return bTestPassed;
+	});
+}
+
+/**
+ * GPU test: a Custom kernel reads point data from multiple named input pins and writes a point output.
+ *
+ *   CreatePoints "Source" (2 points, X = 10, 20) --\
+ *                                                    Custom HLSL (Out = SourcePos + TargetPos) -> Gather
+ *   CreatePoints "Target" (3 points, X = 100,200,300)/
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLCustomKernelMultipleInputPinsTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.CustomKernelMultipleInputPins",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLCustomKernelMultipleInputPinsTest::RunTest(const FString& Parameters)
+{
+	const FName SourcePinLabel(TEXT("Source"));
+	const FName TargetPinLabel(TEXT("Target"));
+	const TArray<double> SourceX = { 10.0, 20.0 };
+	const TArray<double> TargetX = { 100.0, 200.0, 300.0 };
+	const int32 ExpectedCount = SourceX.Num() * TargetX.Num();
+
+	FPCGGPUGraphTestRunner Runner;
+
+	auto AddPointsNode = [&Runner](const TArray<double>& Values) -> UPCGNode*
+	{
+		UPCGCreatePointsSettings* Settings = nullptr;
+		UPCGNode* Node = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(Settings);
+		Settings->PointsToCreate.Empty();
+		for (double Value : Values)
+		{
+			Settings->PointsToCreate.AddDefaulted_GetRef().Transform.SetLocation(FVector(Value, 0.0, 0.0));
+		}
+		Settings->CoordinateSpace = EPCGCoordinateSpace::World;
+		return Node;
+	};
+
+	UPCGNode* SourceNode = AddPointsNode(SourceX);
+	UPCGNode* TargetNode = AddPointsNode(TargetX);
+
+	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+	HLSLSettings->SetKernelType(EPCGKernelType::Custom);
+	HLSLSettings->DispatchThreadCount = EPCGDispatchThreadCount::FromProductOfInputPins;
+	HLSLSettings->ThreadCountInputPinLabels = { SourcePinLabel, TargetPinLabel };
+	HLSLSettings->InputPins = {
+		FPCGPinProperties(SourcePinLabel, FPCGDataTypeIdentifier{ EPCGDataType::Point }),
+		FPCGPinProperties(TargetPinLabel, FPCGDataTypeIdentifier{ EPCGDataType::Point }),
+	};
+	HLSLSettings->OutputPins = { FPCGPinPropertiesGPU(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier{ EPCGDataType::Point }) };
+	FPCGPinPropertiesGPUStruct& OutGPU = HLSLSettings->OutputPins[0].PropertiesGPU;
+	OutGPU.InitializationMode = EPCGPinInitMode::Custom;
+	OutGPU.DataCount = 1;
+	OutGPU.ElementCount = ExpectedCount;
+
+	HLSLSettings->SetSourceText(
+		TEXT("const uint SourceCount = Source_GetNumElements();\n")
+		TEXT("const uint TargetIndex = ThreadIndex / SourceCount;\n")
+		TEXT("const uint SourceIndex = ThreadIndex % SourceCount;\n")
+		TEXT("uint SourceData, SourceElem;\n")
+		TEXT("if (!Source_GetThreadData(SourceIndex, SourceData, SourceElem)) return;\n")
+		TEXT("uint TargetData, TargetElem;\n")
+		TEXT("if (!Target_GetThreadData(TargetIndex, TargetData, TargetElem)) return;\n")
+		TEXT("float3 SourcePos = Source_GetPosition(SourceData, SourceElem);\n")
+		TEXT("float3 TargetPos = Target_GetPosition(TargetData, TargetElem);\n")
+		TEXT("uint OutData, OutElem;\n")
+		TEXT("if (!Out_GetThreadData(ThreadIndex, OutData, OutElem)) return;\n")
+		TEXT("Out_InitializePoint(OutData, OutElem);\n")
+		TEXT("Out_SetPosition(OutData, OutElem, SourcePos + TargetPos);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(SourceNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, SourcePinLabel);
+	Runner.Graph->AddEdge(TargetNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, TargetPinLabel);
+	Runner.Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ .Test = this, .CollectOutputDataForNodes = { GatherNode } }, /*OutNodeData=*/OutNodeData))
+	{
+		return false;
+	}
+
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
+		{
+			return false;
+		}
+		if (!TestEqual(TEXT("Output point count is Source x Target"), OutPoints->GetNumPoints(), ExpectedCount))
+		{
+			return false;
+		}
+
+		// Each output X must equal SourceX + TargetX for some (Source, Target) pair, and all pairs present.
+		TSet<int32> ExpectedSums;
+		for (double Source : SourceX)
+		{
+			for (double Target : TargetX)
+			{
+				ExpectedSums.Add(FMath::RoundToInt(Source + Target));
+			}
+		}
+
+		TSet<int32> ActualSums;
+		const FConstPCGPointValueRanges Ranges(OutPoints);
+		for (int32 i = 0; i < OutPoints->GetNumPoints(); ++i)
+		{
+			ActualSums.Add(FMath::RoundToInt(Ranges.TransformRange[i].GetLocation().X));
+		}
+
+		bool bTestPassed = true;
+		for (int32 Expected : ExpectedSums)
+		{
+			bTestPassed &= TestTrue(*FString::Printf(TEXT("Output contains a point at X = %d (Source+Target)"), Expected), ActualSums.Contains(Expected));
+		}
+		return bTestPassed;
+	});
+}
+
 #endif // WITH_EDITOR
