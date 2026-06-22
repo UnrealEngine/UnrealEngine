@@ -29,7 +29,6 @@ static FTransform ComputeMatchOffset(
 	const FMovieSceneBoneMatchData& Settings)
 {
 	// Selective rotation offset from the matched bone's CS rotation.
-	// Applying DeltaRot to the root rotates the entire skeleton, so the bone's CS rotation changes by the same delta.
 	const bool bAnyRotation = Settings.bMatchRotationX || Settings.bMatchRotationY || Settings.bMatchRotationZ;
 	FQuat DeltaRot = FQuat::Identity;
 
@@ -62,7 +61,11 @@ static FTransform ComputeMatchOffset(
 		}
 
 		FQuat AdjustedUnderlyingQuat = QuatFromEuler(UnderlyingRotation.Euler(), RotationOrder);
-		DeltaRot = SecBoneQuat.Inverse() * AdjustedUnderlyingQuat;
+
+		// Root-local delta so the bone's component-space rotation (root rotation R times
+		// bone-relative rotation B) lands on AdjustedUnderlyingQuat once post-multiplied
+		// onto the root: DeltaRot = R^-1 * AdjustedUnderlyingQuat * B^-1.
+		DeltaRot = SectionRootCS.GetRotation().Inverse() * AdjustedUnderlyingQuat * SectionBoneRelToRoot.GetRotation().Inverse();
 		DeltaRot.Normalize();
 	}
 
