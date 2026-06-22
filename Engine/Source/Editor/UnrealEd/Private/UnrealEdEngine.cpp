@@ -147,18 +147,6 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		return nullptr;
 	});
 
-	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.BindLambda([](FName ShaderPlatformName) -> FString
-	{
-		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
-		{
-			if (const ITargetPlatform* TargetPlatform = TargetPlatformManager->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderPlatformName))
-			{
-				return TargetPlatform->IniPlatformName();
-			}
-		}
-		return FString();
-	});
-
 #if WITH_AUTOMATION_TESTS
 	GetMaterialUtilitiesNullReferencesDelegate().BindStatic(&FAutomationEditorCommonUtils::NullReferencesToObject);
 #endif
@@ -636,8 +624,6 @@ void UUnrealEdEngine::PreExit()
 	GetSourceControlDeleteObjectsDelegate().Unbind();
 	GetSourceControlReloadPackagesDelegate().Unbind();
 	GetSourceControlBeginBookmarkScopeDelegate().Unbind();
-
-	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.Unbind();
 
 	FAssetSourceFilenameCache::Get().Shutdown();
 

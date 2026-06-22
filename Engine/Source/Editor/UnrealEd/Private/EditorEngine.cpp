@@ -984,6 +984,18 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	// Call base.
 	UEngine::Init(InEngineLoop);
 
+	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.BindLambda([](FName ShaderPlatformName) -> FString
+	{
+		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
+		{
+			if (const ITargetPlatform* TargetPlatform = TargetPlatformManager->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderPlatformName))
+			{
+				return TargetPlatform->IniPlatformName();
+			}
+		}
+		return FString();
+	});
+
 	// Create selection sets.
 	PrivateEditorSelection::InitSelectionSets();
 
@@ -1645,6 +1657,8 @@ void UEditorEngine::PreExit()
 	}
 
 	FProjectEditorRecord::TearDown();
+
+	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.Unbind();
 
 	if (ITargetPlatformManagerModule* TPM = GetTargetPlatformManager())
 	{
