@@ -3,6 +3,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
+#include "MaterialShaderQualitySettings.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -141,6 +142,18 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 			return FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame").GetParentWindow();
 		}
 		return nullptr;
+	});
+
+	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.BindLambda([](FName ShaderPlatformName) -> FString
+	{
+		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
+		{
+			if (const ITargetPlatform* TargetPlatform = TargetPlatformManager->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderPlatformName))
+			{
+				return TargetPlatform->IniPlatformName();
+			}
+		}
+		return FString();
 	});
 
 #if WITH_AUTOMATION_TESTS
@@ -582,6 +595,8 @@ void UUnrealEdEngine::PreExit()
 	GetHLODForceReplaceReferencesDelegate().Unbind();
 	GetHLODSaveLODActorsToHLODPackagesDelegate().Unbind();
 	GetHLODCreateVolumeDelegate().Unbind();
+
+	UMaterialShaderQualitySettings::OnResolveConfigPlatformName.Unbind();
 
 	FAssetSourceFilenameCache::Get().Shutdown();
 
