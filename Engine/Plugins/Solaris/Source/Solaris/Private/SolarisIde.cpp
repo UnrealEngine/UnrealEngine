@@ -429,25 +429,6 @@ void FAssetUsageVisitor::VisitElement(uLang::CAstNode& AstNode)
 			}
 			break;
 		}
-		case uLang::EAstNodeType::Literal_String:
-		{
-			if (Verse::bProcessPreloadAttributes && !PreloadScopePathStack.IsEmpty())
-			{
-				const uLang::CExprString& ExprString = static_cast<const uLang::CExprString&>(AstNode);
-				const FString PreloadCandidate = FULangConversionUtils::ULangStrToFString(ExprString._String);
-				if (FPrimaryAssetId ValidatedId = FPrimaryAssetId::FromString(PreloadCandidate); ValidatedId.IsValid())
-				{
-					const char* VersePathName = PreloadScopePathStack.Top().AsCString();
-					TSet<FPrimaryAssetId>& VersePathPreloads = PreloadAssetList.FindOrAdd(VersePathName);
-					VersePathPreloads.Add(ValidatedId);
-
-					// Add to our exports list in case we're doing a cook on packages that will later be marked external
-					FVersePathPreloadPathMap& VersePathPreloadExportMap = PackageToPreloadAssets.FindOrAdd(CurrentPackage->_Name);
-					TSet<FPrimaryAssetId>& VersePathPreloadExports = VersePathPreloadExportMap.FindOrAdd(VersePathName);
-					VersePathPreloadExports.Add(ValidatedId);
-				}
-			}
-		}
 	}
 
 	AstNode.VisitChildren(*this);
@@ -607,6 +588,28 @@ void FAssetUsageVisitor::ProcessInvocation(const uLang::CExprInvocation& Invocat
 				// Found! Add the asset path to the used asset map
 				const uLang::CExprString& StringExpr = *MakeTupleExpr.GetSubExprs()[1].As<uLang::CExprString>();
 				AddUsedAsset(StringExpr._String);
+
+				// While a @preload class scope is active, also register the item's ItemDefinitionAsset for
+				// preload. Gate on the MakeAsset type being item_definition so we preload only the item
+				// definition, not every mesh/texture/sound the class references. The object path is resolved
+				// to a primary asset id via the Asset Registry (already used here, see ProcessTypeAlias),
+				// keyed by the enclosing @preload class's Verse path so class references trigger the preload.
+				if (Verse::bProcessPreloadAttributes && !PreloadScopePathStack.IsEmpty())
+				{
+					const uLang::CExprIdentifierClass& AssetClassIdent = *MakeTupleExpr.GetSubExprs()[0].As<uLang::CExprIdentifierClass>();
+					const uLang::CClass* AssetClass = AssetClassIdent.GetClass(*SemanticProgram);
+					if (AssetClass && AssetClass->_Definition && GetQualifiedNameString(*AssetClass->_Definition) == "(/UnrealEngine.com/Itemization:)item_definition")
+					{
+						const FString ObjectPath = FULangConversionUtils::ULangStrToFString(StringExpr._String);
+						const FAssetData AssetData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+						if (const FPrimaryAssetId PreloadId = AssetData.GetPrimaryAssetId(); PreloadId.IsValid())
+						{
+							const char* VersePathName = PreloadScopePathStack.Top().AsCString();
+							PreloadAssetList.FindOrAdd(VersePathName).Add(PreloadId);
+							PackageToPreloadAssets.FindOrAdd(CurrentPackage->_Name).FindOrAdd(VersePathName).Add(PreloadId);
+						}
+					}
+				}
 				return;
 			}
 		}
