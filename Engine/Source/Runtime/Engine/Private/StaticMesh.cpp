@@ -3739,6 +3739,22 @@ static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
 		*KeySuffix);
 }
 
+// Whether a ray tracing BVH proxy is built for this mesh on this platform. The DDC key must vary
+// on exactly this condition - and only then carry the proxy/BVH suffixes - so this is the single
+// source of truth for every key contribution that depends on it. Must match the build-time gate in
+// StaticMeshBuilder.cpp (PrepareRayTracingFallbackBuild).
+static bool StaticMeshNeedsRayTracingProxy(const UStaticMesh* Mesh, const ITargetPlatform* TargetPlatform)
+{
+	if (!Mesh->bSupportRayTracing || !TargetPlatform->UsesRayTracing())
+	{
+		return false;
+	}
+
+	const FMeshRayTracingProxySettings& Settings = Mesh->GetRayTracingProxySettings();
+	return CVarStaticMeshRayTracingProxies.GetValueOnAnyThread()
+		&& (Settings.bEnabled || ShouldGenerateRayTracingProxiesByDefault());
+}
+
 /** The bUsesNaniteBuild gate: whether the cached payload for this platform depends on the Nanite build. */
 static bool UsesNaniteBuild(const ITargetPlatform* TargetPlatform, const UStaticMesh* Mesh)
 {
@@ -4100,7 +4116,12 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 	}
 
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, false);
+	EMeshBuilderDDCKeyFlags KeyFlags = EMeshBuilderDDCKeyFlags::None;
+	if (!StaticMeshNeedsRayTracingProxy(Mesh, TargetPlatform))
+	{
+		KeyFlags |= EMeshBuilderDDCKeyFlags::NoRayTracingProxy;
+	}
+	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, KeyFlags);
 
 	if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
 		&& CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0

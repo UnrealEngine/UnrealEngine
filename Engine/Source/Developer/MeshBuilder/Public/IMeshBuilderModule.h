@@ -15,6 +15,17 @@
 struct FStaticMeshSection;
 class FStaticMeshSectionArray;
 
+enum class EMeshBuilderDDCKeyFlags : uint8
+{
+	None              = 0,
+	Skeletal          = 1 << 0,	// Mesh is skeletal rather than static.
+	// Inverted on purpose: omitting this flag appends the ray tracing BVH key suffix (always safe),
+	// so a caller can never silently collide DDC keys. Only the static mesh key path, which knows
+	// when no proxy will be built, sets it to drop the suffix and share DDC across meshes.
+	NoRayTracingProxy = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EMeshBuilderDDCKeyFlags);
+
 class IMeshBuilderModule : public IModuleInterface
 {
 public:
@@ -30,7 +41,13 @@ public:
 		return GetForPlatform(TargetPlatform);
 	}
 
-	virtual void AppendToDDCKey(FString& DDCKey, bool bSkeletal) { }
+	virtual void AppendToDDCKey(FString& DDCKey, EMeshBuilderDDCKeyFlags Flags) { }
+
+	UE_DEPRECATED(6.0, "Use the EMeshBuilderDDCKeyFlags overload of AppendToDDCKey instead.")
+	virtual void AppendToDDCKey(FString& DDCKey, bool bSkeletal) final
+	{
+		AppendToDDCKey(DDCKey, bSkeletal ? EMeshBuilderDDCKeyFlags::Skeletal : EMeshBuilderDDCKeyFlags::None);
+	}
 
 	virtual bool BuildMesh(class FStaticMeshRenderData& OutRenderData, const struct FStaticMeshBuildParameters& BuildParameters) = 0;
 
