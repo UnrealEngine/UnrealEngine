@@ -5,3 +5,9 @@
 
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, DeveloperToolSettings);
+
+FOnIsDeletingEditorPreferences& OnIsDeletingEditorPreferences()
+{
+	static FOnIsDeletingEditorPreferences Delegate;
+	return Delegate;
+}

@@ -395,6 +395,9 @@ void FUnrealEdMisc::OnInit()
 	static UnrealEdMiscTransaction::FUnrealEdEditorFileSaveProvider GUnrealEdEditorFileSaveProvider;
 	SetEditorFileSaveProvider(&GUnrealEdEditorFileSaveProvider);
 
+	// UEditorExperimentalSettings now lives in DeveloperToolSettings; let it consult our delete-preferences state without depending on UnrealEd.
+	OnIsDeletingEditorPreferences().BindLambda([]() { return FUnrealEdMisc::Get().IsDeletePreferences(); });
+
 #if USE_UNIT_TESTS
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PreAutomationTesting);
 	FAutomationTestFramework::Get().PostTestingEvent.AddRaw(this, &FUnrealEdMisc::CB_PostAutomationTesting);
@@ -1209,6 +1212,8 @@ void FUnrealEdMisc::OnExit()
 	SetEditorFileSaveProvider(nullptr);
 	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
+
+	OnIsDeletingEditorPreferences().Unbind();
 
 	if (bIsSurveyingPerformance)
 	{

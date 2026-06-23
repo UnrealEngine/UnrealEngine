@@ -1202,7 +1202,11 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 		}));
 
 		bool bEnableEditToolMenusUI = false;
-		GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableEditToolMenusUI"), bEnableEditToolMenusUI, GEditorPerProjectIni);
+		// Raw section read bypasses CoreRedirects; fall back to the pre-relocation section for existing configs.
+		if (!GConfig->GetBool(TEXT("/Script/DeveloperToolSettings.EditorExperimentalSettings"), TEXT("bEnableEditToolMenusUI"), bEnableEditToolMenusUI, GEditorPerProjectIni))
+		{
+			GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableEditToolMenusUI"), bEnableEditToolMenusUI, GEditorPerProjectIni);
+		}
 		if (bEnableEditToolMenusUI)
 		{
 			IToolMenusEditorModule::Get().RegisterShowEditMenusModeCheckbox();

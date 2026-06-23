@@ -266,7 +266,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		if (EditorContext.World()->IsPartitionedWorld())
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Error launching map %s : Quick launch with WorldPartition doesn't yet support cooking in the editor process.\n")
-				TEXT("To launch this map using Quick launch, set EditorPerProjectUserSettings.ini:[/Script/UnrealEd.EditorExperimentalSettings]:bDisableCookInEditor=true and relaunch the editor."),
+				TEXT("To launch this map using Quick launch, set EditorPerProjectUserSettings.ini:[/Script/DeveloperToolSettings.EditorExperimentalSettings]:bDisableCookInEditor=true and relaunch the editor."),
 				*EditorContext.World()->GetOutermost()->GetName());
 			UE_LOGF(LogPlayLevel, Error, "%ls", *ErrorMsg);
 			FMessageLog("EditorErrors").Error(FText::FromString(ErrorMsg));

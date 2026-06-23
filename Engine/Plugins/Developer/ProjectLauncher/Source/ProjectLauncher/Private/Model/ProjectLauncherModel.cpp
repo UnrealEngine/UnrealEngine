@@ -1217,7 +1217,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 		// make sure the extensions system is enabled
 		bool bEnableProjectLauncherExtensions = false;
-		GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni);
+		// Raw section read bypasses CoreRedirects; fall back to the pre-relocation section for existing configs.
+		if (!GConfig->GetBool(TEXT("/Script/DeveloperToolSettings.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni))
+		{
+			GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), TEXT("bEnableProjectLauncherExtensions"), bEnableProjectLauncherExtensions, GEditorPerProjectIni);
+		}
 
 		return bEnableProjectLauncherExtensions;
 #else

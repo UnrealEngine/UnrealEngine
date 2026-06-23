@@ -241,8 +241,10 @@ namespace AsyncCompilationHelpers
 		if (InExperimentalSettingsName != NAME_None)
 		{
 			// Early at boot, UEditorExperimentalSettings is unavailable, go straight to the ini file instead.
+			// Raw section read bypasses CoreRedirects; fall back to the pre-relocation section for existing configs.
 			bool bIsEnabled = false;
-			if (GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), *InExperimentalSettingsName.ToString(), bIsEnabled, GEditorPerProjectIni))
+			if (GConfig->GetBool(TEXT("/Script/DeveloperToolSettings.EditorExperimentalSettings"), *InExperimentalSettingsName.ToString(), bIsEnabled, GEditorPerProjectIni)
+				|| GConfig->GetBool(TEXT("/Script/UnrealEd.EditorExperimentalSettings"), *InExperimentalSettingsName.ToString(), bIsEnabled, GEditorPerProjectIni))
 			{
 				InCVarAsyncCompilation->Set(bIsEnabled ? 1 : 0, ECVF_SetByProjectSetting);
 			}

@@ -12,5 +12,6 @@ public class DeveloperToolSettings : ModuleRules
 		PrivateDependencyModuleNames.Add("CoreUObject");
 		PrivateDependencyModuleNames.Add("DeveloperSettings");
 		PrivateDependencyModuleNames.Add("DesktopPlatform");
+		PrivateDependencyModuleNames.Add("InputCore");	// EKeys / EConsoleForGamepadLabels in UEditorExperimentalSettings
 	}
 }

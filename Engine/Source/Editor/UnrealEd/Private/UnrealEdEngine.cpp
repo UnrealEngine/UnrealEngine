@@ -771,7 +771,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 			EditorLog.Warning(NSLOCTEXT("UnrealEd", "DisableCookingInEditor=true is required",
 				"bDisableCookInEditor=false is deprecated in 5.7; cooks launched from editor must be configured to call an external commandlet. "
 				"See comment in EditorExperimentalSettings.h. "
-				"Remove your config setting for EditorPerProjectUserSettings:[/Script/UnrealEd.EditorExperimentalSettings]:bDisableCookInEditor. "
+				"Remove your config setting for EditorPerProjectUserSettings:[/Script/DeveloperToolSettings.EditorExperimentalSettings]:bDisableCookInEditor. "
 				"Support will be removed entirely in a future release and the config setting will no longer be used."));
 
 			CookServer = NewObject<UCookOnTheFlyServer>();

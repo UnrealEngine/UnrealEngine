@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "Misc/CoreMiscDefines.h"
 
-#include "CoreMinimal.h"
+#if WITH_EDITORONLY_DATA
+
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "InputCoreTypes.h"
-#include "InterchangePipelineBase.h"
 #include "EditorExperimentalSettings.generated.h"
 
 /**
@@ -169,11 +170,15 @@ public:
 protected:
 
 	// UObject overrides
-	UNREALED_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	UNREALED_API virtual void PostInitProperties() override;
+#if WITH_EDITOR
+	DEVELOPERTOOLSETTINGS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	DEVELOPERTOOLSETTINGS_API virtual void PostInitProperties() override;
 
 private:
 
 	// Holds an event delegate that is executed when a setting has changed.
 	FSettingChangedEvent SettingChangedEvent;
 };
+
+#endif
