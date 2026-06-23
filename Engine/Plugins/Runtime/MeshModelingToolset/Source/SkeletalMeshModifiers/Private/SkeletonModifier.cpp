@@ -442,6 +442,7 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 	}
 	
 	WeakDynamicMesh = InDynamicMesh;
+
 	FReferenceSkeleton MeshSkeleton;
 	{
 		const FDynamicMesh3& Mesh = InDynamicMesh->GetMeshRef();
@@ -461,7 +462,10 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 			FMeshBoneInfo BoneInfo(BoneName, BoneName.ToString(), ParentBoneIndex);
 
 			FTransform Transform = BonePoses->GetValue(BoneIndex);
-			RefSkeletonModifier.Add(BoneInfo, Transform);
+			// Allow editing multi-root skeleton to avoid crash on bad input skeleton
+			// Extra root bones are always reparented to the first root bone on commit via EnsureSingleRoot()
+			constexpr bool bAllowMultipleRoots = true;
+			RefSkeletonModifier.Add(BoneInfo, Transform, bAllowMultipleRoots);
 		}	
 	}	
 		
