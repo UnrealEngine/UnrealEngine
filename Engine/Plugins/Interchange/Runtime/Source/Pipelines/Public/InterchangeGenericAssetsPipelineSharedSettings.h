@@ -194,7 +194,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
 	bool bImportOnlyAnimations = false;
 
-	/** If enabled, the pipeline will try to find a skeleton asset at the import location if available and set the skeleton property to use that asset. A new skeleton will be created if no skeleton asset is found. */
+	/**
+	 * If enabled, on import only, the pipeline will try to find a skeleton asset at the import location if available
+	 * and set the skeleton property to use that asset. A new skeleton will be created if no skeleton asset is found.
+	 * If disabled, a skeleton asset can be selected
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Skeletal Meshes and Animations")
 	bool bTryAutoSelectSkeleton = false;
 

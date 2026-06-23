@@ -183,10 +183,13 @@ void UInterchangeGenericAssetsPipeline::AdjustSettingsForContext(const FIntercha
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetImport)
 	{
 		if (CommonSkeletalMeshesAndAnimationsProperties
-			&& CommonSkeletalMeshesAndAnimationsProperties->bTryAutoSelectSkeleton
-			&& !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+			&& CommonSkeletalMeshesAndAnimationsProperties->bTryAutoSelectSkeleton)
 		{
-			//Search if there is a valid skeleton in this path
+			// Reset skeleton to remove potential manual selection for this import
+			CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
+
+			// Search if there is a valid skeleton in the targeted content folder
+			// If so, overwrite whatever is currently set on the Skeleton property
 			FARFilter Filter;
 			Filter.PackagePaths.Add(*ContentImportPath);
 			Filter.ClassPaths.Add(USkeleton::StaticClass()->GetClassPathName());
