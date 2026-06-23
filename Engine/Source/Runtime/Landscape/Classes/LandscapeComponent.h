@@ -1265,9 +1265,9 @@ public:
 	LANDSCAPE_API FIntRect GetComponentExtent() const;
 
 	LANDSCAPE_API void ClearUpdateFlagsForModes(uint32 InModeMask);
-	LANDSCAPE_API void RequestWeightmapUpdate(bool bUpdateAll = false, bool bUpdateCollision = true, bool bInUserTriggered = false);
-	LANDSCAPE_API void RequestHeightmapUpdate(bool bUpdateAll = false, bool bUpdateCollision = true, bool bInUserTriggered = false);
-	LANDSCAPE_API void RequestEditingClientUpdate(bool bInUserTriggered = false);
+	LANDSCAPE_API void RequestWeightmapUpdate(bool bUpdateAll = false, bool bUpdateCollision = true, bool bInUserTriggered = false, bool bInAllowDebounce = false);
+	LANDSCAPE_API void RequestHeightmapUpdate(bool bUpdateAll = false, bool bUpdateCollision = true, bool bInUserTriggered = false, bool bInAllowDebounce = false);
+	LANDSCAPE_API void RequestEditingClientUpdate(bool bInUserTriggered = false, bool bInAllowDebounce = false);
 	LANDSCAPE_API void RequestDeferredClientUpdate();
 	uint32 GetLayerUpdateFlagPerMode() const { return LayerUpdateFlagPerMode; }
 	LANDSCAPE_API uint32 ComputeWeightmapsHash();

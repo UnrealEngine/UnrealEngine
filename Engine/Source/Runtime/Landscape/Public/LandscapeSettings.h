@@ -74,6 +74,8 @@ public:
 
 	ELandscapeTargetLayerBlendMethod GetTargetLayerDefaultBlendMethod() const { return TargetLayerDefaultBlendMethod; }
 
+	int32 GetLandscapeEditLayerUpdateDebounceTimeMs() const { return LandscapeEditLayerUpdateDebounceTimeMs; }
+
 #if WITH_EDITOR
 	//~ Begin UObject Interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -127,6 +129,10 @@ protected:
 	/** For landscape layers-affecting changes, allows the landscape to be updated when performing an interactive change (e.g. when changing an edit layer's alpha). Set to false if the performance when editing gets too bad (the landscape will be properly updated when the dragging operation is done). */
 	UPROPERTY(EditAnywhere, config, Category = "Edit Layers")
 	bool bShouldUpdateEditLayersDuringInteractiveChanges = false;
+
+	/** Time, in milliseconds, to wait after the last landscape edit layer update request before processing it, so that a burst of requests coalesces into a single update instead of regenerating the landscape every tick. Set to 0 to disable debouncing entirely. Note that each system must explicitly opt in to having its edits delayed; systems that do not opt in are unaffected by this setting and continue to update immediately. */
+	UPROPERTY(EditAnywhere, config, Category = "Edit Layers", AdvancedDisplay, meta = (DisplayName = "Landscape Edit Layer Update Delay (ms)", ClampMin = "0", UIMax = "2000"))
+	int32 LandscapeEditLayerUpdateDebounceTimeMs = 500;
 
 	/**
 	 * When enabled, foliage snapping uses the legacy non-edit layer behavior: snapping is performed

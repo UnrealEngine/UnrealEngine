@@ -75,8 +75,10 @@ public:
 	// Allows the patch to specify textures that need to be ready/compiled before applying the patch
 	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
 
+	// Note: bInAllowDebounce only has an effect when ULandscapePatchSettings::bEnableLandscapePatchDebounce is enabled;
+	// otherwise updates are never debounced regardless of the value passed here.
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false);
+	LANDSCAPEPATCH_API void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false, bool bInAllowDebounce = true);
 
 	/**
 	 * Allows the patch to be disabled, so that it no longer affects the landscape. This can be useful
@@ -153,6 +155,7 @@ public:
 
 	// USceneComponent
 	LANDSCAPEPATCH_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
+	LANDSCAPEPATCH_API virtual void PostEditComponentMove(bool bFinished) override;
 
 	// UActorComponent
 	LANDSCAPEPATCH_API virtual void CheckForErrors() override;
@@ -175,6 +178,7 @@ protected:
 
 #if WITH_EDITOR
 	ULandscapePatchEditLayer* GetBoundEditLayer() const { return EditLayer.Get(); }
+	bool ShouldUpdateLandscapeDuringInteractiveChanges() const;
 #endif
 
 	// Guid of the edit layer to which the patch is bound

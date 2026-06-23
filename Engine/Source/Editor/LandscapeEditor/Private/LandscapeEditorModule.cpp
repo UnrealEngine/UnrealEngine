@@ -28,6 +28,7 @@
 #include "LandscapeImageFileCache.h"
 #include "LandscapeSettings.h"
 #include "SLandscapeLayerListDialog.h"
+#include "Engine/DeveloperSettings.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyEditorModule.h"
@@ -41,6 +42,7 @@
 #include "LandscapeSplineDetails.h"
 #include "LandscapeGrassTypeDetails.h"
 #include "LandscapeProxyUIDetails.h"
+#include "LandscapeSettingsDetailCustomization.h"
 #include "LandscapeModule.h"
 
 #include "LevelEditor.h"
@@ -109,6 +111,8 @@ public:
 
 		PropertyModule.RegisterCustomClassLayout("LandscapeProxy", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeProxyUIDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeGrassType", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeGrassTypeDetails::MakeInstance));
+
+		PropertyModule.RegisterCustomClassLayout("LandscapeSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSettingsDetailCustomization::MakeInstance));
 
 		// register edit layer customizations (Ex. custom Context Menu)
 		RegisterCustomEditLayerClassLayout("LandscapeEditLayerBase", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Base::MakeInstance));
@@ -209,6 +213,7 @@ public:
 
 		PropertyModule.UnregisterCustomClassLayout("LandscapeProxy");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeGrassType");
+		PropertyModule.UnregisterCustomClassLayout("LandscapeSettings");
 
 		// unregister edit layer customizations (Ex. custom Context Menu)
 		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerBase");
@@ -337,6 +342,38 @@ public:
 		}
 	}
 
+	virtual void RegisterLandscapeSettingsExternalClass(FName ClassName, FOnGetLandscapeSettingsExternalObjectInstance InGetObjectDelegate) override
+	{
+		if (ClassName != NAME_None)
+		{
+			LandscapeSettingsExternalClassMap.Add(ClassName, InGetObjectDelegate);
+		}
+	}
+
+	virtual void UnregisterLandscapeSettingsExternalClass(FName ClassName) override
+	{
+		if (ClassName.IsValid() && (ClassName != NAME_None))
+		{
+			LandscapeSettingsExternalClassMap.Remove(ClassName);
+		}
+	}
+
+	virtual TArray<UDeveloperSettings*> QueryLandscapeSettingsExternalObjects() const override
+	{
+		TArray<UDeveloperSettings*> Objects;
+		for (const TPair<FName, FOnGetLandscapeSettingsExternalObjectInstance>& Pair : LandscapeSettingsExternalClassMap)
+		{
+			if (Pair.Value.IsBound())
+			{
+				if (UDeveloperSettings* Object = Pair.Value.Execute())
+				{
+					Objects.Add(Object);
+				}
+			}
+		}
+		return Objects;
+	}
+
 	TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass)
 	{
 		TArray<TSharedRef<IEditLayerCustomization>> EditLayerCustomizationClassInstances;
@@ -438,6 +475,9 @@ protected:
 
 	/** A mapping of class names to edit layer delegates, called when querying for custom edit layer layouts */
 	FCustomEditLayerLayoutNameMap ClassNameToEditLayerCustomizationMap;
+
+	/** A mapping of class names to delegates returning settings objects contributed by external modules to be injected onto the Landscape settings page */
+	FLandscapeSettingsExternalClassMap LandscapeSettingsExternalClassMap;
 };
 
 IMPLEMENT_MODULE(FLandscapeEditorModule, LandscapeEditor);

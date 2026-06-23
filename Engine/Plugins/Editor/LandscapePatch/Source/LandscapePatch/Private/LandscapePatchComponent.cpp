@@ -9,6 +9,7 @@
 #include "LandscapeModule.h"
 #include "LandscapePatchLogging.h"
 #include "LandscapePatchManager.h"
+#include "LandscapePatchSettings.h"
 #include "LandscapePatchUtil.h" // GetHeightmapToWorld
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -20,6 +21,8 @@
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "Editor.h"             // GLevelEditorModeTools
+#include "EditorModeManager.h"  // FEditorModeTools::IsTracking
 #include "ScopedTransaction.h"
 #endif
 
@@ -284,7 +287,12 @@ void ULandscapePatchComponent::PostEditUndo()
 	BindToEditLayer(EditLayerGuid);
 
 	// Makes sure we update 
-	RequestLandscapeUpdate();
+	RequestLandscapeUpdate(/*bInUserTriggeredUpdate */ false, /* bInAllowDebounce */ false);
+}
+
+bool ULandscapePatchComponent::ShouldUpdateLandscapeDuringInteractiveChanges() const
+{
+	return !GetDefault<ULandscapePatchSettings>()->IsLandscapePatchDebounceEnabled();
 }
 
 void ULandscapePatchComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
@@ -344,9 +352,33 @@ void ULandscapePatchComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTra
 {
 	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
 
-	if (IsEnabled() && CanAffectLandscape())
+	if (!IsEnabled() || !CanAffectLandscape())
 	{
-		RequestLandscapeUpdate();
+		return;
+	}
+
+	// Suppress transform-driven updates during a gizmo drag (unless live updates are wanted).
+	// IsTracking() is set on the first OnUpdateTransform of the drag, whereas PostEditComponentMove
+	// lags by one event. The commandlet guard avoids GLevelEditorModeTools() asserting during cook.
+	const bool bIsInteractiveChange = !IsRunningCommandlet() && GLevelEditorModeTools().IsTracking();
+	if (bIsInteractiveChange && !ShouldUpdateLandscapeDuringInteractiveChanges())
+	{
+		return;
+	}
+
+	RequestLandscapeUpdate();
+}
+
+void ULandscapePatchComponent::PostEditComponentMove(bool bFinished)
+{
+	Super::PostEditComponentMove(bFinished);
+
+	if (bFinished
+		&& IsEnabled() 
+		&& CanAffectLandscape() 
+		&& !ShouldUpdateLandscapeDuringInteractiveChanges()) // If ShouldUpdateLandscapeDuringInteractiveChanges is true then RequestLandscapeUpdate is called by OnUpdateTransform instead.
+	{
+		RequestLandscapeUpdate(/*bInUserTriggeredUpdate */ false, /* bInAllowDebounce */ false);
 	}
 }
 
@@ -377,11 +409,12 @@ void ULandscapePatchComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		}
 	}
 
-	// Request a landscape update as long as we're enabled, or if we just disabled ourselves.
-	if (IsPatchInWorld() && (IsEnabled() || (PropertyChangedEvent.Property
-		&& (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapePatchComponent, bIsEnabled)))))
+	// Request a landscape update as long as we're enabled, if we just disabled ourselves, and this either a non-interactive change or we allow updates during interactive changes.
+	if (IsPatchInWorld() 
+		&& (IsEnabled() || (PropertyChangedEvent.Property && (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapePatchComponent, bIsEnabled))))
+		&& (ShouldUpdateLandscapeDuringInteractiveChanges() || (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)))
 	{
-		RequestLandscapeUpdate();
+		RequestLandscapeUpdate(/*bInUserTriggeredUpdate */ false, /* bInAllowDebounce */ false);
 	}
 
 	// It is important that this super call happen after the above, because inside a blueprint actor, the call triggers a
@@ -487,7 +520,7 @@ ADEPRECATED_LandscapePatchManager* ULandscapePatchComponent::GetPatchManager() c
 	return nullptr;
 }
 
-void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdate /* = false */)
+void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdate /* = false */, bool bInAllowDebounce /* = true */)
 {
 	// TODO: Once we're sure that the bool parameter is not necessary, we should say so in the function
 	// header. Might not be able to remove safely since it's blueprint callable...
@@ -521,7 +554,7 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 	if (EditLayer.IsValid())
 	{
 		ResetWarnings();
-		EditLayer->RequestLandscapeUpdate();
+		EditLayer->RequestLandscapeUpdate(/* bInUserTriggered = */ false, bInAllowDebounce);
 	}
 	else if (EditLayerGuid.IsValid())
 	{

@@ -7,6 +7,7 @@
 #include "Landscape.h"
 #include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapePatchLogging.h"
+#include "LandscapePatchSettings.h"
 #include "LandscapePatchUtil.h"
 #include "CoreGlobals.h" // UE::GetIsEditorLoadingPackage()
 
@@ -336,15 +337,18 @@ void ULandscapePatchEditLayer::PostEditUndo()
 	UpdatePatchList();
 }
 
-void ULandscapePatchEditLayer::RequestLandscapeUpdate(bool bInUserTriggered /* = false */)
+void ULandscapePatchEditLayer::RequestLandscapeUpdate(bool bInUserTriggered /* = false */, bool bInAllowDebounce /* = false */)
 {
 	if (!OwningLandscape.IsValid())
 	{
 		return;
 	}
 
+	// Debouncing is only applied if both the caller allows it and the project setting enables it.
+	bInAllowDebounce &= GetDefault<ULandscapePatchSettings>()->IsLandscapePatchDebounceEnabled();
+
 	// TODO: Consider passing a parameter down to say when we're not updating height, only weights, when that is the case
-	OwningLandscape->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, bInUserTriggered && !UE::GetIsEditorLoadingPackage());
+	OwningLandscape->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, bInUserTriggered && !UE::GetIsEditorLoadingPackage(), bInAllowDebounce);
 }
 
 bool ULandscapePatchEditLayer::ShouldPatchBeIncludedInList(const ULandscapePatchComponent* Patch) const

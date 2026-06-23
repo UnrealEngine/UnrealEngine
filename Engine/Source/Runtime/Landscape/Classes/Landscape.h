@@ -415,8 +415,8 @@ public:
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
 	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);
-	LANDSCAPE_API void RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask = ELandscapeLayerUpdateMode::Update_All, bool bInUserTriggered = false);
-	LANDSCAPE_API void RequestLayersContentUpdate(ELandscapeLayerUpdateMode InModeMask);
+	LANDSCAPE_API void RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask = ELandscapeLayerUpdateMode::Update_All, bool bInUserTriggered = false, bool bInAllowDebounce = false);
+	LANDSCAPE_API void RequestLayersContentUpdate(ELandscapeLayerUpdateMode InModeMask, bool bInAllowDebounce = false);
 	LANDSCAPE_API bool ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLayerIndex);
 	LANDSCAPE_API FLandscapeLayer* DuplicateLayerAndMoveBrushes(const FLandscapeLayer& InOtherLayer);
 
@@ -586,6 +586,7 @@ private:
 
 	void UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonitorLandscapeEdModeChanges, bool bFlushRender);
 	bool CanUpdateLayersContent() const;
+	bool ShouldDeferLayerContentUpdate() const;
 	void MonitorLandscapeEdModeChanges();
 	
 	//~ Begin UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
@@ -779,6 +780,12 @@ private:
 	FWaitingForResourcesNotificationHelper WaitingForEditLayerResourcesNotificationHelper;
 
 	uint32 LastFlushedLayerUpdateFrame = 0;
+
+	// Edit-layer update debounce (see ShouldDeferLayerContentUpdate)
+	double LastLayerContentUpdateRequestTime = 0.0;
+	uint32 LastLayerContentUpdateRequestFrame = 0;
+	bool bAllowLayerContentUpdateDebounce = true;
+
 	uint32 LastPrepareTextureResourcesCalled = 0;
 	bool bLastPrepareTextureResourcesResult = false;
 	bool bHasWarnedAboutInvalidShadingModel = false;

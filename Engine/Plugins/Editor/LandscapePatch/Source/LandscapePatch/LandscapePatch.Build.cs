@@ -27,6 +27,7 @@ public class LandscapePatch : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Landscape",
 				"Engine",
 			}

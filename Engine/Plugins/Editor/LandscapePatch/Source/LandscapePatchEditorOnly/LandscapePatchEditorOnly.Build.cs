@@ -35,8 +35,11 @@ public class LandscapePatchEditorOnly : ModuleRules
 			new string[]
 			{
 				"Engine",
+				"Landscape",
+				"LandscapeEditor",
 				"LandscapePatch",
 				"Projects",
+				"PropertyEditor",
 				"Slate",
 				"SlateCore",
 				"UnrealEd",

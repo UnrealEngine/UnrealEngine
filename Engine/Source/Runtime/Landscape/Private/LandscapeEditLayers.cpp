@@ -6711,12 +6711,29 @@ void ALandscape::RequestSplineLayerUpdate()
 	}
 }
 
-void ALandscape::RequestLayersContentUpdate(ELandscapeLayerUpdateMode InUpdateMode)
+void ALandscape::RequestLayersContentUpdate(ELandscapeLayerUpdateMode InUpdateMode, bool bInAllowDebounce)
 {
+	// Track request timing for the update debounce (see ShouldDeferLayerContentUpdate). Stamp here rather than in the
+	// callers because both RequestLayersContentUpdateForceAll and brush/proxy requests funnel through this single entry point.
+	LastLayerContentUpdateRequestTime = FPlatformTime::Seconds();
+	LastLayerContentUpdateRequestFrame = GFrameNumber;
+
+	// Debounce is sticky-disabled for the duration of a batch. A fresh batch (nothing pending) allows debounce, but once any
+	// request opts out it stays disabled until the batch fully drains.
+	if (LayerContentUpdateModes == 0)
+	{
+		bAllowLayerContentUpdateDebounce = true;
+	}
+
+	if (!bInAllowDebounce)
+	{
+		bAllowLayerContentUpdateDebounce = false;
+	}
+
 	LayerContentUpdateModes |= InUpdateMode;
 }
 
-void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask, bool bInUserTriggered)
+void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask, bool bInUserTriggered, bool bInAllowDebounce)
 {
 	// Ignore Update requests while in PostLoad (to avoid dirtying package on load)
 	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
@@ -6738,7 +6755,7 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 	const bool bUpdateClientUpdateEditing = (InModeMask & ELandscapeLayerUpdateMode::Update_Client_Editing) != 0;
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
 	{
-		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmapModes, bUpdateAllWeightmapModes, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUpdateEditing, bInUserTriggered](ALandscapeProxy* Proxy)
+		LandscapeInfo->ForEachLandscapeProxy([bUpdateHeightmap, bUpdateWeightmap, bUpdateAllHeightmapModes, bUpdateAllWeightmapModes, bUpdateHeightCollision, bUpdateWeightCollision, bUpdateClientUpdateEditing, bInAllowDebounce, bInUserTriggered](ALandscapeProxy* Proxy)
 		{
 			if (Proxy)
 			{
@@ -6746,17 +6763,17 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 				{
 					if (bUpdateHeightmap)
 					{
-						Component->RequestHeightmapUpdate(bUpdateAllHeightmapModes, bUpdateHeightCollision, bInUserTriggered);
+						Component->RequestHeightmapUpdate(bUpdateAllHeightmapModes, bUpdateHeightCollision, bInUserTriggered, bInAllowDebounce);
 					}
 
 					if (bUpdateWeightmap)
 					{
-						Component->RequestWeightmapUpdate(bUpdateAllWeightmapModes, bUpdateWeightCollision, bInUserTriggered);
+						Component->RequestWeightmapUpdate(bUpdateAllWeightmapModes, bUpdateWeightCollision, bInUserTriggered, bInAllowDebounce);
 					}
 
 					if (bUpdateClientUpdateEditing)
 					{
-						Component->RequestEditingClientUpdate(bInUserTriggered);
+						Component->RequestEditingClientUpdate(bInUserTriggered, bInAllowDebounce);
 					}
 				}
 			}
@@ -6764,7 +6781,7 @@ void ALandscape::RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode In
 		});
 	}
 
-	RequestLayersContentUpdate(InModeMask);
+	RequestLayersContentUpdate(InModeMask, bInAllowDebounce);
 }
 
 bool ALandscape::IsUpdateFlagEnabledForModes(ELandscapeComponentUpdateFlag InFlag, uint32 InUpdateModes)
@@ -6845,18 +6862,18 @@ void ULandscapeComponent::RequestDeferredClientUpdate()
 	LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Client_Deferred;
 }
 
-void ULandscapeComponent::RequestEditingClientUpdate(bool bInUserTriggered)
+void ULandscapeComponent::RequestEditingClientUpdate(bool bInUserTriggered, bool bInAllowDebounce)
 {
 	bUserTriggeredChangeRequested = bInUserTriggered; 
 	
 	LayerUpdateFlagPerMode |= ELandscapeLayerUpdateMode::Update_Client_Editing;
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Client_Editing);
+		LandscapeActor->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Client_Editing, bInAllowDebounce);
 	}
 }
 
-void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered)
+void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered, bool bInAllowDebounce)
 {
 	bUserTriggeredChangeRequested = bInUserTriggered;
 	uint32 NewLayerUpdateFlags = 0;
@@ -6882,7 +6899,7 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags);
+		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags, bInAllowDebounce);
 	}
 	else
 	{
@@ -6892,7 +6909,7 @@ void ULandscapeComponent::RequestHeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 	}
 }
 
-void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered)
+void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCollision, bool bInUserTriggered, bool bInAllowDebounce)
 {
 	bUserTriggeredChangeRequested = bInUserTriggered;
 	uint32 NewLayerUpdateFlags = 0;
@@ -6918,7 +6935,7 @@ void ULandscapeComponent::RequestWeightmapUpdate(bool bUpdateAll, bool bUpdateCo
 
 	if (ALandscape* LandscapeActor = GetLandscapeActor())
 	{
-		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags);
+		LandscapeActor->RequestLayersContentUpdate((ELandscapeLayerUpdateMode)ActorFlags, bInAllowDebounce);
 	}
 	else
 	{
@@ -7051,6 +7068,38 @@ bool ALandscape::CanUpdateLayersContent() const
 	return FApp::CanEverRender() && (LandscapeInfo != nullptr) && !IsTemplate() &&
 		LandscapeInfo->AreAllComponentsRegistered() && LandscapeInfo->SupportsLandscapeEditing() &&
 		Subsystem && Subsystem->GetTextureStreamingManager();
+}
+
+bool ALandscape::ShouldDeferLayerContentUpdate() const
+{
+	if (!bAllowLayerContentUpdateDebounce)
+	{
+		return false;
+	}
+
+	const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
+	const int32 DebounceTimeMs = Settings->GetLandscapeEditLayerUpdateDebounceTimeMs();
+
+	// Debounce disabled (delay <= 0), or nothing pending : process as usual.
+	if (DebounceTimeMs <= 0 || LayerContentUpdateModes == 0)
+	{
+		return false;
+	}
+
+	// Collaborative/client editing sync is latency-sensitive : don't debounce it.
+	if (LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Client_Editing)
+	{
+		return false;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	const double MillisecondsSinceLastUpdateRequest = (Now - LastLayerContentUpdateRequestTime) * 1000.0;
+
+	// Minimum frames to hold back the update, on top of the time-based delay: a single hitch can exceed the time delay in one frame, firing the update prematurely.
+	constexpr uint32 DebounceFrames = 2;
+	const uint32 FramesSinceLastUpdateRequest = GFrameNumber - LastLayerContentUpdateRequestFrame;
+
+	return (MillisecondsSinceLastUpdateRequest <= DebounceTimeMs) || (FramesSinceLastUpdateRequest < DebounceFrames);
 }
 
 // Render the edit layers for an explicit set of components, for a subset of layers.  Do not modify the regular persistent state of edit layer data.
@@ -7298,6 +7347,17 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		return;
 	}
 
+	// Debounce only gates the start of a *new* regeneration batch (see the skip below).
+	// In-flight readbacks must still be polled to completion this tick, otherwise a batch
+	// enqueued on a previous tick would stall.
+	const bool bDeferNewWork = !bFlushRender && ShouldDeferLayerContentUpdate();
+
+	// Debouncing and nothing in flight to service: truly idle this tick.
+	if (bDeferNewWork && !bProcessReadbacks)
+	{
+		return;
+	}
+
 	bResourcesReady &= PrepareLayersTextureResources(bInWaitForStreaming);
 	if (!bResourcesReady && LandscapeNotificationManager)
 	{
@@ -7363,6 +7423,14 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	}
 
 	if (LayerContentUpdateModes == 0)
+	{
+		return;
+	}
+
+	// We only ticked to drain in-flight readbacks; the debounce is still suppressing new work.
+	// Pending LayerContentUpdateModes / component update flags stay queued and regenerate once
+	// edits settle (ShouldDeferLayerContentUpdate returns false).
+	if (bDeferNewWork)
 	{
 		return;
 	}

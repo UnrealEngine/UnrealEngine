@@ -43,7 +43,7 @@ public:
 	 */
 	virtual double GetHighestPatchPriority();
 
-	void RequestLandscapeUpdate(bool bInUserTriggered = false);
+	void RequestLandscapeUpdate(bool bInUserTriggered = false, bool bInAllowDebounce = false);
 #endif // WITH_EDITOR
 
 	inline static const double PATCH_PRIORITY_BASE = 1000;

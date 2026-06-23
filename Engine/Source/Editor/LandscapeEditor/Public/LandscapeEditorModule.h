@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/SubclassOf.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/EnableIf.h"
 #include "Containers/Map.h" 
@@ -19,6 +20,7 @@ class FUICommandList;
 class FLandscapeImageFileCache;
 class IEditLayerCustomization;
 class ULandscapeEditLayerBase;
+class UDeveloperSettings;
 struct FEditLayerMenuBlock;
 using FEditLayerCategoryToEntryMap = TMap<FName, FEditLayerMenuBlock>;
 
@@ -26,6 +28,11 @@ using FEditLayerCategoryToEntryMap = TMap<FName, FEditLayerMenuBlock>;
 DECLARE_DELEGATE_RetVal(TSharedRef<IEditLayerCustomization>, FOnGetLandscapeEditLayerCustomizationInstance);
 
 using FCustomEditLayerLayoutNameMap = TMap<FName, FOnGetLandscapeEditLayerCustomizationInstance>;
+
+/** Delegate called to get the settings object injected onto the Landscape settings page for a registered external settings class */
+DECLARE_DELEGATE_RetVal(UDeveloperSettings*, FOnGetLandscapeSettingsExternalObjectInstance);
+
+using FLandscapeSettingsExternalClassMap = TMap<FName, FOnGetLandscapeSettingsExternalObjectInstance>;
 
 /**
  * LandscapeEditor module interface
@@ -48,6 +55,15 @@ public:
 	// Edit layer customizations
 	virtual void RegisterCustomEditLayerClassLayout(FName ClassName, FOnGetLandscapeEditLayerCustomizationInstance EditLayerLayoutDelegate) = 0;
 	virtual void UnregisterCustomEditLayerClassLayout(FName ClassName) = 0;
+
+	// External settings classes injected onto the Landscape settings page (e.g. by plugins).
+	// Register a delegate (keyed by ClassName) that returns the UDeveloperSettings object to inject. The object
+	// should opt out of its own settings page (SupportsAutoRegistration() == false); its category and display name
+	// are derived from the object itself.
+	virtual void RegisterLandscapeSettingsExternalClass(FName ClassName, FOnGetLandscapeSettingsExternalObjectInstance InGetObjectDelegate) = 0;
+	virtual void UnregisterLandscapeSettingsExternalClass(FName ClassName) = 0;
+	// Executes all registered delegates and returns the objects to inject (skipping null results).
+	virtual TArray<UDeveloperSettings*> QueryLandscapeSettingsExternalObjects() const = 0;
 
 	virtual TArray<TSharedRef<IEditLayerCustomization>> QueryCustomEditLayerLayoutRecursive(UStruct* InClass) = 0;
 	virtual TSharedPtr<IEditLayerCustomization> QueryCustomEditLayerLayoutForClass(UStruct* InClass) = 0;
