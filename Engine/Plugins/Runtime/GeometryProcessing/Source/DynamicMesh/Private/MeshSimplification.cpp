@@ -347,7 +347,9 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 	int NV = Mesh->MaxVertexID();
 	vertQuadrics.SetNum(NV);
 
-	if (!bRetainQuadricMemory && CustomQuadricErrorScaleF)
+	// Per-vertex error weights, consumed by the memoryless edge assembly (shared-face removal) and collapse updates --
+	//  populate only when those run (always for V2, which can't retain quadric memory).
+	if (CustomQuadricErrorScaleF && (!bRetainQuadricMemory || !CanAddVertexQuadric<QuadricErrorType>()))
 	{
 		AppliedVertexQuadricScales.Init(1., NV);
 	}
@@ -429,8 +431,8 @@ QuadricErrorType TMeshSimplification<QuadricErrorType>::AssembleEdgeQuadric(cons
 
 	if (!bRetainQuadricMemory || !CanAddVertexQuadric<QuadricErrorType>())
 	{
-		// the edge.Tri faces are double counted. Remove one.
-		// if using scaled vertex quadrics, removed the smaller of the two
+		// The edge.Tri faces are double counted; remove one. With per-vertex scaled quadrics, remove the
+		// smaller scale so the shared faces keep the larger vertex's weight.
 		double RemoveScale = 1.;
 		if (!AppliedVertexQuadricScales.IsEmpty())
 		{
@@ -487,8 +489,8 @@ FAttrBasedQuadricErrorV2d TMeshSimplification<FAttrBasedQuadricErrorV2d>::MergeV
 	const FDynamicMesh3::FEdge& edge) const
 {
 	
-	// the edge.Tri faces are double counted. Remove one.
-	// if using scaled vertex quadrics, remove the smaller of the two
+	// The edge.Tri faces are double counted; remove the smaller of the two vertex scales so the shared
+	// faces keep the larger vertex's weight (see AssembleEdgeQuadric).
 	double RemoveScale = 1.;
 	if (!AppliedVertexQuadricScales.IsEmpty())
 	{
@@ -909,11 +911,11 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 			{
 				if (tri_vids[i] == kvid) continue;
 
-				// correct the adjacent vertQuadrics
+				// keep the adjacent vertex quadrics at their per-vertex error scale
 				double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[tri_vids[i]];
 
 				vertQuadrics[tri_vids[i]].RemoveFaceQuadric(i, OldTriArea, VertexScale, OldTriQuadric); // subtract old quadric
-				vertQuadrics[tri_vids[i]].AccumulateFaceQuadric(i, NewTriArea, VertexScale, NewTriQuadric); // subtract old quadric
+				vertQuadrics[tri_vids[i]].AccumulateFaceQuadric(i, NewTriArea, VertexScale, NewTriQuadric); // add new quadric
 			}
 		}
 
@@ -928,7 +930,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 
 					const int CornerIndex = IndexUtil::FindTriIndex(opposingVerts[i], Mesh->GetTriangle(removedTris[i]));
 
-					// subtract the quadric from the opposing vert
+					// keep the opposing vertex quadric at its per-vertex error scale
 					double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[opposingVerts[i]];
 					vertQuadrics[opposingVerts[i]].RemoveFaceQuadric(CornerIndex, oldArea, VertexScale, oldQuadric);
 

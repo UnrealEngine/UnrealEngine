@@ -78,7 +78,8 @@ struct SolverEigen
 			bIsValid = false;
 		}
 
-		if(ldlt.vectorD().cwiseAbs().minCoeff() < 1e-12)
+		// Reject indefinite/degenerate systems; caller falls back to the edge endpoint/midpoint.
+		if(!ldlt.isPositive() || ldlt.vectorD().cwiseAbs().minCoeff() < 1e-12)
 		{
 			bIsValid = false;
 		}

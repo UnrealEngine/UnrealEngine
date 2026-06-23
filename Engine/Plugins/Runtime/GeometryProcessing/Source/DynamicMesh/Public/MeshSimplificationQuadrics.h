@@ -127,27 +127,30 @@ protected:
 			G[1] *= Wt;
 			G[2] *= Wt;
 			D    *= Wt;
+			// alpha: OptimalPoint's Schur term divides by it, so scale it to stay consistent with A.
+			TotalAreaTerm *= Wt;
 		}
 		
-		void AccumulateQuadricData(const FAttrWedgeQuadricData& FaceQuadricData)
+		// Scale matches the position block's per-vertex weight (see Accumulate/RemoveFaceQuadric); merge uses unit.
+		void AccumulateQuadricData(const FAttrWedgeQuadricData& FaceQuadricData, const RealType Scale = 1.)
 		{
 			ensure(FaceQuadricData.TotalAreaTerm >= 0.);
 
-			G[0] += FaceQuadricData.G[0];
-			G[1] += FaceQuadricData.G[1];
-			G[2] += FaceQuadricData.G[2];
-			D    += FaceQuadricData.D;
-			TotalAreaTerm += FaceQuadricData.TotalAreaTerm;
+			G[0] += Scale * FaceQuadricData.G[0];
+			G[1] += Scale * FaceQuadricData.G[1];
+			G[2] += Scale * FaceQuadricData.G[2];
+			D    += Scale * FaceQuadricData.D;
+			TotalAreaTerm += Scale * FaceQuadricData.TotalAreaTerm;
 			AttrWeight = FaceQuadricData.AttrWeight;
 		}
 
-		void RemoveQuadricData(const FAttrWedgeQuadricData& FaceQuadricData)
+		void RemoveQuadricData(const FAttrWedgeQuadricData& FaceQuadricData, const RealType Scale = 1.)
 		{
-			G[0] -= FaceQuadricData.G[0];
-			G[1] -= FaceQuadricData.G[1];
-			G[2] -= FaceQuadricData.G[2];
-			D    -= FaceQuadricData.D;
-			TotalAreaTerm -= FaceQuadricData.TotalAreaTerm;
+			G[0] -= Scale * FaceQuadricData.G[0];
+			G[1] -= Scale * FaceQuadricData.G[1];
+			G[2] -= Scale * FaceQuadricData.G[2];
+			D    -= Scale * FaceQuadricData.D;
+			TotalAreaTerm -= Scale * FaceQuadricData.TotalAreaTerm;
 			AttrWeight = FaceQuadricData.AttrWeight;
 
 			TotalAreaTerm = FMath::Max(0., TotalAreaTerm);
@@ -407,6 +410,9 @@ public:
 		{
 			AttrWedgeQuadricData.Scale(Wt);
 		}
+
+		// Match the wedges; GVol/DVol/Area are geometric and intentionally left unscaled.
+		TotalAreaTerm *= Wt;
 	}
 	
 	/**
@@ -683,10 +689,11 @@ inline void TAttrBasedQuadricErrorV2<RealType>::AccumulateFaceQuadric(
 {
 	ensure(TriArea > -UE_DOUBLE_KINDA_SMALL_NUMBER);
 
+	// Weight scales the position block, wedges, and member area together; GVol/DVol/Area stay geometric.
 	GVol += TriArea * FaceQuadric.GVol;
 	DVol += TriArea * FaceQuadric.DVol;
 	Area += TriArea;
-	TotalAreaTerm += FaceQuadric.TotalAreaTerm;
+	TotalAreaTerm += Weight * FaceQuadric.TotalAreaTerm;
 
 	BaseStruct::Add(Weight, FaceQuadric);
 	AttributeData.Add(Weight, FaceQuadric.AttributeData);
@@ -744,7 +751,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::AccumulateFaceQuadric(
 				MergedAttrWedgeQuadricDatas[MergeIdx].AttrTri = FIndex3i(EID, IndexConstants::InvalidID, IndexConstants::InvalidID);
 			}
 			
-			MergedAttrWedgeQuadricDatas[MergeIdx].AccumulateQuadricData(FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j]);
+			MergedAttrWedgeQuadricDatas[MergeIdx].AccumulateQuadricData(FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j], Weight);
 		}
 
 		MergedWedgeBegin += NMerged;
@@ -778,11 +785,12 @@ inline void TAttrBasedQuadricErrorV2<RealType>::RemoveFaceQuadric(
 	const int CornerIdx, RealType TriArea, RealType RemoveScale, const TAttrBasedQuadricErrorV2& FaceQuadric)
 {
 	ensure(TriArea >= -UE_DOUBLE_KINDA_SMALL_NUMBER);
+	// RemoveScale removes the position block, wedges, and member area at one scale; GVol/DVol/Area stay geometric.
 	GVol -= TriArea * FaceQuadric.GVol;
 	DVol -= TriArea * FaceQuadric.DVol;
 	Area -= TriArea;
 	
-	TotalAreaTerm -= FaceQuadric.TotalAreaTerm;
+	TotalAreaTerm -= RemoveScale * FaceQuadric.TotalAreaTerm;
 
 	// the face quadric contains the position and the attribute terms in A, b, c. These correspond to the 
 	// accumulation of all the wedges. The B and d terms are per-wedge and aggregated below.
@@ -820,7 +828,7 @@ inline void TAttrBasedQuadricErrorV2<RealType>::RemoveFaceQuadric(
 					// found the wedge -> remove
 					Found = true;
 
-					AttrWedgeQuadricDatas[DstWedgeBegin + k].RemoveQuadricData(FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j]);
+					AttrWedgeQuadricDatas[DstWedgeBegin + k].RemoveQuadricData(FaceQuadric.AttrWedgeQuadricDatas[SrcWedgeBegin + j], RemoveScale);
 					break;
 				}
 			}
