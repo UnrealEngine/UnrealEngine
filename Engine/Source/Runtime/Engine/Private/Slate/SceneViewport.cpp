@@ -1183,11 +1183,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		if (GestureEvent.GetGestureType() != EGestureEvent::LongPress)
-		{
-			FSlateApplication::Get().SetKeyboardFocus(ViewportWidget.Pin());
-		}
-
+		// Don't steal keyboard focus to the viewport on a gesture: tap-to-focus is handled by the normal
+		// pointer path, and a gesture nothing actually handles shouldn't pull focus away from the UI.
 		if(!ClientPtr->InputGesture(this, GestureEvent.GetInputDeviceId(), GestureEvent.GetGestureType(), GestureEvent.GetGesturePhase(), GestureEvent.GetGestureDelta(), GestureEvent.IsDirectionInvertedFromDevice(), GestureEvent.GetEventTimestamp()))
 		{
 			CurrentReplyState = FReply::Unhandled();
