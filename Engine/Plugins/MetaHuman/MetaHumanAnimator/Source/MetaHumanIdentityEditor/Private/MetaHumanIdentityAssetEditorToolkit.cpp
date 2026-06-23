@@ -18,6 +18,7 @@
 #include "MetaHumanPredictiveSolversTask.h"
 #include "MetaHumanTrace.h"
 #include "MetaHumanSupportedRHI.h"
+#include "MetaHumanIdentityAutoRigSettings.h"
 
 #include "UI/SMetaHumanIdentityPartsEditor.h"
 #include "UI/SMetaHumanIdentityPromotedFramesEditor.h"
@@ -84,6 +85,74 @@
 const FName FMetaHumanIdentityAssetEditorToolkit::PartsTabId(TEXT("FMetaHumanIdentityAssetEditorToolkit_Parts"));
 const FName FMetaHumanIdentityAssetEditorToolkit::OutlinerTabId(TEXT("FMetaHumanIdentityAssetEditorToolkit_Outliner"));
 
+namespace UE::MetaHuman
+{
+
+static TAutoConsoleVariable<bool> CVarEnableAutoRigTypeAndRefinement(
+	TEXT("mh.Identity.EnableAutoRigTypeAndRefinement"),
+	false,
+	TEXT("Shows the rig type and refinement options in the MetaHuman Identity editor toolbar."),
+	ECVF_Default
+);
+
+template <typename EnumType>
+static void AddAutoRigRadioEntry(
+	FToolMenuSection& InSection,
+	EnumType UMetaHumanIdentityAutoRigSettings::* InField,
+	EnumType InValue)
+{
+	const UEnum* EnumClass = StaticEnum<EnumType>();
+	const FName EntryName(EnumClass->GetNameStringByValue(static_cast<int64>(InValue)));
+
+	FToolUIAction Action;
+	Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+		[InField, InValue](const FToolMenuContext&)
+		{
+			UMetaHumanIdentityAutoRigSettings* Settings = GetMutableDefault<UMetaHumanIdentityAutoRigSettings>();
+			Settings->*InField = InValue;
+			Settings->SaveConfig();
+		}
+	);
+
+	Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+		[InField, InValue](const FToolMenuContext&)
+		{
+			return GetDefault<UMetaHumanIdentityAutoRigSettings>()->*InField == InValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+	);
+
+	const FText Label = EnumClass->GetDisplayNameTextByValue(static_cast<int64>(InValue));
+	InSection.AddMenuEntry(EntryName, Label, FText::GetEmpty(), FSlateIcon(), Action, EUserInterfaceActionType::RadioButton);
+}
+
+static void AddAutoRigToggleEntry(
+	FToolMenuSection& InSection,
+	FName InEntryName,
+	const FText& InLabel,
+	bool UMetaHumanIdentityAutoRigSettings::* InField)
+{
+	FToolUIAction Action;
+	Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+		[InField](const FToolMenuContext&)
+		{
+			UMetaHumanIdentityAutoRigSettings* Settings = GetMutableDefault<UMetaHumanIdentityAutoRigSettings>();
+			Settings->*InField = !(Settings->*InField);
+			Settings->SaveConfig();
+		}
+	);
+
+	Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+		[InField](const FToolMenuContext&)
+		{
+			return GetDefault<UMetaHumanIdentityAutoRigSettings>()->*InField ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+	);
+
+	InSection.AddMenuEntry(InEntryName, InLabel, FText::GetEmpty(), FSlateIcon(), Action, EUserInterfaceActionType::ToggleButton);
+}
+
+} // namespace UE::MetaHuman
+
 FMetaHumanIdentityAssetEditorToolkit::FMetaHumanIdentityAssetEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FMetaHumanToolkitBase{ InOwningAssetEditor }
 {
@@ -93,6 +162,7 @@ FMetaHumanIdentityAssetEditorToolkit::FMetaHumanIdentityAssetEditorToolkit(UAsse
 	check(!ObjectsToEdit.IsEmpty() && ObjectsToEdit[0] != nullptr);
 
 	Identity = CastChecked<UMetaHumanIdentity>(ObjectsToEdit[0]);
+	bAutoRigOptionsEnabled = UE::MetaHuman::CVarEnableAutoRigTypeAndRefinement.GetValueOnAnyThread();
 
 	LoadGenericFaceContourTracker();
 
@@ -750,12 +820,20 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 
 						FToolMenuSection& AutoRiggingSection = InMenu->AddSection(TEXT("AutoRigging"));
 						{
-							AutoRiggingSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+							FToolMenuEntry& AutoRigEntry = AutoRiggingSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 								Commands.MeshToMetaHumanDNAOnly,
 								Commands.MeshToMetaHumanDNAOnly->GetLabel(),
 								TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanButtonTooltip),
 								FSlateIcon{ FMetaHumanIdentityStyle::Get().GetStyleSetName(), TEXT("MetaHuman Identity.Toolbar.MeshToMetaHuman") }
 							));
+
+							if (bAutoRigOptionsEnabled)
+							{
+								AutoRigEntry.ToolBarData.OptionsDropdownData = MakeShared<FToolMenuEntryOptionsDropdownData>();
+								AutoRigEntry.ToolBarData.OptionsDropdownData->MenuContentGenerator =
+									FNewToolMenuChoice(FNewToolMenuDelegate::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::MakeAutoRigOptionsMenu));
+								AutoRigEntry.ToolBarData.OptionsDropdownData->ToolTip = LOCTEXT("AutoRigOptionsTool", "Choose rig type and whether to refine expressions");
+							}
 						}
 						FToolMenuSection& FitTeethSection = InMenu->AddSection(TEXT("FitTeeth"));
 						{
@@ -843,7 +921,20 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetIdentitySolveButtonTooltip() cons
 
 FText FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanButtonTooltip() const
 {
-	return FMetaHumanIdentityTooltipProvider::GetMeshToMetaHumanButtonTooltip(Identity);
+	const FText BaseTooltip = FMetaHumanIdentityTooltipProvider::GetMeshToMetaHumanButtonTooltip(Identity);
+
+	if (bAutoRigOptionsEnabled)
+	{
+		const UMetaHumanIdentityAutoRigSettings* Settings = GetDefault<UMetaHumanIdentityAutoRigSettings>();
+		const FText RigTypeText = StaticEnum<EMetaHumanAutoRigType>()->GetDisplayNameTextByValue(static_cast<int64>(Settings->RigType));
+		const FText RefineExpressionsEnabledText = Settings->bRefineExpressions ? LOCTEXT("RefinementEnabled", "Enabled") : LOCTEXT("RefinementDisabled", "Disabled");
+
+		return FText::Format(
+			LOCTEXT("MeshToMetaHumanButtonTooltipWithOptions", "{0}\n\nRig Type: {1}\nRefine Expressions: {2}"),
+			BaseTooltip, RigTypeText, RefineExpressionsEnabledText);
+	}
+
+	return BaseTooltip;
 }
 
 FText FMetaHumanIdentityAssetEditorToolkit::GetFitTeethButtonTooltip() const
@@ -1405,8 +1496,20 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging()
 		return;
 	}
 
-	bool bLogOnly = false;
-	Identity->CreateDNAForIdentity(bLogOnly);
+	constexpr bool bLogOnly = false;
+
+	// The persisted selection is only honored while the feature is enabled. With it disabled the dropdown is hidden, and
+	// the saved settings may still hold a selection from a previous session - reading it here would submit a choice the
+	// user can no longer see or change. Fall back to Joints Only + No Refinement.
+	if (bAutoRigOptionsEnabled)
+	{
+		const UMetaHumanIdentityAutoRigSettings* Settings = GetDefault<UMetaHumanIdentityAutoRigSettings>();
+		Identity->CreateDNAForIdentity(bLogOnly, Settings->RigType, Settings->bRefineExpressions);
+	}
+	else
+	{
+		Identity->CreateDNAForIdentity(bLogOnly);
+	}
 }
 
 void FMetaHumanIdentityAssetEditorToolkit::HandlePredictiveSolverTraining()
@@ -2944,6 +3047,31 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetPrepareForPerformanceButtonToolti
 	{
 		return FText::Format(LOCTEXT("PrepareForPerformanceButtonDisabledTooltip", "{0}\nTo enable this option run Auto-Rig MetaHuman Identity first"), PrepareForPerformanceTooltip);
 	}
+}
+
+void FMetaHumanIdentityAssetEditorToolkit::MakeAutoRigOptionsMenu(UToolMenu* InToolMenu)
+{
+	using namespace UE::MetaHuman;
+
+	FToolMenuSection& RigTypeSection = InToolMenu->AddSection(TEXT("RigType"), LOCTEXT("AutoRigRigTypeSection", "Rig Type"));
+
+	AddAutoRigRadioEntry(
+		RigTypeSection,
+		&UMetaHumanIdentityAutoRigSettings::RigType,
+		EMetaHumanAutoRigType::JointsOnly);
+
+	AddAutoRigRadioEntry(
+		RigTypeSection,
+		&UMetaHumanIdentityAutoRigSettings::RigType,
+		EMetaHumanAutoRigType::JointsAndBlendShapes);
+
+	FToolMenuSection& RefinementSection = InToolMenu->AddSection(TEXT("Refinement"), LOCTEXT("AutoRigRefinementSection", "Refinement"));
+
+	AddAutoRigToggleEntry(
+		RefinementSection,
+		TEXT("RefineExpressions"),
+		LOCTEXT("AutoRigRefineExpressions", "Refine Expressions"),
+		&UMetaHumanIdentityAutoRigSettings::bRefineExpressions);
 }
 
 UMetaHumanIdentityPose::ECurrentFrameValid FMetaHumanIdentityAssetEditorToolkit::GetIsCurrentFrameValid() const

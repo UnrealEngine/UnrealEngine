@@ -53,7 +53,8 @@ public class MetaHumanIdentityEditor : ModuleRules
 			"CaptureDataUtils",
 			"MetaHumanCoreTechLib",
 			"MetaHumanCoreTech",
-			"MetaHumanSDKEditor"
+			"MetaHumanSDKEditor",
+			"DeveloperSettings",
 		});
 
 		PrivateIncludePathModuleNames.Add("MaterialShaderQualitySettings");

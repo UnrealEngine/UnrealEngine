@@ -216,6 +216,7 @@ private:
 	static const FName OutlinerTabId;
 	
 	bool bDepthProcessingEnabled = false;
+	bool bAutoRigOptionsEnabled = false;
 
 	/** Predictive solver progress notification. Valid only during the identity training */
 	TWeakPtr<class SNotificationItem> PredictiveSolversTaskProgressNotification;
@@ -293,6 +294,8 @@ private:
 
 	/** A method to get dynamic tooltip text for Prepare for Performance  */
 	FText GetPrepareForPerformanceButtonTooltip() const;
+
+	void MakeAutoRigOptionsMenu(UToolMenu* InToolMenu);
 
 	/** Creates a dialog warning the user that the Device Model has not been set, returns whether the user agrees to continue */
 	bool WarnUnknownDeviceModelDialog() const;
