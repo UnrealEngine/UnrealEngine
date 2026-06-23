@@ -396,13 +396,30 @@ FLightAccumulator AccumulateDynamicLighting(
 			}
 			else
 			{
-				FCapsuleLight Capsule = GetCapsule( ToLight, LightData );
+			#if MOBILE_DEFERRED_LIGHTING
+				if (!LightData.bRadialLight)
+				{
+					// Mobile directional light fast path. The light is at infinity: LightData.Direction is already unit length and SourceRadius/SourceLength are 0
+					GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
+					FAreaLight AreaLight = InitAreaLight();
+					AreaLight.NoL = saturate(dot(N, L));
+					AreaLight.DiffuseL = L;
+					AreaLight.SpecularL = L;
+					SetIsRectLight(AreaLight, false);
+					SetAreaLightDiffuseMicroReflWeight(AreaLight, 1.0f);
+					Lighting = IntegrateBxDF( GBuffer, N, V, AreaLight, Shadow );
+				}
+				else
+			#endif
+				{
+					FCapsuleLight Capsule = GetCapsule( ToLight, LightData );
 
-				#if REFERENCE_QUALITY
-					Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, SVPos );
-				#else
-					Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, LightData.bInverseSquared );
-				#endif
+					#if REFERENCE_QUALITY
+						Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, SVPos );
+					#else
+						Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, LightData.bInverseSquared );
+					#endif
+				}
 			}
 
 			Lighting.Specular *= LightData.SpecularScale;
