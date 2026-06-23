@@ -102,7 +102,7 @@ void FSlateIMTestWidget::Draw()
 	SCOPED_NAMED_EVENT_TEXT("FSlateIMTestWidget::Draw", FColorList::Goldenrod);
 	constexpr bool bAbsorbMouse = false;
 
-	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::Maximize();
 	SlateIM::BeginVerticalStack();
 
 	SlateIM::BeginMenuBar();
