@@ -1252,6 +1252,44 @@ struct FClassDefaultInstanceBinding final : ICustomBinding
 	}
 };
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPropertyBagContainerTypesBinding::FPropertyBagContainerTypesBinding(TPropertySpecifier<1>& Spec)
+: ContainerTypeEnumId(GUE.Names.IndexEnum({ GUE.Scopes.CoreUObject, GUE.Names.MakeTypename("EPropertyBagContainerType") }))
+, MemberIds{FRuntimeIds::IndexMember("Types")}
+{
+	Spec.Members[0] = DefaultRangeOf(Specify<EPropertyBagContainerType>(ContainerTypeEnumId));
+}
+
+void FPropertyBagContainerTypesBinding::Save(FMemberBuilder& Dst, const FPropertyBagContainerTypes& Src, const FPropertyBagContainerTypes* /*Default*/, const FSaveContext& Ctx) const
+{
+	if (Src.Num() > 0)
+	{
+		Dst.AddRange(MemberIds[0], BuildEnumRange(Ctx.Scratch, ContainerTypeEnumId, MakeArrayView(Src.begin(), static_cast<int32>(Src.Num()))));
+	}
+}
+
+void FPropertyBagContainerTypesBinding::Load(FPropertyBagContainerTypes& Dst, FStructLoadView Src, ECustomLoadMethod) const
+{
+	Dst.Reset();
+
+	FMemberLoader It(Src);
+	if (It.HasMore())
+	{
+		check(It.PeekName() == MemberIds[0]);
+		for (EPropertyBagContainerType Type : It.GrabRange().AsLeaves().As<EPropertyBagContainerType>())
+		{
+			Dst.Add(Type);
+		}
+	}
+	check(!It.HasMore());
+}
+
+bool FPropertyBagContainerTypesBinding::Diff(const FPropertyBagContainerTypes& A, const FPropertyBagContainerTypes& B, const FBindContext&)
+{
+	return !(A == B);
+}
+
 class FStructFieldBinder
 {
 public:

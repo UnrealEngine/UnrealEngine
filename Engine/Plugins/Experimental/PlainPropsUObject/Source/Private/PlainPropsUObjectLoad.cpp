@@ -14,6 +14,7 @@
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsVisitSchema.h"
 #include "Serialization/MemoryReader.h"
+#include "StructUtils/PropertyBag.h"
 #include "Templates/TupleFwd.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/NameBatchSerialization.h"
@@ -57,8 +58,39 @@ static bool IsMetaType(FBindId MetaBase, FStructSchemaHandle SchemaHandle, TCons
 	return IsMetaCache.Emplace(BindId, bIsMeta);
 }
 
-FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
-: Customs(InCustoms)
+void FInstancedStructTypeHandleLoadBinding::Load(const UScriptStruct*& Dst, FStructLoadView Src) const
+{
+	Dst = nullptr;
+
+	FMemberLoader It(Src);
+	if (!It.HasMore())
+	{
+		return;
+	}
+
+	if (It.PeekName() == IndexMember)
+	{
+		const int32 Index = It.GrabLeaf().AsS32();
+		if (PropertyBags.IsValidIndex(Index))
+		{
+			Dst = PropertyBags[Index];
+		}
+		else
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Warning, "PropertyBag index {Index} out of range ({Num}).", Index, PropertyBags.Num());
+		}
+	}
+	else
+	{
+		TObjectPtr<UObject> Export;
+		LoadStruct(&Export, It.GrabStruct());
+		Dst = Cast<UScriptStruct>(Export);
+	}
+}
+
+FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
+: InstancedStructTypeHandleBinding(InCustoms)
+, Customs(InCustoms)
 {
 	// Read ids
 	FByteReader It(Data);
@@ -113,11 +145,17 @@ FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, T
 		DefaultInstanceViews.Add(ObjectIndex, { { DefaultInstanceId, Batch }, InstanceIt });
 	}
 
-	// Declare and bind meta schemas before creating load plans
-	BindMetas();
+	FMetaIndicesArray EnumIndices;
+	FMetaIndicesArray StructIndices;
+	IdentifyMetaTypes(EnumIndices, StructIndices);
+	BindMetaTypes(EnumIndices, StructIndices);
 
-	// Finally create load plans
+	// Create load plans
 	Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
+
+	// Load and bind property bags before any export is loaded
+	verify(It.Grab<uint32>() == Magics[6]);
+	LoadAndBindPropertyBags(It);
 }
 
 FBatchLoader::~FBatchLoader()
@@ -130,30 +168,80 @@ FBatchLoader::~FBatchLoader()
 	DestroyTranslatedSchemas(TranslatedSchemas);
 }
 
-void FBatchLoader::BindMetas()
+void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaIndicesArray& OutStructIndices)
 {
 	TSet<FStructSchemaId> VisitedSchemas;
 	TMap<FBindId, bool> IsStructMetaCache;
 	TMap<FBindId, bool> IsEnumMetaCache;
-	for (const FStructView& StructView : Objects)
+	for (int32 ObjectIndex = 0, NumObjects = Objects.Num(); ObjectIndex < NumObjects; ++ObjectIndex)
 	{
+		const FStructView& StructView = Objects[ObjectIndex];
+
 		if (VisitedSchemas.Contains(StructView.Schema.Id))
 		{
 			continue;
 		}
-
 		VisitedSchemas.Add(StructView.Schema.Id);
-		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
+
 		if (IsMetaType(GUE.Structs.Struct, StructView.Schema, LoadStructIds, IsStructMetaCache))
 		{
-			BindStructMeta(BindId, StructView.Schema, LoadStructIds);
-			++NumMetaBound;
+			OutStructIndices.Add(ObjectIndex);
 		}
 		else if (IsMetaType(GUE.Structs.Enum, StructView.Schema, LoadStructIds, IsEnumMetaCache))
 		{
-			BindEnumMeta(BindId, StructView.Schema, LoadStructIds);
-			++NumMetaBound;
+			OutEnumIndices.Add(ObjectIndex);
 		}
+	}
+}
+
+void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArrayView<int32> StructIndices)
+{
+	for (int32 ObjectIndex : EnumIndices)
+	{
+		const FStructView& StructView = Objects[ObjectIndex];
+		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
+		BindEnumMeta(BindId, StructView.Schema, LoadStructIds);
+		++NumMetaBound;
+	}
+
+	for (int32 ObjectIndex : StructIndices)
+	{
+		const FStructView& StructView = Objects[ObjectIndex];
+		const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
+		BindStructMeta(BindId, StructView.Schema, LoadStructIds);
+		++NumMetaBound;
+	}
+}
+
+void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
+{
+	bool bBoundAny = false;
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{
+		FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
+		const FStructSchemaId Id = { PropertyBagIt.Grab<uint32>() };
+		check(FBindId(LoadStructIds[Id.Idx]) == GUE.Structs.PropertyBagMeta);
+
+		FPropertyBagMeta Meta;
+		LoadStruct(&Meta, PropertyBagIt, Id, *Plans);
+		++NumPropertyBags;
+
+		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
+		InstancedStructTypeHandleBinding.PropertyBags.AddUnique(PropertyBag);
+
+		const FBindId BindId = GUE.Names.IndexBindId(IndexType(PropertyBag));
+		if (!GUE.Schemas.FindStruct(BindId))
+		{
+			BindStruct(BindId, PropertyBag);
+			++NumMetaBound;
+			bBoundAny = true;
+		}
+	}
+
+	if (bBoundAny)
+	{
+		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+		++NumPlansUpdated;
 	}
 }
 
@@ -260,6 +348,7 @@ void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 	}
 
 	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+	++NumPlansUpdated;
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
 }

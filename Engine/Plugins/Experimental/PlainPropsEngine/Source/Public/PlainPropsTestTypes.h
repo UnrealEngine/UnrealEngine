@@ -9,6 +9,7 @@
 #include "Engine/DataAsset.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/InstancedStructContainer.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "PlainPropsTestTypes.generated.h"
 
@@ -136,6 +137,44 @@ public:
 	// Mix of SchemaA, SchemaB, CustomBound and SchemaWithRef (TObjectPtr) entries
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FInstancedStructContainer StructContainer;
+};
+
+/** Test asset for exercising FInstancedPropertyBag serialization through the PlainProps custom binding. */
+UCLASS()
+class UPlainPropsPropertyBagTestAsset : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr FLazyName IsActiveName    = "bIsActive";
+	static constexpr FLazyName TemperatureName = "Temperature";
+	static constexpr FLazyName CountName       = "Count";
+	static constexpr FLazyName LabelName       = "Label";
+
+	UPlainPropsPropertyBagTestAsset()
+	{
+		Bag.AddProperties({
+			{ IsActiveName,    EPropertyBagPropertyType::Bool  },
+			{ TemperatureName, EPropertyBagPropertyType::Float },
+			{ CountName,       EPropertyBagPropertyType::Int32 },
+			{ LabelName,       EPropertyBagPropertyType::Name  },
+		});
+
+		Bag.SetValueBool(IsActiveName, true);
+		Bag.SetValueFloat(TemperatureName, 72.5f);
+		Bag.SetValueInt32(CountName, 42);
+		Bag.SetValueName(LabelName, FName("TestLabel"));
+
+		// EmptyBag intentionally left empty
+	}
+
+	// A bag with Bool, Float, Int32, and Name properties with non-default values
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FInstancedPropertyBag Bag;
+
+	// Intentionally empty - exercises the null/empty case
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FInstancedPropertyBag EmptyBag;
 };
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

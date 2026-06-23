@@ -320,6 +320,27 @@ TArray<UObject*> CreateTestAssets()
 		Assets.Add(TestAsset);
 	}
 
+	{
+		UPlainPropsPropertyBagTestAsset* BagTestAsset = CreateTestAsset<UPlainPropsPropertyBagTestAsset>(TEXT("PlainPropsPropertyBagTestAssetModified"));
+
+		BagTestAsset->Bag.SetValueBool(UPlainPropsPropertyBagTestAsset::IsActiveName, false);
+		BagTestAsset->Bag.SetValueFloat(UPlainPropsPropertyBagTestAsset::TemperatureName, 451.0f);
+		BagTestAsset->Bag.SetValueInt32(UPlainPropsPropertyBagTestAsset::CountName, 99);
+		BagTestAsset->Bag.SetValueName(UPlainPropsPropertyBagTestAsset::LabelName, FName("Modified"));
+
+		BagTestAsset->EmptyBag.AddProperties({
+			{ FName("bEnabled"), EPropertyBagPropertyType::Bool   },
+			{ FName("Score"),    EPropertyBagPropertyType::Double },
+		});
+		BagTestAsset->EmptyBag.SetValueBool(FName("bEnabled"), true);
+		BagTestAsset->EmptyBag.SetValueDouble(FName("Score"), 3.14);
+
+		Assets.Add(BagTestAsset);
+
+		BagTestAsset = CreateTestAsset<UPlainPropsPropertyBagTestAsset>(TEXT("PlainPropsPropertyBagTestAssetNotModified"));
+		Assets.Add(BagTestAsset);
+	}
+
 #if WITH_EDITOR
 	{
 		UUserDefinedStruct* UDS = CreateUserDefinedStruct();

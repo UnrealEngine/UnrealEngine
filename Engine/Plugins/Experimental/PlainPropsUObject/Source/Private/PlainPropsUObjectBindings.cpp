@@ -417,6 +417,9 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 , PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
+, PropertyBagContainerTypes(Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBagContainerTypes")}))
+, PropertyBagMeta(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBagMeta")}))
+, InstancedStructTypeHandle(Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStructTypeHandle")}))
 , InstancedStruct(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStruct")}))
 , InstancedStructContainer(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStructContainer")}))
 {}
@@ -976,21 +979,14 @@ static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySe
 FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
 	: MemberIds{ GUE.Names.NameMember("ScriptStruct"), GUE.Names.NameMember("ScriptMemory")}
 {
-	Spec.Members[0] = GUE.Structs.ObjectPtr;
+	Spec.Members[0] = GUE.Structs.InstancedStructTypeHandle;
 	Spec.Members[1] = SpecDynamicStruct;
 }
 
 void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& Src, const FInstancedStruct* Default, const FSaveContext& Ctx) const
 {
 	const TObjectPtr<const UScriptStruct> StructRef(Src.GetScriptStruct());
-	
-	// todo: remove once we have UPropertyBag support
-	if (StructRef && StructRef->IsA<UPropertyBag>())
-	{
-		return;
-	}
-
-	Dst.AddStruct(MemberIds[0], GUE.Structs.ObjectPtr, SaveStruct(&StructRef, GUE.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[0], GUE.Structs.InstancedStructTypeHandle, SaveStruct(&StructRef, GUE.Structs.InstancedStructTypeHandle, Ctx));
 
 	if (!StructRef)
 	{
@@ -1011,12 +1007,6 @@ void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& 
 void FInstancedStructBinding::Load(FInstancedStruct& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
 	FMemberLoader It(Src);
-
-	// todo: remove once we have UPropertyBag support
-	if (!It.HasMore())
-	{
-		return;
-	}
 
 	TObjectPtr<UObject> StructRef;
 	LoadStruct(&StructRef, It.GrabStruct());
@@ -1043,11 +1033,6 @@ bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedSt
 		return true;
 	}
 	else if (!A.GetScriptStruct())
-	{
-		return false;
-	}
-	// todo: remove once we have UPropertyBag support
-	else if (A.GetScriptStruct()->IsA<UPropertyBag>())
 	{
 		return false;
 	}
@@ -4932,7 +4917,7 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 	FDualStructId MovieScene(GUE.Names.IndexStruct({GUE.Names.MakeScope("/Script/MovieScene"), GUE.Names.MakeTypename("MovieSceneFrameRange")}));
 	switch (BatchType)
 	{
-	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, GUE.Structs.PropertyBag, MovieScene };
+	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, MovieScene };
 	default:					return {};
 	}
 }
@@ -4976,7 +4961,7 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 	{
 		const UStruct* Struct = *It;
 
-		if (BatchType == EBatchType::Linker && Struct->GetPackage() == GetTransientPackage())
+		if (BatchType == EBatchType::Linker && Struct->GetPackage() == GetTransientPackage() && !Struct->IsA<UPropertyBag>())
 		{
 			continue;
 		}
@@ -5226,6 +5211,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStructContainer>(InstancedStructContainer.BindId);
+		GUE.Defaults.BindZeroes<FPropertyBagContainerTypes>(PropertyBagContainerTypes.BindId);
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId);
 
 		// Base properties
@@ -5277,6 +5263,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(LinearColor.BindId);
 		GUE.Defaults.Drop(InstancedStruct.BindId);
 		GUE.Defaults.Drop(InstancedStructContainer.BindId);
+		GUE.Defaults.Drop(PropertyBagContainerTypes.BindId);
 		GUE.Defaults.Drop(InlineMulticast.BindId);
 
 		// Base properties
@@ -5328,6 +5315,8 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GUE.Structs.Delegate};
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GUE.Structs.InstancedStruct};
 	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GUE.Structs.InstancedStructContainer};
+	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GUE.Structs.PropertyBagContainerTypes};
+	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUE.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FBothStructId{GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate}};
 

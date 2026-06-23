@@ -4,12 +4,14 @@
 #include "PlainPropsLinker.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsUObjectLoadSave.h"
+#include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsWrite.h"
 #include "Serialization/BufferWriter.h"
 #include "UObject/LinkerSave.h"
 #include "UObject/NameBatchSerialization.h"
 #include "UObject/OverridableManager.h"
+#include "StructUtils/PropertyBag.h"
 
 namespace PlainProps::UE
 {
@@ -39,11 +41,32 @@ struct FBatchSaver::FSavedDefault
 	FBuiltStruct*	Built;
 };
 
+void FInstancedStructTypeHandleSaveBinding::Save(FMemberBuilder& Dst, const UScriptStruct* Src, const FSaveContext& Ctx)
+{
+	if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(Src))
+	{
+		int32 BagIndex = PropertyBags.IndexOfByPredicate([PropertyBag](const FSavedPropertyBag& Saved) { return Saved.Bag == PropertyBag; });
+		if (BagIndex == INDEX_NONE)
+		{
+			FPropertyBagMeta Meta(PropertyBag);
+			FBuiltStruct* Built = SaveStruct(&Meta, FBindId(GUE.Structs.PropertyBagMeta), Ctx);
+			BagIndex = PropertyBags.Add({ PropertyBag, Built });
+		}
+
+		Dst.Add(IndexMember, BagIndex);
+	}
+	else
+	{
+		Dst.AddStruct(ExportMember, GUE.Structs.ObjectPtr, SaveStruct(&Src, GUE.Structs.ObjectPtr, Ctx));
+	}
+}
+
 FBatchSaver::~FBatchSaver() = default;
 
-FBatchSaver::FBatchSaver(FCustomBindings& Customs, int32 NumReserve)
-: FlatCtx{{GUE.Schemas, Customs}, Scratch, nullptr}
-, DeltaCtx{{GUE.Schemas, Customs}, Scratch, &GUE.Defaults}
+FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
+: InstancedStructTypeHandleBinding(InCustoms)
+, FlatCtx{{GUE.Schemas, InCustoms}, Scratch, nullptr}
+, DeltaCtx{{GUE.Schemas, InCustoms}, Scratch, &GUE.Defaults}
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
@@ -173,6 +196,10 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	{
 		SchemaBuilders.NoteStructAndMembers(Default.Id, *Default.Built);
 	}
+	for (const FInstancedStructTypeHandleSaveBinding::FSavedPropertyBag& PropertyBag : InstancedStructTypeHandleBinding.PropertyBags)
+	{
+		SchemaBuilders.NoteStructAndMembers(FBindId(GUE.Structs.PropertyBagMeta), *PropertyBag.Built);
+	}
 	FBuiltSchemas Schemas = SchemaBuilders.Build();
 
 	// Save schema ids on the side when using InMemoryNames
@@ -230,6 +257,19 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	}
 
 	// Write default instance terminator
+	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
+
+	// Write property bags
+	WriteInt(Out, Magics[6]);
+	for (const FInstancedStructTypeHandleSaveBinding::FSavedPropertyBag& PropertyBag : InstancedStructTypeHandleBinding.PropertyBags)
+	{
+		WriteInt(/* out */ Tmp, Writer.GetWriteId(FBindId(GUE.Structs.PropertyBagMeta)).Get().Idx);
+		Writer.WriteMembers(/* out */ Tmp, FBindId(GUE.Structs.PropertyBagMeta), *PropertyBag.Built);
+		WriteSkippableSlice(Out, Tmp);
+		Tmp.Reset();
+	}
+
+	// Write property bag terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 
 	return Out;

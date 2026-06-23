@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PlainPropsUObjectRuntime.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/Class.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -449,6 +450,29 @@ struct UScriptStructBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+struct FPropertyBagMeta
+{
+	FPropertyBagMeta() = default;
+	FPropertyBagMeta(const UPropertyBag* InPropertyBag)
+		: Descs(InPropertyBag->GetPropertyDescs()) {}
+	TArray<FPropertyBagPropertyDesc>	Descs;
+};
+
+PP_REFLECT_STRUCT(PlainProps::UE, FPropertyBagMeta, void, Descs);
+
+struct FPropertyBagContainerTypesBinding : ICustomBinding
+{
+	using Type = FPropertyBagContainerTypes;
+	const FEnumId ContainerTypeEnumId;
+	const FMemberId MemberIds[1];
+
+	FPropertyBagContainerTypesBinding(TPropertySpecifier<1>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext&);
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace PlainProps::UE
@@ -461,6 +485,7 @@ template<> struct TCustomBind<UClass> { using Type = UE::UClassBinding; };
 template<> struct TCustomBind<UFunction> { using Type = UE::UFunctionBinding; };
 template<> struct TCustomBind<UScriptStruct> { using Type = UE::UScriptStructBinding; };
 template<> struct TCustomBind<UEnum> { using Type = UE::UEnumBinding; };
+template<> struct TCustomBind<FPropertyBagContainerTypes> { using Type = UE::FPropertyBagContainerTypesBinding; };
 
 // traits for aux bindings
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};

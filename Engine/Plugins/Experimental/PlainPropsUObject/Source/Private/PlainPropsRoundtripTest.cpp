@@ -332,6 +332,18 @@ struct FMemoryPropertyBatch
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct FMemoryPropertyBatchBindings
+	: public TCustomPropertyBindings<FMemoryPropertyBatch>
+{
+	FMemoryPropertyBatchBindings(FMemoryPropertyBatch& Batch, const FCustomBindings& Underlay)
+	: TCustomPropertyBindings<FMemoryPropertyBatch>(Batch, Underlay)
+	{
+		Bind(GUE.Structs.InstancedStructTypeHandle, ObjectPtr);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FMemoryBatch
 {
 	TArray64<uint8>				Data;
@@ -370,6 +382,10 @@ public:
 
 		// Skip the default instances section (not exercised by the in-memory test)
 		verify(It.Grab<uint32>() == Magics[5]);
+		verify(It.GrabVarIntU() == 0);
+
+		// Skip the property bag section (not exercised by the in-memory test)
+		verify(It.Grab<uint32>() == Magics[6]);
 		verify(It.GrabVarIntU() == 0);
 
 		It.CheckEmpty();
@@ -810,6 +826,16 @@ public:
 			const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
 			DefaultInstances.Add({ { DefaultInstanceId, Batch }, InstanceIt });
 		}
+
+		// Read property bags stored on the side
+		verify(It.Grab<uint32>() == Magics[6]);
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{
+			FByteReader BagIt(It.GrabSlice(NumBytes));
+			const FStructSchemaId PropertyBagId = { BagIt.Grab<uint32>() };
+			PropertyBags.Add({ { PropertyBagId, Batch }, BagIt });
+		}
+
 		check(!Objects.IsEmpty());
 
 		// Create BatchIds 
@@ -845,6 +871,7 @@ public:
 	uint32 RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
 	{
 		check(DefaultInstances.IsEmpty());
+		check(PropertyBags.IsEmpty());
 		TUtf8StringBuilder<64> Markup;
 		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, MarkupFormat, Markup);
 		FStringView Filename = (Format == ESchemaFormat::InMemoryNames) ?
@@ -857,9 +884,9 @@ public:
 
 	uint32 RoundtripTextForPackage() const
 	{
-		const TArray<FStructView> AllObjects = GetObjectsWithDefaultInstances();
+		const TArray<FStructView> AllStructs = GetAllStructs();
 		TUtf8StringBuilder<64> Markup;
-		return PlainProps::UE::RoundtripText(*BatchIds, AllObjects, {}, Format, MarkupFormat, Markup);
+		return PlainProps::UE::RoundtripText(*BatchIds, AllStructs, {}, Format, MarkupFormat, Markup);
 	}
 
 	void PrintPackageToFile(const UPackage* Package) const
@@ -885,28 +912,30 @@ private:
 
 	void PrintMarkup(const TCHAR* MarkupPath) const
 	{
-		const TArray<FStructView> AllObjects = GetObjectsWithDefaultInstances();
+		const TArray<FStructView> AllStructs = GetAllStructs();
 		TUtf8StringBuilder<64> Markup;
 		Markup.Reserve(2 << 10);
 		switch (MarkupFormat)
 		{
-		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, AllObjects); break;
-		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, AllObjects); break;
+		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, AllStructs); break;
+		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, AllStructs); break;
 		}
 		WriteTextFile(Markup.ToView(), MarkupPath);
 	}
 
-	TArray<FStructView> GetObjectsWithDefaultInstances() const
+	TArray<FStructView> GetAllStructs() const
 	{
 		TArray<FStructView> AllObjects;
-		AllObjects.Reserve(Objects.Num() + DefaultInstances.Num());
+		AllObjects.Reserve(Objects.Num() + DefaultInstances.Num() + PropertyBags.Num());
 		AllObjects.Append(Objects);
 		AllObjects.Append(DefaultInstances);
+		AllObjects.Append(PropertyBags);
 		return AllObjects;
 	}
 
 	TArray<FStructView>			Objects;
 	TArray<FStructView>			DefaultInstances;
+	TArray<FStructView>			PropertyBags;
 	TArray<FSensitiveName>		Names;
 	TUniquePtr<FBatchIds>		BatchIds;
 	ESchemaFormat				Format;
@@ -1303,7 +1332,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 	}
 
 	FMemoryBatch Plain;
-	TCustomPropertyBindings<FMemoryPropertyBatch> Customs(Plain.Properties, GUE.Customs);
+	FMemoryPropertyBatchBindings Customs(Plain.Properties, GUE.Customs);
 
 	// We want to ignore diffs that happen during TPS serialization when comparing the
 	// results of PlainProps serialization. For this reason we start with TPS. Such
@@ -1994,15 +2023,16 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPack
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Linker Roundtripping Stats");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:    {Num}", PackageNames.Num());
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Excluded packages:  {NumExcludedPackages}", NumExcludedPackages);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:     {NumLoaded}", FBatchLoader::NumLoaded);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas: {NumMetaBound}", FBatchLoader::NumMetaBound);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans: {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored diffs:      {NumIgnored}", NumIgnoredDiffs);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected diffs:     {NumDiffs}", NumDetectedDiffs);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded packages:      {Num}", PackageNames.Num());
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded exports:       {NumLoaded}", FBatchLoader::NumLoaded);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded property bags: {NumPropertyBags}", FBatchLoader::NumPropertyBags);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Bound meta schemas:   {NumMetaBound}", FBatchLoader::NumMetaBound);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Updated load plans:   {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
 	UE_CLOGFMT(EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable),
-			  LogPlainPropsUObject, Display, "Text diffs:         {NumTextDiffs}", NumTextDiffs);
+			  LogPlainPropsUObject, Display, "Text diffs:           {NumTextDiffs}", NumTextDiffs);
 	UE_LOGFMT(LogPlainPropsUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Result: {Status}", RoundtripResult ? "Failure" : "Success");
 

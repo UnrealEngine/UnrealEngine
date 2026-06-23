@@ -15,6 +15,7 @@
 struct FFieldPath;
 struct FInstancedStruct;
 struct FInstancedStructContainer;
+struct FPropertyBagPropertyDesc;
 
 namespace PlainProps::UE
 {
@@ -153,6 +154,9 @@ struct FCommonStructIds
 	FDualStructId				DynamicallyTypedValue;
 	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
+	FDualStructId				PropertyBagContainerTypes;
+	FDualStructId				PropertyBagMeta;
+	FDualStructId				InstancedStructTypeHandle;
 	FDualStructId				InstancedStruct;
 	FDualStructId				InstancedStructContainer;
 };
@@ -483,5 +487,8 @@ template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FColor>>()		
 template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FLinearColor>>()			{ return UE::GUE.Scopes.CoreUObject; }
 template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FFrameNumber>>()			{ return UE::GUE.Scopes.CoreUObject; }
 template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<TRange<FFrameNumber>>>()	{ return UE::GUE.Scopes.CoreUObject; }
+
+template<> struct TTypename<FPropertyBagPropertyDesc>										{ inline static constexpr std::string_view DeclName = "PropertyBagPropertyDesc"; };
+template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FPropertyBagPropertyDesc>>()	{ return UE::GUE.Scopes.CoreUObject; }
 
 }

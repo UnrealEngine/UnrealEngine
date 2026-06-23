@@ -15,6 +15,7 @@
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/InstancedStructContainer.h"
+#include "StructUtils/PropertyBag.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
@@ -306,6 +307,28 @@ bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FIns
 	return false;
 }
 
+bool DiffInstancedPropertyBag(const FInstancedPropertyBag* A, const FInstancedPropertyBag* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+{
+	if (A == B)
+	{
+		return false;
+	}
+
+	if (!A || !B)
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	if (DiffConstStructView(A->GetValue(), B->GetValue(), Ctx))
+	{
+		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+		return true;
+	}
+
+	return false;
+}
+
 bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
 	if (A == B)
@@ -392,6 +415,7 @@ TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions()
 	AddFunction(&DiffSoftObjectPaths);
 	AddFunction(&DiffInstancedStructs);
 	AddFunction(&DiffInstancedStructContainer);
+	AddFunction(&DiffInstancedPropertyBag);
 	return Mapping;
 }
 

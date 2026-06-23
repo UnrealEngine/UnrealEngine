@@ -53,7 +53,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 		"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
 
 		// Missing struct bindings
-		"InstancedPropertyBag",				// FInstancedPropertyBag in CoreUObject
 		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
 		"Spline",							// FSpline in Engine,
 											// requires GeometryCore binding for TMultiSpline
