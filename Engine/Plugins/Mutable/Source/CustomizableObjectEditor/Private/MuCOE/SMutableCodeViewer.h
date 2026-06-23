@@ -33,6 +33,7 @@ class SMutableImageViewer;
 class SMutableIntViewer;
 class SMutableLayoutViewer;
 class SMutableMeshViewer;
+class SMutableSkeletalMeshViewer;
 class SMutableInstanceViewer;
 class SMutableParametersWidget;
 class SMutableProjectorViewer;
@@ -119,6 +120,9 @@ private:
 	/** Widget used to show a preview of a mesh and the metadata it holds */
 	TSharedPtr<SMutableMeshViewer> PreviewMeshViewer;
 
+	/** Widget dedicated to show a preview of an skeletal mesh and the metadata it holds */
+	TSharedPtr<SMutableSkeletalMeshViewer> PreviewSkeletalMeshViewer;
+	
 	/** Widget used to show a preview of a mutable FMaterial and the data it holds */
 	TSharedPtr<SMutableMaterialViewer> PreviewMaterialViewer;
 	
@@ -828,6 +832,7 @@ private:
 public:
 	void PreviewMutableImage (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr);
 	void PreviewMutableMesh (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
+	void PreviewMutableSkeletalMesh (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> InSkeletalMeshPtr);
 	void PreviewMutableMaterial(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> InMaterialPtr);
 	void PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout);
 	void PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
@@ -842,6 +847,7 @@ private:
 	void PrepareStringViewer();
 	void PrepareImageViewer();
 	void PrepareMeshViewer();
+	void PrepareSkeletalMeshViewer();
 	void PrepareMaterialViewer();
 	void PrepareLayoutViewer();
 	void PrepareProjectorViewer();

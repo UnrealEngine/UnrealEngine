@@ -937,6 +937,24 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+	
+	TManagedPtr<const FSkeletalMesh> FSystem::BuildSkeletalMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress,
+		const uint16 ExecutionOptions)
+	{
+    	TManagedPtr<const FSkeletalMesh> Result;
+    	
+    	const UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
+    	if (GetOpDataType(OpType) == EDataType::SkeletalMesh)
+    	{
+    		if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
+    		{
+    			Result = InLiveInstance->Cache->LoadSkeletalMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
+    		}
+    	}
+
+    	return Result;
+	}
+
 
 	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
 	{

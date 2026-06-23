@@ -5,6 +5,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "SListViewSelectorDropdownMenu.h"
 #include "SMutableMaterialViewer.h"
+#include "SMutableSkeletalMeshViewer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "MuCO/UnrealConversionUtils.h"
@@ -2381,6 +2382,13 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		PrepareMeshViewer();
 		break;
 	}
+		
+	case UE::Mutable::Private::EDataType::SkeletalMesh:
+	{
+		// Create or reuse the UI
+		PrepareSkeletalMeshViewer();
+		break;
+	}
 
 	case UE::Mutable::Private::EDataType::Material:
 	{
@@ -3097,6 +3105,28 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		break;
 	}
 	
+	case UE::Mutable::Private::EDataType::SkeletalMesh:
+	{
+		check(PreviewSkeletalMeshViewer);
+			
+		// Here we can have a couple of paths that will, in the end, conduct us to having a SKM.
+		const UE::Mutable::Private::EOpType OpType = TempLiveInstance->Model->GetProgram().GetOpType(SelectedOperationAddress);  	
+		
+		uint16 ExecutionOptions = 0;
+		if (OpType == UE::Mutable::Private::EOpType::SKO_CONVERT)
+		{
+			ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, false, MAX_uint8);
+		}
+		else
+		{
+			ExecutionOptions = UE::Mutable::Private::SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 15);
+		}
+			
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> MutableMesh = System->BuildSkeletalMesh(TempLiveInstance, SelectedOperationAddress, ExecutionOptions);
+		PreviewSkeletalMeshViewer->SetSkeletalMesh(MutableMesh);
+		break;
+	}
+	
 	case UE::Mutable::Private::EDataType::Bool:
 	{
 		check(PreviewBoolViewer);
@@ -3170,7 +3200,6 @@ UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> SMutableCo
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 	
-	
 	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
 	
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, TargetOpAddress, 0);	
@@ -3216,6 +3245,17 @@ void SMutableCodeViewer::PrepareMeshViewer()
 	}
 
 	PreviewBorder->SetContent(PreviewMeshViewer.ToSharedRef());
+}
+
+
+void SMutableCodeViewer::PrepareSkeletalMeshViewer()
+{
+	if (!PreviewSkeletalMeshViewer)
+	{
+		PreviewSkeletalMeshViewer = SNew(SMutableSkeletalMeshViewer);
+	}
+
+	PreviewBorder->SetContent(PreviewSkeletalMeshViewer.ToSharedRef());
 }
 
 
@@ -3276,6 +3316,13 @@ void SMutableCodeViewer::PreviewMutableMesh(UE::Mutable::Private::TManagedPtr<co
 {
 	PrepareMeshViewer();
 	PreviewMeshViewer->SetMesh(InMeshPtr);
+}
+
+
+void SMutableCodeViewer::PreviewMutableSkeletalMesh(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> InSkeletalMeshPtr)
+{
+	PrepareSkeletalMeshViewer();
+	PreviewSkeletalMeshViewer->SetSkeletalMesh(InSkeletalMeshPtr);
 }
 
 
