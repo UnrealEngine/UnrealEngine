@@ -171,6 +171,9 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 				DataStorage.UnregisterQuery(OnWidgetConstructed);
 				OnWidgetConstructed = InvalidQueryHandle;
 
+				DataStorage.UnregisterQuery(OnWidgetDestroyed);
+				OnWidgetDestroyed = InvalidQueryHandle;				
+
 				DataStorage.UnregisterQuery(TagAllPackagesRequiredQuery);
 				TagAllPackagesRequiredQuery = InvalidQueryHandle;
 
@@ -314,21 +317,39 @@ void URevisionControlDataStorageFactory::RegisterLazyMonitoringProcessors(UE::Ed
 				})
 			.Compile());
 
-		// TODO: implement a mecanism to stop monitoring a file that has gone out of view
-		// we cannot simply use FObserver::OnRemove<FSccWidgetTag>() because of how teds handles the
-		// widget and the tags when it creates it.
-		// 
-		// Thes idea is as follow (will come in next submit)
-		//  - On Destroy: don't stop immediately — schedule a stop a few frames out (record the object row + the current frame).
-		//  -On Construct : cancel any pending stop for that row(the widget came right back → it was a rebuild, not a scroll - off).
-		//	- A small per - frame processor : for rows whose pending - stop has survived N frames(widget stayed gone = genuine scroll - off) → add Ended on the package row → StopMonitoringFile, and clear the
-		//	schedule.
+		// An SCC status widget was destroyed (its outliner row left the view: scrolled off, collapsed, or
+		// filtered out) -> stop monitoring the file to bound the in-flight/monitored set on large lists.
 		//
+		OnWidgetDestroyed = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Stop SCC monitoring when an SCC widget is destroyed"),
+				FObserver::OnRemove<FSccWidgetTag>()
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[&DataStorage](IQueryContext& Context, RowHandle WidgetRow)
+				{
+					const FTypedElementRowReferenceColumn* RowReference = DataStorage.GetColumn<FTypedElementRowReferenceColumn>(WidgetRow);
+					if (!RowReference)
+					{
+						return;
+					}
+
+					const FTypedElementPackageReference* PackageReference = DataStorage.GetColumn<FTypedElementPackageReference>(RowReference->Row);
+					if (!PackageReference)
+					{
+						return;
+					}
+
+					Context.AddColumns<FSCCStatusUpdateEndedTag>(PackageReference->Row);
+				})
+			.Compile());
 	}
 	else if (!bRegisterOnWidgetLifecycle && OnWidgetConstructed != InvalidQueryHandle)
 	{
 		DataStorage.UnregisterQuery(OnWidgetConstructed);
 		OnWidgetConstructed = InvalidQueryHandle;
+
+		DataStorage.UnregisterQuery(OnWidgetDestroyed);
+		OnWidgetDestroyed = InvalidQueryHandle;
 	}
 }
 

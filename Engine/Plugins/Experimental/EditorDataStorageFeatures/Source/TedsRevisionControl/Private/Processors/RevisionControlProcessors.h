@@ -53,6 +53,7 @@ private:
 	UE::Editor::DataStorage::QueryHandle PackageReferenceAdded = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	UE::Editor::DataStorage::QueryHandle OnWidgetConstructed = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle OnWidgetDestroyed = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	UE::Editor::DataStorage::QueryHandle TagAllPackagesRequiredQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle TagVisiblePackagesRequiredQuery = UE::Editor::DataStorage::InvalidQueryHandle;
