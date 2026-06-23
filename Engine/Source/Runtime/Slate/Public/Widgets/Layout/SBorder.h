@@ -181,8 +181,8 @@ protected:
 
  private:
 	TSlateAttribute<const FSlateBrush*> BorderImageAttribute;
-	TSlateAttribute<FSlateColor> BorderBackgroundColorAttribute;
 	TSlateAttribute<FVector2D> DesiredSizeScaleAttribute;
+	TSlateAttribute<FSlateColor> BorderBackgroundColorAttribute;
 	/** Whether or not to show the disabled effect when this border is disabled */
 	TSlateAttribute<bool> ShowDisabledEffectAttribute;
 

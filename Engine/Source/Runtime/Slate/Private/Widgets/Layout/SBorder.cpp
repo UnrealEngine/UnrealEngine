@@ -16,8 +16,8 @@ void SBorder::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeIni
 
 SBorder::SBorder()
 	: BorderImageAttribute(*this, FCoreStyle::Get().GetBrush( "Border" ))
-	, BorderBackgroundColorAttribute(*this, FLinearColor::White)
 	, DesiredSizeScaleAttribute(*this, FVector2D(1,1))
+	, BorderBackgroundColorAttribute(*this, FLinearColor::White)
 	, ShowDisabledEffectAttribute(*this, true)
 	, bFlipForRightToLeftFlowDirection(false)
 {

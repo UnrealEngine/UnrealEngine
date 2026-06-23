@@ -146,14 +146,14 @@ protected:
 	/** The preferred number of lines that this widget should have orthogonal to the scroll axis. Only relevant for tile views. */
 	int32 PreferredNumLines = 1;
 
+	/** Overall orientation of the list for layout and scrolling. Only relevant for tile views. */
+	EOrientation Orientation;
+
 	/**
 	 * When true, a refresh of the table view control that is using this panel is pending.
 	 * Some of the widgets in this panel are associated with items that may no longer be sound data.
 	 */
 	bool bIsRefreshPending = false;
-
-	/** Overall orientation of the list for layout and scrolling. Only relevant for tile views. */
-	EOrientation Orientation;
 
 private:
 	/** How should be horizontally aligned? Only relevant for tile views. */

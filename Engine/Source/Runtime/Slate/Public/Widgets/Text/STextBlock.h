@@ -126,7 +126,7 @@ public:
 		/** The amount of blank space left around the edges of text area. */
 		SLATE_ATTRIBUTE( FMargin, Margin )
 
-		/** The amount to scale each lines height by. */
+		/** The amount to scale each line height by. */
 		SLATE_ATTRIBUTE( float, LineHeightPercentage )
 
 		/** Whether to leave extra space below the last line due to line height. */
@@ -342,17 +342,8 @@ private:
 	/** Sets the brush used to strike through the text */
 	TSlateAttribute<const FSlateBrush*> StrikeBrush;
 
-	/** Text color and opacity */
-	TSlateAttribute<FSlateColor> ColorAndOpacity;
-
 	/** Drop shadow offset in pixels */
 	TSlateAttribute<FVector2D> ShadowOffset;
-
-	/** Shadow color and opacity */
-	TSlateAttribute<FLinearColor> ShadowColorAndOpacity;
-
-	/** The color used to highlight the specified text */
-	TSlateAttribute<FLinearColor> HighlightColor;
 
 	/** The brush used to highlight the specified text */
 	TSlateAttribute<const FSlateBrush*> HighlightShape;
@@ -360,35 +351,31 @@ private:
 	/** Highlight this text in the TextBlock */
 	TSlateAttribute<FText> HighlightText;
 
-	/** Whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs. */
-	TSlateAttribute<float> WrapTextAt;
+	/** Text color and opacity */
+	TSlateAttribute<FSlateColor> ColorAndOpacity;
 
-	/** True if we're wrapping text automatically based on the computed horizontal space for this widget */
-	TSlateAttribute<bool> AutoWrapText;
+	/** Shadow color and opacity */
+	TSlateAttribute<FLinearColor> ShadowColorAndOpacity;
 
-	/** The wrapping policy we're using */
-	TSlateAttribute<ETextWrappingPolicy> WrappingPolicy;
-
-	/** The transform policy we're using */
-	TSlateAttribute<ETextTransformPolicy> TransformPolicy;
+	/** The color used to highlight the specified text */
+	TSlateAttribute<FLinearColor> HighlightColor;
 
 	/** The amount of blank space left around the edges of text area. */
 	TSlateAttribute<FMargin> Margin;
 
-	/** The amount to scale each lines height by. */
-	TSlateAttribute<ETextJustify::Type> Justification;
+	mutable TOptional<FVector2f> CachedSimpleDesiredSize;
+
+	/** Whether text wraps onto a new line when it's length exceeds this width; if this value is zero or negative, no wrapping occurs. */
+	TSlateAttribute<float> WrapTextAt;
 
 	/** How the text should be aligned with the margin. */
-	TSlateAttribute<float> LineHeightPercentage;
+	TSlateAttribute<ETextJustify::Type> Justification;
 
-	/** Whether to leave extra space below the last line due to line height. */
-	TSlateAttribute<bool> ApplyLineHeightToBottomLine;
+	/** The amount to scale each line height by. */
+	TSlateAttribute<float> LineHeightPercentage;
 
 	/** Prevents the text block from being smaller than desired in certain cases (e.g. when it is empty) */
 	TSlateAttribute<float> MinDesiredWidth;
-
-	/** If this is enabled, text shaping, wrapping, justification are disabled in favor of much faster text layout and measurement. */
-	mutable TOptional<FVector2f> CachedSimpleDesiredSize;
 
 	/** Flags used to check if the SlateAttribute is set. */
 	union
@@ -413,5 +400,18 @@ private:
 		uint16 Union_Flags;
 	};
 
+	/** True if we're wrapping text automatically based on the computed horizontal space for this widget */
+	TSlateAttribute<bool> AutoWrapText;
+
+	/** The wrapping policy we're using */
+	TSlateAttribute<ETextWrappingPolicy> WrappingPolicy;
+
+	/** The transform policy we're using */
+	TSlateAttribute<ETextTransformPolicy> TransformPolicy;
+
+	/** Whether to leave extra space below the last line due to line height. */
+	TSlateAttribute<bool> ApplyLineHeightToBottomLine;
+
+	/** If this is enabled, text shaping, wrapping, justification are disabled in favor of much faster text layout and measurement. */
 	bool bSimpleTextMode;
 };

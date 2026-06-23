@@ -666,27 +666,28 @@ protected:
 private:
 	/** The font used to draw the text */
 	TSlateAttribute<FSlateFontInfo> FontAttribute;
-	bool bIsFontAttrSet = false;
-
-	/** Text color and opacity */
-	TSlateAttribute<FSlateColor> ColorAndOpacityAttribute;
-	bool bIsColorAndOpacityAttrSet = false;
 
 	/** Background image for the selected text */
 	TSlateAttribute<const FSlateBrush*> BackgroundImageSelectedAttribute;
-	bool bIsBackgroundImageSelectedAttrSet = false;
+
+	/** Text color and opacity */
+	TSlateAttribute<FSlateColor> ColorAndOpacityAttribute;
 
 	/** Tint color used when drawing the selection highlight */
 	TSlateAttribute<FSlateColor> SelectedBackgroundColorAttribute;
-	bool bIsSelectedBackgroundColorAttrSet = false;
 
 	/** Optional explicit color & opacity for the hint text */
 	TSlateAttribute<FSlateColor> HintColorAndOpacityAttribute;
+
+	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
+	TSlateAttribute<float> MinDesiredWidthAttribute;
+
+	bool bIsFontAttrSet = false;
+	bool bIsColorAndOpacityAttrSet = false;
+	bool bIsBackgroundImageSelectedAttrSet = false;
+	bool bIsSelectedBackgroundColorAttrSet = false;
 	bool bIsHintColorAndOpacityAttrSet = false;
 
 	/** Sets whether this text box is for storing a password */
 	TSlateAttribute<bool> bIsPasswordAttribute;
-
-	/** Prevents the editable text from being smaller than desired in certain cases (e.g. when it is empty) */
-	TSlateAttribute<float> MinDesiredWidthAttribute;
 };

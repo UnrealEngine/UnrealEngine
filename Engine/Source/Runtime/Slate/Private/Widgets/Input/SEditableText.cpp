@@ -52,12 +52,12 @@ void SEditableText::PrivateRegisterAttributes(FSlateAttributeInitializer& Attrib
 SEditableText::SEditableText()
 	: SlateEditableTextLayout(*this)
 	, FontAttribute(*this)
-	, ColorAndOpacityAttribute(*this)
 	, BackgroundImageSelectedAttribute(*this)
+	, ColorAndOpacityAttribute(*this)
 	, SelectedBackgroundColorAttribute(*this)
 	, HintColorAndOpacityAttribute(*this)
-	, bIsPasswordAttribute(*this, false)
 	, MinDesiredWidthAttribute(*this, 0.0f)
+	, bIsPasswordAttribute(*this, false)
 {
 #if WITH_ACCESSIBILITY
 	AccessibleBehavior = EAccessibleBehavior::Auto;

@@ -62,8 +62,6 @@ enum class EItemDropZone
 	BelowItem
 };
 
-template <typename ItemType> class SListView;
-
 DECLARE_DELEGATE_OneParam(FOnTableRowDragEnter, FDragDropEvent const&);
 DECLARE_DELEGATE_OneParam(FOnTableRowDragLeave, FDragDropEvent const&);
 DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnTableRowDrop, FDragDropEvent const&);
@@ -1121,10 +1119,10 @@ public:
 	/** Protected constructor; SWidgets should only be instantiated via declarative syntax. */
 	STableRow()
 		: IndexInList(0)
-		, bShowSelection(true)
 		, SignalSelectionMode( ETableRowSignalSelectionMode::Deferred )
-		, ItemDropZoneAttribute(*this, TOptional<EItemDropZone>())
+		, bShowSelection(true)
 		, SelectorFocusedAttribute(*this, false)
+		, ItemDropZoneAttribute(*this, TOptional<EItemDropZone>())
 	{
 #if WITH_ACCESSIBILITY
 		// As the contents of table rows could be anything,
@@ -1259,15 +1257,6 @@ protected:
 	/** The list that owns this Selectable */
 	TWeakPtr< ITypedTableView<ItemType> > OwnerTablePtr;
 
-	/** Index of the corresponding data item in the list */
-	int32 IndexInList;
-
-	/** Whether or not to visually show that this row is selected */
-	bool bShowSelection;
-
-	/** When should we signal that selection changed for a left click */
-	ETableRowSignalSelectionMode SignalSelectionMode;
-
 	/** Style used to draw this table row */
 	const FTableRowStyle* Style;
 
@@ -1310,6 +1299,15 @@ protected:
 	/** The widget in the content slot for this row */
 	TWeakPtr<SWidget> Content;
 
+	/** Index of the corresponding data item in the list */
+	int32 IndexInList;
+
+	/** When should we signal that selection changed for a left click */
+	ETableRowSignalSelectionMode SignalSelectionMode;
+
+	/** Whether or not to visually show that this row is selected */
+	bool bShowSelection;
+
 	bool bChangedSelectionOnMouseDown;
 
 	bool bDragWasDetected;
@@ -1323,11 +1321,11 @@ protected:
 private:
 	bool bShowWires;
 
-	/** Are we currently dragging/dropping over this item? */
-	TSlateAttribute<TOptional<EItemDropZone>> ItemDropZoneAttribute;
-
 	/** Should this row draw the selector-focus brush? */
 	TSlateAttribute<bool> SelectorFocusedAttribute;
+
+	/** Are we currently dragging/dropping over this item? */
+	TSlateAttribute<TOptional<EItemDropZone>> ItemDropZoneAttribute;
 };
 
 template<typename ItemType>
