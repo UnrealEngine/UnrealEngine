@@ -77,7 +77,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 
 			// TODO: Should be GUID lookupable
 			FAttributeNamedSetPtr SourceNamedSet = BindingData->FindNamedSet(SetName);
-			if (!ensure(SourceNamedSet))
+			if (!SourceNamedSet)
 			{
 				// The set topology inside loaded mask assets should always match the set collection they're bound to
 				continue;
