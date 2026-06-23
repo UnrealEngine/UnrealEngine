@@ -6,23 +6,14 @@
 	"MinSoftwareVersion": "10.0.22621.0",
 
 	"PreferredClangVersions": [
-		"20.1.8-20.999",
-		"20.1.0-20.1.7",
-		"19.1.0-19.999",
-		"18.1.8-18.999"
+		"20.1.8-20.999"
 	],
-	"MinimumClangVersion": "18.1.8",
+	"MinimumClangVersion": "20.1.8",
 
 	"//01.1": "this is a strange format, but instead of a version range, this maps min clang version for each MSVC version",
 	"//01.2": "14.44 = VS2022 17.14.x -> clang 19",
-	"//01.3": "14.42 = VS2022 17.12.x -> clang 18",
-	"//01.4": "14.40 = VS2022 17.10.x -> clang 17",
-	"//01.5": "14.37 = VS2022 17.7.x-17.9.x -> clang 16",
 	"MinimumRequiredClangVersion": [
-		"14.44-19",
-		"14.42-18",
-		"14.40-17",
-		"14.37-16"
+		"14.44-19"
 	],
 
 	"//02.1": "Version number is the MSVC family, which is the version in the Visual Studio folder",
@@ -35,15 +26,11 @@
 
 	"//03.1": "14.50.35717 -- VS2026 18.0.0 - 18.2.0: Internal compiler errors. Resolved with 14.50.35723",
 	"//03.2": "14.44.35207 -- VS2022 17.14.0 - 17.4.3: Template compile error. Resolved with 14.44.35211",
-	"//03.3": "14.40.x -- VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash",
-	"//03.4": "14.39.x -- VS2022 17.9.0 - 17.9.3: Internal compiler errors. 17.9.x: Codegen issue causes runtime crash for AVX/2/512",
 	"BannedVisualCppVersions": [
 		"14.50.0-14.50.35722",
-		"14.44.0-14.44.35210",
-		"14.40.0-14.43.99999",
-		"14.39.0-14.39.99999"
+		"14.44.0-14.44.35210"
 	],
-	"MinimumVisualCppVersion": "14.38.33130",
+	"MinimumVisualCppVersion": "14.44.35211",
 
 	"PreferredIntelOneApiVersions": [
 		"2026.0.0-2026.0.9999"
