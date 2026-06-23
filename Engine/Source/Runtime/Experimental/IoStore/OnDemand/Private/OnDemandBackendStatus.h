@@ -19,8 +19,7 @@ public:
 	{
 		None						= 0,
 		CacheEnabled				= 1 << 0,
-		HttpEnabled					= 1 << 1,
-		HttpBulkOptionalDisabled	= 1 << 2,
+		HttpEnabled					= 1 << 1
 
 		// When adding new values here, remember to update operator<<(FStringBuilderBase& Sb, EFlags StatusFlags) in the cpp!
 	};
@@ -29,8 +28,6 @@ public:
 	{
 		return IsHttpEnabled(Flags.load(std::memory_order_relaxed));
 	}
-
-	bool IsHttpEnabled(EIoChunkType ChunkType) const;
 
 	bool IsCacheEnabled() const
 	{
@@ -53,11 +50,6 @@ public:
 	{
 		AddOrRemoveFlags(EFlags::HttpEnabled, bEnabled, TEXT("HTTP streaming enabled"));
 		FGenericCrashContext::SetEngineData(TEXT("IAS.Enabled"), bEnabled ? TEXT("true") : TEXT("false"));
-	}
-
-	void SetHttpOptionalBulkEnabled(bool bEnabled)
-	{
-		AddOrRemoveFlags(EFlags::HttpBulkOptionalDisabled, bEnabled == false, TEXT("HTTP streaming of optional bulk data disabled"));
 	}
 
 	void SetCacheEnabled(bool bEnabled)

@@ -650,16 +650,6 @@ struct FOnDemandImmediateAnalyticHandler
 	TUniqueFunction<void(FOnDemandImmediateAnalytic)> EventHandler;
 };
 
-/** Streaming options (IAS). */
-enum class EOnDemandStreamingOptions : uint8
-{
-	/** No special options enabled. */
-	Default						= 0,
-	/** Optional bulk data disabled. */
-	OptionalBulkDataDisabled	= (1 << 0)
-};
-ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
-
 /** Severity of a single IAX on-screen statistics line. */
 enum class EIaxStatLineType : uint8
 {
@@ -757,8 +747,6 @@ public:
 	virtual void DumpMountedContainersToLog() const = 0;
 	/** Return if the OnDemand streaming system is enabled. */
 	virtual bool IsOnDemandStreamingEnabled() const = 0;
-	/** Set streaming options.*/
-	virtual void SetStreamingOptions(EOnDemandStreamingOptions Options) = 0;
 	/** Returns statistics about the network */
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	/**
