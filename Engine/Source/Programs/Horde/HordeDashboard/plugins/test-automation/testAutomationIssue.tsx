@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPlainCardProps, IRenderFunction, Link, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField } from "@fluentui/react";
+import { CommandBar, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, ICommandBarItemProps, IconButton, IContextualMenuItem, IDetailsHeaderProps, IDetailsRowProps, IPlainCardProps, IRenderFunction, Label, Link, List, mergeStyles, mergeStyleSets, MessageBar, MessageBarType, Modal, PrimaryButton, ScrollablePane, ScrollToMode, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, Text, TextField } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { EditableTextField, getPhaseOutcomeColor, getStatusColors, phaseFiltersContext } from "./testAutomationCommon";
+import { EditableTextField, getPhaseOutcomeColor, getStatusColors, DomainNameColors, phaseFiltersContext, userNavData } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { action, makeObservable, observable } from "mobx";
 import { StreamData } from "horde/backend/Api";
@@ -26,15 +26,21 @@ const sectionTitleBackground = () => dashboard.darktheme? "#67676722" : "#8f8f8f
 
 const issueStyles = {
     linkTag: {
-        backgroundColor: "#67676748",
-        padding: '4px 9px',
-        borderRadius: 11
+        backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
+        borderLeft: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        padding: '3px 7px',
+        borderRadius: 3,
+        selectors: {
+            '&.highlighted' : {
+                backgroundColor : dashboard.darktheme ? "#ffffff31" : "#00000031"
+            }
+        }
     },
     linkTagSmall: {
-        border: `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
+        borderLeft: `3px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`,
         backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000f",
         padding: '2px 5px',
-        borderRadius: 5,
+        borderRadius: 3,
     },
     phaseTag: {
         backgroundColor: "#67676748",
@@ -94,12 +100,16 @@ const getCustomClasses = () => {
    return customClasses;
 }
 
+type IssueNavInfo = { issueKey?: string };
+const issueNavInfoKey = 'issueNavInfo';
+
 class TestIssueContext {
     constructor(handler: TestDataHandler, status: TestMetaStatus) {
         this._dataHandler = handler;
         this.testStatus = status;
         this._unAcknowlegeIssues = [];
         this._cached_summary = new Map();
+        this._projectStreamColors = new DomainNameColors();
         makeObservable(this);
         this.init();
     }
@@ -174,13 +184,13 @@ class TestIssueContext {
         const testDataIds = new Set<string>();
         outcomes.forEach(chains => {
             chains.forEach(chain => {
-                const entry = chain.chain.find(e => e.isCurrent) ?? chain.chain.find(e => e.streamId === streamId);
-                if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
-                const testDataId = entry.testDataId
-                    ?? this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
-                if (testDataId) {
-                    testDataIds.add(testDataId);
-                }
+                    const entry = chain.chain.find(e => e.isCurrent) ?? chain.chain.find(e => e.streamId === streamId);
+                    if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
+                    const testDataId = entry.testDataId
+                        ?? this.testStatus.sessions.get(chain.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
+                    if (testDataId) {
+                        testDataIds.add(testDataId);
+                    }
             });
         });
 
@@ -316,7 +326,9 @@ class TestIssueContext {
                 .map(s => projectStore.projectByStreamId(s))
                 .filter(p => !!p)
         );
-        return Array.from(projects);
+        const asArray = Array.from(projects);
+        this._projectStreamColors.setDomain(asArray.map(p => p.name))
+        return asArray;
     }
 
     getAllOtherMainStreams() {
@@ -349,6 +361,7 @@ class TestIssueContext {
     get unAcknowlegeIssues() { return this._unAcknowlegeIssues }
     get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
     get isKnownIssuesLoaded() { return !!this._knownIssues }
+    get projectStreamColors() { return this._projectStreamColors }
 
     @observable
     updated: number = 0;
@@ -376,39 +389,11 @@ class TestIssueContext {
     private _onDismissCallback?: () => void;
 
     private _cached_summary: Map<string, string>;
+    private _projectStreamColors: DomainNameColors;
 }
 
 interface IObjectWithKey {
     key?: string | number;
-}
-
-class Flag<T = IObjectWithKey> {
-    constructor(item: T, initialValue?: boolean) {
-        makeObservable(this);
-        this._flag = !!initialValue;
-        this._item = item as IObjectWithKey
-    }
-
-    get item(): T {
-        return this._item as T;
-    }
-
-    get key() {
-        return this._item.key;
-    }
-
-    flag() {
-        return this._flag;
-    }
-
-    @observable
-    private _flag: boolean = false;
-    @action
-    toggle(value?: boolean) {
-        this._flag = value === undefined? !this._flag : value;
-    }
-
-    private _item: IObjectWithKey
 }
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
@@ -422,27 +407,32 @@ const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defa
     );
 }
 
-const onRenderRowFactory = (context: TestIssueContext) => {
+const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIssueType) => void) => {
     const onRenderRow: IRenderFunction<IDetailsRowProps> = (props, defaultRender) => {
         if (!props || !defaultRender) {
             return null;
         }
-        const item = props.item as Flag<TestIssueType>;
+        const item = props.item as TestIssueType;
         const isAlt = props.itemIndex % 2 === 0;
-        const highlightColor = isAlt? '#4545458c':'#d5d5d58c';
+        const theme = getHordeTheme();
+        const highlightColor = isAlt? theme.palette.neutralLighter:theme.palette.themeLight;
         return (
-            <Stack styles={{
+            <Stack onClick={(ev: React.MouseEvent) => {
+                const el = ev.target as HTMLElement;
+                const isCheckbox = !!el.closest('[data-selection-toggle="true"]');
+                if (isCheckbox) return;
+                onClick?.(item);
+            }} styles={{
                 root: {
                     marginBottom: 6,
                     borderLeft: `3px solid ${highlightColor}`,
                     borderRadius: 3,
                     selectors: {
-                        ':has(.expanded)' : {borderLeft: `3px solid ${highlightColor}`}
+                        ':has(.is-selected)' : {borderLeft: `3px solid ${theme.palette.neutralDark}`}
                     }
                 }
             }}>
                 {defaultRender(props)}
-                <TestIssuePhaseResults container={item} statusContext={context} highlightColor={highlightColor}/>
             </Stack>
         );
     }
@@ -450,14 +440,24 @@ const onRenderRowFactory = (context: TestIssueContext) => {
     return onRenderRow;
 }
 
-const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: () => void, onDismiss?: () => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss}) => {
+const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: () => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
     const [externalAssociationFor, setExternalAssociationFor] = useState<TestIssueType | undefined>();
+    const listRef = useRef<List>();
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
+
+    const scrollToIssue = useCallback((item: TestIssueType) => {
+        // Reschedule to append after onSelect trigger
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                listRef.current?.scrollToIndex(statusContext.allIssues.indexOf(item), undefined, ScrollToMode.top);
+            });
+        });
+    }, [statusContext]);
 
     useEffect(() => {
         testIssueHandler.query([status.test])
@@ -466,7 +466,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                 const allTestIssues = testIssueHandler.getAllIssuesByTestId(status.test.id);
                 statusContext.setKnownIssues(allTestIssues.filter(i => i.errorFingerprints.some(f => fingerprints.has(f))));
             });
-    }, [status, statusContext]);
+    }, [status, statusContext, statusContext.phasesWithError]);
 
     useEffect(() => {
         if (!!statusContext.phases) {
@@ -474,7 +474,23 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             const streams = [handler.stream!, ...statusContext.getAllOtherMainStreams()];
             testIssueHandler.queryLatestOutcomes(streams, phases);
         }
-    }, [statusContext, statusContext.phaseQueryLoading, handler]);
+    }, [statusContext, statusContext.phases, statusContext.phasesWithError, handler]);
+
+    useEffect(() => {
+        if (statusContext.knownIssues !== undefined) {
+            // check if there is an issue nav info and if it is, force select the issue to focus
+            const issueNavInfo = userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined;
+            if (!!issueNavInfo) {
+                const issue = statusContext.knownIssues.find(i => i.key === issueNavInfo.issueKey) ?? statusContext.unAcknowlegeIssues.find(i => i.key === issueNavInfo.issueKey);
+                if (!!issue) {
+                    onSelect?.(issue, statusContext, true);
+                    scrollToIssue(issue);
+                    selection.setKeySelected(issueNavInfo.issueKey!, true, true);
+                }
+                userNavData.setData(issueNavInfoKey, undefined);
+            }
+        }
+    }, [statusContext, statusContext.updated, onSelect, scrollToIssue]);
 
     statusContext.subscribeUpdate();
 
@@ -557,23 +573,30 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     }, [state, statusContext]);
 
     const onFilterPhases = useCallback(() => {
-        const fingerprints = new Set(selection.getSelection().flatMap(c => c.item.errorFingerprints));
+        const fingerprints = new Set(selection.getSelection().flatMap(i => i.errorFingerprints));
         phaseFiltersContext.setFilteredFingerprints(statusContext.testStatus.test.id, fingerprints.values().toArray());
         statusContext.triggerOnFilterChangeCallback();
         statusContext.triggerOnDismissCallback();
     }, [statusContext]);
 
-    const onRenderRow = useMemo(() => onRenderRowFactory(statusContext), [statusContext]);
-
-    const issues: Flag<TestIssueType>[] = useMemo(() => statusContext.allIssues.map(i => new Flag(i)), [statusContext, statusContext.updated]);
+    const issues: TestIssueType[] = useMemo(() => statusContext.allIssues, [statusContext, statusContext.updated]);
     const columns = useMemo(() => getColumns(statusContext), [statusContext]);
 
     const selection = useMemo(() => new Selection({
-        onSelectionChanged: () => { setSelectedCount(selection.getSelectedCount()) },
-        getKey: (container: Flag<TestIssueType>, index?: number): string => {
-            return container.item.key;
+        onSelectionChanged: () => {
+            const count = selection.getSelectedCount();
+            setSelectedCount(count);
+        },
+        getKey: (item: TestIssueType, index?: number): string => {
+            return item.key;
         }
-    }), []);
+    }), [statusContext]);
+
+    const onRenderRow = useMemo(() => onRenderRowFactory(statusContext, (item?: TestIssueType) => {
+        onSelect?.(item, statusContext);
+        item && scrollToIssue(item);
+    }), [statusContext, selection, scrollToIssue, onSelect]);
+
     const customClasses = getCustomClasses();
 
     return <>
@@ -585,8 +608,13 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                     iconProps={{ iconName: "Link" }}
                     disabled={selectionCount < 2 || state.submitting}
                     onClick={() => {
-                        onSetFingerprintLink(selection.getSelection().map(c => c.item))
-                            .then((target) => target && setExternalAssociationFor(target))
+                        onSetFingerprintLink(selection.getSelection())
+                            .then((target) => {
+                                if (target) {
+                                    onSelect?.(target, statusContext, true);
+                                    setExternalAssociationFor(target);
+                                }
+                            })
                     }}
                     text={selectionCount < 2? "Link Issues": `Link ${selectionCount} Issues`}
                 />
@@ -612,7 +640,7 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                         <DetailsList
                             styles={{ root: {overflowX: 'hidden !important'}}}
                             items={issues}
-                            getKey={(container, index) => `issue-${container.item.key}-${index}`}
+                            getKey={(item, index) => `issue-${item.key}-${index}`}
                             compact={true}
                             columns={columns}
                             isHeaderVisible={true}
@@ -621,6 +649,9 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                             layoutMode={DetailsListLayoutMode.justified}
                             onRenderDetailsHeader={onRenderDetailsHeader}
                             onRenderRow={onRenderRow}
+                            listProps={{
+                                componentRef: (list: List) => { listRef.current = list; }
+                            }}
                         />
                     </ScrollablePane>
                 }
@@ -639,22 +670,38 @@ export const testIssueColor = () => {
     return statusColor.get(StatusColor.User2);
 }
 
-export const issueBadgeBackground = (item: TestIssueType) => {
+export const issueBadgeBackground = (item: TestIssueType, phaseCount?: number) => {
     const statusColor = dashboard.getStatusColors();
+    const theme = getHordeTheme();
+
     if (!item.isProxy) {
+        // new issue
+        return theme.palette.magenta;
+    }
+    if (phaseCount !== undefined && !phaseCount) {
+        // stale issue
         return statusColor.get(StatusColor.Waiting);
     }
+    // ack issue
     return statusColor.get(StatusColor.User2);
 }
 
-export const TestIssueStatus: React.FC<{ issue: TestIssueType }> = observer(({ issue }) => {
+export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: TestIssueContext }> = observer(({ issue, statusContext }) => {
+
+    const phaseCount = useMemo(() => {
+        if (!statusContext) return;
+        const phaseIds = issue.errorFingerprints
+            .reduce((set, fingerprint) => statusContext.errorFingerprints.has(fingerprint)? set.union(statusContext.errorFingerprints.get(fingerprint)) : set , new Set<string>());
+        
+        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
+    }, [issue, issue.updated, statusContext]);
 
     issue.subscribeUpdated();
 
     const issueDays = useMemo(() => issue.isProxy? Math.floor((Date.now() - issue.startDate.getTime()) / (1000 * 60 * 60 * 24)) : 0, [issue]);
 
-    return <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: issueBadgeBackground(issue), cursor: 'default', position: 'relative' }} horizontal horizontalAlign="center" verticalAlign="center">
-                <Text style={{overflow: 'hidden', whiteSpace: 'nowrap', color: 'white'}}>{issue.status}</Text>
+    return <Stack style={{ padding: '2px 8px', borderRadius: 3, backgroundColor: issueBadgeBackground(issue, phaseCount), cursor: 'default', position: 'relative' }} horizontal horizontalAlign="center" verticalAlign="center">
+                <Text style={{overflow: 'hidden', whiteSpace: 'nowrap', color: 'white', fontSize: 11}}>{issue.status}</Text>
                 {!!issueDays &&
                     <Text style={{ fontSize: 8, position: 'absolute', color: 'white', userSelect: "none", top: -1, left: 1 }} title={`${issueDays} days since ack`}>{issueDays > maxDays? `${maxDays}+` : issueDays}</Text>
                 }
@@ -665,10 +712,11 @@ export const TestIssueStatus: React.FC<{ issue: TestIssueType }> = observer(({ i
 export const TestIssueDisplayNameSimple: React.FC<{ issue: TestIssueType }> = observer(({ issue }) => {
 
     issue.subscribeUpdated();
+    const theme = getHordeTheme();
 
     const externalIssueUrl = issue.externalIssueKey && dashboard.externalIssueService? `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}` : undefined;
 
-    const textNode = <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
+    const textNode = <Text style={{fontSize: 11, fontWeight: 800, color: theme.palette.themeLight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
 
     return <Stack horizontal verticalAlign="center" style={{ padding: 4 }}>
                     {!externalIssueUrl && textNode }
@@ -680,35 +728,41 @@ export const TestIssueSummarySimple: React.FC<{ issue: TestIssueType }> = observ
 
     issue.subscribeUpdated();
 
-    return <Stack horizontal verticalAlign="start" style={{ cursor: 'default', paddingTop: 4 }}>
-                <Text style={{overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{issue.summary}</Text>
+    return <Stack horizontal verticalAlign="center" verticalFill style={{ cursor: 'default', maxWidth: 700 }}>
+                <Text style={{fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{issue.summary}</Text>
             </Stack>
 });
 
-const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
+const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, isAlt?: boolean }> = observer(({ issue, statusContext, isAlt }) => {
+    const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
+
+    useEffect(() => {
+        if (!testIssueHandler.queryPhaseOutcomesLoading) {
+            const fingerprints = issue.errorFingerprints;
+            const outcomeFound = statusContext.findFromLatestPhaseOutcomes((_, entry) => {
+                return !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)
+            }, issue.phases?.map(p => p.phaseId) ?? [])?.outcome;
+            setOutcome(outcomeFound ?? TestPhaseOutcome.Unknown);
+        }
+    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     issue.subscribeUpdated();
 
+    const theme = getHordeTheme();
+
     const externalIssueUrl = issue.externalIssueKey && dashboard.externalIssueService? `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}` : undefined;
 
-    const DetailsCardProps: IPlainCardProps = ({
-        onRenderPlainCard: (item) => <TestIssueDisplayNameCard key={`k-${item.issue.key}`} issue={item.issue} statusContext={item.statusContext}/>,
-        renderData: {issue: issue, statusContext: statusContext},
-        directionalHint: DirectionalHint.rightTopEdge,
-        calloutProps: { isBeakVisible: false }
-    });
+    const textNode = <Text style={{fontSize: isAlt? 12 : 11, fontWeight: 800, color: isAlt? theme.palette.neutralDark : theme.palette.neutralSecondaryAlt, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
+    const iconColor = outcome? getPhaseOutcomeColor(outcome) : undefined;
 
-    const textNode = <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
-
-    return <HoverCard
-                plainCardProps={DetailsCardProps}
-                type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
-                >
-                <Stack horizontal verticalAlign="center" style={{ padding: 4 }}>
-                    {!externalIssueUrl && textNode }
-                    {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank">{textNode}</Link>}
+    return <Stack horizontal verticalAlign="center" style={{ padding: 2 }}>
+                <Stack style={{ paddingRight: 5, cursor: 'default' }} title={outcome}>
+                    {!outcome && <Spinner size={SpinnerSize.xSmall} />}
+                    {!!outcome && <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={outcome === TestPhaseOutcome.Interrupted? "IncidentTriangle":"TriangleShapeSolid"} />}
                 </Stack>
-            </HoverCard>
+                {!externalIssueUrl && textNode }
+                {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank">{textNode}</Link>}
+            </Stack>
 });
 
 const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, fingerprints?: string[] }> = observer(({ issue, statusContext, fingerprints }) => {
@@ -722,15 +776,15 @@ const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssu
         }
     }, [statusContext, statusContext.updated, issue, issue.updated, fingerprints?.join()]);
 
-    return <Stack horizontal verticalAlign="start" style={{ cursor: 'default', paddingTop: 4 }}>
-                <Text style={{overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{!fingerprints? (issue.summary ?? altMessage) : (altMessage ?? issue.summary)}</Text>
+    return <Stack horizontal verticalAlign="start" style={{ cursor: 'default' }}>
+                <Text style={{fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{!fingerprints? (issue.summary ?? altMessage) : (altMessage ?? issue.summary)}</Text>
             </Stack>
 });
 
-const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext }> = observer(({ container, statusContext }) => {
-    const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
-
-    const issue = container.item;
+const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onIssueChange?: (issue?: TestIssueType) => void }> = observer(({ issue, statusContext, onIssueChange }) => {
+    const [externalAssociationShown, setExternalAssociationShown] = useState<boolean>(false);
+    const [confirmDisbandShown, setConfirmDisbandShown] = useState<boolean>(false);
+    const [confirmRemoveExternalShown, setConfirmRemoveExternalShown] = useState<boolean>(false);
 
     useEffect(() => {
         if (statusContext.isKnownIssuesLoaded && !issue.isProxy && issue.summary === undefined) {
@@ -743,33 +797,146 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
         }
     }, [statusContext, statusContext.updated, issue]);
 
-    useEffect(() => {
-        if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const fingerprints = issue.errorFingerprints;
-            const outcomeFound = statusContext.findFromLatestPhaseOutcomes((_, entry) => {
-                return !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)
-            }, issue.phases?.map(p => p.phaseId) ?? [])?.outcome;
-            setOutcome(outcomeFound ?? TestPhaseOutcome.Unknown);
-        }
-    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
+    statusContext.subscribeUpdate();
 
-    testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
-    const iconColor = outcome? getPhaseOutcomeColor(outcome) : undefined;
+    const theme = getHordeTheme();
+    const customClasses = getCustomClasses();
+
+    const statusList: IContextualMenuItem[] = [
+        {
+            key: 'ack',
+            iconProps: { iconName: "IssueNew" },
+            text: "Acknowledge",
+            style: { height: 25 },
+            onClick: () => {
+                statusContext.acknowledgeIssue(issue as TestIssue)
+                    .then(issue => onIssueChange?.(issue))
+            },
+            disabled: issue.isProxy
+        },
+        {
+            key: 'disband',
+            iconProps: { iconName: "RecycleBin" },
+            text: "Disband",
+            style: { height: 25 },
+            onClick: () => { setConfirmDisbandShown(true) },
+            disabled: !issue.isProxy
+        },
+    ];
+
+    const statusItems: ICommandBarItemProps[] = [
+        {
+            key: 'status_items',
+            text: "",
+            style: { height: 19 },
+            iconProps: { iconName: "Pulse" },
+            subMenuProps: {
+                items: statusList
+            }
+        }
+    ];
+
+    const externalList: IContextualMenuItem[] = [];
+
+    if (dashboard.externalIssueService) {
+
+        if (issue.externalIssueKey) {
+            externalList.push({
+                key: 'external_issue_view',
+                text: `View Issue`,
+                iconProps: { iconName: "Share" },
+                href: `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}`,
+                target: "_blank",
+                style: { color: "unset", height: 25 }
+            });
+            externalList.push({
+                key: 'external_issue_remove',
+                iconProps: { iconName: "Delete" },
+                text: `Remove`,
+                style: { height: 25 },
+                onClick: () => { setConfirmRemoveExternalShown(true) }
+            })
+        }
+
+        externalList.push({
+            key: 'external_issue_associate',
+            iconProps: { iconName: "Link" },
+            text: `Associate Issue`,
+            style: { height: 25 },
+            onClick: () => { setExternalAssociationShown(true) }
+        })
+
+        // externalList.push({
+        //     key: 'external_issue_create',
+        //     text: `Create New Issue`,
+        //     iconProps: { iconName: "Add" },
+        //     onClick: () => {  },
+        //     disabled: true
+        // });
+
+    };
+
+    const externalItems: ICommandBarItemProps[] = [
+        {
+            key: 'external_items',
+            text: dashboard.externalIssueService?.name ?? "???",
+            style: { height: 19 },
+            iconProps: { iconName: "Tag" },
+            subMenuProps: {
+                items: externalList
+            }
+        }
+    ];
 
     return <Stack verticalFill>
-            <Stack horizontal verticalAlign="start" verticalFill>
-                <Stack horizontal verticalAlign="center" style={{height: 28}}>
-                    <Stack style={{ paddingRight: 4, cursor: 'pointer' }} onClick={() => container.toggle()}>
-                        <FontIcon style={{ fontSize: 13 }} iconName={container.flag() ? "ChevronDown" : "ChevronRight"} />
+            <Stack verticalAlign="start" verticalFill>
+                {externalAssociationShown && <AssociateExternalIssueModal issue={issue} statusContext={statusContext} onClose={() => { setExternalAssociationShown(false) }} />}
+                {confirmDisbandShown &&
+                    <ConfirmChangeIssueModal
+                        title='Disband Issue'
+                        text='Are you sure you want to disband this issue?'
+                        textButton="Disband"
+                        onClick={() => statusContext.disbandIssue(issue)}
+                        onClose={() => setConfirmDisbandShown(false)}
+                    />
+                }
+                {confirmRemoveExternalShown &&
+                    <ConfirmChangeIssueModal
+                        title={`Remove ${dashboard.externalIssueService?.name ?? "???"}`}
+                        text='Are you sure you want to remove this association?'
+                        textButton="Remove"
+                        onClick={() => { issue.externalIssueKey = undefined; return issue.commit().then(() => {}); }}
+                        onClose={() => setConfirmRemoveExternalShown(false)}
+                    />
+                }
+                <Stack grow={0} style={{marginTop: 5, paddingBottom: 3, borderBottom: `1px solid ${theme.palette.neutralLight}`}} horizontal tokens={{childrenGap: 10}} verticalAlign="center">
+                    <Stack horizontal tokens={{childrenGap: 4}}>
+                        <Stack style={{width: 60}}>
+                            <TestIssueStatus issue={issue} statusContext={statusContext}/>
+                        </Stack>
+                        <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}
+                            className={customClasses.actionBar}
+                            items={statusItems}
+                            key={`s-${issue.key}-${issue.id}`}
+                            onReduceData={() => undefined} />
                     </Stack>
-                    <Stack style={{ paddingRight: 2, cursor: 'default' }} title={outcome}>
-                        {!outcome && <Spinner size={SpinnerSize.xSmall} />}
-                        {!!outcome && <FontIcon style={{ fontSize: 15, color: iconColor, borderRadius: 3, backgroundColor: iconColor }} iconName={"SquareShapeSolid"} />}
+                    <Stack horizontal tokens={{childrenGap: 4}}>
+                        <Stack style={{ width: 80 }}>
+                            <TestIssueDisplayName issue={issue} statusContext={statusContext} isAlt/>
+                        </Stack>
+                        {!!externalItems.length &&
+                            <CommandBar styles={{ root: { height: 19, padding: 0, backgroundColor: "unset" } }}
+                                className={customClasses.actionBar}
+                                key={`s-${issue.updated}`}
+                                items={externalItems}
+                                onReduceData={() => undefined} />
+                        }
                     </Stack>
                 </Stack>
-                <Stack onClick={() => container.toggle(true)} style={{ overflow: 'hidden'}} grow verticalFill>
+                <Stack style={{ overflow: 'hidden'}} grow={1} verticalFill>
                     <EditableTextField
                         key={`s-${issue.updated}`}
+                        label="Summary"
                         text={issue.summary}
                         onChange={(value) => { issue.summary = value; issue.commit(); }}
                         placeholder="add a summary"
@@ -777,16 +944,15 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
                     />
                 </Stack>
             </Stack>
-            { container.flag() &&
-                <EditableTextField
-                    key={`n-${issue.updated}`}
-                    label="Notes"
-                    text={issue.notes}
-                    onChange={(value) => { issue.notes = value; issue.commit(); }}
-                    placeholder="add notes"
-                    multiline={true}
-                />
-            }
+            <EditableTextField
+                key={`n-${issue.updated}`}
+                label="Notes"
+                text={issue.notes}
+                onChange={(value) => { issue.notes = value; issue.commit(); }}
+                placeholder="add notes"
+                multiline={true}
+                style={{marginLeft: 5}}
+            />
         </Stack>
 });
 
@@ -800,7 +966,7 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
         return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
     }, [issue, issue.updated, statusContext]);
 
-    return <Stack style={{ paddingTop: 4 }} tokens={{childrenGap: 5}} horizontal>
+    return <Stack tokens={{childrenGap: 5}} horizontal>
                 <Link style={{position: 'relative', cursor: 'pointer'}}
                     title="Filter phases"
                     onClick={() => {
@@ -811,13 +977,13 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
                 >
                     <FontIcon
                         iconName="Filter"
-                        style={{fontSize: 16, paddingLeft: 6}}
+                        style={{fontSize: 14, paddingLeft: 6}}
                         />
-                    <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 9}}>{phaseCount}</Text>
+                    <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 8}}>{phaseCount}</Text>
                 </Link>
             { issue.isProxy && !!issue.id &&
-                <Link style={{paddingLeft: 3, paddingTop: 2}} href={`/test-automation/issue/${issue.id}`} target="_blank" title="Open issue history">
-                    <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 16}}/>
+                <Link style={{paddingLeft: 3, paddingTop: 3}} href={`/test-automation/issue/${issue.id}`} target="_blank" title="Open issue history">
+                    <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 14}}/>
                 </Link>
             }
         </Stack>
@@ -862,13 +1028,13 @@ const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssu
         calloutProps: { isBeakVisible: false }
     });
 
-    return <>
+    return <Stack tokens={{childrenGap: 2}}>
             { !testIssueHandler.queryPhaseOutcomesLoading && projects.map(p =>
                 <HoverCard key={`p-${p}`}
                     plainCardProps={DetailsCardProps({streams: streams?.get(p), project: p})}
                     type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
-                    <Stack style={{paddingTop: 4, paddingBottom: 4}}>
-                        <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
+                    <Stack style={{...issueStyles.linkTagSmall, paddingTop: 4, paddingBottom: 4, borderColor: statusContext.projectStreamColors.get(p)}}>
+                        <Text style={{fontSize: 11, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
                             {projects.length > 1 && !!p && `${p}: `}
                             {Array.from(streams?.get(p).values().map(s => s.name) ?? []).join(', ')}
                         </Text>
@@ -878,7 +1044,7 @@ const TestIssueStreams: React.FC<{ issue: TestIssueType, statusContext: TestIssu
             { testIssueHandler.queryPhaseOutcomesLoading &&
                 <Spinner size={SpinnerSize.xSmall} />
             }
-   </>
+        </Stack>
 });
 
 const onRenderMetasCard = (metas: string[]): JSX.Element => {
@@ -925,7 +1091,7 @@ const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIs
                         plainCardProps={DetailsCardProps}
                         type={HoverCardType.plain} cardOpenDelay={300} sticky={false} styles={{host: {width: '100%'}}}>
                         <Stack style={{paddingTop: 4, paddingBottom: 4}}>
-                            <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
+                            <Text style={{fontSize: 11, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: 'default'}}>
                                 {platformValues.join(', ')}
                             </Text>
                         </Stack>
@@ -937,15 +1103,17 @@ const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIs
             </>
 });
 
-const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext, highlightColor: string }> = observer(({ container, statusContext, highlightColor }) => {
+const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
     const [phaseGroups, setPhaseGroups] = useState<TestPhaseStatus[][] | undefined>();
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
     const [forkingState, setForkingState] = useState<{submitting?: boolean, error?: string}>({});
+    const [confirmUnlinkFingerprint, setConfirmUnlinkFingerprint] = useState<string | undefined>();
+    const [selectedFingerprints, setSelectedFingerprints] = useState<string[]>([]);
 
     useEffect(() => {
         let cancelled = false;
-        if (!testIssueHandler.queryPhaseOutcomesLoading && container.flag()) {
-            statusContext.findAllPhaseStatus(container.item)
+        if (!testIssueHandler.queryPhaseOutcomesLoading) {
+            statusContext.findAllPhaseStatus(issue)
                 .then((results) => {
                     if (cancelled) return;
                     const byPhaseKey = results.reduce((map, phase) => {
@@ -968,8 +1136,13 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                 });
         }
         return () => { cancelled = true; }
-    }, [container, container.flag(), statusContext, testIssueHandler.queryPhaseOutcomesLoading]);
+    }, [issue, issue.errorFingerprints.join(), issue.phases?.map(p => p.phaseId).join(), statusContext, testIssueHandler.queryPhaseOutcomesLoading]);
 
+    useEffect(() => {
+        setSelectedFingerprints(issue.errorFingerprints.slice(0));
+    }, [issue.errorFingerprints.join()]);
+
+    issue.subscribeUpdated();
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
 
     const onForkingIssue = useCallback(async (phase: TestPhaseStatus) => {
@@ -990,7 +1163,6 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
         }
 
         const phaseRef = { testId: phase.test.id, phaseId: phase.phaseRef.id };
-        const issue = container.item;
 
         if (!issue.phases
             || (issue.errorFingerprints.length === 1 && issue.phases.length < 2)) {
@@ -1039,9 +1211,11 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
         forkingState.submitting = false;
         setForkingState({...forkingState});
 
-    },[container, phaseGroups]);
+    },[issue, phaseGroups]);
 
-    return <Stack>
+    let count = 0;
+
+    return <Stack style={{ overflow: 'hidden' }}>
                 {!!confirmForkingShown &&
                     <ConfirmChangeIssueModal
                         title={`Fork Issue for this phase`}
@@ -1053,30 +1227,61 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
                         onClose={() => setConfirmForkingShown(undefined)}
                     />
                 }
+                {!!confirmUnlinkFingerprint &&
+                    <ConfirmChangeIssueModal
+                        title={`Unlink fingerprint !${confirmUnlinkFingerprint}`}
+                        text='Are you sure you want to unlink this fingerprint?'
+                        textButton="Unlink"
+                        onClick={() => {
+                            const fingerprint = confirmUnlinkFingerprint
+                            issue.errorFingerprints = issue.errorFingerprints.filter(f => f !== fingerprint);
+                            return issue.commit().then(() => {
+                                if (statusContext.errorFingerprints.has(fingerprint)) {
+                                    statusContext.updateUnAcknowledgeIssues()
+                                }
+                            });
+                        }}
+                        onClose={() => setConfirmUnlinkFingerprint(undefined)}
+                    />
+                }
+                <Stack><Label>Fingerprints:</Label></Stack>
+                <Stack grow wrap style={{minWidth: 600, padding: 3, borderRadius: 4, marginBottom: 4, backgroundColor: sectionTitleBackground()}} horizontal verticalAlign="start" tokens={{childrenGap: 5}}>
+                    {
+                        issue.errorFingerprints.map(fingerprint =>
+                            <TestIssueFingerprint key={`f-${fingerprint}`} issue={issue} statusContext={statusContext}
+                                fingerprint={fingerprint} highlighted={selectedFingerprints.some(f => f === fingerprint)}
+                                onClick={(item) => setSelectedFingerprints((current) => current.some(f => f === item) ? current.filter(f => f !== item) : current.concat([item]))}
+                                onUnlink={issue.errorFingerprints.length > 1? (item) => setConfirmUnlinkFingerprint(item) : undefined}
+                            />
+                        )
+                    }
+                </Stack>
                 {!!forkingState.error &&
                     <MessageBar
                         messageBarType={MessageBarType.error}
                         onDismiss={() => setForkingState({})}
                         isMultiline={false}> {forkingState.error} </MessageBar>
                 }
-                { container.flag() && !phaseGroups &&
+                { !phaseGroups &&
                     <Stack className="expanded" style={{padding: 5}} horizontalAlign="start"><Spinner size={SpinnerSize.small} /></Stack>
                 }
-                { container.flag() && !!phaseGroups && 
+                { !!phaseGroups && 
                     <Stack
-                        style={{ margin: '0px 4px 0px 0px', padding: '8px 4px 10px 4px', border: `1px solid ${highlightColor}`, borderLeft: 0 }}
+                        style={{ margin: '0px 4px 0px 0px', padding: '8px 4px 10px 4px', overflowY: 'auto' }}
+                        key={`g-${selectedFingerprints.length}`}
                         tokens={{childrenGap: 5}} className="expanded">
                         {
-                            phaseGroups.map((phases, index) => {
-                                const firstPhase = phases.at(0);
+                            phaseGroups.map(phases => {
+                                const filteredPhases = phases.filter(p => selectedFingerprints.some(f => f === p.errorFingerprint));
+                                const firstPhase = filteredPhases.at(0);
                                 if (!firstPhase) return null;
-                                const issue = container.item;
                                 const canFork = issue.phases!.length > 1;
                                 return <PhaseResultDetails
-                                            key={`p-${firstPhase.key}`}
+                                            key={`p-${firstPhase.key}-${phases.length}`}
                                             issue={issue}
-                                            phases={phases}
-                                            expanded={!index}
+                                            phases={filteredPhases}
+                                            context={statusContext}
+                                            expanded={!(count++)}
                                             onClick={(phase) => statusContext.openPhaseView(phase)}
                                             onFork={canFork? (phase) => setConfirmForkingShown(phase) : undefined}
                                         />
@@ -1088,7 +1293,7 @@ const TestIssuePhaseResults: React.FC<{ container: Flag<TestIssueType>, statusCo
             </Stack>
 });
 
-const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, expanded, onClick, onFork}) => {
+const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = ({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
     const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.at(0)!);
 
@@ -1106,6 +1311,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
     const fingerprints = useMemo(() => Array.from(new Set(phases.map(p => p.errorFingerprint!))), [phases]);
 
     const customClasses = getCustomClasses();
+    const theme = getHordeTheme();
     const iconColor = getPhaseOutcomeColor(selectedMeta.outcome);
 
     return <Stack>
@@ -1114,13 +1320,13 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
                 onClick={() => setEventExpanded(!eventExpanded)}>
                 <Stack style={{ paddingRight: 2 }}>
-                    <FontIcon style={{ fontSize: 13 }} iconName={eventExpanded ? "ChevronDown" : "ChevronRight"} />
+                    <FontIcon style={{ fontSize: 12 }} iconName={eventExpanded ? "ChevronDown" : "ChevronRight"} />
                 </Stack>
                 <Stack style={{ marginRight: 2, borderRadius: 3, background: iconColor }} title={`${selectedMeta.outcome} [${fingerprints.map(f => `!${f.slice(0, 2)}`).join(', ')}]`}>
-                    <FontIcon style={{ fontSize: 15, color: iconColor }} iconName={"SquareShapeSolid"} />
+                    <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={"SquareShapeSolid"} />
                 </Stack>
                 <Text
-                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 13, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
                     title={selectedMeta.name}>{selectedMeta.name}</Text>
                 {!!metaValues &&
                     <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }}><Text
@@ -1129,13 +1335,15 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 }
             </Stack>
             {eventExpanded && 
-                <Stack style={{maxHeight: 600, paddingTop: 10, paddingBottom: 15, paddingLeft: 10, paddingRight: 10}}>
+                <Stack style={{maxHeight: 338, paddingTop: 10, paddingLeft: 10, paddingRight: 10}}>
                     <Stack horizontal tokens={{childrenGap: 6}}>
                         <Stack horizontal tokens={{childrenGap: 8}} verticalFill verticalAlign="center" disableShrink>
                             {!!selectedMeta.testSession &&
-                                <Text style={{fontSize: 12, fontWeight: 600}}>
-                                    {projectStore.streamById(selectedMeta.testSession!.streamId)?.fullname ?? selectedMeta.testSession!.streamId}
-                                </Text>
+                                <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(selectedMeta.testSession.streamId)?.project?.name ?? "")}}>
+                                    <Text style={{fontSize: 12, fontWeight: 600}}>
+                                        {projectStore.streamById(selectedMeta.testSession.streamId)?.fullname ?? selectedMeta.testSession.streamId}
+                                    </Text>
+                                </Stack>
                             }
                             <ChangeButton job={jobContext?.job} />
                             {!!jobContext &&
@@ -1165,8 +1373,8 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                     text="Fork Issue"
                                 />
                             }
-                            <Stack style={{...issueStyles.linkTagSmall}} title="Error Fingerprint">
-                                <Text style={{fontSize: 9, fontWeight: 600, color: iconColor, cursor: 'default', whiteSpace: 'nowrap', paddingTop: 1}}>!{selectedMeta.errorFingerprint!}</Text>
+                            <Stack style={{...issueStyles.linkTagSmall}} title="Fingerprint">
+                                <Text style={{fontSize: 9, fontWeight: 600, color: theme.palette.neutralTertiary, cursor: 'default', whiteSpace: 'nowrap', paddingTop: 1}}>!{selectedMeta.errorFingerprint!}</Text>
                             </Stack>
                         </Stack>
                         <Stack horizontal horizontalAlign="end" tokens={{childrenGap: 6}} style={{overflow: 'hidden'}} grow>
@@ -1182,13 +1390,13 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                         onClick={() => setSelectedMeta(phase)}
                                         title={metaValues.join(' / ')}
                                         styles={{root: { selectors: { ':hover': { filter: 'brightness(1.8)' } } }}}
-                                        style={{padding: '2px 10px', backgroundColor: color, borderRadius: '5px 5px 0 0', cursor: 'pointer'}}
-                                        ><Text style={{whiteSpace: 'nowrap', color: isSelected? 'white' : undefined}}>{metaValue}</Text></Stack>
+                                        style={{padding: '2px 8px', backgroundColor: color, borderRadius: '5px 5px 0 0', cursor: 'pointer'}}
+                                        ><Text style={{whiteSpace: 'nowrap', fontSize: 12, color: isSelected? 'white' : undefined}}>{metaValue}</Text></Stack>
                                 })}
                             {phases.length > 8 &&
                                 <Stack
                                 title={`${phases.slice(8).length} more environments`}
-                                style={{padding: '2px 10px', backgroundColor: dashboard.darktheme? "#ffffff4d":"#0000004d", borderRadius: '5px 5px 0 0', cursor: 'default'}}>
+                                style={{padding: '2px 8px', backgroundColor: dashboard.darktheme? "#ffffff4d":"#0000004d", borderRadius: '5px 5px 0 0', cursor: 'default'}}>
                                     <Text>...</Text></Stack>}
                         </Stack>
                     </Stack>
@@ -1198,205 +1406,49 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
         </Stack>
 }
 
-const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, fingerprint: string, onCancel?: (string) => void }> = ({ issue, statusContext, fingerprint, onCancel }) => {
+const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, fingerprint: string, highlighted?: boolean, onClick?: (string) => void, onUnlink?: (string) => void }> = ({ issue, statusContext, fingerprint, highlighted, onClick, onUnlink }) => {
     const countOccurrences = useMemo(() => statusContext.errorFingerprints.has(fingerprint)
         && statusContext.errorFingerprints.get(fingerprint).values()
             .filter(pid => issue.matchPhase(pid)).toArray().length, [statusContext, fingerprint, issue]);
 
-    return <Stack style={{...issueStyles.linkTag}}>
+    return <Stack className={`${mergeStyles(issueStyles.linkTag)} ${highlighted? 'highlighted':''}`}>
                 <HoverCard                                
                     plainCardProps={!!countOccurrences? {
                         onRenderPlainCard: () => <Stack style={{padding: '7px 10px', maxWidth: 500}}>
                                 <TestIssueSummary issue={issue} statusContext={statusContext} fingerprints={[fingerprint]}/>
-                                <Text style={{paddingLeft: 10}}>Occurring in {statusContext.errorFingerprints.get(fingerprint).size} phase(s)</Text>
                             </Stack>,
                         directionalHint: DirectionalHint.topLeftEdge,
                         calloutProps: { isBeakVisible: false }
                     }: {onRenderPlainCard:() => null}}
                     type={HoverCardType.plain} cardOpenDelay={800} sticky={false} styles={{host: {width: '100%'}}}>
-                    <Text style={{cursor: 'default', whiteSpace: 'nowrap'}}>
+                    <Text style={{cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none', fontSize: 11}} onClick={() => onClick?.(fingerprint)}>
                         !{fingerprint}
                         { !!countOccurrences &&
-                            <Link style={{position: 'relative', cursor: 'pointer'}} title="Filter phases"
-                                onClick={() => {
-                                    phaseFiltersContext.setFilteredFingerprints(statusContext.testStatus.test.id, [fingerprint]);
-                                    statusContext.triggerOnFilterChangeCallback();
-                                    statusContext.triggerOnDismissCallback();
-                                }}
-                            >
+                            <Link style={{position: 'relative', cursor: 'pointer', userSelect: 'none'}} title="Filter phases">
                                 <FontIcon
                                     iconName="Filter"
-                                    style={{fontSize: 15, paddingLeft: 6}}
+                                    style={{fontSize: 13, paddingLeft: 6}}
                                     />
-                                <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 9}}>{countOccurrences}</Text>
+                                <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 8}}>{countOccurrences}</Text>
                             </Link>
                         }
                         { !countOccurrences &&
                             <FontIcon
                                 iconName="SearchIssue"
-                                style={{cursor: 'default', color: getStatusColors().get(StatusColor.Warnings), fontSize: 13, paddingLeft: 6}}
+                                style={{cursor: 'default', color: getStatusColors().get(StatusColor.Warnings), fontSize: 12, paddingLeft: 6, userSelect: 'none'}}
                                 title="not reproduced in current test"
                                 />
                         }
-                        { !!onCancel &&
+                        { !!onUnlink &&
                             <FontIcon
                                 iconName="Cancel"
-                                style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}}
+                                style={{cursor: 'pointer', fontSize: 10, paddingLeft: 6, userSelect: 'none'}}
                                 title="Unlink"
-                                onClick={() => { onCancel(fingerprint) }}/>
+                                onClick={(ev) => { onUnlink(fingerprint); ev.stopPropagation() }}/>
                         }
                     </Text>
                 </HoverCard>
             </Stack>
-}
-
-const TestIssueDisplayNameCard: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = ({ issue, statusContext }) => {
-    const [externalAssociationShown, setExternalAssociationShown] = useState<boolean>(false);
-    const [confirmDisbandShown, setConfirmDisbandShown] = useState<boolean>(false);
-    const [confirmUnlinkFingerprint, setConfirmUnlinkFingerprint] = useState<string | undefined>();
-    const [confirmRemoveExternalShown, setConfirmRemoveExternalShown] = useState<boolean>(false);
-
-    const statusList: IContextualMenuItem[] = [
-        {
-            key: 'ack',
-            iconProps: { iconName: "IssueNew" },
-            text: "Acknowledge",
-            onClick: () => { statusContext.acknowledgeIssue(issue as TestIssue) },
-            disabled: issue.isProxy
-        },
-        {
-            key: 'disband',
-            iconProps: { iconName: "RecycleBin" },
-            text: "Disband",
-            onClick: () => { setConfirmDisbandShown(true) },
-            disabled: !issue.isProxy
-        },
-    ];
-
-    const statusItems: ICommandBarItemProps[] = [
-        {
-            key: 'status_items',
-            text: "Status",
-            iconProps: { iconName: "Pulse" },
-            subMenuProps: {
-                items: statusList
-            }
-        }
-    ];
-
-    const externalList: IContextualMenuItem[] = [];
-
-    if (dashboard.externalIssueService) {
-
-        if (issue.externalIssueKey) {
-            externalList.push({
-                key: 'external_issue_view',
-                text: `View Issue`,
-                iconProps: { iconName: "Share" },
-                href: `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}`,
-                target: "_blank",
-                style: { color: "unset" }
-            });
-            externalList.push({
-                key: 'external_issue_remove',
-                iconProps: { iconName: "Delete" },
-                text: `Remove`,
-                onClick: () => { setConfirmRemoveExternalShown(true) }
-            })
-        }
-
-        externalList.push({
-            key: 'external_issue_associate',
-            iconProps: { iconName: "Link" },
-            text: `Associate Issue`,
-            onClick: () => { setExternalAssociationShown(true) }
-        })
-
-        // externalList.push({
-        //     key: 'external_issue_create',
-        //     text: `Create New Issue`,
-        //     iconProps: { iconName: "Add" },
-        //     onClick: () => {  },
-        //     disabled: true
-        // });
-
-    };
-
-    const externalItems: ICommandBarItemProps[] = [
-        {
-            key: 'external_items',
-            text: issue.externalIssueKey ? issue.externalIssueKey : dashboard.externalIssueService?.name ?? "???",
-            iconProps: { iconName: "Tag" },
-            subMenuProps: {
-                items: externalList
-            }
-        }
-    ];
-
-    const customClasses = getCustomClasses();
-
-    return <>
-            {externalAssociationShown && <AssociateExternalIssueModal issue={issue} statusContext={statusContext} onClose={() => { setExternalAssociationShown(false) }} />}
-            {confirmDisbandShown &&
-                <ConfirmChangeIssueModal
-                    title='Disband Issue'
-                    text='Are you sure you want to disband this issue?'
-                    textButton="Disband"
-                    onClick={() => statusContext.disbandIssue(issue)}
-                    onClose={() => setConfirmDisbandShown(false)}
-                />
-            }
-            {confirmRemoveExternalShown &&
-                <ConfirmChangeIssueModal
-                    title={`Remove ${dashboard.externalIssueService?.name ?? "???"}`}
-                    text='Are you sure you want to remove this association?'
-                    textButton="Remove"
-                    onClick={() => { issue.externalIssueKey = undefined; return issue.commit().then(() => {}); }}
-                    onClose={() => setConfirmRemoveExternalShown(false)}
-                />
-            }
-            {!!confirmUnlinkFingerprint &&
-                <ConfirmChangeIssueModal
-                    title={`Unlink fingerprint !${confirmUnlinkFingerprint}`}
-                    text='Are you sure you want to unlink this fingerprint?'
-                    textButton="Unlink"
-                    onClick={() => {
-                        const fingerprint = confirmUnlinkFingerprint
-                        issue.errorFingerprints = issue.errorFingerprints.filter(f => f !== fingerprint);
-                        return issue.commit().then(() => {
-                            if (statusContext.errorFingerprints.has(fingerprint)) {
-                                statusContext.updateUnAcknowledgeIssues()
-                            }
-                        });
-                    }}
-                    onClose={() => setConfirmUnlinkFingerprint(undefined)}
-                />
-            }
-            <Stack style={{padding: 6, maxWidth: 500}} tokens={{childrenGap: 5}}>
-                <Stack grow wrap style={{padding: 4, borderRadius: 4, backgroundColor: sectionTitleBackground()}} horizontal verticalAlign="start" tokens={{childrenGap: 2}}>
-                    {
-                        issue.errorFingerprints.map(fingerprint =>
-                            <TestIssueFingerprint key={`f-${fingerprint}`} issue={issue} statusContext={statusContext}
-                                fingerprint={fingerprint}
-                                onCancel={issue.errorFingerprints.length > 1? (item) => setConfirmUnlinkFingerprint(item) : undefined}
-                            />
-                        )
-                    }
-                </Stack>
-                <Stack horizontal tokens={{childrenGap: 4}}>
-                    <CommandBar styles={{ root: { height: 32, padding: 0, backgroundColor: "unset" } }}
-                        className={customClasses.actionBar}
-                        items={statusItems}
-                        onReduceData={() => undefined} />
-                    {!!externalItems.length &&
-                        <CommandBar styles={{ root: { height: 32, padding: 0, backgroundColor: "unset" } }}
-                            className={customClasses.actionBar}
-                            items={externalItems}
-                            onReduceData={() => undefined} />
-                    }
-                </Stack>
-            </Stack>
-        </>
 }
 
 const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, textButton: string, onClick: () => Promise<void>, onClose: () => void }> = ({ title, text, textButton, onClick, onClose }) => {
@@ -1563,7 +1615,7 @@ const getColumns = (status: TestIssueContext) => {
             maxWidth: 60,
             isResizable: false,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssueStatus issue={container.item}/>
+            onRender: (issue: TestIssueType) => <Stack style={{paddingTop: 1}}><TestIssueStatus issue={issue} statusContext={status}/></Stack>
         },
         {
             key: 'issueKey',
@@ -1572,53 +1624,99 @@ const getColumns = (status: TestIssueContext) => {
             maxWidth: 80,
             isResizable: false,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssueDisplayName issue={container.item} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <TestIssueDisplayName issue={issue} statusContext={status}/>
         },
         {
             key: 'details',
             name: 'Details',
-            minWidth: 515,
+            minWidth: 415,
             isResizable: true,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssueDetails container={container} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <Stack style={{paddingTop: 1}}><TestIssueSummary issue={issue} statusContext={status}/></Stack>
         },
         {
             key: 'links',
             name: '',
-            minWidth: 40,
-            maxWidth: 40,
+            minWidth: 35,
+            maxWidth: 35,
             isResizable: false,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssueLinks issue={container.item} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <TestIssueLinks issue={issue} statusContext={status}/>
         },
         {
             key: 'streams',
             name: 'Streams',
-            minWidth: 80,
-            maxWidth: 100,
+            minWidth: 90,
+            maxWidth: 200,
             isResizable: false,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssueStreams issue={container.item} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <TestIssueStreams issue={issue} statusContext={status}/>
         },
         {
             key: 'platforms',
             name: 'Platforms',
-            minWidth: 80,
-            maxWidth: 100,
+            minWidth: 90,
+            maxWidth: 200,
             isResizable: false,
             isSorted: false,
-            onRender: (container: Flag<TestIssueType>) => <TestIssuePlatforms issue={container.item} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <TestIssuePlatforms issue={issue} statusContext={status}/>
         },
     ];
 
     return columns;
 }
 
+const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onDismiss?: () => void, onIssueChange?: (issue?: TestIssueType) => void }> = observer(({ issue, statusContext, onDismiss, onIssueChange }) => {
+    const theme = getHordeTheme();
+    const borderColor = theme.palette.neutralDark;
+
+    useEffect(() => {
+        if(issue.isProxy && !issue.id) {
+            // invalid issue, probably disbanded issue
+            onDismiss?.();
+        }
+    }, [issue, issue.updated, onDismiss]);
+
+    return <Stack tokens={{childrenGap: 2}} style={{backgroundColor: dashboard.darktheme ? "#0000002d" : "#00000012", height: '100%', padding: 4, borderRadius: 5, borderTop: `2px solid ${borderColor}`}}>
+                <Stack horizontal>
+                    <Stack grow={1}><TestIssueDetails issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
+                    <Stack grow={0}>
+                        <FontIcon
+                            iconName="Cancel"
+                            style={{cursor: 'pointer', fontSize: 12, paddingTop: 5}}
+                            title="Close"
+                            onClick={onDismiss}/>
+                    </Stack>
+                </Stack>
+                <Stack style={{marginTop: 2, overflow: 'hidden'}}>
+                    <TestIssuePhaseResults issue={issue} statusContext={statusContext} key={`i=${issue.key}`}/>
+                </Stack>
+            </Stack>
+});
+
 export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: () => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
+    const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
+    const selectedStateRef = useRef(selectedState);
 
-    let title = status.test.name;
+    const title = status.test.name;
 
-    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
+    // keep ref in sync with latest state
+    useEffect(() => {
+        selectedStateRef.current = selectedState;
+    }, [selectedState]);
+
+    useEffect(() => {
+        // on unmount
+        return () => {
+            if (selectedStateRef.current.issue) {
+                // save the selected issue to focus when the component is mounted again
+                const info: IssueNavInfo = { issueKey: selectedStateRef.current.issue.key }
+                userNavData.setData(issueNavInfoKey, info);
+            }
+        }
+    }, []);
+
+    return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
             <Stack grow>
                 <Stack horizontal verticalAlign="center">
                     <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Test Issues - {title}</Text></Stack>
@@ -1631,8 +1729,25 @@ export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestM
                         />
                     </Stack>
                 </Stack>
-                <Stack tokens={{ childrenGap: 40 }} style={{ padding: 8, overflow: "auto", height: 'calc(100vh - 200px)'} }>
-                    <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}/>
+                <Stack tokens={{ childrenGap: 1 }} style={{ padding: 4, overflow: "auto", height: 'calc(100vh - 150px)'} }>
+                    <Stack grow>
+                        <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
+                            onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
+                                setSelectedState((current) => {
+                                    if (!force && current.issue === issue) return {};
+                                    if (issue && !context) console.error("Test Issue Context was not specified!");
+                                    return {issue: issue, context: context ?? current.context};
+                                });
+                            }}/>
+                    </Stack>
+                    <Stack style={!!selectedState.issue ? { height: '60%', marginTop: 6 } : undefined}>
+                        { !!selectedState.issue && !!selectedState.context &&
+                            <TestIssueDetailsPanel issue={selectedState.issue} statusContext={selectedState.context}
+                                onDismiss={() => setSelectedState({})}
+                                onIssueChange={(issue) => setSelectedState({ issue: issue, context: selectedState.context })}
+                            />
+                        }
+                    </Stack>
                 </Stack>
             </Stack>
         </Modal>

@@ -75,8 +75,8 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                         <HoverCard
                                             plainCardProps={{
                                                 onRenderPlainCard: (issue) =>
-                                                    <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal>
-                                                        <Stack style={{minWidth: 45}}><TestIssueStatus issue={issue}/></Stack>
+                                                    <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
+                                                        <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
                                                         <TestIssueDisplayNameSimple issue={issue}/>
                                                         <TestIssueSummarySimple issue={issue}/>
                                                     </Stack>,
@@ -788,236 +788,228 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
     }, [metaSelectorContext, metaSelectorContext.selectedPhaseUpdated, metaSelectorContext.selectedMetaUpdated]);
 
     return <Stack style={{width: '100%', height: '100%'}} styles={localListStyles}>
-                {!testStatus && (handler.queryLoading || handler.phaseQueryLoading || handler.testDataQueryLoading) &&
-                        <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
-                            <Text style={styles.textLarge}>Loading Data</Text>
-                            <Spinner size={SpinnerSize.large} />
+                <Stack grow style={{height: '100%'}}>
+                    {openTestIssues && !!testStatus && 
+                        <TestIssuesModal
+                            handler={handler}
+                            status={testStatus}
+                            onDismiss={() => handler.removeSearchParam('issues', true)}
+                            onFilterChange={() => {
+                                metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
+                                phaseFiltersContext.forceRefesh();
+                            }}
+                        />
+                    }
+                    <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
+                        <Stack style={{ paddingLeft: 8, minWidth: 550 }} tokens={{childrenGap: 5}}>
+                            <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "default" }}>{test?.name ?? testId}{!!metaSelectorContext.commonMetaString && ` - ${metaSelectorContext.commonMetaString}`}</Text>
                         </Stack>
-                }
-                {!handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
-                    <Stack grow style={{height: '100%'}}>
-                        {openTestIssues && !!testStatus && 
-                            <TestIssuesModal
-                                handler={handler}
-                                status={testStatus}
-                                onDismiss={() => handler.removeSearchParam('issues', true)}
-                                onFilterChange={() => {
+
+                        <Stack horizontal verticalAlign="center" style={{ height: '100%', paddingLeft: 6 }} grow>
+                            <MetaSelectorTitle
+                                stateContext={metaSelectorContext}
+                                onFilterChange={(items) => {
                                     metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
-                                    phaseFiltersContext.forceRefesh();
                                 }}
                             />
-                        }
-                        <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
-                            <Stack style={{ paddingLeft: 8, minWidth: 550 }} tokens={{childrenGap: 5}}>
-                                <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "default" }}>{test?.name ?? testId}{!!metaSelectorContext.commonMetaString && ` - ${metaSelectorContext.commonMetaString}`}</Text>
-                            </Stack>
+                        </Stack>
 
-                            <Stack horizontal verticalAlign="center" style={{ height: '100%', paddingLeft: 6 }} grow>
-                                <MetaSelectorTitle
-                                    stateContext={metaSelectorContext}
-                                    onFilterChange={(items) => {
-                                        metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
-                                    }}
-                                />
+                        <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                            <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
+                                <TooltipHost content={failureEnabled ? 'Navigate to next failure': ''}>
+                                    <DefaultButton
+                                        disabled={!failureEnabled} className={failureEnabled ? eventStyles.failureButton : eventStyles.failureButtonDisabled}
+                                        style={{ color: failureEnabled ? failureButtonTextColor : buttonNoneTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: failureEnabled ? '4px 0 0 4px' : '4px' }}
+                                        text={failureText}
+                                        onClick={() => {
+                                            const [nextPhase, nextMetadata] = metaSelectorContext.getNextFailure();
+                                            if (nextPhase) {
+                                                onPhaseSelected(nextPhase, nextMetadata);
+                                            }
+                                        }} >
+                                        {failureEnabled &&
+                                            <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
+                                        }
+                                    </DefaultButton>
+                                </TooltipHost>
+                                {failureEnabled &&
+                                    <div style={{backgroundColor: failureButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
+                                }
                             </Stack>
+                            {failureEnabled &&
+                                <TooltipHost content={'Navigate to previous failure'}>
+                                    <IconButton
+                                        disabled={!failureEnabled} className={failureEnabled ? eventStyles.failureButton : eventStyles.failureButtonDisabled}
+                                        style={{ color: failureButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
+                                        iconProps={{ iconName: 'ChevronUp' }}
+                                        onClick={() => {
+                                            const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousFailure();
+                                            if (previousPhase) {
+                                                onPhaseSelected(previousPhase, previousMetadata);
+                                            }
+                                        }} />
+                                </TooltipHost>
+                            }
+                        </Stack>
 
+                        {interruptedEnabled &&
                             <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                 <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
-                                    <TooltipHost content={failureEnabled ? 'Navigate to next failure': ''}>
+                                    <TooltipHost content='Navigate to next interrupted'>
                                         <DefaultButton
-                                            disabled={!failureEnabled} className={failureEnabled ? eventStyles.failureButton : eventStyles.failureButtonDisabled}
-                                            style={{ color: failureEnabled ? failureButtonTextColor : buttonNoneTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: failureEnabled ? '4px 0 0 4px' : '4px' }}
-                                            text={failureText}
+                                            className={eventStyles.interruptedButton}
+                                            style={{ color: interruptedButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
+                                            text={metaSelectorContext.interruptedCursor?.length.toString()}
                                             onClick={() => {
-                                                const [nextPhase, nextMetadata] = metaSelectorContext.getNextFailure();
+                                                const [nextPhase, nextMetadata] = metaSelectorContext.getNextInterrupted();
                                                 if (nextPhase) {
                                                     onPhaseSelected(nextPhase, nextMetadata);
                                                 }
                                             }} >
-                                            {failureEnabled &&
-                                                <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
-                                            }
+                                            <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
                                         </DefaultButton>
                                     </TooltipHost>
-                                    {failureEnabled &&
-                                        <div style={{backgroundColor: failureButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
-                                    }
+                                    <div style={{backgroundColor: interruptedButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
                                 </Stack>
-                                {failureEnabled &&
-                                    <TooltipHost content={'Navigate to previous failure'}>
-                                        <IconButton
-                                            disabled={!failureEnabled} className={failureEnabled ? eventStyles.failureButton : eventStyles.failureButtonDisabled}
-                                            style={{ color: failureButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
-                                            iconProps={{ iconName: 'ChevronUp' }}
-                                            onClick={() => {
-                                                const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousFailure();
-                                                if (previousPhase) {
-                                                    onPhaseSelected(previousPhase, previousMetadata);
-                                                }
-                                            }} />
-                                    </TooltipHost>
-                                }
+                                <TooltipHost content={'Navigate to previous interrupted'}>
+                                    <IconButton
+                                        className={eventStyles.interruptedButton}
+                                        style={{ color: interruptedButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
+                                        iconProps={{ iconName: 'ChevronUp' }}
+                                        onClick={() => {
+                                            const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousInterrupted();
+                                            if (previousPhase) {
+                                                onPhaseSelected(previousPhase, previousMetadata);
+                                            }
+                                        }} />
+                                </TooltipHost>
                             </Stack>
+                        }
 
-                            {interruptedEnabled &&
-                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
-                                    <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
-                                        <TooltipHost content='Navigate to next interrupted'>
-                                            <DefaultButton
-                                                className={eventStyles.interruptedButton}
-                                                style={{ color: interruptedButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
-                                                text={metaSelectorContext.interruptedCursor?.length.toString()}
-                                                onClick={() => {
-                                                    const [nextPhase, nextMetadata] = metaSelectorContext.getNextInterrupted();
-                                                    if (nextPhase) {
-                                                        onPhaseSelected(nextPhase, nextMetadata);
-                                                    }
-                                                }} >
-                                                <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
-                                            </DefaultButton>
-                                        </TooltipHost>
-                                        <div style={{backgroundColor: interruptedButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
-                                    </Stack>
-                                    <TooltipHost content={'Navigate to previous interrupted'}>
+                        {(failureEnabled || interruptedEnabled) &&
+                            <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                                <Stack horizontal verticalAlign='center' style={{}}>
+                                    <TooltipHost content='Open test issue tracker'>
                                         <IconButton
-                                            className={eventStyles.interruptedButton}
-                                            style={{ color: interruptedButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
-                                            iconProps={{ iconName: 'ChevronUp' }}
-                                            onClick={() => {
-                                                const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousInterrupted();
-                                                if (previousPhase) {
-                                                    onPhaseSelected(previousPhase, previousMetadata);
-                                                }
-                                            }} />
+                                            key={`ts-${knownIssueCount}`}
+                                            className={eventStyles.defaultButton}
+                                            style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor() }}
+                                            iconProps={{iconName: 'Bug'}}
+                                            onClick={() => { handler.setSearchParam('issues', '1') }}
+                                        >
+                                            {!!knownIssueCount &&
+                                                <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{knownIssueCount}</Text>
+                                            }
+                                        </IconButton>
                                     </TooltipHost>
                                 </Stack>
-                            }
+                            </Stack>
+                        }
 
-                            {(failureEnabled || interruptedEnabled) &&
-                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
-                                    <Stack horizontal verticalAlign='center' style={{}}>
-                                        <TooltipHost content='Open test issue tracker'>
-                                            <IconButton
-                                                key={`ts-${knownIssueCount}`}
-                                                className={eventStyles.defaultButton}
-                                                style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor() }}
-                                                iconProps={{iconName: 'Bug'}}
-                                                onClick={() => { handler.setSearchParam('issues', '1') }}
-                                            >
-                                                {!!knownIssueCount &&
-                                                    <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{knownIssueCount}</Text>
-                                                }
-                                            </IconButton>
-                                        </TooltipHost>
-                                    </Stack>
-                                </Stack>
-                            }
-
-                            {warningEnabled &&
-                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
-                                    <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
-                                        <TooltipHost content='Navigate to next warning'>
-                                            <DefaultButton
-                                                className={eventStyles.warningButton}
-                                                style={{ color: warningButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
-                                                text={metaSelectorContext.warningCursor?.length.toString()}
-                                                onClick={() => {
-                                                    const [nextPhase, nextMetadata] = metaSelectorContext.getNextWarning();
-                                                    if (nextPhase) {
-                                                        onPhaseSelected(nextPhase, nextMetadata);
-                                                    }
-                                                }} >
-                                                <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
-                                            </DefaultButton>
-                                        </TooltipHost>
-                                        <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
-                                    </Stack>
-                                    <TooltipHost content={'Navigate to previous warning'}>
-                                        <IconButton
+                        {warningEnabled &&
+                            <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                                <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
+                                    <TooltipHost content='Navigate to next warning'>
+                                        <DefaultButton
                                             className={eventStyles.warningButton}
-                                            style={{ color: warningButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
-                                            iconProps={{ iconName: 'ChevronUp' }}
+                                            style={{ color: warningButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
+                                            text={metaSelectorContext.warningCursor?.length.toString()}
                                             onClick={() => {
-                                                const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousWarning();
-                                                if (previousPhase) {
-                                                    onPhaseSelected(previousPhase, previousMetadata);
+                                                const [nextPhase, nextMetadata] = metaSelectorContext.getNextWarning();
+                                                if (nextPhase) {
+                                                    onPhaseSelected(nextPhase, nextMetadata);
                                                 }
-                                            }} />
+                                            }} >
+                                            <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
+                                        </DefaultButton>
                                     </TooltipHost>
+                                    <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />
                                 </Stack>
-                            }
-
-                            <Stack verticalAlign='center' style={{ height: '100%' }}>
-                                <TooltipHost content='Filter by outcome'>
-                                    <CheckListOption
-                                        options={phaseFiltersContext.outcomeOptions}
-                                        onChange={() => {
-                                            metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
-                                        }}
-                                    />
+                                <TooltipHost content={'Navigate to previous warning'}>
+                                    <IconButton
+                                        className={eventStyles.warningButton}
+                                        style={{ color: warningButtonTextColor, height: 28, fontSize: 12, padding: 2, borderRadius: '0 4px 4px 0' }}
+                                        iconProps={{ iconName: 'ChevronUp' }}
+                                        onClick={() => {
+                                            const [previousPhase, previousMetadata] = metaSelectorContext.getPreviousWarning();
+                                            if (previousPhase) {
+                                                onPhaseSelected(previousPhase, previousMetadata);
+                                            }
+                                        }} />
                                 </TooltipHost>
                             </Stack>
+                        }
 
-                            <Stack verticalAlign='center' style={{ height: '100%' }}>
-                                <TooltipHost content='Filter phases by name and tag'>
-                                    <PhaseGroupFilter
-                                        key={`f-${phaseFiltersContext.refresh}`}
-                                        groups={metaSelectorContext.phaseGroups}
-                                        selected={[
-                                            ...phaseFiltersContext.getFilteredNames(testId),
-                                            ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? [],
-                                            ...phaseFiltersContext.getFilteredFingerprints(testId)?.map(f => `!${f}`) ?? []
-                                        ]}
-                                        onChange={(items => {
-                                            phaseFiltersContext.setFilteredNames(testId, items);
-                                            metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
-                                        })}/>
-                                </TooltipHost>
-                            </Stack>
-
-                            <Stack style={{ paddingBottom: 4 }}>
-                                <IconButton
-                                    iconProps={{ iconName: 'Cancel' }}
-                                    ariaLabel="Close phase grid view"
-                                    onClick={onDismiss}
+                        <Stack verticalAlign='center' style={{ height: '100%' }}>
+                            <TooltipHost content='Filter by outcome'>
+                                <CheckListOption
+                                    options={phaseFiltersContext.outcomeOptions}
+                                    onChange={() => {
+                                        metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
+                                    }}
                                 />
-                            </Stack>
+                            </TooltipHost>
                         </Stack>
-                        <Stack style={{ paddingLeft: 16, paddingBottom: 3, overflow: 'hidden', height: '100%', position: 'relative'}} grow>
-                            {(handler.queryLoading || handler.phaseQueryLoading || handler.testDataQueryLoading) &&
-                                <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
-                                    <Text style={styles.textLarge}>Loading Data</Text>
-                                    <Spinner size={SpinnerSize.large} />
-                                </Stack>
-                            }
-                            {!!test && !handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
-                                <div ref={(ref) => { listBoundaryRef.current = ref; }} style={{ height: '100%' }}>
-                                    <ScrollablePane>
-                                        <DetailsList
-                                            styles={{ root: {overflowX: 'hidden !important'}}}
-                                            items={metaSelectorContext.filteredPhases}
-                                            columns={columns}
-                                            getKey={(group: PhaseStatusGroup) => `phase-${group.phase.key}`}
-                                            listProps={{
-                                                componentRef: (list: List) => { listRef.current = list; },
-                                                onPagesUpdated: onPagesUpdated
-                                            }}
-                                            compact={true}
-                                            isHeaderVisible={true}
-                                            onRenderDetailsHeader={onRenderDetailsHeader}
-                                            selectionMode={SelectionMode.none}
-                                            layoutMode={DetailsListLayoutMode.justified}                                    
-                                        />
-                                    </ScrollablePane>
-                                </div>
-                            }
-                            {!test && !handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
-                                <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
-                                    <Text style={styles.textLarge}>Test not found in stream</Text>
-                                </Stack>
-                            }
+
+                        <Stack verticalAlign='center' style={{ height: '100%' }}>
+                            <TooltipHost content='Filter phases by name and tag'>
+                                <PhaseGroupFilter
+                                    key={`f-${phaseFiltersContext.refresh}`}
+                                    groups={metaSelectorContext.phaseGroups}
+                                    selected={[
+                                        ...phaseFiltersContext.getFilteredNames(testId),
+                                        ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? [],
+                                        ...phaseFiltersContext.getFilteredFingerprints(testId)?.map(f => `!${f}`) ?? []
+                                    ]}
+                                    onChange={(items => {
+                                        phaseFiltersContext.setFilteredNames(testId, items);
+                                        metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
+                                    })}/>
+                            </TooltipHost>
+                        </Stack>
+
+                        <Stack style={{ paddingBottom: 4 }}>
+                            <IconButton
+                                iconProps={{ iconName: 'Cancel' }}
+                                ariaLabel="Close phase grid view"
+                                onClick={onDismiss}
+                            />
                         </Stack>
                     </Stack>
-                }     
+                    <Stack style={{ paddingLeft: 16, paddingBottom: 3, overflow: 'hidden', height: '100%', position: 'relative'}} grow>
+                        {(handler.queryLoading || handler.phaseQueryLoading || handler.testDataQueryLoading) &&
+                            <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
+                                <Text style={styles.textLarge}>Loading Data</Text>
+                                <Spinner size={SpinnerSize.large} />
+                            </Stack>
+                        }
+                        {!!test && !handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
+                            <div ref={(ref) => { listBoundaryRef.current = ref; }} style={{ height: '100%' }}>
+                                <ScrollablePane>
+                                    <DetailsList
+                                        styles={{ root: {overflowX: 'hidden !important'}}}
+                                        items={metaSelectorContext.filteredPhases}
+                                        columns={columns}
+                                        getKey={(group: PhaseStatusGroup) => `phase-${group.phase.key}`}
+                                        listProps={{
+                                            componentRef: (list: List) => { listRef.current = list; },
+                                            onPagesUpdated: onPagesUpdated
+                                        }}
+                                        compact={true}
+                                        isHeaderVisible={true}
+                                        onRenderDetailsHeader={onRenderDetailsHeader}
+                                        selectionMode={SelectionMode.none}
+                                        layoutMode={DetailsListLayoutMode.justified}                                    
+                                    />
+                                </ScrollablePane>
+                            </div>
+                        }
+                        {!test && !handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
+                            <Stack horizontalAlign='center' style={{ padding: 12 }} tokens={{ childrenGap: 10 }}>
+                                <Text style={styles.textLarge}>Test not found in stream</Text>
+                            </Stack>
+                        }
+                    </Stack>
+                </Stack>
             </Stack>
 });

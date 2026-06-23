@@ -155,7 +155,9 @@ export abstract class TestIssueProxy {
 
     async disband(): Promise<boolean> {
         this.phases = [];
-        return await this.commit();
+        const result = await this.commit();
+        result && this.setUpdated();
+        return result;
     }
 
     get isDirty() {
