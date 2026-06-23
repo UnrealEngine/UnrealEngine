@@ -5,6 +5,8 @@
 #include "AssetToolsModule.h"
 #include "DetailRowMenuContextPrivate.h"
 #include "DetailsViewStyle.h"
+#include "DiffResults.h"
+#include "DiffUtils.h"
 #include "Engine/UserDefinedEnum.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAssetTools.h"
@@ -96,9 +98,35 @@ const FPropertyTypeLayoutCallback& FPropertyTypeLayoutCallbackList::Find( const 
 	return BaseCallback;
 }
 
+namespace
+{
+	// Bound to Engine's GDiffSingleReflectedProperty so EdGraph node diffing can compare reflected
+	// property values without Engine depending on PropertyEditor (DiffUtils lives here).
+	bool DiffSingleReflectedProperty(UStruct* StructA, UStruct* StructB, uint8* DataA, uint8* DataB, FProperty* PropA, FProperty* PropB, TFunctionRef<bool(const FProperty&)> ShouldIgnore, FString& OutDifferingDisplay)
+	{
+		DiffUtils::FDiffParameters ComparisonParameters;
+		ComparisonParameters.ShouldIgnorePropertyPredicate = [&ShouldIgnore](const FProperty& Property) { return ShouldIgnore(Property); };
+		TArray<FPropertySoftPath> DifferingSubProperties;
+
+		const bool bIdentical = DiffUtils::Identical(FResolvedProperty(DataA, PropA), FResolvedProperty(DataB, PropB), StructA, StructB, ComparisonParameters, DifferingSubProperties);
+		if (!bIdentical)
+		{
+			TStringBuilder<256> StringBuilder;
+			for (const FPropertySoftPath& SubProperty : DifferingSubProperties)
+			{
+				StringBuilder += SubProperty.ToDisplayName();
+			}
+			OutDifferingDisplay = StringBuilder.ToString();
+		}
+		return bIdentical;
+	}
+}
+
 void FPropertyEditorModule::StartupModule()
 {
 	StructOnScopePropertyOwner = nullptr;
+
+	GDiffSingleReflectedProperty.BindStatic(&DiffSingleReflectedProperty);
 
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FPropertyEditorModule::ReplaceViewedObjects);
 
@@ -111,6 +139,8 @@ void FPropertyEditorModule::StartupModule()
 
 void FPropertyEditorModule::ShutdownModule()
 {
+	GDiffSingleReflectedProperty.Unbind();
+
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 

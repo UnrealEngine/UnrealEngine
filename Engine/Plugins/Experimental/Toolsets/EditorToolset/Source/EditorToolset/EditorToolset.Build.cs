@@ -34,6 +34,7 @@ public class EditorToolset : ModuleRules
 				"JsonUtilities",
 				"Kismet",
 				"LevelEditor",
+				"PropertyEditor",
 				"RenderCore",
 				"RHI",
 				"SceneOutliner",

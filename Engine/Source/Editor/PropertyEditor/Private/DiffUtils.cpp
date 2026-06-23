@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "Containers/BitArray.h"
 #include "EditorCategoryUtils.h"
+#include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
@@ -143,7 +144,7 @@ static void UEDiffUtils_Private::RunDiffCommand(const TArray<FString>& Args)
 	UObject* RHS = LoadAssetFromExternalPath(Args[1]);
 	if (LHS && RHS)
 	{
-		IAssetTools::Get().DiffAssets(LHS, RHS, {}, {});
+		FAssetToolsModule::GetModule().Get().DiffAssets(LHS, RHS, {}, {});
 	}
 }
 
@@ -151,8 +152,8 @@ namespace UE::CmdLink
 {
 	// CmdLinkServerModule will set these methods if loaded.
 	// they're used by the merge command because we need to keep the CmdLink client running until the user closes the merge window and saves the output
-	UNREALED_API void(*GBeginAsyncCommand)(const FString&, const TArray<FString>&) = [](const FString&, const TArray<FString>&){};
-	UNREALED_API void(*GEndAsyncCommand)(const FString&, const TArray<FString>&) = [](const FString&, const TArray<FString>&){};
+	PROPERTYEDITOR_API void(*GBeginAsyncCommand)(const FString&, const TArray<FString>&) = [](const FString&, const TArray<FString>&){};
+	PROPERTYEDITOR_API void(*GEndAsyncCommand)(const FString&, const TArray<FString>&) = [](const FString&, const TArray<FString>&){};
 }
 
 static void UEDiffUtils_Private::RunMergeCommand(const TArray<FString>& Args)

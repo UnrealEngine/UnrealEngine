@@ -15,6 +15,7 @@ public class PlasticSourceControl : ModuleRules
 				"Slate",
 				"SlateCore",
 				"InputCore",
+				"PropertyEditor",
 				"UnrealEd",
 				"LevelEditor",
 				"DesktopPlatform",

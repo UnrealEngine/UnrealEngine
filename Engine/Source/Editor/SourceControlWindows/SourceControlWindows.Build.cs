@@ -22,6 +22,7 @@ public class SourceControlWindows : ModuleRules
 				"AssetDefinition",
 				"AssetTools",
 				"ToolWidgets",
+				"PropertyEditor",
 				"EditorFramework",
 				"WorkspaceMenuStructure",
 				"UnrealEd",		// We need this dependency here because we use PackageTools.

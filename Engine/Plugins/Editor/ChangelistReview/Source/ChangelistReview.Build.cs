@@ -20,6 +20,7 @@ public class ChangelistReview : ModuleRules
 				"SlateCore",
 				"Slate",
 				"EditorFramework",
+				"PropertyEditor",
 				"UnrealEd",
 				"Kismet",
 				"EditorStyle",

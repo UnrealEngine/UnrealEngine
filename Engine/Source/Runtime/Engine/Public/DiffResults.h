@@ -5,8 +5,22 @@
 #include "CoreMinimal.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
+#include "Delegates/Delegate.h"
+#include "Templates/Function.h"
 
 class SWidget;
+class FProperty;
+class UStruct;
+
+/**
+ * Compares a single reflected property between two struct instances for graph/object diffing.
+ * Returns true if the values are identical; when they differ, OutDifferingDisplay receives a
+ * concatenated, human-readable list of the differing sub-property names.
+ * The reflected-property comparison lives in PropertyEditor (DiffUtils); PropertyEditor binds this
+ * at module startup so Engine need not depend on PropertyEditor.
+ */
+using FDiffSingleReflectedPropertyDelegate = TDelegate<bool(UStruct* /*StructA*/, UStruct* /*StructB*/, uint8* /*DataA*/, uint8* /*DataB*/, FProperty* /*PropA*/, FProperty* /*PropB*/, TFunctionRef<bool(const FProperty&)> /*ShouldIgnore*/, FString& /*OutDifferingDisplay*/)>;
+extern ENGINE_API FDiffSingleReflectedPropertyDelegate GDiffSingleReflectedProperty;
 
 /** Differences found within a graph or object */
 namespace EDiffType

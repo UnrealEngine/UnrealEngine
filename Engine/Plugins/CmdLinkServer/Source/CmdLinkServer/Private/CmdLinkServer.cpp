@@ -53,8 +53,8 @@ namespace UE::CmdLink
 		}
 	}
 	
-	extern UNREALED_API void(*GBeginAsyncCommand)(const FString&, const TArray<FString>&);
-	extern UNREALED_API void(*GEndAsyncCommand)(const FString&, const TArray<FString>&);
+	extern PROPERTYEDITOR_API void(*GBeginAsyncCommand)(const FString&, const TArray<FString>&);
+	extern PROPERTYEDITOR_API void(*GEndAsyncCommand)(const FString&, const TArray<FString>&);
 }
 
 

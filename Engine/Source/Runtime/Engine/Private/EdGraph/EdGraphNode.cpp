@@ -20,7 +20,8 @@
 #include "ScopedTransaction.h"
 #include "FindInBlueprintManager.h"
 #include "DiffResults.h"
-#include "DiffUtils.h"
+
+FDiffSingleReflectedPropertyDelegate GDiffSingleReflectedProperty;
 #else
 #include "EdGraph/EdGraphPin.h"
 #endif
@@ -350,26 +351,22 @@ void UEdGraphNode::DiffProperties(UStruct* StructA, UStruct* StructB, uint8* Dat
 			continue;
 		}
 
-		DiffUtils::FDiffParameters ComparisonParameters;
-		ComparisonParameters.ShouldIgnorePropertyPredicate = ShouldSkipProperty;
-		TArray<FPropertySoftPath> DifferingSubProperties;
+		// Reflected-property comparison lives in PropertyEditor (DiffUtils); routed via delegate so Engine
+		// needn't depend on PropertyEditor. Unbound (e.g. no editor modules loaded) => treat as identical.
+		FString DifferingSubProperties;
+		const bool bIdentical = !GDiffSingleReflectedProperty.IsBound()
+			|| GDiffSingleReflectedProperty.Execute(StructA, StructB, DataA, DataB, Prop, PropB, ShouldSkipProperty, DifferingSubProperties);
 
-		if (!DiffUtils::Identical(FResolvedProperty(DataA, Prop), FResolvedProperty(DataB, PropB), StructA, StructB, ComparisonParameters, DifferingSubProperties))
+		if (!bIdentical)
 		{
 			// Only bother setting up the display data if we're storing the result
 			if (Results.CanStoreResults())
 			{
-				TStringBuilder<256> StringBuilder;
-				for (int DifferingIndex = 0; DifferingIndex < DifferingSubProperties.Num(); DifferingIndex++)
-				{
-					StringBuilder += DifferingSubProperties[DifferingIndex].ToDisplayName();
-				}
-
-				if (StringBuilder.Len() > 0)
+				if (!DifferingSubProperties.IsEmpty())
 				{
 					Diff.DisplayString = FText::Format(LOCTEXT("DIF_NodePropertyWithSubPropertiesFmt", "Property Changed: {0} - {1}"),
 						FText::FromString(Prop->GetName()),
-						FText::FromString(StringBuilder.ToString()));
+						FText::FromString(DifferingSubProperties));
 				}
 				else
 				{

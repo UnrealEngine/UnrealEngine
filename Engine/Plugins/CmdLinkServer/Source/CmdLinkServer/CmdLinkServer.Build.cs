@@ -18,6 +18,7 @@ public class CmdLinkServer : ModuleRules
 		{
 			"CoreUObject",
 			"Engine",
+			"PropertyEditor",
 			"UnrealEd",
 		});
 	}
