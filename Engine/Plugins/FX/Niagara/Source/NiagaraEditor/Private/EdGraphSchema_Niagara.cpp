@@ -51,7 +51,7 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/LinkerLoad.h"
 #include "Algo/Sort.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "NiagaraVariant.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_Niagara)

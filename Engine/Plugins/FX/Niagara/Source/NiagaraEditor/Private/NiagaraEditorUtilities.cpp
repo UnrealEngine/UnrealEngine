@@ -1896,7 +1896,7 @@ int32 FNiagaraEditorUtilities::GetWeightForItem(const TSharedPtr<FNiagaraMenuAct
 	if(InCurrentAction->FavoritesActionData.IsSet())
 	{
 		FNiagaraFavoritesActionData ActionData = InCurrentAction->FavoritesActionData.GetValue();
-		if(UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteActionsProfile).IsFavorite(ActionData))
+		if(UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteActionsProfile).IsFavorite(ActionData))
 		{
 			TotalWeight += (int32)FMath::Pow(10.0f, 4.0f);
 		}

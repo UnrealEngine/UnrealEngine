@@ -34,7 +34,7 @@
 #include "SNiagaraParameterDropTarget.h"
 #include "SNiagaraParameterEditor.h"
 #include "ScopedTransaction.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "Stack/SNiagaraStackIndent.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -1366,7 +1366,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 	bool bIsDataInterfaceOrObject = FunctionInput->GetInputType().IsDataInterface() || FunctionInput->GetInputType().IsUObject();
 
 	FNiagaraActionSourceData NiagaraSourceData(EScriptSource::Niagara, FText::FromString(TEXT("Niagara")), true);
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteActionsProfile);
+	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteActionsProfile);
 	
 	// Set a local value
 	{
@@ -1662,7 +1662,7 @@ TArray<ENiagaraMenuSections> SNiagaraStackFunctionInputValue::OnGetSectionsForIt
 	
 	if(Item->FavoritesActionData.IsSet())
 	{
-		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(SNiagaraStackFunctionInputValue::FavoriteActionsProfile);
+		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(SNiagaraStackFunctionInputValue::FavoriteActionsProfile);
 		if(ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue()))
 		{
 			Sections.Add(ENiagaraMenuSections::Suggested);

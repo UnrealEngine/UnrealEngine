@@ -17,7 +17,7 @@ class IPropertyHandle;
 class IPropertyHandleArray;
 enum class ECheckBoxState : uint8;
 class FNiagaraDebugger;
-class UNiagaraDebugHUDSettings;
+class UNiagaraEditorConfig;
 
 #if WITH_NIAGARA_DEBUGGER
 
@@ -51,9 +51,9 @@ public:
 class FNiagaraDebugHUDSettingsDetailsCustomization : public IDetailCustomization
 {
 public:
-	FNiagaraDebugHUDSettingsDetailsCustomization(UNiagaraDebugHUDSettings* InSettings);
+	FNiagaraDebugHUDSettingsDetailsCustomization(UNiagaraEditorConfig* InSettings);
 
-	static TSharedRef<IDetailCustomization> MakeInstance(UNiagaraDebugHUDSettings* Settings)
+	static TSharedRef<IDetailCustomization> MakeInstance(UNiagaraEditorConfig* Settings)
 	{
 		return MakeShared<FNiagaraDebugHUDSettingsDetailsCustomization>(Settings);
 	}
@@ -66,7 +66,7 @@ private:
 	void MakeCustomAssetSearch(IDetailLayoutBuilder& DetailBuilder, IDetailCategoryBuilder& DetailCategory, TSharedRef<IPropertyHandle> PropertyHandle, UClass* ObjRefClass, TFunction<bool& ()> GetEditBool, TFunction<bool ()> GetVisibleBool, bool bShowInlineCheckbox = true);
 
 private:
-	TWeakObjectPtr<UNiagaraDebugHUDSettings> WeakSettings = nullptr;
+	TWeakObjectPtr<UNiagaraEditorConfig> WeakSettings = nullptr;
 };
 
 //////////////////////////////////////////////////////////////////////////

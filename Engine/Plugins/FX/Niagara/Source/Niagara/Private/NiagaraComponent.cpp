@@ -987,7 +987,7 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 		// Support for pausing / playback rate from the debugger
 		if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(GetWorld()))
 		{
-			if (WorldManager->GetDebugPlaybackMode() == ENiagaraDebugPlaybackMode::Paused)
+			if (WorldManager->IsDebugPlaybackPaused())
 			{
 				return;
 			}
@@ -1838,7 +1838,7 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 		if ( UWorld* World = GetWorld() )
 		{
 			FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(GetWorld());
-			if ( WorldManager->GetDebugPlaybackMode() == ENiagaraDebugPlaybackMode::Loop )
+			if ( WorldManager->IsDebugLoopEnabled() )
 			{
 				// If we have a loop time set the WorldManager will force a reset, so we will just ignore the completion event in that case
 				static const auto CVarGlobalLoopTime = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.Niagara.Debug.GlobalLoopTime"));

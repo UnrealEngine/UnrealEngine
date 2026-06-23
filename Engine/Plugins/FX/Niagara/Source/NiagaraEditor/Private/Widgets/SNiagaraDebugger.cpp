@@ -15,6 +15,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorStyle.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "PropertyEditorModule.h"
 #include "SNiagaraDebuggerSpawn.h"
 #include "SNiagaraDebuggerMeshCapture.h"
@@ -89,7 +90,7 @@ namespace NiagaraDebugHudTab
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-		UNiagaraDebugHUDSettings* DebugHudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* DebugHudSettings = UNiagaraEditorConfig::Get();
 
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.bHideSelectionTip = true;
@@ -331,7 +332,7 @@ namespace NiagaraOutlinerTab
 		}
 
 		FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShareable(new FUICommandList), FMultiBoxCustomization::None);
-		UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 		
 		ToolbarBuilder.BeginStyleOverride("CalloutToolbar");
 		ToolbarBuilder.BeginSection("Capture Settings");
@@ -916,7 +917,7 @@ void SNiagaraDebugger::InvokeDebugger(UNiagaraComponent* InComponent)
 		TSharedRef<SNiagaraDebugger> Content = StaticCastSharedRef<SNiagaraDebugger>(DebugTab->GetContent());
 		Content->FocusDebugTab();
 
-		UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::Get();
 		if (HudSettings && InComponent)
 		{
 			HudSettings->Data.bComponentFilterEnabled = true;
@@ -955,7 +956,7 @@ void SNiagaraDebugger::InvokeDebugger(UNiagaraSystem* InSystem)
 		TSharedRef<SNiagaraDebugger> Content = StaticCastSharedRef<SNiagaraDebugger>(DebugTab->GetContent());
 		Content->FocusDebugTab();
 
-		UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::Get();
 		if (HudSettings && InSystem)
 		{
 			HudSettings->Data.bComponentFilterEnabled = false;
@@ -988,7 +989,7 @@ void SNiagaraDebugger::InvokeDebugger(FNiagaraEmitterHandle& InEmitterHandle)
 		TSharedRef<SNiagaraDebugger> Content = StaticCastSharedRef<SNiagaraDebugger>(DebugTab->GetContent());
 		Content->FocusDebugTab();
 
-		UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::Get();
 		if (HudSettings && InEmitterHandle.IsValid() && InEmitterHandle.GetInstance().Emitter)
 		{
 			HudSettings->Data.bComponentFilterEnabled = false;
@@ -1027,7 +1028,7 @@ void SNiagaraDebugger::InvokeDebugger(UNiagaraSystem* InSystem, TArray<FNiagaraE
 		TSharedRef<SNiagaraDebugger> Content = StaticCastSharedRef<SNiagaraDebugger>(DebugTab->GetContent());
 		Content->FocusDebugTab();
 
-		UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::Get();
 		if (HudSettings && InSystem)
 		{
 			HudSettings->Data.bComponentFilterEnabled = false;
@@ -1164,9 +1165,12 @@ TSharedRef<SDockTab> SNiagaraDebugger::SpawnNiagaraDebugger(const FSpawnTabArgs&
 		SDockTab::FOnTabClosedCallback::CreateStatic(
 			[](TSharedRef<SDockTab> Self, TWeakPtr<FTabManager> TabManager)
 			{
-				UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
-				HudSettings->Data.bWidgetEnabled = false;
-				HudSettings->NotifyPropertyChanged();
+				// GetIfValid: this fires on editor-teardown paths too, so don't resurrect (and re-save) the config after Shutdown().
+				if (UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::GetIfValid())
+				{
+					HudSettings->Data.bWidgetEnabled = false;
+					HudSettings->NotifyPropertyChanged();
+				}
 
 				TSharedPtr<FTabManager> OwningTabManager = TabManager.Pin();
 				if (OwningTabManager.IsValid())
@@ -1179,7 +1183,7 @@ TSharedRef<SDockTab> SNiagaraDebugger::SpawnNiagaraDebugger(const FSpawnTabArgs&
 		)
 	);
 
-	UNiagaraDebugHUDSettings* HudSettings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+	UNiagaraEditorConfig* HudSettings = UNiagaraEditorConfig::Get();
 	HudSettings->Data.bWidgetEnabled = true;
 	HudSettings->NotifyPropertyChanged();
 
@@ -1208,7 +1212,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 	using namespace NiagaraDebuggerLocal;
 
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(MakeShareable(new FUICommandList), FMultiBoxCustomization::None);
-	UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+	UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 	FCanExecuteAction HudEnabledAction = FCanExecuteAction::CreateLambda([=]() { return Settings->Data.bHudEnabled; });
 	
 	ToolbarBuilder.BeginStyleOverride("CalloutToolbar");
@@ -1269,49 +1273,52 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 
 	// Playback controls
 	{
-		// Play Button
+		// Play/Pause toggle - playback is always exactly one of the two, so a single button covers both.
 		{
 			ToolbarBuilder.AddToolBarButton(
 				FUIAction(
-					FExecuteAction::CreateLambda([=]() {Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Play; Settings->NotifyPropertyChanged(); }),
-					HudEnabledAction,
-					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Play; })
+					FExecuteAction::CreateLambda([=]()
+					{
+						Settings->Data.PlaybackMode = Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Paused ? ENiagaraDebugPlaybackMode::Play : ENiagaraDebugPlaybackMode::Paused;
+						Settings->NotifyPropertyChanged();
+					}),
+					HudEnabledAction
 				),
 				NAME_None,
-				LOCTEXT("Play", "Play"),
-				LOCTEXT("PlayTooltip", "Simulations will play as normal"),
-				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.PlayIcon"),
-				EUserInterfaceActionType::ToggleButton
+				CreateTAttribute<FText>([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Paused ? LOCTEXT("Play", "Play") : LOCTEXT("Pause", "Pause"); }),
+				CreateTAttribute<FText>([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Paused ? LOCTEXT("PlayTooltip", "Resume normal playback") : LOCTEXT("PauseTooltip", "Pause all simulations"); }),
+				CreateTAttribute<FSlateIcon>([=]() { return FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Paused ? "NiagaraEditor.Debugger.PlayIcon" : "NiagaraEditor.Debugger.PauseIcon"); }),
+				EUserInterfaceActionType::Button
 			);
 		}
-		// Pause Button
+		// Step Button - momentary action: pause and advance PlaybackStepFrameCount frames.
 		{
 			ToolbarBuilder.AddToolBarButton(
 				FUIAction(
-					FExecuteAction::CreateLambda([=]() {Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Paused; Settings->NotifyPropertyChanged(); }),
-					HudEnabledAction,
-					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Paused; })
-				),
-				NAME_None,
-				LOCTEXT("Pause", "Pause"),
-				LOCTEXT("PauseTooltip", "Pause all simulations"),
-				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.PauseIcon"),
-				EUserInterfaceActionType::ToggleButton
-			);
-		}
-		// Step Button
-		{
-			ToolbarBuilder.AddToolBarButton(
-				FUIAction(
-					FExecuteAction::CreateLambda([=]() {Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Step; Settings->NotifyPropertyChanged(); Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Paused; }),
-					HudEnabledAction,
-					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Step; })
+					FExecuteAction::CreateLambda([=]() { Settings->RequestPlaybackStep(); }),
+					HudEnabledAction
 				),
 				NAME_None,
 				LOCTEXT("Step", "Step"),
-				LOCTEXT("StepTooltip", "Step all simulations a single frame then pause them"),
+				LOCTEXT("StepTooltip", "Pause, then advance all simulations by the step frame count"),
 				FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.StepIcon"),
-				EUserInterfaceActionType::ToggleButton
+				EUserInterfaceActionType::Button
+			);
+
+			// Editable number of frames each Step advances.
+			ToolbarBuilder.AddWidget(
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				.MinDesiredWidth(40.0f)
+				.Padding(2.0f, 0.0f)
+				.ToolTipText(LOCTEXT("StepFrameCountTooltip", "Number of frames each Step advances."))
+				[
+					SNew(SNumericEntryBox<int32>)
+					.AllowSpin(false)
+					.MinValue(1)
+					.Value_Lambda([=]() { return TOptional<int32>(Settings->PlaybackStepFrameCount); })
+					.OnValueCommitted_Lambda([=](int32 NewValue, ETextCommit::Type) { Settings->PlaybackStepFrameCount = FMath::Max(1, NewValue); Settings->NotifyPropertyChanged(); })
+				]
 			);
 		}
 		// Reset Button
@@ -1322,7 +1329,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 					{
 						// Restart through the editor's "Reset All Particle Systems" path (Shift+/) so every FX type
 						// restarts, not just Niagara. Exec_Particle resets Cascade and broadcasts to the Niagara editor module.
-						// The current playback mode (Loop/Pause/Step) is left untouched - restarting shouldn't change the mode.
+						// The current playback mode and loop state are left untouched - restarting shouldn't change them.
 						if (GEditor)
 						{
 							GEditor->Exec(GEditor->GetEditorWorldContext().World(), TEXT("PARTICLE RESET ALL"));
@@ -1343,17 +1350,20 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeToolbar()
 		{
 			ToolbarBuilder.AddToolBarButton(
 				FUIAction(
-					FExecuteAction::CreateLambda([=]()
+					FExecuteAction::CreateLambda([Settings]()
 					{
-						Settings->Data.PlaybackMode = ENiagaraDebugPlaybackMode::Loop;
+						Settings->Data.bLoopEnabled = !Settings->Data.bLoopEnabled;
 						Settings->NotifyPropertyChanged();
 
-						//Reset all systems so that currently inactive systems will begin to loop.
-						FNiagaraSystemUpdateContext UpdateContext;
-						UpdateContext.AddAll(false);
+						// Reset all systems when enabling so currently inactive ones begin to loop.
+						if (Settings->Data.bLoopEnabled)
+						{
+							FNiagaraSystemUpdateContext UpdateContext;
+							UpdateContext.AddAll(false);
+						}
 					}),
 					HudEnabledAction,
-					FIsActionChecked::CreateLambda([=]() { return Settings->Data.PlaybackMode == ENiagaraDebugPlaybackMode::Loop; })
+					FIsActionChecked::CreateLambda([Settings]() { return Settings->Data.bLoopEnabled; })
 				),
 				NAME_None,
 				CreateTAttribute<FText>([=]() { return Settings->Data.bLoopTimeEnabled ? FText::Format(LOCTEXT("PlaybackLoopFormat", "Loop Every\n{0} Seconds"), FText::AsNumber(Settings->Data.LoopTime)) : LOCTEXT("Loop", "Loop"); }),
@@ -1423,7 +1433,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakePlaybackOptionsMenu()
 			MakeTuple(0.1250f,	LOCTEXT("PlaybackSpeed_Eighth", "Eighth Speed "),		LOCTEXT("NormalSpeedTooltip_0.125", "Set playback speed to eighth the normal speed")),
 			MakeTuple(0.0625f,	LOCTEXT("PlaybackSpeed_Sixteenth", "Sixteenth Speed "),	LOCTEXT("NormalSpeedTooltip_0.0625", "Set playback speed to sixteenth the normal speed")),
 		};
-		UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 
 		for ( const auto& Speed : PlaybackSpeeds )
 		{
@@ -1468,7 +1478,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakePlaybackOptionsMenu()
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("LoopTime", "Loop Time"));
 	{
-		UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+		UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("LoopTimeEnabled", "Enabled"),
@@ -1514,7 +1524,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakePlaybackOptionsMenu()
 TSharedRef<SWidget> SNiagaraDebugger::MakeModeOptionsMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
-	UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+	UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 
 	{
 		MenuBuilder.AddMenuEntry(
@@ -1587,7 +1597,7 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeModeOptionsMenu()
 TSharedRef<SWidget> SNiagaraDebugger::MakeBoundsOptionsMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
-	UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>();
+	UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get();
 
 	MenuBuilder.BeginSection(NAME_None);
 	{

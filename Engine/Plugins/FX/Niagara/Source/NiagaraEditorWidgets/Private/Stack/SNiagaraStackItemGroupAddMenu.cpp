@@ -7,7 +7,7 @@
 #include "ViewModels/Stack/INiagaraStackItemGroupAddUtilities.h"
 #include "SGraphActionMenu.h"
 #include "SNiagaraGraphActionWidget.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SItemSelector.h"
 #include "Widgets/Text/SRichTextBlock.h"
@@ -195,7 +195,7 @@ TArray<ENiagaraMenuSections> SNiagaraStackItemGroupAddMenu::OnGetSectionsForItem
 	
 	if(Item->FavoritesActionData.IsSet())
 	{
-		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(INiagaraStackItemGroupAddAction::FavoriteActionsProfile);
+		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(INiagaraStackItemGroupAddAction::FavoriteActionsProfile);
 		if(ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue()))
 		{
 			Sections.Add(ENiagaraMenuSections::Suggested);

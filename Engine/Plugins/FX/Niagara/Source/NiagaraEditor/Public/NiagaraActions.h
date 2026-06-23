@@ -9,7 +9,7 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "NiagaraEditorCommon.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "NiagaraActions.generated.h"
 
 class UToolMenu;

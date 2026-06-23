@@ -218,26 +218,46 @@ static FAutoConsoleVariableRef CVarCSVSplitTime(
 	ECVF_Default
 );
 
-FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlaybackMode(
-	TEXT("fx.Niagara.Debug.PlaybackMode"),
-	TEXT("Set playback mode\n")
-	TEXT("0 - Play\n")
-	TEXT("1 - Paused\n")
-	TEXT("2 - Step\n"),
+FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlayback(
+	TEXT("fx.Niagara.Debug.Playback"),
+	TEXT("Control Niagara debug playback. Single entry point for all transport actions.\n")
+	TEXT("  Play     - resume normal playback\n")
+	TEXT("  Pause    - pause all simulations\n")
+	TEXT("  Step [N] - pause and advance N frames (default 1)\n"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda(
 		[](const TArray<FString>& Args, UWorld* World)
 		{
-			if ( FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World) )
+			FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World);
+			if (WorldManager == nullptr)
 			{
-				if (Args.Num() != 1)
-				{
-					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.PlaybackMode %d", (int32)WorldManager->GetDebugPlaybackMode());
-				}
-				else
-				{
-					const ENiagaraDebugPlaybackMode PlaybackMode = FMath::Clamp((ENiagaraDebugPlaybackMode)FCString::Atoi(*Args[0]), ENiagaraDebugPlaybackMode::Play, ENiagaraDebugPlaybackMode::Step);
-					WorldManager->SetDebugPlaybackMode(PlaybackMode);
-				}
+				return;
+			}
+
+			if (Args.Num() == 0)
+			{
+				const bool bPaused = WorldManager->GetDebugPlaybackMode() == ENiagaraDebugPlaybackMode::Paused;
+				UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.Playback %ls", bPaused ? TEXT("Pause") : TEXT("Play"));
+				return;
+			}
+
+			const FString& Command = Args[0];
+			if (Command.Equals(TEXT("Play"), ESearchCase::IgnoreCase))
+			{
+				WorldManager->SetDebugPlaybackMode(ENiagaraDebugPlaybackMode::Play);
+			}
+			else if (Command.Equals(TEXT("Pause"), ESearchCase::IgnoreCase) || Command.Equals(TEXT("Paused"), ESearchCase::IgnoreCase))
+			{
+				WorldManager->SetDebugPlaybackMode(ENiagaraDebugPlaybackMode::Paused);
+			}
+			else if (Command.Equals(TEXT("Step"), ESearchCase::IgnoreCase))
+			{
+				const int32 Frames = Args.Num() >= 2 ? FMath::Max(1, FCString::Atoi(*Args[1])) : 1;
+				WorldManager->SetDebugPlaybackMode(ENiagaraDebugPlaybackMode::Paused);
+				WorldManager->RequestDebugStep(Frames);
+			}
+			else
+			{
+				UE_LOGF(LogNiagara, Warning, "Unknown fx.Niagara.Debug.Playback command '%ls'. Expected Play, Pause, or Step [N].", *Command);
 			}
 		}
 	)
@@ -445,6 +465,10 @@ void FNiagaraWorldManager::Init(UWorld* InWorld)
 	RequestedDebugPlaybackMode = ENiagaraDebugPlaybackMode::Play;
 	DebugPlaybackMode = ENiagaraDebugPlaybackMode::Play;
 	DebugPlaybackRate = 1.0f;
+	RequestedDebugLoopEnabled = false;
+	bDebugLoopEnabled = false;
+	RequestedDebugStepFrames = 0;
+	DebugStepFrames = 0;
 
 	World = InWorld;
 
@@ -1406,10 +1430,10 @@ void FNiagaraWorldManager::TickEnd(float DeltaSeconds)
 	}
 #endif
 
-	if (DebugPlaybackMode == ENiagaraDebugPlaybackMode::Step)
+	// Consume one stepped frame; once they run out IsDebugPlaybackPaused() pauses again.
+	if (DebugStepFrames > 0)
 	{
-		RequestedDebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
-		DebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
+		--DebugStepFrames;
 	}
 
 	HandleCSVStats(DeltaSeconds);
@@ -1670,8 +1694,8 @@ void FNiagaraWorldManager::Tick(ENiagaraWorldManagerTickPass TickPass, ETickingG
 		ExecutePreTickWork(TickGroup, DeltaSeconds);
 	}
 
-	// If we are in paused don't do anything
-	if (DebugPlaybackMode == ENiagaraDebugPlaybackMode::Paused)
+	// If we are paused (and not stepping) don't do anything
+	if (IsDebugPlaybackPaused())
 	{
 		return;
 	}
@@ -1719,6 +1743,9 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 	{
 		// Update playback mode
 		DebugPlaybackMode = RequestedDebugPlaybackMode;
+		bDebugLoopEnabled = RequestedDebugLoopEnabled;
+		DebugStepFrames += RequestedDebugStepFrames;
+		RequestedDebugStepFrames = 0;
 
 		// Utility loop feature to trigger all systems to loop on a timer.
 		if (GWorldLoopTime > 0.0f)
@@ -1762,8 +1789,8 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 		bAppHasFocus = true;
 #endif
 
-		// If we are in paused don't do anything
-		if (DebugPlaybackMode == ENiagaraDebugPlaybackMode::Paused)
+		// If we are paused (and not stepping) don't do anything
+		if (IsDebugPlaybackPaused())
 		{
 			return;
 		}

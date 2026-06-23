@@ -182,14 +182,20 @@ void FNiagaraDebuggerClient::UpdateDebugHUDSettings(const FNiagaraDebugHUDSettin
 		//Possibly move the debug hud itself to the debugger client rather than having one per world manager and they all share global state.
 		const ENiagaraDebugPlaybackMode PlaybackMode = Message.IsEnabled() ? Message.PlaybackMode : ENiagaraDebugPlaybackMode::Play;
 		const float PlaybackRate = Message.IsEnabled() && Message.bPlaybackRateEnabled ? Message.PlaybackRate : 1.0f;
+		const bool bLoopEnabled = Message.IsEnabled() && Message.bLoopEnabled;
 		WorldMan.SetDebugPlaybackMode(PlaybackMode);
 		WorldMan.SetDebugPlaybackRate(PlaybackRate);
+		WorldMan.SetDebugLoopEnabled(bLoopEnabled);
+		if (Message.IsEnabled() && Message.GetPlaybackStepFrames() > 0)
+		{
+			WorldMan.RequestDebugStep(Message.GetPlaybackStepFrames());
+		}
 	};
 
 	FNiagaraWorldManager::ForAllWorldManagers(ApplySettingsToWorldMan);
 
 	//TODO: Move usage to come direct from settings struct instead of this CVar.
-	const float GlobalLoopTime = Message.IsEnabled() && Message.bLoopTimeEnabled && Message.PlaybackMode == ENiagaraDebugPlaybackMode::Loop ? Message.LoopTime : 0.0f;
+	const float GlobalLoopTime = Message.IsEnabled() && Message.bLoopEnabled && Message.bLoopTimeEnabled ? Message.LoopTime : 0.0f;
 	ExecuteConsoleCommand(*FString::Printf(TEXT("fx.Niagara.Debug.GlobalLoopTime %.3f"), GlobalLoopTime), true);
 }
 

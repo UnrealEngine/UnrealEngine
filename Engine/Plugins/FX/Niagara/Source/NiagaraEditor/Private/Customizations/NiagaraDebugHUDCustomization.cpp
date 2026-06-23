@@ -19,6 +19,7 @@
 #include "Widgets/Input/SMenuAnchor.h"
 ///Niagara
 #include "NiagaraEditorModule.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEditorStyle.h"
 
@@ -37,7 +38,7 @@ public:
 	SLATE_BEGIN_ARGS(SDebuggerSuggestionTextBox) {}
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, PropertyHandle)
 		SLATE_ARGUMENT(UClass*, ObjectClass)
-		SLATE_ARGUMENT(TWeakObjectPtr<UNiagaraDebugHUDSettings>, WeakHUDSettings)
+		SLATE_ARGUMENT(TWeakObjectPtr<UNiagaraEditorConfig>, WeakHUDSettings)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
@@ -53,7 +54,7 @@ public:
 		ObjectClass = InArgs._ObjectClass;
 		WeakHUDSettings = InArgs._WeakHUDSettings;
 
-		if (UNiagaraDebugHUDSettings* HUDSettings = WeakHUDSettings.Get())
+		if (UNiagaraEditorConfig* HUDSettings = WeakHUDSettings.Get())
 		{
 			HUDSettings->OnChangedDelegate.AddSP(this, &SDebuggerSuggestionTextBox::OnHUDSettingsChanged);
 		}
@@ -159,7 +160,7 @@ public:
 		}
 	}
 
-	TWeakObjectPtr<UNiagaraDebugHUDSettings>	WeakHUDSettings;
+	TWeakObjectPtr<UNiagaraEditorConfig>	WeakHUDSettings;
 	TSharedPtr<FNiagaraDebugger>	Debugger;
 	TSharedPtr<IPropertyHandle>		PropertyHandle;
 	TSharedPtr<SEditableTextBox>	Textbox;
@@ -236,7 +237,7 @@ bool FNiagaraDebugHUDVariableCustomization::IsTextEditable() const
 	return bEnabled;
 }
 
-FNiagaraDebugHUDSettingsDetailsCustomization::FNiagaraDebugHUDSettingsDetailsCustomization(UNiagaraDebugHUDSettings* InSettings)
+FNiagaraDebugHUDSettingsDetailsCustomization::FNiagaraDebugHUDSettingsDetailsCustomization(UNiagaraEditorConfig* InSettings)
 	: WeakSettings(InSettings)
 {
 }
@@ -253,7 +254,7 @@ void FNiagaraDebugHUDSettingsDetailsCustomization::CustomizeDetails(IDetailLayou
 			if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FNiagaraDebugHUDSettingsData, bShowRegisteredComponents))
 			{
 				OverviewCategory.AddProperty(PropertyHandle).IsEnabled(
-					TAttribute<bool>::CreateLambda([&]() -> bool { const UNiagaraDebugHUDSettings* Settings = WeakSettings.Get(); return Settings->Data.bOverviewEnabled && Settings->Data.OverviewMode == ENiagaraDebugHUDOverviewMode::Overview; })
+					TAttribute<bool>::CreateLambda([&]() -> bool { const UNiagaraEditorConfig* Settings = WeakSettings.Get(); return Settings->Data.bOverviewEnabled && Settings->Data.OverviewMode == ENiagaraDebugHUDOverviewMode::Overview; })
 				);
 			}
 			else

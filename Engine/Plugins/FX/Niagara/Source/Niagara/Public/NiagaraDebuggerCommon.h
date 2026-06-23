@@ -320,9 +320,7 @@ UENUM()
 enum class ENiagaraDebugPlaybackMode : uint8
 {
 	Play = 0,
-	Loop,
 	Paused,
-	Step,
 };
 
 UENUM()
@@ -792,17 +790,31 @@ struct FNiagaraDebugHUDSettingsData
 	UPROPERTY()
 	ENiagaraDebugPlaybackMode PlaybackMode = ENiagaraDebugPlaybackMode::Play;
 
+	/** Queue a one-shot step request (frames to advance while paused). Momentary; the sender resets it to 0 after broadcasting. */
+	void SetPlaybackStepFrames(int32 InFrames) { PlaybackStepFrames = FMath::Max(0, InFrames); }
+	int32 GetPlaybackStepFrames() const { return PlaybackStepFrames; }
+
 	UPROPERTY()
 	bool bPlaybackRateEnabled = false;
 
 	UPROPERTY()
 	float PlaybackRate = 0.25f;
 
+	// Looping is independent of PlaybackMode so it can compose with Play/Pause rather than replacing them.
+	UPROPERTY()
+	bool bLoopEnabled = false;
+
 	UPROPERTY()
 	bool bLoopTimeEnabled = false;
 
 	UPROPERTY()
 	float LoopTime = 1.0f;
+
+private:
+	// Transient one-shot step request (frames to advance while paused). Momentary: set, broadcast, then reset to 0 by the sender; never persisted.
+	// Access only through Set/GetPlaybackStepFrames so the momentary contract is preserved. The sticky per-click count lives on UNiagaraEditorConfig.
+	UPROPERTY(Transient)
+	int32 PlaybackStepFrames = 0;
 };
 
 /** Message passed from debugger to client when it needs updated simple client info. */
@@ -811,28 +823,6 @@ struct FNiagaraRequestSimpleClientInfoMessage
 {
 	GENERATED_BODY()
 };
-
-UCLASS(config = EditorPerProjectUserSettings, defaultconfig, MinimalAPI)
-class UNiagaraDebugHUDSettings : public UObject, public FNotifyHook
-{
-	GENERATED_BODY()
-
-public:
-	virtual void PostInitProperties() override;
-
-	DECLARE_MULTICAST_DELEGATE(FOnChanged);
-	FOnChanged OnChangedDelegate;
-
-	UPROPERTY(Config, EditAnywhere, Category = "Settings", meta=(ShowOnlyInnerProperties))
-	FNiagaraDebugHUDSettingsData Data;
-
-	NIAGARA_API void NotifyPropertyChanged();
-	virtual void NotifyPreChange(FProperty*) {}
-	virtual void NotifyPostChange(const FPropertyChangedEvent&, FProperty*) { NotifyPropertyChanged(); }
-	virtual void NotifyPreChange(class FEditPropertyChain*) {}
-	virtual void NotifyPostChange(const FPropertyChangedEvent&, class FEditPropertyChain*) { NotifyPropertyChanged(); }
-};
-
 
 USTRUCT()
 struct FNiagaraOutlinerCaptureSettings

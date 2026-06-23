@@ -11,7 +11,7 @@
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "SNiagaraGraphActionWidget.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SItemSelector.h"
@@ -130,7 +130,7 @@ TArray<ENiagaraMenuSections> SNiagaraGraphActionMenu::OnGetSectionsForItem(const
 
 	if(Item->FavoritesActionData.IsSet())
 	{
-		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(SNiagaraGraphActionMenu::FavoriteActionsProfile);
+		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(SNiagaraGraphActionMenu::FavoriteActionsProfile);
 		TOptional<bool> bIsFavorite = ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue());
 		if(bIsFavorite.IsSet() && bIsFavorite.GetValue())
 		{

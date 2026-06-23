@@ -10,7 +10,7 @@
 #include "Widgets/SNiagaraParameterName.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SToolTip.h"
@@ -206,7 +206,7 @@ FReply SNiagaraActionWidget::OnFavoriteStateChanged()
 		return FReply::Handled();
 	}
 	
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
+	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
 	ActionsProfile.ToggleFavoriteAction(ActionPtr->FavoritesActionData.GetValue());
 
 	return FReply::Handled();
@@ -219,7 +219,7 @@ ECheckBoxState SNiagaraActionWidget::OnGetIsFavorite() const
 		return ECheckBoxState::Undetermined;
 	}
 		
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
+	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
 	return ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
@@ -240,7 +240,7 @@ const FSlateBrush* SNiagaraActionWidget::GetFavoriteBrush() const
 		return FAppStyle::GetNoBrush();
 	}
 	
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());	
+	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());	
 	if(ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()))
 	{
 		return FAppStyle::GetBrush("Icons.Star");
@@ -256,7 +256,7 @@ FText SNiagaraActionWidget::GetFavoriteButtonTooltipText() const
 		return FText::GetEmpty();
 	}
 
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
+	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraEditorConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
 	if(ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()))
 	{
 		return LOCTEXT("UnfavoriteButtonTooltip", "Remove this action from favorites");

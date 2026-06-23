@@ -2029,13 +2029,14 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 			{
 				bRequiresNewline = true;
 				OverviewString.Append(TEXT("PlaybackMode: "));
-				switch (WorldManager->GetDebugPlaybackMode())
-				{
-					case ENiagaraDebugPlaybackMode::Loop:	OverviewString.Append(TEXT("Looping")); break;
-					case ENiagaraDebugPlaybackMode::Paused:	OverviewString.Append(TEXT("Paused")); break;
-					case ENiagaraDebugPlaybackMode::Step:	OverviewString.Append(TEXT("Step")); break;
-					default:								OverviewString.Append(TEXT("Unknown")); break;
-				}
+				OverviewString.Append(PlaybackMode == ENiagaraDebugPlaybackMode::Paused ? TEXT("Paused") : TEXT("Unknown"));
+				OverviewString.Append(Separator);
+			}
+			// Looping is independent of the playback mode, so report it separately.
+			if (WorldManager->IsDebugLoopEnabled())
+			{
+				bRequiresNewline = true;
+				OverviewString.Append(TEXT("Looping"));
 				OverviewString.Append(Separator);
 			}
 			if (!FMath::IsNearlyEqual(PlaybackRate, 1.0f))

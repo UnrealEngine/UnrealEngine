@@ -254,6 +254,14 @@ public:
 	void SetDebugPlaybackRate(float Rate) { DebugPlaybackRate = FMath::Clamp(Rate, KINDA_SMALL_NUMBER, 10.0f); }
 	float GetDebugPlaybackRate() const { return DebugPlaybackRate; }
 
+	void SetDebugLoopEnabled(bool bInLoopEnabled) { RequestedDebugLoopEnabled = bInLoopEnabled; }
+	bool IsDebugLoopEnabled() const { return bDebugLoopEnabled; }
+
+	/** Queue a one-shot advance of N frames while paused; the frames tick then we return to paused. */
+	void RequestDebugStep(int32 Frames = 1) { RequestedDebugStepFrames += FMath::Max(0, Frames); }
+	/** True when ticking should be skipped: paused with no pending step frames. */
+	bool IsDebugPlaybackPaused() const { return DebugPlaybackMode == ENiagaraDebugPlaybackMode::Paused && DebugStepFrames <= 0; }
+
 #if WITH_NIAGARA_DEBUGGER
 	class FNiagaraDebugHud* GetNiagaraDebugHud() { return NiagaraDebugHud.Get(); }
 	NIAGARA_API void AddDebugHUDMessage(FName Key, const FNiagaraDebugMessage& Message);
@@ -455,9 +463,16 @@ private:
 
 	float WorldLoopTime = 0.0f;
 	
+	// Double-buffered: setters write Requested* anytime; latched into the applied members once per frame at
+	// NiagaraFirstTickGroup so debug state stays stable across the frame. Step is consumed-and-cleared on apply
+	// (one-shot), unlike loop/mode whose Requested* value persists as the desired state.
 	ENiagaraDebugPlaybackMode RequestedDebugPlaybackMode = ENiagaraDebugPlaybackMode::Play;
 	ENiagaraDebugPlaybackMode DebugPlaybackMode = ENiagaraDebugPlaybackMode::Play;
 	float DebugPlaybackRate = 1.0f;
+	bool RequestedDebugLoopEnabled = false;
+	bool bDebugLoopEnabled = false;
+	int32 RequestedDebugStepFrames = 0;
+	int32 DebugStepFrames = 0;
 
 #if WITH_NIAGARA_DEBUGGER
 	TUniquePtr<class FNiagaraDebugHud> NiagaraDebugHud;

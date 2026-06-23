@@ -29,7 +29,7 @@
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelAsset.h"
 #include "NiagaraDataChannelEditorUtilities.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "Engine/DataTable.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraActions)

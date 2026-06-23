@@ -3,6 +3,7 @@
 #include "NiagaraDebugger.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraEditorModule.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "NiagaraDebuggerCommon.h"
@@ -39,7 +40,11 @@ FNiagaraDebugger::~FNiagaraDebugger()
 	}
 #endif
 
-	GetMutableDefault<UNiagaraDebugHUDSettings>()->OnChangedDelegate.RemoveAll(this);
+	// Use GetIfValid so we don't recreate the config singleton if it was already shut down during editor teardown.
+	if (UNiagaraEditorConfig* Config = UNiagaraEditorConfig::GetIfValid())
+	{
+		Config->OnChangedDelegate.RemoveAll(this);
+	}
 	GetMutableDefault<UNiagaraOutliner>()->OnChangedDelegate.RemoveAll(this);
 }
 
@@ -66,7 +71,7 @@ void FNiagaraDebugger::Init()
 	}
 #endif
 
-	GetMutableDefault<UNiagaraDebugHUDSettings>()->OnChangedDelegate.AddSP(this, &FNiagaraDebugger::UpdateDebugHUDSettings);
+	UNiagaraEditorConfig::Get()->OnChangedDelegate.AddSP(this, &FNiagaraDebugger::UpdateDebugHUDSettings);
 	GetMutableDefault<UNiagaraOutliner>()->OnChangedDelegate.AddSP(this, &FNiagaraDebugger::TriggerOutlinerCapture);
 }
 
@@ -96,7 +101,7 @@ void FNiagaraDebugger::ExecConsoleCommand(const TCHAR* Cmd, bool bRequiresWorld)
 void FNiagaraDebugger::UpdateDebugHUDSettings()
 {
 	//Send the current state as a message to all connected clients.
-	if (const UNiagaraDebugHUDSettings* Settings = GetDefault<UNiagaraDebugHUDSettings>())
+	if (const UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get())
 	{
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 
@@ -221,7 +226,7 @@ void FNiagaraDebugger::TriggerOutlinerCapture()
 			//We also need at least minimal debug hud verbosity so we see the countdown timer.
 			if (Outliner->CaptureSettings.CaptureDelayFrames > 0)
 			{
-				if (UNiagaraDebugHUDSettings* Settings = GetMutableDefault<UNiagaraDebugHUDSettings>())
+				if (UNiagaraEditorConfig* Settings = UNiagaraEditorConfig::Get())
 				{
 					if (
 #if WITH_EDITORONLY_DATA
