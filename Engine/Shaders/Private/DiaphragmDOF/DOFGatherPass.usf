@@ -233,6 +233,18 @@ void GatherMainCS(
 		const FCocTileSample CocTileInfos = LoadCocTile(COC_TILE_LAYOUT_FGD_SEP_BGD, TileClassification_Foreground, TileClassification_Background, int2(TilePos));
 
 		TileSuggestion = InferGatherTileSuggestion(CocTileInfos, /* LayerProcessing = */ DIM_LAYER_PROCESSING);
+
+		GatherParameters.bCanLoadHigherMips =
+			// CoC range in current tile is tight
+			TileSuggestion.bCanDofastGathering &&
+			// CoC range in current tile does not cross foreground/background boundary
+			!(CocTileInfos.FgdMinCoc < 0.0 && CocTileInfos.BgdMaxCoc > 0.0);
+			
+		#if CONFIG_SGPR_HINTS
+		{
+			GatherParameters.bCanLoadHigherMips = ToScalarMemory(GatherParameters.bCanLoadHigherMips);
+		}
+		#endif
 	}
 	
 	// Setup first gathering's radius.
