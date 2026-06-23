@@ -182,6 +182,11 @@ void FNiagaraEmitterInstance::UpdatePSOStatus()
 	// nothing to do here, can be overriden by the emitter implementation
 }
 
+void FNiagaraEmitterInstance::RefreshRendererBoundVariables()
+{
+	RendererBindings.Tick();
+}
+
 FNiagaraScriptExecutionContext& FNiagaraEmitterInstance::GetSpawnExecutionContext()
 {
 	FNiagaraEmitterInstanceImpl* StatefulEmitter = AsStateful();

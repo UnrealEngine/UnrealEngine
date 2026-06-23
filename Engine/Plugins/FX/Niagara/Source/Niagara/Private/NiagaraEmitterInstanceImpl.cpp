@@ -1181,26 +1181,36 @@ void FNiagaraEmitterInstanceImpl::PreTick()
 
 	if (ParentSystemInstance && RendererBindings.GetUObjectsDirty())
 	{
-		if ( const FNiagaraParameterStore* SrcStore = ParentSystemInstance->GetOverrideParameters() )
-		{
-			FNiagaraParameterStore* DstStore = &RendererBindings;
-
-			for ( const FNiagaraExternalUObjectInfo& ExternalObject : VersionedEmitter.GetEmitterData()->RendererBindingsExternalObjects )
-			{
-				const int32 SrcIndex = SrcStore->IndexOf(ExternalObject.GetExternalVariable());
-				const int32 DstIndex = DstStore->IndexOf(ExternalObject.Variable);
-				if (SrcIndex != INDEX_NONE && DstIndex != INDEX_NONE)
-				{
-					DstStore->SetUObject(SrcStore->GetUObject(SrcIndex), DstIndex);
-				}
-			}
-		}
-		RendererBindings.Tick();
+		RefreshRendererBoundVariables();
 	}
 
 
 	++TickCount;
 	ParticleDataSet->SetIDAcquireTag(TickCount);
+}
+
+void FNiagaraEmitterInstanceImpl::RefreshRendererBoundVariables()
+{
+	if (ParentSystemInstance)
+	{
+		if (const FNiagaraParameterStore* SrcStore = ParentSystemInstance->GetOverrideParameters())
+		{
+			if (FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData())
+			{
+				FNiagaraParameterStore* DstStore = &RendererBindings;
+				for (const FNiagaraExternalUObjectInfo& ExternalObject : EmitterData->RendererBindingsExternalObjects)
+				{
+					const int32 SrcIndex = SrcStore->IndexOf(ExternalObject.GetExternalVariable());
+					const int32 DstIndex = DstStore->IndexOf(ExternalObject.Variable);
+					if (SrcIndex != INDEX_NONE && DstIndex != INDEX_NONE)
+					{
+						DstStore->SetUObject(SrcStore->GetUObject(SrcIndex), DstIndex);
+					}
+				}
+			}
+		}
+	}
+	RendererBindings.Tick();
 }
 
 bool FNiagaraEmitterInstanceImpl::WaitForDebugInfo()

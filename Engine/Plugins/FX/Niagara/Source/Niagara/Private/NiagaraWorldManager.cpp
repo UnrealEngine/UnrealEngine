@@ -11,6 +11,7 @@
 #include "NiagaraParameterCollection.h"
 #include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/GameViewportClient.h"
 #include "NiagaraStats.h"
@@ -109,6 +110,14 @@ static FAutoConsoleVariableRef CVarNiagaraWaitOnPreGC(
 	TEXT("fx.Niagara.WaitOnPreGC"),
 	GNiagaraWaitOnPreGC,
 	TEXT("Toggles whether Niagara will wait for all async tasks to complete before any GC calls."),
+	ECVF_Default
+);
+
+static bool GNiagaraFlushParameterStoresPostGC = false;
+static FAutoConsoleVariableRef CVarNiagaraFlushParameterStoresPostGC(
+	TEXT("fx.Niagara.FlushParameterStoresPostGC"),
+	GNiagaraFlushParameterStoresPostGC,
+	TEXT("When enabled, after GC the user parameter store is pushed down into the emitter RendererBindings before render state is recreated, "),
 	ECVF_Default
 );
 
@@ -1050,6 +1059,23 @@ void FNiagaraWorldManager::PostReachabilityAnalysis()
 			if (ParameterStore.GetUObjects().Num() > 0)
 			{
 				ParameterStore.MarkUObjectsDirty();
+
+				// Optionally pull any bindings to the renderer bound parameter stores to avoid stale references
+				if (GNiagaraFlushParameterStoresPostGC)
+				{
+					if (FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController())
+					{
+						if (FNiagaraSystemInstance* SystemInstance = Controller->GetSystemInstance_Unsafe())
+						{
+							ParameterStore.Tick();
+							for (const FNiagaraEmitterInstanceRef& Emitter : SystemInstance->GetEmitters())
+							{
+								Emitter->RefreshRendererBoundVariables();
+							}
+						}
+					}
+				}
+
 				Component->MarkRenderStateDirty();
 			}
 		}

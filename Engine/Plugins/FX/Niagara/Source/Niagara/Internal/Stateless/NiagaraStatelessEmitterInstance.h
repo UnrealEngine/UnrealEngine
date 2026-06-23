@@ -83,6 +83,7 @@ public:
 	virtual void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection) override;
 	virtual bool ShouldTick() const override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void RefreshRendererBoundVariables() override;
 	// FNiagaraEmitterInstance Impl
 
 	int32 GetRandomSeed() const { return RandomSeed; }

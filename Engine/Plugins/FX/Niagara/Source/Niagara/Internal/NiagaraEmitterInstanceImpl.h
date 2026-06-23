@@ -61,6 +61,7 @@ public:
 	virtual bool ShouldTick() const override;
 	virtual void PreTick() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void RefreshRendererBoundVariables() override;
 	// FNiagaraEmitterInstance Impl
 
 	void PostTick();

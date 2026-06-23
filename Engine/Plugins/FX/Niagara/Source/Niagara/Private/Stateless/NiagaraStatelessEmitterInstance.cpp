@@ -302,6 +302,11 @@ void FNiagaraStatelessEmitterInstance::BindParameters(bool bExternalOnly)
 	}
 }
 
+void FNiagaraStatelessEmitterInstance::RefreshRendererBoundVariables()
+{
+	RendererBindings.Tick();
+}
+
 void FNiagaraStatelessEmitterInstance::UnbindParameters(bool bExternalOnly)
 {
 	if (!RendererBindings.IsEmpty())
