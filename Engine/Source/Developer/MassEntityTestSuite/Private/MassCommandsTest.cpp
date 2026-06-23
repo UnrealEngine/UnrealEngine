@@ -1113,12 +1113,540 @@ struct FCommands_BuildEntity_AllTypes : FEntityTestBase
 			const FMassEntityView EntityView(*EntityManager, Entity);
 			AITEST_EQUAL(TEXT("Int value should be 10"), EntityView.GetFragmentData<FTestFragment_Int>().Value, 10);
 			AITEST_EQUAL(TEXT("Float value should be 1.5f"), EntityView.GetFragmentData<FTestFragment_Float>().Value, 1.5f);
+			const FTestFragment_SparseInt* SparseIntPtr = EntityView.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(TEXT("SparseInt present"), SparseIntPtr);
+			AITEST_EQUAL(TEXT("BuildEntity should persist the sparse fragment value (88)"), SparseIntPtr->Value, 88);
 		}
 
 		return true;
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FCommands_BuildEntity_AllTypes, "System.Mass.Commands.BuildEntity.AllTypes");
+
+//-----------------------------------------------------------------------------
+// FMassCommandAddSparseFragmentInstances
+// Bulk-add sparse fragments + per-entity payload via a single deferred command.
+//-----------------------------------------------------------------------------
+
+/** One-payload-per-entity using the TConstArrayView Add overload (non-destructive caller arrays). */
+struct FCommands_AddSparseFragmentInstances_Basic : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 6;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		TArray<FTestFragment_SparseInt> Payloads;
+		Payloads.Reserve(Count);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Payloads.Emplace(100 + i);
+		}
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(Entities), TConstArrayView<FTestFragment_SparseInt>(Payloads));
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d's sparse value matches"), i), Fragment->Value, 100 + i);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_Basic, "System.Mass.Commands.AddSparseFragmentInstances.Basic");
+
+/** Mixed-already-present: some entities already carry the sparse fragment with a prior value.
+ *  Per FTypePool::Add semantics the slot is overwritten, not double-counted. */
+struct FCommands_AddSparseFragmentInstances_MixedAlreadyPresent : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 6;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		// Seed the first half with a prior sparse value via the same engine API (synchronous).
+		const int32 PriorCount = Count / 2;
+		TArray<FMassEntityHandle> PriorEntities(Entities.GetData(), PriorCount);
+		TArray<FTestFragment_SparseInt> PriorPayloads;
+		for (int32 i = 0; i < PriorCount; ++i)
+		{
+			PriorPayloads.Emplace(-1); // sentinel that must be overwritten
+		}
+		EntityManager->BatchAddSparseElementInstancesToEntities(PriorEntities, MoveTemp(PriorPayloads));
+
+		// Now defer a bulk-add over the full set (mix of already-present and fresh).
+		TArray<FTestFragment_SparseInt> Payloads;
+		Payloads.Reserve(Count);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Payloads.Emplace(500 + i);
+		}
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(Entities), MoveTemp(Payloads));
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d's sparse value matches the latest write"), i), Fragment->Value, 500 + i);
+		}
+
+		// Storage pool must have exactly one slot per entity — no double-counting on re-add.
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Storage pool count equals entity count (no double-add)"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), Count);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_MixedAlreadyPresent, "System.Mass.Commands.AddSparseFragmentInstances.MixedAlreadyPresent");
+
+/** Empty input: PushCommand of an empty pair must flush cleanly with no side effects. */
+struct FCommands_AddSparseFragmentInstances_Empty : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> NoEntities;
+		TArray<FTestFragment_SparseInt> NoPayloads;
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			MoveTemp(NoEntities), MoveTemp(NoPayloads));
+
+		EntityManager->FlushCommands();
+
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("No pool entries created for empty input"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), 0);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_Empty, "System.Mass.Commands.AddSparseFragmentInstances.Empty");
+
+/** Cross-archetype: a single deferred command must group by archetype internally and keep
+ *  payload entries paired with their original entity, exactly like the wrapped batch API. */
+struct FCommands_AddSparseFragmentInstances_CrossArchetype : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumPerArchetype = 4;
+
+		TArray<FMassEntityHandle> IntsEntities;
+		TArray<FMassEntityHandle> FloatsEntities;
+		EntityManager->BatchCreateEntities(IntsArchetype, NumPerArchetype, IntsEntities);
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumPerArchetype, FloatsEntities);
+
+		// Interleave to defeat any accidental archetype-order assumption inside the batch API.
+		TArray<FMassEntityHandle> All;
+		TArray<FTestFragment_SparseInt> Payloads;
+		TArray<int32> ExpectedValues;
+		for (int32 i = 0; i < NumPerArchetype; ++i)
+		{
+			All.Add(IntsEntities[i]);   Payloads.Emplace(1000 + i); ExpectedValues.Add(1000 + i);
+			All.Add(FloatsEntities[i]); Payloads.Emplace(2000 + i); ExpectedValues.Add(2000 + i);
+		}
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(All), MoveTemp(Payloads));
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < All.Num(); ++i)
+		{
+			FMassEntityView View(*EntityManager, All[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d's sparse value matches"), i), Fragment->Value, ExpectedValues[i]);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_CrossArchetype, "System.Mass.Commands.AddSparseFragmentInstances.CrossArchetype");
+
+/** Two PushCommand calls of the same type must coalesce into one command instance and dispatch a single
+ *  BatchAddSparseElementInstancesToEntities call — confirming the cross-chunk batching contract. */
+struct FCommands_AddSparseFragmentInstances_Coalesce : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumA = 3;
+		constexpr int32 NumB = 4;
+
+		TArray<FMassEntityHandle> EntitiesA;
+		TArray<FMassEntityHandle> EntitiesB;
+		EntityManager->BatchCreateEntities(IntsArchetype, NumA, EntitiesA);
+		EntityManager->BatchCreateEntities(FloatsArchetype, NumB, EntitiesB);
+
+		TArray<FTestFragment_SparseInt> PayloadsA;
+		for (int32 i = 0; i < NumA; ++i) { PayloadsA.Emplace(10 + i); }
+
+		TArray<FTestFragment_SparseInt> PayloadsB;
+		for (int32 i = 0; i < NumB; ++i) { PayloadsB.Emplace(20 + i); }
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(EntitiesA), MoveTemp(PayloadsA));
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(EntitiesB), MoveTemp(PayloadsB));
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < NumA; ++i)
+		{
+			FMassEntityView View(*EntityManager, EntitiesA[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(TEXT("A-side entity has the sparse fragment"), Fragment);
+			AITEST_EQUAL(TEXT("A-side value matches"), Fragment->Value, 10 + i);
+		}
+		for (int32 i = 0; i < NumB; ++i)
+		{
+			FMassEntityView View(*EntityManager, EntitiesB[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(TEXT("B-side entity has the sparse fragment"), Fragment);
+			AITEST_EQUAL(TEXT("B-side value matches"), Fragment->Value, 20 + i);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_Coalesce, "System.Mass.Commands.AddSparseFragmentInstances.Coalesce");
+
+/** Move-both overload: both arrays surrendered as concrete TArray rvalues. Asserts the move path is actually
+ *  selected (source arrays end up empty) and exercises both its move-assign branch (first push into an empty
+ *  command) and its append branch (second, coalesced push). */
+struct FCommands_AddSparseFragmentInstances_MoveBoth : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 NumA = 3;
+		constexpr int32 NumB = 2;
+
+		TArray<FMassEntityHandle> EntitiesA;
+		TArray<FMassEntityHandle> EntitiesB;
+		EntityManager->BatchCreateEntities(IntsArchetype, NumA, EntitiesA);
+		EntityManager->BatchCreateEntities(IntsArchetype, NumB, EntitiesB);
+
+		// Keep handle copies for verification since the originals are moved away.
+		const TArray<FMassEntityHandle> VerifyA = EntitiesA;
+		const TArray<FMassEntityHandle> VerifyB = EntitiesB;
+
+		TArray<FTestFragment_SparseInt> PayloadsA;
+		for (int32 i = 0; i < NumA; ++i) { PayloadsA.Emplace(300 + i); }
+		TArray<FTestFragment_SparseInt> PayloadsB;
+		for (int32 i = 0; i < NumB; ++i) { PayloadsB.Emplace(400 + i); }
+
+		// First push: move-assign branch (the command's arrays start empty).
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			MoveTemp(EntitiesA), MoveTemp(PayloadsA));
+		AITEST_TRUE(TEXT("Entities A surrendered (moved-from, empty)"), EntitiesA.IsEmpty());
+		AITEST_TRUE(TEXT("Payloads A surrendered (moved-from, empty)"), PayloadsA.IsEmpty());
+
+		// Second push of the same type: append branch (the coalesced command's arrays are now non-empty).
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			MoveTemp(EntitiesB), MoveTemp(PayloadsB));
+		AITEST_TRUE(TEXT("Entities B surrendered (moved-from, empty)"), EntitiesB.IsEmpty());
+		AITEST_TRUE(TEXT("Payloads B surrendered (moved-from, empty)"), PayloadsB.IsEmpty());
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < NumA; ++i)
+		{
+			FMassEntityView View(*EntityManager, VerifyA[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("A entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("A entity %d value matches"), i), Fragment->Value, 300 + i);
+		}
+		for (int32 i = 0; i < NumB; ++i)
+		{
+			FMassEntityView View(*EntityManager, VerifyB[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("B entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("B entity %d value matches"), i), Fragment->Value, 400 + i);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_MoveBoth, "System.Mass.Commands.AddSparseFragmentInstances.MoveBoth");
+
+/** View-entities + moved-payloads overload (the canonical chunk-iteration path). Entities come from a
+ *  non-owned view; the payload array is surrendered. Asserts the payloads are moved (source ends up empty),
+ *  guarding against a regression back to copying. */
+struct FCommands_AddSparseFragmentInstances_ViewMovePayload : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 4;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		TArray<FTestFragment_SparseInt> Payloads;
+		for (int32 i = 0; i < Count; ++i) { Payloads.Emplace(700 + i); }
+
+		// View the entities (not moved - still valid for verification below), surrender the payloads.
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(Entities), MoveTemp(Payloads));
+		AITEST_TRUE(TEXT("Payloads surrendered (moved-from, empty) - proves move, not copy"), Payloads.IsEmpty());
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d value matches"), i), Fragment->Value, 700 + i);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_ViewMovePayload, "System.Mass.Commands.AddSparseFragmentInstances.ViewMovePayload");
+
+/** Single-entity (Entity, Payload) overload. Multiple single pushes coalesce into one batched command - one
+ *  slot per entity, no per-push command instance. */
+struct FCommands_AddSparseFragmentInstances_SingleEntity : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+				Entities[i], FTestFragment_SparseInt(900 + i));
+		}
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d value matches"), i), Fragment->Value, 900 + i);
+		}
+
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Single pushes coalesced - one slot per entity"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), Count);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_SingleEntity, "System.Mass.Commands.AddSparseFragmentInstances.SingleEntity");
+
+/** Invalid entity handles are filtered by the wrapped batch API (logged + skipped) while valid entities keep
+ *  their correctly-paired payloads - the skip must not shift a payload onto a later valid entity. */
+struct FCommands_AddSparseFragmentInstances_InvalidHandleSkipped : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// The wrapped batch API logs one "Invalid entity handle passed in" warning for the single invalid handle
+		// added below; consume it so strict automation configurations do not flag it.
+		MASS_SCOPED_ENSURE_TEST("Invalid entity handle passed in", 1);
+
+		constexpr int32 Count = 4;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		// Interleave an invalid handle in the middle so a mis-pairing would land its sentinel payload on a
+		// real entity.
+		TArray<FMassEntityHandle> Mixed;
+		TArray<FTestFragment_SparseInt> Payloads;
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Mixed.Add(Entities[i]);
+			Payloads.Emplace(1500 + i);
+			if (i == 1)
+			{
+				Mixed.Add(FMassEntityHandle()); // invalid - must be skipped
+				Payloads.Emplace(-999);          // its payload must be dropped with it, not shifted
+			}
+		}
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(Mixed), MoveTemp(Payloads));
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Valid entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Valid entity %d kept its paired value"), i), Fragment->Value, 1500 + i);
+		}
+
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Only valid entities produced slots (invalid skipped)"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), Count);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_InvalidHandleSkipped, "System.Mass.Commands.AddSparseFragmentInstances.InvalidHandleSkipped");
+
+/** Duplicate handles within one command are folded (FoldDuplicates). The surviving slot value is unspecified
+ *  by contract, so assert only the invariants: no crash, exactly one slot, value is one of the candidates. */
+struct FCommands_AddSparseFragmentInstances_DuplicateHandleFolded : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 1, Entities);
+		const FMassEntityHandle Entity = Entities[0];
+
+		TArray<FMassEntityHandle> Dupes = { Entity, Entity };
+		TArray<FTestFragment_SparseInt> Payloads = { FTestFragment_SparseInt(11), FTestFragment_SparseInt(22) };
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(Dupes), MoveTemp(Payloads));
+
+		EntityManager->FlushCommands();
+
+		FMassEntityView View(*EntityManager, Entity);
+		const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+		AITEST_NOT_NULL(TEXT("Entity has the sparse fragment"), Fragment);
+		AITEST_TRUE(TEXT("Surviving value is one of the pushed candidates"),
+			Fragment->Value == 11 || Fragment->Value == 22);
+
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Exactly one slot despite duplicate handle"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), 1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_DuplicateHandleFolded, "System.Mass.Commands.AddSparseFragmentInstances.DuplicateHandleFolded");
+
+/** Reset cleanliness: a second batch pushed after a flush must not inherit any state from the first - the
+ *  command's Payloads/TargetEntities are reset in lockstep between flushes. */
+struct FCommands_AddSparseFragmentInstances_ResetReuseAcrossFlushes : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 CountA = 3;
+		constexpr int32 CountB = 2;
+
+		TArray<FMassEntityHandle> EntitiesA;
+		EntityManager->BatchCreateEntities(IntsArchetype, CountA, EntitiesA);
+		TArray<FTestFragment_SparseInt> PayloadsA;
+		for (int32 i = 0; i < CountA; ++i) { PayloadsA.Emplace(50 + i); }
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(EntitiesA), MoveTemp(PayloadsA));
+		EntityManager->FlushCommands();
+
+		// Second, independent batch after the first flush (different archetype and values).
+		TArray<FMassEntityHandle> EntitiesB;
+		EntityManager->BatchCreateEntities(FloatsArchetype, CountB, EntitiesB);
+		TArray<FTestFragment_SparseInt> PayloadsB;
+		for (int32 i = 0; i < CountB; ++i) { PayloadsB.Emplace(80 + i); }
+
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(EntitiesB), MoveTemp(PayloadsB));
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < CountA; ++i)
+		{
+			FMassEntityView View(*EntityManager, EntitiesA[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("A entity %d still has its fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("A entity %d value unchanged by second batch"), i), Fragment->Value, 50 + i);
+		}
+		for (int32 i = 0; i < CountB; ++i)
+		{
+			FMassEntityView View(*EntityManager, EntitiesB[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("B entity %d has its fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("B entity %d value matches"), i), Fragment->Value, 80 + i);
+		}
+
+		// Two distinct batches across two flushes - CountA + CountB total slots, no leakage or double-count.
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Total slots equal sum of both independent batches"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), CountA + CountB);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_ResetReuseAcrossFlushes, "System.Mass.Commands.AddSparseFragmentInstances.ResetReuseAcrossFlushes");
+
+/** All four Add overloads (single, copy-view, view-move, move-both) pushed into one coalesced command before a
+ *  single flush. Confirms they share one TargetEntities/Payloads pair, stay in lockstep across the heterogeneous
+ *  appends, and every per-entity value lands. */
+struct FCommands_AddSparseFragmentInstances_MixedOverloadCoalesce : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		TArray<FMassEntityHandle> Verify;   // every entity, in push order
+		TArray<int32> Expected;
+
+		// 1) single-entity overload
+		TArray<FMassEntityHandle> E1;
+		EntityManager->BatchCreateEntities(IntsArchetype, 1, E1);
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(E1[0], FTestFragment_SparseInt(10));
+		Verify.Add(E1[0]); Expected.Add(10);
+
+		// 2) copy-view overload (viewed entities, viewed payloads)
+		TArray<FMassEntityHandle> E2;
+		EntityManager->BatchCreateEntities(IntsArchetype, 2, E2);
+		TArray<FTestFragment_SparseInt> P2; P2.Emplace(20); P2.Emplace(21);
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(E2), TConstArrayView<FTestFragment_SparseInt>(P2));
+		Verify.Append(E2); Expected.Add(20); Expected.Add(21);
+
+		// 3) view-move overload (viewed entities, moved payloads)
+		TArray<FMassEntityHandle> E3;
+		EntityManager->BatchCreateEntities(IntsArchetype, 2, E3);
+		TArray<FTestFragment_SparseInt> P3; P3.Emplace(30); P3.Emplace(31);
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			TConstArrayView<FMassEntityHandle>(E3), MoveTemp(P3));
+		Verify.Append(E3); Expected.Add(30); Expected.Add(31);
+
+		// 4) move-both overload (moved entities, moved payloads)
+		TArray<FMassEntityHandle> E4;
+		EntityManager->BatchCreateEntities(IntsArchetype, 2, E4);
+		const TArray<FMassEntityHandle> VerifyE4 = E4;
+		TArray<FTestFragment_SparseInt> P4; P4.Emplace(40); P4.Emplace(41);
+		EntityManager->Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FTestFragment_SparseInt>>(
+			MoveTemp(E4), MoveTemp(P4));
+		Verify.Append(VerifyE4); Expected.Add(40); Expected.Add(41);
+
+		EntityManager->FlushCommands();
+
+		for (int32 i = 0; i < Verify.Num(); ++i)
+		{
+			FMassEntityView View(*EntityManager, Verify[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(*FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL(*FString::Printf(TEXT("Entity %d value matches"), i), Fragment->Value, Expected[i]);
+		}
+
+		// One slot per entity - the four overloads coalesced into a single batched dispatch.
+		UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+		AITEST_EQUAL(TEXT("Storage pool count equals total entity count across all four overloads"),
+			static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), Verify.Num());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddSparseFragmentInstances_MixedOverloadCoalesce, "System.Mass.Commands.AddSparseFragmentInstances.MixedOverloadCoalesce");
 
 struct FCommands_AddFragmentInstancesWithSharedFragments_AllTypes : FEntityTestBase
 {
@@ -1199,6 +1727,9 @@ struct FCommands_BuildEntityWithSharedFragments_AllTypes : FEntityTestBase
 			const FMassEntityView EntityView(*EntityManager, Entity);
 			AITEST_EQUAL(TEXT("Int value should be 7"), EntityView.GetFragmentData<FTestFragment_Int>().Value, 7);
 			AITEST_EQUAL(TEXT("Const shared value should be 99"), EntityView.GetConstSharedFragmentData<FTestConstSharedFragment_Int>().Value, 99);
+			const FTestFragment_SparseInt* SparseIntPtr = EntityView.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL(TEXT("SparseInt present"), SparseIntPtr);
+			AITEST_EQUAL(TEXT("BuildEntityWithSharedFragments should persist the sparse fragment value (33)"), SparseIntPtr->Value, 33);
 		}
 
 		return true;

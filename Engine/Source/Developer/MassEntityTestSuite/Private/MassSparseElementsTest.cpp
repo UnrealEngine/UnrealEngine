@@ -836,6 +836,10 @@ namespace UE::Mass::Test::SparseElements
 		virtual bool InstantTest() override
 		{
 			constexpr int32 NumValid = 3;
+			// BatchAddSparseElementInstancesToEntities logs one "Invalid entity handle passed in" warning per
+			// skipped invalid handle (NumValid of them below); consume them so strict automation does not flag them.
+			MASS_SCOPED_ENSURE_TEST("Invalid entity handle passed in", NumValid);
+
 			TArray<FMassEntityHandle> ValidEntities;
 			EntityManager->BatchCreateEntities(IntsArchetype, NumValid, ValidEntities);
 

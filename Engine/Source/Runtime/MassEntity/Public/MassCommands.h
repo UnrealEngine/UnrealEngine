@@ -34,7 +34,12 @@
  * |----------------------------|------------------------------------------------------------|-------------|------------|
  * | Add fragments with values  | FMassCommandAddFragmentInstances<T...>                     | Cross-chunk | Push       |
  * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |            |
- * |                            | Tags/sparse tags: composition only. Sparse frags: in-place |             |            |
+ * |                            | Fragments and sparse fragments: value applied. Tags and    |             |            |
+ * |                            | sparse tags: composition only (they carry no value).       |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Bulk-add one sparse        | FMassCommandAddSparseFragmentInstances<TSparseFragment>    | Cross-chunk | Push       |
+ * | fragment + per-entity      | One push carries (Entities, Payloads) arrays; same-type    |             |            |
+ * | payload to many entities   | pushes coalesce. One type; tags unsupported (AddElements)  |             |            |
  *
  * ADDING ELEMENTS WITH SHARED FRAGMENT VALUES (+ optional tags/sparse):
  * ----------------------------------------------------------------------
@@ -1434,6 +1439,13 @@ using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime:
  *
  * Supported types: FMassFragment + FMassTag (including sparse).
  * Tag instances are accepted by Add() for uniform syntax but their values are ignored.
+ *
+ * Sparse fragments listed in TOthers are added to the entity AND their per-entity values are applied
+ * (sparse tags, like regular tags, contribute composition only and carry no value).
+ * To add a single sparse fragment type to many entities from parallel (Entities, Payloads) arrays in one
+ * push - rather than one Add() per entity - FMassCommandAddSparseFragmentInstances<TSparseFragment> is a
+ * bulk alternative. It handles one sparse fragment type per command; an entity needing two sparse fragments
+ * with values still takes two commands (there is no multi-type bulk variant).
  */
 template<typename... TOthers>
 struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
@@ -1502,8 +1514,9 @@ protected:
 		FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
 			, FMassGenericPayloadView(GenericMultiArray), EntityCollections);
 
-		// Sparse element modification is always in-place (no entity move).
-		// Process before the composition change that would invalidate entity collections.
+		// Sparse element composition is changed in-place here (no entity move), before the composition change
+		// below that would invalidate the entity collections. The per-entity sparse values are written by the
+		// BatchAddFragmentInstancesForEntities call that follows - sparse columns are part of the payload.
 		if (!SparseTypes.IsEmpty())
 		{
 			TArray<FMassArchetypeEntityCollection, TInlineAllocator<16>> NonPayloadCollections;
@@ -1544,6 +1557,190 @@ private:
 			FragmentsAffected.Add(FClean::StaticStruct());
 		}
 	}
+};
+
+/**
+ * Bulk-adds a sparse fragment to many entities with a per-entity payload, dispatched as a single deferred command.
+ * One PushCommand call per type per chunk - not per entity. Use this in hot paths that would otherwise generate
+ * one FMassCommandAddFragmentInstances entry per affected entity.
+ *
+ * Wraps FMassEntityManager::BatchAddSparseElementInstancesToEntities. Sparse tags are not supported (they carry
+ * no payload); use FMassCommandAddElements / FMassCommandAddFragmentInstances for those.
+ *
+ * Example:
+ *   TArray<FMassEntityHandle> Entities = ... // collected during a chunk iteration
+ *   TArray<FMyHazardStatus>   Payloads = ... // parallel array; Payloads[i] is written to Entities[i]'s slot
+ *   Context.Defer().PushCommand<FMassCommandAddSparseFragmentInstances<FMyHazardStatus>>(MoveTemp(Entities), MoveTemp(Payloads));
+ *
+ * Notes:
+ * - Entities and Payloads must be the same length; mismatched calls assert.
+ * - Add() overloads: single (Entity, Payload); copy (view, view); view-entities + moved-payloads (view, Payloads&&);
+ *   and move-both (Entities&&, Payloads&&). Prefer the moving overloads in hot paths to avoid copying the payload
+ *   array. The (view, Payloads&&) overload fits chunk iteration where entities come from a non-owned view.
+ * - Entities may span multiple archetypes; grouping happens inside the wrapped batch API.
+ * - Invalid entity handles are silently skipped (a warning is logged), matching the wrapped API's contract.
+ * - Duplicate entity handles within a single command are tolerated but the surviving slot value is unspecified.
+ */
+template<typename TSparseFragment>
+struct FMassCommandAddSparseFragmentInstances : public FMassBatchedEntityCommand
+{
+	static_assert(UE::Mass::CSparse<TSparseFragment>,
+		"FMassCommandAddSparseFragmentInstances requires a sparse element type (derive from FMassSparseFragment). Sparse tags are rejected by the assertion below.");
+	static_assert(!TIsDerivedFrom<UE::Mass::Clean<TSparseFragment>, FMassSparseTag>::Value,
+		"Sparse tags carry no payload. Use FMassCommandAddElements<TSparseTag> instead.");
+	static_assert(UE::Mass::CFragment<TSparseFragment>,
+		"Sparse fragment type must satisfy CFragment (trivially copyable, or opt-in via TMassFragmentTraits).");
+
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandAddSparseFragmentInstances()
+		: Super(EMassCommandOperationType::Set DEBUG_NAME("AddSparseFragmentInstances"))
+	{
+	}
+
+	/** Single entity + payload. Coalesces into the same batched command as the array overloads. */
+	void Add(FMassEntityHandle InEntity, const TSparseFragment& InPayload)
+	{
+		UE_MT_SCOPED_WRITE_ACCESS(EntitiesAccessDetector);
+		TargetEntities.Add(InEntity);
+		Payloads.Add(InPayload);
+		bHasWork = true;
+	}
+
+	/** Copies both arrays. Used when neither caller array can be surrendered. */
+	void Add(TConstArrayView<FMassEntityHandle> InEntities, TConstArrayView<TSparseFragment> InPayloads)
+	{
+		checkf(InEntities.Num() == InPayloads.Num()
+			, TEXT("%hs: Entities and Payloads must be 1:1 (one payload per entity) - got %d entities, %d payloads.")
+			, __FUNCTION__, InEntities.Num(), InPayloads.Num());
+
+		if (InEntities.IsEmpty())
+		{
+			return;
+		}
+
+		UE_MT_SCOPED_WRITE_ACCESS(EntitiesAccessDetector);
+		TargetEntities.Append(InEntities.GetData(), InEntities.Num());
+		Payloads.Append(InPayloads.GetData(), InPayloads.Num());
+		bHasWork = true;
+	}
+
+	/**
+	 * Views the entities (e.g. Context.GetEntities()) but takes ownership of the payload array. This is the
+	 * canonical chunk-iteration path: entities come from a non-owned view while the per-entity payloads are
+	 * built locally and can be surrendered, so they are moved instead of copied.
+	 */
+	void Add(TConstArrayView<FMassEntityHandle> InEntities, TArray<TSparseFragment>&& InPayloads)
+	{
+		checkf(InEntities.Num() == InPayloads.Num()
+			, TEXT("%hs: Entities and Payloads must be 1:1 (one payload per entity) - got %d entities, %d payloads.")
+			, __FUNCTION__, InEntities.Num(), InPayloads.Num());
+
+		if (InEntities.IsEmpty())
+		{
+			return;
+		}
+
+		UE_MT_SCOPED_WRITE_ACCESS(EntitiesAccessDetector);
+		TargetEntities.Append(InEntities.GetData(), InEntities.Num());
+		// The two arrays are always mutated in lockstep, so an empty Payloads means this is the first push into
+		// the (possibly coalesced) command: move-assign then, append on subsequent pushes.
+		if (Payloads.IsEmpty())
+		{
+			Payloads = MoveTemp(InPayloads);
+		}
+		else
+		{
+			Payloads.Append(MoveTemp(InPayloads));
+		}
+		bHasWork = true;
+	}
+
+	/** Takes ownership of both arrays - the cheapest path when the caller owns both. */
+	void Add(TArray<FMassEntityHandle>&& InEntities, TArray<TSparseFragment>&& InPayloads)
+	{
+		checkf(InEntities.Num() == InPayloads.Num()
+			, TEXT("%hs: Entities and Payloads must be 1:1 (one payload per entity) - got %d entities, %d payloads.")
+			, __FUNCTION__, InEntities.Num(), InPayloads.Num());
+
+		if (InEntities.IsEmpty())
+		{
+			return;
+		}
+
+		UE_MT_SCOPED_WRITE_ACCESS(EntitiesAccessDetector);
+		if (TargetEntities.IsEmpty())
+		{
+			TargetEntities = MoveTemp(InEntities);
+			Payloads = MoveTemp(InPayloads);
+		}
+		else
+		{
+			TargetEntities.Append(MoveTemp(InEntities));
+			Payloads.Append(MoveTemp(InPayloads));
+		}
+		bHasWork = true;
+	}
+
+	// The base FMassBatchedEntityCommand exposes payload-free Add() overloads that would grow TargetEntities
+	// without a matching Payloads entry. This command requires one payload per entity, so those signatures are
+	// deleted here - add only through the (Entity, Payload) / (Entities, Payloads) overloads above. Name-hiding
+	// already keeps them off the concrete type; deleting them makes the intent explicit and the error clearer.
+	// (They remain reachable only via a deliberate FMassBatchedEntityCommand& cast, which no compile-time
+	// construct can prevent while the command buffer stores commands polymorphically as FMassBatchedCommand*.)
+	void Add(FMassEntityHandle) = delete;
+	void Add(TConstArrayView<FMassEntityHandle>) = delete;
+	void Add(TArray<FMassEntityHandle>&&) = delete;
+
+#if WITH_MASSENTITY_DEBUG
+	// Single-entity overload. Required so the Add(FMassEntityHandle, const TSparseFragment&) push site does not
+	// resolve to the container template below, whose range-based-for body would not compile for a lone handle.
+	static bool CheckBreakpoints(const FMassEntityHandle Entity, const TSparseFragment& /*Payload*/)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, TSparseFragment::StaticStruct());
+	}
+
+	template<typename TEntitiesContainer, typename TPayloadsContainer>
+	static bool CheckBreakpoints(const TEntitiesContainer& Entities, const TPayloadsContainer& /*Payloads*/)
+	{
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			if (UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, TSparseFragment::StaticStruct()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+protected:
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		return Super::GetAllocatedSize() + Payloads.GetAllocatedSize();
+	}
+
+	virtual void Reset() override
+	{
+		Payloads.Reset();
+		Super::Reset();
+	}
+
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddSparseFragmentInstances_Execute);
+
+		if (TargetEntities.IsEmpty())
+		{
+			return;
+		}
+
+		// MoveTemp lets the wrapped API treat the payload as an rvalue; the command instance is Reset()
+		// after Run() so the moved-from state is acceptable.
+		EntityManager.BatchAddSparseElementInstancesToEntities(TargetEntities, MoveTemp(Payloads));
+	}
+
+	TArray<TSparseFragment> Payloads;
 };
 
 /**
