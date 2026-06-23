@@ -445,6 +445,9 @@ FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryC
 
 FCacheStoreHierarchy::~FCacheStoreHierarchy()
 {
+	SetShuttingDown();
+	WaitForIdle();
+
 	// Delete nodes separately before Nodes is destroyed because destroying stats depends on it.
 	while (!Nodes.IsEmpty())
 	{
