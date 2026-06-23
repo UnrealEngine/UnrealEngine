@@ -343,10 +343,16 @@ bool FChannel::ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** 
 		return IsEnabled();
 	}
 
+	const int32 NewEnabled = bEnabled ? 1 : -1;
+	if (AtomicLoadRelaxed(&Enabled) == NewEnabled)
+	{
+		return IsEnabled();
+	}
+
 	bool bCanToggle = bIssueCallback ? OnToggle(bEnabled, OutReason) : true;
 	if (bCanToggle)
 	{
-		AtomicStoreRelaxed(&Enabled, bEnabled ? 1 : -1);
+		AtomicStoreRelaxed(&Enabled, NewEnabled);
 
 #if TRACE_PRIVATE_FULL_ENABLED
 		UE_TRACE_LOG(Trace, ChannelToggle, TraceLogChannel)
