@@ -32,6 +32,7 @@
 #include "Templates/UniquePtr.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "ProfilingDebugging/MiscTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTextLocalizationManager, Log, All);
 
@@ -564,6 +565,7 @@ void InitEngineTextLocalization()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForCulture_Sync(AvailableTextSources, FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags);
 		FTextLocalizationManager::Get().InitializedFlags = FTextLocalizationManager::Get().InitializedFlags.load() | ETextLocalizationManagerInitializedFlags::Engine;
+		TRACE_BOOKMARK(TEXT("TextLocalization: Engine resources loaded"));
 	});
 }
 
@@ -614,6 +616,7 @@ void InitGameTextLocalization()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForCulture_Sync(AvailableTextSources, FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags);
 		FTextLocalizationManager::Get().InitializedFlags = FTextLocalizationManager::Get().InitializedFlags.load() | ETextLocalizationManagerInitializedFlags::Game;
+		TRACE_BOOKMARK(TEXT("TextLocalization: Game resources loaded"));
 
 		//FTextLocalizationManager::Get().DumpMemoryInfo();
 		//Worse when Compacting because we remove growth space and force new growth space to be reallocated the next time an entry is added which is going to be bigger than what we removed anyway...
