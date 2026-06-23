@@ -95,6 +95,14 @@ static FAutoConsoleVariableRef CVarLogStreamableFailuresAsErrors(
 		ECVF_Default
 	);
 
+static bool GStreamableDedupFailureLogs = false;
+static FAutoConsoleVariableRef CVarStreamableDedupFailureLogs(
+	TEXT("s.DedupStreamableFailureLogs"),
+	GStreamableDedupFailureLogs,
+	TEXT("If enabled, each unique streamable failure is logged only once; repeats of the same message are suppressed for the rest of the session."),
+	ECVF_Default
+);
+
 static bool GStreamableEnableJITAsyncLoading = false;
 static FAutoConsoleVariableRef CVarStreamableEnableJITAsyncLoading(
 	TEXT("s.StreamableEnableJITAsyncLoading"),
@@ -1309,17 +1317,48 @@ FStreamableHandle::~FStreamableHandle()
 	}
 }
 
+static bool ShouldLogStreamableFailure(uint32 MessageHash)
+{
+	// Backstop so a session producing many distinct failures can't grow the set without bound.
+	constexpr int32 MaxTrackedFailures = 1024;
+
+	static FCriticalSection SeenFailuresCS;
+	static TSet<uint32> SeenFailureHashes;
+
+	FScopeLock Lock(&SeenFailuresCS);
+
+	if (!SeenFailureHashes.Contains(MessageHash) && SeenFailureHashes.Num() >= MaxTrackedFailures)
+	{
+		SeenFailureHashes.Reset();
+	}
+
+	bool bAlreadySeen = false;
+	SeenFailureHashes.Add(MessageHash, &bAlreadySeen);
+	return !bAlreadySeen;
+}
+
 void FStreamableHandle::CompleteLoad()
 {
 	if (Error.IsSet())
 	{
-		if (GStreamableLogStreamableFailuresAsErrors)
+		// When deduplication is enabled, only the first occurrence of a given failure is logged. The message
+		// is left to be built lazily inside UE_LOGF so the default (dedup-off) path is unchanged.
+		bool bShouldLog = true;
+		if (GStreamableDedupFailureLogs)
 		{
-			UE_LOGF(LogStreamableManager, Error, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
+			bShouldLog = ShouldLogStreamableFailure(GetTypeHash(Error->GetErrorMessage(true).ToString()));
 		}
-		else
+
+		if (bShouldLog)
 		{
-			UE_LOGF(LogStreamableManager, Verbose, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
+			if (GStreamableLogStreamableFailuresAsErrors)
+			{
+				UE_LOGF(LogStreamableManager, Error, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
+			}
+			else
+			{
+				UE_LOGF(LogStreamableManager, Verbose, "Encountered error: %ls", *Error->GetErrorMessage(true).ToString());
+			}
 		}
 	}
 	// Only complete if it's still active
