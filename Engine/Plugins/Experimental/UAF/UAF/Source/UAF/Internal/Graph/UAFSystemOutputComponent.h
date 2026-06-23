@@ -27,6 +27,8 @@ namespace UE::UAF::Tests
 struct FUAFSystemTests;
 }
 
+struct FUAFNotifyHandlerPipelineTests;
+
 // System component used to identify output values
 USTRUCT()
 struct FUAFSystemOutputComponent : public FUAFModuleInstanceComponent
@@ -112,6 +114,7 @@ private:
 	friend UE::UAF::FVirtualValueBundle_SystemOutput;
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
+	friend struct ::FUAFNotifyHandlerPipelineTests;
 
 	// The output pose that was written this time around
 	FAnimNextGraphLODPose Pose;

@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UAFNotifyHandlerAssetDefinition.h"
+
+#include "AnimNextRigVMAssetEditorData.h"
+#include "ContentBrowserMenuContexts.h"
+#include "Editor.h"
+#include "IWorkspaceEditorModule.h"
+#include "ToolMenus.h"
+#include "UAFAssetDefinitionUtils.h"
+#include "UncookedOnlyUtils.h"
+#include "UObject/SavePackage.h"
+#include "Workspace/AnimNextWorkspaceFactory.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFNotifyHandlerAssetDefinition)
+
+#define LOCTEXT_NAMESPACE "AnimNextAssetDefinitions"
+
+EAssetCommandResult UAssetDefinition_UAFNotifyHandler::OpenAssets(const FAssetOpenArgs& OpenArgs) const
+{
+	using namespace UE::Workspace;
+
+	for (UUAFNotifyHandler* Asset : OpenArgs.LoadObjects<UUAFNotifyHandler>())
+	{
+		IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<IWorkspaceEditorModule>("WorkspaceEditor");
+		WorkspaceEditorModule.OpenWorkspaceForObject(Asset, EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());
+	}
+
+	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_UAFNotifyHandler::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	return UE::UAF::Editor::PerformUAFAssetDiff(DiffArgs, GetAssetDisplayName());
+}
+
+#undef LOCTEXT_NAMESPACE

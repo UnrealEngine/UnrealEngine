@@ -1177,7 +1177,7 @@ namespace UE::UAF
 		ConvertAttributes(*BundleToConvert, OutputValues.Attributes);
 	}
 
-	TArray<FAnimNotifyEventReference> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps)
+	TArray<FUAFNotifyDispatchEntry> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateNotifies, FColor::Orange);
 

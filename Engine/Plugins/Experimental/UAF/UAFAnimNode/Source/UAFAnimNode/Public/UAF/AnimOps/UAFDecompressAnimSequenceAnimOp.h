@@ -57,6 +57,9 @@ namespace UE::UAF
 		// Returns whether or not this AnimOp is looping
 		bool IsLooping() const;
 
+		// Sets the total blend weight + blending-out state captured during update
+		void SetCapturedNotifyState(float InWeight, bool bInIsBlendingOut);
+
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
@@ -96,10 +99,22 @@ namespace UE::UAF
 
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		bool bIsLooping = false;
+
+		// Total blend weight captured from the update context. For notify filtering.
+		float CapturedNotifyWeight = 1.0f;
+
+		// Blend out state captured from the update context. For notify filtering.
+		bool bCapturedNotifyIsBlendingOut = false;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetCapturedNotifyState(float InWeight, bool bInIsBlendingOut)
+	{
+		CapturedNotifyWeight = InWeight;
+		bCapturedNotifyIsBlendingOut = bInIsBlendingOut;
+	}
 
 	inline const UAnimSequence* FUAFDecompressAnimSequenceAnimOp::GetAnimSequence() const
 	{

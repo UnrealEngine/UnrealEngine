@@ -3,11 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Notify/UAFNotifyDispatchEntry.h"
 #include "UAF/AnimOpCore/UAFAnimOpEvaluator.h"
 
 #define UE_API UAFANIMNODE_API
-
-struct FAnimNotifyEventReference;
 
 namespace UE::UAF
 {
@@ -23,23 +22,23 @@ namespace UE::UAF
 		UE_API ~FUAFAnimOpNotifyEvaluator();
 
 		// Returns the list of notifies currently being evaluated
-		[[nodiscard]] TArray<FAnimNotifyEventReference>& GetNotifies();
-		[[nodiscard]] const TArray<FAnimNotifyEventReference>& GetNotifies() const;
+		[[nodiscard]] TArray<FUAFNotifyDispatchEntry>& GetNotifies();
+		[[nodiscard]] const TArray<FUAFNotifyDispatchEntry>& GetNotifies() const;
 
 	private:
 		// The list of notifies being produced
-		TArray<FAnimNotifyEventReference> Notifies;
+		TArray<FUAFNotifyDispatchEntry> Notifies;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline TArray<FAnimNotifyEventReference>& FUAFAnimOpNotifyEvaluator::GetNotifies()
+	inline TArray<FUAFNotifyDispatchEntry>& FUAFAnimOpNotifyEvaluator::GetNotifies()
 	{
 		return Notifies;
 	}
 
-	inline const TArray<FAnimNotifyEventReference>& FUAFAnimOpNotifyEvaluator::GetNotifies() const
+	inline const TArray<FUAFNotifyDispatchEntry>& FUAFAnimOpNotifyEvaluator::GetNotifies() const
 	{
 		return Notifies;
 	}

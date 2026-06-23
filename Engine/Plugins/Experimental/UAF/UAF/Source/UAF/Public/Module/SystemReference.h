@@ -44,6 +44,8 @@ namespace UE::UAF::Tests
 class FSystemReference_Creation;
 }
 
+struct FUAFNotifyHandlerPipelineTests;
+
 namespace UE::UAF
 {
 
@@ -67,6 +69,7 @@ private:
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FAnimNextModuleImpl;
 	friend UE::UAF::Tests::FSystemReference_Creation;
+	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend UEntitySkeletonModifierStackImpl;
 	friend UMeshEntityComponentImpl_Skinned;
 

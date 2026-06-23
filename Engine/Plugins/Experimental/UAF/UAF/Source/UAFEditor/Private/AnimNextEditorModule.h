@@ -88,6 +88,7 @@ private:
 	FTopLevelAssetPath UAFRigVMAssetTopLevelAssetPath;
 	FTopLevelAssetPath SystemTopLevelAssetPath;
 	FTopLevelAssetPath SharedVariablesTopLevelAssetPath;
+	FTopLevelAssetPath NotifyHandlerTopLevelAssetPath;
 	
 	FOutOfDateAssetCompilation PIE_UAFCompilationHandler;
 

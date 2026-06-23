@@ -53,6 +53,7 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFUncookedOnly",
 				"RigVM",
 				"RigVMDeveloper",
+				"UAFAnimNode",
 				"UAFAnimNodeTestData"
 				// ... add private dependencies that you statically link with here ...
 			}

@@ -125,7 +125,17 @@ namespace UE::UAF
 			FAnimNotifyContext NotifyContext(TickRecord);
 			AnimSequencePtr->GetAnimNotifies(PreviousTime, DeltaTimeRecord.Delta, NotifyContext);
 
-			Evaluator.GetNotifies().Append(NotifyContext.ActiveNotifies);
+			// Stamp each notify with the source's total blend weight + blending-out state 
+			TArray<FUAFNotifyDispatchEntry>& Notifies = Evaluator.GetNotifies();
+			Notifies.Reserve(Notifies.Num() + NotifyContext.ActiveNotifies.Num());
+			for (const FAnimNotifyEventReference& Ref : NotifyContext.ActiveNotifies)
+			{
+				FUAFNotifyDispatchEntry& Entry = Notifies.AddDefaulted_GetRef();
+				Entry.Ref = Ref;
+				Entry.Weight = CapturedNotifyWeight;
+				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
+				Entry.SourceAnim = AnimSequencePtr;
+			}
 		}
 	}
 }

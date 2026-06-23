@@ -19,6 +19,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Graph/RigUnit_UAFRunAsset.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/UAFNotifyDispatcherComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -141,6 +142,22 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
 
 	EvaluateGraph(EvaluateGraphContext, Result);
+
+	// Drain UAF notify handlers inline on this worker thread.
+	{
+		FUAFNotifyDispatcherComponent& Dispatcher = ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+
+		// Deliver dispatch events now so pending buffers fill before the drain below.
+		for (const FAnimNextTraitEventPtr& Event : UpdateGraphContext.GetOutputEventList())
+		{
+			if (Event->IsValid() && Event->AsType<UE::UAF::FNotifyDispatchEvent>() != nullptr)
+			{
+				Dispatcher.OnTraitEvent(*Event);
+			}
+		}
+
+		Dispatcher.HandleNotifies(ExecuteContext.GetDeltaTime<float>());
+	}
 
 	TRACE_UAF_MODULE(ModuleInstance);
 	TRACE_UAF_GRAPHINSTANCES(HostInstance);

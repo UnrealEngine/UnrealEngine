@@ -22,7 +22,7 @@ struct FUAFInstanceVariableContainer;
 struct FUAFRigVMComponent;
 class IRigVMRuntimeAssetInterface;
 
-namespace UE::UAF::Tests { struct FUAFBindingTestFixture; }
+namespace UE::UAF::Tests { struct FUAFBindingTestFixture; struct FUAFNotifyHandlerTestFixture; }
 
 namespace UE::UAF
 {
@@ -54,6 +54,7 @@ private:
 	friend FUAFRigVMComponent;
 	template<typename T> friend struct UE::UAF::TControlRigTraitBase;
 	friend struct UE::UAF::Tests::FUAFBindingTestFixture;
+	friend struct UE::UAF::Tests::FUAFNotifyHandlerTestFixture;
 
 	// Initialize from a host's asset and its references
 	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);

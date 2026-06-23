@@ -5,11 +5,17 @@
 #include "CoreMinimal.h"
 #include "Module/ModuleEvents.h"
 #include "Module/UAFModuleInstanceComponent.h"
+#include "Notify/UAFNotifyDispatchEntry.h"
 
 #include "UAFNotifyDispatcherComponent.generated.h"
 
 struct FAnimNextTraitEvent;
 struct FAnimNotifyEventReference;
+struct FAnimNextGraphLODPose;
+struct FUAFNotifyPayload;
+struct FAnimNextModuleInstance;
+class USkeleton;
+class UUAFNotifyHandler;
 
 namespace UE::UAF
 {
@@ -18,6 +24,7 @@ namespace UE::UAF
 
 #define UE_API UAF_API
 
+// Component used to store and dispatch notifies
 USTRUCT()
 struct FUAFNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 {
@@ -26,26 +33,94 @@ struct FUAFNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 
 	// FUAFModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
+	virtual void OnBeginExecution(float InDeltaTime) override;
 	virtual void OnEndExecution(float InDeltaTime) override;
-
-	// Triggers a single anim notify in the dispatcher
-	void TriggerSingleAnimNotify(float InDeltaTime, UE::UAF::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
 
 	// FUAFAssetInstanceComponent interface
 	virtual void OnBindToInstance() override;
+
+public:
 
 	// Notify queue to dispatch
 	UPROPERTY()
 	FAnimNotifyQueue NotifyQueue;
 
-	TArray<const FAnimNotifyEvent*> ActiveAnimNotifyState;
-
+	// Active notify spans this frame. Diffed against Previous at end of frame for End Notify Dispatches.
 	UPROPERTY()
-	TArray<FAnimNotifyEventReference> ActiveAnimNotifyEventReference;
+	TArray<FUAFNotifyDispatchEntry> CurrentAnimNotifySpans;
 
-	// Skeletal mesh component to 'fake' dispatch from
+	// Last frame's active spans - the baseline for End detection.
+	UPROPERTY()
+	TArray<FUAFNotifyDispatchEntry> PreviousAnimNotifySpans;
+
+	// Skeletal mesh component to 'fake' dispatch from if any. For legacy ABP Notify support.
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
+
+public:
+
+	// Per anim node update, process notify points / spans
+	UAF_API void HandleNotifies(float InDeltaTime);
+
+public:
+
+	// Live pose from current anim node update pass.
+	FAnimNextGraphLODPose* CurrentEvaluatedPose = nullptr;
+
+	// Live skeleton from current anim node update pass, to acquire label bindings against
+	const USkeleton* CurrentPoseSkeleton = nullptr;
+
+	// Transient payload per event fire. Exists on component for easy access.
+	const FUAFNotifyPayload* CurrentPayload = nullptr;
+
+private:
+
+	// Triggers a single anim notify point in the dispatcher
+	void HandleNotifyPoint(float InDeltaTime, UE::UAF::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
+
+	// Invoke a handler's event (native or RigVM). Sets CurrentPayload for the handler RigUnit to read back.
+	bool DispatchHandler(FAnimNextModuleInstance& InModuleInstance, UUAFNotifyHandler* InHandlerAsset, FName InEventName, FUAFNotifyPayload& InPayload);
+
+	// HandleNotifies passes: dispatch points / span begins / span ticks
+	void HandlePoints(FAnimNextModuleInstance& InModuleInstance, float InDeltaTime);
+	void HandleSpans(FAnimNextModuleInstance& InModuleInstance, float InDeltaTime);
+
+	// OnEndExecution passes: route this frame's legacy engine notify queue, then dispatch per-frame span Ends.
+	void RouteLegacyNotifies(FAnimNextModuleInstance& InModuleInstance, UE::UAF::FNotifyQueueDispatchEvent* InQueueEvent, float InDeltaTime);
+	void HandleSpanEnds(FAnimNextModuleInstance& InModuleInstance, UE::UAF::FNotifyQueueDispatchEvent* InQueueEvent, float InDeltaTime);
+
+private:
+
+	// Helper struct to manage debouncing
+	struct FDebounceState
+	{
+		// True once this notify class has fired at least once. The first fire is never debounced.
+		bool bHasFired = false;
+
+		// Last time this notify class fired
+		double LastFireTime = 0.0;
+
+		// Last anim fired. Owns this debounce window, so we do not debounce if the source is the same.
+		TWeakObjectPtr<const UAnimSequenceBase> LastFiredAnim;
+	};
+
+	// Debounce state per class.
+	TMap<TObjectPtr<const UClass>, FDebounceState> DebounceStateByClass;
+
+	// Time accumated during begin execution. Used to identify when debounce windows pass.
+	double AccumulatedTime = 0.0;
+
+	// UAF notify points collected this anim node update pass.
+	TArray<FUAFNotifyDispatchEntry> PendingPointEntries;
+
+	// UAF notify spans collected this anim node update pass.
+	TArray<FUAFNotifyDispatchEntry> PendingSpanEntries;
+
+	// Span classes this frame. Used to determine Begin / End Notify firing. Not reflected due to class rooting.
+	TSet<const UClass*> CurrentNotifySpanClasses;
+
+	// Span classes last frame. Used to determine Begin / End Notify firing. Not reflected due to class rooting.
+	TSet<const UClass*> PreviousNotifySpanClasses;
 };
 
 namespace UE::UAF
@@ -55,11 +130,8 @@ namespace UE::UAF
 	{
 		DECLARE_ANIM_TRAIT_EVENT(FNotifyDispatchEvent, FAnimNextTraitEvent)
 
-		// Notifies to be dispatched
-		TArray<FAnimNotifyEventReference> Notifies;
-
-		// Weight at dispatch time
-		float Weight = 1.0f;
+		// Each notify carries weight/blending-out/source-anim metadata.
+		TArray<FUAFNotifyDispatchEntry> Notifies;
 	};
 
 	// Event that dispatches from the module to gameplay

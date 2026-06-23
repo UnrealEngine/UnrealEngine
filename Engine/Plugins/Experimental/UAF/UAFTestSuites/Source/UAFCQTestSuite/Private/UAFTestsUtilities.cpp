@@ -4,6 +4,11 @@
 #if WITH_EDITOR
 
 #include "UAFTestsUtilities.h"
+#include "UAFTestBlueprintLibrary.h"
+
+#include "RigVMModel/RigVMFunctionLibrary.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 
 namespace UAFTestsUtilities
 {
@@ -184,8 +189,127 @@ namespace UAFTestsUtilities
 			Controller->CloseUndoBracket();
 			return CollapseNode;
 		}
-		
+
 		return nullptr;
+	}
+
+	URigVMVariableNode* AddVariableGetterNode(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject)
+	{
+		if (!InAnimNextAsset || !InContainedGraph)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			return nullptr;
+		}
+
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetController(InContainedGraph);
+		return Controller->AddVariableNode(InVariableName, InCPPType, InCPPTypeObject, /*bIsGetter*/true, /*DefaultValue*/FString(), FVector2D::ZeroVector, /*NodeName*/FString(), /*bSetupUndoRedo*/true);
+	}
+
+	bool LinkPinsInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FString& InOutputPinPath, const FString& InInputPinPath)
+	{
+		if (!InAnimNextAsset || !InContainedGraph)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			return false;
+		}
+
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetController(InContainedGraph);
+		return Controller->AddLink(InOutputPinPath, InInputPinPath);
+	}
+
+	URigVMFunctionReferenceNode* AddExternalFunctionRefInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, UUAFRigVMAsset* InHostAsset, const FName& InFunctionName)
+	{
+		if (!InAnimNextAsset || !InContainedGraph || !InHostAsset)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			return nullptr;
+		}
+
+		URigVMFunctionLibrary* HostLibrary = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InHostAsset);
+		if (!HostLibrary)
+		{
+			return nullptr;
+		}
+
+		const FString HostPath = HostLibrary->GetFunctionHostObjectPath().ToString();
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetController(InContainedGraph);
+		return Controller->AddExternalFunctionReferenceNode(HostPath, InFunctionName, FVector2D::ZeroVector, /*NodeName*/FString(), /*bSetupUndoRedo*/true);
+	}
+
+	UUAFRigVMAssetEntry* FindEntryByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InEntryName)
+	{
+		if (!InAnimNextAsset)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			return nullptr;
+		}
+
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		return EditorData->FindEntry(InEntryName);
+	}
+
+	bool RemoveEntryByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InEntryName)
+	{
+		UUAFRigVMAssetEntry* Entry = FindEntryByName(InAnimNextAsset, InEntryName);
+		if (!Entry)
+		{
+			return false;
+		}
+		return UUAFRigVMAssetLibrary::RemoveEntry(InAnimNextAsset, Entry, /*bSetupUndoRedo*/true, /*bPrintPythonCommand*/false);
+	}
+
+	URigVMLibraryNode* FindFunctionInLibrary(UUAFRigVMAsset* InAnimNextAsset, const FName& InFunctionName)
+	{
+		if (!InAnimNextAsset)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			return nullptr;
+		}
+
+		URigVMFunctionLibrary* Library = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
+		if (!Library)
+		{
+			return nullptr;
+		}
+		return Library->FindFunction(InFunctionName);
+	}
+
+	bool RemoveFunctionByName(UUAFRigVMAsset* InAnimNextAsset, const FName& InFunctionName)
+	{
+		if (!InAnimNextAsset)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			return false;
+		}
+
+		URigVMFunctionLibrary* Library = UUAFTestBlueprintLibrary::GetLocalFunctionLibrary(InAnimNextAsset);
+		if (!Library)
+		{
+			return false;
+		}
+
+		URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(InAnimNextAsset, Library);
+		if (!Controller)
+		{
+			return false;
+		}
+		return Controller->RemoveFunctionFromLibrary(InFunctionName, /*bSetupUndoRedo*/true);
+	}
+
+	bool RemoveNodeInGraph(UUAFRigVMAsset* InAnimNextAsset, URigVMGraph* InContainedGraph, const FName& InNodeName)
+	{
+		if (!InAnimNextAsset || !InContainedGraph)
+		{
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			return false;
+		}
+
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetController(InContainedGraph);
+		return Controller->RemoveNodeByName(InNodeName, /*bSetupUndoRedo*/true);
 	}
 }
 

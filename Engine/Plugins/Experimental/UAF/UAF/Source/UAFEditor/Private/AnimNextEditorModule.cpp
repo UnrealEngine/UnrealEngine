@@ -57,6 +57,7 @@
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Notify/UAFNotifyHandler.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Logging/MessageLog.h"
@@ -654,7 +655,8 @@ void FAnimNextEditorModule::StartupModule()
 	SupportedAssetClasses.Append(
 		{
 			UUAFSystem::StaticClass()->GetClassPathName(),
-			UUAFSharedVariables::StaticClass()->GetClassPathName()
+			UUAFSharedVariables::StaticClass()->GetClassPathName(),
+			UUAFNotifyHandler::StaticClass()->GetClassPathName()
 		});
 
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
@@ -1282,6 +1284,43 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	AnimNextModuleDocumentArgs.bShouldAutoDismissEditorMode = false;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(SystemTopLevelAssetPath, AnimNextModuleDocumentArgs);
+
+	// --- UAF Notify Handler ---
+	Workspace::FObjectDocumentArgs NotifyHandlerDocumentArgs(
+			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
+			{
+				UObject* InObject = Document.GetObject();
+				if(UUAFNotifyHandler* Handler = Cast<UUAFNotifyHandler>(InObject))
+				{
+					UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Handler);
+
+					const TInstancedStruct<FWorkspaceOutlinerItemData>& ExportData = Document.Export.GetData();
+					if (ExportData.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
+					{
+						const FAnimNextGraphOutlinerData& TypeData = ExportData.Get<FAnimNextGraphOutlinerData>();
+						if (UAnimNextEventGraphEntry* Entry = Cast<UAnimNextEventGraphEntry>(TypeData.GetEntry()))
+						{
+							return Entry->GetEdGraph();
+						}
+					}
+
+					UAnimNextEventGraphEntry* EventGraphEntry = EditorData ? EditorData->FindFirstEntryOfType<UAnimNextEventGraphEntry>() : nullptr;
+					if(EventGraphEntry)
+					{
+						return EventGraphEntry->GetEdGraph();
+					}
+
+					return nullptr;
+				}
+
+				return InObject;
+			}));
+
+	NotifyHandlerDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+	NotifyHandlerDocumentArgs.bShouldAutoDismissEditorMode = false;
+
+	NotifyHandlerTopLevelAssetPath = UUAFNotifyHandler::StaticClass()->GetClassPathName();
+	WorkspaceEditorModule.RegisterObjectDocumentType(NotifyHandlerTopLevelAssetPath, NotifyHandlerDocumentArgs);
 
 	// --- AnimNextEdGraph ---
 	Workspace::FGraphDocumentWidgetArgs GraphArgs;
@@ -2213,6 +2252,7 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SystemTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraph")));
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SharedVariablesTopLevelAssetPath);
+		WorkspaceEditorModule.UnregisterObjectDocumentType(NotifyHandlerTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")));
 	}
 }

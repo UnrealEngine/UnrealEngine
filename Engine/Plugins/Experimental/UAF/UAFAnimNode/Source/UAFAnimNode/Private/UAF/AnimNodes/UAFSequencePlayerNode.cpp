@@ -169,6 +169,8 @@ namespace UE::UAF
 				CurrentPhase =  (DecompressAnimOp.GetDuration() < UE_SMALL_NUMBER) ? 0 : DecompressAnimOp.GetCurrentTime() / DecompressAnimOp.GetDuration();
 			}
 		}
+
+		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
 		
 		UAF_TRACE_ANIMNODE_VALUE(Context, this, "DeltaTime", DeltaTime);
 	}
