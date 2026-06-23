@@ -1912,8 +1912,8 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 	ChangeTracker.bTrackLoadedFiles = true;
 	ChangeTracker.bSkipLoadingAlreadyLoadedFiles = true;
 
-	TArray<FName> PluginNames;
-	PluginNames.Reserve(PluginsArray.Num());
+	TArray<FName> PluginNamesWithConfigs;
+	PluginNamesWithConfigs.Reserve(PluginsArray.Num());
 
 	// walk over each plugin, and add the config files that are named for the plugin
 	// this is a separate loop so that a plugin can modify another plugin's configs in the second loop below
@@ -1921,7 +1921,6 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 	{
 		FPlugin& Plugin = *PluginPtr;
 		FName PluginName(*Plugin.Name);
-		PluginNames.Add(PluginName);
 
 		UE_LOGF(LogPluginManager, Log, "Mounting %ls plugin %ls", *EnumToString(Plugin.Type), *Plugin.GetName());
 		UE_LOGF(LogPluginManager, Verbose, "Plugin path: %ls", *Plugin.FileName);
@@ -1933,14 +1932,19 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 		DynamicLayerPriority LayerPrio = Plugin.GetType() == EPluginType::Engine ? DynamicLayerPriority::EnginePlugin : DynamicLayerPriority::ProjectPlugin;
 		FConfigCacheIni::RegisterPlugin(PluginName, Plugin.GetBaseDir(), Plugin.GetExtensionBaseDirs(), LayerPrio, bIncludePluginNameInBranchName);
 
-		FConfigContext ConfigContext = FConfigContext::ReadIntoGConfig();
-		ConfigContext.ChangeTracker = &ChangeTracker;
-		ConfigContext.ConfigFileTag = *Plugin.Name;
-		ConfigContext.Load(*Plugin.Name);
+		if (GConfig->DoesRegisteredPluginHaveConfigs(PluginName))
+		{
+			FConfigContext ConfigContext = FConfigContext::ReadIntoGConfig();
+			ConfigContext.ChangeTracker = &ChangeTracker;
+			ConfigContext.ConfigFileTag = *Plugin.Name;
+			ConfigContext.Load(*Plugin.Name);
+
+			PluginNamesWithConfigs.Add(PluginName);
+		}
 	}
 
 	// apply plugin modifications from this plugin to the everything
-	FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNames);
+	FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNamesWithConfigs);
 
 	// walk over each plugin, modify existing ini's, mount the content, etc
 	ParallelFor(PluginsArray.Num(), [&PluginsArray, &ConfigCS, &PluginPakCS, &ConfigFilesPluginsCannotOverride, &ChangeTracker, this](int32 Index)
@@ -3603,10 +3607,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 		// Register this plugin's path with the list of content directories that the editor will search
 		if (Plugin->CanContainContent())
 		{
-			if (FConfigFile* EngineConfigFile = GConfig->Find(GEngineIni))
-			{
-				EngineConfigFile->AddUniqueToSection(TEXT("Core.System"), "Paths", MoveTemp(ContentDir));
-			}
+			GConfig->AddUniqueToSection(TEXT("Core.System"), "Paths", MoveTemp(ContentDir), GEngineIni);
 		}
 	}
 

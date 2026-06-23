@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Algo/Reverse.h"
+#include "Async/Future.h"
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/SharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
@@ -46,6 +47,8 @@
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
+
+#include <atomic>
 
 class FConfigCacheIni;
 class FConfigFile;
@@ -1291,10 +1294,24 @@ public:
 	
 	// this is the file that maps to the old FConfigFiles stored in the FConfigCacheIni
 	FConfigFile InMemoryFile;
-	
+
 	// tracks runtime changes for optimal saving
 	FConfigCommandStream RuntimeChanges;
-	
+
+	/**
+	 * Block until any in-flight async Load on this branch (kicked off by InitializeKnownConfigFiles or by
+	 * FConfigContext::LoadAsyncAndTakeOwnershipOfContext) completes. Very fast when the load is already done — one
+	 * acquire-atomic load on the steady-state fast path. Mainly used internally by FConfigCacheIni accessors.
+	 */
+	FORCEINLINE void WaitForLoadComplete()
+	{
+		if (LIKELY(!bLoadInFlight.load(std::memory_order_acquire)))
+		{
+			return;
+		}
+		WaitForLoadCompleteSlow();
+	}
+
 	friend FArchive& operator<<(FArchive& Ar, FConfigBranch& ConfigBranch);
 	
 	/** Appends a new INI file to the SourceIniHierarchy and combines it with the current contents
@@ -1376,13 +1393,47 @@ public:
 
 private:
 	void InitFiles();
-	
+
 	void RemoveTagsFromHierarchy(const TArray<FName>& Tags, FConfigModificationTracker* ModificationTracker);
-	
+
 	friend class FConfigCacheIni;
-	
+	friend class FConfigContext;
+
 	// when we last Found the branch to pull data from it, this is used to unload after it's been unused for some time
 	TSAN_ATOMIC(double) InactiveTimer = -1;
+
+	// Async-load state. Written by InitializeKnownConfigFiles and by FConfigContext::LoadAsyncAndTakeOwnershipOfContext (publicly
+	// callable from anywhere). Readers go through WaitForLoadComplete to observe a fully-loaded branch.
+
+	// Guards assignment and reads of LoadFuture, whcih is assigned along with bLoadInFlight under this lock (see bLoadInFlight)
+	FTransactionallySafeCriticalSection LoadFutureLock;
+
+	// Signalled when the worker thread finishes loading the branch.
+	TFuture<void> LoadFuture;
+
+	// Fast gate for knowing if WaitForLoadComplete needs to perform a wait on the Future. When false, no load is flight, so the branch
+	// is ready to go (in terms of FConfigContext::AsyncLoad, not SafeUnload)
+	std::atomic<bool> bLoadInFlight{false};
+
+	// Result of the last async Load. Valid only after WaitForLoadComplete returns; trivially false if no load was kicked off.
+	bool bLoadSucceeded = false;
+
+	void WaitForLoadCompleteSlow();
+
+	// Thread-local sentinel set by the worker for the duration of its Load(). Re-entrant FindBranch lookups for this same branch
+	// (e.g. from FConfigContext::PrepareForLoad) match it and skip the wait that would otherwise self-deadlock.
+	class FLoadGuard
+	{
+	public:
+		CORE_API explicit FLoadGuard(FConfigBranch* InBranch);
+		CORE_API ~FLoadGuard();
+
+		FLoadGuard(const FLoadGuard&) = delete;
+		FLoadGuard& operator=(const FLoadGuard&) = delete;
+
+	private:
+		FConfigBranch* Previous;
+	};
 };
 
 
@@ -2097,11 +2148,11 @@ public:
 	/**
 	 * Load the standard (used on all platforms) ini files, like Engine, Input, etc
 	 *
-	 * @param FConfigContext The loading context that controls the destination of the loaded ini files
+	 * @param TemplateContext A context to copy over to each async worker to load each branch
 	 *
 	 * return True if the engine ini was loaded
 	 */
-	static CORE_API bool InitializeKnownConfigFiles(FConfigContext& Context);
+	static CORE_API bool InitializeKnownConfigFiles(const FConfigContext& TemplateContext);
 
 	/**
 	 * Returns true if the given name is one of the known configs, where the matching G****Ini property is going to match the 
@@ -2129,6 +2180,14 @@ public:
 	 * Tell GConfig and the ForPlatform config systems about a plugin location
 	 */
 	static CORE_API void RegisterPlugin(FName PluginName, const FString& PluginDir, const TArray<FString>& ChildPluginDirs, DynamicLayerPriority Priority, bool bIncludePluginNameInBranchName);
+
+	/**
+	 * Returns true if the given plugin (that has been registered with RegisterPlugin) needs to process config files.
+	 * When loading from BinaryConfig, an internal cache is looked at for near instant result, otherwise a DirectoryExists
+	 * check is performed, and the result is cached for later.  If the plugin was never registered, this returns true
+	 * so any operations will be attempted
+	 */
+	static CORE_API bool DoesRegisteredPluginHaveConfigs(FName PluginName);
 
 	static CORE_API void AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void AddMultiplePluginsToAllBranches(const TArray<FName>& PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
@@ -2205,6 +2264,8 @@ private:
 		DynamicLayerPriority Priority;
 		// packing in with priority
 		uint8 bIncludePluginNameInBranchName : 1;
+		// true if any config or child config dirs exist on disk, or if the BinaryConfig cache exists for it and has files
+		uint8 bHasAnyConfigDir : 1;
 	};
 	static TMap<FName, FPluginInfo*> RegisteredPlugins;
 	TArray<FName> PendingModificationPlugins;

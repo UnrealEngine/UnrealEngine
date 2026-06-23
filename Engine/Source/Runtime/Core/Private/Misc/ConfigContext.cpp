@@ -107,10 +107,6 @@ FConfigContext::FConfigContext(FConfigCacheIni* InConfigSystem, bool InIsHierarc
 	}
 }
 
-FConfigContext::~FConfigContext()
-{
-	delete TemporaryBranch;
-}
 
 void FConfigContext::CachePaths()
 {
@@ -252,30 +248,16 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 		// setup a branch one time now, not in Reset
 		if (bIsHierarchicalConfig && Branch == nullptr)
 		{
-			Branch = TemporaryBranch = new FConfigBranch;
+			TemporaryBranch = MakeShared<FConfigBranch>();
+			Branch = TemporaryBranch.Get();
 			Branch->ReplayMethod = EBranchReplayMethod::NoReplay;
 			TemporaryBranch->bIsHierarchical = true;
 		}
 	}
 
 
-	if (bCacheOnNextLoad || BaseIniName != InBaseIniName)
-	{
-		if (bIncludeTagNameInBranchName)
-		{
-			// prepend the BaseIniName with the Tag if desired
-			ResetBaseIni(*(ConfigFileTag.ToString() + InBaseIniName));
-		}
-		else
-		{
-			ResetBaseIni(InBaseIniName);
-		}
-		
-		CachePaths();
-		bCacheOnNextLoad = false;
-	}
+	ComputeDestIniFilename(InBaseIniName);
 
-	
 	// perform short-circuited loading for single file
 	if (!bIsHierarchicalConfig)
 	{
@@ -324,21 +306,21 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 	if (bPerformLoad)
 	{
 		bSuccess = PerformLoad();
-		if (bSuccess && ExistingFile != nullptr && TemporaryBranch != nullptr && Branch->ReplayMethod != EBranchReplayMethod::NoReplay)
+		if (bSuccess && ExistingFile != nullptr && TemporaryBranch && Branch->ReplayMethod != EBranchReplayMethod::NoReplay)
 		{
 			// we need to copy the temporary branch's final result back into the output
 			*ExistingFile = TemporaryBranch->InMemoryFile;
 		}
 		// Unload the branch if it is empty. SafeUnload so that we may re-use the branch should it need to be added to later (e.g. by a plugin)
-		if (!bSuccess && ConfigSystem != nullptr && ExistingFile == nullptr && TemporaryBranch == nullptr)
+		if (!bSuccess && ConfigSystem != nullptr && ExistingFile == nullptr && !TemporaryBranch)
 		{
 			ConfigSystem->SafeUnloadBranch(InBaseIniName);
 		}
 	}
 
-	// when we return, the context is likely to go out of scope, so the TempBranch will be deleted, and the 
+	// when we return, the context is likely to go out of scope, so the TempBranch will be deleted, and the
 	// file better not have a reference to it!
-	if (ExistingFile && ExistingFile->Branch == TemporaryBranch)
+	if (ExistingFile && ExistingFile->Branch == TemporaryBranch.Get())
 	{
 		ExistingFile->Branch = nullptr;
 	}
@@ -349,6 +331,79 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName)
 {
 	FString Discard;
 	return Load(InBaseIniName, Discard);
+}
+
+FConfigBranch* FConfigContext::ReserveBranch(const TCHAR* InBaseIniName, FString& OutFinalFilename)
+{
+	if (ConfigSystem == nullptr)
+	{
+		return nullptr;
+	}
+
+	// if it's known, just return it, it's already made
+	if (ConfigSystem->IsKnownConfigName(InBaseIniName))
+	{
+		return ConfigSystem->FindBranchWithNoReload(InBaseIniName, FString());
+	}
+
+	ComputeDestIniFilename(InBaseIniName);
+
+	if (DestIniFilename.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	// FindBranchWithNoReload waits for any prior in-flight async Load on this branch (so we don't race against it)
+	// but skips the SafeReload path that FindBranch would trigger — we're about to load this branch ourselves.
+	Branch = ConfigSystem->FindBranchWithNoReload(*BaseIniName, DestIniFilename);
+	if (Branch == nullptr)
+	{
+		Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
+	}
+
+	OutFinalFilename = DestIniFilename;
+	return Branch;
+}
+
+TFuture<bool> FConfigContext::LoadAsyncAndTakeOwnershipOfContext(FConfigContext&& Context, const TCHAR* InBaseIniName, FString& OutFinalFilename)
+{
+	FConfigBranch* ReservedBranch = Context.ReserveBranch(InBaseIniName, OutFinalFilename);
+	if (ReservedBranch == nullptr)
+	{
+		return MakeFulfilledPromise<bool>(false).GetFuture();
+	}
+
+	// "atomically" set the LoadFuture and the bLoadInFlight flag so that there is no case when they are out of sync, so we can safely and quickly
+	// check bLoadInFlight to know that the Future needs to be waited on
+	TPromise<void> BranchPromise;
+	{
+		UE::TScopeLock Lock(ReservedBranch->LoadFutureLock);
+		ReservedBranch->LoadFuture = BranchPromise.GetFuture();
+		ReservedBranch->bLoadInFlight.store(true, std::memory_order_release);
+	}
+
+	TPromise<bool> Promise;
+	TFuture<bool> Future = Promise.GetFuture();
+
+	Async(EAsyncExecution::TaskGraph,
+		[WorkerCtx = MoveTemp(Context), Name = FString(InBaseIniName), ReservedBranch, P = MoveTemp(Promise), BP = MoveTemp(BranchPromise)]() mutable
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AsyncLoad::%s"), *Name));
+
+			FConfigBranch::FLoadGuard LoadingGuard(ReservedBranch);
+
+			FString Discard;
+			const bool bOk = WorkerCtx.Load(*Name, Discard);
+
+			// The worker touches neither the LoadFuture object nor LoadFutureLock — it only clears the flag and fulfils
+			// the promises — so a waiter holding LoadFutureLock across LoadFuture.Wait() cannot deadlock against completion.
+			ReservedBranch->bLoadSucceeded = bOk;
+			ReservedBranch->bLoadInFlight.store(false, std::memory_order_release);
+			BP.SetValue();
+			P.SetValue(bOk);
+		});
+
+	return Future;
 }
 
 /**
@@ -446,18 +501,26 @@ bool FConfigContext::PerformSingleFileLoad()
 	return DestFile->Num() > 0;
 }
 
-bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
+void FConfigContext::ComputeDestIniFilename(const TCHAR* InBaseIniName)
 {
-#if !UE_BUILD_SHIPPING
-	if (IsInGameThread()) GPrepareForLoadTime -= FPlatformTime::Seconds();
-#endif
+	// Cache the base name and paths once per name (mirrors the front half that Load() used to inline).
+	if (bCacheOnNextLoad || BaseIniName != InBaseIniName)
+	{
+		if (bIncludeTagNameInBranchName)
+		{
+			// prepend the BaseIniName with the Tag if desired
+			ResetBaseIni(*(ConfigFileTag.ToString() + InBaseIniName));
+		}
+		else
+		{
+			ResetBaseIni(InBaseIniName);
+		}
 
-	checkf(ConfigSystem != nullptr || ExistingFile != nullptr, TEXT("Loading config expects to either have a ConfigFile already passed in, or have a ConfigSystem passed in"));
+		CachePaths();
+		bCacheOnNextLoad = false;
+	}
 
-	// assume we will load, unless some code below determines not to
-	bPerformLoad = true;
-
-	// leaving the ability to go back to writing in case we actually find issues - they shouldn't be needed anymore 
+	// leaving the ability to go back to writing in case we actually find issues - they shouldn't be needed anymore
 	// with all of the FConfigBranch changes
 	static bool bAllowWriteDuringLoad = FParse::Param(FCommandLine::Get(), TEXT("writeIniOnLoad"));
 	if (!bAllowWriteDuringLoad)
@@ -465,10 +528,9 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 		bWriteDestIni = false;
 	}
 
-	// first, make sure the DestIniFilename is set, if needed
 	if (bWriteDestIni || bAllowGeneratedIniWhenCooked || FPlatformProperties::RequiresCookedData())
 	{
-		// delay filling out GeneratedConfigDir because some early configs can be read in that set -savedir, and 
+		// delay filling out GeneratedConfigDir because some early configs can be read in that set -savedir, and
 		// FPaths::GeneratedConfigDir() will permanently cache the value
 		if (GeneratedConfigDir.IsEmpty())
 		{
@@ -493,6 +555,18 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 	{
 		DestIniFilename = BaseIniName + TEXT(".ini");
 	}
+}
+
+bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
+{
+#if !UE_BUILD_SHIPPING
+	if (IsInGameThread()) GPrepareForLoadTime -= FPlatformTime::Seconds();
+#endif
+
+	checkf(ConfigSystem != nullptr || ExistingFile != nullptr, TEXT("Loading config expects to either have a ConfigFile already passed in, or have a ConfigSystem passed in"));
+
+	// assume we will load, unless some code below determines not to
+	bPerformLoad = true;
 
 	// we can re-use (and skip loading) an existing branch/file if:
 	//   we are not loading into an existing ConfigFile
@@ -546,7 +620,12 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 		Branch = ConfigSystem->FindBranch(*BaseIniName, DestIniFilename);
 		if (Branch == nullptr)
 		{
-			check(!DestIniFilename.IsEmpty());
+			// @todo: replace this with a call to the upcoming ComputeDestIniFilename with a force option
+			if (DestIniFilename.IsEmpty())
+			{
+				DestIniFilename = FConfigCacheIni::GetDestIniFilename(*BaseIniName, *SavePlatform, *FPaths::GeneratedConfigDir());
+			}
+//			check(!DestIniFilename.IsEmpty());
 			
 			Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
 
@@ -1266,7 +1345,8 @@ bool FConfigContext::GenerateDestIniFile()
 			if (bCanRemoveBranchIfEmpty)
 			{
 				ConfigSystem->Remove(DestIniFilename);
-				Branch = TemporaryBranch = nullptr;
+				Branch = nullptr;
+				TemporaryBranch.Reset();
 				return false;
 			}
 		}
@@ -1404,7 +1484,11 @@ int32 FConfigFileHierarchy::AddStaticLayer(const FString& Filename, int32 LayerI
 
 void FConfigContext::EnsureRequiredGlobalPathsHaveBeenInitialized()
 {
+	// make sure some paths are cached before we allow async loading
+	FPaths::ProjectDir();
+	FPlatformMisc::GeneratedConfigDir();
 	PerformBasicReplacements(TEXT(""), TEXT("")); // requests user directories and FConfigCacheIni::GetCustomConfigString
+	FDataDrivenPlatformInfoRegistry::GetPlatformInfo(FPlatformProperties::IniPlatformName());
 }
 
 

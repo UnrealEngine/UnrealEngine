@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -12,6 +13,7 @@
 #include "Misc/ConfigTypes.h"
 // @todo mvoe types into ConfigTypes.h so we don't need to include the monster here
 #include "Misc/ConfigCacheIni.h"
+#include "Templates/SharedPointer.h"
 
 
 #ifndef CUSTOM_CONFIG
@@ -188,6 +190,15 @@ public:
 	 */
 	CORE_API bool Load(const TCHAR* IniName, FString& OutFilename);
 
+	/**
+	 * Like Load(), but the file IO runs on a worker thread. **Consumes the supplied context** — it is moved into the worker
+	 * and is in a moved-from state when this returns; callers must not reuse it. The Branch is created synchronously before
+	 * the worker starts (so FindBranch, etc can return it immediately, and block if needed)
+	 *
+	 * @return a future that resolves to the same bool that Load() would return.
+	 */
+	static CORE_API TFuture<bool> LoadAsyncAndTakeOwnershipOfContext(FConfigContext&& Context, const TCHAR* IniName, FString& OutFinalFilename);
+
 
 	// because the hierarchy can jump between platforms, we cache off some directories per chained-platform
 	struct FPerPlatformDirs
@@ -201,7 +212,12 @@ public:
 	 */
 	CORE_API const FPerPlatformDirs& GetPerPlatformDirs(const FString& PlatformName);
 
-	CORE_API ~FConfigContext();
+	// Async loading now copies and moves Contexts around between threads, these defaulted ctors/dtors assist with that
+	~FConfigContext() = default;
+	FConfigContext(const FConfigContext&) = default;
+	FConfigContext& operator=(const FConfigContext&) = default;
+	FConfigContext(FConfigContext&&) = default;
+	FConfigContext& operator=(FConfigContext&&) = default;
 
 
 	// @todo make these private and friend the FCOnfigCacheIni and FConfigFile once everything is a member function!!!!
@@ -209,7 +225,7 @@ public:
 
 	FConfigFile* ExistingFile = nullptr;
 	FConfigBranch* Branch = nullptr;
-	FConfigBranch* TemporaryBranch = nullptr;
+	TSharedPtr<FConfigBranch> TemporaryBranch;
 	
 	FString DestIniFilename;
 	FString Platform;
@@ -273,6 +289,14 @@ private:
 
 	FConfigContext& ResetBaseIni(const TCHAR* InBaseIniName);
 	void CachePaths();
+
+	// Resets BaseIniName + caches paths when InBaseIniName changes, then computes the final
+	// ini filename that is saved to and used as the key in GConfig. Shared by Load and ReserveBranch.
+	void ComputeDestIniFilename(const TCHAR* InBaseIniName);
+
+	// Prepare a new branch in the ConfigCacheIni before kicking off an async task, so the internal file map
+	// isn't mutated when going wide with many branches at once. Used by FConfigContext::LoadAsyncAndTakeOwnershipOfContext
+	FConfigBranch* ReserveBranch(const TCHAR* IniName, FString& OutFinalFilename);
 
 	bool PrepareForLoad(bool& bPerformLoad);
 	bool PerformLoad();
