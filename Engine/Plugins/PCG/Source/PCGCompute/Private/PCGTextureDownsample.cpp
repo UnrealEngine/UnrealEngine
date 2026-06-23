@@ -58,11 +58,23 @@ namespace PCGTextureDownsample
 		PermutationVector.Set<FPCGTextureDownsamplePS::FDownsampleMode>(static_cast<int>(InParams.Mode));
 		TShaderMapRef<FPCGTextureDownsamplePS> PixelShader(ShaderMap, PermutationVector);
 
-		// Read the whole mip chain through a single SRV (sampling an explicit LOD), so we never create a single-mip SRV (unsupported on OpenGL).
-		FRDGTextureSRVRef SourceSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(Texture));
+		// Sample the source mip via an explicit LOD rather than binding an individual mip as its own SRV, since single-mip SRVs are unsupported on OpenGL.
+		// OpenGL also requires the source SRV to reach the last mip, so it reads the whole chain through the hoisted view below.
+		// Transition-tracked RHIs require the destination mip excluded from the source (otherwise that mip is bound as both
+		// a shader resource and a render target in the same pass), so they rebuild the view per iteration.
+		const bool bExcludeDestMipFromSource = RHIGetInterfaceType() != ERHIInterfaceType::OpenGL;
+		FRDGTextureSRVDesc SourceSRVDesc = FRDGTextureSRVDesc::Create(Texture);
+		FRDGTextureSRVRef SourceSRV = bExcludeDestMipFromSource ? nullptr : GraphBuilder.CreateSRV(SourceSRVDesc);
 
 		for (uint8 MipLevel = 1, MipCount = TextureDesc.NumMips; MipLevel < MipCount; ++MipLevel)
 		{
+			if (bExcludeDestMipFromSource)
+			{
+				SourceSRVDesc.NumMipLevels = MipLevel;
+				SourceSRV = GraphBuilder.CreateSRV(SourceSRVDesc);
+			}
+			check(SourceSRV);
+
 			const FUintVector2 DestTextureSize(
 				FMath::Max(TextureDesc.Extent.X >> MipLevel, 1),
 				FMath::Max(TextureDesc.Extent.Y >> MipLevel, 1));
