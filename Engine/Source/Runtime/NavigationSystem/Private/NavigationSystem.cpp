@@ -2862,7 +2862,7 @@ UNavigationSystemV1::ERegistrationResult UNavigationSystemV1::RegisterNavData(AN
 		return RegistrationSuccessful;
 	}
 
-	FScopeLock Lock(&NavDataRegistration);
+	UE::TScopeLock Lock(NavDataRegistration);
 
 	UNavigationSystemV1::ERegistrationResult Result = RegistrationError;
 
@@ -2984,7 +2984,7 @@ void UNavigationSystemV1::UnregisterNavData(ANavigationData* NavData)
 
 	AgentToNavDataMap.Remove(NavData->GetNavAgentProperties());
 
-	FScopeLock Lock(&NavDataRegistration);
+	UE::TScopeLock Lock(NavDataRegistration);
 	NavDataRegistrationQueue.Remove(NavData);
 	NavData->OnUnregistered();
 

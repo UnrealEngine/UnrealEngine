@@ -7,6 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavigationDirtyElement.h"
 #include "AI/Navigation/NavigationInvokerPriority.h"
@@ -1269,7 +1270,7 @@ protected:
 	/** Flag used by main thread to ask the async pathfinding task to stop and postpone remaining queries, if any. */
 	TAtomic<bool> bAbortAsyncQueriesRequested;
 
-	FCriticalSection NavDataRegistration;
+	FTransactionallySafeCriticalSection NavDataRegistration;
 
 	TMap<FNavAgentProperties, TWeakObjectPtr<ANavigationData> > AgentToNavDataMap;
 	
