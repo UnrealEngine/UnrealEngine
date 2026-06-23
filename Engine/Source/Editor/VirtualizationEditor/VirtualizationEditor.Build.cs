@@ -18,6 +18,7 @@ public class VirtualizationEditor : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"ToolMenus",
 				"SourceControl",
 				"Slate",

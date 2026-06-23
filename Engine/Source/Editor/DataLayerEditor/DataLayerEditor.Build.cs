@@ -26,6 +26,7 @@ public class DataLayerEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"SceneOutliner",
 				"ToolMenus",
 				"AssetTools",

@@ -18,6 +18,7 @@ public class ClothPainter : ModuleRules
                 "SlateCore",
 				"EditorFramework",
 				"UnrealEd",
+                "DeveloperToolSettings",
                 "MainFrame",
                 "PropertyEditor",
                 "Kismet",

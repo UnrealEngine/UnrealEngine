@@ -34,6 +34,7 @@ public class MainFrame : ModuleRules
 				"DesktopPlatform",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"WorkspaceMenuStructure",
 				"MessageLog",
 				"UATHelper",

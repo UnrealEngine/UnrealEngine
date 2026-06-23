@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"ApplicationCore",
 					"AssetRegistry",
+					"DeveloperToolSettings",
 					"AssetTools",
 					"CollectionManager",
 					"ContentBrowser",

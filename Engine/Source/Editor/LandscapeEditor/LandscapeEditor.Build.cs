@@ -25,6 +25,7 @@ public class LandscapeEditor : ModuleRules
 				"ImageCore",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"PropertyEditor",
 				"ImageWrapper",
                 "EditorWidgets",

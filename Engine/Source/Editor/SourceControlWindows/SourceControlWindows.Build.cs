@@ -26,6 +26,7 @@ public class SourceControlWindows : ModuleRules
 				"EditorFramework",
 				"WorkspaceMenuStructure",
 				"UnrealEd",		// We need this dependency here because we use PackageTools.
+				"DeveloperToolSettings",
 			}
 		);
 

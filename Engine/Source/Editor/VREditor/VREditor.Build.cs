@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
                     "RenderCore",
 					"EditorFramework",
 					"UnrealEd",
+					"DeveloperToolSettings",
 					"UMG",
 					"LevelEditor",
 					"HeadMountedDisplay",

@@ -43,6 +43,7 @@ public class AssetTools : ModuleRules
 				"ToolWidgets",
 				"PhysicsCore",
 				"DeveloperSettings",
+				"DeveloperToolSettings",
 				"ClassViewer",
 				"EngineSettings",
 				"InterchangeCore",

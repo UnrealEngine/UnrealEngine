@@ -24,6 +24,7 @@ public class SkeletalMeshEditor : ModuleRules
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
                 "UnrealEd",
+                "DeveloperToolSettings",
                 "SkeletonEditor",
                 "Kismet",
                 "KismetWidgets",

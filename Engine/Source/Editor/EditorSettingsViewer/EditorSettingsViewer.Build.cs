@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"UnrealEd",
+					"DeveloperToolSettings",
                     "InternationalizationSettings",
 					"BlueprintGraph",
                     "Analytics",

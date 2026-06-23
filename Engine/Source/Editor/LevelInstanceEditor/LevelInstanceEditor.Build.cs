@@ -22,6 +22,7 @@ public class LevelInstanceEditor : ModuleRules
 				"SlateCore",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"LevelEditor",
 				"ToolMenus",
 				"PropertyEditor",

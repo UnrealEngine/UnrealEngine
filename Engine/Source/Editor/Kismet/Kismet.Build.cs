@@ -37,6 +37,7 @@ public class Kismet : ModuleRules
 				"MessageLog",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"GraphEditor",
 				"KismetWidgets",
 				"KismetCompiler",

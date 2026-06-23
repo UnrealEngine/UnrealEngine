@@ -43,6 +43,7 @@ public class Fab : ModuleRules
 				"ContentBrowser",
 				"CoreUObject",
 				"DesktopWidgets",
+				"DeveloperToolSettings",
 				"EditorScriptingUtilities",
 				"EditorStyle",
 				"EditorSubsystem",

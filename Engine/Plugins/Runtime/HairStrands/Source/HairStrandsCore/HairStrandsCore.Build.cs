@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"DerivedDataCache",
+						"DeveloperToolSettings",
 						"MeshBuilder",
 						"NaniteBuilder"
 					});

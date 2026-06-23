@@ -27,6 +27,7 @@ public class BlueprintGraph : ModuleRules
                 "KismetCompiler",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
                 "GraphEditor",
 				"SlateCore",
                 "Kismet",

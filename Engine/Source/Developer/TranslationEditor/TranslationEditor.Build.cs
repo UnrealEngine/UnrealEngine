@@ -39,6 +39,7 @@ public class TranslationEditor : ModuleRules
 					"PropertyEditor",
 					"EditorFramework",
 					"UnrealEd",
+					"DeveloperToolSettings",
 					"GraphEditor",
 					"Documentation",
 					"LocalizationCommandletExecution",

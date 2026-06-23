@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"DesktopPlatform",
+					"DeveloperToolSettings",
 					"DirectLinkExtension",
 					"EditorFramework",
 					"EditorStyle",

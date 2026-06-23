@@ -17,6 +17,7 @@ public class FoliageEdit : ModuleRules
 				"EditorFramework",
 				"EditorSubsystem",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"Slate",
 				"SlateCore",
 				"RenderCore",

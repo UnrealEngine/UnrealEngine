@@ -27,6 +27,7 @@ public class DetailCustomizations : ModuleRules
 				"SlateCore",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"EditorWidgets",
 				"Kismet",
 				"KismetWidgets",

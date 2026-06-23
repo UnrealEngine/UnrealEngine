@@ -43,6 +43,7 @@ public class MaterialEditor : ModuleRules
                 "PropertyEditor",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"GraphEditor",
                 "AdvancedPreviewScene",
                 "Projects",

@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"UnrealEd",
+						"DeveloperToolSettings",
 						"PlacementMode",
 						"PluginUtils",
 					}

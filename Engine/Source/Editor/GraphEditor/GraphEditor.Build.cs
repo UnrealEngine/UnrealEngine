@@ -31,6 +31,7 @@ public class GraphEditor : ModuleRules
 				"EditorWidgets",
 				"EditorFramework",
 				"UnrealEd",
+				"DeveloperToolSettings",
 				"AssetRegistry",
 				"Kismet",
 				"KismetCompiler",

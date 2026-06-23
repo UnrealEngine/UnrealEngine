@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
                     "Slate",
 					"EditorFramework",
 					"UnrealEd",
+					"DeveloperToolSettings",
                     "AudioEditor",
                     "WorkspaceMenuStructure",
                     "DesktopPlatform",

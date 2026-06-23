@@ -210,6 +210,7 @@ public class Launch : ModuleRules
 					"SourceControl",
 					"EditorFramework",
 					"UnrealEd",
+					"DeveloperToolSettings",
 					"DesktopPlatform",
 			});
 
