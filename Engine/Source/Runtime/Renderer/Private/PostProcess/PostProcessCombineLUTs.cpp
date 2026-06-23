@@ -758,11 +758,10 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 
 	// Attempt to register the persistent view LUT texture.
 	const int32 LUTSize = CVarLUTSize->GetInt();
-	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder,
-		View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
+	FRDGTextureRef OutputTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT(GraphBuilder.RHICmdList, LUTSize, bUseFloatOutput));
 
-	const FPostProcessSettings& Settings = (
-		ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
+	const FPostProcessSettings& Settings = 
+		(ViewFamily.EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
 		? View.FinalPostProcessSettings
 		: FPostProcessSettings::GetDefault();
 

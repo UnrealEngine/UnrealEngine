@@ -226,18 +226,12 @@ float2 UVToScreenPos(float2 UV, float2 Extent)
 float4 ChromaticAberrationParams;
 
 void TonemapCommonVS(
-	in	float4 Position,
 	in	float2 TexCoord,
 	out	float2 OutVignette,
 	out	float4 OutGrainUV,
-	out	float2 OutScreenPos,
-	out	float2 OutFullViewUV
+	out	float2 OutScreenPos
 	)
 {
-	// Forward renderer uses view size texture
-	// TODO: Looks to be Ronin specific.. check this:
-	OutFullViewUV.xy = Position.xy * float2(0.5,-0.5) + 0.5;
-
 	const float AspectRatio = Output_ViewportSize.y * Output_ViewportSizeInverse.x;
 
 	float2 ColorViewportPos = UVToScreenPos(TexCoord, Color_Extent);
@@ -266,7 +260,6 @@ void MainVS(
 	out noperspective 	float2 OutVignette				: TEXCOORD1,
 	out noperspective 	float4 OutGrainUV 				: TEXCOORD2,
 	out noperspective 	float2 OutScreenPos 			: TEXCOORD3,
-	out noperspective 	float2 OutFullViewUV 			: TEXCOORD4,
 	in FStereoVSInput StereoInput,
 	out FStereoVSOutput StereoOutput,
 	out 				float4 OutPosition 				: SV_POSITION
@@ -274,7 +267,7 @@ void MainVS(
 {
 	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
-    TonemapCommonVS(OutPosition, OutTexCoord, OutVignette, OutGrainUV, OutScreenPos, OutFullViewUV);
+	TonemapCommonVS(OutTexCoord, OutVignette, OutGrainUV, OutScreenPos);
 }
 
 float max4(float4 x)
@@ -303,7 +296,6 @@ float4 TonemapCommonPS(
 	float2 Vignette,
 	float4 GrainUV,
 	float2 ScreenPos, // [-1, 1]x[-1, 1]
-	float2 FullViewUV,
 	float4 SvPosition,
 	out float OutLuminance
 	)
@@ -314,6 +306,7 @@ float4 TonemapCommonPS(
 
 	float2 SceneUV = UV.xy;
 	float ArrayIndex = UV.z;
+	float2 ViewportUV = (SvPosition.xy - Output_ViewportMin) * Output_ViewportSizeInverse;
 
 	// Sample the scene color.
 	half4 SceneColor;
@@ -362,17 +355,8 @@ float4 TonemapCommonPS(
 	
 	half3 Bloom;
 	{
-		float2 BloomUV;
-		#if ES3_1_PROFILE
-		{
-			BloomUV = FullViewUV.xy;
-		}
-		#else
-		{
-			BloomUV = ApplyScreenTransform(UV.xy, ColorToBloom);
-			BloomUV = clamp(BloomUV, BloomUVViewportBilinearMin, BloomUVViewportBilinearMax);
-		}
-		#endif
+		float2 BloomUV = ApplyScreenTransform(UV.xy, ColorToBloom);
+		BloomUV = clamp(BloomUV, BloomUVViewportBilinearMin, BloomUVViewportBilinearMax);
 
 		float4 RawBloom;
 		#if MOBILE_MULTI_VIEW
@@ -418,7 +402,7 @@ float4 TonemapCommonPS(
 		// Middle grey lum value adjusted by exposure compensation
 		float MiddleGreyLumValue = log2(0.18 * EyeAdaptationData.y * LocalExposure_MiddleGreyExposureCompensation);
 
-		float BaseLogLum = CalculateBaseLogLuminance(LogLuminance, LocalExposure_BlurredLuminanceBlend, GlobalExposure, FullViewUV, LumBilateralGrid, BlurredLogLum, LumBilateralGridSampler, BlurredLogLumSampler);
+		float BaseLogLum = CalculateBaseLogLuminance(LogLuminance, LocalExposure_BlurredLuminanceBlend, GlobalExposure, ViewportUV, LumBilateralGrid, BlurredLogLum, LumBilateralGridSampler, BlurredLogLumSampler);
 		LocalExposure = CalculateLocalExposure(LogLuminance + log2(GlobalExposure), BaseLogLum, MiddleGreyLumValue, LocalExposure_HighlightContrastScale, LocalExposure_ShadowContrastScale, LocalExposure_DetailStrength);
 	}
 	#elif LOCAL_EXPOSURE_MODE == LOCAL_EXPOSURE_MODE_FUSION
@@ -616,7 +600,6 @@ void MainPS(
 	in noperspective float2 InVignette : TEXCOORD1,
 	in noperspective float4 GrainUV : TEXCOORD2,
 	in noperspective float2 ScreenPos : TEXCOORD3,
-	in noperspective float2 FullViewUV : TEXCOORD4, 
 	in FStereoPSInput StereoInput,
 	float4 SvPosition : SV_POSITION,		// after all interpolators
 	out float4 OutColor : SV_Target0
@@ -627,7 +610,7 @@ void MainPS(
 {
 	float Luminance;
 	float3 UVI = float3(UV.xy, GetEyeIndex(StereoInput));
-	OutColor = TonemapCommonPS(UVI, InVignette, GrainUV, ScreenPos, FullViewUV, SvPosition, Luminance);
+	OutColor = TonemapCommonPS(UVI, InVignette, GrainUV, ScreenPos, SvPosition, Luminance);
 #if OUTPUT_LUMINANCE
 	OutLuminance = Luminance;
 #endif
@@ -648,15 +631,13 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	float4 InScreenPos = float4(UV * float2(2, -2) - float2(1, -1), 0, 1);
-
 	float2 Vignette;
 	float4 GrainUV;
-	float2 FullViewUV, ScreenPos;	
-	TonemapCommonVS(InScreenPos, UV, Vignette, GrainUV, ScreenPos, FullViewUV);
+	float2 ScreenPos;
+	TonemapCommonVS(UV, Vignette, GrainUV, ScreenPos);
 
 	float Luminance;
-	float4 OutColor = TonemapCommonPS(float3(UV.xy,0), Vignette, GrainUV, ScreenPos, FullViewUV, SvPosition, Luminance);
+	float4 OutColor = TonemapCommonPS(float3(UV.xy,0), Vignette, GrainUV, ScreenPos, SvPosition, Luminance);
 
 	uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
 

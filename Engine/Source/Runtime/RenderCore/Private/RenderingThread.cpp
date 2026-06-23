@@ -674,7 +674,7 @@ void CheckRenderingThreadHealth()
 }
 
 /**
- * Waits for the rendering thread to finish executing all pending rendering commands.  Should only be used from the game thread.
+ * Waits for the rendering thread to finish executing all pending rendering commands. Should only be used from the game thread.
  */
 void FlushRenderingCommands()
 {

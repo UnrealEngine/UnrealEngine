@@ -1610,7 +1610,7 @@ void AddPostProcessingPasses(
 					return PassInputs;
 				};
 
-			if(ReplacingTonemapperDelegates.Num())
+			if (ReplacingTonemapperDelegates.Num())
 			{
 				const FAfterPassCallbackDelegate& HighestPriorityDelegate = ReplacingTonemapperDelegates[0];
 

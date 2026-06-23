@@ -2155,7 +2155,6 @@ static void AddSkyReflectionPass(
 			InRHICmdList.SetDepthBounds(Values.MinDepth, Values.MaxDepth);
 		}
 
-
 		uint32 StencilRef = 0u;
 		if (bSubstrateEnabled && !bSubstrateLightingPassesTiled)
 		{
