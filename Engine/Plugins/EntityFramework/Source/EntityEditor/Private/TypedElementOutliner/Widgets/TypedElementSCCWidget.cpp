@@ -105,7 +105,8 @@ void UTypedElementSCCWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataS
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementPackageUnresolvedReference>() || TColumn<FTypedElementPackageReference>());
 
 	DataStorageUi.RegisterWidgetFactory<FTypedElementSCCWidgetConstructor>(
