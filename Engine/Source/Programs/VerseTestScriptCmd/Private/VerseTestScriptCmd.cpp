@@ -203,10 +203,6 @@ struct SState
     // Whether or not to print the auto qualified code.
     bool bPrintQualifiedCode;
 
-    // If set to `true`, generates the sample `CrashReportClient`-compatible XML files whenever a Verse runtime error is
-    // encountered.
-    bool bReportRuntimeErrors;
-
     // Whether to update the localization reference files based on the output from this run.
     bool bUpdateLocalizationReferenceFiles{false};
 
@@ -537,31 +533,28 @@ void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const F
 {
     GState.LastRuntimeError = SRuntimeErrorInfo{Diagnostic, Message.ToString()};
 
-    if (GState.bReportRuntimeErrors)
+    const ::TArray<::TPair<FString, FString>> AdditionalGameDataProperties = {
+        {Verse::GenericCrashContextProjectIdTag, TEXT("d7a5c656-4d78-3a59-3eab-87909b03cf46")}, // dummy ID
+        {Verse::GenericCrashContextLinkCodeTag, TEXT("0000-0000-0000")},                        // dummy code
+    };
+
+    TStringBuilder<128> ModulesString;
+    ModulesString.Append(TEXT("Modules" LINE_TERMINATOR));
+    ModulesString.Append(TEXT("d49de184-4430-9c1a-3e72-48bd9ff3ff70 v613" LINE_TERMINATOR)); // dummy ID and version
+    const ::TArray<::TPair<FString, FString>> AdditionalGameDataSections = {
+        {Verse::GenericCrashContextModulesTag, FString(ModulesString)}};
+
+    const bool bSuccess = ISolarisModule::Get().ReportVerseRuntimeErrorToCrashReporter(
+        Diagnostic,
+        Message,
+        {},
+        {},
+        AdditionalGameDataProperties,
+        AdditionalGameDataSections,
+        Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths);
+    if (!bSuccess)
     {
-        const ::TArray<::TPair<FString, FString>> AdditionalGameDataProperties = {
-            {Verse::GenericCrashContextProjectIdTag, TEXT("d7a5c656-4d78-3a59-3eab-87909b03cf46")}, // dummy ID
-            {Verse::GenericCrashContextLinkCodeTag, TEXT("0000-0000-0000")},                        // dummy code
-        };
-
-        TStringBuilder<128> ModulesString;
-        ModulesString.Append(TEXT("Modules" LINE_TERMINATOR));
-        ModulesString.Append(TEXT("d49de184-4430-9c1a-3e72-48bd9ff3ff70 v613" LINE_TERMINATOR)); // dummy ID and version
-        const ::TArray<::TPair<FString, FString>> AdditionalGameDataSections = {
-            {Verse::GenericCrashContextModulesTag, FString(ModulesString)}};
-
-        const bool bReportSent = ISolarisModule::Get().ReportVerseRuntimeErrorToCrashReporter(
-            Diagnostic,
-            Message,
-            {},
-            {},
-            AdditionalGameDataProperties,
-            AdditionalGameDataSections,
-            Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths);
-        if (!bReportSent)
-        {
-            AlwaysLog(uLang::ELogVerbosity::Error, "Failed to send Verse runtime error report!");
-        }
+        AlwaysLog(uLang::ELogVerbosity::Error, "Failed to send Verse runtime error report!");
     }
 }
 
@@ -5815,7 +5808,11 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
         // Link profile events to the profile support utils
         verse::ProfUtils::Register();
 
-        GState.bReportRuntimeErrors = CmdLine._Switches.Contains("-report-runtime-errors");
+        ISolarisModule::EReportVerseRuntimeErrors ReportRuntimeErrors =
+            CmdLine._Switches.Contains("-report-runtime-errors") ? ISolarisModule::EReportVerseRuntimeErrors::Always
+                                                                 : ISolarisModule::EReportVerseRuntimeErrors::Never;
+        Verse::CVarReportVerseRuntimeErrors->Set(static_cast<int32>(ReportRuntimeErrors));
+
         FDelegateHandle VerseRuntimeErrorDelegateHandle =
             FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(uLang::HandleVerseRuntimeError);
 

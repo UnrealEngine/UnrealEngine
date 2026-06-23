@@ -35,7 +35,7 @@ TAutoConsoleVariable<bool> Verse::CVarWriteAssetManifest(
 TAutoConsoleVariable<int32> Verse::CVarReportVerseRuntimeErrors(
 	TEXT("Verse.Diagnostics.ReportVerseRuntimeErrors"),
 	/*DefaultValue*/static_cast<int32_t>(ISolarisModule::EReportVerseRuntimeErrors::Always),
-	TEXT("(Debug only) If nonzero, this forces reporting of every Verse runtime error to both analytics and Crash Reporter. Do not set to `true` in production."));
+	TEXT("Controls reporting of every Verse runtime error to both analytics and Crash Reporter."));
 
 TAutoConsoleVariable<bool> Verse::CVarForceCompileVniPackages(
 	TEXT("Verse.ForceCompileVniPackages"),
