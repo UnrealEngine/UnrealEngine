@@ -73,9 +73,9 @@ namespace Metasound
 	{
 		SMetaSoundGraphNode::~SMetaSoundGraphNode()
 		{
-			// Clean up input widgets
-			UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
-			if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(&Node))
+			// Clean up input-widget delegates. GraphNode may already be invalid during reconstruction
+			// teardown, so cast null-safely.
+			if (UMetasoundEditorGraphMemberNode* MemberNode = Cast<UMetasoundEditorGraphMemberNode>(GraphNode))
 			{
 				if (UMetasoundEditorGraphMember* GraphMember = MemberNode->GetMember())
 				{
@@ -839,6 +839,11 @@ namespace Metasound
 				return OuterContentBox;
 			}
 
+			// These input-widget handlers (literal-object listeners, mouse-capture lambdas) can fire after a
+			// value edit triggers a graph reconstruction that destroys this widget. Each pins this weak self
+			// and bails if it has expired, holding the pin so the body cannot free the widget mid-execution.
+			TWeakPtr<SMetaSoundGraphNode> WeakThis = SharedThis(this);
+
 			const bool bUseAudioMaterialWidgets = EditorSettings->bUseAudioMaterialWidgets;
 			TWeakObjectPtr<UMetasoundEditorGraphMemberDefaultFloat> DefaultFloat = Cast<UMetasoundEditorGraphMemberDefaultFloat>(GraphMember->GetLiteral());
 			if (DefaultFloat.IsValid() && DefaultFloat->WidgetType != EMetasoundMemberDefaultWidget::None)
@@ -847,8 +852,14 @@ namespace Metasound
 				static const FVector2D SliderDesiredSizeVertical = FVector2D(30.0f, 250.0f);
 				static const FVector2D RadialSliderDesiredSize = FVector2D(56.0f, 87.0f);
 
-				auto OnValueChangedLambda = [DefaultFloat, GraphMember, this](float Value)
+				auto OnValueChangedLambda = [DefaultFloat, GraphMember, this, WeakThis](float Value)
 				{
+					TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+					if (!PinnedThis.IsValid())
+					{
+						return;
+					}
+
 					BeginOrUpdateValueTransaction(GraphMember, [this, DefaultFloat, Value](const FGuid& BuildPageID, UMetasoundEditorGraphMember& Member)
 					{
 						if (DefaultFloat.IsValid() && FloatInputWidget.IsValid())
@@ -867,8 +878,14 @@ namespace Metasound
 					});
 				};
 
-				auto OnValueCommittedLambda = [this, GraphMember, DefaultFloat](float Value)
+				auto OnValueCommittedLambda = [this, GraphMember, DefaultFloat, WeakThis](float Value)
 				{
+					TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+					if (!PinnedThis.IsValid())
+					{
+						return;
+					}
+
 					FinalizeValueTransaction(GraphMember, [&](const FGuid& BuildPageID, UMetasoundEditorGraphMember& Member, bool bPostTransaction)
 					{
 						if (DefaultFloat.IsValid() && FloatInputWidget.IsValid())
@@ -999,13 +1016,25 @@ namespace Metasound
 				}
 				else if (DefaultFloat->WidgetType == EMetasoundMemberDefaultWidget::RadialSlider)
 				{
-					auto OnRadialSliderMouseCaptureBeginLambda = [this, GraphMember]()
+					auto OnRadialSliderMouseCaptureBeginLambda = [this, GraphMember, WeakThis]()
 					{
+						TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+						if (!PinnedThis.IsValid())
+						{
+							return;
+						}
+
 						BeginOrUpdateValueTransaction(GraphMember, [](const FGuid&, UMetasoundEditorGraphMember&) { });
 					};
 
-					auto OnRadialSliderMouseCaptureEndLambda = [this, GraphMember, DefaultFloat]()
+					auto OnRadialSliderMouseCaptureEndLambda = [this, GraphMember, DefaultFloat, WeakThis]()
 					{
+						TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+						if (!PinnedThis.IsValid())
+						{
+							return;
+						}
+
 						FinalizeValueTransaction(GraphMember, [this, DefaultFloat](const FGuid& BuildPageID, UMetasoundEditorGraphMember& Member, bool bPostTransaction)
 						{
 							if (DefaultFloat.IsValid())
@@ -1102,11 +1131,12 @@ namespace Metasound
 					InputSliderOnValueChangedDelegateHandle.Reset();
 				}
 
-				InputSliderOnValueChangedDelegateHandle = DefaultFloat->OnDefaultValueChanged.AddLambda([this, Widget = FloatInputWidget](const FGuid& PageID, float Value)
+				InputSliderOnValueChangedDelegateHandle = DefaultFloat->OnDefaultValueChanged.AddLambda([this, WeakThis, Widget = FloatInputWidget](const FGuid& PageID, float Value)
 				{
 					using namespace Metasound::Engine;
 
-					if (Widget.IsValid())
+					TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+					if (PinnedThis.IsValid() && Widget.IsValid())
 					{
 						UMetasoundEditorGraphNode& EdNode = GetMetaSoundNode();
 						UObject& MetaSound = EdNode.GetMetasoundChecked();
@@ -1148,8 +1178,14 @@ namespace Metasound
 							constexpr float WidgetPadding = 3.0f;
 							static const FVector2D ButtonDesiredSize = FVector2D(56.0f, 87.0f);
 
-							auto OnBoolValueChangedLambda = [this, GraphMember, DefaultBool](bool Value)
+							auto OnBoolValueChangedLambda = [this, GraphMember, DefaultBool, WeakThis](bool Value)
 							{
+								TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+								if (!PinnedThis.IsValid())
+								{
+									return;
+								}
+
 								BeginOrUpdateValueTransaction(GraphMember, [this, DefaultBool, Value](const FGuid& BuildPageID, UMetasoundEditorGraphMember& Member)
 								{
 									if (DefaultBool.IsValid())
@@ -1168,8 +1204,14 @@ namespace Metasound
 								});
 							};
 
-							auto OnBoolMouseCaptureEndLambda = [this, GraphMember, DefaultBool]()
+							auto OnBoolMouseCaptureEndLambda = [this, GraphMember, DefaultBool, WeakThis]()
 							{
+								TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+								if (!PinnedThis.IsValid())
+								{
+									return;
+								}
+
 								FinalizeValueTransaction(GraphMember, [this, DefaultBool](const FGuid& BuildPageID, UMetasoundEditorGraphMember& Member, bool bPostTransaction)
 								{
 									if (DefaultBool.IsValid())
@@ -1222,13 +1264,19 @@ namespace Metasound
 								InputButtonOnStateChangedDelegateHandle.Reset();
 							}
 
-							InputButtonOnStateChangedDelegateHandle = DefaultBool->OnDefaultStateChanged.AddLambda([this, Widget = MaterialButtonWidget](bool bValue, const FGuid& InPageID)
+							InputButtonOnStateChangedDelegateHandle = DefaultBool->OnDefaultStateChanged.AddLambda([this, WeakThis, Widget = MaterialButtonWidget](bool bValue, const FGuid& InPageID)
 							{
+								TSharedPtr<SMetaSoundGraphNode> PinnedThis = WeakThis.Pin();
+								if (!PinnedThis.IsValid() || !Widget.IsValid())
+								{
+									return;
+								}
+
 								UMetasoundEditorGraphNode& EdNode = GetMetaSoundNode();
 								UObject& MetaSound = EdNode.GetMetasoundChecked();
 								UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound);
 								const FGuid& BuildPageID = Builder.GetConstBuilder().GetBuildPageID();
-								if (Widget.IsValid() && BuildPageID == InPageID)
+								if (BuildPageID == InPageID)
 								{
 									Widget->SetPressedState(bValue);
 								}
