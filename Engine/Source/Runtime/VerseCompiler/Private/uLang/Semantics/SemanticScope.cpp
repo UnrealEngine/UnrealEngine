@@ -360,13 +360,12 @@ bool CScope::IsBuiltInScope() const
     return Package && Package == GetProgram()._BuiltInPackage;
 }
 
-CModule& CScope::CreateModule(const CSymbol& ModuleName)
+TSRef<CModule> CScope::RegisterModule(const CSymbol& ModuleName)
 {
     // Modules are always nested directly inside their enclosing logical scope, only module parts know the exact scope hierarchy
     TSRef<CModule> NewModule = TSRef<CModule>::New(ModuleName, GetLogicalScope());
-    CModule& Module = *NewModule;
-    GetLogicalScope().AddDefinitionToLogicalScope(Move(NewModule));
-    return Module;
+    GetLogicalScope().RegisterDefinitionName(NewModule);
+    return NewModule;
 }
 
 CClass& CScope::CreateClass(const CSymbol& ClassName, CClass* Superclass, TArray<CClass*>&& SuperInterfaces, EClassKind ClassKind)
@@ -974,7 +973,7 @@ SQualifier CLogicalScope::AsQualifier() const
     return SQualifier::Unknown();
 }
 
-void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition)
+void CLogicalScope::RegisterDefinitionName(const TSRef<CDefinition>& NewDefinition)
 {
     if (const CLogicalScope* DefinitionLogicalScope = NewDefinition->DefinitionAsLogicalScopeNullable())
     {
@@ -982,8 +981,18 @@ void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefiniti
     }
 
     _DefinitionNameMap.FindOrInsert(NewDefinition->GetName())._Value.Add(NewDefinition);
+}
 
+void CLogicalScope::AddRegisteredDefinition(const TSRef<CDefinition>& NewDefinition)
+{
+    NewDefinition->_ParentScopeOrdinal = AllocateNextDefinitionOrdinal();
     _Definitions.Emplace(NewDefinition);
+}
+
+void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition)
+{
+    RegisterDefinitionName(NewDefinition);
+    AddRegisteredDefinition(NewDefinition);
 }
 
 bool CLogicalScope::HasVar() const

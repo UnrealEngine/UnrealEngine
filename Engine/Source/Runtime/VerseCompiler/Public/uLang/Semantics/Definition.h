@@ -146,7 +146,7 @@ public:
     // An integer that represents the order the definition occurred in the parent scope:
     // The absolute value shouldn't be used, but if this value is greater than another definition
     // from the same scope, this definition occurred after the other.
-    const int32_t _ParentScopeOrdinal;
+    int32_t _ParentScopeOrdinal;
 
     // If the definition overrides via an explicit qualifier, this is the qualifier type
     SQualifier _Qualifier;

@@ -3786,7 +3786,16 @@ public:
         else
         {
             // Create a new semantic module corresponding to this AST node.
-            Module = &ParentScope->CreateModule(VerifyAddSymbol(AstModule, AstModule._Name));
+            TSRef<CModule> NewModule = ParentScope->RegisterModule(VerifyAddSymbol(AstModule, AstModule._Name));
+            Module = NewModule.Get();
+            CLogicalScope* ParentLogicalScope = &ParentScope->GetLogicalScope();
+            EnqueueDeferredTask(Deferred_Module, [ParentLogicalScope, NewModule]()
+            {
+                // File modules are created in this synchronous pre-pass, before any sibling snippet-level definitions,
+                // so to give them a source-ordered _ParentScopeOrdinal / CScope::_Definitions position we register the name
+                // now and defer placing it in the parent scope until its source position is processed.
+                ParentLogicalScope->AddRegisteredDefinition(NewModule);
+            });
             Module->SetAstNode(&AstModule);
             Module->SetAstPackage(&AstPackage);
             // Emulate legacy behavior of vmodule files
@@ -4397,6 +4406,7 @@ private:
 
                 // If there are two definitions in the same scope that conflict with each other, only report
                 // the conflict for the second definition.
+                ULANG_ENSUREF(Definition._ParentScopeOrdinal != IndexNone && ConflictingDefinition._ParentScopeOrdinal != IndexNone, "Comparing an unset scope ordinal!");
                 if (&Definition._EnclosingScope.GetLogicalScope() == &ConflictingDefinition._EnclosingScope.GetLogicalScope()
                     && Definition._ParentScopeOrdinal < ConflictingDefinition._ParentScopeOrdinal)
                 {
@@ -4495,7 +4505,9 @@ private:
         else
         {
             // Create a new semantic module
-            Module = &_Context._Scope->CreateModule(ModuleName);
+            TSRef<CModule> NewModule = _Context._Scope->RegisterModule(ModuleName);
+            _Context._Scope->GetLogicalScope().AddRegisteredDefinition(NewModule);
+            Module = NewModule.Get();
             Module->SetAstPackage(_Context._Scope->GetPackage());
         }
 
@@ -6632,7 +6644,9 @@ private:
             Module = ParentLogicalScope->FindFirstDefinitionOfKind<CModule>(ModuleName, EMemberOrigin::Original);
             if (!Module)
             {
-                Module = &ParentScope->CreateModule(ModuleName);
+                TSRef<CModule> NewModule = ParentScope->RegisterModule(ModuleName);
+                ParentScope->GetLogicalScope().AddRegisteredDefinition(NewModule);
+                Module = NewModule.Get();
                 Module->SetAstPackage(&Package);
                 // Assume all modules implicitly defined via a VersePath are public
                 Module->SetAccessLevel({SAccessLevel::EKind::Public});
@@ -12213,12 +12227,12 @@ private:
             if (!DataDefinition->IsInstanceMember() &&
                 AnyOf(_Context._DataMembers, [&](const CDataDefinition* DataMember)
                 {
+                    ULANG_ENSUREF(DataMember->_ParentScopeOrdinal != IndexNone && DataDefinition->_ParentScopeOrdinal != IndexNone, "Comparing an unset scope ordinal!");
                     return
                         !DataMember->IsInstanceMember() &&
                         &DataMember->_EnclosingScope.GetLogicalScope() == &EnclosingLogicalScope &&
                         (DataMember->_EnclosingScope.GetSnippet() != EnclosingSnippet ||
                         DataMember->_ParentScopeOrdinal <= DataDefinition->_ParentScopeOrdinal);
-
                  }))
             {
                 AppendGlitch(

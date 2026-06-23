@@ -784,7 +784,9 @@ void CSemanticProgram::PopulateCoreAPI()
     auto MakeBuiltInModule = [&](const char* Name, CModulePart* ParentScope) -> CModulePart&
     {
         CScope* ModuleParentScope = ParentScope ? static_cast<CScope*>(ParentScope->GetModule()) : this;
-        CModule& Module = ModuleParentScope->CreateModule(GetSymbols()->AddChecked(Name));
+        TSRef<CModule> NewModule = ModuleParentScope->RegisterModule(GetSymbols()->AddChecked(Name));
+        ModuleParentScope->GetLogicalScope().AddRegisteredDefinition(NewModule);
+        CModule& Module = *NewModule;
         Module.SetAccessLevel({ SAccessLevel::EKind::Public });
 
         CModulePart& ModulePart = Module.CreatePart(ParentScope, true);

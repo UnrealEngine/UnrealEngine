@@ -40,7 +40,7 @@ SQualifier SQualifier::GetConstrainedQualifier() const
 CDefinition::CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name)
     : CNamed(Name)
     , _EnclosingScope(EnclosingScope)
-    , _ParentScopeOrdinal(EnclosingScope.GetLogicalScope().AllocateNextDefinitionOrdinal())
+    , _ParentScopeOrdinal(IndexNone)
     , _Qualifier{SQualifier::Unknown()}
     , _Kind(Kind)
 {

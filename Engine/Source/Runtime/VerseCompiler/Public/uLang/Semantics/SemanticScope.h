@@ -163,7 +163,7 @@ public:
     UE_API bool IsBuiltInScope() const;
 
     UE_API CUnion& CreateUnion(const CSymbol& UnionName);
-    UE_API CModule& CreateModule(const CSymbol& ModuleName);
+    UE_API TSRef<CModule> RegisterModule(const CSymbol& ModuleName);
     UE_API CClass& CreateClass(const CSymbol& ClassName, CClass* Superclass = nullptr, TArray<CClass*>&& SuperInterfaces = {}, EClassKind ClassKind = EClassKind::Class);
     UE_API CEnumeration& CreateEnumeration(const CSymbol& EnumerationName);
     UE_API TSRef<CFunction> CreateFunction(const CSymbol FunctionName);
@@ -345,6 +345,9 @@ public:
     friend class CScope;
 
     void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
+
+    UE_API void RegisterDefinitionName(const TSRef<CDefinition>& NewDefinition);
+    UE_API void AddRegisteredDefinition(const TSRef<CDefinition>& NewDefinition);
 
     UE_API bool HasVar() const;
 

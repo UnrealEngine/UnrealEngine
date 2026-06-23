@@ -1056,9 +1056,11 @@ void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNo
     else
     {
         // Create new module node
-        TNodeRef<Module> NewModule =
-            TNodeRef<Module>::New(MacroNode.GetClause(0)->GetChildren()[0]->As<Identifier>().GetSourceText());
+        const CUTF8String ModuleName = MacroNode.GetClause(0)->GetChildren()[0]->As<Identifier>().GetSourceText();
+        TNodeRef<Module> NewModule = TNodeRef<Module>::New(ModuleName);
         NewModule->SetWhence(MacroNode.Whence());
+        // Mark as a vmodule file so the module is public
+        NewModule->_FilePath = CUTF8String("%s.vmodule", ModuleName.AsCString());
         ParentNode.AppendChild(NewModule);
 
         // Process the module children.
