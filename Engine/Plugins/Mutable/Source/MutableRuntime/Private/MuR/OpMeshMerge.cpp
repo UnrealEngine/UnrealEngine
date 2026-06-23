@@ -2918,7 +2918,11 @@ namespace SkinWeightProfilesInternal
 					for (const FMeshScratch::FSourceMorphInfo& MorphInfo : MorphInfos)
 					{
 						const FMesh* Mesh = Meshes[MorphInfo.MeshIndex].Get();
-						check(Mesh->MorphDataBuffer.Num());
+
+						if (!Mesh || !EnumHasAnyFlags(Mesh->Morph.UsageFlagsPerMorph[MorphInfo.MorphIndex], UsageFilter) || !Mesh->MorphDataBuffer.Num())
+						{
+							continue;
+						}
 
 						const int32 VertexIndexOffset = MeshScratch.VertexOffsetPerMesh[MorphInfo.MeshIndex];
 
