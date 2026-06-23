@@ -2685,6 +2685,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							const UMetasoundEditorGraphNode* ConnectedNode = CastChecked<const UMetasoundEditorGraphNode>(Linked->GetOwningNode());
 							const FGuid ConnectedNodeID = ConnectedNode->GetNodeID();
+
+							// Have to pass the builder directly to this lambda instead of using ConnectedNode->GetDisplayName()
+							// to avoid look-up of builder passed here which will assert on being in the wrong thread context.
+							auto GetConnectedDisplayName = [&OutBuilder, ConnectedNodeID]()
+							{
+								constexpr bool bIncludeNamespace = true;
+								return Metasound::Editor::FGraphBuilder::GetNodeDisplayName(OutBuilder, ConnectedNodeID, bIncludeNamespace).ToString();
+							};
+
 							if (const FMetasoundFrontendVertex* ConnectedInput = OutBuilder.FindNodeInput(ConnectedNodeID, Linked->GetFName()))
 							{
 								// Swap connection from input node to connected node to now be from template node to connected node
@@ -2694,7 +2703,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								if (!bEdgeRemoved)
 								{
 									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove exact node '%ls' connection to class output '%ls': Removing any existing connections.",
-										*ConnectedNode->GetDisplayName().ToString(),
+										*GetConnectedDisplayName(),
 										*Linked->GetName(),
 										*InputName.ToString());
 									bEdgeRemoved = OutBuilder.RemoveEdgeToNodeInput(ConnectedNodeID, ConnectedInput->VertexID);
@@ -2714,7 +2723,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								{
 									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove connected for node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls' ",
 										*OutBuilder.GetDebugName(),
-										*ConnectedNode->GetDisplayName().ToString(),
+										*GetConnectedDisplayName(),
 										*Linked->GetName(),
 										*InputName.ToString());
 								}
@@ -2723,7 +2732,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to find node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls'",
 									*OutBuilder.GetDebugName(),
-									*ConnectedNode->GetDisplayName().ToString(),
+									*GetConnectedDisplayName(),
 									*Linked->GetName(),
 									*InputName.ToString());
 							}
