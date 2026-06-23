@@ -5,6 +5,7 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
 
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
@@ -40,7 +41,7 @@ namespace UE::ModelContextProtocol::Private
 					const int32 ParsedPort = FCString::Atoi(*Args[0]);
 					if (ParsedPort >= 1 && ParsedPort <= 65535)
 					{
-						Module->StartServer(static_cast<uint32>(ParsedPort));
+						Module->StartServer(static_cast<uint32>(ParsedPort), UE::ModelContextProtocol::GetServerUrlPath());
 					}
 					else
 					{
@@ -49,7 +50,7 @@ namespace UE::ModelContextProtocol::Private
 				}
 				else
 				{
-					Module->StartServer();
+					Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
 				}
 			}
 		}),

@@ -9,9 +9,9 @@
 
 namespace UE::ModelContextProtocol
 {
-	MODELCONTEXTPROTOCOLENGINE_API FString GetServerUrlPath();
-	MODELCONTEXTPROTOCOLENGINE_API uint32 GetServerPortNumber();
-	MODELCONTEXTPROTOCOLENGINE_API bool ShouldAutoStartServer();
+	MODELCONTEXTPROTOCOL_API FString GetServerUrlPath();
+	MODELCONTEXTPROTOCOL_API uint32 GetServerPortNumber();
+	MODELCONTEXTPROTOCOL_API bool ShouldAutoStartServer();
 }
 
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Model Context Protocol"))
@@ -25,17 +25,17 @@ public:
 	FString ServerUrlPath = UE::ModelContextProtocol::DefaultServerUrlPath;
 
 	/** If InOutPath fails FHttpPath::IsValidPath, replaces it with UE::ModelContextProtocol::DefaultServerUrlPath and logs a warning. Exposed so the editor-side guard and direct tests can share the same logic. */
-	static MODELCONTEXTPROTOCOLENGINE_API void EnforceValidServerUrlPath(FString& InOutPath);
+	static MODELCONTEXTPROTOCOL_API void EnforceValidServerUrlPath(FString& InOutPath);
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	MODELCONTEXTPROTOCOLENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MODELCONTEXTPROTOCOL_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 #endif
 
 	/** The port number to serve from e.g: 8000 -> http://localhost:8000/mcp */
 	UPROPERTY(Config, EditAnywhere, Category="Server")
-	uint32 ServerPortNumber = 8000;
+	uint32 ServerPortNumber = UE::ModelContextProtocol::DefaultServerPort;
 
 	/** If true, the HTTP server route will be automatically registered and HTTP listeners started during module startup. */
 	UPROPERTY(Config, EditAnywhere, Category="Server")

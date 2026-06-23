@@ -12,17 +12,13 @@ public class ModelContextProtocol : ModuleRules
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
 				"Analytics",
 				"AnalyticsET",
+				"DeveloperSettings",
 				"HTTPServer",
 				"JsonUtilities",
 				"Json"
-			});
-
-		PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"CoreUObject"
 			});
 	}
 }

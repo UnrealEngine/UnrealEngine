@@ -24,8 +24,7 @@ public class ModelContextProtocolTests : ModuleRules
 				"JsonUtilities",
 				"HTTPServer",
 				"HTTP",
-				"ModelContextProtocol",
-				"ModelContextProtocolEngine"
+				"ModelContextProtocol"
 			});
 
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "ModelContextProtocol", "Private", "Tests"));

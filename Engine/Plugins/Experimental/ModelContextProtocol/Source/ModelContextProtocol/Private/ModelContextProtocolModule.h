@@ -23,7 +23,7 @@ public:
 	virtual void RefreshTools() override;
 
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
-	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) override;
+	virtual void StartServer(uint32 Port, const FString& UrlPath) override;
 	virtual void StopServer() override;
 
 	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;

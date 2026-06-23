@@ -64,8 +64,8 @@ public:
 
 	// `Server` affix here disambiguates from other subsystems on this facade (tools, resources, analytics).
 
-	/** Creates and starts the MCP HTTP server on the specified port and URL path. */
-	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) = 0;
+	/** Creates and starts the MCP HTTP server on the specified port and URL path. Callers resolve the port and path explicitly (typically via UE::ModelContextProtocol::GetServerPortNumber / GetServerUrlPath) so configured settings are never silently bypassed. */
+	virtual void StartServer(uint32 Port, const FString& UrlPath) = 0;
 
 	/** Stops and destroys the MCP HTTP server. */
 	virtual void StopServer() = 0;
