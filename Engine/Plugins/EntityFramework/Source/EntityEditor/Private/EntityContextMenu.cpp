@@ -587,8 +587,8 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		{
 			for(TNotNull<verse::entity*> SelectedEntity: SelectedEntities)
 			{
-				// Only allow browse if all selected assets have a prefab
-				if (UE::SceneGraphUtil::GetPrefab(SelectedEntity) == nullptr)
+				// Only allow browse if all selected assets have a prefab. Search nested to match BrowseToPrefabAssets.
+				if (UE::SceneGraphUtil::GetPrefab(SelectedEntity, /*bSearchNested=*/ true) == nullptr)
 				{
 					return false;
 				}

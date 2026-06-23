@@ -660,7 +660,8 @@ void UE::SceneGraphEditorUtil::BrowseToPrefabAssets(TArray<TNotNull<verse::entit
 	TArray<UObject*> AssetList;
 	for(TNotNull<verse::entity*> SelectedEntity: InEntities)
 	{
-		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(SelectedEntity))
+		// Search nested so a selected nested prefab browses to its own asset, not the outer prefab.
+		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(SelectedEntity, /*bSearchNested=*/ true))
 		{
 			AssetList.Add(Prefab);
 		}

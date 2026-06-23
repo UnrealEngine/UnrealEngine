@@ -728,7 +728,8 @@ bool AEntityProxyActor::GetReferencedContentObjects(TArray<UObject*>& Objects) c
 {
 	if (const TObjectPtr<verse::entity>& MyEntity = GetEntity())
 	{
-		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(MyEntity))
+		// Search nested so a nested prefab browses to its own asset, not the outer prefab.
+		if (UEntityPrefab* Prefab = UE::SceneGraphUtil::GetPrefab(MyEntity, /*bSearchNested=*/ true))
 		{
 			Objects.Emplace(Cast<UObject>(Prefab));
 		}
