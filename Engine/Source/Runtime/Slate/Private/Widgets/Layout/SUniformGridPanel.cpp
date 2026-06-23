@@ -29,6 +29,7 @@ SUniformGridPanel::SUniformGridPanel()
 	, MinDesiredSlotWidth(*this, 0.f)
 	, MinDesiredSlotHeight(*this, 0.f)
 {
+	SetCanTick(false);
 }
 
 SUniformGridPanel::~SUniformGridPanel() = default;

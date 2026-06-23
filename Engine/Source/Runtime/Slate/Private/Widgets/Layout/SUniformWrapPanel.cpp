@@ -30,6 +30,7 @@ SUniformWrapPanel::SUniformWrapPanel()
 	, HAlign(*this, EHorizontalAlignment::HAlign_Left)
 	, EvenRowDistribution(*this, false)
 {
+	SetCanTick(false);
 }
 
 SUniformWrapPanel::~SUniformWrapPanel() = default;
