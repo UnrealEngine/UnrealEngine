@@ -242,6 +242,13 @@ public:
 	/** Returns true if this window will not be used for presenting rendered frames to a display. */
 	APPLICATIONCORE_API virtual bool IsRenderingOffScreen() const;
 
+	/**
+	 * Marks whether this window currently hosts an interactive tooltip (one the user can mouse onto
+	 * and click). Platforms that treat tooltip windows as non-interactive decoration use this to grant
+	 * the same exemptions Slate applies via IsWindowHousingInteractiveTooltip. Default is a no-op.
+	 */
+	APPLICATIONCORE_API virtual void SetIsInteractiveTooltip(bool bInIsInteractiveTooltip);
+
 protected:
 
 	TSharedPtr< FGenericWindowDefinition > Definition;

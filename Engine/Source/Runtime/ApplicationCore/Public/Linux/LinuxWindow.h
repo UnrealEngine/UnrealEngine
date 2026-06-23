@@ -52,6 +52,11 @@ public:
 	/** TODO: describe */
 	APPLICATIONCORE_API bool IsTooltipWindow() const;
 
+	/** @return true if this is a tooltip window currently presenting an interactive tooltip. */
+	APPLICATIONCORE_API bool IsInteractiveTooltip() const;
+
+	APPLICATIONCORE_API virtual void SetIsInteractiveTooltip(bool bInIsInteractiveTooltip) override;
+
 	/** TODO: describe */
 	APPLICATIONCORE_API bool IsNotificationWindow() const;
 
@@ -231,6 +236,9 @@ private:
 
 	/** TODO: describe */
 	bool bIsTooltipWindow;
+
+	/** True while this tooltip window is hosting an interactive (e.g. Ctrl+Alt expanded) tooltip. */
+	bool bIsInteractiveTooltip;
 
 	/** TODO: describe */
 	bool bIsConsoleWindow;

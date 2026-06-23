@@ -249,6 +249,18 @@ bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
 	return bInsideOwnWindow;
 }
 
+bool FLinuxApplication::IsInteractiveTooltipActive() const
+{
+	for (const TSharedRef< FLinuxWindow >& Window : Windows)
+	{
+		if (Window->IsInteractiveTooltip())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FLinuxApplication::RequiresPerWindowTooltips() const
 {
 	// Both X11 and Wayland SDL3 backends require a tooltip parent. Per-owner
@@ -952,10 +964,11 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			{
 				MessageHandler->OnCursorSet();
 
-				// Tooltip windows also receive enter/leave events as they map/raise, but they're
-				// decoration -- they should never be considered the window "under" the cursor for
-				// hit-testing.
-				if (!CurrentEventWindow->IsTooltipWindow())
+				// Tooltip windows also receive enter/leave events as they map/raise, but they are
+				// decoration, never the window under the cursor for hit-testing. Exception: an
+				// interactive tooltip must be mouse-clickable, so it counts as the under-cursor window.
+				const bool bIsPassiveTooltip = CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip();
+				if (!bIsPassiveTooltip)
 				{
 					CurrentUnderCursorWindow = CurrentEventWindow;
 					bInsideOwnWindow = true;
@@ -963,7 +976,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 				UE_LOGF(LogLinuxWindow, Verbose, "Entered one of application windows. Cursor under Window: '%d'%hs",
 					CurrentEventWindow->GetID(),
-					CurrentEventWindow->IsTooltipWindow() ? " (tooltip -- cache not updated)" : "");
+					bIsPassiveTooltip ? " (tooltip -- cache not updated)" : "");
 			}
 		}
 		break;
@@ -977,10 +990,10 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 					UpdateMouseCaptureWindow((SDL_HWindow)GetCapture());
 				}
 
-				// Mirror of the MOUSE_ENTER filter: ignore leaves on tooltip windows -- if we never
-				// pointed the cache at the tooltip, we don't need to clear it when the tooltip
-				// unmaps.
-				if (CurrentEventWindow->IsTooltipWindow())
+				// Mirror of the MOUSE_ENTER filter: a passive tooltip never set the under-cursor cache,
+				// so don't clear it on leave. Interactive tooltips do set it, so they fall through to
+				// normal handling.
+				if (CurrentEventWindow->IsTooltipWindow() && !CurrentEventWindow->IsInteractiveTooltip())
 				{
 					UE_LOGF(LogLinuxWindow, Verbose, "Left tooltip Window '%d'. Cache not touched.", CurrentEventWindow->GetID());
 					break;
@@ -990,7 +1003,7 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				if (SDLFocusWindow != nullptr)
 				{
 					TSharedPtr<FLinuxWindow> FocusedLinuxWindow = FindWindowBySDLWindow(SDLFocusWindow);
-					if (FocusedLinuxWindow.IsValid() && !FocusedLinuxWindow->IsTooltipWindow())
+					if (FocusedLinuxWindow.IsValid() && (!FocusedLinuxWindow->IsTooltipWindow() || FocusedLinuxWindow->IsInteractiveTooltip()))
 					{
 						CurrentUnderCursorWindow = FocusedLinuxWindow;
 						bInsideOwnWindow = true;
@@ -1033,7 +1046,8 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 
 			// The user clicked into the hit test area (Titlebar for example). Is the whole Application active?
 			// If not, first activate (ignore tooltips).
-			if (!bActivateApp && !CurrentEventWindow->IsTooltipWindow())
+			const bool bReactivatingApp = !bActivateApp && !CurrentEventWindow->IsTooltipWindow();
+			if (bReactivatingApp)
 			{
 				ActivateApplication();
 			}
@@ -1072,7 +1086,16 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 			// The event doesn't pass mouse coordinates, it always passes 0,0 so we are going to get them from the system
 			SDL_GetGlobalMouseState(&MouseX, &MouseY);
 
-			if (LastTitleBarClickTimestampNS > 0 && LastTitleBarClickWindow.IsValid() &&
+			if (bReactivatingApp)
+			{
+				// The click that re-activates the app is consumed, not counted as a title-bar click:
+				// clear the recorded click so it can't pair with the trailing duplicate HIT_TEST
+				// (delivered after the activate/focus latency, past the 50ms dedup) into a false
+				// double-click. Like Windows/Mac, the activating click only raises the window.
+				LastTitleBarClickTimestampNS = 0;
+				LastTitleBarClickWindow = nullptr;
+			}
+			else if (LastTitleBarClickTimestampNS > 0 && LastTitleBarClickWindow.IsValid() &&
 				LastTitleBarClickWindow == CurrentEventWindow &&
 				((EventTimeNS - LastTitleBarClickTimestampNS) <= (GetSDLDoubleClickTime() * 1000000ULL)) &&
 				(FMath::Abs(MouseX - LastTitleBarClickX) <= (float)GetSDLDoubleClickRadius()) &&
@@ -1317,11 +1340,22 @@ void FLinuxApplication::CheckIfApplicatioNeedsDeactivation()
 		}
 		// If we don't use bIsDragWindowButtonPressed the draged window will be destroyed because we
 		// deactivate the whole appliacton. TODO Is that a bug? Do we have to do something?
+		// Don't deactivate while an interactive tooltip is up: reaching from a menu onto the
+		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			DeactivateApplication();
+			if (!IsInteractiveTooltipActive())
+			{
+				DeactivateApplication();
 
-			FocusOutDeactivationTime = 0.0;
+				FocusOutDeactivationTime = 0.0;
+			}
+			else
+			{
+				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
+				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
+				// leaving the app stuck active.
+			}
 		}
 		else
 		{
@@ -2001,11 +2035,22 @@ void FLinuxApplication::ClearWindowPropertiesAfterEventLoop(void)
 		}
 		// If we don't use bIsDragWindowButtonPressed the draged window will be destroyed because we
 		// deactivate the whole appliacton. TODO Is that a bug? Do we have to do something?
+		// Don't deactivate while an interactive tooltip is up: reaching from a menu onto the
+		// (non-focusable) tooltip drops menu focus, which would otherwise collapse it mid-reach.
 		else if (!CurrentFocusWindow.IsValid() && !bIsDragWindowButtonPressed)
 		{
-			DeactivateApplication();
+			if (!IsInteractiveTooltipActive())
+			{
+				DeactivateApplication();
 
-			FocusOutDeactivationTime = 0.0;
+				FocusOutDeactivationTime = 0.0;
+			}
+			else
+			{
+				// An interactive tooltip is suppressing deactivation. Leave the timer armed so a
+				// later tick deactivates once the tooltip ends, instead of cancelling the timer and
+				// leaving the app stuck active.
+			}
 		}
 		else
 		{

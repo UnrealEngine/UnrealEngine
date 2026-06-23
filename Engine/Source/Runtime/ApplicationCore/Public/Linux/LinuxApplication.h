@@ -105,6 +105,9 @@ public:
 
 	TSharedPtr< FLinuxWindow > FindWindowBySDLWindow( SDL_Window *win );
 
+	/** @return true if any of our windows is currently presenting an interactive tooltip. */
+	bool IsInteractiveTooltipActive() const;
+
 	virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
 	APPLICATIONCORE_API virtual bool RequiresPerWindowTooltips() const override;

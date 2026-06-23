@@ -227,3 +227,8 @@ bool FGenericWindow::IsRenderingOffScreen() const
 {
 	return false;
 }
+
+void FGenericWindow::SetIsInteractiveTooltip(bool bInIsInteractiveTooltip)
+{
+	// empty default functionality
+}

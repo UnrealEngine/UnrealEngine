@@ -49,6 +49,7 @@ FLinuxWindow::FLinuxWindow()
 	, bWasFullscreen( false )
 	, bIsPopupWindow(false)
 	, bIsTooltipWindow(false)
+	, bIsInteractiveTooltip(false)
 	, bIsConsoleWindow(false)
 	, bIsDialogWindow(false)
 	, bIsNotificationWindow(false)
@@ -1177,6 +1178,28 @@ bool FLinuxWindow::IsPopupMenuWindow() const
 bool FLinuxWindow::IsTooltipWindow() const
 {
 	return bIsTooltipWindow;
+}
+
+bool FLinuxWindow::IsInteractiveTooltip() const
+{
+	return bIsTooltipWindow && bIsInteractiveTooltip;
+}
+
+void FLinuxWindow::SetIsInteractiveTooltip(bool bInIsInteractiveTooltip)
+{
+	if (bIsInteractiveTooltip != bInIsInteractiveTooltip)
+	{
+		bIsInteractiveTooltip = bInIsInteractiveTooltip;
+		UE_LOGF(LogLinuxWindowType, Verbose, "Tooltip Window '%d' interactive state -> %hs",
+			GetID(), bInIsInteractiveTooltip ? "interactive" : "passive");
+
+		// Tooltip surfaces are input-transparent by default; the SDL backend keys the input region off
+		// the focusable flag, so toggling it makes an interactive tooltip clickable (and reverts it).
+		if (bIsTooltipWindow && HWnd != nullptr)
+		{
+			SDL_SetWindowFocusable(HWnd, bInIsInteractiveTooltip);
+		}
+	}
 }
 
 bool FLinuxWindow::IsNotificationWindow() const

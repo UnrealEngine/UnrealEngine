@@ -608,9 +608,18 @@ void FSlateUser::CloseTooltip()
 
 	// Hide the tooltip window (don't destroy it - we'll reuse it for that owner)
 	TSharedPtr<SWindow> TooltipWindow = TooltipWindowPtr.Pin();
-	if (TooltipWindow && TooltipWindow->IsVisible())
+	if (TooltipWindow)
 	{
-		TooltipWindow->HideWindow();
+		// Clear the interactive marking so the pooled, hidden window isn't seen as a live interactive tooltip.
+		if (TSharedPtr<FGenericWindow> NativeTooltipWindow = TooltipWindow->GetNativeWindow())
+		{
+			NativeTooltipWindow->SetIsInteractiveTooltip(false);
+		}
+
+		if (TooltipWindow->IsVisible())
+		{
+			TooltipWindow->HideWindow();
+		}
 	}
 }
 
@@ -1601,15 +1610,23 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	{
 		TSharedPtr<SWindow> CurrentSourceWindow = WidgetsToQueryForTooltip.IsValid()
 			? WidgetsToQueryForTooltip.GetWindow() : TSharedPtr<SWindow>();
-		if (CurrentSourceWindow.IsValid() && ActiveTooltipInfo.SourceWindow.IsValid() &&
-			CurrentSourceWindow != ActiveTooltipInfo.SourceWindow.Pin())
+
+		// While interactive, don't recreate (and destroy) the tooltip on a source-window change: the
+		// user is deliberately moving off the spawning widget to reach it. Keep the source window
+		// pinned until interactivity ends.
+		const bool bActiveTooltipIsInteractive = ActiveTooltip.IsValid() && ActiveTooltip->IsInteractive();
+		if (!bActiveTooltipIsInteractive)
 		{
-			ResetTooltipWindow();
-			bTooltipChanged = true;
-		}
-		if (CurrentSourceWindow.IsValid())
-		{
-			ActiveTooltipInfo.SourceWindow = CurrentSourceWindow;
+			if (CurrentSourceWindow.IsValid() && ActiveTooltipInfo.SourceWindow.IsValid() &&
+				CurrentSourceWindow != ActiveTooltipInfo.SourceWindow.Pin())
+			{
+				ResetTooltipWindow();
+				bTooltipChanged = true;
+			}
+			if (CurrentSourceWindow.IsValid())
+			{
+				ActiveTooltipInfo.SourceWindow = CurrentSourceWindow;
+			}
 		}
 	}
 
@@ -1685,6 +1702,14 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		{
 			ActiveTooltipInfo.WasInteractive = true;
 		}
+
+		// Mirror the tooltip's interactivity onto its native window, so platform layers that treat
+		// tooltips as non-interactive decoration (Linux) grant the same exemption Slate applies via
+		// IsWindowHousingInteractiveTooltip.
+		if (TSharedPtr<FGenericWindow> NativeTooltipWindow = TooltipWindowPtr.Pin()->GetNativeWindow())
+		{
+			NativeTooltipWindow->SetIsInteractiveTooltip(ActiveTooltip.IsValid() && ActiveTooltip->IsInteractive());
+		}
 	}
 }
 
@@ -1696,6 +1721,12 @@ void FSlateUser::ResetTooltipWindow()
 		TSharedPtr<SWindow> Window = Pair.Value.Pin();
 		if (Window)
 		{
+			// Clear the interactive marking before destroying so the platform layer can't see a stale
+			// interactive tooltip.
+			if (TSharedPtr<FGenericWindow> NativeTooltipWindow = Window->GetNativeWindow())
+			{
+				NativeTooltipWindow->SetIsInteractiveTooltip(false);
+			}
 			Window->RequestDestroyWindow();
 		}
 	}
