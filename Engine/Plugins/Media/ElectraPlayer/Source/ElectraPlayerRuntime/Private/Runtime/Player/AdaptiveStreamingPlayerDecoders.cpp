@@ -15,6 +15,7 @@ namespace Electra
 namespace DecoderOptionKeys
 {
 static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
+static const FName IsReplayEvent(TEXT("isReplayEvent"));
 }
 
 // AU memory
@@ -362,7 +363,12 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 				{
 					FParamDict Options;
 					Options.Set(DecoderOptionKeys::SendEmptySubtitleDuringGaps, Electra::FVariantValue(true));
-
+					// We let the subtitle decoder know when this is a replay event because sideloaded subtitles need
+					// to be shifted from their 0-based times to the event time.
+					if (IsReplayEvent())
+					{
+						Options.Set(DecoderOptionKeys::IsReplayEvent, Electra::FVariantValue(true));
+					}
 					SubtitleDecoder.Decoder->SetPlayerSessionServices(this);
 					SubtitleDecoder.Decoder->SetMediaSamples(CurrentMediaSamples);
 					SubtitleDecoder.Decoder->Open(Options);

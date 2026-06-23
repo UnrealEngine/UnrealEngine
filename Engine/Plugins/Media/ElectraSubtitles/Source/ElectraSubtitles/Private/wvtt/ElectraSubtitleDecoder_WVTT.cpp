@@ -18,6 +18,7 @@ namespace OptionKeys
 	static const FName Timescale(TEXT("timescale"));
 	static const FName SourceID(TEXT("source_id"));
 	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
+	static const FName IsReplayEvent(TEXT("isReplayEvent"));
 }
 
 #if !PLATFORM_LITTLE_ENDIAN
@@ -276,6 +277,7 @@ bool FElectraSubtitleDecoderWVTT::InitializeStreamWithCSD(const TArray<uint8>& I
 	if (bIsSideloaded || bIsRaw)
 	{
 		bNeedsParsing = true;
+		bRequiresLocalTimestamps = InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::IsReplayEvent).SafeGetBool();
 	}
 	else
 	{
@@ -619,9 +621,11 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 	TArray<TUniquePtr<ElectraWebVTTParser::IWebVTTParser::ICue>> Cues;
 	FTimespan ChangesAt;
 	NextEval = FTimespan::MaxValue();
+	const FTimespan CurrentPositionOffset = bRequiresLocalTimestamps ? InAbsolutePosition.GetAsTimespan() - InLocalPosition.GetAsTimespan() : FTimespan(0);
 	for(int32 i=0; i<TimeRanges.Num(); ++i)
 	{
-		TimeRanges[i]->Parser->GetCuesAtTime(Cues, ChangesAt, TimeRanges[i]->CurrentCueIterator, InAbsolutePosition.GetAsTimespan());
+		TimeRanges[i]->Parser->GetCuesAtTime(Cues, ChangesAt, TimeRanges[i]->CurrentCueIterator, InAbsolutePosition.GetAsTimespan() - CurrentPositionOffset);
+		ChangesAt += CurrentPositionOffset;
 		NextEval = FMath::Min(NextEval, ChangesAt);
 	}
 	ParsedTimerangeLock.Lock();
@@ -643,8 +647,8 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 		{
 			// Get the largest start time of the currently active cues.
 			// This will be the start time of the new subtitle we send out.
-			LargestCueStartTime = FMath::Max(LargestCueStartTime, Cues[i]->GetStartTime());
-			LargestCueEndTime = FMath::Max(LargestCueStartTime, Cues[i]->GetEndTime());
+			LargestCueStartTime = FMath::Max(LargestCueStartTime, Cues[i]->GetStartTime() + CurrentPositionOffset);
+			LargestCueEndTime = FMath::Max(LargestCueStartTime, Cues[i]->GetEndTime() + CurrentPositionOffset);
 			if (i > 0)
 			{
 				CombinedPlainText.Append(TEXT("\n"));

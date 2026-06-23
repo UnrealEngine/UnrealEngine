@@ -55,5 +55,6 @@ private:
 	uint32 NextID = 0;
 	bool bNeedsParsing = false;
 	bool bSendEmptySubtitleDuringGaps = false;
+	bool bRequiresLocalTimestamps = false;
 	FTimespan SendEmptySubtitleAt { FTimespan::MinValue() };
 };

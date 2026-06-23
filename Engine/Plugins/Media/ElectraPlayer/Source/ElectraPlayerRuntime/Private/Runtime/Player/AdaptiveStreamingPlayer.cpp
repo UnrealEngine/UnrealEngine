@@ -846,7 +846,7 @@ void FAdaptiveStreamingPlayer::GetLoopState(FLoopState& OutLoopState) const
 
 void FAdaptiveStreamingPlayer::GetReplayEventState(FEventReplayState& OutReplayEventState) const
 {
-	OutReplayEventState.bIsReplayEvent = Manifest.IsValid() ? Manifest->GetReplayType() != IManifest::EReplayEventType::NoReplay : EventReplayParams.HaveReplayParams();
+	OutReplayEventState.bIsReplayEvent = IsReplayEvent();
 }
 
 
@@ -3933,16 +3933,22 @@ void FAdaptiveStreamingPlayer::AddUpcomingPeriod(TSharedPtrTS<IManifest::IPlayPe
 		// loop counter in the list if it is so it does not get removed when the play position
 		// of an earlier loop iteration passes it.
 		bool bHaveAsActive = false;
-		ActivePeriodCriticalSection.Lock();
-		for(auto& P : ActivePeriods)
+		// Do this only for regular playback. For replay events we have to add the period as
+		// a new active period (which happens only when looping) because the playback time
+		// continues forward without wrapping back, so any new period is an actual new period.
+		if (!IsReplayEvent())
 		{
-			if (P.ID.Equals(PeriodID))
+			ActivePeriodCriticalSection.Lock();
+			for(auto& P : ActivePeriods)
 			{
-				bHaveAsActive = true;
-				P.LoopCount = LoopCountNow;
+				if (P.ID.Equals(PeriodID))
+				{
+					bHaveAsActive = true;
+					P.LoopCount = LoopCountNow;
+				}
 			}
+			ActivePeriodCriticalSection.Unlock();
 		}
-		ActivePeriodCriticalSection.Unlock();
 
 		bool bHaveAsUpcoming = false;
 		for(auto& P : UpcomingPeriods)
