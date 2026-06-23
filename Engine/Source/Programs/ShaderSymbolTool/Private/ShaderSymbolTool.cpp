@@ -13,6 +13,7 @@
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Set.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCachePolicy.h"
 #include "DerivedDataCacheRecord.h"
@@ -24,6 +25,7 @@
 #include "IO/IoHash.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -86,7 +88,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	ON_SCOPE_EXIT
 	{
+		// Drain DDC async work before exiting
+		GetDerivedDataCacheRef().WaitForQuiescence(true);
+
 		RequestEngineExit(TEXT("ShaderSymbolTool Exiting"));
+
 		FEngineLoop::AppPreExit();
 		FModuleManager::Get().UnloadModulesAtShutdown();
 		FEngineLoop::AppExit();
