@@ -25,6 +25,41 @@ struct FMVVMViewConversionFunctionDescription
 	TSubclassOf<UK2Node> ConversionNode;
 };
 
+/* Information about an existing MVVM View event binding. */
+USTRUCT(BlueprintType)
+struct FMVVMViewEventBindingDescription
+{
+	GENERATED_BODY()
+
+	/* The underlying event binding object. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TObjectPtr<UMVVMBlueprintViewEvent> Event;
+
+	/* Human readable display name of the event binding. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DisplayName;
+
+	/* The event property path the binding listens to (e.g. the widget's multicast delegate). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString EventPath;
+
+	/* The destination property path modified when the event is triggered. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DestinationPath;
+
+	/* Name of the source widget the event originates from, if the event source is a widget. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FName EventWidgetName;
+
+	/* Id of the source ViewModel the event originates from, if the event source is a ViewModel. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FGuid EventViewModelId;
+
+	/* Whether the event binding is enabled. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	bool bEnabled = false;
+};
+
 /* Configuration of a WidgetBlueprint's MVVM View. */
 USTRUCT(BlueprintType)
 struct FMVVMViewConfig
@@ -203,6 +238,14 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static bool SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
+	/*
+	List all event bindings currently configured on the WidgetBlueprint's View, along with their context information.
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@return the FMVVMViewEventBindingDescription for each existing event binding.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	static TArray<FMVVMViewEventBindingDescription> ListWidgetViewEventBindings(UWidgetBlueprint* WidgetBlueprint);
+
 
 	/*
 	Creates a View Event Binding from the EventProperty to the Destination property.

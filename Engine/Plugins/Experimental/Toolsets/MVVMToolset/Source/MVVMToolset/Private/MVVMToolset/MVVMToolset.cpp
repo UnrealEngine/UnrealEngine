@@ -23,6 +23,7 @@
 #include "Misc/ScopeExit.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewConversionFunction.h"
+#include "MVVMBlueprintViewEvent.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
@@ -728,6 +729,45 @@ TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunct
 		Description.ConversionFunction = ConversionFunction.GetFunction();
 		Description.ConversionNode = ConversionFunction.GetNode();
 	}
+	return Results;
+}
+
+TArray<FMVVMViewEventBindingDescription> UMVVMToolset::ListWidgetViewEventBindings(UWidgetBlueprint* WidgetBlueprint)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list view event bindings for null widget")));
+		return TArray<FMVVMViewEventBindingDescription>();
+	}
+
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list view event bindings for widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
+		return TArray<FMVVMViewEventBindingDescription>();
+	}
+
+	TArray<FMVVMViewEventBindingDescription> Results;
+	for (UMVVMBlueprintViewEvent* Event : View->GetEvents())
+	{
+		if (!IsValid(Event))
+		{
+			continue;
+		}
+
+		const FMVVMBlueprintPropertyPath& EventPath = Event->GetEventPath();
+		const FMVVMBlueprintPropertyPath& DestinationPath = Event->GetDestinationPath();
+
+		FMVVMViewEventBindingDescription& Description = Results.Emplace_GetRef();
+		Description.Event = Event;
+		Description.DisplayName = Event->GetDisplayName(true).ToString();
+		Description.EventPath = EventPath.ToString(WidgetBlueprint, false, false);
+		Description.DestinationPath = DestinationPath.ToString(WidgetBlueprint, false, false);
+		Description.EventWidgetName = EventPath.GetWidgetName();
+		Description.EventViewModelId = EventPath.GetViewModelId();
+		Description.bEnabled = Event->bEnabled;
+	}
+
 	return Results;
 }
 
