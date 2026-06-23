@@ -13,16 +13,27 @@
 #include "Misc/Paths.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "HAL/PlatformMisc.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
 #include "TestCommon/Expectations.h"
 #endif
 
+// Root directory for the file tests' scratch files. Defaults to ProjectIntermediateDir; override with
+// UE_FILETEST_ROOT to relocate them. Useful on WSL, where ProjectIntermediateDir lives on a
+// case-insensitive /mnt drvfs mount and the case-resolution tests would otherwise self-skip -- point
+// UE_FILETEST_ROOT at a case-sensitive path like `/tmp` to run them meaningfully.
+static FString GetUEFileTestRoot()
+{
+	const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_FILETEST_ROOT"));
+	return Override.IsEmpty() ? FPaths::ProjectIntermediateDir() : Override;
+}
+
 // These file tests are designed to ensure expected file writing behavior, as well as cross-platform consistency
 
 TEST_CASE_NAMED(FFileTruncateTest, "System::Core::Misc::FileTruncate", "[.][EditorContext][CriticalPriority][EngineFilter]")
 {
-	const FString TempFilename = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir());
+	const FString TempFilename = FPaths::CreateTempFilename(*GetUEFileTestRoot());
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	ON_SCOPE_EXIT
 	{
@@ -83,7 +94,7 @@ TEST_CASE_NAMED(FFileTruncateTest, "System::Core::Misc::FileTruncate", "[.][Edit
 
 TEST_CASE_NAMED(FFileAppendTest, "System::Core::Misc::FileAppend", "[.][EditorContext][CriticalPriority][EngineFilter]")
 {
-	const FString TempFilename = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir());
+	const FString TempFilename = FPaths::CreateTempFilename(*GetUEFileTestRoot());
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	ON_SCOPE_EXIT
 	{
@@ -167,7 +178,7 @@ TEST_CASE_NAMED(FFileAppendTest, "System::Core::Misc::FileAppend", "[.][EditorCo
 
 TEST_CASE_NAMED(FFileShrinkBuffersTest, "System::Core::Misc::FileShrinkBuffers", "[.][EditorContext][CriticalPriority][EngineFilter]")
 {
-	const FString TempFilename = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir());
+	const FString TempFilename = FPaths::CreateTempFilename(*GetUEFileTestRoot());
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	ON_SCOPE_EXIT
 	{
@@ -248,7 +259,7 @@ TEST_CASE_NAMED(FFileCaseInsensitiveOpenTest, "System::Core::Misc::FileCaseInsen
 	// Unique root so repeated/parallel runs don't collide. Created implicitly with its exact case by
 	// the MakeDirectory call below, so we only mismatch the case of the components we deliberately create.
 	const FString TestRoot = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectIntermediateDir(), FString::Printf(TEXT("FileCaseTest_%s"), *FGuid::NewGuid().ToString())));
+		FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCaseTest_%s"), *FGuid::NewGuid().ToString())));
 
 	// The casing we create on disk.
 	const FString CreatedDir  = FPaths::Combine(TestRoot, TEXT("MixedCaseDir"), TEXT("SubDir"));
@@ -315,7 +326,7 @@ TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileComp
 	IFileManager& FileManager = IFileManager::Get();
 
 	const FString TestRoot = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectIntermediateDir(), FString::Printf(TEXT("FileCompetingCaseTest_%s"), *FGuid::NewGuid().ToString())));
+		FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCompetingCaseTest_%s"), *FGuid::NewGuid().ToString())));
 
 	ON_SCOPE_EXIT
 	{
