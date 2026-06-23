@@ -63,6 +63,11 @@ public:
 			.SetPressedPadding(FMargin(5,3,5,1));
 		Set("GameplayTags.ChipButton.Unselected", ChipButtonUnselected);
 
+		FButtonStyle ChipButtonSelectedNoClear = ChipButtonSelected;
+		ChipButtonSelectedNoClear.SetNormalPadding(ChipButtonUnselected.NormalPadding);
+		ChipButtonSelectedNoClear.SetPressedPadding(ChipButtonUnselected.PressedPadding);
+		Set("GameplayTags.ChipButton.SelectedNoClear", ChipButtonSelectedNoClear);
+
 		FButtonStyle ChipClearButton = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
 		ChipClearButton.SetNormal(FSlateNoResource())
 			.SetHovered(FSlateNoResource())

@@ -88,4 +88,5 @@ private:
 	bool bEnableNavigation = false;
 	bool bReadOnly = false;
 	bool bLastHasIsSelected = false;
+	bool bLastShowClearButton = false;
 };

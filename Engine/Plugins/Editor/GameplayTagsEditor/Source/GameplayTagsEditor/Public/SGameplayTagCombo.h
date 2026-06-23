@@ -31,6 +31,8 @@ public:
 		, _ReadOnly(false)
 		, _DisplayShortTagNames(false)
 		, _EnableNavigation(false)
+		, _ShowClearButton(true)
+		, _ShowDownArrow(true)
 		, _PropertyHandle(nullptr)
 	{}
 		// Comma delimited string of tag root names to filter by
@@ -47,6 +49,12 @@ public:
 
 		// If true, allow button navigation behavior
 		SLATE_ARGUMENT(bool, EnableNavigation)
+
+		// If true, allow drawing the clear button on valid tag chips
+		SLATE_ARGUMENT(bool, ShowClearButton)
+
+		// If true, allow drawing the down arrow next to the chip
+		SLATE_ARGUMENT(bool, ShowDownArrow)
 
 		// Tags to edit
 		SLATE_ATTRIBUTE(FGameplayTag, Tag)
@@ -95,6 +103,8 @@ private:
 	bool bHasMultipleValues = false;
 	bool bIsReadOnly = false;
 	bool bDisplayShortTagNames = false;
+	bool bShowClearButton = true;
+	bool bShowDownArrow = true;
 	FString Filter;
 	FString SettingsName;
 	FOnTagChanged OnTagChanged;

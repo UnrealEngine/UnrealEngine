@@ -36,6 +36,8 @@ void SGameplayTagCombo::Construct(const FArguments& InArgs)
 	SettingsName = InArgs._SettingsName;
 	bIsReadOnly = InArgs._ReadOnly;
 	bDisplayShortTagNames = InArgs._DisplayShortTagNames;
+	bShowClearButton = InArgs._ShowClearButton;
+	bShowDownArrow = InArgs._ShowDownArrow;
 	OnTagChanged = InArgs._OnTagChanged;
 	PropertyHandle = InArgs._PropertyHandle;
 
@@ -61,7 +63,7 @@ void SGameplayTagCombo::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(ComboButton, SComboButton)
 			.ComboButtonStyle(FGameplayTagStyle::Get(), "GameplayTags.ComboButton")
-			.HasDownArrow(true)
+			.HasDownArrow(bShowDownArrow)
 			.ContentPadding(1)
 			.IsEnabled(this, &SGameplayTagCombo::IsValueEnabled)
 			.Clipping(EWidgetClipping::OnDemand)
@@ -116,6 +118,11 @@ FReply SGameplayTagCombo::OnEditTag() const
 
 bool SGameplayTagCombo::ShowClearButton() const
 {
+	if (!bShowClearButton)
+	{
+		return false;
+	}
+
 	// Show clear button is we have multiple values, or the tag is other than None.
 	if (PropertyHandle.IsValid())
 	{
@@ -132,19 +139,8 @@ bool SGameplayTagCombo::ShowClearButton() const
 
 FText SGameplayTagCombo::GetText() const
 {
-	// Pass tag from the properties
-	if (PropertyHandle.IsValid())
+	auto GetFinalTagText = [this](const FGameplayTag& GameplayTag)
 	{
-		if (bHasMultipleValues)
-		{
-			return LOCTEXT("GameplayTagCombo_MultipleValues", "Multiple Values");
-		}
-		const FGameplayTag GameplayTag = TagsFromProperty.IsEmpty() ? FGameplayTag() : TagsFromProperty[0];
-		if (PropertyHandle->HasMetaData("ShowOnlyLeafTag"))
-		{
-			return FText::FromName(GameplayTag.GetTagLeafName());
-		}
-
 		if (bDisplayShortTagNames)
 		{
 			FString TagName = GameplayTag.GetTagName().ToString();
@@ -158,8 +154,25 @@ FText SGameplayTagCombo::GetText() const
 		}
 
 		return FText::FromName(GameplayTag.GetTagName());
+	};
+
+	// Pass tag from the properties
+	if (PropertyHandle.IsValid())
+	{
+		if (bHasMultipleValues)
+		{
+			return LOCTEXT("GameplayTagCombo_MultipleValues", "Multiple Values");
+		}
+		const FGameplayTag GameplayTag = TagsFromProperty.IsEmpty() ? FGameplayTag() : TagsFromProperty[0];
+		if (PropertyHandle->HasMetaData("ShowOnlyLeafTag"))
+		{
+			return FText::FromName(GameplayTag.GetTagLeafName());
+		}
+
+		return GetFinalTagText(GameplayTag);
 	}
-	return FText::FromName(TagAttribute.Get().GetTagName());
+
+	return GetFinalTagText(TagAttribute.Get());
 }
 
 FText SGameplayTagCombo::GetToolTipText() const

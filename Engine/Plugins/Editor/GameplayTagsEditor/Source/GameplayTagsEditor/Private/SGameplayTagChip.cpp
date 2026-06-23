@@ -26,7 +26,12 @@ void SGameplayTagChip::PrivateRegisterAttributes(FSlateAttributeInitializer& Att
 				static_cast<SGameplayTagChip&>(Widget).UpdatePillStyle();
 			}));
 
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ShowClearButton", ShowClearButtonAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ShowClearButton", ShowClearButtonAttribute, EInvalidateWidgetReason::Layout)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateLambda([](SWidget& Widget)
+			{
+				static_cast<SGameplayTagChip&>(Widget).UpdatePillStyle();
+			}));
+
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "Text", TextAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ToolTipText", ToolTipTextAttribute, EInvalidateWidgetReason::Layout);
 }
@@ -90,6 +95,7 @@ void SGameplayTagChip::Construct(const FArguments& InArgs)
 						return Self.IsValid() ? Self->ToolTipTextAttribute.Get() : FText::GetEmpty();
 					})
 					.IsEnabled(!InArgs._ReadOnly)
+					.ClickMethod(EButtonClickMethod::MouseDown)
 					.OnClicked_Lambda([WeakSelf]()
 					{
 						if (const TSharedPtr<SGameplayTagChip> Self = WeakSelf.Pin())
@@ -185,23 +191,29 @@ void SGameplayTagChip::Construct(const FArguments& InArgs)
 	];
 
 	bLastHasIsSelected = true;
+	bLastShowClearButton = false;
 	UpdatePillStyle();
 }
 
 void SGameplayTagChip::UpdatePillStyle()
 {
 	const bool bIsSelected = IsSelectedAttribute.Get();
-	if (bIsSelected != bLastHasIsSelected)
+	const bool bShowClear = ShowClearButtonAttribute.Get();
+
+	if (bIsSelected != bLastHasIsSelected || bShowClear != bLastShowClearButton)
 	{
 		if (bIsSelected)
 		{
-			ChipButton->SetButtonStyle(&FGameplayTagStyle::Get().GetWidgetStyle<FButtonStyle>("GameplayTags.ChipButton.Selected"));
+			ChipButton->SetButtonStyle(&FGameplayTagStyle::Get().GetWidgetStyle<FButtonStyle>(
+				bShowClear ? "GameplayTags.ChipButton.Selected" : "GameplayTags.ChipButton.SelectedNoClear"
+			));
 		}
 		else
 		{
 			ChipButton->SetButtonStyle(&FGameplayTagStyle::Get().GetWidgetStyle<FButtonStyle>("GameplayTags.ChipButton.Unselected"));
 		}
 		bLastHasIsSelected = bIsSelected;
+		bLastShowClearButton = bShowClear;
 	}
 	
 	if (TextColor.IsSet())
