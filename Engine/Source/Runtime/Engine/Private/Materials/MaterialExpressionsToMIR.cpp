@@ -2979,9 +2979,32 @@ static FValueRef BuildVirtualTextureUnpack(MIR::FEmitter& Em, FValueRef SampleCo
 
 void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 {
+	auto EmitDefaults = [this](MIR::FEmitter& Em, bool bIsVirtualTextureValid)
+	{
+		// bIsVirtualTextureValid is false here, so every output resolves to a constant.
+		for (int32 OutputIndex = 0; OutputIndex < 8; ++OutputIndex)
+		{
+			FRuntimeVirtualTextureUnpackProperties UnpackProperties;
+			if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
+			{
+				Em.Errorf(TEXT("Failed to retrieve unpack properties from RuntimeVirtualTexture for output pin %d"), OutputIndex);
+				return;
+			}
+
+			check(!UnpackProperties.ConstantVector.IsEmpty());
+			Em.Output(OutputIndex, EmitFloatArrayToConstant(Em, UnpackProperties.ConstantVector));
+		}
+	};
+
 	if (!UseVirtualTexturing(Em.GetShaderPlatform()))
 	{
-		Em.Errorf(TEXT("Virtual texturing not supported on platform '%s'"), *ShaderPlatformToPlatformName(Em.GetShaderPlatform()).ToString());
+		if (!Em.IsCompatibilityProfile())
+		{
+			Em.Errorf(TEXT("Virtual texturing not supported on platform '%s'"), *ShaderPlatformToPlatformName(Em.GetShaderPlatform()).ToString());
+			return;
+		}
+
+		EmitDefaults(Em, false);
 		return;
 	}
 
@@ -3012,19 +3035,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		// bIsVirtualTextureValid is false here, so every output resolves to a constant.
-		for (int32 OutputIndex = 0; OutputIndex < 8; ++OutputIndex)
-		{
-			FRuntimeVirtualTextureUnpackProperties UnpackProperties;
-			if (!GetRVTUnpackProperties(OutputIndex, bIsVirtualTextureValid, UnpackProperties))
-			{
-				Em.Errorf(TEXT("Failed to retrieve unpack properties from RuntimeVirtualTexture for output pin %d"), OutputIndex);
-				return;
-			}
-
-			check(!UnpackProperties.ConstantVector.IsEmpty());
-			Em.Output(OutputIndex, EmitFloatArrayToConstant(Em, UnpackProperties.ConstantVector));
-		}
+		EmitDefaults(Em, bIsVirtualTextureValid);
 		return;
 	}
 
