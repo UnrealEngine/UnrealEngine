@@ -242,7 +242,7 @@ void GatherMainCS(
 			
 		#if CONFIG_SGPR_HINTS
 		{
-			GatherParameters.bCanLoadHigherMips = ToScalarMemory(GatherParameters.bCanLoadHigherMips);
+			GatherParameters.bCanLoadHigherMips = (bool)ToScalarMemory((uint)GatherParameters.bCanLoadHigherMips);
 		}
 		#endif
 	}
