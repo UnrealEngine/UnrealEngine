@@ -60,7 +60,7 @@ namespace UE::WorldConditionsToolset
 	}
 
 	bool FWorldConditionQueryConverter::JsonDataToProperty(
-		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 	{
 		if (!JsonValue.IsValid() || JsonValue->Type != EJson::Object)
 		{

@@ -51,6 +51,28 @@ ENUM_CLASS_FLAGS(EJsonObjectConversionFlags)
 class FProperty;
 class UStruct;
 
+/** Kind of issue the import surfaced. @see FJsonImportDiagnostic. */
+enum class EJsonImportDiagnosticKind : uint8
+{
+	UnmatchedKey,   // a JSON key resolved to no FProperty on the target struct
+	TypeMismatch,   // a scalar property was given a JSON value of an incompatible type
+};
+
+/**
+ * One issue collected during import when an OutDiagnostics sink is supplied. Purely
+ * additive: collecting these does not change the converter's return value (callers decide
+ * what a diagnostic means). Path is relative to the import root passed to the entry point.
+ */
+struct FJsonImportDiagnostic
+{
+	EJsonImportDiagnosticKind Kind = EJsonImportDiagnosticKind::UnmatchedKey;
+	FString Path;
+	const UStruct* Struct = nullptr;       // set for UnmatchedKey
+	const FProperty* Property = nullptr;   // set for TypeMismatch
+	FString JsonKey;                       // set for UnmatchedKey
+	EJson ActualType = EJson::None;        // set for TypeMismatch
+};
+
 /** Class that handles converting Json objects to and from UStructs */
 class FJsonObjectConverter
 {
@@ -236,7 +258,7 @@ public: // JSON -> UStruct
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
-	static JSONUTILITIES_API bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr);
+	static JSONUTILITIES_API bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
 	/**
 	 * Templated version of JsonObjectToUStruct
@@ -252,15 +274,15 @@ public: // JSON -> UStruct
 	 * @return False if any properties matched but failed to deserialize
 	 */
 	template<typename OutStructType>
-	static bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr)
+	static bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
 	{
 		if constexpr (TModels<CStaticClassProvider, OutStructType>::Value)
 		{
-			return JsonObjectToUStruct(JsonObject, OutStructType::StaticClass(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+			return JsonObjectToUStruct(JsonObject, OutStructType::StaticClass(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics);
 		}
 		else
 		{
-			return JsonObjectToUStruct(JsonObject, OutStructType::StaticStruct(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+			return JsonObjectToUStruct(JsonObject, OutStructType::StaticStruct(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics);
 		}
 	}
 
@@ -278,7 +300,7 @@ public: // JSON -> UStruct
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
-	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr);
+	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
 	/**
 	 * Converts a single JsonValue to the corresponding FProperty (this may recurse if the property is a UStruct for instance).
@@ -294,7 +316,7 @@ public: // JSON -> UStruct
 	 *
 	 * @return False if the property failed to serialize
 	 */
-	static JSONUTILITIES_API bool JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr);
+	static JSONUTILITIES_API bool JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
 	/**
 	 * Converts from a json string containing an object to a UStruct
@@ -310,7 +332,7 @@ public: // JSON -> UStruct
 	 * @return False if any properties matched but failed to deserialize
 	 */
 	template<typename OutStructType>
-	static bool JsonObjectStringToUStruct(const FString& JsonString, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr)
+	static bool JsonObjectStringToUStruct(const FString& JsonString, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
 	{
 		TSharedPtr<FJsonObject> JsonObject;
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -323,7 +345,7 @@ public: // JSON -> UStruct
 			}
 			return false;
 		}
-		if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
+		if (!FJsonObjectConverter::JsonObjectToUStruct(JsonObject.ToSharedRef(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
 		{
 			UE_LOGF(LogJson, Warning, "JsonObjectStringToUStruct - Unable to deserialize. json=[%ls]", *JsonString);
 			if (OutFailReason)
@@ -349,7 +371,7 @@ public: // JSON -> UStruct
 	 * @return False if any properties matched but failed to deserialize.
 	 */
 	template<typename OutStructType>
-	static bool JsonArrayStringToUStruct(const FString& JsonString, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr)
+	static bool JsonArrayStringToUStruct(const FString& JsonString, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
 	{
 		TArray<TSharedPtr<FJsonValue> > JsonArray;
 		TSharedRef<TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -362,7 +384,7 @@ public: // JSON -> UStruct
 			}
 			return false;
 		}
-		if (!JsonArrayToUStruct(JsonArray, OutStructArray, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
+		if (!JsonArrayToUStruct(JsonArray, OutStructArray, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
 		{
 			UE_LOGF(LogJson, Warning, "JsonArrayStringToUStruct - Error parsing one of the elements. json=[%ls]", *JsonString);
 			if (OutFailReason)
@@ -388,7 +410,7 @@ public: // JSON -> UStruct
 	 * @return False if any of the matching elements are not an object, or if one of the matching elements could not be converted to the specified UStruct type.
 	 */
 	template<typename OutStructType>
-	static bool JsonArrayToUStruct(const TArray<TSharedPtr<FJsonValue>>& JsonArray, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr)
+	static bool JsonArrayToUStruct(const TArray<TSharedPtr<FJsonValue>>& JsonArray, TArray<OutStructType>* OutStructArray, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
 	{
 		OutStructArray->SetNum(JsonArray.Num());
 		for (int32 i = 0; i < JsonArray.Num(); ++i)
@@ -403,7 +425,7 @@ public: // JSON -> UStruct
 				}
 				return false;
 			}
-			if (!FJsonObjectConverter::JsonObjectToUStruct(Value->AsObject().ToSharedRef(), OutStructType::StaticStruct(), &(*OutStructArray)[i], CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
+			if (!FJsonObjectConverter::JsonObjectToUStruct(Value->AsObject().ToSharedRef(), OutStructType::StaticStruct(), &(*OutStructArray)[i], CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics))
 			{
 				UE_LOGF(LogJson, Warning, "JsonArrayToUStruct - Unable to convert element [%i].", i);
 				if (OutFailReason)

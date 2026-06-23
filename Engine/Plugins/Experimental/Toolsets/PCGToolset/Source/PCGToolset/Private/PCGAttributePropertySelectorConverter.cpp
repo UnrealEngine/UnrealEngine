@@ -108,7 +108,7 @@ namespace UE::PCGToolset
 		return MakeShared<FJsonValueString>(Selector->ToString());
 	}
 
-	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 	{
 		FString Str;
 		if (!JsonValue.IsValid() || !JsonValue->TryGetString(Str))

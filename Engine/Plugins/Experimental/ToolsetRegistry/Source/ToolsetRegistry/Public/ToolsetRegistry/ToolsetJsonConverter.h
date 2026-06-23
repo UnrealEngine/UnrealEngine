@@ -4,6 +4,7 @@
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
+#include "JsonObjectConverter.h"
 #include "Templates/ValueOrError.h"
 
 #define UE_API TOOLSETREGISTRY_API
@@ -13,6 +14,17 @@ class FJsonValue;
 
 namespace UE::ToolsetRegistry
 {
+	/**
+	 * Context threaded into FToolsetJsonConverter::JsonDataToProperty. Holds the import Outer plus
+	 * an optional diagnostics sink; future fields (path, property chain, element index, old value)
+	 * are added here with defaults so converters that don't read them need no signature change.
+	 */
+	struct FToolsetJsonImportContext
+	{
+		UObject* Outer = nullptr;
+		TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr;
+	};
+
 	/// Base class for custom conversion between FProperty and JSON.
 	class FToolsetJsonConverter
 	{
@@ -52,17 +64,20 @@ namespace UE::ToolsetRegistry
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value) = 0;
 
-		/*
-		 * Set an FProperty on an instance from JSON data.
-		 * @param JsonValue The JSON data to convert.
-		 * @param Property The FProperty to apply the data to.
-		 * @param OutValue The object or struct to modify.
-		 * @param Outer The UObject that owns the property being set.
-		 * @return True if the data was converted successfully.
-		 */
+		/** Imports JsonValue into OutValue. Context carries the Outer and an optional diagnostics sink. */
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue, UObject* Outer) = 0;
+			void* OutValue, const FToolsetJsonImportContext& Context) = 0;
+
+		UE_DEPRECATED(6.0, "Call the FToolsetJsonImportContext overload of JsonDataToProperty.")
+		bool JsonDataToProperty(
+			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
+			void* OutValue, UObject* Outer)
+		{
+			FToolsetJsonImportContext Context;
+			Context.Outer = Outer;
+			return JsonDataToProperty(JsonValue, Property, OutValue, Context);
+		}
 
 	protected:
 		/// Converts a property to JSON schema via the full ToolsetJson pipeline.
@@ -90,7 +105,7 @@ namespace UE::ToolsetRegistry
 		/// Updates a UStruct instance from JSON data via the full ToolsetJson pipeline.
 		static UE_API bool ToolsetJsonDataToStruct(
 			const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
-			TNotNull<void*> OutStruct);
+			TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 	};
 }
 

@@ -64,7 +64,7 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphens));
 	}
 
-	bool FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+	bool FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const FToolsetJsonImportContext& Context)
 	{
 		if (!JsonValue.IsValid())
 		{

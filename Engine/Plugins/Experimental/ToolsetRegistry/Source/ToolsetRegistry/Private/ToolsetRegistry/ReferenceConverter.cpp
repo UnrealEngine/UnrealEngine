@@ -237,7 +237,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetReferenceConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue, UObject* Outer)
+		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
 		FString RefPath;
 		if (JsonValue->Type == EJson::Object)
@@ -364,7 +364,7 @@ namespace UE::ToolsetRegistry
 					}
 					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
 					// (the offset is relative to the struct, not a UObject), so we never do it.
-					UObject* ImportOuter = Outer;
+					UObject* ImportOuter = Context.Outer;
 					if (ResolvedObj)
 					{
 						// Subobject path: verify the resolved object is within the outer's hierarchy.

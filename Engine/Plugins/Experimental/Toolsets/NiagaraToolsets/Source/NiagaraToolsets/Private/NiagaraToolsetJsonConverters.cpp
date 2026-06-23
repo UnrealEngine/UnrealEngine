@@ -67,7 +67,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraTypeDefinitionConverter::PropertyToJsonDat
 	return MakeShared<FJsonValueNull>();
 }
 
-bool FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+bool FToolsetNiagaraTypeDefinitionConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 {
 	auto Reject = [&Property](const FString& Problem) -> bool
 	{
@@ -471,7 +471,7 @@ TSharedPtr<FJsonValue> FToolsetNiagaraInstancedValueConverter::PropertyToJsonDat
 	return MakeShared<FJsonValueNull>();
 }
 
-bool FToolsetNiagaraInstancedValueConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+bool FToolsetNiagaraInstancedValueConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 {
 
 	auto Reject = [this, &Property](const FString& Problem) -> bool

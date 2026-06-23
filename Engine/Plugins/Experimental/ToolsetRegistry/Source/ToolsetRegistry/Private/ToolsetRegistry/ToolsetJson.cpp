@@ -101,7 +101,7 @@ bool CustomJsonSchema(
 // has its own bRejected local, so nested invocations don't poison each other.
 bool CustomImport(
 	const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value,
-	UObject* Outer, bool& bRejected)
+	UObject* Outer, bool& bRejected, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
@@ -112,9 +112,25 @@ bool CustomImport(
 		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
 		if (Converter)
 		{
-			if (!Converter->JsonDataToProperty(JsonValue, Property, Value, Outer))
+			TArray<FJsonImportDiagnostic> ConverterDiagnostics;
+			FToolsetJsonImportContext Context;
+			Context.Outer = Outer;
+			Context.OutDiagnostics = &ConverterDiagnostics;
+			if (!Converter->JsonDataToProperty(JsonValue, Property, Value, Context))
 			{
 				bRejected = true;
+			}
+			if (OutDiagnostics)
+			{
+				for (FJsonImportDiagnostic& Diagnostic : ConverterDiagnostics)
+				{
+					// Converters don't receive the engine's path breadcrumb, so the segments between
+					// the property prefix and this relative path may be elided; mark that honestly.
+					Diagnostic.Path = Diagnostic.Path.IsEmpty()
+						? FString(TEXT("(...)"))
+						: FString(TEXT("(...).")) + Diagnostic.Path;
+					OutDiagnostics->Add(MoveTemp(Diagnostic));
+				}
 			}
 			return true;
 		}
@@ -176,7 +192,7 @@ TSharedPtr<FJsonValue> PropertyToJsonData(
 
 bool JsonDataToProperty(
 	const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
-	UObject* Outer)
+	UObject* Outer, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
 	RequiredModules::EnsureLoaded();
 	bool bRejected = false;
@@ -186,16 +202,16 @@ bool JsonDataToProperty(
     // This would require updating the actual FJsonObjectConverter::CustomImportCallback to have the
     // current Outer as a parameter, which it could populate as it recurses.
 	CustomImportCallback.BindLambda(
-		[Outer, &bRejected](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[Outer, &bRejected, OutDiagnostics](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, Outer, bRejected);
+			return CustomImport(JsonValue, Property, Value, Outer, bRejected, OutDiagnostics);
 		});
 	// FJsonObjectConverter logs a generic "Unable to import" error on LogJson when any property
 	// fails to convert. Our converters already raise specific, actionable script errors via
 	// RaiseScriptError before signalling rejection; the generic log noise just clutters output.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
 	const bool bOk = FJsonObjectConverter::JsonValueToUProperty(
-		JsonValue, Property, OutValue, 0, 0, false, nullptr, &CustomImportCallback);
+		JsonValue, Property, OutValue, 0, 0, false, nullptr, &CustomImportCallback, OutDiagnostics);
 	return bOk && !bRejected;
 }
 
@@ -230,20 +246,21 @@ TSharedPtr<FJsonObject> StructToJsonData(
 }
 
 bool JsonDataToStruct(
-	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct)
+	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct,
+	TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
 	RequiredModules::EnsureLoaded();
 	bool bRejected = false;
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
 	CustomImportCallback.BindLambda(
-		[&bRejected](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[&bRejected, OutDiagnostics](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, nullptr, bRejected);
+			return CustomImport(JsonValue, Property, Value, nullptr, bRejected, OutDiagnostics);
 		});
 	// See note in JsonDataToProperty.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
 	const bool bOk = FJsonObjectConverter::JsonObjectToUStruct(
-		JsonObject, StructDefinition, OutStruct, 0, 0, false, nullptr, &CustomImportCallback);
+		JsonObject, StructDefinition, OutStruct, 0, 0, false, nullptr, &CustomImportCallback, OutDiagnostics);
 	return bOk && !bRejected;
 }
 

@@ -575,11 +575,52 @@ bool FJsonObjectConverter::GetTextFromObject(const TSharedRef<FJsonObject>& Obj,
 
 namespace
 {
-	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb);
-	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb);
+	struct FImportPathNode
+	{
+		const FImportPathNode* Parent = nullptr;
+		FString Segment; // ".Field", "[3]", or "[KeyString]"
+	};
+
+	// Materializes a dotted path from the stack-linked breadcrumb. Only called when a
+	// diagnostic is actually emitted, so the clean path pays nothing. Leading '.' trimmed.
+	FString BuildImportPath(const FImportPathNode* Node)
+	{
+		TArray<FStringView, TInlineAllocator<16>> Segments;
+		for (const FImportPathNode* Current = Node; Current; Current = Current->Parent)
+		{
+			Segments.Add(Current->Segment);
+		}
+		FString Out;
+		for (int32 Index = Segments.Num() - 1; Index >= 0; --Index)
+		{
+			Out += Segments[Index];
+		}
+		if (Out.StartsWith(TEXT(".")))
+		{
+			Out.RightChopInline(1);
+		}
+		return Out;
+	}
+
+	// Appends a TypeMismatch diagnostic for Property if collecting. Caller still performs (or
+	// skips) the default coercion; the converter's return value is unchanged by design.
+	void EmitTypeMismatch(TArray<FJsonImportDiagnostic>* OutDiagnostics,
+		const FImportPathNode* PathNode, FProperty* Property, EJson ActualType)
+	{
+		if (!OutDiagnostics)
+		{
+			return;
+		}
+		OutDiagnostics->Add(FJsonImportDiagnostic{
+			EJsonImportDiagnosticKind::TypeMismatch,
+			BuildImportPath(PathNode), nullptr, Property, FString(), ActualType });
+	}
+
+	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
+	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
 
 	/** Convert JSON to property, assuming either the property is not an array or the value is an individual array element */
-	bool ConvertScalarJsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb)
+	bool ConvertScalarJsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
 	{
 		if (ImportCb && ImportCb->IsBound())
 		{
@@ -606,14 +647,24 @@ namespace
 					{
 						*OutFailReason = FText::Format(LOCTEXT("FailImportEnumFromString", "Unable to import enum {0} from string value {1} for property {2}"), FText::FromString(Enum->CppType), FText::FromString(StrValue), FText::FromString(Property->GetAuthoredName()));
 					}
+					EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
 					return false;
 				}
 				EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(OutValue, IntValue);
 			}
 			else
 			{
-				// AsNumber will log an error for completely inappropriate types (then give us a default)
-				EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(OutValue, (int64)JsonValue->AsNumber());
+				double NumberValue;
+				if (JsonValue->TryGetNumber(NumberValue))
+				{
+					EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(OutValue, (int64)NumberValue);
+				}
+				else
+				{
+					// AsNumber will log an error for completely inappropriate types (then give us a default)
+					EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+					EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(OutValue, (int64)JsonValue->AsNumber());
+				}
 			}
 		}
 		else if (FNumericProperty *NumericProperty = CastField<FNumericProperty>(Property))
@@ -632,14 +683,24 @@ namespace
 					{
 						*OutFailReason = FText::Format(LOCTEXT("FailImportEnumFromNumeric", "Unable to import enum {0} from numeric value {1} for property {2}"), FText::FromString(Enum->CppType), FText::FromString(StrValue), FText::FromString(Property->GetAuthoredName()));
 					}
+					EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
 					return false;
 				}
 				NumericProperty->SetIntPropertyValue(OutValue, IntValue);
 			}
 			else if (NumericProperty->IsFloatingPoint())
 			{
-				// AsNumber will log an error for completely inappropriate types (then give us a default)
-				NumericProperty->SetFloatingPointPropertyValue(OutValue, JsonValue->AsNumber());
+				double NumberValue;
+				if (JsonValue->TryGetNumber(NumberValue))
+				{
+					NumericProperty->SetFloatingPointPropertyValue(OutValue, NumberValue);
+				}
+				else
+				{
+					// AsNumber will log an error for completely inappropriate types (then give us a default)
+					EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+					NumericProperty->SetFloatingPointPropertyValue(OutValue, JsonValue->AsNumber());
+				}
 			}
 			else if (NumericProperty->IsInteger())
 			{
@@ -650,8 +711,17 @@ namespace
 				}
 				else
 				{
-					// AsNumber will log an error for completely inappropriate types (then give us a default)
-					NumericProperty->SetIntPropertyValue(OutValue, (int64)JsonValue->AsNumber());
+					double NumberValue;
+					if (JsonValue->TryGetNumber(NumberValue))
+					{
+						NumericProperty->SetIntPropertyValue(OutValue, (int64)NumberValue);
+					}
+					else
+					{
+						// AsNumber will log an error for completely inappropriate types (then give us a default)
+						EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+						NumericProperty->SetIntPropertyValue(OutValue, (int64)JsonValue->AsNumber());
+					}
 				}
 			}
 			else
@@ -666,13 +736,31 @@ namespace
 		}
 		else if (FBoolProperty *BoolProperty = CastField<FBoolProperty>(Property))
 		{
-			// AsBool will log an error for completely inappropriate types (then give us a default)
-			BoolProperty->SetPropertyValue(OutValue, JsonValue->AsBool());
+			bool BoolValue;
+			if (JsonValue->TryGetBool(BoolValue))
+			{
+				BoolProperty->SetPropertyValue(OutValue, BoolValue);
+			}
+			else
+			{
+				// AsBool will log an error for completely inappropriate types (then give us a default)
+				EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+				BoolProperty->SetPropertyValue(OutValue, JsonValue->AsBool());
+			}
 		}
 		else if (FStrProperty *StringProperty = CastField<FStrProperty>(Property))
 		{
-			// AsString will log an error for completely inappropriate types (then give us a default)
-			StringProperty->SetPropertyValue(OutValue, JsonValue->AsString());
+			FString StringValue;
+			if (JsonValue->TryGetString(StringValue))
+			{
+				StringProperty->SetPropertyValue(OutValue, StringValue);
+			}
+			else
+			{
+				// AsString will log an error for completely inappropriate types (then give us a default)
+				EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+				StringProperty->SetPropertyValue(OutValue, JsonValue->AsString());
+			}
 		}
 		else if (FArrayProperty *ArrayProperty = CastField<FArrayProperty>(Property))
 		{
@@ -691,7 +779,8 @@ namespace
 					const TSharedPtr<FJsonValue>& ArrayValueItem = ArrayValue[i];
 					if (ArrayValueItem.IsValid() && !ArrayValueItem->IsNull())
 					{
-						if (!JsonValueToFPropertyWithContainer(ArrayValueItem, ArrayProperty->Inner, Helper.GetRawPtr(i), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+						FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), i) };
+						if (!JsonValueToFPropertyWithContainer(ArrayValueItem, ArrayProperty->Inner, Helper.GetRawPtr(i), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 						{
 							UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import Array element %d for property %ls", i, *Property->GetAuthoredName());
 							if (OutFailReason)
@@ -740,7 +829,9 @@ namespace
 
 						TSharedPtr<FJsonValueString> TempKeyValue = MakeShared<FJsonValueString>(FString(Entry.Key));
 
-						if (!JsonValueToFPropertyWithContainer(TempKeyValue, MapProperty->KeyProp, Helper.GetKeyPtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+						FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%s]"), *FString(Entry.Key)) };
+
+						if (!JsonValueToFPropertyWithContainer(TempKeyValue, MapProperty->KeyProp, Helper.GetKeyPtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 						{
 							UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import Map element %ls key for property %ls", *Entry.Key, *Property->GetAuthoredName());
 							if (OutFailReason)
@@ -750,7 +841,7 @@ namespace
 							return false;
 						}
 
-						if (!JsonValueToFPropertyWithContainer(Entry.Value, MapProperty->ValueProp, Helper.GetValuePtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+						if (!JsonValueToFPropertyWithContainer(Entry.Value, MapProperty->ValueProp, Helper.GetValuePtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 						{
 							UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import Map element %ls value for property %ls", *Entry.Key, *Property->GetAuthoredName());
 							if (OutFailReason)
@@ -794,7 +885,8 @@ namespace
 					if (ArrayValueItem.IsValid() && !ArrayValueItem->IsNull())
 					{
 						int32 NewIndex = Helper.AddDefaultValue_Invalid_NeedsRehash();
-						if (!JsonValueToFPropertyWithContainer(ArrayValueItem, SetProperty->ElementProp, Helper.GetElementPtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+						FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), i) };
+						if (!JsonValueToFPropertyWithContainer(ArrayValueItem, SetProperty->ElementProp, Helper.GetElementPtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 						{
 							UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import Set element %d for property %ls", i, *Property->GetAuthoredName());
 							if (OutFailReason)
@@ -963,7 +1055,7 @@ namespace
 						ScriptStruct = StructProperty->Struct;
 					}
 
-					if (!ScriptStruct || !JsonAttributesToUStructWithContainer(Obj->Values, ScriptStruct, OutValue, ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+					if (!ScriptStruct || !JsonAttributesToUStructWithContainer(Obj->Values, ScriptStruct, OutValue, ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode))
 					{
 						UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON object into %ls property %ls", *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
 						if (OutFailReason)
@@ -1173,7 +1265,7 @@ namespace
 				ObjectProperty->SetObjectPropertyValue(OutValue, createdObj);
 
 				check(Obj.IsValid()); // should not fail if Type == EJson::Object
-				if (!JsonAttributesToUStructWithContainer(Obj->Values, PropertyClass, createdObj, PropertyClass, createdObj, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+				if (!JsonAttributesToUStructWithContainer(Obj->Values, PropertyClass, createdObj, PropertyClass, createdObj, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode))
 				{
 					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON object into %ls property %ls", *PropertyClass->GetAuthoredName(), *Property->GetAuthoredName());
 					if (OutFailReason)
@@ -1206,7 +1298,7 @@ namespace
 				return true;
 			}
 			void* OutValueInner = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(OutValue);
-			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, OptionalProperty->GetValueProperty(), OutValueInner, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, OptionalProperty->GetValueProperty(), OutValueInner, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode);
 		}
 		else
 		{
@@ -1226,7 +1318,7 @@ namespace
 	}
 
 
-	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb)
+	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
 	{
 		if (!JsonValue.IsValid())
 		{
@@ -1268,14 +1360,14 @@ namespace
 				UE_LOGF(LogJson, Warning, "Ignoring excess properties when deserializing %ls", *Property->GetAuthoredName());
 			}
 
-			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode);
 		}
 
 		// In practice, the ArrayDim == 1 check ought to be redundant, since nested arrays of FProperties are not supported
 		if (bArrayOrSetProperty && Property->ArrayDim == 1)
 		{
 			// Read into TArray
-			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+			return ConvertScalarJsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, PathNode);
 		}
 
 		// We're deserializing a JSON array
@@ -1300,7 +1392,8 @@ namespace
 		const int32 ItemsToRead = FMath::Clamp(ArrayValue.Num(), 0, Property->ArrayDim);
 		for (int Index = 0; Index != ItemsToRead; ++Index)
 		{
-			if (!ConvertScalarJsonValueToFPropertyWithContainer(ArrayValue[Index], Property, static_cast<char*>(OutValue) + Index * Property->GetElementSize(), ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
+			FImportPathNode Child{ PathNode, FString::Printf(TEXT("[%d]"), Index) };
+			if (!ConvertScalarJsonValueToFPropertyWithContainer(ArrayValue[Index], Property, static_cast<char*>(OutValue) + Index * Property->GetElementSize(), ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 			{
 				return false;
 			}
@@ -1308,7 +1401,7 @@ namespace
 		return true;
 	}
 
-	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb)
+	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
 	{
 		if (StructDefinition == FJsonObjectWrapper::StaticStruct())
 		{
@@ -1324,6 +1417,9 @@ namespace
 		{
 			return true;
 		}
+
+		TSet<FString> ClaimedKeys;
+		const bool bCollect = (OutDiagnostics != nullptr);
 
 		// iterate over the struct properties
 		for (TFieldIterator<FProperty> PropIt(StructDefinition); PropIt; ++PropIt)
@@ -1343,7 +1439,7 @@ namespace
 			// find a JSON value matching this property name
 			FJsonObject::FStringType PropertyName(StructDefinition->GetAuthoredNameForField(Property));
 			const TSharedPtr<FJsonValue>* JsonValue = JsonAttributes.Find(PropertyName);
-			
+
 			if (!JsonValue)
 			{
 				if (bStrictMode)
@@ -1355,15 +1451,21 @@ namespace
 					}
 					return false;
 				}
-				
+
 				// we allow values to not be found since this mirrors the typical UObject mantra that all the fields are optional when deserializing
 				continue;
+			}
+
+			if (bCollect)
+			{
+				ClaimedKeys.Add(FString(PropertyName));
 			}
 
 			if (JsonValue->IsValid() && !(*JsonValue)->IsNull())
 			{
 				void* Value = Property->ContainerPtrToValuePtr<uint8>(OutStruct);
-				if (!JsonValueToFPropertyWithContainer(*JsonValue, Property, Value, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb))
+				FImportPathNode Child{ PathNode, FString(TEXT(".")) + FString(PropertyName) };
+				if (!JsonValueToFPropertyWithContainer(*JsonValue, Property, Value, ContainerStruct, Container, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, &Child))
 				{
 					UE_LOGF(LogJson, Error, "JsonObjectToUStruct - Unable to import JSON value into property %ls", *PropertyName);
 					if (OutFailReason)
@@ -1374,12 +1476,32 @@ namespace
 				}
 			}
 
-			if (--NumUnclaimedProperties <= 0)
+			if (--NumUnclaimedProperties <= 0 && !bCollect)
 			{
 				// Should we log a warning/error if we still have properties in the JSON data that aren't in the struct definition in strict mode?
-				
+
 				// If we found all properties that were in the JsonAttributes map, there is no reason to keep looking for more.
+				// When collecting diagnostics we must visit every property so each key is claimed before reporting leftovers.
 				break;
+			}
+		}
+
+		if (bCollect)
+		{
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Attr : JsonAttributes)
+			{
+				const FString Key(Attr.Key);
+				// Skip keys that matched a property (claimed above) and keys beginning with '_',
+				// which are converter-reserved metadata (e.g. _ClassName, _structType) rather than
+				// fields the caller mistyped — reporting them would be a false positive.
+				if (Key.StartsWith(TEXT("_")) || ClaimedKeys.Contains(Key))
+				{
+					continue;
+				}
+				FImportPathNode KeyNode{ PathNode, FString(TEXT(".")) + Key };
+				OutDiagnostics->Add(FJsonImportDiagnostic{
+					EJsonImportDiagnosticKind::UnmatchedKey, BuildImportPath(&KeyNode),
+					StructDefinition, nullptr, Key, EJson::None });
 			}
 		}
 
@@ -1387,19 +1509,19 @@ namespace
 	}
 }
 
-bool FJsonObjectConverter::JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb)
+bool FJsonObjectConverter::JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
-	return JsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, nullptr, nullptr, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+	return JsonValueToFPropertyWithContainer(JsonValue, Property, OutValue, nullptr, nullptr, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, nullptr);
 }
 
-bool FJsonObjectConverter::JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb)
+bool FJsonObjectConverter::JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
-	return JsonAttributesToUStruct(JsonObject->Values, StructDefinition, OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+	return JsonAttributesToUStruct(JsonObject->Values, StructDefinition, OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics);
 }
 
-bool FJsonObjectConverter::JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb)
+bool FJsonObjectConverter::JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics)
 {
-	return JsonAttributesToUStructWithContainer(JsonAttributes, StructDefinition, OutStruct, StructDefinition, OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb);
+	return JsonAttributesToUStructWithContainer(JsonAttributes, StructDefinition, OutStruct, StructDefinition, OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, nullptr);
 }
 
 //static 

@@ -1073,6 +1073,106 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Target class path matches source", Target.TestSoftClassPath.ToString(), ExpectedPath);
 		});
 	});
+
+	Describe("Import diagnostics (OutDiagnostics)", [this]()
+	{
+		// FJsonObjectConverter can collect structured diagnostics into an optional out-array without
+		// changing what it imports: unmatched JSON keys and scalar type mismatches are reported while
+		// the destination is still written exactly as before. A null sink (the default) is covered by
+		// every other test in this spec.
+		It("Collects no diagnostics for a fully-valid import", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics));
+
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+			TestEqual("Value applied", Target.TestInt32, 7);
+		});
+
+		It("Emits an UnmatchedKey diagnostic for a JSON key with no FProperty", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+			Json->SetStringField(TEXT("bogusKey"), TEXT("x"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			int32 UnmatchedCount = 0;
+			FString FoundKey;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::UnmatchedKey)
+				{
+					++UnmatchedCount;
+					FoundKey = Diagnostic.JsonKey;
+				}
+			}
+			TestEqual("One unmatched key", UnmatchedCount, 1);
+			TestEqual("The unmatched key", FoundKey, FString(TEXT("bogusKey")));
+			TestEqual("Matched value still applied", Target.TestInt32, 7);
+		});
+
+		It("Skips reserved underscore keys when collecting unmatched keys", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+			Json->SetStringField(TEXT("_structType"), TEXT("/Script/Whatever"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			TestEqual("Reserved key produces no diagnostic", Diagnostics.Num(), 0);
+		});
+
+		It("Emits a TypeMismatch diagnostic when a scalar is given the wrong JSON type", [this]()
+		{
+			// A bool given an object: AsBool() logs and returns the default (unchanged behavior); the
+			// new diagnostic is layered on top.
+			AddExpectedError(TEXT("used as a"), EAutomationExpectedErrorFlags::Contains, 0);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("testBool"), MakeShared<FJsonObject>());
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			int32 TypeMismatchCount = 0;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					++TypeMismatchCount;
+				}
+			}
+			TestEqual("One type mismatch", TypeMismatchCount, 1);
+		});
+
+		It("Does not flag an accepted coercion (numeric string to int)", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(TEXT("testInt32"), TEXT("42"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+			TestEqual("String parsed to int", Target.TestInt32, 42);
+		});
+	});
 }
 
 #endif

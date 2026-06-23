@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Math/Vector.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
@@ -104,6 +105,17 @@ struct FRecordedChangeEvent
 	TMap<FString, int32> ElementIndices;
 };
 
+/**
+ * Mode enum reused by the EditCondition fixture and by the container's EnumField wrong-type
+ * tests. Declared here (above its first use) so EnumField can reference it.
+ */
+UENUM()
+enum class EToolsetEditCondMode : uint8
+{
+	Off,
+	On,
+};
+
 /** Test UObject that records every PostEditChangeChainProperty call for inspection. */
 UCLASS()
 class UToolsetContainerTestObject : public UObject
@@ -150,6 +162,30 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TArray<FTransform> TransformArray;
 
+	// FLinearColor has a registered FToolsetJsonConverter (FToolsetColorConverter), used to verify
+	// that color shape typos surface a converter-sourced diagnostic with the (...) elision sentinel.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FLinearColor LinearColorProp = FLinearColor::Black;
+
+	// Scalar fields for tests that feed a property a JSON value of the wrong type.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	bool BoolFlag = false;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int32 IntField = 0;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	float FloatField = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	EToolsetEditCondMode EnumField = EToolsetEditCondMode::Off;
+
+	// FInstancedStruct: the converter recurses into the contained struct type rather than handing
+	// it to a registered converter, so unknown keys inside it are reported. (Instanced
+	// FObjectProperty is NOT - the ReferenceConverter intercepts all object properties.)
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedStruct InstancedStructProp;
+
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 
 	void ResetNotifications() { RecordedNotifications.Reset(); }
@@ -162,13 +198,6 @@ public:
  * metadata in bool and enum forms. bGateEnabled drives both the EditCondition expressions and the
  * CanEditChange decision for GatedByCanEditChange.
  */
-UENUM()
-enum class EToolsetEditCondMode : uint8
-{
-	Off,
-	On,
-};
-
 UCLASS()
 class UToolsetEditCondTestObject : public UObject
 {
@@ -199,4 +228,16 @@ public:
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
+};
+
+/** Minimal scalar fixture for wrong-JSON-type tests. */
+USTRUCT()
+struct FToolsetBScalarStruct
+{
+	GENERATED_BODY()
+	UPROPERTY() bool BoolProp = false;
+	UPROPERTY() int32 IntProp = 0;
+	UPROPERTY() float FloatProp = 0.f;
+	UPROPERTY() FString StrProp;
+	UPROPERTY() EToolsetEditCondMode EnumProp = EToolsetEditCondMode::Off;
 };

@@ -38,7 +38,7 @@ namespace UE::ToolsetRegistry
 
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-			void* OutValue, UObject* Outer)  override;
+			void* OutValue, const FToolsetJsonImportContext& Context)  override;
 	};
 }
 

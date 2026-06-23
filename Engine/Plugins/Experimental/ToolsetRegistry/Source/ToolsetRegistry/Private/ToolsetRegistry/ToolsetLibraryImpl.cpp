@@ -4,6 +4,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
@@ -254,6 +255,35 @@ void* GetContainerElementPtr(FProperty* ContainerProp, void* ContainerMemory, in
 	return nullptr;
 }
 
+// Maps converter-collected diagnostics (relative paths) into the import context's error
+// channels, prepending Ctx.PropertyPath to produce absolute dotted paths consistent with
+// the hand-recursed paths. UnmatchedKey -> OutUnmatchedKeys, TypeMismatch -> OutConversionFailures.
+void MapDiagnosticsIntoChannels(
+	const FPropertyImportContext& Ctx,
+	const TArray<FJsonImportDiagnostic>& Diagnostics)
+{
+	for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+	{
+		const FString AbsPath = Diagnostic.Path.IsEmpty()
+			? Ctx.PropertyPath
+			: Ctx.PropertyPath + TEXT(".") + Diagnostic.Path;
+		if (Diagnostic.Kind == EJsonImportDiagnosticKind::UnmatchedKey)
+		{
+			if (Ctx.OutUnmatchedKeys)
+			{
+				Ctx.OutUnmatchedKeys->Add(FUnmatchedKey{ AbsPath, Diagnostic.Struct });
+			}
+		}
+		else // TypeMismatch
+		{
+			if (Ctx.OutConversionFailures)
+			{
+				Ctx.OutConversionFailures->Add(FConversionFailure{ AbsPath, Diagnostic.Property, /*bValueMayBeDefaulted*/ true });
+			}
+		}
+	}
+}
+
 // Emits Pre, writes NewJson into the property via JsonDataToProperty, emits Post.
 // Performs exactly one leaf write — by construction does NOT call
 // ImportPropertyWithNotify or ImportStructFieldsWithNotify, so notifications
@@ -268,15 +298,20 @@ bool EmitNotifyAndApplyJson(
 	void* PropertyMemory)
 {
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+	TArray<FJsonImportDiagnostic> Diagnostics;
 	TUniquePtr<FPropertyAccessChangeNotify> Notify = BuildNotify(Ctx, ChangeType, Indices);
 	PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), false);
-	const bool bOk = JsonDataToProperty(NewJson, Property, PropertyMemory, Ctx.Object);
+	const bool bWriteOk = JsonDataToProperty(NewJson, Property, PropertyMemory, Ctx.Object, &Diagnostics);
 	PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
-	if (!bOk && Ctx.OutConversionFailures)
+
+	MapDiagnosticsIntoChannels(Ctx, Diagnostics);
+
+	// Hard converter failure (no diagnostic emitted) keeps the existing recording path.
+	if (!bWriteOk && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
 	{
 		Ctx.OutConversionFailures->Add(FConversionFailure{ Ctx.PropertyPath, Property });
 	}
-	return bOk;
+	return bWriteOk && Diagnostics.IsEmpty();
 }
 
 // Emits ValueSet Pre/Post around a JsonDataToProperty call. Used as the default fallback path.
@@ -545,8 +580,9 @@ bool HandleMapAdds(
 		TUniquePtr<FPropertyAccessChangeNotify> PreNotify =
 			BuildNotify(Ctx, EPropertyChangeType::ArrayAdd, Ctx.ElementIndices);
 		PropertyAccessUtil::EmitPreChangeNotify(PreNotify.Get(), false);
-		const bool bOk = JsonDataToProperty(
-			MakeShared<FJsonValueObject>(Working), MapProp, PropertyMemory, Ctx.Object);
+		TArray<FJsonImportDiagnostic> Diagnostics;
+		const bool bWriteOk = JsonDataToProperty(
+			MakeShared<FJsonValueObject>(Working), MapProp, PropertyMemory, Ctx.Object, &Diagnostics);
 		// Post: find logical index of the new entry in the post-import map.
 		const int32 LogicalIdx =
 			FindMapLogicalIndexByKeyString(MapProp, PropertyMemory, AddedKey);
@@ -561,9 +597,21 @@ bool HandleMapAdds(
 		TUniquePtr<FPropertyAccessChangeNotify> PostNotify =
 			BuildNotify(Ctx, EPropertyChangeType::ArrayAdd, PostIndices);
 		PropertyAccessUtil::EmitPostChangeNotify(PostNotify.Get(), false);
-		if (!bOk)
+
+		MapDiagnosticsIntoChannels(Ctx, Diagnostics);
+
+		if (!bWriteOk || !Diagnostics.IsEmpty())
 		{
-			if (Ctx.OutConversionFailures)
+			// Partial-write (non-transactional, per the SetObjectProperties contract): the entry
+			// has already been written and its ArrayAdd notified above, and reporting failure here
+			// does NOT roll that back - matching EmitNotifyAndApplyJson and the array-add path.
+			// A diagnostic (e.g. an unmatched inner key) means the entry was added with its matching
+			// fields applied while the unknown key was dropped and surfaced; OutSetPropertyNames is
+			// authoritative only on overall success.
+			//
+			// Hard converter failure (no diagnostic emitted) keeps the existing recording path;
+			// a diagnostic-bearing failure was already recorded by MapDiagnosticsIntoChannels.
+			if (!bWriteOk && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
 			{
 				Ctx.OutConversionFailures->Add(FConversionFailure{
 					Ctx.PropertyPath + FString::Printf(TEXT("[%s]"), *AddedKey), MapProp });

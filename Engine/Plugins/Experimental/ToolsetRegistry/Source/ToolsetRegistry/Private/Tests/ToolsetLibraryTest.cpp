@@ -45,6 +45,109 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("JsonImportDiagnostics"), [this]()
+	{
+		It(TEXT("collects no diagnostics for a fully-valid import, and import still succeeds."), [this]()
+		{
+			FToolsetLibraryTestStruct Dest;
+			TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetStringField(TEXT("name"), TEXT("ok"));
+			Obj->SetArrayField(TEXT("items"), TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(1) });
+
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			const bool bOk = FJsonObjectConverter::JsonObjectToUStruct(
+				Obj.ToSharedRef(), FToolsetLibraryTestStruct::StaticStruct(), &Dest,
+				0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			TestTrue(TEXT("import ok"), bOk);
+			TestEqual(TEXT("no diagnostics for valid input"), Diagnostics.Num(), 0);
+			TestEqual(TEXT("name applied"), Dest.Name, FString(TEXT("ok")));
+		});
+
+		It(TEXT("emits an UnmatchedKey diagnostic for a JSON key with no FProperty."), [this]()
+		{
+			FToolsetLibraryTestStruct Dest;
+			TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetStringField(TEXT("name"), TEXT("ok"));
+			Obj->SetStringField(TEXT("bogus"), TEXT("x"));
+
+			TArray<FJsonImportDiagnostic> Diags;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Obj.ToSharedRef(), FToolsetLibraryTestStruct::StaticStruct(), &Dest,
+				0, 0, false, nullptr, nullptr, &Diags);
+
+			int32 Unmatched = 0;
+			FString FoundKey;
+			for (const FJsonImportDiagnostic& Diagnostic : Diags)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::UnmatchedKey)
+				{
+					++Unmatched;
+					FoundKey = Diagnostic.JsonKey;
+				}
+			}
+			TestEqual(TEXT("one unmatched key"), Unmatched, 1);
+			TestEqual(TEXT("the bogus key"), FoundKey, FString(TEXT("bogus")));
+			TestEqual(TEXT("name still applied"), Dest.Name, FString(TEXT("ok")));
+		});
+
+		It(TEXT("does not flag reserved underscore keys as unmatched."), [this]()
+		{
+			FToolsetLibraryTestStruct Dest;
+			TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetStringField(TEXT("name"), TEXT("ok"));
+			Obj->SetStringField(TEXT("_structType"), TEXT("/Script/Whatever"));
+
+			TArray<FJsonImportDiagnostic> Diags;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Obj.ToSharedRef(), FToolsetLibraryTestStruct::StaticStruct(), &Dest,
+				0, 0, false, nullptr, nullptr, &Diags);
+
+			TestEqual(TEXT("reserved key ignored"), Diags.Num(), 0);
+		});
+
+		auto CountTypeMismatch = [](const TArray<FJsonImportDiagnostic>& Diags)
+		{
+			int32 Count = 0;
+			for (const FJsonImportDiagnostic& Diagnostic : Diags)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					++Count;
+				}
+			}
+			return Count;
+		};
+
+		It(TEXT("emits TypeMismatch when a bool property is given an object."), [this, CountTypeMismatch]()
+		{
+			FToolsetBScalarStruct Dest;
+			TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetObjectField(TEXT("boolProp"), MakeShared<FJsonObject>());
+			TArray<FJsonImportDiagnostic> Diags;
+			// AsBool() on the mismatched value logs a LogJson Error; this engine-level call has no
+			// LogJson verbosity override (unlike the toolset path), so mark it expected.
+			AddExpectedErrorPlain(TEXT("used as a 'Boolean'"), EAutomationExpectedErrorFlags::Contains, 1);
+			FJsonObjectConverter::JsonObjectToUStruct(Obj.ToSharedRef(),
+				FToolsetBScalarStruct::StaticStruct(), &Dest, 0, 0, false, nullptr, nullptr, &Diags);
+			TestEqual(TEXT("one type mismatch"), CountTypeMismatch(Diags), 1);
+		});
+
+		It(TEXT("does NOT flag accepted coercions (numeric-from-string, number-to-string)."),
+			[this, CountTypeMismatch]()
+		{
+			FToolsetBScalarStruct Dest;
+			TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+			Obj->SetStringField(TEXT("intProp"), TEXT("42"));      // string->int is intentional
+			Obj->SetNumberField(TEXT("strProp"), 7);               // number->string stringifies
+			TArray<FJsonImportDiagnostic> Diags;
+			FJsonObjectConverter::JsonObjectToUStruct(Obj.ToSharedRef(),
+				FToolsetBScalarStruct::StaticStruct(), &Dest, 0, 0, false, nullptr, nullptr, &Diags);
+			TestEqual(TEXT("no false positives"), CountTypeMismatch(Diags), 0);
+			TestEqual(TEXT("string parsed to int"), Dest.IntProp, 42);
+		});
+	});
+
 	Describe(TEXT("GetObjectProperties"), [this]()
 	{
 		It(TEXT("gets values from properties."), [this]()
@@ -317,6 +420,152 @@ void FToolsetLibrarySpec::Define()
 				ExceptionHandler.GetException().Contains(TEXT("OuterArray[0].notARealField")));
 		});
 
+		It(TEXT("imports a valid transform via the converter with no diagnostics (migration guard)."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Loc = MakeShared<FJsonObject>();
+			Loc->SetNumberField(TEXT("x"), 1.0);
+			Loc->SetNumberField(TEXT("y"), 2.0);
+			Loc->SetNumberField(TEXT("z"), 3.0);
+			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
+			Xform->SetObjectField(TEXT("location"), Loc);
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("transformProp"), Xform);
+
+			TestTrue(TEXT("Set succeeded"),
+				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			TestEqual(TEXT("location applied"), Obj->TransformProp.GetTranslation(), FVector(1.0, 2.0, 3.0));
+		});
+
+		It(TEXT("reports an unknown key inside a custom-converter shape with an elision sentinel."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
+			TSharedPtr<FJsonObject> Loc = MakeShared<FJsonObject>();
+			Loc->SetNumberField(TEXT("x"), 1.0);
+			Xform->SetObjectField(TEXT("location"), Loc);
+			Xform->SetStringField(TEXT("locaton"), TEXT("typo"));   // unknown key in FToolsetTransform
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("transformProp"), Xform);
+
+			AddExpectedErrorPlain(TEXT("TransformProp.(...).locaton"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("sentinel path present, got: %s"), *Msg),
+				Msg.Contains(TEXT("TransformProp.(...).locaton")));
+			TestTrue(TEXT("uses no-such-field form"), Msg.Contains(TEXT("no such field")));
+		});
+
+		It(TEXT("reports an unknown key inside a color converter shape with an elision sentinel."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Color = MakeShared<FJsonObject>();
+			Color->SetNumberField(TEXT("r"), 1.0);
+			Color->SetNumberField(TEXT("g"), 0.0);
+			Color->SetNumberField(TEXT("b"), 0.0);
+			Color->SetNumberField(TEXT("a"), 1.0);
+			Color->SetNumberField(TEXT("rr"), 1.0);   // unknown key on FLinearColor
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("linearColorProp"), Color);
+
+			AddExpectedErrorPlain(TEXT("LinearColorProp.(...).rr"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("sentinel path present, got: %s"), *Msg),
+				Msg.Contains(TEXT("LinearColorProp.(...).rr")));
+			TestTrue(TEXT("uses no-such-field form"), Msg.Contains(TEXT("no such field")));
+		});
+
+		It(TEXT("imports a valid color via the converter with no diagnostics."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Color = MakeShared<FJsonObject>();
+			Color->SetNumberField(TEXT("r"), 1.0);
+			Color->SetNumberField(TEXT("g"), 0.0);
+			Color->SetNumberField(TEXT("b"), 0.0);
+			Color->SetNumberField(TEXT("a"), 1.0);
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("linearColorProp"), Color);
+
+			TestTrue(TEXT("Set succeeded"),
+				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			TestEqual(TEXT("color applied"), Obj->LinearColorProp, FLinearColor(1.0f, 0.0f, 0.0f, 1.0f));
+		});
+
+		It(TEXT("reports a non-object color value as a conversion failure."), [this]()
+		{
+			// Diagnostics don't change behavior: the converter still applies the empty/default color,
+			// but a non-object value now emits a TypeMismatch, so the set reports failure.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("linearColorProp"), TEXT("not a color"));
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(TEXT("names the property"), Msg.Contains(TEXT("LinearColorProp")));
+			TestTrue(TEXT("notes the value may be defaulted"),
+				Msg.Contains(TEXT("may have been set to a default")));
+		});
+
+		It(TEXT("reports a non-object transform value as a conversion failure."), [this]()
+		{
+			// Diagnostics don't change behavior: the converter still applies the empty/default transform,
+			// but a non-object value now emits a TypeMismatch, so the set reports failure.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("transformProp"), TEXT("not a transform"));
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("names the property"),
+				ExceptionHandler.GetException().Contains(TEXT("TransformProp")));
+		});
+
+		It(TEXT("does not mark engine-emitted (non-converter) paths with the elision sentinel."), [this]()
+		{
+			// A plain struct property is handled by the engine path, not a custom converter, so its
+			// unmatched-key diagnostic must NOT carry the (...) sentinel. This proves the sentinel
+			// scopes strictly to converter-sourced paths.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("nothing"), TEXT("x"));
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			AddExpectedErrorPlain(TEXT("StructProp.nothing"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("engine path present, got: %s"), *Msg),
+				Msg.Contains(TEXT("StructProp.nothing")));
+			TestFalse(TEXT("engine path carries no sentinel"), Msg.Contains(TEXT("(...)")));
+		});
+
 		It(TEXT("reports unknown keys inside map value structs."), [this]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
@@ -428,16 +677,14 @@ void FToolsetLibrarySpec::Define()
 			});
 		});
 
-		It(TEXT("falls through to ValueSet for struct JSON with no matching field properties."),
+		It(TEXT("reports unmatched keys for struct JSON with no matching field properties."),
 			[this]()
 		{
-			// Safety guard in ImportPropertyWithNotify: when a struct's JSON contains zero keys
-			// that resolve to FProperty fields, we treat it as a custom-format opt-in and emit a
-			// single ValueSet for the whole struct (letting FJsonObjectConverter handle it). This
-			// covers IJsonObjectStructConverter-style structs and types like FInstancedStruct
-			// without us having to enumerate them. The all-unknown JSON here exercises that path:
-			// no FProperty matches, so no per-field events are emitted and no unmatched-key
-			// errors are surfaced.
+			// A struct whose JSON keys resolve to ZERO FProperty fields falls through to a
+			// whole-struct ValueSet; the converter reports each unmatched key and the set fails.
+			// Data is still untouched (nothing matched -> nothing written). IJsonObjectStructConverter-
+			// style structs and ToolsetJson custom-converter types are unaffected - they don't reach
+			// this generic field-matching loop.
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 			Obj->StructProp.Name = TEXT("original");
 			Obj->StructProp.Items = {1, 2, 3};
@@ -449,10 +696,18 @@ void FToolsetLibrarySpec::Define()
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetObjectField(TEXT("structProp"), Inner);
 
-			// JsonObjectConverter will discard this since none of the keys map to a UPROPERTY,
-			// but the call should succeed (no rejection, no unmatched-key errors).
-			TestTrue(TEXT("Set succeeded (struct fell through to ValueSet)"),
-				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			AddExpectedErrorPlain(TEXT("StructProp.nothing"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("reports unmatched keys, got: %s"), *Msg),
+				Msg.Contains(TEXT("no such field")));
+			TestTrue(TEXT("names first unknown key"), Msg.Contains(TEXT("StructProp.nothing")));
+			TestTrue(TEXT("names second unknown key"), Msg.Contains(TEXT("StructProp.anywhere")));
 			TestEqual(TEXT("Name unchanged (no field matched)"),
 				Obj->StructProp.Name, FString(TEXT("original")));
 			TestEqual(TEXT("Items unchanged (no field matched)"),
@@ -1277,15 +1532,12 @@ void FToolsetLibrarySpec::Define()
 				Evt.ElementIndices.FindRef(TEXT("TransformArray")), 0);
 		});
 
-		// Regression test for the field-name fall-through guard. When a struct
-		// element's JSON has no key matching any FProperty on the element type
-		// (e.g. UUserDefinedStruct members whose FNames are auto-suffixed), the
-		// container handler must fall through to the ValueSet path so that
-		// FJsonObjectConverter — which matches by GetAuthoredName — gets a chance
-		// rather than ImportStructFieldsWithNotify silently no-op'ing.
-		It(TEXT("falls through to ValueSet when struct array element JSON has no matching field."),
+		It(TEXT("reports unmatched keys when struct array element JSON has no matching field."),
 			[this]()
 		{
+			// An array element struct whose JSON has zero matching fields falls through to the
+			// element ValueSet path, where the converter reports the unmatched key with the
+			// element-indexed dotted path.
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 			Obj->OuterArray.AddDefaulted();
 			Obj->OuterArray[0].InnerItems = {1, 2, 3};
@@ -1297,18 +1549,15 @@ void FToolsetLibrarySpec::Define()
 			Root->SetArrayField(TEXT("outerArray"),
 				TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueObject>(ElemJson) });
 
-			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
-				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
-
-			// The element is reset by the ValueSet path (no per-field recursion),
-			// so a single OuterArray-scoped ValueSet notification must be emitted —
-			// not zero (silent failure) and not a recursed-into-InnerItems event.
-			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
-			const FRecordedChangeEvent& Evt = Obj->RecordedNotifications[0];
-			TestEqual(TEXT("ChangeType"), Evt.ChangeType, EPropertyChangeType::ValueSet);
-			TestEqual(TEXT("MemberProperty"), Evt.MemberPropertyName, FString(TEXT("OuterArray")));
-			TestTrue(TEXT("OuterArray index present"),
-				Evt.ElementIndices.Contains(TEXT("OuterArray")));
+			AddExpectedErrorPlain(TEXT("OuterArray[0].unknownField"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
+			});
+			TestTrue(TEXT("Dotted path includes element index and unknown key"),
+				ExceptionHandler.GetException().Contains(TEXT("OuterArray[0].unknownField")));
 		});
 	});
 
@@ -1626,6 +1875,184 @@ void FToolsetLibrarySpec::Define()
 			const FString Msg = ExceptionHandler.GetException();
 			TestTrue(FString::Printf(TEXT("one aggregated line, got: %s"), *Msg),
 				Msg.Contains(TEXT("could not set 'OuterArray[0].InnerItems', 'OuterArray[1].InnerItems'; expected shape: [0]")));
+		});
+
+		// ---------------------------------------------------------------------
+		// Converter-diagnostic surfacing: the JSON converter collects unmatched
+		// keys (including inside instanced structs) and scalar wrong-type failures,
+		// and the importer routes them through the same could-not-set / no-such-field
+		// channels exercised above.
+		// ---------------------------------------------------------------------
+
+		It(TEXT("reports a type mismatch for a top-level scalar via could-not-set."), [this]()
+		{
+			// boolFlag is given a one-element array whose element is an OBJECT. The lone
+			// element fails to coerce to a bool, so the scalar branch emits a TypeMismatch.
+			// (An array whose element is a bool would instead coerce to that element.)
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("boolFlag"),
+				TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()) });
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the property, got: %s"), *Msg),
+				Msg.Contains(TEXT("boolFlag")));
+			TestTrue(TEXT("uses could-not-set form"), Msg.Contains(TEXT("could not set")));
+			TestTrue(TEXT("includes expected shape"), Msg.Contains(TEXT("expected shape")));
+		});
+
+		It(TEXT("reports an unknown key inside an FInstancedStruct."), [this]()
+		{
+			// FInstancedStruct falls through to ValueSet (ShouldRecurseIntoStruct == false), where
+			// the engine converter applies the JSON to the contained struct type and reports
+			// unmatched inner keys with the full dotted path. (Instanced FObjectProperty is NOT
+			// covered here - the ReferenceConverter intercepts all object properties.)
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->InstancedStructProp.InitializeAs(FToolsetLibraryTestStruct::StaticStruct());
+
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("name"), TEXT("ok"));
+			Inner->SetStringField(TEXT("ghostField"), TEXT("nope"));
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("instancedStructProp"), Inner);
+
+			AddExpectedErrorPlain(TEXT("ghostField"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("path names the instanced struct field, got: %s"), *Msg),
+				Msg.Contains(TEXT("InstancedStructProp.ghostField")));
+		});
+
+		It(TEXT("reports a hand-recursed struct's unknown key exactly once."), [this]()
+		{
+			// structProp is hand-recursed by the stopgap AND reachable by the converter's own
+			// unmatched-key collection; guard that the two paths don't both record "dupGhost".
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetStringField(TEXT("name"), TEXT("ok"));
+			Inner->SetStringField(TEXT("dupGhost"), TEXT("x"));
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			AddExpectedErrorPlain(TEXT("dupGhost"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef()));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			int32 Count = 0;
+				int32 Pos = INDEX_NONE;
+			while ((Pos = Msg.Find(TEXT("StructProp.dupGhost"), ESearchCase::CaseSensitive,
+				ESearchDir::FromStart, Pos + 1)) != INDEX_NONE)
+				{
+					++Count;
+				}
+			TestEqual(FString::Printf(TEXT("reported once, got: %s"), *Msg), Count, 1);
+		});
+
+		It(TEXT("reports a type mismatch when an object is given to an int scalar."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("intField"), MakeShared<FJsonObject>());
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names intField, got: %s"), *Msg), Msg.Contains(TEXT("intField")));
+			TestTrue(TEXT("uses could-not-set form"), Msg.Contains(TEXT("could not set")));
+		});
+
+		It(TEXT("reports a type mismatch for an unresolvable enum string."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("enumField"), TEXT("notAMode"));
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestFalse(TEXT("Set reports failure"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names enumField, got: %s"), *Msg), Msg.Contains(TEXT("enumField")));
+			TestTrue(TEXT("uses could-not-set form"), Msg.Contains(TEXT("could not set")));
+		});
+
+		It(TEXT("accepts a numeric string for an int scalar (no false positive)."), [this]()
+		{
+			// string -> int is an intentionally tolerated coercion; it must succeed and write 42.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("intField"), TEXT("42"));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestTrue(TEXT("Set succeeded"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestFalse(TEXT("no could-not-set for intField"),
+				ExceptionHandler.GetException().Contains(TEXT("could not set")));
+			TestEqual(TEXT("string parsed to int"), Obj->IntField, 42);
+		});
+
+		It(TEXT("accepts a number for a string field (no false positive)."), [this]()
+		{
+			// number -> string stringifies; drive structProp.name with a number and assert it
+			// resolves to "7" with no conversion-failure surfaced.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Inner = MakeShared<FJsonObject>();
+			Inner->SetNumberField(TEXT("name"), 7);
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("structProp"), Inner);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestTrue(TEXT("Set succeeded"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestFalse(TEXT("no could-not-set for name"),
+				ExceptionHandler.GetException().Contains(TEXT("could not set")));
+			TestEqual(TEXT("number stringified"), Obj->StructProp.Name, FString(TEXT("7")));
+		});
+
+		It(TEXT("accepts a number for a float scalar (no false positive)."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetNumberField(TEXT("floatField"), 3);
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				TestTrue(TEXT("Set succeeded"),
+					UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			TestFalse(TEXT("no could-not-set for floatField"),
+				ExceptionHandler.GetException().Contains(TEXT("could not set")));
+			TestEqual(TEXT("number applied to float"), Obj->FloatField, 3.f);
 		});
 	});
 }

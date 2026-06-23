@@ -285,6 +285,7 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		// offending path. Reports at whatever depth JsonDataToProperty rejected the value.
 		TArray<const FProperty*> FailedPropOrder;
 		TMap<const FProperty*, TArray<FString>> FailedPathsByProp;
+		TSet<const FProperty*> DefaultedProps;
 		for (const FConversionFailure& Failure : ConversionFailures)
 		{
 			TArray<FString>& Group = FailedPathsByProp.FindOrAdd(Failure.Property);
@@ -293,6 +294,10 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 				FailedPropOrder.Add(Failure.Property);
 			}
 			Group.Add(Failure.Path);
+			if (Failure.bValueMayBeDefaulted)
+			{
+				DefaultedProps.Add(Failure.Property);
+			}
 		}
 
 		for (const FProperty* FailedProp : FailedPropOrder)
@@ -303,6 +308,10 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Path));
 			}
 			FString Line = FString::Printf(TEXT("could not set %s"), *FString::Join(BadPaths, TEXT(", ")));
+			if (DefaultedProps.Contains(FailedProp))
+			{
+				Line += TEXT(" (the value may have been set to a default)");
+			}
 			if (FailedProp)
 			{
 				if (TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(FailedProp))

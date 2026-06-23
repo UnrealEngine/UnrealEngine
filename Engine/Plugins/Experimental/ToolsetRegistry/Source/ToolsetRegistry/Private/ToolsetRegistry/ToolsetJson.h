@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "JsonObjectConverter.h"
 #include "Templates/SharedPointer.h"
 
 class FJsonObject;
@@ -34,11 +35,12 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param JsonValue The JSON data to convert.
 	 * @param Property The FProperty to apply the data to.
 	 * @param OutValue The object or struct to modify.
+	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
 	 * @return True if the data was converted successfully.
 	 */
 	bool JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
-		UObject* Outer = nullptr);
+		UObject* Outer = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
 	// Returns true if the ToolsetJson converter registry would handle this property,
 	// meaning callers must not bypass it by recursing field-by-field.
@@ -67,9 +69,10 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param JsonObject The JSON data to convert.
 	 * @param StructDefinition The UStruct type.
 	 * @param OutStruct The UStruct instance to modify.
+	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
 	 * @return True if the data was applied successfully.
 	 */
 	bool JsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
-		TNotNull<void*> OutStruct);
+		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 }  // namespace UE::ToolsetRegistry::Internal::ToolsetJson

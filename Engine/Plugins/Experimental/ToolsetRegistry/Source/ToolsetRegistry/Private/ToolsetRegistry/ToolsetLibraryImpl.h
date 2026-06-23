@@ -24,6 +24,11 @@ struct FConversionFailure
 {
 	FString Path;
 	const FProperty* Property = nullptr;
+	/**
+	 * True for a scalar type mismatch, where the converter coerced the value to a default rather than
+	 * rejecting it outright. The error line then notes that the property may hold a default value.
+	 */
+	bool bValueMayBeDefaulted = false;
 };
 
 /**

@@ -108,13 +108,21 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetColorConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue, UObject* Outer)
+		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
+		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
+		if (!JsonValue->TryGetObject(ParsedObject) && Context.OutDiagnostics)
+		{
+			// Non-object JSON applies an empty/default color (unchanged behavior); report the mismatch.
+			Context.OutDiagnostics->Add(FJsonImportDiagnostic{
+				EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
+		}
 		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
-		
+
 		FLinearColor LinearColor;
 		if (FJsonObjectConverter::JsonObjectToUStruct(
-			JsonObject.ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor))
+			JsonObject.ToSharedRef(), TBaseStructure<FLinearColor>::Get(), &LinearColor,
+			0, 0, false, nullptr, nullptr, Context.OutDiagnostics))
 		{
 			if (IsLinear(Property))
 			{

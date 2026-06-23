@@ -56,17 +56,21 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetTransformConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue, UObject* Outer)
+		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
-		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
-		if (!JsonObject.IsValid())
+		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
+		if (!JsonValue->TryGetObject(ParsedObject) && Context.OutDiagnostics)
 		{
-			return false;
+			// Non-object JSON applies an empty/default transform (unchanged behavior); report the mismatch.
+			Context.OutDiagnostics->Add(FJsonImportDiagnostic{
+				EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
 		}
+		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
 		FTransform& OutTransform = *static_cast<FTransform*>(OutValue);
 		FToolsetTransform ToolsetTransform;
 		if (!ToolsetJsonDataToStruct(
-				JsonObject.ToSharedRef(), FToolsetTransform::StaticStruct(), &ToolsetTransform))
+				JsonObject.ToSharedRef(), FToolsetTransform::StaticStruct(), &ToolsetTransform,
+				Context.OutDiagnostics))
 		{
 			return false;
 		}
