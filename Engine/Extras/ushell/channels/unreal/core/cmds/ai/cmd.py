@@ -12,6 +12,7 @@ class Ai(unrealcmd.Cmd):
     about building Unreal Engine files/modules, optimized file search
     patterns using ripgrep, and modest source control.
     """
+    danger   = unrealcmd.Opt(False, "Skip all the safety bits and pieces")
     toolargs = unrealcmd.Arg([str], "Pass-through arguments")
 
     def _add_tools(self, prompt_file):
@@ -25,12 +26,13 @@ class Ai(unrealcmd.Cmd):
         for parent in Path(__file__).parents:
             code_ignore = parent / "code.rgignore"
             if code_ignore.exists():
-                rg_cmd += f" --ignore-file={code_ignore}"
+                rg_cmd += f" --ignore-file=\"{code_ignore}\""
                 dirs_ignore = parent / "dirs.rgignore"
                 if dirs_ignore.exists():
-                    rg_cmd += f" --ignore-file={dirs_ignore}"
+                    rg_cmd += f" --ignore-file=\"{dirs_ignore}\""
                 break
 
+        rg_cmd = rg_cmd.replace("\\", "/")
         tools_content = tools_content.replace("{{RG}}", rg_cmd)
 
         prompt_file.write(tools_content)
@@ -100,12 +102,17 @@ class Ai(unrealcmd.Cmd):
 
         prompt_file.close()
 
+        args = ("--append-system-prompt-file", prompt_file.name)
+        if self.args.danger:
+            args = (*args, "--dangerously-skip-permissions")
+
         self.print_info("Launching claude")
         cmd = (
             "claude",
-            "--append-system-prompt-file", prompt_file.name,
+            *args,
             *self.args.toolargs,
         )
+
         env = os.environ.copy()
         env["MSYS2_ARG_CONV_EXCL"] = "*"
         sp.run(cmd, env=env)

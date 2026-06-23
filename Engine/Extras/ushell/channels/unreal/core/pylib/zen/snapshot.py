@@ -387,6 +387,29 @@ class _Base(zen.cmd.ZenUtilityBaseCmd):
     def get_branch_name(self):
         return self.get_unreal_context().get_engine().get_info()["BranchName"]
 
+    def check_runtime_platform_order(self):
+        """ Guards against the common mistake of passing the runtime and platform
+        arguments in the reverse order (e.g. '.snapshot get win64 client' instead
+        of '.snapshot get client win64'). Returns True if the ordering looks valid,
+        otherwise prints a helpful message and returns False."""
+        runtime = self.args.runtime.lower()
+        platform = self.args.platform.lower()
+
+        # A reliable reversal signal: the runtime slot holds a value that isn't a
+        # valid runtime, while the platform slot holds one that is.
+        if runtime not in self.complete_runtime and platform in self.complete_runtime:
+            verb = self._invoke_path.rsplit("/", 1)[-1] if self._invoke_path else "<command>"
+            self.print_error(
+                f"'{self.args.runtime}' is not a valid runtime "
+                f"(expected one of: {', '.join(self.complete_runtime)}).\n"
+                f"It looks like the runtime and platform arguments are reversed.\n"
+                f"The expected order is '.snapshot {verb} <runtime> <platform>'.\n"
+                f"Did you mean '.snapshot {verb} {self.args.platform} {self.args.runtime}'?"
+            )
+            return False
+
+        return True
+
 #-------------------------------------------------------------------------------
 class Find(_Base):
     """ Finds the best available snapshot by runtime and platform while filling
@@ -401,6 +424,9 @@ class Find(_Base):
         return self.perform_oplog_completion(prefix, self.get_project_or_default(self.args.projectid))
 
     def main(self):
+        if not self.check_runtime_platform_order():
+            return False
+
         found_changelist = self.get_closest_changelist()
         if found_changelist < 1:
             return False
@@ -451,6 +477,9 @@ class Get(_Base):
         return self.perform_oplog_completion(prefix, self.get_project_or_default(self.args.projectid))
 
     def main(self):
+        if not self.check_runtime_platform_order():
+            return False
+
         self.launch_zenserver_if_not_running()
         changelist = self.get_changelist()
         project_name = self.get_project_name()
@@ -499,6 +528,9 @@ class List(_Base):
         return self.perform_oplog_completion(prefix, self.get_project_or_default(self.args.projectid))
 
     def main(self):
+        if not self.check_runtime_platform_order():
+            return False
+
         changelists = self.get_snapshot_changelists()
         if not changelists:
             return False

@@ -260,6 +260,11 @@ info_config.source("cmds/info.py", "Config")
 info_config.invoke("info", "config")
 
 #-------------------------------------------------------------------------------
+info_changelist = flow.describe.Command()
+info_changelist.source("cmds/info.py", "Changelist")
+info_changelist.invoke("info", "changelist")
+
+#-------------------------------------------------------------------------------
 notify = flow.describe.Command()
 notify.source("cmds/notify.py", "Notify")
 notify.invoke("notify")
@@ -281,6 +286,11 @@ odsc_game.invoke("cook", "odsc", "game")
 odsc_all = flow.describe.Command()
 odsc_all.source("cmds/odsc.py", "All")
 odsc_all.invoke("cook", "odsc", "all")
+
+#-------------------------------------------------------------------------------
+get_shadersymbols = flow.describe.Command()
+get_shadersymbols.source("cmds/shadersymbols.py", "ShaderSymbols")
+get_shadersymbols.invoke("get", "shadersymbols")
 
 #-------------------------------------------------------------------------------
 gather = flow.describe.Command()

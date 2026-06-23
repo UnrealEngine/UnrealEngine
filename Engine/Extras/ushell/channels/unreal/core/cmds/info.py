@@ -165,6 +165,18 @@ class Projects(InfoBase):
 
 
 #-------------------------------------------------------------------------------
+class Changelist(unrealcmd.Cmd):
+    """ Prints the engine's Perforce changelist """
+
+    def main(self):
+        context = self.get_unreal_context()
+        engine = context.get_engine()
+        cl = engine.get_info().get("Changelist", 0)
+        print(cl)
+
+
+
+#-------------------------------------------------------------------------------
 class Config(InfoBase):
     """ Evaluates current context's config for a particular category. The 'override'
     option can be used to enumerate platform-specific config sets."""

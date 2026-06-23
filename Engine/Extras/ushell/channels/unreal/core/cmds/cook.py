@@ -84,7 +84,7 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         if self.args.attach:
             args = ("_run", "commandlet", "cook", "--noplatforms", "--attach")
             if self.args.debug:
-                args = (*args, "debug")
+                args = (*args, self.args.debug)
             args = (*args, "--", *commandlet_args)
 
             # Disable our handling of Ctrl-C
