@@ -74,12 +74,19 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ExportDeps -output=<file> <source> [-root=<package>] [-depth=<n>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Exports dependency graph to JSON. Without -root, exports full flat table.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    With -root, exports BFS subgraph from that package to -depth.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Per-asset entries also carry hard_missing / soft_missing arrays listing");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    deps that point outside the loaded build (cook-completeness).");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - Download Build (no export):");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -DownloadBuild -namespace=<ns> -bucket=<name> -BuildId=<id> [-DownloadPath=<dir>]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Downloads a cloud build to disk and exits. -DownloadPath overrides the");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    download location (default: <project>/CookedBuild/IoStoreDependencyViewer/TestDownload).");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Source options (for -ExportAssets and -ExportDeps):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -ini=<download.ini>    Load from a previously downloaded cloud build");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -path=<directory>      Load from a local directory with .utoc files");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -namespace=<ns> -bucket=<bucket> -BuildId=<id>  Download from cloud then export");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-DownloadPath=<dir>]  Where to download (default: CookedBuild/CLIDownload)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-DownloadPath=<dir>]  Where to download (default: <project>/CookedBuild/IoStoreDependencyViewer/CLIDownload)");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-partial]             Use partial/metadata-only download");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 
@@ -175,6 +182,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		TestPartialDownload();
 		ExitCode = 0;
+		bRunGuiMode = false;
+	}
+	// Synthetic unit tests for FAssetCollection's canonicalize + same-container-
+	// preference invariants (the load-bearing properties of the 55220889 race fix).
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestAssetCollectionUnit")))
+	{
+		extern bool RunTestAssetCollectionUnit();
+		bool bSuccess = RunTestAssetCollectionUnit();
+		ExitCode = bSuccess ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// CLI: List buckets for a namespace

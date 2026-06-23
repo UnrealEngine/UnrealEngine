@@ -5,11 +5,14 @@
 #include "CoreMinimal.h"
 #include "IoStoreConfigHelpers.h"
 #include "IoStoreLoader.h"
+#include "Tasks/Task.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/SListView.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoChunkId.h"
+
+#include <atomic>
 
 class ITableRow;
 class SMultiLineEditableText;
@@ -180,6 +183,35 @@ private:
 	FString CurrentSearchText;
 	int32 SearchMode = 0; // 0=Name, 1=ChunkId, 2=Tags
 	bool bSearchIncludeTags = false;
+
+	// Search debounce + async filter — the sweep iterates millions of assets
+	// on Fortnite-scale builds, so we (a) debounce keystrokes and (b) run the
+	// sweep on a worker so the game thread stays responsive while it churns.
+	// Each new keystroke pushes the fire time out and cancels any in-flight
+	// worker; only the latest-epoch result is committed to FilteredAssets.
+	struct FSearchFilterResult
+	{
+		TArray<TSharedPtr<FIoStoreAssetInfo>> Filtered;
+		uint64 Epoch = 0;
+	};
+
+	double SearchDebounceFireTime = 0.0;
+	bool bSearchDebounceTimerRegistered = false;
+	// Set true on each keystroke, cleared once the worker launches. Gates the
+	// debounce tick so that draining a worker's result doesn't re-arm an
+	// indefinite relaunch loop (the tick stops when both flag and worker are
+	// idle; the next keystroke re-arms).
+	bool bSearchLaunchPending = false;
+	uint64 SearchRequestEpoch = 0;
+	TSharedPtr<std::atomic<bool>> SearchCancelFlag;
+	UE::Tasks::FTask SearchFilterTask;
+	FCriticalSection SearchPendingLock;
+	TSharedPtr<FSearchFilterResult> SearchPendingResult;
+
+	EActiveTimerReturnType SearchDebounceTick(double Now, float DeltaTime);
+	void LaunchAsyncSearchFilter();
+	void DrainSearchPendingResult();
+	void ApplyFilteredResultDisplay();
 
 	// Graph view mode
 	enum class EGraphViewMode

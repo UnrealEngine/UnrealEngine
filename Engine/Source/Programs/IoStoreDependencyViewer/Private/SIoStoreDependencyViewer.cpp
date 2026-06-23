@@ -1182,7 +1182,7 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 {
 	if (!AssetInfo.IsValid())
 	{
-		AssetInfoText->SetText(LOCTEXT("NoAssetSelected", "Select an asset to view details"));
+		AssetInfoText->SetText(LOCTEXT("NoAssetSelectedDetails", "Select an asset to view details"));
 		CurrentHardDependencies.Empty();
 		CurrentSoftDependencies.Empty();
 		CurrentReferencers.Empty();
@@ -1499,7 +1499,7 @@ void SIoStoreDependencyViewer::OnExportDepsSubgraphJsonClicked()
 	if (!CurrentSelectedAsset.IsValid())
 	{
 		FMessageDialog::Open(EAppMsgType::Ok,
-			LOCTEXT("NoAssetSelected", "No asset selected. Select an asset first to use as the subgraph root."));
+			LOCTEXT("SubgraphExportNoAsset", "No asset selected. Select an asset first to use as the subgraph root."));
 		return;
 	}
 
@@ -1860,7 +1860,228 @@ FText SIoStoreDependencyViewer::GetCurrentGraphViewModeText() const
 void SIoStoreDependencyViewer::OnSearchTextChanged(const FText& InText)
 {
 	CurrentSearchText = InText.ToString();
-	UpdateAssetList();
+
+	// Cancel any in-flight worker — its delivery will be discarded by the
+	// epoch check, but flipping the flag lets the worker bail at its next
+	// stride check rather than running to completion uselessly.
+	if (SearchCancelFlag.IsValid())
+	{
+		SearchCancelFlag->store(true, std::memory_order_relaxed);
+		SearchCancelFlag.Reset();
+	}
+	++SearchRequestEpoch;
+
+	// Trailing-edge debounce: each keystroke pushes the fire time out so the
+	// sweep waits for a quiet window. The actual sweep runs on a worker (see
+	// LaunchAsyncSearchFilter) so the game thread stays responsive even when
+	// the user types right through what would otherwise be a freeze.
+	constexpr float SearchDebounceSeconds = 0.250f;
+	constexpr float TickIntervalSeconds = 0.050f;
+	SearchDebounceFireTime = FSlateApplication::Get().GetCurrentTime() + SearchDebounceSeconds;
+	bSearchLaunchPending = true;
+	if (!bSearchDebounceTimerRegistered)
+	{
+		bSearchDebounceTimerRegistered = true;
+		RegisterActiveTimer(TickIntervalSeconds, FWidgetActiveTimerDelegate::CreateSP(this, &SIoStoreDependencyViewer::SearchDebounceTick));
+	}
+}
+
+EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, float /*DeltaTime*/)
+{
+	// Pick up any result the worker has stashed since the last tick.
+	DrainSearchPendingResult();
+
+	// Clear completed-but-undrained task handles too — a worker may have been
+	// cancelled mid-flight and exited without writing a result. Without this
+	// the handle stays valid+completed and blocks the next launch.
+	if (SearchFilterTask.IsValid() && SearchFilterTask.IsCompleted())
+	{
+		SearchFilterTask = UE::Tasks::FTask();
+		SearchCancelFlag.Reset();
+	}
+
+	// Launch the worker once per keystroke-then-pause cycle. bSearchLaunchPending
+	// is the single arm/disarm flag: OnSearchTextChanged arms, the launch below
+	// disarms. Draining a result no longer re-arms — without this the tick
+	// would relaunch forever once the quiet window elapsed.
+	if (bSearchLaunchPending && Now >= SearchDebounceFireTime && !SearchFilterTask.IsValid())
+	{
+		LaunchAsyncSearchFilter();
+		bSearchLaunchPending = false;
+	}
+
+	// Stay registered while there's work to do: a worker in flight or a launch
+	// still pending. Otherwise stand down until the next keystroke re-arms.
+	const bool bWorkerInFlight = SearchFilterTask.IsValid() && !SearchFilterTask.IsCompleted();
+	if (bWorkerInFlight || bSearchLaunchPending)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	bSearchDebounceTimerRegistered = false;
+	return EActiveTimerReturnType::Stop;
+}
+
+void SIoStoreDependencyViewer::LaunchAsyncSearchFilter()
+{
+	if (!Loader.IsValid())
+	{
+		return;
+	}
+
+	// Pointer-only snapshot under the loader lock — cheap, avoids holding
+	// the lock for the whole sweep.
+	TArray<TSharedPtr<FIoStoreAssetInfo>> Snapshot;
+	{
+		FScopeLock Lock(&Loader->GetDataLock());
+		Snapshot = Loader->GetAllAssets();
+	}
+
+	auto CancelFlag = MakeShared<std::atomic<bool>>(false);
+	SearchCancelFlag = CancelFlag;
+	const uint64 Epoch = SearchRequestEpoch;
+	const FString SearchText = CurrentSearchText;
+	const bool bIncludeTags = bSearchIncludeTags;
+	TWeakPtr<SIoStoreDependencyViewer> WeakSelf = SharedThis(this);
+
+	SearchFilterTask = UE::Tasks::Launch(TEXT("AssetSearchFilter"),
+		[Snapshot = MoveTemp(Snapshot), CancelFlag, Epoch, SearchText, bIncludeTags, WeakSelf]() mutable
+	{
+		if (CancelFlag->load(std::memory_order_relaxed))
+		{
+			return;
+		}
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> Filtered;
+
+		if (SearchText.IsEmpty())
+		{
+			Filtered = Snapshot;
+		}
+		else
+		{
+			// Same heuristics as the original UpdateAssetList sweep — skip the
+			// hex-stringification branches when the query can't possibly match
+			// a hex string (avoids per-asset FString allocations).
+			const bool bSearchTextIsHex = [&]()
+			{
+				for (TCHAR C : SearchText)
+				{
+					if (!FChar::IsHexDigit(C))
+					{
+						return false;
+					}
+				}
+				return true;
+			}();
+
+			constexpr int32 CancelCheckStride = 1 << 16;
+			const int32 Num = Snapshot.Num();
+			Filtered.Reserve(Num / 8);
+			for (int32 i = 0; i < Num; ++i)
+			{
+				if ((i & (CancelCheckStride - 1)) == 0)
+				{
+					if (CancelFlag->load(std::memory_order_relaxed))
+					{
+						return;
+					}
+				}
+				const TSharedPtr<FIoStoreAssetInfo>& Asset = Snapshot[i];
+				if (!Asset.IsValid())
+				{
+					continue;
+				}
+				bool bMatches = false;
+				if (Asset->FileName.Contains(SearchText))
+				{
+					bMatches = true;
+				}
+				else if (Asset->ContainerName.Contains(SearchText))
+				{
+					bMatches = true;
+				}
+				else if (bSearchTextIsHex && LexToString(Asset->ChunkId).Contains(SearchText))
+				{
+					bMatches = true;
+				}
+				else if (bSearchTextIsHex && Asset->PackageId.IsValid() && LexToString(Asset->PackageId).Contains(SearchText))
+				{
+					bMatches = true;
+				}
+				else if (!Asset->PackageName.IsEmpty() && Asset->PackageName.Contains(SearchText))
+				{
+					bMatches = true;
+				}
+				else if (bIncludeTags)
+				{
+					for (const FString& AssetTag : Asset->Tags)
+					{
+						if (AssetTag.Contains(SearchText))
+						{
+							bMatches = true;
+							break;
+						}
+					}
+				}
+				if (bMatches)
+				{
+					Filtered.Add(Asset);
+				}
+			}
+		}
+
+		if (CancelFlag->load(std::memory_order_relaxed))
+		{
+			return;
+		}
+
+		// Stash result for the game-thread tick to pick up. Standalone Slate
+		// apps don't pump GameThread task queues, so we poll our own slot.
+		if (TSharedPtr<SIoStoreDependencyViewer> Self = WeakSelf.Pin())
+		{
+			auto Result = MakeShared<FSearchFilterResult>();
+			Result->Filtered = MoveTemp(Filtered);
+			Result->Epoch = Epoch;
+			FScopeLock Lock(&Self->SearchPendingLock);
+			Self->SearchPendingResult = Result;
+		}
+	});
+}
+
+void SIoStoreDependencyViewer::DrainSearchPendingResult()
+{
+	TSharedPtr<FSearchFilterResult> Picked;
+	{
+		FScopeLock Lock(&SearchPendingLock);
+		Picked = MoveTemp(SearchPendingResult);
+		SearchPendingResult.Reset();
+	}
+	if (!Picked.IsValid())
+	{
+		return;
+	}
+
+	// Mark the task done — even if epoch is stale, the worker has exited.
+	SearchFilterTask = UE::Tasks::FTask();
+	SearchCancelFlag.Reset();
+
+	// Discard superseded results — newer keystrokes have already kicked.
+	if (Picked->Epoch != SearchRequestEpoch)
+	{
+		return;
+	}
+
+	FilteredAssets = MoveTemp(Picked->Filtered);
+	ApplyFilteredResultDisplay();
+}
+
+void SIoStoreDependencyViewer::ApplyFilteredResultDisplay()
+{
+	if (AssetListView.IsValid())
+	{
+		AssetListView->RequestListRefresh();
+	}
 
 	int32 TotalAssets = 0;
 	if (Loader.IsValid())
@@ -1869,13 +2090,21 @@ void SIoStoreDependencyViewer::OnSearchTextChanged(const FText& InText)
 		TotalAssets = Loader->GetAllAssets().Num();
 	}
 
-	if (FilteredAssets.Num() < TotalAssets)
+	if (StatusText.IsValid())
 	{
-		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Filtered: %d / %d assets"), FilteredAssets.Num(), TotalAssets)));
+		if (FilteredAssets.Num() < TotalAssets)
+		{
+			StatusText->SetText(FText::FromString(FString::Printf(TEXT("Filtered: %d / %d assets"), FilteredAssets.Num(), TotalAssets)));
+		}
+		else
+		{
+			StatusText->SetText(FText::FromString(FString::Printf(TEXT("%d assets loaded"), TotalAssets)));
+		}
 	}
-	else
+
+	if (SearchSummaryPanel.IsValid())
 	{
-		StatusText->SetText(FText::FromString(FString::Printf(TEXT("%d assets loaded"), TotalAssets)));
+		SearchSummaryPanel->RequestRecompute(FilteredAssets);
 	}
 }
 
@@ -2070,10 +2299,25 @@ void SIoStoreDependencyViewer::SelectAsset(const FString& AssetName)
 	if (!SearchBox.IsValid())
 		return;
 
-	SearchBox->SetText(FText::FromString(AssetName));
-	OnSearchTextChanged(FText::FromString(AssetName));
+	// Script-driven selection: callers (FIoStoreScriptRunner) expect
+	// FilteredAssets to be populated by the time this returns. Don't route
+	// through OnSearchTextChanged — that's the user-typing path and only
+	// schedules a 250ms-debounced async sweep, so the selection below would
+	// see a stale list. Run the filter synchronously instead.
+	if (SearchCancelFlag.IsValid())
+	{
+		SearchCancelFlag->store(true, std::memory_order_relaxed);
+		SearchCancelFlag.Reset();
+	}
+	++SearchRequestEpoch;
+	bSearchLaunchPending = false;
 
-	if (FilteredAssets.Num() > 0)
+	SearchBox->SetText(FText::FromString(AssetName));
+	CurrentSearchText = AssetName;
+	UpdateAssetList();
+	ApplyFilteredResultDisplay();
+
+	if (FilteredAssets.Num() > 0 && AssetListView.IsValid())
 	{
 		AssetListView->SetSelection(FilteredAssets[0], ESelectInfo::Direct);
 		AssetListView->RequestScrollIntoView(FilteredAssets[0]);

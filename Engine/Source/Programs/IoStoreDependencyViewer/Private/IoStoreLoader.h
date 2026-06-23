@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetCollection.h"
+#include "ContainerLoadTask.h"
 #include "IoStoreConfigHelpers.h"
 #include "Tasks/Task.h"
 #include "IO/IoContainerId.h"
@@ -171,11 +173,11 @@ public:
 	// Data access (thread-safe — callers hold GetDataLock())
 	// ========================================================================
 
-	FCriticalSection& GetDataLock() const { return SharedDataLock; }
-	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssets() const { return AllAssets; }
-	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAsset() const { return ChunkIdToAsset; }
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAsset() const { return PackageIdToAsset; }
-	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return PackageIdToReferencers; }
+	FCriticalSection& GetDataLock() const { return Assets.GetDataLock(); }
+	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssets() const { return Assets.GetAllAssets(); }
+	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAsset() const { return Assets.GetChunkIdToAsset(); }
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAsset() const { return Assets.GetPackageIdToAsset(); }
+	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return Assets.GetPackageIdToReferencers(); }
 	TSharedPtr<FIoContainerMetaReader> GetMetaReader() const { return MetaReader; }
 
 	/** Find an asset by its PackageId. Thread-safe (locks internally). */
@@ -187,7 +189,7 @@ public:
 	/** Source of currently-loaded data (path or "cloud: <namespace>/<bucket>/<buildid>"). Thread-safe. */
 	FString GetLoadedBuildSource() const
 	{
-		FScopeLock Lock(&SharedDataLock);
+		FScopeLock Lock(&Assets.GetDataLock());
 		return LoadedBuildSource;
 	}
 
@@ -206,21 +208,11 @@ private:
 	bool LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks);
 	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 	bool LoadMetaData(const FString& DirectoryPath);
-	// LocalChunkMap is the per-container chunkId->asset map built from the container's own
-	// EnumerateChunks output. Looking up via this map (instead of the shared ChunkIdToAsset)
-	// makes dep attribution stable when two containers share a chunkId (e.g. .o.utoc and
-	// .utoc both listing a package's ExportBundleData chunk) — otherwise EnumerateChunks
-	// races between containers and deps land on whichever asset won the shared map.
-	void ProcessContainerHeader(
-		const FIoContainerHeader& Header,
-		const FString& ContainerName,
-		const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap);
 
-	// Walks the hard-dependency graph and fills in InclusiveSize / InclusiveCompressedSize
-	// on every entry of AllAssets. Run once after the container-load and on-demand passes
-	// have joined; not safe to call concurrently with loading. Subsequent reads (panel,
-	// tree, JSON export) just consume the cached values.
-	void ComputeInclusiveSizes();
+	// Container-header parsing and the inclusive-size walk live on FAssetCollection;
+	// the loader's task bodies call Assets.ProcessContainerHeader(...) / Assets.Canonicalize() /
+	// Assets.ComputeInclusiveSizes() directly. The loader still owns MetaReader so it
+	// passes that in.
 
 	// On-demand TOC format detection + per-version loaders.
 	// V1 and V2 are separate side-by-side namespaces in the engine
@@ -258,37 +250,23 @@ private:
 	FLoadingProgressCallbacks MakeAsyncProgressCallbacks();
 
 	// ========================================================================
-	// Data (protected by SharedDataLock)
+	// Data
 	// ========================================================================
 
-	TArray<TSharedPtr<FIoStoreAssetInfo>> AllAssets;
-	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> ChunkIdToAsset;
-	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
-	TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers;
-	// Per-container chunkId->asset map, keyed by ContainerName (incl. extension, matching
-	// FIoStoreAssetInfo::ContainerName). Used by ComputeInclusiveSizes so each asset's
-	// transitive walk resolves dep chunkIds to the variant in its OWN container first —
-	// avoids the optional/.o vs primary/.utoc race where same packageId lives in two
-	// containers with slightly different on-disk sizes.
-	TMap<FString, TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>> ContainerChunkMaps;
-	mutable FCriticalSection SharedDataLock;
+	// The cross-container result store. Owns AllAssets / ChunkIdToAsset /
+	// PackageIdToAsset / PackageIdToReferencers / ContainerChunkMaps and the
+	// data lock that guards them.
+	FAssetCollection Assets;
 
 	// IoStore readers — live for the lifetime of the loaded build
 	TArray<TSharedPtr<FIoStoreReaderAdapter>> IoStoreAdapters;
 	TSharedPtr<FIoContainerMetaReader> MetaReader;
 
-	// Tracks containers whose header read failed during parallel load so we can
-	// retry them sequentially (without concurrent zen.exe contention) in a final pass.
-	struct FFailedHeaderLoad
-	{
-		FString ContainerName;
-		TSharedPtr<FIoStoreReaderAdapter> Adapter;
-		FIoChunkId ContainerHeaderChunkId;
-		// Captured at original load time so the retry pass attributes deps to the same
-		// per-container assets and doesn't race with later EnumerateChunks publishes.
-		TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> LocalChunkMap;
-	};
-	TArray<FFailedHeaderLoad> FailedHeaderLoads;
+	// Tasks whose header read failed during parallel load so the orchestrator can
+	// retry them sequentially (without concurrent zen.exe contention) in a final
+	// pass. Each task already carries every field the retry needs (adapter,
+	// container name, chunk-id, per-container LocalChunkMap).
+	TArray<TSharedPtr<FContainerLoadTask>> FailedHeaderLoads;
 	FCriticalSection FailedHeaderLoadsLock;
 
 	// Cloud build parameters

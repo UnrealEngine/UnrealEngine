@@ -1,0 +1,347 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AssetCollection.h"
+
+#include "IoStoreLoader.h"
+#include "IoStoreDependencyViewer.h"
+#include "IO/IoContainerMeta.h"
+#include "IO/IoStore.h"
+#include "Async/ParallelFor.h"
+#include "Misc/StringBuilder.h"
+
+namespace
+{
+	// Per-container build product of the lock-free phase of ProcessContainerHeader.
+	// Drained into the cross-container maps in the merge phase under DataLock.
+	struct FContainerHeaderResult
+	{
+		// (PackageId, AssetPtr) pairs to splice into PackageIdToAsset.
+		TArray<TPair<FPackageId, TSharedPtr<FIoStoreAssetInfo>>> PackageIdEntries;
+
+		// Reverse-edges keyed by ImportedPackage so the merge phase does one
+		// FindOrAdd per unique target instead of per-edge. The TArray value is the
+		// list of edges that point AT this ImportedPackage from this container.
+		TMap<FPackageId, TArray<FAssetDependency>> PendingReferencers;
+	};
+
+	// Lock-free body of ProcessContainerHeader. Writes per-asset fields directly
+	// (safe because the per-container LocalChunkMap hands this container its own
+	// assets and no two containers ever touch the same asset). Accumulates the
+	// shared-map adds in the returned result for the caller to splice under lock.
+	FContainerHeaderResult BuildContainerHeaderResult(
+		const FIoContainerHeader& Header,
+		const FString& ContainerName,
+		const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap,
+		const TSharedPtr<FIoContainerMetaReader>& MetaReader)
+	{
+		FContainerHeaderResult Result;
+		Result.PackageIdEntries.Reserve(Header.PackageIds.Num());
+
+		int32 MatchedCount = 0;
+		int32 MissedCount = 0;
+
+		for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num(); ++PackageIndex)
+		{
+			FPackageId PackageId = Header.PackageIds[PackageIndex];
+
+			FIoChunkId PackageChunkId = CreatePackageDataChunkId(PackageId);
+
+			// Per-container lookup — see header comment for the race this prevents.
+			TSharedPtr<FIoStoreAssetInfo> LocalAsset = LocalChunkMap.FindRef(PackageChunkId);
+			TSharedPtr<FIoStoreAssetInfo>* AssetPtr = LocalAsset.IsValid() ? &LocalAsset : nullptr;
+			if (AssetPtr && AssetPtr->IsValid())
+			{
+				(*AssetPtr)->PackageId = PackageId;
+
+				if (MetaReader.IsValid())
+				{
+					TUtf8StringBuilder<256> FilenameBuilder;
+					FUtf8StringView ResolvedContainerName;
+					FUtf8StringView Filename = MetaReader->GetFilename(PackageChunkId, FilenameBuilder, ResolvedContainerName);
+					if (!Filename.IsEmpty())
+					{
+						(*AssetPtr)->FileName = FString(Filename);
+						(*AssetPtr)->PackageName = FString(Filename);
+					}
+					else
+					{
+						FString PackageIdString = LexToString(PackageId);
+						(*AssetPtr)->FileName = PackageIdString;
+						(*AssetPtr)->PackageName = PackageIdString;
+					}
+				}
+				else
+				{
+					FString PackageIdString = LexToString(PackageId);
+					(*AssetPtr)->FileName = PackageIdString;
+					(*AssetPtr)->PackageName = PackageIdString;
+				}
+
+				Result.PackageIdEntries.Emplace(PackageId, *AssetPtr);
+				MatchedCount++;
+
+				// Extract hard dependencies (imported packages) from store entries
+				const int32 EntrySize = sizeof(FFilePackageStoreEntry);
+				if (PackageIndex < INT32_MAX / EntrySize &&
+					Header.StoreEntries.Num() >= (PackageIndex + 1) * EntrySize)
+				{
+					const uint8* EntryPtr = Header.StoreEntries.GetData() + PackageIndex * EntrySize;
+
+					if (!IsAligned(EntryPtr, alignof(FFilePackageStoreEntry)))
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Warning,
+							"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package %ls",
+							EntryPtr, (int32)alignof(FFilePackageStoreEntry), *(*AssetPtr)->PackageName);
+						continue;
+					}
+
+					const FFilePackageStoreEntry* StoreEntry = reinterpret_cast<const FFilePackageStoreEntry*>(EntryPtr);
+
+					for (const FPackageId& ImportedPackage : StoreEntry->ImportedPackages)
+					{
+						FAssetDependency HardDep(ImportedPackage, false);
+						(*AssetPtr)->HardDependencies.Add(HardDep);
+
+						Result.PendingReferencers.FindOrAdd(ImportedPackage).Emplace(PackageId, false);
+					}
+				}
+			}
+			else
+			{
+				MissedCount++;
+			}
+		}
+
+		// Extract soft dependencies from soft package references
+		if (Header.SoftPackageReferences.bContainsSoftPackageReferences && Header.SoftPackageReferences.PackageIds.Num() > 0)
+		{
+			const uint8* IndicesData = Header.SoftPackageReferences.PackageIndices.GetData();
+			int32 CurrentOffset = 0;
+
+			for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num() && CurrentOffset < Header.SoftPackageReferences.PackageIndices.Num(); ++PackageIndex)
+			{
+				FPackageId PackageId = Header.PackageIds[PackageIndex];
+				FIoChunkId PackageChunkId = CreatePackageDataChunkId(PackageId);
+
+				const int32 HeaderSize = sizeof(uint32) * 2;
+				if (CurrentOffset <= Header.SoftPackageReferences.PackageIndices.Num() - HeaderSize)
+				{
+					uint32 ArrayHeader[2];
+					FMemory::Memcpy(ArrayHeader, IndicesData + CurrentOffset, sizeof(uint32) * 2);
+					uint32 NumSoftRefs = ArrayHeader[0];
+					uint32 OffsetToData = ArrayHeader[1];
+
+					// Per-container lookup, same reason as the hard-deps path above.
+					TSharedPtr<FIoStoreAssetInfo> LocalSoftAsset = LocalChunkMap.FindRef(PackageChunkId);
+					TSharedPtr<FIoStoreAssetInfo>* AssetPtr = LocalSoftAsset.IsValid() ? &LocalSoftAsset : nullptr;
+					if (AssetPtr && AssetPtr->IsValid())
+					{
+						const int64 RequiredSize = (int64)OffsetToData + (int64)NumSoftRefs * sizeof(uint32);
+						if (NumSoftRefs > 0 && RequiredSize >= 0 && CurrentOffset <= Header.SoftPackageReferences.PackageIndices.Num() - RequiredSize)
+						{
+							for (uint32 i = 0; i < NumSoftRefs; ++i)
+							{
+								uint32 RefIndex;
+								FMemory::Memcpy(&RefIndex, IndicesData + CurrentOffset + OffsetToData + i * sizeof(uint32), sizeof(uint32));
+
+								if (RefIndex < (uint32)Header.SoftPackageReferences.PackageIds.Num())
+								{
+									FPackageId SoftRefPackageId = Header.SoftPackageReferences.PackageIds[RefIndex];
+									FAssetDependency SoftDep(SoftRefPackageId, true);
+									(*AssetPtr)->SoftDependencies.Add(SoftDep);
+
+									Result.PendingReferencers.FindOrAdd(SoftRefPackageId).Emplace(PackageId, true);
+								}
+							}
+						}
+					}
+
+					CurrentOffset += sizeof(uint32) * 2;
+				}
+			}
+		}
+
+		return Result;
+	}
+} // namespace
+
+void FAssetCollection::Empty()
+{
+	FScopeLock Lock(&DataLock);
+	AllAssets.Empty();
+	ChunkIdToAsset.Empty();
+	PackageIdToAsset.Empty();
+	PackageIdToReferencers.Empty();
+	ContainerChunkMaps.Empty();
+}
+
+void FAssetCollection::RegisterContainerAssets(
+	const FString& DisplayContainerName,
+	TArray<TSharedPtr<FIoStoreAssetInfo>>&& LocalAssets,
+	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap)
+{
+	FScopeLock Lock(&DataLock);
+	AllAssets.Reserve(AllAssets.Num() + LocalAssets.Num());
+	ChunkIdToAsset.Reserve(ChunkIdToAsset.Num() + LocalAssets.Num());
+	for (TSharedPtr<FIoStoreAssetInfo>& Asset : LocalAssets)
+	{
+		ChunkIdToAsset.Add(Asset->ChunkId, Asset);
+		AllAssets.Add(MoveTemp(Asset));
+	}
+	// Persist the per-container chunkId map for ComputeInclusiveSizes — key
+	// matches Asset->ContainerName (which the loader sets to DisplayContainerName
+	// at EnumerateChunks time). Copied so the caller can still pass LocalChunkMap
+	// into ProcessContainerHeader.
+	ContainerChunkMaps.Add(DisplayContainerName, LocalChunkMap);
+}
+
+void FAssetCollection::ProcessContainerHeader(
+	const FIoContainerHeader& Header,
+	const FString& ContainerName,
+	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap,
+	const TSharedPtr<FIoContainerMetaReader>& MetaReader)
+{
+	// Two-phase. The expensive work (per-asset MetaReader filename lookups,
+	// FString allocations, building HardDependencies/SoftDependencies arrays)
+	// runs lock-free in BuildContainerHeaderResult — those writes touch only
+	// this container's assets, which by the per-container LocalChunkMap
+	// invariant no other container touches. The lock is held only for the
+	// shared-map splice at the end (PackageIdToAsset / PackageIdToReferencers).
+	FContainerHeaderResult Result = BuildContainerHeaderResult(Header, ContainerName, LocalChunkMap, MetaReader);
+
+	FScopeLock Lock(&DataLock);
+	PackageIdToAsset.Reserve(PackageIdToAsset.Num() + Result.PackageIdEntries.Num());
+	for (TPair<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& Entry : Result.PackageIdEntries)
+	{
+		PackageIdToAsset.Add(Entry.Key, MoveTemp(Entry.Value));
+	}
+	for (TPair<FPackageId, TArray<FAssetDependency>>& Entry : Result.PendingReferencers)
+	{
+		TArray<FAssetDependency>& Existing = PackageIdToReferencers.FindOrAdd(Entry.Key);
+		Existing.Append(MoveTemp(Entry.Value));
+	}
+}
+
+void FAssetCollection::Canonicalize()
+{
+	// Container load tasks complete in non-deterministic order (especially in
+	// partial-download mode where header fetches vary by network latency), so
+	// the natural last-writer-wins .Add inside ProcessContainerHeader yielded
+	// a different winner across runs. Sort AllAssets in place by
+	// (HasValidPackageId, ContainerName, ChunkId) ascending. Downstream:
+	//  - PackageIdToAsset rebuild — lexicographically last container wins for a
+	//    shared packageId (e.g. ".utoc" beats ".o.utoc").
+	//  - ExportDepsToJsonSync — its assets map is keyed by ChunkId, and the
+	//    same ChunkId can appear in multiple containers (e.g. rich entry in
+	//    .uondemandtoc with a valid PackageId+deps, raw-payload twin in .o.utoc
+	//    with PackageId=0). Sorting invalid-PackageId entries FIRST guarantees
+	//    the rich entry is the lex-last writer and wins the map slot — without
+	//    this, runs would deterministically drop dep edges for any chunkId
+	//    whose raw-payload container sorts after its rich one.
+	//  - ExportAssetsToJsonSync — JSON output is byte-stable across runs.
+	// Invalid shared_ptr entries sort to the end (treated as greater than valid).
+	// ChunkId comparison uses FIoChunkId::operator< (memcmp-based, no allocation).
+	AllAssets.Sort([](const TSharedPtr<FIoStoreAssetInfo>& A, const TSharedPtr<FIoStoreAssetInfo>& B)
+	{
+		if (!A.IsValid()) return false;
+		if (!B.IsValid()) return true;
+		const bool AHasPkg = A->PackageId.IsValid();
+		const bool BHasPkg = B->PackageId.IsValid();
+		if (AHasPkg != BHasPkg) return !AHasPkg;
+		if (A->ContainerName != B->ContainerName) return A->ContainerName < B->ContainerName;
+		return A->ChunkId < B->ChunkId;
+	});
+	PackageIdToAsset.Empty();
+	PackageIdToAsset.Reserve(AllAssets.Num());
+	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+	{
+		if (Asset.IsValid() && Asset->PackageId.IsValid())
+		{
+			PackageIdToAsset.Add(Asset->PackageId, Asset);
+		}
+	}
+}
+
+void FAssetCollection::ComputeInclusiveSizes()
+{
+	const int32 NumAssets = AllAssets.Num();
+
+	ParallelFor(NumAssets, [this](int32 AssetIdx)
+	{
+		const TSharedPtr<FIoStoreAssetInfo>& Root = AllAssets[AssetIdx];
+		if (!Root.IsValid())
+		{
+			return;
+		}
+
+		// Default to exclusive size — covers chunks with no package metadata
+		// (no PackageId so they can't appear in PackageIdToAsset) and assets
+		// with no hard deps.
+		uint64 InclusiveSize = Root->Size;
+		uint64 InclusiveCompressed = Root->CompressedSize;
+
+		if (Root->PackageId.IsValid() && Root->HardDependencies.Num() > 0)
+		{
+			// Per-iteration scratch — ParallelFor invokes the body on worker
+			// threads, so each call gets its own stack frame and these never
+			// race. Cheaper than thread-local storage and matches the prior
+			// per-source semantics exactly.
+			TSet<FPackageId> Visited;
+			TArray<TSharedPtr<FIoStoreAssetInfo>> Stack;
+
+			// Same-container lookup avoids the .o vs .utoc size mismatch. Captured
+			// once per Root — ContainerChunkMaps is immutable after load completes.
+			const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>* RootLocalMap =
+				ContainerChunkMaps.Find(Root->ContainerName);
+
+			Visited.Add(Root->PackageId);
+			Stack.Add(Root);
+
+			while (Stack.Num() > 0)
+			{
+				const TSharedPtr<FIoStoreAssetInfo> Current = Stack.Pop(EAllowShrinking::No);
+				for (const FAssetDependency& Dep : Current->HardDependencies)
+				{
+					if (!Dep.PackageId.IsValid())
+					{
+						continue;
+					}
+					bool bAlready = false;
+					Visited.Add(Dep.PackageId, &bAlready);
+					if (bAlready)
+					{
+						continue;
+					}
+
+					// Prefer the dep variant from Root's own container so size attribution
+					// is stable regardless of which container won the shared PackageIdToAsset.
+					TSharedPtr<FIoStoreAssetInfo> DepAsset;
+					if (RootLocalMap)
+					{
+						const FIoChunkId DepChunkId = CreatePackageDataChunkId(Dep.PackageId);
+						if (const TSharedPtr<FIoStoreAssetInfo>* Local = RootLocalMap->Find(DepChunkId); Local && Local->IsValid())
+						{
+							DepAsset = *Local;
+						}
+					}
+					if (!DepAsset.IsValid())
+					{
+						if (const TSharedPtr<FIoStoreAssetInfo>* Global = PackageIdToAsset.Find(Dep.PackageId); Global && Global->IsValid())
+						{
+							DepAsset = *Global;
+						}
+					}
+					if (DepAsset.IsValid())
+					{
+						InclusiveSize += DepAsset->Size;
+						InclusiveCompressed += DepAsset->CompressedSize;
+						Stack.Add(MoveTemp(DepAsset));
+					}
+				}
+			}
+		}
+
+		Root->InclusiveSize = InclusiveSize;
+		Root->InclusiveCompressedSize = InclusiveCompressed;
+	});
+}
