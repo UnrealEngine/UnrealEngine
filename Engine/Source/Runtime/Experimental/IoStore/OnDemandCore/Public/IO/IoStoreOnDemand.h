@@ -247,8 +247,6 @@ enum class EOnDemandInstallOptions : uint16
 	CallbackOnGameThread		= 1 << 0,
 	/** Follow soft references when gathering packages to install. */
 	InstallSoftReferences		= 1 << 1,
-	/** Install optional bulk data. */
-	InstallOptionalBulkData		= 1 << 2,
 	/** Do not install any data, only succeed if all data is already cached. */
 	DoNotDownload				= 1 << 3,
 	/** Do not return an error if missing iochunk dependencies are missing. */
@@ -466,8 +464,6 @@ enum class EOnDemandGetInstallSizeOptions : uint8
 	None					= 0,
 	/** Follow soft references when gathering packages to install. */
 	IncludeSoftReferences	= 1 << 0,
-	/** Include optional bulk data. */ 
-	IncludeOptionalBulkData	= 1 << 1
 };
 ENUM_CLASS_FLAGS(EOnDemandGetInstallSizeOptions);
 

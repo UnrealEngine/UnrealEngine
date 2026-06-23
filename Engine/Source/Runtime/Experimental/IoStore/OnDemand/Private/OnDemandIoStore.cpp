@@ -688,7 +688,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 	}
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
-	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
+
 	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
@@ -698,7 +698,6 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
-		bIncludeOptionalBulkData,
 		ResolvedChunks,
 		Missing);
 
@@ -733,7 +732,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 	}
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
-	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
+
 	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
@@ -743,7 +742,6 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		PackageIdsToInstall,
 		Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
-		bIncludeOptionalBulkData,
 		ResolvedChunks,
 		Missing);
 

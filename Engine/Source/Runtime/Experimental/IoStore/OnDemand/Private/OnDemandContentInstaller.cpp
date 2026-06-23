@@ -277,7 +277,6 @@ void ResolveChunksToInstall(
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
-	bool bIncludeOptionalBulkData,
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
 {
@@ -384,18 +383,7 @@ void ResolveChunksToInstall(
 			EIoChunkType::MemoryMappedBulkData 
 		};
 
-		static constexpr const EIoChunkType RequiredAndOptionalChunkTypes[] =
-		{
-			EIoChunkType::BulkData,
-			EIoChunkType::OptionalBulkData,
-			EIoChunkType::MemoryMappedBulkData 
-		};
-
-		TConstArrayView<EIoChunkType> AdditionalChunkTypes = bIncludeOptionalBulkData
-			? MakeArrayView<const EIoChunkType>(RequiredAndOptionalChunkTypes, UE_ARRAY_COUNT(RequiredAndOptionalChunkTypes))
-			: MakeArrayView<const EIoChunkType>(RequiredChunkTypes, UE_ARRAY_COUNT(RequiredChunkTypes));
-
-		for (EIoChunkType ChunkType : AdditionalChunkTypes)
+		for (EIoChunkType ChunkType : RequiredChunkTypes)
 		{
 			// TODO: For Mutable we need to traverse all possible bulk data chunk indices?
 			const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId.Value(), 0, 0, ChunkType);
@@ -1106,14 +1094,12 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	TSet<FIoChunkId> Missing;
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
-	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallOptionalBulkData);
 	Private::ResolveChunksToInstall(
 		IoStore.PackageStoreBackend,
 		ContainersForInstallation,
 		PackageIdsToInstall,
 		InstallRequest.Args.ExcludedPackageIds,
 		bIncludeSoftReferences,
-		bIncludeOptionalBulkData,
 		InstallRequest.ResolvedChunks,
 		Missing);
 

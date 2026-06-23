@@ -65,7 +65,7 @@ void ResolveChunksToInstall(
 	const TSet<FPackageId>& PackageIds,
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
-	bool bIncludeOptionalBulkData,
+
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);
 
