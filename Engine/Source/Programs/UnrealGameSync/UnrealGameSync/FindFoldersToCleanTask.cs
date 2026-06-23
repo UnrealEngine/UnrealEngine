@@ -214,7 +214,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		public async Task RunAsync(CancellationToken cancellationToken)
+		public async Task RunAsync(CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
 		{
 			using IPerforceConnection perforceClient = await PerforceConnection.CreateAsync(_perforceSettings, _logger);
 
@@ -223,6 +223,9 @@ namespace UnrealGameSync
 
 			// Clear the current error
 			_scanError = null;
+
+			// These stages have no known total, so they're reported as text only (the progress bar stays an indeterminate marquee).
+			progress?.Report(new ProgressUpdate("Scanning local files...", null));
 
 			// Start enumerating all the files that exist locally
 			foreach (string syncPath in _syncPaths)
@@ -270,6 +273,7 @@ namespace UnrealGameSync
 			}
 
 			// Query the have table and build a separate tree from it
+			progress?.Report(new ProgressUpdate("Querying Perforce have table...", null));
 			PerforceHaveFolder rootHaveFolder = new PerforceHaveFolder();
 			foreach (string syncPath in _syncPaths)
 			{
@@ -299,6 +303,7 @@ namespace UnrealGameSync
 			}
 
 			// Find all the files which are currently open for edit. We don't want to force sync these.
+			progress?.Report(new ProgressUpdate("Checking open files...", null));
 			List<OpenedRecord> openFileRecords = await perforceClient.OpenedAsync(OpenedOptions.None, -1, null, null, -1, "//...", cancellationToken).ToListAsync(cancellationToken);
 
 			// Build a set of all the open local files
@@ -325,6 +330,7 @@ namespace UnrealGameSync
 			string? perforceConfigFile = PerforceEnvironment.Default.GetValue("P4CONFIG");
 
 			// Merge the trees
+			progress?.Report(new ProgressUpdate("Comparing against Perforce...", null));
 			MergeTrees(_rootFolderToClean, rootHaveFolder, openLocalFiles, perforceConfigFile);
 
 			// Remove all the empty folders

@@ -375,6 +375,7 @@ namespace UnrealGameSync
 					panel.BorderStyle = BorderStyle.None;
 					break;
 				case TreeView:
+					control.BackColor = Theme.InputBackgroundColor;
 					control.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
 					break;
 				case DataGridView dataGridView:

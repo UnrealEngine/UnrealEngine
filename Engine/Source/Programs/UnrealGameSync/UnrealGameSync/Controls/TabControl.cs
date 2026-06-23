@@ -9,6 +9,16 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
+	/// <summary>
+	/// The state of a tab's background work.
+	/// </summary>
+	enum TabState
+	{
+		None,
+		Busy,
+		Ready,
+	}
+
 	class TabControl : Control, ICustomThemeHandler
 	{
 		const int TabPadding = 13;//18;
@@ -24,6 +34,7 @@ namespace UnrealGameSync
 			public Size _textSize;
 			public Tuple<Color, float>? _highlight;
 			public Color? _tintColor;
+			public TabState _state;
 
 			public TabData(string name, object data)
 			{
@@ -61,6 +72,11 @@ namespace UnrealGameSync
 		Color _hoverStripeColor = Color.FromArgb(192, 192, 192);
 		Color _closeColor = SystemColors.HotTrack;
 		Color _closeColorHovered = Color.FromArgb(SystemColors.HotTrack.B, SystemColors.HotTrack.G, SystemColors.HotTrack.R);
+		readonly System.Windows.Forms.ToolTip _tabToolTip = new System.Windows.Forms.ToolTip();
+
+		// Drives the status animations for the tab states
+		readonly System.Windows.Forms.Timer _busyTimer = new System.Windows.Forms.Timer();
+		int _busyPhase;
 
 		public delegate void OnTabChangedDelegate(object? newTabData);
 		public event OnTabChangedDelegate? OnTabChanged;
@@ -90,6 +106,61 @@ namespace UnrealGameSync
 			_selectedTabIdx = -1;
 			_hoverTabIdx = -1;
 			_highlightTabIdx = -1;
+
+			_tabToolTip.InitialDelay = 400;
+			_tabToolTip.ReshowDelay = 100;
+			_tabToolTip.ShowAlways = true;
+
+			_busyTimer.Interval = 50;
+			_busyTimer.Tick += BusyTimer_Tick;
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				_busyTimer.Dispose();
+				_tabToolTip.Dispose();
+			}
+			base.Dispose(disposing);
+		}
+
+		/// <summary>
+		/// Sets the work state for the given tab, which drives its status indicator.
+		/// </summary>
+		public void SetTabState(int tabIdx, TabState state)
+		{
+			if (_tabs[tabIdx]._state != state)
+			{
+				_tabs[tabIdx]._state = state;
+				UpdateBusyTimer();
+				LayoutTabs();
+				Invalidate();
+			}
+		}
+
+		void UpdateBusyTimer()
+		{
+			// The timer drives both the 'busy' bottom-border animation and the 'ready' attention throb.
+			bool anyAnimated = _tabs.Any(x => x._state != TabState.None);
+			if (anyAnimated && !_busyTimer.Enabled)
+			{
+				_busyTimer.Start();
+			}
+			else if (!anyAnimated && _busyTimer.Enabled)
+			{
+				_busyTimer.Stop();
+			}
+		}
+
+		void BusyTimer_Tick(object? sender, EventArgs e)
+		{
+			_busyPhase++;
+			if (_busyPhase > 1000000)
+			{
+				_busyPhase = 0;
+			}
+			Invalidate();
 		}
 
 		public void LockHover()
@@ -101,6 +172,17 @@ namespace UnrealGameSync
 		{
 			_highlightTabIdx = -1;
 			Invalidate();
+		}
+
+		// Shows the hovered tab's name as a tooltip. Reset to null first so it repositions to the new tab even when moving
+		// between two tabs with the same name - SetToolTip with unchanged text is a no-op and would leave it at the old tab.
+		private void UpdateToolTip()
+		{
+			_tabToolTip.SetToolTip(this, null);
+			if (_hoverTabIdx >= 0 && _hoverTabIdx < _tabs.Count)
+			{
+				_tabToolTip.SetToolTip(this, _tabs[_hoverTabIdx]._name);
+			}
 		}
 
 		public int FindTabIndex(object data)
@@ -457,6 +539,7 @@ namespace UnrealGameSync
 					_hoverTabIdx = newHoverTabIdx;
 					LayoutTabs();
 					Invalidate();
+					UpdateToolTip();
 
 					if (_hoverTabIdx != -1)
 					{
@@ -489,6 +572,7 @@ namespace UnrealGameSync
 			{
 				_hoverTabIdx = -1;
 				Invalidate();
+				UpdateToolTip();
 			}
 		}
 
@@ -593,6 +677,13 @@ namespace UnrealGameSync
 				}
 			}
 
+			// Draw status indicators on top of all tab backgrounds and text.
+			for (int idx = 0; idx < _tabs.Count; idx++)
+			{
+				DrawBusyBorder(e.Graphics, _tabs[idx]);
+				DrawAttention(e.Graphics, _tabs[idx]);
+			}
+
 			using (Pen borderPen = new Pen(_borderColor))
 			{
 				e.Graphics.DrawLine(SystemPens.ControlDarkDark, 0, ClientSize.Height - 2, ClientSize.Width, ClientSize.Height - 2);
@@ -632,6 +723,85 @@ namespace UnrealGameSync
 			float dpiScaleX = graphics.DpiX / 96.0f;
 			float dpiScaleY = graphics.DpiY / 96.0f;
 			TextRenderer.DrawText(graphics, tab._name, Font, new Rectangle(tab._minX + (int)(TabPadding * dpiScaleX), 0, tab._textSize.Width, ClientSize.Height - (int)(3 * dpiScaleY)), _textColor, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+		}
+
+		void DrawAttention(Graphics graphics, TabData tab)
+		{
+			// The 'ready' state pulses an accent overlay over the tab
+			if (tab._state != TabState.Ready || _tabs.IndexOf(tab) == _selectedTabIdx)
+			{
+				return;
+			}
+
+			double t = (Math.Sin(_busyPhase * (2.0 * Math.PI / 32.0)) + 1.0) / 2.0;
+			int bodyAlpha = 15 + (int)(95 * t);
+			int borderAlpha = 30 + (int)(210 * t);
+
+			using (SolidBrush brush = new SolidBrush(Color.FromArgb(bodyAlpha, Color.Gray)))
+			{
+				graphics.FillRectangle(brush, tab._minX + 1, 1, tab._width - 1, ClientSize.Height - 3);
+			}
+
+			// Also throb the bottom border (the same stripe used to show selection)
+			Color borderColor = BackColor.GetBrightness() > 0.5f
+				? Color.FromArgb(_hoverStripeColor.R / 2, _hoverStripeColor.G / 2, _hoverStripeColor.B / 2)
+				: Color.FromArgb((_hoverStripeColor.R + 255) / 2, (_hoverStripeColor.G + 255) / 2, (_hoverStripeColor.B + 255) / 2);
+			float dpiScaleY = graphics.DpiY / 96.0f;
+			int stripeY = ClientSize.Height - (int)(5 * dpiScaleY);
+			int stripeHeight = (int)(5 * dpiScaleY) - 2;
+			using (SolidBrush brush = new SolidBrush(Color.FromArgb(borderAlpha, borderColor)))
+			{
+				graphics.FillRectangle(brush, tab._minX + 1, stripeY, tab._width - 1, stripeHeight);
+			}
+		}
+
+		void DrawBusyBorder(Graphics graphics, TabData tab)
+		{
+			if (tab._state != TabState.Busy)
+			{
+				return;
+			}
+
+			float dpiScaleX = graphics.DpiX / 96.0f;
+			float dpiScaleY = graphics.DpiY / 96.0f;
+
+			int stripeY = ClientSize.Height - (int)(5 * dpiScaleY);
+			int stripeHeight = (int)(5 * dpiScaleY) - 2;
+			int trackX = tab._minX + 1;
+			int trackWidth = tab._width - 1;
+			if (trackWidth <= 0 || stripeHeight <= 0)
+			{
+				return;
+			}
+
+			bool isSelected = _tabs.IndexOf(tab) == _selectedTabIdx;
+
+			// A segment slides across the bottom border to show work is ongoing.
+			Color segmentColor;
+			if (isSelected)
+			{
+				segmentColor = Color.FromArgb((_selectedColor.R + 255) / 2, (_selectedColor.G + 255) / 2, (_selectedColor.B + 255) / 2);
+			}
+			else
+			{
+				segmentColor = BackColor.GetBrightness() > 0.5f ? Color.Gray : Color.White;
+			}
+
+			int pixelsPerTick = Math.Max(1, (int)((isSelected ? 5 : 4) * dpiScaleX));
+
+			int segmentWidth = Math.Max(trackWidth / 3, (int)(24 * dpiScaleX));
+			int range = trackWidth + segmentWidth;
+			int pos = (_busyPhase * pixelsPerTick) % range;
+			int segmentLeft = trackX - segmentWidth + pos;
+			int drawLeft = Math.Max(segmentLeft, trackX);
+			int drawRight = Math.Min(segmentLeft + segmentWidth, trackX + trackWidth);
+			if (drawRight > drawLeft)
+			{
+				using (SolidBrush brush = new SolidBrush(segmentColor))
+				{
+					graphics.FillRectangle(brush, drawLeft, stripeY, drawRight - drawLeft, stripeHeight);
+				}
+			}
 		}
 
 		public void ApplyTheme(ApplicationThemeManager themeManager)

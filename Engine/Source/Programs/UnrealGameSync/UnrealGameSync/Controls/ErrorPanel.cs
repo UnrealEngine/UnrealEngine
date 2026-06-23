@@ -56,6 +56,8 @@ namespace UnrealGameSync
 
 		public Color? TintColor => null;
 
+		public TabState TabState => TabState.None;
+
 		public Tuple<TaskbarState, float> DesiredTaskbarState => Tuple.Create(TaskbarState.Normal, 0.0f);
 
 		public UserSelectedProjectSettings SelectedProject

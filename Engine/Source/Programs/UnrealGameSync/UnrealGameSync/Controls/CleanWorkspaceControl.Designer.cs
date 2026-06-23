@@ -2,7 +2,7 @@
 
 namespace UnrealGameSync
 {
-	partial class CleanWorkspaceWindow
+	partial class CleanWorkspaceControl
 	{
 		/// <summary>
 		/// Required designer variable.
@@ -19,6 +19,15 @@ namespace UnrealGameSync
 			{
 				components.Dispose();
 			}
+			if (disposing)
+			{
+				// Cancel any in-flight background phase before the form (and its controls) go away.
+				_cancellationSource?.Cancel();
+				_cancellationSource?.Dispose();
+
+				// Dispose the controls created in code (the rest are disposed via the Controls collection / components).
+				_successIcon.Dispose();
+			}
 			base.Dispose(disposing);
 		}
 
@@ -31,7 +40,6 @@ namespace UnrealGameSync
 		private void InitializeComponent()
 		{
 			this.components = new System.ComponentModel.Container();
-			System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(CleanWorkspaceWindow));
 			this.TreeView = new System.Windows.Forms.TreeView();
 			this.CleanBtn = new System.Windows.Forms.Button();
 			this.CancelBtn = new System.Windows.Forms.Button();
@@ -45,6 +53,10 @@ namespace UnrealGameSync
 			this.toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
 			this.FolderContextMenu_OpenWithExplorer = new System.Windows.Forms.ToolStripMenuItem();
 			this.SelectMissingBtn = new System.Windows.Forms.Button();
+			this.StatusLabel = new System.Windows.Forms.Label();
+			this.StatusTitleLabel = new System.Windows.Forms.Label();
+			this.StatusProgressBar = new MarqueeBar();
+			this.ErrorTextBox = new System.Windows.Forms.TextBox();
 			this.FolderContextMenu.SuspendLayout();
 			this.SuspendLayout();
 			// 
@@ -54,10 +66,9 @@ namespace UnrealGameSync
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
 			this.TreeView.HideSelection = false;
-			this.TreeView.Location = new System.Drawing.Point(14, 44);
-			this.TreeView.MinimumSize = new System.Drawing.Size(793, 461);
+			this.TreeView.Location = new System.Drawing.Point(14, 42);
 			this.TreeView.Name = "TreeView";
-			this.TreeView.Size = new System.Drawing.Size(801, 506);
+			this.TreeView.Size = new System.Drawing.Size(801, 496);
 			this.TreeView.TabIndex = 0;
 			this.TreeView.DrawNode += new System.Windows.Forms.DrawTreeNodeEventHandler(this.TreeView_DrawNode);
 			this.TreeView.NodeMouseClick += new System.Windows.Forms.TreeNodeMouseClickEventHandler(this.TreeView_NodeMouseClick);
@@ -66,9 +77,9 @@ namespace UnrealGameSync
 			// 
 			this.CleanBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.CleanBtn.DialogResult = System.Windows.Forms.DialogResult.OK;
-			this.CleanBtn.Location = new System.Drawing.Point(607, 560);
+			this.CleanBtn.Location = new System.Drawing.Point(548, 548);
 			this.CleanBtn.Name = "CleanBtn";
-			this.CleanBtn.Size = new System.Drawing.Size(101, 26);
+			this.CleanBtn.Size = new System.Drawing.Size(160, 38);
 			this.CleanBtn.TabIndex = 1;
 			this.CleanBtn.Text = "Clean Files";
 			this.CleanBtn.UseVisualStyleBackColor = true;
@@ -76,21 +87,22 @@ namespace UnrealGameSync
 			// 
 			// CancelBtn
 			// 
-			this.CancelBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
+			this.CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.None;
 			this.CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			this.CancelBtn.Location = new System.Drawing.Point(714, 560);
+			this.CancelBtn.Location = new System.Drawing.Point(714, 548);
 			this.CancelBtn.Name = "CancelBtn";
-			this.CancelBtn.Size = new System.Drawing.Size(101, 26);
+			this.CancelBtn.Size = new System.Drawing.Size(101, 38);
 			this.CancelBtn.TabIndex = 2;
 			this.CancelBtn.Text = "Cancel";
 			this.CancelBtn.UseVisualStyleBackColor = true;
-			// 
+			this.CancelBtn.Click += new System.EventHandler(this.CancelBtn_Click);
+			//
 			// label1
 			// 
 			this.label1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
 			this.label1.AutoSize = true;
-			this.label1.Location = new System.Drawing.Point(12, 16);
+			this.label1.Location = new System.Drawing.Point(12, 6);
 			this.label1.Name = "label1";
 			this.label1.Size = new System.Drawing.Size(776, 15);
 			this.label1.TabIndex = 3;
@@ -100,9 +112,9 @@ namespace UnrealGameSync
 			// SelectAllBtn
 			// 
 			this.SelectAllBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.SelectAllBtn.Location = new System.Drawing.Point(12, 560);
+			this.SelectAllBtn.Location = new System.Drawing.Point(12, 548);
 			this.SelectAllBtn.Name = "SelectAllBtn";
-			this.SelectAllBtn.Size = new System.Drawing.Size(125, 26);
+			this.SelectAllBtn.Size = new System.Drawing.Size(150, 38);
 			this.SelectAllBtn.TabIndex = 4;
 			this.SelectAllBtn.Text = "Select All";
 			this.SelectAllBtn.UseVisualStyleBackColor = true;
@@ -163,35 +175,79 @@ namespace UnrealGameSync
 			// SelectMissingBtn
 			// 
 			this.SelectMissingBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.SelectMissingBtn.Location = new System.Drawing.Point(143, 560);
+			this.SelectMissingBtn.Location = new System.Drawing.Point(168, 548);
 			this.SelectMissingBtn.Name = "SelectMissingBtn";
-			this.SelectMissingBtn.Size = new System.Drawing.Size(125, 26);
+			this.SelectMissingBtn.Size = new System.Drawing.Size(150, 38);
 			this.SelectMissingBtn.TabIndex = 5;
 			this.SelectMissingBtn.Text = "Select Missing";
 			this.SelectMissingBtn.UseVisualStyleBackColor = true;
 			this.SelectMissingBtn.Click += new System.EventHandler(this.SelectMissingBtn_Click);
-			// 
-			// CleanWorkspaceWindow
-			// 
-			this.AcceptButton = this.CleanBtn;
+			//
+			// StatusLabel
+			//
+			this.StatusLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+			this.StatusLabel.Location = new System.Drawing.Point(14, 250);
+			this.StatusLabel.Name = "StatusLabel";
+			this.StatusLabel.Size = new System.Drawing.Size(801, 23);
+			this.StatusLabel.TabIndex = 6;
+			this.StatusLabel.Text = "Querying files in Perforce, please wait...";
+			this.StatusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+			this.StatusLabel.Visible = false;
+			//
+			// StatusTitleLabel
+			//
+			this.StatusTitleLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+			this.StatusTitleLabel.AutoSize = false;
+			this.StatusTitleLabel.Font = new System.Drawing.Font("Segoe UI", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point);
+			this.StatusTitleLabel.Location = new System.Drawing.Point(14, 218);
+			this.StatusTitleLabel.Name = "StatusTitleLabel";
+			this.StatusTitleLabel.Size = new System.Drawing.Size(801, 30);
+			this.StatusTitleLabel.TabIndex = 9;
+			this.StatusTitleLabel.Text = "Cleaning Workspace";
+			this.StatusTitleLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+			this.StatusTitleLabel.Visible = false;
+			//
+			// StatusProgressBar
+			//
+			this.StatusProgressBar.Anchor = System.Windows.Forms.AnchorStyles.None;
+			this.StatusProgressBar.Location = new System.Drawing.Point(264, 280);
+			this.StatusProgressBar.Name = "StatusProgressBar";
+			this.StatusProgressBar.Size = new System.Drawing.Size(300, 23);
+			this.StatusProgressBar.TabIndex = 7;
+			this.StatusProgressBar.Visible = false;
+			//
+			// ErrorTextBox
+			//
+			this.ErrorTextBox.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+			this.ErrorTextBox.Location = new System.Drawing.Point(14, 42);
+			this.ErrorTextBox.Multiline = true;
+			this.ErrorTextBox.Name = "ErrorTextBox";
+			this.ErrorTextBox.ReadOnly = true;
+			this.ErrorTextBox.ScrollBars = System.Windows.Forms.ScrollBars.Both;
+			this.ErrorTextBox.Size = new System.Drawing.Size(801, 496);
+			this.ErrorTextBox.TabIndex = 8;
+			this.ErrorTextBox.Visible = false;
+			this.ErrorTextBox.WordWrap = false;
+			//
+			// CleanWorkspaceControl
+			//
 			this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
-			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
-			this.CancelButton = this.CancelBtn;
-			this.ClientSize = new System.Drawing.Size(827, 598);
-			this.ControlBox = false;
+			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Inherit;
+			this.Controls.Add(this.ErrorTextBox);
+			this.Controls.Add(this.StatusProgressBar);
+			this.Controls.Add(this.StatusTitleLabel);
+			this.Controls.Add(this.StatusLabel);
 			this.Controls.Add(this.SelectMissingBtn);
 			this.Controls.Add(this.SelectAllBtn);
 			this.Controls.Add(this.label1);
 			this.Controls.Add(this.CancelBtn);
 			this.Controls.Add(this.CleanBtn);
 			this.Controls.Add(this.TreeView);
-			this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
-			this.MinimumSize = new System.Drawing.Size(843, 594);
-			this.Name = "CleanWorkspaceWindow";
-			this.ShowInTaskbar = false;
-			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-			this.Text = "Clean Workspace";
-			this.Load += new System.EventHandler(this.CleanWorkspaceWindow_Load);
+			this.Name = "CleanWorkspaceControl";
+			this.Size = new System.Drawing.Size(827, 598);
+			this.Load += new System.EventHandler(this.CleanWorkspaceControl_Load);
 			this.FolderContextMenu.ResumeLayout(false);
 			this.ResumeLayout(false);
 			this.PerformLayout();
@@ -213,5 +269,9 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator1;
 		private System.Windows.Forms.ToolStripMenuItem FolderContextMenu_OpenWithExplorer;
 		private System.Windows.Forms.Button SelectMissingBtn;
+		private System.Windows.Forms.Label StatusLabel;
+		private System.Windows.Forms.Label StatusTitleLabel;
+		private MarqueeBar StatusProgressBar;
+		private System.Windows.Forms.TextBox ErrorTextBox;
 	}
 }

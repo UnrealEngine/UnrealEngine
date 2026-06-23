@@ -32,6 +32,8 @@
 			this.StreamsTreeView = new System.Windows.Forms.TreeView();
 			this.OkBtn = new System.Windows.Forms.Button();
 			this.CancelBtn = new System.Windows.Forms.Button();
+			this.ButtonPanel = new System.Windows.Forms.Panel();
+			this.ButtonPanel.SuspendLayout();
 			this.SuspendLayout();
 			// 
 			// FilterTextBox
@@ -47,20 +49,18 @@
 			// 
 			// StreamsTreeView
 			// 
-			this.StreamsTreeView.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
+			this.StreamsTreeView.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			this.StreamsTreeView.HideSelection = false;
 			this.StreamsTreeView.Location = new System.Drawing.Point(12, 42);
 			this.StreamsTreeView.Name = "StreamsTreeView";
-			this.StreamsTreeView.Size = new System.Drawing.Size(761, 397);
+			this.StreamsTreeView.Size = new System.Drawing.Size(761, 395);
 			this.StreamsTreeView.TabIndex = 1;
 			this.StreamsTreeView.AfterSelect += new System.Windows.Forms.TreeViewEventHandler(this.StreamsTreeView_AfterSelect);
 			// 
 			// OkBtn
 			// 
 			this.OkBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-			this.OkBtn.Location = new System.Drawing.Point(586, 445);
+			this.OkBtn.Location = new System.Drawing.Point(586, 6);
 			this.OkBtn.Name = "OkBtn";
 			this.OkBtn.Size = new System.Drawing.Size(90, 27);
 			this.OkBtn.TabIndex = 2;
@@ -72,30 +72,40 @@
 			// 
 			this.CancelBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
 			this.CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			this.CancelBtn.Location = new System.Drawing.Point(683, 445);
+			this.CancelBtn.Location = new System.Drawing.Point(683, 6);
 			this.CancelBtn.Name = "CancelBtn";
 			this.CancelBtn.Size = new System.Drawing.Size(91, 27);
 			this.CancelBtn.TabIndex = 3;
 			this.CancelBtn.Text = "Cancel";
 			this.CancelBtn.UseVisualStyleBackColor = true;
 			this.CancelBtn.Click += new System.EventHandler(this.CancelBtn_Click);
-			// 
+			//
+			// ButtonPanel
+			//
+			this.ButtonPanel.Controls.Add(this.OkBtn);
+			this.ButtonPanel.Controls.Add(this.CancelBtn);
+			this.ButtonPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
+			this.ButtonPanel.Location = new System.Drawing.Point(0, 439);
+			this.ButtonPanel.Name = "ButtonPanel";
+			this.ButtonPanel.Size = new System.Drawing.Size(785, 45);
+			this.ButtonPanel.TabIndex = 4;
+			//
 			// SelectStreamWindow
-			// 
+			//
 			this.AcceptButton = this.OkBtn;
 			this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
 			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			this.CancelButton = this.CancelBtn;
 			this.ClientSize = new System.Drawing.Size(785, 484);
-			this.Controls.Add(this.CancelBtn);
-			this.Controls.Add(this.OkBtn);
 			this.Controls.Add(this.StreamsTreeView);
+			this.Controls.Add(this.ButtonPanel);
 			this.Controls.Add(this.FilterTextBox);
 			this.Icon = global::UnrealGameSync.Properties.Resources.Icon;
 			this.Name = "SelectStreamWindow";
 			this.ShowInTaskbar = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
 			this.Text = "Select Stream";
+			this.ButtonPanel.ResumeLayout(false);
 			this.ResumeLayout(false);
 			this.PerformLayout();
 
@@ -107,5 +117,6 @@
 		private System.Windows.Forms.TreeView StreamsTreeView;
 		private System.Windows.Forms.Button OkBtn;
 		private System.Windows.Forms.Button CancelBtn;
+		private System.Windows.Forms.Panel ButtonPanel;
 	}
 }

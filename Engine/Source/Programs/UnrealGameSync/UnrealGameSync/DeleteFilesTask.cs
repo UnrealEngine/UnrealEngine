@@ -12,11 +12,50 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
+	/// <summary>
+	/// Outcome of a clean: how many files/folders were actually removed, and the grouped failure message (null if everything
+	/// succeeded). Reported even on a partial failure so the success summary can show what was cleaned.
+	/// </summary>
+	readonly struct DeleteFilesResult
+	{
+		public int DeletedFiles { get; }
+		public int DeletedFolders { get; }
+		public string? FailureMessage { get; }
+
+		public DeleteFilesResult(int deletedFiles, int deletedFolders, string? failureMessage)
+		{
+			DeletedFiles = deletedFiles;
+			DeletedFolders = deletedFolders;
+			FailureMessage = failureMessage;
+		}
+	}
+
 	static class DeleteFilesTask
 	{
-		public static async Task RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<DirectoryInfo> directoriesToDelete, ILogger logger, CancellationToken cancellationToken)
+		public static async Task<DeleteFilesResult> RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<DirectoryInfo> directoriesToDelete, ILogger logger, CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
 		{
+			// Sync failures (rare, and a different shape) are collected here; file/folder delete failures are collected as
+			// (path, reason) pairs so they can be grouped by reason in the final message.
 			StringBuilder failMessage = new StringBuilder();
+			List<(string Path, string Reason)> deleteFailures = new List<(string Path, string Reason)>();
+
+			int deletedFiles = 0;
+			int deletedFolders = 0;
+
+			// The total counts are known up front, so report a determinate 0-1 fraction across all three stages. Updates are
+			// throttled to roughly 100 reports so a large delete doesn't flood the UI thread with marshalled callbacks.
+			int totalWork = filesToSync.Count + filesToDelete.Count + directoriesToDelete.Count;
+			int doneWork = 0;
+			int reportEvery = Math.Max(1, totalWork / 100);
+
+			void ReportProgress(string message, bool force)
+			{
+				if (progress != null && (force || (doneWork % reportEvery) == 0))
+				{
+					double? fraction = (totalWork > 0) ? Math.Min(1.0, (double)doneWork / totalWork) : (double?)null;
+					progress.Report(new ProgressUpdate(message, fraction));
+				}
+			}
 
 			if (filesToSync.Count > 0)
 			{
@@ -35,44 +74,116 @@ namespace UnrealGameSync
 					{
 						revisionsToSync.Add(String.Format("{0}#have", PerforceUtils.EscapePath(fileToSync.FullName)));
 					}
-					List<PerforceResponse<SyncRecord>> failedRecords = await perforce.TrySyncAsync(SyncOptions.Force, revisionsToSync, cancellationToken).Where(x => x.Failed).ToListAsync(cancellationToken);
-					foreach (PerforceResponse<SyncRecord> failedRecord in failedRecords)
+
+					// Enumerate the responses as they stream back (p4 sync emits one per file as it processes them) 
+					// so the bar advances smoothly during the batch, rather than only jumping at batch boundaries.
+					int syncedInBatch = 0;
+					await foreach (PerforceResponse<SyncRecord> record in perforce.TrySyncAsync(SyncOptions.Force, revisionsToSync, cancellationToken))
 					{
-						failMessage.Append(failedRecord.ToString());
+						if (record.Failed)
+						{
+							failMessage.Append(record.ToString());
+						}
+
+						syncedInBatch++;
+						int syncedTotal = startIndex + Math.Min(syncedInBatch, batchCount);
+						if (progress != null && (syncedTotal % reportEvery) == 0)
+						{
+							progress.Report(new ProgressUpdate(
+								$"Syncing files ({syncedTotal:N0} of {filesToSync.Count:N0})...",
+								Math.Min(1.0, (double)syncedTotal / totalWork)));
+						}
 					}
+
+					// Reconcile against the known batch size (the server may not emit exactly one record per requested file).
+					doneWork = startIndex + batchCount;
+					ReportProgress($"Syncing files ({Math.Min(startIndex + batchCount, filesToSync.Count):N0} of {filesToSync.Count:N0})...", true);
 				}
 			}
 
-			foreach (FileInfo fileToDelete in filesToDelete)
+			// Throttle by this stage's own count (~100 updates) rather than the global cadence, so the count visibly advances
+			// even when this stage is only a small fraction of the total work.
+			int fileReportEvery = Math.Max(1, filesToDelete.Count / 100);
+			for (int idx = 0; idx < filesToDelete.Count; idx++)
 			{
+				ReportProgress($"Deleting files ({idx + 1:N0} of {filesToDelete.Count:N0})...", idx == 0 || idx == filesToDelete.Count - 1 || (idx % fileReportEvery) == 0);
+
+				FileInfo fileToDelete = filesToDelete[idx];
 				try
 				{
 					fileToDelete.IsReadOnly = false;
 					fileToDelete.Delete();
+					deletedFiles++;
 				}
 				catch (Exception ex)
 				{
 					logger.LogWarning(ex, "Unable to delete {File}", fileToDelete.FullName);
-					failMessage.AppendFormat("{0} ({1})\r\n", fileToDelete.FullName, ex.Message.Trim());
+					deleteFailures.Add((fileToDelete.FullName, DescribeReason(fileToDelete.FullName, ex)));
 				}
+
+				doneWork++;
 			}
-			foreach (DirectoryInfo directoryToDelete in directoriesToDelete)
+			int dirReportEvery = Math.Max(1, directoriesToDelete.Count / 100);
+			for (int idx = 0; idx < directoriesToDelete.Count; idx++)
 			{
+				ReportProgress($"Removing folders ({idx + 1:N0} of {directoriesToDelete.Count:N0})...", idx == 0 || idx == directoriesToDelete.Count - 1 || (idx % dirReportEvery) == 0);
+
+				DirectoryInfo directoryToDelete = directoriesToDelete[idx];
 				try
 				{
 					directoryToDelete.Delete(true);
+					deletedFolders++;
 				}
 				catch (Exception ex)
 				{
 					logger.LogWarning(ex, "Unable to delete {Directory}", directoryToDelete.FullName);
-					failMessage.AppendFormat("{0} ({1})\r\n", directoryToDelete.FullName, ex.Message.Trim());
+					deleteFailures.Add((directoryToDelete.FullName, DescribeReason(directoryToDelete.FullName, ex)));
+				}
+
+				doneWork++;
+			}
+
+			// Group the failed paths by their (de-duplicated) reason, so each reason is shown once as a heading with the
+			// affected paths listed beneath it - far less verbose than repeating the reason on every line.
+			StringBuilder message = new StringBuilder();
+			foreach (IGrouping<string, (string Path, string Reason)> group in deleteFailures
+				.GroupBy(failure => failure.Reason, StringComparer.OrdinalIgnoreCase)
+				.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+			{
+				if (message.Length > 0)
+				{
+					message.AppendLine();
+				}
+				message.AppendLine(group.Key);
+				foreach ((string Path, string Reason) failure in group)
+				{
+					message.Append("    ").AppendLine(failure.Path);
 				}
 			}
 
+			// Sync failures have a different shape; append them as a trailing block.
 			if (failMessage.Length > 0)
 			{
-				throw new UserErrorException(failMessage.ToString());
+				if (message.Length > 0)
+				{
+					message.AppendLine();
+				}
+				message.Append(failMessage);
 			}
+
+			return new DeleteFilesResult(deletedFiles, deletedFolders, (message.Length > 0) ? message.ToString() : null);
+		}
+
+		// Turns an exception into a concise reason for grouping/display, with the path stripped out - IO error messages quote
+		// the full path, which we already list, so this removes that repetition and lets identical errors group together.
+		static string DescribeReason(string path, Exception ex)
+		{
+			string reason = ex.Message.Trim();
+			reason = reason.Replace($"'{path}'", " ", StringComparison.OrdinalIgnoreCase);
+			reason = reason.Replace(path, " ", StringComparison.OrdinalIgnoreCase);
+			reason = String.Join(" ", reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+			reason = reason.Replace(" .", ".", StringComparison.Ordinal);
+			return (reason.Length > 0) ? reason : "Could not be removed.";
 		}
 	}
 }

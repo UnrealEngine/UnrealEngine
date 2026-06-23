@@ -240,6 +240,9 @@ namespace UnrealGameSync
 
 		NotificationWindow _notificationWindow;
 
+		// Manages overlays shown over this tab's content (e.g. the Clean Workspace UI) and the tab's status indicator state.
+		readonly TabOverlayManager _overlay;
+
 		public Tuple<TaskbarState, float> DesiredTaskbarState
 		{
 			get;
@@ -304,6 +307,13 @@ namespace UnrealGameSync
 			_mainThreadSynchronizationContext = SynchronizationContext.Current!;
 
 			_owner = owner;
+			_overlay = new TabOverlayManager(this, () =>
+			{
+				if (!_isDisposing)
+				{
+					_owner.UpdateTabState();
+				}
+			});
 			_appDataFolder = appDataFolder;
 			_apiUrl = apiUrl;
 			_workspaceDataFolder = openProjectInfo.ProjectInfo.DataFolder;
@@ -890,6 +900,9 @@ namespace UnrealGameSync
 			}
 
 			_isDisposing = true;
+
+			// Any open overlay is a child control (and the content it hosts - e.g. the clean UI - cancels its in-flight work
+			// when disposed), so it is torn down by the base Dispose below.
 
 			if (disposing && (components != null))
 			{
@@ -6704,6 +6717,12 @@ namespace UnrealGameSync
 
 		private void CleanWorkspace()
 		{
+			// If an overlay (e.g. a clean) is already open for this tab, bail out early
+			if (_overlay.ShowingOverlay)
+			{
+				return;
+			}
+
 			if (!WaitForProgramsToFinish())
 			{
 				return;
@@ -6727,9 +6746,23 @@ namespace UnrealGameSync
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
 			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter, additionalPathsTosync, baseContentPaths);
 
-			bool performedClean = CleanWorkspaceWindow.DoClean(ParentForm!, _perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceWindow>>());
+			// Show the clean UI as an overlay over this tab. The clean workspace control reports its progress, header visibility, and
+			// completion through the overlay handle, so the overlay system (not WorkspaceControl) owns the lifecycle.
+			TabOverlayHandle handle = _overlay.Show("Cleaning Workspace", overlay =>
+				CleanWorkspaceControl.CreateEmbedded(_perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceControl>>(),
+					busy => overlay.State = busy ? TabState.Busy : TabState.Ready,
+					visible => overlay.SetTitleVisible(visible),
+					performedClean => OnCleanWorkspaceComplete(overlay, performedClean)));
 
-			if (performedClean)
+			handle.State = TabState.Busy;
+		}
+
+		// Invoked once the user dismisses the clean UI, with whether a clean was actually performed.
+		private void OnCleanWorkspaceComplete(TabOverlayHandle handle, bool performedClean)
+		{
+			handle.Close();
+
+			if (performedClean && !_isDisposing)
 			{
 				_workspace.ModifyState(x =>
 				{
@@ -7936,6 +7969,10 @@ namespace UnrealGameSync
 			private set;
 		}
 
+		// WorkspaceControl has no tab state of its own at the moment, so it shows an active overlay's state (e.g. a clean in
+		// progress) and otherwise the default. If the tab ever needs its own state, combine it here rather than in the overlays.
+		public TabState TabState => _overlay.ShowingOverlay ? _overlay.TabState : TabState.None;
+
 		private void EditorConfigWatcher_Changed(object sender, FileSystemEventArgs e)
 		{
 			UpdateTintColor();
@@ -8130,6 +8167,7 @@ namespace UnrealGameSync
 		void ModifyApplicationSettings();
 		void UpdateAlertWindows();
 		void UpdateTintColors();
+		void UpdateTabState();
 
 		IssueMonitor CreateIssueMonitor(string? apiUrl, string userName);
 		void ReleaseIssueMonitor(IssueMonitor issueMonitor);

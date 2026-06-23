@@ -42,6 +42,11 @@ namespace UnrealGameSync
 			get;
 		}
 
+		TabState TabState
+		{
+			get;
+		}
+
 		Tuple<TaskbarState, float> DesiredTaskbarState
 		{
 			get;
@@ -1564,6 +1569,15 @@ namespace UnrealGameSync
 			{
 				IMainWindowTabPanel tabPanel = (IMainWindowTabPanel)TabControl.GetTabData(idx)!;
 				TabControl.SetTint(idx, tabPanel.TintColor);
+			}
+		}
+
+		public void UpdateTabState()
+		{
+			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
+			{
+				IMainWindowTabPanel tabPanel = (IMainWindowTabPanel)TabControl.GetTabData(idx)!;
+				TabControl.SetTabState(idx, tabPanel.TabState);
 			}
 		}
 
