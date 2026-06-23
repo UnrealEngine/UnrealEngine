@@ -18,7 +18,7 @@ namespace Private
     {
     public:
         virtual ~IModularFeature() = default;
-        virtual int32_t GetPriority() const = 0;
+        AUTORTFM_DISABLE virtual int32_t GetPriority() const = 0;
     };
 }
 
@@ -31,7 +31,7 @@ class TModularFeature : public Private::IModularFeature
 {
 public:
     //~ Begin IModularFeature interface
-    virtual int32_t GetPriority() const override { return 0; }
+    AUTORTFM_DISABLE virtual int32_t GetPriority() const override { return 0; }
     //~ End IModularFeature interface
 };
 

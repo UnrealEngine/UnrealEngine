@@ -191,7 +191,7 @@ public:
 	 * Load a project and return a handle to it
 	 * If the return value is not set that means an error has occurred
 	 */
-	virtual TOptional<TSharedRef<ISolIdeSourceProject>> GetProjectSource(
+	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> GetProjectSource(
 		const FString& ProjectFilePath,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const = 0;
 

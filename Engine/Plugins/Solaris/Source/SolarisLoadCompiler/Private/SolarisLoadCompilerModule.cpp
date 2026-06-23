@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SolarisLoadCompilerModule.h"
+#include "AutoRTFM.h"
 
 #if WITH_VERSE_COMPILER
 #include "AssetRegistry/AssetData.h"
@@ -306,6 +307,8 @@ void FSolarisLoadCompilerModule::ShutdownModule()
 
 void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	CurrentProjectName = ProjectName;
 
 	const FString ProjectFilePath =

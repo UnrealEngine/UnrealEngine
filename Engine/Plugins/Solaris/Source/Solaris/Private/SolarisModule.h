@@ -167,7 +167,7 @@ private:
 		const TCHAR* ProjectName,
 		TArrayView<const FVniPackageDesc*> RootPackages,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const override;
-	virtual TOptional<TSharedRef<ISolIdeSourceProject>> GetProjectSource(
+	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> GetProjectSource(
 		const FString& ProjectFilePath,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const override;
 	virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode) const override;

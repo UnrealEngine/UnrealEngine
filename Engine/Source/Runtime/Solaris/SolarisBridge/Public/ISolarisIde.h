@@ -133,8 +133,8 @@ struct FSolIdeBuildSettings
 /** Interface for callbacks from the compiler to do logging and stats gathering */
 struct ISolarisIdeDiagnostics
 {
-    virtual void OnBuildDiagnostic(const FSolDiagnostic& Diagnostic) = 0;
-    virtual void OnBuildStatistic(const uLang::SBuildEventInfo& EventInfo) = 0;
+    AUTORTFM_DISABLE virtual void OnBuildDiagnostic(const FSolDiagnostic& Diagnostic) = 0;
+    AUTORTFM_DISABLE virtual void OnBuildStatistic(const uLang::SBuildEventInfo& EventInfo) = 0;
 };
 
 /** Helper template method that creates an Ide diagnostics object from two lambdas */
@@ -152,12 +152,12 @@ struct TSolarisIdeDiagnostics : ISolarisIdeDiagnostics, TSharedFromThis<TSolaris
     BuildDiagnosticLambda BuildDiagnostic;
     BuildStatisticLambda BuildStatistic;
 
-    virtual void OnBuildDiagnostic(const FSolDiagnostic& Diagnostic) override
+    AUTORTFM_DISABLE virtual void OnBuildDiagnostic(const FSolDiagnostic& Diagnostic) override
     {
         BuildDiagnostic(Diagnostic);
     }
 
-    virtual void OnBuildStatistic(const uLang::SBuildEventInfo& EventInfo) override
+    AUTORTFM_DISABLE virtual void OnBuildStatistic(const uLang::SBuildEventInfo& EventInfo) override
     {
         BuildStatistic(EventInfo);
     }
@@ -180,7 +180,7 @@ const TSharedRef<ISolarisIdeDiagnostics> MakeIdeDiagnostics(BuildDiagnosticLambd
 }
 
 /** From an Ide diagnostics object, create the uLang diagnostics object */
-uLang::TSRef<uLang::CDiagnostics> CreateDiagnostics(const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics);
+AUTORTFM_DISABLE uLang::TSRef<uLang::CDiagnostics> CreateDiagnostics(const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics);
 
 /**
  * Point of interface for client applications to compile their script source.

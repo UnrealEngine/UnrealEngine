@@ -327,7 +327,7 @@ public:
     //~ End IPostVstFilter interface
 
     //~ Begin IModuleFeature interface
-    virtual int32_t GetPriority() const override
+    AUTORTFM_OPEN virtual int32_t GetPriority() const override
     {
         // Ensure this filter is evaluated *before* the CTestScriptVstFilter.
         return 1;
