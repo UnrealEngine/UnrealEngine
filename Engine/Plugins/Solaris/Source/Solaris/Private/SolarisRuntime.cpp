@@ -159,9 +159,9 @@ UPackage* FSolarisRuntime::FindOrCreateMetadataPackage(const TCHAR* VersePackage
 bool FSolarisRuntime::IsFullyLinked() const
 {
 #if WITH_VERSE_COMPILER && WITH_VERSE_BPVM
+	// Note: Is called from the closed
 	if (UObjectGenerator.IsValid())
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		if (!UObjectGenerator->IsFullyLinked())
 		{
 			return false;

@@ -158,7 +158,7 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	TArray<TArray<FCycle>> Plan();
 
 	// Return true if all tasks have completed
-	bool IsFullyLinked() const;
+	AUTORTFM_OPEN bool IsFullyLinked() const;
 
 	// Return true if the object type is known type being compiled
 	bool IsGeneratingType(UObject* Object);
