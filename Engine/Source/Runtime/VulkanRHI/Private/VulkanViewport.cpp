@@ -445,7 +445,8 @@ void FVulkanViewport::InitImages(TConstArrayView<VkImage> Images)
 		Data.bFirstUse = true;
 		if (!Data.RenderingDoneSemaphores.IsValid())
 		{
-			Data.RenderingDoneSemaphores = new FVulkanSemaphore(Device);
+			// Consumed by vkQueuePresentKHR rather than by a payload wait.
+			Data.RenderingDoneSemaphores = new FVulkanSemaphore(Device, EVulkanSemaphoreFlags::ExternallyWaited);
 		}
 
 		const VkSurfaceTransformFlagBitsKHR CachedSurfaceTransform = SwapChain->GetCachedSurfaceTransform();
