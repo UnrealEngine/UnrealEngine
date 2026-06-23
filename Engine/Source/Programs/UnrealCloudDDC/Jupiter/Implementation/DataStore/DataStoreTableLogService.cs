@@ -10,6 +10,7 @@ using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
 
@@ -49,10 +50,11 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly IOptionsMonitor<UnrealCloudDDCSettings> _globalSettings;
 	private readonly ILogger<DataStoreTableLogService> _logger;
+	private readonly Tracer _tracer;
 
 	private readonly ConcurrentDictionary<string, IDataStoreTableLog> _instances = new ConcurrentDictionary<string, IDataStoreTableLog>();
 
-	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
+	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
 	{
 		_provider = provider;
 		_objectStore = objectStore;
@@ -60,6 +62,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		_settings = settings;
 		_globalSettings = globalSettings;
 		_logger = logger;
+		_tracer = tracer;
 
 		_cloudEventSource.OnNewDataStoreSegment += OnNewDataStoreSegmentAsync;
 	}
@@ -272,6 +275,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		}
 
 		WarnOnUnsafeDehydrationThresholds();
+		
+		using TelemetrySpan _ = _tracer.BuildDataStoreSpan("datastore.startup").SetAttribute("operation.name", "datastore.startup");
 
 		_logger.LogInformation("Starting data store reconcile with object store");
 

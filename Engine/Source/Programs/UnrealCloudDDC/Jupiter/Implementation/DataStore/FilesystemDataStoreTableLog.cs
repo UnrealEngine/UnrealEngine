@@ -103,13 +103,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 	{
 		return new DirectoryInfo(Path.Combine(GetRootDir(_settings), _type.ToString(), _keyspaceId.ToString(), _prefix));
 	}
-
-	private FileInfo GetFilePath(DataStoreSegmentId segment)
-	{
-		FileInfo fi = new FileInfo(Path.Combine(GetStateDirectory().FullName, segment.ToString() + ".bulk"));
-		return fi;
-	}
-
+	
 	/*private FileInfo GetFilePathIndex(CbObjectId generation)
 	{
 		string path = Path.ChangeExtension(GetStateDirectory().FullName, generation.ToString() + ".index");
@@ -242,7 +236,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		if (fi.Exists && fi.Length != 0)
 		{
 			// upload to object store for backup
-			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, CancellationToken.None);
+			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, cancellationToken);
 		}
 	}
 

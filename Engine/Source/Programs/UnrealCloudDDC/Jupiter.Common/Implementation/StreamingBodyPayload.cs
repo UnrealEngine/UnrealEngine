@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Jupiter.Utils;
+using EpicGames.AspNet;
+using EpicGames.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -22,34 +25,86 @@ namespace Jupiter.Common.Implementation
 	/// </summary>
 	public sealed class MemoryBufferedPayload : IBufferedPayload
 	{
-		private readonly byte[] _buffer;
+		/// <summary>
+		/// Total number of bytes currently held alive by pooled in-memory payload buffers.
+		/// </summary>
+		private static long s_liveBytes;
 
+		public static long LiveBytes => Interlocked.Read(ref s_liveBytes);
+
+		private readonly byte[] _buffer;
+		private readonly long _length;
+		private readonly bool _pooled;
+		private bool _disposed;
+
+		/// <summary>
+		/// Wraps an already allocated buffer owned by the caller. The buffer is not pooled.
+		/// </summary>
 		public MemoryBufferedPayload(byte[] source)
 		{
 			_buffer = source;
+			_length = source.LongLength;
+			_pooled = false;
 		}
 
-		public static async Task<MemoryBufferedPayload> CreateAsync(Tracer tracer, Stream s, CancellationToken cancellationToken)
+		private MemoryBufferedPayload(byte[] pooledBuffer, long length)
+		{
+			_buffer = pooledBuffer;
+			_length = length;
+			_pooled = true;
+		}
+
+		public static async Task<MemoryBufferedPayload> CreateAsync(Tracer tracer, Stream s, long contentLength, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = tracer.StartActiveSpan("payload.buffer")
 				.SetAttribute("operation.name", "payload.buffer")
-				.SetAttribute("bufferType", "Memory");
-			MemoryBufferedPayload payload = new MemoryBufferedPayload(await s.ToByteArrayAsync(cancellationToken));
+				.SetAttribute("bufferType", "Memory")
+				.SetAttribute("payload.size", contentLength);
 
-			return payload;
+			int length = checked((int)contentLength);
+			byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+			try
+			{
+				await s.ReadExactlyAsync(buffer.AsMemory(0, length), cancellationToken);
+			}
+			catch (BadHttpRequestException e)
+			{
+				ArrayPool<byte>.Shared.Return(buffer);
+				ClientSendSlowExceptionUtil.MaybeThrowSlowSendException(e);
+				throw;
+			}
+			catch
+			{
+				ArrayPool<byte>.Shared.Return(buffer);
+				throw;
+			}
+
+			Interlocked.Add(ref s_liveBytes, contentLength);
+			return new MemoryBufferedPayload(buffer, contentLength);
 		}
 
 		public void Dispose()
 		{
+			if (_disposed)
+			{
+				return;
+			}
+			_disposed = true;
 
+			if (_pooled)
+			{
+				Interlocked.Add(ref s_liveBytes, -_length);
+				ArrayPool<byte>.Shared.Return(_buffer);
+			}
 		}
 
 		public Stream GetStream()
 		{
-			return new MemoryStream(_buffer);
+			// the rented buffer may be larger than the payload, so only expose the populated slice
+			return new ReadOnlyMemoryStream(_buffer.AsMemory(0, (int)_length));
 		}
 
-		public long Length => _buffer.LongLength;
+		public long Length => _length;
 	}
 
 	/// <summary>
@@ -175,10 +230,17 @@ namespace Jupiter.Common.Implementation
 		private readonly IOptionsMonitor<BufferedPayloadOptions> _options;
 		private readonly Tracer _tracer;
 
-		public BufferedPayloadFactory(IOptionsMonitor<BufferedPayloadOptions> options, Tracer tracer)
+		public BufferedPayloadFactory(IOptionsMonitor<BufferedPayloadOptions> options, Tracer tracer, Meter? meter = null)
 		{
 			_options = options;
 			_tracer = tracer;
+
+			// reports the number of bytes currently buffered in memory across all live MemoryBufferedPayload instances
+			meter?.CreateObservableGauge<long>(
+				"jupiter.payload.memory_buffer.bytes",
+				() => MemoryBufferedPayload.LiveBytes,
+				unit: "By",
+				description: "Total bytes currently held in in-memory buffered payloads");
 
 			Directory.CreateDirectory(options.CurrentValue.FilesystemTempPayloadRoot);
 		}
@@ -200,9 +262,10 @@ namespace Jupiter.Common.Implementation
 			// blob is small enough to fit into memory we just read it as is
 			try
 			{
-				if (contentLength < _options.CurrentValue.MemoryBufferSize)
+				// the pooled buffer is rented with an int length, so the memory path is only valid up to int.MaxValue
+				if (contentLength < _options.CurrentValue.MemoryBufferSize && contentLength <= int.MaxValue)
 				{
-					return await MemoryBufferedPayload.CreateAsync(_tracer, s, cancellationToken);
+					return await MemoryBufferedPayload.CreateAsync(_tracer, s, contentLength, cancellationToken);
 				}
 			}
 			catch (OutOfMemoryException)

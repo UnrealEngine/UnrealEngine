@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -161,6 +162,27 @@ public readonly struct DataStorePartitionValue
 		return _rows == null ? _value : _rows.GetValueAtIndex(0);
 	}
 
+	/// <summary>
+	/// Total byte size of the data held by this value
+	/// </summary>
+	public long Size
+	{
+		get
+		{
+			if (_rows == null)
+			{
+				return (long)_value.Length + _sortKey.Length;
+			}
+
+			long total = 0;
+			foreach (KeyValuePair<byte[], byte[]> pair in _rows)
+			{
+				total += (long)pair.Key.Length + pair.Value.Length;
+			}
+			return total;
+		}
+	}
+
 	private bool HasSingleValue => _rows == null || _rows.Count == 1;
 
 	public DateTime CreationTime { get; init; }
@@ -190,6 +212,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
 	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
 	private int _inFlightOperations;
+	private static UpDownCounter<long>? s_partitionSizeCounter;
+	private readonly KeyValuePair<string, object?>[] _metricTags;
+	private long _trackedBytes;
 
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
@@ -200,6 +225,19 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_prefix = prefix;
 		_onObjectWritten = onObjectWritten;
 		_tableLog = provider.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspaceId, type, prefix);
+
+		Meter meter = provider.GetRequiredService<Meter>();
+		LazyInitializer.EnsureInitialized(ref s_partitionSizeCounter, () =>
+			meter.CreateUpDownCounter<long>(
+				"datastore.partition.size",
+				unit: "Byte",
+				description: "Current total byte size of all values held in a DataStore partition."));
+
+		_metricTags = new KeyValuePair<string, object?>[]
+		{
+			new("datastore.table_type", _type.ToString()),
+			new("datastore.keyspace", _keyspaceId.ToString()),
+		};
 	}
 
 	public bool IsEmpty => _values.IsEmpty;
@@ -265,6 +303,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	{
 		_isHydrated = false;
 		_values.Clear();
+		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		if (previousTrackedBytes != 0)
+		{
+			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
+		}
 		_lastHydratedSegment = null;
 		await EnsureHydrationAsync(token);
 	}
@@ -300,6 +343,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			return false;
 		}
 
+		if (cancellationToken.IsCancellationRequested)
+		{
+			return false;
+		}
+
 		// Flush the log first so the current (still open) segment is closed and persisted. Until that happens the
 		// latest writes live only in _values and the open segment file, which GetEntriesAsync cannot re-read, so
 		// clearing _values without flushing would lose those writes until the next periodic flush. Flushing here
@@ -314,6 +362,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 
 		_values.Clear();
+		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		if (previousTrackedBytes != 0)
+		{
+			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
+		}
 		_lastHydratedSegment = null;
 		_isHydrated = false;
 		return true;
@@ -330,11 +383,24 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				if (b.Length == 0)
 				{
 					// tombstone found - this entry was deleted
-					_values.TryRemove(key, out _);
+					if (_values.TryRemove(key, out DataStorePartitionValue removed))
+					{
+						Interlocked.Add(ref _trackedBytes, -removed.Size);
+						s_partitionSizeCounter!.Add(-removed.Size, _metricTags);
+					}
 				}
 				else
 				{
-					_values.AddOrUpdate(key, new DataStorePartitionValue(b, isFinalized: true, time.DateTime), (_, _) => new DataStorePartitionValue(b, isFinalized: true, time.DateTime));
+					DataStorePartitionValue value = new DataStorePartitionValue(b, isFinalized: true, time.DateTime);
+					long previousSize = 0;
+					_values.AddOrUpdate(key, value, (_, existing) =>
+					{
+						previousSize = existing.Size;
+						return value;
+					});
+					long sizeDelta = value.Size - previousSize;
+					Interlocked.Add(ref _trackedBytes, sizeDelta);
+					s_partitionSizeCounter!.Add(sizeDelta, _metricTags);
 				}
 
 				_lastHydratedSegment = segmentId;
@@ -407,7 +473,16 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 		}
 
-		_values.AddOrUpdate(key, new DataStorePartitionValue(payload, isFinalized), (_, _) => new DataStorePartitionValue(payload, isFinalized));
+		DataStorePartitionValue newValue = new DataStorePartitionValue(payload, isFinalized);
+		long previousSize = 0;
+		_values.AddOrUpdate(key, newValue, (_, existing) =>
+		{
+			previousSize = existing.Size;
+			return newValue;
+		});
+		long sizeDelta = newValue.Size - previousSize;
+		Interlocked.Add(ref _trackedBytes, sizeDelta);
+		s_partitionSizeCounter!.Add(sizeDelta, _metricTags);
 	}
 
 	private async Task RefreshAsync(DataStorePartitionKey key, DataStorePartitionValue partitionValue, bool isFinalized, CancellationToken cancellationToken)
@@ -447,7 +522,16 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 		}
 
-		_values.AddOrUpdate(key, new DataStorePartitionValue(payload, isFinalized), (_, _) => new DataStorePartitionValue(payload, isFinalized));
+		DataStorePartitionValue newValue = new DataStorePartitionValue(payload, isFinalized);
+		long previousSize = 0;
+		_values.AddOrUpdate(key, newValue, (_, existing) =>
+		{
+			previousSize = existing.Size;
+			return newValue;
+		});
+		long sizeDelta = newValue.Size - previousSize;
+		Interlocked.Add(ref _trackedBytes, sizeDelta);
+		s_partitionSizeCounter!.Add(sizeDelta, _metricTags);
 	}
 
 	private static bool ShouldRefresh(DateTime creationTime)
@@ -537,7 +621,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// insert the delete record into the log
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
-		_values.TryRemove(key, out _);
+		if (_values.TryRemove(key, out DataStorePartitionValue removed))
+		{
+			Interlocked.Add(ref _trackedBytes, -removed.Size);
+			s_partitionSizeCounter!.Add(-removed.Size, _metricTags);
+		}
 	}
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -559,6 +647,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await _tableLog.DropPartitionAsync(cancellationToken);
 		long countOfEntries = _values.Keys.Count;
 		_values.Clear();
+		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		if (previousTrackedBytes != 0)
+		{
+			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
+		}
 		return countOfEntries;
 	}
 
@@ -574,6 +667,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public void Dispose()
 	{
+		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		if (previousTrackedBytes != 0)
+		{
+			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
+		}
 		_hydrationInProgress.Dispose();
 	}
 
