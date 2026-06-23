@@ -123,6 +123,29 @@ public:
 		const TArray<FString>& Add,
 		const TArray<FString>& Remove);
 
+	/**
+	 * Overwrite the UPROPERTY fields of a column on a row using a JSON object. The JSON
+	 * shape should mirror the column struct's UPROPERTY layout (same field names the
+	 * existing column serializer emits in GetRow/Query responses).
+	 *
+	 * Limitations:
+	 *  - Cannot mutate non-UPROPERTY fields (they're invisible to UE reflection).
+	 *  - Cannot set data on tag columns (size 0).
+	 *  - Errors if the row doesn't already have the column; use ModifyRowColumns to add first.
+	 *
+	 * Returns JSON: { rowHandle, columnTypePath, previousData, newData }. previousData
+	 * is exactly the shape needed to feed back through this tool to undo the change.
+	 *
+	 * @param RowHandle      Row handle as a stringified uint64.
+	 * @param ColumnTypePath UScriptStruct path (e.g. "/Script/TypedElementFramework.SlateColorColumn").
+	 * @param JsonData       JSON object string matching the column's UPROPERTY layout.
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	static EDITORDATASTORAGETOOLSET_API FString SetColumnData(
+		const FString& RowHandle,
+		const FString& ColumnTypePath,
+		const FString& JsonData);
+
 	// -- Query --
 
 	/**

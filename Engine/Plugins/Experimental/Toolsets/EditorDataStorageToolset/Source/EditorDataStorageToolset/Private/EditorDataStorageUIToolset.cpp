@@ -14,11 +14,19 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Elements/Columns/DecoratorWidgetColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/WidgetPurposeColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "Misc/Base64.h"
+#include "RenderingThread.h"
+#include "Widgets/SVirtualWindow.h"
+#include "Slate/WidgetRenderer.h"
 #include "UObject/Class.h"
+#include "UObject/StrongObjectPtr.h"
 
 // ---------------------------------------------------------------------------
 // Common name constants
@@ -75,6 +83,35 @@ namespace UE::Editor::DataStorage::Toolset::Private
 		OutError = FString::Printf(
 			TEXT("Unknown MatchApproach '%s'. Valid: LongestMatch, ExactMatch, SingleMatch"), *In);
 		return false;
+	}
+
+	/**
+	 * Run a callback once per row that carries an FTypedElementSlateWidgetReferenceColumn.
+	 */
+	void ForEachWidgetRow(ICoreProvider* Core, TFunctionRef<void(RowHandle)> Visit)
+	{
+		using namespace UE::Editor::DataStorage;
+    	using namespace UE::Editor::DataStorage::Toolset;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		FQueryDescription Desc =
+			Select()
+			.Where()
+				.All<FTypedElementSlateWidgetReferenceColumn>()
+			.Compile();
+		
+		FScopedQuery Q(Core, Core->RegisterQuery(MoveTemp(Desc)));
+		if (!Q.IsValid())
+		{
+			return;
+		}
+		Core->RunQuery(Q.Handle, [Visit](const FQueryDescription&, IDirectQueryContext& Ctx)
+		{
+			for (const RowHandle Row : Ctx.GetRowHandles())
+			{
+				Visit(Row);
+			}
+		});
 	}
 
 	bool ResolveColumns(const TArray<FString>& ColumnTypePaths,
@@ -382,6 +419,83 @@ namespace UE::Editor::DataStorage::Toolset::Private
 				return true;
 			});
 	}
+
+	/** Build the shared widget-entry JSON shape for one widget row. */
+	TSharedPtr<FJsonObject> SerializeWidgetEntry(ICoreProvider* Core, RowHandle WidgetRow)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Toolset;
+		
+		TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("widgetRow"), HandleToStr(static_cast<uint64>(WidgetRow)));
+
+		// Slate widget reference + constructor info.
+		if (const FTypedElementSlateWidgetReferenceColumn* WidgetCol =
+			Core->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow))
+		{
+			Entry->SetBoolField(TEXT("isValid"), WidgetCol->Widget.IsValid());
+			Entry->SetBoolField(TEXT("containerValid"), WidgetCol->TedsWidget.IsValid());
+
+			TSharedPtr<FJsonObject> CtorBlock = MakeShared<FJsonObject>();
+			const bool bCtorAlive = WidgetCol->WidgetConstructor.IsValid();
+			CtorBlock->SetBoolField(TEXT("alive"), bCtorAlive);
+			if (bCtorAlive)
+			{
+				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetCol->WidgetConstructor.Pin())
+				{
+					if (const UScriptStruct* CtorStruct = CtorPtr->GetTypeInfo())
+					{
+						CtorBlock->SetStringField(TEXT("typePath"), CtorStruct->GetPathName());
+					}
+				}
+			}
+			Entry->SetObjectField(TEXT("constructor"), CtorBlock);
+		}
+		else
+		{
+			Entry->SetBoolField(TEXT("isValid"), false);
+			Entry->SetBoolField(TEXT("containerValid"), false);
+			Entry->SetField(TEXT("constructor"), MakeShared<FJsonValueNull>());
+		}
+
+		// Target row (optional).
+		if (const FTypedElementRowReferenceColumn* TargetCol =
+			Core->GetColumn<FTypedElementRowReferenceColumn>(WidgetRow))
+		{
+			Entry->SetStringField(TEXT("targetRow"), HandleToStr(static_cast<uint64>(TargetCol->Row)));
+		}
+
+		// Purpose reference (optional).
+		if (const FWidgetPurposeReferenceColumn* PurposeRefCol =
+			Core->GetColumn<FWidgetPurposeReferenceColumn>(WidgetRow))
+		{
+			Entry->SetObjectField(TEXT("purpose"),
+				SerializePurposeRef(Core, PurposeRefCol->PurposeRowHandle));
+		}
+
+		// Color (optional, serialize via existing UPROPERTY column path).
+		if (const FSlateColorColumn* ColorCol = Core->GetColumn<FSlateColorColumn>(WidgetRow))
+		{
+			FEditorDataStorageColumnSerializer& Serializer = GetSerializer();
+			Entry->SetObjectField(TEXT("color"),
+				MakeColumnDataEntry(*FSlateColorColumn::StaticStruct(),
+					const_cast<FSlateColorColumn*>(ColorCol), Serializer));
+		}
+
+		// Display name (optional).
+		if (const FDisplayNameColumn* NameCol = Core->GetColumn<FDisplayNameColumn>(WidgetRow))
+		{
+			Entry->SetStringField(TEXT("displayName"), NameCol->DisplayName.ToString());
+		}
+
+		// Lifecycle tags.
+		Entry->SetBoolField(TEXT("deletesRowOnInvalidate"),
+			Core->HasColumns<FTypedElementSlateWidgetReferenceDeletesRowTag>(WidgetRow));
+		Entry->SetBoolField(TEXT("isEditing"),
+			Core->HasColumns<FIsInEditingModeTag>(WidgetRow));
+
+		return Entry;
+	}
 }
 
 // ===========================================================================
@@ -392,8 +506,7 @@ FString UEditorDataStorageUIToolset::Stats()
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	ICoreProvider* Core = GetCoreProvider();
 	IUiProvider* Ui = GetUiProvider();
 	if (!Core || !Ui)
@@ -415,25 +528,22 @@ FString UEditorDataStorageUIToolset::Stats()
 		{
 			Core->ListTableRows(Variant, [&Count](FRowHandleArrayView Chunk) { Count += Chunk.Num(); });
 		}
+		for (const TableHandle Derivative : Info.Derivatives)
+		{
+			Core->ListTableRows(Derivative, [&Count](FRowHandleArrayView Chunk) { Count += Chunk.Num(); });
+		}
 		return Count;
 	};
 
-	const int32 PurposeCount   = CountRowsInTable(WidgetPurposeTableName);
-	const int32 FactoryCount   = CountRowsInTable(WidgetFactoryTableName);
-	const int32 DecoratorCount = CountRowsInTable(DecoratorFactoryTableName);
+	const int32 PurposeCount   = CountRowsInTable(Toolset::Private::WidgetPurposeTableName);
+	const int32 FactoryCount   = CountRowsInTable(Toolset::Private::WidgetFactoryTableName);
+	const int32 DecoratorCount = CountRowsInTable(Toolset::Private::DecoratorFactoryTableName);
 
 	int32 ExtensionCount = 0;
 	Ui->ListExtensions([&ExtensionCount](FName) { ++ExtensionCount; });
 
 	int32 WidgetRowCount = 0;
-	const TableHandle WidgetTable = Ui->GetWidgetTable();
-	if (WidgetTable != InvalidTableHandle)
-	{
-		Core->ListTableRows(WidgetTable, [&WidgetRowCount](FRowHandleArrayView Chunk)
-		{
-			WidgetRowCount += Chunk.Num();
-		});
-	}
+	Toolset::Private::ForEachWidgetRow(Core, [&WidgetRowCount](RowHandle) { ++WidgetRowCount; });
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("purposeCount"),          PurposeCount);
@@ -448,8 +558,7 @@ FString UEditorDataStorageUIToolset::ListExtensions()
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	IUiProvider* Ui = GetUiProvider();
 	if (!Ui)
 	{
@@ -475,8 +584,7 @@ FString UEditorDataStorageUIToolset::ListPurposes(int32 Offset, int32 Limit)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	ICoreProvider* Core = GetCoreProvider();
 	if (!Core)
 	{
@@ -487,13 +595,13 @@ FString UEditorDataStorageUIToolset::ListPurposes(int32 Offset, int32 Limit)
 	Limit  = FMath::Clamp(Limit, PaginationMinLimit, PaginationMaxLimit);
 
 	TArray<RowHandle> AllRows;
-	CollectAllPurposeRows(Core, AllRows);
+	Toolset::Private::CollectAllPurposeRows(Core, AllRows);
 
 	TArray<TSharedPtr<FJsonValue>> Arr;
 	const int32 Total = AllRows.Num();
 	for (int32 i = Offset; i < AllRows.Num() && Arr.Num() < Limit; ++i)
 	{
-		Arr.Add(MakeShared<FJsonValueObject>(SerializePurposeDetails(Core, AllRows[i])));
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializePurposeDetails(Core, AllRows[i])));
 	}
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -507,8 +615,7 @@ FString UEditorDataStorageUIToolset::GetPurpose(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (Namespace.IsEmpty()) { return JsonError(TEXT("Missing argument: Namespace")); }
 	if (Name.IsEmpty())      { return JsonError(TEXT("Missing argument: Name")); }
 
@@ -530,17 +637,17 @@ FString UEditorDataStorageUIToolset::GetPurpose(
 			*Namespace, *Name, *Frame));
 	}
 
-	TSharedPtr<FJsonObject> Root = SerializePurposeDetails(Core, PurposeRow);
+	TSharedPtr<FJsonObject> Root = Toolset::Private::SerializePurposeDetails(Core, PurposeRow);
 
 	// Children from WidgetPurposesHierarchy.
-	const FHierarchyHandle HierarchyHandle = Core->FindHierarchyByName(WidgetPurposesHierarchy);
+	const FHierarchyHandle HierarchyHandle = Core->FindHierarchyByName(Toolset::Private::WidgetPurposesHierarchy);
 	if (Core->IsValidHierarchyHandle(HierarchyHandle))
 	{
 		TArray<TSharedPtr<FJsonValue>> ChildArr;
 		Core->IterateChildren(HierarchyHandle, PurposeRow,
 			[Core, &ChildArr](const ICoreProvider&, RowHandle Child) -> bool
 			{
-				ChildArr.Add(MakeShared<FJsonValueObject>(SerializePurposeRef(Core, Child)));
+				ChildArr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializePurposeRef(Core, Child)));
 				return true;
 			});
 		Root->SetArrayField(TEXT("children"), ChildArr);
@@ -557,8 +664,7 @@ FString UEditorDataStorageUIToolset::GetPurposeByRow(const FString& PurposeRowHa
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (PurposeRowHandle.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: PurposeRowHandle"));
@@ -576,16 +682,16 @@ FString UEditorDataStorageUIToolset::GetPurposeByRow(const FString& PurposeRowHa
 		return JsonError(FString::Printf(TEXT("Purpose row not found: %s"), *PurposeRowHandle));
 	}
 
-	TSharedPtr<FJsonObject> Root = SerializePurposeDetails(Core, PurposeRow);
+	TSharedPtr<FJsonObject> Root = Toolset::Private::SerializePurposeDetails(Core, PurposeRow);
 
-	const FHierarchyHandle HierarchyHandle = Core->FindHierarchyByName(WidgetPurposesHierarchy);
+	const FHierarchyHandle HierarchyHandle = Core->FindHierarchyByName(Toolset::Private::WidgetPurposesHierarchy);
 	if (Core->IsValidHierarchyHandle(HierarchyHandle))
 	{
 		TArray<TSharedPtr<FJsonValue>> ChildArr;
 		Core->IterateChildren(HierarchyHandle, PurposeRow,
 			[Core, &ChildArr](const ICoreProvider&, RowHandle Child) -> bool
 			{
-				ChildArr.Add(MakeShared<FJsonValueObject>(SerializePurposeRef(Core, Child)));
+				ChildArr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializePurposeRef(Core, Child)));
 				return true;
 			});
 		Root->SetArrayField(TEXT("children"), ChildArr);
@@ -602,8 +708,7 @@ FString UEditorDataStorageUIToolset::GetDefaultPurposes()
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	ICoreProvider* Core = GetCoreProvider();
 	IUiProvider* Ui = GetUiProvider();
 	if (!Core || !Ui)
@@ -615,8 +720,8 @@ FString UEditorDataStorageUIToolset::GetDefaultPurposes()
 	const RowHandle GeneralRow = Ui->FindPurpose(Ui->GetGeneralWidgetPurposeID());
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetObjectField(TEXT("default"), SerializePurposeRef(Core, DefaultRow));
-	Root->SetObjectField(TEXT("general"), SerializePurposeRef(Core, GeneralRow));
+	Root->SetObjectField(TEXT("default"), Toolset::Private::SerializePurposeRef(Core, DefaultRow));
+	Root->SetObjectField(TEXT("general"), Toolset::Private::SerializePurposeRef(Core, GeneralRow));
 	return JsonToString(Root);
 }
 
@@ -629,8 +734,7 @@ FString UEditorDataStorageUIToolset::ListAllFactories(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	ICoreProvider* Core = GetCoreProvider();
 	if (!Core)
 	{
@@ -666,17 +770,17 @@ FString UEditorDataStorageUIToolset::ListAllFactories(
 		}
 	};
 
-	CollectFromTable(WidgetFactoryTableName);
+	CollectFromTable(Toolset::Private::WidgetFactoryTableName);
 	if (bIncludeDecorators)
 	{
-		CollectFromTable(DecoratorFactoryTableName);
+		CollectFromTable(Toolset::Private::DecoratorFactoryTableName);
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Arr;
 	const int32 Total = AllRows.Num();
 	for (int32 i = Offset; i < AllRows.Num() && Arr.Num() < Limit; ++i)
 	{
-		Arr.Add(MakeShared<FJsonValueObject>(SerializeFactoryEntry(Core, AllRows[i])));
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeFactoryEntry(Core, AllRows[i])));
 	}
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -690,8 +794,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByPurpose(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (PurposeRowHandle.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: PurposeRowHandle"));
@@ -749,7 +852,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByPurpose(
 	const int32 Total = Matches.Num();
 	for (int32 i = Offset; i < Matches.Num() && Arr.Num() < Limit; ++i)
 	{
-		Arr.Add(MakeShared<FJsonValueObject>(SerializeFactoryEntry(Core, Matches[i])));
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeFactoryEntry(Core, Matches[i])));
 	}
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -763,8 +866,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByColumns(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (Columns.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: Columns"));
@@ -779,26 +881,26 @@ FString UEditorDataStorageUIToolset::ListFactoriesByColumns(
 
 	TArray<TWeakObjectPtr<const UScriptStruct>> Cols;
 	FString Err;
-	if (!ResolveColumns(Columns, Cols, Err))
+	if (!Toolset::Private::ResolveColumns(Columns, Cols, Err))
 	{
 		return JsonError(Err);
 	}
 
 	IUiProvider::EMatchApproach Approach;
-	if (!ParseMatchApproach(MatchApproach, Approach, Err))
+	if (!Toolset::Private::ParseMatchApproach(MatchApproach, Approach, Err))
 	{
 		return JsonError(Err);
 	}
 
 	TArray<RowHandle> PurposeRows;
-	CollectAllPurposeRows(Core, PurposeRows);
+	Toolset::Private::CollectAllPurposeRows(Core, PurposeRows);
 
 	TSharedPtr<FJsonObject> Groups = MakeShared<FJsonObject>();
 
 	for (const RowHandle PurposeRow : PurposeRows)
 	{
 		TArray<TSharedPtr<FJsonValue>> Entries;
-		CollectFactoriesByColumnsForPurpose(Core, Ui, PurposeRow, Cols, Approach,
+		Toolset::Private::CollectFactoriesByColumnsForPurpose(Core, Ui, PurposeRow, Cols, Approach,
 			bIncludeDecorators, Entries);
 
 		if (Entries.IsEmpty())
@@ -807,7 +909,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByColumns(
 		}
 
 		TSharedPtr<FJsonObject> Group = MakeShared<FJsonObject>();
-		Group->SetObjectField(TEXT("purpose"), SerializePurposeRef(Core, PurposeRow));
+		Group->SetObjectField(TEXT("purpose"), Toolset::Private::SerializePurposeRef(Core, PurposeRow));
 		Group->SetArrayField(TEXT("factories"), Entries);
 
 		// Use the legacy purpose name as the JSON key (Namespace.Name.Frame).
@@ -833,8 +935,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByPurposeAndColumns(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (PurposeRowHandle.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: PurposeRowHandle"));
@@ -859,23 +960,23 @@ FString UEditorDataStorageUIToolset::ListFactoriesByPurposeAndColumns(
 
 	TArray<TWeakObjectPtr<const UScriptStruct>> Cols;
 	FString Err;
-	if (!ResolveColumns(Columns, Cols, Err))
+	if (!Toolset::Private::ResolveColumns(Columns, Cols, Err))
 	{
 		return JsonError(Err);
 	}
 
 	IUiProvider::EMatchApproach Approach;
-	if (!ParseMatchApproach(MatchApproach, Approach, Err))
+	if (!Toolset::Private::ParseMatchApproach(MatchApproach, Approach, Err))
 	{
 		return JsonError(Err);
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Entries;
-	CollectFactoriesByColumnsForPurpose(Core, Ui, PurposeRow, Cols, Approach,
+	Toolset::Private::CollectFactoriesByColumnsForPurpose(Core, Ui, PurposeRow, Cols, Approach,
 		bIncludeDecorators, Entries);
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetObjectField(TEXT("purpose"), SerializePurposeRef(Core, PurposeRow));
+	Root->SetObjectField(TEXT("purpose"), Toolset::Private::SerializePurposeRef(Core, PurposeRow));
 	Root->SetArrayField(TEXT("factories"), Entries);
 	return JsonToString(Root);
 }
@@ -884,8 +985,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByConstructor(const FString& C
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (ConstructorTypePath.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: ConstructorTypePath"));
@@ -937,7 +1037,7 @@ FString UEditorDataStorageUIToolset::ListFactoriesByConstructor(const FString& C
 	TArray<TSharedPtr<FJsonValue>> Arr;
 	for (const RowHandle FactoryRow : Matches)
 	{
-		Arr.Add(MakeShared<FJsonValueObject>(SerializeFactoryEntry(Core, FactoryRow)));
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeFactoryEntry(Core, FactoryRow)));
 	}
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
@@ -951,8 +1051,7 @@ FString UEditorDataStorageUIToolset::GetFactory(const FString& FactoryRowHandle)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	if (FactoryRowHandle.IsEmpty())
 	{
 		return JsonError(TEXT("Missing argument: FactoryRowHandle"));
@@ -970,7 +1069,426 @@ FString UEditorDataStorageUIToolset::GetFactory(const FString& FactoryRowHandle)
 		return JsonError(FString::Printf(TEXT("Factory row not found: %s"), *FactoryRowHandle));
 	}
 
-	return JsonToString(SerializeFactoryEntry(Core, FactoryRow));
+	return JsonToString(Toolset::Private::SerializeFactoryEntry(Core, FactoryRow));
+}
+
+// ===========================================================================
+// Widget rows
+// ===========================================================================
+
+FString UEditorDataStorageUIToolset::ListWidgetRows(int32 Offset, int32 Limit)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	ICoreProvider* Core = GetCoreProvider();
+	IUiProvider* Ui = GetUiProvider();
+	if (!Core || !Ui)
+	{
+		return JsonError(TEXT("TEDS UI not available"));
+	}
+
+	Offset = FMath::Max(0, Offset);
+	Limit  = FMath::Clamp(Limit, PaginationMinLimit, PaginationMaxLimit);
+
+	TArray<RowHandle> AllRows;
+	Toolset::Private::ForEachWidgetRow(Core, [&AllRows](RowHandle Row) { AllRows.Add(Row); });
+
+	TArray<TSharedPtr<FJsonValue>> Arr;
+	const int32 Total = AllRows.Num();
+	for (int32 i = Offset; i < AllRows.Num() && Arr.Num() < Limit; ++i)
+	{
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeWidgetEntry(Core, AllRows[i])));
+	}
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetArrayField(TEXT("widgets"), Arr);
+	SetPaginationFields(*Root, Total, Offset, Limit);
+	return JsonToString(Root);
+}
+
+FString UEditorDataStorageUIToolset::GetWidgetRow(const FString& WidgetRowHandle)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	if (WidgetRowHandle.IsEmpty())
+	{
+		return JsonError(TEXT("Missing argument: WidgetRowHandle"));
+	}
+
+	ICoreProvider* Core = GetCoreProvider();
+	if (!Core)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	const RowHandle WidgetRow = ParseRowHandle(WidgetRowHandle);
+	if (!Core->IsRowAvailable(WidgetRow))
+	{
+		return JsonError(FString::Printf(TEXT("Widget row not found: %s"), *WidgetRowHandle));
+	}
+
+	TSharedPtr<FJsonObject> Root = Toolset::Private::SerializeWidgetEntry(Core, WidgetRow);
+
+	// Also dump all UPROPERTY columns the row carries.
+	FEditorDataStorageColumnSerializer& Serializer = GetSerializer();
+	TArray<TSharedPtr<FJsonValue>> ColArr;
+	Core->ListColumns(WidgetRow, [&ColArr, &Serializer](void* ColData, const UScriptStruct& ColType)
+	{
+		ColArr.Add(MakeShared<FJsonValueObject>(MakeColumnDataEntry(ColType, ColData, Serializer)));
+	});
+	Root->SetArrayField(TEXT("columns"), ColArr);
+
+	return JsonToString(Root);
+}
+
+FString UEditorDataStorageUIToolset::ListWidgetRowsByTargetRow(const FString& TargetRowHandle)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	if (TargetRowHandle.IsEmpty())
+	{
+		return JsonError(TEXT("Missing argument: TargetRowHandle"));
+	}
+
+	ICoreProvider* Core = GetCoreProvider();
+	if (!Core)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	const RowHandle TargetRow = ParseRowHandle(TargetRowHandle);
+
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FQueryDescription Desc =
+		Select()
+			.ReadOnly<FTypedElementRowReferenceColumn>()
+		.Where()
+			.All<FTypedElementSlateWidgetReferenceColumn>()
+		.Compile();
+	
+	FScopedQuery Q(Core, Core->RegisterQuery(MoveTemp(Desc)));
+	if (!Q.IsValid())
+	{
+		return JsonError(TEXT("Failed to register query"));
+	}
+
+	TArray<RowHandle> Matches;
+	Core->RunQuery(Q.Handle,
+	CreateDirectQueryCallbackBinding([TargetRow, &Matches](IDirectQueryContext& Context, RowHandle Row, const FTypedElementRowReferenceColumn& RowReferenceColumn)
+		{
+			if (RowReferenceColumn.Row == TargetRow)
+			{
+				Matches.Add(Row);
+			}
+		}));
+
+	TArray<TSharedPtr<FJsonValue>> Arr;
+	Arr.Reserve(Matches.Num());
+	for (const RowHandle WidgetRow : Matches)
+	{
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeWidgetEntry(Core, WidgetRow)));
+	}
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("targetRow"), HandleToStr(static_cast<uint64>(TargetRow)));
+	Root->SetArrayField(TEXT("widgets"), Arr);
+	Root->SetNumberField(TEXT("total"), Matches.Num());
+	return JsonToString(Root);
+}
+
+FString UEditorDataStorageUIToolset::ListWidgetRowsByPurpose(const FString& PurposeRowHandle)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	if (PurposeRowHandle.IsEmpty())
+	{
+		return JsonError(TEXT("Missing argument: PurposeRowHandle"));
+	}
+
+	ICoreProvider* Core = GetCoreProvider();
+	if (!Core)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	const RowHandle PurposeRow = ParseRowHandle(PurposeRowHandle);
+	if (!Core->IsRowAvailable(PurposeRow))
+	{
+		return JsonError(FString::Printf(TEXT("Purpose row not found: %s"), *PurposeRowHandle));
+	}
+
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FQueryDescription Desc =
+		Select()
+			.ReadOnly<FWidgetPurposeReferenceColumn>()
+		.Where()
+			.All<FTypedElementSlateWidgetReferenceColumn>()
+		.Compile();
+
+	FScopedQuery Q(Core, Core->RegisterQuery(MoveTemp(Desc)));
+	if (!Q.IsValid())
+	{
+		return JsonError(TEXT("Failed to register query"));
+	}
+
+	TArray<RowHandle> Matches;
+	
+	Core->RunQuery(Q.Handle,
+		CreateDirectQueryCallbackBinding([PurposeRow, &Matches](IDirectQueryContext& Context, RowHandle Row, const FWidgetPurposeReferenceColumn& PurposeReferenceColumn)
+			{
+				if (PurposeReferenceColumn.PurposeRowHandle == PurposeRow)
+				{
+					Matches.Add(Row);
+				}
+			}));
+	
+
+	TArray<TSharedPtr<FJsonValue>> Arr;
+	Arr.Reserve(Matches.Num());
+	for (const RowHandle WidgetRow : Matches)
+	{
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeWidgetEntry(Core, WidgetRow)));
+	}
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetObjectField(TEXT("purpose"), Toolset::Private::SerializePurposeRef(Core, PurposeRow));
+	Root->SetArrayField(TEXT("widgets"), Arr);
+	Root->SetNumberField(TEXT("total"), Matches.Num());
+	return JsonToString(Root);
+}
+
+FString UEditorDataStorageUIToolset::ListWidgetRowsByConstructor(const FString& ConstructorTypePath)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	if (ConstructorTypePath.IsEmpty())
+	{
+		return JsonError(TEXT("Missing argument: ConstructorTypePath"));
+	}
+
+	ICoreProvider* Core = GetCoreProvider();
+	if (!Core)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	FEditorDataStorageColumnSerializer& Serializer = GetSerializer();
+	const UScriptStruct* TargetStruct = Serializer.ResolveColumnType(ConstructorTypePath);
+	if (!TargetStruct)
+	{
+		return JsonError(FString::Printf(
+			TEXT("Unknown constructor type: %s"), *ConstructorTypePath));
+	}
+
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FQueryDescription Desc =
+		Select()
+			.ReadOnly<FTypedElementSlateWidgetReferenceColumn>()
+		.Compile();
+
+	FScopedQuery Q(Core, Core->RegisterQuery(MoveTemp(Desc)));
+	if (!Q.IsValid())
+	{
+		return JsonError(TEXT("Failed to register query"));
+	}
+
+	TArray<RowHandle> Matches;
+	
+	Core->RunQuery(Q.Handle,
+		CreateDirectQueryCallbackBinding([TargetStruct, &Matches](IDirectQueryContext& Context, RowHandle Row, const FTypedElementSlateWidgetReferenceColumn& WidgetColumn)
+			{
+				if (TSharedPtr<FTypedElementWidgetConstructor> CtorPtr = WidgetColumn.WidgetConstructor.Pin())
+				{
+					if (CtorPtr->GetTypeInfo() == TargetStruct)
+					{
+						Matches.Add(Row);
+					}
+				}
+				
+			}));
+	
+	TArray<TSharedPtr<FJsonValue>> Arr;
+	Arr.Reserve(Matches.Num());
+	for (const RowHandle WidgetRow : Matches)
+	{
+		Arr.Add(MakeShared<FJsonValueObject>(Toolset::Private::SerializeWidgetEntry(Core, WidgetRow)));
+	}
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("constructorTypePath"), ConstructorTypePath);
+	Root->SetArrayField(TEXT("widgets"), Arr);
+	Root->SetNumberField(TEXT("total"), Matches.Num());
+	return JsonToString(Root);
+}
+
+// ===========================================================================
+// Snapshots
+// ===========================================================================
+
+namespace UE::Editor::DataStorage::Toolset::Private
+{
+	static constexpr int32 SnapshotMinDim = 1;
+	static constexpr int32 SnapshotMaxDim = 4096;
+
+	/**
+	 * Pin a TEDS widget row's SWidget, render it to a PNG. Returns true on success;
+	 * on failure OutError is populated. Game-thread only.
+	 */
+	bool RenderWidgetToPng(
+		ICoreProvider* Core,
+		RowHandle WidgetRow,
+		int32 RequestedWidth,
+		int32 RequestedHeight,
+		TArray64<uint8>& OutPng,
+		int32& OutWidth,
+		int32& OutHeight,
+		FString& OutError)
+	{
+		const FTypedElementSlateWidgetReferenceColumn* WidgetCol =
+			Core->GetColumn<FTypedElementSlateWidgetReferenceColumn>(WidgetRow);
+		if (!WidgetCol)
+		{
+			OutError = TEXT("Widget row has no FTypedElementSlateWidgetReferenceColumn");
+			return false;
+		}
+
+		TSharedPtr<SWidget> Widget = WidgetCol->Widget.Pin();
+		if (!Widget.IsValid())
+		{
+			OutError = TEXT("Widget weak ptr expired");
+			return false;
+		}
+
+		// Wrap in a transient virtual window. SVirtualWindow::SetContent reparents the
+		// widget, but every TEDS-managed widget is held strongly elsewhere (via the
+		// container TedsWidget or the Slate hierarchy), so this is a no-op for ownership;
+		// the SVirtualWindow drops the content reference when it goes out of scope here.
+		TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow);
+		Window->SetContent(Widget.ToSharedRef());
+
+		// Prepass first; only after SlatePrepass is GetDesiredSize valid.
+		Window->SlatePrepass(1.0f);
+
+		FVector2D Size;
+		if (RequestedWidth > 0 && RequestedHeight > 0)
+		{
+			Size = FVector2D(RequestedWidth, RequestedHeight);
+		}
+		else
+		{
+			Size = Widget->GetDesiredSize();
+			if (RequestedWidth > 0) Size.X = RequestedWidth;
+			if (RequestedHeight > 0) Size.Y = RequestedHeight;
+		}
+
+		const int32 Width = FMath::Clamp(FMath::CeilToInt(Size.X), SnapshotMinDim, SnapshotMaxDim);
+		const int32 Height = FMath::Clamp(FMath::CeilToInt(Size.Y), SnapshotMinDim, SnapshotMaxDim);
+		if (Width <= 0 || Height <= 0)
+		{
+			OutError = TEXT("Widget desired size is zero; pass explicit Width/Height");
+			return false;
+		}
+
+		const FVector2D FinalSize(Width, Height);
+		Window->Resize(FinalSize);
+
+		// Create render target (gamma-corrected, default filter). Hold a GC root for
+		// the duration of the helper so the transient target doesn't get reaped mid-render.
+		UTextureRenderTarget2D* RenderTarget =
+			FWidgetRenderer::CreateTargetFor(FinalSize, TF_Default, /*bUseGammaCorrection*/ true);
+		if (!RenderTarget)
+		{
+			OutError = TEXT("Failed to create render target");
+			return false;
+		}
+		TStrongObjectPtr<UTextureRenderTarget2D> RenderTargetGuard(RenderTarget);
+
+		FWidgetRenderer Renderer(/*bUseGammaCorrection*/ true, /*bClearTarget*/ true);
+		Renderer.DrawWindow(
+			RenderTarget,
+			Window->GetHittestGrid(),
+			Window,
+			/*Scale*/ 1.0f,
+			FinalSize,
+			/*DeltaTime*/ 0.0f);
+
+		// Block until the render thread has executed the queued draws so the readback
+		// sees the drawn frame.
+		FlushRenderingCommands();
+
+		FImage Image;
+		if (!FImageUtils::GetRenderTargetImage(RenderTarget, Image))
+		{
+			OutError = TEXT("Failed to read pixels from render target");
+			return false;
+		}
+
+		if (!FImageUtils::CompressImage(OutPng, TEXT("png"), Image))
+		{
+			OutError = TEXT("Failed to encode PNG");
+			return false;
+		}
+
+		OutWidth = Width;
+		OutHeight = Height;
+		return true;
+	}
+}
+
+FString UEditorDataStorageUIToolset::RenderWidget(
+	const FString& WidgetRowHandle, int32 Width, int32 Height)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+	
+	if (WidgetRowHandle.IsEmpty())
+	{
+		return JsonError(TEXT("Missing argument: WidgetRowHandle"));
+	}
+	if (!IsInGameThread())
+	{
+		return JsonError(TEXT("RenderWidget must run on the game thread"));
+	}
+
+	ICoreProvider* Core = GetCoreProvider();
+	if (!Core)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	const RowHandle WidgetRow = ParseRowHandle(WidgetRowHandle);
+	if (!Core->IsRowAvailable(WidgetRow))
+	{
+		return JsonError(FString::Printf(TEXT("Widget row not found: %s"), *WidgetRowHandle));
+	}
+
+	TArray64<uint8> Png;
+	int32 OutW = 0;
+	int32 OutH = 0;
+	FString Err;
+	if (!Toolset::Private::RenderWidgetToPng(Core, WidgetRow, Width, Height, Png, OutW, OutH, Err))
+	{
+		return JsonError(Err);
+	}
+
+	const FString Base64 = FBase64::Encode(Png.GetData(), static_cast<uint32>(Png.Num()));
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("widgetRow"), HandleToStr(static_cast<uint64>(WidgetRow)));
+	Root->SetNumberField(TEXT("width"), OutW);
+	Root->SetNumberField(TEXT("height"), OutH);
+	Root->SetStringField(TEXT("format"), TEXT("png"));
+	Root->SetStringField(TEXT("encoding"), TEXT("base64"));
+	Root->SetStringField(TEXT("image"), Base64);
+	return JsonToString(Root);
 }
 
 // ===========================================================================
@@ -987,9 +1505,6 @@ namespace UE::Editor::DataStorage::Toolset::Private
 		int32 Depth,
 		int32 MaxDepth)
 	{
-		using namespace UE::Editor::DataStorage;
-		using namespace UE::Editor::DataStorage::Toolset;
-
 		TSharedPtr<FJsonObject> Node = SerializePurposeRef(Core, Row);
 
 		if (Depth >= MaxDepth)
@@ -1016,8 +1531,7 @@ FString UEditorDataStorageUIToolset::GetPurposeHierarchy(
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Toolset;
-	using namespace UE::Editor::DataStorage::Toolset::Private;
-
+	
 	ICoreProvider* Core = GetCoreProvider();
 	IUiProvider* Ui = GetUiProvider();
 	if (!Core || !Ui)
@@ -1027,7 +1541,7 @@ FString UEditorDataStorageUIToolset::GetPurposeHierarchy(
 
 	MaxDepth = FMath::Clamp(MaxDepth, DescendantDepthMin, DescendantDepthMax);
 
-	const FHierarchyHandle Hierarchy = Core->FindHierarchyByName(WidgetPurposesHierarchy);
+	const FHierarchyHandle Hierarchy = Core->FindHierarchyByName(Toolset::Private::WidgetPurposesHierarchy);
 	if (!Core->IsValidHierarchyHandle(Hierarchy))
 	{
 		return JsonError(TEXT("WidgetPurposesHierarchy not registered"));
@@ -1038,7 +1552,7 @@ FString UEditorDataStorageUIToolset::GetPurposeHierarchy(
 	{
 		// Walk every purpose row and pick the ones whose parent is invalid.
 		TArray<RowHandle> AllPurposes;
-		CollectAllPurposeRows(Core, AllPurposes);
+		Toolset::Private::CollectAllPurposeRows(Core, AllPurposes);
 		for (const RowHandle Row : AllPurposes)
 		{
 			if (Core->GetParentRow(Hierarchy, Row) == InvalidRowHandle)
@@ -1066,7 +1580,7 @@ FString UEditorDataStorageUIToolset::GetPurposeHierarchy(
 	for (const RowHandle Root : Roots)
 	{
 		RootArr.Add(MakeShared<FJsonValueObject>(
-			BuildHierarchyNode(Core, Hierarchy, Root, 0, MaxDepth)));
+			Toolset::Private::BuildHierarchyNode(Core, Hierarchy, Root, 0, MaxDepth)));
 	}
 
 	TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();

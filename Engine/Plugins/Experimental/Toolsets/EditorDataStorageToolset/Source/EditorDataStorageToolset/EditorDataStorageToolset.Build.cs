@@ -15,8 +15,12 @@ public class EditorDataStorageToolset : ModuleRules
 			"Engine",
 			"Json",
 			"JsonUtilities",
-			"TypedElementFramework",
+			"RenderCore",
+			"Slate",
+			"SlateCore",
 			"ToolsetRegistry",
+			"TypedElementFramework",
+			"UMG",
 		});
 	}
 }

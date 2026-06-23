@@ -150,6 +150,74 @@ public:
 	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
 	static EDITORDATASTORAGETOOLSET_API FString GetFactory(const FString& FactoryRowHandle);
 
+	// -- Widget rows --
+
+	/**
+	 * Paginated list of every row in Editor_WidgetTable (one entry per Slate widget TEDS UI
+	 * has instantiated). Each entry uses the shared widget entry shape (constructor info,
+	 * target row, purpose, color, tags).
+	 * @param Offset Pagination offset. Default 0.
+	 * @param Limit  Pagination limit (1-10000). Default 100.
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString ListWidgetRows(int32 Offset = 0, int32 Limit = 100);
+
+	/**
+	 * Fetch a single widget row by handle. Returns the shared widget entry plus a "columns" array
+	 * with every UPROPERTY column serialized via the standard column serializer.
+	 * @param WidgetRowHandle Widget row handle as a stringified uint64.
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString GetWidgetRow(const FString& WidgetRowHandle);
+
+	/**
+	 * Find every widget row whose FTypedElementRowReferenceColumn::Row matches the given
+	 * target row (i.e. "what widgets are displaying this actor / asset row?").
+	 * @param TargetRowHandle Target row handle as a stringified uint64.
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString ListWidgetRowsByTargetRow(const FString& TargetRowHandle);
+
+	/**
+	 * Find every widget row whose FWidgetPurposeReferenceColumn::PurposeRowHandle matches
+	 * the given purpose. Note: widget rows only carry this column when the constructor pipeline
+	 * added it; rows built via legacy paths may be missing it and won't show up here.
+	 * @param PurposeRowHandle Purpose row handle as a stringified uint64.
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString ListWidgetRowsByPurpose(const FString& PurposeRowHandle);
+
+	/**
+	 * Find every widget row whose WidgetConstructor weak ptr resolves to a constructor of the
+	 * given UScriptStruct type. Dead/expired constructor weak ptrs are silently skipped.
+	 * @param ConstructorTypePath UScriptStruct path (e.g. "/Script/TedsOutliner.OutlinerLabelWidgetConstructor").
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString ListWidgetRowsByConstructor(const FString& ConstructorTypePath);
+
+	// -- Snapshots --
+
+	/**
+	 * Render the live SWidget held in a TEDS widget row to a PNG and return it base64-encoded.
+	 * Pins the widget weak ptr, wraps it in a transient SVirtualWindow, draws via FWidgetRenderer,
+	 * reads pixels back, encodes as PNG. Game-thread only. Static snapshot — no animation/hover state.
+	 *
+	 * Returns JSON:
+	 *   { widgetRow, width, height, format: "png", encoding: "base64", image: "<base64>" }
+	 * or { error: "..." } on failure (row not found, widget weak ptr expired, zero desired size,
+	 * render failure).
+	 *
+	 * @param WidgetRowHandle Widget row handle as a stringified uint64.
+	 * @param Width  Output pixel width.  Pass 0 to use the widget's prepass desired width.
+	 * @param Height Output pixel height. Pass 0 to use the widget's prepass desired height.
+	 *               Both dimensions are clamped to [1, 4096].
+	 */
+	UFUNCTION(meta=(AICallable), Category="EditorDataStorageUI")
+	static EDITORDATASTORAGETOOLSET_API FString RenderWidget(
+		const FString& WidgetRowHandle,
+		int32 Width = 0,
+		int32 Height = 0);
+
 	// -- Hierarchy --
 
 	/**

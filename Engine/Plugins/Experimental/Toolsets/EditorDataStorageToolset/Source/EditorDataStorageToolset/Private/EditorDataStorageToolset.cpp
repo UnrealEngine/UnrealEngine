@@ -16,6 +16,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 // ---------------------------------------------------------------------------
 // Stats / Debug
@@ -566,6 +567,75 @@ FString UEditorDataStorageToolset::ModifyRowColumns(const FString& RowHandleStri
 	Root->SetStringField(TEXT("row"), HandleToStr(static_cast<uint64>(Row)));
 	Root->SetNumberField(TEXT("added"), ToAdd.Num());
 	Root->SetNumberField(TEXT("removed"), ToRemove.Num());
+	return JsonToString(Root);
+}
+
+FString UEditorDataStorageToolset::SetColumnData(const FString& RowHandleString,
+	const FString& ColumnTypePath, const FString& JsonData)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Toolset;
+
+	if (RowHandleString.IsEmpty()) { return JsonError(TEXT("Missing argument: RowHandleString")); }
+	if (ColumnTypePath.IsEmpty())  { return JsonError(TEXT("Missing argument: ColumnTypePath")); }
+	if (JsonData.IsEmpty())        { return JsonError(TEXT("Missing argument: JsonData")); }
+
+	ICoreProvider* CoreProvider = GetCoreProvider();
+	if (!CoreProvider)
+	{
+		return JsonError(TEXT("TEDS not available"));
+	}
+
+	const RowHandle Row = ParseRowHandle(RowHandleString);
+	if (!CoreProvider->IsRowAvailable(Row))
+	{
+		return JsonError(FString::Printf(TEXT("Row not found: %s"), *RowHandleString));
+	}
+
+	FEditorDataStorageColumnSerializer& Serializer = GetSerializer();
+	const UScriptStruct* ColumnType = Serializer.ResolveColumnType(ColumnTypePath);
+	if (!ColumnType)
+	{
+		return JsonError(FString::Printf(TEXT("Unknown column type: %s"), *ColumnTypePath));
+	}
+
+	if (ColumnType->GetStructureSize() == 0)
+	{
+		return JsonError(TEXT("Cannot set data on a tag column"));
+	}
+
+	void* ColumnData = CoreProvider->GetColumnData(Row, ColumnType);
+	if (!ColumnData)
+	{
+		return JsonError(FString::Printf(
+			TEXT("Row does not have column '%s'. Use ModifyRowColumns to add it first."),
+			*ColumnTypePath));
+	}
+
+	// Snapshot the current value first so the caller can roundtrip.
+	TSharedPtr<FJsonValue> PreviousValue = Serializer.SerializeColumn(ColumnType, ColumnData);
+
+	// Parse incoming JSON.
+	TSharedPtr<FJsonObject> InputObject;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonData);
+	if (!FJsonSerializer::Deserialize(Reader, InputObject) || !InputObject.IsValid())
+	{
+		return JsonError(TEXT("JsonData is not a valid JSON object"));
+	}
+
+	// Apply via UE reflection. Non-UPROPERTY fields are silently skipped.
+	if (!FJsonObjectConverter::JsonObjectToUStruct(InputObject.ToSharedRef(), ColumnType, ColumnData))
+	{
+		return JsonError(TEXT("Failed to apply JSON to column struct"));
+	}
+
+	TSharedPtr<FJsonValue> NewValue = Serializer.SerializeColumn(ColumnType, ColumnData);
+
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("rowHandle"), HandleToStr(static_cast<uint64>(Row)));
+	Root->SetStringField(TEXT("columnTypePath"), ColumnTypePath);
+	Root->SetField(TEXT("previousData"), PreviousValue.IsValid() ? PreviousValue : MakeShared<FJsonValueNull>());
+	Root->SetField(TEXT("newData"), NewValue.IsValid() ? NewValue  : MakeShared<FJsonValueNull>());
 	return JsonToString(Root);
 }
 
