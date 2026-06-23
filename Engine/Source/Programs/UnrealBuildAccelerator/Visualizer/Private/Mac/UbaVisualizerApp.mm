@@ -637,10 +637,35 @@ namespace uba
 		{
 			return Visualizer::UpdateSelection(((VisualizerBackendMac&)m_backend).m_mousePos);
 		}
+		void CopyTextToClipboard(const TString& str)
+		{
+			NSString* text = [[NSString alloc] initWithBytes:str.data() length:str.size() encoding:NSUTF8StringEncoding];
+			if (!text)
+				return;
+			NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
+			[pasteboard clearContents];
+			[pasteboard setString:text forType:NSPasteboardTypeString];
+		}
+
 		void MenuClicked(int id)
 		{
 			switch (id)
 			{
+			case Popup_CopySessionInfo:
+				CopyTextToClipboard(GetSelectedSessionInfo());
+				break;
+			case Popup_CopyProcessInfo:
+				CopyTextToClipboard(GetSelectedProcessInfo());
+				break;
+			case Popup_CopyProcessLog:
+				CopyTextToClipboard(GetSelectedProcessLog());
+				break;
+			case Popup_CopyProcessBreadcrumbs:
+				CopyTextToClipboard(GetSelectedProcessBreadcrumbs());
+				break;
+			case Popup_CopyWorkInfo:
+				CopyTextToClipboard(GetSelectedWorkInfo());
+				break;
 			case Popup_ShowProcessText:
 				m_config.ShowProcessText = !m_config.ShowProcessText;
 				Redraw(true);
@@ -1011,7 +1036,40 @@ uba::VisualizerMac* g_visualizerMac = nullptr;
 
 - (NSMenu *)menuForEvent:(NSEvent *)event
 {
+	using namespace uba;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Context"];
+
+	if (_visualizer->m_sessionSelectedIndex != ~0u)
+	{
+		NSMenuItem* item = [menu addItemWithTitle:@"Copy Session Info" action:@selector(onMenuItem:) keyEquivalent:@""];
+		item.tag = Popup_CopySessionInfo;
+		[menu addItem:[NSMenuItem separatorItem]];
+	}
+	else if (_visualizer->m_processSelected)
+	{
+		const TraceView::Process& process = _visualizer->m_traceView.GetProcess(_visualizer->m_processSelectedLocation);
+
+		NSMenuItem* item = [menu addItemWithTitle:@"Copy Process Info" action:@selector(onMenuItem:) keyEquivalent:@""];
+		item.tag = Popup_CopyProcessInfo;
+		if (!process.logLines.empty())
+		{
+			NSMenuItem* logItem = [menu addItemWithTitle:@"Copy Process Log" action:@selector(onMenuItem:) keyEquivalent:@""];
+			logItem.tag = Popup_CopyProcessLog;
+		}
+		if (!process.breadcrumbs.empty())
+		{
+			NSMenuItem* breadcrumbsItem = [menu addItemWithTitle:@"Copy Process Breadcrumbs" action:@selector(onMenuItem:) keyEquivalent:@""];
+			breadcrumbsItem.tag = Popup_CopyProcessBreadcrumbs;
+		}
+		[menu addItem:[NSMenuItem separatorItem]];
+	}
+	else if (_visualizer->m_workSelected)
+	{
+		NSMenuItem* item = [menu addItemWithTitle:@"Copy Work Info" action:@selector(onMenuItem:) keyEquivalent:@""];
+		item.tag = Popup_CopyWorkInfo;
+		[menu addItem:[NSMenuItem separatorItem]];
+	}
+
 	#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
 		{ NSMenuItem* item = [menu addItemWithTitle:@desc action:@selector(onMenuItem:) keyEquivalent:@""]; \
 			item.tag = Popup_##name; \

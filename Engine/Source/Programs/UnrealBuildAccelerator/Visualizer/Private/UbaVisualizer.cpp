@@ -2727,6 +2727,68 @@ namespace uba
 			out.Info(TC("   %s (%s)"), e.text, TimeToText(e.time - record.start).str);
 	}
 
+	// Logger that appends every line into a TString, used to capture WriteProcessStats/WriteWorkStats output for the clipboard.
+	class WriteTextLogger : public Logger
+	{
+	public:
+		WriteTextLogger(TString& out) : m_out(out) {}
+		virtual void BeginScope() override {}
+		virtual void EndScope() override {}
+		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { m_out.append(str, strLen).append(TC("\n")); }
+		TString& m_out;
+	};
+
+	TString Visualizer::GetSelectedSessionInfo()
+	{
+		TString str;
+		auto& session = m_traceView.sessions[m_sessionSelectedIndex];
+		StringBuffer<> fullName;
+		session.GetFullName(fullName);
+		str.append(fullName.data).append(TC("\n"));
+		for (auto& line : session.summary)
+			str.append(line).append(TC("\n"));
+		return str;
+	}
+
+	TString Visualizer::GetSelectedProcessInfo()
+	{
+		TString str;
+		WriteTextLogger logger(str);
+		const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
+		WriteProcessStats(logger, process);
+		return str;
+	}
+
+	TString Visualizer::GetSelectedProcessLog()
+	{
+		TString str;
+		const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
+		bool isFirst = true;
+		for (auto line : process.logLines)
+		{
+			if (!isFirst)
+				str += '\n';
+			isFirst = false;
+			str += line.text;
+		}
+		return str;
+	}
+
+	TString Visualizer::GetSelectedProcessBreadcrumbs()
+	{
+		const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
+		return process.breadcrumbs;
+	}
+
+	TString Visualizer::GetSelectedWorkInfo()
+	{
+		TString str;
+		WriteTextLogger logger(str);
+		auto& record = m_traceView.workTracks[m_workTrack].records[m_workIndex];
+		WriteWorkStats(logger, record);
+		return str;
+	}
+
 	void Visualizer::PaintEmptyScreen(PaintContext& context)
 	{
 		StringBuffer<> str[2];

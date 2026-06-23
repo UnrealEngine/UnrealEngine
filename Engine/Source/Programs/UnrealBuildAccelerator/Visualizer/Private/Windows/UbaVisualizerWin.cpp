@@ -69,16 +69,6 @@ namespace uba
 		Popup_Quit,
 	};
 
-	class WriteTextLogger : public Logger
-	{
-	public:
-		WriteTextLogger(TString& out) : m_out(out) {}
-		virtual void BeginScope() override {}
-		virtual void EndScope() override {}
-		virtual void Log(LogEntryType type, const wchar_t* str, u32 strLen) override { m_out.append(str, strLen).append(TC("\n")); }
-		TString& m_out;
-	};
-
 	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
 	{
 		if (!config.useGDI)
@@ -1431,57 +1421,20 @@ namespace uba
 				break;
 
 			case Popup_CopySessionInfo:
-			{
-				TString str;
-				auto& session = m_traceView.sessions[m_sessionSelectedIndex];
-				StringBuffer<> fullName;
-				session.GetFullName(fullName);
-				str.append(fullName.data).append(TC("\n"));
-				for (auto& line : session.summary)
-					str.append(line).append(TC("\n"));
-				CopyTextToClipboard(str);
+				CopyTextToClipboard(GetSelectedSessionInfo());
 				break;
-			}
-
 			case Popup_CopyProcessInfo:
-			{
-				TString str;
-				WriteTextLogger logger(str);
-				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-				WriteProcessStats(logger, process);
-				CopyTextToClipboard(str);
+				CopyTextToClipboard(GetSelectedProcessInfo());
 				break;
-			}
 			case Popup_CopyProcessLog:
-			{
-				TString str;
-				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-				bool isFirst = true;
-				for (auto line : process.logLines)
-				{
-					if (!isFirst)
-						str += '\n';
-					isFirst = false;
-					str += line.text;
-				}
-				CopyTextToClipboard(str);
+				CopyTextToClipboard(GetSelectedProcessLog());
 				break;
-			}
 			case Popup_CopyProcessBreadcrumbs:
-			{
-				const TraceView::Process& process = m_traceView.GetProcess(m_processSelectedLocation);
-				CopyTextToClipboard(process.breadcrumbs);
+				CopyTextToClipboard(GetSelectedProcessBreadcrumbs());
 				break;
-			}
 			case Popup_CopyWorkInfo:
-			{
-				TString str;
-				WriteTextLogger logger(str);
-				auto& record = m_traceView.workTracks[m_workTrack].records[m_workIndex];
-				WriteWorkStats(logger, record);
-				CopyTextToClipboard(str);
+				CopyTextToClipboard(GetSelectedWorkInfo());
 				break;
-			}
 			}
 
 			DestroyMenu(hMenu);

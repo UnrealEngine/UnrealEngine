@@ -39,6 +39,13 @@ namespace uba
 		void WriteProcessStats(Logger& out, const TraceView::Process& process);
 		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
 
+		// Build clipboard text for the current selection. Platform code only handles the actual clipboard write.
+		TString GetSelectedSessionInfo();
+		TString GetSelectedProcessInfo();
+		TString GetSelectedProcessLog();
+		TString GetSelectedProcessBreadcrumbs();
+		TString GetSelectedWorkInfo();
+
 		virtual void PaintEmptyScreen(PaintContext& context);
 		virtual void FinishIncompatible();
 		virtual void Redraw(bool now);
