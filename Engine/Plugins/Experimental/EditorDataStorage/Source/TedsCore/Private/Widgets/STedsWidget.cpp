@@ -47,7 +47,16 @@ namespace UE::Editor::DataStorage::Widgets
 			}, FSlateColor::UseForeground()));
 		}
 
-		SetContent(InArgs._Content.Widget);
+		// Only set content when actual content was supplied at construction. Calling SetContent(SNullWidget) 
+		// at this point would strip the widget constructor's additional columns that have been eagerly added,
+		// this firing OnRemove observers (and decorator teardown) mid-construction; Skipping the empty init
+		// leaves those columns in place. 
+		// Explicit runtime SetContent(SNullWidget)  is a separate call and still clears the columns as intended.
+		//
+		if (InArgs._Content.Widget != SNullWidget::NullWidget)
+		{
+			SetContent(InArgs._Content.Widget);
+		}
 	}
 
 	void STedsWidget::RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget)
