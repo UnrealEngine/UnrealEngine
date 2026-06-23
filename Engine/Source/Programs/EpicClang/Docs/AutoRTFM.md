@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-05-11
+Last updated: 2026-06-22
 
 This document describes the Clang and LLVM modifications that implement AutoRTFM's
 compiler instrumentation. For a user-facing overview of AutoRTFM (open/closed code,
@@ -136,10 +136,11 @@ exist for backward compatibility.
 
 | Attribute | Applies To | Purpose |
 |-----------|-----------|---------|
-| `[[clang::autortfm(mode)]]` | Functions, records, global variables | Sets the AutoRTFM mode. Mode is a compile-time integer constant from the `autortfm_mode` enum. |
+| `[[clang::autortfm(mode)]]` | Functions, records | Sets the AutoRTFM mode. Mode is a compile-time integer constant from the `autortfm_mode` enum. |
 | `[[clang::autortfm(mode, condition)]]` | Functions, records | Conditionally sets the mode when `condition` evaluates to true. Supports template-dependent conditions. |
-| `[[clang::autortfm_no_sanitize]]` | Functions, records, global variables | Suppresses the AutoRTFM sanitizer for the function body. Orthogonal to the AutoRTFM mode — combine with `[[clang::autortfm(disable)]]` or `[[clang::autortfm(open)]]` as needed. |
+| `[[clang::autortfm_no_sanitize]]` | Functions, records | Suppresses the AutoRTFM sanitizer for the function body. Orthogonal to the AutoRTFM mode - combine with `[[clang::autortfm(disable)]]` or `[[clang::autortfm(open)]]` as needed. |
 | `[[clang::autortfm_implicit_mode(mode)]]` | Parameters | When a lambda is passed as this parameter, the mode is implicitly applied to the lambda's call operator. |
+| `[[clang::autortfm_override_may_disable]]` | Functions, records | Permits virtual overrides of the annotated virtual to have a disabled mode even when the base virtual is enabled. Propagates through enclosing classes and through the overridden-method chain. |
 | `[[clang::noautortfm]]` | Functions, statements | **Deprecated.** Equivalent to `[[clang::autortfm(disable)]]`. |
 | `[[clang::autortfm_always_open]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]]`. |
 | `[[clang::autortfm_always_open_no_sanitize]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]] [[clang::autortfm_no_sanitize]]`. |
@@ -174,8 +175,9 @@ inlined.
      `AutoRTFMAlwaysOpenNoSanitizeAttr`, `NoAutoRTFMAttr`). For function template
      specializations, also checks the primary template. These do **not** propagate
      to nested lambdas or local functions.
-  2. **`AutoRTFMAttr`** on the function or any enclosing declaration (class, namespace)
-     via `OuterOf()`. These **do** propagate to nested lambdas and local functions.
+  2. **`AutoRTFMAttr`** on the function or any enclosing class declaration, via a
+     walk of the union of lexical and semantic parents. These **do** propagate to
+     nested lambdas and local functions.
   3. **Template/std heuristic**: unannotated functions in a template context (function
      template specializations, members of class template specializations, local
      functions inside template bodies, or `std::` namespace functions) default to
@@ -277,6 +279,68 @@ in Sema's destructor. It:
   the explicit-disable root. The `-mllvm -autortfm-no-validate-disabled-calls`
   switch suppresses the validator (the frontend looks up the LLVM-registered
   `cl::opt` of that name at runtime, so the flag controls both layers).
+- Validates virtual-override mode contracts at the same `Finalize` step
+  (after the disabled-call walk). For every `CXXMethodDecl` body in the
+  call graph whose `overridden_methods()` is non-empty, it flags the
+  single runtime-unsafe pair: an `AUTORTFM_ENABLE` base overridden by an
+  `AUTORTFM_DISABLE` override. Closed code dispatches through an enable
+  base virtual by calling `autortfm_lookup_function` on the vtable slot
+  with no call-site mode bracketing; a disable override has no closed
+  clone and no mode trampoline in its vtable entry, so the lookup
+  returns null and the dispatch crashes. Every other base/override
+  combination is safe and accepted:
+    - **Disable base, any override.** A disable base virtual can't be
+      called statically from closed code (`ValidateDisabledCalls`
+      rejects the call site), so the override is unreachable from
+      closed context. Open callers reach the override directly through
+      the open vtable.
+    - **Open / internal base, any override.** Closed callers of an
+      open- or internal-mode base virtual are bracketed by
+      `begin_mode(open)` / `begin_mode(internal)` at the call site
+      (`BeginCallSiteMarker` in `CodeGen.cpp` uses the static target
+      `FunctionDecl`, which exists for virtual calls), so the dispatch
+      happens in that mode. The override body runs in the base's mode,
+      regardless of its own declared mode.
+    - **Enable base, enable / open / internal override.** Enable
+      overrides have a closed clone. Open and internal overrides have a
+      mode trampoline routed through their vtable slot by the
+      EarlyPass's `EmitModeTrampolinesForAddressTakes`, so the
+      closed-context lookup always succeeds. The mode trampoline is a
+      synthesized enable-mode wrapper that brackets a direct call to
+      the open / internal function with `begin_mode(M)` / `end_mode(M)`
+      markers, where `M` is the wrapped function's own mode. This also
+      closes the open-override-devirtualization,
+      open-function-pointer, and analogous internal-mode hazards: if
+      the optimizer devirtualizes a virtual call or constant-folds a
+      function pointer to an open / internal function and then inlines
+      the body, the body it sees is the trampoline's, and the markers
+      come along with the inlined code. `ConvertModeMarkers` later
+      converts the inlined `end_mode` to `autortfm_maybe_throw` in the
+      closed clone (open transitions) or strips it (internal
+      transitions), and `ClosedInstrumentationVisitor` /
+      `OpenSanitizerVisitor` recognise the marker scope and skip
+      `record_write` / `sanitizer_open_write` for the inlined writes.
+      See `Lit/AutoRTFM/VirtualOverride/DevirtualizedOpenOverride.cpp` and
+      `Lit/AutoRTFM/VirtualOverride/OpenFunctionPointer.cpp` for regression
+      tests.
+
+  Unresolved `infer` modes (typically bases declared in another TU
+  with no body visible here) are skipped - the defining TU performs
+  its own validation pass. A base virtual marked
+  `[[clang::autortfm_override_may_disable]]`
+  (`AUTORTFM_OVERRIDE_MAY_DISABLE`) explicitly permits disabled
+  overrides of an enable base, on the contract that every call site of
+  the base virtual is guarded (`AutoRTFM::UnreachableIfClosed`, an
+  `IsClosed` branch, etc.) before the lookup. The opt-in is inherited
+  transitively through the override chain - a deep hierarchy only
+  needs the attribute on the topmost base virtual that wants to permit
+  disabled overrides; intermediate (enable) overrides do not need to
+  re-annotate. The attribute is also lexically scoped through enclosing
+  class declarations the same way `[[clang::autortfm]]` is, so applying
+  it to a class permits disabled overrides of every virtual that class
+  declares. The `-mllvm -autortfm-no-validate-override-modes`
+  switch suppresses this validator entirely, independently of the
+  disabled-call switch.
 
 `__autortfm_get_mode` constant-expression evaluation (`AutoRTFM.cpp`'s
 `EvaluateAutoRTFMGetMode`) routes through `ModeTracker::ResolveMode`, so
@@ -894,6 +958,7 @@ directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
 | `-autortfm-error-on-unsupported` | off | Turns unsupported-instruction warnings into errors |
 | `-autortfm-enable-redirection-instrumentation` | off | Enables load/store redirection for non-zero address space pointers |
 | `-autortfm-no-validate-disabled-calls` | off | Disables compile-time validation of enabled functions calling disabled functions |
+| `-autortfm-no-validate-override-modes` | off | Disables compile-time validation that a virtual override's AutoRTFM mode matches its base virtual's mode |
 
 ---
 

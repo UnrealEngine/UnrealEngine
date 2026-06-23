@@ -144,9 +144,8 @@ bool IsBodyUnavailableInIR(const FunctionDecl* FD) {
 }
 
 // Searches for an explicit AutoRTFMAttr ([[clang::autortfm(mode)]]) on the
-// declaration or any enclosing declaration (class, namespace, etc.) via
-// ForEachEnclosingDecl. These attributes propagate to nested lambdas and
-// local functions.
+// declaration or any enclosing class declaration via ForEachEnclosingDecl.
+// These attributes propagate to nested lambdas and local functions.
 // Returns nullopt if no attribute is found. Sets the bool* to true if a
 // diagnostic error was reported (exclusive attrs, invalid condition, etc.).
 // If SourceDecl is non-null, it is set to the Decl that had the attribute.

@@ -101,18 +101,63 @@ The following attributes can be applied to lambdas, functions, classes and struc
 | `AUTORTFM_OPEN`                         | Unconditionally applies the [AutoRTFM-open](#autortfm-open) mode. |
 | `AUTORTFM_OPEN_NO_SANITIZE`             | Applies [AutoRTFM-open](#autortfm-open) and additionally suppresses the AutoRTFM sanitizer for the function (see [no-sanitize](#autortfm-no-sanitize-attribute)). |
 | `AUTORTFM_INFER`                        | Unconditionally applies the [AutoRTFM-inferred](#autortfm-inferred) mode. |
+| `AUTORTFM_OVERRIDE_MAY_DISABLE`         | Applied to a base virtual function (or to a class containing virtual functions), explicitly permits [AutoRTFM-disabled](#autortfm-disabled) overrides of that virtual. See [override-may-disable](#autortfm-override-may-disable-attribute). |
 
 ### AutoRTFM no-sanitize attribute
 
 The no-sanitize property is orthogonal to the AutoRTFM mode. When applied to a
-function, it suppresses the AutoRTFM sanitizer for the function body — the
+function, it suppresses the AutoRTFM sanitizer for the function body - the
 runtime calls `autortfm_disable_sanitizer()` at function entry and
 `autortfm_enable_sanitizer()` at function exit, which together exclude the
 function body (and any code inlined into it) from open-write monitoring.
 
+The no-sanitize property follows the same scoping rules as the AutoRTFM mode
+attributes: applied to a class, it applies to every method of that class
+unless an inner declaration overrides it.
+
 Most code does not apply the no-sanitize attribute directly; it is applied
 through the combined macros above (`AUTORTFM_OPEN_NO_SANITIZE`,
 `AUTORTFM_DISABLE_NO_SANITIZE`).
+
+### AutoRTFM override-may-disable attribute
+
+`AUTORTFM_OVERRIDE_MAY_DISABLE` is used on a base virtual function (or on a
+class) to permit overrides of that virtual to be
+[AutoRTFM-disabled](#autortfm-disabled). Without this annotation, an
+[AutoRTFM-disabled](#autortfm-disabled) override of an
+[AutoRTFM-enabled](#autortfm-enabled) base virtual is a compile-time error,
+because a closed-context virtual call to that base would dispatch through
+`autortfm_lookup_function`, which has no closed clone to return for the
+disabled override and would crash at runtime.
+
+The annotation is a promise to the compiler that every closed-context call
+site of the base virtual is guarded with `AutoRTFM::UnreachableIfClosed()`,
+an `IsClosed()` check, or equivalent before the dispatch. The runtime
+behavior is unchanged; the annotation only relaxes the compile-time check.
+
+`AUTORTFM_OVERRIDE_MAY_DISABLE` is propagated two ways:
+
+1. **Through the override chain.** A base virtual marked with the attribute
+   permits disabled overrides anywhere down the override chain, even if the
+   intermediate overrides are not themselves annotated.
+2. **Through enclosing classes.** Applying the annotation to a class is
+   equivalent to applying it to every virtual function declared in that
+   class, matching the lexical scoping rules used by `AUTORTFM_ENABLE` /
+   `AUTORTFM_DISABLE`.
+
+```C++
+struct AUTORTFM_OVERRIDE_MAY_DISABLE Base // permits disable on Foo and Bar
+{
+    virtual void Foo();
+    virtual void Bar();
+};
+
+struct Derived : Base
+{
+    AUTORTFM_DISABLE void Foo() override; // accepted
+    AUTORTFM_DISABLE void Bar() override; // accepted
+};
+```
 
 Attributes on functions and methods need to be placed on the declaration (usually in the `.h`) and positioned before the return type (C-declaration style).\
 Example: `AUTORTFM_DISABLE void Foo();`

@@ -87,8 +87,7 @@ static_assert(UE_AUTORTFM, "Compiled with EpicClang -fautortfm, yet bUseAutoRTFM
 // to each virtual function declared in the class.
 // This annotation allows closed code paths to call functions that are
 // AutoRTFM-disabled, which can cause runtime failures. Use with caution.
-// NOTE: Currently this is a no-op - compiler support for this has not yet landed.
-#define AUTORTFM_OVERRIDE_MAY_DISABLE
+#define AUTORTFM_OVERRIDE_MAY_DISABLE [[clang::autortfm_override_may_disable]]
 
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the

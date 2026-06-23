@@ -1804,6 +1804,17 @@ static bool IsDisabledCallValidationSuppressed() {
     return NoValidateDisabledCallsOpt.getValue();
 }
 
+// Mirror of NoValidateDisabledCallsOpt above, for the override-mode validator.
+static llvm::cl::opt<bool> NoValidateOverrideModesOpt(
+    "autortfm-no-validate-override-modes",
+    llvm::cl::desc("Suppress the AutoRTFM virtual-override mode-mismatch "
+                   "validator"),
+    llvm::cl::init(false));
+
+static bool IsOverrideModeValidationSuppressed() {
+    return NoValidateOverrideModesOpt.getValue();
+}
+
 // Emits a note pointing at the location of the AUTORTFM_* attribute that
 // resolved `FD`'s mode. If the attribute lives on an enclosing declaration
 // (e.g. a class with [[clang::autortfm(disable)]]), the note also names
@@ -2087,6 +2098,138 @@ static void ValidateInferBodies(Sema& S, ModeTracker::Impl& Impl) {
     }
 }
 
+// True iff `D` or any enclosing decl (lexical or semantic parent) carries
+// AutoRTFMOverrideMayDisable. Matches the propagation rules used by
+// [[clang::autortfm]] and [[clang::autortfm_no_sanitize]].
+static bool DeclOrEnclosingHasMayDisable(const Decl* D) {
+    if (!D) {
+        return false;
+    }
+    llvm::SmallPtrSet<const Decl*, 8> Visited;
+    llvm::SmallVector<const Decl*, 8> Current;
+    llvm::SmallVector<const Decl*, 8> Next;
+    Current.push_back(D);
+    Visited.insert(D);
+    while (!Current.empty()) {
+        for (const Decl* Cur : Current) {
+            if (Cur->hasAttr<AutoRTFMOverrideMayDisableAttr>()) {
+                return true;
+            }
+        }
+        auto Push = [&](const DeclContext* DC) {
+            if (const Decl* P = dyn_cast_if_present<Decl>(DC)) {
+                if (Visited.insert(P).second) {
+                    Next.push_back(P);
+                }
+            }
+        };
+        for (const Decl* Cur : Current) {
+            if (const auto* DCDecl = dyn_cast<DeclContext>(Cur)) {
+                Push(DCDecl->getLexicalParent());
+                Push(DCDecl->getParent());
+            }
+        }
+        Current.swap(Next);
+        Next.clear();
+    }
+    return false;
+}
+
+// True iff `MD`, any virtual it transitively overrides, or any decl
+// enclosing such a virtual carries AutoRTFMOverrideMayDisable. The opt-in
+// is therefore inherited down the override chain: a multi-level hierarchy
+// only needs the attribute on the topmost permitting base.
+static bool BaseChainPermitsDisable(const CXXMethodDecl* MD) {
+    if (!MD) {
+        return false;
+    }
+    llvm::SmallPtrSet<const CXXMethodDecl*, 8> Visited;
+    llvm::SmallVector<const CXXMethodDecl*, 8> Worklist;
+    Worklist.push_back(MD);
+    while (!Worklist.empty()) {
+        const CXXMethodDecl* Cur = Worklist.pop_back_val();
+        if (!Cur || !Visited.insert(Cur).second) {
+            continue;
+        }
+        if (DeclOrEnclosingHasMayDisable(Cur)) {
+            return true;
+        }
+        for (const CXXMethodDecl* Up : Cur->overridden_methods()) {
+            Worklist.push_back(Up);
+        }
+    }
+    return false;
+}
+
+// For each recorded method body that is a virtual override, flag the
+// runtime-unsafe enable-base + disable-override pair. Closed dispatch
+// through an enable base virtual routes via autortfm_lookup_function on
+// the vtable slot, which has nothing to return for a disable override
+// (no closed clone, no mode trampoline) and crashes at runtime. Other
+// base/override mode combinations are safe; see Design.md for the
+// per-case analysis.
+//
+// Iterates `Impl.CallGraph` rather than every CXXMethodDecl in the TU,
+// matching ValidateDisabledCalls. Overrides declared but defined in
+// another TU are validated when that TU compiles.
+static void ValidateVirtualOverrideModes(Sema& S, ModeTracker::Impl& Impl) {
+    if (IsOverrideModeValidationSuppressed()) {
+        return;
+    }
+    DiagnosticsEngine& Diags = S.getDiagnostics();
+    for (const auto& Pair : Impl.CallGraph) {
+        const auto* OverrideMD = dyn_cast_if_present<CXXMethodDecl>(Pair.first);
+        if (!OverrideMD) {
+            continue;
+        }
+        if (OverrideMD->size_overridden_methods() == 0) {
+            continue;
+        }
+        autortfm_mode OverrideMode = CurrentMode(Impl, OverrideMD);
+        // Only a disable override is at risk; other modes are safe
+        // regardless of base mode.
+        if (OverrideMode != autortfm_mode_disable) {
+            continue;
+        }
+        for (const CXXMethodDecl* BaseMD : OverrideMD->overridden_methods()) {
+            if (!BaseMD) {
+                continue;
+            }
+            autortfm_mode BaseMode = CurrentMode(Impl, BaseMD);
+            // Unresolved infer base - validated in the TU that defines it.
+            if (BaseMode == autortfm_mode_infer) {
+                continue;
+            }
+            // Only an enable base hits the unsafe lookup path (see above).
+            if (BaseMode != autortfm_mode_enable) {
+                continue;
+            }
+            // Caller-side opt-in: callers must guard the lookup themselves.
+            if (BaseChainPermitsDisable(BaseMD)) {
+                continue;
+            }
+
+            Diags.Report(OverrideMD->getLocation(),
+                         diag::err_autortfm_override_mode_mismatch)
+                << ClassifyFunctionDecl(OverrideMD) << OverrideMD
+                << ModeAttributeName(OverrideMode)
+                << ClassifyFunctionDecl(BaseMD)
+                << ModeAttributeName(BaseMode);
+            Diags.Report(BaseMD->getLocation(),
+                         diag::note_autortfm_overridden_method_declared_here)
+                << ClassifyFunctionDecl(BaseMD) << BaseMD
+                << ModeAttributeName(BaseMode);
+            // Point at each mode attribute (may live on an enclosing class).
+            EmitModeAttributeNote(Diags, OverrideMD);
+            EmitModeAttributeNote(Diags, BaseMD);
+            Diags.Report(OverrideMD->getLocation(),
+                         diag::note_autortfm_override_mode_fixit);
+            Diags.Report(OverrideMD->getLocation(),
+                         diag::note_autortfm_see_modes_and_attributes_doc);
+        }
+    }
+}
+
 // Records the bodies of any implicit (compiler-synthesized) FunctionDecls
 // that are reachable from the existing call graph but haven't been recorded
 // yet. Sema's DefineImplicit {DefaultConstructor, CopyConstructor,
@@ -2153,6 +2296,7 @@ void ModeTracker::Finalize(Sema& S) {
     if (!impl_->Finalized) {
         ValidateDisabledCalls(S, *impl_);
         ValidateInferBodies(S, *impl_);
+        ValidateVirtualOverrideModes(S, *impl_);
     }
     impl_->Finalized = true;
 }
