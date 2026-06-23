@@ -7341,6 +7341,10 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 		OutJointRotations[i] = FVector3f(FMath::DegreesToRadians(DnaRotation.Z), FMath::DegreesToRadians(DnaRotation.X), FMath::DegreesToRadians(DnaRotation.Y));	
 	}
 	OutJointWorldTranslations = UE::MetaHuman::GetJointWorldTranslations(InBodyDna);	
+	if (OutJointWorldTranslations.IsEmpty())
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
 #endif
 	return EImportErrorCode::Success;
 }
