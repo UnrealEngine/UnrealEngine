@@ -126,6 +126,15 @@ public:
 	UE_API bool HasSelection() const;
 	UE_API UStateTreeState* GetLastSelectedState() const;
 
+	/**
+	 * Highlighted states are rendered with the active-state cue, independent of selection.
+	 * Used by the debugger and the simulation view to show currently active states.
+	 */
+	UE_API void SetHighlight(TConstArrayView<TNotNull<const UStateTreeState*>> States);
+
+	/** Whether the state is highlighted */
+	UE_API bool IsHighlighted(TNotNull<const UStateTreeState*> State) const;
+
 	UE_API void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
 	UE_API void BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath);
 
@@ -345,6 +354,9 @@ protected:
 	/** State used for views that allow for viewing states that differ from selection. */
 	UE_EXPERIMENTAL(5.8, "State Centric View & related items are experimental.")
 	FGuid ViewStateID;
+
+	/** States to highlight in the view (e.g. the active states of a simulation or debug session). Set via SetHighlight. */
+	TArray<FGuid> HighlightedStates;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void HandleBreakpointsChanged(const UStateTree& StateTree);

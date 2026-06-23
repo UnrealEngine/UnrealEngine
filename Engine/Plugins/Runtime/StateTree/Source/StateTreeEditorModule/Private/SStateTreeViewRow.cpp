@@ -1313,7 +1313,7 @@ FSlateColor SStateTreeViewRow::GetActiveStateColor() const
 {
 	if (const UStateTreeState* State = WeakState.Get())
 	{
-		if (StateTreeViewModel && StateTreeViewModel->IsStateActiveInDebugger(*State))
+		if (StateTreeViewModel && (StateTreeViewModel->IsStateActiveInDebugger(*State) || StateTreeViewModel->IsHighlighted(State)))
 		{
 			return FLinearColor::Yellow;
 		}

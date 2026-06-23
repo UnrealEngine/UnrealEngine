@@ -2769,6 +2769,20 @@ void FStateTreeViewModel::PasteNodesToState(TNotNull<UStateTreeEditorData*> InEd
 	UStateTreeEditingSubsystem::MarkAsModified(InEditorData->GetTypedOuter<UStateTree>());
 }
 
+void FStateTreeViewModel::SetHighlight(TConstArrayView<TNotNull<const UStateTreeState*>> States)
+{
+	HighlightedStates.Reset(States.Num());
+	for (const TNotNull<const UStateTreeState*>& State : States)
+	{
+		HighlightedStates.Add(State->ID);
+	}
+}
+
+bool FStateTreeViewModel::IsHighlighted(const TNotNull<const UStateTreeState*> State) const
+{
+	return HighlightedStates.Contains(State->ID);
+}
+
 bool FStateTreeViewModel::IsStateActiveInDebugger(const UStateTreeState& State) const
 {
 #if WITH_STATETREE_TRACE_DEBUGGER
