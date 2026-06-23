@@ -55,11 +55,32 @@ namespace
 }
 
 TArray<FString> ULogsToolset::GetLogEntries(
-	const FString& Category, const FString& Pattern, int32 MaxEntries)
+	const FString& Category, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath)
 {
+	if (!LogFilePath.IsEmpty() && !IsAllowedExternalLogPath(LogFilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot read log file '%s': its location or format is not allowed."),
+			*LogFilePath));
+		return {};
+	}
+
+	// An empty path reads the current session's log.
+	const FString ResolvedPath = LogFilePath.IsEmpty() ? GetLogFilePath() : LogFilePath;
+	if (ResolvedPath.IsEmpty())
+	{
+		return {}; // GetLogFilePath already raised a script error for the missing session log.
+	}
+	if (!IFileManager::Get().FileExists(*ResolvedPath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Log file not found: %s"), *ResolvedPath));
+		return {};
+	}
+
 	if (!Category.IsEmpty())
 	{
-		const TArray<FString> Known = GetLogCategories(Category);
+		const TArray<FString> Known = GetLogCategories(Category, LogFilePath);
 		const bool bExists = Known.ContainsByPredicate([&Category](const FString& C)
 		{
 			return C.Equals(Category, ESearchCase::IgnoreCase);
@@ -81,7 +102,7 @@ TArray<FString> ULogsToolset::GetLogEntries(
 
 	TArray<FString> Results;
 
-	for (const FString& Line : ReadLogLines())
+	for (const FString& Line : ReadLogLines(ResolvedPath))
 	{
 		if (!Category.IsEmpty())
 		{
@@ -113,8 +134,46 @@ TArray<FString> ULogsToolset::GetLogEntries(
 	return Results;
 }
 
-TArray<FString> ULogsToolset::GetLogCategories(const FString& Filter)
+TArray<FString> ULogsToolset::GetLogCategories(const FString& Filter, const FString& LogFilePath)
 {
+	// An empty or session-log path uses the live registry below, which lists even categories that have
+	// registered but not yet logged a line. Any other file is parsed from its text instead.
+	if (!LogFilePath.IsEmpty() && !FPaths::IsSamePath(LogFilePath, GetLogFilePathRaw()))
+	{
+		if (!IsAllowedExternalLogPath(LogFilePath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Cannot read log file '%s': its location or format is not allowed."),
+				*LogFilePath));
+			return {};
+		}
+
+		if (!IFileManager::Get().FileExists(*LogFilePath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(
+				FString::Printf(TEXT("Log file not found: %s"), *LogFilePath));
+			return {};
+		}
+
+		const FRegexPattern CategoryRegex(CategoryPatternStr);
+		TArray<FString> FileCategories;
+		for (const FString& Line : ReadLogLines(LogFilePath))
+		{
+			FRegexMatcher Matcher(CategoryRegex, Line);
+			if (Matcher.FindNext())
+			{
+				const FString Category = Matcher.GetCaptureGroup(1);
+				if (Filter.IsEmpty() || Category.Contains(Filter, ESearchCase::IgnoreCase))
+				{
+					FileCategories.AddUnique(Category);
+				}
+			}
+		}
+
+		FileCategories.Sort();
+		return FileCategories;
+	}
+
 	// "log list" asks FLogSuppressionImplementation to enumerate every FLogCategoryBase
 	// that has registered itself via FLogSuppressionInterface::AssociateSuppress. Each
 	// output line is formatted as "%-40s  %-12s  %s" (name, verbosity, debug-break flag).
@@ -198,10 +257,20 @@ void ULogsToolset::SetVerbosity(const FString& Category, const FString& Verbosit
 		nullptr, *FString::Printf(TEXT("log %s %s"), *Category, *Verbosity), Null);
 }
 
+FString ULogsToolset::GetLogFilePathRaw()
+{
+	return FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename());
+}
+
+bool ULogsToolset::IsAllowedExternalLogPath(const FString& LogFilePath)
+{
+	return FPaths::GetExtension(LogFilePath).Equals(TEXT("log"), ESearchCase::IgnoreCase)
+		&& FPaths::IsUnderDirectory(LogFilePath, FPaths::ProjectSavedDir());
+}
+
 FString ULogsToolset::GetLogFilePath()
 {
-	const FString AbsLogPath = FPaths::ConvertRelativePathToFull(
-		FPlatformOutputDevices::GetAbsoluteLogFilename());
+	const FString AbsLogPath = GetLogFilePathRaw();
 	if (!AbsLogPath.IsEmpty() && IFileManager::Get().FileExists(*AbsLogPath))
 	{
 		return AbsLogPath;
@@ -212,13 +281,9 @@ FString ULogsToolset::GetLogFilePath()
 	return FString();
 }
 
-TArray<FString> ULogsToolset::ReadLogLines()
+TArray<FString> ULogsToolset::ReadLogLines(const FString& LogFilePath)
 {
-	const FString LogFilePath = GetLogFilePath();
-	if (LogFilePath.IsEmpty())
-	{
-		return {};
-	}
+	check(!LogFilePath.IsEmpty());
 
 	FString Content;
 	if (!FFileHelper::LoadFileToString(Content, *LogFilePath,

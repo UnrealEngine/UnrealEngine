@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
 
 #include "LogsToolset.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -75,6 +76,22 @@ void FLogsToolsetSpec::Define()
 					TEXT("Category contains filter string"),
 					Category, TEXT("LogLogsToolsetTest"), ESearchCase::IgnoreCase);
 			}
+		});
+
+		It(TEXT("GetLogCategories rejects a path outside the Saved folder"), [this]()
+		{
+			AddExpectedError(TEXT("location or format is not allowed"));
+			FToolCallExceptionHandler ExceptionHandler;
+			TArray<FString> Categories;
+			ExceptionHandler.CaptureErrorsIn([&Categories]() -> void
+				{
+					Categories = ULogsToolset::GetLogCategories(
+						TEXT(""), FPaths::Combine(FPaths::EngineDir(), TEXT("OutsideSaved.log")));
+				});
+			TestEqual(TEXT("No categories for a path outside Saved"), Categories.Num(), 0);
+			TestContains(
+				TEXT("GetLogCategories rejects a path outside Saved"),
+				ExceptionHandler.GetException(), TEXT("location or format"));
 		});
 	});
 
@@ -170,6 +187,38 @@ void FLogsToolsetSpec::Define()
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
 				TEXT("LogLogsToolsetTest"), *Marker, 0);
 			TestEqual(TEXT("Exactly one combined match"), Entries.Num(), 1);
+		});
+
+		It(TEXT("GetLogEntries rejects a path outside the Saved folder"), [this]()
+		{
+			AddExpectedError(TEXT("location or format is not allowed"));
+			FToolCallExceptionHandler ExceptionHandler;
+			TArray<FString> Entries;
+			ExceptionHandler.CaptureErrorsIn([&Entries]() -> void
+				{
+					Entries = ULogsToolset::GetLogEntries(
+						TEXT(""), TEXT(""), 0, FPaths::Combine(FPaths::EngineDir(), TEXT("OutsideSaved.log")));
+				});
+			TestEqual(TEXT("No entries for a path outside Saved"), Entries.Num(), 0);
+			TestContains(
+				TEXT("GetLogEntries rejects a path outside Saved"),
+				ExceptionHandler.GetException(), TEXT("location or format"));
+		});
+
+		It(TEXT("GetLogEntries rejects a non-log file under the Saved folder"), [this]()
+		{
+			AddExpectedError(TEXT("location or format is not allowed"));
+			const FString NonLogPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Logs/NotALog.txt"));
+			FToolCallExceptionHandler ExceptionHandler;
+			TArray<FString> Entries;
+			ExceptionHandler.CaptureErrorsIn([&Entries, &NonLogPath]() -> void
+				{
+					Entries = ULogsToolset::GetLogEntries(TEXT(""), TEXT(""), 0, NonLogPath);
+				});
+			TestEqual(TEXT("No entries for a non-.log file"), Entries.Num(), 0);
+			TestContains(
+				TEXT("GetLogEntries rejects a non-.log path"),
+				ExceptionHandler.GetException(), TEXT("location or format"));
 		});
 	});
 

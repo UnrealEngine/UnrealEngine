@@ -17,26 +17,32 @@ class ULogsToolset : public UToolsetDefinition
 
 public:
 	/**
-	 * Returns log entries from the current session's log file.
+	 * Returns log entries from a log file. Reads the current session's log file by default,
+	 * but can read other log files such as crash logs.
 	 * @param Category If non-empty, only returns entries from this log category (e.g. "LogTemp").
 	 * @param Pattern If non-empty, only returns entries whose text matches this regular
 	 *   expression.
 	 * @param MaxEntries Maximum number of entries to return, taken from the end of the log.
 	 *   Pass 0 for no limit. Defaults to 1000.
+	 * @param LogFilePath Path to the log file to read. An empty string reads the current
+	 *   session's log file.
 	 * @return A list of matching log entries in chronological order.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
 	static TArray<FString> GetLogEntries(
-		const FString& Category = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000);
+		const FString& Category = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
+		const FString& LogFilePath = TEXT(""));
 
 	/**
-	 * Returns a sorted list of registered log categories.
-	 * @param Filter If non-empty, only returns categories whose name contains this
-	 *   substring.
-	 * @return A sorted list of log category names (e.g. ["LogBlueprint", "LogTemp"]).
+	 * Returns a sorted list of log categories.
+	 * @param Filter If non-empty, only returns categories whose name contains this substring.
+	 * @param LogFilePath Path to a log file to parse. When empty, the current session's registered
+	 *   categories are used.
+	 * @return A sorted list of log category names, e.g. ["LogBlueprint", "LogTemp"].
 	 */
 	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
-	static TArray<FString> GetLogCategories(const FString& Filter = TEXT(""));
+	static TArray<FString> GetLogCategories(
+		const FString& Filter = TEXT(""), const FString& LogFilePath = TEXT(""));
 
 	/**
 	 * Returns the current verbosity level for a log category.
@@ -58,8 +64,21 @@ public:
 	static void SetVerbosity(const FString& Category, const FString& Verbosity);
 
 private:
+	/**
+	 * Resolves the session log path without checking it exists, so it never raises.
+	 * For comparing a caller's path against the session log.
+	 */
+	static FString GetLogFilePathRaw();
+	/**
+	 * Resolves the session log path and raises a script error if the file does not exist.
+	 * For when the session log is about to be read.
+	 */
 	static FString GetLogFilePath();
-	static TArray<FString> ReadLogLines();
+	/**
+	 * True when LogFilePath is a log file under an allowed directory.
+	 */
+	static bool IsAllowedExternalLogPath(const FString& LogFilePath);
+	static TArray<FString> ReadLogLines(const FString& LogFilePath);
 
 	friend class FLogsToolsetSpec;
 };
