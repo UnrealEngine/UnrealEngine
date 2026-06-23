@@ -441,10 +441,6 @@ namespace
 		FString File;	// resolved absolute path; empty means a cached "not found" (negative entry)
 		double CacheTime = 0.0f;
 
-		// Set when this prefix was resolved through a directory level that had more than one
-		// case-insensitive match (e.g. both "Blueprint" and "BluePrint" exist at the same parent).
-		bool bAmbiguousCase = false;
-
 		// True only for a missing-file that is still within MaxInvalidCacheTime of being
 		// cached -- i.e. a cached "not found" we should still honor. A file that is present
 		// on disk is maintained in cache, only dropped by explicit invalidation.
@@ -458,7 +454,7 @@ namespace
 	struct FileMapCache
 	{
 		virtual const FileEntry* Find(const FString& Key) = 0;
-		virtual void AddEntry(const FString& Key, const FString& Elem, bool bAmbiguousCase = false) = 0;
+		virtual void AddEntry(const FString& Key, const FString& Elem) = 0;
 		virtual void Invalidate(const FString& Key) = 0;
 		virtual void Reset() = 0;
 		virtual void Lock() = 0;
@@ -473,7 +469,7 @@ namespace
 			return nullptr;
 		}
 
-		void AddEntry(const FString& Key, const FString& Elem, bool bAmbiguousCase) override
+		void AddEntry(const FString& Key, const FString& Elem) override
 		{ }
 
 		void Invalidate(const FString& Key) override
@@ -502,9 +498,9 @@ namespace
 			return Cache.FindAndTouch(Key);
 		}
 
-		void AddEntry(const FString& Key, const FString& Elem, bool bAmbiguousCase) override
+		void AddEntry(const FString& Key, const FString& Elem) override
 		{
-			Cache.Add(Key, {Elem, FPlatformTime::Seconds(), bAmbiguousCase});
+			Cache.Add(Key, {Elem, FPlatformTime::Seconds()});
 		}
 
 		void Invalidate(const FString& Key) override
@@ -652,21 +648,12 @@ public:
 		return FMath::Max(NumComponents, 1);
 	}
 
-
-	// Full result of a recursive case-insensitive walk.
-	struct FMapResult
+	// Outcome of a recursive case-insensitive walk.
+	enum class EMapResult : uint8
 	{
-		// Outcome of a recursive case-insensitive walk.
-		enum EPresence : uint8
-		{
-			Found,			// matched the full path; Path holds the result
-			NotFound,		// the directory was searched but nothing matched
-			BaseDirMissing,	// the directory we were asked to start from couldn't be opened
-		};
-	
-		EPresence Result = NotFound;
-		bool bAmbiguous = false;	// multiple directories match this path, differing only in case
-		FString Path;				// resolved absolute path; only valid when Result == Found
+		Found,			// matched the full path; ConstructedPath holds the result
+		NotFound,		// the directory was searched but nothing matched
+		BaseDirMissing,	// the directory we were asked to start from couldn't be opened
 	};
 
 	/**
@@ -676,18 +663,20 @@ public:
 	 * @param Filename Original file path as requested (absolute)
 	 * @param PathComponentToLookFor Part of path we are currently trying to find.
 	 * @param MaxPathComponents Maximum number of path components (directories), i.e. how deep the path is.
-	 * @param BaseDir The real (absolute) directory resolved so far; the search starts inside it.
-	 * @param bAncestorAmbiguous Whether any directory level already walked had competing case-variants.
+	 * @param ConstructedPath The real (absolute) path that we have found so far
 	 *
-	 * @return Found (with the resolved Path and cumulative bAmbiguous) on success; NotFound if the walk
-	 *         ran but nothing matched; BaseDirMissing if BaseDir couldn't be opened (lets the caller
-	 *         spot a stale cached prefix without a separate stat).
+	 * @return EMapResult::Found on success (ConstructedPath updated); NotFound if the walk ran
+	 *         but nothing matched; BaseDirMissing if the starting directory couldn't be opened
+	 *         (lets the caller spot a stale cached prefix without a separate stat).
 	 *
 	 * @note the cache lock must not be held on entry
 	 */
-	AUTORTFM_DISABLE FMapResult MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, const FString & BaseDir, bool bAncestorAmbiguous)
+	AUTORTFM_DISABLE EMapResult MapFileRecursively(const FString & Filename, int PathComponentToLookFor, int MaxPathComponents, FString & ConstructedPath)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FUnixFileMapper::MapFileRecursively);
+
+		// get the directory without the last path component
+		FString BaseDir = ConstructedPath;
 
 		// get the path component to compare
 		FString PathComponent = GetPathComponent(Filename, PathComponentToLookFor);
@@ -698,90 +687,73 @@ public:
 		DIR* DirHandle = opendir(TCHAR_TO_UTF8(*BaseDir));
 		if (!DirHandle)
 		{
-			return { FMapResult::BaseDirMissing };
+			return EMapResult::BaseDirMissing;
 		}
 
-		const bool bAtLeaf = PathComponentToLookFor >= MaxPathComponents - 1;
-
-		// First pass: gather every case-insensitive match of this component. We deliberately scan the
-		// whole directory instead of stopping at the first hit, because only seeing all of them tells
-		// us whether two real directories share this name (case-insensitively). That is the sole
-		// situation in which a later "not found" under the cached mapping could actually live in a
-		// case-variant sibling -- and therefore the only situation that justifies a root re-walk.
-		struct FCaseMatch { FString Name; bool bIsDir; };
-		TArray<FCaseMatch, TInlineAllocator<4>> Matches;
+		EMapResult Result = EMapResult::NotFound;
 		struct dirent *Entry;
-		int32 NumDirMatches = 0;
-		
 		while ((Entry = readdir(DirHandle)) != nullptr)
 		{
 			FString DirEntry = UTF8_TO_TCHAR(Entry->d_name);
 			if (DirEntry.ToLower() == PathComponentLower)
 			{
-				// Make sure this is a directory.
-				bool bIsDirectory = Entry->d_type == DT_DIR;
-				if (Entry->d_type == DT_UNKNOWN || Entry->d_type == DT_LNK)
+				if (PathComponentToLookFor < MaxPathComponents - 1)
 				{
-					struct stat StatInfo;
-					if (stat(TCHAR_TO_UTF8(*(BaseDir / Entry->d_name)), &StatInfo) == 0)
+					// make sure this is a directory
+					bool bIsDirectory = Entry->d_type == DT_DIR;
+					if(Entry->d_type == DT_UNKNOWN || Entry->d_type == DT_LNK)
 					{
-						bIsDirectory = S_ISDIR(StatInfo.st_mode);
+						struct stat StatInfo;
+						if(stat(TCHAR_TO_UTF8(*(BaseDir / Entry->d_name)), &StatInfo) == 0)
+						{
+							bIsDirectory = S_ISDIR(StatInfo.st_mode);
+						}
+					}
+
+					if (bIsDirectory)
+					{
+						// recurse with the new filename
+						FString NewConstructedPath = ConstructedPath;
+						NewConstructedPath /= DirEntry;
+
+						// Cache the intermediate directory mapping so subsequent lookups
+						// sharing this prefix can skip re-walking from the root.
+						{
+							FScopedFileMapCache Cache;
+							Cache->AddEntry(
+								FPaths::GetPathPrefix(Filename, PathComponentToLookFor + 1),
+								NewConstructedPath);
+						}
+
+						// A deeper NotFound/BaseDirMissing just means "not down this branch";
+						// keep scanning siblings. Only a match short-circuits the search.
+						if (MapFileRecursively(Filename, PathComponentToLookFor + 1, MaxPathComponents, NewConstructedPath) == EMapResult::Found)
+						{
+							ConstructedPath = NewConstructedPath;
+							Result = EMapResult::Found;
+							break;
+						}
 					}
 				}
+				else
+				{
+					// last level, try opening directly
+					FString ConstructedFilename = ConstructedPath;
+					ConstructedFilename /= DirEntry;
 
-				Matches.Add({ MoveTemp(DirEntry), bIsDirectory });
-				NumDirMatches += bIsDirectory ? 1 : 0;
+					struct stat StatInfo;
+					if (stat(TCHAR_TO_UTF8(*ConstructedFilename), &StatInfo) == 0)
+					{
+						ConstructedPath = ConstructedFilename;
+						Result = EMapResult::Found;
+						break;
+					}
+				}
 			}
 		}
 		closedir(DirHandle);
 
-		// Cumulative ambiguity: indicates a case ambiguity at this level OR anywhere above it.
-		const bool bCumulativeAmbiguous = bAncestorAmbiguous || NumDirMatches > 1;
-
-		for (const FCaseMatch& Match : Matches)
-		{
-			if (bAtLeaf)
-			{
-				// last level, try opening directly
-				FString ConstructedFilename = BaseDir / Match.Name;
-
-				struct stat StatInfo;
-				if (stat(TCHAR_TO_UTF8(*ConstructedFilename), &StatInfo) == 0)
-				{
-					return { FMapResult::Found, bCumulativeAmbiguous, MoveTemp(ConstructedFilename) };
-				}
-			}
-			else if (Match.bIsDir)
-			{
-				// recurse with the new filename
-				FString NewBaseDir = BaseDir / Match.Name;
-				const FString PrefixKey = FPaths::GetPathPrefix(Filename, PathComponentToLookFor + 1);
-
-				// Cache the intermediate directory mapping (with its cumulative ambiguity) so
-				// subsequent lookups sharing this prefix can skip re-walking from the root.
-				{
-					FScopedFileMapCache Cache;
-
-					if (NumDirMatches > 1 && Cache->Find(PrefixKey) == nullptr)
-					{
-						UE_LOG(LogUnixPlatformFile, Log, TEXT("Found multiple matching directories during case resolution: '%s'"), *NewBaseDir);
-					}
-
-					Cache->AddEntry(PrefixKey, NewBaseDir, bCumulativeAmbiguous);
-				}
-
-				// A deeper NotFound/BaseDirMissing just means "not down this branch";
-				// keep scanning siblings. Only a match short-circuits the search. The child's
-				// bAmbiguous already folds in bCumulativeAmbiguous, so returning it propagates the flag.
-				FMapResult ChildResult = MapFileRecursively(Filename, PathComponentToLookFor + 1, MaxPathComponents, NewBaseDir, bCumulativeAmbiguous);
-				if (ChildResult.Result == FMapResult::Found)
-				{
-					return ChildResult;
-				}
-			}
-		}
-
-		return { FMapResult::NotFound };
+		return Result;
 	}
 
 	/**
@@ -803,14 +775,14 @@ public:
 			return false;
 		}
 
-		FMapResult::EPresence Found = FMapResult::NotFound;
+		EMapResult Found = EMapResult::NotFound;
 		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &Found]
 		{
 			// Try the filename as given first.
 			struct stat StatInfo;
 			if (stat(TCHAR_TO_UTF8(*PossiblyWrongFilename), &StatInfo) == 0)
 			{
-				Found = FMapResult::Found;
+				Found = EMapResult::Found;
 				return PossiblyWrongFilename;
 			}
 
@@ -819,7 +791,6 @@ public:
 			int MaxPathComponents = 0;
 			FString FoundFilename = TEXT("/");
 			FString MatchedPrefix;
-			bool bMatchedPrefixAmbiguous = false;
 			{
 				FScopedFileMapCache Cache;
 				const FileEntry* Entry = Cache->Find(PossiblyWrongFilename);
@@ -828,7 +799,7 @@ public:
 				{
 					if (!Entry->File.IsEmpty())
 					{
-						Found = FMapResult::Found;
+						Found = EMapResult::Found;
 						return Entry->File;
 					}
 					else if (Entry->IsRecentFileNotFound())
@@ -860,44 +831,44 @@ public:
 						FoundFilename = PrefixEntry->File;
 						MatchedPrefix = Prefix;
 						StartDepth = PrefixLen;
-						bMatchedPrefixAmbiguous = PrefixEntry->bAmbiguousCase;
 						break;
 					}
 				}
 			}
 
-			// Look on disk, starting from the cached prefix path. MapResult.bAmbiguous comes back true if
-			// the resolved path passed through any case-colliding directory level (the walk seeds it
-			// with the starting prefix's own flag, then OR's in anything it discovers below).
-			FMapResult MapResult = MapFileRecursively(PossiblyWrongFilename, StartDepth, MaxPathComponents, FoundFilename, bMatchedPrefixAmbiguous);
+			// Look on disk, starting from the cached prefix path.
+			Found = MapFileRecursively(PossiblyWrongFilename, StartDepth, MaxPathComponents, FoundFilename);
 
-			// The walk started from a cached prefix but didn't resolve the file. The prefix can be wrong
-			// in one of two ways, and either one means we must re-walk from the root:
-			//  - bPrefixDirMissing: the cached prefix directory has been moved or removed.
-			//  - bAmbiguousPrefixNotFound: the prefix had competing case-variants (e.g. disk has both
-			//    "Parent/SUB" and "Parent/Sub"), so the file may live in the sibling it shadowed.
-			const bool bPrefixDirMissing     = MapResult.Result == FMapResult::BaseDirMissing;
-			const bool bNotFoundButAmbiguous = MapResult.Result == FMapResult::NotFound && bMatchedPrefixAmbiguous;
-			if (StartDepth > 0 && (bPrefixDirMissing || bNotFoundButAmbiguous))
+			if (Found != EMapResult::Found && StartDepth > 0)
 			{
-				if (bPrefixDirMissing)
+				// We started the walk from a cached prefix but didn't resolve the path. Two cases:
+				//  - BaseDirMissing: the cached prefix directory has been moved or removed, so drop the
+				//    stale entries before retrying.
+				//  - NotFound: the cached prefix exists but the file wasn't under it. The file may instead
+				//    live in a different-cased sibling directory (e.g. disk has both "Parent/SUB" and
+				//    "Parent/Sub") that the cached "canonical" prefix shadows. The cached entry is still
+				//    valid for files that *are* under it, so we leave it in place.
+				// Either way, retry from the root: MapFileRecursively explores every case-insensitive
+				// sibling at every level, so a file that exists is always found. This is the slow path for
+				// the rare competing-directory case; correctly-cased lookups never reach here because their
+				// initial stat() succeeds, and case-corrected lookups that resolve via the cached prefix
+				// return above without retrying.
+				if (Found == EMapResult::BaseDirMissing)
 				{
-					// Drop the stale entries so the re-search doesn't trust them again.
 					FScopedFileMapCache Cache;
 					InvalidatePathAndParents(Cache.Get(), MatchedPrefix);
 				}
-				MapResult = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, TEXT("/"), /*bAncestorAmbiguous*/ false);
+				FoundFilename = TEXT("/");
+				Found = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
 			}
-
-			Found = MapResult.Result;
 
 			// Update the cache with our file.
 			{
 				FScopedFileMapCache Cache;
-				if (MapResult.Result == FMapResult::Found)
+				if (Found == EMapResult::Found)
 				{
-					Cache->AddEntry(PossiblyWrongFilename, MapResult.Path, MapResult.bAmbiguous);
-					return MapResult.Path;
+					Cache->AddEntry(PossiblyWrongFilename, FoundFilename);
+					return FoundFilename;
 				}
 				else
 				{
@@ -908,7 +879,7 @@ public:
 			}
 		});
 
-		if (Found == FMapResult::Found && !PossiblyWrongFilename.Equals(ExistingFilename, ESearchCase::CaseSensitive) && !ExistingFilename.IsEmpty())
+		if (Found == EMapResult::Found && !PossiblyWrongFilename.Equals(ExistingFilename, ESearchCase::CaseSensitive) && !ExistingFilename.IsEmpty())
 		{
 			// Can't just log directly here.  Use LowLevelOutputDebugString if logging isn't hooked up.
 			if (GLog && FPlatformOutputDevices::GetLog() && GLog->IsRedirectingTo(FPlatformOutputDevices::GetLog()))
@@ -925,7 +896,7 @@ public:
 		{
 			TRACE_COUNTER_ADD(FUnixFileMapper_UnnecessaryFileRemapping, 1);
 		}
-		return Found == FMapResult::Found;
+		return Found == EMapResult::Found;
 	}
 
 	/**
@@ -975,13 +946,14 @@ public:
 				int MaxPathComponents = CountPathComponents(Filename);
 				if (MaxPathComponents > 0)
 				{
-					FMapResult MapResult = MapFileRecursively(Filename, 0, MaxPathComponents, TEXT("/") /*start with root*/, /*bAncestorAmbiguous*/ false);
-					if (MapResult.Result == FMapResult::Found)
+					FString FoundFilename("/");	// start with root
+
+					if (MapFileRecursively(Filename, 0, MaxPathComponents, FoundFilename) == EMapResult::Found)
 					{
-						Handle = open(TCHAR_TO_UTF8(*MapResult.Path), O_RDONLY | O_CLOEXEC);
+						Handle = open(TCHAR_TO_UTF8(*FoundFilename), O_RDONLY | O_CLOEXEC);
 						if (Handle != -1)
 						{
-							MappedToFilename = MapResult.Path;
+							MappedToFilename = FoundFilename;
 							if (!Filename.Equals(MappedToFilename, ESearchCase::CaseSensitive))
 							{
 								UE_LOGF(LogUnixPlatformFile, Log, "FUnixFileMapper::OpenCaseInsensitiveRead: '%ls' to '%ls'", *Filename, *MappedToFilename);
