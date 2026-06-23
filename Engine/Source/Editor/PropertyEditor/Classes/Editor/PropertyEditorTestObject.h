@@ -113,7 +113,7 @@ struct FPropertyEditTestTextStruct
 };
 
 USTRUCT()
-struct FPropertyEditorTestSubStruct
+struct PROPERTYEDITOR_API FPropertyEditorTestSubStruct
 {
 	GENERATED_BODY()
 
@@ -141,7 +141,7 @@ struct FPropertyEditorTestSubStruct
  * This structs properties should be pushed out to categories inside its parent category unless it is in an array
  */
 USTRUCT()
-struct FPropertyEditorTestBasicStruct
+struct PROPERTYEDITOR_API FPropertyEditorTestBasicStruct
 {
 	GENERATED_BODY()
 
@@ -227,7 +227,7 @@ struct FPropertyEditorTestInstancedStruct
 };
 
 UCLASS(transient, BlueprintType, EditInlineNew)
-class UPropertyEditorTestObject : public UObject
+class PROPERTYEDITOR_API UPropertyEditorTestObject : public UObject
 {
 	GENERATED_BODY()
 
@@ -441,7 +441,7 @@ class UPropertyEditorTestObject : public UObject
 	UPROPERTY(VisibleAnywhere, Category=AdvancedProperties)
 	TObjectPtr<UPrimitiveComponent> ObjectThatCannotBeChanged;
 
-	UPROPERTY(EditAnywhere, Category=AdvancedProperties, meta=(Bitmask, BitmaskEnum="/Script/UnrealEd.EPropertyEditorTestBitflags"))
+	UPROPERTY(EditAnywhere, Category=AdvancedProperties, meta=(Bitmask, BitmaskEnum="/Script/PropertyEditor.EPropertyEditorTestBitflags"))
 	int32 EnumBitflags=0;
 
 	UPROPERTY(EditAnywhere, Category=AdvancedProperties, meta=(PasswordField=true))
@@ -914,7 +914,7 @@ class IDetailTreeNode;
 class IPropertyRowGenerator;
 
 UCLASS()
-class UPropertyEditorRowGeneratorTest : public UObject
+class PROPERTYEDITOR_API UPropertyEditorRowGeneratorTest : public UObject
 {
 	GENERATED_BODY()
 
