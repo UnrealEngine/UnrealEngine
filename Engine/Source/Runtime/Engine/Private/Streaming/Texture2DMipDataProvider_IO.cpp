@@ -103,23 +103,7 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 		// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
 		SyncOptions.Counter->Increment();
 
-		EAsyncIOPriorityAndFlags Priority = AIOP_Low;
-		if (bPrioritizedIORequest)
-		{
-			static IConsoleVariable* CVarAsyncLoadingPrecachePriority = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingPrecachePriority"));
-			const bool bLoadBeforeAsyncPrecache = CVarStreamingLowResHandlingMode.GetValueOnAnyThread() == (int32)FRenderAssetStreamingSettings::LRHM_LoadBeforeAsyncPrecache;
-
-			if (CVarAsyncLoadingPrecachePriority && bLoadBeforeAsyncPrecache)
-			{
-				const int32 AsyncIOPriority = CVarAsyncLoadingPrecachePriority->GetInt();
-				// Higher priority than regular requests but don't go over max
-				Priority = (EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AsyncIOPriority + 1, AIOP_BelowNormal, AIOP_MAX);
-			}
-			else
-			{
-				Priority = AIOP_BelowNormal;
-			}
-		}
+		const int32 IoDispatcherPriority = GetTextureStreamingIoDispatcherPriority(bPrioritizedIORequest);
 
 		// Register asset metadata for prioritization BEFORE issuing the IO
 		// request. CreateStreamingRequest hands the request to the dispatcher
@@ -143,7 +127,7 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 			OwnerMip.BulkData.CreateStreamingRequest(
 				0,
 				OwnerMip.BulkData.GetBulkDataSize(),
-				Priority | AIOP_FLAG_DONTCACHE,
+				IoDispatcherPriority,
 				&AsyncFileCallBack,
 				(uint8*)MipInfo.DestData
 			)

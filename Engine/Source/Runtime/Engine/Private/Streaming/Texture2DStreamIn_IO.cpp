@@ -73,28 +73,11 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 			uint32 DestPitch = MipData[MipIndex].Pitch;
 			FTexture2DResource::WarnRequiresTightPackedMip(MipMap.SizeX, MipMap.SizeY, Context.Resource->GetPixelFormat(), DestPitch);
 
-			EAsyncIOPriorityAndFlags Priority = AIOP_Low;
-			if (bPrioritizedIORequest)
-			{
-				static IConsoleVariable* CVarAsyncLoadingPrecachePriority = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingPrecachePriority"));
-				const bool bLoadBeforeAsyncPrecache = CVarStreamingLowResHandlingMode.GetValueOnAnyThread() == (int32)FRenderAssetStreamingSettings::LRHM_LoadBeforeAsyncPrecache;
-
-				if (CVarAsyncLoadingPrecachePriority && bLoadBeforeAsyncPrecache)
-				{
-					const int32 AsyncIOPriority = CVarAsyncLoadingPrecachePriority->GetInt();
-					// Higher priority than regular requests but don't go over max
-					Priority = (EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AsyncIOPriority + 1, AIOP_BelowNormal, AIOP_MAX);
-				}
-				else
-				{
-					Priority = AIOP_BelowNormal;
-				}
-			}
-
+			const int32 IoDispatcherPriority = GetTextureStreamingIoDispatcherPriority(bPrioritizedIORequest);
 
 			TRACE_IOSTORE_METADATA_SCOPE_TAG(*StreamableAsset->GetName());
 			FIoBuffer Dst(FIoBuffer::Wrap, MipData[MipIndex].Data, BulkDataSize);
-			Batch.Read(MipMap.BulkData, 0, BulkDataSize, Priority | AIOP_FLAG_DONTCACHE | AIOP_FLAG_HW_TARGET_MEMORY, Dst);
+			Batch.Read(MipMap.BulkData, 0, BulkDataSize, IoDispatcherPriority, Dst, /*bHardwareTargetBuffer*/ true);
 
 			InFlightBulkSize += BulkDataSize;
 		}

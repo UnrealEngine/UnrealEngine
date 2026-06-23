@@ -9,6 +9,7 @@ TextureStreamingHelpers.cpp: Definitions of classes used for texture streaming.
 #include "UnrealEngine.h"
 #include "Engine/Level.h"
 #include "GenericPlatform/GenericPlatformMemoryPoolStats.h"
+#include "IO/IoDispatcherPriority.h"
 #include "RHI.h"
 
 /** Streaming stats */
@@ -288,7 +289,23 @@ ENGINE_API TAutoConsoleVariable<int32> CVarFramesForFullUpdate(
 TAutoConsoleVariable<int32> CVarStreamingLowResHandlingMode(
 	TEXT("r.Streaming.LowResHandlingMode"),
 	(int32)FRenderAssetStreamingSettings::LRHM_DoNothing,
-	TEXT("How to handle assets with too many missing MIPs or LODs. 0 (default): do nothing, 1: load before regular streaming requests, 2: load before async loading precache requests."),
+	TEXT("How to handle assets with too many missing MIPs or LODs. 0 (default): do nothing, 1: load before regular streaming requests"),
+	ECVF_Default);
+
+TAutoConsoleVariable<int32> CVarStreamingTextureIoDispatcherPriority(
+	TEXT("r.Streaming.Texture.IoDispatcherPriority"),
+	IoDispatcherPriority_Low,
+	TEXT("Raw I/O dispatcher priority used for non-prioritized texture mip streaming reads (offscreen / low importance).\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_Low behavior (INT32_MIN/2)."),
+	ECVF_Default);
+
+TAutoConsoleVariable<int32> CVarStreamingTexturePrioritizedIoDispatcherPriority(
+	TEXT("r.Streaming.Texture.PrioritizedIoDispatcherPriority"),
+	IoDispatcherPriority_Medium - 1,
+	TEXT("Raw I/O dispatcher priority used for prioritized texture mip streaming reads (visible / force-loaded / missing too many mips).\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_BelowNormal behavior (IoDispatcherPriority_Medium - 1)."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarPrioritizeMeshLODRetention(

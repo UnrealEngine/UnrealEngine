@@ -186,6 +186,16 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	FBulkDataIORequestCallBack* CompleteCallback,
 	uint8* UserSuppliedMemory);
 
+/** Create bulk data streaming request using a raw I/O dispatcher priority. */
+TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
+	const FBulkMetaData& BulkMeta,
+	const FIoChunkId& BulkChunkId,
+	int64 Offset,
+	int64 Size,
+	int32 IoDispatcherPriority,
+	FBulkDataIORequestCallBack* CompleteCallback,
+	uint8* UserSuppliedMemory);
+
 /** Try memory map the chunk specified by the bulk data ID. */
 bool TryMemoryMapBulkData(
 	const FBulkMetaData& BulkMeta,
@@ -1629,6 +1639,18 @@ IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, in
 		BulkMeta.GetOffset() + OffsetInBulkData,
 		BytesToRead,
 		Priority,
+		CompleteCallback,
+		UserSuppliedMemory).Release();
+}
+
+IBulkDataIORequest* FBulkData::CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const
+{
+	return UE::BulkData::Private::CreateStreamingRequest(
+		BulkMeta,
+		BulkChunkId,
+		BulkMeta.GetOffset() + OffsetInBulkData,
+		BytesToRead,
+		IoDispatcherPriority,
 		CompleteCallback,
 		UserSuppliedMemory).Release();
 }

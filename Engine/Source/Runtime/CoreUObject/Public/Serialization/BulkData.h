@@ -985,6 +985,21 @@ public:
 	 */
 	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, EAsyncIOPriorityAndFlags Priority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const;
 
+	/**
+	 * Create an async read request for the bulk data, using a raw I/O dispatcher priority.
+	 *
+	 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+	 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+	 *
+	 * @param OffsetInBulkData		Offset into the bulk data to start reading from.
+	 * @param BytesToRead			The number of bytes to read. The size and offset must be fully contained in the file.
+	 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+	 * @param CompleteCallback		Called from an arbitrary thread when the request is complete. Can be nullptr, if non-null, must remain valid until it is called. It will always be called.
+	 * @param UserSuppliedMemory	A pointer to memory for the IO request to be written to, it is up to the caller to make sure that it is large enough. If the pointer is null then the system will allocate memory instead.
+	 * @return						A request for the read. This is owned by the caller and must be deleted by the caller.
+	 */
+	COREUOBJECT_API IBulkDataIORequest* CreateStreamingRequest(int64 OffsetInBulkData, int64 BytesToRead, int32 IoDispatcherPriority, FBulkDataIORequestCallBack* CompleteCallback, uint8* UserSuppliedMemory) const;
+
 	/** Enable the given flags in the given accumulator variable. */
 	static COREUOBJECT_API void SetBulkDataFlagsOn(EBulkDataFlags& InOutAccumulator, EBulkDataFlags FlagsToSet);
 	/** Disable the given flags in the given accumulator variable. */
@@ -1404,6 +1419,15 @@ public:
 		/** Read the entire bulk data and copy the result to the specified instance. */
 		COREUOBJECT_API FBatchBuilder& Read(FBulkData& BulkData, EAsyncIOPriorityAndFlags Priority = DefaultPriority);
 		/**
+		 * Read the entire bulk data and copy the result to the specified instance, using a raw I/O dispatcher priority.
+		 *
+		 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+		 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+		 * @param BulkData				The bulk data instance.
+		 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+		 */
+		COREUOBJECT_API FBatchBuilder& Read(FBulkData& BulkData, int32 IoDispatcherPriority);
+		/**
 		 * Read the bulk data from the specified offset and size and copy the result into the destination buffer.
 		 * @param BulkData		The bulk data instance.
 		 * @param Offset		Offset relative to the bulk data offset.
@@ -1428,10 +1452,43 @@ public:
 		{
 			return Read(BulkData, Offset, Size, Priority, Dst, &OutRequest);
 		}
+		/**
+		 * Read the bulk data from the specified offset and size, using a raw I/O dispatcher priority.
+		 *
+		 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+		 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+		 * @param BulkData				The bulk data instance.
+		 * @param Offset				Offset relative to the bulk data.
+		 * @param Size					Number of bytes to read. Use MAX_uint64 to read the entire bulk data.
+		 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+		 * @param Dst					An empty or preallocated I/O buffer.
+		 * @param bHardwareTargetBuffer	Whether Dst is uncached/write-combined memory that may require staging (equivalent to AIOP_FLAG_HW_TARGET_MEMORY).
+		 */
+		FBatchBuilder& Read(const FBulkData& BulkData, uint64 Offset, uint64 Size, int32 IoDispatcherPriority, FIoBuffer& Dst, bool bHardwareTargetBuffer = false)
+		{
+			return Read(BulkData, Offset, Size, IoDispatcherPriority, Dst, bHardwareTargetBuffer, nullptr);
+		}
+		/**
+		 * Read the bulk data from the specified offset and size, using a raw I/O dispatcher priority.
+		 *
+		 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+		 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+		 * @param BulkData				The bulk data instance.
+		 * @param Offset				Offset relative to the bulk data.
+		 * @param Size					Number of bytes to read. Use MAX_uint64 to read the entire bulk data.
+		 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+		 * @param Dst					An empty or preallocated I/O buffer.
+		 * @param bHardwareTargetBuffer	Whether Dst is uncached/write-combined memory that may require staging (equivalent to AIOP_FLAG_HW_TARGET_MEMORY).
+		 * @param OutRequest			A handle to the read request.
+		 */
+		FBatchBuilder& Read(const FBulkData& BulkData, uint64 Offset, uint64 Size, int32 IoDispatcherPriority, FIoBuffer& Dst, bool bHardwareTargetBuffer, FBulkDataBatchReadRequest& OutRequest)
+		{
+			return Read(BulkData, Offset, Size, IoDispatcherPriority, Dst, bHardwareTargetBuffer, &OutRequest);
+		}
 
 		/**
 		 * Issue the batch.
-		 * @param Callback		Completion callback.	
+		 * @param Callback		Completion callback.
 		 * @param OutRequest	A handle to the batch request.
 		 */
 		COREUOBJECT_API void Issue(FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
@@ -1449,6 +1506,7 @@ public:
 
 	private:
 		COREUOBJECT_API FBatchBuilder& Read(const FBulkData& BulkData, uint64 Offset, uint64 Size, EAsyncIOPriorityAndFlags Priority, FIoBuffer& Dst, FBulkDataBatchReadRequest* OutRequest);
+		COREUOBJECT_API FBatchBuilder& Read(const FBulkData& BulkData, uint64 Offset, uint64 Size, int32 IoDispatcherPriority, FIoBuffer& Dst, bool bHardwareTargetBuffer, FBulkDataBatchReadRequest* OutRequest);
 	};
 
 	/** Reads one or more bulk data and copies the result into a single I/O buffer. */
@@ -1468,6 +1526,19 @@ public:
 		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
 		 */
 		COREUOBJECT_API void Issue(FIoBuffer& Dst, EAsyncIOPriorityAndFlags Priority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
+		/**
+		 * Issue the batch, using a raw I/O dispatcher priority.
+		 *
+		 * Unlike the EAsyncIOPriorityAndFlags overload, the priority is forwarded to the I/O dispatcher unchanged
+		 * (it is not remapped by ConvertToIoDispatcherPriority()), so the caller controls the exact ordering value.
+		 * @param Dst					An empty or preallocated I/O buffer.
+		 * @param IoDispatcherPriority	The raw I/O dispatcher priority (see EIoDispatcherPriority).
+		 * @param Callback				A callback triggered when the operation is completed.
+		 * @param OutRequest			A handle to the batch request.
+		 *
+		 * @note Assumes one or more handle(s) has been passed into any of the read operations.
+		 */
+		COREUOBJECT_API void Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest);
 
 	private:
 		struct FRequest

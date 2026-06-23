@@ -16,6 +16,7 @@ StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
+#include "IO/IoDispatcherPriority.h"
 
 int32 GStreamingMaxReferenceChecks = 2;
 static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(
@@ -24,6 +25,22 @@ static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(
 	TEXT("Number of times the engine wait for references to be released before forcing streamout. (default=2)"),
 	ECVF_Default
 );
+
+static TAutoConsoleVariable<int32> CVarStreamingStaticMeshIoDispatcherPriority(
+	TEXT("r.Streaming.StaticMesh.IoDispatcherPriority"),
+	IoDispatcherPriority_Low,
+	TEXT("Raw I/O dispatcher priority used for non-prioritized static mesh LOD streaming reads.\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_Low behavior (INT32_MIN/2)."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarStreamingStaticMeshPrioritizedIoDispatcherPriority(
+	TEXT("r.Streaming.StaticMesh.PrioritizedIoDispatcherPriority"),
+	IoDispatcherPriority_Medium - 1,
+	TEXT("Raw I/O dispatcher priority used for prioritized static mesh LOD streaming reads.\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_BelowNormal behavior (IoDispatcherPriority_Medium - 1)."),
+	ECVF_Default);
 
 // Instantiate TRenderAssetUpdate for FStaticMeshUpdateContext
 template class TRenderAssetUpdate<FStaticMeshUpdateContext>;
@@ -461,25 +478,9 @@ void FStaticMeshStreamIn_IO::SetIORequest(const FContext& Context)
 		// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
 		TaskSynchronization.Increment();
 
-		EAsyncIOPriorityAndFlags Priority = AIOP_Low;
-		if (bHighPrioIORequest)
-		{
-			static IConsoleVariable* CVarAsyncLoadingPrecachePriority = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingPrecachePriority"));
-			const bool bLoadBeforeAsyncPrecache = CVarStreamingLowResHandlingMode.GetValueOnAnyThread() == (int32)FRenderAssetStreamingSettings::LRHM_LoadBeforeAsyncPrecache;
+		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingStaticMeshPrioritizedIoDispatcherPriority : CVarStreamingStaticMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-			if (CVarAsyncLoadingPrecachePriority && bLoadBeforeAsyncPrecache)
-			{
-				const int32 AsyncIOPriority = CVarAsyncLoadingPrecachePriority->GetInt();
-				// Higher priority than regular requests but don't go over max
-				Priority = (EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AsyncIOPriority + 1, AIOP_BelowNormal, AIOP_MAX);
-			}
-			else
-			{
-				Priority = AIOP_BelowNormal;
-			}
-		}
-
-		Batch.Issue(BulkData, Priority, [this](FBulkDataRequest::EStatus Status)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](FBulkDataRequest::EStatus Status)
 		{
 			TaskSynchronization.Decrement();
 

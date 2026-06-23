@@ -67,6 +67,17 @@ extern TAutoConsoleVariable<int32> CVarStreamingNumStaticComponentsProcessedPerF
 extern TAutoConsoleVariable<int32> CVarStreamingDefragDynamicBounds;
 extern TAutoConsoleVariable<float> CVarStreamingMaxTextureUVDensity;
 extern TAutoConsoleVariable<int32> CVarStreamingLowResHandlingMode;
+extern TAutoConsoleVariable<int32> CVarStreamingTextureIoDispatcherPriority;
+extern TAutoConsoleVariable<int32> CVarStreamingTexturePrioritizedIoDispatcherPriority;
+
+/**
+ * Returns the raw I/O dispatcher priority (see EIoDispatcherPriority) to use for a texture mip streaming request.
+ * @param bPrioritizedIORequest Whether the request was flagged for higher priority (e.g. visible, force-loaded or missing too many mips).
+ */
+inline int32 GetTextureStreamingIoDispatcherPriority(bool bPrioritizedIORequest)
+{
+	return (bPrioritizedIORequest ? CVarStreamingTexturePrioritizedIoDispatcherPriority : CVarStreamingTextureIoDispatcherPriority).GetValueOnAnyThread();
+}
 
 struct FRenderAssetStreamingSettings
 {
@@ -75,7 +86,7 @@ struct FRenderAssetStreamingSettings
 	{
 		LRHM_DoNothing,
 		LRHM_LoadBeforeRegular,			// Use higher IO priority than regular streaming requests
-		LRHM_LoadBeforeAsyncPrecache,	// Also ensure that priority is higher than async loading precache requests
+		COUNT,							// Note: this value used to be LRHM_LoadBeforeAsyncPrecache, but this is no longer used. We keep a placeholder here so as not to break cvar int casting (behaves the same as LRHM_LoadBeforeRegular)
 	};
 
 	FRenderAssetStreamingSettings()

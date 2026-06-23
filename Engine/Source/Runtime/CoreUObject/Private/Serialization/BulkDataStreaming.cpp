@@ -441,7 +441,28 @@ TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
 	FIoBuffer Buffer = UserSuppliedMemory ? FIoBuffer(FIoBuffer::Wrap, UserSuppliedMemory, Size) : FIoBuffer(Size);
 	FChunkBulkDataRequest* Request = new FChunkBulkDataRequest(Callback, MoveTemp(Buffer));
 	Request->Issue(BulkChunkId, FIoReadOptions(Offset, Size), ConvertToIoDispatcherPriority(Priority));
-	
+
+	return TUniquePtr<IBulkDataIORequest>(Request);
+}
+
+TUniquePtr<IBulkDataIORequest> CreateStreamingRequest(
+	const FBulkMetaData& BulkMeta,
+	const FIoChunkId& BulkChunkId,
+	int64 Offset,
+	int64 Size,
+	int32 IoDispatcherPriority,
+	FBulkDataIORequestCallBack* Callback,
+	uint8* UserSuppliedMemory)
+{
+	if (BulkChunkId.IsValid() == false)
+	{
+		return TUniquePtr<IBulkDataIORequest>();
+	}
+
+	FIoBuffer Buffer = UserSuppliedMemory ? FIoBuffer(FIoBuffer::Wrap, UserSuppliedMemory, Size) : FIoBuffer(Size);
+	FChunkBulkDataRequest* Request = new FChunkBulkDataRequest(Callback, MoveTemp(Buffer));
+	Request->Issue(BulkChunkId, FIoReadOptions(Offset, Size), IoDispatcherPriority);
+
 	return TUniquePtr<IBulkDataIORequest>(Request);
 }
 
@@ -670,10 +691,18 @@ public:
 		const FIoReadOptions& Options,
 		EAsyncIOPriorityAndFlags Priority,
 		FIoReadCallback&& Callback,
-		FBulkDataBatchReadRequest* OutRequest) 
+		FBulkDataBatchReadRequest* OutRequest)
 	{
-		const int32 IoPriority = ConvertToIoDispatcherPriority(Priority);
+		Read(BulkChunkId, Options, ConvertToIoDispatcherPriority(Priority), MoveTemp(Callback), OutRequest);
+	}
 
+	void Read(
+		const FIoChunkId& BulkChunkId,
+		const FIoReadOptions& Options,
+		int32 IoPriority,
+		FIoReadCallback&& Callback,
+		FBulkDataBatchReadRequest* OutRequest)
+	{
 		FChunkBatchReadRequest* Request = new (Requests) FChunkBatchReadRequest(this);
 		Request->IoHandle = IoBatch.ReadWithCallback(BulkChunkId, Options, IoPriority, MoveTemp(Callback));
 
@@ -845,6 +874,36 @@ FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read
 	return *this;
 }
 
+FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read(FBulkData& BulkData, int32 IoDispatcherPriority)
+{
+	if (BulkData.IsBulkDataLoaded())
+	{
+		++NumLoaded;
+		return *this;
+	}
+
+	GetBatch().Read(
+		BulkData.BulkChunkId,
+		FIoReadOptions(BulkData.GetBulkDataOffsetInFile(), BulkData.GetBulkDataSize()),
+		IoDispatcherPriority,
+		[BulkData = &BulkData](TIoStatusOr<FIoBuffer> Status)
+		{
+			if (Status.IsOk())
+			{
+				FIoBuffer Buffer = Status.ConsumeValueOrDie();
+				void* Data = BulkData->ReallocateData(Buffer.GetSize());
+
+				FMemoryReaderView Ar(Buffer.GetView(), true);
+				BulkData->SerializeBulkData(Ar, Data, Buffer.GetSize(), EBulkDataFlags(BulkData->GetBulkDataFlags()));
+			}
+		},
+		nullptr);
+
+	++BatchCount;
+
+	return *this;
+}
+
 FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read(
 	const FBulkData& BulkData,
 	uint64 Offset,
@@ -856,14 +915,14 @@ FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read
 	ensureMsgf(Size == MAX_uint64 || (Offset + Size) <= uint64(BulkData.GetBulkDataSize()),
 		TEXT("%s: Trying to read past the end of the payload, Offset: %llu, ReadSize: %llu, Payload Size: %lld"),
 		*BulkData.GetDebugName(),
-		Size,
 		Offset,
+		Size,
 		BulkData.GetBulkDataSize());
 
 	const uint64 ReadOffset = BulkData.GetBulkDataOffsetInFile() + Offset;
 	const uint64 ReadSize	= FMath::Min(uint64(BulkData.GetBulkDataSize()), Size);
 
-	checkf(Dst.GetSize() == 0 || Dst.GetSize() == ReadSize, TEXT("Buffer size (%llu) does not match the read size (%llu)"), Dst.GetSize(), Size);
+	checkf(Dst.GetSize() == 0 || Dst.GetSize() == ReadSize, TEXT("Buffer size (%llu) does not match the read size (%llu)"), Dst.GetSize(), ReadSize);
 
 	if (Dst.GetSize() == 0)
 	{
@@ -879,6 +938,44 @@ FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read
 	
 	++BatchCount;
 	
+	return *this;
+}
+
+FBulkDataBatchRequest::FBatchBuilder& FBulkDataBatchRequest::FBatchBuilder::Read(
+	const FBulkData& BulkData,
+	uint64 Offset,
+	uint64 Size,
+	int32 IoDispatcherPriority,
+	FIoBuffer& Dst,
+	bool bHardwareTargetBuffer,
+	FBulkDataBatchReadRequest* OutRequest)
+{
+	ensureMsgf(Size == MAX_uint64 || (Offset + Size) <= uint64(BulkData.GetBulkDataSize()),
+		TEXT("%s: Trying to read past the end of the payload, Offset: %llu, ReadSize: %llu, Payload Size: %lld"),
+		*BulkData.GetDebugName(),
+		Offset,
+		Size,
+		BulkData.GetBulkDataSize());
+
+	const uint64 ReadOffset = BulkData.GetBulkDataOffsetInFile() + Offset;
+	const uint64 ReadSize	= FMath::Min(uint64(BulkData.GetBulkDataSize()), Size);
+
+	checkf(Dst.GetSize() == 0 || Dst.GetSize() == ReadSize, TEXT("Buffer size (%llu) does not match the read size (%llu)"), Dst.GetSize(), ReadSize);
+
+	if (Dst.GetSize() == 0)
+	{
+		Dst = FIoBuffer(ReadSize);
+	}
+
+	GetBatch().Read(
+		BulkData.BulkChunkId,
+		FIoReadOptions(ReadOffset, ReadSize, Dst.GetData(), bHardwareTargetBuffer ? EIoReadOptionsFlags::HardwareTargetBuffer : EIoReadOptionsFlags::None),
+		IoDispatcherPriority,
+		FIoReadCallback(),
+		OutRequest);
+
+	++BatchCount;
+
 	return *this;
 }
 
@@ -973,7 +1070,40 @@ void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, EAsyncI
 			Priority,
 			FIoReadCallback(),
 			nullptr);
-		
+
+		DstView.RightChopInline(Request.Size);
+	}
+
+	IssueBatch(&OutRequest, MoveTemp(Callback));
+}
+
+void FBulkDataBatchRequest::FScatterGatherBuilder::Issue(FIoBuffer& Dst, int32 IoDispatcherPriority, FCompletionCallback&& Callback, FBulkDataBatchRequest& OutRequest)
+{
+	check(Requests.IsEmpty() == false);
+
+	uint64 TotalSize = 0;
+	for (const FRequest& Request : Requests)
+	{
+		TotalSize += Request.Size;
+	}
+
+	check(Dst.GetSize() == 0 || Dst.GetSize() == TotalSize);
+
+	if (Dst.GetSize() != TotalSize)
+	{
+		Dst = FIoBuffer(TotalSize);
+	}
+
+	FMutableMemoryView DstView = Dst.GetMutableView();
+	for (const FRequest& Request : Requests)
+	{
+		GetBatch().Read(
+			Request.BulkData->BulkChunkId,
+			FIoReadOptions(Request.Offset, Request.Size, DstView.GetData()),
+			IoDispatcherPriority,
+			FIoReadCallback(),
+			nullptr);
+
 		DstView.RightChopInline(Request.Size);
 	}
 

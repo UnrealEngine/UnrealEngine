@@ -18,8 +18,25 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Streaming/IoStoreStreamingMetadata.h"
+#include "IO/IoDispatcherPriority.h"
 
 extern int32 GStreamingMaxReferenceChecks;
+
+static TAutoConsoleVariable<int32> CVarStreamingSkeletalMeshIoDispatcherPriority(
+	TEXT("r.Streaming.SkeletalMesh.IoDispatcherPriority"),
+	IoDispatcherPriority_Low,
+	TEXT("Raw I/O dispatcher priority used for non-prioritized skeletal mesh LOD streaming reads.\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_Low behavior (INT32_MIN/2)."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarStreamingSkeletalMeshPrioritizedIoDispatcherPriority(
+	TEXT("r.Streaming.SkeletalMesh.PrioritizedIoDispatcherPriority"),
+	IoDispatcherPriority_Medium - 1,
+	TEXT("Raw I/O dispatcher priority used for prioritized skeletal mesh LOD streaming reads.\n")
+	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
+	TEXT("Default matches the legacy AIOP_BelowNormal behavior (IoDispatcherPriority_Medium - 1)."),
+	ECVF_Default);
 
 template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
 
@@ -468,25 +485,9 @@ void FSkeletalMeshStreamIn_IO::SetIORequest(const FContext& Context)
 		// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
 		TaskSynchronization.Increment();
 
-		EAsyncIOPriorityAndFlags Priority = AIOP_Low;
-		if (bHighPrioIORequest)
-		{
-			static IConsoleVariable* CVarAsyncLoadingPrecachePriority = IConsoleManager::Get().FindConsoleVariable(TEXT("s.AsyncLoadingPrecachePriority"));
-			const bool bLoadBeforeAsyncPrecache = CVarStreamingLowResHandlingMode.GetValueOnAnyThread() == (int32)FRenderAssetStreamingSettings::LRHM_LoadBeforeAsyncPrecache;
+		const int32 IoDispatcherPriority = (bHighPrioIORequest ? CVarStreamingSkeletalMeshPrioritizedIoDispatcherPriority : CVarStreamingSkeletalMeshIoDispatcherPriority).GetValueOnAnyThread();
 
-			if (CVarAsyncLoadingPrecachePriority && bLoadBeforeAsyncPrecache)
-			{
-				const int32 AsyncIOPriority = CVarAsyncLoadingPrecachePriority->GetInt();
-				// Higher priority than regular requests but don't go over max
-				Priority = (EAsyncIOPriorityAndFlags)FMath::Clamp<int32>(AsyncIOPriority + 1, AIOP_BelowNormal, AIOP_MAX);
-			}
-			else
-			{
-				Priority = AIOP_BelowNormal;
-			}
-		}
-
-		Batch.Issue(BulkData, Priority, [this](FBulkDataRequest::EStatus Status)
+		Batch.Issue(BulkData, IoDispatcherPriority, [this](FBulkDataRequest::EStatus Status)
 		{
 			// At this point task synchronization would hold the number of pending requests.
 			TaskSynchronization.Decrement();
