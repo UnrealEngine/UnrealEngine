@@ -1219,6 +1219,7 @@ void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 	Algo::ForEach(AttenuationSubmixSends, AddSubmixSendRef);
 	
 	Collector.AddReferencedObject( SoundClass );
+	Collector.AddReferencedObject( SourceEffectChain );
 	NotifyBufferFinishedHooks.AddReferencedObjects( Collector );
 
 	auto AddBusSendRef = [&Collector](FSoundSourceBusSendInfo& Info)

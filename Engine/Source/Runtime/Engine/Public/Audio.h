@@ -182,7 +182,7 @@ public:
 	TArray<FSoundSourceBusSendInfo> BusSends[(int32)EBusSendType::Count];
 
 	/** Sound effect chain */
-	USoundEffectSourcePresetChain* SourceEffectChain;
+	TObjectPtr<USoundEffectSourcePresetChain> SourceEffectChain;
 
 	/** Sound nodes to notify when the current audio buffer finishes */
 	FNotifyBufferFinishedHooks NotifyBufferFinishedHooks;
