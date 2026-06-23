@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "Collision/CollisionQuery.h"
 #include "UObject/Object.h"
 
 #include "MeshPartCollisionElementBuilder.generated.h"

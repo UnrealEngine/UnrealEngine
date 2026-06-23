@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 #include "MeshPart.h"
 #include "MeshEntityComponent.h"
 #include "Assets/MeshPartAssetUserData.h"

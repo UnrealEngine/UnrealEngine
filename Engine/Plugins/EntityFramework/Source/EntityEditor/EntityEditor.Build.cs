@@ -56,7 +56,6 @@ namespace UnrealBuildTool.Rules
 				"PropertyEditor",
 				"ToolMenus",
 				"BlueprintGraph",
-				"RigidPhysicsCore",
 				"Solaris",
 				"SolarisLoadCompiler",
 				"SolarisEditor",

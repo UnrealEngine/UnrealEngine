@@ -94,10 +94,6 @@
 			"Type": "Editor"
 		},
 		{
-			"Name": "RigidPhysicsCore",
-			"Type": "Runtime"
-		},
-		{
 			"Name": "EntityRegistry",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

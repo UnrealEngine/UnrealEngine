@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Containers/Array.h"
@@ -13,7 +13,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "Physics/VersePhysicsScene.h"
 #include "TransformEntityComponent.h"
 
 namespace verse

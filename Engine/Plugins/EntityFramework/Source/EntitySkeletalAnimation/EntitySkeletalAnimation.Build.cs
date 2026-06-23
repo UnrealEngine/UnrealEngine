@@ -22,7 +22,6 @@ public class EntitySkeletalAnimation : ModuleRules
 				"MassEntity",
 				"NetCore",
 				"RenderCore",
-				"RigidPhysicsCore",
 				"RigVM",
 				"uLangCore",
 				"VerseAssets",

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "Collision/CollisionQuery.h"
 
 #include "PhysicsQueryConvertor.generated.h"
 

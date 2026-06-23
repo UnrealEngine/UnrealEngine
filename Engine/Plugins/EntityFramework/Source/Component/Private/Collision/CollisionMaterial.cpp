@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigidPhysicsCore/Collision/CollisionMaterial.h"
+#include "Collision/CollisionMaterial.h"
 #include "Chaos/Defines.h"
 
 #include "SceneGraph.collision_material.gen.ipp"

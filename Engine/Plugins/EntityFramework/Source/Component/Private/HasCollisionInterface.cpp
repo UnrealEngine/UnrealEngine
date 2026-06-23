@@ -22,11 +22,11 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "SceneGraphNetAPI.h"
-#include "RigidPhysicsCore/Collision/CollisionMaterial.h"
-#include "RigidPhysicsCore/Collision/CollisionChannel.h"
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
-#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "Collision/CollisionMaterial.h"
+#include "Collision/CollisionChannel.h"
+#include "Collision/CollisionVolume.h"
+#include "Physics/VerseRigidBody.h"
+#include "Physics/VersePhysicsScene.h"
 #include "VerseEvent.h"
 
 namespace verse

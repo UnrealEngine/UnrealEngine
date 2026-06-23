@@ -89243,6 +89243,11 @@
     <File Name="Engine/Plugins/EntityFramework/Source/Component/ScriptTemplates/ComponentTemplate.verse" Hash="dc5f1efbfe49631cfb3fc4c00ac310a6736d669f" />
     <File Name="Engine/Plugins/EntityFramework/Source/Component/ScriptTemplates/EntityFramework.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CapsuleLightComponent.native.verse" Hash="275c3e72f64d4249ffde3fe1eb9635ce5485d9a6" />
+    <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CollisionChannel.native.verse" Hash="56aacedc4f899db4210f0ec4269c3933ad1327bc" />
+    <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CollisionChannel_Deprecated.native.verse" Hash="dbf9ce363e4e9b57c4ebf8dc260ce826fb7423ad" />
+    <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CollisionMaterial.native.verse" Hash="d608a5f8f4a1d1eb57cc80bc0e42cf912cdac02e" />
+    <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CollisionQuery.native.verse" Hash="1f198459f6300c15713e5783538efa9d8398f97a" />
+    <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/CollisionVolume.native.verse" Hash="8b70562558e953f761622e5bc8b2793587db509a" />
     <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/DamageableComponent.native.verse" Hash="966d108f0a6299e8216a65382a12a03845c66125" />
     <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/DecalComponent.native.verse" Hash="e0af43f11208cc1639348cc522bc7770bd2b7741" />
     <File Name="Engine/Plugins/EntityFramework/Source/Component/Verse/DirectionalLightComponent.native.verse" Hash="84c8a37a4e5947fc5d95d52d6894d3194d3dce72" />
@@ -89304,11 +89309,6 @@
     <File Name="Engine/Plugins/EntityFramework/Source/EntitySkeletalAnimation/Verse/Skeleton.native.verse" Hash="f7ea821bf014757ee4d60e607656b896ad864f70" />
     <File Name="Engine/Plugins/EntityFramework/Source/EntityStreaming/Verse/StreamingComponent.native.verse" Hash="26450c0bc4c00de6f6f79b0807205f8ff4e9036b" />
     <File Name="Engine/Plugins/EntityFramework/Source/Execution/Verse/Execution.native.verse" Hash="7b4665cec542167cc8d532ff5f034081b95fbb82" />
-    <File Name="Engine/Plugins/EntityFramework/Source/RigidPhysicsCore/Verse/CollisionChannel.native.verse" Hash="56aacedc4f899db4210f0ec4269c3933ad1327bc" />
-    <File Name="Engine/Plugins/EntityFramework/Source/RigidPhysicsCore/Verse/CollisionChannel_Deprecated.native.verse" Hash="dbf9ce363e4e9b57c4ebf8dc260ce826fb7423ad" />
-    <File Name="Engine/Plugins/EntityFramework/Source/RigidPhysicsCore/Verse/CollisionMaterial.native.verse" Hash="d608a5f8f4a1d1eb57cc80bc0e42cf912cdac02e" />
-    <File Name="Engine/Plugins/EntityFramework/Source/RigidPhysicsCore/Verse/CollisionQuery.native.verse" Hash="1f198459f6300c15713e5783538efa9d8398f97a" />
-    <File Name="Engine/Plugins/EntityFramework/Source/RigidPhysicsCore/Verse/CollisionVolume.native.verse" Hash="8b70562558e953f761622e5bc8b2793587db509a" />
     <File Name="Engine/Plugins/Experimental/AIAssistant/Content/Python/ai_assistant/__init__.py" Hash="e2f2216e3fe610f3fb8b678b720dbb0683b34e7a" />
     <File Name="Engine/Plugins/Experimental/AIAssistant/Content/Python/ai_assistant/instance.py" Hash="060830a21807ffca0968ff059cbefae0af9bac5a" />
     <File Name="Engine/Plugins/Experimental/AIAssistant/Content/Python/ai_assistant/tests/__init__.py" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />

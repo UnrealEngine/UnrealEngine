@@ -37,7 +37,6 @@ namespace UnrealBuildTool.Rules
 					"EpicGamesTemporary",
 					"MetasoundEngine",
 					"Niagara",
-					"RigidPhysicsCore",
 					"UnrealEd",
 					"Verse",
 					"VerseAssets",

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Physics/EntityComponentChaosData.h"
 
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"

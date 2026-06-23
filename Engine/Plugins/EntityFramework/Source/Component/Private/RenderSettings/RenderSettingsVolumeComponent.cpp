@@ -9,7 +9,7 @@
 #include "MeshEntityComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "VolumeBoundsMesh.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 
 #include "SceneGraph.RenderSettings.render_settings_volume_component.gen.ipp"
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Chaos/Defines.h"
-#include "RigidPhysicsCore/Collision/CollisionMaterial.h"
+#include "Collision/CollisionMaterial.h"
 #include "SceneGraph.ue_phys_mat_combine_mode.gen.h"
 #include "SceneGraph.ue_collision_material.gen.h"
 

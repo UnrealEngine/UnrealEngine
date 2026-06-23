@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
+#include "Collision/CollisionVolume.h"
 #include "CollisionShape.h"
 #include "SpatialMath/Transform.h"
 

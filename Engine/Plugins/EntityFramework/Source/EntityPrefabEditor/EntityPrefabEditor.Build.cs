@@ -55,7 +55,6 @@ namespace UnrealBuildTool.Rules
 				"MassCore",
 				"MassEntity",
 				"RenderCore",
-				"RigidPhysicsCore",
 				"SceneOutliner",
 				"SubobjectDataInterface",
 				"SubobjectEditor",

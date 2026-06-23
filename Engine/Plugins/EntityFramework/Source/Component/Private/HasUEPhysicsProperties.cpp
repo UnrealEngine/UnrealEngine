@@ -20,7 +20,7 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 #include "SceneGraphNetAPI.h"
 #include "VerseSpatialMath.h"
 #include "VerseString.h"

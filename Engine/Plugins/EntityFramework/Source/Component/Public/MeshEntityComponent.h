@@ -9,7 +9,7 @@
 #include "MassEntityTypes.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "RenderCommandFence.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "Collision/CollisionQuery.h"
 #include "SceneTypes.h"
 #include "UpdateConnector.h"
 #include "VerseCollisionEventDispatcher.h"

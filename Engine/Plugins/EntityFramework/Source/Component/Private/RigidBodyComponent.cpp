@@ -11,9 +11,9 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsSceneComponent.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
-#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "Collision/CollisionQuery.h"
+#include "Physics/VerseRigidBody.h"
+#include "Physics/VersePhysicsScene.h"
 #include "TransformEntityComponent.h"
 #include "VerseValue.h"
 

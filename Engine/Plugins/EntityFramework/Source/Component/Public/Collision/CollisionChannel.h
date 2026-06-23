@@ -18,8 +18,8 @@
 
 namespace verse
 {
-	RIGIDPHYSICSCORE_API ECollisionChannel ToECollisionChannel(collision_channel InChannel);
-	RIGIDPHYSICSCORE_API ECollisionResponse ToECollisionResponse(Ecollision_interaction InResponse);
+	COMPONENT_API ECollisionChannel ToECollisionChannel(collision_channel InChannel);
+	COMPONENT_API ECollisionResponse ToECollisionResponse(Ecollision_interaction InResponse);
 }
 
 namespace verse
@@ -68,9 +68,9 @@ namespace verse
 		COLLISION_PROFILE_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API static collision_profile* Make(verse::collision_channel* InChannel, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)>& ChannelToInteraction);
+		COMPONENT_API static collision_profile* Make(verse::collision_channel* InChannel, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)>& ChannelToInteraction);
 
-		RIGIDPHYSICSCORE_API collision_profile();
+		COMPONENT_API collision_profile();
 
 		// Native API
 		ECollisionChannel GetECollisionChannel() const
@@ -150,5 +150,5 @@ namespace verse
 
 namespace verse::SceneGraph
 {
-	RIGIDPHYSICSCORE_API TNonNullPtr<verse::collision_profile> MakeCollisionProfile(verse::subtype<verse::collision_channel> ChannelType, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)> ChannelToInteraction);
+	COMPONENT_API TNonNullPtr<verse::collision_profile> MakeCollisionProfile(verse::subtype<verse::collision_channel> ChannelType, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)> ChannelToInteraction);
 }

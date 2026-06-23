@@ -21,7 +21,7 @@
 #include "Physics/PhysicsReplicationQuantization.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsReplication.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 
 #include "SceneGraph.physics_replication_component.gen.ipp"
 #include "SceneGraph.vector_quantization.gen.ipp"

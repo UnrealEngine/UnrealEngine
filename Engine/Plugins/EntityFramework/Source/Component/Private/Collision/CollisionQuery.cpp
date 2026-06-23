@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "Collision/CollisionQuery.h"
 
 #include "Chaos/ExternalCollisionData.h"
 #include "Components/PrimitiveComponent.h"
@@ -9,9 +9,9 @@
 #include "Entity.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysicsCore/Collision/CollisionChannel.h"
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
-#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Collision/CollisionChannel.h"
+#include "Collision/CollisionVolume.h"
+#include "Physics/EntityComponentChaosData.h"
 
 #include "SceneGraph.collision_hit.gen.ipp"
 #include "SceneGraph.collision_volume_pair.gen.ipp"

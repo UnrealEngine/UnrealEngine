@@ -4,13 +4,13 @@
 
 #include "Component.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "RigidPhysicsCore/Collision/CollisionChannel.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
-#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Collision/CollisionChannel.h"
+#include "Collision/CollisionQuery.h"
+#include "RigidPhysicsCoreFwd.h"
+#include "Physics/EntityComponentChaosData.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API RIGIDPHYSICSCORE_API
+#define UE_API COMPONENT_API
 
 class UCollisionProfileAsset;
 class UWorld;

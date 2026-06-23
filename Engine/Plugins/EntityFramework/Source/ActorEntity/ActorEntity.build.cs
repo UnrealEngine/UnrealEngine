@@ -33,7 +33,6 @@ public class ActorEntity : ModuleRules
 				"MassEntity",
 				"NetCore",
 				"Niagara",
-				"RigidPhysicsCore",
 				"uLangCore",
 				"VerseAssets",
 				"VerseColors",

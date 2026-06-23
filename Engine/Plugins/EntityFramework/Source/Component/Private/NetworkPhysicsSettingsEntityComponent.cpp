@@ -3,7 +3,7 @@
 #include "NetworkPhysicsSettingsEntityComponent.h"
 
 #include "MeshEntityComponent.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 
 #include "SceneGraph.network_physics_settings_component.gen.ipp"
 

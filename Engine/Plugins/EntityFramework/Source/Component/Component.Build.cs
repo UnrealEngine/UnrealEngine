@@ -20,7 +20,6 @@ public class Component : ModuleRules
 				"Execution",
 				"LocalizableMessage",
 				"NetCore",
-				"RigidPhysicsCore",
 				"Verse",
 				"VerseAssets",
 				"VerseEngine",

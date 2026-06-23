@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
-#include "RigidPhysicsCore/Collision/CollisionMaterial.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
+#include "Collision/CollisionVolume.h"
+#include "Collision/CollisionMaterial.h"
+#include "Collision/CollisionQuery.h"
 #include "UpdateConnector.h"
 #include "SceneGraph.has_collision.gen.h"
 #include "SceneGraph.has_collision_impl.gen.h"

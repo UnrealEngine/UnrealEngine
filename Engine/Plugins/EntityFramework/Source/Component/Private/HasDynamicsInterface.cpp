@@ -14,7 +14,7 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "SceneGraphNetAPI.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Physics/VerseRigidBody.h"
 #include "PhysicsReplicationEntityComponent.h"
 
 namespace verse

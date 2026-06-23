@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
+#include "RigidPhysicsCoreFwd.h"
 #include "SpatialMath/Transform.h"
 
 #include "SceneGraph.collision_box.gen.h"
@@ -19,18 +19,18 @@ namespace verse
 		COLLISION_VOLUME_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_volume();
+		COMPONENT_API collision_volume();
 
 		// Native API
-		RIGIDPHYSICSCORE_API bool IsCollidable() const;
-		RIGIDPHYSICSCORE_API bool IsQueryable() const;
-		RIGIDPHYSICSCORE_API FTransform3d GetLocalFTransform() const;
-		RIGIDPHYSICSCORE_API virtual FCollisionShape GetFCollisionShape() const;
+		COMPONENT_API bool IsCollidable() const;
+		COMPONENT_API bool IsQueryable() const;
+		COMPONENT_API FTransform3d GetLocalFTransform() const;
+		COMPONENT_API virtual FCollisionShape GetFCollisionShape() const;
 
 	protected:
-		RIGIDPHYSICSCORE_API void OnCollidableModified();
-		RIGIDPHYSICSCORE_API void OnQueryableModified();
-		RIGIDPHYSICSCORE_API void OnLocalTransformModified();
+		COMPONENT_API void OnCollidableModified();
+		COMPONENT_API void OnQueryableModified();
+		COMPONENT_API void OnLocalTransformModified();
 
 		// Verse API
 		verse::TPtr<bool> CollidableInternal;
@@ -47,7 +47,7 @@ namespace verse
 		collision_profile* GetCollisionProfile() const;
 
 	protected:
-		RIGIDPHYSICSCORE_API void OnCollisionProfileModified();
+		COMPONENT_API void OnCollisionProfileModified();
 		
 		// Verse API
 		verse::TPtr<TNonNullPtr<verse::collision_profile>> CollisionProfileInternal{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -58,14 +58,14 @@ namespace verse
 		COLLISION_CAPSULE_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_capsule();
+		COMPONENT_API collision_capsule();
 
 		// Native API
-		RIGIDPHYSICSCORE_API virtual FCollisionShape GetFCollisionShape() const override;
+		COMPONENT_API virtual FCollisionShape GetFCollisionShape() const override;
 
 	protected:
-		RIGIDPHYSICSCORE_API void OnRadiusModified();
-		RIGIDPHYSICSCORE_API void OnLengthModified();
+		COMPONENT_API void OnRadiusModified();
+		COMPONENT_API void OnLengthModified();
 
 		// Verse API
 		TPtr<double> RadiusInternal;
@@ -77,13 +77,13 @@ namespace verse
 		COLLISION_SPHERE_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_sphere();
+		COMPONENT_API collision_sphere();
 
 		// Native API
-		RIGIDPHYSICSCORE_API virtual FCollisionShape GetFCollisionShape() const override;
+		COMPONENT_API virtual FCollisionShape GetFCollisionShape() const override;
 
 	protected:
-		RIGIDPHYSICSCORE_API void OnRadiusModified();
+		COMPONENT_API void OnRadiusModified();
 
 		// Verse API
 		TPtr<double> RadiusInternal;
@@ -94,10 +94,10 @@ namespace verse
 		COLLISION_POINT_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_point();
+		COMPONENT_API collision_point();
 
 		// Native API
-		RIGIDPHYSICSCORE_API virtual FCollisionShape GetFCollisionShape() const override;
+		COMPONENT_API virtual FCollisionShape GetFCollisionShape() const override;
 	};
 
 	class collision_box : public collision_element
@@ -105,13 +105,13 @@ namespace verse
 		COLLISION_BOX_DEF();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_box();
+		COMPONENT_API collision_box();
 
 		// Native API
-		RIGIDPHYSICSCORE_API virtual FCollisionShape GetFCollisionShape() const override;
+		COMPONENT_API virtual FCollisionShape GetFCollisionShape() const override;
 
 	protected:
-		RIGIDPHYSICSCORE_API void OnExtentsModified();
+		COMPONENT_API void OnExtentsModified();
 
 		// Verse API
 		TPtr<FVVector3> ExtentsInternal;

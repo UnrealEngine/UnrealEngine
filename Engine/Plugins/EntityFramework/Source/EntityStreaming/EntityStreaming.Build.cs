@@ -34,7 +34,6 @@ public class EntityStreaming : ModuleRules
 				new string[] {
 					"Component",
 					"MeshMergeUtilities",
-					"RigidPhysicsCore",
 					"UnrealEd"
 				});
 

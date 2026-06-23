@@ -2,10 +2,10 @@
 #pragma once
 
 #include "Engine/World.h"
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
+#include "Collision/CollisionVolume.h"
+#include "RigidPhysicsCoreFwd.h"
 
-#define UE_API RIGIDPHYSICSCORE_API
+#define UE_API COMPONENT_API
 
 class FChaosScene;
 class ICollisionElementBuilder;

@@ -3,9 +3,9 @@
 
 #include "Component.h"
 #include "Engine/EngineTypes.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
-#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Collision/CollisionQuery.h"
+#include "RigidPhysicsCoreFwd.h"
+#include "Physics/EntityComponentChaosData.h"
 
 namespace Chaos
 {

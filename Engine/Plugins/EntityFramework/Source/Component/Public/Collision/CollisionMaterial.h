@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "SceneGraph.collision_material.gen.h"
 
-#define UE_API RIGIDPHYSICSCORE_API
+#define UE_API COMPONENT_API
 
 namespace Chaos
 {

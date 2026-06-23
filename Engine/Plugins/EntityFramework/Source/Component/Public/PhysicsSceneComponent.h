@@ -3,8 +3,8 @@
 
 #include "Component.h"
 #include "Engine/EngineTypes.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
+#include "Collision/CollisionQuery.h"
+#include "RigidPhysicsCoreFwd.h"
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
 

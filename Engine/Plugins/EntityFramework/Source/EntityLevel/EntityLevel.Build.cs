@@ -28,7 +28,6 @@ public class EntityLevel : ModuleRules
 				"Engine",
 				"EntityStreaming",
 				"EpicGamesTemporary", // needed for Vector2
-				"RigidPhysicsCore",
 				"uLangCore",
 				"Verse",
 				"VerseNative",

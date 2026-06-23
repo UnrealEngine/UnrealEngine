@@ -31,7 +31,6 @@ public class EntityLandscape : ModuleRules
 				"VerseSimulation",
 				"VerseAssets",
 				"Component", 
-				"RigidPhysicsCore",
 				"Landscape"
 			});
 	}

@@ -4,7 +4,7 @@
 
 #include "Component.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "RigidPhysicsCore/Scene/EntityComponentChaosData.h"
+#include "Physics/EntityComponentChaosData.h"
 #include "SpatialMath/Vector3.h"
 #include "UpdateConnector.h"
 

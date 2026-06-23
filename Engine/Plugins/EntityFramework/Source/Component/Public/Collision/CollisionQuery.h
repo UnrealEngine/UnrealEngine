@@ -2,7 +2,7 @@
 #pragma once
 #include "Component.h"
 #include "Chaos/PhysicsObject.h"
-#include "RigidPhysicsCore/RigidPhysicsCoreFwd.h"
+#include "RigidPhysicsCoreFwd.h"
 #include "SpatialMath/Vector3.h"
 #include "SpatialMath/Transform.h"
 #include "UObject/Interface.h"
@@ -33,7 +33,7 @@ namespace verse
 		OVERLAP_HIT_BODY();
 
 	public:
-		RIGIDPHYSICSCORE_API overlap_hit();
+		COMPONENT_API overlap_hit();
 
 		// Verse API
 		TOptional<TNonNullPtr<verse::component>> SourceComponent;
@@ -48,7 +48,7 @@ namespace verse
 		SWEEP_HIT_BODY();
 
 	public:
-		RIGIDPHYSICSCORE_API sweep_hit();
+		COMPONENT_API sweep_hit();
 
 		// Verse API
 		TOptional<TNonNullPtr<verse::component>> SourceComponent;
@@ -68,7 +68,7 @@ namespace verse
 		CONTACT_POINT_BODY();
 
 	public:
-		RIGIDPHYSICSCORE_API contact_point();
+		COMPONENT_API contact_point();
 
 		// Verse API
 		FVVector3 ContactPosition;
@@ -83,7 +83,7 @@ namespace verse
 		COLLISION_VOLUME_PAIR_BODY();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_volume_pair();
+		COMPONENT_API collision_volume_pair();
 
 		// Verse API
 		TNonNullPtr<verse::component> SourceComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -97,7 +97,7 @@ namespace verse
 		COLLISION_HIT_BODY();
 
 	public:
-		RIGIDPHYSICSCORE_API collision_hit();
+		COMPONENT_API collision_hit();
 
 		// Verse API
 		verse::collision_volume_pair CollisionVolumes;
@@ -138,9 +138,9 @@ namespace verse
 			;
 	}
 
-	RIGIDPHYSICSCORE_API overlap_hit FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
-	RIGIDPHYSICSCORE_API sweep_hit FromFHitResult(const FHitResult& Hit, component* SourceComponent, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
-	RIGIDPHYSICSCORE_API collision_hit FromFCollidingData(const Chaos::FCollidingData& Hit, bool bSwapOrder);
+	COMPONENT_API overlap_hit FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
+	COMPONENT_API sweep_hit FromFHitResult(const FHitResult& Hit, component* SourceComponent, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
+	COMPONENT_API collision_hit FromFCollidingData(const Chaos::FCollidingData& Hit, bool bSwapOrder);
 }
 
 // To be injected into the physics scene and passed to the query methods to facilitate

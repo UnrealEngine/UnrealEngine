@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysicsCore/Scene/VersePhysicsScene.h"
+#include "Physics/VersePhysicsScene.h"
 
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Chaos/Sphere.h"
@@ -13,10 +13,10 @@
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
-#include "RigidPhysicsCore/Collision/CollisionChannel.h"
-#include "RigidPhysicsCore/Collision/CollisionQuery.h"
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
-#include "RigidPhysicsCore/RigidBody/VerseRigidBody.h"
+#include "Collision/CollisionChannel.h"
+#include "Collision/CollisionQuery.h"
+#include "Collision/CollisionVolume.h"
+#include "Physics/VerseRigidBody.h"
 
 #include "Chaos/ChaosDebugDraw.h"
 #include "Chaos/DebugDrawQueue.h"

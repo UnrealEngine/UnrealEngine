@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigidPhysicsCore/Collision/CollisionVolume.h"
+#include "Collision/CollisionVolume.h"
 #include "SceneGraph.mesh_part.gen.h"
 #include "SceneGraph.mesh_part_collision_element.gen.h"
 #include "SceneGraph.has_mesh_part_support.gen.h"

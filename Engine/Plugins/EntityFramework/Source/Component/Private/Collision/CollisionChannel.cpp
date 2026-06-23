@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysicsCore/Collision/CollisionChannel.h"
+#include "Collision/CollisionChannel.h"
 
 #include "SceneGraph.collision_channel.gen.ipp"
 #include "SceneGraph.collision_interaction.gen.ipp"
