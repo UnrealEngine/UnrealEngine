@@ -188,19 +188,21 @@ namespace CreateReleaseNotes
 				bool affectsAgent = false;
 				bool affectsDashboard = false;
 				bool affectsRestricted = false;
-				bool ignoreChangelist = false;
+				bool hasRelevantFile = false;
 
 				foreach (DescribeFileRecord fileRecord in describeRecord.Files)
 				{
 					string path = fileRecord.DepotFile;
 					path = Regex.Replace(path, @"^//[^/]+/[^/]+/", "");
-					
+
 					if (ignoreFilter.Matches(path))
 					{
-						ignoreChangelist = true;
-						break;
+						// Low-impact file; skip it but keep evaluating the rest of the changelist
+						continue;
 					}
-					
+
+					hasRelevantFile = true;
+
 					if (restrictedFilter.Matches(path))
 					{
 						affectsServer |= Path.GetExtension(path) is ".cs" or ".csproj";
@@ -224,7 +226,8 @@ namespace CreateReleaseNotes
 					}
 				}
 				
-				if (ignoreChangelist)
+				// Only skip the changelist when every file it touches is low-impact
+				if (!hasRelevantFile)
 				{
 					continue;
 				}
