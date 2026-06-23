@@ -27,6 +27,12 @@ namespace EpicGames.UHT.Types
 		public int ObjectTypeIndex { get; }
 
 		/// <summary>
+		/// Index that can be used to sort a list of objects.  Not set until before bases are resolved.
+		/// </summary>
+		[JsonIgnore]
+		public int ObjectSortIndex { get; set; } = 0;
+
+		/// <summary>
 		/// Linkable top-level objects per packages should be in a specific order to simplify codegen and runtime initialization
 		/// </summary>
 		public int LinkOrder => this switch

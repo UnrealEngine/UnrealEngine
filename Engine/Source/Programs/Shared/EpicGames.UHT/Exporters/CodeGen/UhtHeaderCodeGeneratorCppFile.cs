@@ -78,10 +78,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							builder.Append(GetExternalDecl(package, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
-						IEnumerable<UhtObject> decls = HeaderFile.References.Declaration.SortReferences(UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit);
-						foreach (UhtObject obj in decls)
+
+						IEnumerable<UhtObjectAndSingletonTypeFlag> decls = HeaderFile.References.Declaration.SortReferences(UhtSingletonTypeFlag.All);
+						foreach (UhtObjectAndSingletonTypeFlag pair in decls)
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
 					}
 				}
@@ -94,10 +95,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.AppendLine("// Cross-module objects can only be linked directly in monolithic builds");
 						builder.AppendLine("#if IS_MONOLITHIC");
-						UhtSingletonTypeFlag filter = UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit;
-						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(filter))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.All))
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
 						builder.AppendLine("#endif // IS_MONOLITHIC");
 					}
@@ -106,14 +106,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
-						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.Registered).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.Registered).AsSpan().TrimStart());
 						}
 
-						foreach (UhtObject obj in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.ExternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.Unregistered).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.Unregistered).AsSpan().TrimStart());
 						}
 					}
 				}
@@ -124,28 +124,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
-						UhtSingletonTypeFlag filter = UhtSingletonTypeFlag.Registered | UhtSingletonTypeFlag.Unregistered | UhtSingletonTypeFlag.ConstInit;
-						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(filter))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.All))
 						{
-							if (obj is UhtPartial)
+							if (pair.Object is UhtPartial)
 							{
 								continue;
 							}
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.ConstInit).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.ConstInit).AsSpan().TrimStart());
 						}
 					}
 					if (Session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
 					{
 						using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 
-						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Registered))
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.Registered).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.Registered).AsSpan().TrimStart());
 						}
 
-						foreach (UhtObject obj in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
+						foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.InternalObjects.SortReferences(UhtSingletonTypeFlag.Unregistered))
 						{
-							builder.Append(GetExternalDecl(obj, UhtSingletonType.Unregistered).AsSpan().TrimStart());
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.Unregistered).AsSpan().TrimStart());
 						}
 					}
 				}
@@ -191,10 +190,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (Session.IncludeDebugOutput)
 				{
 					builder.Append("#if 0\r\n");
-					IReadOnlyList<string> sorted = HeaderFile.References.Declaration.GetSortedReferences(GetExternalDecl);
-					foreach (string declaration in sorted)
+					foreach (UhtObjectAndSingletonTypeFlag pair in HeaderFile.References.Declaration.SortReferences(UhtSingletonTypeFlag.All))
 					{
-						builder.Append(declaration);
+						if (pair.Flags.HasAnyFlags(UhtSingletonTypeFlag.Params))
+						{
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.Registered));
+						}
+						if (pair.Flags.HasAnyFlags(UhtSingletonTypeFlag.ConstInit))
+						{
+							builder.Append(GetExternalDecl(pair.Object, UhtSingletonType.ConstInit));
+						}
 					}
 					builder.Append("#endif\r\n");
 				}

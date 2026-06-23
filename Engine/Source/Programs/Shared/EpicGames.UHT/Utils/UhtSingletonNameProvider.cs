@@ -75,9 +75,14 @@ namespace EpicGames.UHT.Utils
 		ConstInit = 1 << UhtSingletonType.ConstInit,
 
 		/// <summary>
-		/// Flag for UhtSingletonType.Statics
+		/// Flags specific to params
 		/// </summary>
-		Statics = 1 << UhtSingletonType.Statics,
+		Params = Registered | Unregistered,
+
+		/// <summary>
+		/// All flags 
+		/// </summary>
+		All = Registered | Unregistered | ConstInit,
 	}
 
 	/// <summary>
@@ -85,6 +90,39 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public static class UhtSingletonTypeFlagExtensions
 	{
+		/// <summary>
+		/// Test to see if any of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if any of the flags are set</returns>
+		public static bool HasAnyFlags(this UhtSingletonTypeFlag inFlags, UhtSingletonTypeFlag testFlags)
+		{
+			return (inFlags & testFlags) != 0;
+		}
+
+		/// <summary>
+		/// Test to see if all of the specified flags are set
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <returns>True if all the flags are set</returns>
+		public static bool HasAllFlags(this UhtSingletonTypeFlag inFlags, UhtSingletonTypeFlag testFlags)
+		{
+			return (inFlags & testFlags) == testFlags;
+		}
+
+		/// <summary>
+		/// Test to see if a specific set of flags have a specific value.
+		/// </summary>
+		/// <param name="inFlags">Current flags</param>
+		/// <param name="testFlags">Flags to test for</param>
+		/// <param name="matchFlags">Expected value of the tested flags</param>
+		/// <returns>True if the given flags have a specific value.</returns>
+		public static bool HasExactFlags(this UhtSingletonTypeFlag inFlags, UhtSingletonTypeFlag testFlags, UhtSingletonTypeFlag matchFlags)
+		{
+			return (inFlags & testFlags) == matchFlags;
+		}
 
 		/// <summary>
 		/// Convert a single flag to a singleton type
@@ -96,7 +134,6 @@ namespace EpicGames.UHT.Utils
 			UhtSingletonTypeFlag.Registered => UhtSingletonType.Registered,
 			UhtSingletonTypeFlag.Unregistered => UhtSingletonType.Unregistered,
 			UhtSingletonTypeFlag.ConstInit => UhtSingletonType.ConstInit,
-			UhtSingletonTypeFlag.Statics => UhtSingletonType.Statics,
 			_ => throw new UhtIceException("flag should be single valued")
 		};
 	}

@@ -1175,7 +1175,7 @@ namespace EpicGames.UHT.Utils
 			/// <summary>
 			/// The number of times GetNext was called.
 			/// </summary>
-			public int Count => Interlocked.Add(ref _count, 0) + 1;
+			public int Count => Interlocked.Add(ref _count, 0);
 		}
 
 		/// <summary>
@@ -1445,6 +1445,7 @@ namespace EpicGames.UHT.Utils
 			StepPopulateTypeTable();
 			StepResolvePairings();
 			StepResolveInvalidCheck();
+			StepPresortTypes();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
 			StepResolveBases();
@@ -2224,6 +2225,12 @@ namespace EpicGames.UHT.Utils
 			ResolveAllHeaders(UhtResolvePhase.InvalidCheck);
 		}
 
+		private void StepPresortTypes()
+		{
+			Logger.LogTrace("Step - Presort types");
+			PresortTypes();
+		}
+
 		private void StepResolveProperties()
 		{
 			Logger.LogTrace("Step - Resolve properties");
@@ -2596,6 +2603,103 @@ namespace EpicGames.UHT.Utils
 					TopologicalStructVisitChildren(states, headerFile, structStack);
 				}
 			});
+		}
+		#endregion
+
+		#region Presorting types
+		record struct UhtPackageAndObjects(UhtPackage Package, UhtObject[]? Objects);
+
+		private void PresortTypes()
+		{
+			UhtPackageAndObjects[] packages = new UhtPackageAndObjects[PackageTypeCount];
+			foreach (UhtModule module in Modules)
+			{
+				foreach (UhtPackage package in module.Packages)
+				{
+					packages[package.PackageTypeIndex].Package = package;
+				}
+			}
+
+			UhtObject[][] objectArrays = new UhtObject[packages.Length][];
+			Parallel2.ForEach(packages, x =>
+			{
+				UhtObject[] scratchObjects = ArrayPool<UhtObject>.Shared.Rent(1024);
+				try
+				{
+					List<UhtObject> sortedObjects = [];
+					PresortTypes(x.Package, sortedObjects, scratchObjects.AsSpan());
+					packages[x.Package.PackageTypeIndex].Objects = [.. sortedObjects];
+				}
+				finally
+				{
+					ArrayPool<UhtObject>.Shared.Return(scratchObjects);
+				}
+			});
+
+			Array.Sort(packages, (x, y) =>
+			{
+				return StringComparer.Ordinal.Compare(x.Package.SourceName, y.Package.SourceName);
+			});
+
+			int packageIndex = 0;
+			int objectIndex = 0;
+			foreach (UhtPackageAndObjects objects in packages)
+			{
+				objects.Package.PackageSortIndex = packageIndex++;
+				foreach (UhtObject obj in objects.Objects!)
+				{
+					obj.ObjectSortIndex = objectIndex++;
+				}
+			}
+		}
+
+		private static void PresortTypes(UhtObject type, List<UhtObject> sortedObjects, Span<UhtObject> scratchObjects)
+		{
+			sortedObjects.Add(type);
+			int childCount = type.Children.Count;
+			if (childCount != 0)
+			{
+				Span<UhtObject> childObjects;
+				Span<UhtObject> subScratchObjects;
+				UhtObject[]? localArray = null;
+
+				if (scratchObjects.Length >= childCount)
+				{
+					childObjects = scratchObjects[..childCount];
+					subScratchObjects = scratchObjects[childCount..];
+				}
+				else
+				{
+					localArray = new UhtObject[childCount];
+					childObjects = localArray.AsSpan();
+					subScratchObjects = scratchObjects;
+				}
+
+				int count = 0;
+				foreach (UhtType child in type.Children)
+				{
+					if (child is UhtObject obj)
+					{
+						childObjects[count++] = obj;
+					}
+				}
+				childObjects = childObjects[..count];
+				childObjects.Sort((x, y) =>
+				{
+					int result = Comparer<int>.Default.Compare((int)x.EngineType, (int)y.EngineType);
+					if (result != 0)
+					{
+						return result;
+					}
+					string lhs = x is UhtFunction ? x.EngineName : x.SourceName;
+					string rhs = y is UhtFunction ? y.EngineName : y.SourceName;
+					return StringComparer.Ordinal.Compare(lhs, rhs);
+				});
+				foreach (UhtObject obj in childObjects)
+				{
+					PresortTypes(obj, sortedObjects, subScratchObjects);
+				}
+			}
 		}
 		#endregion
 

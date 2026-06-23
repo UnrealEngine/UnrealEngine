@@ -41,15 +41,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				foreach (UhtHeaderFile headerFile in packageSortedHeaders)
 				{
 					ref UhtCodeGenerator.HeaderInfo headerInfo = ref HeaderInfos[headerFile.HeaderFileTypeIndex];
-					IReadOnlyList<string> sorted = headerFile.References.Declaration.GetSortedReferences(
-						(objectIndex, type) => type switch
-						{
-							UhtSingletonType.Registered or UhtSingletonType.Unregistered => GetExternalDecl(objectIndex, type),
-							_ => null
-						});
-					foreach (string declaration in sorted)
+					foreach (UhtObjectAndSingletonTypeFlag pair in headerFile.References.Declaration.SortReferences(UhtSingletonTypeFlag.Params))
 					{
-						declarations.Append(declaration);
+						declarations.Append(GetExternalDecl(pair.Object, UhtSingletonType.Registered));
 					}
 
 					singletons.AddRange(headerFile.References.Singletons);
@@ -78,18 +72,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				IoHash declarationsHash = IoHash.Compute(declarations.ToString());
 
-				singletons.Sort((lhs, rhs) =>
-				{
-					bool lhsIsDel = IsDelegateFunction(lhs);
-					bool rhsIsDel = IsDelegateFunction(rhs);
-					if (lhsIsDel != rhsIsDel)
-					{
-						return !lhsIsDel ? -1 : 1;
-					}
-					return StringComparerUE.OrdinalIgnoreCase.Compare(
-						ObjectInfos[lhs.ObjectTypeIndex].RegisteredSingletonName,
-						ObjectInfos[rhs.ObjectTypeIndex].RegisteredSingletonName);
-				});
+				singletons.Sort((lhs, rhs) => Comparer<int>.Default.Compare(lhs.ObjectTypeIndex, rhs.ObjectTypeIndex));
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);

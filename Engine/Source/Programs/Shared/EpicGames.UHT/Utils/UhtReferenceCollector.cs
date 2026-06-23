@@ -60,6 +60,13 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
+	/// Pair of the object type and type flags
+	/// </summary>
+	/// <param name="Object">The object</param>
+	/// <param name="Flags">The type flags</param>
+	public record UhtObjectAndSingletonTypeFlag(UhtObject Object, UhtSingletonTypeFlag Flags);
+
+	/// <summary>
 	/// Maintains a list of referenced object indices.
 	/// </summary>
 	public class UhtUniqueReferenceCollection
@@ -73,8 +80,6 @@ namespace EpicGames.UHT.Utils
 		/// List of all unique references and the types required.
 		/// </summary>
 		private readonly Dictionary<UhtObject, UhtSingletonTypeFlag> _uniques = [];
-
-		private static readonly UhtSingletonTypeFlag[] s_typeFlags = Enum.GetValues<UhtSingletonTypeFlag>();
 
 		/// <summary>
 		/// Add the given object to the references
@@ -98,63 +103,12 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="typesFilter"></param>
 		/// <returns></returns>
-		public IEnumerable<UhtObject> SortReferences(UhtSingletonTypeFlag typesFilter)
+		public IEnumerable<UhtObjectAndSingletonTypeFlag> SortReferences(UhtSingletonTypeFlag typesFilter)
 		{
 			return _uniques
-				.Select((UhtObject Obj, UhtSingletonTypeFlag Matching) (p) => (p.Key, p.Value & typesFilter))
-				.Where(p => p.Matching != UhtSingletonTypeFlag.None)
-				.Select(p => p.Obj)
-				.OrderBy(o => o.Module.ShortName)
-				.ThenBy(o => o.EngineName);
-		}
-
-		/// <summary>
-		/// Return the collection of references sorted by the API string returned by the delegate.
-		/// </summary>
-		/// <param name="referenceToString">Function to invoke to return the requested object API string, taking the object index and the UhtSingletonType.</param>
-		/// <returns>Read only memory region of all the string.</returns>
-		public IReadOnlyList<string> GetSortedReferences(Func<int, UhtSingletonType, string?> referenceToString)
-		{
-			IEnumerable<string> GetStrings(int objIndex, UhtSingletonTypeFlag flags)
-			{
-				foreach (UhtSingletonTypeFlag test in s_typeFlags)
-				{
-					if ((flags & test) != UhtSingletonTypeFlag.None)
-					{
-						if (referenceToString(objIndex, test.ToType()) is string s)
-						{
-							yield return s;
-						}
-					}
-				}
-			}
-
-			// Collect the unsorted array
-			List<string> sorted = [.. _uniques.SelectMany(p => GetStrings(p.Key.ObjectTypeIndex, p.Value))];
-
-			// Sort the array
-			sorted.Sort(StringComparerUE.OrdinalIgnoreCase);
-
-			// Remove duplicates.  In some instances the different keys might return the same string.
-			// This removes those duplicates
-			if (sorted.Count > 1)
-			{
-				int priorOut = 0;
-				for (int index = 1; index < sorted.Count; ++index)
-				{
-					if (sorted[index] != sorted[priorOut])
-					{
-						++priorOut;
-						sorted[priorOut] = sorted[index];
-					}
-				}
-
-				if (priorOut < sorted.Count - 1)
-				{
-					sorted.RemoveRange(priorOut + 1, sorted.Count - priorOut - 1);
-				}
-			}
-			return sorted;
+				.Where(p => p.Value.HasAnyFlags(typesFilter))
+				.Select(p => new UhtObjectAndSingletonTypeFlag(p.Key, p.Value & typesFilter))
+				.OrderBy(p => p.Object.ObjectSortIndex);
 		}
 	}
 

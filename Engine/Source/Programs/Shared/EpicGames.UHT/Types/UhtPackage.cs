@@ -21,6 +21,12 @@ namespace EpicGames.UHT.Types
 		public int PackageTypeIndex { get; }
 
 		/// <summary>
+		/// Index that can be used to sort a list of packages.  Not set until before bases are resolved.
+		/// </summary>
+		[JsonIgnore]
+		public int PackageSortIndex { get; set; } = 0;
+
+		/// <summary>
 		/// Engine package flags
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
