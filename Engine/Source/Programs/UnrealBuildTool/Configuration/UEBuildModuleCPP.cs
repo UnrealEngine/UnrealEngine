@@ -1299,6 +1299,11 @@ namespace UnrealBuildTool
 
 		static readonly ConcurrentDictionary<UInt128, Lazy<FrozenSet<string>>> s_sharedPchModuleDependenciesCache = [];
 
+		// Bloom filters of the sub-directory and file names for an include directory, used to early-out of
+		// include searches. Cached per directory: directory contents are immutable for the build, and the
+		// same include paths recur across shared PCHs and targets, so this avoids rehashing every name.
+		static readonly ConcurrentDictionary<DirectoryItem, (BloomFilter Dir, BloomFilter File)> s_includePathBloomFilterCache = [];
+
 		/// <summary>
 		/// Gets the list of module dependencies that this module declares and then tries to optimize the list to what is actually used by the header.
 		/// </summary>
@@ -1324,48 +1329,38 @@ namespace UnrealBuildTool
 			UInt128 Key = XxHash128.HashToUInt128(MemoryMarshal.AsBytes(Sb.AsSpan()));
 			return s_sharedPchModuleDependenciesCache.GetOrAdd(Key, (k) => new Lazy<FrozenSet<string>>(() =>
 			{
-				HashSet<UEBuildModule> modules = GetSharedPCHModuleDependenciesUncached(CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
+				HashSet<UEBuildModule> modules = GetSharedPCHModuleDependenciesUncached(Key, CompileEnvironment, PCHHeaderFile, Logger, ModuleToIncludePathsOnlyFlag);
 				return modules.Select(x => x.Name).ToFrozenSet();
 			})).Value;
 		}
 
-		private HashSet<UEBuildModule> GetSharedPCHModuleDependenciesUncached(CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger, Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
+		private HashSet<UEBuildModule> GetSharedPCHModuleDependenciesUncached(UInt128 Key, CppCompileEnvironment CompileEnvironment, FileItem PCHHeaderFile, ILogger Logger, Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag)
 		{
-			HashSet<UEBuildModule> AllModuleDeps = ModuleToIncludePathsOnlyFlag.Keys.ToHashSet();
-			HashSet<UEBuildModule> ModuleDeps = new HashSet<UEBuildModule>(AllModuleDeps) { this };
-
 			using Pooled<HashSet<string>> rented = HashSetPool<string>.Rent();
 			HashSet<string> VisitedIncludes = rented.Value;
 
-			HashSet<FileItem> FoundIncludeFileItems = new();
+			HashSet<FileItem> FoundIncludeFileItems = [];
 
-			using Pooled<HashSet<string>> rented3 = HashSetPool<string>.Rent();
-			HashSet<string> IncludesNotFound = rented3.Value;
+			// Resolves an include relative to a directory to its FileItem (null if absent).
+			static FileItem? SearchForFileItem(DirectoryItem Dir, string TransformedHeaderInclude)
+			{
+				FileReference FileRef = FileReference.Combine(Dir.Location, TransformedHeaderInclude);
+				DirectoryItem DirItem = DirectoryItem.GetItemByDirectoryReference(FileRef.Directory);
+				DirItem.TryGetFile(FileRef.GetFileName(), out FileItem? FileItem);
+				return FileItem;
+			}
 
 			// Go through user directories and create bloom filter for files and dirs so we can early out quickly
 			List<(DirectoryItem, BloomFilter, BloomFilter)> UserIncludePaths = new(CompileEnvironment.UserIncludePaths.Count);
 			foreach (DirectoryReference UserInclude in CompileEnvironment.UserIncludePaths)
 			{
 				DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(UserInclude);
-				BloomFilter dirFilter = new();
-				BloomFilter fileFilter = new();
-				foreach (DirectoryItem dir in dirItem.EnumerateDirectories())
-				{
-					dirFilter.Add(dir.Name);
-				}
-
-				foreach (FileItem file in dirItem.EnumerateFiles())
-				{
-					fileFilter.Add(file.Name);
-				}
-
+				(BloomFilter dirFilter, BloomFilter fileFilter) = GetIncludePathBloomFilters(dirItem);
 				UserIncludePaths.Add((dirItem, dirFilter, fileFilter));
 			}
 
 			// First, traverse _all_ includes we can reach from the pch header file and store them in FoundIncludeFileItems
 			// This can be cached per-platform since we ignore things like ifdef DEBUG, SHIPPING etc.
-			// Reason we want to cache this is because
-
 			Stack<(FileItem, List<string>)> stack = new();
 
 			stack.Push((PCHHeaderFile, CompileEnvironment.MetadataCache.GetHeaderIncludes(PCHHeaderFile)));
@@ -1390,16 +1385,8 @@ namespace UnrealBuildTool
 
 					if (VisitedIncludes.Add(TransformedHeaderInclude))
 					{
-						FileItem? SearchForFileItem(DirectoryItem dir)
-						{
-							FileReference FileRef = FileReference.Combine(dir.Location, TransformedHeaderInclude);
-							DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(FileRef.Directory);
-							dirItem.TryGetFile(FileRef.GetFileName(), out FileItem? fileItem);
-							return fileItem;
-						}
-
 						// check to see if the file is a relative path first
-						FileItem? IncludeFileItem = SearchForFileItem(FileToSearch.Directory);
+						FileItem? IncludeFileItem = SearchForFileItem(FileToSearch.Directory, TransformedHeaderInclude);
 
 						// search through the include paths if the file isn't relative
 						if (IncludeFileItem == null)
@@ -1423,7 +1410,7 @@ namespace UnrealBuildTool
 									}
 								}
 
-								IncludeFileItem = SearchForFileItem(IncludePath);
+								IncludeFileItem = SearchForFileItem(IncludePath, TransformedHeaderInclude);
 								if (IncludeFileItem != null)
 								{
 									break;
@@ -1456,24 +1443,31 @@ namespace UnrealBuildTool
 #if LOG_PCH_PARSING
 								Logger.LogDebug("{0} SharedPCH - Could not find include directory for '{1}' found in '{2}'.", Name, TransformedHeaderInclude, FileToSearch.Location);
 #endif
-								IncludesNotFound.Add(TransformedHeaderInclude);
 							}
 						}
 					}
 				}
 			}
 
+			// Build a directory -> owning module map once so each include file can be attributed by walking up its parent directories
+			Dictionary<DirectoryReference, UEBuildModule> DirectoryToModule = [];
+			foreach (UEBuildModule Module in ModuleToIncludePathsOnlyFlag.Keys)
+			{
+				RegisterOwnedDirectories(DirectoryToModule, Module);
+			}
+			RegisterOwnedDirectories(DirectoryToModule, this);
+
 			bool FoundAllModules = true;
-			HashSet<UEBuildModule> OptModules = new();
+			HashSet<UEBuildModule> OptModules = [];
 			foreach (FileItem IncludeFile in FoundIncludeFileItems)
 			{
 				if (CompileEnvironment.MetadataCache.UsesAPIDefine(IncludeFile) || CompileEnvironment.MetadataCache.ContainsReflectionMarkup(IncludeFile))
 				{
-					UEBuildModule? FoundModule = ModuleDeps.FirstOrDefault(Module => Module.ContainsFile(IncludeFile.Location));
+					UEBuildModule? FoundModule = FindOwningModule(DirectoryToModule, IncludeFile.Location);
 					if (FoundModule != null)
 					{
 #if LOG_PCH_PARSING
-						if (ModuleToIncludePathsOnlyFlag[FoundModule])
+						if (ModuleToIncludePathsOnlyFlag.TryGetValue(FoundModule, out bool bIncludePathsOnly) && bIncludePathsOnly)
 						{
 							Logger.LogDebug("{0} SharedPCH - '{1}' is exporting types but '{2}' isn't declared as a public dependency.", Name, IncludeFile.Location, FoundModule);
 						}
@@ -1502,12 +1496,58 @@ namespace UnrealBuildTool
 #if LOG_PCH_PARSING
 				Logger.LogDebug("{0} SharedPCH - Is missing public dependencies. To be safe, this shared PCH will fall back to use all the module dependencies. Note that this could affect compile times.", Name);
 #endif
-				return AllModuleDeps;
+				// Fall back to all reachable modules. Built lazily here since the optimized path above is the common case.
+				return [.. ModuleToIncludePathsOnlyFlag.Keys];
 			}
 			else
 			{
 				return OptModules;
 			}
+		}
+
+		/// <summary>
+		/// Builds or retrieves the cached bloom filters (sub-directory names and file names) for an include directory.
+		/// </summary>
+		static (BloomFilter Dir, BloomFilter File) GetIncludePathBloomFilters(DirectoryItem DirItem)
+		{
+			return s_includePathBloomFilterCache.GetOrAdd(DirItem, static Dir =>
+			{
+				BloomFilter DirFilter = new();
+				BloomFilter FileFilter = new();
+				foreach (DirectoryItem SubDir in Dir.EnumerateDirectories())
+				{
+					DirFilter.Add(SubDir.Name);
+				}
+				foreach (FileItem File in Dir.EnumerateFiles())
+				{
+					FileFilter.Add(File.Name);
+				}
+				return (DirFilter, FileFilter);
+			});
+		}
+
+		static void RegisterOwnedDirectories(Dictionary<DirectoryReference, UEBuildModule> DirectoryToModule, UEBuildModule Module)
+		{
+			foreach (DirectoryItem ModuleDir in Module.ModuleDirectories)
+			{
+				DirectoryToModule.TryAdd(ModuleDir.Location, Module);
+			}
+			if (Module is UEBuildModuleCPP ModuleCpp && ModuleCpp.GeneratedCodeDirectory != null)
+			{
+				DirectoryToModule.TryAdd(ModuleCpp.GeneratedCodeDirectory, Module);
+			}
+		}
+
+		static UEBuildModule? FindOwningModule(Dictionary<DirectoryReference, UEBuildModule> DirectoryToModule, FileReference Location)
+		{
+			for (DirectoryReference? Dir = Location.Directory; Dir != null; Dir = Dir.ParentDirectory)
+			{
+				if (DirectoryToModule.TryGetValue(Dir, out UEBuildModule? Module))
+				{
+					return Module;
+				}
+			}
+			return null;
 		}
 
 		/// <summary>
