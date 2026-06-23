@@ -540,7 +540,7 @@ namespace UnrealBuildTool
 				{
 					await writer.WriteLineAsync($"cache: {bucket}");
 				}
-				uint memoryGroup = GetMemoryGroup(action);
+				ulong memoryGroup = GetMemoryGroup(action);
 				if (memoryGroup != 0)
 				{
 					await writer.WriteLineAsync($"memgroup: {memoryGroup}");
@@ -1150,8 +1150,9 @@ namespace UnrealBuildTool
 				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(logger, action);
-				uint memoryGroup = GetMemoryGroup(action);
+				ulong memoryGroup = GetMemoryGroup(action);
 				ulong predictedMemoryUsage = 0; // uba would do a better job scheduling if we knew approx memory usage
+
 				ProcessUserData userData = new ProcessUserData() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
@@ -1399,8 +1400,14 @@ namespace UnrealBuildTool
 			return hash;
 		}
 
-		private static uint GetMemoryGroup(LinkedAction action)
+		private static ulong GetMemoryGroup(LinkedAction action)
 		{
+			if (action.ActionType == ActionType.Link)
+			{
+				IoHash actionHash = ActionHasher.GetActionHash(action);
+				return actionHash.LongPrefix;
+			}
+
 			if (action.ActionType != ActionType.Compile)
 			{
 				return 0;
