@@ -25,7 +25,7 @@
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Editor.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -582,7 +582,7 @@ private:
 		const TSharedRef<IPropertyHandle> PropertyHandle = PropertyEditor->GetPropertyHandle();
 		PropertyHandle->GetValue(LastSliderCommittedValue);
 		
-		GEditor->BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), PropertyEditor->GetDisplayName()), nullptr /** PropertyEditor->GetPropertyHandle()->GetProperty() */ );
+		ScopedTransaction = MakeUnique<FScopedTransaction>(FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), PropertyEditor->GetDisplayName()));
 	}
 
 
@@ -600,10 +600,8 @@ private:
 			const TSharedRef<IPropertyHandle> PropertyHandle = PropertyEditor->GetPropertyHandle();
 			PropertyHandle->SetValue(NewValue);
 		}
-		else
-		{
-			GEditor->EndTransaction();
-		}
+
+		ScopedTransaction.Reset();
 	}
 
 	/** @return True if the property can be edited */
@@ -663,6 +661,9 @@ private:
 
 	/** When using the slider, what was the last committed value */
 	NumericType LastSliderCommittedValue;
+
+	/** Transaction spanning a slider interaction (begin on slider start, end on slider stop) */
+	TUniquePtr<FScopedTransaction> ScopedTransaction;
 };
 
 #undef LOCTEXT_NAMESPACE

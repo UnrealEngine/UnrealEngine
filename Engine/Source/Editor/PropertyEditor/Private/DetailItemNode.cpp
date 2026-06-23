@@ -13,7 +13,7 @@
 #include "SConstrainedBox.h"
 #include "SDetailCategoryTableRow.h"
 #include "SDetailSingleItemRow.h"
-#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "PropertyEditorEditorHooks.h"
 #include "UObject/PropertyNames.h"
 #include "UObject/PropertyOptional.h"
 
@@ -1051,23 +1051,21 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 		{
 			if (FProperty* Property = PropertyNodePin->GetProperty())
 			{
-				if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
+				FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+				if (Customization.PropertyRow.IsValid() && Hooks.ShouldHidePropertyForDetailsPanel.IsBound())
 				{
-					if (Customization.PropertyRow.IsValid())
+					if (TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle())
 					{
-						if (TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle())
-						{
-							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHidePropertyForDetailsPanel(*PropertyHandle);
-						}
+						bForceHidden = Hooks.ShouldHidePropertyForDetailsPanel.Execute(*PropertyHandle);
 					}
-					
-					if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+				}
+
+				if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+				{
+					// legacy path
+					if (!bForceHidden && Hooks.ShouldHideProperty.IsBound())
 					{
-						// legacy path
-						if (!bForceHidden)
-						{
-							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
-						}
+						bForceHidden = Hooks.ShouldHideProperty.Execute(Property);
 					}
 				}
 			}

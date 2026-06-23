@@ -65,6 +65,7 @@ public class LevelEditor : ModuleRules
 				"TypedElementRuntime",
 				"EngineSettings",
 				"PropertyEditor",
+				"PropertyEditorToolkit",
 				"KismetWidgets",
 				"Foliage",
 				"HierarchicalLODUtilities",

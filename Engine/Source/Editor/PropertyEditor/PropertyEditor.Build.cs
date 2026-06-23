@@ -11,7 +11,6 @@ public class PropertyEditor : ModuleRules
 			new string[] {
 				"EditorConfig",
 				"EditorFramework",
-				"UnrealEd",
                 "ActorPickerMode",
                 "SceneDepthPickerMode",
 			}

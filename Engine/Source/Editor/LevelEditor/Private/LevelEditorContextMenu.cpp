@@ -55,6 +55,7 @@
 #include "SLevelEditor.h"
 #include "SLevelViewport.h"
 #include "PropertyEditorModule.h"
+#include "PropertyEditorToolkitModule.h"
 #include "Misc/AxisDisplayInfo.h"
 
 #define LOCTEXT_NAMESPACE "LevelViewportContextMenu"
@@ -1738,8 +1739,7 @@ void FLevelEditorContextMenuImpl::FillBulkEditComponentsMenu( UToolMenu* Menu )
 		FUIAction BulkEditAction(
 		FExecuteAction::CreateLambda([Components]()
 		{
-			FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-			PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), Components );
+			PropertyEditorToolkitUtils::CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), Components );
 		}));
 		
 		Section.AddMenuEntry(

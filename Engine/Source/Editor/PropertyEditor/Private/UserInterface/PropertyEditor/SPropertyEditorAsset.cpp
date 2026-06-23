@@ -10,7 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/DataAsset.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -30,21 +30,15 @@
 #include "ObjectPropertyNode.h"
 #include "PropertyHandleImpl.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "Editor/UnrealEdEngine.h"
-#include "UnrealEdGlobals.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "FileHelpers.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
-#include "AssetThumbnail.h"
 #include "DetailWidgetRow.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "PropertyEditorConstants.h"
 #include "PropertyEditorUtils.h"
 #include "Misc/EditorPathHelper.h"
-#include "Settings/EditorStyleSettings.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -660,7 +654,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 				.Font( FAppStyle::GetFontStyle( PropertyEditorConstants::PropertyFontStyle ) )
 				.Text(this,&SPropertyEditorAsset::OnGetAssetName)
                 .OverflowPolicy(
-                    GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis
+                    (GetPropertyEditorHooks().GetEnableMiddleEllipsis.IsBound() ? GetPropertyEditorHooks().GetEnableMiddleEllipsis.Execute() : true)
                         ? TOptional(ETextOverflowPolicy::MiddleEllipsis)
                         : NullOpt
                 )
@@ -682,10 +676,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		FObjectOrAssetData Value; 
 		GetValue( Value, FObjectOrAssetData::EAssetDataOptions::None );
 
-		AssetThumbnail = MakeShareable( new FAssetThumbnail( Value.AssetData, InArgs._ThumbnailSize.X, InArgs._ThumbnailSize.Y, InArgs._ThumbnailPool ) );
+		AssetThumbnail = GetPropertyEditorHooks().CreateAssetThumbnail.IsBound()
+			? GetPropertyEditorHooks().CreateAssetThumbnail.Execute( Value.AssetData, InArgs._ThumbnailSize.X, InArgs._ThumbnailSize.Y, InArgs._ThumbnailPool )
+			: nullptr;
 
 		float ThumbnailPadding = 1.f;
-		FAssetThumbnailConfig AssetThumbnailConfig;
+		FPropertyEditorThumbnailConfig AssetThumbnailConfig;
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailPadding = 0.f;
@@ -708,7 +704,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 			}
 		}
 
-		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
+		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail.IsValid() ? AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig) : SNullWidget::NullWidget;
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
@@ -1673,26 +1669,13 @@ void SPropertyEditorAsset::OnOpenAssetEditor()
 			constexpr bool bPromptUserToSave = true;
 			constexpr bool bSaveMapPackages = true;
 			constexpr bool bSaveContentPackages = true;
-			if (!FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
+			if (GetPropertyEditorHooks().SaveDirtyPackages.IsBound() && !GetPropertyEditorHooks().SaveDirtyPackages.Execute(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages))
 			{
 				return;
 			}
 		}
 
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-
-		if(AssetEditorSubsystem)
-		{
-			FText ErrorMsg;
-			if(AssetEditorSubsystem->CanOpenEditorForAsset(ObjectToEdit, EAssetTypeActivationOpenedMethod::Edit, &ErrorMsg))
-			{
-				AssetEditorSubsystem->OpenEditorForAsset(ObjectToEdit); // Default opens in Edit Mode
-			}
-			else if(AssetEditorSubsystem->CanOpenEditorForAsset(ObjectToEdit, EAssetTypeActivationOpenedMethod::View, &ErrorMsg))
-			{
-				AssetEditorSubsystem->OpenEditorForAsset(ObjectToEdit, EToolkitMode::Standalone /* default */, TSharedPtr<IToolkitHost>() /* default */, true /* default */, EAssetTypeActivationOpenedMethod::View);
-			}
-		}
+		GetPropertyEditorHooks().OpenEditorForAssetWithFallback.ExecuteIfBound(ObjectToEdit);
 	}
 }
 
@@ -1739,13 +1722,13 @@ void SPropertyEditorAsset::OnBrowse()
 		const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
 		if (KeyState.IsAltDown( ))
 		{
-			GEditor->EditObject( Value.AssetData.GetAsset(  ) );
+			GetPropertyEditorHooks().EditObject.ExecuteIfBound( Value.AssetData.GetAsset(  ) );
 		}
 		else
 		{
 			TArray<FAssetData> AssetDataList;
 			AssetDataList.Add( Value.AssetData );
-			GEditor->SyncBrowserToObjects( AssetDataList );
+			GetPropertyEditorHooks().SyncBrowserToAssets.ExecuteIfBound( AssetDataList );
 		}
 	}
 }
@@ -1800,20 +1783,20 @@ void SPropertyEditorAsset::OnUse()
 		&& !OnShouldFilterActor.IsBound()
 		&& AllowedClassFilters.Num() == 0
 		&& DisallowedClassFilters.Num() == 0
-		&& (GEditor ? !GEditor->MakeAssetReferenceFilter(FAssetReferenceFilterContext()).IsValid() : true))
+		&& (!GetPropertyEditorHooks().IsAssetReferenceFilterActive.IsBound() || !GetPropertyEditorHooks().IsAssetReferenceFilterActive.Execute()))
 	{
 		PropertyEditor->GetPropertyHandle()->SetObjectValueFromSelection();
 	}
 	else
 	{
 		// Load selected assets
-		FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
+		GetPropertyEditorHooks().LoadSelectedAssetsIfNeeded.ExecuteIfBound();
 
 		// try to get a selected object of our class
 		const UObject* Selection = nullptr;
 		if( ObjectClass && ObjectClass->IsChildOf( AActor::StaticClass() ) )
 		{
-			Selection = GEditor->GetSelectedActors()->GetTop( ObjectClass );
+			Selection = GetPropertyEditorHooks().GetTopSelectedActor.IsBound() ? GetPropertyEditorHooks().GetTopSelectedActor.Execute( ObjectClass, nullptr ) : nullptr;
 
 			// For actors filtered means allowed, unlike for assets (where filtered means NOT allowed)
 			if (!IsFilteredActor(static_cast<const AActor*>(Selection)))
@@ -1824,7 +1807,7 @@ void SPropertyEditorAsset::OnUse()
 		else if( ObjectClass )
 		{
 			// Get the first material selected
-			Selection = GEditor->GetSelectedObjects()->GetTop( ObjectClass );
+			Selection = GetPropertyEditorHooks().GetTopSelectedObject.IsBound() ? GetPropertyEditorHooks().GetTopSelectedObject.Execute( ObjectClass ) : nullptr;
 		}
 
 		// Check against custom asset filter
@@ -2046,17 +2029,11 @@ bool SPropertyEditorAsset::IsClassAllowed(const UClass* InClass) const
 
 bool SPropertyEditorAsset::CanSetBasedOnAssetReferenceFilter( const FAssetData& InAssetData, FText* OutOptionalFailureReason) const
 {
-	if (GEditor && InAssetData.IsValid())
+	if (InAssetData.IsValid() && GetPropertyEditorHooks().PassesAssetReferenceFilter.IsBound())
 	{
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		AssetReferenceFilterContext.AddReferencingAssets(OwnerAssetDataArray);
-		AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(GetMostSpecificPropertyHandle());
-		
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
-		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, OutOptionalFailureReason))
-		{
-			return false;
-		}
+		FText LocalFailureReason;
+		FText& FailureReasonRef = OutOptionalFailureReason ? *OutOptionalFailureReason : LocalFailureReason;
+		return GetPropertyEditorHooks().PassesAssetReferenceFilter.Execute(InAssetData, OwnerAssetDataArray, GetMostSpecificPropertyHandle(), FailureReasonRef);
 	}
 
 	return true;

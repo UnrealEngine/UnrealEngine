@@ -2,7 +2,7 @@
 
 #include "SStructureDetailsView.h"
 
-#include "AssetSelection.h"
+#include "SelectedActorInfo.h"
 #include "DetailCategoryBuilderImpl.h"
 #include "DetailsViewPropertyGenerationUtilities.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"

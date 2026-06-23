@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DiffUtils.h"
+#include "PropertyEditorEditorHooks.h"
 
 #include "AssetDefinitionRegistry.h"
 #include "Components/ActorComponent.h"
@@ -144,7 +145,7 @@ static void UEDiffUtils_Private::RunDiffCommand(const TArray<FString>& Args)
 	UObject* RHS = LoadAssetFromExternalPath(Args[1]);
 	if (LHS && RHS)
 	{
-		FAssetToolsModule::GetModule().Get().DiffAssets(LHS, RHS, {}, {});
+		GetPropertyEditorHooks().DiffAssets.ExecuteIfBound(LHS, RHS);
 	}
 }
 
@@ -1243,7 +1244,7 @@ TArray<FPropertySoftPath> DiffUtils::GetVisiblePropertiesInOrderDeclared(const U
 	TArray<FPropertySoftPath> Ret;
 	if (ForStruct)
 	{
-		TSet<FString> HiddenCategories = FEditorCategoryUtils::GetHiddenCategories(ForStruct);
+		TSet<FString> HiddenCategories = GetPropertyEditorHooks().GetHiddenCategories.IsBound() ? GetPropertyEditorHooks().GetHiddenCategories.Execute(ForStruct) : TSet<FString>();
 		for (TFieldIterator<FProperty> PropertyIt(ForStruct); PropertyIt; ++PropertyIt)
 		{
 			FName CategoryName = FObjectEditorUtils::GetCategoryFName(*PropertyIt);

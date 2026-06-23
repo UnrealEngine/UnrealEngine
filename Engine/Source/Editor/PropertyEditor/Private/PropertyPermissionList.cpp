@@ -2,7 +2,6 @@
 
 #include "PropertyPermissionList.h"
 
-#include "Editor.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UnrealType.h"

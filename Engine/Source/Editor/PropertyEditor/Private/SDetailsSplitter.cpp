@@ -3,7 +3,7 @@
 
 #include "AsyncDetailViewDiff.h"
 #include "DetailTreeNode.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "IDetailsViewPrivate.h"
 #include "PropertyNode.h"
 #include "Styling/StyleColors.h"
@@ -138,7 +138,7 @@ namespace DetailsSplitterHelpers
 			{
 				ensure(SourceArrays.Num() == DestinationArrays.Num());
 				
-				GEditor->BeginTransaction(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
+				GetPropertyEditorHooks().BeginTransaction.ExecuteIfBound(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
 				DestinationHandle->NotifyPreChange();
 				for (int32 ArrayNum = 0; ArrayNum < SourceArrays.Num(); ++ ArrayNum)
 				{
@@ -152,7 +152,7 @@ namespace DetailsSplitterHelpers
 				
 				DestinationHandle->NotifyPostChange(EPropertyChangeType::ArrayAdd);
 				DestinationHandle->NotifyFinishedChangingProperties();
-				GEditor->EndTransaction();
+				GetPropertyEditorHooks().EndTransaction.ExecuteIfBound();
 			}
 			return;
 		}
@@ -168,7 +168,7 @@ namespace DetailsSplitterHelpers
 			if (ensure(TryGetDestinationContainer(DestinationDetailsNode, DestinationPropertyNode, DestinationSets, InsertIndex)))
 			{
 				ensure(SourceSets.Num() == DestinationSets.Num());
-				GEditor->BeginTransaction(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
+				GetPropertyEditorHooks().BeginTransaction.ExecuteIfBound(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
 				DestinationHandle->NotifyPreChange();
 				for (int32 SetNum = 0; SetNum < SourceSets.Num(); ++ SetNum)
 				{
@@ -178,7 +178,7 @@ namespace DetailsSplitterHelpers
 				
 				DestinationHandle->NotifyPostChange(EPropertyChangeType::ArrayAdd);
 				DestinationHandle->NotifyFinishedChangingProperties();
-				GEditor->EndTransaction();
+				GetPropertyEditorHooks().EndTransaction.ExecuteIfBound();
 			}
 			return;
 		}
@@ -194,7 +194,7 @@ namespace DetailsSplitterHelpers
 			if (ensure(TryGetDestinationContainer(DestinationDetailsNode, DestinationPropertyNode, DestinationMaps, InsertIndex)))
 			{
 				ensure(SourceMaps.Num() == DestinationMaps.Num());
-				GEditor->BeginTransaction(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
+				GetPropertyEditorHooks().BeginTransaction.ExecuteIfBound(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("InsertPropertyValueTransaction","Insert {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
 				DestinationHandle->NotifyPreChange();
 				for (int32 MapNum = 0; MapNum < SourceMaps.Num(); ++ MapNum)
 				{
@@ -206,7 +206,7 @@ namespace DetailsSplitterHelpers
 				
 				DestinationHandle->NotifyPostChange(EPropertyChangeType::ArrayAdd);
 				DestinationHandle->NotifyFinishedChangingProperties();
-				GEditor->EndTransaction();
+				GetPropertyEditorHooks().EndTransaction.ExecuteIfBound();
 			}
 			return;
 		}
@@ -264,7 +264,7 @@ namespace DetailsSplitterHelpers
 			return;
 		}
 
-		GEditor->BeginTransaction(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("CopyPropertyValueTransaction","Copy {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
+		GetPropertyEditorHooks().BeginTransaction.ExecuteIfBound(TEXT("DetailsSplitter"), FText::Format(LOCTEXT("CopyPropertyValueTransaction","Copy {0}"), SourceHandle->GetPropertyDisplayName()), nullptr);
 		DestinationHandle->NotifyPreChange();
 		for (int32 I = 0; I < SourceData.Num(); ++I)
 		{
@@ -279,7 +279,7 @@ namespace DetailsSplitterHelpers
 		}
 		DestinationHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		DestinationHandle->NotifyFinishedChangingProperties();
-		GEditor->EndTransaction();
+		GetPropertyEditorHooks().EndTransaction.ExecuteIfBound();
 	}
 
 	// note: DestinationDetailsNode is the node before the position in the tree you wish to insert

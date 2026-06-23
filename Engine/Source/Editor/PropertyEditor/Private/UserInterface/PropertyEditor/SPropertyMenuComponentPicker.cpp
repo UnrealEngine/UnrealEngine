@@ -12,7 +12,7 @@
 #include "Styling/AppStyle.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "SceneOutlinerModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -152,7 +152,7 @@ void SPropertyMenuComponentPicker::OnEdit()
 {
 	if (InitialComponent)
 	{
-		GEditor->EditObject(InitialComponent);
+		GetPropertyEditorHooks().EditObject.ExecuteIfBound(InitialComponent);
 	}
 	OnClose.ExecuteIfBound();
 }

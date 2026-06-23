@@ -37,6 +37,7 @@
 #include "EditorFramework/AssetImportData.h"
 
 #include "PropertyEditorModule.h"
+#include "PropertyEditorToolkitModule.h"
 #include "ConsolidateWindow.h"
 #include "ReferencedAssetsUtils.h"
 #include "Internationalization/PackageLocalizationUtil.h"
@@ -1559,8 +1560,7 @@ void FAssetFileContextMenu::ExecutePropertyMatrix()
 
 	if ( ObjectsForPropertiesMenu.Num() > 0 )
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-		PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), ObjectsForPropertiesMenu );
+		PropertyEditorToolkitUtils::CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), ObjectsForPropertiesMenu );
 	}
 }
 

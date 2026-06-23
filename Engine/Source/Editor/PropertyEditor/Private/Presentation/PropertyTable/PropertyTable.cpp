@@ -2,8 +2,7 @@
 
 #include "Presentation/PropertyTable/PropertyTable.h"
 #include "Misc/FeedbackContext.h"
-#include "Editor/EditorPerProjectUserSettings.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 
 #include "Presentation/PropertyTable/PropertyTableColumn.h"
 #include "Presentation/PropertyTable/PropertyTableRow.h"
@@ -504,7 +503,8 @@ void FPropertyTable::PasteTextAtCell( const FString& Text, const TSharedRef< IPr
 	}
 
 	// Get the maximum paste operations before displaying the slow task
-	int32 NumPasteOperationsBeforeWarning = GetDefault<UEditorPerProjectUserSettings>()->PropertyMatrix_NumberOfPasteOperationsBeforeWarning;
+	const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+	int32 NumPasteOperationsBeforeWarning = Hooks.GetPropertyMatrixPasteWarningThreshold.IsBound() ? Hooks.GetPropertyMatrixPasteWarningThreshold.Execute() : 0;
 	
 	const bool bShowCancelButton = false;
 	const bool bShowProgressDialog = SelectedCells.Num() > NumPasteOperationsBeforeWarning;

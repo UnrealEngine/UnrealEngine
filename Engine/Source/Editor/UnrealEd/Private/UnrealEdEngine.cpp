@@ -81,6 +81,27 @@
 #include "PerformanceMonitor.h"
 #include "BSPOps.h"
 #include "SourceCodeNavigation.h"
+#include "PropertyEditorEditorHooks.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Settings/BlueprintEditorProjectSettings.h"
+#include "Factories/Factory.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "AssetThumbnail.h"
+#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "EditorClassUtils.h"
+#include "EditorCategoryUtils.h"
+#include "AssetSelection.h"
+#include "SelectedActorInfo.h"
+#include "EditorSubsystem.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Toolkits/IToolkitHost.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "AssetTypeActivationOpenedMethod.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Settings/EditorStyleSettings.h"
+#include "TimerManager.h"
 #include "AutoReimport/AutoReimportManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -110,6 +131,37 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealEdEngine, Log, All);
 
+namespace
+{
+	/** Concrete IPropertyEditorAssetThumbnail wrapping UnrealEd's FAssetThumbnail. */
+	class FPropertyEditorAssetThumbnailAdapter : public IPropertyEditorAssetThumbnail
+	{
+	public:
+		FPropertyEditorAssetThumbnailAdapter(const FAssetData& Asset, uint32 Width, uint32 Height, const TSharedPtr<FAssetThumbnailPool>& Pool)
+			: Inner(MakeShareable(new FAssetThumbnail(Asset, Width, Height, Pool)))
+		{
+		}
+
+		virtual TSharedRef<SWidget> MakeThumbnailWidget(const FPropertyEditorThumbnailConfig& Config) override
+		{
+			FAssetThumbnailConfig InnerConfig;
+			InnerConfig.BorderPadding = Config.BorderPadding;
+			InnerConfig.AssetBorderImageOverride = Config.AssetBorderImageOverride;
+			if (Config.AssetTypeColorOverride.IsSet())
+			{
+				InnerConfig.AssetTypeColorOverride = Config.AssetTypeColorOverride.GetValue();
+			}
+			return Inner->MakeThumbnailWidget(InnerConfig);
+		}
+
+		virtual const FAssetData& GetAssetData() const override { return Inner->GetAssetData(); }
+		virtual void SetAsset(const FAssetData& InAssetData) override { Inner->SetAsset(InAssetData); }
+
+	private:
+		TSharedPtr<FAssetThumbnail> Inner;
+	};
+}
+
 void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 {
 	Super::Init(InEngineLoop);
@@ -120,6 +172,312 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 	// Build databases used by source code navigation
 	FSourceCodeNavigation::Initialize();
+
+	// Bind the PropertyEditor editor hooks so PropertyEditor can reach UnrealEd/EditorEngine
+	// functionality without taking a module dependency on UnrealEd.
+	{
+		FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+
+		// asseteditor
+		Hooks.OpenEditorForAsset.BindLambda([](UObject* Asset)
+		{
+			if (GEditor)
+			{
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
+			}
+		});
+		Hooks.OpenEditorForAssetWithFallback.BindLambda([](UObject* Asset)
+		{
+			if (!GEditor)
+			{
+				return;
+			}
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (AssetEditorSubsystem)
+			{
+				FText ErrorMsg;
+				if (AssetEditorSubsystem->CanOpenEditorForAsset(Asset, EAssetTypeActivationOpenedMethod::Edit, &ErrorMsg))
+				{
+					AssetEditorSubsystem->OpenEditorForAsset(Asset); // Default opens in Edit Mode
+				}
+				else if (AssetEditorSubsystem->CanOpenEditorForAsset(Asset, EAssetTypeActivationOpenedMethod::View, &ErrorMsg))
+				{
+					AssetEditorSubsystem->OpenEditorForAsset(Asset, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), true, EAssetTypeActivationOpenedMethod::View);
+				}
+			}
+		});
+
+		// metadata
+		Hooks.GetEditorSubsystemByClass.BindLambda([](const UClass* SubsystemClass) -> UObject*
+		{
+			return GEditor ? GEditor->GetEditorSubsystemBase(TSubclassOf<UEditorSubsystem>(const_cast<UClass*>(SubsystemClass))) : nullptr;
+		});
+
+		// selection
+		Hooks.SelectNone.BindLambda([](bool bNoteSelectionChange, bool bDeselectBSPSurfs)
+		{
+			if (GEditor)
+			{
+				GEditor->SelectNone(bNoteSelectionChange, bDeselectBSPSurfs);
+			}
+		});
+		Hooks.SelectActor.BindLambda([](AActor* Actor, bool bInSelected, bool bNotify, bool bSelectEvenIfHidden)
+		{
+			if (GEditor)
+			{
+				GEditor->SelectActor(Actor, bInSelected, bNotify, bSelectEvenIfHidden);
+			}
+		});
+		Hooks.GetFirstSelectedClass.BindLambda([](const UClass* RequiredParentClass) -> const UClass*
+		{
+			return GEditor ? GEditor->GetFirstSelectedClass(RequiredParentClass) : nullptr;
+		});
+		Hooks.GetSelectedActors.BindLambda([]() -> USelection*
+		{
+			return GEditor ? GEditor->GetSelectedActors() : nullptr;
+		});
+		Hooks.GetSelectedSet.BindLambda([](const UClass* Class) -> USelection*
+		{
+			return GEditor ? GEditor->GetSelectedSet(Class) : nullptr;
+		});
+		Hooks.GetSelectedObjects.BindLambda([]() -> USelection*
+		{
+			return GEditor ? GEditor->GetSelectedObjects() : nullptr;
+		});
+		Hooks.GetTopSelectedActor.BindLambda([](const UClass* Class, const UClass* RequiredInterface) -> UObject*
+		{
+			return GEditor ? GEditor->GetSelectedActors()->GetTop(Class, RequiredInterface) : nullptr;
+		});
+		Hooks.GetTopSelectedObjectOfClass.BindLambda([](const UClass* Class, const UClass* RequiredInterface) -> UObject*
+		{
+			return GEditor ? GEditor->GetSelectedSet(Class)->GetTop(Class, RequiredInterface) : nullptr;
+		});
+		Hooks.GetTopSelectedObject.BindLambda([](const UClass* Class) -> UObject*
+		{
+			return GEditor ? GEditor->GetSelectedObjects()->GetTop(Class) : nullptr;
+		});
+
+		// viewport
+		Hooks.EditObject.BindLambda([](UObject* Object)
+		{
+			if (GEditor)
+			{
+				GEditor->EditObject(Object);
+			}
+		});
+		Hooks.SyncBrowserToObjects.BindLambda([](const TArray<UObject*>& Objects)
+		{
+			if (GEditor)
+			{
+				GEditor->SyncBrowserToObjects(const_cast<TArray<UObject*>&>(Objects));
+			}
+		});
+		Hooks.SyncBrowserToAssets.BindLambda([](const TArray<FAssetData>& Assets)
+		{
+			if (GEditor)
+			{
+				GEditor->SyncBrowserToObjects(const_cast<TArray<FAssetData>&>(Assets));
+			}
+		});
+		Hooks.MoveViewportCamerasToActor.BindLambda([](const TArray<AActor*>& Actors, bool bActiveViewportOnly)
+		{
+			if (GEditor)
+			{
+				GEditor->MoveViewportCamerasToActor(const_cast<TArray<AActor*>&>(Actors), bActiveViewportOnly);
+			}
+		});
+
+		// assetfilter
+		Hooks.IsAssetReferenceFilterActive.BindLambda([]() -> bool
+		{
+			return GEditor && GEditor->MakeAssetReferenceFilter(FAssetReferenceFilterContext()).IsValid();
+		});
+		Hooks.PassesAssetReferenceFilter.BindLambda([](const FAssetData& AssetData, const TArray<FAssetData>& ReferencingAssets, const TSharedPtr<IPropertyHandle>& PropertyHandle, FText& OutFailureReason) -> bool
+		{
+			if (!GEditor)
+			{
+				return true;
+			}
+			FAssetReferenceFilterContext AssetReferenceFilterContext;
+			AssetReferenceFilterContext.AddReferencingAssets(ReferencingAssets);
+			AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(PropertyHandle);
+			TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData, &OutFailureReason))
+			{
+				return false;
+			}
+			return true;
+		});
+
+		// coloration
+		Hooks.SetPropertyColorationTarget.BindLambda([](UWorld* World, const FString& Value, FProperty* Property, UClass* OwnerClass, TSharedRef<FEditPropertyChain>* Chain, bool bSelectActors)
+		{
+			if (GEditor)
+			{
+				GEditor->SetPropertyColorationTarget(World, Value, Property, OwnerClass, Chain, bSelectActors);
+			}
+		});
+		Hooks.IsPropertyColorationModeActive.BindLambda([]() -> bool
+		{
+			return GEditor && GEditor->IsPropertyColorationModeActive();
+		});
+
+		// pie
+		Hooks.GetPIEWorld.BindLambda([]() -> UWorld*
+		{
+			return GUnrealEd ? ToRawPtr(GUnrealEd->PlayWorld) : nullptr;
+		});
+		Hooks.SetPlayInEditorWorld.BindLambda([](UWorld* PlayInEditorWorld) -> UWorld*
+		{
+			return SetPlayInEditorWorld(PlayInEditorWorld);
+		});
+		Hooks.RestoreEditorWorld.BindLambda([](UWorld* InEditorWorld)
+		{
+			RestoreEditorWorld(InEditorWorld);
+		});
+
+		// settings
+		Hooks.GetShowFriendlyNames.BindLambda([]() { return GetDefault<UEditorStyleSettings>()->bShowFriendlyNames != 0; });
+		Hooks.GetShowHiddenPropertiesWhilePlaying.BindLambda([]() { return GetDefault<UEditorStyleSettings>()->bShowHiddenPropertiesWhilePlaying != 0; });
+		Hooks.GetEnableMiddleEllipsis.BindLambda([]() { return GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis != 0; });
+		Hooks.GetAssetPickerSizeScale.BindLambda([]() { return GetDefault<UEditorStyleSettings>()->AssetPickerSizeScale; });
+
+		// timer
+		Hooks.GetEditorTimerManager.BindLambda([]() -> FTimerManager*
+		{
+			return (GEditor && GEditor->IsTimerManagerValid()) ? &GEditor->GetTimerManager().Get() : nullptr;
+		});
+
+		// editordelegates
+		Hooks.LoadSelectedAssetsIfNeeded.BindLambda([]() { FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast(); });
+		Hooks.PostUndoRedoForwardHandle = FEditorDelegates::PostUndoRedo.AddLambda([]() { GetPropertyEditorHooks().PostUndoRedo.Broadcast(); });
+
+		// classutils
+		Hooks.GetClassFromString.BindLambda([](const FString& ClassName) -> UClass* { return FEditorClassUtils::GetClassFromString(ClassName); });
+		Hooks.GetClassTooltip.BindLambda([](const UClass* Class) -> TSharedRef<SToolTip> { return FEditorClassUtils::GetTooltip(Class); });
+
+		// assetselection
+		Hooks.GetNumSelectedSurfaces.BindStatic(&AssetSelectionUtils::GetNumSelectedSurfaces);
+		Hooks.IsAnySurfaceSelected.BindStatic(&AssetSelectionUtils::IsAnySurfaceSelected);
+		Hooks.BuildSelectedActorInfo.BindStatic(&AssetSelectionUtils::BuildSelectedActorInfo);
+
+		// fileutils
+		Hooks.SaveDirtyPackages.BindLambda([](bool bPromptUserToSave, bool bSaveMapPackages, bool bSaveContentPackages)
+		{
+			return FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages);
+		});
+		Hooks.BeginTransaction.BindLambda([](const TCHAR* Context, const FText& Description, UObject* PrimaryObject)
+		{
+			if (GEditor)
+			{
+				GEditor->BeginTransaction(Context, Description, PrimaryObject);
+			}
+		});
+		Hooks.EndTransaction.BindLambda([]()
+		{
+			if (GEditor)
+			{
+				GEditor->EndTransaction();
+			}
+		});
+
+		// objecttools
+		Hooks.GetUserFacingFunctionName.BindLambda([](const UFunction* Function) { return ObjectTools::GetUserFacingFunctionName(const_cast<UFunction*>(Function)); });
+
+		// getfriendlyname
+		Hooks.GetPropertyFriendlyName.BindStatic(&UEditorEngine::GetFriendlyName);
+
+		// categoryutils
+		Hooks.IsCategoryHiddenFromClass.BindLambda([](const UStruct* Class, const FString& Category) -> bool { return FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, Category); });
+		Hooks.GetCategoryDisplayString.BindLambda([](const FString& Unsanitized) -> FString { return FEditorCategoryUtils::GetCategoryDisplayString(Unsanitized); });
+		Hooks.GetHiddenCategories.BindLambda([](const UStruct* Class) -> TSet<FString> { return FEditorCategoryUtils::GetHiddenCategories(Class); });
+		Hooks.DiffAssets.BindLambda([](UObject* OldAsset, UObject* NewAsset) { IAssetTools::Get().DiffAssets(OldAsset, NewAsset, {}, {}); });
+
+		// settings
+		Hooks.GetPropertyMatrixPasteWarningThreshold.BindLambda([]() { return GetDefault<UEditorPerProjectUserSettings>()->PropertyMatrix_NumberOfPasteOperationsBeforeWarning; });
+		Hooks.GetDisallowEditorUtilityBlueprintFunctionsInDetailsView.BindLambda([]() { return GetDefault<UBlueprintEditorProjectSettings>()->bDisallowEditorUtilityBlueprintFunctionsInDetailsView != 0; });
+
+		// kismet
+		Hooks.CreateBlueprintFromClass.BindLambda([](const FText& InWindowTitle, UClass* InParentClass, const FString& NewNameSuggestion) -> UBlueprint* { return FKismetEditorUtilities::CreateBlueprintFromClass(InWindowTitle, InParentClass, NewNameSuggestion); });
+		Hooks.CanBlueprintImplementInterface.BindStatic(&FKismetEditorUtilities::CanBlueprintImplementInterface);
+		Hooks.CanCreateBlueprintOfClass.BindStatic(&FKismetEditorUtilities::CanCreateBlueprintOfClass);
+
+		// blueprinteditorutils
+		Hooks.ImplementNewInterface.BindLambda([](UBlueprint* Blueprint, FTopLevelAssetPath InterfaceClassPathName) -> bool { return FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClassPathName); });
+		Hooks.HandleDisableEditableWhenInherited.BindLambda([](UObject* ModifiedObject, TArray<UObject*>& ArchetypeInstances) { FBlueprintEditorUtils::HandleDisableEditableWhenInherited(ModifiedObject, ArchetypeInstances); });
+		Hooks.IsEditorUtilityBlueprint.BindLambda([](const UBlueprint* Blueprint) -> bool { return FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint); });
+
+		// sourcecodenav
+		Hooks.CanNavigateToClass.BindStatic(&FSourceCodeNavigation::CanNavigateToClass);
+		Hooks.NavigateToClass.BindLambda([](const UClass* InClass){ FSourceCodeNavigation::NavigateToClass(InClass); });
+		Hooks.GetSelectedSourceCodeIDE.BindStatic(&FSourceCodeNavigation::GetSelectedSourceCodeIDE);
+
+		// propertyvisibility
+		Hooks.ShouldHidePropertyForDetailsPanel.BindLambda([](const IPropertyHandle& PropertyHandle) -> bool
+		{
+			if (UPropertyVisibilityOverrideSubsystem* Subsystem = UPropertyVisibilityOverrideSubsystem::Get())
+			{
+				return Subsystem->ShouldHidePropertyForDetailsPanel(PropertyHandle);
+			}
+			return false;
+		});
+		Hooks.ShouldHideProperty.BindLambda([](const FProperty* Property) -> bool
+		{
+			if (UPropertyVisibilityOverrideSubsystem* Subsystem = UPropertyVisibilityOverrideSubsystem::Get())
+			{
+				return Subsystem->ShouldHideProperty(Property);
+			}
+			return false;
+		});
+		Hooks.ConsiderPropertyForOverriddenState.BindStatic(&UE::PropertyVisibility::ConsiderPropertyForOverriddenState);
+
+		// factory
+		Hooks.GetFactorySupportedClass.BindLambda([](UFactory* Factory) -> UClass* { return Factory->GetSupportedClass(); });
+		Hooks.GetFactoryDisplayName.BindLambda([](UFactory* Factory) -> FText { return Factory->GetDisplayName(); });
+		Hooks.GetFactoryToolTip.BindLambda([](UFactory* Factory) -> FText { return Factory->GetToolTip(); });
+		Hooks.CreateAssetWithFactory.BindLambda([](UFactory* InFactory, const TSharedPtr<IPropertyHandle>& PropertyHandle, TFunction<void(UObject*)> OnCreated)
+		{
+			if (!InFactory)
+			{
+				return;
+			}
+			UFactory* FactoryInstance = DuplicateObject<UFactory>(InFactory, GetTransientPackage());
+			TStrongObjectPtr<UFactory> FactoryStrong(FactoryInstance);
+
+			FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+
+			static const FName ContextNameMetaTag = "AssetFactoryContextName";
+			FName ContextName;
+			if (PropertyHandle && PropertyHandle->HasMetaData(ContextNameMetaTag))
+			{
+				ContextName = FName(PropertyHandle->GetMetaData(ContextNameMetaTag));
+			}
+
+			if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous))
+			{
+				AssetToolsModule.Get().CreateAssetWithDialogAsync(
+					FactoryInstance->GetSupportedClass(),
+					FactoryInstance,
+					FAssetCreateComplete::CreateLambda([OnCreated](UFactory* Factory, UObject* InObject) { OnCreated(InObject); }),
+					FAssetCreateCancelled(),
+					ContextName
+				);
+			}
+			else if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Default))
+			{
+				UObject* NewAsset = AssetToolsModule.Get().CreateAssetWithDialog(FactoryInstance->GetSupportedClass(), FactoryInstance, ContextName);
+				if (NewAsset != nullptr)
+				{
+					OnCreated(NewAsset);
+				}
+			}
+		});
+
+		// thumbnail
+		Hooks.GetSharedThumbnailPool.BindLambda([]() -> TSharedPtr<FAssetThumbnailPool> { return UThumbnailManager::Get().GetSharedThumbnailPool(); });
+		Hooks.CreateThumbnailPool.BindLambda([](int32 NumInPool) -> TSharedPtr<FAssetThumbnailPool> { return MakeShareable(new FAssetThumbnailPool(NumInPool)); });
+		Hooks.CreateAssetThumbnail.BindLambda([](const FAssetData& Asset, int32 W, int32 H, const TSharedPtr<FAssetThumbnailPool>& Pool) -> TSharedPtr<IPropertyEditorAssetThumbnail> { return MakeShared<FPropertyEditorAssetThumbnailAdapter>(Asset, (uint32)W, (uint32)H, Pool); });
+	}
 
 	PackageAutoSaver.Reset(new FPackageAutoSaver);
 	PackageAutoSaver->LoadRestoreFile();
@@ -624,6 +982,78 @@ void UUnrealEdEngine::PreExit()
 	GetSourceControlDeleteObjectsDelegate().Unbind();
 	GetSourceControlReloadPackagesDelegate().Unbind();
 	GetSourceControlBeginBookmarkScopeDelegate().Unbind();
+
+	// Unbind the PropertyEditor editor hooks bound in Init.
+	{
+		FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+		Hooks.OpenEditorForAsset.Unbind();
+		Hooks.OpenEditorForAssetWithFallback.Unbind();
+		Hooks.GetEditorSubsystemByClass.Unbind();
+		Hooks.SelectNone.Unbind();
+		Hooks.SelectActor.Unbind();
+		Hooks.GetFirstSelectedClass.Unbind();
+		Hooks.GetSelectedActors.Unbind();
+		Hooks.GetSelectedSet.Unbind();
+		Hooks.GetSelectedObjects.Unbind();
+		Hooks.GetTopSelectedActor.Unbind();
+		Hooks.GetTopSelectedObjectOfClass.Unbind();
+		Hooks.GetTopSelectedObject.Unbind();
+		Hooks.GetHiddenCategories.Unbind();
+		Hooks.DiffAssets.Unbind();
+		Hooks.EditObject.Unbind();
+		Hooks.SyncBrowserToObjects.Unbind();
+		Hooks.SyncBrowserToAssets.Unbind();
+		Hooks.MoveViewportCamerasToActor.Unbind();
+		Hooks.IsAssetReferenceFilterActive.Unbind();
+		Hooks.PassesAssetReferenceFilter.Unbind();
+		Hooks.SetPropertyColorationTarget.Unbind();
+		Hooks.IsPropertyColorationModeActive.Unbind();
+		Hooks.GetPIEWorld.Unbind();
+		Hooks.SetPlayInEditorWorld.Unbind();
+		Hooks.RestoreEditorWorld.Unbind();
+		Hooks.GetShowFriendlyNames.Unbind();
+		Hooks.GetShowHiddenPropertiesWhilePlaying.Unbind();
+		Hooks.GetEnableMiddleEllipsis.Unbind();
+		Hooks.GetAssetPickerSizeScale.Unbind();
+		Hooks.GetEditorTimerManager.Unbind();
+		Hooks.LoadSelectedAssetsIfNeeded.Unbind();
+		FEditorDelegates::PostUndoRedo.Remove(Hooks.PostUndoRedoForwardHandle);
+		Hooks.PostUndoRedoForwardHandle.Reset();
+		Hooks.PostUndoRedo.Clear();
+		Hooks.GetClassFromString.Unbind();
+		Hooks.GetClassTooltip.Unbind();
+		Hooks.GetNumSelectedSurfaces.Unbind();
+		Hooks.IsAnySurfaceSelected.Unbind();
+		Hooks.BuildSelectedActorInfo.Unbind();
+		Hooks.SaveDirtyPackages.Unbind();
+		Hooks.GetUserFacingFunctionName.Unbind();
+		Hooks.GetPropertyFriendlyName.Unbind();
+		Hooks.IsCategoryHiddenFromClass.Unbind();
+		Hooks.BeginTransaction.Unbind();
+		Hooks.EndTransaction.Unbind();
+		Hooks.GetCategoryDisplayString.Unbind();
+		Hooks.GetPropertyMatrixPasteWarningThreshold.Unbind();
+		Hooks.GetDisallowEditorUtilityBlueprintFunctionsInDetailsView.Unbind();
+		Hooks.CreateBlueprintFromClass.Unbind();
+		Hooks.CanBlueprintImplementInterface.Unbind();
+		Hooks.CanCreateBlueprintOfClass.Unbind();
+		Hooks.ImplementNewInterface.Unbind();
+		Hooks.HandleDisableEditableWhenInherited.Unbind();
+		Hooks.IsEditorUtilityBlueprint.Unbind();
+		Hooks.CanNavigateToClass.Unbind();
+		Hooks.NavigateToClass.Unbind();
+		Hooks.GetSelectedSourceCodeIDE.Unbind();
+		Hooks.ShouldHidePropertyForDetailsPanel.Unbind();
+		Hooks.ShouldHideProperty.Unbind();
+		Hooks.ConsiderPropertyForOverriddenState.Unbind();
+		Hooks.GetFactorySupportedClass.Unbind();
+		Hooks.GetFactoryDisplayName.Unbind();
+		Hooks.GetFactoryToolTip.Unbind();
+		Hooks.CreateAssetWithFactory.Unbind();
+		Hooks.GetSharedThumbnailPool.Unbind();
+		Hooks.CreateThumbnailPool.Unbind();
+		Hooks.CreateAssetThumbnail.Unbind();
+	}
 
 	FAssetSourceFilenameCache::Get().Shutdown();
 

@@ -19,6 +19,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorToolkitModule.h"
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -1683,8 +1684,7 @@ void FLevelEditorActionCallbacks::OpenSelectionInPropertyMatrix_Clicked()
 	
 	if (!SelectedObjects.IsEmpty())
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-		PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+		PropertyEditorToolkitUtils::CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
 	}
 }
 

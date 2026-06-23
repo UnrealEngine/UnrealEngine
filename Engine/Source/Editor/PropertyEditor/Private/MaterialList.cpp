@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialList.h"
+#include "Components/SceneComponent.h"
 #include "DetailLayoutBuilder.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Engine/Texture2D.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyCustomizationHelpers.h"
@@ -359,11 +360,11 @@ TSharedRef<SWidget> FMaterialItemView::MakeBrowseNaniteOverrideMaterialButton() 
 				{
 					UMaterialInterface* Material = WeakMaterial.Get();
 					UMaterialInterface* NaniteOverrideMaterial = Material != nullptr ? Material->GetNaniteOverride() : nullptr;
-					if (GEditor && NaniteOverrideMaterial != nullptr)
+					if (NaniteOverrideMaterial != nullptr)
 					{
 						TArray<UObject*> Objects;
 						Objects.Add(NaniteOverrideMaterial);
-						GEditor->SyncBrowserToObjects(Objects);
+						GetPropertyEditorHooks().SyncBrowserToObjects.ExecuteIfBound(Objects);
 					}
 					return FReply::Handled();
 				}))
@@ -450,7 +451,7 @@ void FMaterialItemView::GoToAssetInContentBrowser( TWeakObjectPtr<UObject> Objec
 	{
 		TArray< UObject* > Objects;
 		Objects.Add( Object.Get() );
-		GEditor->SyncBrowserToObjects( Objects );
+		GetPropertyEditorHooks().SyncBrowserToObjects.ExecuteIfBound( Objects );
 	}
 }
 

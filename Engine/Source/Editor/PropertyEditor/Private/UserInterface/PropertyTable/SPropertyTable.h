@@ -19,7 +19,7 @@
 #include "IPropertyTableWidgetHandle.h"
 #include "IPropertyTable.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Editor/EditorEngine.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "UserInterface/PropertyTable/SPropertyTableHeaderRow.h"
 #include "IPropertyTableCell.h"
@@ -738,7 +738,7 @@ private:
 					{
 						const FPropertyInfo& PropInfo = ExtensionIter.Value();
 						const TWeakFieldPtr< const FProperty > Property = PropInfo.Property;
-						const FText PropName = FText::FromString( UEditorEngine::GetFriendlyName(Property.Get()) );
+						const FText PropName = FText::FromString( GetPropertyEditorHooks().GetPropertyFriendlyName.IsBound() ? GetPropertyEditorHooks().GetPropertyFriendlyName.Execute( Property.Get(), nullptr ) : FString() );
 						MenuBuilder.AddMenuEntry( PropName, PropName, FSlateIcon(), FUIAction( FExecuteAction::CreateSP( this, &SPropertyTable::SetRootPath, RootPath->ExtendPath( PropInfo ) ) ) );
 					}
 				}

@@ -16,7 +16,8 @@
 #include "DetailCategoryBuilderImpl.h"
 #include "DetailLayoutBuilderImpl.h"
 #include "DetailLayoutHelpers.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
+#include "TimerManager.h"
 #include "IDetailCustomization.h"
 #include "ObjectPropertyNode.h"
 #include "PropertyEditorCommands.h"
@@ -26,7 +27,6 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
 
 static FString DetailPropertyExpansion = TEXT("DetailPropertyExpansion");
 static FString TransientPerViewDetailPropertyExpansion = TEXT("TransientPerViewDetailPropertyExpansion");
@@ -937,7 +937,7 @@ void SDetailsViewBase::RefreshRootObjectVisibility()
 
 TSharedPtr<FAssetThumbnailPool> SDetailsViewBase::GetThumbnailPool() const
 {
-	return UThumbnailManager::Get().GetSharedThumbnailPool();
+	return GetPropertyEditorHooks().GetSharedThumbnailPool.IsBound() ? GetPropertyEditorHooks().GetSharedThumbnailPool.Execute() : nullptr;
 }
 
 const TArray<TSharedRef<class IClassViewerFilter>>& SDetailsViewBase::GetClassViewerFilters() const
@@ -1245,10 +1245,10 @@ void SDetailsViewBase::SetPendingCleanupTimer()
 {
 	if (!bPendingCleanupTimerSet)
 	{
-		if (GEditor && GEditor->IsTimerManagerValid())
+		if (FTimerManager* TimerManager = GetPropertyEditorHooks().GetEditorTimerManager.IsBound() ? GetPropertyEditorHooks().GetEditorTimerManager.Execute() : nullptr)
 		{
 			bPendingCleanupTimerSet = true;
-			GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandlePendingCleanupTimer));
+			TimerManager->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandlePendingCleanupTimer));
 		}
 	}
 }
@@ -1297,9 +1297,9 @@ void SDetailsViewBase::SetPendingRefreshTimer()
 {
 	if (!PendingRefreshTimerHandle.IsValid())
 	{
-		if (GEditor && GEditor->IsTimerManagerValid())
+		if (FTimerManager* TimerManager = GetPropertyEditorHooks().GetEditorTimerManager.IsBound() ? GetPropertyEditorHooks().GetEditorTimerManager.Execute() : nullptr)
 		{
-			PendingRefreshTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandlePendingRefreshTimer));
+			PendingRefreshTimerHandle = TimerManager->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandlePendingRefreshTimer));
 		}
 	}
 }
@@ -1308,9 +1308,9 @@ void SDetailsViewBase::ClearPendingRefreshTimer()
 {
 	if (PendingRefreshTimerHandle.IsValid())
 	{
-		if (GEditor && GEditor->IsTimerManagerValid())
+		if (FTimerManager* TimerManager = GetPropertyEditorHooks().GetEditorTimerManager.IsBound() ? GetPropertyEditorHooks().GetEditorTimerManager.Execute() : nullptr)
 		{
-			GEditor->GetTimerManager()->ClearTimer(PendingRefreshTimerHandle);
+			TimerManager->ClearTimer(PendingRefreshTimerHandle);
 		}
 		PendingRefreshTimerHandle.Invalidate();
 	}
@@ -1973,6 +1973,8 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 			}
 		}
 
+		FTimerManager* TimerManager = GetPropertyEditorHooks().GetEditorTimerManager.IsBound() ? GetPropertyEditorHooks().GetEditorTimerManager.Execute() : nullptr;
+
 		// Otherwise add it
 		if (AnimatingNode == nullptr)
 		{
@@ -1986,10 +1988,16 @@ void SDetailsViewBase::MarkNodeAnimating(TSharedPtr<FPropertyNode> InNode, float
 		else
 		{
 			AnimatingNode->ResetElapsedSeconds();
-			GEditor->GetTimerManager()->ClearTimer(AnimatingNode->NodeTimer);
+			if (TimerManager)
+			{
+				TimerManager->ClearTimer(AnimatingNode->NodeTimer);
+			}
 		}
 
-		GEditor->GetTimerManager()->SetTimer(AnimatingNode->NodeTimer, FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandleNodeAnimationComplete, AnimatingNode), InAnimationDuration, false);
+		if (TimerManager)
+		{
+			TimerManager->SetTimer(AnimatingNode->NodeTimer, FTimerDelegate::CreateSP(this, &SDetailsViewBase::HandleNodeAnimationComplete, AnimatingNode), InAnimationDuration, false);
+		}
 	}
 }
 
@@ -2017,7 +2025,10 @@ void SDetailsViewBase::HandleNodeAnimationComplete(FAnimatingNodeCollection* InA
 {
 	if (InAnimatedNode)
 	{
-		GEditor->GetTimerManager()->ClearTimer(InAnimatedNode->NodeTimer);
+		if (FTimerManager* TimerManager = GetPropertyEditorHooks().GetEditorTimerManager.IsBound() ? GetPropertyEditorHooks().GetEditorTimerManager.Execute() : nullptr)
+		{
+			TimerManager->ClearTimer(InAnimatedNode->NodeTimer);
+		}
 		CurrentlyAnimatingNodeCollections.RemoveAll([InAnimatedNode](FAnimatingNodeCollection& AnimatedNode)
 		{
 			return AnimatedNode == *InAnimatedNode;		

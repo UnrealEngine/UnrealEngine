@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 				"Slate",
 				"SlateCore",
 				"PropertyEditor",
+				"PropertyEditorToolkit",
 				"Entity",
 				"Component",
 				"DetailCustomizations",

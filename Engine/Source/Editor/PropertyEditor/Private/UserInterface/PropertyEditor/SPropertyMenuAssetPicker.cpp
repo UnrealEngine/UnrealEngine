@@ -4,8 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
-#include "Editor.h"
-#include "Factories/Factory.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IAssetTools.h"
@@ -19,7 +18,6 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorAsset.h"
 #include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
 #include "Widgets/Layout/SBox.h"
-#include "Settings/EditorStyleSettings.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -91,15 +89,18 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 	{
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("CreateNewAsset", "Create New Asset"));
 		{
+			const FPropertyEditorHooks& FactoryHooks = GetPropertyEditorHooks();
 			for (UFactory* Factory : NewAssetFactories)
 			{
-				TWeakObjectPtr<UFactory> FactoryPtr(Factory);
+				const FText FactoryDisplayName = FactoryHooks.GetFactoryDisplayName.IsBound() ? FactoryHooks.GetFactoryDisplayName.Execute(Factory) : FText::GetEmpty();
+				const FText FactoryToolTip = FactoryHooks.GetFactoryToolTip.IsBound() ? FactoryHooks.GetFactoryToolTip.Execute(Factory) : FText::GetEmpty();
+				UClass* FactorySupportedClass = FactoryHooks.GetFactorySupportedClass.IsBound() ? FactoryHooks.GetFactorySupportedClass.Execute(Factory) : nullptr;
 
 				MenuBuilder.AddMenuEntry(
-					Factory->GetDisplayName(),
-					Factory->GetToolTip(),
-					FSlateIconFinder::FindIconForClass(Factory->GetSupportedClass()),
-					FUIAction(FExecuteAction::CreateSP(this, &SPropertyMenuAssetPicker::OnCreateNewAssetSelected, FactoryPtr))
+					FactoryDisplayName,
+					FactoryToolTip,
+					FSlateIconFinder::FindIconForClass(FactorySupportedClass),
+					FUIAction(FExecuteAction::CreateSP(this, &SPropertyMenuAssetPicker::OnCreateNewAssetSelected, Factory))
 					);
 			}
 		}
@@ -217,8 +218,8 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 		AssetPickerWidget = ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig);
 
 		// Adjust widget size by Editor Preferences AssetPickerSizeScale
-		const UEditorStyleSettings* EditorSettings = GetDefault<UEditorStyleSettings>();
-		const float AssetPickerSizeScale = EditorSettings->AssetPickerSizeScale;
+		const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+		const float AssetPickerSizeScale = Hooks.GetAssetPickerSizeScale.IsBound() ? Hooks.GetAssetPickerSizeScale.Execute() : 1.0f;
 		float WidgetWidth = static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.X) * AssetPickerSizeScale;
 		float WidgetHeight = static_cast<float>(PropertyEditorAssetConstants::ContentBrowserWindowSize.Y) * AssetPickerSizeScale;
 
@@ -280,7 +281,7 @@ void SPropertyMenuAssetPicker::OnEdit()
 		UObject* Asset = CurrentObject.GetAsset();
 		if ( Asset )
 		{
-			GEditor->EditObject( Asset );
+			GetPropertyEditorHooks().EditObject.ExecuteIfBound( Asset );
 		}
 	}
 	OnClose.ExecuteIfBound();
@@ -403,47 +404,24 @@ void SPropertyMenuAssetPicker::SetValue( const FAssetData& AssetData )
 	OnSet.ExecuteIfBound(AssetData);
 }
 
-void SPropertyMenuAssetPicker::OnCreateNewAssetSelected(TWeakObjectPtr<UFactory> FactoryPtr)
+void SPropertyMenuAssetPicker::OnCreateNewAssetSelected(UFactory* FactoryPtr)
 {
-	if (!FactoryPtr.IsValid())
+	if (!FactoryPtr)
 	{
 		return;
 	}
 
-	UFactory* FactoryInstance = DuplicateObject<UFactory>(FactoryPtr.Get(), GetTransientPackage());
-	// Ensure this object is not GC for the duration of CreateAssetWithDialog
-	TStrongObjectPtr<UFactory> FactoryStrong(FactoryInstance);
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-
-	static const FName ContextNameMetaTag = "AssetFactoryContextName";
-	FName ContextName;
-	if (PropertyHandle && PropertyHandle->HasMetaData(ContextNameMetaTag))
+	const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+	if (Hooks.CreateAssetWithFactory.IsBound())
 	{
-		ContextName = FName(PropertyHandle->GetMetaData(ContextNameMetaTag));
-	}
-
-	if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Asynchronous))
-	{
-		AssetToolsModule.Get().CreateAssetWithDialogAsync(
-			FactoryInstance->GetSupportedClass(), 
-			FactoryInstance,
-			FAssetCreateComplete::CreateSPLambda(
-				this,
-				[this](UFactory* Factory, UObject* InObject)
-				{
-					SetValue(InObject);
-				}),
-			FAssetCreateCancelled(),
-			ContextName
-		);
-	}
-	else if (EnumHasAnyFlags(FactoryInstance->GetSupportedWorkflows(), EFactoryCreateWorkflow::Default))
-	{
-		UObject* NewAsset = AssetToolsModule.Get().CreateAssetWithDialog(FactoryInstance->GetSupportedClass(), FactoryInstance, ContextName);
-		if (NewAsset != nullptr)
+		TWeakPtr<SPropertyMenuAssetPicker> WeakSelf = SharedThis(this);
+		Hooks.CreateAssetWithFactory.Execute(FactoryPtr, PropertyHandle, [WeakSelf](UObject* InObject)
 		{
-			SetValue(NewAsset);
-		}
+			if (TSharedPtr<SPropertyMenuAssetPicker> Self = WeakSelf.Pin())
+			{
+				Self->SetValue(InObject);
+			}
+		});
 	}
 }
 

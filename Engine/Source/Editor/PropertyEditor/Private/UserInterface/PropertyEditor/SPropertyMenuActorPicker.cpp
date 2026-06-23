@@ -10,7 +10,7 @@
 #include "Styling/AppStyle.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "SceneOutlinerModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -142,7 +142,7 @@ void SPropertyMenuActorPicker::OnEdit()
 {
 	if( CurrentActor )
 	{
-		GEditor->EditObject( CurrentActor );
+		GetPropertyEditorHooks().EditObject.ExecuteIfBound( CurrentActor );
 	}
 	OnClose.ExecuteIfBound();
 }

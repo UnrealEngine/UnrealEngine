@@ -22,7 +22,7 @@
 #include "Presentation/PropertyTable/PropertyTable.h"
 #include "PropertyChangeListener.h"
 #include "PropertyEditorCommands.h"
-#include "PropertyEditorToolkit.h"
+#include "PropertyEditorEditorHooks.h"
 #include "PropertyRowGenerator.h"
 #include "SDetailsView.h"
 #include "SDetailsViewBase.h"
@@ -311,7 +311,10 @@ TSharedPtr<FAssetThumbnailPool> FPropertyEditorModule::GetThumbnailPool()
 	if (!GlobalThumbnailPool.IsValid())
 	{
 		// Create a thumbnail pool for the view if it doesn't exist.  This does not use resources of no thumbnails are used
-		GlobalThumbnailPool = MakeShareable(new FAssetThumbnailPool(50));
+		if (GetPropertyEditorHooks().CreateThumbnailPool.IsBound())
+		{
+			GlobalThumbnailPool = GetPropertyEditorHooks().CreateThumbnailPool.Execute(50);
+		}
 	}
 
 	return GlobalThumbnailPool;
@@ -490,27 +493,6 @@ FStructProperty* FPropertyEditorModule::RegisterStructProperty(const UStruct* St
 	return StructProperty;
 }
 
-TSharedRef< FAssetEditorToolkit > FPropertyEditorModule::CreatePropertyEditorToolkit(const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit )
-{
-	return FPropertyEditorToolkit::CreateEditor(EToolkitMode::Standalone, InitToolkitHost, ObjectToEdit);
-}
-
-
-TSharedRef< FAssetEditorToolkit > FPropertyEditorModule::CreatePropertyEditorToolkit( const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray< UObject* >& ObjectsToEdit )
-{
-	return FPropertyEditorToolkit::CreateEditor(EToolkitMode::Standalone, InitToolkitHost, ObjectsToEdit);
-}
-
-TSharedRef< FAssetEditorToolkit > FPropertyEditorModule::CreatePropertyEditorToolkit(const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray< TWeakObjectPtr< UObject > >& ObjectsToEdit )
-{
-	TArray< UObject* > RawObjectsToEdit;
-	for( auto ObjectIter = ObjectsToEdit.CreateConstIterator(); ObjectIter; ++ObjectIter )
-	{
-		RawObjectsToEdit.Add( ObjectIter->Get() );
-	}
-
-	return FPropertyEditorToolkit::CreateEditor(EToolkitMode::Standalone, InitToolkitHost, RawObjectsToEdit );
-}
 
 TSharedRef<IPropertyChangeListener> FPropertyEditorModule::CreatePropertyChangeListener()
 {

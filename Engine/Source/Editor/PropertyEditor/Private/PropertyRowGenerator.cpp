@@ -14,7 +14,7 @@
 #include "IPropertyGenerationUtilities.h"
 #include "EditConditionParser.h"
 #include "UObject/StructOnScope.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
+#include "PropertyEditorEditorHooks.h"
 
 class FPropertyRowGeneratorUtilities : public IPropertyUtilities
 {
@@ -484,7 +484,7 @@ void FPropertyRowGenerator::ForceRefresh()
 
 TSharedPtr<class FAssetThumbnailPool> FPropertyRowGenerator::GetThumbnailPool() const
 {
-	return UThumbnailManager::Get().GetSharedThumbnailPool();
+	return GetPropertyEditorHooks().GetSharedThumbnailPool.IsBound() ? GetPropertyEditorHooks().GetSharedThumbnailPool.Execute() : nullptr;
 }
 
 const TArray<TSharedRef<class IClassViewerFilter>>& FPropertyRowGenerator::GetClassViewerFilters() const

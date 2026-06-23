@@ -8,7 +8,8 @@
 #include "DetailPropertyRow.h"
 #include "DetailsNameWidgetOverrideCustomization.h"
 #include "DetailWidgetRow.h"
-#include "Editor.h"
+#include "Engine/World.h"
+#include "PropertyEditorEditorHooks.h"
 #include "IDetailDragDropHandler.h"
 #include "IDetailPropertyExtensionHandler.h"
 #include "Modules/ModuleInterface.h"
@@ -914,7 +915,7 @@ void SDetailSingleItemRow::SetPropertyColorationTarget(bool bSelectActors /*=fal
 			check(PropertyChain.IsUnique());
 
 			FProperty* TopProperty = PropertyChain->GetHead()->GetValue();
-			GEditor->SetPropertyColorationTarget(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain, bSelectActors);
+			GetPropertyEditorHooks().SetPropertyColorationTarget.ExecuteIfBound(GWorld, Value, Property, TopProperty->GetOwnerClass(), &PropertyChain, bSelectActors);
 		}
 	}
 }
@@ -949,7 +950,7 @@ FReply SDetailSingleItemRow::OnMouseButtonUp(const FGeometry& MyGeometry, const 
 			return FReply::Handled();
 		}
 	}
-	else if (MouseEvent.GetModifierKeys().IsControlDown() && GEditor && GWorld)
+	else if (MouseEvent.GetModifierKeys().IsControlDown() && GIsEditor && GWorld)
 	{
 		SetPropertyColorationTarget();
 	}
@@ -1623,7 +1624,7 @@ bool SDetailSingleItemRow::CanCopyPropertyInternalName()
 
 bool SDetailSingleItemRow::CanSelectByProperty()
 {
-	return GEditor && GEditor->IsPropertyColorationModeActive();
+	return GIsEditor && GetPropertyEditorHooks().IsPropertyColorationModeActive.IsBound() && GetPropertyEditorHooks().IsPropertyColorationModeActive.Execute();
 }
 
 bool SDetailSingleItemRow::CanPasteProperty() const

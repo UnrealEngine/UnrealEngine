@@ -14,9 +14,9 @@
 #include "ClassViewerFilter.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/ConstructorHelpers.h"
-#include "Editor.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyEditorUtils.h"
+#include "ScopedTransaction.h"
 
 class FPropertyEditorInlineClassFilter : public IClassViewerFilter
 {
@@ -379,7 +379,7 @@ void SPropertyEditorEditInline::OnClassPicked(UClass* InClass, TSharedRef<IPrope
 
 	if( ObjectNode )
 	{
-		GEditor->BeginTransaction(TEXT("PropertyEditor"), NSLOCTEXT("PropertyEditor", "OnClassPicked", "Set Class"), nullptr /* PropertyNode->GetProperty()) */ );
+		FScopedTransaction Transaction(NSLOCTEXT("PropertyEditor", "OnClassPicked", "Set Class"));
 
 		FString NewObjectName;
 		UObject* NewObjectTemplate = nullptr;
@@ -489,9 +489,6 @@ void SPropertyEditorEditInline::OnClassPicked(UClass* InClass, TSharedRef<IPrope
 				}
 			}
 		}
-
-		// End the transaction if we called PreChange
-		GEditor->EndTransaction();
 
 		// Force a rebuild of the children when this node changes
 		PropertyNode->RebuildChildren();

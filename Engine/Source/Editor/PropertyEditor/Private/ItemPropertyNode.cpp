@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ItemPropertyNode.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "EditorMetadataOverrides.h"
 #include "ObjectPropertyNode.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyPathHelpers.h"
-#include "Settings/EditorStyleSettings.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
 #include "UObject/PropertyOptional.h"
@@ -500,12 +499,12 @@ void FItemPropertyNode::InitChildNodes()
 
 void FItemPropertyNode::SetFavorite(bool IsFavorite)
 {
-	if (GEditor == nullptr)
+	if (!GIsEditor)
 	{
 		return;
 	}
 
-	UEditorMetadataOverrides* MetadataOverrides = GEditor->GetEditorSubsystem<UEditorMetadataOverrides>();
+	UEditorMetadataOverrides* MetadataOverrides = Cast<UEditorMetadataOverrides>(GetPropertyEditorHooks().GetEditorSubsystemByClass.IsBound() ? GetPropertyEditorHooks().GetEditorSubsystemByClass.Execute(UEditorMetadataOverrides::StaticClass()) : nullptr);
 	if (MetadataOverrides == nullptr)
 	{
 		return;
@@ -548,12 +547,12 @@ void FItemPropertyNode::SetFavorite(bool IsFavorite)
 
 bool FItemPropertyNode::IsFavorite() const
 {
-	if (GEditor == nullptr)
+	if (!GIsEditor)
 	{
 		return false;
 	}
 
-	UEditorMetadataOverrides* MetadataOverrides = GEditor->GetEditorSubsystem<UEditorMetadataOverrides>();
+	UEditorMetadataOverrides* MetadataOverrides = Cast<UEditorMetadataOverrides>(GetPropertyEditorHooks().GetEditorSubsystemByClass.IsBound() ? GetPropertyEditorHooks().GetEditorSubsystemByClass.Execute(UEditorMetadataOverrides::StaticClass()) : nullptr);
 	if (MetadataOverrides == nullptr)
 	{
 		return false;
@@ -632,7 +631,7 @@ FText FItemPropertyNode::GetDisplayName() const
 					{
 						PropertyDisplayName = Property->GetName();
 					}
-					if( GetDefault<UEditorStyleSettings>()->bShowFriendlyNames )
+					if( GetPropertyEditorHooks().GetShowFriendlyNames.IsBound() ? GetPropertyEditorHooks().GetShowFriendlyNames.Execute() : true )
 					{
 						PropertyDisplayName = FName::NameToDisplayString( PropertyDisplayName, bIsBoolProperty );
 					}

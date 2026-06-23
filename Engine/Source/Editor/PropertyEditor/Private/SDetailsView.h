@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AssetSelection.h"
+#include "SelectedActorInfo.h"
 #include "IDetailsView.h"
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"

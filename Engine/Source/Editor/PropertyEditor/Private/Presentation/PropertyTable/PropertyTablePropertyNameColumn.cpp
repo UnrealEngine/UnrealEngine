@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Presentation/PropertyTable/PropertyTablePropertyNameColumn.h"
-#include "Editor/EditorEngine.h"
+#include "PropertyEditorEditorHooks.h"
 #include "IPropertyTableCell.h"
 #include "Presentation/PropertyTable/PropertyTableCell.h"
 #include "Presentation/PropertyTable/DataSource.h"
@@ -99,7 +99,7 @@ FString FPropertyTablePropertyNameColumn::GetPropertyNameAsString( const TShared
 	if( Row->GetDataSource()->AsPropertyPath().IsValid() )
 	{
 		const TWeakFieldPtr< const FProperty > Property = Row->GetDataSource()->AsPropertyPath()->GetLeafMostProperty().Property;
-		PropertyName = UEditorEngine::GetFriendlyName( Property.Get() );
+		PropertyName = GetPropertyEditorHooks().GetPropertyFriendlyName.IsBound() ? GetPropertyEditorHooks().GetPropertyFriendlyName.Execute( Property.Get(), nullptr ) : FString();
 	}
 	return PropertyName;
 }

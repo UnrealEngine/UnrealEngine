@@ -1,16 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyCustomizationHelpers.h"
+#include "Engine/Engine.h"
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/Texture.h"
-#include "Factories/Factory.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Engine/Blueprint.h"
-#include "SourceCodeNavigation.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Images/SImage.h"
@@ -39,14 +37,10 @@
 #include "DetailCategoryBuilder.h"
 #include "IDetailGroup.h"
 #include "AssetToolsModule.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "ObjectTools.h"
 #include "PropertyPermissionList.h"
 #include "PropertyNode.h"
 #include "Reflection/FunctionUtils.h"
 #include "ScopedTransaction.h"
-#include "Settings/BlueprintEditorProjectSettings.h"
-#include "Settings/EditorStyleSettings.h"
 #include "Widgets/Layout/SWrapBox.h"
 
 #define LOCTEXT_NAMESPACE "PropertyCustomizationHelpers"
@@ -404,7 +398,8 @@ namespace PropertyCustomizationHelpers
 		// Build up a set of functions for each category, accumulating search text and buttons in a wrap box
 		FName ActiveCategory;
 
-		const bool bUseDisplayNames = GEditor && GetDefault<UEditorStyleSettings>()->bShowFriendlyNames;
+		const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+		const bool bUseDisplayNames = GIsEditor && (Hooks.GetShowFriendlyNames.IsBound() ? Hooks.GetShowFriendlyNames.Execute() : true);
 
 		// FBlueprintMetadata::MD_FunctionCategory
 		static const FName NAME_FunctionCategory(TEXT("Category"));
@@ -423,7 +418,7 @@ namespace PropertyCustomizationHelpers
 					using namespace UE::Reflection;
 					if (UFunction* Function = InWeakFunction.Get())
 					{
-						FText TransactionName = ObjectTools::GetUserFacingFunctionName(Function);
+						FText TransactionName = GetPropertyEditorHooks().GetUserFacingFunctionName.IsBound() ? GetPropertyEditorHooks().GetUserFacingFunctionName.Execute(Function) : FText::GetEmpty();
 						if (TransactionName.IsEmptyOrWhitespace())
 						{
 							TransactionName = LOCTEXT("ExecuteCallInEditorMethod", "Call In Editor Action");
@@ -436,8 +431,15 @@ namespace PropertyCustomizationHelpers
 							&& DoesStaticFunctionSignatureMatch<void(TObjectPtr<UObject>)>(Function))
 						{
 							FEditorScriptExecutionGuard ScriptGuard;
-							UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine);
-							UObject* WorldContextObject = EditorEngine->GetEditorWorldContext().World();
+							UObject* WorldContextObject = nullptr;
+							for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+							{
+								if (WorldContext.WorldType == EWorldType::Editor)
+								{
+									WorldContextObject = WorldContext.World();
+									break;
+								}
+							}
 							TStrongObjectPtr<UObject> CDO(Function->GetOwnerClass()->GetDefaultObject(false));
 							CDO->ProcessEvent(Function, &WorldContextObject);
 						}
@@ -485,7 +487,7 @@ namespace PropertyCustomizationHelpers
 
 			FCategorizedFunctionCallEntry& CategoryEntry = OutCategorizedEntries.Last();
 
-			FText ButtonLabel = ObjectTools::GetUserFacingFunctionName(Function);
+			FText ButtonLabel = GetPropertyEditorHooks().GetUserFacingFunctionName.IsBound() ? GetPropertyEditorHooks().GetUserFacingFunctionName.Execute(Function) : FText::GetEmpty();
 			FText ButtonToolTip = Function->GetToolTipText();
 			if (ButtonToolTip.IsEmpty())
 			{
@@ -639,26 +641,26 @@ namespace PropertyCustomizationHelpers
 	{
 		static void OpenClass(UClass* InClass)
 		{
-			if (!InClass || !GEditor)
+			if (!InClass || !GIsEditor)
 			{
 				return;
 			}
 
 			if (UBlueprint* GeneratingBlueprint = Cast<UBlueprint>(InClass->ClassGeneratedBy))
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(GeneratingBlueprint);
+				GetPropertyEditorHooks().OpenEditorForAsset.ExecuteIfBound(GeneratingBlueprint);
 				return;
 			}
 
-			if (FSourceCodeNavigation::CanNavigateToClass(InClass))
+			if (GetPropertyEditorHooks().CanNavigateToClass.IsBound() && GetPropertyEditorHooks().CanNavigateToClass.Execute(InClass))
 			{
-				FSourceCodeNavigation::NavigateToClass(InClass);
+				GetPropertyEditorHooks().NavigateToClass.ExecuteIfBound(InClass);
 			}
 		}
 
 		static void OpenAssetOrClass(UObject* Obj)
 		{
-			if (!Obj || !GEditor)
+			if (!Obj || !GIsEditor)
 			{
 				return;
 			}
@@ -671,7 +673,7 @@ namespace PropertyCustomizationHelpers
 
 			if (Obj->IsAsset())
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Obj);
+				GetPropertyEditorHooks().OpenEditorForAsset.ExecuteIfBound(Obj);
 				return;
 			}
 
@@ -701,7 +703,7 @@ namespace PropertyCustomizationHelpers
 			{
 				return FText::Format(
 					LOCTEXT("OpenAssetOrClassButtonToolTipFmt", "Open asset in editor or source file in {0}"),
-					FSourceCodeNavigation::GetSelectedSourceCodeIDE());
+					GetPropertyEditorHooks().GetSelectedSourceCodeIDE.IsBound() ? GetPropertyEditorHooks().GetSelectedSourceCodeIDE.Execute() : FText::GetEmpty());
 			})
 			: OptionalToolTipText;
 
@@ -955,9 +957,10 @@ namespace PropertyCustomizationHelpers
 		TArray<UFactory*> AllFactories = AssetTools.GetNewAssetFactories();
 		TArray<UFactory*> FilteredFactories;
 
+		const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
 		for (UFactory* Factory : AllFactories)
 		{
-			UClass* SupportedClass = Factory->GetSupportedClass();
+			UClass* SupportedClass = Hooks.GetFactorySupportedClass.IsBound() ? Hooks.GetFactorySupportedClass.Execute(Factory) : nullptr;
 			auto IsChildOfLambda = [SupportedClass](const UClass* InClass) { return SupportedClass->IsChildOf(InClass); };
 
 			if (SupportedClass != nullptr 
@@ -968,9 +971,11 @@ namespace PropertyCustomizationHelpers
 			}
 		}
 
-		FilteredFactories.Sort([](UFactory& A, UFactory& B) -> bool
+		FilteredFactories.Sort([&Hooks](UFactory& A, UFactory& B) -> bool
 		{
-			return A.GetDisplayName().CompareToCaseIgnored(B.GetDisplayName()) < 0;
+			const FText NameA = Hooks.GetFactoryDisplayName.IsBound() ? Hooks.GetFactoryDisplayName.Execute(&A) : FText::GetEmpty();
+			const FText NameB = Hooks.GetFactoryDisplayName.IsBound() ? Hooks.GetFactoryDisplayName.Execute(&B) : FText::GetEmpty();
+			return NameA.CompareToCaseIgnored(NameB) < 0;
 		});
 
 		return FilteredFactories;
@@ -1457,7 +1462,7 @@ namespace PropertyCustomizationHelpers
 			{
 				if (UBlueprint* Blueprint = Cast<UBlueprint>(TestFunctionOwnerClass->ClassGeneratedBy))
 				{
-					if (FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint) && Blueprint->BlueprintType == BPTYPE_FunctionLibrary)
+					if ((GetPropertyEditorHooks().IsEditorUtilityBlueprint.IsBound() ? GetPropertyEditorHooks().IsEditorUtilityBlueprint.Execute(Blueprint) : false) && Blueprint->BlueprintType == BPTYPE_FunctionLibrary)
 					{
 						using namespace UE::Reflection;
 						return TestFunction->HasMetaData(NAME_WorldContext) &&
@@ -1475,7 +1480,8 @@ namespace PropertyCustomizationHelpers
 			// metadata tag for defining sort order of function buttons within a Category
 			static const FName NAME_DisplayPriority("DisplayPriority");
 
-			const bool bDisallowEditorUtilityBlueprintFunctions = GetDefault<UBlueprintEditorProjectSettings>()->bDisallowEditorUtilityBlueprintFunctionsInDetailsView;
+			const FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+			const bool bDisallowEditorUtilityBlueprintFunctions = Hooks.GetDisallowEditorUtilityBlueprintFunctionsInDetailsView.IsBound() ? Hooks.GetDisallowEditorUtilityBlueprintFunctionsInDetailsView.Execute() : false;
 
 			// Get all of the functions we need to display (done ahead of time so we can sort them)
 			for (TFieldIterator<UFunction> FunctionIter(InClass, InIterationFlags); FunctionIter; ++FunctionIter)

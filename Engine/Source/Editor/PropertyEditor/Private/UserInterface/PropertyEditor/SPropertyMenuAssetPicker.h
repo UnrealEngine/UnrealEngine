@@ -94,7 +94,7 @@ private:
 	 * Delegate for handling creating new assets from the menu.
 	 * @param	FactoryPtr		Factory which creates asset
 	 */
-	void OnCreateNewAssetSelected(TWeakObjectPtr<UFactory> Factory);
+	void OnCreateNewAssetSelected(UFactory* Factory);
 
 	/** 
 	 * Set the value of the asset referenced by this property editor.

@@ -2,7 +2,6 @@
 
 #include "SSingleProperty.h"
 
-#include "AssetThumbnail.h"
 #include "DetailPropertyRow.h"
 #include "IPropertyUtilities.h"
 #include "Modules/ModuleManager.h"
@@ -14,7 +13,7 @@
 #include "SStandaloneCustomizedValueWidget.h"
 #include "Engine/Engine.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
+#include "PropertyEditorEditorHooks.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Text/STextBlock.h"
@@ -76,7 +75,7 @@ public:
 
 	virtual TSharedPtr<class FAssetThumbnailPool> GetThumbnailPool() const override
 	{
-		return bShouldHideAssetThumbnail ? nullptr : UThumbnailManager::Get().GetSharedThumbnailPool();
+		return (bShouldHideAssetThumbnail || !GetPropertyEditorHooks().GetSharedThumbnailPool.IsBound()) ? nullptr : GetPropertyEditorHooks().GetSharedThumbnailPool.Execute();
 	}
 
 	virtual void NotifyFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override

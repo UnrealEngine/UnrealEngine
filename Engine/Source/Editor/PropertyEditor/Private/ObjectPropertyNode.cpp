@@ -6,7 +6,7 @@
 #include "CategoryPropertyNode.h"
 #include "ItemPropertyNode.h"
 #include "ObjectEditorUtils.h"
-#include "EditorCategoryUtils.h"
+#include "PropertyEditorEditorHooks.h"
 #include "PropertyEditorHelpers.h"
 #include "UObject/PropertyBagRepository.h"
 
@@ -531,7 +531,7 @@ void FObjectPropertyNode::GetCategoryProperties(const TSet<UClass*>& ClassesToCo
 
 	for (UClass* Class : ClassesToConsider)
 	{
-		if (FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, CategoryName.ToString()))
+		if (GetPropertyEditorHooks().IsCategoryHiddenFromClass.IsBound() && GetPropertyEditorHooks().IsCategoryHiddenFromClass.Execute(Class, CategoryName.ToString()))
 		{
 			HiddenCategories.Add(CategoryName);
 			break;
@@ -609,7 +609,7 @@ static void SortCategoriesByUserDefinedOrder(TArray<FName>& SortedCategories, co
 		for (const FString& MetaCategory : ClassPrioritizeCategories)
 		{
 			// These are user declared meta specifiers, so we sanitize them.
-			const FString DisplayTextCategory = FEditorCategoryUtils::GetCategoryDisplayString(MetaCategory);
+			const FString DisplayTextCategory = GetPropertyEditorHooks().GetCategoryDisplayString.IsBound() ? GetPropertyEditorHooks().GetCategoryDisplayString.Execute(MetaCategory) : MetaCategory;
 			const int32 SortOrder = DisplayTextSortOrders.Num();
 			DisplayTextSortOrders.FindOrAdd(DisplayTextCategory, SortOrder);
 		}
@@ -618,8 +618,8 @@ static void SortCategoriesByUserDefinedOrder(TArray<FName>& SortedCategories, co
 	// Stable sort to keep the order of e.g. undefined items.
 	Algo::StableSort(SortedCategories, [&DisplayTextSortOrders](const FName& CategoryA, const FName& CategoryB)
 		{
-			const FString DisplayTextCategoryA = FEditorCategoryUtils::GetCategoryDisplayString(CategoryA.ToString());
-			const FString DisplayTextCategoryB = FEditorCategoryUtils::GetCategoryDisplayString(CategoryB.ToString());
+			const FString DisplayTextCategoryA = GetPropertyEditorHooks().GetCategoryDisplayString.IsBound() ? GetPropertyEditorHooks().GetCategoryDisplayString.Execute(CategoryA.ToString()) : CategoryA.ToString();
+			const FString DisplayTextCategoryB = GetPropertyEditorHooks().GetCategoryDisplayString.IsBound() ? GetPropertyEditorHooks().GetCategoryDisplayString.Execute(CategoryB.ToString()) : CategoryB.ToString();
 			const int32* SortOrderA = DisplayTextSortOrders.Find(DisplayTextCategoryA);
 			const int32* SortOrderB = DisplayTextSortOrders.Find(DisplayTextCategoryB);
 			if (SortOrderA)

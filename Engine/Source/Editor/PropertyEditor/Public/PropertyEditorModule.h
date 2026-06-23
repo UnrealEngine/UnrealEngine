@@ -75,7 +75,10 @@ class IPropertyTableCellPresenter;
 class IPropertyTypeCustomization;
 class IDetailsView;
 class IToolkitHost;
-class FAssetEditorToolkit;
+
+/** Opens the Property Matrix editor for the given objects. Bound by the PropertyEditorToolkit module so the
+ *  PropertyEditor module needn't depend on UnrealEd's FAssetEditorToolkit. */
+DECLARE_DELEGATE_TwoParams(FOnOpenPropertyEditorToolkit, const TSharedPtr<IToolkitHost>& /*InitToolkitHost*/, const TArray<UObject*>& /*ObjectsToEdit*/);
 
 /**
  * Base class for adding an extra data to identify a custom property type
@@ -443,9 +446,9 @@ public:
 	/**
 	 *
 	 */
-	virtual TSharedRef< FAssetEditorToolkit > CreatePropertyEditorToolkit(const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit );
-	virtual TSharedRef< FAssetEditorToolkit > CreatePropertyEditorToolkit(const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray< UObject* >& ObjectsToEdit );
-	virtual TSharedRef< FAssetEditorToolkit > CreatePropertyEditorToolkit(const TSharedPtr< IToolkitHost >& InitToolkitHost, const TArray< TWeakObjectPtr< UObject > >& ObjectsToEdit );
+	/** Delegate invoked by the details view's "Open in Property Matrix" action; bound by the PropertyEditorToolkit module. */
+	FOnOpenPropertyEditorToolkit& OnOpenPropertyEditorToolkit() { return OnOpenPropertyEditorToolkitDelegate; }
+	FOnOpenPropertyEditorToolkit OnOpenPropertyEditorToolkitDelegate;
 
 	FPropertyTypeLayoutCallback GetPropertyTypeCustomization(const FProperty* InProperty,const IPropertyHandle& PropertyHandle, const FCustomPropertyTypeLayoutMap& InstancedPropertyTypeLayoutMap);
 	FPropertyTypeLayoutCallback FindPropertyTypeLayoutCallback(FName PropertyTypeName, const IPropertyHandle& PropertyHandle, const FCustomPropertyTypeLayoutMap& InstancedPropertyTypeLayoutMapp);

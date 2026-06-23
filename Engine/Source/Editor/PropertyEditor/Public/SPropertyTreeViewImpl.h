@@ -51,12 +51,12 @@ public:
 		SLATE_EVENT( FConstructExternalColumnCell, ConstructExternalColumnCell )
 	SLATE_END_ARGS()
 
-	SPropertyTreeViewImpl();
+	PROPERTYEDITOR_API SPropertyTreeViewImpl();
 
 	/**
-	 * Constructs the property view widgets                   
+	 * Constructs the property view widgets
 	 */
-	void Construct(const FArguments& InArgs);
+	PROPERTYEDITOR_API void Construct(const FArguments& InArgs);
 
 	/** Tells the property treeview to refresh its elements during the next tick */
 	virtual void RequestRefresh();
@@ -66,11 +66,11 @@ public:
 	 *
 	 * @param InObjects	The list of objects to observe
 	 */
-	virtual void SetObjectArray( const TArray<UObject*>& InObjects );
+	PROPERTYEDITOR_API virtual void SetObjectArray( const TArray<UObject*>& InObjects );
 
-	virtual TSharedRef< FPropertyPath > GetRootPath() const;
+	PROPERTYEDITOR_API virtual TSharedRef< FPropertyPath > GetRootPath() const;
 
-	virtual void SetRootPath( const TSharedPtr< FPropertyPath >& Path );
+	PROPERTYEDITOR_API virtual void SetRootPath( const TSharedPtr< FPropertyPath >& Path );
 
 	/**
 	 * Replaces objects being observed by the view with new objects

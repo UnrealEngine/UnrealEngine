@@ -3,9 +3,9 @@
 
 #include "SDetailNameArea.h"
 
-#include "AssetSelection.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Components/ActorComponent.h"
-#include "EditorClassUtils.h"
+#include "Widgets/SToolTip.h"
 #include "Styling/AppStyle.h"
 #include "EditorWidgetsModule.h"
 #include "Engine/World.h"
@@ -123,13 +123,13 @@ TSharedRef< SWidget > SDetailNameArea::BuildObjectNameArea( const TArray< TWeakO
 		[
 			SNew(SImage)
 			.Image(ActorIcon)
-			.ToolTip(FEditorClassUtils::GetTooltip(BaseClass))
+			.ToolTip(GetPropertyEditorHooks().GetClassTooltip.IsBound() ? GetPropertyEditorHooks().GetClassTooltip.Execute(BaseClass) : StaticCastSharedRef<SToolTip>(SNew(SToolTip)))
 		];
 	}
 
 
 	// Add the selected object(s) type name, along with buttons for either opening C++ code or editing blueprints
-	const int32 NumSelectedSurfaces = AssetSelectionUtils::GetNumSelectedSurfaces( GWorld );
+	const int32 NumSelectedSurfaces = GetPropertyEditorHooks().GetNumSelectedSurfaces.IsBound() ? GetPropertyEditorHooks().GetNumSelectedSurfaces.Execute( GWorld ) : 0;
 	if( SelectedObjects.Num() > 0 )
 	{
 		if ( bShowObjectLabel )

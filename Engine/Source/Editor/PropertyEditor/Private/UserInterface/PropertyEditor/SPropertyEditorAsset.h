@@ -20,6 +20,7 @@
 #include "PropertyCustomizationHelpers.h"
 
 class FAssetThumbnail;
+class IPropertyEditorAssetThumbnail;
 class FPropertyEditor;
 class IPropertyHandle;
 class SBorder;
@@ -469,7 +470,7 @@ private:
 	FOnShouldFilterAsset OnShouldFilterAsset;
 
 	/** Thumbnail for the asset */
-	TSharedPtr<FAssetThumbnail> AssetThumbnail;
+	TSharedPtr<IPropertyEditorAssetThumbnail> AssetThumbnail;
 
 	/** The property handle, if any */
 	TSharedPtr<IPropertyHandle> PropertyHandle;

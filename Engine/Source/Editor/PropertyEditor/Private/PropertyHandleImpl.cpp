@@ -3,7 +3,7 @@
 #include "PropertyHandleImpl.h"
 #include "ClassViewerFilter.h"
 #include "GameFramework/Actor.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
 #include "ObjectPropertyNode.h"
 #include "Misc/MessageDialog.h"
@@ -11,13 +11,10 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/TextProperty.h"
-#include "Editor/UnrealEdEngine.h"
-#include "UnrealEdGlobals.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "StructurePropertyNode.h"
 #include "ScopedTransaction.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "Engine/Selection.h"
 #include "ItemPropertyNode.h"
 #include "Algo/Transform.h"
@@ -336,9 +333,10 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 		if (UPackage* ObjectPackage = (FirstObject ? FirstObject->GetOutermost() : nullptr))
 		{
 			const bool bIsPIEPackage = ObjectPackage->HasAnyPackageFlags(PKG_PlayInEditor);
-			if (GUnrealEd && GUnrealEd->PlayWorld && bIsPIEPackage && !GIsPlayInEditorWorld)
+			UWorld* PIEWorld = GetPropertyEditorHooks().GetPIEWorld.IsBound() ? GetPropertyEditorHooks().GetPIEWorld.Execute() : nullptr;
+			if (PIEWorld && bIsPIEPackage && !GIsPlayInEditorWorld)
 			{
-				OldGWorld = SetPlayInEditorWorld(GUnrealEd->PlayWorld);
+				OldGWorld = GetPropertyEditorHooks().SetPlayInEditorWorld.IsBound() ? GetPropertyEditorHooks().SetPlayInEditorWorld.Execute(PIEWorld) : nullptr;
 				bIsGameWorld = true;
 			}
 		}
@@ -533,11 +531,11 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 				if (!bInteractiveChangeInProgress)
 				{
 					// Begin a transaction only if we need to call PreChange
-					if (GEditor && bTransactable)
+					if (GIsEditor && bTransactable)
 					{
 						// @todo: FProp
 						//GEditor->BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "EditPropertyTransaction", "Edit {0}"), InPropertyNode->GetDisplayName()), NodeProperty);
-						GEditor->BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "EditPropertyTransaction", "Edit {0}"), InPropertyNode->GetDisplayName()), nullptr);
+						GetPropertyEditorHooks().BeginTransaction.ExecuteIfBound(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "EditPropertyTransaction", "Edit {0}"), InPropertyNode->GetDisplayName()), nullptr);
 					}
 				}
 
@@ -663,7 +661,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 				if (bTransactable)
 				{
 					// End the transaction if we called PreChange
-					GEditor->EndTransaction();
+					GetPropertyEditorHooks().EndTransaction.ExecuteIfBound();
 				}
 			}
 		}
@@ -671,7 +669,7 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 		if (OldGWorld)
 		{
 			// restore the original (editor) GWorld
-			RestoreEditorWorld( OldGWorld );
+			GetPropertyEditorHooks().RestoreEditorWorld.ExecuteIfBound( OldGWorld );
 		}
 
 		if (PropertyUtilities.IsValid() && !bInteractiveChangeInProgress)
@@ -3519,7 +3517,7 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 			{
 				if (It->IsChildOf(MetaClass)
 					&& PropertyEditorHelpers::IsEditInlineClassAllowed(*It, bAllowAbstract)
-					&& (!bBlueprintBaseOnly || FKismetEditorUtilities::CanCreateBlueprintOfClass(*It))
+					&& (!bBlueprintBaseOnly || (GetPropertyEditorHooks().CanCreateBlueprintOfClass.IsBound() && GetPropertyEditorHooks().CanCreateBlueprintOfClass.Execute(*It)))
 					&& (!InterfaceThatMustBeImplemented || It->ImplementsInterface(InterfaceThatMustBeImplemented))
 					&& (!bAllowOnlyPlaceable || !It->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable)))
 				{
@@ -4835,7 +4833,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 
 		if (ClassProp || SoftClassProperty || PropertyEditorHelpers::IsSoftClassPath(NodeProperty))
 		{
-			FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
+			GetPropertyEditorHooks().LoadSelectedAssetsIfNeeded.ExecuteIfBound();
 
 			UClass* RequiredClass = nullptr;
 			if (ClassProp)
@@ -4851,7 +4849,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 				RequiredClass = NodeProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MetaClass"));
 			}
 
-			const UClass* const SelectedClass = GEditor->GetFirstSelectedClass(RequiredClass);
+			const UClass* const SelectedClass = GetPropertyEditorHooks().GetFirstSelectedClass.IsBound() ? GetPropertyEditorHooks().GetFirstSelectedClass.Execute(RequiredClass) : nullptr;
 			if (SelectedClass)
 			{
 				// MetaData class filter
@@ -4898,7 +4896,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 		}
 		else
 		{
-			FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
+			GetPropertyEditorHooks().LoadSelectedAssetsIfNeeded.ExecuteIfBound();
 
 			UClass* ObjPropClass = UObject::StaticClass();
 			if (ObjProp)
@@ -4920,14 +4918,12 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 				// @todo: ensure at compile time that MustBeLevelActor flag is only set on actor properties
 
 				// looking only for level actors here
-				USelection* const SelectedSet = GEditor->GetSelectedActors();
-				SelectedObject = SelectedSet->GetTop(ObjPropClass, InterfaceThatMustBeImplemented);
+				SelectedObject = GetPropertyEditorHooks().GetTopSelectedActor.IsBound() ? GetPropertyEditorHooks().GetTopSelectedActor.Execute(ObjPropClass, InterfaceThatMustBeImplemented) : nullptr;
 			}
 			else
 			{
-				// normal behavior, where actor classes will look for level actors and 
-				USelection* const SelectedSet = GEditor->GetSelectedSet(ObjPropClass);
-				SelectedObject = SelectedSet->GetTop(ObjPropClass, InterfaceThatMustBeImplemented);
+				// normal behavior, where actor classes will look for level actors and
+				SelectedObject = GetPropertyEditorHooks().GetTopSelectedObjectOfClass.IsBound() ? GetPropertyEditorHooks().GetTopSelectedObjectOfClass.Execute(ObjPropClass, InterfaceThatMustBeImplemented) : nullptr;
 			}
 
 			if (SelectedObject)

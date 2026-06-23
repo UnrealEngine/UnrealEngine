@@ -13,7 +13,7 @@
 #include "UserInterface/PropertyTable/SColumnHeader.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "IPropertyTableRow.h"
-#include "Editor/EditorEngine.h"
+#include "PropertyEditorEditorHooks.h"
 
 class SPropertyNameColumnHeader : public SColumnHeader
 {
@@ -55,7 +55,7 @@ class SPropertyNameColumnHeader : public SColumnHeader
 		if( PropertyTableRow->GetDataSource()->AsPropertyPath().IsValid() )
 		{	
 			const TWeakFieldPtr< const FProperty > Property = PropertyTableRow->GetDataSource()->AsPropertyPath()->GetLeafMostProperty().Property;
-			PropertyName = UEditorEngine::GetFriendlyName( Property.Get() );
+			PropertyName = GetPropertyEditorHooks().GetPropertyFriendlyName.IsBound() ? GetPropertyEditorHooks().GetPropertyFriendlyName.Execute( Property.Get(), nullptr ) : FString();
 		}
 
 		return SNew( SHorizontalBox )

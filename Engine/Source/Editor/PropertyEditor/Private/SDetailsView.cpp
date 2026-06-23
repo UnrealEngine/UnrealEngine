@@ -3,13 +3,13 @@
 #include "SDetailsView.h"
 
 #include "CategoryPropertyNode.h"
-#include "Settings/EditorStyleSettings.h"
 #include "DetailCategoryBuilderImpl.h"
 #include "DetailLayoutBuilderImpl.h"
 #include "DetailsNameWidgetOverrideCustomization.h"
 #include "DetailsViewGenericObjectFilter.h"
 #include "DetailsViewPropertyGenerationUtilities.h"
-#include "Editor.h"
+#include "PropertyEditorEditorHooks.h"
+#include "SelectedActorInfo.h"
 #include "EditorMetadataOverrides.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
@@ -58,7 +58,7 @@ SDetailsView::~SDetailsView()
 		SaveExpandedItems(RootNode.ToSharedRef());
 	}
 
-	FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoDelegateHandle);
+	GetPropertyEditorHooks().PostUndoRedo.Remove(PostUndoRedoDelegateHandle);
 };
 
 /**
@@ -114,7 +114,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	PropertyUtilities = MakeShareable( new FPropertyDetailsUtilities( *this ) );
 	PropertyGenerationUtilities = MakeShareable( new FDetailsViewPropertyGenerationUtilities(*this) );
 
-	PostUndoRedoDelegateHandle = FEditorDelegates::PostUndoRedo.AddSP(this, &SDetailsView::OnPostUndoRedo);
+	PostUndoRedoDelegateHandle = GetPropertyEditorHooks().PostUndoRedo.AddSP(this, &SDetailsView::OnPostUndoRedo);
 
 	// We want the scrollbar to always be visible when objects are selected, but not when there is no selection - however:
 	//  - We can't use AlwaysShowScrollbar for this, as this will also show the scrollbar when nothing is selected
@@ -566,7 +566,13 @@ EVisibility SDetailsView::CanShowRawPropertyEditorButton(const bool bAllowedByDe
 FReply SDetailsView::OnOpenRawPropertyEditorClicked()
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>( "PropertyEditor" );
-	PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), SelectedObjects );
+	TArray<UObject*> RawSelectedObjects;
+	RawSelectedObjects.Reserve(SelectedObjects.Num());
+	for (const TWeakObjectPtr<UObject>& Object : SelectedObjects)
+	{
+		RawSelectedObjects.Add(Object.Get());
+	}
+	PropertyEditorModule.OnOpenPropertyEditorToolkit().ExecuteIfBound(TSharedPtr<IToolkitHost>(), RawSelectedObjects );
 
 	return FReply::Handled();
 }
@@ -778,7 +784,7 @@ bool SDetailsView::ShouldSetNewObjects(const TArray<UObject*>& InObjects) const
 		}
 	}
 	
-	if (!bShouldSetObjects && AssetSelectionUtils::IsAnySurfaceSelected(nullptr))
+	if (!bShouldSetObjects && GetPropertyEditorHooks().IsAnySurfaceSelected.IsBound() && GetPropertyEditorHooks().IsAnySurfaceSelected.Execute(nullptr))
 	{
 		bShouldSetObjects = true;
 	}
@@ -862,7 +868,7 @@ void SDetailsView::SetObjectArrayPrivate(const TArray<UObject*>& InObjects)
 	NameArea->Refresh(SelectedObjects, DetailsViewArgs.NameAreaSettings);
 	
 	// When selection changes rebuild information about the selection
-	SelectedActorInfo = AssetSelectionUtils::BuildSelectedActorInfo(SelectedRawActors);
+	SelectedActorInfo = GetPropertyEditorHooks().BuildSelectedActorInfo.IsBound() ? GetPropertyEditorHooks().BuildSelectedActorInfo.Execute(SelectedRawActors) : FSelectedActorInfo();
 
 	PostSetObject(Roots);
 
@@ -1133,7 +1139,7 @@ bool SDetailsView::IsShowHiddenPropertiesWhilePlayingChecked() const
 		return ViewConfig->bShowHiddenPropertiesWhilePlaying;
 	}
 
-	return GetDefault<UEditorStyleSettings>()->bShowHiddenPropertiesWhilePlaying;
+	return GetPropertyEditorHooks().GetShowHiddenPropertiesWhilePlaying.IsBound() ? GetPropertyEditorHooks().GetShowHiddenPropertiesWhilePlaying.Execute() : false;
 }
 
 void SDetailsView::OnShowHiddenPropertiesWhilePlayingClicked()
@@ -1226,7 +1232,7 @@ static bool IsInEditorMetadataList(FName ListKey, FStringView Value, const TArra
 		return false;
 	}
 
-	UEditorMetadataOverrides* EditorMetadata = GEditor->GetEditorSubsystem<UEditorMetadataOverrides>();
+	UEditorMetadataOverrides* EditorMetadata = Cast<UEditorMetadataOverrides>(GetPropertyEditorHooks().GetEditorSubsystemByClass.IsBound() ? GetPropertyEditorHooks().GetEditorSubsystemByClass.Execute(UEditorMetadataOverrides::StaticClass()) : nullptr);
 	if (!EditorMetadata)
 	{
 		return false;
@@ -1260,7 +1266,7 @@ static void AddToEditorMetadataList(FName ListKey, FStringView Value, const TArr
 		return;
 	}
 
-	UEditorMetadataOverrides* MetadataOverrides = GEditor->GetEditorSubsystem<UEditorMetadataOverrides>();
+	UEditorMetadataOverrides* MetadataOverrides = Cast<UEditorMetadataOverrides>(GetPropertyEditorHooks().GetEditorSubsystemByClass.IsBound() ? GetPropertyEditorHooks().GetEditorSubsystemByClass.Execute(UEditorMetadataOverrides::StaticClass()) : nullptr);
 	if (!MetadataOverrides)
 	{
 		return;
@@ -1296,7 +1302,7 @@ static void RemoveFromEditorMetadataList(FName ListKey, FStringView Value, const
 		return;
 	}
 
-	UEditorMetadataOverrides* MetadataOverrides = GEditor->GetEditorSubsystem<UEditorMetadataOverrides>();
+	UEditorMetadataOverrides* MetadataOverrides = Cast<UEditorMetadataOverrides>(GetPropertyEditorHooks().GetEditorSubsystemByClass.IsBound() ? GetPropertyEditorHooks().GetEditorSubsystemByClass.Execute(UEditorMetadataOverrides::StaticClass()) : nullptr);
 	if (!MetadataOverrides)
 	{
 		return;

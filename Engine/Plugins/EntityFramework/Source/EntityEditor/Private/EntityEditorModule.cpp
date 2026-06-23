@@ -54,6 +54,7 @@
 #include "TransformEntityComponent.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "PropertyEditorToolkitModule.h"
 #include "Overrides/OverridesUtil.h" // InitializeDetailPanelOverrideButton
 #include "Overrides/PropertyStateChangeMonitor.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -346,8 +347,7 @@ namespace EntityEditorModuleLocals
 			ObjectsToEdit.Append(Iterator.Value());
 			FUIAction BulkEditAction(FExecuteAction::CreateLambda([ObjectsToEdit]()
 			{
-				FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-				PropertyEditorModule.CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), ObjectsToEdit);
+				PropertyEditorToolkitUtils::CreatePropertyEditorToolkit(TSharedPtr<IToolkitHost>(), ObjectsToEdit);
 			}));
 			Section.AddMenuEntry(
 				NAME_None,

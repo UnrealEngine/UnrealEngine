@@ -4,16 +4,17 @@
 #include "Components/ActorComponent.h"
 #include "Containers/Deque.h"
 #include "EditConditionContext.h"
-#include "Editor.h"
-#include "Editor/UnrealEdEngine.h"
 #include "EditorSupportDelegates.h"
+#include "Engine/Level.h"
+#include "Misc/App.h"
+#include "Misc/NotifyHook.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "InstancedReferenceSubobjectHelper.h"
 #include "ItemPropertyNode.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectPropertyNode.h"
+#include "PropertyEditorEditorHooks.h"
 #include "PropertyHandleImpl.h"
 #include "PropertyRestriction.h"
 #include "PropertyTextUtilities.h"
@@ -4295,7 +4296,7 @@ void FPropertyNode::PropagatePropertyChange( UObject* ModifiedObject, const TCHA
 	static const FName FNAME_EditableWhenInherited = GET_MEMBER_NAME_CHECKED(UActorComponent,bEditableWhenInherited);
 	if (GetProperty()->GetFName() == FNAME_EditableWhenInherited && ModifiedObject->IsA<UActorComponent>() && FString(TEXT("False")) == NewValue)
 	{
-		FBlueprintEditorUtils::HandleDisableEditableWhenInherited(ModifiedObject, ArchetypeInstances);
+		GetPropertyEditorHooks().HandleDisableEditableWhenInherited.ExecuteIfBound(ModifiedObject, ArchetypeInstances);
 	}
 
 	FPropertyNode*  Parent          = GetParentNode();

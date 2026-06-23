@@ -4,7 +4,7 @@
 #include "EngineGlobals.h"
 #include "Engine/Engine.h"
 #include "Components/LightComponent.h"
-#include "Editor.h"
+#include "ScopedTransaction.h"
 #include "PropertyNode.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -219,9 +219,9 @@ void SPropertyEditorColor::SetColor(FLinearColor NewColor)
 	FReadAddressList ReadAddresses;
 	PropertyNode->GetReadAddress( false, ReadAddresses, false );
 
-	if( ReadAddresses.Num() ) 
+	if( ReadAddresses.Num() )
 	{
-		GEditor->BeginTransaction( NSLOCTEXT("UnrealEd", "SetColorProperty", "Set Color Property") );
+		FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SetColorProperty", "Set Color Property") );
 
 		PropertyNode->NotifyPreChange(Property, PropertyUtilities->GetNotifyHook());
 		for( int32 AddrIndex = 0; AddrIndex <  ReadAddresses.Num(); ++AddrIndex )
@@ -243,8 +243,6 @@ void SPropertyEditorColor::SetColor(FLinearColor NewColor)
 
 		FPropertyChangedEvent ChangeEvent(Property, EPropertyChangeType::ValueSet);
 		PropertyNode->NotifyPostChange( ChangeEvent, PropertyUtilities->GetNotifyHook() );
-
-		GEditor->EndTransaction();		
 	}
 }
 

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Presentation/PropertyEditor/PropertyEditor.h"
+#include "Engine/Blueprint.h"
+#include "Framework/Docking/TabManager.h"
+#include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
-#include "UnrealEdGlobals.h"
 #include "CategoryPropertyNode.h"
 #include "ItemPropertyNode.h"
 #include "ObjectPropertyNode.h"
@@ -11,15 +13,11 @@
 #include "IDetailPropertyRow.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorHelpers.h"
-#include "Editor.h"
-#include "EditorClassUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "PropertyEditorEditorHooks.h"
 #include "IConfigEditorModule.h"
 #include "PropertyNode.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "EditConditionParser.h"
 #include "EditConditionContext.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "ActorTreeItem.h"
 #include "PropertyHandleImpl.h"
 #include "IPropertyUtilities.h"
@@ -53,7 +51,7 @@ namespace UE::Private
 		}
 		else
 		{
-			return ToRawPtr(FEditorClassUtils::GetClassFromString(ForProperty->GetMetaData("MetaClass")));
+			return ToRawPtr(GetPropertyEditorHooks().GetClassFromString.IsBound() ? GetPropertyEditorHooks().GetClassFromString.Execute(ForProperty->GetMetaData("MetaClass")) : nullptr);
 		}
 	}
 }
@@ -417,22 +415,22 @@ void FPropertyEditor::MakeNewBlueprint()
 	FProperty* NodeProperty = PropertyNode->GetProperty();
 	UClass* Class = UE::Private::GetMetaClass(NodeProperty);
 
-	UClass* RequiredInterface = FEditorClassUtils::GetClassFromString(NodeProperty->GetMetaData("MustImplement"));
+	UClass* RequiredInterface = GetPropertyEditorHooks().GetClassFromString.IsBound() ? GetPropertyEditorHooks().GetClassFromString.Execute(NodeProperty->GetMetaData("MustImplement")) : nullptr;
 
 	if (Class)
 	{
-		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprintFromClass(LOCTEXT("CreateNewBlueprint", "Create New Blueprint"), Class, FString::Printf(TEXT("New%s"),*Class->GetName()));
+		UBlueprint* Blueprint = GetPropertyEditorHooks().CreateBlueprintFromClass.IsBound() ? GetPropertyEditorHooks().CreateBlueprintFromClass.Execute(LOCTEXT("CreateNewBlueprint", "Create New Blueprint"), Class, FString::Printf(TEXT("New%s"),*Class->GetName())) : nullptr;
 
 		if(Blueprint != NULL && Blueprint->GeneratedClass)
 		{
-			if (RequiredInterface != nullptr && FKismetEditorUtilities::CanBlueprintImplementInterface(Blueprint, RequiredInterface))
+			if (RequiredInterface != nullptr && GetPropertyEditorHooks().CanBlueprintImplementInterface.IsBound() && GetPropertyEditorHooks().CanBlueprintImplementInterface.Execute(Blueprint, RequiredInterface))
 			{
-				FBlueprintEditorUtils::ImplementNewInterface(Blueprint, RequiredInterface->GetClassPathName());
+				GetPropertyEditorHooks().ImplementNewInterface.IsBound() ? GetPropertyEditorHooks().ImplementNewInterface.Execute(Blueprint, RequiredInterface->GetClassPathName()) : false;
 			}
 			
 			PropertyHandle->SetValueFromFormattedString(Blueprint->GeneratedClass->GetPathName());
 
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
+			GetPropertyEditorHooks().OpenEditorForAsset.ExecuteIfBound(Blueprint);
 		}
 	}
 }
@@ -724,7 +722,7 @@ void FPropertyEditor::SyncToObjectsInNode( const TWeakPtr< FPropertyNode >& Weak
 {
 #if WITH_EDITOR
 
-	if ( !GUnrealEd )
+	if ( !GIsEditor )
 	{
 		return;
 	}
@@ -815,11 +813,11 @@ void FPropertyEditor::SyncToObjectsInNode( const TWeakPtr< FPropertyNode >& Weak
 				TArray<AActor*> Actors;
 				Actors.Add(Actor);
 
-				GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
-				GEditor->SelectActor(Actor, /*InSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+				GetPropertyEditorHooks().SelectNone.ExecuteIfBound(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
+				GetPropertyEditorHooks().SelectActor.ExecuteIfBound(Actor, /*InSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
 
 				// Jump to the location of the actor
-				GEditor->MoveViewportCamerasToActor(Actors, /*bActiveViewportOnly=*/false);
+				GetPropertyEditorHooks().MoveViewportCamerasToActor.ExecuteIfBound(Actors, /*bActiveViewportOnly=*/false);
 			}
 		}
 		else if ( Objects.Num() > 0 )
@@ -829,12 +827,12 @@ void FPropertyEditor::SyncToObjectsInNode( const TWeakPtr< FPropertyNode >& Weak
 			{
 				for (UObject *Obj : Objects)
 				{
-					GEditor->EditObject(Obj);
+					GetPropertyEditorHooks().EditObject.ExecuteIfBound(Obj);
 				}
 			}
 			else
 			{
-				GEditor->SyncBrowserToObjects(Objects);
+				GetPropertyEditorHooks().SyncBrowserToObjects.ExecuteIfBound(Objects);
 			}
 		}
 	}

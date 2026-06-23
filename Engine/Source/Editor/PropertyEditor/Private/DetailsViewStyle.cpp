@@ -8,7 +8,7 @@
 #include "UObject/OverridableManager.h"
 #include "Layout/Visibility.h"
 #include "Styling/AppStyle.h"
-#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "PropertyEditorEditorHooks.h"
 
 #define LOCTEXT_NAMESPACE "DetailsViewStyle"
 
@@ -135,7 +135,12 @@ TAttribute<EVisibility> FOverridesWidgetStyleKey::GetVisibilityAttribute(const T
 			}
 
 			bool bInherited = false;
-			const bool bIsVisible = VisibleOverriddenState.GetValue() == Manager.GetOverriddenState(OverriddenObject, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState, Path, &bInherited) &&
+			auto ConsiderProperty = [](TNotNull<const FProperty*> Property) -> bool
+			{
+				FPropertyEditorHooks& Hooks = GetPropertyEditorHooks();
+				return Hooks.ConsiderPropertyForOverriddenState.IsBound() ? Hooks.ConsiderPropertyForOverriddenState.Execute(Property) : true;
+			};
+			const bool bIsVisible = VisibleOverriddenState.GetValue() == Manager.GetOverriddenState(OverriddenObject, ConsiderProperty, Path, &bInherited) &&
 									(!bStateInherited.IsSet() || bStateInherited.GetValue() == bInherited);
 
 			if (bIsVisible)

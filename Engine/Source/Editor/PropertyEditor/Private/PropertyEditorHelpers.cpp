@@ -8,6 +8,7 @@
 
 #include "PropertyHandleImpl.h"
 #include "PropertyNode.h"
+#include "PropertyEditorEditorHooks.h"
 
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "UserInterface/PropertyEditor/SPropertyEditor.h"
@@ -27,12 +28,8 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorSet.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorMap.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorOptional.h"
-
-#include "Kismet2/KismetEditorUtilities.h"
-#include "EditorClassUtils.h"
-#include "Engine/Selection.h"
-
 #include "UObject/PropertyOptional.h"
+#include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -779,7 +776,7 @@ namespace PropertyEditorHelpers
 					Class = NodeProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MetaClass"));
 				}
 
-				if (Class && FKismetEditorUtilities::CanCreateBlueprintOfClass(Class) && !MetadataProperty->HasMetaData("DisallowCreateNew"))
+				if (Class && GetPropertyEditorHooks().CanCreateBlueprintOfClass.IsBound() && GetPropertyEditorHooks().CanCreateBlueprintOfClass.Execute(Class) && !MetadataProperty->HasMetaData("DisallowCreateNew"))
 				{
 					OutRequiredButtons.Add(EPropertyButton::NewBlueprint);
 				}
@@ -973,7 +970,7 @@ namespace PropertyEditorHelpers
 
 		if (ClassProperty || SoftClassProperty)
 		{
-			UClass const* const SelectedClass = GEditor->GetFirstSelectedClass(ClassProperty ? ClassProperty->MetaClass : SoftClassProperty->MetaClass);
+			UClass const* const SelectedClass = GetPropertyEditorHooks().GetFirstSelectedClass.IsBound() ? GetPropertyEditorHooks().GetFirstSelectedClass.Execute(ClassProperty ? ClassProperty->MetaClass : SoftClassProperty->MetaClass) : nullptr;
 			if (SelectedClass != nullptr)
 			{
 				SelectionPathName = SelectedClass->GetPathName();
@@ -1000,13 +997,11 @@ namespace PropertyEditorHelpers
 			UObject* SelectedObject = nullptr;
 			if (bMustBeLevelActor)
 			{
-				USelection* const SelectedSet = GEditor->GetSelectedActors();
-				SelectedObject = SelectedSet->GetTop(ObjectClass, RequiredInterface);
+				SelectedObject = GetPropertyEditorHooks().GetTopSelectedActor.IsBound() ? GetPropertyEditorHooks().GetTopSelectedActor.Execute(ObjectClass, RequiredInterface) : nullptr;
 			}
-			else 
+			else
 			{
-				USelection* const SelectedSet = GEditor->GetSelectedSet(ObjectClass);
-				SelectedObject = SelectedSet->GetTop(ObjectClass, RequiredInterface);
+				SelectedObject = GetPropertyEditorHooks().GetTopSelectedObjectOfClass.IsBound() ? GetPropertyEditorHooks().GetTopSelectedObjectOfClass.Execute(ObjectClass, RequiredInterface) : nullptr;
 			}
 
 			if (SelectedObject != nullptr)
