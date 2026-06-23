@@ -22,11 +22,20 @@
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "Widgets/Layout/SBox.h"
+#include "UObject/SoftObjectPath.h"
+#include "UAFLayerStack.h"
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
 
 URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
+	if (IsObjectOwningLayerStack(LayerAsset))
+	{
+		LayerCreationContext.CompileSettings.ReportError(FString::Printf(
+				TEXT("Can not set the owning layer stack as a source asset for this layer [%s]"), OuterLayer.IsValid() ? *OuterLayer->GetLayerName().ToString() : TEXT("[INVALID]")));
+		return nullptr;
+	}
+	
 	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
 	URigVMUnitNode* ContentHostTraitStackNode = LayerCreationContext.GraphController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, LayerCreationContext.LastNodeLocation, FString(), false);
 	if (ContentHostTraitStackNode == nullptr)
@@ -82,6 +91,13 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 
 bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
+	if (IsObjectOwningLayerStack(LayerAsset))
+	{
+		LayerCreationContext.CompileSettings.ReportError(FString::Printf(
+				TEXT("Can not set the owning layer stack as a source asset for this layer [%s]"), OuterLayer.IsValid() ? *OuterLayer->GetLayerName().ToString() : TEXT("[INVALID]")));
+		return false;
+	}
+	
 	if (!LayerAssetAnimNodeDesc.IsValid() && LayerAsset)
 	{
 		if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
@@ -112,10 +128,17 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 				.AllowedClass(UObject::StaticClass())
 				.DisplayThumbnail(true)
 				.DisplayCompactSize(false)
-				.OnShouldFilterAsset_Lambda([](const FAssetData& AssetData)
+				.OnShouldFilterAsset_Lambda([this](const FAssetData& InAssetData)
 					{
-						TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
-						return (AllowedClasses.Contains(AssetData.GetClass()) == false);
+						// Filter the owning layer stack of this layer to avoid circular references
+						bool bIsOwningAsset = IsObjectOwningLayerStack(InAssetData.GetSoftObjectPath());
+						
+						// Filter out classes we know we cannot create data for
+						const TArray<UClass*> AllowedAnimNodeClasses = UE::UAF::FUAFAnimNodeDataFactory::GetRegisteredObjectClasses();
+						const TArray<UClass*> AllowedTraitClasses = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses();
+						const bool bIsAllowedClass = AllowedAnimNodeClasses.Contains(InAssetData.GetClass()) || AllowedTraitClasses.Contains(InAssetData.GetClass());
+						
+						return (!bIsAllowedClass || bIsOwningAsset);
 					})
 				.ObjectPath_Lambda([this]()
 					{
@@ -128,6 +151,27 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 				.OnObjectChanged_Raw(this, &FUAFLayerAssetProvider::OnLayerAssetSelectionChanged)
 				.ThumbnailPool(MakeShared<FAssetThumbnailPool>(1))
 		];
+}
+
+bool FUAFLayerAssetProvider::IsObjectOwningLayerStack(const FSoftObjectPath& InObjectPath) const
+{
+	bool bIsOwningAsset = false;
+	if (InObjectPath.IsValid())
+	{
+		const UUAFLayerStack* LayerStack = OuterLayer.IsValid() ? OuterLayer->GetTypedOuter<UUAFLayerStack>() : nullptr;
+		if (LayerStack)
+		{
+			const FSoftObjectPath LayerStackPath = FSoftObjectPath::ConstructFromObject(LayerStack);
+			bIsOwningAsset = InObjectPath == LayerStackPath;
+		}
+	}
+	
+	return bIsOwningAsset;
+}
+
+bool FUAFLayerAssetProvider::IsObjectOwningLayerStack(const TObjectPtr<UObject> InObject) const
+{
+	return InObject ? IsObjectOwningLayerStack(FSoftObjectPath::ConstructFromObject(InObject)) : false;
 }
 
 void FUAFLayerAssetProvider::SetOwningLayer(UUAFLayer* InOwningLayer)

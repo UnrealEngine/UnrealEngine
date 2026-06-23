@@ -50,7 +50,9 @@ public:
 	
 private:
 	void OnLayerAssetSelectionChanged(const FAssetData& InAssetData);
-
+	bool IsObjectOwningLayerStack(const FSoftObjectPath& InObjectPath) const;
+	bool IsObjectOwningLayerStack(const TObjectPtr<UObject> InObject) const;
+	
 private:
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
 	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
