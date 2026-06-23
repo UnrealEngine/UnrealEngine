@@ -497,8 +497,8 @@ struct FRigUnit_HierarchyGetDynamicsConfinerCapsuleLength : public FRigUnit_Dyna
 };
 
 //======================================================================================================================
-// Sets the transform of a named plane shape on a Dynamics confiner. Extents are used for
-// visualization only - the confiner treats each plane as an infinite +Z half-space.
+// Sets the transform of a named plane shape on a Dynamics confiner. A plane with positive extents
+// only confines particles within its X/Y slab; zero extents make it an infinite +Z half-space.
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Plane TM", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerPlaneTM : public FRigUnit_DynamicsBaseMutable
 {
@@ -547,7 +547,8 @@ struct FRigUnit_HierarchyGetDynamicsConfinerPlaneTM : public FRigUnit_DynamicsBa
 };
 
 //======================================================================================================================
-// Sets the extents of a named plane shape on a Dynamics confiner (visualization only)
+// Sets the extents of a named plane shape on a Dynamics confiner. Positive extents limit the
+// plane's influence to its X/Y slab; zero extents make it an infinite +Z half-space.
 USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Plane Extents", Varying))
 struct FRigUnit_HierarchySetDynamicsConfinerPlaneExtents : public FRigUnit_DynamicsBaseMutable
 {
@@ -565,13 +566,13 @@ struct FRigUnit_HierarchySetDynamicsConfinerPlaneExtents : public FRigUnit_Dynam
 	UPROPERTY(meta = (Input))
 	FName Name;
 
-	// Plane extents (used for visualization only; the confiner treats the plane as infinite)
+	// Plane extents. Positive extents limit confinement to the X/Y slab; zero means infinite.
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
 	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 
 //======================================================================================================================
-// Gets the extents of a named plane shape on a Dynamics confiner (visualization only)
+// Gets the extents of a named plane shape on a Dynamics confiner
 USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Plane Extents", Varying))
 struct FRigUnit_HierarchyGetDynamicsConfinerPlaneExtents : public FRigUnit_DynamicsBase
 {
@@ -589,7 +590,7 @@ struct FRigUnit_HierarchyGetDynamicsConfinerPlaneExtents : public FRigUnit_Dynam
 	UPROPERTY(meta = (Input))
 	FName Name;
 
-	// Plane extents (used for visualization only; the confiner treats the plane as infinite). If
+	// Plane extents. Positive extents limit confinement to the X/Y slab; zero means infinite. If
 	// no matching shape is found, the output is left at its default.
 	UPROPERTY(meta = (Output))
 	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
@@ -633,6 +634,80 @@ struct FRigUnit_HierarchyGetDynamicsConfinerStrength : public FRigUnit_DynamicsB
 	// Confinement strength (oscillation frequency in Hz). Zero disables the confiner.
 	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float Strength = 2.0f;
+};
+
+//======================================================================================================================
+// Gets the properties of a named convex shape on a Dynamics confiner. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Convex", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerConvex : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the convex shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The convex shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeConvex Convex;
+};
+
+//======================================================================================================================
+// Sets the transform of a named convex shape on a Dynamics confiner. The hull vertices cannot be
+// changed at runtime, but moving and rotating the shape is supported.
+USTRUCT(meta = (DisplayName = "Set Dynamics Confiner Convex TM", Varying))
+struct FRigUnit_HierarchySetDynamicsConfinerConvexTM : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the convex shape to update
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). The vertices are defined in this local frame.
+	UPROPERTY(meta = (Input))
+	FTransform TM;
+};
+
+//======================================================================================================================
+// Gets the transform of a named convex shape on a Dynamics confiner
+USTRUCT(meta = (DisplayName = "Get Dynamics Confiner Convex TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsConfinerConvexTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Confiner to query
+	UPROPERTY(meta = (Input, DisplayName = "Confiner Component Key"))
+	FRigComponentKey DynamicsConfinerComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConfinerComponent::GetDefaultName());
+
+	// The name of the convex shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). The vertices are defined in this local frame. If
+	// no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
 };
 
 #undef UE_API

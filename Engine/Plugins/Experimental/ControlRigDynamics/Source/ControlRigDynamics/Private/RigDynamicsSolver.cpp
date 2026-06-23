@@ -4,6 +4,12 @@
 
 #include "RigParticleSimulation.h"
 
+#include "Chaos/Box.h"
+#include "Chaos/Capsule.h"
+#include "Chaos/Convex.h"
+#include "Chaos/ImplicitObject.h"
+#include "Chaos/Sphere.h"
+
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
@@ -158,6 +164,139 @@ void FRigDynamicsSolver::Instantiate(
 }
 
 //======================================================================================================================
+// Builders / refreshers that turn the control-rig-facing FRigDynamicsShape* data into the simulation's
+// Chaos-backed FCollisionShapes. The plane is the one exception - Chaos's TPlane is an infinite
+// half-space, so finite planes stay out of the Chaos geometry and are flagged on the sim shape.
+//======================================================================================================================
+namespace
+{
+
+// Origin-centred box from full extents.
+Chaos::FImplicitObjectPtr MakeBoxGeometry(const FVector& FullExtents)
+{
+	const Chaos::FVec3 HalfExtents = Chaos::FVec3(FullExtents) * 0.5;
+	return MakeImplicitObjectPtr<Chaos::FImplicitBox3>(-HalfExtents, HalfExtents);
+}
+
+// Capsule along +Z with endpoints at +/- Length/2. A zero-length capsule degenerates to a sphere.
+Chaos::FImplicitObjectPtr MakeCapsuleGeometry(const float Length, const float Radius)
+{
+	if (Length < KINDA_SMALL_NUMBER)
+	{
+		return MakeImplicitObjectPtr<Chaos::FImplicitSphere3>(Chaos::FVec3::ZeroVector, Radius);
+	}
+	return MakeImplicitObjectPtr<Chaos::FImplicitCapsule3>(
+		Chaos::FVec3(0.0, 0.0, -Length * 0.5), Chaos::FVec3(0.0, 0.0, Length * 0.5), Radius);
+}
+
+// Convex hull from local-space vertices (margin 0 to match the sharp box/capsule shapes). Returns
+// null for a degenerate vertex set (< 4 vertices can't form a 3D hull), which the solve treats as
+// a no-op shape.
+Chaos::FImplicitObjectPtr MakeConvexGeometry(const TArray<FVector>& Vertices)
+{
+	if (Vertices.Num() < 4)
+	{
+		return nullptr;
+	}
+	TArray<Chaos::FConvex::FVec3Type> ConvexVertices;
+	ConvexVertices.Reserve(Vertices.Num());
+	for (const FVector& Vertex : Vertices)
+	{
+		ConvexVertices.Emplace((float)Vertex.X, (float)Vertex.Y, (float)Vertex.Z);
+	}
+	return MakeImplicitObjectPtr<Chaos::FConvex>(MoveTemp(ConvexVertices), 0.0);
+}
+
+// Appends sim shapes for a source collection in a fixed order (boxes, capsules, planes, convexes),
+// building the Chaos geometry for each. The order is matched by RefreshShapesFromCollection.
+void AddShapesFromCollection(
+	const FRigDynamicsShapeCollection& Src, RigParticleSimulation::FShapeCollection& Dst)
+{
+	Dst.Shapes.Reserve(
+		Dst.Shapes.Num() + Src.Boxes.Num() + Src.Capsules.Num() + Src.Planes.Num() + Src.Convexes.Num());
+	for (const FRigDynamicsShapeBox& Box : Src.Boxes)
+	{
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes.AddDefaulted_GetRef();
+		Shape.LocalTM = FTransform(Box.TM);
+		Shape.LastExtents = FVector(Box.Extents);
+		Shape.Geometry = MakeBoxGeometry(Box.Extents);
+	}
+	for (const FRigDynamicsShapeCapsule& Capsule : Src.Capsules)
+	{
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes.AddDefaulted_GetRef();
+		Shape.LocalTM = FTransform(Capsule.TM);
+		Shape.LastLength = Capsule.Length;
+		Shape.LastRadius = Capsule.Radius;
+		Shape.Geometry = MakeCapsuleGeometry(Capsule.Length, Capsule.Radius);
+	}
+	for (const FRigDynamicsShapePlane& Plane : Src.Planes)
+	{
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes.AddDefaulted_GetRef();
+		Shape.LocalTM = FTransform(Plane.TM);
+		Shape.bIsPlane = true;
+		Shape.PlaneHalfExtents = FVector2D(Plane.Extents) * 0.5;
+	}
+	for (const FRigDynamicsShapeConvex& Convex : Src.Convexes)
+	{
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes.AddDefaulted_GetRef();
+		Shape.LocalTM = FTransform(Convex.TM);
+		Shape.Geometry = MakeConvexGeometry(Convex.Vertices);
+	}
+}
+
+// Refreshes already-instantiated sim shapes from the (possibly edited) source collection: always
+// updates the local transform, and rebuilds the Chaos geometry only when a dimension actually
+// changed. Shape order must match AddShapesFromCollection (boxes, capsules, planes, convexes).
+// Dynamic changes to the shape *count* are not supported - only size/position/orientation.
+void RefreshShapesFromCollection(
+	const FRigDynamicsShapeCollection& Src, RigParticleSimulation::FShapeCollection& Dst)
+{
+	int32 Index = 0;
+	for (const FRigDynamicsShapeBox& Box : Src.Boxes)
+	{
+		if (!ensure(Dst.Shapes.IsValidIndex(Index))) { return; }
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes[Index++];
+		Shape.LocalTM = FTransform(Box.TM);
+		const FVector NewExtents(Box.Extents);
+		if (!NewExtents.Equals(Shape.LastExtents))
+		{
+			Shape.LastExtents = NewExtents;
+			Shape.Geometry = MakeBoxGeometry(Box.Extents);
+		}
+	}
+	for (const FRigDynamicsShapeCapsule& Capsule : Src.Capsules)
+	{
+		if (!ensure(Dst.Shapes.IsValidIndex(Index))) { return; }
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes[Index++];
+		Shape.LocalTM = FTransform(Capsule.TM);
+		if (!FMath::IsNearlyEqual(Capsule.Length, Shape.LastLength) ||
+			!FMath::IsNearlyEqual(Capsule.Radius, Shape.LastRadius))
+		{
+			Shape.LastLength = Capsule.Length;
+			Shape.LastRadius = Capsule.Radius;
+			Shape.Geometry = MakeCapsuleGeometry(Capsule.Length, Capsule.Radius);
+		}
+	}
+	for (const FRigDynamicsShapePlane& Plane : Src.Planes)
+	{
+		if (!ensure(Dst.Shapes.IsValidIndex(Index))) { return; }
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes[Index++];
+		Shape.LocalTM = FTransform(Plane.TM);
+		Shape.PlaneHalfExtents = FVector2D(Plane.Extents) * 0.5;
+	}
+	for (const FRigDynamicsShapeConvex& Convex : Src.Convexes)
+	{
+		if (!ensure(Dst.Shapes.IsValidIndex(Index))) { return; }
+		RigParticleSimulation::FCollisionShape& Shape = Dst.Shapes[Index++];
+		// Only the transform is refreshed - the (expensive to rebuild) hull geometry is treated as
+		// fixed after instantiation. Editing convex vertices at runtime requires re-instantiation.
+		Shape.LocalTM = FTransform(Convex.TM);
+	}
+}
+
+} // namespace
+
+//======================================================================================================================
 void FRigDynamicsSolver::InstantiateColliders(
 	const URigHierarchy&                    Hierarchy,
 	const FRigDynamicsSolverComponent&      SolverComponent,
@@ -177,27 +316,7 @@ void FRigDynamicsSolver::InstantiateColliders(
 				GetGlobalTransform(Hierarchy, CachedOwnerComponent));
 			Collider.PreviousTM = Collider.TargetTM;
 
-			for (const FRigDynamicsShapeBox& Box : ColliderComponent->Shapes.Boxes)
-			{
-				RigParticleSimulation::FBoxShape& BoxShape = Collider.BoxShapes.AddDefaulted_GetRef();
-				BoxShape.TM = FSimTransform(Box.TM);
-				BoxShape.Extents = FSimVector(Box.Extents);
-			}
-			for (const FRigDynamicsShapeCapsule& Capsule : ColliderComponent->Shapes.Capsules)
-			{
-				RigParticleSimulation::FCapsuleShape& CapsuleShape =
-					Collider.CapsuleShapes.AddDefaulted_GetRef();
-				CapsuleShape.TM = FSimTransform(Capsule.TM);
-				CapsuleShape.Length = Capsule.Length;
-				CapsuleShape.Radius = Capsule.Radius;
-			}
-			for (const FRigDynamicsShapePlane& Plane : ColliderComponent->Shapes.Planes)
-			{
-				RigParticleSimulation::FPlaneShape& PlaneShape =
-					Collider.PlaneShapes.AddDefaulted_GetRef();
-				PlaneShape.TM = FSimTransform(Plane.TM);
-				PlaneShape.Extents = FSimVector2D(Plane.Extents);
-			}
+			AddShapesFromCollection(ColliderComponent->Shapes, Collider);
 		}
 	}
 }
@@ -221,27 +340,7 @@ void FRigDynamicsSolver::InstantiateConfiners(
 				GetGlobalTransform(Hierarchy, CachedOwnerComponent));
 			Confiner.PreviousTM = Confiner.TargetTM;
 
-			for (const FRigDynamicsShapeBox& Box : ConfinerComponent->Shapes.Boxes)
-			{
-				RigParticleSimulation::FBoxShape& BoxShape = Confiner.BoxShapes.AddDefaulted_GetRef();
-				BoxShape.TM = FSimTransform(Box.TM);
-				BoxShape.Extents = FSimVector(Box.Extents);
-			}
-			for (const FRigDynamicsShapeCapsule& Capsule : ConfinerComponent->Shapes.Capsules)
-			{
-				RigParticleSimulation::FCapsuleShape& CapsuleShape =
-					Confiner.CapsuleShapes.AddDefaulted_GetRef();
-				CapsuleShape.TM = FSimTransform(Capsule.TM);
-				CapsuleShape.Length = Capsule.Length;
-				CapsuleShape.Radius = Capsule.Radius;
-			}
-			for (const FRigDynamicsShapePlane& Plane : ConfinerComponent->Shapes.Planes)
-			{
-				RigParticleSimulation::FPlaneShape& PlaneShape =
-					Confiner.PlaneShapes.AddDefaulted_GetRef();
-				PlaneShape.TM = FSimTransform(Plane.TM);
-				PlaneShape.Extents = FSimVector2D(Plane.Extents);
-			}
+			AddShapesFromCollection(ConfinerComponent->Shapes, Confiner);
 		}
 	}
 }
@@ -274,7 +373,7 @@ void FRigDynamicsSolver::InstantiateParticles(
 			ParticleOwnerComponents.Add(FCachedRigComponent(ParticleComponentKey, &Hierarchy, true));
 			ParticleTargetTMs.Add(GetGlobalTransform(Hierarchy, *ParticleComponent));
 
-			ParticleInfo.TargetPosition = FSimVector(
+			ParticleInfo.TargetPosition = FVector(
 				SpaceState.ConvertComponentSpacePositionToSimSpace(GetGlobalLocation(Hierarchy, *ParticleComponent)));
 			ParticleInfo.PreviousTargetPosition = ParticleInfo.TargetPosition;
 			ParticleInfo.GravityMultiplier = ParticleComponent->ParticleProperties.GravityMultiplier;
@@ -467,9 +566,9 @@ void FRigDynamicsSolver::InstantiateSkeletalConstraints(const URigHierarchy& Hie
 			ConstraintInfo.ParentIndex = ParentIndex;
 			ConstraintInfo.ChildIndex = ParticleIndex;
 
-			Constraint.TargetDistance = FSimVector::Dist(
-				FSimVector(GetGlobalTransform(Hierarchy, ParticleOwnerComponents[ParticleIndex]).GetLocation()),
-				FSimVector(GetGlobalTransform(Hierarchy, ParticleOwnerComponents[ParentIndex]).GetLocation()));
+			Constraint.TargetDistance = FVector::Dist(
+				FVector(GetGlobalTransform(Hierarchy, ParticleOwnerComponents[ParticleIndex]).GetLocation()),
+				FVector(GetGlobalTransform(Hierarchy, ParticleOwnerComponents[ParentIndex]).GetLocation()));
 		}
 	}
 }
@@ -621,7 +720,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 
 				const FTransform TargetTM = GetGlobalTransform(Hierarchy, *PC);
 				ParticleTargetTMs[Index] = TargetTM;
-				const FSimVector TargetSimSpace =
+				const FVector TargetSimSpace =
 					SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(TargetTM.GetLocation());
 				RigParticleSimulation::UpdateParticleTarget(
 					SimulationState, Index, InvDeltaTime, TargetSimSpace,
@@ -638,10 +737,10 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 					if (SimulationState.Particles[Index].InvMass != 0.0f)
 					{
 						const float Mass = FMath::Max(PC->ParticleProperties.Mass, KINDA_SMALL_NUMBER);
-						FSimVector Accumulator = FSimVector::ZeroVector;
+						FVector Accumulator = FVector::ZeroVector;
 						for (const FRigDynamicsParticleForce& Pending : PC->PendingForces)
 						{
-							FSimVector ForceSim = FSimVector::ZeroVector;
+							FVector ForceSim = FVector::ZeroVector;
 							switch (Pending.Space)
 							{
 							case EPhysicsControlSpace::World:
@@ -754,42 +853,15 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 			if (const FRigDynamicsColliderComponent* ColliderComponent = GetCollider(
 				Hierarchy, ColliderOwnerComponents[Index]))
 			{
-				const FSimTransform ColliderSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+				const FTransform ColliderSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
 					GetGlobalTransform(Hierarchy, *ColliderComponent));
 				RigParticleSimulation::UpdateCollider(SimulationState, Index, ColliderSimSpace);
 
 				RigParticleSimulation::FShapeCollection& Collider = SimulationState.Colliders[Index];
 
-				// Now update the individual shapes (optional - only needed if things change)
-				const int32 NumBoxes = ColliderComponent->Shapes.Boxes.Num();
-				for (int32 BoxIndex = 0; BoxIndex != NumBoxes; ++BoxIndex)
-				{
-					if (ensure(Collider.BoxShapes.IsValidIndex(BoxIndex)))
-					{
-						const FRigDynamicsShapeBox& Box = ColliderComponent->Shapes.Boxes[BoxIndex];
-						Collider.BoxShapes[BoxIndex].Update(FSimTransform(Box.TM), FSimVector(Box.Extents));
-					}
-				}
-				const int32 NumCapsules = ColliderComponent->Shapes.Capsules.Num();
-				for (int32 CapsuleIndex = 0; CapsuleIndex != NumCapsules; ++CapsuleIndex)
-				{
-					if (ensure(Collider.CapsuleShapes.IsValidIndex(CapsuleIndex)))
-					{
-						const FRigDynamicsShapeCapsule& Capsule = ColliderComponent->Shapes.Capsules[CapsuleIndex];
-						Collider.CapsuleShapes[CapsuleIndex].Update(
-							FSimTransform(Capsule.TM), Capsule.Length, Capsule.Radius);
-					}
-				}
-				const int32 NumPlanes = ColliderComponent->Shapes.Planes.Num();
-				for (int32 PlaneIndex = 0; PlaneIndex != NumPlanes; ++PlaneIndex)
-				{
-					if (ensure(Collider.PlaneShapes.IsValidIndex(PlaneIndex)))
-					{
-						const FRigDynamicsShapePlane& Plane = ColliderComponent->Shapes.Planes[PlaneIndex];
-						Collider.PlaneShapes[PlaneIndex].Update(
-							FSimTransform(Plane.TM), FSimVector2D(Plane.Extents));
-					}
-				}
+				// Refresh the individual shapes (only needed if things change): transforms always,
+				// Chaos geometry only when a size changed.
+				RefreshShapesFromCollection(ColliderComponent->Shapes, Collider);
 			}
 		}
 
@@ -803,42 +875,14 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 			if (const FRigDynamicsConfinerComponent* ConfinerComponent = GetConfiner(
 				Hierarchy, ConfinerOwnerComponents[Index]))
 			{
-				const FSimTransform ConfinerSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+				const FTransform ConfinerSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
 					GetGlobalTransform(Hierarchy, *ConfinerComponent));
 				RigParticleSimulation::UpdateConfiner(SimulationState, Index, ConfinerSimSpace);
 
 				SimulationState.ConfinerStrengths[Index] = ConfinerComponent->Strength;
 
 				RigParticleSimulation::FShapeCollection& Confiner = SimulationState.Confiners[Index];
-				const int32 NumBoxes = ConfinerComponent->Shapes.Boxes.Num();
-				for (int32 BoxIndex = 0; BoxIndex != NumBoxes; ++BoxIndex)
-				{
-					if (ensure(Confiner.BoxShapes.IsValidIndex(BoxIndex)))
-					{
-						const FRigDynamicsShapeBox& Box = ConfinerComponent->Shapes.Boxes[BoxIndex];
-						Confiner.BoxShapes[BoxIndex].Update(FSimTransform(Box.TM), FSimVector(Box.Extents));
-					}
-				}
-				const int32 NumCapsules = ConfinerComponent->Shapes.Capsules.Num();
-				for (int32 CapsuleIndex = 0; CapsuleIndex != NumCapsules; ++CapsuleIndex)
-				{
-					if (ensure(Confiner.CapsuleShapes.IsValidIndex(CapsuleIndex)))
-					{
-						const FRigDynamicsShapeCapsule& Capsule = ConfinerComponent->Shapes.Capsules[CapsuleIndex];
-						Confiner.CapsuleShapes[CapsuleIndex].Update(
-							FSimTransform(Capsule.TM), Capsule.Length, Capsule.Radius);
-					}
-				}
-				const int32 NumPlanes = ConfinerComponent->Shapes.Planes.Num();
-				for (int32 PlaneIndex = 0; PlaneIndex != NumPlanes; ++PlaneIndex)
-				{
-					if (ensure(Confiner.PlaneShapes.IsValidIndex(PlaneIndex)))
-					{
-						const FRigDynamicsShapePlane& Plane = ConfinerComponent->Shapes.Planes[PlaneIndex];
-						Confiner.PlaneShapes[PlaneIndex].Update(
-							FSimTransform(Plane.TM), FSimVector2D(Plane.Extents));
-					}
-				}
+				RefreshShapesFromCollection(ConfinerComponent->Shapes, Confiner);
 			}
 		}
 	}
@@ -857,7 +901,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 	for (int32 Index = 0; Index < NumParticles; ++Index)
 	{
 		// Clear forces ready for the next update.
-		SimulationState.ParticleInfos[Index].ExternalForce = FSimVector::ZeroVector;
+		SimulationState.ParticleInfos[Index].ExternalForce = FVector::ZeroVector;
 
 		const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
 		const RigParticleSimulation::FParticleInfo& ParticleInfo = SimulationState.ParticleInfos[Index];
@@ -964,7 +1008,7 @@ void FRigDynamicsSolver::ResetPoseFromAnimation(const URigHierarchy& Hierarchy)
 
 		Info.TargetPosition = SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(GlobalTM.GetLocation());;
 		Info.PreviousTargetPosition = Info.TargetPosition;
-		Info.TargetVelocity = FSimVector::ZeroVector;
+		Info.TargetVelocity = FVector::ZeroVector;
 
 		Particle.Position = Info.TargetPosition;
 		Particle.PrevPosition = Info.TargetPosition;

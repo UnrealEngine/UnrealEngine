@@ -3,21 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Chaos/ImplicitObject.h"
 
 #include "RigParticleSimulation.generated.h"
 
 #define UE_API CONTROLRIGDYNAMICS_API
 
-// Uncomment to use single-precision (float) vectors/transforms in the simulation. By default the
-// simulation uses the engine's FVector/FTransform (double).
-//
-// However, note that profiling indicates only a small improvement (5%) through using floats, even
-// when multiple iterations/complex setups are used.
-
-//  #define CONTROLRIGDYNAMICS_SINGLEPRECISION
-
 //======================================================================================================================
-// This should be kept completely independent of control rig etc
+// This should be kept completely independent of control rig, in anticipation of it moving into its own plugin/Chaos
 //======================================================================================================================
 
 //======================================================================================================================
@@ -44,18 +37,6 @@ enum class ERigParticleSimulationConstraintType : uint8
 namespace RigParticleSimulation
 {
 
-#ifdef CONTROLRIGDYNAMICS_SINGLEPRECISION
-using FSimVector    = FVector3f;
-using FSimTransform = FTransform3f;
-using FSimVector2D  = FVector2f;
-using FSimScalar    = float;
-#else
-using FSimVector    = FVector;
-using FSimTransform = FTransform;
-using FSimVector2D  = FVector2D;
-using FSimScalar    = double;
-#endif
-
 //======================================================================================================================
 // Simulation data used in the central loops of the solve.
 // 
@@ -79,17 +60,17 @@ struct FParticleInfo
 	bool bParentParticleIsDirectParent = false;
 
 	// The previous/current update targets
-	FSimVector PreviousTargetPosition = FSimVector::ZeroVector;
-	FSimVector TargetPosition = FSimVector::ZeroVector;
-	FSimVector PreviousTargetVelocity = FSimVector::ZeroVector;
-	FSimVector TargetVelocity = FSimVector::ZeroVector;
+	FVector PreviousTargetPosition = FVector::ZeroVector;
+	FVector TargetPosition = FVector::ZeroVector;
+	FVector PreviousTargetVelocity = FVector::ZeroVector;
+	FVector TargetVelocity = FVector::ZeroVector;
 
 	// Normalized direction from parent particle to this particle in the target/animation pose
-	FSimVector TargetDirectionFromParent = FSimVector::ZeroVector;
-	FSimVector PreviousTargetDirectionFromParent = FSimVector::ZeroVector;
+	FVector TargetDirectionFromParent = FVector::ZeroVector;
+	FVector PreviousTargetDirectionFromParent = FVector::ZeroVector;
 
 	float GravityMultiplier = 1.0f;
-	FSimVector ExternalForce = FSimVector::ZeroVector;
+	FVector ExternalForce = FVector::ZeroVector;
 	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
 
 	// Air/ether drag rate (1/time). Zero disables per-particle drag. See UpdateParticle.
@@ -105,12 +86,12 @@ struct FParticle
 {
 	float InvMass = 0.0f; // 0 means kinematic (and track the target)
 
-	FSimVector Position = FSimVector::ZeroVector;
-	FSimVector PrevPosition = FSimVector::ZeroVector;
+	FVector Position = FVector::ZeroVector;
+	FVector PrevPosition = FVector::ZeroVector;
 
 	// The target position is used for kinematic motion
-	FSimVector TargetPosition = FSimVector::ZeroVector;
-	FSimVector TargetVelocity = FSimVector::ZeroVector;
+	FVector TargetPosition = FVector::ZeroVector;
+	FVector TargetVelocity = FVector::ZeroVector;
 };
 
 //======================================================================================================================
@@ -125,7 +106,7 @@ struct FParticleTarget
 	float TargetMode = 0.5f;
 
 	// The current interpolated direction from parent to child (unit vector, per substep)
-	FSimVector TargetDirectionFromParent = FSimVector::ZeroVector;
+	FVector TargetDirectionFromParent = FVector::ZeroVector;
 
 	// Angle limit. Precomputed cos/sin so the solve loop avoids trig calls.
 	// AngleLimitCompliance zero means disabled.
@@ -134,7 +115,7 @@ struct FParticleTarget
 	float AngleLimitCompliance = 0.0f;
 
 	// Accumulated
-	FSimVector Lambda = FSimVector::ZeroVector;
+	FVector Lambda = FVector::ZeroVector;
 };
 
 //======================================================================================================================
@@ -217,64 +198,48 @@ struct FSoftDistanceConstraint
 };
 
 //======================================================================================================================
-// TODO investigate using the implicit shapes here (and for the others) - e.g. TBox/FImplicitBox3
-struct FBoxShape
+// A single collision shape within a collection. The geometry is a Chaos implicit object (sphere/box/
+// capsule/convex) expressed in the shape's own local frame (origin-centred), so a particle is collided
+// by transforming it into this frame and calling Geometry->PhiWithNormal. The finite plane is the one
+// exception: Chaos's TPlane is an infinite half-space and can't carry finite extents, so planes are
+// kept out of Geometry and handled directly (see bIsPlane).
+struct FCollisionShape
 {
-	// Optionally call once per update, if the local data have changed
-	void Update(const FSimTransform& InTM, const FSimVector& InExtents)
-	{
-		TM = InTM;
-		Extents = InExtents;
-	}
+	// Origin-local Chaos geometry. Built once at instantiation (and rebuilt only if a dimension
+	// changes at runtime), immutable thereafter, ref-counted and shared on copy. Null for planes.
+	Chaos::FImplicitObjectPtr Geometry;
 
-	FSimTransform TM;
-	FSimVector    Extents = FSimVector::ZeroVector; // Full extents
-};
+	// The shape's placement within its FShapeCollection.
+	FTransform LocalTM = FTransform::Identity;
 
-//======================================================================================================================
-struct FCapsuleShape
-{
-	// Optionally call once per update, if the local data have changed
-	void Update(const FSimTransform& InTM, float InLength, float InRadius)
-	{
-		TM = InTM;
-		Length = InLength;
-		Radius = InRadius;
-	}
+	// Transient: LocalTM * Collection.TM, refreshed once per substep by StepShapeCollection so the
+	// per-particle contact loop doesn't recompute the composite transform.
+	FTransform CachedWorldTM = FTransform::Identity;
 
-	// Axis is along +ve Z
-	FSimTransform TM;
-	float         Length = 0.0f; // Full length
-	float         Radius = 0.0f;
-};
+	// Finite-plane special case. When true, Geometry is null and the shape is a +Z half-space at
+	// CachedWorldTM. PlaneHalfExtents limits influence per axis: a positive half-extent caps the slab
+	// on that axis, a zero half-extent leaves it unlimited (so (0, 0) is a fully infinite plane).
+	// Both colliders and confiners honour the extents to cull contacts.
+	bool         bIsPlane = false;
+	FVector2D PlaneHalfExtents = FVector2D::ZeroVector;
 
-//======================================================================================================================
-struct FPlaneShape
-{
-	// Optionally call once per update, if the local data have changed
-	void Update(const FSimTransform& InTM, const FSimVector2D& InExtents)
-	{
-		TM = InTM;
-		Extents = InExtents;
-	}
-
-	// Plane points in +ve Z
-	FSimTransform TM;
-	FSimVector2D  Extents = FSimVector2D::ZeroVector;
+	// Source dimensions cached purely to detect runtime size changes so Geometry can be rebuilt.
+	// (Box full extents / capsule+sphere radius / capsule length.)
+	FVector LastExtents = FVector::ZeroVector;
+	float      LastRadius = 0.0f;
+	float      LastLength = 0.0f;
 };
 
 //======================================================================================================================
 struct FShapeCollection
 {
-	FSimTransform PreviousTM;
-	FSimTransform TargetTM;
+	FTransform PreviousTM;
+	FTransform TargetTM;
 
 	// This is the current/interpolated TM
-	FSimTransform TM;
+	FTransform TM;
 
-	TArray<FBoxShape>     BoxShapes;
-	TArray<FCapsuleShape> CapsuleShapes;
-	TArray<FPlaneShape>   PlaneShapes;
+	TArray<FCollisionShape> Shapes;
 };
 
 //======================================================================================================================
@@ -335,7 +300,7 @@ struct FSimulationState
 //======================================================================================================================
 struct FSolverSettings
 {
-	FSimVector Gravity = FSimVector::ZeroVector;
+	FVector Gravity = FVector::ZeroVector;
 	// The total number of iterations, which includes the target solving and the constraint solving
 	int32      NumIterations = 1;
 	// The number of constraint (sub) iterations, processed for every one of the main iterations
@@ -354,16 +319,16 @@ struct FSolverSettings
 //======================================================================================================================
 struct FSimulationSpaceMotion
 {
-	FSimVector LinearVelocity = FSimVector::ZeroVector;
-	FSimVector AngularVelocity = FSimVector::ZeroVector;      // rad/s
-	FSimVector LinearAcceleration = FSimVector::ZeroVector;
-	FSimVector AngularAcceleration = FSimVector::ZeroVector;   // rad/s^2
+	FVector LinearVelocity = FVector::ZeroVector;
+	FVector AngularVelocity = FVector::ZeroVector;      // rad/s
+	FVector LinearAcceleration = FVector::ZeroVector;
+	FVector AngularAcceleration = FVector::ZeroVector;   // rad/s^2
 
 	// Extra air/ether velocity in simulation space. Particles with non-zero Damping are pulled
 	// toward ExternalLinearVelocity + (ExternalAngularVelocity x R), in addition to the implicit
 	// air/ether velocity induced by the simulation space's own motion.
-	FSimVector ExternalLinearVelocity = FSimVector::ZeroVector;
-	FSimVector ExternalAngularVelocity = FSimVector::ZeroVector; // rad/s
+	FVector ExternalLinearVelocity = FVector::ZeroVector;
+	FVector ExternalAngularVelocity = FVector::ZeroVector; // rad/s
 
 	float LinearDampingMultiplier = 0.0f;   // Air/ether coupling for linear frame motion [typically 0,1]
 	float AngularDampingMultiplier = 0.0f;  // Air/ether coupling for angular frame motion [typically 0,1]
@@ -423,7 +388,7 @@ UE_API void UpdateParticleTarget(
 	FSimulationState&                  State,
 	int32                              Index,
 	float                              InvDeltaTime,
-	const FSimVector&                  InTargetPosition,
+	const FVector&                  InTargetPosition,
 	float                              InStrength,
 	float                              InDampingRatio,
 	float                              InExtraDamping,
@@ -437,13 +402,13 @@ UE_API void UpdateParticleTarget(
 // Updates a single collider for the current frame. Should be called once per collider per update,
 // unless the values and target position haven't changed for two updates
 //======================================================================================================================
-UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM);
+UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FTransform& TM);
 
 //======================================================================================================================
 // Updates a single confiner's transform for the current frame. Shares FShapeCollection's transform
 // interpolation (PreviousTM -> TargetTM -> TM). Should be called once per confiner per update.
 //======================================================================================================================
-UE_API void UpdateConfiner(FSimulationState& State, int32 Index, const FSimTransform& TM);
+UE_API void UpdateConfiner(FSimulationState& State, int32 Index, const FTransform& TM);
 
 //======================================================================================================================
 // Updates a single skeletal (bone-chain) distance constraint's target distance from the current
@@ -513,9 +478,9 @@ inline void UpdateSkeletalConstraint(FSimulationState& State, const int32 Index)
 	check(State.SkeletalConstraintInfos.IsValidIndex(Index));
 	const FHardDistanceConstraintInfo& Info = State.SkeletalConstraintInfos[Index];
 	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
-	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
-	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
-	State.SkeletalConstraints[Index].TargetDistance = FSimVector::Dist(ParentPos, ChildPos);
+	const FVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	State.SkeletalConstraints[Index].TargetDistance = FVector::Dist(ParentPos, ChildPos);
 }
 
 //======================================================================================================================
@@ -525,10 +490,10 @@ inline void UpdateHardDistanceConstraint(
 	check(State.HardDistanceConstraintInfos.IsValidIndex(Index));
 	const FHardDistanceConstraintInfo& Info = State.HardDistanceConstraintInfos[Index];
 	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
-	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
-	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	const FVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
 	State.HardDistanceConstraints[Index].TargetDistance =
-		FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
+		FVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
 }
 
 //======================================================================================================================
@@ -539,10 +504,10 @@ inline void UpdateSoftDistanceConstraint(
 	check(State.SoftDistanceConstraintInfos.IsValidIndex(Index));
 	const FSoftDistanceConstraintInfo& Info = State.SoftDistanceConstraintInfos[Index];
 	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
-	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
-	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	const FVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
 	FSoftDistanceConstraint& Constraint = State.SoftDistanceConstraints[Index];
-	Constraint.TargetDistance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
+	Constraint.TargetDistance = FVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
 	// Clamp Strength to >= 0: a negative value would give the same Compliance magnitude as |Strength|
 	// (W is squared) but make the 2*ratio*W damping term negative, injecting energy. Strength = 0
 	// disables the spring while still letting ExtraDamping apply.
@@ -587,7 +552,7 @@ inline void UpdateConeLimit(
 }
 
 //======================================================================================================================
-inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM)
+inline void UpdateCollider(FSimulationState& State, int32 Index, const FTransform& TM)
 {
 	check(State.Colliders.IsValidIndex(Index));
 	RigParticleSimulation::FShapeCollection& Collider = State.Colliders[Index];
@@ -596,7 +561,7 @@ inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTrans
 }
 
 //======================================================================================================================
-inline void UpdateConfiner(FSimulationState& State, int32 Index, const FSimTransform& TM)
+inline void UpdateConfiner(FSimulationState& State, int32 Index, const FTransform& TM)
 {
 	check(State.Confiners.IsValidIndex(Index));
 	RigParticleSimulation::FShapeCollection& Confiner = State.Confiners[Index];

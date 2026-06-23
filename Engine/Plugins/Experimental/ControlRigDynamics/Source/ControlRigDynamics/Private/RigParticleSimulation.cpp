@@ -2,8 +2,11 @@
 
 #include "RigParticleSimulation.h"
 
+#include "Chaos/ImplicitObject.h"
+
 //======================================================================================================================
-// This should be kept completely independent of control rig etc
+// This should be kept completely independent of control rig, in anticipation of moving it out
+// (either into its own plugin, or to Chaos).
 //======================================================================================================================
 
 namespace RigParticleSimulation
@@ -14,10 +17,10 @@ namespace RigParticleSimulation
 // is useful when the caller is likely to be normalising unit-length vectors, but in our hot paths
 // the input is (particle - parent) style differences that are rarely exactly unit length, so the
 // extra compare is pure overhead.
-static FORCEINLINE FSimVector GetSafeNormalFast(const FSimVector& V)
+static FORCEINLINE FVector GetSafeNormalFast(const FVector& V)
 {
-	const FSimScalar SquareSum = V.SizeSquared();
-	return (SquareSum < UE_SMALL_NUMBER) ? FSimVector::ZeroVector : V * FMath::InvSqrt(SquareSum);
+	const double SquareSum = V.SizeSquared();
+	return (SquareSum < UE_SMALL_NUMBER) ? FVector::ZeroVector : V * FMath::InvSqrt(SquareSum);
 }
 
 //======================================================================================================================
@@ -27,7 +30,7 @@ static void StepParticleDynamic(
 	const float                     InDeltaTime,
 	const float                     InDtRatio,
 	const float                     InStepAlpha,
-	const FSimVector&               InGravity,
+	const FVector&               InGravity,
 	const FSimulationSpaceMotion&   SimulationSpaceMotion)
 {
 	check(Particle.InvMass != 0.0f);
@@ -42,38 +45,38 @@ static void StepParticleDynamic(
 	// The term (Pos - PrevPos) is the implicit velocity * dt_prev. When the timestep changes
 	// (e.g. at frame boundaries due to variable framerate or substepping changes), we scale the
 	// velocity term by (dt_current / dt_prev) to account for the different time interval.
-	FSimVector Acceleration = InGravity + Info.ExternalForce * Particle.InvMass;
+	FVector Acceleration = InGravity + Info.ExternalForce * Particle.InvMass;
 
 	// Non-inertial reference frame pseudo-forces. These are all mass-proportional (the
 	// acceleration is the same regardless of particle mass, like gravity).
 	const float InertialForceAmount = SimulationSpaceMotion.InertialForceAmount;
 	if (InertialForceAmount > KINDA_SMALL_NUMBER)
 	{
-		const FSimVector R = Particle.Position;
-		const FSimVector& W = SimulationSpaceMotion.AngularVelocity;
+		const FVector R = Particle.Position;
+		const FVector& W = SimulationSpaceMotion.AngularVelocity;
 
-		FSimVector PseudoAccel = FSimVector::ZeroVector;
+		FVector PseudoAccel = FVector::ZeroVector;
 
 		if (SimulationSpaceMotion.bAccelerationsValid)
 		{
 			// Fictitious force from linear acceleration: -a_frame
 			PseudoAccel -= SimulationSpaceMotion.LinearAcceleration * SimulationSpaceMotion.LinearEulerAmount;
 			// Euler force from angular acceleration: -alpha x r
-			PseudoAccel -= FSimVector::CrossProduct(SimulationSpaceMotion.AngularAcceleration, R) * SimulationSpaceMotion.AngularEulerAmount;
+			PseudoAccel -= FVector::CrossProduct(SimulationSpaceMotion.AngularAcceleration, R) * SimulationSpaceMotion.AngularEulerAmount;
 		}
 
 		// Centrifugal: -w x (w x r)
-		const FSimVector WxR = FSimVector::CrossProduct(W, R);
-		PseudoAccel -= FSimVector::CrossProduct(W, WxR) * SimulationSpaceMotion.CentrifugalAmount;
+		const FVector WxR = FVector::CrossProduct(W, R);
+		PseudoAccel -= FVector::CrossProduct(W, WxR) * SimulationSpaceMotion.CentrifugalAmount;
 
 		// Coriolis: -2(w x v), using the implicit Verlet velocity
-		const FSimVector V = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-		PseudoAccel -= (2.0f * SimulationSpaceMotion.CoriolisAmount) * FSimVector::CrossProduct(W, V);
+		const FVector V = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+		PseudoAccel -= (2.0f * SimulationSpaceMotion.CoriolisAmount) * FVector::CrossProduct(W, V);
 
 		Acceleration += PseudoAccel * InertialForceAmount;
 	}
 
-	const FSimVector OldPosition = Particle.Position;
+	const FVector OldPosition = Particle.Position;
 	Particle.Position += 
 		(Particle.Position - Particle.PrevPosition) * InDtRatio + Acceleration * FMath::Square(InDeltaTime);
 	Particle.PrevPosition = OldPosition;
@@ -99,32 +102,32 @@ static void StepParticleDynamic(
 		? SimulationSpaceMotion.AdditionalDamping * Particle.InvMass : SimulationSpaceMotion.AdditionalDamping;
 	if (ParticleDampingRate > KINDA_SMALL_NUMBER || AdditionalDampingRate > KINDA_SMALL_NUMBER)
 	{
-		const FSimVector R = Particle.Position;
-		const FSimVector EffectiveSpaceLinearVel =
+		const FVector R = Particle.Position;
+		const FVector EffectiveSpaceLinearVel =
 			SimulationSpaceMotion.LinearVelocity + SimulationSpaceMotion.ExternalLinearVelocity;
-		const FSimVector EffectiveSpaceAngularVel =
+		const FVector EffectiveSpaceAngularVel =
 			SimulationSpaceMotion.AngularVelocity + SimulationSpaceMotion.ExternalAngularVelocity;
-		const FSimVector EffectiveWxR = FSimVector::CrossProduct(EffectiveSpaceAngularVel, R);
+		const FVector EffectiveWxR = FVector::CrossProduct(EffectiveSpaceAngularVel, R);
 
 		// Pass 1: Info.Damping toward the multiplier-scaled wind.
 		if (ParticleDampingRate > KINDA_SMALL_NUMBER)
 		{
-			const FSimVector ParticleEtherVel =
+			const FVector ParticleEtherVel =
 				-EffectiveSpaceLinearVel * SimulationSpaceMotion.LinearDampingMultiplier
 				- EffectiveWxR * SimulationSpaceMotion.AngularDampingMultiplier;
 			const float DampingRate = 1.0f - FMath::Exp(-ParticleDampingRate * InDeltaTime);
-			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-			const FSimVector NewVel = FMath::Lerp(CurrentVel, ParticleEtherVel, DampingRate);
+			const FVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+			const FVector NewVel = FMath::Lerp(CurrentVel, ParticleEtherVel, DampingRate);
 			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
 		}
 
 		// Pass 2: AdditionalDamping toward the un-scaled wind (full sim-space motion).
 		if (AdditionalDampingRate > KINDA_SMALL_NUMBER)
 		{
-			const FSimVector BaselineEtherVel = -EffectiveSpaceLinearVel - EffectiveWxR;
+			const FVector BaselineEtherVel = -EffectiveSpaceLinearVel - EffectiveWxR;
 			const float DampingRate = 1.0f - FMath::Exp(-AdditionalDampingRate * InDeltaTime);
-			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
-			const FSimVector NewVel = FMath::Lerp(CurrentVel, BaselineEtherVel, DampingRate);
+			const FVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+			const FVector NewVel = FMath::Lerp(CurrentVel, BaselineEtherVel, DampingRate);
 			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
 		}
 	}
@@ -150,15 +153,15 @@ static void StepParticleKinematic(
 //======================================================================================================================
 static void StepParticleTarget(
 	FParticleTarget& ParticleTarget, const float InStepAlpha,
-	const FSimVector& InPrevTargetDirectionFromParent, const FSimVector& InTargetDirectionFromParent)
+	const FVector& InPrevTargetDirectionFromParent, const FVector& InTargetDirectionFromParent)
 {
 	// Lerp + normalize is a good approximation of Slerp for the small inter-substep angles
-	const FSimVector InterpDir =
+	const FVector InterpDir =
 		FMath::Lerp(InPrevTargetDirectionFromParent, InTargetDirectionFromParent, InStepAlpha);
-	const FSimScalar InterpLen = InterpDir.Size();
+	const double InterpLen = InterpDir.Size();
 	ParticleTarget.TargetDirectionFromParent =
-		(InterpLen > KINDA_SMALL_NUMBER) ? InterpDir * (1.0f / InterpLen) : FSimVector::ZeroVector;
-	ParticleTarget.Lambda = FSimVector::ZeroVector;
+		(InterpLen > KINDA_SMALL_NUMBER) ? InterpDir * (1.0f / InterpLen) : FVector::ZeroVector;
+	ParticleTarget.Lambda = FVector::ZeroVector;
 }
 
 //======================================================================================================================
@@ -177,6 +180,13 @@ static void StepConeLimit(FConeLimit& ConeLimit)
 static void StepShapeCollection(FShapeCollection& Collider, const float StepAlpha)
 {
 	Collider.TM.Blend(Collider.PreviousTM, Collider.TargetTM, StepAlpha);
+
+	// Cache each shape's composite world transform once per substep so the per-particle contact loop
+	// doesn't have to recompute LocalTM * Collection.TM for every particle it tests.
+	for (FCollisionShape& Shape : Collider.Shapes)
+	{
+		Shape.CachedWorldTM = Shape.LocalTM * Collider.TM;
+	}
 }
 
 //======================================================================================================================
@@ -196,14 +206,14 @@ static void SolveTargetConstraint(
 	const float Alpha = ParentParticlePtr ? ParticleTarget.TargetMode : 0.0f;
 
 	// SimSpace constraint error: drive child toward its absolute target position
-	const FSimVector C_sim = Particle.Position - Particle.TargetPosition;
+	const FVector C_sim = Particle.Position - Particle.TargetPosition;
 
 	// Directional constraint error: drive parent-child direction to match animation
-	FSimVector C_dir = FSimVector::ZeroVector;
+	FVector C_dir = FVector::ZeroVector;
 	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
 	{
-		const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
-		const FSimScalar DeltaLen = Delta.Size();
+		const FVector Delta = Particle.Position - ParentParticlePtr->Position;
+		const double DeltaLen = Delta.Size();
 		if (DeltaLen > KINDA_SMALL_NUMBER
 			&& !ParticleTarget.TargetDirectionFromParent.IsNearlyZero(KINDA_SMALL_NUMBER))
 		{
@@ -212,7 +222,7 @@ static void SolveTargetConstraint(
 	}
 
 	// Blended constraint error
-	const FSimVector C = FMath::Lerp(C_sim, C_dir, Alpha);
+	const FVector C = FMath::Lerp(C_sim, C_dir, Alpha);
 
 	// Bilateral mass: w_child + Alpha^2 * w_parent
 	const float ParentInvMass = ParentParticlePtr ? ParentParticlePtr->InvMass : 0.0f;
@@ -220,16 +230,16 @@ static void SolveTargetConstraint(
 		bOnlyMoveChild ? Particle.InvMass : (Particle.InvMass + Alpha * Alpha * ParentInvMass);
 
 	// Blended velocity: child velocity minus Alpha-scaled parent velocity
-	const FSimVector ChildVel = (Particle.Position - Particle.PrevPosition) * InvDeltaTime;
-	FSimVector CurrentVelocity = ChildVel;
+	const FVector ChildVel = (Particle.Position - Particle.PrevPosition) * InvDeltaTime;
+	FVector CurrentVelocity = ChildVel;
 	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
 	{
-		const FSimVector ParentVel =
+		const FVector ParentVel =
 			(ParentParticlePtr->Position - ParentParticlePtr->PrevPosition) * InvDeltaTime;
 		CurrentVelocity -= Alpha * ParentVel;
 	}
 
-	FSimVector RefVelocity = Particle.TargetVelocity * ParticleTarget.TargetVelocityInfluence;
+	FVector RefVelocity = Particle.TargetVelocity * ParticleTarget.TargetVelocityInfluence;
 	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
 	{
 		RefVelocity -= Alpha * ParentParticlePtr->TargetVelocity * ParticleTarget.TargetVelocityInfluence;
@@ -240,11 +250,11 @@ static void SolveTargetConstraint(
 	// G = gamma in the Mueller paper = alpha~ * beta~ / dt
 	const float G = ParticleTarget.Compliance * ParticleTarget.Damping * InvDeltaTime;
 
-	const FSimVector RelVelocity = CurrentVelocity - RefVelocity;
+	const FVector RelVelocity = CurrentVelocity - RefVelocity;
 
 	// XPBD update (Jacobian = I for child, -Alpha*I for parent)
 	const float Denom = (1.0f + G) * InvMassForDenom + A;
-	const FSimVector DeltaLambda =
+	const FVector DeltaLambda =
 		(-C - A * ParticleTarget.Lambda - G * RelVelocity * DeltaTime) / Denom;
 
 	ParticleTarget.Lambda += DeltaLambda;
@@ -279,19 +289,19 @@ static void SolveTargetAngleConstraint(
 		return;
 	}
 
-	const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
-	const FSimScalar DeltaLen = Delta.Size();
+	const FVector Delta = Particle.Position - ParentParticlePtr->Position;
+	const double DeltaLen = Delta.Size();
 	if (DeltaLen < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
-	const FSimVector CurrentDir = Delta * (1.0f / DeltaLen);
-	const FSimVector& TargetDir = ParticleTarget.TargetDirectionFromParent;
+	const FVector CurrentDir = Delta * (1.0f / DeltaLen);
+	const FVector& TargetDir = ParticleTarget.TargetDirectionFromParent;
 
-	const FSimScalar CosTheta = FMath::Clamp(
-		FSimVector::DotProduct(CurrentDir, TargetDir),
-		FSimScalar(-1.0f + KINDA_SMALL_NUMBER), FSimScalar(1.0f - KINDA_SMALL_NUMBER));
+	const double CosTheta = FMath::Clamp(
+		FVector::DotProduct(CurrentDir, TargetDir),
+		double(-1.0f + KINDA_SMALL_NUMBER), double(1.0f - KINDA_SMALL_NUMBER));
 
 	// Equivalent to Theta <= AngleLimit
 	if (CosTheta >= ParticleTarget.CosAngleLimit)
@@ -300,8 +310,8 @@ static void SolveTargetAngleConstraint(
 	}
 
 	// Rotation axis to bring CurrentDir toward TargetDir
-	FSimVector Axis = FSimVector::CrossProduct(CurrentDir, TargetDir);
-	const FSimScalar AxisLen = Axis.Size();
+	FVector Axis = FVector::CrossProduct(CurrentDir, TargetDir);
+	const double AxisLen = Axis.Size();
 	if (AxisLen < KINDA_SMALL_NUMBER)
 	{
 		return;
@@ -315,10 +325,10 @@ static void SolveTargetAngleConstraint(
 	// We avoid trig on the excess angle via the subtraction identities:
 	//   cos(Theta - Limit) = cosTheta * cosLimit + sinTheta * sinLimit
 	//   sin(Theta - Limit) = sinTheta * cosLimit - cosTheta * sinLimit
-	const FSimScalar SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
-	const FSimScalar CosExcess = CosTheta * ParticleTarget.CosAngleLimit + SinTheta * ParticleTarget.SinAngleLimit;
-	const FSimScalar SinExcess = SinTheta * ParticleTarget.CosAngleLimit - CosTheta * ParticleTarget.SinAngleLimit;
-	const FSimVector NewDelta = Delta * CosExcess + FSimVector::CrossProduct(Axis, Delta) * SinExcess;
+	const double SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+	const double CosExcess = CosTheta * ParticleTarget.CosAngleLimit + SinTheta * ParticleTarget.SinAngleLimit;
+	const double SinExcess = SinTheta * ParticleTarget.CosAngleLimit - CosTheta * ParticleTarget.SinAngleLimit;
+	const FVector NewDelta = Delta * CosExcess + FVector::CrossProduct(Axis, Delta) * SinExcess;
 
 	// Scale the correction by a compliance-derived factor. When compliance is 0 (very high
 	// strength) Alpha is 1 and the correction is fully applied. When compliance is large (low
@@ -327,7 +337,7 @@ static void SolveTargetAngleConstraint(
 	// A = alpha~ in the Mueller paper
 	const float A = ParticleTarget.AngleLimitCompliance * FMath::Square(InvDeltaTime);
 	const float Alpha = InvMassSum / (InvMassSum + A);
-	const FSimVector Correction = (NewDelta - Delta) * Alpha;
+	const FVector Correction = (NewDelta - Delta) * Alpha;
 
 	if (bOnlyMoveChild)
 	{
@@ -357,20 +367,20 @@ static void SolveHardDistanceConstraint(
 			return;
 		}
 
-		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-		const FSimScalar DeltaLen = Delta.Size();
+		const FVector Delta = ChildParticle.Position - ParentParticle.Position;
+		const double DeltaLen = Delta.Size();
 		if (DeltaLen < KINDA_SMALL_NUMBER)
 		{
 			return;
 		}
 
-		const FSimVector N = Delta * (1.0f / DeltaLen);
+		const FVector N = Delta * (1.0f / DeltaLen);
 		ChildParticle.Position += N * (Constraint.TargetDistance - DeltaLen);
 	}
 	else
 	{
-		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-		const FSimScalar DeltaLen = Delta.Size();
+		const FVector Delta = ChildParticle.Position - ParentParticle.Position;
+		const double DeltaLen = Delta.Size();
 		if (DeltaLen < KINDA_SMALL_NUMBER)
 		{
 			return;
@@ -384,8 +394,8 @@ static void SolveHardDistanceConstraint(
 			return;
 		}
 
-		const FSimVector N = Delta * (1.0f / DeltaLen);
-		const FSimVector Correction = N * ((Constraint.TargetDistance - DeltaLen) / InvMassSum);
+		const FVector N = Delta * (1.0f / DeltaLen);
+		const FVector Correction = N * ((Constraint.TargetDistance - DeltaLen) / InvMassSum);
 
 		ParentParticle.Position -= Correction * InvMassParent;
 		ChildParticle.Position += Correction * InvMassChild;
@@ -408,15 +418,15 @@ static void SolveSoftDistanceConstraint(
 		return;
 	}
 
-	const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-	const FSimScalar DeltaLen = Delta.Size();
+	const FVector Delta = ChildParticle.Position - ParentParticle.Position;
+	const double DeltaLen = Delta.Size();
 	if (DeltaLen < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
-	const FSimVector N = Delta * (1.0f / DeltaLen);
-	const FSimScalar C = DeltaLen - Constraint.TargetDistance; // constraint error
+	const FVector N = Delta * (1.0f / DeltaLen);
+	const double C = DeltaLen - Constraint.TargetDistance; // constraint error
 
 	// A = alpha~ in the Mueller paper
 	const float A = Constraint.Compliance * FMath::Square(InvDeltaTime);
@@ -425,20 +435,20 @@ static void SolveSoftDistanceConstraint(
 	const float G = Constraint.Compliance * Constraint.Damping * InvDeltaTime;
 
 	// Compute relative velocity from positions (no stored velocity field)
-	const FSimVector RelVelocity =
+	const FVector RelVelocity =
 		(ChildParticle.Position - ChildParticle.PrevPosition
 			- ParentParticle.Position + ParentParticle.PrevPosition) * InvDeltaTime;
-	const FSimScalar dCdt = N.Dot(RelVelocity);
+	const double dCdt = N.Dot(RelVelocity);
 
 	// Solve
-	const FSimScalar Num = -C - A * Constraint.Lambda - G * dCdt * DeltaTime;
+	const double Num = -C - A * Constraint.Lambda - G * dCdt * DeltaTime;
 	const float Denom = (1.0f + G) * InvMassSum + A;
-	const FSimScalar DeltaLambda = Num / Denom;
+	const double DeltaLambda = Num / Denom;
 
 	Constraint.Lambda += DeltaLambda;
 
 	// Apply
-	FSimVector Correction = N * DeltaLambda;
+	FVector Correction = N * DeltaLambda;
 	ParentParticle.Position -= Correction * InvMassParent;
 	ChildParticle.Position += Correction * InvMassChild;
 }
@@ -466,47 +476,47 @@ static void SolveConeLimit(
 	}
 
 	// Bone directions: incoming (grandparent->parent), outgoing (parent->child)
-	const FSimVector D1 = ParentParticle.Position - GrandparentParticle.Position;
-	const FSimVector D2 = ChildParticle.Position - ParentParticle.Position;
-	const FSimScalar R1 = D1.Size();
-	const FSimScalar R2 = D2.Size();
+	const FVector D1 = ParentParticle.Position - GrandparentParticle.Position;
+	const FVector D2 = ChildParticle.Position - ParentParticle.Position;
+	const double R1 = D1.Size();
+	const double R2 = D2.Size();
 
 	if (R1 < KINDA_SMALL_NUMBER || R2 < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
-	const FSimVector N1 = D1 * (1.0f / R1);
-	const FSimVector N2 = D2 * (1.0f / R2);
+	const FVector N1 = D1 * (1.0f / R1);
+	const FVector N2 = D2 * (1.0f / R2);
 
-	const FSimScalar CosTheta = FMath::Clamp(
-		FSimVector::DotProduct(N1, N2),
-		FSimScalar(-1.0f + KINDA_SMALL_NUMBER), FSimScalar(1.0f - KINDA_SMALL_NUMBER));
-	const FSimScalar SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+	const double CosTheta = FMath::Clamp(
+		FVector::DotProduct(N1, N2),
+		double(-1.0f + KINDA_SMALL_NUMBER), double(1.0f - KINDA_SMALL_NUMBER));
+	const double SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
 
 	if (SinTheta < KINDA_SMALL_NUMBER)
 	{
 		return; // Degenerate: nearly straight or fully folded
 	}
 
-	const FSimScalar Theta = FMath::Acos(CosTheta);
-	const FSimScalar C = Theta - ConeLimit.Angle;
+	const double Theta = FMath::Acos(CosTheta);
+	const double C = Theta - ConeLimit.Angle;
 
 	if (C <= 0.0f)
 	{
 		return; // Within the limit
 	}
 
-	const FSimScalar InvSinTheta = 1.0f / SinTheta;
+	const double InvSinTheta = 1.0f / SinTheta;
 
 	// Gradients of theta w.r.t. each particle position. These sum to zero, preserving centre
 	// of mass when corrections are applied with inverse-mass weighting.
-	const FSimVector GradG = (N2 - CosTheta * N1) * (InvSinTheta / R1);
-	const FSimVector GradK = -(N1 - CosTheta * N2) * (InvSinTheta / R2);
-	const FSimVector GradP = -(GradG + GradK);
+	const FVector GradG = (N2 - CosTheta * N1) * (InvSinTheta / R1);
+	const FVector GradK = -(N1 - CosTheta * N2) * (InvSinTheta / R2);
+	const FVector GradP = -(GradG + GradK);
 
 	// Weighted sum of squared gradient norms
-	const FSimScalar W = InvMassG * GradG.SizeSquared()
+	const double W = InvMassG * GradG.SizeSquared()
 		+ InvMassP * GradP.SizeSquared()
 		+ InvMassK * GradK.SizeSquared();
 
@@ -522,16 +532,16 @@ static void SolveConeLimit(
 	const float G = ConeLimit.Compliance * ConeLimit.Damping * InvDeltaTime;
 
 	// Constraint velocity for damping
-	const FSimVector VelG = (GrandparentParticle.Position - GrandparentParticle.PrevPosition) * InvDeltaTime;
-	const FSimVector VelP = (ParentParticle.Position - ParentParticle.PrevPosition) * InvDeltaTime;
-	const FSimVector VelK = (ChildParticle.Position - ChildParticle.PrevPosition) * InvDeltaTime;
-	const FSimScalar dCdt =
-		FSimVector::DotProduct(GradG, VelG) + FSimVector::DotProduct(GradP, VelP) + FSimVector::DotProduct(GradK, VelK);
+	const FVector VelG = (GrandparentParticle.Position - GrandparentParticle.PrevPosition) * InvDeltaTime;
+	const FVector VelP = (ParentParticle.Position - ParentParticle.PrevPosition) * InvDeltaTime;
+	const FVector VelK = (ChildParticle.Position - ChildParticle.PrevPosition) * InvDeltaTime;
+	const double dCdt =
+		FVector::DotProduct(GradG, VelG) + FVector::DotProduct(GradP, VelP) + FVector::DotProduct(GradK, VelK);
 
 	// Solve
-	const FSimScalar Num = -C - A * ConeLimit.Lambda - G * dCdt * DeltaTime;
-	const FSimScalar Denom = (1.0f + G) * W + A;
-	const FSimScalar DeltaLambda = Num / Denom;
+	const double Num = -C - A * ConeLimit.Lambda - G * dCdt * DeltaTime;
+	const double Denom = (1.0f + G) * W + A;
+	const double DeltaLambda = Num / Denom;
 
 	ConeLimit.Lambda += DeltaLambda;
 
@@ -542,167 +552,60 @@ static void SolveConeLimit(
 }
 
 //======================================================================================================================
-// Note that the docs in the Collider Components note that scale is ignored
-static void SolveContactConstraint(
-	const FBoxShape&          BoxShape,
-	const FSimTransform&      ColliderTM,
-	FParticle&                Particle,
-	const FParticleCollider& ParticleCollider)
+// Collider contact for a single shape: pushes the particle sphere (centre + radius) out of the
+// shape. Returns true (with the world push-out direction OutN and positive depth OutC) when there
+// is a contact. Note that scale is ignored.
+//
+// For the Chaos-backed shapes the query is a single PhiWithNormal: a particle of radius r is in
+// contact when the signed distance Phi from its centre to the surface is less than r, and we push
+// it out along the outward surface normal until the surface clears r. Phi is negative when the
+// centre is inside the shape, so this naturally reproduces the old "inside -> push through nearest
+// face" case; outside, Chaos returns the true Euclidean distance (including edges/corners), which
+// is exact rather than the old clamp-to-surface approximation. Box/capsule/sphere all map through
+// the same path.
+static bool QueryColliderPush(
+	const FCollisionShape&   Shape,
+	const FParticle&         Particle,
+	const FParticleCollider& ParticleCollider,
+	FVector&              OutN,
+	double&              OutC)
 {
-	const FSimTransform TM = BoxShape.TM * ColliderTM;
+	const Chaos::FVec3 LocalPos = Shape.CachedWorldTM.InverseTransformPositionNoScale(Particle.Position);
 
-	const FSimVector HalfExtents = BoxShape.Extents * 0.5f;
-	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
-
-	// Signed distance from particle center to each box face (positive = inside the box)
-	const float DPosX = HalfExtents.X - LocalPos.X;
-	const float DNegX = HalfExtents.X + LocalPos.X;
-	const float DPosY = HalfExtents.Y - LocalPos.Y;
-	const float DNegY = HalfExtents.Y + LocalPos.Y;
-	const float DPosZ = HalfExtents.Z - LocalPos.Z;
-	const float DNegZ = HalfExtents.Z + LocalPos.Z;
-
-	FSimVector N;
-	float C;
-
-	if (DPosX >= 0.0f && DNegX >= 0.0f &&
-		DPosY >= 0.0f && DNegY >= 0.0f &&
-		DPosZ >= 0.0f && DNegZ >= 0.0f)
+	if (Shape.bIsPlane)
 	{
-		// Particle center is inside (or on surface of) the box - push out through nearest face
-		float MinDist = DPosX;
-		FSimVector LocalNormal(1.0f, 0.0f, 0.0f);
-
-		if (DNegX < MinDist) {
-			MinDist = DNegX; 
-			LocalNormal = FSimVector(-1.0f, 0.0f, 0.0f); 
-		}
-		if (DPosY < MinDist)
-		{ 
-			MinDist = DPosY; 
-			LocalNormal = FSimVector(0.0f, 1.0f, 0.0f); 
-		}
-		if (DNegY < MinDist) 
-		{ 
-			MinDist = DNegY; 
-			LocalNormal = FSimVector(0.0f, -1.0f, 0.0f);
-		}
-		if (DPosZ < MinDist) 
+		// Plane normal is +Z in local space. Signed distance is positive on the normal side.
+		const double SignedDist = LocalPos.Z;
+		if (SignedDist >= ParticleCollider.Radius)
 		{
-			MinDist = DPosZ; 
-			LocalNormal = FSimVector(0.0f, 0.0f, 1.0f); 
+			return false;
 		}
-		if (DNegZ < MinDist) 
+		// Reject if the particle centre is outside the finite slab. Each axis is independent: a zero
+		// half-extent on an axis means no limit along that axis (so (0, 0) is a fully infinite plane).
+		if ((Shape.PlaneHalfExtents.X > 0.0f && FMath::Abs(LocalPos.X) > Shape.PlaneHalfExtents.X) ||
+			(Shape.PlaneHalfExtents.Y > 0.0f && FMath::Abs(LocalPos.Y) > Shape.PlaneHalfExtents.Y))
 		{
-			MinDist = DNegZ; 
-			LocalNormal = FSimVector(0.0f, 0.0f, -1.0f); 
+			return false;
 		}
-
-		N = TM.TransformVectorNoScale(LocalNormal);
-		C = MinDist + ParticleCollider.Radius;
+		OutN = Shape.CachedWorldTM.TransformVectorNoScale(FVector(0, 0, 1));
+		OutC = ParticleCollider.Radius - SignedDist;
+		return true;
 	}
-	else
+
+	if (!Shape.Geometry)
 	{
-		// Particle center is outside the box - find closest point on box surface
-		const FSimVector ClampedPos(
-			FMath::Clamp(LocalPos.X, -HalfExtents.X, HalfExtents.X),
-			FMath::Clamp(LocalPos.Y, -HalfExtents.Y, HalfExtents.Y),
-			FMath::Clamp(LocalPos.Z, -HalfExtents.Z, HalfExtents.Z));
-		const FSimVector ClosestPoint = TM.TransformPositionNoScale(ClampedPos);
-		const FSimVector Delta = Particle.Position - ClosestPoint;
-		const FSimScalar DeltaLenSq = Delta.SizeSquared();
-		if (DeltaLenSq > FMath::Square(ParticleCollider.Radius) || DeltaLenSq < KINDA_SMALL_NUMBER)
-		{
-			return;
-		}
-
-		const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
-		N = Delta * (1.0f / DeltaLen);
-		C = ParticleCollider.Radius - DeltaLen;
+		return false;
 	}
 
-	Particle.Position += N * C;
-}
-
-//======================================================================================================================
-// Note that the docs in the Collider Components note that scale is ignored
-static void SolveContactConstraint(
-	const FCapsuleShape&      CapsuleShape,
-	const FSimTransform&      ColliderTM,
-	FParticle&                Particle,
-	const FParticleCollider&  ParticleCollider)
-{
-	const FSimTransform TM = CapsuleShape.TM * ColliderTM;
-
-	const float MinDistance = CapsuleShape.Radius + ParticleCollider.Radius;
-	if (MinDistance <= 0.0f)
+	Chaos::FVec3 LocalNormal;
+	const double Phi = Shape.Geometry->PhiWithNormal(LocalPos, LocalNormal); // outward unit normal
+	if (Phi >= ParticleCollider.Radius)
 	{
-		return;
+		return false;
 	}
-
-	FSimVector SegmentPoint;
-	if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
-	{
-		SegmentPoint = TM.GetLocation();
-	}
-	else
-	{
-		// Inline closest-point-on-segment to avoid potential FVector3f overload issues
-		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleShape.Length * 0.5f));
-		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0, CapsuleShape.Length * 0.5f));
-		const FSimVector Seg = SegB - SegA;
-		const float T = FMath::Clamp(
-			FSimVector::DotProduct(Particle.Position - SegA, Seg) /
-			FMath::Max(FSimVector::DotProduct(Seg, Seg), KINDA_SMALL_NUMBER),
-			0.0f, 1.0f);
-		SegmentPoint = SegA + T * Seg;
-	}
-
-	const FSimVector Delta = Particle.Position - SegmentPoint;
-	const FSimScalar DeltaLenSq = Delta.SizeSquared();
-	if (DeltaLenSq > FMath::Square(MinDistance) || DeltaLenSq < KINDA_SMALL_NUMBER)
-	{
-		return;
-	}
-
-	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
-	const FSimVector N = Delta * (1.0f / DeltaLen);
-	const FSimScalar C = MinDistance - DeltaLen;
-
-	Particle.Position += N * C;
-}
-
-//======================================================================================================================
-// Note that the docs in the Collider Components note that scale is ignored
-static void SolveContactConstraint(
-	const FPlaneShape&        PlaneShape,
-	const FSimTransform&      ColliderTM,
-	FParticle&                Particle,
-	const FParticleCollider&  ParticleCollider)
-{
-	const FSimTransform TM = PlaneShape.TM * ColliderTM;
-
-	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
-
-	// Plane normal is +Z in local space. Signed distance is positive on the normal side.
-	const float SignedDist = LocalPos.Z;
-	if (SignedDist >= ParticleCollider.Radius)
-	{
-		return;
-	}
-
-	// Reject if particle center is outside
-	const FSimVector2D HalfExtent = PlaneShape.Extents * 0.5f;
-	if (FMath::Abs(LocalPos.X) > HalfExtent.X || FMath::Abs(LocalPos.Y) > HalfExtent.Y)
-	{
-		return;
-	}
-
-	// Push-out is in the plane normal direction
-	const FSimVector N = TM.TransformVectorNoScale(FSimVector(0, 0, 1));
-	const float C = ParticleCollider.Radius - SignedDist;
-
-	Particle.Position += N * C;
+	OutN = Shape.CachedWorldTM.TransformVectorNoScale(LocalNormal);
+	OutC = ParticleCollider.Radius - Phi;
+	return true;
 }
 
 //======================================================================================================================
@@ -730,135 +633,75 @@ static void SolveColliderContacts(
 
 		const FShapeCollection& Collider = Colliders[ColliderIndex];
 
-		for (const FBoxShape& BoxShape : Collider.BoxShapes)
+		FVector N;
+		double C;
+		for (const FCollisionShape& Shape : Collider.Shapes)
 		{
-			SolveContactConstraint(BoxShape, Collider.TM, Particle, ParticleCollider);
-		}
-		for (const FCapsuleShape& CapsuleShape : Collider.CapsuleShapes)
-		{
-			SolveContactConstraint(CapsuleShape, Collider.TM, Particle, ParticleCollider);
-		}
-		for (const FPlaneShape& PlaneShape : Collider.PlaneShapes)
-		{
-			SolveContactConstraint(PlaneShape, Collider.TM, Particle, ParticleCollider);
+			if (QueryColliderPush(Shape, Particle, ParticleCollider, N, C))
+			{
+				Particle.Position += N * C;
+			}
 		}
 	}
 }
 
 //======================================================================================================================
-// Computes how far a particle's centre is outside a box-shaped confiner, along with the inward
+// Computes how far a particle's centre is outside a single confiner shape, along with the inward
 // normal needed to push it back inside. Returns false when the centre is inside. Confiners only
 // constrain the particle position; its radius is ignored.
-static bool ComputeConfinerPenetration(
-	const FBoxShape&          BoxShape,
-	const FSimTransform&      ConfinerTM,
-	const FParticle&          Particle,
-	FSimVector&               OutInwardNormal,
-	FSimScalar&               OutPenetration)
+//
+// "Outside" is signed distance Phi > 0; the inward normal is the negated outward surface normal and
+// the penetration is Phi. A finite plane (PlaneHalfExtents > 0) only confines particles whose centre
+// lies within its X/Y slab, matching collider behaviour - outside the slab the plane has no influence.
+static bool QueryConfinerPenetration(
+	const FCollisionShape&   Shape,
+	const FParticle&         Particle,
+	FVector&              OutInwardNormal,
+	double&              OutPenetration)
 {
-	const FSimTransform TM = BoxShape.TM * ConfinerTM;
-	const FSimVector HalfExtents = BoxShape.Extents * 0.5f;
-	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
+	const Chaos::FVec3 LocalPos = Shape.CachedWorldTM.InverseTransformPositionNoScale(Particle.Position);
 
-	// If every face distance is non-negative the centre is inside the box - nothing to do.
-	if (FMath::Abs(LocalPos.X) <= HalfExtents.X &&
-		FMath::Abs(LocalPos.Y) <= HalfExtents.Y &&
-		FMath::Abs(LocalPos.Z) <= HalfExtents.Z)
+	if (Shape.bIsPlane)
+	{
+		// Local +Z is the "inside" side; signed distance is LocalPos.Z.
+		const double SignedDist = LocalPos.Z;
+		if (SignedDist >= 0.0f)
+		{
+			return false;
+		}
+		// Reject if the particle centre is outside the finite slab. Each axis is independent: a zero
+		// half-extent on an axis means no limit along that axis (so (0, 0) is a fully infinite plane).
+		if ((Shape.PlaneHalfExtents.X > 0.0f && FMath::Abs(LocalPos.X) > Shape.PlaneHalfExtents.X) ||
+			(Shape.PlaneHalfExtents.Y > 0.0f && FMath::Abs(LocalPos.Y) > Shape.PlaneHalfExtents.Y))
+		{
+			return false;
+		}
+		OutInwardNormal = Shape.CachedWorldTM.TransformVectorNoScale(FVector(0, 0, 1));
+		OutPenetration = -SignedDist;
+		return true;
+	}
+
+	if (!Shape.Geometry)
 	{
 		return false;
 	}
 
-	// Particle centre is outside - find the nearest point on the box surface and push toward it.
-	const FSimVector ClampedPos(
-		FMath::Clamp(LocalPos.X, -HalfExtents.X, HalfExtents.X),
-		FMath::Clamp(LocalPos.Y, -HalfExtents.Y, HalfExtents.Y),
-		FMath::Clamp(LocalPos.Z, -HalfExtents.Z, HalfExtents.Z));
-	const FSimVector ClosestPoint = TM.TransformPositionNoScale(ClampedPos);
-	const FSimVector Delta = ClosestPoint - Particle.Position;
-	const FSimScalar DeltaLenSq = Delta.SizeSquared();
-	if (DeltaLenSq < KINDA_SMALL_NUMBER)
+	Chaos::FVec3 LocalNormal;
+	const double Phi = Shape.Geometry->PhiWithNormal(LocalPos, LocalNormal); // outward unit normal
+	if (Phi <= 0.0f)
 	{
 		return false;
 	}
-	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
-	OutInwardNormal = Delta * (1.0f / DeltaLen);
-	OutPenetration = DeltaLen;
+	OutInwardNormal = Shape.CachedWorldTM.TransformVectorNoScale(-LocalNormal);
+	OutPenetration = Phi;
 	return true;
 }
 
 //======================================================================================================================
-// Computes how far a particle's centre is outside a capsule-shaped confiner. Only the particle
-// position is constrained; its radius is ignored.
-static bool ComputeConfinerPenetration(
-	const FCapsuleShape&      CapsuleShape,
-	const FSimTransform&      ConfinerTM,
-	const FParticle&          Particle,
-	FSimVector&               OutInwardNormal,
-	FSimScalar&               OutPenetration)
-{
-	const FSimTransform TM = CapsuleShape.TM * ConfinerTM;
-
-	FSimVector SegmentPoint;
-	if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
-	{
-		SegmentPoint = TM.GetLocation();
-	}
-	else
-	{
-		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleShape.Length * 0.5f));
-		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0,  CapsuleShape.Length * 0.5f));
-		const FSimVector Seg = SegB - SegA;
-		const float T = FMath::Clamp(
-			FSimVector::DotProduct(Particle.Position - SegA, Seg) /
-			FMath::Max(FSimVector::DotProduct(Seg, Seg), KINDA_SMALL_NUMBER),
-			0.0f, 1.0f);
-		SegmentPoint = SegA + T * Seg;
-	}
-
-	const FSimVector Delta = SegmentPoint - Particle.Position;
-	const FSimScalar DeltaLenSq = Delta.SizeSquared();
-	const FSimScalar MaxSq = FSimScalar(CapsuleShape.Radius) * FSimScalar(CapsuleShape.Radius);
-	if (DeltaLenSq <= MaxSq)
-	{
-		return false;
-	}
-	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
-	OutInwardNormal = Delta * (1.0f / DeltaLen);
-	OutPenetration = DeltaLen - FSimScalar(CapsuleShape.Radius);
-	return true;
-}
-
-//======================================================================================================================
-// Computes how far a particle's centre is on the wrong side of a plane-shaped confiner. The plane
-// is treated as an infinite +Z half-space; the stored Extents are used only for visualization,
-// not for confinement. Only the particle position is constrained; its radius is ignored.
-static bool ComputeConfinerPenetration(
-	const FPlaneShape&        PlaneShape,
-	const FSimTransform&      ConfinerTM,
-	const FParticle&          Particle,
-	FSimVector&               OutInwardNormal,
-	FSimScalar&               OutPenetration)
-{
-	const FSimTransform TM = PlaneShape.TM * ConfinerTM;
-	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
-
-	// Local +Z is the "inside" side; signed distance is LocalPos.Z.
-	const float SignedDist = LocalPos.Z;
-	if (SignedDist >= 0.0f)
-	{
-		return false;
-	}
-
-	OutInwardNormal = TM.TransformVectorNoScale(FSimVector(0, 0, 1));
-	OutPenetration = FSimScalar(-SignedDist);
-	return true;
-}
-
-//======================================================================================================================
-// Keep a particle's position inside every shape of every confiner it has opted in to. Each shape
-// is enforced independently (intersection semantics). Uses the damping-free compliance-scaled
-// correction form (see SolveTargetAngleConstraint) - no lambda accumulation. Only the particle
-// position is constrained; its radius is ignored.
+// Keep a particle's position inside every shape of every confiner it has opted in to. Each shape is
+// enforced independently. Uses the damping-free compliance-scaled correction form (see
+// SolveTargetAngleConstraint) - no lambda accumulation. Only the particle position is constrained;
+// its radius is ignored.
 static void SolveConfinerContacts(
 	FParticle&                         Particle,
 	const FParticleConfinement&        ParticleConfinement,
@@ -891,26 +734,11 @@ static void SolveConfinerContacts(
 		const float Ratio = InvDeltaTime / W;
 		const float Alpha = 1.0f / (1.0f + Ratio * Ratio);
 
-		FSimVector N;
-		FSimScalar C;
-
-		for (const FBoxShape& Box : Confiner.BoxShapes)
+		FVector N;
+		double C;
+		for (const FCollisionShape& Shape : Confiner.Shapes)
 		{
-			if (ComputeConfinerPenetration(Box, Confiner.TM, Particle, N, C))
-			{
-				Particle.Position += N * (C * Alpha);
-			}
-		}
-		for (const FCapsuleShape& Capsule : Confiner.CapsuleShapes)
-		{
-			if (ComputeConfinerPenetration(Capsule, Confiner.TM, Particle, N, C))
-			{
-				Particle.Position += N * (C * Alpha);
-			}
-		}
-		for (const FPlaneShape& Plane : Confiner.PlaneShapes)
-		{
-			if (ComputeConfinerPenetration(Plane, Confiner.TM, Particle, N, C))
+			if (QueryConfinerPenetration(Shape, Particle, N, C))
 			{
 				Particle.Position += N * (C * Alpha);
 			}
@@ -923,10 +751,10 @@ static void SolveParticleToParticleContact(
 	FParticle& ParticleA, const FParticleCollider& ParticleACollider,
 	FParticle& ParticleB, const FParticleCollider& ParticleBCollider)
 {
-	const FSimScalar CombinedRadius = ParticleACollider.Radius + ParticleBCollider.Radius;
+	const double CombinedRadius = ParticleACollider.Radius + ParticleBCollider.Radius;
 
-	const FSimVector Delta = ParticleA.Position - ParticleB.Position;
-	const FSimScalar DeltaLenSq = Delta.SizeSquared();
+	const FVector Delta = ParticleA.Position - ParticleB.Position;
+	const double DeltaLenSq = Delta.SizeSquared();
 	if (DeltaLenSq > FMath::Square(CombinedRadius) || DeltaLenSq < KINDA_SMALL_NUMBER)
 	{
 		return;
@@ -940,9 +768,9 @@ static void SolveParticleToParticleContact(
 		return;
 	}
 
-	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
-	const FSimVector N = Delta * (1.0f / DeltaLen);
-	const FSimVector Correction = N * ((CombinedRadius - DeltaLen) / InvMassSum);
+	const double DeltaLen = FMath::Sqrt(DeltaLenSq);
+	const FVector N = Delta * (1.0f / DeltaLen);
+	const FVector Correction = N * ((CombinedRadius - DeltaLen) / InvMassSum);
 
 	ParticleA.Position += Correction * InvMassA;
 	ParticleB.Position -= Correction * InvMassB;
@@ -960,7 +788,7 @@ void UpdateParticleTarget(
 	FSimulationState&  State,
 	const int32        Index,
 	float              InvDeltaTime,
-	const FSimVector&  InTargetPosition,
+	const FVector&  InTargetPosition,
 	const float        InStrength,
 	const float        InDampingRatio,
 	const float        InExtraDamping,
@@ -1007,7 +835,7 @@ void UpdateParticleTarget(
 	const bool bAngleLimitActive = AngleLimitStrength > KINDA_SMALL_NUMBER;
 	if ((InTargetMode > KINDA_SMALL_NUMBER || bAngleLimitActive) && ParentInfo)
 	{
-		const FSimVector& ParentTargetPos = ParentInfo->TargetPosition;
+		const FVector& ParentTargetPos = ParentInfo->TargetPosition;
 		Info.PreviousTargetDirectionFromParent =
 			GetSafeNormalFast(Info.PreviousTargetPosition - ParentTargetPos);
 		Info.TargetDirectionFromParent = GetSafeNormalFast(Info.TargetPosition - ParentTargetPos);
@@ -1117,7 +945,7 @@ void UpdateDynamicsStep(
 		if (Particle.InvMass != 0.0f)
 		{
 			StepParticleDynamic(Particle, Info, DeltaTime, DtRatio, StepAlpha,
-				FSimVector(Info.GravityMultiplier * SolverSettings.Gravity), SimulationSpaceMotion);
+				FVector(Info.GravityMultiplier * SolverSettings.Gravity), SimulationSpaceMotion);
 			StepParticleTarget(ParticleTarget, StepAlpha, Info.PreviousTargetDirectionFromParent,
 				Info.TargetDirectionFromParent);
 		}

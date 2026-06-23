@@ -34,9 +34,7 @@ FRigUnit_SpawnDynamicsConfiner_Execute()
 			if (FRigDynamicsConfinerComponent* Component =
 				GetConfiner(*ExecuteContext.Hierarchy, DynamicsConfinerComponentKey))
 			{
-				Component->Shapes.Boxes = Shapes.Boxes;
-				Component->Shapes.Capsules = Shapes.Capsules;
-				Component->Shapes.Planes = Shapes.Planes;
+				Component->Shapes = Shapes;
 				Component->Strength = Strength;
 			}
 
@@ -183,6 +181,9 @@ IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE(Plane, Planes)
 IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE(Box, Boxes)
 IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE(Capsule, Capsules)
 IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE(Plane, Planes)
+// Convex vertices can't be changed at runtime, so only the whole-shape Get and the transform Get/Set
+// are provided (no whole-shape Set, which would imply settable vertices).
+IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE(Convex, Convexes)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE_PROP(Box, Boxes, TM)
 IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE_PROP(Box, Boxes, Extents)
@@ -200,6 +201,9 @@ IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE_PROP(Plane, Planes, TM)
 IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE_PROP(Plane, Planes, Extents)
 IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE_PROP(Plane, Planes, TM)
 IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE_PROP(Plane, Planes, Extents)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_CONFINER_SHAPE_PROP(Convex, Convexes, TM)
+IMPLEMENT_GET_DYNAMICS_CONFINER_SHAPE_PROP(Convex, Convexes, TM)
 
 //======================================================================================================================
 FRigUnit_HierarchySetDynamicsConfinerStrength_Execute()

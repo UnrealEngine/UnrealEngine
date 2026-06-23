@@ -95,6 +95,32 @@ struct FRigDynamicsShapePlane
 
 //======================================================================================================================
 USTRUCT(BlueprintType)
+struct FRigDynamicsShapeConvex
+{
+	GENERATED_BODY()
+
+	FRigDynamicsShapeConvex() {}
+
+	FRigDynamicsShapeConvex(const FName InName, const FTransform& InTM, const TArray<FVector>& InVertices)
+		: Name(InName), TM(InTM), Vertices(InVertices) {}
+
+	// Shape name is optional/only used for identification
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape)
+	FName Name;
+
+	// Position and orientation (scale is ignored). The vertices are defined in this local frame.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta=(MakeEditWidget=true))
+	FTransform TM;
+
+	// Hull vertices, in the shape's local frame. A minimum of 4 non-coplanar vertices is needed for
+	// a valid 3D hull. These can be edited in the editor (the hull is rebuilt on instantiation), but
+	// the dynamics nodes can only move the shape via TM at runtime, not change the vertices.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape)
+	TArray<FVector> Vertices;
+};
+
+//======================================================================================================================
+USTRUCT(BlueprintType)
 struct FRigDynamicsShapeCollection
 {
 	GENERATED_BODY()
@@ -108,8 +134,11 @@ struct FRigDynamicsShapeCollection
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes)
 	TArray<FRigDynamicsShapePlane> Planes;
 
-	bool IsEmpty() const { return Boxes.IsEmpty() && Capsules.IsEmpty() && Planes.IsEmpty(); }
-	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Planes.Num(); }
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shapes)
+	TArray<FRigDynamicsShapeConvex> Convexes;
+
+	bool IsEmpty() const { return Boxes.IsEmpty() && Capsules.IsEmpty() && Planes.IsEmpty() && Convexes.IsEmpty(); }
+	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Planes.Num() + Convexes.Num(); }
 };
 
 //======================================================================================================================
@@ -781,6 +810,7 @@ UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Da
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCollection& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeConvex& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapePlane& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCapsule& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeBox& Data);

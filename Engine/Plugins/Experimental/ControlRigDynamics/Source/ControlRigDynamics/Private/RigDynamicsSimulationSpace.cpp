@@ -225,7 +225,6 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	const FTransform&                        ExternalVelocitySpaceTM,
 	const double                             AbsoluteTime) const
 {
-	using RigParticleSimulation::FSimVector;
 
 	const FRigDynamicsSimulationDragSettings& Drag = SpaceMotion.Drag;
 
@@ -305,12 +304,12 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 
 	// Transform everything into simulation space
 	RigParticleSimulation::FSimulationSpaceMotion Result;
-	Result.LinearVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinVel));
-	Result.AngularVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngVel));
-	Result.LinearAcceleration = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinAccel));
-	Result.AngularAcceleration = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngAccel));
-	Result.ExternalLinearVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtLinVel));
-	Result.ExternalAngularVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtAngVel));
+	Result.LinearVelocity = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinVel));
+	Result.AngularVelocity = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngVel));
+	Result.LinearAcceleration = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinAccel));
+	Result.AngularAcceleration = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngAccel));
+	Result.ExternalLinearVelocity = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtLinVel));
+	Result.ExternalAngularVelocity = FVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtAngVel));
 
 	Result.InertialForceAmount = SpaceMotion.InertialForces.Amount;
 	Result.LinearEulerAmount   = SpaceMotion.InertialForces.LinearEulerAmount;

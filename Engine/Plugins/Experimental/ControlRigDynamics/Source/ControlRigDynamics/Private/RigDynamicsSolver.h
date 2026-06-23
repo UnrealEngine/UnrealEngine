@@ -9,10 +9,6 @@
 
 #include "Rigs/RigHierarchyCache.h"
 
-using RigParticleSimulation::FSimVector;
-using RigParticleSimulation::FSimTransform;
-using RigParticleSimulation::FSimVector2D;
-
 struct FRigVMExecuteContext;
 struct FRigVMDrawInterface;
 struct FRichCurve;

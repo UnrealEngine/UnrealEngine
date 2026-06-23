@@ -107,11 +107,24 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsShapePlane& Data)
 }
 
 //======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeConvex& Data)
+{
+	Ar << Data.Name;
+	Ar << Data.TM;
+	Ar << Data.Vertices;
+	return Ar;
+}
+
+//======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsShapeCollection& Data)
 {
 	Ar << Data.Boxes;
 	Ar << Data.Capsules;
 	Ar << Data.Planes;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ConvexShapes)
+	{
+		Ar << Data.Convexes;
+	}
 	return Ar;
 }
 

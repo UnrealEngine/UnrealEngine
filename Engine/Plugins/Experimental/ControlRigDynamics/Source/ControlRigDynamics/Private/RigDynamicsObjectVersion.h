@@ -45,6 +45,7 @@ struct FRigDynamicsObjectVersion
 		AccelerationModeAndDamping,
 		MotionScalingAndPerAxisClamps,
 		ComponentTransformSource,
+		ConvexShapes,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

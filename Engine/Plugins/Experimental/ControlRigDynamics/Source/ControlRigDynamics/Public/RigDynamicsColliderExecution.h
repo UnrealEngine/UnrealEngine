@@ -582,4 +582,78 @@ struct FRigUnit_HierarchyGetDynamicsColliderPlaneExtents : public FRigUnit_Dynam
 	FVector2D Extents = FVector2D(RigDynamicsDefaultShapeSize * 10.0f);
 };
 
+//======================================================================================================================
+// Gets the properties of a named convex shape on a Dynamics collider. The shape is looked up by Name.
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Convex", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderConvex : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the convex shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// The convex shape data. If no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FRigDynamicsShapeConvex Convex;
+};
+
+//======================================================================================================================
+// Sets the transform of a named convex shape on a Dynamics collider. The hull vertices cannot be
+// changed at runtime, but moving and rotating the shape is supported.
+USTRUCT(meta = (DisplayName = "Set Dynamics Collider Convex TM", Varying))
+struct FRigUnit_HierarchySetDynamicsColliderConvexTM : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the convex shape to update
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). The vertices are defined in this local frame.
+	UPROPERTY(meta = (Input))
+	FTransform TM;
+};
+
+//======================================================================================================================
+// Gets the transform of a named convex shape on a Dynamics collider
+USTRUCT(meta = (DisplayName = "Get Dynamics Collider Convex TM", Varying))
+struct FRigUnit_HierarchyGetDynamicsColliderConvexTM : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Collider to query
+	UPROPERTY(meta = (Input, DisplayName = "Collider Component Key"))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+
+	// The name of the convex shape to query
+	UPROPERTY(meta = (Input))
+	FName Name;
+
+	// Position and orientation (scale is ignored). The vertices are defined in this local frame. If
+	// no matching shape is found, the output is left at its default.
+	UPROPERTY(meta = (Output))
+	FTransform TM;
+};
+
 #undef UE_API

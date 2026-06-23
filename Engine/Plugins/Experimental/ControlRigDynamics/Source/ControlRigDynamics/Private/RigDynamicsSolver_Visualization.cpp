@@ -2,6 +2,12 @@
 
 #include "RigDynamicsSolver.h"
 
+#include "Chaos/Box.h"
+#include "Chaos/Capsule.h"
+#include "Chaos/Convex.h"
+#include "Chaos/ImplicitObject.h"
+#include "Chaos/Sphere.h"
+
 #include "Engine/Engine.h"
 
 #include "Materials/MaterialInstanceDynamic.h"
@@ -137,6 +143,84 @@ namespace RigDynamicsSolverDraw
 	const FLinearColor AngleLimitOutsideColor = FLinearColor(1.0f, 0.3f, 0.0f);  // red + green
 	const FLinearColor ConeLimitInsideColor   = FLinearColor(0.7f, 0.7f, 1.0f);  // pale blue
 	const FLinearColor ConeLimitOutsideColor  = FLinearColor(1.0f, 0.0f, 0.3f);  // red + blue
+
+	//==================================================================================================================
+	// Draws every shape in a collider/confiner collection in the given colour, converting from
+	// simulation space to component space. A zero-length capsule is stored as a sphere, so it draws
+	// through the Sphere case.
+	static void DrawShapeCollection(
+		FRigVMDrawInterface*                            DI,
+		const FRigDynamicsSimulationSpaceState&         SimulationSpaceState,
+		const RigParticleSimulation::FShapeCollection&  Collection,
+		const FLinearColor&                             Color,
+		const FRigDynamicsVisualizationSettings&        VisualizationSettings)
+	{
+		for (const RigParticleSimulation::FCollisionShape& Shape : Collection.Shapes)
+		{
+			const FTransform ShapeTM =
+				SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(Shape.LocalTM * Collection.TM);
+
+			if (Shape.bIsPlane)
+			{
+				if (GEngine && GEngine->ConstraintLimitMaterialPrismatic)
+				{
+					DI->DrawPlane(
+						ShapeTM, FVector2D(Shape.PlaneHalfExtents), Color, true, Color,
+						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
+				}
+				continue;
+			}
+
+			if (!Shape.Geometry)
+			{
+				continue;
+			}
+
+			switch (Chaos::GetInnerType(Shape.Geometry->GetType()))
+			{
+			case Chaos::ImplicitObjectType::Box:
+			{
+				const Chaos::FImplicitBox3& Box = Shape.Geometry->GetObjectChecked<Chaos::FImplicitBox3>();
+				DI->DrawBox(
+					ShapeTM, FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Box.Extents())),
+					Color, VisualizationSettings.LineThickness);
+				break;
+			}
+			case Chaos::ImplicitObjectType::Capsule:
+			{
+				const Chaos::FImplicitCapsule3& Capsule =
+					Shape.Geometry->GetObjectChecked<Chaos::FImplicitCapsule3>();
+				DI->DrawCapsule(
+					ShapeTM, FTransform(), Capsule.GetRadiusf(), Capsule.GetHeightf(),
+					Color, VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
+				break;
+			}
+			case Chaos::ImplicitObjectType::Sphere:
+			{
+				const Chaos::FImplicitSphere3& Sphere =
+					Shape.Geometry->GetObjectChecked<Chaos::FImplicitSphere3>();
+				DI->DrawSphere(
+					ShapeTM, FTransform(), Sphere.GetRadiusf(),
+					Color, VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
+				break;
+			}
+			case Chaos::ImplicitObjectType::Convex:
+			{
+				const Chaos::FConvex& Convex = Shape.Geometry->GetObjectChecked<Chaos::FConvex>();
+				const int32 NumEdges = Convex.NumEdges();
+				for (int32 EdgeIndex = 0; EdgeIndex < NumEdges; ++EdgeIndex)
+				{
+					const FVector VertexA(Convex.GetVertex(Convex.GetEdgeVertex(EdgeIndex, 0)));
+					const FVector VertexB(Convex.GetVertex(Convex.GetEdgeVertex(EdgeIndex, 1)));
+					DI->DrawLine(ShapeTM, VertexA, VertexB, Color, VisualizationSettings.LineThickness);
+				}
+				break;
+			}
+			default:
+				break;
+			}
+		}
+	}
 
 	static float GetParticlePropertyValue(
 		const FRigDynamicsParticleProperties& Props, ERigDynamicsParticleValueDisplay Which)
@@ -327,41 +411,8 @@ void FRigDynamicsSolver::Draw(
 	{
 		for (const RigParticleSimulation::FShapeCollection& Collider : SimulationState.Colliders)
 		{
-			for (const RigParticleSimulation::FPlaneShape& PlaneShape : Collider.PlaneShapes)
-			{
-				if (GEngine && GEngine->ConstraintLimitMaterialPrismatic)
-				{
-					DI->DrawPlane(
-						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Collider.TM),
-						FVector2D(PlaneShape.Extents * 0.5f), RigDynamicsSolverDraw::ColliderColor, true,
-						RigDynamicsSolverDraw::ColliderColor,
-						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
-				}
-			}
-			for (const RigParticleSimulation::FBoxShape& BoxShape : Collider.BoxShapes)
-			{
-				DI->DrawBox(
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Collider.TM),
-					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
-					RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness);
-			}
-			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Collider.CapsuleShapes)
-			{
-				const FTransform ShapeTM =
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(CapsuleShape.TM * Collider.TM);
-				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
-				{
-					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
-						RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness,
-						VisualizationSettings.ShapeDetail);
-				}
-				else
-				{
-					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
-						RigDynamicsSolverDraw::ColliderColor, VisualizationSettings.LineThickness,
-						VisualizationSettings.ShapeDetail);
-				}
-			}
+			RigDynamicsSolverDraw::DrawShapeCollection(
+				DI, SimulationSpaceState, Collider, RigDynamicsSolverDraw::ColliderColor, VisualizationSettings);
 		}
 	}
 
@@ -371,41 +422,8 @@ void FRigDynamicsSolver::Draw(
 	{
 		for (const RigParticleSimulation::FShapeCollection& Confiner : SimulationState.Confiners)
 		{
-			for (const RigParticleSimulation::FPlaneShape& PlaneShape : Confiner.PlaneShapes)
-			{
-				if (GEngine && GEngine->ConstraintLimitMaterialPrismatic)
-				{
-					DI->DrawPlane(
-						SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(PlaneShape.TM * Confiner.TM),
-						FVector2D(PlaneShape.Extents * 0.5f), RigDynamicsSolverDraw::ConfinerColor,
-						true, RigDynamicsSolverDraw::ConfinerColor, 
-						GEngine->ConstraintLimitMaterialPrismatic->GetRenderProxy());
-				}
-			}
-			for (const RigParticleSimulation::FBoxShape& BoxShape : Confiner.BoxShapes)
-			{
-				DI->DrawBox(
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(BoxShape.TM * Confiner.TM),
-					FTransform(FQuat::Identity, FVector::ZeroVector, FVector(BoxShape.Extents)),
-					RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness);
-			}
-			for (const RigParticleSimulation::FCapsuleShape& CapsuleShape : Confiner.CapsuleShapes)
-			{
-				const FTransform ShapeTM =
-					SimulationSpaceState.ConvertSimSpaceTransformToComponentSpace(CapsuleShape.TM * Confiner.TM);
-				if (CapsuleShape.Length < KINDA_SMALL_NUMBER)
-				{
-					DI->DrawSphere(ShapeTM, FTransform(), CapsuleShape.Radius,
-						RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness,
-						VisualizationSettings.ShapeDetail);
-				}
-				else
-				{
-					DI->DrawCapsule(ShapeTM, FTransform(), CapsuleShape.Radius, CapsuleShape.Length,
-						RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings.LineThickness,
-						VisualizationSettings.ShapeDetail);
-				}
-			}
+			RigDynamicsSolverDraw::DrawShapeCollection(
+				DI, SimulationSpaceState, Confiner, RigDynamicsSolverDraw::ConfinerColor, VisualizationSettings);
 		}
 	}
 
@@ -446,7 +464,7 @@ void FRigDynamicsSolver::Draw(
 				continue;
 			}
 
-			const RigParticleSimulation::FSimVector& SimParent =
+			const FVector& SimParent =
 				SimulationState.Particles[Info.ParentParticleIndex].Position;
 			const FVector ParentPos = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(SimParent);
 			const FVector ChildPos  = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
@@ -476,9 +494,9 @@ void FRigDynamicsSolver::Draw(
 			const RigParticleSimulation::FConeLimitInfo& Info = SimulationState.ConeLimitInfos[Index];
 			const RigParticleSimulation::FConeLimit&     ConeLimit = SimulationState.ConeLimits[Index];
 
-			const RigParticleSimulation::FSimVector& SimGrandparent =
+			const FVector& SimGrandparent =
 				SimulationState.Particles[Info.GrandparentIndex].Position;
-			const RigParticleSimulation::FSimVector& SimParent =
+			const FVector& SimParent =
 				SimulationState.Particles[Info.ParentIndex].Position;
 
 			const FVector GrandparentPos =

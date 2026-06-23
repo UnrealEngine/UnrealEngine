@@ -20,6 +20,8 @@ public class ControlRigDynamics : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Chaos",
+				"ChaosCore",
 				"ControlRig",
 				"CoreUObject",
 				"Engine",

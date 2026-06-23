@@ -16,6 +16,28 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsExecutionHelpers)
 
 //======================================================================================================================
+// Builds a dynamics convex shape from a physics-asset convex element. The element's vertices are in
+// its local frame and its transform can carry a scale, but the dynamics solver ignores scale on a
+// shape's transform. So we bake the scale into the vertices and keep only rotation and translation in
+// the shape transform, matching how the box and capsule elements are imported (size in the geometry,
+// no scale in the transform). FTransform applies scale before rotation, so a scale-free transform
+// applied to the pre-scaled vertices reproduces the full element transform exactly.
+static FRigDynamicsShapeConvex MakeConvexShapeFromElem(const FKConvexElem& ConvexElem)
+{
+	const FTransform ElemTM = ConvexElem.GetTransform();
+	const FVector Scale = ElemTM.GetScale3D();
+
+	TArray<FVector> ScaledVertices = ConvexElem.VertexData;
+	for (FVector& Vertex : ScaledVertices)
+	{
+		Vertex *= Scale;
+	}
+
+	const FTransform ShapeTM(ElemTM.GetRotation(), ElemTM.GetTranslation());
+	return FRigDynamicsShapeConvex(FName(ConvexElem.GetName()), ShapeTM, ScaledVertices);
+}
+
+//======================================================================================================================
 // Returns a parallel array of [0,1] chain positions for each bone in BoneKeys: 0 at chain roots,
 // 1 at leaves, monotonically increasing parent->child, linear along the longest root-to-leaf path
 // in each connected sub-forest. "Parent" means the nearest ancestor bone that is also in BoneKeys.
@@ -259,9 +281,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 		{
 			if (FRigDynamicsColliderComponent* Component = GetCollider(*ExecuteContext.Hierarchy, ColliderComponentKey))
 			{
-				Component->Shapes.Boxes = ShapeCollection.Boxes;
-				Component->Shapes.Capsules = ShapeCollection.Capsules;
-				Component->Shapes.Planes = ShapeCollection.Planes;
+				Component->Shapes = ShapeCollection;
 			}
 
 			if (SolverComponent)
@@ -363,6 +383,10 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset_Execute()
 					FRigDynamicsShapeCapsule Capsule(
 						FName(SphylElem.GetName()), TM, SphylElem.Radius, SphylElem.Length);
 					ColliderCollection.Capsules.Add(Capsule);
+				}
+				for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+				{
+					ColliderCollection.Convexes.Add(MakeConvexShapeFromElem(ConvexElem));
 				}
 
 				if (Solver)
@@ -490,6 +514,10 @@ FRigUnit_HierarchyImportDynamicsCollidersFromPhysicsAsset1_Execute()
 					FRigDynamicsShapeCapsule Capsule(
 						FName(SphylElem.GetName()), TM, SphylElem.Radius, SphylElem.Length);
 					ColliderCollection.Capsules.Add(Capsule);
+				}
+				for (const FKConvexElem& ConvexElem : AggGeom.ConvexElems)
+				{
+					ColliderCollection.Convexes.Add(MakeConvexShapeFromElem(ConvexElem));
 				}
 
 				if (Solver)
