@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -100,7 +101,7 @@ class UCommandlet : public UObject
 	 *
 	 * @param Params the string containing the parameters for the commandlet
 	 */
-	virtual int32 Main(const FString& Params) { return 0; }
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual int32 Main(const FString& Params) { return 0; }
 
 	/**
 	 * Parses a string into tokens, separating switches (beginning with - or /) from
