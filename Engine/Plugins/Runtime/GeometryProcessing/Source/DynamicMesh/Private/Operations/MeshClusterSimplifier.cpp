@@ -707,9 +707,9 @@ namespace UE::MeshClusterSimplifyLocals
 	}
 
 	// Build a FClusterToSourceMesh from a completed clustering (Source[]/VertexTags from RunSetupAndClusterGrowth)
-	template<typename InMeshType>
+	template<typename InMeshType, typename ConnType>
 	void BuildClusterMappings(FClusterToSourceMesh& ClusterMapping,
-		const InMeshType& InMesh, TArray<int32>& ToClusterVID, const TArray<int32>& Source,
+		const InMeshType& InMesh, const ConnType& Conn, TArray<int32>& ToClusterVID, const TArray<int32>& Source,
 		const TArray<EElemTag>& VertexTags)
 	{
 		// clear mesh outputs (preserves capacity for reuse)
@@ -766,15 +766,20 @@ namespace UE::MeshClusterSimplifyLocals
 				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.A].Add(ClusterTID);
 				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.B].Add(ClusterTID);
 				ClusterMapping.ClusterVtxTriNeighbors[ClusterTri.C].Add(ClusterTID);
-				for (int32 Idx = 0, Prev = 2; Idx < 3; Prev = Idx++)
-				{
-					ClusterMapping.ClusterVtxVtxNeighbors[ClusterTri[Idx]].AddUnique(ClusterTri[Prev]);
-					ClusterMapping.ClusterVtxVtxNeighbors[ClusterTri[Prev]].AddUnique(ClusterTri[Idx]);
-				}
 			}
-			else if (SourceTri.A != SourceTri.B || SourceTri.A != SourceTri.C || SourceTri.B != SourceTri.C) // an edge connects different sources
+		}
+
+		// Build vertex-vertex adjacency from edge connectivity to capture edges w/ no associated triangles (useful for the cluster hierarchy build)
+		for (int32 EID = 0, MaxEID = Conn.MaxEdgeID(); EID < MaxEID; ++EID)
+		{
+			if (!Conn.IsEdge(EID))
 			{
-				FIndex2i SourceEdge = SourceTri.A != SourceTri.B ? FIndex2i(SourceTri.A, SourceTri.B) : (SourceTri.A != SourceTri.C ? FIndex2i(SourceTri.A, SourceTri.C) : FIndex2i(SourceTri.B, SourceTri.C));
+				continue;
+			}
+			const FIndex2i EdgeV = Conn.GetEdgeV(EID);
+			const FIndex2i SourceEdge(Source[EdgeV.A], Source[EdgeV.B]);
+			if (SourceEdge.A != SourceEdge.B)
+			{
 				FIndex2i ClusterEdge(ToClusterVID[SourceEdge.A], ToClusterVID[SourceEdge.B]);
 				ClusterMapping.ClusterVtxVtxNeighbors[ClusterEdge.A].AddUnique(ClusterEdge.B);
 				ClusterMapping.ClusterVtxVtxNeighbors[ClusterEdge.B].AddUnique(ClusterEdge.A);
@@ -852,6 +857,101 @@ namespace UE::MeshClusterSimplifyLocals
 				ClusterMapping.SourceVtxToClusters[VID] = CloseTri;
 				ClusterMapping.SourceVtxToClusterWeights[VID] = CloseTriBary;
 			});
+	}
+
+	// Edge connectivity built from a cluster mesh's explicit vertex adjacency.
+	// Used for cluster hierarchy builds to preserve edge-only connectivity when triangles have collapsed away.
+	class FClusterMeshConnectivity
+	{
+	public:
+		void Build(const FClusterToSourceMesh& Cluster)
+		{
+			const int32 NumV = Cluster.ClusterToVID.Num();
+			VertEdges.Reset();
+			VertEdges.SetNum(NumV);
+			EdgeVerts.Reset();
+			for (int32 A = 0; A < NumV; ++A)
+			{
+				for (int32 B : Cluster.ClusterVtxVtxNeighbors[A])
+				{
+					// Create each undirected edge once, at its lower-index endpoint.
+					if (A < B)
+					{
+						const int32 EID = EdgeVerts.Add(FIndex2i(A, B));
+						VertEdges[A].Add(EID);
+						VertEdges[B].Add(EID);
+					}
+				}
+			}
+			// Boundary = fewer than two incident cluster triangles (chain edges, with none, are boundary).
+			TArray<uint8> IncidentTriCount;
+			IncidentTriCount.Init(0, EdgeVerts.Num());
+			for (const FIndex3i& Tri : Cluster.ClusterTriangles)
+			{
+				for (int32 Idx = 0, Prev = 2; Idx < 3; Prev = Idx++)
+				{
+					const int32 EID = FindEdge(Tri[Prev], Tri[Idx]);
+					if (EID != INDEX_NONE && IncidentTriCount[EID] < 2)
+					{
+						++IncidentTriCount[EID];
+					}
+				}
+			}
+			EdgeIsBoundary.SetNumUninitialized(EdgeVerts.Num());
+			for (int32 EID = 0; EID < EdgeVerts.Num(); ++EID)
+			{
+				EdgeIsBoundary[EID] = (IncidentTriCount[EID] < 2) ? 1 : 0;
+			}
+		}
+
+		int32 MaxEdgeID() const { return EdgeVerts.Num(); }
+		bool IsEdge(int32 EID) const { return EdgeVerts.IsValidIndex(EID); }
+		bool IsBoundaryEdge(int32 EID) const { return EdgeIsBoundary[EID] != 0; }
+		FIndex2i GetEdgeV(int32 EID) const { return EdgeVerts[EID]; }
+
+		void EnumerateVertexEdges(int32 VID, TFunctionRef<void(int32)> EdgeFunc) const
+		{
+			for (int32 EID : VertEdges[VID])
+			{
+				EdgeFunc(EID);
+			}
+		}
+
+	private:
+		// @return the EID of the edge between A and B, or INDEX_NONE if none
+		int32 FindEdge(int32 A, int32 B) const
+		{
+			for (int32 EID : VertEdges[A])
+			{
+				if (EdgeVerts[EID].OtherElement(A) == B)
+				{
+					return EID;
+				}
+			}
+			return INDEX_NONE;
+		}
+
+		// EID -> (A,B), lower index first
+		TArray<FIndex2i> EdgeVerts;
+		// VID -> incident EIDs
+		TArray<TArray<int32, TInlineAllocator<12>>> VertEdges;
+		TArray<uint8> EdgeIsBoundary;
+	};
+
+	// Cluster-simplify with explicitly-supplied edge connectivity (vs. rebuilt from triangles)
+	// Used for hierarchy levels after first (w/ no attribute/seam tagging, as cluster meshes carry no attributes)
+	template<typename MeshType, typename ConnType>
+	void SimplifyToClusterMappingWithConnectivity(const MeshType& InMesh, const ConnType& Conn,
+		FClusterToSourceMesh& OutClusterMapping, const FSimplifyOptions& SimplifyOptions)
+	{
+		FClusteredState State;
+		RunSetupAndClusterGrowth(InMesh, Conn,
+			[](int32 /*EID*/, EElemTag InitialTag) { return InitialTag; },
+			[](int32 /*VID*/) { return false; },
+			SimplifyOptions, State);
+
+		TArray<int32> ToClusterVID;
+		BuildClusterMappings(OutClusterMapping, InMesh, Conn, ToClusterVID, State.Source, State.VertexTags);
 	}
 }
 
@@ -1212,7 +1312,7 @@ bool SimplifyToClusterMapping(const FDynamicMesh3& InMesh, FClusterToSourceMesh&
 
 	// Build the cluster->source mapping from the clustering
 	TArray<int32> ToClusterVID;
-	BuildClusterMappings<FDynamicMesh3>(OutClusterMapping, InMesh, ToClusterVID, State.Source, State.VertexTags);
+	BuildClusterMappings(OutClusterMapping, InMesh, InMesh, ToClusterVID, State.Source, State.VertexTags);
 
 	return true;
 }
@@ -1236,7 +1336,7 @@ bool SimplifyToClusterMapping(const FTriangleMeshAdapterd& InMesh, FClusterToSou
 
 	// Build the cluster->source mapping from the clustering
 	TArray<int32> ToClusterVID;
-	BuildClusterMappings<TTriangleMeshAdapter<double>>(OutClusterMapping, InMesh, ToClusterVID, State.Source, State.VertexTags);
+	BuildClusterMappings(OutClusterMapping, InMesh, MeshConnectivity, ToClusterVID, State.Source, State.VertexTags);
 
 	return true;
 }
@@ -1334,6 +1434,13 @@ bool BuildClusterHierarchy(const FDynamicMesh3& InMesh, FClusterHierarchy& OutHi
 			};
 		}
 
+		// Deeper levels coarsen along the previous level's explicit edge graph, retaining triangle-free chains
+		UE::MeshClusterSimplifyLocals::FClusterMeshConnectivity PrevConn;
+		if (!bFromSource)
+		{
+			PrevConn.Build(OutHierarchy.Levels[PrevLevelIdx]);
+		}
+
 		// Attempt the coarsening, growing the target and retrying if the level fails to reduce enough.
 		bool bAddedLevel = false;
 		for (int32 Attempt = 0; Attempt <= Options.MaxRetriesPerLevel; ++Attempt)
@@ -1341,9 +1448,15 @@ bool BuildClusterHierarchy(const FDynamicMesh3& InMesh, FClusterHierarchy& OutHi
 			LevelOpts.TargetEdgeLength = Target;
 
 			FClusterToSourceMesh Cluster;
-			const bool bOK = bFromSource
-				? SimplifyToClusterMapping(InMesh, Cluster, LevelOpts)
-				: SimplifyToClusterMapping(PrevAsAdapter, Cluster, LevelOpts);
+			bool bOK = true;
+			if (bFromSource)
+			{
+				bOK = SimplifyToClusterMapping(InMesh, Cluster, LevelOpts);
+			}
+			else
+			{
+				UE::MeshClusterSimplifyLocals::SimplifyToClusterMappingWithConnectivity(PrevAsAdapter, PrevConn, Cluster, LevelOpts);
+			}
 			if (!bOK)
 			{
 				return false;

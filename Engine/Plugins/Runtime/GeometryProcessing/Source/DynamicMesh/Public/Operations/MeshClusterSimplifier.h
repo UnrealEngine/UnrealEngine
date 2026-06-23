@@ -229,6 +229,10 @@ struct FHierarchyOptions
 		LevelSimplifyOptions.PreserveEdges.SetSeamConstraints(FSimplifyOptions::EConstraintLevel::Free);
 		LevelSimplifyOptions.PreserveEdges.Material = FSimplifyOptions::EConstraintLevel::Free;
 		LevelSimplifyOptions.PreserveEdges.PolyGroup = FSimplifyOptions::EConstraintLevel::Free;
+		// Disable collapsed-cluster-preservation for hierarchy builds, to allow thin features to collapse to edge chains
+		LevelSimplifyOptions.MaxPreserveCollapsedClusterPasses = 0;
+		// Hierarchy typically doesn't want corner-preservation, which can lock vertices and block coarsening
+		LevelSimplifyOptions.FixBoundaryAngleTolerance = 0;
 	}
 
 	// Base simplify options for every level (TargetEdgeLength is set per level by the schedule below).
