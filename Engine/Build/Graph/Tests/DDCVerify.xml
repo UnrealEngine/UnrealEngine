@@ -29,6 +29,8 @@
 	<Option Name="DDCVerifyArtifactStoragePath" DefaultValue="" Description="Folder to store verify artifacts as a zip archive."/>
 	<Option Name="WithPrimingCook" Restrict="true|false" DefaultValue="false" Description="Perform a priming cook to populate the DDC before the DDC-Verify run."/>
 	<Option Name="PrecedingZenCommand" DefaultValue="" Description="Perform a Zen command before any cook operation."/>
+	<Option Name="DDCVerifySpawnJobTemplate" DefaultValue="" Description="Name of a template to spawn as a separate verification job."/>
+	<Option Name="DDCVerifySpawnJobName" DefaultValue="" Description="Name of spawned verification job."/>
 
 	<Property Name="DDCVerifyArgs" Value="-DDC-Verify"/>
 	<Property Name="DDCVerifyArgs" Value="$(DDCVerifyArgs)=$(DDCVerifyCustomBucketRates)" If="'$(DDCVerifyCustomBucketRates)' != ''"/>
@@ -70,6 +72,15 @@
 				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(PrimingCookArgs)"/>
 			</Node>
 			<Property Name="DDCVerifyRequires" Value="$(DDCVerifyRequires);DDC Priming Cook"/>
+
+			<Node Name="Spawn DDC Verify Job" After="DDC Priming Cook">
+				<SpawnJob TemplateId="$(DDCVerifySpawnJobTemplate)"
+					Name="$(DDCVerifySpawnJobName)"
+					Change="$(Change)"
+					Stream="$(Branch)"
+					Arguments="-set:BuildVersion=$(BuildVersion) -set:AgentType=$(AgentType) -set:ProjectFile=$(ProjectFile) -set:ProjectPath=$(ProjectPath) -set:ProjectName=$(ProjectName) -set:EditorTarget=$(EditorTarget) -set:DDCGraph=$(DDCGraph) -set:TargetPlatform=$(TargetPlatform) -set:WithUBA=$(WithUBA) -set:DDCVerifyDefaultRate=$(DDCVerifyDefaultRate) -set:DDCVerifyCustomBucketRates=$(DDCVerifyCustomBucketRates) -set:DDCVerifyArtifactStoragePath=$(DDCVerifyArtifactStoragePath) -set:WithPrimingCook=false"
+				/>
+			</Node>
 		</Do>
 
 		<Node Name="DDC Verify" Requires="$(DDCVerifyRequires)">
