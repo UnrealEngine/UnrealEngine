@@ -139,6 +139,12 @@ public:
 		}
 	}
 
+	/** Reserve capacity without changing the element count. */
+	void Reserve(const int32 Num) override
+	{
+		TArray<T>::Reserve(Num);
+	}
+
 	void Resize(const int Num) override
 	{
 		SetNum(Num, AllowShrinkOnRemove);
@@ -187,9 +193,17 @@ public:
 	FORCEINLINE void MoveToOtherArray(const TArrayView<int32>& Indices, TArrayCollectionArrayBase& Other, const bool bRemoveElements)
 	{
 		TArrayCollectionArray<T>& OtherTArray = static_cast<TArrayCollectionArray<T>&>(Other);
-		OtherTArray.Reserve(OtherTArray.Num() + Indices.Num());
-	
-		// Add elements to the new collection arrays 
+
+		// Grow via UE's allocator slack policy (DefaultCalculateSlackGrow) instead of an exact reserve,
+		// so repeated single-element moves keep geometric slack and stay amortized O(1) on any allocator
+		// (incl. MallocAnsi), while a single large batch still reserves in one shot.
+		const int32 RequiredNum = OtherTArray.Num() + Indices.Num();
+		if (RequiredNum > OtherTArray.Max())
+		{
+			OtherTArray.Reserve(DefaultCalculateSlackGrow(RequiredNum, OtherTArray.Max(), sizeof(T), true));
+		}
+
+		// Add elements to the new collection arrays
 		for(int32 Idx : Indices)
 		{
 			if (TArray<T>::IsValidIndex(Idx))

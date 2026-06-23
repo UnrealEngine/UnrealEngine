@@ -104,6 +104,19 @@ protected:
 		}
 	}
 
+	/** Reserve capacity on every member array. Does not change the collection size (MSize). */
+	void ReserveHelper(const int32 Num)
+	{
+		check(Num >= 0);
+		for (TArrayCollectionArrayBase* Array : MArrays)
+		{
+			if(Array)
+			{
+				Array->Reserve(Num);
+			}
+		}
+	}
+
 	void RemoveAtHelper(const int32 Index, const int32 Count)
 	{
 		for (TArrayCollectionArrayBase* Array : MArrays)

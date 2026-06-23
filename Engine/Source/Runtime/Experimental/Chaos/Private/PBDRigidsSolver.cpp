@@ -1785,6 +1785,9 @@ namespace Chaos
 		};
 
 		//need to create new particle handles
+		const int32 NumSingleParticleProxies = DirtyProxiesData->GetDirtyProxyBucketInfo().Num[static_cast<uint32>(EPhysicsProxyType::SingleParticleProxy)];
+		Particles.ReserveDynamicParticles(NumSingleParticleProxies);
+
 		int32 NumInitializedGCProxies = 0;
 		DirtyProxiesData->ForEachProxy([this, &ProcessProxyPT, Manager, &NumInitializedGCProxies](int32 DataIdx,FDirtyProxy& Dirty)
 		{

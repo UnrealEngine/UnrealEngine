@@ -107,6 +107,12 @@ namespace Chaos
 			IncrementDirtyValidation();
 		}
 
+		/** Reserve capacity for Num particles without changing the particle count. */
+		void Reserve(const int32 Num)
+		{
+			ReserveHelper(Num);
+		}
+
 		TParticles& operator=(TParticles<T, d>&& Other)
 		{
 			MX = MoveTemp(Other.MX);

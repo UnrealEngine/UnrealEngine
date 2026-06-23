@@ -390,6 +390,21 @@ public:
 		GeometryCollectionParticles->ShrinkArrays(MaxSlackFraction, MinSlack);
 	}
 
+	/**
+	 * Reserve capacity on the dynamic SOAs for NumNewParticles incoming rigid particles, so that
+	 * moving newly created particles into the dynamic SOAs (e.g. during PushToPhysicsState) does not
+	 * reallocate once per particle. Capacity only - the particle count is unchanged.
+	 */
+	void ReserveDynamicParticles(const int32 NumNewParticles)
+	{
+		if (NumNewParticles > 0)
+		{
+			DynamicParticles->Reserve(DynamicParticles->Size() + NumNewParticles);
+			DynamicKinematicParticles->Reserve(DynamicKinematicParticles->Size() + NumNewParticles);
+			DynamicDisabledParticles->Reserve(DynamicDisabledParticles->Size() + NumNewParticles);
+		}
+	}
+
 	void UpdateDirtyViews()
 	{
 		// @todo(chaos): this should only refresh views that may have changed
