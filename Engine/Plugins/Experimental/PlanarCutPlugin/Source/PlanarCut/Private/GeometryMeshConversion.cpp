@@ -673,13 +673,45 @@ namespace AugmentedDynamicMesh
 	void AddCollisionSamplesPerComponent(FDynamicMesh3& Mesh, double Spacing)
 	{
 		checkSlow(IsAugmented(Mesh));
+
+		// We use 0 or negative spacing to disable collision samples
+		if (Spacing <= 0)
+		{
+			return;
+		}
+
+		// Set an approx ceiling for max collision samples; these are only used for point-implicit collision so 10k should be well above the max useful
+		constexpr int32 MaxCollisionSampleCount = 10000;
+		double UseSpacing = Spacing;
+		double TotalArea = 0;
+		double TotalLongestEdge = 0;
+		for (int TID : Mesh.TriangleIndicesItr())
+		{
+			FVector3d V0, V1, V2;
+			Mesh.GetTriVertices(TID, V0, V1, V2);
+			TotalArea += VectorUtil::Area(V0, V1, V2);
+			TotalLongestEdge += FMathd::Sqrt(FMath::Max3(DistanceSquared(V0, V1), DistanceSquared(V1, V2), DistanceSquared(V2, V0)));
+		}
+		// Area clamp for well-shaped triangles that we'd fill in proportional to area
+		const double AreaMinSpacing = FMathd::Sqrt(2.0 * TotalArea / double(MaxCollisionSampleCount));
+		// Max edge length clamp for long skinny triangles that the area clamp could fail to account for
+		const double EdgeMinSpacing = TotalLongestEdge / double(MaxCollisionSampleCount);
+		const double MinSpacing = FMath::Max(AreaMinSpacing, EdgeMinSpacing);
+		if (MinSpacing > Spacing)
+		{
+			UseSpacing = MinSpacing;
+			UE_LOG(LogPlanarCut, Warning,
+				TEXT("Collision sample spacing of %g is too small for this geometry (would generate an excessive number of vertices); clamping to %g."),
+				Spacing, UseSpacing);
+		}
+
 		FMeshConnectedComponents Components(&Mesh);
 		// TODO: if/when we switch to merged edges representation, pass a predicate here based on whether there's a normal seam ?
 		Components.FindConnectedTriangles();
 		TArray<TPointHashGrid3d<int>> KnownSamples;  KnownSamples.Reserve(Components.Num());
 		for (int ComponentIdx = 0; ComponentIdx < Components.Num(); ComponentIdx++)
 		{
-			KnownSamples.Emplace(.5 * Spacing / FMathd::InvSqrt3, -1);
+			KnownSamples.Emplace(.5 * UseSpacing / FMathd::InvSqrt3, -1);
 		}
 
 		TArray<int> AlreadySeen; AlreadySeen.Init(-1, Mesh.MaxVertexID());
@@ -702,7 +734,7 @@ namespace AugmentedDynamicMesh
 		}
 		AlreadySeen.Empty();
 
-		double SpacingThreshSq = Spacing * Spacing; // if points are more than Spacing apart, consider adding a new point between them
+		double SpacingThreshSq = UseSpacing * UseSpacing; // if points are more than Spacing apart, consider adding a new point between them
 		for (int ComponentIdx = 0; ComponentIdx < Components.Num(); ComponentIdx++)
 		{
 			FMeshConnectedComponents::FComponent& Component = Components.GetComponent(ComponentIdx);
@@ -731,7 +763,7 @@ namespace AugmentedDynamicMesh
 
 					// Pick number of samples based on the longest edge
 					double LongEdgeLen = FMathd::Sqrt(MaxEdgeLenSq);
-					int Divisions = FMath::FloorToInt32(LongEdgeLen / Spacing);
+					int Divisions = FMath::FloorToInt32(LongEdgeLen / UseSpacing);
 					double Factor = 1.0 / double(Divisions + 1);
 					int SecondEdgeIdx = (MaxEdgeIdx + 1) % 3;
 					int ThirdEdgeIdx = (MaxEdgeIdx + 2) % 3;
@@ -753,7 +785,7 @@ namespace AugmentedDynamicMesh
 
 						// Choose number of samples between the two edge points based on their distance
 						double AcrossDist = Distance( Triangle.BarycentricPoint(E1Bary), Triangle.BarycentricPoint(E2Bary) );
-						int DivisionsAcross = FMath::CeilToInt32(AcrossDist / Spacing);
+						int DivisionsAcross = FMath::CeilToInt32(AcrossDist / UseSpacing);
 						double FactorAcross = 1.0 / double(DivisionsAcross + 1);
 						for (int DivJ = 0; DivJ < DivisionsAcross; DivJ++)
 						{
@@ -764,7 +796,7 @@ namespace AugmentedDynamicMesh
 							{
 								continue;
 							}
-							TPair<int, double> VIDDist = KnownSamples[ComponentIdx].FindNearestInRadius(SamplePos, Spacing * .5, [&Mesh, SamplePos](int VID)
+							TPair<int, double> VIDDist = KnownSamples[ComponentIdx].FindNearestInRadius(SamplePos, UseSpacing * .5, [&Mesh, SamplePos](int VID)
 								{
 									return DistanceSquared(Mesh.GetVertex(VID), SamplePos);
 								});
