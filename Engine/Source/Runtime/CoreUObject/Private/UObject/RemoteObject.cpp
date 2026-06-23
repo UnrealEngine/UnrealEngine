@@ -393,8 +393,8 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	{
 		UE_LOGF(LogRemoteObject, VeryVerbose, "Setting residence for %ls %ls to %ls", *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
 
-		checkf(Residence == EResidence::Local || !Stub->Id.IsAsset(), TEXT("Trying to mark %s as %s. Assets can only be Local."),
-			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName), EnumToString(Residence));
+		checkf(Residence == EResidence::Local || Stub->Id.CanBeMigrated(), TEXT("Trying to mark %s as %s. %ss can only be Local."),
+			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName), EnumToString(Residence), *Stub->Id.GetServerId().ToString());
 		checkf(Residence != EResidence::LocalNotReady || Stub->MigratedData, TEXT("Setting residence for %s to LocalNotReady is only possible if the stub references migrated data"), 
 			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName));
 		checkf(Residence == EResidence::LocalNotReady || !Stub->MigratedData, TEXT("Setting residence for %s to %s is only possible if the stub does NOT reference migrated data"), 
@@ -610,8 +610,9 @@ EResidence GetResidence(FRemoteObjectId ObjectId)
 	}
 
 	const FRemoteServerId ServerId = ObjectId.GetServerId();
-	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned
-	return (ServerId.IsValid() && !ServerId.IsLocal() && !ServerId.IsAsset()) ? EResidence::Remote : EResidence::Local;
+	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned.
+	// Objects that can't be migrated are never remote: a copy with the same id is expected to exist locally on every server.
+	return (ServerId.IsValid() && !ServerId.IsLocal() && ServerId.CanBeMigrated()) ? EResidence::Remote : EResidence::Local;
 }
 
 EResidence GetResidence(const FRemoteObjectStub* Stub)
@@ -698,13 +699,13 @@ bool IsOwned(FRemoteObjectId ObjectId)
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId);
 	if (RemoteStub)
 	{
-		bResult = (RemoteStub->OwningServerId == FRemoteServerId::GetLocalServerId() || RemoteStub->OwningServerId.IsAsset());
+		bResult = (RemoteStub->OwningServerId == FRemoteServerId::GetLocalServerId() || !RemoteStub->OwningServerId.CanBeMigrated());
 	}
 	else
 	{
 		const FRemoteServerId ServerId = ObjectId.GetServerId();
 		// Invalid server Id means local native objects which were created before the local server had a chance to have an id assigned
-		bResult = (!ServerId.IsValid() || ServerId.IsAsset() || ServerId.IsLocal());
+		bResult = (!ServerId.IsValid() || !ServerId.CanBeMigrated() || ServerId.IsLocal());
 	}
 #endif
 	return bResult;
@@ -1198,6 +1199,20 @@ bool FRemoteObjectId::IsAssetInternal(UObjectBase* InObject, EInternalObjectFlag
 
 namespace
 {
+	/** Builds the path string for an object from its Outer path and name without requiring an already-constructed object.
+		Reproduces the same byte layout (OuterPath + SUBOBJECT_DELIMITER + Name) that GetUObjectBasePathNameSafe produces. */
+	FString BuildPathName(const TCHAR* InName, const TCHAR* InOuterPathName)
+	{
+		TStringBuilder<256> PathBuilder;
+		if (InOuterPathName && InOuterPathName[0] != TEXT('\0'))
+		{
+			PathBuilder << InOuterPathName;
+			PathBuilder << SUBOBJECT_DELIMITER_CHAR;
+		}
+		PathBuilder << InName;
+		return FString(PathBuilder.ToView());
+	}
+
 	/**
 	* Utility function that generates a similar output to GetObjectPathNameSafe(InObject) but for UObjectBase which may not even have a name or outer set
 	* @param InObject Object to generate the name for
@@ -1210,22 +1225,7 @@ namespace
 		FString Result;
 		if (InObject)
 		{
-			TStringBuilder<256> ObjectPathBuilder;
-			if (InObject->GetOuter())
-			{
-				ObjectPathBuilder << InObject->GetOuter()->GetPathName();
-			}
-			else if (InOuterPathName)
-			{
-				ObjectPathBuilder << InOuterPathName;
-			}
-
-			if (ObjectPathBuilder.Len() > 0)
-			{
-				ObjectPathBuilder << SUBOBJECT_DELIMITER_CHAR;
-			}
-			ObjectPathBuilder << InName;
-			Result += ObjectPathBuilder.ToView();
+			Result = BuildPathName(InName, (InObject && InObject->GetOuter()) ? *InObject->GetOuter()->GetPathName() : InOuterPathName);
 		}
 		else
 		{
@@ -1236,21 +1236,22 @@ namespace
 		return Result;
 	}
 
-	uint64 GenerateSerialNumberFromPathName(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName)
+	uint64 HashPathNameToSerialNumber(const FString& InObjectPathName)
 	{
-		// An asset must have the same remote object id on each game server. In order to achieve this the object's full path is converted into a 53-bit hash (the lower
-		// 53 bits of a 64-bit hash) and used as the remote id.
-		FString ObjectPathName = GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName);
-
+		// An object whose id must match on each game server has its full path converted into a 53-bit hash (the lower
+		// 53 bits of a 64-bit hash) and used as the serial number portion of the remote id.
 		const uint64 ObjectPathHash64 = CityHash64(
-			reinterpret_cast<const char*>(*ObjectPathName),
-			ObjectPathName.Len() * sizeof(FString::ElementType)
+			reinterpret_cast<const char*>(*InObjectPathName),
+			InObjectPathName.Len() * sizeof(FString::ElementType)
 		);
 
 		const uint64 MaskLowBits = (1ULL << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
-		const uint64 ObjectPathHash53 = ObjectPathHash64 & MaskLowBits;
+		return ObjectPathHash64 & MaskLowBits;
+	}
 
-		return ObjectPathHash53;
+	uint64 GenerateSerialNumberFromPathName(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName)
+	{
+		return HashPathNameToSerialNumber(GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName));
 	}
 }
 
@@ -1305,6 +1306,18 @@ FRemoteObjectId FRemoteObjectId::Generate(ERemoteServerIdConstants ServerId)
 		UE_LOGF(LogRemoteObject, Fatal, "Unable to generate an object id for server id: %u", (uint32)ServerId);
 	};
 	return FRemoteObjectId();
+}
+
+FRemoteObjectId FRemoteObjectId::Generate(ERemoteServerIdConstants ServerId, const TCHAR* InName, const TCHAR* InOuterPathName)
+{
+	checkf(ServerId != ERemoteServerIdConstants::DynamicAsset || (InName && InName[0] != TEXT('\0') && FName().ToString() != InName), 
+		TEXT("FRemoteObjectId::Generate(%s, Name, OuterPathName) requires a non-empty deterministic Name"), EnumToString(ServerId));
+
+	FRemoteObjectId Result(FRemoteServerId(ServerId), HashPathNameToSerialNumber(BuildPathName(InName, InOuterPathName)));
+
+	UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectId::Generate: Server=%ls, Path=%ls RemoteId=%ls", EnumToString(ServerId), *BuildPathName(InName, InOuterPathName), *Result.ToString(ERemoteIdToStringVerbosity::Id));
+
+	return Result;
 }
 
 FString FRemoteObjectId::ToString(ERemoteIdToStringVerbosity InVerbosityOverride /*= ERemoteIdToStringVerbosity::Default*/) const
@@ -1490,6 +1503,10 @@ FRemoteServerId FRemoteServerId::FromString(const FStringView& InText)
 	{
 		Result.Id = (uint32)ERemoteServerIdConstants::Local;
 	}
+	else if (InText == TEXT("DynamicAsset"))
+	{
+		Result.Id = (uint32)ERemoteServerIdConstants::DynamicAsset;
+	}
 	else
 	{
 		uint32 ServerIdNumber = (uint32)ERemoteServerIdConstants::Invalid;
@@ -1508,22 +1525,38 @@ FRemoteServerId FRemoteServerId::FromString(const FStringView& InText)
 	return Result;
 }
 
+const TCHAR* EnumToString(ERemoteServerIdConstants InServerId)
+{
+	switch (InServerId)
+	{
+	case ERemoteServerIdConstants::Invalid:
+		return TEXT("Invalid");
+	case ERemoteServerIdConstants::Asset:
+		return TEXT("Asset");
+	case ERemoteServerIdConstants::Database:
+		return TEXT("Database");
+	case ERemoteServerIdConstants::Local:
+		return TEXT("Local");
+	case ERemoteServerIdConstants::DynamicAsset:
+		return TEXT("DynamicAsset");
+	default:
+		checkf(false, TEXT("Unknown server id constant: %d"), (int32)InServerId);
+		break;
+	}
+	return TEXT("");
+}
+
 FString FRemoteServerId::ToString() const
 {
-	switch (Id)
+	if (Id == (uint32)ERemoteServerIdConstants::Local && IsGlobalServerIdInitialized())
 	{
-		case (uint32)ERemoteServerIdConstants::Asset:
-			return TEXT("Asset");
-
-		case (uint32)ERemoteServerIdConstants::Database:
-			return TEXT("Database");
-
-		case (uint32)ERemoteServerIdConstants::Local:
-			return IsGlobalServerIdInitialized() ? GetGlobalized().ToString() : TEXT("Local");
-
-		default:
-			return FString::FromInt(Id);
+		return GetGlobalized().ToString();
 	}
+	else if (Id >= (uint32)ERemoteServerIdConstants::FirstReserved)
+	{
+		return EnumToString((ERemoteServerIdConstants)Id);
+	}
+	return FString::FromInt(Id);
 }
 
 bool FRemoteServerId::Serialize(FArchive& Ar)

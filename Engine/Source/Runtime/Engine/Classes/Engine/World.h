@@ -491,6 +491,14 @@ public:
 	uint16	bCreateActorPackage:1;
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/* The reserved server id that determines the spawned actor's remote id. ERemoteServerIdConstants::DynamicAsset constructs
+	   the actor as a local-only singleton: it is assigned a deterministic remote id (derived from its Level path
+	   + Name), is never migrated, and behaves like an asset for migration (requires a stable, deterministic Name). The
+	   default ERemoteServerIdConstants::Invalid generates the remote id normally. */
+	ERemoteServerIdConstants RemoteServerId = ERemoteServerIdConstants::Invalid;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	/* Modes that SpawnActor can use the supplied name when it is not None. */
 	enum class ESpawnActorNameMode : uint8
 	{

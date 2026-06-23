@@ -50,12 +50,15 @@ enum class ERemoteServerIdConstants : uint32
 	Database = Max,
 	Asset = Max - 1,
 	Local = Max - 2,
+	DynamicAsset = Max - 3,
 
-	// Add new reserved server IDs above this line in a descending order (so the next would be Something = Max - 2)
+	// Add new reserved server IDs above this line in a descending order (so the next would be Something = Max - 4)
 
 	FirstReservedPlusOne,
 	FirstReserved = FirstReservedPlusOne - 1
 };
+
+COREUOBJECT_API const TCHAR* EnumToString(ERemoteServerIdConstants InServerId);
 
 struct FRemoteServerId
 {
@@ -120,6 +123,16 @@ struct FRemoteServerId
 	bool IsLocal() const
 	{
 		return (Id == (uint32)ERemoteServerIdConstants::Local) || (*this == GlobalServerId);
+	}
+	bool IsDynamicAsset() const
+	{
+		return (Id == (uint32)ERemoteServerIdConstants::DynamicAsset);
+	}
+	/** Returns true if an object with this server id may be migrated between servers. Some objects are never
+		migrated: an equivalent copy with the same id is expected to exist on every server. */
+	bool CanBeMigrated() const
+	{
+		return !IsAsset() && !IsDynamicAsset();
 	}
 
 	static UE_FORCEINLINE_HINT FRemoteServerId GetLocalServerId()
@@ -279,6 +292,9 @@ public:
 		// Make sure the arguments will fit into the different bitfields.
 		ensure((uint64_t)SerialNumber <= MAX_REMOTE_OBJECT_SERIAL_NUMBER);
 		ensure((uint64_t)InServerId.Id <= MAX_REMOTE_OBJECT_SERVER_ID);
+		// A 0 serial number is reserved for the default/invalid id and for the special DynamicAsset-construction FRemoteObjectId(DynamicAsset, 0). 
+		// Any concrete Local/Asset/Database/ordinary id must carry a non-zero serial so that distinct objects never collide on a 0 serial.
+		ensure(InSerialNumber != 0 || !InServerId.IsValid() || InServerId.IsDynamicAsset());
 	}
 
 	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);
@@ -329,6 +345,11 @@ public:
 		return FRemoteServerId(ServerId, ERemoteServerIdConstants::Invalid);
 	}
 
+	UE_REWRITE uint64 GetSerialNumber() const
+	{
+		return SerialNumber;
+	}
+
 	UE_FORCEINLINE_HINT bool IsAsset() const
 	{
 		return GetServerId().IsAsset();
@@ -337,6 +358,18 @@ public:
 	UE_FORCEINLINE_HINT bool IsLocal() const
 	{
 		return GetServerId().IsLocal();
+	}
+
+	UE_REWRITE bool IsDynamicAsset() const
+	{
+		return GetServerId().IsDynamicAsset();
+	}
+
+	/** Returns true if the object identified by this id may be migrated between servers. Some objects are never
+		migrated: an equivalent copy with the same id is expected to exist on every server. */
+	UE_REWRITE bool CanBeMigrated() const
+	{
+		return GetServerId().CanBeMigrated();
 	}
 
 	COREUOBJECT_API FString ToString(ERemoteIdToStringVerbosity InVerbosityOverride = ERemoteIdToStringVerbosity::Default) const;
@@ -356,6 +389,19 @@ public:
 	*/
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, const TCHAR* InOuterPathName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 	COREUOBJECT_API static FRemoteObjectId Generate(ERemoteServerIdConstants ServerId);
+
+	/**
+	* Generates a deterministic remote id for an object from its name and its outer's path name.
+	* Unlike Generate(UObjectBase*, ...) this never performs asset classification: the id always uses the
+	* Specified reserved server id together with a 52-bit hash of (InOuterPathName + SUBOBJECT_DELIMITER + InName).
+	* Every server computes the same id for the same path.
+	* @param ServerId Server Id
+	* @param InName Name of the object (must be a stable, deterministic, non-empty name)
+	* @param InOuterPathName Path name of the object's Outer (e.g. Outer->GetPathName()); may be null or empty for a top-level object
+	* @return Remote id
+	*/
+	COREUOBJECT_API static FRemoteObjectId Generate(ERemoteServerIdConstants ServerId, const TCHAR* InName, const TCHAR* InOuterPathName);
+
 	COREUOBJECT_API static bool IsMigratingAsset(UObjectBase* InObject);
 
 	COREUOBJECT_API bool Serialize(FArchive& Ar);

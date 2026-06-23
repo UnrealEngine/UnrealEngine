@@ -579,8 +579,14 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 		switch(SpawnParameters.NameMode)
 		{
 		case FActorSpawnParameters::ESpawnActorNameMode::Requested:
+		{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// Checkf if we're spawning an actor with one of the non-migrateable server ids which require a deterministic name specified by the user. 
+			checkf(FRemoteServerId(SpawnParameters.RemoteServerId).CanBeMigrated(), TEXT("Constructing an actor %s with server id %s specified in the spawn parameters but the actor already exists."), *NewActorName.ToString(), EnumToString(SpawnParameters.RemoteServerId));
+#endif
 			NewActorName = FActorSpawnUtils::MakeUniqueActorName(LevelToSpawnIn, Template->GetClass(), FActorSpawnUtils::GetBaseName(NewActorName), bNeedGloballyUniqueName);
 			break;
+		}
 
 		case FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal:
 			UE_LOGF(LogSpawn, Fatal, "Cannot generate unique name for '%ls' in level '%ls'.", *NewActorName.ToString(), *LevelToSpawnIn->GetFullName());
@@ -668,9 +674,14 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 	EObjectFlags ActorFlags = SpawnParameters.ObjectFlags;
 
-	// actually make the actor object
-	AActor* const Actor = NewObject<AActor>(LevelToSpawnIn, Class, NewActorName, ActorFlags, Template, false/*bCopyTransientsFromClassDefaults*/, nullptr/*InInstanceGraph*/, ExternalPackage);
-	
+	// actually make the actor object. The server id determines the actor's remote id
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const ERemoteServerIdConstants ActorServerId = SpawnParameters.RemoteServerId;
+#else
+	const ERemoteServerIdConstants ActorServerId = ERemoteServerIdConstants::Invalid;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+	AActor* Actor = NewObject<AActor>(LevelToSpawnIn, Class, NewActorName, ActorServerId, ActorFlags, Template, false/*bCopyTransientsFromClassDefaults*/, nullptr/*InInstanceGraph*/, ExternalPackage);
+
 	check(Actor);
 	check(Actor->GetLevel() == LevelToSpawnIn);
 

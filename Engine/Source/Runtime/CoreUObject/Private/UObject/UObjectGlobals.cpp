@@ -4867,7 +4867,29 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	RemoteId = Params.RemoteId;
-#endif
+
+	// A DynamicAsset server id is a type of a local-only singleton constructed with
+	// NewObject<>(Outer, Name, ERemoteServerIdConstants::DynamicAsset). The caller must leave the serial number at 0: the
+	// deterministic serial is derived here from the Outer's path and the requested name so that every server assigns the
+	// same remote id to its copy. The existing instance is returned if this server already built it.
+	if (RemoteId.GetServerId().IsDynamicAsset())
+	{
+		checkf(RemoteId.GetSerialNumber() == 0, TEXT("Constructing a Dynamic Asset requires a 0 serial number; the deterministic serial is derived from the Outer path and Name. Got %s."),
+			*RemoteId.ToString(ERemoteIdToStringVerbosity::Id));
+
+		const FString OuterPathName = InOuter ? InOuter->GetPathName() : FString();
+		RemoteId = FRemoteObjectId::Generate(ERemoteServerIdConstants::DynamicAsset, *InName.ToString(), *OuterPathName);
+	}
+	else
+	{
+		// DyanmicAsset is the only reserved server id we currently support constructing with. Every other id must resolve to an ordinary
+		// (non-reserved) server id: Asset ids are generated when the object is added to the global array, Database ids are
+		// never assigned to a UObject, and a Local id resolves to a real server number.
+		checkf(RemoteId.IsLocal() || RemoteId.GetServerId().GetIdNumber() < (uint32)ERemoteServerIdConstants::FirstReserved,
+			TEXT("Unsupported reserved server id supplied when constructing %s: %s."),
+			*InName.ToString(), *RemoteId.ToString(ERemoteIdToStringVerbosity::Id));
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	FGCReconstructionGuard GCGuard;
 	bool bRecycledSubobject = false;	

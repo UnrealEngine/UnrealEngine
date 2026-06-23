@@ -1997,6 +1997,70 @@ FUNCTION_NON_NULL_RETURN_END
 }
 
 /**
+ * Convenience template for constructing a gameplay object whose remote id uses a specific reserved server id.
+ *
+ * The chosen ServerId determines how the new object's globally unique FRemoteObjectId is formed:
+ *  - ERemoteServerIdConstants::Invalid behaves like an ordinary NewObject: the id is generated normally (Local/Asset).
+ *  - ERemoteServerIdConstants::DynamicAsset constructs a local-only singleton: a singleton conceptually exists as a single
+ *    logical instance shared across ALL servers. Each server constructs its own copy and, because the id is derived
+ *    deterministically from Outer's path and Name, every copy is assigned the same id. Dynamic Assets are never migrated and
+ *    behave like assets for migration purposes (an equivalent copy is expected to exist on every server).
+ *
+ * @param	Outer								The outer for the new object.
+ * @param	Class								The class of object to construct (must be a child of T)
+ * @param	Name								The name for the new object. This must be a stable, deterministic, non-None name because the id must be reproducible.
+ * @param	ServerId							The reserved server id that determines the new object's remote id. Only ERemoteServerIdConstants::Invalid and ::DynamicAsset are currently supported.
+ * @param	Flags								The object flags to apply when constructing the new object
+ * @param	Template							The object to use for initializing the new object. If not specified, the class's default object will be used
+ * @param	bCopyTransientsFromClassDefaults	If true, copy transient from the class defaults instead of the pass in archetype ptr (often these are the same)
+ * @param	InInstanceGraph						Contains the mappings of instanced objects and components to their templates
+ * @param	InExternalPackage					Assign an external Package to the created object if non-null
+ *
+ * @return	A pointer of type T to the new object
+ */
+template< class T >
+FUNCTION_NON_NULL_RETURN_START
+	T* NewObject(UObject* Outer, const UClass* Class, FName Name, ERemoteServerIdConstants ServerId, EObjectFlags Flags = RF_NoFlags, UObject* Template = nullptr, bool bCopyTransientsFromClassDefaults = false, FObjectInstancingGraph* InInstanceGraph = nullptr, UPackage* InExternalPackage = nullptr)
+FUNCTION_NON_NULL_RETURN_END
+{
+	checkf(ServerId == ERemoteServerIdConstants::Invalid || ServerId == ERemoteServerIdConstants::DynamicAsset,
+		TEXT("This NewObject overload currently only supports ERemoteServerIdConstants::Invalid or ::DynamicAsset."));
+
+	if (ServerId == ERemoteServerIdConstants::DynamicAsset)
+	{
+		// The deterministic singleton id is derived from Outer's path and Name, so both must be stable.
+		checkf(Outer != nullptr, TEXT("Constructing a DynamicAsset requires a non-null Outer to derive a deterministic id."));
+		checkf(!Name.IsNone(), TEXT("Constructing a DynamicAsset requires a deterministic (non-None) Name."));
+	}
+	else if (Name == NAME_None)
+	{
+		FObjectInitializer::AssertIfInConstructor(Outer, TEXT("NewObject with empty name can't be used to create default subobjects (inside of UObject derived class constructor) as it produces inconsistent object names. Use ObjectInitializer.CreateDefaultSubobject<> instead."));
+	}
+
+#if DO_CHECK
+	// Class was specified explicitly, so needs to be validated
+	CheckIsClassChildOf_Internal(T::StaticClass(), Class);
+#endif
+
+	FStaticConstructObjectParameters Params(Class);
+	Params.Outer = Outer;
+	Params.Name = Name;
+	Params.SetFlags = Flags;
+	Params.Template = Template;
+	Params.bCopyTransientsFromClassDefaults = bCopyTransientsFromClassDefaults;
+	Params.InstanceGraph = InInstanceGraph;
+	Params.ExternalPackage = InExternalPackage;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// A 0 serial number marks this as a "construct an object with this reserved server id" request; for a DynamicAsset the
+	// deterministic serial is derived in StaticConstructObject_Internal, which has the complete UObject type needed for
+	// Outer->GetPathName(). An Invalid server id leaves the remote id in its default (invalid) state so it is generated normally.
+	Params.RemoteId = FRemoteObjectId(FRemoteServerId(ServerId), 0);
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
+	return static_cast<T*>(StaticConstructObject_Internal(Params));
+}
+
+/**
  * Convenience function for duplicating an object
  *
  * @param Class the class of the object being copied

@@ -593,7 +593,8 @@ public:
 		using namespace UE::CoreUObject::Private;
 
 		FRemoteObjectId RemoteId = FRemoteObjectId(Object);
-		checkf(!RemoteId.IsAsset(), TEXT("Attempted to serialize %s. Assets can't be migrated"), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
+		checkf(RemoteId.CanBeMigrated(), TEXT("Attempted to serialize %s. %ss can't be migrated"), 
+			*RemoteId.ToString(ERemoteIdToStringVerbosity::PathName), *RemoteId.GetServerId().ToString());
 
 		OutHeader.Name = TableGenerator.AddNameToNameMap(Object->GetFName());
 		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(RemoteId);
@@ -626,13 +627,14 @@ protected:
 		const FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
 		FNameIndexType IdIndex = TableGenerator.AddRemoteIdToIdMap(RemoteId);
 		*this << IdIndex;
-		if (RemoteId.IsAsset())
+		// Some objects (like Assets) are not migrated: serialize their path name so the receiver resolves its local copy by path instead of migrating.
+		if (!RemoteId.CanBeMigrated())
 		{
-			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s asset %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
+			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s %s %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.GetServerId().ToString(), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
 
 			FNameIndexType PathNameIndex = AddPathNameToNameMap(ObjPtr.Get());
 			*this << PathNameIndex;
-		}	
+		}
 	}
 
 	void WriteObjectPtr(const FObjectPtr& ObjPtr)
@@ -663,7 +665,7 @@ protected:
 #if DO_CHECK
 			// Make sure that if we're sending a reference contained within the RootObject, we've serialized it.
 			FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
-			if (!RemoteId.IsAsset() && Object->IsIn(RootObject))
+			if (RemoteId.CanBeMigrated() && Object->IsIn(RootObject))
 			{
 				// A reference to a deliberately excluded garbage subobject is allowed to dangle; it resolves on
 				// the destination as a remote reference and migrates only on explicit demand (dereference).
@@ -858,7 +860,8 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		*this << IdIndex;
 
 		FRemoteObjectId ObjId = ObjectData.GetRemoteObjectId(IdIndex);
-		if (ObjId.IsAsset())
+		// Objects that can't be migrated are referenced by path name (see WriteObjectReference); resolve to the local copy instead of migrating.
+		if (!ObjId.CanBeMigrated())
 		{
 			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
 			*this << PathNameIndex;

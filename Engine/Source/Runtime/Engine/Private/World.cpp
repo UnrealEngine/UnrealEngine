@@ -6863,6 +6863,13 @@ APhysicsVolume* UWorld::InternalGetDefaultPhysicsVolume() const
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.bAllowDuringConstructionScript = true;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// The default physics volume is a per-world singleton: give it a deterministic name and construct it as a DynamicAsset
+		// so every server derives the same remote id (from the persistent level path + name) and never migrates it.
+		SpawnParams.Name = TEXT("DefaultPhysicsVolume");
+		SpawnParams.RemoteServerId = ERemoteServerIdConstants::DynamicAsset;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 #if WITH_EDITOR
 		SpawnParams.bCreateActorPackage = false;
 #endif

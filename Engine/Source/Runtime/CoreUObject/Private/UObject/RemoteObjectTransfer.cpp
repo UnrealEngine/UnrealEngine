@@ -641,7 +641,8 @@ public:
 		// are any of our used objects borrowed?
 		for (FRemoteObjectId UsedObjectId : ActiveRequest->UsedObjects)
 		{
-			if (UsedObjectId.IsAsset())
+			// Some objects (like Assets) are never borrowed/returned: a copy exists on every server.
+			if (!UsedObjectId.CanBeMigrated())
 			{
 				continue;
 			}
@@ -662,16 +663,16 @@ public:
 			FRemoteObjectId RootObjectId = FRemoteObjectId(RootObject);
 			FRemoteServerId RootOwnerServerId = Handle::GetOwnerServerId(RootObject);
 
-			if (RootObjectId.IsAsset())
+			if (!RootObjectId.CanBeMigrated())
 			{
-				// if the used object is not an asset, but the root of it is, then we
+				// if the used object can be migrated, but the root of it can't be, then we
 				// expect that the used object owner is the local server
 				check(OwnerServerId == FRemoteServerId::GetLocalServerId());
 
 				continue;
 			}
 
-			if (RootOwnerServerId != FRemoteServerId::GetLocalServerId() && !RootOwnerServerId.IsAsset())
+			if (RootOwnerServerId != FRemoteServerId::GetLocalServerId() && RootOwnerServerId.CanBeMigrated())
 			{
 				UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: borrowed obj: %ls (%ls) owner server: %ls (root: %ls (%ls) root owner: %ls)",
 					*UsedObjectId.ToString(),
@@ -1913,9 +1914,9 @@ void StoreUnreachableRemoteObjectsToDatabase(const TArrayView<FUObjectItem*>& Un
 			// We can avoid looking up the object id (which happens in FRemoteObjectId(Object)) since we already have the FUObjectItem where the id is stored
 			ObjectItemId = ObjectItem->GetRemoteId();
 #endif
-			if (ObjectItemId.IsAsset())
+			if (!ObjectItemId.CanBeMigrated())
 			{
-				// We don't need to store assets to database since they already exist on disk so we just store their pathname so that we can reload them if needed
+				// We don't need to store object's that can't be migrated to database since an equivalent copy exists on every server, so we just store their pathname so that we can find them again if needed
 				UE::RemoteObject::Private::StoreAssetPath(Object);
 			}
 			else
@@ -2046,7 +2047,7 @@ bool FRemoteObjectReference::NetSerialize(FArchive& Ar, class UPackageMap* Map, 
 		// so try to find the object in memory first by its id and if it doesn't exist try to find the object by pathname
 		// and if such object does exist use its remote id to resolve this reference to avoid migrating the asset from another server
 		UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId);
-		if (!ExistingObject && (ObjectId.IsAsset() || ObjectId.IsLocal()))
+		if (!ExistingObject && (!ObjectId.CanBeMigrated() || ObjectId.IsLocal()))
 		{
 			ExistingObject = PathName.Resolve();
 			if (ExistingObject)
@@ -2077,7 +2078,7 @@ void FRemoteObjectReference::NetDequantize(FRemoteObjectId InObjectId, FRemoteSe
 			// so try to find the object in memory first by its id and if it doesn't exist try to find the object by pathname
 			// and if such object does exist use its remote id to resolve this reference to avoid migrating the asset from another server
 			UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId);
-			if (!ExistingObject && (ObjectId.IsAsset() || ObjectId.IsLocal()))
+			if (!ExistingObject && (!ObjectId.CanBeMigrated() || ObjectId.IsLocal()))
 			{
 				ExistingObject = InPath.Resolve();
 				if (ExistingObject)
