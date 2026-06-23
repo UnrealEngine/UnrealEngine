@@ -115,6 +115,63 @@ namespace DNA_Helpers
 }
 
 #if WITH_EDITOR
+// Snapshot meshes that have a cached DNAIndexMapping built against this DNA (cache populated by GetDNAIndexMapping calls).
+// Pre-condition: caller must hold at least a read lock on the container's protecting lock for the duration of this call.
+template <typename TKey>
+static TSet<TWeakObjectPtr<USkeletalMesh>> SnapshotMeshesUsingDNAIndexMapping(const TMap<TKey, TSharedPtr<FDNAIndexMapping>>& DNAIndexMappingContainer)
+{
+	TSet<TWeakObjectPtr<USkeletalMesh>> Result;
+	Result.Reserve(DNAIndexMappingContainer.Num());
+	for (const auto& KV : DNAIndexMappingContainer)
+	{
+		if (KV.Key.SkeletalMesh.IsValid())
+		{
+			Result.Add(const_cast<USkeletalMesh*>(KV.Key.SkeletalMesh.Get()));
+		}
+	}
+	return Result;
+}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+// Force the snapshotted meshes' components to re-run FAnimNode_RigLogic::CacheBones_AnyThread so they pick up
+// the new (RigRuntimeContext, DNAIndexMapping) pair instead of the stale TSharedPtrs they cached at last init.
+static void RefreshSkeletalMeshComponentsAnim(const TSet<TWeakObjectPtr<USkeletalMesh>>& MeshesToRefresh)
+{
+	if (MeshesToRefresh.IsEmpty())
+	{
+		return;
+	}
+
+	// FObjectCacheContext maintains a reverse index from USkinnedAsset to its
+	// consuming ISkinnedMeshComponents, so we never have to walk every skinned
+	// mesh component in the world. Stale weak ptrs (mesh GC'd between snapshot
+	// and now) just resolve to nullptr and are skipped.
+	FObjectCacheContextScope ObjectCacheScope;
+	FObjectCacheContext& ObjectCache = ObjectCacheScope.GetContext();
+
+	for (const TWeakObjectPtr<USkeletalMesh>& WeakMesh : MeshesToRefresh)
+	{
+		USkeletalMesh* Mesh = WeakMesh.Get();
+		if (Mesh == nullptr)
+		{
+			continue;
+		}
+
+		for (ISkinnedMeshComponent* SkinnedComp : ObjectCache.GetSkinnedMeshComponents(Mesh))
+		{
+			IPrimitiveComponent* PrimComp = SkinnedComp != nullptr ? SkinnedComp->GetPrimitiveComponentInterface() : nullptr;
+			USkeletalMeshComponent* SMC = PrimComp != nullptr ? PrimComp->GetUObject<USkeletalMeshComponent>() : nullptr;
+			if (SMC != nullptr && !SMC->IsTemplate())
+			{
+				SMC->InitAnim(/*bForceReinit=*/true);
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 static ERigLogicFloatingPointType ResolveFloatingPointTypeForPlatform(ERigLogicFloatingPointType InType, const ITargetPlatform* TargetPlatform)
 {
 	if (InType != ERigLogicFloatingPointType::Auto)
@@ -477,17 +534,39 @@ bool UDNA::Init(const FString& DNAFilename, const FDNAConfig& InDNAConfig)
 		return false;
 	}
 
-	UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
-
-	DNAConfig = InDNAConfig;
-	DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
-	if (!DNAReader.IsValid())
+#if WITH_EDITOR
+	// Snapshot dependent meshes before the rebuild. The container is cleared during reinitialisation.
+	TSet<TWeakObjectPtr<USkeletalMesh>> MeshesToRefresh;
 	{
-		return false;
+		UE::TReadScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
+		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(DNAIndexMappingContainer);
+	}
+#endif
+
+	{
+		UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
+
+		DNAConfig = InDNAConfig;
+		DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
+		if (!DNAReader.IsValid())
+		{
+			return false;
+		}
+
+		InvalidateRigRuntimeContext();
+		InitializeRigRuntimeContext(DNAReader);
 	}
 
-	InvalidateRigRuntimeContext();
-	InitializeRigRuntimeContext(DNAReader);
+#if WITH_EDITOR
+	// Drop the index mapping cache. Defends against any query that landed in the brief window between
+	// the unlock and now and re-populated stale-against-new-reader entries).
+	{
+		UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
+		DNAIndexMappingContainer.Empty();
+	}
+
+	RefreshSkeletalMeshComponentsAnim(MeshesToRefresh);
+#endif
 
 	return true;
 }
@@ -752,25 +831,11 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		return;
 	}
 
-	// Snapshot the meshes that have resolved a DNAIndexMapping against this
-	// DNA. Both branches below rebuild RigRuntimeContext (and DNAConfig also
-	// invalidates the index mapping cache), but FAnimNode_RigLogic caches both
-	// in CacheBones_AnyThread and won't pick up the new values until something
-	// forces CacheBones to re-run. We use this list afterwards to reinit those
-	// components' anim instances. Held briefly under the mapping lock; weak
-	// pointers are resolved later, after the rebuild has completed, so we never
-	// touch potentially-stale UObjects while holding the lock.
+	// Snapshot dependent meshes before the rebuild
 	TSet<TWeakObjectPtr<USkeletalMesh>> MeshesToRefresh;
 	{
-		UE::TWriteScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
-		MeshesToRefresh.Reserve(DNAIndexMappingContainer.Num());
-		for (const auto& KV : DNAIndexMappingContainer)
-		{
-			if (KV.Key.SkeletalMesh.IsValid())
-			{
-				MeshesToRefresh.Add(const_cast<USkeletalMesh*>(KV.Key.SkeletalMesh.Get()));
-			}
-		}
+		UE::TReadScopeLock MappingScopeLock(DNAIndexMappingUpdateLock);
+		MeshesToRefresh = SnapshotMeshesUsingDNAIndexMapping(DNAIndexMappingContainer);
 	}
 
 	if (bRigLogicConfigChanged)
@@ -784,14 +849,12 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		DNAConfig.Layers = DNA_Helpers::AutoSelectImplicitlyLoadedLayers(DNAConfig.Layers);
 
 		const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
-		if (DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem &&
-			DNAConfig.RotationSign == LegacyConfig.RotationSign &&
-			DNAConfig.RotationSequence == LegacyConfig.RotationSequence &&
-			DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder)
-		{
-			RestoreLegacyUEMHCCompatibility();
-		}
-		else
+		const bool bIsLegacy = (DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem &&
+								DNAConfig.RotationSign == LegacyConfig.RotationSign &&
+								DNAConfig.RotationSequence == LegacyConfig.RotationSequence &&
+								DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder);
+
+		// Always reload through the new DNAConfig to immediately apply user-defined filters (layers, LODs), not just on next reload.
 		{
 			UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
 			pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
@@ -800,8 +863,18 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 			DNAWriter->write();
 			MemoryStream->seek(0);
 			DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
-			InvalidateRigRuntimeContext();
-			InitializeRigRuntimeContext(DNAReader);
+			if (!bIsLegacy)
+			{
+				InvalidateRigRuntimeContext();
+				InitializeRigRuntimeContext(DNAReader);
+			}
+		}
+
+		// For MHC (Legacy) assets, additionally re-wrap the freshly reloaded reader as FLegacyDNAReader/Source so geometry queries
+		// apply the historical Maya->UE swizzle UEMHC depends on.
+		if (bIsLegacy)
+		{
+			RestoreLegacyUEMHCCompatibility();
 		}
 
 		// Editing DNAConfig changes which LODs (and which Definition-layer entries)
@@ -816,37 +889,6 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		}
 	}
 
-	// Force any AnimInstance whose FAnimNode_RigLogic cached our previous
-	// (RigRuntimeContext, DNAIndexMapping) pair to re-run CacheBones_AnyThread.
-	// FObjectCacheContext maintains a reverse index from USkinnedAsset to its
-	// consuming ISkinnedMeshComponents, so we never have to walk every skinned
-	// mesh component in the world. Stale weak ptrs (mesh GC'd between snapshot
-	// and now) just resolve to nullptr and are skipped.
-	if (MeshesToRefresh.Num() == 0)
-	{
-		return;
-	}
-
-	FObjectCacheContextScope ObjectCacheScope;
-	FObjectCacheContext& ObjectCache = ObjectCacheScope.GetContext();
-
-	for (const TWeakObjectPtr<USkeletalMesh>& WeakMesh : MeshesToRefresh)
-	{
-		USkeletalMesh* Mesh = WeakMesh.Get();
-		if (Mesh == nullptr)
-		{
-			continue;
-		}
-
-		for (ISkinnedMeshComponent* SkinnedComp : ObjectCache.GetSkinnedMeshComponents(Mesh))
-		{
-			IPrimitiveComponent* PrimComp = SkinnedComp != nullptr ? SkinnedComp->GetPrimitiveComponentInterface() : nullptr;
-			USkeletalMeshComponent* SMC = PrimComp != nullptr ? PrimComp->GetUObject<USkeletalMeshComponent>() : nullptr;
-			if (SMC != nullptr && !SMC->IsTemplate())
-			{
-				SMC->InitAnim(/*bForceReinit=*/true);
-			}
-		}
-	}
+	RefreshSkeletalMeshComponentsAnim(MeshesToRefresh);
 }
 #endif
