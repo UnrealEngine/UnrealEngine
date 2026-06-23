@@ -232,6 +232,9 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	FEditorDelegates::PostPIEStarted.AddRaw(this, &FPCGEditor::OnPostPIEStarted);
 	FEditorDelegates::EndPIE.AddRaw(this, &FPCGEditor::OnEndPIE);
 
+	// Networked PIE spawns additional instances after PostPIEStarted, so hook world init so we bind these as they come up.
+	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FPCGEditor::OnWorldInitialized);
+
 	if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
 	{
 		EngineSubsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
@@ -3567,6 +3570,7 @@ void FPCGEditor::OnClose()
 		LevelEditor->OnMapChanged().RemoveAll(this);
 	}
 
+	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 
@@ -4734,6 +4738,11 @@ void FPCGEditor::OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType)
 void FPCGEditor::OnPostPIEStarted(bool bIsSimulating)
 {
 	RegisterDelegatesForWorld(GEditor ? GEditor->PlayWorld.Get() : nullptr);
+}
+
+void FPCGEditor::OnWorldInitialized(UWorld* InWorld, const UWorld::InitializationValues InIVS)
+{
+	RegisterDelegatesForWorld(InWorld);
 }
 
 void FPCGEditor::OnEndPIE(bool bIsSimulating)

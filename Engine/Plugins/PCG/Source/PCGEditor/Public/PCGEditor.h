@@ -663,6 +663,7 @@ private:
 	void OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType);
 	void OnPostPIEStarted(bool bIsSimulating);
 	void OnEndPIE(bool bIsSimulating);
+	void OnWorldInitialized(UWorld* InWorld, const UWorld::InitializationValues InIVS);
 	void OnGraphExecutionSourcesChanged();
 
 	void RefreshViews();
