@@ -30,7 +30,7 @@ namespace EpicGames.UHT.Types
 	/// <param name="isGlobal">True if this is the global namespace</param>
 	public class UhtNamespace(UhtNamespace? parent, string sourceName, string fullSourceName, bool isGlobal)
 	{
-		private ConcurrentDictionary<string, UhtNamespace>? _children = null;
+		private readonly ConcurrentDictionary<string, UhtNamespace> _children = [];
 
 		/// <summary>
 		/// Parent namespace.  If null, then this is the global namespace
@@ -115,7 +115,6 @@ namespace EpicGames.UHT.Types
 			{
 				throw new UhtIceException("Can not add an empty namespace name");
 			}
-			_children ??= new(StringComparer.Ordinal);
 			return _children.GetOrAdd(name, (name) =>
 			{
 				string childFullSourceName = $"{FullSourceName}{name}";
@@ -130,10 +129,6 @@ namespace EpicGames.UHT.Types
 		/// <returns></returns>
 		public UhtNamespace? FindChild(string name)
 		{
-			if (_children == null)
-			{
-				return null;
-			}
 			if (_children.TryGetValue(name, out UhtNamespace? value))
 			{
 				return value;
