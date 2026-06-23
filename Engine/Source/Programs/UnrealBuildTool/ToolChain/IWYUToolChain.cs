@@ -136,6 +136,7 @@ namespace UnrealBuildTool
 			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
 			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
+			Arguments.Add("-Xiwyu --expand_reasons");
 
 			CompileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
 

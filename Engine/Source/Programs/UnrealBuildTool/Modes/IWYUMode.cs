@@ -60,9 +60,9 @@ namespace UnrealBuildTool
 		public string Printable { get; set; } = "";
 
 		/// <summary>
-		/// Reason include exists
+		/// All symbols that caused this header to be included.
 		/// </summary>
-		public string Reason { get; set; } = "";
+		public List<string> Reasons { get; set; } = [];
 
 		/// <summary>
 		/// Reference to file info. Not populated with .iwyu file
@@ -731,9 +731,7 @@ namespace UnrealBuildTool
 						{
 							if (!Infos.TryAdd(mainInfo.File, mainInfo))
 							{
-								Logger.LogError("Found {IWYUFilePath} multiple times", mainInfo.File);
-								Interlocked.Exchange(ref ReadSuccess, 0);
-								return;
+								Logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
 							}
 						}
 					}
@@ -1197,27 +1195,28 @@ namespace UnrealBuildTool
 
 			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl)
 			{
-				if (Info.IncludesSeenInFile.Count != 0) // Remove include in ScriptSerialization.h and remove this check
+				if (Info.IncludesSeenInFile.Count != 0)
 				{
 					Logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", Info.File, From.File);
 				}
-				Info.Includes.Clear();
-				Info.ForwardDeclarations.Clear();
 			}
 			parsingSkipped.End();
 
-			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
-			using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
 			ObjectPool<StringBuilder> stacks = ObjectPool.Create<StringBuilder>();
-			Parallel2.ForEach(Infos.Values, Info =>
+			if (bWrite || bCompare)
 			{
-				StringBuilder stack = stacks.Get();
-				Info.TransitiveIncludes.EnsureCapacity(300);
-				Info.TransitiveForwardDeclarations.EnsureCapacity(300);
-				CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
-				stacks.Return(stack);
-			});
-			generateTransitive.End();
+				Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
+				using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
+				Parallel2.ForEach(Infos.Values, Info =>
+				{
+					StringBuilder stack = stacks.Get();
+					Info.TransitiveIncludes.EnsureCapacity(300);
+					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
+					CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
+					stacks.Return(stack);
+				});
+				generateTransitive.End();
+			}
 
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
@@ -1331,7 +1330,7 @@ namespace UnrealBuildTool
 			{
 				using TelemetrySpan exportEvent = UbtTracer.StartActiveSpan("ExportMetadata");
 				ExportMetadata(ExportMetadataPath, Infos, NameToModule, systemPaths, TargetDescriptors[0], HeaderDeprecationTag);
-				Logger.LogInformation("Exported IWYU metadata to {Path}", ExportMetadataPath);
+				Logger.LogInformation("Exported IWYU metadata to {Path}", Path.GetFullPath(ExportMetadataPath));
 
 				// If only exporting metadata (no -Write or -Compare), skip the update/compare step
 				if (!bWrite && !bCompare)
@@ -2644,7 +2643,12 @@ namespace UnrealBuildTool
 					Writer.WriteStartObject();
 					Writer.WriteString("Full", Include.Full);
 					Writer.WriteString("Printable", Include.Printable);
-					Writer.WriteString("Reason", Include.Reason);
+					Writer.WriteStartArray("Reasons");
+					foreach (string Reason in Include.Reasons)
+					{
+						Writer.WriteStringValue(Reason);
+					}
+					Writer.WriteEndArray();
 					Writer.WriteBoolean("System", Include.System);
 					Writer.WriteBoolean("InsideDecl", Include.InsideDecl);
 					Writer.WriteString("ResolvedModule", Include.Resolved?.Module?.Name ?? "");
