@@ -4,6 +4,8 @@
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/DrawElements.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Types/SlateEnums.h"
+#include "Types/WidgetActiveTimerDelegate.h"
 
 
 SLATE_IMPLEMENT_WIDGET(SSplitter)
@@ -496,12 +498,11 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 {
 	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 
-	TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(MyGeometry);
-
 	if (bIsResizing)
 	{
 		if (!MouseEvent.GetCursorDelta().IsZero())
 		{
+			TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(MyGeometry);
 			HandleResizingByMousePosition(Orientation, PhysicalSplitterHandleSize, ResizeMode, HoveredHandleIndex, LocalMousePosition, Children, LayoutChildren );
 		}
 
@@ -509,24 +510,14 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 	}
 	else
 	{
-		// Hit test which handle we are hovering over.
-		int32 PreviousHoveredHandleIndex = HoveredHandleIndex;
+		const int32 PreviousHoveredHandleIndex = HoveredHandleIndex;
 
-		HoveredHandleIndex = (Orientation == Orient_Horizontal)
-			? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren )
-			: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren );
-
-		if (HoveredHandleIndex != INDEX_NONE)
-		{
-			if (FindResizeableSlotBeforeHandle(HoveredHandleIndex, Children) <= INDEX_NONE || FindResizeableSlotAfterHandle(HoveredHandleIndex, Children) >= Children.Num())
-			{
-				HoveredHandleIndex = INDEX_NONE;
-			}
-		}
+		HoveredHandleIndex = ComputeHoveredHandleIndex(MyGeometry, LocalMousePosition);
 
 		if (HoveredHandleIndex != PreviousHoveredHandleIndex)
 		{
 			OnHandleHovered.ExecuteIfBound(HoveredHandleIndex);
+			UpdateHandleHoverPollRegistration();
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
 
@@ -566,7 +557,75 @@ void SSplitter::OnMouseLeave( const FPointerEvent& MouseEvent )
 	if (HoveredHandleIndex != PreviousHoveredHandleIndex)
 	{
 		OnHandleHovered.ExecuteIfBound(HoveredHandleIndex);
+		UpdateHandleHoverPollRegistration();
 		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+}
+
+int32 SSplitter::ComputeHoveredHandleIndex( const FGeometry& MyGeometry, const FVector2D& LocalMousePosition ) const
+{
+	TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(MyGeometry);
+
+	int32 HandleIndex = (Orientation == Orient_Horizontal)
+		? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren )
+		: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren );
+
+	if (HandleIndex != INDEX_NONE)
+	{
+		if (FindResizeableSlotBeforeHandle(HandleIndex, Children) <= INDEX_NONE || FindResizeableSlotAfterHandle(HandleIndex, Children) >= Children.Num())
+		{
+			HandleIndex = INDEX_NONE;
+		}
+	}
+
+	return HandleIndex;
+}
+
+EActiveTimerReturnType SSplitter::PollHandleHover( double InCurrentTime, float InDeltaTime )
+{
+	// The splitter only learns the cursor left a handle from a bubbled OnMouseMove. A child that consumes
+	// the move (such as an SViewport returning FReply::Handled) suppresses it, leaving the handle stuck highlighted.
+
+	// During a resize the cursor is dragged far off the handle, but the highlight must persist until the
+	// drag ends, so the poll leaves the hovered index alone while bIsResizing.
+	if (bIsResizing)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	const FGeometry& MyGeometry = GetTickSpaceGeometry();
+	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( FSlateApplication::Get().GetCursorPos() );
+	const int32 NewHoveredHandleIndex = ComputeHoveredHandleIndex( MyGeometry, LocalMousePosition );
+
+	if (NewHoveredHandleIndex != HoveredHandleIndex)
+	{
+		HoveredHandleIndex = NewHoveredHandleIndex;
+		OnHandleHovered.ExecuteIfBound( HoveredHandleIndex );
+		Invalidate( EInvalidateWidgetReason::Paint );
+	}
+
+	if (HoveredHandleIndex == INDEX_NONE)
+	{
+		HandleHoverPollTimerHandle.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	return EActiveTimerReturnType::Continue;
+}
+
+void SSplitter::UpdateHandleHoverPollRegistration()
+{
+	if (HoveredHandleIndex != INDEX_NONE)
+	{
+		if (!HandleHoverPollTimerHandle.IsValid())
+		{
+			HandleHoverPollTimerHandle = RegisterActiveTimer( 0.0f, FWidgetActiveTimerDelegate::CreateSP( this, &SSplitter::PollHandleHover ) );
+		}
+	}
+	else if (HandleHoverPollTimerHandle.IsValid())
+	{
+		UnRegisterActiveTimer( HandleHoverPollTimerHandle.ToSharedRef() );
+		HandleHoverPollTimerHandle.Reset();
 	}
 }
 
@@ -631,12 +690,13 @@ EOrientation SSplitter::GetOrientation() const
 
 SSplitter::SSplitter()
 	: Children(this)
+	, Style( nullptr )
 	, HoveredHandleIndex(INDEX_NONE)
 	, HighlightedHandleIndex(*this, INDEX_NONE)
-	, bIsResizing( false )
 	, Orientation( Orient_Horizontal )
-	, Style( nullptr )
+	, bIsResizing( false )
 {
+	SetCanTick(false);
 }
 
 

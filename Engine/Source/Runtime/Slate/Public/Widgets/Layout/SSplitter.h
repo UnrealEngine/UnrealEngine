@@ -36,8 +36,6 @@ namespace ESplitterResizeMode
 	};
 }
 
-class FLayoutGeometry;
-
 
 template <>
 struct TWidgetTypeTraits<class SSplitter>
@@ -317,7 +315,16 @@ public:
 	SLATE_API EOrientation GetOrientation() const;
 
 private:
-	SLATE_API TArray<FLayoutGeometry> ArrangeChildrenForLayout( const FGeometry& AllottedGeometry ) const;
+	TArray<FLayoutGeometry> ArrangeChildrenForLayout( const FGeometry& AllottedGeometry ) const;
+
+	/** Returns the hovered, resizeable handle index for a local mouse position, or INDEX_NONE. */
+	int32 ComputeHoveredHandleIndex( const FGeometry& MyGeometry, const FVector2D& LocalMousePosition ) const;
+
+	/** Polls the live cursor against the handles while one is highlighted. */
+	EActiveTimerReturnType PollHandleHover( double InCurrentTime, float InDeltaTime );
+
+	/** Registers the poll while a handle is hovered and unregisters it otherwise. Safe to call on every hover change; it never stacks timers. */
+	void UpdateHandleHoverPollRegistration();
 
 protected:
 
@@ -361,7 +368,7 @@ protected:
 	 *
 
 	 * @param LocalMousePos  The mouse position within this splitter.
-	 * @param ChildGeometris The arranged children and their geometries; we need to test the mouse against them.
+	 * @param ChildGeometries The arranged children and their geometries; we need to test the mouse against them.
 	 *
 	 * @return The index of the handle being hovered, or INDEX_NONE if we are not hovering a handle.
 	 */
@@ -369,25 +376,26 @@ protected:
 	static int32 GetHandleBeingResizedFromMousePosition(  float PhysicalSplitterHandleSize, float HitDetectionSplitterHandleSize, FVector2D LocalMousePos, const TArray<FLayoutGeometry>& ChildGeometries );
 
 	TPanelChildren< FSlot > Children;
-
-	int32 HoveredHandleIndex;
-	TSlateAttribute<int32, EInvalidateWidgetReason::Paint> HighlightedHandleIndex;
-	bool bIsResizing;
-	EOrientation Orientation;
-	ESplitterResizeMode::Type ResizeMode;
+	/** Valid only while the hover poll is registered, which is while a handle is hovered. */
+	TSharedPtr<FActiveTimerHandle> HandleHoverPollTimerHandle;
 
 	FSimpleDelegate OnSplitterFinishedResizing;
 	FOnGetMaxSlotSize OnGetMaxSlotSize;
 	FOnHandleHovered OnHandleHovered;
 
+	const FSplitterStyle* Style;
+
+	int32 HoveredHandleIndex;
+	TSlateAttribute<int32, EInvalidateWidgetReason::Paint> HighlightedHandleIndex;
+	EOrientation Orientation;
+	ESplitterResizeMode::Type ResizeMode;
 	/** The user is not allowed to make any of the splitter's children smaller than this. */
 	float MinSplitterChildLength;
-
 	/** The thickness of the grip area that the user uses to resize a splitter */
 	float PhysicalSplitterHandleSize;
 	float HitDetectionSplitterHandleSize;
 
-	const FSplitterStyle* Style;
+	bool bIsResizing;
 };
 
 enum class EResizingAxis : uint8
