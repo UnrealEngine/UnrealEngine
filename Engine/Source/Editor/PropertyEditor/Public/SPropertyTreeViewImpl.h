@@ -14,6 +14,8 @@
 #include "Widgets/Views/STreeView.h"
 #include "PropertyEditorDelegates.h"
 
+#define UE_API PROPERTYEDITOR_API 
+
 class AActor;
 class FNotifyHook;
 class FObjectPropertyNode;
@@ -51,54 +53,54 @@ public:
 		SLATE_EVENT( FConstructExternalColumnCell, ConstructExternalColumnCell )
 	SLATE_END_ARGS()
 
-	PROPERTYEDITOR_API SPropertyTreeViewImpl();
+	UE_API SPropertyTreeViewImpl();
 
 	/**
 	 * Constructs the property view widgets
 	 */
-	PROPERTYEDITOR_API void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Tells the property treeview to refresh its elements during the next tick */
-	virtual void RequestRefresh();
+	UE_API virtual void RequestRefresh();
 
 	/**
 	 * Sets the objects that this property view will observe
 	 *
 	 * @param InObjects	The list of objects to observe
 	 */
-	PROPERTYEDITOR_API virtual void SetObjectArray( const TArray<UObject*>& InObjects );
+	UE_API virtual void SetObjectArray( const TArray<UObject*>& InObjects );
 
-	PROPERTYEDITOR_API virtual TSharedRef< FPropertyPath > GetRootPath() const;
+	UE_API virtual TSharedRef< FPropertyPath > GetRootPath() const;
 
-	PROPERTYEDITOR_API virtual void SetRootPath( const TSharedPtr< FPropertyPath >& Path );
+	UE_API virtual void SetRootPath( const TSharedPtr< FPropertyPath >& Path );
 
 	/**
 	 * Replaces objects being observed by the view with new objects
 	 *
 	 * @param OldToNewObjectMap	Mapping from objects to replace to their replacement
 	 */
-	virtual void ReplaceObjects( const TMap<UObject*, UObject*>& OldToNewObjectMap );
+	UE_API virtual void ReplaceObjects( const TMap<UObject*, UObject*>& OldToNewObjectMap );
 
 	/**
 	 * Removes objects from the view because they are about to be deleted
 	 *
 	 * @param DeletedObjects	The objects to delete
 	 */
-	virtual void RemoveDeletedObjects( const TArray<UObject*>& DeletedObjects );
+	UE_API virtual void RemoveDeletedObjects( const TArray<UObject*>& DeletedObjects );
 
 	/**
      * Removes actors from the property nodes object array which are no longer available
 	 * 
 	 * @param ValidActors	The list of actors which are still valid
 	 */
-	virtual void RemoveInvalidActors( const TSet<AActor*>& ValidActors );
+	UE_API virtual void RemoveInvalidActors( const TSet<AActor*>& ValidActors );
 
 	/** 
 	 * Marks or unmarks a property node as a favorite.  
 	 *
 	 * @param InPropertyNode	The node to toggle favorite on
 	 */
-	virtual void ToggleFavorite( const TSharedRef< class FPropertyEditor >& PropertyEditor );
+	UE_API virtual void ToggleFavorite( const TSharedRef< class FPropertyEditor >& PropertyEditor );
 
 	/**
 	 * Returns true if favorites are enabled for this property view
@@ -111,7 +113,7 @@ public:
 	 * @param Node				The slate property node to edit.
 	 * @param bUseAlpha			Whether or not alpha is supported
 	 */
-	virtual void CreateColorPickerWindow( const TSharedRef< class FPropertyEditor >& PropertyEditor, bool bUseAlpha );
+	UE_API virtual void CreateColorPickerWindow( const TSharedRef< class FPropertyEditor >& PropertyEditor, bool bUseAlpha );
 
 	/**
 	 * Returns true if the property window is locked and cant have its observed objects changed 
@@ -122,25 +124,25 @@ public:
 	virtual FNotifyHook* GetNotifyHook() const { return NotifyHook; }
 
 	/** Allows setting a custom delegate for deciding property visibility */
-	virtual void SetIsPropertyVisible( FIsPropertyVisible IsPropertyVisibleDelegate );
+	UE_API virtual void SetIsPropertyVisible( FIsPropertyVisible IsPropertyVisibleDelegate );
 
 	/** Sets the callback for when the property view changes */
-	virtual void SetOnObjectArrayChanged(FOnObjectArrayChanged OnObjectArrayChangedDelegate);
+	UE_API virtual void SetOnObjectArrayChanged(FOnObjectArrayChanged OnObjectArrayChangedDelegate);
 
 	/** Saves the expansion state of the property tree */
-	virtual void SaveExpandedItems();
+	UE_API virtual void SaveExpandedItems();
 
 	/** Saves the widths of the columns in the property view */
-	virtual void SaveColumnWidths();
+	UE_API virtual void SaveColumnWidths();
 
 	/** Gets the title for this property view based on objects being observed */
 	virtual FString GetTitle() const { return Title; }
 
 	/** Expands all top level nodes */
-	virtual void ExpandAllNodes();
+	UE_API virtual void ExpandAllNodes();
 
 	/** Enqueues an action to be executed next tick */
-	void EnqueueDeferredAction( FSimpleDelegate& DeferredAction );
+	UE_API void EnqueueDeferredAction( FSimpleDelegate& DeferredAction );
 
 	/**
 	 * Sets the property tree to display from a node tree that always exists. 
@@ -149,15 +151,15 @@ public:
 	 * @param RootNode			The root of the existing property tree
 	 * @param PropertyToView	The root of the displayed tree
 	 */
-	void SetFromExistingTree( TSharedPtr<FObjectPropertyNode> RootNode, TSharedPtr<FPropertyNode> PropertyToView );
+	UE_API void SetFromExistingTree( TSharedPtr<FObjectPropertyNode> RootNode, TSharedPtr<FPropertyNode> PropertyToView );
 	
 	/**
 	 * Sets the filter text to the given value.
 	 */
-	virtual void SetFilterText( const FText& InFilterText );
+	UE_API virtual void SetFilterText( const FText& InFilterText );
 
 	/** Called when the filter text changes.  This filters specific property nodes out of view */
-	void OnFilterTextChanged( const FText& InFilterText );
+	UE_API void OnFilterTextChanged( const FText& InFilterText );
 
 	/** 
 	 * Checks if the property or a child property is selected.
@@ -167,7 +169,7 @@ public:
 	 *
 	 * @return true if the Property is selected.
 	 */
-	virtual bool IsPropertySelected( const FString& InName, const int32 InArrayIndex = INDEX_NONE);
+	UE_API virtual bool IsPropertySelected( const FString& InName, const int32 InArrayIndex = INDEX_NONE);
 
 	/** 
 	 * Checks if the property or a child property is selected.
@@ -178,7 +180,7 @@ public:
 	 *
 	 * @return true if the Property or a child is selected.
 	 */
-	virtual bool IsPropertyOrChildrenSelected( const FString& InName, const int32 InArrayIndex = INDEX_NONE, const bool CheckChildren = true );
+	UE_API virtual bool IsPropertyOrChildrenSelected( const FString& InName, const int32 InArrayIndex = INDEX_NONE, const bool CheckChildren = true );
 
 private:
 
@@ -201,7 +203,7 @@ private:
 	void PostSetObject();
 
 	// SWidget interface
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	UE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 	/** 
@@ -363,3 +365,5 @@ private:
 	/** Called to construct any the cell contents for columns created by external code*/
 	FConstructExternalColumnCell ConstructExternalColumnCell;
 };
+
+#undef UE_API
