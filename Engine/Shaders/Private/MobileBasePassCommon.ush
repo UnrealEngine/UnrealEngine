@@ -34,15 +34,18 @@
 // Translucent materials that opt into per-pixel fog are excluded so the pixel shader can evaluate fog at higher quality.
 #define USE_VERTEX_FOG	((!PROJECT_MOBILE_DISABLE_VERTEX_FOG || MATERIAL_IS_SKY || (MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && (MATERIALBLENDING_ANY_TRANSLUCENT || MATERIAL_SHADINGMODEL_SINGLELAYERWATER))) && !MOBILE_USE_TRANSLUCENT_PIXEL_FOG)
 
-// Local fog volumes are always evaluated per vertex for now, on mobile, it simply follow VertexFog.
-#define LOCAL_FOG_VOLUME_ON_TRANSLUCENT (PROJECT_LOCALFOGVOLUME_APPLYONTRANSLUCENT && USE_VERTEX_FOG && !MATERIAL_IS_SKY)
+// Local fog volumes are always evaluated per vertex for now.
+#define LOCAL_FOG_VOLUME_ON_TRANSLUCENT (PROJECT_LOCALFOGVOLUME_APPLYONTRANSLUCENT && (USE_VERTEX_FOG || MOBILE_USE_TRANSLUCENT_PIXEL_FOG) && !MATERIAL_IS_SKY)
 
-#define PACK_INTERPOLANTS (USE_VERTEX_FOG && NUM_VF_PACKED_INTERPOLANTS > 0 && (ES3_1_PROFILE))
+// The VS emits the VertexFog interpolant for vertex-fog materials and for per-pixel-fog materials that carry a per-vertex local fog volume to the pixel shader.
+#define MOBILE_VERTEX_FOG_INTERPOLANT (USE_VERTEX_FOG || LOCAL_FOG_VOLUME_ON_TRANSLUCENT)
+
+#define PACK_INTERPOLANTS (MOBILE_VERTEX_FOG_INTERPOLANT && NUM_VF_PACKED_INTERPOLANTS > 0 && (ES3_1_PROFILE))
 #define LANDSCAPE_BUG_WORKAROUND (IOS && IS_MOBILE_BASEPASS_VERTEX_SHADER && PACK_INTERPOLANTS)
 
 struct FSharedMobileBasePassInterpolants
 {
-#if USE_VERTEX_FOG && !PACK_INTERPOLANTS
+#if MOBILE_VERTEX_FOG_INTERPOLANT && !PACK_INTERPOLANTS
 	#if MOBILE_EMULATION
 		float4 VertexFog : TEXCOORD7; // half precision interpolators are causing issues in FXC fallback path as it's used in mobile preview
 	#else

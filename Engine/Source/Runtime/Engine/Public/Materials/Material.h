@@ -1103,7 +1103,7 @@ public:
 	UPROPERTY(EditAnywhere, Category=Material, AdvancedDisplay)
 	uint8 bIsSky : 1;
 
-	/** When true, translucent materials have fog computed for every pixel, which costs more but fixes artifacts due to low tessellation. */
+	/** When true, translucent materials have fog computed for every pixel, which costs more but fixes artifacts due to low tessellation. On mobile, local fog volumes are always computed per vertex. */
 	UPROPERTY(EditAnywhere, Category=Translucency)
 	uint8 bComputeFogPerPixel : 1;
 

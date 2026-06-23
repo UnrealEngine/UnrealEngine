@@ -78,9 +78,11 @@ void Main(
 	Output.BasePassInterpolants.OutClipDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPosition.xyz, 1));
 #endif
 
-#if USE_VERTEX_FOG
+#if MOBILE_VERTEX_FOG_INTERPOLANT
 
 	half4 VertexFog = float4(0, 0, 0, 1);
+
+#if USE_VERTEX_FOG
 	if (ResolvedView.RealTimeReflectionCapture == 0.0f)
 	{
 		// We only render fog on the sky dome per vertex if not rendering a real time reflection capture. A reflection capture have its own fog pass.
@@ -111,8 +113,10 @@ void Main(
 			ResolvedView.OneOverPreExposure, VertexFog);
 	}
 #endif
+#endif // USE_VERTEX_FOG
 
-	// Apply local fog volume if enabled. Note: volumetric fog is not applied on mobile so it can result in visual discrepancy.
+	// Local fog volume evaluated per vertex (even when height fog is per pixel) and blended under VertexFog
+	// for the pixel shader to composite. Volumetric fog is not applied on mobile.
 #if LOCAL_FOG_VOLUME_ON_TRANSLUCENT
 	float4 VertexClipSpacePosition	= mul(float4(WorldPosition.xyz, 1), ResolvedView.TranslatedWorldToClip);
 	float2 SvPosition				= (VertexClipSpacePosition.xy / VertexClipSpacePosition.w * float2(.5f, -.5f) + .5f) * ResolvedView.ViewSizeAndInvSize.xy;
@@ -127,7 +131,7 @@ void Main(
 #else
 	Output.BasePassInterpolants.VertexFog = VertexFog;
 #endif // PACK_INTERPOLANTS
-#endif // USE_VERTEX_FOG
+#endif // MOBILE_VERTEX_FOG_INTERPOLANT
 
 #if LANDSCAPE_BUG_WORKAROUND
 	Output.BasePassInterpolants.DummyInterp = 0;

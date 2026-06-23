@@ -307,7 +307,8 @@ void GetPrecomputedIndirectLightingAndSkyLight(VTPageTableResult LightmapVTPageT
 }
 
 #if MOBILE_USE_TRANSLUCENT_PIXEL_FOG
-// Per-pixel fog for translucent materials that opt into ComputeFogPerPixel.
+// Per-pixel height fog and aerial perspective for translucent materials that opt into ComputeFogPerPixel.
+// Local fog volumes are evaluated per vertex and composited by the caller.
 half4 GetMobileTranslucentPixelFog(FMaterialPixelParameters MaterialParameters, uint EyeIndex)
 {
 	float3 WorldPositionRelativeToCamera = MaterialParameters.WorldPosition_CamRelative;
@@ -983,6 +984,14 @@ void Main(
 	#elif MOBILE_USE_TRANSLUCENT_PIXEL_FOG
 	{
 		Fogging = GetMobileTranslucentPixelFog(MaterialParameters, EyeIndex);
+	#if LOCAL_FOG_VOLUME_ON_TRANSLUCENT
+	  #if PACK_INTERPOLANTS
+		half4 LocalFogVolume = PackedInterpolants[0];
+	  #else
+		half4 LocalFogVolume = BasePassInterpolants.VertexFog;
+	  #endif
+		Fogging = half4(LocalFogVolume.rgb + Fogging.rgb * LocalFogVolume.a, LocalFogVolume.a * Fogging.a);
+	#endif
 	}
 	#endif
 
@@ -1211,6 +1220,14 @@ void Main(
 #endif
 #elif MOBILE_USE_TRANSLUCENT_PIXEL_FOG
 	Fog = GetMobileTranslucentPixelFog(MaterialParameters, EyeIndex);
+#if LOCAL_FOG_VOLUME_ON_TRANSLUCENT
+#if PACK_INTERPOLANTS
+	half4 LocalFogVolume = PackedInterpolants[0];
+#else
+	half4 LocalFogVolume = BasePassInterpolants.VertexFog;
+#endif
+	Fog = half4(LocalFogVolume.rgb + Fog.rgb * LocalFogVolume.a, LocalFogVolume.a * Fog.a);
+#endif
 #endif
 
 #if !MATERIAL_SHADINGMODEL_UNLIT && MOBILE_EMULATION
