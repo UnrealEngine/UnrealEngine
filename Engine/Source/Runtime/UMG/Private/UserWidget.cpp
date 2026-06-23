@@ -2693,6 +2693,7 @@ void UUserWidget::PostLoad()
 		UUserWidget* DefaultWidget = Cast<UUserWidget>(GetClass()->GetDefaultObject());
 		bHasScriptImplementedTick = DefaultWidget->bHasScriptImplementedTick;
 		bHasScriptImplementedPaint = DefaultWidget->bHasScriptImplementedPaint;
+		bAutomaticallyRegisterInputOnConstruction = DefaultWidget->bAutomaticallyRegisterInputOnConstruction;
 	}
 #endif
 }
