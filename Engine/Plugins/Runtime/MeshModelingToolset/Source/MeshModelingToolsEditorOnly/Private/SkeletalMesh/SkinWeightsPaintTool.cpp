@@ -28,6 +28,7 @@
 #include "PreviewProfileController.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "BaseGizmos/VolumetricBrushStampIndicator.h"
+// Needed to dereference the protected BrushEditBehavior (B + drag hotkey) in Setup().
 #include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 
 #include "InteractiveGizmoManager.h"
@@ -2440,6 +2441,9 @@ void USkinWeightsPaintTool::Setup()
 	BrushStampIndicator->SecondaryLineColor = FLinearColor::Yellow;
 	RecalculateBrushRadius();
 
+	// UBaseBrushTool::Setup wires the B + drag up/down hotkey (BrushEditBehavior) to clamp
+	// Strength to [0,1]. Widen it per mode so Multiply can reach its full [0,2] multiplier
+	// range from the hotkey, matching the Strength slider.
 	if (BrushEditBehavior.IsValid())
 	{
 		BrushEditBehavior->VerticalProperty.SetValueFunc = [this](float NewValue)
@@ -5697,7 +5701,12 @@ void USkinWeightsPaintTool::OnPropertyModified(UObject* ModifiedObject, FPropert
 		// let the mesh transfer system react to properties being set
 		TransferManager->OnPropertyModified(WeightToolProperties, ModifiedProperty);
 	
-		SetFocusInViewport();
+		// Avoid setting focus when property is changing, it may cause actions like 
+		// changing brush radius using B + Drag to freeze editor during drag. 
+		// Note that in SkeletalMeshEditor, viewport focus is handled automatically at the mode level in 
+		// USkeletalMeshModelingToolsEditorMode::MouseEnter 
+		
+		// SetFocusInViewport();
 	}
 }
 
