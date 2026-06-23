@@ -8,6 +8,7 @@
 #include "NaniteDefinitions.h"
 
 #define NANITE_FIXUP_FLAG_INSTALLED 1
+#define NANITE_FIXUP_FLAG_RT_INSTALLED 2
 
 
 namespace Nanite

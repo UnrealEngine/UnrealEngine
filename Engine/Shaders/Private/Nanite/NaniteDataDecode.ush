@@ -186,6 +186,7 @@ struct FHierarchyNodeSlice
 	bool	bEnabled;
 	bool	bLoaded;
 	bool	bLeaf;
+	bool	bRayTracingLoaded;	// When clear, the RT traversal stops here because the CLAS of the referenced clusters aren't available.
 };
 
 struct FInstanceDynamicData
@@ -521,6 +522,9 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 	Cluster.BoxBoundsExtent		= asfloat(ClusterData[4].xyz);
 	Cluster.Flags				= BitFieldExtractU32(ClusterData[4].w,  4,  0);
 	Cluster.NumClusterBoneInfluences = BitFieldExtractU32(ClusterData[4].w, 5, 4);
+	// Merge runtime-only ray tracing leaf flag stored in a free high bit of ClusterData[4].w
+	// TODO: Extend Flags with more bits so this flag can be stored directly there
+	Cluster.Flags				|= BitFieldExtractU32(ClusterData[4].w, 1, NANITE_CLUSTER_RAYTRACING_LEAF_STORAGE_BIT) ? NANITE_CLUSTER_FLAG_RAYTRACING_LEAF : 0u;
 
 	Cluster.AttributeOffset		= BitFieldExtractU32(ClusterData[5].x, 22,  0);
 	Cluster.BitsPerAttribute	= BitFieldExtractU32(ClusterData[5].x, 10, 22);
@@ -709,6 +713,7 @@ FHierarchyNodeSlice UnpackHierarchyNodeSlice(uint4 RawData0, uint4 RawData1, uin
 
 	Node.AssemblyTransformIndex = BitFieldExtractU32(Misc2.y, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS, 0);
 	Node.NumChildren			= BitFieldExtractU32(Misc2.y, NANITE_MAX_CLUSTERS_PER_GROUP_BITS, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS);
+	Node.bRayTracingLoaded      = BitFieldExtractU32(Misc2.y, 1, NANITE_HIERARCHY_RAYTRACING_LOADED_BIT) != 0u;
 	
 	Node.bLeaf					= (Misc2.x != 0xFFFFFFFFu);
 	if (Node.bLeaf)

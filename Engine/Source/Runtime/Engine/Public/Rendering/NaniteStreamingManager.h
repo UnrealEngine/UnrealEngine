@@ -121,6 +121,11 @@ public:
 		return MoveTemp(ModifiedResources);
 	}
 
+	TSet<uint32> GetAndClearModifiedRayTracingResources()
+	{
+		return MoveTemp(ModifiedRayTracingResources);
+	}
+
 	void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
 	{
 		OutInstalledPages = MoveTemp(InstalledPages);
@@ -129,6 +134,9 @@ public:
 
 	ENGINE_API void	PrefetchResource(const FResources* Resource, uint32 NumFramesUntilRender);
 	ENGINE_API void RequestNanitePages(TArray<uint32>&& InRequestStream);
+
+	ENGINE_API void ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ResidentGPUPageIndices, TConstArrayView<uint32> EvictedGPUPageIndices);
+	ENGINE_API void UninstallAllClas(FRDGBuilder& GraphBuilder);
 
 #if WITH_EDITOR
 	ENGINE_API uint64		GetRequestRecordBuffer(TMap<uint64, uint32>& OutRequestData);
@@ -249,12 +257,16 @@ private:
 	{
 		FPageKey	Key;
 		uint8		MaxHierarchyDepth	= 0xFF;
+		bool		bClasResident		= false;	// CLASes for this page are available.
+		bool		bClasInstalled		= false;	// CLASes have been installed in the hierarchy.
 	};
 
 	struct FRootPageInfo
 	{
 		FFixupChunk*	FixupChunk				= nullptr;
 		uint8			MaxHierarchyDepth		= 0xFF;
+		bool			bClasResident			= false;	// CLASes for this page are available.
+		bool			bClasInstalled			= false;	// CLASes have been installed in the hierarchy.
 
 		// Per-resource properties.
 		// This could be moved to a separate struct, but probably isn't worth the indirection as there is typically one root page per resource.
@@ -278,6 +290,9 @@ private:
 
 	TPimplPtr<class FOrderedScatterUpdater>	ClusterScatterUpdates;
 	TPimplPtr<class FOrderedScatterUpdater>	HierarchyScatterUpdates;
+
+	TPimplPtr<class FOrderedScatterUpdater>	ClusterScatterUpdatesRT;
+	TPimplPtr<class FOrderedScatterUpdater>	HierarchyScatterUpdatesRT;
 	
 	TPimplPtr<class FHierarchyDepthManager>	HierarchyDepthManager;
 	uint32					MaxHierarchyLevels = 0;
@@ -312,6 +327,7 @@ private:
 	TMultiMap<uint32, FResources*>		PersistentHashResourceMap;			// TODO: MultiMap to handle potential collisions and issues with there temporarily being two meshes with the same hash because of unordered add/remove.
 	
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
+	TSet<uint32>						ModifiedRayTracingResources;		// RuntimeResourceIDs whose ray tracing flags on the hierarchy changed.
 	TSet<FPageInfo>						InstalledPages;
 	TSet<FPageInfo>						UninstalledPages;
 
@@ -328,6 +344,8 @@ private:
 	TArray<FResidentPage>				ResidentPages;
 	TArray<FFixupChunk*>				ResidentPageFixupChunks;			// Fixup information for resident streaming pages. We need to keep this around to be able to uninstall pages.
 	TArray<FResidentVirtualPage>		ResidentVirtualPages;
+
+	TSet<uint32>						PagesPendingClasInstallation;				// GPU page indices whose CLAS is resident but not yet installed into the hierarchy.
 
 	TArray<FNewPageRequest>				RequestedNewPages;
 	TArray<uint32>						RequestedRegisteredPages;
@@ -379,10 +397,13 @@ private:
 	void CompactLRU();
 	void VerifyLRU();
 
-	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall);
+	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall, bool bRayTracing);
 	void VerifyFixupState();
 
-	bool ArePageDependenciesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart);
+	bool ArePagesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bRayTracing);
+	bool ArePageDependenciesCommitted(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bRayTracing);
+
+	void ForEachResidentPageInDependencyOrder(uint32 NumStreamingPages, TFunctionRef<void(uint32 GPUPageIndex)> Func);
 
 	void ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffer* ClusterPageDataBuffer);
 	FRDGBuffer* ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBuilder);
