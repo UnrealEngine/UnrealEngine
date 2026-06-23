@@ -20,6 +20,7 @@ public class VerseTestScriptCmd : ModuleRules
 			"Projects",
 			"Solaris",
 			"SolarisBridge",
+			"SolarisLoadCompiler",
 			"SolarisTestUtils",
 			"uLangCore",
 			"uLangUE",
