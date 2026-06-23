@@ -39,8 +39,8 @@ public:
 	virtual void ShowChangelistsTab() override;
 	virtual bool CanShowChangelistsTab() const override;
 
-	virtual void ShowSnapshotHistoryTab() override;
-	virtual bool CanShowSnapshotHistoryTab() const override;
+	virtual void ShowBranchHistoryTab() override;
+	virtual bool CanShowBranchHistoryTab() const override;
 
 	virtual void ShowConflictResolutionTab() override;
 	virtual bool CanShowConflictResolutionTab() const override;
@@ -138,7 +138,7 @@ bool FSourceControlWindowsModule::CanShowChangelistsTab() const
 	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().UsesChangelists()) || (FUncontrolledChangelistsModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().UsesUncontrolledChangelists());
 }
 
-void FSourceControlWindowsModule::ShowSnapshotHistoryTab()
+void FSourceControlWindowsModule::ShowBranchHistoryTab()
 {
 	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchHistory")))
 	{
@@ -146,7 +146,7 @@ void FSourceControlWindowsModule::ShowSnapshotHistoryTab()
 	}
 }
 
-bool FSourceControlWindowsModule::CanShowSnapshotHistoryTab() const
+bool FSourceControlWindowsModule::CanShowBranchHistoryTab() const
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 

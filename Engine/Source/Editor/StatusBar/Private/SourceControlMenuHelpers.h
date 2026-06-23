@@ -30,9 +30,9 @@ private:
 	static bool SubmitContent_CanExecute();
 	static bool SubmitContent_IsVisible();
 	static void SubmitContent_Clicked();
-	static bool ViewSnapshotHistory_CanExecute();
-	static bool ViewSnapshotHistory_IsVisible();
-	static void ViewSnapshotHistory_Clicked();
+	static bool ViewBranchHistory_CanExecute();
+	static bool ViewBranchHistory_IsVisible();
+	static void ViewBranchHistory_Clicked();
 	static bool ViewBranchExplorer_CanExecute();
 	static bool ViewBranchExplorer_IsVisible();
 	static void ViewBranchExplorer_Clicked();
@@ -50,7 +50,7 @@ public:
 	TSharedPtr< FUICommandInfo > ChangeSourceControlSettings;
 	TSharedPtr< FUICommandInfo > ViewChangelists;
 	TSharedPtr< FUICommandInfo > SubmitContent;
-	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
+	TSharedPtr< FUICommandInfo > ViewBranchHistory;
 	TSharedPtr< FUICommandInfo > ViewBranchExplorer;
 	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > RevertAll;

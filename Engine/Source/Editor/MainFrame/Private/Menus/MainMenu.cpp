@@ -667,17 +667,17 @@ void FMainMenu::RegisterToolsMenu()
 		}
 	}));
 
-	SourceControlSection.AddDynamicEntry("SnapshotHistoryTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	SourceControlSection.AddDynamicEntry("BranchHistoryTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
 		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetLoreProviderName())
 		{
 			InSection.AddMenuEntry(
-				FMainFrameCommands::Get().ViewSnapshotHistory,
+				FMainFrameCommands::Get().ViewBranchHistory,
 				TAttribute<FText>(),
 				TAttribute<FText>(),
-				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.SnapshotHistoryTab")
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.BranchHistoryTab")
 			);
 		}
 	}));

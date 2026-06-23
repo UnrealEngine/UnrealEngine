@@ -54,8 +54,8 @@ public:
 	virtual void ShowChangelistsTab() = 0;
 	virtual bool CanShowChangelistsTab() const = 0;
 
-	virtual void ShowSnapshotHistoryTab() = 0;
-	virtual bool CanShowSnapshotHistoryTab() const = 0;
+	virtual void ShowBranchHistoryTab() = 0;
+	virtual bool CanShowBranchHistoryTab() const = 0;
 
 	virtual void ShowConflictResolutionTab() = 0;
 	virtual bool CanShowConflictResolutionTab() const = 0;

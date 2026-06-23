@@ -109,8 +109,8 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction(ViewChangelists, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewChangelists ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewChangelists ) );
 
-	UI_COMMAND( ViewSnapshotHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
-	ActionList->MapAction( ViewSnapshotHistory, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewSnapshotHistory ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewSnapshotHistory ) );
+	UI_COMMAND( ViewBranchHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
+	ActionList->MapAction( ViewBranchHistory, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewBranchHistory ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewBranchHistory ) );
 
 	UI_COMMAND( ViewBranchExplorer, "Open Branch Explorer (Beta)", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction( ViewBranchExplorer, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewBranchExplorer ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewBranchExplorer ), FGetActionCheckState(), FIsActionButtonVisible::CreateStatic( &FMainFrameActionCallbacks::IsVisibleBranchExplorer ) );
@@ -320,14 +320,14 @@ bool FMainFrameActionCallbacks::CanViewChangelists()
 	return ISourceControlWindowsModule::Get().CanShowChangelistsTab();
 }
 
-void FMainFrameActionCallbacks::ViewSnapshotHistory()
+void FMainFrameActionCallbacks::ViewBranchHistory()
 {
-	return ISourceControlWindowsModule::Get().ShowSnapshotHistoryTab();
+	return ISourceControlWindowsModule::Get().ShowBranchHistoryTab();
 }
 
-bool FMainFrameActionCallbacks::CanViewSnapshotHistory()
+bool FMainFrameActionCallbacks::CanViewBranchHistory()
 {
-	return ISourceControlWindowsModule::Get().CanShowSnapshotHistoryTab();
+	return ISourceControlWindowsModule::Get().CanShowBranchHistoryTab();
 }
 
 void FMainFrameActionCallbacks::ViewBranchExplorer()

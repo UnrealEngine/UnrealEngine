@@ -64,10 +64,10 @@ protected:
 	FSlateColor StatusCheckedOutByOtherUserColor;
 	FSlateColor StatusNotAtHeadRevisionColor;
 
-	/** The specific colors we use for all the "Snapshot History" state icons */
-	FSlateColor SnapshotHistoryAdded;
-	FSlateColor SnapshotHistoryModified;
-	FSlateColor SnapshotHistoryRemoved;
+	/** The specific colors we use for all the "Branch History" state icons */
+	FSlateColor BranchHistoryAdded;
+	FSlateColor BranchHistoryModified;
+	FSlateColor BranchHistoryRemoved;
 	
 private:
 	static FName StyleName;

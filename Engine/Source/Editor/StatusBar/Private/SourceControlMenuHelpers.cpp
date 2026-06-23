@@ -50,7 +50,7 @@ void FSourceControlCommands::RegisterCommands()
 	UI_COMMAND(ChangeSourceControlSettings, "Change Revision Control Settings...", "Opens a dialog to change revision control settings.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(ViewSnapshotHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ViewBranchHistory, "Open Branch History", "See all the changes that have been made to this branch over time.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewBranchExplorer, "Open Branch Explorer (Beta)", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::B));
 	UI_COMMAND(CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RevertAll, "Revert All Files", "Opens a dialog to revert any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
@@ -83,11 +83,11 @@ void FSourceControlCommands::RegisterCommands()
 	);
 
 	ActionList->MapAction(
-		ViewSnapshotHistory,
-		FExecuteAction::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_Clicked),
-		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_CanExecute),
+		ViewBranchHistory,
+		FExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchHistory_Clicked),
+		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchHistory_CanExecute),
 		FIsActionChecked::CreateLambda([]() { return false; }),
-		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_IsVisible)
+		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewBranchHistory_IsVisible)
 	);
 
 	ActionList->MapAction(
@@ -164,12 +164,12 @@ bool FSourceControlCommands::SubmitContent_IsVisible()
 	return ISourceControlModule::Get().IsEnabled();
 }
 
-bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
+bool FSourceControlCommands::ViewBranchHistory_CanExecute()
 {
-	return ISourceControlWindowsModule::Get().CanShowSnapshotHistoryTab();
+	return ISourceControlWindowsModule::Get().CanShowBranchHistoryTab();
 }
 
-bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
+bool FSourceControlCommands::ViewBranchHistory_IsVisible()
 {
 	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 }
@@ -199,9 +199,9 @@ void FSourceControlCommands::SubmitContent_Clicked()
 	FSourceControlWindows::ChoosePackagesToCheckIn();
 }
 
-void FSourceControlCommands::ViewSnapshotHistory_Clicked()
+void FSourceControlCommands::ViewBranchHistory_Clicked()
 {
-	ISourceControlWindowsModule::Get().ShowSnapshotHistoryTab();
+	ISourceControlWindowsModule::Get().ShowBranchHistoryTab();
 }
 
 void FSourceControlCommands::ViewBranchExplorer_Clicked()
@@ -322,7 +322,7 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 	);
 
 	Section.AddMenuEntry(
-		FSourceControlCommands::Get().ViewSnapshotHistory,
+		FSourceControlCommands::Get().ViewBranchHistory,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Rewind")

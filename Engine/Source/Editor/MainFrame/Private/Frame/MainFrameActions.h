@@ -28,7 +28,7 @@ public:
 	TSharedPtr< FUICommandInfo > Exit;
 	TSharedPtr< FUICommandInfo > ChooseFilesToSave;
 	TSharedPtr< FUICommandInfo > ViewChangelists;
-	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
+	TSharedPtr< FUICommandInfo > ViewBranchHistory;
 	TSharedPtr< FUICommandInfo > ViewBranchExplorer;
 	TSharedPtr< FUICommandInfo > SubmitContent;
 	TSharedPtr< FUICommandInfo > SyncContent;
@@ -130,11 +130,11 @@ public:
 	/** Determines whether we can show the changelist view */
 	static bool CanViewChangelists();
 
-	/** Opens a dialog to view the past snapshots */
-	static void ViewSnapshotHistory();
+	/** Opens a dialog to view the past revisions */
+	static void ViewBranchHistory();
 
-	/** Determines whether we can show the past snapshots view */
-	static bool CanViewSnapshotHistory();
+	/** Determines whether we can show the past revisions view */
+	static bool CanViewBranchHistory();
 
 	/** Opens a dialog to view the branch explorer */
 	static void ViewBranchExplorer();
