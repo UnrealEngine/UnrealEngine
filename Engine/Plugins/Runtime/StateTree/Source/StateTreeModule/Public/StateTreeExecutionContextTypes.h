@@ -55,6 +55,14 @@ namespace UE::StateTree::ExecutionContext
 		FName Name;
 		/** Completion status of this task. */
 		ETaskCompletionStatus Status = ETaskCompletionStatus::Running;
+		/** True if the task is enabled and participates in execution. Mirrors FStateTreeTaskBase::bTaskEnabled on the compiled asset node. */
+		bool bTaskEnabled = true;
+		/**
+		 * True if this task's result is considered when computing the owning state's aggregated completion status.
+		 * Derived from the baked CompletionMask — NOT from FStateTreeTaskBase::bConsideredForCompletion, which is editor-only.
+		 * Can be false while bTaskEnabled is true (e.g. background tasks that run without driving state completion).
+		 */
+		bool bConsideredForCompletion = true;
 	};
 
 	/** Completion status of one active state and all its tasks, as returned by GetCompletionStatus. */
