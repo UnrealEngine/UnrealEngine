@@ -126,9 +126,7 @@ namespace UE::Mass
 	FQueuedProcessor::FQueuedProcessor(TNotNull<UMassProcessor*> InProcessor)
 		: Processor(InProcessor)
 	{
-		bAggregateRequirements = UE::Mass::Tweakables::bForceInlineProcessorExecution
-			|| Processor->bAggregateRequirements
-			|| (Processor->OwnedQueries.Num() > 1);
+		bAggregateRequirements = Processor->bAggregateRequirements;
 		QueryCount = Processor->OwnedQueries.Num();
 
 		for (const FElementBitSet& Composition : Processor->GetProcessorEntityCreationRequirements().GetCompositions())

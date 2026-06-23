@@ -4,6 +4,7 @@
 
 #include "MassEntityQuery.h"
 #include "MassExecutionContext.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "Tasks/Task.h"
 
 #define UE_API MASSENTITY_API
@@ -741,8 +742,10 @@ namespace UE::Mass
 	};
 
 	/**
-	 * Waits for an atomic variable to change or become a specific value.
-	 * Used with FChangeScope for efficient synchronization of workers waiting for resources.
+	 * Busy-waits for an atomic variable (incremented by FChangeScope) to change.
+	 * The spin marks itself oversubscribed so the scheduler can bring up a standby worker to make
+	 * progress on the queue - it mitigates, but does not eliminate, the busy-wait (and can't help once
+	 * the worker pool is already saturated).
 	 */
 	template <typename T>
 	struct FChangeListener
@@ -756,6 +759,11 @@ namespace UE::Mass
 
 		void WaitForChange()
 		{
+			// This spin can run inside a UE::Tasks worker (the queue runner, a processor worker, or
+			// ProcessChunks). Mark the worker as stalled so the scheduler can wake or spawn a standby worker
+			// to run the other queued Mass tasks that will advance the queue and release us. No-op when not
+			// on a task worker (e.g. the game thread).
+			LowLevelTasks::FOversubscriptionScope OversubscriptionScope;
 			for (;;)
 			{
 				const T CurrentValue = ValueToTrack.load(std::memory_order_acquire);
@@ -764,24 +772,6 @@ namespace UE::Mass
 					// caller might wait for changes again
 					InitialValue = CurrentValue;
 					return;
-				}
-				FPlatformProcess::YieldThread();
-			}
-		}
-
-		void WaitForValue(T TargetValue)
-		{
-			for (;;)
-			{
-				for (int32 SpinCount = 0; SpinCount < 2000; ++SpinCount)
-				{
-					const T CurrentValue = ValueToTrack.load(std::memory_order_acquire);
-					if (CurrentValue == TargetValue)
-					{
-						// caller might wait for changes again
-						InitialValue = CurrentValue;
-						return;
-					}
 				}
 				FPlatformProcess::YieldThread();
 			}
@@ -858,8 +848,9 @@ namespace UE::Mass
 		/**
 		 * Aggregate all data access requirements of the processor and queries to all queries and the processor itself
 		 * Useful for emulating the legacy processor behavior.
+		 * Set from bAggregateRequirements on the input processor.
 		 */
-		bool bAggregateRequirements = true;
+		bool bAggregateRequirements;
 
 		/** Contention table index for this processor (does not include query requirements) */
 		int32 ContentionIndex = INDEX_NONE;
