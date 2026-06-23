@@ -117,11 +117,11 @@ void SPCGEditorGraphDiff::Construct(const FArguments& InArgs)
 	// Construct editor graphs from the PCG graphs
 	if (const UPCGGraph* OldGraph = PanelOld.Graph)
 	{
-		PanelOld.EditorGraph = CreateEditorGraphForDiff(const_cast<UPCGGraph*>(OldGraph));
+		PanelOld.EditorGraph.Reset(CreateEditorGraphForDiff(const_cast<UPCGGraph*>(OldGraph)));
 	}
 	if (const UPCGGraph* NewGraph = PanelNew.Graph)
 	{
-		PanelNew.EditorGraph = CreateEditorGraphForDiff(const_cast<UPCGGraph*>(NewGraph));
+		PanelNew.EditorGraph.Reset(CreateEditorGraphForDiff(const_cast<UPCGGraph*>(NewGraph)));
 	}
 
 	// Create the details views for the settings diff
@@ -233,8 +233,8 @@ void SPCGEditorGraphDiff::Construct(const FArguments& InArgs)
 		]
 	];
 
-	PanelOld.GeneratePanel(PanelOld.EditorGraph, FoundDiffs);
-	PanelNew.GeneratePanel(PanelNew.EditorGraph, FoundDiffs);
+	PanelOld.GeneratePanel(PanelOld.EditorGraph.Get(), FoundDiffs);
+	PanelNew.GeneratePanel(PanelNew.EditorGraph.Get(), FoundDiffs);
 
 	ApplyViewLockState();
 }
@@ -372,7 +372,7 @@ void SPCGEditorGraphDiff::BuildDiffSourceArray()
 		return;
 	}
 
-	FGraphDiffControl::DiffGraphs(PanelOld.EditorGraph, PanelNew.EditorGraph, *FoundDiffs);
+	FGraphDiffControl::DiffGraphs(PanelOld.EditorGraph.Get(), PanelNew.EditorGraph.Get(), *FoundDiffs);
 
 	BuildGraphSettingsDiffs();
 	BuildGraphParameterDiffs();

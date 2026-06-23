@@ -76,7 +76,7 @@ private:
 		const UPCGGraph* Graph = nullptr;
 
 		/** The editor graph constructed for diff visualization. */
-		UPCGEditorGraph* EditorGraph = nullptr;
+		TStrongObjectPtr<UPCGEditorGraph> EditorGraph = nullptr;
 
 		FRevisionInfo RevisionInfo;
 		TSharedPtr<SBorder> GraphEditorBorder;
