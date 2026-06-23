@@ -106,6 +106,7 @@ class FHttpIoDispatcherBackend
 public:
 											FHttpIoDispatcherBackend(FOnDemandIoStore& IoStore);
 	//IOnDemandHttpIoDispatcherBackend
+	virtual void							SetOptionalBulkDataEnabled(bool bEnabled) override;
 	virtual void 							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	// I/O dispatcher backend
 	virtual void							Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) override;
@@ -144,6 +145,11 @@ FHttpIoDispatcherBackend::FHttpIoDispatcherBackend(FOnDemandIoStore& InIoStore)
 	BackendStatus.SetCacheEnabled(true);
 }
 
+void FHttpIoDispatcherBackend::SetOptionalBulkDataEnabled(bool bEnabled)
+{
+	BackendStatus.SetHttpOptionalBulkEnabled(bEnabled);
+}
+
 void FHttpIoDispatcherBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
 	Stats.ReportGeneralAnalytics(OutAnalyticsArray);
@@ -180,7 +186,7 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			continue;
 		}
 
-		if (BackendStatus.IsHttpEnabled() == false)
+		if (BackendStatus.IsHttpEnabled(Request->ChunkId.GetChunkType()) == false)
 		{
 			OutUnresolved.AddTail(Request);
 			continue;
@@ -310,7 +316,7 @@ bool FHttpIoDispatcherBackend::DoesChunkExist(const FIoChunkId& ChunkId, const F
 TIoStatusOr<uint64> FHttpIoDispatcherBackend::GetSizeForChunk(const FIoChunkId& ChunkId) const
 {
 	const FOnDemandChunkInfo ChunkInfo = IoStore.GetStreamingChunkInfo(ChunkId);
-	if (!ChunkInfo.IsValid() || !BackendStatus.IsHttpEnabled())
+	if (!ChunkInfo.IsValid() || !BackendStatus.IsHttpEnabled(ChunkId.GetChunkType()))
 	{
 		return FIoStatus(EIoErrorCode::UnknownChunkID);
 	}

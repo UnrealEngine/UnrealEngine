@@ -9,6 +9,15 @@ namespace UE::IoStore
 {
 
 extern bool GIasHttpEnabled;
+extern bool GIasHttpOptionalBulkDataEnabled;
+
+bool FBackendStatus::IsHttpEnabled(EIoChunkType ChunkType) const
+{
+	const uint8 CurrentFlags = Flags.load(std::memory_order_relaxed);
+	return IsHttpEnabled(CurrentFlags) &&
+		(ChunkType != EIoChunkType::OptionalBulkData ||
+		((CurrentFlags & uint8(EFlags::HttpBulkOptionalDisabled)) == 0 && GIasHttpOptionalBulkDataEnabled));
+}
 
 void FBackendStatus::ToString(FStringBuilderBase& Builder) const
 {
@@ -30,6 +39,17 @@ void FBackendStatus::ToString(FStringBuilderBase& Builder) const
 	else
 	{
 		Builder << TEXT("Http - Disabled");
+	}
+
+	Builder << TEXT(" | ");
+
+	if (IsHttpEnabled(EIoChunkType::OptionalBulkData))
+	{
+		Builder << TEXT("Optional Mips Enabled");
+	}
+	else
+	{
+		Builder << TEXT("Optional Mips Disabled");
 	}
 }
 
@@ -82,6 +102,7 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, FBackendStatus::EFlags St
 
 	AppendIf(FBackendStatus::EFlags::CacheEnabled, TEXT("CacheEnabled"));
 	AppendIf(FBackendStatus::EFlags::HttpEnabled, TEXT("HttpEnabled"));
+	AppendIf(FBackendStatus::EFlags::HttpBulkOptionalDisabled, TEXT("HttpBulkOptionalDisabled"));
 
 	return Sb;
 }

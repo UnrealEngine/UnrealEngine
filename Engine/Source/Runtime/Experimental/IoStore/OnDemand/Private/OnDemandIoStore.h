@@ -729,6 +729,7 @@ public:
 	virtual FOnDemandCacheUsage			GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const override;
 	virtual void						DumpMountedContainersToLog() const override;
 	virtual bool						IsOnDemandStreamingEnabled() const override;
+	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
 	virtual void						GetHttpStats(FOnDemandHttpStats& Out) const override;
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
@@ -789,6 +790,7 @@ private:
 	TArray<FSharedMountRequest>				MountRequests;
 	UE::FMutex								RequestMutex;
 
+	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Default;
 	bool									bTicking = false;
 	bool									bTickRequested = false;
 	TFuture<void>							TickFuture;

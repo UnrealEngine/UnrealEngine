@@ -15,6 +15,7 @@ class IOnDemandHttpIoDispatcherBackend
 {
 public:
 	virtual ~IOnDemandHttpIoDispatcherBackend() = default;
+	virtual void SetOptionalBulkDataEnabled(bool bEnabled) = 0;
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const = 0;
 };
 

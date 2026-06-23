@@ -896,6 +896,11 @@ TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
 		{
 			for(const FIoChunkId& Id : Container->ChunkIds)
 			{
+				if (EnumHasAllFlags(StreamingOptions, EOnDemandStreamingOptions::OptionalBulkDataDisabled) && Id.GetChunkType() == EIoChunkType::OptionalBulkData)
+				{
+					continue;
+				}
+
 				IdsContainer.Add(Id);
 
 				if (IdsContainer.Num() == NumToFind)
@@ -1862,6 +1867,15 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 bool FOnDemandIoStore::IsOnDemandStreamingEnabled() const
 {
 	return HttpIoBackend.IsValid();
+}
+
+void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options) 
+{
+	StreamingOptions = Options;
+	if (HttpIoBackend.IsValid())
+	{
+		HttpIoBackend->SetOptionalBulkDataEnabled(EnumHasAnyFlags(Options, EOnDemandStreamingOptions::OptionalBulkDataDisabled) == false);
+	}
 }
 
 void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const

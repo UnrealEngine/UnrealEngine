@@ -184,6 +184,13 @@ static FAutoConsoleVariableRef CVar_IasHttpEnabled(
 	TEXT("Enables individual asset streaming via HTTP")
 );
 
+bool GIasHttpOptionalBulkDataEnabled = true;
+static FAutoConsoleVariableRef CVar_IasHttpOptionalBulkDataEnabled(
+	TEXT("ias.HttpOptionalBulkDataEnabled"),
+	GIasHttpOptionalBulkDataEnabled,
+	TEXT("Enables optional bulk data via HTTP")
+);
+
 bool GIasReportAnalyticsEnabled = true;
 static FAutoConsoleVariableRef CVar_IoReportAnalytics(
 	TEXT("ias.ReportAnalytics"),
