@@ -73,7 +73,8 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 					MontageInstance->GetBlendStartAlpha(),
 					MontageInstance->GetBlend(),
 					MontageInstance->GetActiveBlendProfile(),
-					MontageInstance->DeltaTimeRecord
+					MontageInstance->DeltaTimeRecord,
+					MontageInstance->GetInstanceID()
 				));
 		}
 	}
@@ -173,6 +174,11 @@ TObjectPtr<const UAnimMontage> FUAFMontageComponent::GetActiveMontageForSlot(FNa
 		}
 	}
 	return nullptr;
+}
+
+const TArray<FUAFMontageEvalData>& FUAFMontageComponent::GetMontageEvalData() const
+{
+	return MontageEvalData;
 }
 
 bool FUAFMontageComponent::HasActiveInertializationRequests() const

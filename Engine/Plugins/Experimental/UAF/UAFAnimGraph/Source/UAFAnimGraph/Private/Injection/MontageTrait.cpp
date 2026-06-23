@@ -130,7 +130,7 @@ namespace UE::UAF
 		InstanceData->bUsesBlendProfiles = false;
 		for (const FUAFMontageEvalData& EvalData : MontageComponent->MontageEvalData)
 		{
-			if (EvalData.ActiveBlendProfile != nullptr)
+			if (EvalData.GetActiveBlendProfile() != nullptr)
 			{
 				InstanceData->bUsesBlendProfiles = true;
 				break;
@@ -155,24 +155,24 @@ namespace UE::UAF
 		for (int32 EvalDataIndex = 0; EvalDataIndex < MontageComponent->MontageEvalData.Num(); ++EvalDataIndex)
 		{
 			const FUAFMontageEvalData& EvalData = MontageComponent->MontageEvalData[EvalDataIndex];
-			if (EvalData.Montage != nullptr)
+			if (const UAnimMontage* const Montage = EvalData.GetMontage())
 			{
-				const UAnimMontage* const Montage = EvalData.Montage.Get();
 				if (Montage->IsValidSlot(CurrentSlotName))
 				{
-					if (const FAnimTrack* AnimTrack = EvalData.Montage->GetAnimationData(CurrentSlotName))
+					if (const FAnimTrack* AnimTrack = Montage->GetAnimationData(CurrentSlotName))
 					{
-						const float ClampedTime = FMath::Clamp(EvalData.MontagePosition, 0.f, AnimTrack->GetLength());
+						const float ClampedTime = FMath::Clamp(EvalData.GetMontagePosition(), 0.f, AnimTrack->GetLength());
 						if (const FAnimSegment* AnimSegment = AnimTrack->GetSegmentAtTime(ClampedTime))
 						{
 							float AnimPosition = 0;
 							if (UAnimSequence* AnimSegmentSequence = Cast<UAnimSequence>(AnimSegment->GetAnimationData(ClampedTime, AnimPosition)))
 							{
-								const float MontageWeight = EvalData.BlendInfo.GetBlendedValue();
+								const float MontageWeight = EvalData.GetBlendInfo().GetBlendedValue();
 								TotalMontageWeight += MontageWeight;
 								
+								const float MontageDeltaTimeRecordDelta = EvalData.GetMontageDeltaTimeRecord().Delta;
 								FDeltaTimeRecord AnimSegmentDeltaTimeRecord;
-								AnimSegmentDeltaTimeRecord.Set(AnimPosition - EvalData.MontageDeltaTimeRecord.Delta, EvalData.MontageDeltaTimeRecord.Delta);
+								AnimSegmentDeltaTimeRecord.Set(AnimPosition - MontageDeltaTimeRecordDelta, MontageDeltaTimeRecordDelta);
 								const bool bIsLooping = AnimSegment->LoopingCount > 1;
 								if (AnimTrack->IsAdditive())
 								{
@@ -198,7 +198,7 @@ namespace UE::UAF
 									SampleBlendData.TotalWeight = MontageWeight;
 									SampleBlendData.PerBoneBlendData.AddZeroed(NumBones);
 
-									const UBlendProfile* BlendProfile = EvalData.ActiveBlendProfile;
+									const UBlendProfile* BlendProfile = EvalData.GetActiveBlendProfile();
 									InstanceData->SkeletonDataForBlendProfiles.Add(BlendProfile ? BlendProfile->GetSkeleton() : nullptr);
 
 									for (int32 PerBoneIndex = 0; PerBoneIndex < SampleBlendData.PerBoneBlendData.Num(); ++PerBoneIndex)
@@ -208,7 +208,7 @@ namespace UE::UAF
 										if (BlendProfile)
 										{
 											const float BoneBlendScale = BlendProfile->GetBoneBlendScale(PerBoneIndex);
-											const float BoneWeight = UBlendProfile::CalculateBoneWeight(BoneBlendScale, BlendProfile->GetMode(), EvalData.BlendInfo, EvalData.BlendStartAlpha, MontageWeight, false);
+											const float BoneWeight = UBlendProfile::CalculateBoneWeight(BoneBlendScale, BlendProfile->GetMode(), EvalData.GetBlendInfo(), EvalData.GetBlendStartAlpha(), MontageWeight, false);
 											SampleBlendData.PerBoneBlendData[PerBoneIndex] = BoneWeight;
 										}
 										else
@@ -220,7 +220,7 @@ namespace UE::UAF
 
 								if (!bIsSyncDisabled)
 								{
-									const bool bIsSynchronizationCandidate = !EvalData.Montage->SyncGroup.IsNone() && EvalData.BlendInfo.GetDesiredValue() == 0 && EvalData.BlendInfo.IsComplete() == false;
+									const bool bIsSynchronizationCandidate = !Montage->SyncGroup.IsNone() && EvalData.GetBlendInfo().GetDesiredValue() == 0 && EvalData.GetBlendInfo().IsComplete() == false;
 									if (bIsSynchronizationCandidate && MontageWeight > SyncCandidate_HeighestWeight)
 									{
 										SyncCandidate_HeighestWeight = MontageWeight;
@@ -358,27 +358,31 @@ namespace UE::UAF
 		if (MontageComponent->MontageEvalData.IsValidIndex(SyncCandidate_HeighestWeightIndex))
 		{
 			const FUAFMontageEvalData& SyncCandidateEvalData = MontageComponent->MontageEvalData[SyncCandidate_HeighestWeightIndex];
-			const float MontageLength = SyncCandidateEvalData.Montage->CalculateSequenceLength();
-
-			// On the first activation of synchronization the timeline state will be invalid, so we create it manually once 
-			if (InstanceData->PostMontageUpdateState.GetDuration() == 0.0f)
+			if (UAnimMontage* Montage = SyncCandidateEvalData.GetMontage())
 			{
-				const float PreUpdatePosition = FMath::Clamp(SyncCandidateEvalData.MontagePosition - InstanceData->DeltaTime, 0.0f, MontageLength);
-				InstanceData->PreMontageUpdateState = FTimelineState(PreUpdatePosition, MontageLength, SyncCandidateEvalData.MontagePlayRate, false).WithDebugName(SyncCandidateEvalData.Montage->GetFName());
-			}
-			else
-			{
-				InstanceData->PreMontageUpdateState = InstanceData->PostMontageUpdateState;
-			}
+				const float MontageLength = Montage->CalculateSequenceLength();
 
-			InstanceData->PostMontageUpdateState = FTimelineState(SyncCandidateEvalData.MontagePosition, MontageLength, SyncCandidateEvalData.MontagePlayRate, false).WithDebugName(SyncCandidateEvalData.Montage->GetFName());
-			InstanceData->SyncGroupParams.GroupName = SyncCandidateEvalData.Montage->SyncGroup;
-			InstanceData->SyncCandidateIndex = SyncCandidate_HeighestWeightIndex;
+				// On the first activation of synchronization the timeline state will be invalid, so we create it manually once 
+				if (InstanceData->PostMontageUpdateState.GetDuration() == 0.0f)
+				{
+					const float PreUpdatePosition = FMath::Clamp(SyncCandidateEvalData.GetMontagePosition() - InstanceData->DeltaTime, 0.0f, MontageLength);
+					InstanceData->PreMontageUpdateState = FTimelineState(PreUpdatePosition, MontageLength, SyncCandidateEvalData.GetMontagePlayRate(), false).WithDebugName(Montage->GetFName());
+				}
+				else
+				{
+					InstanceData->PreMontageUpdateState = InstanceData->PostMontageUpdateState;
+				}
 
-			// Register with synchronization component
-			const FSyncGroupParameters GroupParameters = InstanceData->SyncGroupParams;
-			FSyncGroupGraphInstanceComponent& SyncComponent = Context.GetOrAddComponent<FSyncGroupGraphInstanceComponent>();
-			SyncComponent.RegisterWithGroup(GroupParameters, Binding.GetTraitPtr(), TraitState);
+				InstanceData->PostMontageUpdateState = FTimelineState(SyncCandidateEvalData.GetMontagePosition(), MontageLength, SyncCandidateEvalData.GetMontagePlayRate(), false).WithDebugName(Montage->GetFName());
+				InstanceData->SyncGroupParams.GroupName = Montage->SyncGroup;
+				InstanceData->SyncCandidateIndex = SyncCandidate_HeighestWeightIndex;
+
+				// Register with synchronization component
+				const FSyncGroupParameters GroupParameters = InstanceData->SyncGroupParams;
+				FSyncGroupGraphInstanceComponent& SyncComponent = Context.GetOrAddComponent<FSyncGroupGraphInstanceComponent>();
+				SyncComponent.RegisterWithGroup(GroupParameters, Binding.GetTraitPtr(), TraitState);
+			}
+			
 		}
 	}
 
@@ -541,13 +545,13 @@ namespace UE::UAF
 		if (InstanceData->MontageComponent->MontageEvalData.IsValidIndex(InstanceData->SyncCandidateIndex))
 		{
 			const FUAFMontageEvalData& SyncCandidateEvalData = InstanceData->MontageComponent->MontageEvalData[InstanceData->SyncCandidateIndex];
-			if (ensureMsgf(SyncCandidateEvalData.Montage, TEXT("Get Montage SyncMarkers: SyncCandidateIndex referred to eval data with an invalid montage!")))
+			if (ensureMsgf(SyncCandidateEvalData.GetMontage(), TEXT("Get Montage SyncMarkers: SyncCandidateIndex referred to eval data with an invalid montage!")))
 			{
-				const int32 NumSyncMarkers = SyncCandidateEvalData.Montage->MarkerData.AuthoredSyncMarkers.Num();
+				const int32 NumSyncMarkers = SyncCandidateEvalData.GetMontage()->MarkerData.AuthoredSyncMarkers.Num();
 				if (NumSyncMarkers > 0)
 				{
 					OutSyncMarkers.Reserve(NumSyncMarkers);
-					for (const FAnimSyncMarker& SyncMarker : SyncCandidateEvalData.Montage->MarkerData.AuthoredSyncMarkers)
+					for (const FAnimSyncMarker& SyncMarker : SyncCandidateEvalData.GetMontage()->MarkerData.AuthoredSyncMarkers)
 					{
 						OutSyncMarkers.Add(FTimelineSyncMarker(SyncMarker.MarkerName, SyncMarker.Time));
 					}

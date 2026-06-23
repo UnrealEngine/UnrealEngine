@@ -38,6 +38,9 @@ namespace UE::UAF
 		
 		// Set the current time without ticking
 		void SetCurrentTime(float Time);
+		
+		// Sets current time, previous time and the delta time record without ticking
+		void SetSampleState(float InCurrentTime, const FDeltaTimeRecord& InDeltaTimeRecord);
 
 		// Returns the current time being sampled
 		float GetCurrentTime() const;
