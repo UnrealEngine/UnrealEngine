@@ -1148,8 +1148,6 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 				Binding.SetAnimTrack(*AnimTrack);
 			}
 		}
-
-		UpdateBindingOverridesIfNeeded();
 	}
 }
 

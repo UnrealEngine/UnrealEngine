@@ -5,6 +5,7 @@
 #include "ActorComponents/IKRigInterface.h"
 #include "Components/ActorComponent.h"
 #include "ContextualAnimTypes.h"
+#include "ContextualAnimOverrideInterface.h"
 
 #include "ContextualAnimSceneActorComponent.generated.h"
 
@@ -130,13 +131,10 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 	uint8 Id = 0;
 
 	UPROPERTY()
-	uint8 SectionIdx = 0;
-
-	UPROPERTY()
-	uint8 AnimSetIdx = 0;
-
-	UPROPERTY()
 	bool bStopEveryone = false;
+
+	UPROPERTY()
+	FContextualAnimSceneBindings Bindings;
 
 	UPROPERTY()
 	TArray<FContextualAnimWarpPoint> WarpPoints;
@@ -148,9 +146,8 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 	{
 		RepCounter = 0;
 		Id = 0;
-		SectionIdx = 0;
-		AnimSetIdx = 0;
 		bStopEveryone = false;
+		Bindings.Reset();
 		WarpPoints.Reset();
 		ExternalWarpTargets.Reset();
 	}
@@ -395,19 +392,19 @@ protected:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
-	/** Server RPC for predicted scene start. Sends warp points from the client so the server can validate and replicate without recomputing. */
+	/** Server RPC for predicted scene start. Sends warp points and override provider from the client so the server can validate, store the provider for future transitions, and replicate without recomputing. */
 	UFUNCTION(Server, Reliable)
-	UE_API void ServerStartContextualAnimScene_WithPrediction(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime);
+	UE_API void ServerStartContextualAnimScene_WithPrediction(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime, const TScriptInterface<IContextualAnimOverrideInterface>& OverrideProvider);
 
 	/** Client RPC to undo a predicted scene start if the server rejects it. */
 	UFUNCTION(Client, Reliable)
 	UE_API void ClientUndoPredictedContextualAnimScene();
 
-	/** Server RPC for predicted scene transition. Sends warp points and client-resolved AnimSetIdx so the server can validate and replicate without recomputing. */
+	/** Server RPC for predicted scene transition. The server resolves overrides via its stored OverrideProvider (received during scene start). */
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerTransitionContextualAnimScene_WithPrediction(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	/** Server RPC for predicted single-actor transition. Sends SectionIdx, AnimSetIdx, and warp points from the client so the server can validate and replicate. */
+	/** Server RPC for predicted single-actor transition. The server resolves overrides via its stored OverrideProvider (received during scene start). */
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerTransitionSingleActor_WithPrediction(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
@@ -419,9 +416,11 @@ protected:
 
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
-	UE_API void HandleTransitionSelf(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+	UE_API void HandleTransitionSelf(const FContextualAnimSceneBindings& NewBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UE_API void HandleTransitionEveryone(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	UE_API void HandleTransitionEveryone(const FContextualAnimSceneBindings& NewBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UE_API virtual void OnTransitionScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 

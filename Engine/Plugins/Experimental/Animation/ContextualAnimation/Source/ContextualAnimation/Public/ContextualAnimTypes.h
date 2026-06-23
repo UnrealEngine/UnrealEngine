@@ -669,7 +669,7 @@ private:
 	UPROPERTY()
 	TArray<FContextualAnimSceneBinding> Data;
 	
-	UPROPERTY()
+	UPROPERTY(NotReplicated)
 	TScriptInterface<IContextualAnimOverrideInterface> OverrideProviderInterface = nullptr;
 
 	/** Warp point transforms recalculated for override animations. Replaces AnimSet->WarpPoints entries during alignment. */
