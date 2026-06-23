@@ -115,7 +115,8 @@ enum class EAssertType
 {
     Assert,
     AssertRuntimeError,
-    AssertSuccessOrRuntimeError
+    AssertSuccessOrRuntimeError,
+    AssertBytecode
 };
 
 struct SAssert
@@ -128,6 +129,9 @@ struct SAssert
     uLang::CUTF8String PackageVersePath;
     uLang::CUTF8String ModuleName;
     uLang::CUTF8String AssertFunctionName;
+
+    // `# CHECK:` directives parsed from the source text of an `assert_bytecode` block.
+    uLang::TArray<uLang::CUTF8String> BytecodeChecks;
 };
 
 constexpr int32_t MaxNumPersistentVars = 4;
@@ -154,6 +158,7 @@ struct SState
     size_t NumAssertDigestGeneratedCommands{0};
     size_t NumAssertUsedAssetsCommands{0};
     size_t NumAssertPersistenceSnapshotCommands{0};
+    size_t NumAssertBytecodeCommands{0};
     size_t NumAssertOrRuntimeError{0};
     size_t NumAmalgamated{0};
 
@@ -1067,6 +1072,438 @@ void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
                         TArray<CUTF8String>& OutAssertOptions,
                         const SBuildContext& BuildContext);
 
+// Scan the source text of an `assert_bytecode` block for `CHECK:` directives written in Verse line comments,
+// e.g. `# CHECK: [[DST:r[0-9]+]] = Add(...)`. The text following `CHECK:` (trimmed of surrounding whitespace,
+// but otherwise kept verbatim) is appended to OutChecks in source order.
+void ParseBytecodeCheckDirectives(const CUTF8StringView& BlockSource, TArray<CUTF8String>& OutChecks)
+{
+    static const CUTF8StringView Marker("CHECK:");
+    const auto IsWhitespace = [](UTF8Char Char) {
+        return Char == ' ' || Char == '\t' || Char == '\r' || Char == '\n';
+    };
+
+    CUTF8StringView Remaining = BlockSource;
+    while (!Remaining.IsEmpty())
+    {
+        // Find the end of the current line.
+        int32_t LineEnd = 0;
+        while (LineEnd < Remaining.ByteLen() && Remaining[LineEnd] != '\n')
+        {
+            ++LineEnd;
+        }
+        const CUTF8StringView Line = Remaining.SubView(0, LineEnd);
+
+        // A `CHECK:` directive may appear anywhere in the line (it lives inside a `#` comment); take the text
+        // following the marker as the pattern, trimming surrounding whitespace.
+        const int32_t MarkerPos = Line.Find(Marker);
+        if (MarkerPos != IndexNone)
+        {
+            int32_t Start = MarkerPos + static_cast<int32_t>(Marker.ByteLen());
+            int32_t End = Line.ByteLen();
+            while (Start < End && IsWhitespace(Line[Start]))
+            {
+                ++Start;
+            }
+            while (End > Start && IsWhitespace(Line[End - 1]))
+            {
+                --End;
+            }
+            if (End > Start)
+            {
+                OutChecks.Add(CUTF8String(Line.SubView(Start, End - Start)));
+            }
+        }
+
+        // Advance past this line (and the trailing newline, if any).
+        const int32_t Advance = LineEnd < Remaining.ByteLen() ? LineEnd + 1 : LineEnd;
+        Remaining = Remaining.SubView(Advance, Remaining.ByteLen() - Advance);
+    }
+}
+
+// A minimal pattern matcher for bytecode `# CHECK:` directives. ICU is disabled for this target (so UE's
+// FRegexMatcher is a no-op stub), and we only need a tiny feature set, so each CHECK pattern is compiled into
+// a list of atoms and matched with a small backtracking matcher of our own.
+//
+// Inside `{{...}}` and `[[NAME:...]]` the supported mini-regex syntax is:
+//   .            matches any single character
+//   [abc] [a-z]  character class (literal members and ranges; a leading ^ negates)
+//   * +          greedy quantifier on the preceding `.`, literal, or class
+//   <other>      matches that literal character
+// In the surrounding pattern text, runs of whitespace match one-or-more whitespace, `[[NAME:re]]` captures the
+// matched text into NAME, `[[NAME]]` substitutes a previously-captured value, and all else matches literally.
+struct FCheckAtom
+{
+    enum class EKind : uint8
+    {
+        Literal,       // matches Ch
+        AnyChar,       // matches any character
+        CharClass,     // matches a character covered by Ranges (negated if bNegated)
+        WhitespaceRun, // matches one or more whitespace characters
+        CaptureBegin,  // zero-width: records the capture start for CaptureIndex
+        CaptureEnd,    // zero-width: records the capture end for CaptureIndex
+    };
+    enum class EQuant : uint8
+    {
+        One,
+        Star,
+        Plus
+    };
+
+    EKind Kind = EKind::Literal;
+    EQuant Quant = EQuant::One;
+    TCHAR Ch = 0;
+    bool bNegated = false;
+    int32 CaptureIndex = INDEX_NONE;
+    ::TArray<TPair<TCHAR, TCHAR>> Ranges;
+};
+
+bool CheckAtomMatchesChar(const FCheckAtom& Atom, TCHAR Char)
+{
+    switch (Atom.Kind)
+    {
+    case FCheckAtom::EKind::Literal:
+        return Char == Atom.Ch;
+    case FCheckAtom::EKind::AnyChar:
+        return true;
+    case FCheckAtom::EKind::CharClass:
+    {
+        bool bInSet = false;
+        for (const TPair<TCHAR, TCHAR>& Range : Atom.Ranges)
+        {
+            if (Char >= Range.Key && Char <= Range.Value)
+            {
+                bInSet = true;
+                break;
+            }
+        }
+        return Atom.bNegated ? !bInSet : bInSet;
+    }
+    default:
+        return false;
+    }
+}
+
+// Recursive backtracking match of Atoms[AtomIndex..] against Input starting at Pos.
+bool MatchCheckAtoms(const ::TArray<FCheckAtom>& Atoms,
+                     int32 AtomIndex,
+                     const FString& Input,
+                     int32 Pos,
+                     ::TArray<int32>& CaptureStart,
+                     ::TArray<int32>& CaptureEnd)
+{
+    if (AtomIndex == Atoms.Num())
+    {
+        return true;
+    }
+
+    const FCheckAtom& Atom = Atoms[AtomIndex];
+    const int32 Len = Input.Len();
+
+    switch (Atom.Kind)
+    {
+    case FCheckAtom::EKind::CaptureBegin:
+        CaptureStart[Atom.CaptureIndex] = Pos;
+        return MatchCheckAtoms(Atoms, AtomIndex + 1, Input, Pos, CaptureStart, CaptureEnd);
+    case FCheckAtom::EKind::CaptureEnd:
+        CaptureEnd[Atom.CaptureIndex] = Pos;
+        return MatchCheckAtoms(Atoms, AtomIndex + 1, Input, Pos, CaptureStart, CaptureEnd);
+    case FCheckAtom::EKind::WhitespaceRun:
+    {
+        int32 MaxRun = 0;
+        while (Pos + MaxRun < Len && FChar::IsWhitespace(Input[Pos + MaxRun]))
+        {
+            ++MaxRun;
+        }
+        for (int32 Run = MaxRun; Run >= 1; --Run) // one-or-more, greedy with backtracking
+        {
+            if (MatchCheckAtoms(Atoms, AtomIndex + 1, Input, Pos + Run, CaptureStart, CaptureEnd))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    default:
+    {
+        int32 MaxRun = 0;
+        while (Pos + MaxRun < Len && CheckAtomMatchesChar(Atom, Input[Pos + MaxRun]))
+        {
+            ++MaxRun;
+        }
+        if (Atom.Quant == FCheckAtom::EQuant::One)
+        {
+            return MaxRun >= 1 && MatchCheckAtoms(Atoms, AtomIndex + 1, Input, Pos + 1, CaptureStart, CaptureEnd);
+        }
+        const int32 MinRun = (Atom.Quant == FCheckAtom::EQuant::Plus) ? 1 : 0;
+        for (int32 Run = MaxRun; Run >= MinRun; --Run) // greedy with backtracking
+        {
+            if (MatchCheckAtoms(Atoms, AtomIndex + 1, Input, Pos + Run, CaptureStart, CaptureEnd))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    }
+}
+
+// Search for Atoms anywhere within Line. On a match, fills OutCaptureValues with the captured text for each of NumCaptures capture groups.
+bool SearchCheckAtoms(const ::TArray<FCheckAtom>& Atoms,
+                      int32 NumCaptures,
+                      const FString& Line,
+                      ::TArray<FString>& OutCaptureValues)
+{
+    for (int32 Start = 0; Start <= Line.Len(); ++Start)
+    {
+        ::TArray<int32> CaptureStart;
+        ::TArray<int32> CaptureEnd;
+        CaptureStart.Init(INDEX_NONE, NumCaptures);
+        CaptureEnd.Init(INDEX_NONE, NumCaptures);
+        if (MatchCheckAtoms(Atoms, 0, Line, Start, CaptureStart, CaptureEnd))
+        {
+            OutCaptureValues.Reset();
+            for (int32 Index = 0; Index < NumCaptures; ++Index)
+            {
+                const int32 CapBegin = CaptureStart[Index];
+                const int32 CapStop = CaptureEnd[Index];
+                OutCaptureValues.Add((CapBegin != INDEX_NONE && CapStop >= CapBegin)
+                                         ? Line.Mid(CapBegin, CapStop - CapBegin)
+                                         : FString());
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// Compile the mini-regex in Pattern[Begin, End) into atoms appended to Out. Returns false on malformed input.
+bool CompileCheckRegex(const FString& Pattern, int32 Begin, int32 End, ::TArray<FCheckAtom>& Out, FString& OutError)
+{
+    int32 Index = Begin;
+    while (Index < End)
+    {
+        FCheckAtom Atom;
+        const TCHAR Char = Pattern[Index];
+        if (Char == TEXT('.'))
+        {
+            Atom.Kind = FCheckAtom::EKind::AnyChar;
+            ++Index;
+        }
+        else if (Char == TEXT('['))
+        {
+            Atom.Kind = FCheckAtom::EKind::CharClass;
+            ++Index;
+            if (Index < End && Pattern[Index] == TEXT('^'))
+            {
+                Atom.bNegated = true;
+                ++Index;
+            }
+            bool bClosed = false;
+            while (Index < End)
+            {
+                if (Pattern[Index] == TEXT(']'))
+                {
+                    bClosed = true;
+                    ++Index;
+                    break;
+                }
+                const TCHAR Lo = Pattern[Index];
+                if (Index + 2 < End && Pattern[Index + 1] == TEXT('-') && Pattern[Index + 2] != TEXT(']'))
+                {
+                    Atom.Ranges.Emplace(Lo, Pattern[Index + 2]);
+                    Index += 3;
+                }
+                else
+                {
+                    Atom.Ranges.Emplace(Lo, Lo);
+                    ++Index;
+                }
+            }
+            if (!bClosed)
+            {
+                OutError = TEXT("unterminated '[' character class in CHECK pattern");
+                return false;
+            }
+        }
+        else
+        {
+            Atom.Kind = FCheckAtom::EKind::Literal;
+            Atom.Ch = Char;
+            ++Index;
+        }
+
+        if (Index < End && (Pattern[Index] == TEXT('*') || Pattern[Index] == TEXT('+')))
+        {
+            Atom.Quant = (Pattern[Index] == TEXT('*')) ? FCheckAtom::EQuant::Star : FCheckAtom::EQuant::Plus;
+            ++Index;
+        }
+        Out.Add(MoveTemp(Atom));
+    }
+    return true;
+}
+
+// Compile a full CHECK pattern (literal text, whitespace runs, `{{...}}`, `[[NAME:...]]`, `[[NAME]]`) into atoms.
+// OutCaptureNames lists the variables defined by this pattern, in capture-index order. Returns false (with
+// OutError populated) if the pattern is malformed or uses an undefined variable.
+bool CompileCheckPattern(const FString& Pattern,
+                         const ::TMap<FString, FString>& BoundVars,
+                         ::TArray<FCheckAtom>& Out,
+                         ::TArray<FString>& OutCaptureNames,
+                         FString& OutError)
+{
+    const int32 Len = Pattern.Len();
+    int32 Index = 0;
+    while (Index < Len)
+    {
+        const TCHAR Char = Pattern[Index];
+        if (Char == TEXT('{') && Index + 1 < Len && Pattern[Index + 1] == TEXT('{'))
+        {
+            const int32 Close = Pattern.Find(TEXT("}}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 2);
+            if (Close == INDEX_NONE)
+            {
+                OutError = TEXT("unterminated '{{' in CHECK pattern");
+                return false;
+            }
+            if (!CompileCheckRegex(Pattern, Index + 2, Close, Out, OutError))
+            {
+                return false;
+            }
+            Index = Close + 2;
+        }
+        else if (Char == TEXT('[') && Index + 1 < Len && Pattern[Index + 1] == TEXT('['))
+        {
+            const int32 Close = Pattern.Find(TEXT("]]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 2);
+            if (Close == INDEX_NONE)
+            {
+                OutError = TEXT("unterminated '[[' in CHECK pattern");
+                return false;
+            }
+            const FString Inner = Pattern.Mid(Index + 2, Close - (Index + 2));
+            int32 ColonPos = INDEX_NONE;
+            if (Inner.FindChar(TEXT(':'), ColonPos))
+            {
+                // [[NAME:re]] - capture the matched text of `re` into NAME.
+                const int32 CaptureIndex = OutCaptureNames.Num();
+                OutCaptureNames.Add(Inner.Left(ColonPos));
+
+                FCheckAtom BeginAtom;
+                BeginAtom.Kind = FCheckAtom::EKind::CaptureBegin;
+                BeginAtom.CaptureIndex = CaptureIndex;
+                Out.Add(BeginAtom);
+
+                if (!CompileCheckRegex(Pattern, Index + 2 + ColonPos + 1, Close, Out, OutError))
+                {
+                    return false;
+                }
+
+                FCheckAtom EndAtom;
+                EndAtom.Kind = FCheckAtom::EKind::CaptureEnd;
+                EndAtom.CaptureIndex = CaptureIndex;
+                Out.Add(EndAtom);
+            }
+            else
+            {
+                // [[NAME]] - substitute a previously-bound value as literal text.
+                const FString* Value = BoundVars.Find(Inner);
+                if (!Value)
+                {
+                    OutError = FString::Printf(TEXT("CHECK pattern uses undefined variable '[[%s]]'"), *Inner);
+                    return false;
+                }
+                for (const TCHAR ValueChar : *Value)
+                {
+                    FCheckAtom Atom;
+                    Atom.Kind = FCheckAtom::EKind::Literal;
+                    Atom.Ch = ValueChar;
+                    Out.Add(Atom);
+                }
+            }
+            Index = Close + 2;
+        }
+        else if (FChar::IsWhitespace(Char))
+        {
+            FCheckAtom Atom;
+            Atom.Kind = FCheckAtom::EKind::WhitespaceRun;
+            Out.Add(Atom);
+            while (Index < Len && FChar::IsWhitespace(Pattern[Index]))
+            {
+                ++Index;
+            }
+        }
+        else
+        {
+            FCheckAtom Atom;
+            Atom.Kind = FCheckAtom::EKind::Literal;
+            Atom.Ch = Char;
+            Out.Add(Atom);
+            ++Index;
+        }
+    }
+    return true;
+}
+
+// Verify that each `CHECK` pattern matches, in order, on distinct lines of the disassembled bytecode. A pattern
+// matches a line if it is found anywhere within that line. Variables persist across the CHECK directives of a
+// single `assert_bytecode`, so a register captured on one line can be matched against on a later line. Returns
+// true on success; on failure, OutError describes the first directive that failed.
+bool RunBytecodeChecks(const FString& Disassembly, const TArray<CUTF8String>& Checks, CUTF8String& OutError)
+{
+    if (Checks.IsEmpty())
+    {
+        OutError = "`assert_bytecode` block contains no `# CHECK:` directives.";
+        return false;
+    }
+
+    const CUTF8String DisassemblyUtf8 = FULangConversionUtils::FStringToULangStr(Disassembly);
+
+    ::TArray<FString> Lines;
+    Disassembly.ParseIntoArrayLines(Lines, /*InCullEmpty*/ false);
+
+    ::TMap<FString, FString> BoundVars;
+    int32 LineIndex = 0;
+    for (const CUTF8String& Check : Checks)
+    {
+        const FString Pattern = FULangConversionUtils::ULangStrToFString(Check);
+
+        ::TArray<FCheckAtom> Atoms;
+        ::TArray<FString> CaptureNames;
+        FString CompileError;
+        if (!CompileCheckPattern(Pattern, BoundVars, Atoms, CaptureNames, CompileError))
+        {
+            OutError = CUTF8String("Invalid CHECK pattern:\n  CHECK: %s\n%s",
+                                   Check.AsCString(),
+                                   *FULangConversionUtils::FStringToULangStr(CompileError));
+            return false;
+        }
+
+        bool bFound = false;
+        for (; LineIndex < Lines.Num(); ++LineIndex)
+        {
+            ::TArray<FString> CaptureValues;
+            if (SearchCheckAtoms(Atoms, CaptureNames.Num(), Lines[LineIndex], CaptureValues))
+            {
+                // Bind any variables this pattern defined.
+                for (int32 Index = 0; Index < CaptureNames.Num(); ++Index)
+                {
+                    BoundVars.Add(CaptureNames[Index], CaptureValues[Index]);
+                }
+                bFound = true;
+                ++LineIndex; // CHECK directives must match in order, on distinct lines.
+                break;
+            }
+        }
+        if (!bFound)
+        {
+            OutError = CUTF8String("CHECK: pattern not found in remaining bytecode:\n  CHECK: %s\nFull disassembly:\n%s",
+                                   Check.AsCString(),
+                                   DisassemblyUtf8.AsCString());
+            return false;
+        }
+    }
+
+    return true;
+}
+
 void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
                                   const CUTF8String& MacroName,
                                   Verse::Vst::Macro& MacroNode,
@@ -1130,6 +1567,7 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
             AssertThunkBody);
 
         EAssertType AssertType;
+        TArray<CUTF8String> BytecodeChecks;
         if (MacroName == "assert")
         {
             AssertType = EAssertType::Assert;
@@ -1137,6 +1575,27 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
         else if (MacroName == "assert_runtime_error")
         {
             AssertType = EAssertType::AssertRuntimeError;
+        }
+        else if (MacroName == "assert_bytecode")
+        {
+            AssertType = EAssertType::AssertBytecode;
+
+            // Collect the `# CHECK:` directives from the raw source text of the block. The comments are
+            // stripped from the compiled code, but remain in the original source which we scan here.
+            if (const CUTF8String* FileSource = GState.PathToSource.Find(GState.CurrentSourceFilePath))
+            {
+                const CUTF8StringView BlockSource =
+                    TextRangeToStringView(FileSource->ToStringView(), AssertThunkBody->Whence());
+                ParseBytecodeCheckDirectives(BlockSource, BytecodeChecks);
+            }
+
+            if (BytecodeChecks.IsEmpty())
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                  "'assert_bytecode' block must contain at least one `# CHECK:` directive."),
+                    SGlitchLocus(AssertThunkBody));
+            }
         }
         else
         {
@@ -1149,7 +1608,8 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
                                    ParentPackageName,
                                    ParentPackageVersePath,
                                    ParentModuleName,
-                                   AssertFunctionName});
+                                   AssertFunctionName,
+                                   Move(BytecodeChecks)});
         NewParent->AppendChild(AssertThunkDef);
     }
 }
@@ -1157,7 +1617,7 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
 bool IsEvaluationAssertMacroName(const CUTF8String& MacroName)
 {
     return MacroName == "assert" || MacroName == "assert_runtime_error" ||
-           MacroName == "assert_success_or_runtime_error";
+           MacroName == "assert_success_or_runtime_error" || MacroName == "assert_bytecode";
 }
 
 bool IsAssertMacroName(const CUTF8String& MacroName)
@@ -3975,6 +4435,41 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                  AssertLocus.EndColumn() + 1,
                  DecoratedString.AsCString());
 
+        // `assert_bytecode` compiles its block into a function and verifies the disassembled bytecode against
+        // the `# CHECK:` directives embedded in the block. If the bytecode matches, the block is then *also*
+        // executed and checked exactly like a plain `assert` (so it must succeed at runtime).
+        if (GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertBytecode)
+        {
+#if WITH_VERSE_BPVM
+            // Bytecode disassembly comparison is only meaningful on the Verse VM; skip these under the BPVM.
+            continue;
+#else
+            ++GState.NumAssertBytecodeCommands;
+            
+            verse::FExecutionContext BytecodeExecContext = verse::FExecutionContext::GetActiveContext();
+            FVerseFunction BytecodeDefinition(
+                BytecodeExecContext,
+                *GState.CurrentAssert->PackageName,
+                FULangConversionUtils::ULangStrToFUtf8StringView(*ModuleVersePath),
+                FULangConversionUtils::ULangStrToFUtf8StringView(*DecoratedString));
+            TVerseFunction<EVerseTrue(FDecidesContext)> BytecodeFunction(BytecodeDefinition);
+
+            const FString DisassemblyText = Verse::PrintProcedure(
+                BytecodeExecContext.GetContext(),
+                BytecodeFunction.Function->Procedure.Get().StaticCast<Verse::VProcedure>());
+
+            CUTF8String CheckError;
+            if (!RunBytecodeChecks(DisassemblyText, GState.Asserts[AssertIndex].BytecodeChecks, CheckError))
+            {
+                // Bytecode didn't match the CHECKs; report it and don't bother executing the block.
+                ReportError(AssertLocus, CheckError.AsCString());
+                ++GState.NumErrors;
+                continue;
+            }
+            // Bytecode matched - fall through to execute and result-check the block like a plain `assert`.
+#endif // WITH_VERSE_BPVM
+        }
+
         // Suppress messages from stdout when executing assert_runtime_error.
         bool bSuppressVerseErrorLogs =
             GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertRuntimeError ||
@@ -4178,8 +4673,14 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
             }
             break;
         }
+        case EAssertType::AssertBytecode:
         case EAssertType::Assert: {
-            ++GState.NumAssertCommands;
+            // `assert_bytecode` has already counted itself and been bytecode-checked above; here it is just
+            // executed and result-checked like a plain `assert`.
+            if (GState.Asserts[AssertIndex]._AssertType == EAssertType::Assert)
+            {
+                ++GState.NumAssertCommands;
+            }
 
             if (!WrappedResult.IsSet())
             {
@@ -5585,6 +6086,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                        "  %zu assert_digest_generated\n"
                        "  %zu assert_used_assets\n"
                        "  %zu assert_persistence_snapshot\n"
+                       "  %zu assert_bytecode\n"
                        "  %zu assert_success_or_runtime_error\n"
                        "  %zu packages had their digests amalgamated\n"
                        "  from %d files in %.2fs.",
@@ -5601,6 +6103,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                        GState.NumAssertDigestGeneratedCommands,
                        GState.NumAssertUsedAssetsCommands,
                        GState.NumAssertPersistenceSnapshotCommands,
+                       GState.NumAssertBytecodeCommands,
                        GState.NumAssertOrRuntimeError,
                        GState.NumAmalgamated,
                        SourceFilePaths.Num(),
@@ -5614,7 +6117,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                      GState.NumAssertLinkErrorCommands + GState.NumAssertLinkValidCommands +
                      GState.NumAssertRoundtripCommands + GState.NumAssertDigestGeneratedCommands +
                      GState.NumAssertUsedAssetsCommands + GState.NumAssertPersistenceSnapshotCommands +
-                     GState.NumAssertOrRuntimeError) > 0;
+                     GState.NumAssertBytecodeCommands + GState.NumAssertOrRuntimeError) > 0;
                 if (!DidRunAnyAsserts)
                 {
                     AlwaysLog("*** Warning: test had zero asserts in it ***");

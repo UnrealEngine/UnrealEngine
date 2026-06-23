@@ -65,16 +65,15 @@ struct AUTORTFM_DISABLE FBytecodePrinter
 
 		// Print the procedure definition.
 		String += FString::Printf(
-			TEXT("%s = procedure(%p):\n"),
-			*Procedure.Name->AsString(),
-			&Procedure);
+			TEXT("%s = procedure:\n"),
+			*Procedure.Name->AsString());
 
 		// Print the procedure constant table.
 		for (uint32 ConstantIndex = 0; ConstantIndex < Procedure.NumConstants; ++ConstantIndex)
 		{
 			String += FString::Printf(TEXT("    c%u = %s\n"),
 				ConstantIndex,
-				*WriteToString<64>(Procedure.GetConstant(FConstantIndex{ConstantIndex}).ToString(Context, EValueStringFormat::CellsWithAddresses)));
+				*WriteToString<64>(Procedure.GetConstant(FConstantIndex{ConstantIndex}).ToString(Context, EValueStringFormat::Cells)));
 		}
 
 		// Print info about the procedure's frame.
@@ -239,7 +238,7 @@ private:
 		{
 			FConstantIndex ConstantIndex = ValueOperand.AsConstant();
 			String += FString::Printf(TEXT("c%u="), ConstantIndex.Index);
-			String += Procedure.GetConstant(ConstantIndex).ToString(Context, EValueStringFormat::CellsWithAddresses);
+			String += Procedure.GetConstant(ConstantIndex).ToString(Context, EValueStringFormat::Cells);
 		}
 		else
 		{
@@ -258,11 +257,11 @@ private:
 
 		if constexpr (TWriteBarrier<CellType>::bIsVValue)
 		{
-			String += ValueOperand.Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
+			String += ValueOperand.Get().ToString(Context, EValueStringFormat::Cells);
 		}
 		else
 		{
-			String += ValueOperand->ToString(Context, EValueStringFormat::CellsWithAddresses);
+			String += ValueOperand->ToString(Context, EValueStringFormat::Cells);
 		}
 	}
 
