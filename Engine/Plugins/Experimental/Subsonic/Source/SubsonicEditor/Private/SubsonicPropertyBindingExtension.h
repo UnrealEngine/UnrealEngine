@@ -60,10 +60,6 @@ namespace UE::Subsonic
 			//~ End IDetailPropertyExtensionHandler
 
 		private:
-			// Index into the BindingContextStructs array built in GenerateBindingMenu / ExtendWidgetRow.
-			// Collection is always added first (index 0), event second (index 1).
-			static const int32 CollectionContextIndex = 0;
-
 			FPropertyBindingWidgetArgs InitWidgetRow(
 				USubsonicEventCollection& Collection,
 				USubsonicEventTreeDetailsView& View,
@@ -90,7 +86,6 @@ namespace UE::Subsonic
 				USubsonicEventCollection* Collection,
 				USubsonicEventTreeDetailsView* DetailsView,
 				FName PropertyName,
-				const int32 SourceStructIndex,
 				const FProperty* SourceProperty);
 
 			static TSharedRef<FCheckBoxStyle> GetCheckboxEntryStyle(const FProperty& BagProp);

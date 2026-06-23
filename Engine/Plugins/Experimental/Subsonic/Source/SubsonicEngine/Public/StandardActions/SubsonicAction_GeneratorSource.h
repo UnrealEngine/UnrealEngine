@@ -24,6 +24,8 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
 
+		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+
 		virtual void OnPostLoad() override;
 #endif // WITH_EDITOR
 

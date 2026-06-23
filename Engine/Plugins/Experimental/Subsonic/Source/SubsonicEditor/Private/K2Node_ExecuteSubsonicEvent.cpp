@@ -1046,67 +1046,76 @@ namespace UE::Subsonic::Editor
 			return Result;
 		}
 
+#if WITH_EDITORONLY_DATA
 		const Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetDefinition();
-		for (const TPair<FGameplayTag, Core::FSubsonicEvent>& EventPair : Definition.GetEvents())
-		{
-			if (!EventPair.Value.GetIsPublic())
+
+		// Walk the EFFECTIVE event set (locally-owned + inherited, leftmost-wins) so inherited Public
+		// events appear in the picker alongside local ones. The visitor yields the resolved event
+		// (local override if present, otherwise the leftmost ancestor's), so pin signatures come from
+		// the right copy regardless of authorship. Private events (including Private-inherited) are
+		// filtered out below.
+		Definition.ForEachEffectiveEvent(
+			[&Result](const FGameplayTag& EventTag, const Core::FSubsonicEvent& Event, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata& /*Source*/)
 			{
-				continue;
-			}
-
-			FSubsonicEventSignature Sig;
-			Sig.EventTag = EventPair.Key;
-
-			// Use the tag's leaf (after the last '.') for the dropdown display
-			// name, falling back to the full path when the tag has no parent.
-			const FString FullPath = EventPair.Key.GetTagName().ToString();
-			int32 LastDot = INDEX_NONE;
-			FullPath.FindLastChar(TEXT('.'), LastDot);
-			const FString Leaf = LastDot != INDEX_NONE ? FullPath.Mid(LastDot + 1) : FullPath;
-			Sig.DisplayName = FName(*Leaf);
-
-			// Collect this event's public parameters.
-			const FSubsonicParameterStore& EventParams = EventPair.Value.GetParameters();
-			const FInstancedPropertyBag& EventBag = EventParams.GetConstParameters();
-			EventParams.ForEachParameter(
-				[&Sig, &EventBag](const FPropertyBagPropertyDesc& Desc, ESubsonicParameterAccess Access)
+				if (Event.GetAccess() != ESubsonicMemberAccess::Public)
 				{
-					if (Access != ESubsonicParameterAccess::Public)
+					return;
+				}
+
+				FSubsonicEventSignature Sig;
+				Sig.EventTag = EventTag;
+
+				// Use the tag's leaf (after the last '.') for the dropdown display
+				// name, falling back to the full path when the tag has no parent.
+				const FString FullPath = EventTag.GetTagName().ToString();
+				int32 LastDot = INDEX_NONE;
+				FullPath.FindLastChar(TEXT('.'), LastDot);
+				const FString Leaf = LastDot != INDEX_NONE ? FullPath.Mid(LastDot + 1) : FullPath;
+				Sig.DisplayName = FName(*Leaf);
+
+				// Collect this event's public parameters.
+				const FSubsonicParameterStore& EventParams = Event.GetParameters();
+				const FInstancedPropertyBag& EventBag = EventParams.GetConstParameters();
+				EventParams.ForEachParameter(
+					[&Sig, &EventBag](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
 					{
-						return;
-					}
-					if (Desc.CachedProperty == nullptr)
-					{
-						return;
-					}
+						if (Access != ESubsonicMemberAccess::Public)
+						{
+							return;
+						}
+						if (Desc.CachedProperty == nullptr)
+						{
+							return;
+						}
 
-					FSubsonicParameterSignature ParamSig;
-					ParamSig.Name = Desc.Name;
-					ParamSig.TypeId = ExecuteSubsonicEventPrivate::GetTypeIdForProperty(Desc.CachedProperty);
+						FSubsonicParameterSignature ParamSig;
+						ParamSig.Name = Desc.Name;
+						ParamSig.TypeId = ExecuteSubsonicEventPrivate::GetTypeIdForProperty(Desc.CachedProperty);
 
-					const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-					if (!Schema->ConvertPropertyToPinType(Desc.CachedProperty, ParamSig.PinType))
-					{
-						return;
-					}
+						const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+						if (!Schema->ConvertPropertyToPinType(Desc.CachedProperty, ParamSig.PinType))
+						{
+							return;
+						}
 
-					// Capture the event-authored default so the synthesized pin
-					// shows the value the event will actually use when the user
-					// leaves the pin alone. Empty result is fine -- the caller
-					// falls back to the schema's type-default in that case.
-					// PropertyValueToString applies the property's offset to
-					// the bag's struct memory, matching the pattern used by
-					// the StructUtils editor (StructUtilsEditorUtils.cpp).
-					if (const uint8* StructMemory = EventBag.GetValue().GetMemory())
-					{
-						FBlueprintEditorUtils::PropertyValueToString(Desc.CachedProperty, StructMemory, ParamSig.DefaultValueString, /*OwningObject=*/nullptr, PPF_None);
-					}
+						// Capture the event-authored default so the synthesized pin
+						// shows the value the event will actually use when the user
+						// leaves the pin alone. Empty result is fine -- the caller
+						// falls back to the schema's type-default in that case.
+						// PropertyValueToString applies the property's offset to
+						// the bag's struct memory, matching the pattern used by
+						// the StructUtils editor (StructUtilsEditorUtils.cpp).
+						if (const uint8* StructMemory = EventBag.GetValue().GetMemory())
+						{
+							FBlueprintEditorUtils::PropertyValueToString(Desc.CachedProperty, StructMemory, ParamSig.DefaultValueString, /*OwningObject=*/nullptr, PPF_None);
+						}
 
-					Sig.Parameters.Add(MoveTemp(ParamSig));
-				});
+						Sig.Parameters.Add(MoveTemp(ParamSig));
+					});
 
-			Result.Add(MoveTemp(Sig));
-		}
+				Result.Add(MoveTemp(Sig));
+			});
+#endif // WITH_EDITORONLY_DATA
 
 		// Sort by display name for a stable dropdown order.
 		Result.Sort(

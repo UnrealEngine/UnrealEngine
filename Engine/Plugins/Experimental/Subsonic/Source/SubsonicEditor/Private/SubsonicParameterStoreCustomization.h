@@ -8,7 +8,7 @@ namespace UE::Subsonic::Editor
 {
 	// Details customization for FSubsonicParameterStore.
 	// Presents a flat list of every parameter in the store, where each row exposes an
-	// eye-icon toggle that flips the parameter's ESubsonicParameterAccess between Public
+	// eye-icon toggle that flips the parameter's ESubsonicMemberAccess between Public
 	// (bindable and mutable from runtime callers) and Private (bindable only as default
 	// values on actions, not accessible for runtime mutation).
 	class FSubsonicParameterStoreCustomization : public IPropertyTypeCustomization

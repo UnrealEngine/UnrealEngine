@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Delegates/DelegateCombinations.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
@@ -9,6 +10,9 @@
 #include "SubsonicEventCollectionObjects.generated.h"
 
 #define UE_API SUBSONICENGINE_API
+
+enum class EDataValidationResult : uint8;
+class FDataValidationContext;
 
 namespace UE::Subsonic
 {
@@ -27,10 +31,29 @@ namespace UE::Subsonic
 		UE_API Core::FCollectionHandle GetHandle() const;
 
 #if WITH_EDITOR
-		UE_INTERNAL UE_API Core::FSubsonicEventCollectionDefinition& GetMutableDefinition();
+		UE_INTERNAL UE_API virtual Core::FSubsonicEventCollectionDefinition& GetMutableDefinition() override;
 #endif // WITH_EDITOR
 
 		UE_API void SetDefinition(Core::FSubsonicEventCollectionDefinition&& Definition);
+
+		// Cycle-tolerant check (does NOT use the asserting effective-ancestor walk): returns true if
+		// adding AddingParent as a reference of Child would create an inheritance cycle. Used by the
+		// editor reference guard, which runs while a cyclic edge may momentarily exist.
+		UE_API static bool WouldCreateCycle(const USubsonicEventCollection& Child, const USubsonicEventCollection& AddingParent);
+
+#if WITH_EDITOR
+		// Standard asset-validation hook. Runs the Core validation pass (event / action validators +
+		// inheritance-signature checks) and routes Error findings into the validation context.
+		UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+
+		// Broadcast when this collection's authored content (events / parameters / references) changes.
+		// Editor toolkits and the K2Node subsystem subscribe to the full effective-ancestor set on
+		// demand, so a descendant's view / diagnostics refresh when any ancestor changes. The argument
+		// is the collection that changed. The UObject only EXPOSES this delegate -- it does not
+		// subscribe to other collections, so there is no cross-collection subscription lifecycle.
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAncestorSignatureChanged, const USubsonicEventCollection& /*Changed*/);
+		UE_API FOnAncestorSignatureChanged& GetOnAncestorSignatureChangedDelegate();
+#endif // WITH_EDITOR
 
 	private:
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
@@ -43,6 +66,12 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 		virtual void PostEditUndo() override;
+
+		// Removes any referenced collection that would create an inheritance cycle, logging a warning
+		// for each rejected reference. Returns true if any reference was removed.
+		bool RejectCyclicReferences();
+
+		FOnAncestorSignatureChanged OnAncestorSignatureChanged;
 #endif // WITH_EDITOR
 	};
 
@@ -68,29 +97,10 @@ namespace UE::Subsonic
 		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Subsonic|Internal", meta = (AutoCreateRefTerm = "Parameters"))
 		UE_API bool ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters);
 
-		struct FPinValueRef
-		{
-			FName Name;
-			const FProperty* Property = nullptr;
-			const void* Address = nullptr;
-		};
-
-		// Inflates Store from a flat array of pin-value triplets. Each non-empty
-		// triplet is forwarded to FSubsonicParameterStore::SetValue (which lazily
-		// grows the bag schema and copies the value via FInstancedPropertyBag).
-		// Triplets with NAME_None, null Property, or null Address are skipped.
-		UE_API static void InflateStoreFromPinValues(FSubsonicParameterStore& OutStore, TConstArrayView<FPinValueRef> PinValues);
-
-		// Native worker invoked by execExecuteEventBP. Builds a fresh parameter
-		// store from PinValues, overlays Override on top, and forwards to the
-		// existing FSubsonicExecutor::ExecuteEvent path. Exposed so unit tests
-		// can drive the runtime path without a script-stack mock.
-		UE_API bool ExecuteWithPinValues(FGameplayTag EventTag, TConstArrayView<FPinValueRef> PinValues, const FSubsonicParameterStore& Override);
-
 		// CustomThunk-driven Blueprint entry point spawned by UK2Node_ExecuteSubsonicEvent.
 		// Reads (FName, wildcard) pairs off the BP script stack until the variadic
-		// terminator and forwards them to ExecuteWithPinValues. Not callable from
-		// native code directly -- use ExecuteWithPinValues for that.
+		// terminator, builds a parameter store from them, overlays Override, and forwards
+		// to FSubsonicExecutor::ExecuteEvent. Not callable from native code directly.
 		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, CustomThunk,
 			Category = "Subsonic|Internal",
 			meta = (Variadic, AutoCreateRefTerm = "Override"))

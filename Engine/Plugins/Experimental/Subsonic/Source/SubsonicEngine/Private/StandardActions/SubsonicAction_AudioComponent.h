@@ -8,6 +8,10 @@
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
 
+#if WITH_EDITOR
+#include "Styling/SlateStyleRegistry.h"
+#endif // WITH_EDITOR
+
 #include "SubsonicAction_AudioComponent.generated.h"
 
 
@@ -46,6 +50,7 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 		// Addressable name of audio component instance.
@@ -75,6 +80,7 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
@@ -110,6 +116,7 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 		// Addressable name of component/sound instance.

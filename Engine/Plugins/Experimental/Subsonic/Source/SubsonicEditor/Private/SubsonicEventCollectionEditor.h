@@ -9,13 +9,13 @@
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionViews.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
-#include "Widgets/Views/STreeView.h"
 
 
 namespace UE::Subsonic
@@ -67,6 +67,7 @@ namespace UE::Subsonic
 
 			/** FNotifyHook Interface */
 			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged) override;
 
 		private:
 			void TransactEvent(const Core::FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
@@ -78,11 +79,27 @@ namespace UE::Subsonic
 			{
 				TVariant<Core::FEventHandle, Core::FActionHandle> Handle;
 
+				// Action-row handles shown under an event card. Owned by the event handle so each nested
+				// action list view binds its ListItemsSource to a stable address the owning card keeps
+				// alive: a tree rebuild allocates fresh handles while still-live cards retain their own,
+				// so no list view ever reads freed storage. Empty for an action handle.
+				TArray<TSharedPtr<FHandleVariant>> ActionRowHandles;
+
 			public:
 				const Core::FActionHandle& GetAction() const
 				{
 					checkf(IsAction(), TEXT("Must check that handle is action first"));
 					return Handle.Get<Core::FActionHandle>();
+				}
+
+				TArray<TSharedPtr<FHandleVariant>>& GetActionRowHandles()
+				{
+					return ActionRowHandles;
+				}
+
+				const TArray<TSharedPtr<FHandleVariant>>& GetActionRowHandles() const
+				{
+					return ActionRowHandles;
 				}
 
 				const Core::FEventHandle& GetEvent() const
@@ -113,6 +130,19 @@ namespace UE::Subsonic
 			// If it points to an action, inserts before the given action.
 			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
+			// Appends a new action of the given concrete struct type to the end of the event's action
+			// array, named from the event. Backs the event-level Add Action button's type menu.
+			void AddActionOfType(const Core::FEventHandle EventHandle, const UScriptStruct* ActionStruct);
+
+			// Inserts an independent copy of the action at the given handle immediately after it. Backs
+			// the per-action-row duplicate button. Local rows only (the source is resolved local-first).
+			void DuplicateAction(const Core::FActionHandle ActionHandle);
+
+			// Adds a new unnamed event (no gameplay tag) and refreshes the tree. No-ops while an unnamed
+			// event is already present, so the tree never accumulates multiple empty-tag events. Backs the
+			// Add Event button; the new row's tag combo is used to name it.
+			void AddEvent();
+
 			// Moves an action to the position relative to TargetAction per the given DropZone.
 			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
 
@@ -128,8 +158,22 @@ namespace UE::Subsonic
 			TSharedRef<SHandleVariantTableRow> InitDraggableEventRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
 
 			TSharedRef<ITableRow> OnEventTree_GenerateRow(TSharedPtr<FHandleVariant> HandleVariant, const TSharedRef<STableViewBase>& TableView);
-			void OnEventTree_GetChildren(TSharedPtr<FHandleVariant> InParent, TArray<TSharedPtr<FHandleVariant>>& OutChildren);
 			void OnEventTree_RowSelected(TSharedPtr<FHandleVariant> HandleVariant, ESelectInfo::Type SelectInfo);
+
+			// Builds the widget content shared by an action row and an event card header (name widget,
+			// the event buttons, and the trailing add/remove controls). IsHovered drives hover-revealed
+			// controls; an event card header passes a predicate that is always true.
+			TSharedRef<SWidget> BuildRowContent(const TSharedRef<FHandleVariant>& HandleRef, bool bIsInherited, bool bIsOverridden, TFunction<bool()> IsHovered);
+			TSharedRef<SWidget> BuildEventCardHeader(const TSharedRef<FHandleVariant>& EventHandleRef);
+
+			// Event-level Add Action control: a green-plus button whose dropdown lists the available
+			// action struct types (each with its editor icon); selecting one appends an instance.
+			TSharedRef<SWidget> BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef);
+			TSharedRef<SWidget> BuildAddActionMenu(const Core::FEventHandle EventHandle);
+
+			TSharedRef<ITableRow> OnEventList_GenerateCard(TSharedPtr<FHandleVariant> EventHandle, const TSharedRef<STableViewBase>& TableView);
+			void OnEventList_SelectionChanged(TSharedPtr<FHandleVariant> EventHandle, ESelectInfo::Type SelectInfo);
+			void OnActionList_SelectionChanged(TSharedPtr<FHandleVariant> ActionHandle, ESelectInfo::Type SelectInfo);
 
 			void ExpandAllEvents();
 			void CollapseAllEvents();
@@ -149,14 +193,24 @@ namespace UE::Subsonic
 
 			TSharedPtr<FTabManager::FStack> EventTreeStack;
 
-			TSharedPtr<IDetailsView> ParametersDetailsView;
-			TSharedPtr<FTabManager::FStack> ParametersStack;
-			TStrongObjectPtr<USubsonicCollectionParametersView> ParametersView;
+			TSharedPtr<IDetailsView> VariablesDetailsView;
+			TSharedPtr<FTabManager::FStack> VariablesStack;
+			TStrongObjectPtr<USubsonicCollectionVariablesView> VariablesView;
 
 			TArray<TSharedPtr<FHandleVariant>> EventTreeRootHandles;
-			TMap<FName, TArray<TSharedPtr<FHandleVariant>>> EventTreeChildHandles;
-			TSharedPtr<STreeView<TSharedPtr<FHandleVariant>>> EventTreeView;
+			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventListView;
+			TArray<TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>> ActionListViews;
+			TSet<FName> CollapsedEventNames;
+			bool bIsSyncingSelection = false;
 			FString EventViewFilter;
+
+			// Event-tree inheritance state, rebuilt each RebuildEventTree. An event name is in
+			// InheritedEventNames when it is contributed solely by an ancestor (no local entry); it is in
+			// OverriddenEventNames when a local entry shadows an ancestor entry of the same tag. Local-only
+			// events appear in neither. The row generator reads these to render inherited rows disabled and
+			// to drive the lock (override) / unlock (revert) toggle in the trash-icon slot.
+			TSet<FName> InheritedEventNames;
+			TSet<FName> OverriddenEventNames;
 
 			// Value names of selectable actions in event tree view
 			TArray<TSharedPtr<FString>> ActionComboValues;

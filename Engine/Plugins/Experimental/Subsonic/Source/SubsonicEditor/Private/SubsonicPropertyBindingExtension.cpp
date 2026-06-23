@@ -24,6 +24,46 @@ namespace UE::Subsonic::Editor
 	{
 	}
 
+	namespace BindingExtensionPrivate
+	{
+		// Builds the ordered binding contexts for the parameters visible to EventName: the inherited
+		// ancestor collection bags (added rightmost-first so the leftmost ancestor wins the later
+		// name-dedup), then the local collection bag, then the event bag last (highest precedence).
+		// Event entries are flagged bIsEventBinding for the navigation hyperlink. Mirrors the resolution
+		// order used by FindStaleBindings / FindEffectiveCollectionParameterDesc.
+		void BuildBindingContexts(const UE::Subsonic::Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, TArray<FSubsonicBindingContextStruct>& OutContexts)
+		{
+			using namespace UE::Subsonic::Core;
+
+			constexpr FSlateBrush* NullIconBrush = nullptr;
+			const FText CollectionDesc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
+
+			const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = CollectionDef.GetEffectiveAncestors();
+			for (int32 Index = Ancestors.Num() - 1; Index >= 0; --Index)
+			{
+				if (const UPropertyBag* AncestorBag = Ancestors[Index]->GetParameters().GetConstParameters().GetPropertyBagStruct())
+				{
+					OutContexts.Add(FSubsonicBindingContextStruct(AncestorBag, NullIconBrush, CollectionDesc));
+				}
+			}
+
+			if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
+			{
+				OutContexts.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, CollectionDesc));
+			}
+
+			if (const FSubsonicEvent* Event = CollectionDef.FindEvent(EventName))
+			{
+				if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
+				{
+					FSubsonicBindingContextStruct Context(EventBag, NullIconBrush, LOCTEXT("BindingContext_EventDescription", "Event"));
+					Context.bIsEventBinding = true;
+					OutContexts.Add(MoveTemp(Context));
+				}
+			}
+		}
+	} // namespace BindingExtensionPrivate
+
 	bool FSubsonicPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
 	{
 		const FProperty* Property = InPropertyHandle.GetProperty();
@@ -155,27 +195,12 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Rebuild binding contexts from live data each time the menu opens so that
-		// renamed / removed parameters are never shown with stale names.
-		constexpr FSlateBrush* NullIconBrush = nullptr;
+		// renamed / removed parameters are never shown with stale names. Includes inherited
+		// ancestor parameters; precedence (event > local collection > leftmost ancestor) is
+		// realized by the last-writer-wins EntryMap dedup below.
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
 		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
-
-		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
-		{
-			const FText Desc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
-			BindingContextStructs.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, Desc));
-		}
-
-		if (const FSubsonicEvent* Event = CollectionDef.FindEvent(DetailsView->Event))
-		{
-			if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
-			{
-				const FText Desc = LOCTEXT("BindingContext_EventDescription", "Event");
-				FSubsonicBindingContextStruct Context(EventBag, NullIconBrush, Desc);
-				Context.bIsEventBinding = true;
-				BindingContextStructs.Add(MoveTemp(Context));
-			}
-		}
+		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, DetailsView->Event, BindingContextStructs);
 
 		struct FStructBindingEntry
 		{
@@ -255,13 +280,13 @@ namespace UE::Subsonic::Editor
 							? ECheckBoxState::Checked
 							: ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, TargetProperty, Index, BagProp, GetCurrentBindingParam, BagPropName](ECheckBoxState)
+					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, TargetProperty, BagProp, GetCurrentBindingParam, BagPropName](ECheckBoxState)
 					{
 						// Always close the menu on click (radio button semantics).
 						// Only re-bind if selecting a different parameter to avoid a spurious undo entry.
 						if (GetCurrentBindingParam() != BagPropName)
 						{
-							AddParamBinding(WeakCollection.Get(), WeakView.Get(), TargetProperty->GetFName(), Index, BagProp);
+							AddParamBinding(WeakCollection.Get(), WeakView.Get(), TargetProperty->GetFName(), BagProp);
 						}
 						FSlateApplication::Get().DismissAllMenus();
 					})
@@ -325,13 +350,12 @@ namespace UE::Subsonic::Editor
 					}
 				}
 			}
-			if (const UPropertyBag* CollBag = Def.GetParameters().GetConstParameters().GetPropertyBagStruct())
+			// Collection level, including inherited ancestor parameters.
+			const FSubsonicParameterStore* SourceStore = nullptr;
+			if (Def.FindEffectiveCollectionParameterDesc(BoundParam, SourceStore))
 			{
-				if (CollBag->FindPropertyByName(BoundParam))
-				{
-					return FText::Format(LOCTEXT("BoundParameter_DescFormat", "{0} > {1}"),
-						LOCTEXT("BindingContext_CollectionDescription", "Collection"), FText::FromName(BoundParam));
-				}
+				return FText::Format(LOCTEXT("BoundParameter_DescFormat", "{0} > {1}"),
+					LOCTEXT("BindingContext_CollectionDescription", "Collection"), FText::FromName(BoundParam));
 			}
 		}
 		return FText::FromName(BoundParam);
@@ -400,26 +424,12 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		TArray<FBindingContextStruct> BindingContextStructs;
 		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
-		constexpr FSlateBrush* NullIconBrush = nullptr;
+		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
+		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View->Event, BindingContextStructs);
 
-		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
-		{
-			const FText BindingContextDesc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
-			BindingContextStructs.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, BindingContextDesc));
-		}
-
-		if (const FSubsonicEvent* Event = CollectionDef.FindEvent(View->Event))
-		{
-			if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
-			{
-				const FText BindingContextDesc = LOCTEXT("BindingContext_EventDescription", "Event");
-				BindingContextStructs.Add(FSubsonicBindingContextStruct(EventBag, NullIconBrush, BindingContextDesc));
-			}
-		}
-
-		// Only show the binding dropdown if at least one compatible parameter exists.
+		// Only show the binding dropdown if at least one compatible parameter exists (local, event,
+		// or inherited).
 		const bool bHasCompatibleParam = Algo::AnyOf(BindingContextStructs, [&TargetProperty](const FBindingContextStruct& Context)
 		{
 			for (TFieldIterator<FProperty> PropIt(Context.Struct); PropIt; ++PropIt)
@@ -433,16 +443,32 @@ namespace UE::Subsonic::Editor
 		});
 		if (bHasCompatibleParam)
 		{
+			// Pass the contexts to the binding widget deduplicated by struct: ancestors / local stores
+			// with identical schemas can share an interned UPropertyBag*, and the widget does not expect
+			// duplicate context structs. Our own menu / value resolution key off parameter name, so the
+			// dropped duplicates carry no unique information.
+			TArray<FBindingContextStruct> WidgetContexts;
+			TSet<const UStruct*> SeenStructs;
+			for (const FSubsonicBindingContextStruct& Context : BindingContextStructs)
+			{
+				bool bAlreadySeen = false;
+				SeenStructs.Add(Context.Struct, &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					WidgetContexts.Add(Context);
+				}
+			}
+
 			FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, WidgetRow);
 			IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 			WidgetRow.ExtensionContent()
 			[
-				PropertyAccessEditor.MakePropertyBindingWidget(BindingContextStructs, Args)
+				PropertyAccessEditor.MakePropertyBindingWidget(WidgetContexts, Args)
 			];
 		}
 	}
 
-	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyName, const int32 SourceStructIndex, const FProperty* SourceProperty)
+	void FSubsonicPropertyBindingExtension::AddParamBinding(USubsonicEventCollection* Collection, USubsonicEventTreeDetailsView* DetailsView, FName PropertyName, const FProperty* SourceProperty)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -471,11 +497,22 @@ namespace UE::Subsonic::Editor
 		{
 			ActionBase->AddPropertyBinding(SourceParamName, PropertyName);
 
-			const FInstancedPropertyBag& CollectionProperties = CollectionDef.GetParameters().GetConstParameters();
-			const UPropertyBag* CollectionBag = CollectionProperties.GetPropertyBagStruct();
-			const FInstancedPropertyBag* SourceBag = SourceStructIndex == CollectionContextIndex && CollectionBag != nullptr
-				? &CollectionProperties
-				: &Event->GetParameters().GetConstParameters();
+			// Resolve which bag owns the source parameter by NAME, in precedence order: the event store
+			// first, then the effective collection store (local or inherited ancestor). This is what
+			// supplies the initial value copied into the bound action property below.
+			const FInstancedPropertyBag* SourceBag = nullptr;
+			if (Event->GetParameters().FindPropertyDescByName(SourceParamName))
+			{
+				SourceBag = &Event->GetParameters().GetConstParameters();
+			}
+			else
+			{
+				const FSubsonicParameterStore* SourceStore = nullptr;
+				if (CollectionDef.FindEffectiveCollectionParameterDesc(SourceParamName, SourceStore) && SourceStore)
+				{
+					SourceBag = &SourceStore->GetConstParameters();
+				}
+			}
 
 			if (!SourceBag)
 			{

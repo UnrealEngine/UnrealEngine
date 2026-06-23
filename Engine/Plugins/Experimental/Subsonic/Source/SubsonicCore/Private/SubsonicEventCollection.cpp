@@ -4,12 +4,18 @@
 
 #include "ISubsonicEventRegistry.h"
 #include "NativeGameplayTags.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicCollectionUtilities.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "UObject/UnrealType.h"
+
+#if WITH_EDITOR
+#include "Styling/AppStyle.h"
+#endif // WITH_EDITOR
 
 
 namespace UE::Subsonic::Core
@@ -114,6 +120,11 @@ namespace UE::Subsonic::Core
 		return FText();
 	}
 
+	const FSlateBrush* FSubsonicEventActionBase::GetEditorIcon() const
+	{
+		return FAppStyle::GetBrush("Icons.Event");;
+	}
+
 	void FSubsonicEventActionBase::AddPropertyBinding(FName ParameterName, FName PropertyPath)
 	{
 		RemovePropertyBinding(PropertyPath);
@@ -149,10 +160,20 @@ namespace UE::Subsonic::Core
 		return Action;
 	}
 
+	bool FSubsonicEventActionDefinition::IsEnabled() const
+	{
+		return bEnabled;
+	}
+
 #if WITH_EDITOR
 	void FSubsonicEventActionDefinition::SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction)
 	{
 		Action = MoveTemp(NewAction);
+	}
+
+	void FSubsonicEventActionDefinition::SetEnabled(bool bInEnabled)
+	{
+		bEnabled = bInEnabled;
 	}
 
 	FSubsonicEventActionBase* FSubsonicEventActionDefinition::GetMutableActionBase()
@@ -265,17 +286,31 @@ namespace UE::Subsonic::Core
 		{
 			.ParameterStores =
 			{
-				&InParameters,
-				&Parameters,
-				&InExecutor.GetParameters(),
-				&CollectionDef->GetParameters()
+				&InParameters,                  // Event Instance (per-invocation)
+				&Parameters,                    // Event Definition
+				&InExecutor.GetParameters(),    // Executor
+				&CollectionDef->GetParameters() // Collection (local)
 			}
 		};
+
+		// Reference parameters (ancestor 0..N), depth-first leftmost-first. Cooked builds fold
+		// inherited content into local storage at PostLoad, so GetEffectiveAncestors returns empty
+		// here and this loop is a no-op; editor builds push the live ancestor stores so a parent
+		// edit is reflected immediately. Layer 4 (local collection) always wins on name collision.
+		for (const FSubsonicEventCollectionDefinition* Ancestor : CollectionDef->GetEffectiveAncestors())
+		{
+			ExecContext.ParameterStores.Add(&Ancestor->GetParameters());
+		}
 
 		FActionHandle ActionHandle { .Event = InHandle };
 		for (int32 Index = 0; Index < ActionCollection.Num(); ++Index)
 		{
 			ActionHandle.Index = Index;
+
+			if (!ActionCollection[Index].IsEnabled())
+			{
+				continue;
+			}
 
 			TConstStructView<FSubsonicEventActionBase> Action = ActionCollection[Index].Action;
 			if (const FSubsonicEventActionBase* ActionPtr = Action.GetPtr())
@@ -307,16 +342,9 @@ namespace UE::Subsonic::Core
 	}
 #endif // WITH_EDITOR
 
-#if WITH_EDITOR
-	bool FSubsonicEvent::GetAutoAudition() const
+	ESubsonicMemberAccess FSubsonicEvent::GetAccess() const
 	{
-		return bAutoAudition;
-	}
-#endif // WITH_EDITOR
-
-	bool FSubsonicEvent::GetIsPublic() const
-	{
-		return bIsPublic;
+		return Access;
 	}
 
 #if WITH_EDITOR
@@ -325,14 +353,9 @@ namespace UE::Subsonic::Core
 		return ActionCollection;
 	}
 
-	void FSubsonicEvent::SetAutoAudition(bool bInAutoAudition)
+	void FSubsonicEvent::SetAccess(ESubsonicMemberAccess InAccess)
 	{
-		bAutoAudition = bInAutoAudition;
-	}
-
-	void FSubsonicEvent::SetIsPublic(bool bInIsPublic)
-	{
-		bIsPublic = bInIsPublic;
+		Access = InAccess;
 	}
 #endif // WITH_EDITOR
 
@@ -353,6 +376,17 @@ namespace UE::Subsonic::Core
 
 			Parameters = MoveTemp(InOther.Parameters);
 			InOther.Parameters.Reset();
+
+			// References are part of the definition's identity (e.g. SetDefinition move-assigns a
+			// definition that may already own parents); failing to move them would silently drop the
+			// moved-from definition's inheritance edges.
+			CollectionReferences = MoveTemp(InOther.CollectionReferences);
+			InOther.CollectionReferences.Reset();
+
+#if WITH_EDITORONLY_DATA
+			EventMetadata = MoveTemp(InOther.EventMetadata);
+			InOther.EventMetadata.Reset();
+#endif // WITH_EDITORONLY_DATA
 		}
 	}
 
@@ -373,6 +407,15 @@ namespace UE::Subsonic::Core
 
 			Parameters = MoveTemp(InOther.Parameters);
 			InOther.Parameters.Reset();
+
+			// See the move constructor: references move with the definition's identity.
+			CollectionReferences = MoveTemp(InOther.CollectionReferences);
+			InOther.CollectionReferences.Reset();
+
+#if WITH_EDITORONLY_DATA
+			EventMetadata = MoveTemp(InOther.EventMetadata);
+			InOther.EventMetadata.Reset();
+#endif // WITH_EDITORONLY_DATA
 		}
 
 		return *this;
@@ -414,7 +457,7 @@ namespace UE::Subsonic::Core
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
 		// Bind collection-level parameters (both runtime and editor).
-		Parameters.ForEachParameter([this](const FPropertyBagPropertyDesc& Desc, ESubsonicParameterAccess /* Access */)
+		Parameters.ForEachParameter([this](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
 		{
 			BindParameter(Desc.Name);
 		});
@@ -423,13 +466,42 @@ namespace UE::Subsonic::Core
 		for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
 		{
 			Pair.Value.GetParameters().ForEachParameter(
-				[this, &Pair](const FPropertyBagPropertyDesc& Desc, ESubsonicParameterAccess /* Access */)
+				[this, &Pair](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
 				{
 					if (!Parameters.FindPropertyDescByName(Desc.Name))
 					{
 						Pair.Value.BindParameter(Parameters, Desc.Name);
 					}
 				});
+		}
+
+		// Bind inherited ancestor collection parameters, leftmost-first. A name already provided by the
+		// local collection store (seeded into Shadowed) is not re-bound; event-level parameters still take
+		// precedence because FSubsonicEvent::BindParameter checks the event store first. Editor-only:
+		// GetEffectiveAncestors() is empty in cooked builds (inherited content is folded in at PostLoad).
+		TSet<FName> Shadowed;
+		Parameters.ForEachParameter([&Shadowed](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
+		{
+			Shadowed.Add(Desc.Name);
+		});
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			const FSubsonicParameterStore& AncestorStore = Ancestor->Parameters;
+			AncestorStore.ForEachParameter([this, &AncestorStore, &Shadowed](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
+			{
+				bool bAlreadyShadowed = false;
+				Shadowed.Add(Desc.Name, &bAlreadyShadowed);
+				if (bAlreadyShadowed)
+				{
+					return;
+				}
+
+				for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
+				{
+					Pair.Value.BindParameter(AncestorStore, Desc.Name);
+				}
+			});
 		}
 	}
 
@@ -736,6 +808,11 @@ namespace UE::Subsonic::Core
 	{
 		return Events;
 	}
+
+	FSubsonicParameterStore& FSubsonicEventCollectionDefinition::GetMutableParameters()
+	{
+		return Parameters;
+	}
 #endif // WITH_EDITOR
 
 	const FSubsonicParameterStore& FSubsonicEventCollectionDefinition::GetParameters() const
@@ -743,9 +820,386 @@ namespace UE::Subsonic::Core
 		return Parameters;
 	}
 
+	namespace CollectionPrivate
+	{
+		// Recursive pre-order (depth-first, leftmost-first) ancestor walk. IterateReferencedCollections
+		// yields direct parents in array order; each unvisited parent is added before descending into
+		// its own parents, so the global order is parent0, parent0's ancestors..., parent1, ...
+		//
+		// VisitedIds dedups DIAMOND inheritance: two parents sharing a common base form a valid acyclic
+		// graph, and the shared base must be collected once (collecting it per-path would also re-walk
+		// its subtree, which is exponential on a deep lattice). This is ordinary DAG traversal, not cycle
+		// tolerance.
+		//
+		// PathIds holds the collections on the current recursion path. A reference back onto that path is
+		// a true CYCLE. The editor forbids cycles (USubsonicEventCollection::WouldCreateCycle), so reaching
+		// one here means an editor bug or references built by native / script code without that guard --
+		// fail fast with an assert rather than silently degrading.
+		void CollectAncestorsDepthFirst(
+			const FSubsonicEventCollectionDefinition& Definition,
+			TSet<uint32>& VisitedIds,
+			TSet<uint32>& PathIds,
+			TArray<const FSubsonicEventCollectionDefinition*>& OutAncestors)
+		{
+			Definition.IterateReferencedCollections(
+				[&VisitedIds, &PathIds, &OutAncestors](const FSubsonicEventCollectionDefinition& Parent)
+				{
+					const uint32 ParentId = Parent.GetCollectionId();
+
+					checkf(!PathIds.Contains(ParentId),
+						TEXT("Subsonic collection inheritance cycle detected at CollectionId %u. The editor ")
+						TEXT("forbids cycles (WouldCreateCycle); reaching one here indicates an editor bug or ")
+						TEXT("references built without that guard."),
+						ParentId);
+
+					bool bAlreadyVisited = false;
+					VisitedIds.Add(ParentId, &bAlreadyVisited);
+					if (bAlreadyVisited)
+					{
+						// Already collected via another path (diamond) -- collect once.
+						return;
+					}
+
+					OutAncestors.Add(&Parent);
+					PathIds.Add(ParentId);
+					CollectAncestorsDepthFirst(Parent, VisitedIds, PathIds, OutAncestors);
+					PathIds.Remove(ParentId);
+				});
+		}
+	} // namespace CollectionPrivate
+
+	void FSubsonicEventCollectionDefinition::BuildEffectiveAncestors(TArray<const FSubsonicEventCollectionDefinition*>& OutAncestors) const
+	{
+		// Cycles are forbidden at authoring time by USubsonicEventCollection::WouldCreateCycle; the walk
+		// asserts (fail fast) if one is reached anyway. VisitedIds dedups diamond inheritance; PathIds
+		// (seeded with this collection so a self-reference is caught) drives the cycle assert.
+		TSet<uint32> VisitedIds;
+		TSet<uint32> PathIds;
+		VisitedIds.Add(GetCollectionId());
+		PathIds.Add(GetCollectionId());
+		CollectionPrivate::CollectAncestorsDepthFirst(*this, VisitedIds, PathIds, OutAncestors);
+	}
+
+	TArray<const FSubsonicEventCollectionDefinition*> FSubsonicEventCollectionDefinition::GetEffectiveAncestors() const
+	{
+		TArray<const FSubsonicEventCollectionDefinition*> Ancestors;
+#if WITH_EDITOR
+		BuildEffectiveAncestors(Ancestors);
+#else // !WITH_EDITOR
+		// Cooked: inherited content was folded into local storage by FlattenInheritedContentForRuntime
+		// at PostLoad, so there is nothing to walk -- the executor's ancestor push loop is a no-op.
+#endif // WITH_EDITOR
+		return Ancestors;
+	}
+
+	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEffectiveEvent(const FGameplayTag& EventTag) const
+	{
+		if (const FSubsonicEvent* LocalEvent = FindEvent(EventTag))
+		{
+			return LocalEvent;
+		}
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			if (const FSubsonicEvent* InheritedEvent = Ancestor->FindEvent(EventTag))
+			{
+				return InheritedEvent;
+			}
+		}
+
+		return nullptr;
+	}
+
+	void FSubsonicEventCollectionDefinition::FlattenInheritedContentForRuntime()
+	{
+		TArray<const FSubsonicEventCollectionDefinition*> Ancestors;
+		BuildEffectiveAncestors(Ancestors);
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : Ancestors)
+		{
+			// Events: duplicate any inherited event not already present locally. Iteration is depth-first
+			// leftmost-first, so the first occurrence of a tag wins; a tag already in local Events is
+			// an override and is left untouched.
+			for (const TPair<FGameplayTag, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
+			{
+				if (!Events.Contains(AncestorEvent.Key))
+				{
+					Events.Add(AncestorEvent.Key, CollectionUtilities::DuplicateEvent(AncestorEvent.Value));
+				}
+			}
+
+			// Collection parameters: copy any inherited parameter not already present locally. Private
+			// parameters were already stripped from the ancestor's runtime bag at cook serialize time,
+			// so the folded set is naturally Public-only.
+			const FInstancedPropertyBag& AncestorBag = Ancestor->GetParameters().GetConstParameters();
+			if (const UPropertyBag* BagStruct = AncestorBag.GetPropertyBagStruct())
+			{
+				for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+				{
+					if (!Parameters.HasParameter(Desc.Name))
+					{
+						CollectionUtilities::CopyParameterInto(Parameters, Ancestor->GetParameters(), Desc.Name);
+					}
+				}
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	void FSubsonicEventCollectionDefinition::IterateReferencedCollectionObjects(TFunctionRef<void(UObject&)> Func) const
+	{
+		for (const TScriptInterface<Core::ISubsonicEventCollectionCore>& Ref : CollectionReferences)
+		{
+			if (UObject* ReferenceObject = Ref.GetObject())
+			{
+				Func(*ReferenceObject);
+			}
+		}
+	}
+
+	void FSubsonicEventCollectionDefinition::AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore> Reference)
+	{
+		if (Reference)
+		{
+			CollectionReferences.Add(MoveTemp(Reference));
+		}
+	}
+
+	bool FSubsonicEventCollectionDefinition::RemoveReferencedCollectionById(uint32 ReferencedCollectionId)
+	{
+		const int32 NumRemoved = CollectionReferences.RemoveAll(
+			[ReferencedCollectionId](const TScriptInterface<Core::ISubsonicEventCollectionCore>& Ref)
+			{
+				return Ref && Ref->GetDefinition().GetCollectionId() == ReferencedCollectionId;
+			});
+		return NumRemoved > 0;
+	}
+
+	FName FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, CollectionReferences);
+	}
+
+	UObject* FSubsonicEventCollectionDefinition::FindEffectiveEventSourceObject(const FGameplayTag& EventTag) const
+	{
+		// Depth-first leftmost walk over the reference graph: the first reference object whose local
+		// Events defines the tag is the authoring source; otherwise descend into that reference's own
+		// references. Mirrors the resolution order of FindEffectiveEvent / GetEffectiveAncestors, but
+		// yields the owning UObject so the editor can bind property handles into it.
+		UObject* SourceObject = nullptr;
+		IterateReferencedCollectionObjects([&SourceObject, &EventTag](UObject& ReferenceObject)
+		{
+			if (SourceObject)
+			{
+				return;
+			}
+
+			if (const ISubsonicEventCollectionCore* ReferenceInterface = Cast<ISubsonicEventCollectionCore>(&ReferenceObject))
+			{
+				const FSubsonicEventCollectionDefinition& ReferenceDefinition = ReferenceInterface->GetDefinition();
+				if (ReferenceDefinition.FindEvent(EventTag))
+				{
+					SourceObject = &ReferenceObject;
+				}
+				else if (UObject* DeeperSource = ReferenceDefinition.FindEffectiveEventSourceObject(EventTag))
+				{
+					SourceObject = DeeperSource;
+				}
+			}
+		});
+
+		return SourceObject;
+	}
+
+	const FPropertyBagPropertyDesc* FSubsonicEventCollectionDefinition::FindEffectiveCollectionParameterDesc(FName Name, const FSubsonicParameterStore*& OutSourceStore) const
+	{
+		// Local collection store first, then the leftmost ancestor that defines the name. Mirrors the
+		// collection-level half of the resolution order used by FindStaleBindings.
+		if (const FPropertyBagPropertyDesc* LocalDesc = Parameters.FindPropertyDescByName(Name))
+		{
+			OutSourceStore = &Parameters;
+			return LocalDesc;
+		}
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			if (const FPropertyBagPropertyDesc* AncestorDesc = Ancestor->GetParameters().FindPropertyDescByName(Name))
+			{
+				OutSourceStore = &Ancestor->GetParameters();
+				return AncestorDesc;
+			}
+		}
+
+		OutSourceStore = nullptr;
+		return nullptr;
+	}
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	bool FSubsonicEventCollectionDefinition::GetAutoAudition(const FGameplayTag& EventTag) const
+	{
+		// Auto-audition is a per-collection editor preview preference keyed by event tag. A local sidecar
+		// entry applies whether the event is locally authored or inherited, so a child collection may toggle
+		// audition on an inherited row without overriding the event. Private events never auto-audition: the
+		// option is meaningless for an event that cannot be executed from outside its own collection.
+		if (const FSubsonicEvent* Event = FindEffectiveEvent(EventTag))
+		{
+			if (Event->GetAccess() != ESubsonicMemberAccess::Public)
+			{
+				return false;
+			}
+		}
+
+		for (const FSubsonicEditorEventMetadata& Entry : EventMetadata)
+		{
+			if (Entry.EventTag == EventTag)
+			{
+				return Entry.bAutoAudition;
+			}
+		}
+
+		return false;
+	}
+
+	void FSubsonicEventCollectionDefinition::SetAutoAudition(const FGameplayTag& EventTag, bool bInAutoAudition)
+	{
+		for (int32 Index = 0; Index < EventMetadata.Num(); ++Index)
+		{
+			if (EventMetadata[Index].EventTag == EventTag)
+			{
+				if (bInAutoAudition)
+				{
+					EventMetadata[Index].bAutoAudition = true;
+				}
+				else
+				{
+					// Entry returns to its all-default state; drop it to keep the sidecar sparse.
+					EventMetadata.RemoveAt(Index);
+				}
+				return;
+			}
+		}
+
+		if (bInAutoAudition)
+		{
+			FSubsonicEditorEventMetadata NewEntry;
+			NewEntry.EventTag = EventTag;
+			NewEntry.bAutoAudition = true;
+			EventMetadata.Add(MoveTemp(NewEntry));
+		}
+	}
+
+	void FSubsonicEventCollectionDefinition::ForEachEffectiveEvent(TFunctionRef<void(const FGameplayTag&, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)> Func) const
+	{
+		TSet<FGameplayTag> EmittedTags;
+
+		for (const TPair<FGameplayTag, FSubsonicEvent>& LocalEvent : Events)
+		{
+			EmittedTags.Add(LocalEvent.Key);
+			const FEventCollectionAncestorMetadata Source { .CollectionId = GetCollectionId() };
+			Func(LocalEvent.Key, LocalEvent.Value, /*bIsInherited=*/false, Source);
+		}
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			for (const TPair<FGameplayTag, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
+			{
+				bool bAlreadyEmitted = false;
+				EmittedTags.Add(AncestorEvent.Key, &bAlreadyEmitted);
+				if (bAlreadyEmitted)
+				{
+					continue;
+				}
+				const FEventCollectionAncestorMetadata Source { .CollectionId = Ancestor->GetCollectionId() };
+				Func(AncestorEvent.Key, AncestorEvent.Value, /*bIsInherited=*/true, Source);
+			}
+		}
+	}
+
+	void FSubsonicEventCollectionDefinition::ForEachEffectiveParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)> Func) const
+	{
+		TSet<FName> EmittedNames;
+
+		Parameters.ForEachParameter([this, &Func, &EmittedNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+		{
+			EmittedNames.Add(Desc.Name);
+			const FEventCollectionAncestorMetadata Source { .CollectionId = GetCollectionId() };
+			Func(Desc, Access, /*bIsInherited=*/false, Source);
+		});
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+		{
+			Ancestor->Parameters.ForEachParameter([Ancestor, &Func, &EmittedNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+			{
+				bool bAlreadyEmitted = false;
+				EmittedNames.Add(Desc.Name, &bAlreadyEmitted);
+				if (bAlreadyEmitted)
+				{
+					return;
+				}
+				const FEventCollectionAncestorMetadata Source { .CollectionId = Ancestor->GetCollectionId() };
+				Func(Desc, Access, /*bIsInherited=*/true, Source);
+			});
+		}
+	}
+
+	void FSubsonicEventCollectionDefinition::ForEachEffectiveEventParameter(const FGameplayTag& EventTag, TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)> Func) const
+	{
+		const FSubsonicEvent* Event = FindEffectiveEvent(EventTag);
+		if (!Event)
+		{
+			return;
+		}
+
+		const bool bIsInherited = !Events.Contains(EventTag);
+		uint32 SourceCollectionId = GetCollectionId();
+		if (bIsInherited)
+		{
+			for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
+			{
+				if (Ancestor->FindEvent(EventTag))
+				{
+					SourceCollectionId = Ancestor->GetCollectionId();
+					break;
+				}
+			}
+		}
+
+		const FEventCollectionAncestorMetadata Source { .CollectionId = SourceCollectionId };
+		Event->GetParameters().ForEachParameter([&Func, bIsInherited, &Source](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+		{
+			Func(Desc, Access, bIsInherited, Source);
+		});
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	bool FSubsonicEventCollectionDefinition::IsValid() const
 	{
 		return CollectionId != INDEX_NONE;
+	}
+
+#if WITH_EDITOR
+	void FSubsonicEventCollectionDefinition::IterateMutableReferencedCollections(TFunctionRef<void(FSubsonicEventCollectionDefinition&)> Func)
+	{
+		for (TScriptInterface<Core::ISubsonicEventCollectionCore>& Ref : CollectionReferences)
+		{
+			if (Ref.GetObject())
+			{
+				Func(Ref->GetMutableDefinition());
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
+	void FSubsonicEventCollectionDefinition::IterateReferencedCollections(TFunctionRef<void(const FSubsonicEventCollectionDefinition&)> Func) const
+	{
+		for (const TScriptInterface<Core::ISubsonicEventCollectionCore>& Ref : CollectionReferences)
+		{
+			if (Ref.GetObject())
+			{
+				Func(Ref->GetDefinition());
+			}
+		}
 	}
 
 	void FSubsonicEventCollectionDefinition::Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId)

@@ -81,7 +81,7 @@ namespace UE::Subsonic::Editor
 						const FSubsonicParameterStore* ParameterStore =
 							static_cast<const FSubsonicParameterStore*>(RawStore);
 						if (ParameterStore == nullptr
-							|| ParameterStore->GetParameterAccess(ParameterName) != ESubsonicParameterAccess::Public)
+							|| ParameterStore->GetMemberAccess(ParameterName) != ESubsonicMemberAccess::Public)
 						{
 							return false;
 						}
@@ -135,9 +135,9 @@ namespace UE::Subsonic::Editor
 							ParameterAccessHandle->NotifyPreChange();
 						}
 
-						const ESubsonicParameterAccess NewAccess = IsParameterPublic()
-							? ESubsonicParameterAccess::Private
-							: ESubsonicParameterAccess::Public;
+						const ESubsonicMemberAccess NewAccess = IsParameterPublic()
+							? ESubsonicMemberAccess::Private
+							: ESubsonicMemberAccess::Public;
 
 						TArray<void*> RawStoreData;
 						StoreHandlePinned->AccessRawData(RawStoreData);
@@ -146,7 +146,7 @@ namespace UE::Subsonic::Editor
 							if (FSubsonicParameterStore* ParameterStore =
 								static_cast<FSubsonicParameterStore*>(RawStore))
 							{
-								ParameterStore->SetParameterAccess(ParameterName, NewAccess);
+								ParameterStore->SetMemberAccess(ParameterName, NewAccess);
 							}
 						}
 

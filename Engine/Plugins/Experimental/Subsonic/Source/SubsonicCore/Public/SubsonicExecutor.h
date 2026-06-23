@@ -100,7 +100,11 @@ namespace UE::Subsonic::Core
 		// resolves named parameters via FSubsonicEventActionBase::GetParameter,
 		// which iterates this array -- callers should not depend on which scope
 		// a given value came from.
-		TArray<const FSubsonicParameterStore*> ParameterStores;
+		//
+		// 8 inline slots eliminate the per-ExecuteEvent heap allocation. The fixed
+		// scopes (Event Instance, Event Definition, Executor, Collection) take 4 slots;
+		// the remaining 4 cover typical ancestor depth.
+		TArray<const FSubsonicParameterStore*, TInlineAllocator<8>> ParameterStores;
 
 		// UScriptStruct of the action currently being dispatched. Updated by
 		// FSubsonicEvent::Execute per loop iteration; consumed by GetParameter

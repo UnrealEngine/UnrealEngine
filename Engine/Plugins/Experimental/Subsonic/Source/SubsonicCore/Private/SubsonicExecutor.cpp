@@ -73,9 +73,17 @@ namespace UE::Subsonic::Core
 		{
 			if (const FSubsonicEventCollectionDefinition* Definition = CollectionAccessor->GetDefinition())
 			{
-				if (const FSubsonicEvent* Event = Definition->FindEvent(EventName))
+				// Editor builds resolve across the effective set so inherited events dispatch through a
+				// child executor. Cooked builds folded inherited content into local storage at PostLoad,
+				// so FindEvent on the local storage is complete (and avoids the effective-view machinery).
+#if WITH_EDITOR
+				const FSubsonicEvent* Event = Definition->FindEffectiveEvent(FGameplayTag::RequestGameplayTag(EventName, /*ErrorIfNotFound=*/false));
+#else // !WITH_EDITOR
+				const FSubsonicEvent* Event = Definition->FindEvent(EventName);
+#endif // WITH_EDITOR
+				if (Event != nullptr)
 				{
-					if (Event->GetIsPublic())
+					if (Event->GetAccess() == ESubsonicMemberAccess::Public)
 					{
 						const FCollectionHandle& CollectionHandle = CollectionAccessor->GetHandle();
 						const FEventHandle EventHandle{ .Collection = CollectionHandle, .EventName = EventName };

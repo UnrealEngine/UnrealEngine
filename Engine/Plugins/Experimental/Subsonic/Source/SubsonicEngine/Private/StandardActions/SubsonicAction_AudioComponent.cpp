@@ -10,6 +10,9 @@
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 
+#if WITH_EDITOR
+#include "Styling/ISlateStyle.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "SubsonicActions"
 
@@ -148,6 +151,17 @@ namespace UE::Subsonic
 		return NameText;
 	}
 
+	const FSlateBrush* FSubsonicEventAction_AudioComponentModify::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Sliders");
+		}
+
+		return FSubsonicEventActionBase::GetEditorIcon();
+	}
+
 	FText FSubsonicEventAction_AudioComponentPlay::GetDisplayInfo() const
 	{
 		if (!Name.IsNone())
@@ -162,6 +176,18 @@ namespace UE::Subsonic
 
 		return Super::GetDisplayInfo();
 	}
+
+	const FSlateBrush* FSubsonicEventAction_AudioComponentPlay::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Play.Small");
+		}
+
+		return FSubsonicEventActionBase::GetEditorIcon();
+	}
+
 #endif // WITH_EDITOR
 
 	void FSubsonicEventAction_AudioComponentPlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
@@ -205,6 +231,17 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetDisplayInfo();
+	}
+
+	const FSlateBrush* FSubsonicEventAction_AudioComponentStop::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Stop.Thumbnail");
+		}
+
+		return FSubsonicEventActionBase::GetEditorIcon();
 	}
 #endif // WITH_EDITOR
 

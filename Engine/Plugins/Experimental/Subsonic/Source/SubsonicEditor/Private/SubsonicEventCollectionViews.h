@@ -28,7 +28,7 @@ namespace UE::Subsonic::Editor
 	};
 
 	UCLASS(MinimalAPI)
-	class USubsonicCollectionParametersView : public USubsonicEventCollectionViewBase
+	class USubsonicCollectionVariablesView : public USubsonicEventCollectionViewBase
 	{
 		GENERATED_BODY()
 	};
@@ -57,10 +57,10 @@ namespace UE::Subsonic::Editor
 		static USubsonicEventCollectionViewBase* GetViewFromBuilder(IDetailLayoutBuilder& LayoutBuilder);
 	};
 
-	class FCollectionParametersDetailCustomization : public FCollectionPropertyCustomizationBase
+	class FCollectionVariablesDetailCustomization : public FCollectionPropertyCustomizationBase
 	{
 	public:
-		FCollectionParametersDetailCustomization();
+		FCollectionVariablesDetailCustomization();
 
 		// IDetailCustomization interface
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;

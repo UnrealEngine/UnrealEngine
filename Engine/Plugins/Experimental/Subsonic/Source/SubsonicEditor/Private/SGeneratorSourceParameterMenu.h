@@ -18,8 +18,8 @@ struct FGraphActionListBuilderBase;
 
 // Subsonic-private wrapper around SGraphActionMenu that hosts the "Add Parameter" popup
 // for FGeneratorSourceContext. Lays out a search box + tree like SMetasoundActionMenu:
-// "Default" and "Graph Inputs" entries appear flat at the top level; interface entries
-// nest under one collapsible row per interface name. Each row carries a DataType-colored
+// Entries not nested in a namespace appear flat at the top level; interface entries
+// nest under one collapsible row per namespace level. Each row carries a DataType-colored
 // icon matching the MetaSound asset editor's Members panel.
 class SGeneratorSourceParameterMenu : public SCompoundWidget
 {
@@ -33,7 +33,7 @@ public:
 		: _PopupWidth(300.0f)
 		, _PopupHeight(400.0f)
 	{ }
-		// Available parameters grouped by InterfaceName, in the same shape that
+		// Available parameters grouped by ParameterGroup, in the same shape that
 		// FGeneratorSourceContext::GetAvailableParameters returns.
 		SLATE_ARGUMENT(FGroupedCandidates, GroupedCandidates)
 

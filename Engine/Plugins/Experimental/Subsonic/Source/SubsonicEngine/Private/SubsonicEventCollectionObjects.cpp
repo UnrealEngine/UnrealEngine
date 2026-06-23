@@ -4,10 +4,12 @@
 
 #include "AudioDevice.h"
 #include "Engine/World.h"
+#include "Misc/DataValidation.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicValidation.h"
 
 
 namespace UE::Subsonic
@@ -54,21 +56,29 @@ namespace UE::Subsonic
 	{
 		Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-#if WITH_EDITORONLY_DATA
-		// The FInstancedPropertyBag UPROPERTY inside FSubsonicParameterStore is the
-		// schema/value boundary: a chain ending at this node indicates a structural
-		// edit (parameter add / remove / rename / type change); a chain extending
-		// past it indicates a value-only edit on a bag entry. Bindings can only be
-		// invalidated by structural edits, so only those should run the prompt.
+		// The FInstancedPropertyBag UPROPERTY inside FSubsonicParameterStore is the schema/value
+		// boundary: a chain ending at this node indicates a structural edit (parameter add / remove /
+		// rename / type change); a chain extending past it indicates a value-only edit on a bag entry.
+		// Bindings can only be invalidated by structural edits, so only those run the prompt. The
+		// CollectionReferences node identifies an inheritance-reference edit (its chain root is the
+		// embedded CollectionDefinition, so the node is matched by name anywhere in the chain).
 		const FName BagPropName = FSubsonicParameterStore::GetParametersPropertyName();
 		const FName BindingsPropName = Core::FSubsonicEventActionBase::GetBindingsParameterName();
+		const FName ReferencesPropName = Core::FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName();
 
 		bool bIsParameterChange = false;
 		bool bIsStructuralChange = false;
+		bool bIsReferencesChange = false;
 
 		for (auto* Node = PropertyChangedEvent.PropertyChain.GetHead(); Node; Node = Node->GetNextNode())
 		{
 			const FName PropName = Node->GetValue()->GetFName();
+
+			if (PropName == ReferencesPropName)
+			{
+				bIsReferencesChange = true;
+				break;
+			}
 
 			if (PropName == BindingsPropName)
 			{
@@ -85,23 +95,102 @@ namespace UE::Subsonic
 			}
 		}
 
-		if (bIsStructuralChange)
+		if (bIsReferencesChange)
 		{
-			CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
-		}
-		if (bIsParameterChange)
-		{
+			// A reference edit changes the effective surface. Reject any reference that would create a
+			// cycle, then rebind this collection to the new effective parameter set. Do NOT run the
+			// structural stale-binding prompt -- a binding left dangling by removing a parent is
+			// surfaced via IsDataValid / row diagnostics and only repaired by explicit user action.
+			RejectCyclicReferences();
 			CollectionDefinition.BindAllParameters();
 		}
-#endif // WITH_EDITORONLY_DATA
+		else
+		{
+			if (bIsStructuralChange)
+			{
+				CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
+			}
+			if (bIsParameterChange)
+			{
+				CollectionDefinition.BindAllParameters();
+			}
+		}
+
+		// Any authored-content edit may change what descendants inherit; notify subscribers (descendant
+		// editor toolkits, the K2Node subsystem) so they refresh their effective views / diagnostics.
+		OnAncestorSignatureChanged.Broadcast(*this);
 	}
 
 	void USubsonicEventCollection::PostEditUndo()
 	{
 		Super::PostEditUndo();
 
+		// Undo / redo may have restored a reference set; re-run the cycle guard defensively.
+		RejectCyclicReferences();
 		CollectionDefinition.RemoveStaleBindings(GetHandle());
 		CollectionDefinition.BindAllParameters();
+		OnAncestorSignatureChanged.Broadcast(*this);
+	}
+
+	EDataValidationResult USubsonicEventCollection::IsDataValid(FDataValidationContext& Context) const
+	{
+		using namespace UE::Subsonic::Core::Validation;
+
+		FPassContext PassContext;
+		PassContext.bCheckInheritance = true; // CollectionDefinition.CollectionReferences supplies ancestors
+
+		// FSubsonicDataValidationContext is a single per-row finding record (Severity + Message +
+		// routing fields), distinct from the engine FDataValidationContext accumulator above. The pass
+		// fills the array; the loop below promotes each finding into Context.
+		TArray<FSubsonicDataValidationContext> Findings;
+		ValidateDefinition(GetDefinition(), PassContext, Findings);
+
+		EDataValidationResult Result = EDataValidationResult::Valid;
+		for (const FSubsonicDataValidationContext& Finding : Findings)
+		{
+			if (Finding.Severity == ESeverity::Error)
+			{
+				Context.AddError(Finding.Message);
+				Result = EDataValidationResult::Invalid;
+			}
+			else if (Finding.Severity == ESeverity::Warning)
+			{
+				Context.AddWarning(Finding.Message);
+			}
+		}
+
+		return Result;
+	}
+
+	USubsonicEventCollection::FOnAncestorSignatureChanged& USubsonicEventCollection::GetOnAncestorSignatureChangedDelegate()
+	{
+		return OnAncestorSignatureChanged;
+	}
+
+	bool USubsonicEventCollection::RejectCyclicReferences()
+	{
+		// Collect the ids of referenced collections that can already reach this one (a cycle), then
+		// remove them. WouldCreateCycle is cycle-tolerant, so it never trips the effective-ancestor
+		// assert even while the offending edge is still present.
+		TArray<uint32> CyclicCollectionIds;
+		CollectionDefinition.IterateReferencedCollectionObjects([this, &CyclicCollectionIds](UObject& ReferenceObject)
+		{
+			if (const USubsonicEventCollection* Parent = Cast<USubsonicEventCollection>(&ReferenceObject))
+			{
+				if (WouldCreateCycle(*this, *Parent))
+				{
+					CyclicCollectionIds.Add(Parent->GetDefinition().GetCollectionId());
+				}
+			}
+		});
+
+		for (uint32 CyclicCollectionId : CyclicCollectionIds)
+		{
+			CollectionDefinition.RemoveReferencedCollectionById(CyclicCollectionId);
+			UE_LOG(LogSubsonic, Warning, TEXT("Subsonic: rejected a collection reference on '%s' that would create an inheritance cycle."), *GetName());
+		}
+
+		return !CyclicCollectionIds.IsEmpty();
 	}
 #endif // WITH_EDITOR
 
@@ -109,6 +198,48 @@ namespace UE::Subsonic
 	void USubsonicEventCollection::SetDefinition(Core::FSubsonicEventCollectionDefinition&& Definition)
 	{
 		CollectionDefinition = MoveTemp(Definition);
+	}
+
+	bool USubsonicEventCollection::WouldCreateCycle(const USubsonicEventCollection& Child, const USubsonicEventCollection& AddingParent)
+	{
+		if (&Child == &AddingParent)
+		{
+			return true; // direct self-reference
+		}
+
+		// Cycle-tolerant reachability: starting from AddingParent, can the reference graph reach Child?
+		// If so, the (already-applied) Child -> AddingParent edge closes a loop. A visited set keeps the
+		// walk finite even though a cyclic edge may momentarily exist -- which is exactly why this guard
+		// cannot use the asserting GetEffectiveAncestors walk.
+		const Core::FSubsonicEventCollectionDefinition* ChildDefinition = &Child.GetDefinition();
+
+		TSet<uint32> VisitedIds;
+		TArray<const Core::FSubsonicEventCollectionDefinition*> Stack;
+		Stack.Add(&AddingParent.GetDefinition());
+
+		while (Stack.Num() > 0)
+		{
+			const Core::FSubsonicEventCollectionDefinition* Current = Stack.Pop();
+
+			bool bAlreadyVisited = false;
+			VisitedIds.Add(Current->GetCollectionId(), &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			if (Current == ChildDefinition)
+			{
+				return true;
+			}
+
+			Current->IterateReferencedCollections([&Stack](const Core::FSubsonicEventCollectionDefinition& Parent)
+			{
+				Stack.Add(&Parent);
+			});
+		}
+
+		return false;
 	}
 
 	void USubsonicEventCollection::PostInitProperties()
@@ -147,6 +278,12 @@ namespace UE::Subsonic
 				}
 			}
 		}
+#else // !WITH_EDITOR
+		// Cooked / shipping: resolve inheritance once and fold ancestor content into local storage so
+		// the runtime executor reads a self-contained surface (no per-fire ancestor merge). The
+		// descendant's serialized data is unchanged -- only in-memory state is populated -- so cook
+		// output stays independent of ancestor content.
+		CollectionDefinition.FlattenInheritedContentForRuntime();
 #endif // WITH_EDITOR
 	}
 
@@ -164,7 +301,8 @@ namespace UE::Subsonic
 
 	USubsonicEventCollectionExecutor* USubsonicEventCollectionExecutor::Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId)
 	{
-		if (USubsonicEventCollectionExecutor* NewExecutor = NewObject<USubsonicEventCollectionExecutor>(&Parent, Name, RF_Transient))
+		const FName ExecutorName = MakeUniqueObjectName(&Parent, USubsonicEventCollectionExecutor::StaticClass(), Name);
+		if (USubsonicEventCollectionExecutor* NewExecutor = NewObject<USubsonicEventCollectionExecutor>(&Parent, ExecutorName, RF_Transient))
 		{
 			class FEventCollectionAccessor : public Core::FSubsonicExecutor::ICollectionAccessor
 			{
@@ -214,34 +352,15 @@ namespace UE::Subsonic
 		return Executor.IsValid() && Executor->IsValid() && Executor->ExecuteEvent(EventTag.GetTagName(), Parameters);
 	}
 
-	void USubsonicEventCollectionExecutor::InflateStoreFromPinValues(FSubsonicParameterStore& OutStore, TConstArrayView<FPinValueRef> PinValues)
-	{
-		for (const FPinValueRef& Pin : PinValues)
-		{
-			if (!Pin.Name.IsNone() && Pin.Property && Pin.Address)
-			{
-				OutStore.SetValue(Pin.Name, Pin.Property, Pin.Address);
-			}
-		}
-	}
-
-	bool USubsonicEventCollectionExecutor::ExecuteWithPinValues(FGameplayTag EventTag, TConstArrayView<FPinValueRef> PinValues, const FSubsonicParameterStore& Override)
-	{
-		if (Executor.IsValid() && Executor->IsValid())
-		{
-			// Layer the per-pin values first, then overlay Override on top so advanced override-pin values win on conflicting keys.
-			FSubsonicParameterStore Store;
-			InflateStoreFromPinValues(Store, PinValues);
-			Store.MergeFrom(Override);
-
-			return Executor->ExecuteEvent(EventTag.GetTagName(), Store);
-		}
-
-		return false;
-	}
-
 	DEFINE_FUNCTION(USubsonicEventCollectionExecutor::execExecuteEventBP)
 	{
+		struct FPinValueRef
+		{
+			FName Name;
+			const FProperty* Property = nullptr;
+			const void* Address = nullptr;
+		};
+
 		// Declared parameters first, in declaration order: EventTag (FGameplayTag, by value)
 		// then Override (FSubsonicParameterStore, by ref due to UPARAM(Ref)).
 		P_GET_STRUCT(FGameplayTag, EventTag);
@@ -273,7 +392,21 @@ namespace UE::Subsonic
 		bool bResult = false;
 		if (USubsonicEventCollectionExecutor* Self = P_THIS)
 		{
-			bResult = Self->ExecuteWithPinValues(EventTag, PinValues, Override);
+			if (Self->Executor.IsValid() && Self->Executor->IsValid())
+			{
+				FSubsonicParameterStore Store;
+				for (const FPinValueRef& Pin : PinValues)
+				{
+					if (!Pin.Name.IsNone() && Pin.Property && Pin.Address)
+					{
+						Store.SetValue(Pin.Name, Pin.Property, Pin.Address);
+					}
+				}
+
+				Store.MergeFrom(Override);
+
+				bResult = Self->Executor->ExecuteEvent(EventTag.GetTagName(), Store);
+			}
 		}
 		*static_cast<bool*>(RESULT_PARAM) = bResult;
 		P_NATIVE_END;

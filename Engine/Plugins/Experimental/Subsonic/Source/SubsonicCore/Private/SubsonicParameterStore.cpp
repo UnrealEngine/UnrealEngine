@@ -79,13 +79,13 @@ namespace UE::Subsonic
 		return GET_MEMBER_NAME_CHECKED(FSubsonicParameterStore, Parameters);
 	}
 
-	ESubsonicParameterAccess FSubsonicParameterStore::GetParameterAccess(FName SanitizedBagName) const
+	ESubsonicMemberAccess FSubsonicParameterStore::GetMemberAccess(FName SanitizedBagName) const
 	{
-		const ESubsonicParameterAccess* FoundAccess = ParameterAccess.Find(SanitizedBagName);
-		return FoundAccess != nullptr ? *FoundAccess : ESubsonicParameterAccess::Private;
+		const ESubsonicMemberAccess* FoundAccess = ParameterAccess.Find(SanitizedBagName);
+		return FoundAccess != nullptr ? *FoundAccess : ESubsonicMemberAccess::Private;
 	}
 
-	void FSubsonicParameterStore::SetParameterAccess(FName SanitizedBagName, ESubsonicParameterAccess Access)
+	void FSubsonicParameterStore::SetMemberAccess(FName SanitizedBagName, ESubsonicMemberAccess Access)
 	{
 		if (Parameters.FindPropertyDescByName(SanitizedBagName) == nullptr)
 		{
@@ -94,7 +94,7 @@ namespace UE::Subsonic
 
 		// Keep the map lean: `Private` is the default when the name is absent,
 		// so record only non-default access levels.
-		if (Access == ESubsonicParameterAccess::Private)
+		if (Access == ESubsonicMemberAccess::Private)
 		{
 			ParameterAccess.Remove(SanitizedBagName);
 		}
@@ -104,13 +104,13 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicParameterStore::ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicParameterAccess Access)> Func) const
+	void FSubsonicParameterStore::ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess Access)> Func) const
 	{
 		if (const UPropertyBag* RuntimeStruct = Parameters.GetPropertyBagStruct())
 		{
 			for (const FPropertyBagPropertyDesc& Desc : RuntimeStruct->GetPropertyDescs())
 			{
-				Func(Desc, GetParameterAccess(Desc.Name));
+				Func(Desc, GetMemberAccess(Desc.Name));
 			}
 		}
 	}
@@ -198,7 +198,7 @@ namespace UE::Subsonic
 				TArray<FName> PrivateNames;
 				for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 				{
-					if (GetParameterAccess(Desc.Name) != ESubsonicParameterAccess::Public)
+					if (GetMemberAccess(Desc.Name) != ESubsonicMemberAccess::Public)
 					{
 						PrivateNames.Add(Desc.Name);
 					}

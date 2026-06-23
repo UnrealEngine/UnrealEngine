@@ -19,6 +19,16 @@ public class SubsonicCore : ModuleRules
 			}
 		);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"SlateCore"
+				}
+			);
+		}
+
 		bAllowUETypesInNamespaces = true;
 	}
 }

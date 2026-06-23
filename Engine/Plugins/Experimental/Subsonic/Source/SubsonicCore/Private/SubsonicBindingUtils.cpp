@@ -433,10 +433,15 @@ namespace UE::Subsonic::Core::BindingUtils
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : ActionBase->GetBindings())
 				{
 					const FName& ParamName = BindingPair.Key;
+					// Resolution order: (1) event-definition parameters, (2) the child's local
+					// collection parameters, (3) inherited (effective) collection parameters. A binding
+					// is stale only when no layer satisfies it -- so a binding to an inherited parameter
+					// is not flagged. Leftmost ancestor wins among (3).
 					const FPropertyBagPropertyDesc* BagDesc = Event.GetParameters().FindPropertyDescByName(ParamName);
 					if (!BagDesc)
 					{
-						BagDesc = Definition.GetParameters().FindPropertyDescByName(ParamName);
+						const FSubsonicParameterStore* SourceStore = nullptr;
+						BagDesc = Definition.FindEffectiveCollectionParameterDesc(ParamName, SourceStore);
 					}
 
 					const bool bNoParamFound = !BagDesc || !BagDesc->CachedProperty;

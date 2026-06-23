@@ -3,9 +3,26 @@
 #include "SubsonicEventCollectionViews.h"
 
 #include "DetailCategoryBuilder.h"
+#include "DetailWidgetRow.h"
+#include "IDetailPropertyRow.h"
+#include "IPropertyUtilities.h"
 #include "Internationalization/Internationalization.h"
+#include "ScopedTransaction.h"
+#include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
+#include "Styling/AppStyle.h"
+#include "SubsonicCollectionUtilities.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicParameterStore.h"
+#include "UObject/StructOnScope.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicEventCollectionViews)
 
@@ -16,7 +33,7 @@ namespace UE::Subsonic::Editor
 {
 	namespace CollectionViewsPrivate
 	{
-		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex)
+		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
 
@@ -30,7 +47,8 @@ namespace UE::Subsonic::Editor
 					if (ChildHandle.IsValid())
 					{
 						const FName Category = ChildHandle->GetDefaultCategoryName();
-						Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
+						IDetailPropertyRow& Row = Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
+						Row.IsEnabled(bEnabled);
 					}
 				}
 			}
@@ -55,14 +73,192 @@ namespace UE::Subsonic::Editor
 
 			return { };
 		}
+
+		// Display text for an inherited parameter's value type, shown on its read-only row.
+		FText GetParameterTypeText(const FPropertyBagPropertyDesc& Desc)
+		{
+			if (const UEnum* TypeEnum = StaticEnum<EPropertyBagPropertyType>())
+			{
+				return TypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Desc.ValueType));
+			}
+
+			return FText::GetEmpty();
+		}
+
+		// First effective ancestor store that defines ParameterName, or nullptr. Sources the
+		// descriptor + value when overriding an inherited collection parameter into local storage.
+		const UE::Subsonic::FSubsonicParameterStore* FindInheritedParameterSource(const UE::Subsonic::Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName)
+		{
+			for (const UE::Subsonic::Core::FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				if (Ancestor && Ancestor->GetParameters().FindPropertyDescByName(ParameterName))
+				{
+					return &Ancestor->GetParameters();
+				}
+			}
+
+			return nullptr;
+		}
+
+		// Builds an FStructOnScope copy of a parameter store's bag value so an individual inherited
+		// parameter can be bound as a disabled property row. A property bag stores its value as an
+		// FInstancedStruct whose dynamic UPropertyBag layout is NOT exposed through the bag handle's
+		// child handles, so the inherited value is bound via an external structure copy
+		// (IDetailLayoutBuilder::AddStructurePropertyData), which surfaces each parameter as a real
+		// typed property handle. Returns nullptr if the store has no bag value.
+		TSharedPtr<FStructOnScope> MakeParameterStoreStructScope(const UE::Subsonic::FSubsonicParameterStore& Store)
+		{
+			const FConstStructView BagView = Store.GetConstParameters().GetValue();
+			const UScriptStruct* BagStruct = BagView.GetScriptStruct();
+			if (!BagStruct || !BagView.GetMemory())
+			{
+				return nullptr;
+			}
+
+			TSharedRef<FStructOnScope> Scope = MakeShared<FStructOnScope>(BagStruct);
+			BagStruct->CopyScriptStruct(Scope->GetStructMemory(), BagView.GetMemory());
+			return Scope;
+		}
+
+		// Adds the handle-driven property rows for the View's selection (event row or a selected action),
+		// bound to OwningObject -- this collection for a local selection, or the authoring ancestor
+		// collection for an inherited one. Rows are disabled when bEnabled is false, so an inherited
+		// selection renders the same widgets as a local one, just non-interactive. Auto-audition is added
+		// separately (it is no longer a child property of FSubsonicEvent).
+		void AddEventDetailRows(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, UObject& OwningObject, const USubsonicEventTreeDetailsView& View, bool bEnabled)
+		{
+			using namespace UE::Subsonic::Core;
+
+			TSharedPtr<IPropertyHandle> DefinitionHandle = LayoutBuilder.AddObjectPropertyData(TArray<UObject*> { &OwningObject }, USubsonicEventCollection::GetDefinitionPropertyName());
+			if (!DefinitionHandle.IsValid())
+			{
+				return;
+			}
+
+			TSharedPtr<IPropertyHandle> EventsHandle = DefinitionHandle->GetChildHandle(FSubsonicEventCollectionDefinition::GetEventsPropertyName());
+			TSharedPtr<IPropertyHandleMap> EventMapHandle = EventsHandle.IsValid() ? EventsHandle->AsMap() : nullptr;
+			if (!EventMapHandle.IsValid())
+			{
+				return;
+			}
+
+			uint32 NumEvents = 0;
+			if (EventMapHandle->GetNumElements(NumEvents) != FPropertyAccess::Success)
+			{
+				return;
+			}
+
+			const FName ActionCollectionPropertyName = FSubsonicEvent::GetActionCollectionPropertyName();
+			for (uint32 EventIndex = 0; EventIndex < NumEvents; ++EventIndex)
+			{
+				TSharedPtr<IPropertyHandle> EventHandle = GetEventHandleMatchingName(EventMapHandle.ToSharedRef(), EventIndex, View.Event);
+				if (!EventHandle.IsValid())
+				{
+					continue;
+				}
+
+				// Event properties (View.ActionIndex < 0): every child except the action collection
+				// (auto-audition is no longer a child and is added by AddAutoAuditionRow).
+				if (View.ActionIndex < 0)
+				{
+					uint32 NumChildren = 0;
+					EventHandle->GetNumChildren(NumChildren);
+					for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+					{
+						if (TSharedPtr<IPropertyHandle> ChildHandle = EventHandle->GetChildHandle(ChildIndex))
+						{
+							if (FProperty* Property = ChildHandle->GetProperty(); Property && Property->GetFName() != ActionCollectionPropertyName)
+							{
+								const FName Category = ChildHandle->GetDefaultCategoryName();
+								IDetailPropertyRow& Row = Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
+								Row.IsEnabled(bEnabled);
+							}
+						}
+					}
+				}
+				// Selected action properties.
+				else
+				{
+					if (TSharedPtr<IPropertyHandle> ActionCollectionHandle = EventHandle->GetChildHandle(ActionCollectionPropertyName, false /* bRecurse */))
+					{
+						if (TSharedPtr<IPropertyHandleArray> ArrayHandle = ActionCollectionHandle->AsArray())
+						{
+							uint32 NumActions = 0;
+							if (ArrayHandle->GetNumElements(NumActions) == FPropertyAccess::Success && static_cast<int32>(NumActions) > View.ActionIndex)
+							{
+								AddActionProperties(LayoutBuilder, CategoryBuilder, ArrayHandle.ToSharedRef(), View.ActionIndex, bEnabled);
+							}
+						}
+					}
+				}
+
+				return;
+			}
+		}
+
+		// Adds a custom Auto-Audition checkbox for an event selection. Auto-audition lives in the
+		// definition's EventMetadata sidecar (not on FSubsonicEvent), so it is not a handle-driven row.
+		// As a per-collection editor preference the checkbox stays editable for both local and inherited
+		// events; it is disabled only for Private events, which cannot auto-audition (the audition pass
+		// fires Public events only). A Private event still shows the row, unchecked, so the Inspector
+		// consistently surfaces Access, Auto-Audition and Parameters.
+		void AddAutoAuditionRow(IDetailCategoryBuilder& CategoryBuilder, USubsonicEventCollection& Collection, const FGameplayTag& EventTag, bool bEnabled)
+		{
+			using namespace UE::Subsonic::Core;
+
+			const FSubsonicEvent* EffectiveEvent = Collection.GetDefinition().FindEffectiveEvent(EventTag);
+			if (!EffectiveEvent)
+			{
+				return;
+			}
+
+			const bool bRowEnabled = bEnabled && EffectiveEvent->GetAccess() == ESubsonicMemberAccess::Public;
+
+			USubsonicEventCollection* CollectionPtr = &Collection;
+			CategoryBuilder.AddCustomRow(LOCTEXT("AutoAuditionRow_Filter", "Auto Audition"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("AutoAuditionRow_Label", "Auto Audition"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ColorAndOpacity(bRowEnabled ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground())
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsEnabled(bRowEnabled)
+				.IsChecked_Lambda([CollectionPtr, EventTag]()
+				{
+					return CollectionPtr->GetDefinition().GetAutoAudition(EventTag) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([CollectionPtr, EventTag](ECheckBoxState NewState)
+				{
+					FScopedTransaction Transaction(LOCTEXT("ToggleAutoAuditionInspector", "Toggle event auto audition"));
+					CollectionPtr->Modify();
+					CollectionPtr->GetMutableDefinition().SetAutoAudition(EventTag, NewState == ECheckBoxState::Checked);
+				})
+			];
+		}
 	} // ViewsPrivate
 
-	void FCollectionParametersDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
+	void FCollectionVariablesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
 	{
 		using namespace UE::Subsonic::Core;
 
 		if (USubsonicEventCollectionViewBase* View = GetViewFromBuilder(LayoutBuilder))
 		{
+			// Inheritance: surface the collection's parent references at the top of the Parameters tab so
+			// designers can compose collections. The nested CollectionReferences property is reached
+			// through the embedded CollectionDefinition; cycle-creating edits are rejected by
+			// USubsonicEventCollection::PostEditChangeChainProperty.
+			const FName ReferencesPropertyName = FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName();
+			if (TSharedPtr<IPropertyHandle> ReferencesHandle = CacheCollectionPropertyHandle(LayoutBuilder, *View, ReferencesPropertyName))
+			{
+				IDetailCategoryBuilder& ReferencesCategory = LayoutBuilder.EditCategory("References", LOCTEXT("ReferencesCategory_DisplayName", "References"));
+				ReferencesCategory.InitiallyCollapsed(false);
+				ReferencesCategory.AddProperty(ReferencesHandle);
+			}
+
 			const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
 			TSharedPtr<IPropertyHandle> ChildHandle = CacheCollectionPropertyHandle(LayoutBuilder, *View, ParametersPropertyName);
 			if (ChildHandle.IsValid())
@@ -73,6 +269,117 @@ namespace UE::Subsonic::Editor
 
 				const FName Category = ChildHandle->GetDefaultCategoryName();
 				Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
+			}
+
+			// Inherited collection parameters are not present in the local bag handle above. Add a row per
+			// inherited parameter that mirrors the authoring ancestor's real value, disabled, with a lock
+			// button that overrides it into local storage (after which it renders as a normal editable bag
+			// entry). Local and overridden params are rendered by the bag handle; reverting an overridden
+			// param uses the bag's native remove affordance.
+			if (USubsonicEventCollection* Collection = View->GetCollection())
+			{
+				IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FSubsonicEventCollectionDefinition::GetParametersPropertyName());
+				const TSharedRef<IPropertyUtilities> PropertyUtilities = LayoutBuilder.GetPropertyUtilities();
+
+				// One external structure copy per authoring ancestor store, reused across its parameters so a
+				// shared base is only copied once.
+				TMap<const UE::Subsonic::FSubsonicParameterStore*, TSharedPtr<FStructOnScope>> AncestorParameterScopes;
+
+				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, PropertyUtilities]
+					(const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /*Access*/, bool bIsInherited, const FEventCollectionAncestorMetadata&)
+				{
+					if (!bIsInherited)
+					{
+						return;
+					}
+
+					const FName ParameterName = Desc.Name;
+					const FText ParameterText = FText::FromName(ParameterName);
+
+					// Bind the inherited parameter's real value, disabled, from a copy of the authoring
+					// ancestor's parameter bag; fall back to a value-type label if it cannot be resolved.
+					TSharedPtr<IPropertyHandle> InheritedValueHandle;
+					if (const UE::Subsonic::FSubsonicParameterStore* SourceStore = CollectionViewsPrivate::FindInheritedParameterSource(Collection->GetDefinition(), ParameterName))
+					{
+						TSharedPtr<FStructOnScope>& Scope = AncestorParameterScopes.FindOrAdd(SourceStore);
+						if (!Scope.IsValid())
+						{
+							Scope = CollectionViewsPrivate::MakeParameterStoreStructScope(*SourceStore);
+						}
+						if (Scope.IsValid())
+						{
+							InheritedValueHandle = LayoutBuilder.AddStructurePropertyData(Scope, ParameterName);
+						}
+					}
+
+					TSharedRef<SWidget> ValueWidget = SNullWidget::NullWidget;
+					if (InheritedValueHandle.IsValid())
+					{
+						ValueWidget =
+							SNew(SBox)
+							.IsEnabled(false)
+							[
+								InheritedValueHandle->CreatePropertyValueWidget(false /* bDisplayDefaultPropertyButtons */)
+							];
+					}
+					else
+					{
+						ValueWidget =
+							SNew(STextBlock)
+							.Text(CollectionViewsPrivate::GetParameterTypeText(Desc))
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground());
+					}
+
+					CategoryBuilder.AddCustomRow(ParameterText)
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(ParameterText)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					]
+					.ValueContent()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							ValueWidget
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.ToolTipText(FText::Format(LOCTEXT("OverrideParamToolTip_Format", "Override inherited parameter '{0}' to edit it locally"), ParameterText))
+							.ContentPadding(0)
+							.IsFocusable(false)
+							.OnClicked_Lambda([Collection, ParameterName, PropertyUtilities]()
+							{
+								{
+									FScopedTransaction Transaction(LOCTEXT("OverrideParamDesc", "Override inherited parameter"));
+									Collection->Modify();
+									FSubsonicEventCollectionDefinition& MutableDefinition = Collection->GetMutableDefinition();
+									if (const UE::Subsonic::FSubsonicParameterStore* Source = CollectionViewsPrivate::FindInheritedParameterSource(MutableDefinition, ParameterName))
+									{
+										CollectionUtilities::CopyParameterInto(MutableDefinition.GetMutableParameters(), *Source, ParameterName);
+									}
+								}
+								PropertyUtilities->ForceRefresh();
+								return FReply::Handled();
+							})
+							[
+								SNew(SImage)
+								.Image(FAppStyle::GetBrush(TEXT("DetailsView.OverrideNone")))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+						]
+					];
+				});
 			}
 		}
 	}
@@ -110,9 +417,9 @@ namespace UE::Subsonic::Editor
 		return nullptr;
 	}
 
-	FCollectionParametersDetailCustomization::FCollectionParametersDetailCustomization()
+	FCollectionVariablesDetailCustomization::FCollectionVariablesDetailCustomization()
 	{
-		HeaderName = LOCTEXT("ParametersDetails_DisplayName", "Parameters");
+		HeaderName = LOCTEXT("VariablesDetails_DisplayName", "Variables");
 	}
 
 	FEventTreeSelectionDetailCustomization::FEventTreeSelectionDetailCustomization()
@@ -130,64 +437,42 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		TSharedPtr<IPropertyHandle> ChildProperty = CacheCollectionPropertyHandle(LayoutBuilder, *View, FSubsonicEventCollectionDefinition::GetEventsPropertyName());
-		if (!ChildProperty.IsValid())
+		USubsonicEventCollection* Collection = View->GetCollection();
+		if (!Collection)
 		{
 			return;
 		}
 
-		TSharedPtr<IPropertyHandleMap> EventMapHandle = ChildProperty->AsMap();
-		if (!EventMapHandle.IsValid())
+		const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(View->Event, false /* ErrorIfNotFound */);
+		if (!Collection->GetDefinition().FindEffectiveEvent(EventTag))
 		{
 			return;
 		}
 
-		uint32 NumEvents = 0;
-		if (EventMapHandle->GetNumElements(NumEvents) == FPropertyAccess::Success && NumEvents > 0)
-		{
-			const FText CategoryDisplayName = HeaderName.IsEmptyOrWhitespace() ? FText::FromName(FSubsonicEventCollectionDefinition::GetEventsPropertyName()) : HeaderName;
-			IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(ChildProperty->GetDefaultCategoryName(), CategoryDisplayName);
-			CategoryBuilder.InitiallyCollapsed(false);
+		const FText CategoryDisplayName = HeaderName.IsEmptyOrWhitespace() ? FText::FromName(FSubsonicEventCollectionDefinition::GetEventsPropertyName()) : HeaderName;
+		IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FSubsonicEventCollectionDefinition::GetEventsPropertyName(), CategoryDisplayName);
+		CategoryBuilder.InitiallyCollapsed(false);
 
-			for (uint32 EventIndex = 0; EventIndex < NumEvents; ++EventIndex)
-			{
-				const FName ActionCollectionPropertyName = FSubsonicEvent::GetActionCollectionPropertyName();
-				if (TSharedPtr<IPropertyHandle> EventHandle = CollectionViewsPrivate::GetEventHandleMatchingName(EventMapHandle.ToSharedRef(), EventIndex, View->Event))
-				{
-					// Show Event Properties (View->ActionIndex is INDEX_NONE/-1)
-					if (View->ActionIndex < 0)
-					{
-						uint32 NumChildren = 0;
-						EventHandle->GetNumChildren(NumChildren);
-						for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
-						{
-							if (TSharedPtr<IPropertyHandle> ChildHandle = EventHandle->GetChildHandle(ChildIndex))
-							{
-								if (FProperty* Property = ChildHandle->GetProperty(); Property && Property->GetFName() != ActionCollectionPropertyName)
-								{
-									const FName Category = ChildHandle->GetDefaultCategoryName();
-									Category.IsNone() ? CategoryBuilder.AddProperty(ChildHandle) : LayoutBuilder.EditCategory(Category).AddProperty(ChildHandle);
-								}
-							}
-						}
-					}
-					// Show Action (Selected) Properties
-					else
-					{
-						if (TSharedPtr<IPropertyHandle> ActionCollectionHandle = EventHandle->GetChildHandle(ActionCollectionPropertyName, false /* bRecurse */))
-						{
-							if (TSharedPtr<IPropertyHandleArray> ArrayHandle = ActionCollectionHandle->AsArray())
-							{
-								uint32 NumActions = 0;
-								if (ArrayHandle->GetNumElements(NumActions) == FPropertyAccess::Success && static_cast<int32>(NumActions) > View->ActionIndex)
-								{
-									CollectionViewsPrivate::AddActionProperties(LayoutBuilder, CategoryBuilder, ArrayHandle.ToSharedRef(), View->ActionIndex);
-								}
-							}
-						}
-					}
-				}
-			}
+		const bool bIsLocal = Collection->GetDefinition().GetEvents().Contains(EventTag);
+		if (bIsLocal)
+		{
+			// Local selection: handle-driven rows bound to this collection's own data, editable.
+			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *Collection, *View, /*bEnabled=*/true);
+		}
+		else if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(EventTag))
+		{
+			// Inherited selection: the event / action lives in an ancestor asset. Bind the same property
+			// handles into that authoring collection and render them disabled, so an inherited row looks
+			// exactly like a local one but is non-interactive. Override it in the Event Tree to edit.
+			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *SourceObject, *View, /*bEnabled=*/false);
+		}
+
+		// Auto-audition is no longer a child of FSubsonicEvent, so add it as a custom checkbox for an
+		// event-row selection. It is a per-collection editor preference, editable for any Public event
+		// (local or inherited) and disabled only for Private events (handled inside AddAutoAuditionRow).
+		if (View->ActionIndex < 0)
+		{
+			CollectionViewsPrivate::AddAutoAuditionRow(CategoryBuilder, *Collection, EventTag, /*bEnabled=*/true);
 		}
 	}
 } // namespace UE::Subsonic::Editor

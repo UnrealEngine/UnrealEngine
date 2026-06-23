@@ -2,8 +2,12 @@
 #pragma once
 
 #include "AudioWidgetsStyle.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 
 
 namespace UE::Subsonic::Editor
@@ -21,13 +25,12 @@ namespace UE::Subsonic::Editor
 
 			static const FVector2D Icon20(20.0f, 20.0f);
 			static const FVector2D Icon40(40.0f, 40.0f);
-			static const FVector2D Icon64 = FVector2D(64.0f, 64.0f);
+			static const FVector2D Icon64(64.0f, 64.0f);
 
 			// Subsonic Editor
 			{
 				Set("SubsonicEventCollection.Color", FColor(156, 0, 255));
 
-				Set("SubsonicEditor.Arm.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/arm"), Icon20));
 				Set("SubsonicEditor.Play", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon40));
 				Set("SubsonicEditor.Play.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon20));
 				Set("SubsonicEditor.Play.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail"), Icon64));
@@ -49,6 +52,40 @@ namespace UE::Subsonic::Editor
 
 				Set("SubsonicEditor.SubsonicEventCollection.Icon", new IMAGE_BRUSH_SVG(TEXT("Icons/subsoniceventcollection_icon"), Icon20));
 				Set("SubsonicEditor.SubsonicEventCollection.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/subsoniceventcollection_thumbnail"), Icon20));
+
+				Set("SubsonicEditor.Audition.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/audition_headphones"), Icon20));
+				Set("SubsonicEditor.Alert.Triangle", new IMAGE_BRUSH_SVG(TEXT("Icons/alert_triangle"), Icon20));
+				Set("SubsonicEditor.Arm.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/arm"), Icon20));
+				Set("SubsonicEditor.Sliders", new IMAGE_BRUSH_SVG(TEXT("Icons/sliders"), Icon20));
+				Set("SubsonicEditor.Variables", new IMAGE_BRUSH_SVG(TEXT("Icons/variables"), Icon20));
+
+				Set("SubsonicEditor.Color.Audition", FColor(0x4F, 0xC3, 0xF7));
+				Set("SubsonicEditor.Color.Warning", FColor(0xFF, 0xB8, 0x00));
+			}
+
+			// Card brushes, accent colors, and the shared event/parameter row style.
+			{
+				Set("SubsonicEventCollection.Card.Header", new FSlateRoundedBoxBrush(FStyleColors::Header, FVector4(5.0f, 5.0f, 0.0f, 0.0f)));
+				Set("SubsonicEventCollection.Card.Header.Selected", new FSlateRoundedBoxBrush(FStyleColors::Primary, FVector4(5.0f, 5.0f, 0.0f, 0.0f)));
+				Set("SubsonicEventCollection.Card", new FSlateRoundedBoxBrush(FStyleColors::Panel, 6.0f, FStyleColors::Header, 1.0f));
+				Set("SubsonicEventCollection.Card.Selected", new FSlateRoundedBoxBrush(FStyleColors::Panel, 6.0f, FStyleColors::Primary, 2.0f));
+
+				// Inherit the engine row style so unset brushes (focus selector, drop indicators) keep their
+				// defaults instead of rendering as white boxes, overriding only the backgrounds.
+				FTableRowStyle DataRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+				DataRowStyle
+					.SetSelectorFocusedBrush(FSlateNoResource())
+					.SetEvenRowBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Recessed, 6.0f))
+					.SetOddRowBackgroundBrush(FSlateRoundedBoxBrush(FStyleColors::Recessed, 6.0f))
+					.SetEvenRowBackgroundHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Hover, 6.0f))
+					.SetOddRowBackgroundHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Hover, 6.0f))
+					.SetActiveBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 6.0f))
+					.SetActiveHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 6.0f))
+					.SetInactiveBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 6.0f))
+					.SetInactiveHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::Primary, 6.0f))
+					.SetTextColor(FStyleColors::Foreground)
+					.SetSelectedTextColor(FStyleColors::White);
+				Set("SubsonicEventCollection.DataRow", DataRowStyle);
 			}
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);

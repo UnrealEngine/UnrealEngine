@@ -9,6 +9,7 @@
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicValidation.h"
 
 namespace UE::Subsonic
 {
@@ -67,6 +68,21 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetDisplayInfo();
+	}
+
+	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		// A Play action with no Sound assigned produces no audio, so flag it as a Warning. The owning
+		// event tag and action index are stamped onto the finding by Validation::ValidateDefinition.
+		if (Context.Sound == nullptr)
+		{
+			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+			{
+				.Severity = Core::Validation::ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound", "Play Sound (GeneratorSource) action has no Sound assigned; it will not produce audio."),
+				.ProducerId = "ActionConfig"
+			});
+		}
 	}
 
 	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()

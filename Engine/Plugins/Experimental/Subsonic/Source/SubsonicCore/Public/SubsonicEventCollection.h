@@ -18,11 +18,23 @@
 
 #define UE_API SUBSONICCORE_API
 
+// Forward Declarations
+struct FSlateBrush;
+
 namespace UE::Subsonic::Core
 {
 	// Forward Declarations
+	struct FSubsonicEvent;
 	struct FSubsonicEventCollectionDefinition;
 	class USubsonicEventCollectionCore;
+
+#if WITH_EDITOR
+	namespace Validation
+	{
+		// Forward Declarations
+		struct FSubsonicDataValidationContext;
+	} // namespace Validation
+#endif // WITH_EDITOR
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
@@ -61,6 +73,9 @@ namespace UE::Subsonic::Core
 		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
 		UE_API virtual FText GetDisplayInfo() const;
 
+		// Returns an optional custom icon to display in the action row, or nullptr for none.
+		UE_API virtual const FSlateBrush* GetEditorIcon() const;
+
 		// Initializes default property names on a newly created action config.
 		// Computes a base name from context, then delegates to the virtual InitializeDefaultName.
 		UE_API static void InitializeDefaultActionName(TInstancedStruct<FSubsonicEventActionBase>& ActionConfig, const FEventHandle& OwnerHandle);
@@ -69,6 +84,14 @@ namespace UE::Subsonic::Core
 		// Called by InitializeDefaultActionName with the computed base name.
 		// Base implementation sets the first FNameProperty named "Name" to BaseName via reflection.
 		UE_API virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName);
+
+		// Editor-only per-action self-validation. Overrides emit findings describing configuration
+		// problems with this action (e.g. a required asset is unset). Invoked once per action by
+		// Validation::ValidateDefinition -- the single pass behind USubsonicEventCollection::IsDataValid,
+		// the editor row diagnostics, and the inheritance tests. The pass stamps the owning event tag
+		// and this action's index onto each finding that left them unset, so an override need not set
+		// FSubsonicDataValidationContext::EventTag / FSubsonicDataValidationContext::ActionIndex. Base implementation is a no-op.
+		virtual void IsDataValid(const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
 
 		// Per-action load-time fixup hook. Invoked from USubsonicEventCollection::PostLoad once
 		// the collection definition has been registered. Override on action subclasses to rebuild
@@ -241,18 +264,28 @@ namespace UE::Subsonic::Core
 
 		UE_API const TInstancedStruct<FSubsonicEventActionBase>& GetAction() const;
 
+		// Returns whether this action executes; disabled actions are quietly skipped at execution.
+		UE_API bool IsEnabled() const;
+
 #if WITH_EDITOR
 		UE_API void SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction);
+
+		// Sets whether this action is enabled for execution.
+		UE_INTERNAL UE_API void SetEnabled(bool bInEnabled);
 
 		// Returns a mutable pointer to the underlying action base, or nullptr if no action is set.
 		UE_INTERNAL UE_API FSubsonicEventActionBase* GetMutableActionBase();
 #endif // WITH_EDITOR
- 
+
 	private:
 		friend struct FSubsonicEvent;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Actions", meta = (AllowPrivateAccess))
 		TInstancedStruct<FSubsonicEventActionBase> Action;
+
+		// Whether this action executes. Defaults to enabled; disabled actions are skipped.
+		UPROPERTY()
+		bool bEnabled = true;
 	};
 
 	USTRUCT(MinimalAPI, BlueprintType)
@@ -271,16 +304,11 @@ namespace UE::Subsonic::Core
 
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
-#if WITH_EDITOR
-		UE_API bool GetAutoAudition() const;
-#endif // WITH_EDITOR
-
-		UE_API bool GetIsPublic() const;
+		UE_API ESubsonicMemberAccess GetAccess() const;
 
 #if WITH_EDITOR
 		UE_INTERNAL UE_API TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
-		UE_INTERNAL UE_API void SetAutoAudition(bool bInAutoAudition);
-		UE_INTERNAL UE_API void SetIsPublic(bool bInIsPublic);
+		UE_INTERNAL UE_API void SetAccess(ESubsonicMemberAccess InAccess);
 #endif // WITH_EDITOR
 
 	private:
@@ -298,13 +326,7 @@ namespace UE::Subsonic::Core
 		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Event", meta = (AllowPrivateAccess))
-		bool bIsPublic = true;
-
-#if WITH_EDITORONLY_DATA
-		// If true, execute this event as soon as an audition executor is created.
-		UPROPERTY(EditAnywhere, Transient, Category = "Event", meta = (EditCondition = bIsPublic))
-		bool bAutoAudition = false;
-#endif // WITH_EDITORONLY_DATA
+		ESubsonicMemberAccess Access = ESubsonicMemberAccess::Public;
 
 		UPROPERTY(EditAnywhere, Category = "Event")
 		FSubsonicParameterStore Parameters;
@@ -327,8 +349,40 @@ namespace UE::Subsonic::Core
 	{
 		GENERATED_BODY()
 
+	public:
+#if WITH_EDITOR
+		virtual FSubsonicEventCollectionDefinition& GetMutableDefinition()= 0;
+#endif // WITH_EDITOR
+
 		virtual const FSubsonicEventCollectionDefinition& GetDefinition() const = 0;
 	};
+
+#if WITH_EDITORONLY_DATA
+	// Editor-only provenance for an entry yielded by the ForEachEffective* iterators. Identifies
+	// the collection that authored the entry so editor UI can show "(inherited from X)". Only the
+	// stable CollectionId is carried; the editor resolves the display name from the reference object.
+	struct FEventCollectionAncestorMetadata
+	{
+		uint32 CollectionId = INDEX_NONE;
+	};
+
+	// Editor-only, per-event options stored alongside (not inside) a definition's keyed Events map.
+	// Wraps editor-session option(s) so future editor-only toggles extend this struct without
+	// touching the runtime-facing FSubsonicEvent. Associated to an event by EventTag.
+	USTRUCT()
+	struct FSubsonicEditorEventMetadata
+	{
+		GENERATED_BODY()
+
+		// Identifies which event in the owning definition's Events map this metadata applies to.
+		UPROPERTY()
+		FGameplayTag EventTag;
+
+		// If true, execute this event as soon as an audition executor is created.
+		UPROPERTY()
+		bool bAutoAudition = false;
+	};
+#endif // WITH_EDITORONLY_DATA
 
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSubsonicEventCollectionDefinition final
@@ -416,11 +470,95 @@ namespace UE::Subsonic::Core
 		// every event (e.g. seeding default SourceParameter signatures on newly added Play actions).
 		// Gated to editor so cooked content can't reach through it.
 		UE_INTERNAL UE_API TMap<FGameplayTag, FSubsonicEvent>& GetMutableEvents();
+
+		// Mutable accessor for the local collection parameter store, for editor-side operations such
+		// as overriding an inherited parameter into local storage or reverting one. Editor-gated.
+		UE_INTERNAL UE_API FSubsonicParameterStore& GetMutableParameters();
 #endif // WITH_EDITOR
 
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
+		// --- Inheritance / effective views ------------------------------------------------------
+		// The "effective" surface is the union of this collection's local Events / Parameters and
+		// those inherited from CollectionReferences (resolved through ISubsonicEventCollectionCore),
+		// depth-first leftmost-first. Editor builds resolve it dynamically; cooked builds fold the
+		// inherited content into local storage at PostLoad (FlattenInheritedContentForRuntime) and
+		// the ancestor view is empty, so the runtime executor pays no per-fire merge cost.
+
+		// Depth-first, leftmost-first list of all transitive ancestors, deduplicated by CollectionId.
+		// Built fresh on demand (editor only; returns empty in cooked builds, where inherited content
+		// is already folded into local storage). Returned by VALUE and never cached: the raw pointers
+		// are valid only for the duration of the expression that consumes them -- ancestors are kept
+		// alive by the hard CollectionReferences during the walk -- so there is no stored cache to keep
+		// fresh or to dangle across GC / undo / move. The graphs are shallow and every caller is an
+		// editor-only operation, so the per-call walk is negligible.
+		UE_API TArray<const FSubsonicEventCollectionDefinition*> GetEffectiveAncestors() const;
+
+		// Resolves an event by tag across the effective set: the local override if present, else
+		// the leftmost ancestor that defines the tag. Returns nullptr if none.
+		UE_API const FSubsonicEvent* FindEffectiveEvent(const FGameplayTag& EventTag) const;
+
+		// Folds all inherited events / parameters into local Events / Parameters for runtime
+		// self-containment. Cooked builds call this once at PostLoad; not used in editor.
+		UE_API void FlattenInheritedContentForRuntime();
+
+#if WITH_EDITOR
+		// Editor-reachable enumeration of the reference UObjects (not their definitions), so the
+		// owning UObject / editor toolkits can reach ancestor change delegates. Skips null entries.
+		UE_INTERNAL UE_API void IterateReferencedCollectionObjects(TFunctionRef<void(UObject&)> Func) const;
+
+		// Appends a parent reference. Does NOT cycle-check -- the editor guard in
+		// USubsonicEventCollection::PostEditChangeChainProperty does. For programmatic setup (tooling, tests).
+		UE_INTERNAL UE_API void AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore> Reference);
+
+		// Removes any direct reference resolving to the given CollectionId. Used by the editor cycle
+		// guard to revert a rejected reference edit. Returns true if any reference was removed.
+		UE_INTERNAL UE_API bool RemoveReferencedCollectionById(uint32 ReferencedCollectionId);
+
+		UE_API static FName GetCollectionReferencesPropertyName();
+
+		// Returns the reference UObject (a USubsonicEventCollection) that authored the effective event
+		// for EventTag -- depth-first leftmost across the reference graph -- or nullptr if the tag is
+		// local or unresolved. Lets the editor bind disabled property handles into the authoring asset
+		// when an inherited event / action is selected.
+		UE_INTERNAL UE_API UObject* FindEffectiveEventSourceObject(const FGameplayTag& EventTag) const;
+
+		// Resolves a collection-level parameter by name across the effective set: the local store if it
+		// defines Name, else the leftmost ancestor that does. Returns the descriptor and sets
+		// OutSourceStore to the owning store, or nullptr (OutSourceStore cleared) if no collection-level
+		// store defines it. Event-level parameters are intentionally NOT consulted -- callers that need
+		// event precedence check the event store first. Editor-only (the ancestor walk is empty in cooked).
+		UE_INTERNAL UE_API const FPropertyBagPropertyDesc* FindEffectiveCollectionParameterDesc(FName Name, const FSubsonicParameterStore*& OutSourceStore) const;
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+		// Visits every effective event (local + inherited). bIsInherited is true when the tag is not
+		// present in local Events. Source names the authoring collection.
+		UE_API void ForEachEffectiveEvent(TFunctionRef<void(const FGameplayTag& /*Tag*/, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
+
+		// Visits every effective collection parameter (local + inherited), Public and Private alike.
+		UE_API void ForEachEffectiveParameter(TFunctionRef<void(const FPropertyBagPropertyDesc& /*Desc*/, ESubsonicMemberAccess /*Access*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
+
+		// Visits the full parameter set (Public + Private) of the effective event resolved for
+		// EventTag -- the same set the authoring collection sees for its own copy.
+		UE_API void ForEachEffectiveEventParameter(const FGameplayTag& EventTag, TFunctionRef<void(const FPropertyBagPropertyDesc& /*Desc*/, ESubsonicMemberAccess /*Access*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
+
+		// Per-event auto-audition, backed by the EventMetadata sidecar. Auto-audition is a per-collection
+		// editor preview preference keyed by tag, so GetAutoAudition reads this collection's own sidecar
+		// for local and inherited events alike (a child can toggle audition on an inherited row without
+		// overriding it). Private events always read false (the option is meaningless for them).
+		// SetAutoAudition find-or-adds the local entry and prunes it when it returns to the default state.
+		UE_API bool GetAutoAudition(const FGameplayTag& EventTag) const;
+		UE_INTERNAL UE_API void SetAutoAudition(const FGameplayTag& EventTag, bool bInAutoAudition);
+#endif // WITH_EDITORONLY_DATA
+
 		UE_API bool IsValid() const;
+
+#if WITH_EDITOR
+		UE_INTERNAL UE_API void IterateMutableReferencedCollections(TFunctionRef<void(FSubsonicEventCollectionDefinition&)> Func);
+#endif // WITH_EDITOR
+
+		UE_API void IterateReferencedCollections(TFunctionRef<void(const FSubsonicEventCollectionDefinition&)> Func) const;
 
 		// Register's the given collection with the SubsonicEventRegistry.
 		UE_INTERNAL UE_API void Register(const Core::FCollectionHandle& InHandle, Audio::FDeviceId InDeviceId);
@@ -457,6 +595,11 @@ namespace UE::Subsonic::Core
 		UE_INTERNAL UE_API bool RemoveAllPropertyBindingsToParameter(FName ParamName);
 #endif // WITH_EDITOR
 
+		// Shared depth-first, leftmost-first ancestor walk (diamond dedup by CollectionId; asserts on a
+		// true cycle). Used by GetEffectiveAncestors (editor, on demand) and FlattenInheritedContentForRuntime
+		// (cooked). Not gated -- the cooked flatten needs it. No result is cached.
+		void BuildEffectiveAncestors(TArray<const FSubsonicEventCollectionDefinition*>& OutAncestors) const;
+
 		// Unique Collection Id assigned post
 		// initialization of struct properties
 		// or via static initializer
@@ -468,11 +611,22 @@ namespace UE::Subsonic::Core
 		// Device associated with the given event collection
 		Audio::FDeviceId DeviceId = INDEX_NONE;
 
-		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
-		TMap<FGameplayTag, FSubsonicEvent> Events;
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "References", meta = (AllowPrivateAccess))
+		TArray<TScriptInterface<Core::ISubsonicEventCollectionCore>> CollectionReferences;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FSubsonicParameterStore Parameters;
+
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
+		TMap<FGameplayTag, FSubsonicEvent> Events;
+
+#if WITH_EDITORONLY_DATA
+		// Per-event options (auto-audition, future toggles), associated to Events by FGameplayTag and
+		// stored beside the map so runtime-facing event data stays clean. Transient: audition is
+		// ephemeral editor-session state, never cooked, never persisted.
+		UPROPERTY(Transient)
+		TArray<FSubsonicEditorEventMetadata> EventMetadata;
+#endif // WITH_EDITORONLY_DATA
 	};
 
 } // namespace UE::Subsonic::Core

@@ -62,7 +62,7 @@ namespace UE::Subsonic::Editor
 
 			// Register Custom Collection Class Views
 			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicEventTreeDetailsView, FEventTreeSelectionDetailCustomization>::Register(PropertyModule));
-			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionParametersView, FCollectionParametersDetailCustomization>::Register(PropertyModule));
+			CollectionViewEntries.Add(FCollectionViewEntry<USubsonicCollectionVariablesView, FCollectionVariablesDetailCustomization>::Register(PropertyModule));
 
 			// Register Property Type Customizations
 			PropertyModule.RegisterCustomPropertyTypeLayout(
