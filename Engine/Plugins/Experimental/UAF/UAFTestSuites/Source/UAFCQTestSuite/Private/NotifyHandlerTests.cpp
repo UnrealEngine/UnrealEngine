@@ -796,7 +796,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 			uint8 Buf = 0;
 			SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
 				[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-			return Buf != 0;
+			return Buf != 0; //-V547
 		};
 
 		const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
@@ -1375,7 +1375,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					uint8 Buf = 0;
 					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-					return Buf != 0;
+					return Buf != 0; //-V547
 				};
 
 				// Each state seeds Output OPPOSITE the expected value, so only a handler that actually wrote
@@ -2484,7 +2484,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					uint8 Buf = 0;
 					SystemRef.ReadVariable(InRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-					return Buf != 0;
+					return Buf != 0; //-V547
 				};
 				auto GetFloatVia = [&](const FAnimNextVariableReference& InRef)
 				{
@@ -2667,7 +2667,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					uint8 Buf = 0;
 					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-					return Buf != 0;
+					return Buf != 0; //-V547
 				};
 
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
@@ -2829,7 +2829,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					uint8 Buf = 0;
 					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-					return Buf != 0;
+					return Buf != 0; //-V547
 				};
 
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
@@ -3133,7 +3133,7 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					uint8 Buf = 0;
 					SystemRef.ReadVariable(ObservedRef, FAnimNextParamType::GetType<bool>(),
 						[&Buf](TConstArrayView<uint8> InData) { if (InData.Num() > 0) Buf = InData[0]; });
-					return Buf != 0;
+					return Buf != 0; //-V547
 				};
 
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
