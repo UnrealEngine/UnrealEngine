@@ -1021,7 +1021,7 @@ namespace FbxMeshUtils
 			//In runtime we do not have any pipeline configurator
 #if WITH_EDITORONLY_DATA
 			TSoftClassPtr <UInterchangeFilePickerBase> FilePickerClass = InterchangeProjectSettings->FilePickerClass;
-			if (FilePickerClass.IsValid())
+			if (FilePickerClass.IsLoaded())
 			{
 				UClass* FilePickerClassLoaded = FilePickerClass.LoadSynchronous();
 				if (FilePickerClassLoaded)

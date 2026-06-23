@@ -21,7 +21,7 @@
 
 bool FPCGInteractiveToolWorkingData_Volume::IsValid() const
 {
-	return BrushComponent.IsValid() || BoxComponent.IsValid();
+	return BrushComponent.IsLoaded() || BoxComponent.IsLoaded();
 }
 
 void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGContext* Context) const
@@ -30,7 +30,7 @@ void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGCon
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	if (!Volume && !BoxComponent.IsValid())
+	if (!Volume && !BoxComponent.IsLoaded())
 	{
 		return;
 	}
@@ -48,7 +48,7 @@ void FPCGInteractiveToolWorkingData_Volume::InitializeRuntimeElementData(FPCGCon
 		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
 #endif
 	}
-	else if (BoxComponent.IsValid())
+	else if (BoxComponent.IsLoaded())
 	{
 		UPCGCollisionShapeData* BoxData = FPCGContext::NewObject_AnyThread<UPCGCollisionShapeData>(Context);
 		BoxData->Initialize(BoxComponent.Get());
@@ -81,13 +81,13 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 
 	bool bUpdateTransform = false;
 
-	if (BoxComponent.IsValid() && !OnToolStartBoxComponent)
+	if (BoxComponent.IsLoaded() && !OnToolStartBoxComponent)
 	{
 		OnToolStartBoxComponent = Cast<UBoxComponent>(StaticDuplicateObject(BoxComponent.Get(), GetTransientPackage()));
 		bUpdateTransform = true;
 	}
 
-	if (BrushComponent.IsValid() && !OnToolStartBrushComponent)
+	if (BrushComponent.IsLoaded() && !OnToolStartBrushComponent)
 	{
 		OnToolStartBrushComponent = Cast<UBrushComponent>(StaticDuplicateObject(BrushComponent.Get(), GetTransientPackage()));
 		bUpdateTransform = true;
@@ -105,7 +105,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 		{
 			OnToolStartActorTransform = Volume->GetActorTransform();
 		}
-		else if(BoxComponent.IsValid())
+		else if(BoxComponent.IsLoaded())
 		{
 			OnToolStartActorTransform = BoxComponent->GetOwner() ? BoxComponent->GetOwner()->GetActorTransform() : FTransform::Identity;
 			OnToolStartBoxTransform = BoxComponent->GetComponentTransform();
@@ -115,7 +115,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 
 void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (Volume && BrushComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BrushComponent.Get()) && OnToolStartBrushComponent)
+	if (Volume && BrushComponent.IsLoaded() && !GeneratedResources.GeneratedComponents.Contains(BrushComponent.Get()) && OnToolStartBrushComponent)
 	{
 		// Restore the brush component to its previous state
 		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBrushComponent, BrushComponent.Get());
@@ -131,7 +131,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveTo
 		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(BrushComponent.Get(), EmptyPropertyChangedEvent);
 	}
-	else if (BoxComponent.IsValid() && !GeneratedResources.GeneratedComponents.Contains(BoxComponent.Get()) && OnToolStartBoxComponent)
+	else if (BoxComponent.IsLoaded() && !GeneratedResources.GeneratedComponents.Contains(BoxComponent.Get()) && OnToolStartBoxComponent)
 	{
 		// Restore the box component to its previous state
 		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartBoxComponent, BoxComponent.Get());

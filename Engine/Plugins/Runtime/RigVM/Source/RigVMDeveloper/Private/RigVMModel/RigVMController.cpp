@@ -7221,7 +7221,7 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 								continue;
 							}
 							
-							if (FunctionReferencePtr.IsValid())
+							if (FunctionReferencePtr.IsLoaded())
 							{
 								if(URigVMController* ReferenceController = GetControllerForGraph(FunctionReferencePtr->GetGraph()))
 								{
@@ -16869,7 +16869,7 @@ TArray<TSoftObjectPtr<URigVMFunctionReferenceNode>> URigVMController::GetAffecte
 				OnBulkEditProgressDelegate.Execute(FunctionReferencePtr, InEditType, ERigVMControllerBulkEditProgress::BeginLoad, FunctionReferenceIndex, FunctionReferencePtrs.Num());
 			}
 
-			if(!FunctionReferencePtr.IsValid())
+			if(!FunctionReferencePtr.IsLoaded())
 			{
 				FunctionReferencePtr.LoadSynchronous();
 			}
@@ -16891,7 +16891,7 @@ TArray<TSoftObjectPtr<URigVMFunctionReferenceNode>> URigVMController::GetAffecte
 		}
 
 		// for loaded assets we'll recurse now
-		if(FunctionReferencePtr.IsValid())
+		if(FunctionReferencePtr.IsLoaded())
 		{
 			if(URigVMFunctionReferenceNode* AffectedFunctionReferenceNode = FunctionReferencePtr.Get())
 			{
@@ -23320,7 +23320,7 @@ URigVMGraph* URigVMController::FLinkedPath::GetGraph(URigVMGraph* InGraph) const
 	{
 		return InGraph;
 	}
-	if(GraphPtr.IsValid())
+	if(GraphPtr.IsLoaded())
 	{
 		return GraphPtr.Get();
 	}

@@ -632,7 +632,7 @@ bool FPCGStaticMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 				SpawnStaticMeshInstances(Context, InstanceList, MeshInstance, PackedCustomData);
 
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
-				if (MeshInstance.Descriptor.StaticMesh && Settings->bApplyMeshBoundsToPoints)
+				if (MeshInstance.Descriptor.StaticMesh.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
 				{
 					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.StaticMesh))
 					{
@@ -752,7 +752,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	if (!LoadedMesh)
 	{
 		// Either we have no mesh (so nothing to do) or the mesh couldn't be loaded
-		if (InstanceList.Descriptor.StaticMesh.IsValid())
+		if (InstanceList.Descriptor.StaticMesh.IsLoaded())
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(InstanceList.Descriptor.StaticMesh.ToString())));
 		}
@@ -769,7 +769,7 @@ void FPCGStaticMeshSpawnerElement::SpawnStaticMeshInstances(FPCGStaticMeshSpawne
 	for (TSoftObjectPtr<UMaterialInterface> OverrideMaterial : InstanceList.Descriptor.OverrideMaterials)
 	{
 		// Will be synchronously loaded if not loaded. But by default it should already have been loaded asynchronously in PrepareData, so this is free.
-		if (OverrideMaterial.IsValid() && !OverrideMaterial.LoadSynchronous())
+		if (OverrideMaterial.IsLoaded() && !OverrideMaterial.LoadSynchronous())
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OverrideMaterialLoadFailed", "Unable to load override material '{0}'"), FText::FromString(OverrideMaterial.ToString())));
 			return;

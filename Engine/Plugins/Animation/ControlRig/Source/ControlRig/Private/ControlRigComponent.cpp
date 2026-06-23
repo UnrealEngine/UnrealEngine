@@ -459,7 +459,7 @@ void UControlRigComponent::Initialize()
 			if(!TickDependencyErrorMessage.IsEmpty())
 			{
 				// only throw the error message if the user has picked a particular component to set up the dependency for
-				if(!MappedElement.ComponentReference.ComponentProperty.IsNone() || MappedElement.ComponentReference.OtherActor.IsValid())
+				if(!MappedElement.ComponentReference.ComponentProperty.IsNone() || MappedElement.ComponentReference.OtherActor.IsLoaded())
 				{
 					if(!TickDependencyErrorMessages.Contains(TickDependencyErrorMessage))
 					{
@@ -1402,7 +1402,7 @@ void UControlRigComponent::ValidateMappingData()
 			MappedElement.ElementIndex = INDEX_NONE;
 			MappedElement.SubIndex = INDEX_NONE;
 
-			AActor* MappedOwner = !MappedElement.ComponentReference.OtherActor.IsValid() ? GetOwner() : MappedElement.ComponentReference.OtherActor.Get();
+			AActor* MappedOwner = !MappedElement.ComponentReference.OtherActor.IsLoaded() ? GetOwner() : MappedElement.ComponentReference.OtherActor.Get();
 			MappedElement.SceneComponent = Cast<USceneComponent>(MappedElement.ComponentReference.GetComponent(MappedOwner));
 
 			// try again with the path to the component

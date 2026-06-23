@@ -203,7 +203,7 @@ void FVREditorModeManager::StartVREditorMode( const bool bForceWithoutHMD )
 			// Create vr editor mode.
 			const TSoftClassPtr<UVREditorModeBase> ModeClassSoft = GetDefault<UVRModeSettings>()->ModeClass;
 			ModeClassSoft.LoadSynchronous();
-			check(ModeClassSoft.IsValid());
+			check(ModeClassSoft.IsLoaded());
 
 			VRMode = NewObject<UVREditorModeBase>(World, ModeClassSoft.Get());
 			check(VRMode != nullptr);

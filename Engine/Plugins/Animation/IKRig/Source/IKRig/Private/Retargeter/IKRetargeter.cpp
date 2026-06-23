@@ -48,7 +48,7 @@ UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 const UIKRigDefinition* UIKRetargeter::GetIKRig(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const TSoftObjectPtr<UIKRigDefinition> SoftIKRig = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceIKRigAsset : TargetIKRigAsset;
-	if (SoftIKRig.IsValid())
+	if (SoftIKRig.IsLoaded())
 	{
 		return SoftIKRig.Get();
 	}
@@ -59,7 +59,7 @@ const UIKRigDefinition* UIKRetargeter::GetIKRig(ERetargetSourceOrTarget SourceOr
 UIKRigDefinition* UIKRetargeter::GetIKRigWriteable(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const TSoftObjectPtr<UIKRigDefinition> SoftIKRig = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceIKRigAsset : TargetIKRigAsset;
-	if (SoftIKRig.IsValid())
+	if (SoftIKRig.IsLoaded())
 	{
 		return SoftIKRig.Get();
 	}
@@ -78,14 +78,14 @@ USkeletalMesh* UIKRetargeter::GetPreviewMesh(ERetargetSourceOrTarget SourceOrTar
 	// the preview mesh override on the retarget takes precedence
 	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
-		if (SourcePreviewMesh.IsValid())
+		if (SourcePreviewMesh.IsLoaded())
 		{
 			return SourcePreviewMesh.LoadSynchronous();
 		}
 	}
 	else
 	{
-		if (TargetPreviewMesh.IsValid())
+		if (TargetPreviewMesh.IsLoaded())
 		{
 			return TargetPreviewMesh.LoadSynchronous();
 		}

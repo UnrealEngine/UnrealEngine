@@ -102,7 +102,7 @@ void FAudioPropertiesSheetBuilderInstantiator::CreateBuilderWidget(TArrayView<TS
 
 void FAudioPropertiesSheetBuilderInstantiator::SourceObjectAsyncLoadComplete(TSoftObjectPtr<UObject> LoadedObject)
 {
-	if (!LoadedObject.IsValid())
+	if (!LoadedObject.IsLoaded())
 	{
 		return;
 	}

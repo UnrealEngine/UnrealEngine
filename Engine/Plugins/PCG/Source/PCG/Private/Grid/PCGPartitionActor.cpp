@@ -496,7 +496,7 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 	TSet<TObjectPtr<UPCGComponent>> DeadLocalInstances;
 	for (const auto& LocalToOriginalItem : LocalToOriginal)
 	{
-		if(IsValid(LocalToOriginalItem.Key) && !LocalToOriginalItem.Value.IsValid())
+		if(IsValid(LocalToOriginalItem.Key) && !LocalToOriginalItem.Value.IsLoaded())
 		{
 			DeadLocalInstances.Add(LocalToOriginalItem.Key);
 		}

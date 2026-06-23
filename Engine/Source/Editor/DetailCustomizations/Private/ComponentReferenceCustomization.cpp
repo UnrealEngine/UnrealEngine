@@ -387,9 +387,9 @@ void FComponentReferenceCustomization::SetValue(const FComponentReference& Value
 		if (bIsSoftReference)
 		{
 			FSoftComponentReference SoftValue;
-			SoftValue.OtherActor = Value.OtherActor.Get();
-			SoftValue.ComponentProperty = Value.ComponentProperty;
-			SoftValue.PathToComponent = Value.PathToComponent;
+				SoftValue.OtherActor = Value.OtherActor.Get();
+				SoftValue.ComponentProperty = Value.ComponentProperty;
+				SoftValue.PathToComponent = Value.PathToComponent;
 
 			CastFieldChecked<const FStructProperty>(PropertyHandle->GetProperty())->Struct->ExportText(TextValue, &SoftValue, &SoftValue, nullptr, EPropertyPortFlags::PPF_None, nullptr);
 			ensure(PropertyHandle->SetValueFromFormattedString(TextValue) == FPropertyAccess::Result::Success);
@@ -426,10 +426,10 @@ FPropertyAccess::Result FComponentReferenceCustomization::GetValue(FComponentRef
 				if (bIsSoftReference)
 				{
 					FSoftComponentReference SoftReference = *reinterpret_cast<const FSoftComponentReference*>(RawPtr);
-					ThisReference.OtherActor = SoftReference.OtherActor.Get();
-					ThisReference.ComponentProperty = SoftReference.ComponentProperty;
-					ThisReference.PathToComponent = SoftReference.PathToComponent;
-				}
+						ThisReference.OtherActor = SoftReference.OtherActor.Get();
+						ThisReference.ComponentProperty = SoftReference.ComponentProperty;
+						ThisReference.PathToComponent = SoftReference.PathToComponent;
+					}
 				else
 				{
 					ThisReference = *reinterpret_cast<const FComponentReference*>(RawPtr);

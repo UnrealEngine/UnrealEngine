@@ -73,7 +73,7 @@ void SRigVMGraphFunctionBulkEditWidget::LoadAffectedAssets()
             int32 InIndex,
             int32 InCount)
         {
-            if(!InReference.IsValid())
+            if(!InReference.IsLoaded())
             {
                 return;
             }

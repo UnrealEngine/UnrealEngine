@@ -122,7 +122,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 	{
 		TArray<const FSoftObjectPath> SharedVariableSourcePaths;
 		
-		if (SoftAsset.IsValid())
+		if (SoftAsset.IsLoaded())
 		{
 			RetrieveSharedAssetPaths(SoftAsset, SharedVariableSourcePaths);
 			const FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{SoftAsset, 0, SharedVariableSourcePaths}, bCreate);

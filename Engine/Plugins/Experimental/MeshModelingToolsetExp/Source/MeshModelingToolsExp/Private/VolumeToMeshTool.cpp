@@ -124,7 +124,7 @@ void UVolumeToMeshTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		UMaterialInterface* UseMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 
-		FString NewName = TargetVolume.IsValid() ?
+		FString NewName = TargetVolume.IsLoaded() ?
 			FString::Printf(TEXT("%sMesh"), *TargetVolume->GetName()) : TEXT("Volume Mesh");
 
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("CreateMeshVolume", "Volume To Mesh"));
@@ -203,7 +203,7 @@ void UVolumeToMeshTool::UpdateLineSet()
 
 void UVolumeToMeshTool::RecalculateMesh()
 {
-	if (TargetVolume.IsValid())
+	if (TargetVolume.IsLoaded())
 	{
 		UE::Conversion::FVolumeToMeshOptions Options;
 		Options.bMergeVertices = Settings->bWeldEdges;

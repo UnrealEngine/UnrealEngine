@@ -159,7 +159,7 @@ void UUIFrameworkButton::LoadInputAction()
 
 	if (!TriggeringInputAction.IsNull())
 	{
-		if (TriggeringInputAction.IsValid())
+		if (TriggeringInputAction.IsLoaded())
 		{
 			HandleInputActionLoaded();
 		}

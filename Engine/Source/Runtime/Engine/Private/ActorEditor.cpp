@@ -1810,7 +1810,7 @@ TArray<const UDataLayerAsset*> AActor::ResolveDataLayerAssets(const TArray<TSoft
 {
 	TArray<const UDataLayerAsset*> ResolvedAssets;
 	ResolvedAssets.Reserve(InDataLayerAssets.Num());
-	Algo::TransformIf(InDataLayerAssets, ResolvedAssets, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.IsValid(); }, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.Get(); });
+	Algo::TransformIf(InDataLayerAssets, ResolvedAssets, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.IsLoaded(); }, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.Get(); });
 	return ResolvedAssets;
 }
 
@@ -1917,7 +1917,7 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 		return InvalidDataLayerAssets.Contains(DataLayerAsset) ||
 			!UDataLayerAsset::CanBeReferencedByActor(DataLayerAsset, this) ||
 			// Make sure there are no EDLs in DataLayerAssets
-			(DataLayerAsset.IsValid() && DataLayerAsset->IsA<UExternalDataLayerAsset>());
+			(DataLayerAsset.IsLoaded() && DataLayerAsset->IsA<UExternalDataLayerAsset>());
 	}));
 
 	// Remove duplicates

@@ -72,7 +72,7 @@ static void PopulateChaosCacheSubMenu(FMenuBuilder& MenuBuilder, UTakeRecorderSo
 	for (UTakeRecorderSource* Source : Sources->GetSources())
 	{
 		const UTakeRecorderChaosCacheSource* ChaosCache   = Cast<UTakeRecorderChaosCacheSource>(Source);
-		if (ChaosCache && ChaosCache->ChaosCacheManager.IsValid())
+		if (ChaosCache && ChaosCache->ChaosCacheManager.IsLoaded())
 		{
 			CacheActors.Add(ChaosCache->ChaosCacheManager.Get());
 		}

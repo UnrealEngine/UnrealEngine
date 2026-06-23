@@ -47,7 +47,7 @@ void UAnimGenAutoEncoderDebugDraw::DrawDebug_Implementation(
 USkeleton* UAnimGenAutoEncoderTrainingSettings::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
 {
 #if WITH_EDITOR
-	return !Database ? nullptr : Database->GetSkeleton();
+	return !Database.IsValid() ? nullptr : Database->GetSkeleton();
 #else
 	return nullptr;
 #endif

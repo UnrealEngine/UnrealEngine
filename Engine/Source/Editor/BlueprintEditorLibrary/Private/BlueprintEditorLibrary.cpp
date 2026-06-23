@@ -314,7 +314,7 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 {
 	Result = EAssetSaveVersionComparisonResults::InvalidComparison;
 
-	if (!ObjectToCheck.IsValid())
+	if (!ObjectToCheck.IsLoaded())
 	{
 		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] An invalid ObjectToCheck has been provided, cannot compare save versions.", __func__);
 		return;

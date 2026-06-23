@@ -53,7 +53,7 @@ TSet<FPhysScene_Chaos*> UFieldSystemComponent::GetPhysicsScenes() const
 	{
 		for (const TSoftObjectPtr<AChaosSolverActor>& Actor : SupportedSolvers)
 		{
-			if (!Actor.IsValid())
+			if (!Actor.IsLoaded())
 				continue;
 			Scenes.Add(Actor->GetPhysicsScene().Get());
 		}

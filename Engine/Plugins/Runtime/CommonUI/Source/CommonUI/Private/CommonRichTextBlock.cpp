@@ -277,13 +277,13 @@ private:
 #endif
 		IconBrush.ImageSize = Entry.ImageSize;
 		TSoftObjectPtr<UObject> LazyAsset = Entry.ResourceObject;
-		if (!LazyAsset.IsValid())
+		if (!LazyAsset.IsLoaded())
 		{
 			TWeakPtr<SCommonInlineIcon> LocalWeakThis = SharedThis(this);
 			UAssetManager::GetStreamableManager().RequestAsyncLoad(LazyAsset.ToSoftObjectPath(),
 				[this, LocalWeakThis, LazyAsset]()
 				{
-					if (LocalWeakThis.IsValid() && LazyAsset.IsValid())
+					if (LocalWeakThis.IsValid() && LazyAsset.IsLoaded())
 					{
 						IconBrush.SetResourceObject(LazyAsset.Get());
 					}

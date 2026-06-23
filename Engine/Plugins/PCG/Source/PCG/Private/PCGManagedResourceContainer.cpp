@@ -473,7 +473,7 @@ bool FPCGManagedResourceContainerHelper::FCleanupTask::Execute(bool bReleaseMana
 #if WITH_EDITOR
 		for (const TSoftObjectPtr<AActor>& Actor : ActorsToDelete)
 		{
-			if (Actor.IsValid())
+			if (Actor.IsLoaded())
 			{
 				FName ActorFolderPath = Actor->GetFolderPath();
 				if (ActorFolderPath != NAME_None)

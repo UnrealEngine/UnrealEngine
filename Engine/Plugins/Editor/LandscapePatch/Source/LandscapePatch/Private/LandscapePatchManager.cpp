@@ -146,7 +146,7 @@ void ADEPRECATED_LandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal
 				Patch.LoadSynchronous();
 			}
 
-			if (!Patch.IsValid())
+			if (!Patch.IsLoaded())
 			{
 				// Loading directly from a component TSoftObjectPtr is unreliable, so try deriving the owner actor pointer using
 				// the path and load via that.  If the setup is weird and this doesn't work, it should at least still be safe. 
@@ -157,7 +157,7 @@ void ADEPRECATED_LandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal
 				}
 			}
 
-			if (Patch.IsValid())
+			if (Patch.IsLoaded())
 			{
 				LandscapeInfo->MarkObjectDirty(Patch.Get(), /*bInForceResave = */true, OwningLandscape);
 				Patch->Modify();

@@ -282,7 +282,7 @@ bool FEntityLedger::CanImportEntity(UMovieSceneEntitySystemLinker* Linker, const
 {
 	// If we don't have a condition, just return true
 	const FMovieSceneEvaluationFieldEntityMetaData* EntityMetadata = EntityField ? EntityField->FindMetaData(Query) : nullptr;
-	if (!EntityMetadata || !EntityMetadata->Condition)
+	if (!EntityMetadata || !EntityMetadata->Condition.IsLoaded())
 	{
 		return true;
 	}

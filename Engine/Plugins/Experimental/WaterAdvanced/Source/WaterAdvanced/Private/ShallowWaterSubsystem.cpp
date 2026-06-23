@@ -373,7 +373,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	PendingImpacts.Reset();
 	
 	// Register default PA Proxies before all other GFP chimes in
-	if (Settings->PhysicsAssetProxiesDataAsset.IsValid())
+	if (Settings->PhysicsAssetProxiesDataAsset.IsLoaded())
 	{
 		RegisterPhysicsAssetProxiesDataAsset(Settings->PhysicsAssetProxiesDataAsset.Get());
 	}
@@ -1128,7 +1128,7 @@ void UShallowWaterSubsystem::EnableCollisionForContext(const FShallowWaterCollis
 					FStreamableDelegate::CreateWeakLambda(this, [this, TmpPhysicsAsset, ProxyComp, Context, Component]()
 						{								
 							USkeletalMeshComponent* ContextComponent = Context.WeakComponent.Get();
-							if (ContextComponent && ContextComponent->GetOwner() && TmpPhysicsAsset.IsValid())
+							if (ContextComponent && ContextComponent->GetOwner() && TmpPhysicsAsset.IsLoaded())
 							{
 								UPhysicsAsset* PhysicsAssetOverride = TmpPhysicsAsset.Get();
 

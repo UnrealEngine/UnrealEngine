@@ -21,7 +21,7 @@ void FObjectMixerEditorListRowActor::OnVisibilityChanged(const bool bNewVisibili
 
 FSceneOutlinerTreeItemID FObjectMixerEditorListRowActor::GetID() const
 {
-	if (!OverrideParent.IsValid())
+	if (!OverrideParent.IsLoaded())
 	{
 		return FActorTreeItem::GetID();
 	}

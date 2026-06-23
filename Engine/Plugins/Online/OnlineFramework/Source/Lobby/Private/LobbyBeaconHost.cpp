@@ -49,7 +49,7 @@ void ALobbyBeaconHost::SetupLobbyState(int32 InMaxPlayers)
 {
 	if (!LobbyState)
 	{
-		if (ensure(LobbyStateClass))
+		if (ensure(LobbyStateClass.IsLoaded()))
 		{
 			FActorSpawnParameters SpawnInfo;
 			SpawnInfo.Owner = this;

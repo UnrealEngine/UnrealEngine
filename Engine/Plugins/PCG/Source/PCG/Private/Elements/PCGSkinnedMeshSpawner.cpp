@@ -352,7 +352,7 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 				SpawnSkinnedMeshInstances(Context, MeshInstance, InstanceList.TargetActor, PackedCustomData);
 
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
-				if (MeshInstance.Descriptor.SkinnedAsset && Settings->bApplyMeshBoundsToPoints)
+				if (MeshInstance.Descriptor.SkinnedAsset.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
 				{
 					if (TMap<UPCGPointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.SkinnedAsset))
 					{
@@ -431,7 +431,7 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	if (!LoadedMesh)
 	{
 		// Either we have no mesh (so nothing to do) or the mesh couldn't be loaded
-		if (InstanceList.Descriptor.SkinnedAsset.IsValid())
+		if (InstanceList.Descriptor.SkinnedAsset.IsLoaded())
 		{
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("MeshLoadFailed", "Unable to load mesh '{0}'"), FText::FromString(InstanceList.Descriptor.SkinnedAsset.ToString())));
 		}

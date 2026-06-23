@@ -86,7 +86,7 @@ void UAssetDefinitionRegistry::RegisterAssetDefinition(UAssetDefinition* AssetDe
 {
 	check(AssetDefinition);
 	
-	if (TSoftClassPtr<UObject> SupportedClass = AssetDefinition->GetAssetClass())
+	if (TSoftClassPtr<UObject> SupportedClass = AssetDefinition->GetAssetClass(); SupportedClass.IsLoaded())
 	{
 		const bool CanAddDefinition =
 			!AssetDefinitions.Contains(SupportedClass) ||
@@ -114,7 +114,7 @@ void UAssetDefinitionRegistry::UnregisterAssetDefinition(UAssetDefinition* Asset
 {
 	check(AssetDefinition);
 	
-	if (TSoftClassPtr<UObject> SupportedClass = AssetDefinition->GetAssetClass())
+	if (TSoftClassPtr<UObject> SupportedClass = AssetDefinition->GetAssetClass(); SupportedClass.IsLoaded())
 	{
 		AssetDefinitions.Remove(SupportedClass);
 		

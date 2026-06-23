@@ -170,7 +170,7 @@ void UHLODProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
-	if (!OwningMap.IsValid())
+	if (!OwningMap.IsLoaded())
 	{
 		return;
 	}

@@ -23,7 +23,7 @@ namespace RuntimeVirtualTexture
 		
 		// Local space will take rotation from a BoundsAlignActor if set.
 		TSoftObjectPtr<AActor>& BoundsAlignActor = InComponent->GetBoundsAlignActor();
-		const FQuat TargetRotation = BoundsAlignActor.IsValid() ? BoundsAlignActor->GetTransform().GetRotation() : Owner->ActorToWorld().GetRotation();
+		const FQuat TargetRotation = BoundsAlignActor.IsLoaded() ? BoundsAlignActor->GetTransform().GetRotation() : Owner->ActorToWorld().GetRotation();
 
 		FTransform LocalTransform;
 		LocalTransform.SetComponents(TargetRotation, TargetPosition, FVector::OneVector);
@@ -34,7 +34,7 @@ namespace RuntimeVirtualTexture
 
 		// Special case where if the bounds align actor is a landscape: we want to automatically include all associated landscape components, 
 		//  including those that are not currently loaded. Luckily there's a function for that:
-		if (BoundsAlignActor.IsValid())
+		if (BoundsAlignActor.IsLoaded())
 		{
 			if (ALandscape const* Landscape = Cast<ALandscape>(BoundsAlignActor.Get()))
 			{
@@ -45,7 +45,7 @@ namespace RuntimeVirtualTexture
 
 		for (TObjectIterator<UPrimitiveComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
-			bool bUseBounds = BoundsAlignActor.IsValid() && It->GetOwner() == BoundsAlignActor.Get();
+			bool bUseBounds = BoundsAlignActor.IsLoaded() && It->GetOwner() == BoundsAlignActor.Get();
 
 			TArray<URuntimeVirtualTexture*> const& VirtualTextures = It->GetRuntimeVirtualTextures();
 			for (int32 Index = 0; !bUseBounds && Index < VirtualTextures.Num(); ++Index) 
@@ -90,7 +90,7 @@ namespace RuntimeVirtualTexture
 		// Adjust and snap to landscape if requested.
 		// This places the texels on the landscape vertex positions which is desirable for virtual textures that hold height or position information.
 		// Warning: This shifts the virtual texture volume so that it might be larger then the landscape (or smaller if insufficient resolution has been set).
-		if (InComponent->GetSnapBoundsToLandscape() && BoundsAlignActor.IsValid())
+		if (InComponent->GetSnapBoundsToLandscape() && BoundsAlignActor.IsLoaded())
 		{
 			ALandscape const* Landscape = Cast<ALandscape>(BoundsAlignActor.Get());
 			if (Landscape != nullptr)

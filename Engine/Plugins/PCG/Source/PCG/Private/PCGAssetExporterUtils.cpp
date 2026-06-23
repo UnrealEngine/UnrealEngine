@@ -205,7 +205,7 @@ void UPCGAssetExporterUtils::UpdateAssets(const TArray<FAssetData>& PCGAssets, c
 
 		const FString ExporterClassString = PCGAsset.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGDataAsset, ExporterClass));
 		TSoftClassPtr<> ExporterClass(ExporterClassString);
-		if (ExporterClass.IsValid() && ExporterClass->IsChildOf<UPCGAssetExporter>())
+		if (ExporterClass.IsLoaded() && ExporterClass->IsChildOf<UPCGAssetExporter>())
 		{
 			ExporterSubclass = ExporterClass.Get();
 		}

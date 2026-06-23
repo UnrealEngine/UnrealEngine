@@ -569,7 +569,7 @@ void UShallowWaterRiverComponent::Rebuild()
 	{
 		for (TSoftObjectPtr<AWaterBody > CurrWaterBody : SourceRiverWaterBodies)
 		{
-			if (CurrWaterBody)
+			if (CurrWaterBody.IsLoaded())
 			{
 				AllWaterBodies.Add(CurrWaterBody);
 			}
@@ -2531,7 +2531,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 
 	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
 	{
-		if (!CurrWaterBody)
+		if (!CurrWaterBody.IsLoaded())
 		{
 			UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - Water Body Actor is null- skipping setting render state");
 			continue;

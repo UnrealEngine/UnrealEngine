@@ -521,7 +521,7 @@ bool UWorldPartitionStaticLightingBuilder::Finalize(UWorld* World, FPackageSourc
 
 		for (TMap<FName, FLightingCellDesc>::TIterator It(Descriptors.LightingCellsDescs); It ; ++It)
 		{
-			if (It.Value().DataActor)
+			if (It.Value().DataActor.IsLoaded())
 			{
 				PackagesToSave.Add(It.Value().DataActor->GetPackage());
 			}
@@ -674,7 +674,7 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 
 			if (FLightingCellDesc* CellDesc = LightingCellsDescs.Find(Desc->CellPackage))
 			{
-				if (!CellDesc->DataActor.IsValid())
+				if (!CellDesc->DataActor.IsLoaded())
 				{
 					// setup actor path 
 					CellDesc->DataActor = Desc->GetActorSoftPath();
@@ -858,7 +858,7 @@ bool FStaticLightingDescriptors::CreateAndUpdateActors()
 			}
 			DataActor->SetActorInstances(CellDesc.ActorInstanceGuids);
 		}
-		else if(CellDesc.DataActor.IsValid())
+		else if(CellDesc.DataActor.IsLoaded())
 		{
 			FGuid ActorInstanceGuid = DataActor ? DataActor->GetActorInstanceGuid() : FGuid();
 

@@ -113,7 +113,7 @@ void FNavDataConfig::SetNavDataClass(TSoftClassPtr<AActor> InNavDataClass)
 
 bool FNavDataConfig::IsValid() const 
 {
-	return FNavAgentProperties::IsValid() && NavDataClass.IsValid();
+	return FNavAgentProperties::IsValid() && NavDataClass.IsLoaded();
 }
 
 void FNavDataConfig::Invalidate()

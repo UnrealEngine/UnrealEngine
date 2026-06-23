@@ -72,7 +72,7 @@ bool UCustomizableObjectNodeMeshMorph::IsNodeOutDatedAndNeedsRefresh()
 
 	const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = GetSourceSkeletalMesh();
 
-	if (SkeletalMeshNode && SkeletalMeshNode->SkeletalMesh)
+	if (SkeletalMeshNode && SkeletalMeshNode->SkeletalMesh.IsLoaded())
 	{
 		bool bOutdated = true;
 		for (int m = 0; m < SkeletalMeshNode->SkeletalMesh->GetMorphTargets().Num(); ++m)

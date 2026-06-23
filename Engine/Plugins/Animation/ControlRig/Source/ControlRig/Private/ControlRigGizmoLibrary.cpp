@@ -161,7 +161,7 @@ const FControlRigShapeDefinition* UControlRigShapeLibrary::GetShapeByName(const 
 		for(int32 Index = InShapeLibraries.Num() - 1; Index >= 0; Index--)
 		{
 			const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary = InShapeLibraries[Index];
-			if(!ShapeLibrary.IsValid())
+			if(!ShapeLibrary.IsLoaded())
 			{
 				continue;
 			}

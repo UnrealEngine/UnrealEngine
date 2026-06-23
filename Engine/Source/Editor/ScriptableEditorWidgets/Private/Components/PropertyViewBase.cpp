@@ -69,7 +69,7 @@ void UPropertyViewBase::PostLoad()
 		Object = SoftObjectPath_DEPRECATED;
 	}
 
-	if(!Object.IsValid() && Object.ToSoftObjectPath().IsAsset() && bAutoLoadAsset && !HasAnyFlags(RF_BeginDestroyed))
+	if(!Object.IsLoaded() && Object.ToSoftObjectPath().IsAsset() && bAutoLoadAsset && !HasAnyFlags(RF_BeginDestroyed))
 	{
 		Object.LoadSynchronous();
 		BuildContentWidget();

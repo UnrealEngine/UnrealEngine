@@ -16,7 +16,7 @@ FObjectMixerEditorListRowContainer::FObjectMixerEditorListRowContainer(UObject* 
 {
 	PropertyOwner = InPropertyOwner;
 
-	if (PropertyOwner.IsValid())
+	if (PropertyOwner.IsLoaded())
 	{
 		Property = PropertyOwner->GetClass()->FindPropertyByName(InPropertyName);
 		UniqueId = HashCombineFast(GetTypeHash(InPropertyOwner), GetTypeHash(InPropertyName));

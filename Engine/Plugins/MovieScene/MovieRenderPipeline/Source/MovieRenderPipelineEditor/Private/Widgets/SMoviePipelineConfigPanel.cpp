@@ -265,7 +265,7 @@ FReply SMoviePipelineConfigPanel::OnConfirmChanges()
 	// accept will simply assign that preset to the resulting job. Because the UI
 	// works on a copy it is hard to tell so we separately track the last preset-based
 	// action and then clear it if they've modified 'it' (which is actually our UI copy).
-	if (OriginPreset.IsValid() && !bHasModifiedLoadedPreset)
+	if (OriginPreset.IsLoaded() && !bHasModifiedLoadedPreset)
 	{
 		// They just want to use the preset. We'll call a different callback so it's easier for
 		// the caller to determine the intent.
@@ -275,7 +275,7 @@ FReply SMoviePipelineConfigPanel::OnConfirmChanges()
 	{
 		// If the panel was originally loaded up with an origin preset, but changes have been
 		// made, update the transient preset to indicate where it came from
-		if (OriginPreset.IsValid())
+		if (OriginPreset.IsLoaded())
 		{
 			TransientPreset->SetConfigOrigin(OriginPreset.Get());
 		}
@@ -636,7 +636,7 @@ bool SMoviePipelineConfigPanel::CanSavePreset() const
 {
 	// If a transient preset is loaded, "Save" will always be available (although it may trigger a "Save As" if the
 	// transient's origin preset is not known)
-	if (!OriginPreset.IsValid() && TransientPreset)
+	if (!OriginPreset.IsLoaded() && TransientPreset)
 	{
 		return true;
 	}
@@ -675,12 +675,12 @@ bool SMoviePipelineConfigPanel::IsConfigDirty() const
 	// The preset is dirty if...
 	// 1) There was never an origin preset specified, meaning this is a purely transient config, or
 	// 2) There *was* an origin preset, but it has been modified after being loaded in this dialog
-	return !OriginPreset.IsValid() || (OriginPreset.IsValid() && bHasModifiedLoadedPreset);
+	return !OriginPreset.IsLoaded() || (OriginPreset.IsLoaded() && bHasModifiedLoadedPreset);
 }
 
 UMoviePipelineConfigBase* SMoviePipelineConfigPanel::GetConfigOrigin() const
 {
-	if (OriginPreset.IsValid())
+	if (OriginPreset.IsLoaded())
 	{
 		return OriginPreset.Get();
 	}

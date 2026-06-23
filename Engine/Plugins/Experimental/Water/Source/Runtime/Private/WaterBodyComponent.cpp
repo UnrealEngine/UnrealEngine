@@ -614,7 +614,7 @@ bool UWaterBodyComponent::IsWorldLocationInExclusionVolume(const FVector& InWorl
 {
 	for (const TSoftObjectPtr<AWaterBodyExclusionVolume>& ExclusionVolume : WaterBodyExclusionVolumes)
 	{
-		if (ExclusionVolume.IsValid() && ExclusionVolume->EncompassesPoint(InWorldLocation))
+		if (ExclusionVolume.IsLoaded() && ExclusionVolume->EncompassesPoint(InWorldLocation))
 		{
 			return true;
 		}

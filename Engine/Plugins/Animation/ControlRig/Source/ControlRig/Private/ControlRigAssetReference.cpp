@@ -448,18 +448,18 @@ bool FControlRigAssetSoftReference::operator==(const FControlRigAssetSoftReferen
 
 bool FControlRigAssetSoftReference::IsValid() const
 {
-	const bool bBlueprintIsValid = BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending();
-	const bool bAssetIsValid = ControlRigAsset.IsValid() || ControlRigAsset.IsPending();
+	const bool bBlueprintIsValid = BlueprintRigClass.IsLoaded() || BlueprintRigClass.IsPending();
+	const bool bAssetIsValid = ControlRigAsset.IsLoaded() || ControlRigAsset.IsPending();
 	return bBlueprintIsValid || bAssetIsValid;
 }
 
 FString FControlRigAssetSoftReference::GetName() const
 {
-	if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
+	if (BlueprintRigClass.IsLoaded() || BlueprintRigClass.IsPending())
 	{
 		return BlueprintRigClass.GetAssetName();
 	}
-	if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+	if (ControlRigAsset.IsLoaded() || ControlRigAsset.IsPending())
 	{
 		return ControlRigAsset.GetAssetName();
 	}
@@ -468,11 +468,11 @@ FString FControlRigAssetSoftReference::GetName() const
 
 FString FControlRigAssetSoftReference::GetPathName() const
 {
-	if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
+	if (BlueprintRigClass.IsLoaded() || BlueprintRigClass.IsPending())
 	{
 		return BlueprintRigClass.ToSoftObjectPath().GetAssetPath().ToString();
 	}
-	if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+	if (ControlRigAsset.IsLoaded() || ControlRigAsset.IsPending())
 	{
 		return ControlRigAsset.ToSoftObjectPath().GetAssetPath().ToString();
 	}
@@ -495,11 +495,11 @@ FControlRigAssetStrongReference FControlRigAssetSoftReference::LoadStrongReferen
 
 FSoftObjectPath FControlRigAssetSoftReference::ToSoftObjectPath() const
 {
-	if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
+	if (BlueprintRigClass.IsLoaded() || BlueprintRigClass.IsPending())
 	{
 		return BlueprintRigClass.ToSoftObjectPath();
 	}
-	if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+	if (ControlRigAsset.IsLoaded() || ControlRigAsset.IsPending())
 	{
 		return ControlRigAsset.ToSoftObjectPath();
 	}
@@ -510,11 +510,11 @@ FSoftObjectPath FControlRigAssetSoftReference::ToSoftObjectPath() const
 
 UObject* FControlRigAssetSoftReference::Get() const
 {
-	if (BlueprintRigClass.IsValid())
+	if (BlueprintRigClass.IsLoaded())
 	{
 		return BlueprintRigClass.Get();
 	}
-	if (ControlRigAsset.IsValid())
+	if (ControlRigAsset.IsLoaded())
 	{
 		return ControlRigAsset.Get();
 	}
@@ -526,13 +526,13 @@ UObject* FControlRigAssetSoftReference::LoadSynchronous(bool bForceLoad) const
 	UObject* Result = nullptr;
 	if (bForceLoad || !IsAsyncLoading())
 	{
-		if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
+		if (BlueprintRigClass.IsLoaded() || BlueprintRigClass.IsPending())
 		{
 			Result = BlueprintRigClass.LoadSynchronous();
 		}
 		if (!Result)
 		{
-			if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+			if (ControlRigAsset.IsLoaded() || ControlRigAsset.IsPending())
 			{
 				Result = ControlRigAsset.LoadSynchronous();
 			}

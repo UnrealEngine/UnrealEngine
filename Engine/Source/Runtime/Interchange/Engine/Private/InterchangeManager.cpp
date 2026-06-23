@@ -1991,7 +1991,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 #if WITH_EDITORONLY_DATA
 	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = InterchangeImportSettings.ImportDialogClass;
 
-	if (ImportDialogClass.IsValid())
+	if (ImportDialogClass.IsLoaded())
 	{
 		UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
 		if (PipelineConfigurationClass)

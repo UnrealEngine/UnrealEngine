@@ -95,7 +95,7 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 			"that the AffectedMegamesh be specified (usually via a graph parameter that is routed to an attribute override)."), Context);
 		return true;
 	}
-	if (!Settings->AffectedMegaMesh.IsValid())
+	if (!Settings->AffectedMegaMesh.IsLoaded())
 	{
 		PCGLog::LogErrorOnGraph(LOCTEXT("AffectedMegaMeshNotLoaded", "MegaMeshMeshProjectSpawner's affected mesh partition was not loaded."), Context);
 		return true;

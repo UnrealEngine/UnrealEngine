@@ -205,7 +205,7 @@ void ACompiledSection::RecreateMaterialCacheTextures()
 
 void ACompiledSection::PostRegisterAllComponents()
 {
-	if (Parent.IsValid())
+	if (Parent.IsLoaded())
 	{
 		// Disable reattachment of the compiled section actors to the parent during the cook process.
 		// Without this, compiled section actor relative transform will get stomped due to the detachment failing inside of Serialize
@@ -384,7 +384,7 @@ void ACompiledSection::SetParent(const AMeshPartition* InMegaMesh)
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Parent = const_cast<AMeshPartition*>(InMegaMesh);
 
-	if (Parent.IsValid())
+	if (Parent.IsLoaded())
 	{
 		AttachToActor(Parent.Get(), FAttachmentTransformRules::KeepRelativeTransform);
 #if WITH_EDITORONLY_DATA

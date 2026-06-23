@@ -5117,11 +5117,11 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 			const bool bUseNameSpace = Blueprint->GetShapeLibraries().Num() > 1;
 			for(TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : Blueprint->GetShapeLibraries())
 			{
-				if (!ShapeLibrary.IsValid())
+				if (!ShapeLibrary.IsLoaded())
 				{
 					(void)ShapeLibrary.LoadSynchronous();
 				}
-				if (ShapeLibrary.IsValid())
+				if (ShapeLibrary.IsLoaded())
 				{
 					const FString NameSpace = bUseNameSpace ? ShapeLibrary->GetName() + TEXT(".") : FString();
 					auto AddShapeDefinition = [&ShapeNameListRef = ShapeNameList, NameSpace](const FControlRigShapeDefinition& ShapeDefinition)

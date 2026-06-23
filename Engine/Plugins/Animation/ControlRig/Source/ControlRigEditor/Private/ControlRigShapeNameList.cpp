@@ -82,7 +82,7 @@ void FControlRigShapeNameList::GenerateShapeLibraryList(const UControlRig* Contr
 	const bool bUseNameSpace = ShapeLibraries.Num() > 1;
 	for (const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrarySoftPtr : ShapeLibraries)
 	{
-		if (ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsValid())
+		if (ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsLoaded())
 		{
 			(void)ShapeLibrarySoftPtr.LoadSynchronous();
 		}

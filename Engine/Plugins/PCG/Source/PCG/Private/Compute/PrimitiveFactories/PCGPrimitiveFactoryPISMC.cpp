@@ -120,7 +120,7 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 		}
 
 		const int32 PrimNumInstances = Desc.NumInstances;
-		FBox BoundingBox = Desc.StaticMesh.IsValid() ? Desc.StaticMesh->GetBoundingBox() : FBox{};
+		FBox BoundingBox = Desc.StaticMesh.IsLoaded() ? Desc.StaticMesh->GetBoundingBox() : FBox{};
 
 		FPCGProceduralISMCBuilderParameters Params =
 		{

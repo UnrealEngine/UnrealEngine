@@ -417,7 +417,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				ParameterInfo.Index = (int32)CurrentBreakParameter.ParameterKey.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
-				if (!TypedNodeMaterialConstant->Material)
+				if (!TypedNodeMaterialConstant->Material.IsLoaded())
 				{
 					GenerationContext.Log(LOCTEXT("NoReferenceMaterialToBreak", "Could not find a Reference Material to break."), TypedNodeMaterialConstant);
 				}
@@ -613,7 +613,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		
 		if (!CurrentBreakParameter.ParameterType.IsNone() && CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 		{
-			if (!MaterialParameterNode->ReferenceValue)
+			if (!MaterialParameterNode->ReferenceValue.IsLoaded())
 			{
 				GenerationContext.Log(LOCTEXT("NoReferenceMaterialToBreak", "Could not find a Reference Material to break."), MaterialParameterNode);
 			}

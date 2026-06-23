@@ -27,7 +27,7 @@ public:
 	
 	const UModularRig* GetModularRig() const
 	{
-		if (ModularRig.IsValid())
+		if (ModularRig.IsLoaded())
 		{
 			return ModularRig.Get();
 		}

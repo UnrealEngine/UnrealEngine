@@ -152,7 +152,7 @@ UPackage* FAnimNextGraphItemDetails::GetPackage(const FWorkspaceOutlinerItemExpo
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Data.Get<FAnimNextGraphOutlinerData>();
-		if (GraphData.SoftEntryPtr.IsValid())
+		if (GraphData.SoftEntryPtr.IsLoaded())
 		{
 			return GraphData.GetEntry()->GetExternalPackage();
 		}

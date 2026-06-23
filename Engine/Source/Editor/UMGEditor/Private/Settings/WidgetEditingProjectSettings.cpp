@@ -61,7 +61,7 @@ TArray<UWidgetCompilerRule*> UWidgetEditingProjectSettings::CompilerOption_Rules
 			// The compiling rule may not be loaded yet in early loading phases, we'll
 			// just have to skip the rules in those cases.
 			RuleClassPtr.LoadSynchronous(LOAD_Quiet);
-			if (RuleClassPtr)
+			if (RuleClassPtr.IsLoaded())
 			{
 				if (UWidgetCompilerRule* Rule = RuleClassPtr->GetDefaultObject<UWidgetCompilerRule>())
 				{

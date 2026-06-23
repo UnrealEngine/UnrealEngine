@@ -1499,11 +1499,11 @@ void FDataflowEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) co
 			{
 				OutObjects.AddUnique(DataflowAsset);
 			}
-			if (DataflowAsset->PreviewCacheAsset.IsValid())
+			if (DataflowAsset->PreviewCacheAsset.IsLoaded())
 			{
 				OutObjects.AddUnique(DataflowAsset->PreviewCacheAsset.Get());
 			}
-			if (DataflowAsset->PreviewGeometryCacheAsset.IsValid())
+			if (DataflowAsset->PreviewGeometryCacheAsset.IsLoaded())
 			{
 				OutObjects.AddUnique(DataflowAsset->PreviewGeometryCacheAsset.Get());
 			}

@@ -206,7 +206,7 @@ void UInterchangeImportTestStepImport::EditPipelineSettings()
 
 	UInterchangePipelineConfigurationBase* RegisteredPipelineConfiguration = nullptr;
 	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = InterchangeImportSettings.ImportDialogClass;
-	if (ImportDialogClass.IsValid())
+	if (ImportDialogClass.IsLoaded())
 	{
 		UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
 		if (PipelineConfigurationClass)
@@ -560,7 +560,7 @@ TArray<TObjectPtr<UInterchangePipelineBase>> UInterchangeImportTestStepImport::G
 
 		UInterchangePipelineConfigurationBase* RegisteredPipelineConfiguration = nullptr;
 		TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass = InterchangeImportSettings.ImportDialogClass;
-		if (ImportDialogClass.IsValid())
+		if (ImportDialogClass.IsLoaded())
 		{
 			UClass* PipelineConfigurationClass = ImportDialogClass.LoadSynchronous();
 			if (PipelineConfigurationClass)

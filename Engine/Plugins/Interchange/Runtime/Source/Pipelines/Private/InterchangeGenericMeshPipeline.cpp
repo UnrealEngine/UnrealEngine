@@ -210,7 +210,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			//Set the skeleton to the current asset skeleton
 			CommonSkeletalMeshesAndAnimationsProperties->Skeleton = SkeletalMesh->GetSkeleton();
 			PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
-			if (PhysicsAsset.IsValid())
+			if (PhysicsAsset.IsLoaded())
 			{
 				bCreatePhysicsAsset = false;
 			}
@@ -346,7 +346,7 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& Pi
 {
 	PipelineSupportAssetClasses.Add(UStaticMesh::StaticClass());
 	PipelineSupportAssetClasses.Add(USkeletalMesh::StaticClass());
-	if (bCreatePhysicsAsset && !PhysicsAsset.IsValid())
+	if (bCreatePhysicsAsset && !PhysicsAsset.IsLoaded())
 	{
 		PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
 	}

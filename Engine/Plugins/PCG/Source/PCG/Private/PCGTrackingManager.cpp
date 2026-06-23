@@ -1754,7 +1754,7 @@ bool FPCGTrackingManager::ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys,
 
 	auto ClearCache = [this, InOriginatingChange, bIntersect, &bShouldDirty](const FPCGSelectionKey& Key, const FPCGSettingsAndCulling& SettingsAndCulling)
 	{
-		if (!SettingsAndCulling.Key.IsValid() || (SettingsAndCulling.Value && !bIntersect))
+		if (!SettingsAndCulling.Key.IsLoaded() || (SettingsAndCulling.Value && !bIntersect))
 		{
 			return;
 		}

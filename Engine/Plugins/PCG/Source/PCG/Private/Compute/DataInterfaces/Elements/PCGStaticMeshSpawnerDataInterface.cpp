@@ -907,7 +907,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
 		for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
 		{
-			if (ensure(PrimitiveInfo.Descriptor.StaticMesh.IsValid()) && PrimitiveInfo.Descriptor.StaticMesh->IsCompiling())
+			if (ensure(PrimitiveInfo.Descriptor.StaticMesh.IsLoaded()) && PrimitiveInfo.Descriptor.StaticMesh->IsCompiling())
 			{
 				return false;
 			}

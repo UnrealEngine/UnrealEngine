@@ -50,7 +50,7 @@ struct FSoftDataRegistryOrTable
 		}
 		else
 		{
-			if (!Table)
+			if (!Table.IsLoaded())
 			{
 				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found (%ls)", __FUNCTION__, *ContextString);
 				return;
@@ -77,7 +77,7 @@ struct FSoftDataRegistryOrTable
 		}
 		else
 		{
-			if (!Table)
+			if (!Table.IsLoaded())
 			{
 				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found (%ls)", __FUNCTION__, ContextString);
 				return;
@@ -110,7 +110,7 @@ struct FSoftDataRegistryOrTable
 		}
 		else
 		{
-			if (!Table)
+			if (!Table.IsLoaded())
 			{
 				UE_LOGF(LogDataRegistry, Warning, "[%s] No Data Table found", __FUNCTION__);
 				return;
@@ -131,7 +131,7 @@ struct FSoftDataRegistryOrTable
 			}
 		}
 
-		if (Table)
+		if (Table.IsLoaded())
 		{
 			return Table->GetName();
 		}

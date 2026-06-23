@@ -220,7 +220,7 @@ void UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(UM
 	case EMoviePipelineDefaultConfigType::LegacyPreset:
 	{
 		const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-		if (ProjectSettings->LastPresetOrigin.IsValid())
+		if (ProjectSettings->LastPresetOrigin.IsLoaded())
 		{
 			InJob->SetPresetOrigin(ProjectSettings->LastPresetOrigin.Get());
 		}

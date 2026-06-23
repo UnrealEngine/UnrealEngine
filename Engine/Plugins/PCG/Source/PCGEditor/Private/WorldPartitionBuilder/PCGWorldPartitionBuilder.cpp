@@ -335,7 +335,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 
 	bool bUsingBuilderSettings = false;
 	// Load Settings Asset if any exists
-	if (SettingsPath.IsValid() || SettingsPath.IsPending())
+	if (SettingsPath.IsLoaded() || SettingsPath.IsPending())
 	{
 		if (UPCGBuilderSettings* BuilderSettings = Cast<UPCGBuilderSettings>(SettingsPath.LoadSynchronous()))
 		{
@@ -1971,7 +1971,7 @@ void FPCGWorldPartitionBuilder::LoadPartitionedActorDependencies(UWorld* InWorld
 				{
 					// If the Original Component for this Local Component isn't loaded, try and load it (this is to avoid removing a dead instance because original isn't loaded yet)
 					TSoftObjectPtr<UPCGComponent> OriginalPCGComponentPtr = PartitionActor->GetOriginalComponentSoftObjectPtr(PCGComponent);
-					if (!OriginalPCGComponentPtr.IsNull() && !OriginalPCGComponentPtr.IsValid())
+					if (!OriginalPCGComponentPtr.IsNull() && !OriginalPCGComponentPtr.IsLoaded())
 					{
 						// The Original Component Path will be something like /Game/SomePath/SomeWorld.SomeWorld:PersistentLevel.ActorName.PCGComponentName
 						// and we want to get /Game/SomePath/SomeWorld.SomeWorld:PersistentLevel.ActorName to load it
@@ -2005,7 +2005,7 @@ void FPCGWorldPartitionBuilder::LoadPartitionedActorDependencies(UWorld* InWorld
 			TArray<TSoftObjectPtr<AActor>> ManagedActorPaths = UPCGComponent::GetManagedActorPaths(PartitionActor);
 			for (const TSoftObjectPtr<AActor>& ManagedActorPath : ManagedActorPaths)
 			{
-				if (!ManagedActorPath.IsNull() && !ManagedActorPath.IsValid())
+				if (!ManagedActorPath.IsNull() && !ManagedActorPath.IsLoaded())
 				{
 					if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActorPath.ToSoftObjectPath()))
 					{

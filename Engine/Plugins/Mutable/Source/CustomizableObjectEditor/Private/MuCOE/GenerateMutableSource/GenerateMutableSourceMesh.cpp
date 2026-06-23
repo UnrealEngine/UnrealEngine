@@ -894,7 +894,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	}
 
 	// Data tables may allow missing data. Don't throw warnings of missing LODs or sections.
-	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh || Context.RootObject->GetPrivate()->bDisableTableMissingDataWarning;
+	const bool bIgnoreMissingData = Source.TableReferenceSkeletalMesh.IsLoaded() || Context.RootObject->GetPrivate()->bDisableTableMissingDataWarning;
 
 	// If we are using automatic LODs and not generating the base LOD generate a mesh even if empty.
 	const bool bMeshMustExist = Source.LODOffset == 0;

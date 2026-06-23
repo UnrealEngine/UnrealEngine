@@ -101,7 +101,7 @@ UObject* FLevelSequenceActorSpawner::SpawnObject(FMovieSceneSpawnable& Spawnable
 		else
 		{
 			ULevelStreaming* LevelStreaming = GetLevelStreaming(DesiredLevelName, WorldContext);
-			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsValid())
+			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsLoaded())
 			{
 				WorldContext = LevelStreaming->GetWorldAsset().Get();
 			}

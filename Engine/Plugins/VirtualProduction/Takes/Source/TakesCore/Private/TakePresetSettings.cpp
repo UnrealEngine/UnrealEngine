@@ -17,7 +17,7 @@ UTakePresetSettings* UTakePresetSettings::Get()
 
 UClass* UTakePresetSettings::GetTargetRecordClass() const
 {
-	return TargetRecordClass.TargetRecordClass ? TargetRecordClass.TargetRecordClass.Get() : ULevelSequence::StaticClass();
+	return TargetRecordClass.TargetRecordClass.IsLoaded() ? TargetRecordClass.TargetRecordClass.Get() : ULevelSequence::StaticClass();
 }
 
 void UTakePresetSettings::SetTargetRecordClass(const TSoftClassPtr<ULevelSequence>& InClass)

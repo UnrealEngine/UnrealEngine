@@ -69,7 +69,7 @@ static FPCGCompilerDiagnostic ProcessCompilationMessage(const FComputeKernelComp
 
 void UPCGComputeGraph::OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults)
 {
-	const UPCGNode* Node = (KernelToNode.IsValidIndex(InKernelIndex) && KernelToNode[InKernelIndex].IsValid()) ? KernelToNode[InKernelIndex].Get() : nullptr;
+	const UPCGNode* Node = (KernelToNode.IsValidIndex(InKernelIndex) && KernelToNode[InKernelIndex].IsLoaded()) ? KernelToNode[InKernelIndex].Get() : nullptr;
 
 	if (Node)
 	{

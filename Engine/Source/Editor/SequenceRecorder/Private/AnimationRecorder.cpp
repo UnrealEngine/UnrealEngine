@@ -322,7 +322,7 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 	}
 	else
 	{
-		if (AnimationObject->GetRetargetSourceAsset())
+		if (AnimationObject->GetRetargetSourceAsset().IsLoaded())
 		{
 			AnimationObject->SetRetargetSourceAsset(nullptr);
 			AnimationObject->UpdateRetargetSourceAssetData();

@@ -126,7 +126,7 @@ void UControlRigGraph::CacheNameLists(URigHierarchy* InHierarchy, const FRigVMDr
 
 	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrarySoftPtr : ShapeLibraries)
 	{
-		if(ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsValid())
+		if(ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsLoaded())
 		{
 			(void)ShapeLibrarySoftPtr.LoadSynchronous();
 		}

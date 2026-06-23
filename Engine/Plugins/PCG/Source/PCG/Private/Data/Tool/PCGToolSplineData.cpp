@@ -27,7 +27,7 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToo
 {
 	Super::OnToolStart(Context);
 
-	if (SplineComponent.IsValid() && !OnToolStartSplineComponent)
+	if (SplineComponent.IsLoaded() && !OnToolStartSplineComponent)
 	{
 		OnToolStartSplineComponent = Cast<USplineComponent>(StaticDuplicateObject(SplineComponent.Get(), GetTransientPackage()));
 		OnToolStartSplineTransform = SplineComponent->GetComponentTransform();
@@ -37,7 +37,7 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToo
 void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	// If the Spline Component is valid and isn't a generated component, we revert its state.
-	if (SplineComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(SplineComponent.Get()) == false)
+	if (SplineComponent.IsLoaded() && GeneratedResources.GeneratedComponents.Contains(SplineComponent.Get()) == false)
 	{
 		if (OnToolStartSplineComponent)
 		{
@@ -115,7 +115,7 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolShutdown(const FPCGInteractive
 
 void FPCGInteractiveToolWorkingData_Spline::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (SplineComponent.IsValid())
+	if (SplineComponent.IsLoaded())
 	{
 		SplineComponent->ClearSplinePoints(/*bUpdateSpline=*/true);
 
@@ -203,7 +203,7 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
-	if (SplineComponent.IsValid())
+	if (SplineComponent.IsLoaded())
 	{
 		FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 		// We duplicate it so that PCG can take 'ownership'.
@@ -223,7 +223,7 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 
 bool FPCGInteractiveToolWorkingData_Spline::IsValid() const
 {
-	return SplineComponent.IsValid();
+	return SplineComponent.IsLoaded();
 }
 
 #if WITH_EDITOR

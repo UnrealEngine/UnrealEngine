@@ -3311,7 +3311,7 @@ bool UPhysicsControlComponent::InvokeControlProfile(
 	const FName ProfileName, const FName ControlSetMask, const FName BodyModifierSetMask,
 	const bool bApplyConstraintProfile, const FName ConstraintProfile)
 {
-	if (!PhysicsControlAsset.IsValid())
+	if (!PhysicsControlAsset.IsLoaded())
 	{
 		if (bWarnAboutInvalidNames)
 		{

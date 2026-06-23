@@ -44,7 +44,7 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 
 		for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : InRigBlueprint->GetShapeLibraries())
 		{
-			if (ShapeLibrary.IsValid()) 
+			if (ShapeLibrary.IsLoaded()) 
 			{
 				if (const URigHierarchy* Hierarchy = InRigBlueprint->GetHierarchy())
 				{
@@ -52,18 +52,18 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 					{
 						const FRigControlShapeData& ShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
 						if (const FControlRigShapeDefinition* ShapeDef = ShapeLibrary->GetShapeByName(ShapeData.ShapeName))
+					{
+						constexpr bool bDoNotLoad = false;
+						if (!ShapeDef->GetShapeProxy(bDoNotLoad)) // not yet loaded
 						{
-							constexpr bool bDoNotLoad = false;
-							if (!ShapeDef->GetShapeProxy(bDoNotLoad)) // not yet loaded
-							{
-								MissingMeshCount++;
-							}
+							MissingMeshCount++;
 						}
+					}
 
-						return true; // continue the iteration
-					});
-				}
+					return true; // continue the iteration
+				});
 			}
+		}
 		}
 		return MissingMeshCount == 0;
 	}

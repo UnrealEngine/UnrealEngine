@@ -325,7 +325,7 @@ bool UCustomizableObjectNodeSkeletalMesh::IsNodeOutDatedAndNeedsRefresh()
 {
 	const bool bOutdated = [&]()
 	{
-		if (!SkeletalMesh) // TODO UE-312665: SkeletalMesh->IsNull();
+		if (!SkeletalMesh.IsLoaded()) // TODO UE-312665: SkeletalMesh->IsNull();
 		{
 			return false;
 		}
@@ -503,7 +503,7 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 					AddPinData(*Section.MeshPinRef.Get(), *PinData);
 				}
 
-				if (SkeletalMesh)
+				if (SkeletalMesh.IsLoaded())
 				{
 					if (const FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(LODIndex, SectionIndex))
 					{
@@ -587,7 +587,7 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 	{
 		LoadObjects();
 		
-		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh ? SkeletalMesh->GetImportedModel() : nullptr)
+		if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh.IsLoaded() ? SkeletalMesh->GetImportedModel() : nullptr)
 		{
 			TArray<UEdGraphPin*> PinsToDelete;
 

@@ -1077,7 +1077,7 @@ bool FWorkspaceEditor::AreAssetEntriesModified() const
 	{
 		if (Entry != nullptr)
 		{
-			if (Entry->Asset.IsValid())
+			if (Entry->Asset.IsLoaded())
 			{
 				if (UObject* Asset = Entry->Asset.Get())
 				{

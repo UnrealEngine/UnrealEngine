@@ -72,7 +72,7 @@ void UMetaHumanComponentUE::SetupCustomizableBodyPart(FMetaHumanCustomizableBody
 		}
 	}
 
-	bool ShouldEvalInstancePostProcessAnimBP = (PostProcessAnimBP && (BodyPart.ControlRigClass || BodyPart.PhysicsAsset) && (BodyPart.PhysicsAsset != SkelMeshPhysicsAsset || BodyPart.ControlRigClass != SkelMeshControlRigClass));
+	bool ShouldEvalInstancePostProcessAnimBP = (PostProcessAnimBP.IsLoaded() && (BodyPart.ControlRigClass || BodyPart.PhysicsAsset) && (BodyPart.PhysicsAsset != SkelMeshPhysicsAsset || BodyPart.ControlRigClass != SkelMeshControlRigClass));
 	if (ShouldEvalInstancePostProcessAnimBP)
 	{
 		// Run post-processing AnimBP on the skeletal mesh component (instance) and overwrite the post-processing AnimBP that might be possibly set on the skeletal mesh asset.

@@ -177,9 +177,9 @@ void ULandscapePatchEditLayer::NotifyOfPriorityChange(ULandscapePatchComponent* 
 	//  priority changed (not the patch full name).
 	double Priority = Patch->GetPriority();
 	bool bPreviousPatchIsEqualOrLess = OriginalIndex == 0 
-		|| (RegisteredPatches[OriginalIndex - 1].IsValid() && RegisteredPatches[OriginalIndex - 1]->GetPriority() <= Priority);
+		|| (RegisteredPatches[OriginalIndex - 1].IsLoaded() && RegisteredPatches[OriginalIndex - 1]->GetPriority() <= Priority);
 	bool bNextPatchIsEqualOrMore = OriginalIndex == RegisteredPatches.Num() - 1
-		|| (RegisteredPatches[OriginalIndex + 1].IsValid() && RegisteredPatches[OriginalIndex + 1]->GetPriority() >= Priority);
+		|| (RegisteredPatches[OriginalIndex + 1].IsLoaded() && RegisteredPatches[OriginalIndex + 1]->GetPriority() >= Priority);
 	if (bPreviousPatchIsEqualOrLess && bNextPatchIsEqualOrMore)
 	{
 		return;
@@ -217,7 +217,7 @@ void ULandscapePatchEditLayer::UpdateHighestKnownPriority()
 		{
 			HighestKnownPriority = PATCH_PRIORITY_BASE;
 		}
-		else if (RegisteredPatches.Last().IsValid())
+		else if (RegisteredPatches.Last().IsLoaded())
 		{
 			HighestKnownPriority = FMath::Max(RegisteredPatches.Last()->GetPriority(), PATCH_PRIORITY_BASE);
 		}

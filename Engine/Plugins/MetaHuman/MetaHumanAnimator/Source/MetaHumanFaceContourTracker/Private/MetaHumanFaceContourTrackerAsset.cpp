@@ -193,7 +193,7 @@ void UMetaHumanFaceContourTrackerAsset::LoadTrackers(bool bInShowProgressNotific
 
 		for (const TSoftObjectPtr<UNNEModelData>& ModelData : GetTrackerModelData())
 		{
-			if (ModelData.IsValid())
+			if (ModelData.IsLoaded())
 			{
 				LoadedTrackerModelData.Add(ModelData.Get());
 			}
@@ -237,7 +237,7 @@ bool UMetaHumanFaceContourTrackerAsset::LoadTrackersSynchronous()
 
 	for (const TSoftObjectPtr<UNNEModelData>& ModelData : GetTrackerModelData())
 	{
-		if (ModelData.IsValid())
+		if (ModelData.IsLoaded())
 		{
 			LoadedTrackerModelData.Add(ModelData.Get());
 		}
@@ -258,7 +258,7 @@ bool UMetaHumanFaceContourTrackerAsset::AreTrackerModelsLoaded() const
 	TArray<TSharedPtr<UE::NNE::IModelInstanceRunSync>> Models = GetTrackerModels();
 	for (int i = 0; i < ModelData.Num(); i++)
 	{
-		if (!ModelData[i].IsNull() && (!ModelData[i].IsValid() || !Models[i].IsValid()))
+		if (!ModelData[i].IsNull() && (!ModelData[i].IsLoaded() || !Models[i].IsValid()))
 		{
 			return false;
 		}
@@ -297,7 +297,7 @@ bool UMetaHumanFaceContourTrackerAsset::CreateTrackerModels()
 
 			for (const TSoftObjectPtr<UNNEModelData>& ModelData : ModelDataArray)
 			{
-				if (!ModelData.IsNull() && ModelData.IsValid())
+				if (!ModelData.IsNull() && ModelData.IsLoaded())
 				{
 					TSharedPtr<IModelGPU> UniqueModel = Runtime->CreateModelGPU(ModelData.Get());
 					if (!UniqueModel.IsValid())
@@ -339,7 +339,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for (const TSoftObjectPtr<UNNEModelData>& ModelData : ModelDataArray)
 			{
-				if (!ModelData.IsNull() && ModelData.IsValid())
+				if (!ModelData.IsNull() && ModelData.IsLoaded())
 				{
 					TSharedPtr<IModelCPU> UniqueModel = Runtime->CreateModelCPU(ModelData.Get());
 					if (!UniqueModel.IsValid())

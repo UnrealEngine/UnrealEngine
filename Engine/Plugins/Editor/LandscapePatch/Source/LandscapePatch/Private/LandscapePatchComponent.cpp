@@ -135,7 +135,7 @@ void ULandscapePatchComponent::CheckForErrors()
 	if (EditLayerGuid.IsValid())
 	{
 		const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
-		if (!Landscape.IsValid() || Landscape->IsTemplate() || (LocalEditLayer = Landscape->GetEditLayerConst(EditLayerGuid)) == nullptr)
+		if (!Landscape.IsLoaded() || Landscape->IsTemplate() || (LocalEditLayer = Landscape->GetEditLayerConst(EditLayerGuid)) == nullptr)
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -167,7 +167,7 @@ void ULandscapePatchComponent::CheckForErrors()
 
 	if (!EditLayerGuid.IsValid())
 	{
-		if (Landscape.IsValid())
+		if (Landscape.IsLoaded())
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -229,7 +229,7 @@ void ULandscapePatchComponent::OnComponentCreated()
 	{
 		bConnectionToLandscapeEstablished = BindToEditLayer(EditLayerGuid);
 	}
-	if (!bConnectionToLandscapeEstablished && Landscape.IsValid())
+	if (!bConnectionToLandscapeEstablished && Landscape.IsLoaded())
 	{
 		// Minor note: the above BindToEditLayer can fail and yet still change the landscape pointer if the
 		//  guid pointed to a real layer in a different landscape but of the wrong type. This behavior is
@@ -337,7 +337,7 @@ void ULandscapePatchComponent::GetActorDescProperties(FPropertyPairsMap& Propert
 {
 	Super::GetActorDescProperties(PropertyPairsMap);
 
-	if (Landscape.IsValid())
+	if (Landscape.IsLoaded())
 	{
 		PropertyPairsMap.AddProperty(ALandscape::AffectsLandscapeActorDescProperty, *Landscape->GetLandscapeGuid().ToString());
 	}
@@ -793,7 +793,7 @@ void ULandscapePatchComponent::UpdateEditLayerFromDetailPanelLayerName()
 {
 	using namespace LandscapePatchComponentLocals;
 
-	if (!Landscape.IsValid())
+	if (!Landscape.IsLoaded())
 	{
 		return;
 	}
@@ -819,7 +819,7 @@ void ULandscapePatchComponent::FixBindings()
 	}
 
 	// If we got here, we don't have an edit layer 
-	if (Landscape.IsValid())
+	if (Landscape.IsLoaded())
 	{
 		if (BindToLandscape(Landscape.Get()))
 		{
@@ -952,7 +952,7 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 
 #if WITH_EDITOR
 	// Get the layer names from our landscape
-	if (Landscape.IsValid())
+	if (Landscape.IsLoaded())
 	{
 		for (const ULandscapeEditLayerBase* CurrentEditLayer : Landscape->GetEditLayersConst())
 		{
@@ -969,7 +969,7 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 
 FTransform ULandscapePatchComponent::GetLandscapeHeightmapCoordsToWorld() const
 {
-	if (Landscape.IsValid())
+	if (Landscape.IsLoaded())
 	{
 		return UE::Landscape::PatchUtil::GetHeightmapToWorld(Landscape->GetTransform());
 	}

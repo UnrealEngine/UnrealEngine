@@ -236,7 +236,7 @@ void UNiagaraBaselineController::OnBeginTest_Implementation()
 
 bool UNiagaraBaselineController::OnTickTest_Implementation()
 {
-	if (ensure(Owner) && ensure(System) && ensure(EffectType))
+	if (ensure(Owner) && ensure(System.IsLoaded()) && ensure(EffectType))
 	{
 		if (Owner->GetGameTimeSinceCreation() >= TestDuration)
 		{
@@ -253,7 +253,7 @@ void UNiagaraBaselineController::OnEndTest_Implementation(FNiagaraPerfBaselineSt
 {
 	GEngine->RemoveOnScreenDebugMessage((int32)GetUniqueID());
 
-	if (ensure(System) && ensure(EffectType))
+	if (ensure(System.IsLoaded()) && ensure(EffectType))
 	{
 		EffectType->UpdatePerfBaselineStats(Stats);
 	}

@@ -21,7 +21,7 @@ public:
 
 	~FControlRigUnitTestBase()
 	{
-		if (Hierarchy.IsValid())
+		if (Hierarchy.IsLoaded())
 		{
 			// we no longer add/remove the controller to/from root since controller is now part of the hierarchy
 			Hierarchy->RemoveFromRoot();
@@ -32,7 +32,7 @@ public:
 	{
 		FRigVMStructTestBase<FControlRigExecuteContext>::Initialize();
 		
-		if (!Hierarchy)
+		if (!Hierarchy.IsLoaded())
 		{
 			Hierarchy = NewObject<URigHierarchy>();
 			Controller = Hierarchy->GetController(true);

@@ -108,7 +108,7 @@ SRowEditor::~SRowEditor()
 
 void SRowEditor::NotifyPreChange( FProperty* PropertyAboutToChange )
 {
-	check(DataTable.IsValid());
+	check(DataTable.IsLoaded());
 	DataTable->Modify();
 
 	FDataTableEditorUtils::BroadcastPreChange(DataTable.Get(), FDataTableEditorUtils::EDataTableChangeInfo::RowData);
@@ -116,7 +116,7 @@ void SRowEditor::NotifyPreChange( FProperty* PropertyAboutToChange )
 
 void SRowEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged )
 {
-	check(DataTable.IsValid());
+	check(DataTable.IsLoaded());
 
 	FName RowName = NAME_None;
 	if (SelectedName.IsValid())
@@ -180,7 +180,7 @@ void SRowEditor::CleanBeforeChange()
 void SRowEditor::RefreshNameList()
 {
 	CachedRowNames.Empty();
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		auto RowNames = DataTable->GetRowNames();
 		for (auto RowName : RowNames)
@@ -242,7 +242,7 @@ void SRowEditor::Restore()
 
 UScriptStruct* SRowEditor::GetScriptStruct() const
 {
-	return DataTable.IsValid() ? DataTable->RowStruct : nullptr;
+	return DataTable.IsLoaded() ? DataTable->RowStruct : nullptr;
 }
 
 FName SRowEditor::GetCurrentName() const
@@ -257,7 +257,7 @@ FText SRowEditor::GetCurrentNameAsText() const
 
 FString SRowEditor::GetStructureDisplayName() const
 {
-	const auto Struct = DataTable.IsValid() ? DataTable->GetRowStruct() : nullptr;
+	const auto Struct = DataTable.IsLoaded() ? DataTable->GetRowStruct() : nullptr;
 	return Struct 
 		? Struct->GetDisplayNameText().ToString()
 		: LOCTEXT("Error_UnknownStruct", "Error: Unknown Struct").ToString();
@@ -305,7 +305,7 @@ void SRowEditor::HandleUndoRedo()
 
 FReply SRowEditor::OnAddClicked()
 {
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		FName NewName = DataTableUtils::MakeValidName(TEXT("NewRow"));
 		const TArray<FName> ExisitngNames = DataTable->GetRowNames();
@@ -321,7 +321,7 @@ FReply SRowEditor::OnAddClicked()
 
 FReply SRowEditor::OnRemoveClicked()
 {
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		const FName RowToRemove = GetCurrentName();
 		const int32 RowToRemoveIndex = CachedRowNames.IndexOfByPredicate([&](const TSharedPtr<FName>& InRowName) -> bool
@@ -344,7 +344,7 @@ FReply SRowEditor::OnRemoveClicked()
 
 FReply SRowEditor::OnMoveRowClicked(FDataTableEditorUtils::ERowMoveDirection MoveDirection)
 {
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		const FName RowToMove = GetCurrentName();
 		FDataTableEditorUtils::MoveRow(DataTable.Get(), RowToMove, MoveDirection);
@@ -354,7 +354,7 @@ FReply SRowEditor::OnMoveRowClicked(FDataTableEditorUtils::ERowMoveDirection Mov
 
 FReply SRowEditor::OnMoveToExtentClicked(FDataTableEditorUtils::ERowMoveDirection MoveDirection)
 {
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		// We move by the row map size, as FDataTableEditorUtils::MoveRow will automatically clamp this as appropriate
 		const FName RowToMove = GetCurrentName();
@@ -365,7 +365,7 @@ FReply SRowEditor::OnMoveToExtentClicked(FDataTableEditorUtils::ERowMoveDirectio
 
 void SRowEditor::OnRowRenamed(const FText& Text, ETextCommit::Type CommitType)
 {
-	if (!GetCurrentNameAsText().EqualTo(Text) && DataTable.IsValid())
+	if (!GetCurrentNameAsText().EqualTo(Text) && DataTable.IsLoaded())
 	{
 		if (Text.IsEmptyOrWhitespace() || !FName::IsValidXName(Text.ToString(), INVALID_NAME_CHARACTERS))
 		{
@@ -407,7 +407,7 @@ void SRowEditor::OnRowRenamed(const FText& Text, ETextCommit::Type CommitType)
 
 FReply SRowEditor::OnResetToDefaultClicked()
 {
-	if (DataTable.IsValid() && SelectedName.IsValid())
+	if (DataTable.IsLoaded() && SelectedName.IsValid())
 	{
 		FDataTableEditorUtils::ResetToDefault(DataTable.Get(), *SelectedName.Get());
 	}
@@ -419,7 +419,7 @@ EVisibility SRowEditor::GetResetToDefaultVisibility() const
 {
 	EVisibility VisibleState = EVisibility::Collapsed;
 
-	if (DataTable.IsValid() && SelectedName.IsValid())
+	if (DataTable.IsLoaded() && SelectedName.IsValid())
 	{
 		if (FDataTableEditorUtils::DiffersFromDefault(DataTable.Get(), *SelectedName.Get()))
 		{

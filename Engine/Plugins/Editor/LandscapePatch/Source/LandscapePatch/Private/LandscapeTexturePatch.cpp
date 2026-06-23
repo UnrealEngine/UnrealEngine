@@ -858,7 +858,7 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
 	FVector3d ComponentScale = PatchToWorld.GetScale3D();
-	double LandscapeHeightScale = Landscape.IsValid() ? Landscape->GetTransform().GetScale3D().Z : 1;
+	double LandscapeHeightScale = Landscape.IsLoaded() ? Landscape->GetTransform().GetScale3D().Z : 1;
 	LandscapeHeightScale = LandscapeHeightScale == 0 ? 1 : LandscapeHeightScale;
 
 	bool bNativeEncoding = HeightSourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
@@ -975,7 +975,7 @@ FLandscapeHeightPatchConvertToNativeParams ULandscapeTexturePatch::GetHeightConv
 	FLandscapeHeightPatchConvertToNativeParams ConversionParams;
 	ConversionParams.ZeroInEncoding = HeightEncodingSettings.ZeroInEncoding;
 
-	double LandscapeHeightScale = Landscape.IsValid() ? Landscape->GetTransform().GetScale3D().Z : 1;
+	double LandscapeHeightScale = Landscape.IsLoaded() ? Landscape->GetTransform().GetScale3D().Z : 1;
 	LandscapeHeightScale = LandscapeHeightScale == 0 ? 1 : LandscapeHeightScale;
 	ConversionParams.HeightScale = HeightEncodingSettings.WorldSpaceEncodingScale * LANDSCAPE_INV_ZSCALE / LandscapeHeightScale;
 
@@ -996,7 +996,7 @@ void ULandscapeTexturePatch::RequestReinitializeHeight()
 		return;
 	}
 
-	if (!Landscape.IsValid())
+	if (!Landscape.IsLoaded())
 	{
 		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: No associated landscape to initialize from.");
 		return;
@@ -1030,7 +1030,7 @@ void ULandscapeTexturePatch::RequestReinitializeWeights()
 		return;
 	}
 
-	if (!Landscape.IsValid())
+	if (!Landscape.IsLoaded())
 	{
 		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: No associated landscape to initialize from.");
 		return;
@@ -1620,7 +1620,7 @@ void ULandscapeTexturePatch::CheckForErrors()
 void ULandscapeTexturePatch::SnapToLandscape()
 {
 #if WITH_EDITOR
-	if (!Landscape.IsValid())
+	if (!Landscape.IsLoaded())
 	{
 		return;
 	}
@@ -1775,7 +1775,7 @@ FTransform ULandscapeTexturePatch::GetPatchToWorldTransform() const
 {
 	FTransform PatchToWorld = GetComponentTransform();
 
-	if (Landscape.IsValid())
+	if (Landscape.IsLoaded())
 	{
 		FRotator3d PatchRotator = PatchToWorld.GetRotation().Rotator();
 		FRotator3d LandscapeRotator = Landscape->GetTransform().GetRotation().Rotator();
@@ -1787,7 +1787,7 @@ FTransform ULandscapeTexturePatch::GetPatchToWorldTransform() const
 
 bool ULandscapeTexturePatch::GetInitResolutionFromLandscape(float ResolutionMultiplierIn, FVector2D& ResolutionOut) const
 {
-	if (!Landscape.IsValid())
+	if (!Landscape.IsLoaded())
 	{
 		return false;
 	}

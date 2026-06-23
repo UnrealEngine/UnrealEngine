@@ -255,7 +255,7 @@ void UTemplateSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 {
 	Super::GetAssetRegistryTags(Context);
 
-	if (BoundActorClass.IsValid())
+	if (BoundActorClass.IsLoaded())
 	{
 		FAssetRegistryTag Tag("BoundActorClass", BoundActorClass->GetPathName(), FAssetRegistryTag::TT_Alphabetical);
 		Context.AddTag(Tag);

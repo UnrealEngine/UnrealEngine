@@ -311,7 +311,7 @@ FString FPCGEditorGraphDebugObjectItem_PCGSource::GetLabel(bool bForSorting) con
 		}
 	}
 
-	if (PCGGraph.IsValid())
+	if (PCGGraph.IsLoaded())
 	{
 		return Source->GetExecutionState().GetDebugName() +
 			FString(TEXT(" - ")) +
@@ -703,7 +703,7 @@ void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCG
 {
 	PCGNodeBeingInspected = IsValid(InPCGNode) ? InPCGNode : nullptr;
 
-	if (PCGNodeBeingInspected && SelectedStack.GetStackFrames().IsEmpty())
+	if (PCGNodeBeingInspected.IsLoaded() && SelectedStack.GetStackFrames().IsEmpty())
 	{
 		bShouldSelectStackOnNextRefresh = true;
 	}
@@ -1015,7 +1015,7 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 		// Never gray a source that is still generating: its data simply is not stored yet, not absent. This avoids the source
 		// flashing grayed then highlighted as a (re)generation progresses; it settles to the correct state once generation completes.
 		bool bDisplayGrayedOut = false;
-		if (PCGNodeBeingInspected.IsValid() && !PCGSource->GetExecutionState().IsGenerating())
+		if (PCGNodeBeingInspected.IsLoaded() && !PCGSource->GetExecutionState().IsGenerating())
 		{
 			const UPCGSettings* Settings = PCGNodeBeingInspected->GetSettings();
 			const bool bGPUNode = Settings && Settings->bEnabled && Settings->ShouldExecuteOnGPU();
@@ -1184,7 +1184,7 @@ void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack, cons
 			}
 
 			// If the data we're adding would not gray out the node, then we need to propagate upwards that information.
-			if (PCGNodeBeingInspected.IsValid() && !bDisplayGrayedOut)
+			if (PCGNodeBeingInspected.IsLoaded() && !bDisplayGrayedOut)
 			{
 				while (!UnrollFrames.IsEmpty())
 				{

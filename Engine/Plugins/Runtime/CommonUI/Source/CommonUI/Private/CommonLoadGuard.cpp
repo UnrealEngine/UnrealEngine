@@ -192,7 +192,7 @@ void SLoadGuard::GuardAndLoadAsset(const TSoftObjectPtr<UObject>& InLazyAsset, F
 	LazyAsset = InLazyAsset;
 
 	// If the asset is already loaded, trigger the callback directly.
-	if (InLazyAsset.IsValid())
+	if (InLazyAsset.IsLoaded())
 	{
 		OnAssetLoaded.ExecuteIfBound(InLazyAsset.Get());
 	}
@@ -203,7 +203,7 @@ void SLoadGuard::GuardAndLoadAsset(const TSoftObjectPtr<UObject>& InLazyAsset, F
 		StreamingHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(InLazyAsset.ToSoftObjectPath(),
 			[this, LocalWeakThis, OnAssetLoaded]()
 		{
-			if (LocalWeakThis.IsValid() && LazyAsset.IsValid())
+			if (LocalWeakThis.IsValid() && LazyAsset.IsLoaded())
 			{
 				StreamingHandle.Reset();
 				UpdateLoadingAppearance();

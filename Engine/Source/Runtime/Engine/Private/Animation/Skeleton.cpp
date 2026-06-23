@@ -1220,7 +1220,7 @@ USkeletalMesh* USkeleton::GetPreviewMesh(bool bFindIfNotSet/*=false*/)
 USkeletalMesh* USkeleton::GetPreviewMesh() const
 {
 #if WITH_EDITORONLY_DATA
-	if (!PreviewSkeletalMesh.IsValid())
+	if (!PreviewSkeletalMesh.IsLoaded())
 	{
 		PreviewSkeletalMesh.LoadSynchronous();
 	}
@@ -1251,7 +1251,7 @@ void USkeleton::UpdateRetargetSource( const FName Name )
 	{
 		USkeletalMesh* ReferenceMesh;
 		
-		if (PoseFound->SourceReferenceMesh.IsValid())
+		if (PoseFound->SourceReferenceMesh.IsLoaded())
 		{
 			ReferenceMesh = PoseFound->SourceReferenceMesh.Get();
 		}

@@ -148,7 +148,7 @@ void UAutomatedLevelSequenceCapture::AddFormatMappings(TMap<FString, FStringForm
 	OutFormatMappings.Add(TEXT("shot"), CachedState.CurrentShotName);
 	OutFormatMappings.Add(TEXT("shot_frame"), FString::Printf(TEXT("%0*d"), Settings.ZeroPadFrameNumbers, CachedState.CurrentShotLocalTime.Time.FrameNumber.Value));
 
-	if (CachedState.CameraComponent.IsValid())
+	if (CachedState.CameraComponent.IsLoaded())
 	{
 		AActor* OuterActor = Cast<AActor>(CachedState.CameraComponent.Get()->GetOuter());
 		if (OuterActor)

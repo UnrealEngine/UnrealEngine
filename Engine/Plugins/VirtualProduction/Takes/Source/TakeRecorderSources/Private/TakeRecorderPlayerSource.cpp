@@ -47,7 +47,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderPlayerSource::PreRecording(ULevelSeque
 		if (Source->IsA<UTakeRecorderActorSource>())
 		{
 			UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
-			if (ActorSource->Target.IsValid())
+			if (ActorSource->Target.IsLoaded())
 			{
 				if (ActorSource->Target.Get() == CurrentPlayer)
 				{

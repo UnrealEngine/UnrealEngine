@@ -75,7 +75,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderWorldSource::PreRecording(ULevelSequen
 			if (Source->IsA<UTakeRecorderActorSource>())
 			{
 				UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
-				if (ActorSource->Target.IsValid())
+				if (ActorSource->Target.IsLoaded())
 				{
 					if (ActorSource->Target.Get() == WorldSettings)
 					{
@@ -180,7 +180,7 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 	UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InSequence);
 
 	TArray<AActor*> ActorsBeingRecorded;
-	if (WorldSource.IsValid() && WorldSource.Get()->Target.IsValid())
+	if (WorldSource.IsValid() && WorldSource.Get()->Target.IsLoaded())
 	{
 		ActorsBeingRecorded.Add(WorldSource.Get()->Target.Get());
 	}
@@ -192,7 +192,7 @@ void UTakeRecorderWorldSource::AutotrackActors(class ULevelSequence* InSequence,
 			if (Source->IsA<UTakeRecorderActorSource>())
 			{
 				UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source);
-				if (ActorSource && ActorSource->Target.IsValid())
+				if (ActorSource && ActorSource->Target.IsLoaded())
 				{
 					ActorsBeingRecorded.Add(ActorSource->Target.Get());
 				}

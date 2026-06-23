@@ -254,7 +254,7 @@ void FPropertyPermissionList::RemoveFromDenyList(TSoftObjectPtr<const UStruct> S
 
 void FPropertyPermissionList::RegisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct, FCustomDetailTreeNodePermissionDelegate InDelegate)
 {
-	if(Struct && InDelegate.IsBound())
+	if(Struct.IsLoaded() && InDelegate.IsBound())
 	{
 		CustomDetailTreeNodePermissionDelegates.Add(Struct, InDelegate);
 	}
@@ -262,7 +262,7 @@ void FPropertyPermissionList::RegisterCustomDetailsTreeNodePermissionDelegate(TS
 
 void FPropertyPermissionList::UnregisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct)
 {
-	if(Struct && CustomDetailTreeNodePermissionDelegates.Contains(Struct))
+	if(Struct.IsLoaded() && CustomDetailTreeNodePermissionDelegates.Contains(Struct))
 	{
 		CustomDetailTreeNodePermissionDelegates.Remove(Struct);
 	}

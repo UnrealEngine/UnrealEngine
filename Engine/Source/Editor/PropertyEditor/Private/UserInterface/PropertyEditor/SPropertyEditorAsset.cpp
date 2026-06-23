@@ -502,7 +502,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 						if (bIsActor)
 						{
 							AppendOnShouldFilterActorCallback(FOnShouldFilterActor::CreateLambda([ComponentSoftPtr, ComponentReference, FunctionName =  GetFilterFunction->GetFName()](const AActor* InActor) mutable {
-								if (!ComponentSoftPtr.IsValid())
+								if (!ComponentSoftPtr.IsLoaded())
 								{
 									ComponentSoftPtr = ComponentReference.GetComponent(nullptr);
 								}
@@ -521,7 +521,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 						}
 
 						AppendOnShouldFilterAssetCallback(FOnShouldFilterAsset::CreateLambda([ComponentSoftPtr, ComponentReference, FunctionName =  GetFilterFunction->GetFName()](const FAssetData& AssetData) mutable {
-							if (!ComponentSoftPtr.IsValid())
+							if (!ComponentSoftPtr.IsLoaded())
 							{
 								ComponentSoftPtr = ComponentReference.GetComponent(nullptr);
 							}

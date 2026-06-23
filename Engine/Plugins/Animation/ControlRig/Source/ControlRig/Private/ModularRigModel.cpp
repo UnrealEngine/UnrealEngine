@@ -175,7 +175,7 @@ void FModularRigModel::PatchModelsOnLoad()
 		Modules[ModuleIndex].Model = this;
 		bHasDeprecatedParentPath = bHasDeprecatedParentPath || !Modules[ModuleIndex].ParentPath_DEPRECATED.IsEmpty();
 		
-		if (Modules[ModuleIndex].Class_DEPRECATED.IsValid() || Modules[ModuleIndex].Class_DEPRECATED.IsPending())
+		if (Modules[ModuleIndex].Class_DEPRECATED.IsLoaded() || Modules[ModuleIndex].Class_DEPRECATED.IsPending())
 		{
 			Modules[ModuleIndex].ControlRigAssetReference.Set(Modules[ModuleIndex].Class_DEPRECATED);
 			Modules[ModuleIndex].Class_DEPRECATED = nullptr;

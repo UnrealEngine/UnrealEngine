@@ -553,7 +553,7 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		}
 	}
 	SkeletalMeshFactoryNode->SetCustomCreatePhysicsAsset(bCreatePhysicsAsset);
-	if (!bCreatePhysicsAsset && PhysicsAsset.IsValid())
+	if (!bCreatePhysicsAsset && PhysicsAsset.IsLoaded())
 	{
 		FSoftObjectPath PhysicSoftObjectPath(PhysicsAsset.Get());
 		SkeletalMeshFactoryNode->SetCustomPhysicAssetSoftObjectPath(PhysicSoftObjectPath);

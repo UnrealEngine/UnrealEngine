@@ -111,7 +111,7 @@ struct FObjectMixerEditorListRowData
 
 	bool GetIsHybridRow() const
 	{
-		return HybridComponentPath.IsValid();
+		return HybridComponentPath.IsLoaded();
 	}
 
 	UActorComponent* GetHybridComponent() const

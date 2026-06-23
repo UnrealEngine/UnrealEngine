@@ -1871,7 +1871,7 @@ bool URigVMEdGraphSchema::TryDeleteGraph(UEdGraph* GraphToDelete) const
 							{
 								for (auto Reference : Library->GetReferencesForFunction(FunctionName))
 								{
-									if (Reference.IsValid())
+									if (Reference.IsLoaded())
 									{
 										const FRigVMEditorAssetInterfacePtr OtherBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(Reference.Get());
 										if (OtherBlueprint != RigBlueprint)

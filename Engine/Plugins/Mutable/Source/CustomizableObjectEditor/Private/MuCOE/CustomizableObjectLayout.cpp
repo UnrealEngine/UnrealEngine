@@ -116,7 +116,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GetOuter());
 	TSoftObjectPtr<const UObject> Mesh = GetMesh();
 
-	if (!Node || !Mesh)
+	if (!Node || !Mesh.IsLoaded())
 	{
 		return;
 	}

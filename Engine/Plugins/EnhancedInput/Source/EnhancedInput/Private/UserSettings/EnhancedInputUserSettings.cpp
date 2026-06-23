@@ -206,7 +206,7 @@ FString FPlayerKeyMapping::ToString() const
 			*DefaultKey.ToString(),
 			*CurrentKey.ToString(),
 			*HardwareDeviceId.ToString(),
-			AssociatedInputActionSoft.IsValid() ? *AssociatedInputActionSoft.Get()->GetFName().ToString() : TEXT("NULL INPUT ACTION"));
+			AssociatedInputActionSoft.IsLoaded() ? *AssociatedInputActionSoft.Get()->GetFName().ToString() : TEXT("NULL INPUT ACTION"));
 }
 
 const FName FPlayerKeyMapping::GetMappingName() const
@@ -673,7 +673,7 @@ UEnhancedInputUserSettings* UEnhancedInputUserSettings::LoadOrCreateSettings(ULo
 	// If there is no settings save game object, then we can create on
 	// based on the class type set in the developer settings
 	const UEnhancedInputDeveloperSettings* DevSettings = GetDefault<UEnhancedInputDeveloperSettings>();
-	UClass* SettingsClass = DevSettings->UserSettingsClass ? DevSettings->UserSettingsClass.Get() : UEnhancedInputUserSettings::StaticClass();
+	UClass* SettingsClass = DevSettings->UserSettingsClass.IsLoaded() ? DevSettings->UserSettingsClass.Get() : UEnhancedInputUserSettings::StaticClass();
 
 	// This property is marked as "NoClear", so this should be impossible.
 	if (!ensureMsgf(SettingsClass, TEXT("Invalid Enhanced Input User settings class!")))

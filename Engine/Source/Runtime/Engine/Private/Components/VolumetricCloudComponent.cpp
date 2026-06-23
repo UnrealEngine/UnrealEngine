@@ -189,7 +189,7 @@ void UVolumetricCloudComponent::PrecachePSOs()
 		return;
 	}
 
-	if (Material && !Material->HasAnyFlags(RF_NeedPostLoad))
+	if (Material.IsLoaded() && !Material->HasAnyFlags(RF_NeedPostLoad))
 	{
 		FPSOPrecacheParams PSOPrecacheParams;		
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;		

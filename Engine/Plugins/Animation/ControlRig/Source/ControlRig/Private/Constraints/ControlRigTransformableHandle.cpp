@@ -101,7 +101,7 @@ void UTransformableControlHandle::PostLoad()
 
 bool UTransformableControlHandle::IsValid(const bool bDeepCheck) const
 {
-	if (!ControlRig.IsValid() || ControlName == NAME_None)
+	if (!ControlRig.IsLoaded() || ControlName == NAME_None)
 	{
 		return false;
 	}
@@ -126,7 +126,7 @@ bool UTransformableControlHandle::IsValid(const bool bDeepCheck) const
 
 void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 {
-	if (!ControlRig.IsValid() || ControlRig->IsEvaluating())
+	if (!ControlRig.IsLoaded() || ControlRig->IsEvaluating())
 	{
 		return;
 	}
@@ -165,7 +165,7 @@ void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 
 void UTransformableControlHandle::TickTarget() const
 {
-	if (!ControlRig.IsValid())
+	if (!ControlRig.IsLoaded())
 	{
 		return;
 	}
@@ -321,7 +321,7 @@ uint32 UTransformableControlHandle::ComputeHash(const UControlRig* InControlRig,
 
 uint32 UTransformableControlHandle::GetHash() const
 {
-	if (ControlRig.IsValid() && ControlName != NAME_None)
+	if (ControlRig.IsLoaded() && ControlName != NAME_None)
 	{
 		return ComputeHash(ControlRig.Get(), ControlName);
 	}
@@ -344,13 +344,13 @@ USceneComponent* UTransformableControlHandle::GetBoundComponent() const
 
 USkeletalMeshComponent* UTransformableControlHandle::GetSkeletalMesh() const
 {
-	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.IsValid() ? ControlRig->GetObjectBinding() : nullptr;
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.IsLoaded() ? ControlRig->GetObjectBinding() : nullptr;
    	return ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
 }
 
 UControlRigComponent* UTransformableControlHandle::GetControlRigComponent() const
 {
-	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.IsValid() ? ControlRig->GetObjectBinding() : nullptr;
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.IsLoaded() ? ControlRig->GetObjectBinding() : nullptr;
 	return ObjectBinding ? Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) : nullptr;
 }
 
@@ -562,7 +562,7 @@ FTickPrerequisite UTransformableControlHandle::GetPrimaryPrerequisite(const bool
 
 FRigControlElement* UTransformableControlHandle::GetControlElement() const
 {
-	if (!ControlRig.IsValid() || ControlName == NAME_None)
+	if (!ControlRig.IsLoaded() || ControlName == NAME_None)
 	{
 		return nullptr;
 	}
@@ -616,7 +616,7 @@ void UTransformableControlHandle::UnregisterDelegates() const
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 #endif
 	
-	if (ControlRig.IsValid())
+	if (ControlRig.IsLoaded())
 	{
 		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 		{
@@ -646,7 +646,7 @@ void UTransformableControlHandle::RegisterDelegates()
 		ControlRig.LoadSynchronous();
 	}
 	
-	if (ControlRig.IsValid())
+	if (ControlRig.IsLoaded())
 	{
 		UE::Private::FixModularRigControlName(ControlRig.Get(), this);
 		
@@ -675,7 +675,7 @@ void UTransformableControlHandle::OnHierarchyModified(
 	URigHierarchy* InHierarchy,
 	const FRigNotificationSubject& InSubject)
 {
-	if (!ControlRig.IsValid())
+	if (!ControlRig.IsLoaded())
 	{
 	 	return;
 	}
@@ -817,7 +817,7 @@ void UTransformableControlHandle::OnControlRigBound(UControlRig* InControlRig)
 		return;
 	}
 
-	if (!ControlRig.IsValid() || ControlRig != InControlRig)
+	if (!ControlRig.IsLoaded() || ControlRig != InControlRig)
 	{
 		return;
 	}
@@ -833,7 +833,7 @@ void UTransformableControlHandle::OnControlRigBound(UControlRig* InControlRig)
 
 void UTransformableControlHandle::OnObjectBoundToControlRig(UObject* InObject)
 {
-	if (!ControlRig.IsValid() || !InObject)
+	if (!ControlRig.IsLoaded() || !InObject)
 	{
 		return;
 	}
@@ -877,7 +877,7 @@ bool UTransformableControlHandle::AddTransformKeys(const TArray<FFrameNumber>& I
 	UMovieSceneSection* InSection,
 	const bool bLocal) const
 {
-	if (!ControlRig.IsValid() || ControlName == NAME_None || !ControlRig->GetHierarchy())
+	if (!ControlRig.IsLoaded() || ControlName == NAME_None || !ControlRig->GetHierarchy())
 	{
 		return false;
 	}
@@ -969,7 +969,7 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 		}
 
 		// skip resolving if the rigs don't share the same class type 
-		if (ControlRig && ControlRig->GetAssetReference() != InControlRig->GetAssetReference())
+		if (ControlRig.IsLoaded() && ControlRig->GetAssetReference() != InControlRig->GetAssetReference())
 		{
 			return;
 		}
@@ -1001,7 +1001,7 @@ FString UTransformableControlHandle::GetLabel() const
 	const USceneComponent* BoundComponent = GetBoundComponent();
 	if (!BoundComponent)
 	{
-		if (ControlRig.IsValid())
+		if (ControlRig.IsLoaded())
 		{
 			const FString ControlRigLabel = ControlRig->GetName();
 			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
@@ -1023,7 +1023,7 @@ FString UTransformableControlHandle::GetFullLabel() const
 	const USceneComponent* BoundComponent = GetBoundComponent();
 	if (!BoundComponent)
 	{
-		if (ControlRig.IsValid())
+		if (ControlRig.IsLoaded())
 		{
 			const FString ControlRigLabel = ControlRig->GetName();
 			if (const FRigControlElement* Control = ControlRig->FindControl(ControlName))
@@ -1037,7 +1037,7 @@ FString UTransformableControlHandle::GetFullLabel() const
 		return DummyLabel;
 	}
 
-	if (ControlRig.IsValid())
+	if (ControlRig.IsLoaded())
 	{
 		const AActor* Actor = BoundComponent->GetOwner();
 		const FString BoundLabel = Actor ? Actor->GetActorLabel() : BoundComponent->GetName();

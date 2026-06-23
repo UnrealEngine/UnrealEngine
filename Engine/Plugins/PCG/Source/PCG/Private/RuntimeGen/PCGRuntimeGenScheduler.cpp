@@ -1565,7 +1565,7 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 		for (const FPCGVirtualTexturePrimingInfo& PrimingInfo : PrimingInfos)
 		{
-			if (!PrimingInfo.VirtualTexture || PrimingInfo.WorldTexelSize < PCGRuntimeGenSchedulerConstants::MinWorldVirtualTextureTexelSize)
+			if (!PrimingInfo.VirtualTexture.IsLoaded() || PrimingInfo.WorldTexelSize < PCGRuntimeGenSchedulerConstants::MinWorldVirtualTextureTexelSize)
 			{
 				continue;
 			}

@@ -383,7 +383,7 @@ namespace FControlRigShapeHelper
 
 			UObject* ProxyObject = [&CreationParam]()
 			{
-				if (!CreationParam.Proxy.IsValid())
+				if (!CreationParam.Proxy.IsLoaded())
 				{
 					(void)CreationParam.Proxy.LoadSynchronous();
 				}
@@ -401,7 +401,7 @@ namespace FControlRigShapeHelper
 					// update materials
 					UMaterial* Material = [&CreationParam]()
 					{
-						if (!CreationParam.Material.IsValid())
+						if (!CreationParam.Material.IsLoaded())
 						{
 							(void)CreationParam.Material.LoadSynchronous();
 						}

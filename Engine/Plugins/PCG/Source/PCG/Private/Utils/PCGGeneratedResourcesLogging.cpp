@@ -84,7 +84,7 @@ namespace PCGGeneratedResourcesLogging
 		}
 		else if (const UPCGManagedComponent* ManagedComponent = Cast<UPCGManagedComponent>(InResource))
 		{
-			if (ManagedComponent->GeneratedComponent)
+			if (ManagedComponent->GeneratedComponent.IsLoaded())
 			{
 				UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]         Managed component: '%ls'",
 					*GetExecutionSourceString(InExecutionSource),
@@ -378,7 +378,7 @@ namespace PCGGeneratedResourcesLogging
 				break;
 			}
 
-			if (ActorToDelete)
+			if (ActorToDelete.IsLoaded())
 			{
 				UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]                 |- '%ls' (%d/%d)",
 					*GetExecutionSourceString(ExecutionSource),

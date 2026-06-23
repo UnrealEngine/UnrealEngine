@@ -906,7 +906,7 @@ void UMaterialValidationLibrary::GetAllGroups(TArray<UMaterialValidationGroup*>&
 		}
 		else
 		{
-			if (GroupSoftPtr.IsValid())
+			if (GroupSoftPtr.IsLoaded())
 			{
 				if (UMaterialValidationGroup* Group = GroupSoftPtr.Get())
 				{
@@ -1982,7 +1982,7 @@ void UMaterialValidationLibrary::GetMaterialValidationDescDiff(
 
 	TSoftObjectPtr<UMaterial> BaseMaterialSoftPtr(InBaseMaterialPath);
 	bool bFoundParameterNames = false;
-	if (bAllowAssetLoad || BaseMaterialSoftPtr.IsValid())
+	if (bAllowAssetLoad || BaseMaterialSoftPtr.IsLoaded())
 	{
 		if (UMaterial const* BaseMaterial = BaseMaterialSoftPtr.LoadSynchronous())
 		{

@@ -16,7 +16,7 @@ UBoundsCopyComponent::UBoundsCopyComponent(const FObjectInitializer& ObjectIniti
 
 void UBoundsCopyComponent::SetRotation()
 {
-	if (BoundsSourceActor.IsValid())
+	if (BoundsSourceActor.IsLoaded())
 	{
 		// Copy the source actor rotation and notify the parent actor
 		GetOwner()->Modify();
@@ -27,7 +27,7 @@ void UBoundsCopyComponent::SetRotation()
 
 void UBoundsCopyComponent::SetTransformToBounds()
 {
-	if (BoundsSourceActor.IsValid())
+	if (BoundsSourceActor.IsLoaded())
 	{
 		// Calculate the bounds in our local rotation space translated to the BoundsSourceActor center
 		const FQuat TargetRotation = GetOwner()->ActorToWorld().GetRotation();

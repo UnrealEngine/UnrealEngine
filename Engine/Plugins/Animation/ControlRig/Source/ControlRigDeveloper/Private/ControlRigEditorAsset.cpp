@@ -231,7 +231,7 @@ USkeletalMesh* IControlRigEditorAssetInterface::GetPreviewMesh() const
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITORONLY_DATA
-	if (!GetPreviewSkeletalMesh().IsValid())
+	if (!GetPreviewSkeletalMesh().IsLoaded())
 	{
 		(void)GetPreviewSkeletalMesh().LoadSynchronous();
 	}
@@ -340,7 +340,7 @@ bool IControlRigEditorAssetInterface::TurnIntoControlRigModule(bool InAutoConver
 
 		// also create a hierarchy based on the preview mesh
 		URigHierarchy* PreviewMeshHierarchy = NewObject<URigHierarchy>(GetTransientPackage());
-		if(GetPreviewSkeletalMesh())
+		if(GetPreviewSkeletalMesh().IsLoaded())
 		{
 			PreviewMeshHierarchy->GetController(true)->ImportBones(GetPreviewSkeletalMesh()->GetSkeleton());
 			PreviewMeshHierarchy->GetController(true)->ImportSocketsFromSkeletalMesh(GetPreviewSkeletalMesh().Get(), NAME_None, false, false, false, false, false);;
@@ -418,10 +418,10 @@ bool IControlRigEditorAssetInterface::TurnIntoStandaloneRig(FString* OutErrorMes
 	{
 		GetHierarchy()->Modify();
 		GetHierarchy()->Reset();
-		if(GetPreviewSkeletalMesh())
+		if (TSoftObjectPtr<USkeletalMesh> SkeletalMesh = GetPreviewSkeletalMesh(); SkeletalMesh.IsLoaded())
 		{
-			GetHierarchy()->GetController(true)->ImportBones(GetPreviewSkeletalMesh()->GetSkeleton());
-			GetHierarchy()->GetController(true)->ImportSocketsFromSkeletalMesh(GetPreviewSkeletalMesh().Get(), NAME_None, false, false, false, false, false);
+			GetHierarchy()->GetController(true)->ImportBones(SkeletalMesh->GetSkeleton());
+			GetHierarchy()->GetController(true)->ImportSocketsFromSkeletalMesh(SkeletalMesh.Get(), NAME_None, false, false, false, false, false);
 		}
 	}
 
@@ -978,7 +978,7 @@ void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 
 			for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibraryPtr : GetShapeLibraries())
 			{
-				if(ShapeLibraryPtr.IsValid())
+				if(ShapeLibraryPtr.IsLoaded())
 				{
 					UControlRigShapeLibrary* ShapeLibrary = ShapeLibraryPtr.Get();
 					Ar << ShapeLibrary;

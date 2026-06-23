@@ -6305,7 +6305,7 @@ void ALandscapeStreamingProxy::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, LandscapeActorRef))
 	{
 		// Landscape Actor reference was changed .. need to update LandscapeGUIDs to match
-		if (LandscapeActorRef && IsValidLandscapeActor(LandscapeActorRef.Get()))
+		if (LandscapeActorRef.IsLoaded() && IsValidLandscapeActor(LandscapeActorRef.Get()))
 		{
 			LandscapeGuid = LandscapeActorRef->GetLandscapeGuid();
 			OriginalLandscapeGuid = LandscapeActorRef->GetOriginalLandscapeGuid();
@@ -7594,12 +7594,12 @@ bool ALandscapeStreamingProxy::IsValidLandscapeActor(ALandscape* Landscape)
 	{
 		if (!Landscape->HasAnyFlags(RF_BeginDestroyed))
 		{
-			if (!LandscapeActorRef && !LandscapeGuid.IsValid())
+			if (!LandscapeActorRef.IsLoaded() && !LandscapeGuid.IsValid())
 			{
 				return true; // always valid for newly created Proxy
 			}
-			if ((LandscapeActorRef && (LandscapeActorRef == Landscape))
-				|| (!LandscapeActorRef && LandscapeGuid.IsValid() && (LandscapeGuid == Landscape->GetLandscapeGuid())))
+			if ((LandscapeActorRef.IsLoaded() && (LandscapeActorRef == Landscape))
+				|| (!LandscapeActorRef.IsLoaded() && LandscapeGuid.IsValid() && (LandscapeGuid == Landscape->GetLandscapeGuid())))
 			{
 				const bool bCompatibleSize = (ComponentSizeQuads == Landscape->ComponentSizeQuads)
 					&& (NumSubsections == Landscape->NumSubsections)

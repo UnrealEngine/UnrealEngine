@@ -1635,11 +1635,11 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 			URigVMNode* Node = Nodes[i];
 			if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 			{
-				if (!FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.IsValid())
+				if (!FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.IsLoaded())
 				{
 					(void)FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.LoadSynchronous();
 				}
-				if (!FunctionReferenceNode->ReferencedNodePtr_DEPRECATED)
+				if (!FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.IsLoaded())
 				{
 					if (FunctionLibrary)
 					{
@@ -1660,7 +1660,7 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 					}
 				}
 
-				if (FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.IsValid())
+				if (FunctionReferenceNode->ReferencedNodePtr_DEPRECATED.IsLoaded())
 				{
 					FunctionReferenceNode->ReferencedFunctionHeader = FunctionReferenceNode->ReferencedNodePtr_DEPRECATED->GetFunctionHeader();
 				}
@@ -1971,11 +1971,11 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 
 								for (int32 i=0; i<NewFunctionReferences.Num(); ++i)
 								{
-									if (!NewFunctionReferences[i].IsValid())
+									if (!NewFunctionReferences[i].IsLoaded())
 									{
 										NewFunctionReferences[i].LoadSynchronous();
 									}
-									if (NewFunctionReferences[i].IsValid())
+									if (NewFunctionReferences[i].IsLoaded())
 									{
 										NewFunctionReferences[i]->ReferencedFunctionHeader = Data->Header;
 										NewFunctionReferences[i]->MarkPackageDirty();
@@ -2131,7 +2131,7 @@ bool FRigVMClient::UpdateFunctionReferences(const FRigVMGraphFunctionHeader& Hea
 
 			// Only update references that are loaded
 			// Other references will be updated when they are loaded
-			if (Reference.IsValid())
+			if (Reference.IsLoaded())
 			{
 				URigVMFunctionReferenceNode* Node = Reference.Get();
 

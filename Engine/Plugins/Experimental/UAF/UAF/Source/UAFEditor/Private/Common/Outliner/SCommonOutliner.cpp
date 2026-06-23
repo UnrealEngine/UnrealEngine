@@ -80,7 +80,7 @@ void SCommonOutliner::UpdateAssets()
 		else if(Export.HasData() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextAssetEntryOutlinerData::StaticStruct()))
 		{
 			const FAnimNextAssetEntryOutlinerData& EntryData = Export.GetData().Get<FAnimNextAssetEntryOutlinerData>();
-			if(EntryData.SoftEntryPtr.IsValid())
+			if(EntryData.SoftEntryPtr.IsLoaded())
 			{
 				if(UUAFRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UUAFRigVMAsset>())
 				{

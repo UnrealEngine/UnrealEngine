@@ -298,7 +298,7 @@ UWorld* UMovieSceneSpawnableActorBinding::GetWorldContext(TSharedRef<const UE::M
 		else
 		{
 			ULevelStreaming* LevelStreaming = GetLevelStreamingHelper(DesiredLevelName, WorldContext);
-			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsValid())
+			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsLoaded())
 			{
 				WorldContext = LevelStreaming->GetWorldAsset().Get();
 			}

@@ -2062,7 +2062,7 @@ void FObjectMixerOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
 			{
 				if (const FObjectMixerEditorListRowActor* ObjectMixerItem = Item->CastTo<FObjectMixerEditorListRowActor>())
 				{
-					if (ObjectMixerItem->OverrideParent)
+					if (ObjectMixerItem->OverrideParent.IsLoaded())
 					{
 						// If there's an OverrideParent, this actor may appear multiple times. We disambiguate the selection
 						// based on a GUID that combines the parent and actor itself, but the general editor doesn't. To avoid
@@ -2683,7 +2683,7 @@ void FObjectMixerOutlinerMode::SynchronizeSubObjectSelection()
 	// Deselect any object rows that are not in the current selection
 	Selection.ForEachItem<FObjectMixerEditorListRowUObject>([this, &SelectedSubObjects](FObjectMixerEditorListRowUObject& Item)
 	{
-		if (!Item.ObjectSoftPtr.IsValid() || !SelectedSubObjects.Contains(Item.ObjectSoftPtr.Get()))
+		if (!Item.ObjectSoftPtr.IsLoaded() || !SelectedSubObjects.Contains(Item.ObjectSoftPtr.Get()))
 		{
 			SceneOutliner->SetItemSelection(Item.AsShared(), false);
 		}

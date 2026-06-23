@@ -115,7 +115,7 @@ UActorComponent* FComponentReference::GetComponent(AActor* OwningActor) const
 
 UActorComponent* FSoftComponentReference::GetComponent(AActor* OwningActor) const
 {
-	AActor* SearchActor = (OtherActor.IsValid()) ? OtherActor.Get() : OwningActor;
+	AActor* SearchActor = (OtherActor.IsLoaded()) ? OtherActor.Get() : OwningActor;
 	return ExtractComponent(SearchActor);
 }
 

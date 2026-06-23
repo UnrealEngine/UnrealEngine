@@ -103,7 +103,7 @@ UObject* FDaySequenceActorSpawner::SpawnObject(FMovieSceneSpawnable& Spawnable, 
 		else
 		{
 			ULevelStreaming* LevelStreaming = DaySequenceActorSpawnerLocals::GetLevelStreaming(DesiredLevelName, WorldContext);
-			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsValid())
+			if (LevelStreaming && LevelStreaming->GetWorldAsset().IsLoaded())
 			{
 				WorldContext = LevelStreaming->GetWorldAsset().Get();
 			}

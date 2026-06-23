@@ -1579,7 +1579,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 				return true;	
 			}
 			
-			return ParentControlHandle->ControlRig ? ParentControlHandle->ControlRig->IsInOuter(ControlRigTrack) : true;
+			return ParentControlHandle->ControlRig.IsLoaded() ? ParentControlHandle->ControlRig->IsInOuter(ControlRigTrack) : true;
 		};
 
 		// this is the default's section rig. when bIsGameWorld is false, InControlRigInstance should be equal to SectionRig

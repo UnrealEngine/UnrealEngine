@@ -2742,7 +2742,7 @@ const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& UControlRig::GetShapeLibr
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& Libraries = *LibrariesPtr;
 	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : Libraries)
 	{
-		if (!ShapeLibrary.IsValid())
+		if (!ShapeLibrary.IsLoaded())
 		{
 			checkf(IsInGameThread(), TEXT("GetShapeLibraries: LoadSynchronous called off the game thread -- shape libraries must be preloaded before async evaluation"));
 			ShapeLibrary.LoadSynchronous();

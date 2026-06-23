@@ -2407,7 +2407,7 @@ void UNiagaraDataInterfaceRigidMeshCollisionQuery::GetFeedback(UNiagaraSystem* I
 
 	auto IsValidActor = [](const TSoftObjectPtr<AActor>& SoftPtrActor) -> bool
 	{
-		return SoftPtrActor.IsValid();
+		return SoftPtrActor.IsLoaded();
 	};
 
 	const bool bHasScriptedFindActor = SystemHasFindActorsFunction(InAsset);

@@ -27,7 +27,7 @@ UEdGraphPin* FBlueprintWatchedPin::Get() const
 {
 	UEdGraphPin* FoundPin = CachedPinRef.Get();
 
-	if (!FoundPin && PinId.IsValid() && OwningNode.IsValid())
+	if (!FoundPin && PinId.IsValid() && OwningNode.IsLoaded())
 	{
 		const UEdGraphNode* Node = OwningNode.Get();
 		check(Node);

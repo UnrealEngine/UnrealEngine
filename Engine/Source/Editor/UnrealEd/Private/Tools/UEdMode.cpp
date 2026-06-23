@@ -58,7 +58,7 @@ void UEdMode::Enter()
 	ModeToolsContext->ToolManager->OnToolEnded.AddUObject(this, &UEdMode::OnToolEnded);
 
 	// Create the settings object so that the toolkit has access to the object we are going to use at creation time
-	if (SettingsClass.IsValid())
+	if (SettingsClass.IsLoaded())
 	{
 		UClass* LoadedSettingsObject = SettingsClass.LoadSynchronous();
 		SettingsObject = NewObject<UObject>(this, LoadedSettingsObject);

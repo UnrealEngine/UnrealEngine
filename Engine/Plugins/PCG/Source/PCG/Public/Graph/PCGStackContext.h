@@ -44,7 +44,7 @@ struct FPCGStackFrame
 	friend uint32 GetTypeHash(const FPCGStackFrame& In) { return In.Hash; }
 
 	// A valid frame should either point to an object or have a loop index >= 0.
-	bool IsValid() const { return LoopIndex != INDEX_NONE || Object.IsValid(); }
+	bool IsValid() const { return LoopIndex != INDEX_NONE || Object.IsLoaded(); }
 
 	/** Loop index frames are injected for any dynamic subgraph invocation and have Object set explicitly null. */
 	bool IsLoopIndexFrame() const { return Object.IsNull(); }

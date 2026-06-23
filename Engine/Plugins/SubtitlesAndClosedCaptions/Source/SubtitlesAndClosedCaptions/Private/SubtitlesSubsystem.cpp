@@ -494,7 +494,7 @@ bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubti
 
 		// Synchronous load: called directly from ::Initialize when the World (and this subsystem) is created.
 		WidgetToUse.LoadSynchronous();
-		if (WidgetToUse.IsValid())
+		if (WidgetToUse.IsLoaded())
 		{
 			ViewportWidget->SetWidgetClass(WidgetToUse.Get());
 			bInitializedWidget = false;	// The new widget will need to be displayed.
@@ -527,7 +527,7 @@ bool USubtitlesSubsystem::TryCreateUMGWidget()
 	{
 		// Fallback to default widget (not set by user):
 		const TSoftClassPtr<USubtitleWidget>& WidgetToUseDefault = Settings->GetWidgetDefaultSoftClassPtr();
-		if (WidgetToUseDefault.IsValid())
+		if (WidgetToUseDefault.IsLoaded())
 		{
 			ViewportWidget->SetWidgetClass(WidgetToUseDefault.Get());
 			// Log the fallback as a warning as seeing the default widget probably isn't intended.

@@ -244,7 +244,7 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 		// Mark actors as potentially-to-be-cleaned-up
 		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 		{
-			if (GeneratedActor.IsValid())
+			if (GeneratedActor.IsLoaded())
 			{
 				GeneratedActor->Tags.Add(PCGHelpers::MarkedForCleanupPCGTag);
 			}
@@ -282,7 +282,7 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 
 	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
-		if (GeneratedActor.IsValid())
+		if (GeneratedActor.IsLoaded())
 		{
 			GeneratedActor.Get()->GetComponents(ComponentsToCleanup);
 
@@ -332,7 +332,7 @@ bool UPCGManagedActors::MoveResource(const FPCGMoveResourceParams& Params)
 	{
 		TSoftObjectPtr<AActor> Actor = GeneratedActorsArray[ActorIndex];
 
-		if (!Actor.IsValid() || !Params.Accepts(Actor.Get()))
+		if (!Actor.IsLoaded() || !Params.Accepts(Actor.Get()))
 		{
 			continue;
 		}
@@ -367,7 +367,7 @@ void UPCGManagedActors::MarkAsReused()
 
 	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
-		if (GeneratedActor.IsValid())
+		if (GeneratedActor.IsLoaded())
 		{
 			GeneratedActor->Tags.Remove(PCGHelpers::MarkedForCleanupPCGTag);
 		}
@@ -531,7 +531,7 @@ void UPCGManagedComponentBase::HideComponent(int32 ComponentIndex)
 
 void UPCGManagedComponent::HideComponent()
 {
-	if (GeneratedComponent.IsValid())
+	if (GeneratedComponent.IsLoaded())
 	{
 		GeneratedComponent->UnregisterComponent();
 
@@ -548,7 +548,7 @@ void UPCGManagedComponent::HideComponent()
 
 void UPCGManagedComponentList::HideComponent(int32 ComponentIndex)
 {
-	if (GeneratedComponents[ComponentIndex].IsValid())
+	if (GeneratedComponents[ComponentIndex].IsLoaded())
 	{
 		GeneratedComponents[ComponentIndex]->UnregisterComponent();
 
@@ -606,7 +606,7 @@ bool UPCGManagedComponent::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor
 	const bool bSupportsComponentReset = SupportsComponentReset();
 	bool bDeleteComponent = bHardRelease || !bSupportsComponentReset;
 
-	if (GeneratedComponent.IsValid())
+	if (GeneratedComponent.IsLoaded())
 	{
 #if WITH_EDITOR
 		if (bMarkedTransientOnLoad)
@@ -657,7 +657,7 @@ bool UPCGManagedComponentList::Release(bool bHardRelease, TSet<TSoftObjectPtr<AA
 	// Start by removing all dead components from the array
 	for (int32 ComponentIndex = GeneratedComponents.Num() - 1; ComponentIndex >= 0; --ComponentIndex)
 	{
-		if (!GeneratedComponents[ComponentIndex].IsValid())
+		if (!GeneratedComponents[ComponentIndex].IsLoaded())
 		{
 			GeneratedComponents.RemoveAtSwap(ComponentIndex);
 		}
@@ -706,7 +706,7 @@ bool UPCGManagedComponentList::Release(bool bHardRelease, TSet<TSoftObjectPtr<AA
 
 bool UPCGManagedComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
-	return Super::ReleaseIfUnused(OutActorsToDelete) || !GeneratedComponent.IsValid();
+	return Super::ReleaseIfUnused(OutActorsToDelete) || !GeneratedComponent.IsLoaded();
 }
 
 bool UPCGManagedComponentList::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
@@ -719,7 +719,7 @@ bool UPCGManagedComponentList::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& Out
 	// Start by removing all dead components from the array
 	for (int32 ComponentIndex = GeneratedComponents.Num() - 1; ComponentIndex >= 0; --ComponentIndex)
 	{
-		if (!GeneratedComponents[ComponentIndex].IsValid())
+		if (!GeneratedComponents[ComponentIndex].IsLoaded())
 		{
 			GeneratedComponents.RemoveAtSwap(ComponentIndex);
 		}
@@ -752,7 +752,7 @@ bool UPCGManagedComponentBase::MoveResource(const FPCGMoveResourceParams& Params
 	{
 		TSoftObjectPtr<UActorComponent> GeneratedComponent = GeneratedComponents[ComponentIndex];
 
-		if (!GeneratedComponent.IsValid() || !Params.Accepts(GeneratedComponent.Get()))
+		if (!GeneratedComponent.IsLoaded() || !Params.Accepts(GeneratedComponent.Get()))
 		{
 			continue;
 		}

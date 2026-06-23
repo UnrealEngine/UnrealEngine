@@ -690,7 +690,7 @@ UTakeRecorderActorSource::UTakeRecorderActorSource(const FObjectInitializer& Obj
 bool UTakeRecorderActorSource::TickRecovery(float /*DeltaTime*/)
 {
 #if WITH_EDITOR
-	if (!Target.IsValid() && !CachedActorLabel.IsEmpty() && bTargetIsSequencerActor)
+	if (!Target.IsLoaded() && !CachedActorLabel.IsEmpty() && bTargetIsSequencerActor)
 	{
 		TryRecoverTarget();
 	}
@@ -731,13 +731,13 @@ void UTakeRecorderActorSource::Initialize()
 
 bool UTakeRecorderActorSource::IsValid() const
 {
-	return (Target.IsValid());
+	return (Target.IsLoaded());
 }
 
 TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
 	// Don't bother doing anything if we don't have a valid actor to record.
-	if (!Target.IsValid())
+	if (!Target.IsLoaded())
 	{
 		// Only attempt target recovery for Sequencer-managed spawnables.
 		if (CachedActorLabel.IsEmpty() || !bTargetIsSequencerActor)
@@ -747,7 +747,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 
 		TryRecoverTarget(InSequence, InRootSequence);
 
-		if (Target.IsValid())
+		if (Target.IsLoaded())
 		{
 			UE_LOG(LogTakesCore, Warning, TEXT("Take Recorder: Actor source target '%s' was invalid (likely a Sequencer spawnable replaced when the recording sequence was opened). Recovered successfully."), *CachedActorLabel);
 		}
@@ -1060,7 +1060,7 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence*
 		return;
 	}
 
-	if (!Target.IsValid())
+	if (!Target.IsLoaded())
 	{
 		return;
 	}
@@ -1072,7 +1072,7 @@ void UTakeRecorderActorSource::EnsureParentHierarchyIsReferenced(ULevelSequence*
 
 	// We need to start with our parent so that we don't try to add another recording for ourself
 	// as we're already in the process of creating a recording for ourself!
-	USceneComponent* CurrentComponent = Target.IsValid()
+	USceneComponent* CurrentComponent = Target.IsLoaded()
 		? Target->GetRootComponent()->GetAttachParent()
 		: nullptr;
 
@@ -1357,7 +1357,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	TArray<UObject*> TraversedObjects;
 	for (TWeakObjectPtr<UActorComponent> AddedComponent : NewComponentsAdded)
 	{
-		if (Target.IsValid() && AddedComponent.IsValid())
+		if (Target.IsLoaded() && AddedComponent.IsValid())
 		{
 			UE_LOGF(LogTakesCore, Log, "Detected newly added component %ls on Actor %ls, beginning to record component's properties now.", *AddedComponent->GetReadableName(), *Target->GetName());
 			TSet<UMovieSceneTrackRecorder*> PreviousTrackRecorders = TSet<UMovieSceneTrackRecorder*>(TrackRecorders);
@@ -1408,7 +1408,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 
 	for (TWeakObjectPtr<UActorComponent> RemovedComponent : NewComponentsRemoved)
 	{
-		if (Target.IsValid() && RemovedComponent.IsValid())
+		if (Target.IsLoaded() && RemovedComponent.IsValid())
 		{
 			UE_LOGF(LogTakesCore, Log, "Detected removed component %ls on Actor %ls, stopping recording of component's properties now.", *RemovedComponent->GetReadableName(), *Target->GetName());
 			// sequencer-todo: notify the spawn track that no more data is needed for this without actually removing the object from the template/cdo
@@ -1545,7 +1545,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 
 	FString TargetId;
 
-	if (Target.IsValid())
+	if (Target.IsLoaded())
 	{
 	#if WITH_EDITOR
 		TargetId = Target.Get()->GetActorLabel();
@@ -1595,7 +1595,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 			ProcessRecordedTimes(InSequence);
 		}
 
-		if (Target.IsValid() && !ParentSource)
+		if (Target.IsLoaded() && !ParentSource)
 		{
 			// Automatically add or update the camera cut track if there is a camera component
 			AActor* TargetActor = Target.Get();
@@ -2128,7 +2128,7 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 {
 	// Reset our property map before checking the current actor, this allows null actors to 
 	// empty out the property map in the UI.
-	FName RootName = Target.IsValid() ? Target->GetFName() : NAME_None;
+	FName RootName = Target.IsLoaded() ? Target->GetFName() : NAME_None;
 	RecordedProperties = NewObject<UActorRecorderPropertyMap>(this, MakeUniqueObjectName(GetTransientPackage(), UActorRecorderPropertyMap::StaticClass(), RootName), RF_Transactional);
 
 	//@matth this was making us not be able to record, everything was empty
@@ -2137,7 +2137,7 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 
 	// No target actor means no properties will get recorded
 	using namespace UE::TakeRecorderSources;
-	if (!Target.IsValid() || !FTakeRecorderSourcesModule::Get().CanRecord(FCanRecordArgs(Target.Get())))
+	if (!Target.IsLoaded() || !FTakeRecorderSourcesModule::Get().CanRecord(FCanRecordArgs(Target.Get())))
 	{
 		return;
 	}
@@ -2491,7 +2491,7 @@ FText UTakeRecorderActorSource::GetCategoryTextImpl() const
 
 FText UTakeRecorderActorSource::GetDescriptionTextImpl() const
 {
-	if (Target.IsValid())
+	if (Target.IsLoaded())
 	{
 		UActorRecorderPropertyMap::Cache CachedValues;
 		if (RecordedProperties)
@@ -2597,7 +2597,7 @@ void UTakeRecorderActorSource::CleanExistingDataFromSequence(const FGuid& ForGui
 
 void UTakeRecorderActorSource::GetAllComponents(TSet<TWeakObjectPtr<UActorComponent>>& OutArray, bool bUpdateReferencedActorList)
 {
-	if (Target.IsValid())
+	if (Target.IsLoaded())
 	{
 		GetActorComponents(Target.Get(), OutArray);
 		GetSceneComponents(Target->GetRootComponent(), OutArray, bUpdateReferencedActorList);
@@ -3021,7 +3021,7 @@ bool UTakeRecorderActorSource::GetRecordToPossessable() const
 	
 	// In non-editor worlds, we should defer to the record type versus what the global spawnable specifices.  This is to address cases where we change
 	// the recording type on pre-recording. See UE-306474.
-	if (Target && Target->GetWorld() && Target->GetWorld()->WorldType == EWorldType::Editor && !AllowsSpawnableObjects())
+	if (Target.IsLoaded() && Target->GetWorld() && Target->GetWorld()->WorldType == EWorldType::Editor && !AllowsSpawnableObjects())
 	{
 		return true;
 	}
@@ -3084,7 +3084,7 @@ FString UTakeRecorderActorSource::GetSubsceneTrackName(ULevelSequence* InSequenc
 	}
 #endif // WITH_EDITOR
 	
-	if (Target.IsValid())
+	if (Target.IsLoaded())
 	{
 	#if WITH_EDITOR
 		return Target->GetActorLabel();
@@ -3110,7 +3110,7 @@ FString UTakeRecorderActorSource::GetSubsceneAssetName(ULevelSequence* InSequenc
 	}
 #endif // WITH_EDITOR
 	
-	if (Target.IsValid())
+	if (Target.IsLoaded())
 	{
 	#if WITH_EDITOR
 		return Target->GetActorLabel();

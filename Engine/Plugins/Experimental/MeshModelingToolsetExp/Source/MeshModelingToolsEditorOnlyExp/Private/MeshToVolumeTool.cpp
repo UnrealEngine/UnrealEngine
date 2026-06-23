@@ -212,7 +212,7 @@ void UMeshToVolumeTool::OnShutdown(EToolShutdownType ShutdownType)
 
 		AVolume* TargetVolume = nullptr;
 
-		const bool bHasTargetVolume = Settings->TargetVolume.IsValid();
+		const bool bHasTargetVolume = Settings->TargetVolume.IsLoaded();
 		if (bHasTargetVolume == false)
 		{
 			FRotator Rotation(0.0f, 0.0f, 0.0f);

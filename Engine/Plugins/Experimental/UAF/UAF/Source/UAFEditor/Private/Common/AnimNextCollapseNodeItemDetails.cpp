@@ -45,7 +45,7 @@ bool FAnimNextCollapseNodeItemDetails::CanDelete(const FWorkspaceOutlinerItemExp
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextCollapseGraphOutlinerData>();
-		if (CollapseGraphData.SoftEditorObject.IsValid())
+		if (CollapseGraphData.SoftEditorObject.IsLoaded())
 		{
 			URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
 			if (EdGraph->bAllowDeletion)
@@ -66,7 +66,7 @@ void FAnimNextCollapseNodeItemDetails::Delete(TConstArrayView<FWorkspaceOutliner
 		if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 		{
 			const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextCollapseGraphOutlinerData>();
-			if (CollapseGraphData.SoftEditorObject.IsValid())
+			if (CollapseGraphData.SoftEditorObject.IsLoaded())
 			{
 				URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
 				if (EdGraph->bAllowDeletion)
@@ -98,7 +98,7 @@ bool FAnimNextCollapseNodeItemDetails::CanRename(const FWorkspaceOutlinerItemExp
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextCollapseGraphOutlinerData>();
-		if (CollapseGraphData.SoftEditorObject.IsValid())
+		if (CollapseGraphData.SoftEditorObject.IsLoaded())
 		{
 			URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
 			if (EdGraph->bAllowRenaming)
@@ -116,7 +116,7 @@ void FAnimNextCollapseNodeItemDetails::Rename(const FWorkspaceOutlinerItemExport
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Export.GetData().Get<FAnimNextCollapseGraphOutlinerData>();
-		if (CollapseGraphData.SoftEditorObject.IsValid())
+		if (CollapseGraphData.SoftEditorObject.IsLoaded())
 		{
 			URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
 			if (EdGraph->bAllowRenaming)
@@ -162,7 +162,7 @@ UPackage* FAnimNextCollapseNodeItemDetails::GetPackage(const FWorkspaceOutlinerI
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Data.Get<FAnimNextCollapseGraphOutlinerData>();
-		if (CollapseGraphData.SoftEditorObject.IsValid())
+		if (CollapseGraphData.SoftEditorObject.IsLoaded())
 		{
 			return CollapseGraphData.SoftEditorObject->GetPackage();
 		}
@@ -189,7 +189,7 @@ FString FAnimNextCollapseNodeItemDetails::GetDisplayString(const FWorkspaceOutli
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextCollapseGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextCollapseGraphOutlinerData& CollapseGraphData = Data.Get<FAnimNextCollapseGraphOutlinerData>();
-		if (CollapseGraphData.SoftEditorObject.IsValid())
+		if (CollapseGraphData.SoftEditorObject.IsLoaded())
 		{
 			const URigVMEdGraph* EdGraph = CollapseGraphData.SoftEditorObject.Get();
 			if (const UEdGraphSchema* GraphSchema = EdGraph->GetSchema())

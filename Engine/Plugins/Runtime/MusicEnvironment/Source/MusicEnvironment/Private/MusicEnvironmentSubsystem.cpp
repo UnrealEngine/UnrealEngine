@@ -37,12 +37,12 @@ bool UMusicEnvironmentSubsystem::SetMetronomeClass(const UClass* InMetronomeType
 
 bool UMusicEnvironmentSubsystem::CanSpawnMetronome() const
 {
-	return MetronomeType.IsValid();
+	return MetronomeType.IsLoaded();
 }
 
 TScriptInterface<IMusicEnvironmentMetronome> UMusicEnvironmentSubsystem::SpawnMetronome(UObject* Outer, FName Name)
 {
-	if (!MetronomeType.IsValid())
+	if (!MetronomeType.IsLoaded())
 	{
 		return nullptr;
 	}

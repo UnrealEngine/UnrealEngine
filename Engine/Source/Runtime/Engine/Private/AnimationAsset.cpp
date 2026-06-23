@@ -429,7 +429,7 @@ USkeletalMesh* UAnimationAsset::GetPreviewMesh(bool bFindIfNotSet)
 USkeletalMesh* UAnimationAsset::GetPreviewMesh() const
 {
 #if WITH_EDITORONLY_DATA
-	if (!PreviewSkeletalMesh.IsValid())
+	if (!PreviewSkeletalMesh.IsLoaded())
 	{
 		PreviewSkeletalMesh.LoadSynchronous();
 	}

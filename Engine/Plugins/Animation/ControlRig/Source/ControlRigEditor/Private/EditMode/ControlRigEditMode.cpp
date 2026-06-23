@@ -5058,7 +5058,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 				{
 					XRayMaterial.LoadSynchronous();
 				}
-				if (XRayMaterial.IsValid())
+				if (XRayMaterial.IsLoaded())
 				{
 					Param.Material = XRayMaterial;
 				}

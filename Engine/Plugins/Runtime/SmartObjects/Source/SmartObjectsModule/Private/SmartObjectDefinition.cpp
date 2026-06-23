@@ -90,7 +90,7 @@ EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext
 
 TSubclassOf<USmartObjectSlotValidationFilter> USmartObjectDefinition::GetPreviewValidationFilterClass() const
 {
-	if (PreviewData.UserActorClass.IsValid())
+	if (PreviewData.UserActorClass.IsLoaded())
 	{
 		if (const UClass* UserActorClass = PreviewData.UserActorClass.Get())
 		{
@@ -120,7 +120,7 @@ TSubclassOf<USmartObjectSlotValidationFilter> USmartObjectDefinition::GetPreview
 		return nullptr;
 	}
 
-	if (PreviewData.UserValidationFilterClass.IsValid())
+	if (PreviewData.UserValidationFilterClass.IsLoaded())
 	{
 		return PreviewData.UserValidationFilterClass.Get();
 	}

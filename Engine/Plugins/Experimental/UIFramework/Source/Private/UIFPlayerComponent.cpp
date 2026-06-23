@@ -338,7 +338,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 	{
 
 		TSoftClassPtr<UWidget> WidgetClass = Entry.Child->GetUMGWidgetClass();
-		if (WidgetClass.IsValid())
+		if (WidgetClass.IsLoaded())
 		{
 			UE_LOG(LogUIFramework, VeryVerbose, TEXT("Widget %s with ID  '%" INT64_FMT "' is ready to be created on the client."), *WidgetClass->GetName(), Entry.ChildId.GetKey());
 			if (Entry.IsParentValid() && Entry.IsChildValid())

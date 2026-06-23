@@ -504,7 +504,7 @@ const TArray<FHierarchicalSimplification>& AWorldSettings::GetHierarchicalLODSet
 	{
 		return HLODSetupAsset->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
 	}
-	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsValid())
+	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsLoaded())
 	{
 		return HLODSettings->DefaultSetup->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
 	}
@@ -538,7 +538,7 @@ int32 AWorldSettings::GetNumHierarchicalLODLevels() const
 	{
 		return HLODSetupAsset->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup.Num();
 	}
-	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsValid())
+	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsLoaded())
 	{
 		return HLODSettings->DefaultSetup->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup.Num();
 	}

@@ -429,7 +429,7 @@ bool FMeshPreviewVisualizer::VisProxyHandleClick(
 		return false;
 	}
 	// Check mesh partition mesh validity
-	if (!PreviewActor->Parent.IsValid())
+	if (!PreviewActor->Parent.IsLoaded())
 	{
 		return false;
 	}

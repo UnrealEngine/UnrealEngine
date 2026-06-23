@@ -312,7 +312,7 @@ void UAnimBlueprint::GetInstanceActions(FBlueprintActionDatabaseRegistrar& Actio
 USkeletalMesh* UAnimBlueprint::GetPreviewMesh(bool bFindIfNotSet/*=false*/)
 {
 #if WITH_EDITORONLY_DATA
-	if (!PreviewSkeletalMesh.IsValid())
+	if (!PreviewSkeletalMesh.IsLoaded())
 	{
 		PreviewSkeletalMesh.LoadSynchronous();
 	}
@@ -325,7 +325,7 @@ USkeletalMesh* UAnimBlueprint::GetPreviewMesh(bool bFindIfNotSet/*=false*/)
 USkeletalMesh* UAnimBlueprint::GetPreviewMesh() const
 {
 #if WITH_EDITORONLY_DATA
-	if (!PreviewSkeletalMesh.IsValid())
+	if (!PreviewSkeletalMesh.IsLoaded())
 	{
 		PreviewSkeletalMesh.LoadSynchronous();
 	}
@@ -357,7 +357,7 @@ void UAnimBlueprint::SetPreviewAnimationBlueprint(UAnimBlueprint* InPreviewAnima
 UAnimBlueprint* UAnimBlueprint::GetPreviewAnimationBlueprint() const
 {
 #if WITH_EDITORONLY_DATA
-	if (!PreviewAnimationBlueprint.IsValid())
+	if (!PreviewAnimationBlueprint.IsLoaded())
 	{
 		PreviewAnimationBlueprint.LoadSynchronous();
 	}

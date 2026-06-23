@@ -259,7 +259,7 @@ void USplineModifier::InitializeModifier()
 		return;
 	}
 
-	if (SplinePtr.IsValid() && SplinePtr->GetName() == TemplateSplineComponentName)
+	if (SplinePtr.IsLoaded() && SplinePtr->GetName() == TemplateSplineComponentName)
 	{
 		SplineDelegateHelper->Register(GetSplineComponent());
 		return;

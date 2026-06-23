@@ -3325,7 +3325,7 @@ bool AInstancedFoliageActor::MoveInstancesForMovedComponent(UActorComponent* InC
 	const auto CurrentBaseInfo = InstanceBaseCache.GetInstanceBaseInfo(BaseId);
 
 	// Found an invalid base so don't try to move instances
-	if (!CurrentBaseInfo.BasePtr.IsValid())
+	if (!CurrentBaseInfo.BasePtr.IsLoaded())
 	{
 		return false;
 	}

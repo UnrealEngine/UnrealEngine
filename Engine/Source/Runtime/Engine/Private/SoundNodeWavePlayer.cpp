@@ -275,7 +275,7 @@ FText USoundNodeWavePlayer::GetTitle() const
 	{
 		SoundWaveName = FText::FromString(SoundWave->GetFName().ToString());
 	}
-	else if (SoundWaveAssetPtr.IsValid())
+	else if (SoundWaveAssetPtr.IsLoaded())
 	{
 		SoundWaveName = FText::FromString(SoundWaveAssetPtr.GetAssetName());
 	}

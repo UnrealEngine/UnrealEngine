@@ -218,7 +218,7 @@ ECheckBoxState FBoundsCopyComponentDetailsCustomization::IsBoundsComponentsZChec
 
 bool FBoundsCopyComponentDetailsCustomization::IsCopyEnabled() const
 {
-	return BoundsCopyComponent.IsValid() && BoundsCopyComponent->BoundsSourceActor.IsValid();
+	return BoundsCopyComponent.IsValid() && BoundsCopyComponent->BoundsSourceActor.IsLoaded();
 }
 
 FReply FBoundsCopyComponentDetailsCustomization::SetRotation()

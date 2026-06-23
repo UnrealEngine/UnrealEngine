@@ -809,7 +809,7 @@ void UMovieGraphConditionGroupQuery_Actor::EvaluateActorsAndComponents(const TAr
 				// Since the number of components here is typically going to be very small, an array should be more efficient vs. a set when used in the matching loop below.
 				TArray<FString> ComponentNamesToMatch;
 				ComponentNamesToMatch.Reserve(Entry.ComponentsToMatch.Num());
-				Algo::Transform(Entry.ComponentsToMatch, ComponentNamesToMatch, [](const TSoftObjectPtr<UActorComponent>& InComponent) { return InComponent.IsValid() ? InComponent->GetName() : FString(); });
+				Algo::Transform(Entry.ComponentsToMatch, ComponentNamesToMatch, [](const TSoftObjectPtr<UActorComponent>& InComponent) { return InComponent.IsLoaded() ? InComponent->GetName() : FString(); });
 
 				for (UActorComponent* ActorComponent : ConvertedActor->GetComponents())
 				{
@@ -1497,7 +1497,7 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Actor::SActorListRow::Generat
 					TArray<FString> ComponentNames;
 					for (const TSoftObjectPtr<UActorComponent>& ActorComponent : EntryPin->ComponentsToMatch)
 					{
-						if (ActorComponent.IsValid())
+						if (ActorComponent.IsLoaded())
 						{
 							ComponentNames.Add(ActorComponent->GetName());
 						}
@@ -2986,7 +2986,7 @@ FText UMovieGraphConditionGroupQuery_Sublevel::GetRowText(TSharedPtr<TSoftObject
 {
 	if (InSublevel.IsValid())
 	{
-		if (InSublevel.Get()->IsValid())
+		if (InSublevel.Get()->IsLoaded())
 		{
 			// The first Get() returns the TSoftObjectPtr, the second Get() dereferences the TSoftObjectPtr
 			return FText::FromString(InSublevel.Get()->Get()->GetName());
@@ -3376,7 +3376,7 @@ FText UMovieGraphConditionGroupQuery_DataLayer::GetRowText(TSharedPtr<TSoftObjec
 {
 	if (InDataLayer.IsValid())
 	{
-		if (InDataLayer.Get()->IsValid())
+		if (InDataLayer.Get()->IsLoaded())
 		{
 			// The first Get() returns the TSoftObjectPtr, the second Get() dereferences the TSoftObjectPtr
 			return FText::FromString(InDataLayer.Get()->Get()->GetName());

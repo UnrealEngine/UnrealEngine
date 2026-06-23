@@ -28,7 +28,7 @@ void UNodeMappingContainer::DeleteMapping(const FName& InSourceNode)
 
 UObject* UNodeMappingContainer::GetSourceAsset()
 {
-	if (!SourceAsset.IsValid())
+	if (!SourceAsset.IsLoaded())
 	{
 		SourceAsset.LoadSynchronous();
 }
@@ -38,7 +38,7 @@ UObject* UNodeMappingContainer::GetSourceAsset()
 
 UObject* UNodeMappingContainer::GetTargetAsset()
 {
-	if (!TargetAsset.IsValid())
+	if (!TargetAsset.IsLoaded())
 	{
 		TargetAsset.LoadSynchronous();
 	}

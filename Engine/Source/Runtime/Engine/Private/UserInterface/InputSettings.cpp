@@ -546,15 +546,15 @@ const FName UInputSettings::GetAxisMappingsPropertyName()
 UClass* UInputSettings::GetDefaultPlayerInputClass()
 {
 	TSoftClassPtr<UPlayerInput> Class = UInputSettings::GetInputSettings()->DefaultPlayerInputClass;
-	ensureMsgf(Class.IsValid(), TEXT("Invalid PlayerInput class in Input Settings. Manual reset required."));
-	return Class.IsValid() ? Class.Get() : UPlayerInput::StaticClass();
+	ensureMsgf(Class.IsLoaded(), TEXT("Invalid PlayerInput class in Input Settings. Manual reset required."));
+	return Class.IsLoaded() ? Class.Get() : UPlayerInput::StaticClass();
 }
 
 UClass* UInputSettings::GetDefaultInputComponentClass()
 {
 	TSoftClassPtr<UInputComponent> Class = UInputSettings::GetInputSettings()->DefaultInputComponentClass;
-	ensureMsgf(Class.IsValid(), TEXT("Invalid InputComponent class in Input Settings. Manual reset required."));
-	return Class.IsValid() ? Class.Get() : UInputComponent::StaticClass();
+	ensureMsgf(Class.IsLoaded(), TEXT("Invalid InputComponent class in Input Settings. Manual reset required."));
+	return Class.IsLoaded() ? Class.Get() : UInputComponent::StaticClass();
 }
 
 void UInputSettings::SetDefaultPlayerInputClass(TSubclassOf<UPlayerInput> NewDefaultPlayerInputClass)

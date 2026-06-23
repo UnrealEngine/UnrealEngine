@@ -41,7 +41,7 @@ AControlRigControlActor::~AControlRigControlActor()
 
 void AControlRigControlActor::RemoveUnbindDelegate() const
 {
-	if (ControlRig)
+	if (ControlRig.IsLoaded())
 	{
 		if (TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding())
 		{
@@ -226,7 +226,7 @@ void AControlRigControlActor::Refresh()
 								return true;
 							}
 
-							if(ShapeDef->Library->DefaultMaterial.IsValid())
+							if(ShapeDef->Library->DefaultMaterial.IsLoaded())
 							{
 								BaseMaterial = ShapeDef->Library->DefaultMaterial.Get();
 							}

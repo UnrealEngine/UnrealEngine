@@ -28,7 +28,7 @@ void UBehaviorTreeGraphNode_Root::PostPlacedNewNode()
 	Super::PostPlacedNewNode();
 
 	const TSoftObjectPtr<UBlackboardData>& DefaultBlackboard = GET_AI_CONFIG_VAR(DefaultBlackboard);
-	if (DefaultBlackboard.IsValid())
+	if (DefaultBlackboard.IsLoaded())
 	{
 		if (UBlackboardData* Blackboard = DefaultBlackboard.LoadSynchronous())
 		{

@@ -86,7 +86,7 @@ void UAnimationSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 		TArray<UScriptStruct*> NewListOfStructs;
 		for (const TSoftObjectPtr<UUserDefinedStruct>& UserDefinedStruct : UAnimationSettings::Get()->UserDefinedStructAttributes)
 		{
-			if (UserDefinedStruct.IsValid())
+			if (UserDefinedStruct.IsLoaded())
 			{
 				NewListOfStructs.Add(UserDefinedStruct.Get());
 				UE::Anim::AttributeTypes::RegisterNonBlendableType(UserDefinedStruct.Get());

@@ -201,13 +201,13 @@ bool FRigVMGraphFunctionArgument::IsValid() const
 
 bool FRigVMGraphFunctionArgument::IsCPPTypeObjectValid() const
 {
-	if(!CPPTypeObject.IsValid())
+	if(!CPPTypeObject.IsLoaded())
 	{
 		// this is potentially a user defined struct or user defined enum
 		// so we have to try to load it.
 		(void)CPPTypeObject.LoadSynchronous();
 	}
-	return CPPTypeObject.IsValid();
+	return CPPTypeObject.IsLoaded();
 }
 
 bool FRigVMGraphFunctionArgument::IsExecuteContext() const

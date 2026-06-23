@@ -985,7 +985,7 @@ void F3DAttachTrackEditor::TrimAndPreserve(FGuid InObjectBinding, UMovieSceneSec
 
 		FLocalTransformEvaluator LocalTransformEval(SharedThis(this), Object, TransformTrack);
 
-		if (AttachSection->ReAttachOnDetach.IsValid())
+		if (AttachSection->ReAttachOnDetach.IsLoaded())
 		{
 			FWorldTransformEvaluator ReAttachParentEvaluator(SharedThis(this), AttachSection->ReAttachOnDetach.Get());
 

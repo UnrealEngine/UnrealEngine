@@ -184,7 +184,7 @@ FFoliageInstanceBaseId FFoliageInstanceBaseCache::GetInstanceBaseId(UActorCompon
 	if(InComponent && (InstanceBaseInvMap.Num() > 0))
 	{
 		FFoliageInstanceBasePtr BasePtr(InComponent);
-		if (BasePtr.IsValid())
+		if (BasePtr.IsLoaded())
 		{
 			return GetInstanceBaseId(BasePtr);
 		}

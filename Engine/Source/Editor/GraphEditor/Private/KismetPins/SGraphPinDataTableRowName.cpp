@@ -40,7 +40,7 @@ void SGraphPinDataTableRowName::PostChange(const UDataTable* Changed, FDataTable
 void SGraphPinDataTableRowName::RefreshNameList()
 {
 	NameList.Empty();
-	if (DataTable.IsValid())
+	if (DataTable.IsLoaded())
 	{
 		auto Names = DataTable->GetRowNames();
 		for (auto Name : Names)

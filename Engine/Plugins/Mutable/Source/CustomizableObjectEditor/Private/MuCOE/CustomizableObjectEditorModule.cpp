@@ -640,7 +640,7 @@ void IsCompilationOutOfDate_Async(const TSharedRef<FCompilationOutOfDateContext>
 		const TPair<FName, FGuid>& ParticipatingObject = Context->ParticipatingObjects[Context->IndexParticipatingObject];
 			
 		TSoftObjectPtr SoftObjectPtr(FSoftObjectPath(ParticipatingObject.Key.ToString()));
-		if (SoftObjectPtr) // If loaded
+		if (SoftObjectPtr.IsLoaded()) // If loaded
 		{
 			const FGuid PackageGuid = TruncatePackageSavedHash(SoftObjectPtr->GetPackage()->GetSavedHash());
 			if (PackageGuid != ParticipatingObject.Value)

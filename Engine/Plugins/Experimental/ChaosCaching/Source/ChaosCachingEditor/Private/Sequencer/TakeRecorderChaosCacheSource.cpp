@@ -24,7 +24,7 @@ UTakeRecorderChaosCacheSource::UTakeRecorderChaosCacheSource(const FObjectInitia
 
 TArray<UTakeRecorderSource*> UTakeRecorderChaosCacheSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
-	if (ChaosCacheManager)
+	if (ChaosCacheManager.IsLoaded())
 	{
 		UMovieScene* MovieScene = InRootSequence->GetMovieScene();
 		TrackRecorder = NewObject<UMovieSceneChaosCacheTrackRecorder>();

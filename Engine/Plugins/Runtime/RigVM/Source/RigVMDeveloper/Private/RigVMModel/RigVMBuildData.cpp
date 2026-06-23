@@ -349,11 +349,11 @@ void URigVMBuildData::ForEachFunctionReference(const FRigVMGraphFunctionIdentifi
 		for (int32 ReferenceIndex = 0; ReferenceIndex < ReferencesEntry->Num(); ReferenceIndex++)
 		{
 			const TSoftObjectPtr<URigVMFunctionReferenceNode>& Reference = ReferencesEntry->operator [](ReferenceIndex);
-			if (bLoadIfNecessary && !Reference.IsValid())
+			if (bLoadIfNecessary && !Reference.IsLoaded())
 			{
 				Reference.LoadSynchronous();
 			}
-			if (Reference.IsValid())
+			if (Reference.IsLoaded())
 			{
 				PerReferenceFunction(Reference.Get());
 			}
@@ -455,7 +455,7 @@ void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InRefere
 	if (!bFound)
 	{
 		FRigVMGraphFunctionIdentifier Pointer(nullptr, LibraryNodePath);
-		if (LibraryNodePtr.IsValid())
+		if (LibraryNodePtr.IsLoaded())
 		{
 			Pointer.HostObject = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHostObject().GetObject());
 		}

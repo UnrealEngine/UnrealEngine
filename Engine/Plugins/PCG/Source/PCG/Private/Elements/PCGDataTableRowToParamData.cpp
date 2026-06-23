@@ -70,7 +70,7 @@ void UPCGDataTableRowToParamDataSettings::PostLoad()
 
 FString UPCGDataTableRowToParamDataSettings::GetAdditionalTitleInformation() const
 {
-	return FString::Printf(TEXT("%s[ %s ]"), DataTable ? *DataTable->GetFName().ToString() : TEXT("None"), *RowName.ToString());
+	return FString::Printf(TEXT("%s[ %s ]"), DataTable.IsLoaded() ? *DataTable->GetFName().ToString() : TEXT("None"), *RowName.ToString());
 }
 
 bool FPCGDataTableRowToParamData::PrepareDataInternal(FPCGContext* Context) const

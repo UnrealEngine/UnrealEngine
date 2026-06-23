@@ -79,7 +79,7 @@ void APreviewSection::PostUnregisterAllComponents()
 void APreviewSection::PostRegisterAllComponents()
 {
 	// Note: If Parent is valid, it should always have a valid TransientSectionAttachAnchor (as assigned in Parent's constructor)
-	if (Parent.IsValid() && ensure(Parent->GetTransientSectionAttachAnchor()))
+	if (Parent.IsLoaded() && ensure(Parent->GetTransientSectionAttachAnchor()))
 	{
 		AttachToComponent(Parent->GetTransientSectionAttachAnchor(), FAttachmentTransformRules::SnapToTargetIncludingScale);
 	}
@@ -215,7 +215,7 @@ void APreviewSection::SetParent(AMeshPartition* InMegaMesh)
 	Parent = InMegaMesh;
 	
 	// Note: If Parent is valid, it should always have a valid TransientSectionAttachAnchor (as assigned in Parent's constructor)
-	if (Parent.IsValid() && ensure(Parent->GetTransientSectionAttachAnchor()))
+	if (Parent.IsLoaded() && ensure(Parent->GetTransientSectionAttachAnchor()))
 	{
 		AttachToComponent(Parent->GetTransientSectionAttachAnchor(), FAttachmentTransformRules::SnapToTargetIncludingScale);
 	}

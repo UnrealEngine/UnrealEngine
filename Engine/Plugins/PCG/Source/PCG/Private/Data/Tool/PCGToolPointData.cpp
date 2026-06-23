@@ -76,7 +76,7 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGIntera
 void FPCGInteractiveToolWorkingData_PointArrayData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	// Update bounds if needed (e.g. they were originally created from this tool.)
-	if (BoxComponent.IsValid() && GeneratedPointData)
+	if (BoxComponent.IsLoaded() && GeneratedPointData)
 	{
 		FBox PointBounds = GeneratedPointData->GetBounds();
 		if (PointBounds.IsValid)

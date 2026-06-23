@@ -179,7 +179,7 @@ void UEnhancedInputWorldSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 	Super::Initialize(Collection);
 
 	UClass* PlayerInputClass = nullptr;
-	if (TSoftClassPtr<UEnhancedPlayerInput> DefaultWorldClass = GetDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldInputClass)
+	if (TSoftClassPtr<UEnhancedPlayerInput> DefaultWorldClass = GetDefault<UEnhancedInputDeveloperSettings>()->DefaultWorldInputClass; DefaultWorldClass.IsLoaded())
 	{
 		PlayerInputClass = DefaultWorldClass.Get();
 	}

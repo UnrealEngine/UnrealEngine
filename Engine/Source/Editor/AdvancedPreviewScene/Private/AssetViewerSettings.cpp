@@ -24,7 +24,7 @@ void USharedProfiles::SetVersionToLatest()
 
 UStaticMesh* FPreviewSceneProfile::GetEnvironmentFloorMesh() const
 {
-	if (!EnvironmentFloorMesh && !EnvironmentFloorMeshPath.IsEmpty())
+	if (!EnvironmentFloorMesh.IsLoaded() && !EnvironmentFloorMeshPath.IsEmpty())
 	{
 		FPreviewSceneProfile* MutableThis = const_cast<FPreviewSceneProfile*>(this);
 		MutableThis->EnvironmentFloorMesh = LoadObject<UStaticMesh>(nullptr, *EnvironmentFloorMeshPath);
@@ -35,7 +35,7 @@ UStaticMesh* FPreviewSceneProfile::GetEnvironmentFloorMesh() const
 
 UMaterialInterface* FPreviewSceneProfile::GetEnvironmentFloorMaterial() const
 {
-	if (!EnvironmentFloorMaterial && !EnvironmentFloorMaterialPath.IsEmpty())
+	if (!EnvironmentFloorMaterial.IsLoaded() && !EnvironmentFloorMaterialPath.IsEmpty())
 	{
 		FPreviewSceneProfile* MutableThis = const_cast<FPreviewSceneProfile*>(this);
 		MutableThis->EnvironmentFloorMaterial = LoadObject<UMaterialInterface>(nullptr, *EnvironmentFloorMaterialPath);

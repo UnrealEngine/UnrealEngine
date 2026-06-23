@@ -108,7 +108,7 @@ void UUIFrameworkImageBlock::LocalOnUMGWidgetCreated()
 
 bool UUIFrameworkImageBlock::LocalIsReplicationReady() const
 {
-	return Super::LocalIsReplicationReady() && (!bWaitForResourceToBeLoaded || Data.ResourceObject.IsValid() || Data.ResourceObject.IsNull());
+	return Super::LocalIsReplicationReady() && (!bWaitForResourceToBeLoaded || Data.ResourceObject.IsLoaded() || Data.ResourceObject.IsNull());
 }
 
 void UUIFrameworkImageBlock::OnRep_Data()
@@ -160,7 +160,7 @@ UObject* UUIFrameworkImageBlock::ProcessResourceObject()
 	}
 	else
 	{
-		check(Data.ResourceObject.IsValid());
+		check(Data.ResourceObject.IsLoaded());
 		UObject* ResourceObject = Data.ResourceObject.Get();
 		UObject* Result = GetDefault<UUIFrameworkLocalSettings>()->GetErrorResource();
 		if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(ResourceObject))

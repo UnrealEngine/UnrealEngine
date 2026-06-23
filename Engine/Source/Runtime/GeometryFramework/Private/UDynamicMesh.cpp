@@ -404,7 +404,7 @@ public:
 	{
 		TUniquePtr<FDynamicMesh3> ReturnMesh;
 		FStashedMesh* Found = StashedMeshes.Find(MeshKey);
-		if (Found != nullptr && Found->SourceMesh.IsValid())
+		if (Found != nullptr && Found->SourceMesh.IsLoaded())
 		{
 			ReturnMesh = MakeUnique<FDynamicMesh3>();
 			UDynamicMesh* SourceMesh = Found->SourceMesh.Get();
