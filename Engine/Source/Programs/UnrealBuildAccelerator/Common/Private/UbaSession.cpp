@@ -1490,6 +1490,9 @@ namespace uba
 		m_localEnvironmentVariables.insert(TC("PROCESSOR_IDENTIFIER"));
 		m_localEnvironmentVariables.insert(TC("PROCESSOR_LEVEL"));
 		m_localEnvironmentVariables.insert(TC("PROCESSOR_REVISION"));
+		#else
+		m_localEnvironmentVariables.insert(TC("UBA_FILE_MAPPING_MEMFD"));
+		m_localEnvironmentVariables.insert(TC("UBA_FILE_MAPPING_DIR"));
 		#endif
 
 		if (info.useFakeVolumeSerial && !m_runningRemote)
