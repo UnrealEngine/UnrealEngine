@@ -24,6 +24,7 @@ namespace CsvUtils::Private
 static const FText IncorrectFormatText(
 	LOCTEXT("IncorrectFormat", "Incorrect file format - couldn't read expected magic."));
 static const FText UnsupportedVersionText(LOCTEXT("UnsupportedVersion", "File is of an unsupported version."));
+static const FText CorruptCaptureText(LOCTEXT("CorruptCapture", "Capture file is corrupt or truncated."));
 static const FText UnsupportedCompressionTypeText(
 	LOCTEXT("UnsupportedCompressionType", "File uses an unsupported compression type."));
 static const FText UncompressedFormatSupportText(
@@ -39,6 +40,7 @@ enum class ECsvBinVersion : int32
 	PreRelease = 1,
 	InitialRelease,
 	CompressionSupportAndFlags,
+	EventTimestamps,
 
 	COUNT,
 	CURRENT = COUNT - 1
@@ -277,8 +279,16 @@ static uint64 Decode7bit(FArchive& Ar)
 	bool HasMoreBytes;
 	do
 	{
-		uint8 ByteValue;
+		uint8 ByteValue = 0;
 		Ar.Serialize(&ByteValue, 1);
+
+		// A read past the end leaves ByteValue unset and flags the archive. Stop here: the stale
+		// value can keep the continuation bit set, which would spin this loop forever.
+		if (Ar.IsError())
+		{
+			break;
+		}
+
 		HasMoreBytes = ByteValue & 0x80;
 		Value |= uint64(ByteValue & 0x7f) << (ByteIndex * 7);
 		++ByteIndex;
@@ -406,7 +416,10 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 
 	ECsvBinVersion Version;
 	Ar << Version;
-	if (Version < ECsvBinVersion::InitialRelease)
+
+	// Refuse versions outside the supported range. A newer-than-CURRENT layout would misparse
+	// here, misread its counts, and run the reader past EOF rather than fail.
+	if (Version < ECsvBinVersion::InitialRelease || Version > ECsvBinVersion::CURRENT)
 	{
 		if (OutErrors)
 		{
@@ -546,7 +559,28 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 		int32 Frame;
 		Ar << Frame;
 		FString Name = SerializeCsString<TCHAR>(Ar);
-		Events.Add({.Name = MoveTemp(Name), .Frame = Frame});
+
+		FCsvProfilerEvent Event{.Name = MoveTemp(Name), .Frame = Frame};
+		if (Version >= ECsvBinVersion::EventTimestamps)
+		{
+			double Timestamp = 0.0;
+			Ar << Timestamp;
+			Event.Timestamp = Timestamp;
+		}
+
+		Events.Add(MoveTemp(Event));
+	}
+
+	// Guard against a truncated read leaving the archive in an error state (e.g. a v4 event
+	// blob cut mid-timestamp). A partial read produces garbage values rather than a clean
+	// failure, so reject it here before moving results into the output.
+	if (Ar.IsError())
+	{
+		if (OutErrors)
+		{
+			OutErrors->Add(CorruptCaptureText);
+		}
+		return false;
 	}
 
 	// Success - move into the output capture container.

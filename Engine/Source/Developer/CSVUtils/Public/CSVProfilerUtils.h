@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 
 namespace CsvUtils
 {
@@ -20,6 +21,8 @@ namespace CsvUtils
 	{
 		FString Name;
 		int32 Frame = INDEX_NONE;
+		// Set for v4+ captures; unset for v1-v3 captures that carry no per-event timestamp.
+		TOptional<double> Timestamp;
 	};
 
 	struct FCsvProfilerCapture
