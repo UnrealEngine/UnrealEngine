@@ -28,6 +28,7 @@ public class EntitySkeletalAnimation : ModuleRules
 				"VerseAssets",
 				"VerseEngine",
 				"VerseNative",
+				"VersePredicts",
 				"VerseSimulation",
 				"VerseSpatialMath",
 			});

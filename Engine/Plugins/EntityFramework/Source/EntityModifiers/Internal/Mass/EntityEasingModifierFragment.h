@@ -19,24 +19,21 @@ struct FEntityEasingModifierFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
+	UE_API static const FLazyName EaseInEvent;
+	UE_API static const FLazyName PostEaseInEvent;
+	UE_API static const FLazyName EaseOutEvent;
+	UE_API static const FLazyName PostEaseOutEvent;
+
 	FEntityEasingModifierFragment() = default;
 	UE_API explicit FEntityEasingModifierFragment(TNonNullPtr<verse::easing_modifier> InModifier);
 
 	double EaseInStart = 0.0;
 	double EaseInEnd = 0.0;
+	double EaseOutStart = 0.0f;
+	double EaseOutEnd = 0.0f;
+	double PreviousTime = 0.0;
 	float CurrentInParameter = 0.0f;
 	float CurrentOutParameter = 0.0f;
-	float EaseOutOffset = 0.0f;
-	float EaseOutDuration = 0.0f;
-};
-
-template<>
-struct TMassFragmentTraits<FEntityEasingModifierFragment> final
-{
-	enum
-	{
-		AuthorAcceptsItsNotTriviallyCopyable = true
-	};
 };
 
 #undef UE_API

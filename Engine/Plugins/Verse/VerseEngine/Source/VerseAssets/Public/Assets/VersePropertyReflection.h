@@ -150,6 +150,7 @@ namespace IPropertyReflection
 		bool									bIsExperimental = false;
 		bool									bIsOverride = false;
 		bool									bIsVar = true;
+		bool									bIsFinal = false;
 		bool									bIsReplicated = true;
 		bool									bHasRepNotify = true;
 	};
@@ -206,6 +207,8 @@ namespace IPropertyReflection
 		bool							bRequiresSimulationDependencies = false;
 		bool							bRequiresGetterSetterDependencies = false;
 		bool							bRequiresAvailableAttributeDependencies = false;
+		bool							bAddUsesGetSettersOverride = false;
+		bool							bUseGetterSetterReflection = false;
 	};
 
 

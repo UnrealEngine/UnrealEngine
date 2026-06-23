@@ -15,6 +15,9 @@ class UEntityTimerProcessor : public UMassProcessor
 public:
 	UEntityTimerProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	// Get the current clock time, varies depending on Entity.Modifiers.UseWorldTimeForEntityTimers
+	static double GetClockTime(TNotNull<UWorld*> InWorld);
+
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;

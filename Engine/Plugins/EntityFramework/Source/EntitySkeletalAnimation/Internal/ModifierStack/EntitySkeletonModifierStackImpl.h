@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IEntityModifierEvaluateRelevancySource.h"
 #include "VerseModifierStack.h"
 #include "VerseModifierStackImpl.h"
 #include "EntityModifiers/Private/EntityModifierStackImpl.h"
@@ -24,9 +25,10 @@ class FEntitySkeletalAnimationModule;
 struct FUAFGraphFactoryAsset;
 class UEntitySkeletalAnimationTimelineProcessor;
 struct FEntitySkeletonModifierImpl;
+struct FUAFLayerStackElement;
 
 UCLASS(MinimalAPI)
-class UEntitySkeletonModifierStackImpl : public UEntityModifierStackImpl
+class UEntitySkeletonModifierStackImpl : public UEntityModifierStackImpl, public IEntityModifierEvaluateRelevancySource
 {
 	GENERATED_BODY()
 
@@ -43,14 +45,17 @@ private:
 	virtual void OnAddedToWorld() override;
 	virtual void OnRemoveFromWorld() override;
 
-	void UpdateStackMirror() const;
-	void OnTimelineFinished(TInterfaceInstance<verse::modifier> InModifier) const;
+	// IEntityModifierEvaluateRelevancySource interface
+	virtual uint32 GetGeneration() const override;
+	virtual TObjectPtr<UObject> GetSourceObject() const override;
 
-	// Call OnAdded for each initial entry
-	void OnInitialEntriesAdded();
+	void EvaluateStack(TFunctionRef<void(TInterfaceInstance<verse::modifier>)> InVisitorFunc) const;
 
-	// Call OnRemoved for each initial entry
-	void OnInitialEntriesRemoved();
+	// Evaluate the stack's relevancy on the server
+	void EvaluateStackForRelevancy();
+
+	// Perform a mock-evaluation to gather relevant UAF graphs
+	void EvaluateStackForUAF(bool bForce = false);
 
 	friend UMeshEntityComponentImpl_Skinned;
 	friend FEntitySkeletalAnimationModule;
@@ -62,6 +67,13 @@ private:
 	// Cached ptr to the mesh impl, injected while the modifier stack is added to world.
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshEntityComponentImpl_Skinned> MeshImpl;
+
+	// Structure generation last applied to the UAF layer stack.
+	uint32 LastAppliedGeneration = 0;
+
+	// Hash of elements last applied, so a readiness transition with no structural change (e.g. an
+	// asset finishing its async load) still triggers a refresh.
+	FSHAHash LastAppliedElementHash;
 };
 
 // UAF 'factory asset' for modifier_stack(skeleton) implementation

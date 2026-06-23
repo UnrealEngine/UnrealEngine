@@ -30,6 +30,7 @@
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/Class.h"
 #include "ControlRigBlueprintGeneratedClass.h"
+#include "AnimSequence/TimeControlTrait.h"
 
 class FEntitySkeletalAnimationModule : public IModuleInterface
 {
@@ -139,6 +140,7 @@ public:
 		{
 			FAnimNextFactoryParams Params;
 			Params.AddTraitStruct<UE::UAF::FSequencePlayerData>(UE::UAF::ETraitVariableMapping::All, 0);
+			Params.AddTraitStruct<FTimeControlTraitSharedData>(UE::UAF::ETraitVariableMapping::All, 0);
 #if UE_TRACE_ENABLED
 			Params.AddInitializeTask([](const UE::UAF::FInstanceTaskContext& InContext)
 			{
@@ -162,8 +164,15 @@ public:
 
 						// NullAllowed here because the asset may not yet be async loaded
 						InSequencePlayerData.AnimSequence = CastChecked<UAnimSequence>(Object, ECastCheckedType::NullAllowed);
-						InSequencePlayerData.PlayRate = SkeletalAnimation->GetPlayRate();
-						InSequencePlayerData.StartPosition = SkeletalAnimation->GetStartOffset();
+						InSequencePlayerData.PlayRate = 1.0f;
+						InSequencePlayerData.StartPosition = 0.0f;
+						InSequencePlayerData.LoopMode = UE::UAF::EAnimAssetLoopMode::Auto;
+					}));
+
+					ensure(InOutFactoryParams.AccessTraitStruct<FTimeControlTraitSharedData>(0, [&AssetData](FTimeControlTraitSharedData& InTimeControlData)
+					{
+						const verse::skeletal_animation* SkeletalAnimation = AssetData.GetSkeletalAnimation();
+						InTimeControlData.bPlaying = (bool)SkeletalAnimation->bPlaying;
 					}));
 				});
 		}

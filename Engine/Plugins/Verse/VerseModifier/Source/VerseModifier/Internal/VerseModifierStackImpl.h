@@ -110,6 +110,18 @@ public:
 	// If the entry is not yet initialized (e.g. because of replication), an empty optional will be returned
 	UE_API TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
 
+	// A plain counter bumped on every structural mutation of this stack (add / remove / replicated change).
+	uint32 GetStructureGeneration() const
+	{
+		return StructureGeneration;
+	}
+
+	// Bump the structure generation. Called from every site that structurally mutates the stack.
+	void BumpStructureGeneration()
+	{
+		++StructureGeneration;
+	}
+
 protected:
 	// Wrapper around modifier_stack::NotifyEntryAdded to allow implementations to manage entry lifetime callbacks (such as those in serialized stacks)
 	UE_API void NotifyEntryAdded(const FVerseModifierStackEntry& InEntry) const;
@@ -125,6 +137,9 @@ protected:
 private:
 	// The stack that hosts this impl
 	TNonNullPtr<verse::modifier_stack> StackPrivate{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
+
+	// Plain transient, non-replicated structure counter. See GetStructureGeneration().
+	uint32 StructureGeneration = 0;
 };
 
 #undef UE_API

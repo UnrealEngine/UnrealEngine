@@ -4,7 +4,6 @@
 
 #include "Entity.h"
 #include "EntityModifierBase.h"
-#include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"
 
 void UEntityModifierStackImpl::AddReplicatedData(const FVerseModifierStackEntry& InEntry) const
@@ -12,10 +11,7 @@ void UEntityModifierStackImpl::AddReplicatedData(const FVerseModifierStackEntry&
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
 	if(ensure(Entity && Entity->IsInitialized()))
 	{
-		if (verse::replication_component* ReplicationComponent = Entity->GetComponentByType<verse::replication_component>())
-		{
-			ReplicationComponent->AddReplicatedData(InEntry.GetCancelable().GetObject(), COND_None);
-		}
+		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(Entity, InEntry.GetCancelable().GetObject());
 	}
 }
 
@@ -24,10 +20,7 @@ void UEntityModifierStackImpl::RemoveReplicatedData(const FVerseModifierStackEnt
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
 	if(Entity && Entity->IsInitialized())
 	{
-		if (verse::replication_component* ReplicationComponent = Entity->GetComponentByType<verse::replication_component>())
-		{
-			ReplicationComponent->RemoveReplicatedData(InEntry.GetCancelable().GetObject());
-		}
+		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(Entity, InEntry.GetCancelable().GetObject());
 	}
 }
 
@@ -91,50 +84,12 @@ void UEntityModifierStackImpl::OnBeginSimulation()
 	UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(Entity, GetStack());
 
 	AddInitialEntriesReplicatedData();
-
-	// Call BeginSimulation on all modifiers
-	const int32 NumEntries = GetNumStackEntries();
-	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
-	{
-		const TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
-		if (Entry.IsSet())
-		{
-			BeginSimulationForEntry(Entry.GetValue());
-		}
-	}
 }
 
 void UEntityModifierStackImpl::OnEndSimulation()
 {
-	// Call EndSimulation on all modifiers
-	const int32 NumEntries = GetNumStackEntries();
-	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
-	{
-		const TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
-		if (Entry.IsSet())
-		{
-			EndSimulationForEntry(Entry.GetValue());
-		}
-	}
-
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
 	check(Entity);
 
 	UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(Entity, GetStack());
-}
-
-void UEntityModifierStackImpl::BeginSimulationForEntry(const FVerseModifierStackEntry& InEntry) const
-{
-	if (UEntityModifierBase* ModifierBase = Cast<UEntityModifierBase>(InEntry.GetModifier().GetObject().Get()))
-	{
-		ModifierBase->BeginSimulation();
-	}
-}
-
-void UEntityModifierStackImpl::EndSimulationForEntry(const FVerseModifierStackEntry& InEntry) const
-{
-	if (UEntityModifierBase* ModifierBase = Cast<UEntityModifierBase>(InEntry.GetModifier().GetObject().Get()))
-	{
-		ModifierBase->EndSimulation();
-	}
 }

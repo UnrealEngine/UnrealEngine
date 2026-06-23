@@ -5,6 +5,8 @@
 #include "UObject/Interface.h"
 #include "IEntityTimerInterface.generated.h"
 
+#define UE_API ENTITYMODIFIERS_API
+
 UINTERFACE()
 class UEntityTimerInterface : public UInterface
 {
@@ -17,9 +19,12 @@ class IEntityTimerInterface
 	GENERATED_BODY()
 
 public:
-	// Get the lifetime, if any, that this timer has (can be infinite)
-	virtual TOptional<double> GetLifetime() const = 0;
+	// Predefined events
+	UE_API static const FLazyName FinishEvent;
+	UE_API static const FLazyName LoopEvent;
 
 	// Called back when the timer is completed (from Mass)
-	virtual void OnTimerCompleted() = 0;
+	virtual void OnTimerEvent(FName InTimerEvent) = 0;
 };
+
+#undef UE_API

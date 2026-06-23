@@ -5,24 +5,50 @@
 #include "IEntityTimerInterface.h"
 #include "MassExecutionContext.h"
 #include "Verse.Verse.gen.h"
+#include "Mass/EntityTimerProcessor.h"
 
-FEntityTimerFragment::FEntityTimerFragment(TNonNullPtr<IEntityTimerInterface> InTimer)
+
+FEntityTimerFragment::FEntityTimerFragment(TNotNull<IEntityTimerInterface*> InTimer, double InLifetime, FName InEventName)
 	: Timer(InTimer)
 {
 	check(IsInGameThread());
-	StartTime = verse::Verse::GetSecondsSinceEpoch();
-	TOptional<double> MaybeLifetime = InTimer->GetLifetime();
-	if (MaybeLifetime.IsSet())
-	{
-		EndTime = StartTime + MaybeLifetime.GetValue();
-	}
-	else
-	{
-		EndTime = std::numeric_limits<double>::infinity();
-	}
+	PreviousClockTime = UEntityTimerProcessor::GetClockTime(Cast<UObject>(InTimer)->GetWorld());
+	AddOrUpdateEvent(InEventName, InLifetime);
 }
 
-void FEntityTimerFragment::SetEndTime(double InEndTime)
+void FEntityTimerFragment::Play()
 {
-	EndTime = InEndTime;
+	State = EState::Playing;
+}
+
+void FEntityTimerFragment::Pause()
+{
+	State = EState::Paused;
+}
+
+void FEntityTimerFragment::Stop()
+{
+	State = EState::Paused;
+	CurrentTime = 0.0;
+}
+
+void FEntityTimerFragment::AddOrUpdateEvent(FName InEventName, double InTimeOffsetFromStart)
+{
+	// Replace by name
+	for (FEvent& Event : Events)
+	{
+		if (Event.EventName == InEventName)
+		{
+			Event.Time = InTimeOffsetFromStart;
+			return;
+		}
+	}
+
+	// No existing - add new
+	check(EventCount < MaxEvents);
+
+	FEvent& Event = Events[EventCount];
+	EventCount++;
+	Event.EventName = InEventName;
+	Event.Time = InTimeOffsetFromStart;
 }

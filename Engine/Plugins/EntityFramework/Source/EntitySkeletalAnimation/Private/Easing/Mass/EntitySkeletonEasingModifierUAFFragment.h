@@ -5,6 +5,7 @@
 #include "Mass/EntityElementTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Graph/AnimGraphReference.h"
+#include "ModifierStack/LayerStackTrait.h"
 #include "EntitySkeletonEasingModifierUAFFragment.generated.h"
 
 /** Fragment used to write to UAF for easing_modifier(skeleton) */
@@ -19,6 +20,7 @@ struct FEntitySkeletonEasingModifierUAFFragment : public FMassFragment
 	{}
 
 	UE::UAF::FAnimGraphReference GraphReference;
+	FUAFLayerStackElement UAFLayerStackElement;
 };
 
 template<>

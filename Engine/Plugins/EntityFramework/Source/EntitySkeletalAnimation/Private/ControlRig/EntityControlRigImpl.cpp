@@ -11,12 +11,14 @@
 #include "Graph/WeakAnimGraphReference.h"
 #include "Mass/MassUtils.h"
 #include "EntityModifiersUtils.h"
+#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
+#include "UAF/UAFAssetFactory.h"
 
 FTopLevelAssetPath UEntityControlRigBlueprintImpl::GetClassKeyType() const
 {
@@ -28,32 +30,39 @@ FTopLevelAssetPath UEntityControlRigRuntimeAssetImpl::GetClassKeyType() const
 	return verse::control_rig::StaticClass()->GetClassPathName();
 }
 
-void UEntityControlRigBaseImpl::OnSkeletonModifierBindToWorld(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntityControlRigBaseImpl::OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
 {
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityControlRigBaseImpl::OnSkeletonModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-
-	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnSkeletonModifierBindToWorld: Creating Mass entity."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
-	FEntityTimerFragment TimerFragment(SkeletalAnimation);
-	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), { FConstStructView::Make(TimerFragment) }));
+	TArray<FConstStructView, TInlineAllocator<2>> Fragments;
+	FEntityTimerFragment TimerFragment(SkeletalAnimation, std::numeric_limits<double>::infinity());
+	Fragments.Add(FConstStructView::Make(TimerFragment));
+	FEntityModifierEvaluateRelevancyFragment RelevancyFragment(SkeletalAnimation);
+	Fragments.Add(FConstStructView::Make(RelevancyFragment));
+	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), Fragments));
 }
 
-void UEntityControlRigBaseImpl::OnSkeletonModifierUnbindFromWorld(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntityControlRigBaseImpl::OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
 {
-	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnSkeletonUnbindFromWorld: Destroying Mass entity."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnSkeletonModifierDestroy: Destroying UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 	verse::Easing::MassUtils::DestroyEntity(SkeletalAnimation, SkeletalAnimation->GetMassEntityHandle());
 	SkeletalAnimation->SetMassEntityHandle(FMassEntityHandle());
+	SkeletalAnimation->ResetGraphReference();
 }
 
-void UEntityControlRigBaseImpl::OnSkeletonModifierAdded(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const
+void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	
-	// Skip creating UAF graph if we are not observable
-	if (!verse::SkeletalAnimation::IsOutputObservable(InModifierStack))
+
+	// Idempotent: the graph is built once, lazily, on first visit by a target's Evaluate traversal.
+	UE::UAF::FWeakAnimGraphReference GraphReference = SkeletalAnimation->GetGraphReference();
+	if (GraphReference.IsValid() && GraphReference.GetHostSystemReference() == InSystem)
 	{
 		return;
 	}
+
+	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::EnsureUAFDataPresent: Creating UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 
 	FUAFGraphFactoryAsset_EntityControlRig Asset(SkeletalAnimation);
 	FAnimNextFactoryParams FactoryParams = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
@@ -61,26 +70,14 @@ void UEntityControlRigBaseImpl::OnSkeletonModifierAdded(TInterfaceInstance<verse
 	const UUAFAnimGraph* UAFAnimGraph = UE::UAF::FAnimGraphFactory::GetOrBuildGraph(Asset, FactoryParams);
 	if (ensure(UAFAnimGraph))
 	{
-		UEntitySkeletonModifierStackImpl* StackImpl = InModifierStack->GetImplChecked<UEntitySkeletonModifierStackImpl>();
-		SkeletalAnimation->GraphReference = UE::UAF::FAnimGraphReference(UAFAnimGraph, StackImpl->GetSystemReference(), MoveTemp(FactoryParams));
+		SkeletalAnimation->SetUAFData(UE::UAF::FAnimGraphReference(UAFAnimGraph, InSystem, MoveTemp(FactoryParams)));
 	}
-}
-
-void UEntityControlRigBaseImpl::OnSkeletonModifierRemoved(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const
-{
-	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	SkeletalAnimation->GraphReference.Reset();
 }
 
 UE::UAF::FWeakAnimGraphReference UEntityControlRigBaseImpl::GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	return UE::UAF::FWeakAnimGraphReference(SkeletalAnimation->GraphReference);
-}
-
-TOptional<double> UEntityControlRigBaseImpl::GetLifetime(TInterfaceInstance<verse::modifier> InModifier) const
-{
-	return TOptional<double>(std::numeric_limits<double>::infinity());
+	return SkeletalAnimation->GetGraphReference();
 }
 
 void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& InVerseValue) const
@@ -132,7 +129,7 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 		return;
 	}
 
-	SkeletalAnimation->GraphReference.QueueTask([PropertyName, Value, AssetObject](const UE::UAF::FInstanceTaskContext& InContext)
+	SkeletalAnimation->GetGraphReference().QueueTask([PropertyName, Value, AssetObject](const UE::UAF::FInstanceTaskContext& InContext)
 	{
 		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
 		if (!GraphInstance)
@@ -167,4 +164,14 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 			GraphInstance->SetVariable(VarRef, Value.Get<FTransform>());
 		}
 	});
+}
+
+void UEntityControlRigBaseImpl::HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const
+{
+	// TODO
+}
+
+void UEntityControlRigBaseImpl::HandlePause(TInterfaceInstance<verse::modifier> InModifier) const
+{
+	// TODO
 }

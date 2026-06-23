@@ -5,6 +5,7 @@
 #include "UObject/Interface.h"
 #include "InterfaceInstance.h"
 #include "Graph/WeakAnimGraphReference.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "VerseString.h"
 #include "VerseValue.h"
 #include "IEntitySkeletonModifierImplInterface.generated.h"
@@ -13,6 +14,7 @@ namespace verse
 {
 class modifier_stack;
 class modifier;
+class listenable;
 }
 
 UINTERFACE()
@@ -35,24 +37,27 @@ public:
 	// e.g. easing_modifier::StaticClass()->GetClassPathName() for modifier-supporting impls
 	virtual FTopLevelAssetPath GetClassKeyType() const = 0;
 
-	// Called by modifier(skeleton) implementations when the modifier is first added to a world
-	virtual void OnSkeletonModifierBindToWorld(TInterfaceInstance<verse::modifier> InModifier) const = 0;
+	// Called by modifier(skeleton) implementations when the modifier needs to create its resources
+	virtual void OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const = 0;
 
-	// Called by modifier(skeleton) stack implementations when the modifier is removed from a world
-	virtual void OnSkeletonModifierUnbindFromWorld(TInterfaceInstance<verse::modifier> InModifier) const = 0;
-	
-	// Called by modifier(skeleton) implementations when the modifier is added to a stack
-	virtual void OnSkeletonModifierAdded(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const = 0;
+	// Called by modifier(skeleton) stack implementations when the modifier needs to destroy its resources
+	virtual void OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const = 0;
 
-	// Called by modifier(skeleton) stack implementations when the modifier is removed from a stack
-	virtual void OnSkeletonModifierRemoved(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const = 0;
+	// Lazily create the modifier(skeleton)'s UAF graph against the evaluating target's UAF system, if it does not already exist. 
+	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const {}
 
 	// Get the anim graph reference for this modifier(skeleton)
 	virtual UE::UAF::FWeakAnimGraphReference GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const = 0;
 
-	// Get the lifetime of this modifier(skeleton)
-	virtual TOptional<double> GetLifetime(TInterfaceInstance<verse::modifier> InModifier) const = 0;
-
 	// Called when a property has been set in verse on a property contained in a modifier
-	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const = 0;
+	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const {}
+
+	// Called to handle play
+	virtual void HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const {}
+
+	// Called to handle pause
+	virtual void HandlePause(TInterfaceInstance<verse::modifier> InModifier) const {}
+
+	// Called to handle setting the current time
+	virtual void HandleSetCurrentTime(TInterfaceInstance<verse::modifier> InModifier, double InCurrentTime) const {}
 };

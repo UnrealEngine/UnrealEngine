@@ -234,7 +234,7 @@ namespace verse::ControlRigReflection
 						*Input.Indent[2],
 						*Context.VariableInternalName);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*Context.VariableVerseName,
 						*Context.VariableInternalName);
@@ -263,7 +263,7 @@ namespace verse::ControlRigReflection
 					ClassStringBuilder.AppendFormat("%s_ => {}\n",
 						*Input.Indent[3]);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*Context.VariableVerseName,
 						*Context.VariableInternalName);
@@ -319,7 +319,7 @@ namespace verse::ControlRigReflection
 						*Input.Indent[2],
 						*Context.VariableInternalName);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*Context.VariableVerseName,
 						*Context.VariableInternalName);
@@ -348,7 +348,7 @@ namespace verse::ControlRigReflection
 					ClassStringBuilder.AppendFormat("%s_ => {}\n",
 						*Input.Indent[3]);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*Context.VariableVerseName,
 						*Context.VariableInternalName);
@@ -404,7 +404,7 @@ namespace verse::ControlRigReflection
 					ClassStringBuilder.AppendFormat("%s_ => {}\n",
 						*Input.Indent[4]);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*Context.VariableVerseName,
 						*Context.VariableInternalName);
@@ -608,7 +608,7 @@ namespace verse::ControlRigReflection
 						*Input.Indent[2],
 						*VariableInternalName);
 
-					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, true)\n",
+					ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*VariableVerseName,
 						*VariableInternalName);
@@ -619,7 +619,7 @@ namespace verse::ControlRigReflection
 					*Input.Indent[1],
 					*VariableRepNotifyName);
 				
-				ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s, false)\n",
+				ClassStringBuilder.AppendFormat("%sSetProperty(\"%s\", %s)\n",
 						*Input.Indent[2],
 						*VariableVerseName,
 						*VariableInternalName);

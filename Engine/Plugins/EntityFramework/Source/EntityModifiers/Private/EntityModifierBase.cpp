@@ -12,21 +12,21 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/UObjectIterator.h"
 #include "Verse.Verse.gen.h"
+#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
 
 void UEntityModifierBase::OnRep_Entity()
 {
+	UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::OnRep_Entity: Entity replicated.", *verse::Modifiers::NetModeToString(this));
+
 	if (ensure(Entity))
 	{
 		UWorld* World = Entity->GetWorld();
 		if (World)
 		{
 			BindToWorld(World);
-			
-			UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::OnRep_Entity: Entity replicated.", *verse::Modifiers::NetModeToString(this));
-			if (verse::modifier_stack* Stack = GetStack())
-			{
-				Stack->NotifyModifierResourcesReady();
-			}
+
+			// Create the modifier's resources on the replicated client
+			LazyCreate();
 		}
 	}
 }
@@ -36,6 +36,12 @@ void UEntityModifierBase::BeginDestroy()
 	if (!IsTemplate())
 	{
 		UnbindFromEntity();
+
+		if (bIsLazyCreated)
+		{
+			OnDestroyModifier();
+			bIsLazyCreated = false;
+		}
 	}
 
 	Super::BeginDestroy();
@@ -76,23 +82,34 @@ UWorld* UEntityModifierBase::GetWorld() const
 	return WeakWorld.Get();
 }
 
-void UEntityModifierBase::BindToStack(TNonNullPtr<verse::modifier_stack> InModifierStack, TInterfaceInstance<verse::cancelable> InCancelable)
+bool UEntityModifierBase::LazyCreate()
 {
-	WeakStack = InModifierStack;
-	WeakCancelable = InCancelable.GetObject();
+	if (!bIsLazyCreated && !bIsLazyCreating)
+	{
+		BindToEntity();
 
-	// Bind to a world if we havent already. This is here to catch modifiers in stacks that are held on entities in editor worlds
-	BindToEntity();
-
-	OnBindToStack();
+		if (GetWorld() != nullptr && GetWorld()->bIsWorldInitialized && !verse::FExecutionContext::IsExecutionBlocked())
+		{
+			FGuardValue_Bitfield(bIsLazyCreating, true);
+			bIsLazyCreated = TryCreateModifier();
+		}
+	}
+	
+	return bIsLazyCreated;
 }
 
-void UEntityModifierBase::UnbindFromStack()
+void UEntityModifierBase::RecordRelevancy(TNotNull<IEntityModifierEvaluateRelevancySource*> InSource)
 {
-	OnUnbindFromStack();
+	LazyCreate();
 
-	WeakStack = nullptr;
-	WeakCancelable = nullptr;
+	FMassEntityView EntityView = verse::Easing::MassUtils::GetEntityView(this, MassEntityHandle);
+	if (EntityView.IsValid())
+	{
+		if (FEntityModifierEvaluateRelevancyFragment* RelevancyFragment = EntityView.GetFragmentDataPtr<FEntityModifierEvaluateRelevancyFragment>())
+		{
+			RelevancyFragment->RecordEvaluateRelevancy(InSource);
+		}
+	}
 }
 
 void UEntityModifierBase::BindToWorld(TNotNull<UWorld*> InWorld)
@@ -116,37 +133,29 @@ void UEntityModifierBase::BindToWorld(TNotNull<UWorld*> InWorld)
 	}
 
 	WeakWorld = InWorld;
-
-	if (!NetAdapter.IsInitialized())
-	{
-		const UE::Net::FRootObjectSettings ReplicationSettings
-		{
-			.bIsNotRouted = true,  // Can only be replicated via other root objects
-			.bOnlyReplicateWhenLinked = true,  // StopReplication when not linked to other root objects
-		};
-		NetAdapter.Configure(ReplicationSettings);
-		NetAdapter.InitAdapter(this);
-	}
-
-	if (IsInNetworkedWorld())
-	{
-		UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::BindToWorld: Setting up replication.", *verse::Modifiers::NetModeToString(this));
-		NetAdapter.StartReplication(InWorld->PersistentLevel);
-	}
-
-	OnBindToWorld();
 }
 
 void UEntityModifierBase::UnbindFromWorld()
 {
-	OnUnbindFromWorld();
-
-	if (!WeakWorld.IsStale())	// If the world has already been torn down we dont need to stop replication
-	{
-		UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::UnbindFromWorld: Stopping replication.", *verse::Modifiers::NetModeToString(this));
-		NetAdapter.StopReplication();
-	}
 	WeakWorld = nullptr;
+}
+
+void UEntityModifierBase::HandleNativeConstructInternal()
+{
+	// On servers and in editor, we will have a world-embedded instantiation outer (usually the simulation entity)
+	// On clients, we need our entity replicated to us
+	if (UObject* Object = verse::GetInstantiationOuter())
+	{
+		if (UWorld* OuterWorld = Object->GetWorld())
+		{
+			if (OuterWorld && (OuterWorld->IsNetMode(NM_DedicatedServer) || OuterWorld->IsNetMode(NM_Standalone)))
+			{
+				Entity = Object;
+			}
+		}
+	}
+
+	LazyCreate();
 }
 
 void UEntityModifierBase::BindToEntity()
@@ -190,37 +199,6 @@ void UEntityModifierBase::UnbindFromEntity()
 	Entity = nullptr;
 
 	UnbindFromWorld();
-}
-
-void UEntityModifierBase::BeginSimulation()
-{
-
-	if (!bInSimulation)
-	{
-		if(IsInNetworkedWorld())
-		{
-			// Make sure we are replicated when relevant to the stack we are on
-			NetAdapter.RelevantWith(Entity);
-		}
-		OnBeginSimulation();
-		bInSimulation = true;
-	}
-}
-
-void UEntityModifierBase::EndSimulation()
-{
-	if (bInSimulation)
-	{
-		OnEndSimulation();
-
-		// This guard is here to cover cases where we have been marked as garbage (e.g. on Verse class reinstancing)
-		// If the NetAdapter's weak ptr is evaluated as nullptr, then it will ensure()
-		if (IsValid(this) && IsInNetworkedWorld() && NetAdapter.IsReplicating())
-		{
-			NetAdapter.RemoveRelevantWith(Entity);
-		}
-		bInSimulation = false;
-	}
 }
 
 bool UEntityModifierBase::IsInNetworkedWorld() const

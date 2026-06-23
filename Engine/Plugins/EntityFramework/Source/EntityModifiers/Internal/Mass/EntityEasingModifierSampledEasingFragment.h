@@ -16,8 +16,8 @@ struct FEntityEasingModifierSampledEasingFragment : public FMassFragment
 
 	FEntityEasingModifierSampledEasingFragment() = default;
 	explicit FEntityEasingModifierSampledEasingFragment(TNonNullPtr<verse::easing_modifier> InModifier)
-		: EaseIn(InModifier->SampledEaseIn)
-		, EaseOut(InModifier->SampledEaseOut)
+		: EaseIn(InModifier->ClientData.SampledEaseIn)
+		, EaseOut(InModifier->ClientData.SampledEaseOut)
 	{}
 
 	FEntitySampledEasingModifierNative EaseIn;

@@ -45,6 +45,7 @@ namespace verse
 {
 
 class modifier_stack_entry;
+struct FModifierStackTestUtils;
 
 class modifier_stack : public UVerseModifierStackBaseInternal
 {
@@ -52,6 +53,7 @@ class modifier_stack : public UVerseModifierStackBaseInternal
 
 	friend UVerseModifierStackImpl;
 	friend modifier_stack_entry;
+	friend FModifierStackTestUtils;
 
 	friend ::USkeletalMeshDefaultModifierStackUserData;
 	friend ::UMeshEntityComponentImpl_Skinned;
@@ -71,16 +73,6 @@ public:
 	{
 		return CastChecked<ImplType>(GetImpl());
 	}
-
-	// Notify the stack that some of a modifier's resources have become ready.
-	// Note that there may still be other resources that need to become ready, so this call alone may not result in a modifier getting a 
-	// OnModifierAdded callback.
-	UE_API void NotifyModifierResourcesReady();
-
-#if WITH_SERVER_CODE
-	// Callback for modifiers that defer cancellation so they can remove themselves
-	UE_API void CancelOnServer(TInterfaceInstance<verse::cancelable> InCancelable);
-#endif
 
 protected:
 	// UObject interface

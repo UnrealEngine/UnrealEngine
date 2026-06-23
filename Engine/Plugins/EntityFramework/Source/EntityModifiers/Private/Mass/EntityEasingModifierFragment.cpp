@@ -5,22 +5,34 @@
 #include "EntityEasingWindow.h"
 #include "Verse.Verse.gen.h"
 
+const FLazyName FEntityEasingModifierFragment::EaseInEvent("EaseInEvent");
+const FLazyName FEntityEasingModifierFragment::PostEaseInEvent("PostEaseInEvent");
+const FLazyName FEntityEasingModifierFragment::EaseOutEvent("EaseOutEvent");
+const FLazyName FEntityEasingModifierFragment::PostEaseOutEvent("PostEaseOutEvent");
+
 FEntityEasingModifierFragment::FEntityEasingModifierFragment(TNonNullPtr<verse::easing_modifier> InModifier)
 {
 	check(IsInGameThread());
 
-	const double StartTime = verse::Verse::GetSecondsSinceEpoch();
-	EaseInStart = StartTime + InModifier->SampledEaseInOffset;
-	EaseInEnd = StartTime + InModifier->SampledEaseInOffset + InModifier->SampledEaseInDuration;
-
-	if (InModifier->EaseOutRequest.bRequested && InModifier->EaseOutRequest.bReplaceEaseOut)
+	if (InModifier->bIsEaseInActive)
 	{
-		EaseOutOffset = InModifier->EaseOutRequest.Offset;
-		EaseOutDuration = InModifier->EaseOutRequest.Duration;
+		EaseInStart = InModifier->EaseInStartTime + InModifier->ClientData.SampledEaseInOffset;
+		EaseInEnd = InModifier->EaseInStartTime + InModifier->ClientData.SampledEaseInOffset + InModifier->ClientData.SampledEaseInDuration;
 	}
 	else
 	{
-		EaseOutOffset = static_cast<float>(InModifier->SampledEaseOutOffset);
-		EaseOutDuration = static_cast<float>(InModifier->SampledEaseOutDuration);
+		EaseInStart = std::numeric_limits<double>::infinity();
+		EaseInEnd = std::numeric_limits<double>::infinity();
+	}
+
+	if (InModifier->bIsEaseOutActive)
+	{
+		EaseOutStart = InModifier->EaseOutStartTime + InModifier->ClientData.SampledEaseOutOffset;
+		EaseOutEnd = InModifier->EaseOutStartTime + InModifier->ClientData.SampledEaseOutOffset + InModifier->ClientData.SampledEaseOutDuration;
+	}
+	else
+	{
+		EaseOutStart = std::numeric_limits<double>::infinity();
+		EaseOutEnd = std::numeric_limits<double>::infinity();
 	}
 }

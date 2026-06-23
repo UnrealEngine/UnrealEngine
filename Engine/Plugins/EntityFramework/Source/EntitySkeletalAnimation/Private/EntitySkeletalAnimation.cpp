@@ -3,6 +3,7 @@
 #include "EntitySkeletalAnimation.h"
 
 #include "EngineLogs.h"
+#include "EntitySkeleton.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "EntitySkeletalAnimation.gen.ipp"
 #include "IEntitySkeletonModifierImplInterface.h"
@@ -17,10 +18,16 @@
 #include "Module/AnimNextModule.h"
 #include "UObject/UObjectIterator.h"
 #include "EntityModifiersUtils.h"
+#include "EntitySkeletonModifierUAFContextData.h"
 #include "SimulationEntity.h"
+#include "VerseEvent.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Mass/EntityTimerFragment.h"
+#include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "ModifierStack/LayerStackTrait.h"
+#include "UAF/UAFAssetFactory.h"
 
 DEFINE_LOG_CATEGORY(LogEntitySkeletalAnimation);
 
@@ -31,6 +38,25 @@ void UEntitySkeletalAnimationBase::AddReferencedObjects(UObject* InThis, FRefere
 	Super::AddReferencedObjects(InThis, Collector);
 
 	This->GraphReference.AddReferencedObjects(Collector);
+}
+
+void UEntitySkeletalAnimationBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+}
+
+void UEntitySkeletalAnimationBase::SetUAFData(UE::UAF::FAnimGraphReference&& InGraphReference)
+{
+	GraphReference = MoveTemp(InGraphReference);
+	UAFLayerStackElement = MakeShared<FUAFLayerStackElement>();
+	UAFLayerStackElement->ElementDesc.Asset = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(this);
+	UAFLayerStackElement->ElementDesc.WeakGraphReference = UE::UAF::FWeakAnimGraphReference(GraphReference);
+}
+
+void UEntitySkeletalAnimationBase::OnRep_CurrentSeconds()
+{
+	bReplicatedCurrentSeconds = true;
+	LazyCreate();
 }
 
 namespace verse
@@ -127,7 +153,7 @@ TNonNullPtr<asset> skeletal_animation::GetAsset() const
 
 float skeletal_animation::GetPlayRate() const
 {
-	// TODO: This should be gleaned from reflected params
+	// TODO: This should be gleaned from the clock
 	return 1.0;
 }
 
@@ -137,103 +163,132 @@ float skeletal_animation::GetStartOffset() const
 	return 0.0;
 }
 
-void skeletal_animation::OnBindToStack()
+void skeletal_animation::CustomEvaluate(const FEntityModifierContext& InContext)
 {
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnBindToStack.", *verse::Modifiers::NetModeToString(this));
+	LazyCreate();
+
+	// Participate in relevancy traversals
+	if (FEntityModifierEvaluateRelevancyContextData* RelevancyContextData = InContext.ContextData.GetPtr<FEntityModifierEvaluateRelevancyContextData>())
+	{
+		RecordRelevancy(RelevancyContextData->Source);
+	}
+
+	// Collect this animation's UAF layer element into the context token, in visitation order
+	if (FEntitySkeletonModifierUAFContextData* UAFContextData = InContext.ContextData.GetPtr<FEntitySkeletonModifierUAFContextData>())
+	{
+		if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
+		{
+			ImplInterface->EnsureUAFDataPresent(this, UAFContextData->System);
+		}
+		if (UAFLayerStackElement.IsValid())
+		{
+			UAFContextData->CollectedElements.Add(*UAFLayerStackElement.Get());
+		}
+	}
 }
 
-void skeletal_animation::OnModifierAdded()
+bool skeletal_animation::TryCreateModifier()
 {
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnModifierAdded.", *verse::Modifiers::NetModeToString(this));
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnCreateModifier.", *verse::Modifiers::NetModeToString(this));
 
-	check(GetStack());
-
-	// Should have a world by now
 	UWorld* World = GetWorld();
 	if (!ensure(World != nullptr))
 	{
-		return;
+		return false;
 	}
+	
+	const bool bIsServer = GetWorld()->IsNetMode(NM_DedicatedServer);
 
-	if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
-	{
-		ImplInterface->OnSkeletonModifierAdded(this, GetStack());
-	}
-}
-
-void skeletal_animation::OnModifierRemoved()
-{
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnModifierRemoved.", *verse::Modifiers::NetModeToString(this));
-
-	check(GetStack());
-
-	if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
-	{
-		ImplInterface->OnSkeletonModifierRemoved(this, GetStack());
-	}
-}
-
-void skeletal_animation::OnUnbindFromStack()
-{
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnUnbindFromStack.", *verse::Modifiers::NetModeToString(this));
-}
-
-bool skeletal_animation::RequestResourcesReady()
-{
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::RequestResourcesReady.", *verse::Modifiers::NetModeToString(this));
-
+	// Request a load, will not do anything if already loaded
 	RequestAssetLoad();
+	
+	// Need to have replicated initial state
+	if (bIsServer)
+	{
+		CurrentSeconds.Time = 0.0;
+		CurrentSeconds.Generation++;
+	}
+	else if (!bReplicatedCurrentSeconds)
+	{
+		return false;
+	}
 
-	TNonNullPtr<verse::asset> VerseAsset = GetAsset();
-	return GetEntity() != nullptr && VerseAsset->GetSoftObjectPtr().IsValid();
-}
-
-TOptional<double> skeletal_animation::GetLifetime() const
-{
+	// Forward to implementation
 	if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
 	{
-		return ImplInterface->GetLifetime(const_cast<skeletal_animation*>(this));
+		ImplInterface->OnSkeletonModifierCreate(this);
 	}
-	return TOptional<double>(std::numeric_limits<double>::infinity());
+
+	// Register any events
+	if (!bRegisteredPreFinishEvent)
+	{
+		FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(this, GetMassEntityHandle());
+		if (MassEntityView.IsValid())
+		{
+			if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
+			{
+				if (PreFinishEventTimeInternal.Get().IsSet())
+				{
+					TimerFragment->AddOrUpdateEvent(GET_FUNCTION_NAME_STRING_CHECKED(skeletal_animation, PreFinishEvent), PreFinishEventTimeInternal.Get().GetValue());
+					bRegisteredPreFinishEvent = true;
+				}
+			}
+		}
+	}
+
+	if (!bPerformedInitialSetup)
+	{
+		if (bIsServer && AutoPlay.Get())
+		{
+			Play();
+		}
+
+		bPerformedInitialSetup = true;
+	}
+	
+	return true;
 }
 
-void skeletal_animation::OnTimerCompleted()
+void skeletal_animation::OnDestroyModifier()
 {
-#if WITH_SERVER_CODE
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnDestroyModifier.", *verse::Modifiers::NetModeToString(this));
+
+	if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
+	{
+		ImplInterface->OnSkeletonModifierDestroy(this);
+	}
+}
+
+void skeletal_animation::OnTimerEvent(FName InEventName)
+{
 	UWorld* World = GetWorld();
 	if (World && (World->IsNetMode(NM_DedicatedServer) || World->IsNetMode(NM_Standalone)))
 	{
-		if (verse::modifier_stack* Stack = GetStack())
+		if (InEventName == GET_MEMBER_NAME_CHECKED(skeletal_animation, StopEvent))
 		{
-			Stack->CancelOnServer(GetCancelable());
+			if (event* Event = Cast<event>(StopEvent.Get().GetObject().Get()))
+			{
+				UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnTimerEvent: StopEvent.", *Modifiers::NetModeToString(this));
+				Event->Signal(FVerseValue(verse::tuple<>{}));
+			}
+		}
+		else if (InEventName == GET_FUNCTION_NAME_CHECKED(skeletal_animation, PreFinishEvent))
+		{
+			if (event* Event = Cast<event>(PreFinishEventInternal.Get().GetObject().Get()))
+			{
+				UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnTimerEvent: PreFinishEvent.", *Modifiers::NetModeToString(this));
+				Event->Signal(FVerseValue(verse::tuple<>{}));
+			}
+		}
+		else if (InEventName == IEntityTimerInterface::LoopEvent)
+		{
+			// We ignore loop events for now
+		}
+		else
+		{
+			ensureAlwaysMsgf(false, TEXT("skeletal_animation::OnTimerEvent: Unhandled event %s"), *InEventName.ToString());
 		}
 	}
-#endif
-}
-
-void skeletal_animation::OnBindToWorld()
-{
-	// Cache our impl so we dont need to look it up each time (and because it may be invalid at unbind time during GC)
-	WeakImpl = Cast<IEntitySkeletonModifierImplInterface>(SkeletalAnimation::Private::GImplMap.FindRef(GetAsset()->GetClass()->GetClassPathName()));
-
-	if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
-	{
-		ImplInterface->OnSkeletonModifierBindToWorld(this);
-	}
-}
-
-void skeletal_animation::OnUnbindFromWorld()
-{
-	if (!Implements<verse::modifier>())
-	{
-		return;
-	}
-	const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get();
-	if (!ImplInterface)
-	{
-		return;
-	}
-	ImplInterface->OnSkeletonModifierUnbindFromWorld(this);
 }
 
 void skeletal_animation::RequestAssetLoad()
@@ -263,28 +318,179 @@ void skeletal_animation::RequestAssetLoad()
 
 		UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::RequestAssetLoad: Async load complete", *Modifiers::NetModeToString(this));
 
-		if (verse::modifier_stack* Stack = GetStack())
-		{
-			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::RequestAssetLoad: NotifyModifierResourcesReady", *Modifiers::NetModeToString(this));
-			Stack->NotifyModifierResourcesReady();
-		}
-
 		AssetLoadHandle.Reset();
 	}));
 	
 	ensure(AssetLoadHandle.IsValid());
 }
 
-void skeletal_animation::NativeConstructInternal()
+void skeletal_animation::Play()
 {
-	BindToEntity();
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::Play: %ls", *Modifiers::NetModeToString(this), *GetName());
+
+	const bool bWasPlaying = (bool)bPlaying;
+	if (!bWasPlaying)
+	{
+		bPlaying = true;
+		IsPlaying.Set(true, this);
+
+		LazyCreate();
+		ProcessPlayPauseCurrentSeconds();
+		
+		if (event* Event = Cast<event>(PlayEvent.Get().GetObject().Get()))
+		{
+			Event->Signal(FVerseValue(verse::tuple<>{}));
+		}
+	}
 }
 
-void skeletal_animation::SetProperty(verse::string const& InPropertyName, FVerseValue const& NewValue, bool bMarkDirty)
+void skeletal_animation::Pause()
+{
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::Pause: %ls", *Modifiers::NetModeToString(this), *GetName());
+
+	const bool bWasPlaying = (bool)bPlaying;
+	if (bWasPlaying)
+	{
+		bPlaying = false;
+		IsPlaying.Set(false, this);
+
+		LazyCreate();
+		ProcessPlayPauseCurrentSeconds();
+
+		if (event* Event = Cast<event>(PauseEvent.Get().GetObject().Get()))
+		{
+			Event->Signal(FVerseValue(verse::tuple<>{}));
+		}
+	}
+}
+
+void skeletal_animation::Stop()
+{
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::Stop: %ls", *Modifiers::NetModeToString(this), *GetName());
+
+	const bool bWasPlaying = (bool)bPlaying;
+	const double CurrentTime = GetSeconds();
+	const bool bWasStopped = !bWasPlaying && CurrentTime == 0.0;
+	if (!bWasStopped)
+	{
+		bPlaying = false;
+		IsPlaying.Set(false, this);
+		CurrentSeconds.Time = 0.0;
+		CurrentSeconds.Generation++;
+
+		LazyCreate();
+		ProcessPlayPauseCurrentSeconds();
+
+		if (event* Event = Cast<event>(StopEvent.Get().GetObject().Get()))
+		{
+			Event->Signal(FVerseValue(verse::tuple<>{}));
+		}
+	}
+}
+
+TOptional<TInterfaceInstance<verse::listenable>> skeletal_animation::PreFinishEvent(double Offset)
+{
+	if (TIfNoRuntimeError<TOptional<double>> Result = GetDuration(FExecutionContext::GetActiveContext()))
+	{
+		if (Result.GetValue().IsSet())
+		{
+			const double DefiniteDuration = Result.GetValue().GetValue();
+			const double EventTime = DefiniteDuration - Offset;
+
+			PreFinishEventTimeInternal.Set(TOptional<double>(EventTime), this);
+
+			FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(this, GetMassEntityHandle());
+			if (MassEntityView.IsValid())
+			{
+				if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
+				{
+					TimerFragment->AddOrUpdateEvent(GET_FUNCTION_NAME_STRING_CHECKED(skeletal_animation, PreFinishEvent), PreFinishEventTimeInternal.Get().GetValue());
+					bRegisteredPreFinishEvent = true;
+				}
+			}
+
+			return TOptional<TInterfaceInstance<verse::listenable>>(PreFinishEventInternal);
+		}
+	}
+	return TOptional<TInterfaceInstance<verse::listenable>>();
+}
+
+double skeletal_animation::GetSeconds()
+{
+	FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(this, GetMassEntityHandle());
+	if (MassEntityView.IsValid())
+	{
+		if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
+		{
+			return TimerFragment->CurrentTime;
+		}
+	}
+	return 0.0;
+}
+
+void skeletal_animation::NativeConstructInternal()
+{
+	// Cache our impl so we dont need to look it up each time (and because it may be invalid at unbind time during GC)
+	WeakImpl = Cast<IEntitySkeletonModifierImplInterface>(SkeletalAnimation::Private::GImplMap.FindRef(GetAsset()->GetClass()->GetClassPathName()));
+
+	HandleNativeConstructInternal();
+}
+
+void skeletal_animation::SetProperty(verse::string const& InPropertyName, FVerseValue const& NewValue)
 {
 	if (const IEntitySkeletonModifierImplInterface* ImplInterface = Cast<IEntitySkeletonModifierImplInterface>(SkeletalAnimation::Private::GImplMap.FindRef(GetAsset()->GetClass()->GetClassPathName())))
 	{
 		ImplInterface->HandleSetPropertyFromVerse(this, InPropertyName, NewValue);
+	}
+}
+
+void skeletal_animation::OnRep_PlayCounter()
+{
+	const FPredictedBool::EPredictionState Prediction = bPlaying.OnServerValueChanged(PlayCounter.Get());
+	if (VersePredicts().IsClientObject(this) && FPredictedBool::IsCorrect(Prediction))
+	{
+		return;
+	}
+
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::OnRep_PlayCounter: %ls", *Modifiers::NetModeToString(this), *GetName());
+
+	LazyCreate();
+	ProcessPlayPauseCurrentSeconds();
+}
+
+void skeletal_animation::ProcessPlayPauseCurrentSeconds()
+{
+	if (!VersePredicts().IsClientObject(this))
+	{
+		PlayCounter = bPlaying.GetEpoch();
+	}
+
+	if (bPlaying)
+	{
+		if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
+		{
+			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::ProcessPlayPauseStop:Play: %ls", *Modifiers::NetModeToString(this), *GetName());
+			ImplInterface->HandlePlay(this);
+		}
+	}
+	else
+	{
+		if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
+		{
+			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::ProcessPlayPauseStop:Pause: %ls", *Modifiers::NetModeToString(this), *GetName());
+			ImplInterface->HandlePause(this);
+		}
+	}
+
+	if (ProcessedCurrentSecondsGeneration != CurrentSeconds.Generation)
+	{
+		if (const IEntitySkeletonModifierImplInterface* ImplInterface = WeakImpl.Get())
+		{
+			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::ProcessPlayPauseStop:Stop: %ls", *Modifiers::NetModeToString(this), *GetName());
+			ImplInterface->HandleSetCurrentTime(this, CurrentSeconds.Time);
+		}
+
+		ProcessedCurrentSecondsGeneration = CurrentSeconds.Generation;
 	}
 }
 

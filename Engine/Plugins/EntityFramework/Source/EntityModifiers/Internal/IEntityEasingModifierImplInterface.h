@@ -6,6 +6,8 @@
 #include "UObject/Interface.h"
 #include "IEntityEasingModifierImplInterface.generated.h"
 
+struct FEntityModifierContext;
+
 namespace verse
 {
 class cancelable;
@@ -28,13 +30,15 @@ class IEntityEasingModifierImplInterface
 	GENERATED_BODY()
 
 public:
-	// Get the modifier stack impl that this type supports (infers the type t in easing_modifier(t))
-	// Can be an empty path to apply to stacks that do not have a native impl
-	virtual FTopLevelAssetPath GetStackType() const = 0;
+	// Get the value type t (in easing_modifier(t)) that this impl handles, as the class path of the token
+	// passed through Evaluate (e.g. verse::skeleton for the skeleton impl). Used to resolve the impl by
+	// introspecting the FVerseValue threaded through the Evaluate fold, with no dependency on the owning
+	// stack - the token already carries t.
+	virtual FTopLevelAssetPath GetValueType() const = 0;
 
-	// Called by easing_modifier implementations when the modifier is added to a stack
-	virtual void OnEasingModifierAdded(TNonNullPtr<verse::modifier_stack> InModifierStack, TInterfaceInstance<verse::cancelable> InCancelable, TNonNullPtr<verse::easing_modifier> InModifier) const = 0;
+	// Destroy any easing modifier resources
+	virtual void OnEasingModifierDestroy(TNonNullPtr<verse::easing_modifier> InModifier) const = 0;
 
-	// Called by easing_modifier stack implementations when the modifier is removed from a stack
-	virtual void OnEasingModifierRemoved(TNonNullPtr<verse::modifier_stack> InModifierStack, TNonNullPtr<verse::easing_modifier> InModifier) const = 0;
+	// Custom Evaluate pass of the eased modifier for its type t.
+	virtual void CustomEvaluate(TNonNullPtr<verse::easing_modifier> InModifier, const FEntityModifierContext& InContext) const = 0;
 };

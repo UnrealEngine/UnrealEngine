@@ -368,9 +368,10 @@ namespace IPropertyReflection
 			if (bPropertiesGenerated)
 			{
 				// Check to see if we should enable getters & setters
-				// This is predicated on CanEnableGetterSetterPropertyReflection (console variable + epic_internal) or using interface properties.
+				// This is predicated on an explicit opt-in, CanEnableGetterSetterPropertyReflection (console variable + epic_internal) or using interface properties.
 				// Interface properties need to use <override> which doesn't allow on rep to this class, we use a setter to call into the class to handle the value change.
 				const bool bGetterSetterEnabled =
+					VerseProperties.bUseGetterSetterReflection ||
 					CanEnableGetterSetterPropertyReflection(Input.RootModule) ||
 					VerseProperties.ParametersFound.ContainsByPredicate([](const FVerseProperty& Entry) { return Entry.InterfaceReference.IsSet(); });
 
@@ -380,7 +381,7 @@ namespace IPropertyReflection
 
 					// Find conversion function if we are replicated and use getters / setters
 					FPropertyConversion* AvailableSetConversion = nullptr;
-					if (bGetterSetterEnabled && Entry.bIsReplicated)
+					if (bGetterSetterEnabled && Entry.bIsReplicated && Entry.bIsVar)
 					{
 						AvailableSetConversion = AvailableConversions.FindByPredicate(
 							[&Entry](FPropertyConversion& Conversion)
@@ -568,12 +569,14 @@ namespace IPropertyReflection
 						}
 
 						const uLang::CUTF8String VarStr = Entry.bIsVar ? "var " : "";
+						const uLang::CUTF8String FinalStr = Entry.bIsFinal ? "<final>" : "";
 						ClassStringBuilder.AppendFormat(
-							"%s%s%s%s%s:%s = %s\n",
+							"%s%s%s%s%s%s:%s = %s\n",
 							*Input.Indent[1],
 							*VarStr,
 							*FullQualifiedPropertyName,
 							*PropertyAccessSpecifier,
+							*FinalStr,
 							*PropertySetGetDecl,
 							*Entry.Type,
 							PropertySetGetDecl.IsFilled() ? "external{}" : *Entry.Value
@@ -582,7 +585,7 @@ namespace IPropertyReflection
 				}
 			}
 			
-			if (VerseProperties.bRequiresGetterSetterDependencies)
+			if (VerseProperties.bRequiresGetterSetterDependencies && VerseProperties.bAddUsesGetSettersOverride)
 			{
 				/**
 				* Only necessary until we can deprecate OnPropertyChangedFromVerse entirely.

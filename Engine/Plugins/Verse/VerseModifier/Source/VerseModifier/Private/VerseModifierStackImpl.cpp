@@ -97,6 +97,8 @@ void UVerseModifierStackImpl::OnEntriesReplicated()
 		}
 	}
 
+	BumpStructureGeneration();
+
 	if (bChanged)
 	{
 		OnModifiersChanged();

@@ -7,6 +7,13 @@
 #include "Mass/EntityTimerFragment.h"
 #include "Verse.Verse.gen.h"
 
+static bool bUseWorldTimeForEntityTimers = false;
+static FAutoConsoleVariableRef CVarUseWorldTimeForEntityTimers(
+	TEXT("Entity.Modifiers.UseWorldTimeForEntityTimers"),
+	bUseWorldTimeForEntityTimers,
+	TEXT("If true, then use world time rather than GetSecondsSinceEpoch for timers."),
+	ECVF_Default);
+
 UEntityTimerProcessor::UEntityTimerProcessor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, EntityQuery(*this)
@@ -17,7 +24,16 @@ UEntityTimerProcessor::UEntityTimerProcessor(const FObjectInitializer& ObjectIni
 
 void UEntityTimerProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FEntityTimerFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEntityTimerFragment>(EMassFragmentAccess::ReadWrite);
+}
+
+double UEntityTimerProcessor::GetClockTime(TNotNull<UWorld*> InWorld)
+{
+	if (bUseWorldTimeForEntityTimers)
+	{
+		return InWorld->GetRealTimeSeconds();
+	}
+	return verse::Verse::GetSecondsSinceEpoch();
 }
 
 void UEntityTimerProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
@@ -25,30 +41,79 @@ void UEntityTimerProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 	
-	const double SecondsSinceEpoch = verse::Verse::GetSecondsSinceEpoch();
+	const double ClockTime = GetClockTime(GetWorld());
 	
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[SecondsSinceEpoch](FMassExecutionContext& Context)
+		[ClockTime](FMassExecutionContext& Context)
 		{
-			TConstArrayView<FEntityTimerFragment> TimerFragments = Context.GetFragmentView<FEntityTimerFragment>();
+			TArrayView<FEntityTimerFragment> TimerFragments = Context.GetMutableFragmentView<FEntityTimerFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FEntityTimerFragment& TimerFragment = TimerFragments[EntityIt];
+				FEntityTimerFragment& TimerFragment = TimerFragments[EntityIt];
 
-				if (!TimerFragment.bExpired && SecondsSinceEpoch > TimerFragment.EndTime)
+				if (TimerFragment.State == FEntityTimerFragment::EState::Playing)
 				{
+					const double DeltaTime = ClockTime - TimerFragment.PreviousClockTime; 
+					const double PreviousTime = TimerFragment.CurrentTime;
+					double CurrentTime = TimerFragment.CurrentTime + DeltaTime;
+
+					bool bIsPassedLastEvent = true;
+					bool bIsPassedLoopEvent = false;
+					double LoopEventTime = 0.0;
+					TArray<FName, TFixedAllocator<FEntityTimerFragment::MaxEvents>> EventsToFire;
+					for (const FEntityTimerFragment::FEvent& Event : TimerFragment.Events)
+					{
+						const double EventTime = Event.Time;
+						if (!Event.EventName.IsNone())
+						{
+							// Check if this event should be called
+							if (PreviousTime <= EventTime && CurrentTime > EventTime)
+							{
+								EventsToFire.Add(Event.EventName);
+								if (Event.EventName == IEntityTimerInterface::LoopEvent)
+								{
+									bIsPassedLoopEvent = true;
+									LoopEventTime = EventTime;
+								}
+							}
+						}
+
+						// See if we still have events to call
+						if (CurrentTime < EventTime)
+						{
+							bIsPassedLastEvent = false;
+						}
+					}
+
+					if (bIsPassedLoopEvent && TimerFragment.bIsLooping)
+					{
+						CurrentTime = CurrentTime - LoopEventTime;
+					}
+					else if (bIsPassedLastEvent)
+					{
+						TimerFragment.Stop();
+					}
+
+					TimerFragment.CurrentTime = CurrentTime;
+					TimerFragment.PreviousClockTime = ClockTime;
+
 					Context.Defer().PushCommand<FMassDeferredSetCommand>(
-						[WeakTimer = TimerFragment.Timer, EntityHandle = EntityIt.GetEntityHandle()](FMassEntityManager& DeferredEntityManager)
+						[WeakTimer = TimerFragment.Timer, EntityHandle = EntityIt.GetEntityHandle(), EventsToFire = MoveTemp(EventsToFire)](FMassEntityManager& DeferredEntityManager)
 						{
 							if (IEntityTimerInterface* Timer = WeakTimer.Get())
 							{
-								Timer->OnTimerCompleted();
-								FEntityTimerFragment& Fragment = DeferredEntityManager.GetFragmentDataChecked<FEntityTimerFragment>(EntityHandle);
-								Fragment.bExpired = true;
+								for (FName Event : EventsToFire)
+								{
+									Timer->OnTimerEvent(Event);
+								}
 							}
 						}
 					);
+				}
+				else
+				{
+					TimerFragment.PreviousClockTime = ClockTime;
 				}
 			}
 		});

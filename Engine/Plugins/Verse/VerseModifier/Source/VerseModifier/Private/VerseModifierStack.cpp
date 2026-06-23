@@ -94,17 +94,6 @@ UVerseModifierStackImpl* modifier_stack::GetImpl() const
 	return Impl;
 }
 
-#if WITH_SERVER_CODE
-void modifier_stack::CancelOnServer(TInterfaceInstance<verse::cancelable> InCancelable)
-{
-	verse::modifier_stack_entry* Entry = Cast<verse::modifier_stack_entry>(InCancelable.GetObject().Get());
-	if (ensure(Entry))
-	{
-		RemoveEntryInternal(Entry);
-	}
-}
-#endif
-
 void modifier_stack::OnRep_Entries()
 {
 	if (UVerseModifierStackImpl* StackImpl = GetImpl())
@@ -257,71 +246,32 @@ bool modifier_stack::RationalLessThan(const FVerseRational& A, const FVerseRatio
 	return AReduced.Numerator * BReduced.Denominator < BReduced.Numerator * AReduced.Denominator;
 }
 
-void modifier_stack::NotifyModifierResourcesReady()
-{
-	bool bChanged = false;
-	const int32 NumEntries = Entries.Get().Num();
-	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
-	{
-		TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
-		if (Entry.IsSet() && Entry->GetEntry()->ImplNotifyState != EModifierStackEntryImplNotifyState::Added)
-		{
-			if (IVerseModifierImplInterface* ModifierImpl = Cast<IVerseModifierImplInterface>(Entry->GetModifier().GetObject().Get()))
-			{
-				if (ModifierImpl->RequestResourcesReady())
-				{
-					bChanged |= NotifyEntryAdded(Entry->GetEntry(), ENotifyChanged::DoNotNotifyModifiersChanged);
-				}
-			}
-		}
-	}
-
-	UVerseModifierStackImpl* StackImpl = GetImpl();
-	if (StackImpl && bChanged)
-	{
-		StackImpl->OnModifiersChanged();
-	}
-}
-
 bool modifier_stack::NotifyEntryAdded(TNonNullPtr<verse::modifier_stack_entry> InEntry, ENotifyChanged InNotifyModifiersChanged)
 {
 	bool bStackChanged = false;
 
 	UVerseModifierStackImpl* StackImpl = GetImpl();
+	if (StackImpl)
+	{
+		StackImpl->BumpStructureGeneration();
+	}
 
 	if (InEntry->Modifier.Get().GetObject().IsInitialized())
 	{
-		if (IVerseModifierImplInterface* ModifierImpl = Cast<IVerseModifierImplInterface>(InEntry->Modifier->GetObject().Get()))
+		if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::None)
 		{
-			if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::None)
-			{
-				ModifierImpl->BindToStack(CastChecked<modifier_stack>(this), InEntry.Get());
-				InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::BoundToStack;
-			}
-
-			if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::BoundToStack)
-			{
-				if (ModifierImpl->RequestResourcesReady())
-				{
-					if (StackImpl)
-					{
-						StackImpl->OnModifierAdded(FVerseModifierStackEntry(CastChecked<modifier_stack>(this), InEntry, InEntry->Modifier.Get().GetObject()));
-						bStackChanged = true;
-					}
-
-					ModifierImpl->OnModifierAdded();
-					InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::Added;
-				}
-			}
-		}
-		else
-		{
-			// No modifier impl, just notify the stack
 			if (StackImpl)
 			{
 				StackImpl->OnModifierAdded(FVerseModifierStackEntry(CastChecked<modifier_stack>(this), InEntry, InEntry->Modifier.Get().GetObject()));
 				bStackChanged = true;
 			}
+
+			if (IVerseModifierImplInterface* ModifierImpl = Cast<IVerseModifierImplInterface>(InEntry->Modifier->GetObject().Get()))
+			{
+				ModifierImpl->OnModifierAdded();
+			}
+
+			InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::Added;
 		}
 	}
 
@@ -337,22 +287,20 @@ bool modifier_stack::NotifyEntryRemoved(TNonNullPtr<verse::modifier_stack_entry>
 {
 	bool bStackChanged = false;
 	UVerseModifierStackImpl* StackImpl = GetImpl();
+	if (StackImpl)
+	{
+		StackImpl->BumpStructureGeneration();
+	}
 
 	if (InEntry->Modifier.Get().GetObject().IsInitialized())
 	{
-		if (IVerseModifierImplInterface* ModifierImpl = Cast<IVerseModifierImplInterface>(InEntry->Modifier->GetObject().Get()))
+		if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::Added)
 		{
-			if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::Added)
+			if (IVerseModifierImplInterface* ModifierImpl = Cast<IVerseModifierImplInterface>(InEntry->Modifier->GetObject().Get()))
 			{
 				ModifierImpl->OnModifierRemoved();
-				InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::BoundToStack;
 			}
-			
-			if (InEntry->ImplNotifyState == EModifierStackEntryImplNotifyState::BoundToStack)
-			{
-				ModifierImpl->UnbindFromStack();
-				InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::None;
-			}
+			InEntry->ImplNotifyState = EModifierStackEntryImplNotifyState::None;
 		}
 
 		if (StackImpl)

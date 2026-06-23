@@ -8,6 +8,7 @@
 #include "ULangUEUtils.h"
 #include "UObject/UnrealType.h"
 #include "VerseAssetReflection.h"
+#include "Animation/AnimSequence.h"
 
 namespace verse::AnimationReflection
 {
@@ -73,8 +74,20 @@ void FAnimationReflection::GetAvailableConversions(TArray<FPropertyConversion>& 
 	static TArray<FPropertyConversion> Conversions;
 	if(Conversions.IsEmpty())
 	{
-		Conversions.Add({ "float", "float", "float" });
-		Conversions.Add({ "bool", "logic", "logic" });
+		Conversions.Add(
+			{ 
+				"float", 
+				"float",
+				"float",
+				"SetProperty"
+			});
+		Conversions.Add(
+			{
+				"bool",
+				"logic", 
+				"logic",
+				"SetProperty"
+			});
 	}
 	AvailableConversions.Append(Conversions);
 }
@@ -88,7 +101,63 @@ bool FAnimationReflection::GetVersePropertiesFromObjectProperties(const FPropert
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(verse::AnimationReflection::InstancedReflection::ReflectInstancedAsset);
 
+	FAssetTagValueRef LoopTag = Input.AssetData->TagsAndValues.FindTag("bLoop");
+	bool bIsLooping = false;
+	if (!LoopTag.IsSet())
+	{
+		// If not set, load up the asset to discover the flag
+		const UAnimSequence* AnimSequence = CastChecked<UAnimSequence>(Input.AssetData->GetAsset());
+		bIsLooping = AnimSequence->bLoop;
+	}
+	else
+	{
+		bIsLooping = LoopTag.GetValue() == "true";
+	}
+
+	FVerseProperty LoopProperty{.Type = "logic", .Name ="IsLooping", .Value = bIsLooping ? "true" : "false"};
+	LoopProperty.bIsVar = false;
+	LoopProperty.bHasRepNotify = false;
+	Output.ParametersFound.Add(LoopProperty);
+
+	FAssetTagValueRef SequenceLengthTag = Input.AssetData->TagsAndValues.FindTag("SequenceLength");
+	float SequenceLength = std::numeric_limits<float>::infinity();
+	if (!SequenceLengthTag.IsSet())
+	{
+		// If not set, load up the asset to discover the flag
+		const UAnimSequence* AnimSequence = CastChecked<UAnimSequence>(Input.AssetData->GetAsset());
+		SequenceLength = AnimSequence->GetPlayLength();
+	}
+	else
+	{
+		SequenceLength = FCString::Atof(*SequenceLengthTag.GetValue());
+	}
+
+	FVerseProperty EndTimeProperty{.Type ="float", .Name = "EndTime<override>", .Value = uLang::CUTF8String("%f", SequenceLength)};
+	EndTimeProperty.bIsVar = false;
+	EndTimeProperty.bIsFinal = true;
+	EndTimeProperty.bIsReplicated = false;
+	EndTimeProperty.bHasRepNotify = false;
+	EndTimeProperty.AccessLevel = EAccessLevel::Inherit;
+	Output.ParametersFound.Add(EndTimeProperty);
+
+	uLang::CUTF8String GetDurationValue("{ not IsLooping?; EndTime }");
+	FVerseProperty GetDurationProperty{.Type = "float", .Name ="GetDuration<override><final>()<reads><decides>", .Value = GetDurationValue};
+	GetDurationProperty.bIsVar = false;
+	GetDurationProperty.bIsReplicated = false;
+	GetDurationProperty.bHasRepNotify = false;
+	GetDurationProperty.AccessLevel = EAccessLevel::Inherit;
+	Output.ParametersFound.Add(GetDurationProperty);
+	
+	FVerseProperty GetIsLoopingProperty{.Type ="logic", .Name = "GetIsLooping<override>()<reads>", .Value = "IsLooping"};
+	GetIsLoopingProperty.bIsVar = false;
+	GetIsLoopingProperty.bIsReplicated = false;
+	GetIsLoopingProperty.bHasRepNotify = false;
+	GetIsLoopingProperty.AccessLevel = EAccessLevel::Inherit;
+	Output.ParametersFound.Add(GetIsLoopingProperty);
+	
+	Output.bUseGetterSetterReflection = true;
 	Output.bRequiresSceneGraphDependencies = true;
+	Output.bAddUsesGetSettersOverride = false;
 
 	Output.ParametersDependencyPackages.Add("EntityFramework/EntitySkeletalAnimation");
 	Output.ParametersDependencyPackages.Add("VerseModifier/VerseModifier");

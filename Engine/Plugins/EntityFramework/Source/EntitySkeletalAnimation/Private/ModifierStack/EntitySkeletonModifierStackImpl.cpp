@@ -3,6 +3,10 @@
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 
 #include "EntitySkeletalAnimation.h"
+#include "EntitySkeleton.h"
+#include "ExecutionEngine.h"
+#include "VerseValue.h"
+#include "Verse.modifier.gen.h"
 #include "Injection/InjectionUtils.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "VerseModifierStack.h"
@@ -20,6 +24,7 @@
 #include "Utils/ContentScopeRepository.h"
 #include "EntityEasingModifier.h"
 #include "EntityModifiersUtils.h"
+#include "EntitySkeletonModifierUAFContextData.h"
 
 FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetSystemReference() const
 {
@@ -29,100 +34,142 @@ FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetSystemReference() c
 void UEntitySkeletonModifierStackImpl::OnModifierAdded(const FVerseModifierStackEntry& InEntry)
 {
 	AddReplicatedData(InEntry);
-	BeginSimulationForEntry(InEntry);
 }
 
 void UEntitySkeletonModifierStackImpl::OnModifierRemoved(const FVerseModifierStackEntry& InEntry)
 {
-	EndSimulationForEntry(InEntry);
 	RemoveReplicatedData(InEntry);
 }
 
 void UEntitySkeletonModifierStackImpl::OnModifiersChanged()
 {
-	UpdateStackMirror();
+	UWorld* World = GetWorld();
+	check(World);
+	if (World->IsNetMode(NM_DedicatedServer))
+	{
+		// Call EvaluateStack on the server to ensure we get our stack properly updated
+		EvaluateStackForRelevancy();
+	}
 }
 
-void UEntitySkeletonModifierStackImpl::UpdateStackMirror() const
+uint32 UEntitySkeletonModifierStackImpl::GetGeneration() const
 {
-	if (!verse::SkeletalAnimation::IsOutputObservable(GetStack()))
-	{
-		return;
-	}
+	return GetStructureGeneration();
+}
 
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntitySkeletonModifierStackImpl::UpdateStackMirror: Stack:", *verse::Modifiers::NetModeToString(this));
+TObjectPtr<UObject> UEntitySkeletonModifierStackImpl::GetSourceObject() const
+{
+	verse::entity* Entity = GetTypedOuter<verse::entity>();
+	check(Entity);
+	return Entity;
+}
 
-	// Build the mirrored set of stack entries
-	TArray<FUAFLayerStackElement> Elements;
+void UEntitySkeletonModifierStackImpl::EvaluateStack(TFunctionRef<void(TInterfaceInstance<verse::modifier>)> InVisitorFunc) const
+{
+	verse::entity* Entity = GetTypedOuter<verse::entity>();
+	check(Entity);
+
 	const int32 NumEntries = GetNumStackEntries();
-	Elements.Reserve(NumEntries);
 	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
 	{
 		const TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
 		if (Entry.IsSet())
 		{
-			TInterfaceInstance<verse::modifier> Modifier = Entry.GetValue().GetModifier();
-			if (const IEntitySkeletonModifierImplInterface* SkeletonModifier = verse::skeletal_animation::GetImplForModifier(Modifier))
-			{
-				// Dont create this mirrored entry unless a graph reference is there to use - we may have deferred loading assets
-				const UE::UAF::FWeakAnimGraphReference& GraphReference = SkeletonModifier->GetGraphReference(Modifier);
-				if (GraphReference.IsValid())
-				{
-					FUAFLayerStackElement NewElement;
-					NewElement.ElementDesc.Asset = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(Modifier.GetObject());
-					NewElement.ElementDesc.WeakGraphReference = UE::UAF::FWeakAnimGraphReference(GraphReference);
-					Elements.Add(MoveTemp(NewElement));
-
-					auto GetAnimNameInModifier = [&Modifier]() -> FString
-					{
-						if (verse::easing_modifier* EasingModifier = Cast<verse::easing_modifier>(Modifier.GetObject().Get()))
-						{
-							if (verse::skeletal_animation* SkelAnim = Cast<verse::skeletal_animation>(EasingModifier->Target.Get().GetObject().Get()))
-							{
-								TValueOrError<UObject*, verse::skeletal_animation::EAssetError> Result = SkelAnim->GetUEAsset();
-								if (Result.HasValue())
-								{
-									return Result.GetValue()->GetName();
-								}
-							}
-						}
-
-						return FString(TEXT("Unknown"));
-					};
-
-					UE_LOGF(LogEntitySkeletalAnimation, Verbose, "\t[%d]: %ls", EntryIndex, *GetAnimNameInModifier());
-				}
-			}
+			InVisitorFunc(Entry.GetValue().GetModifier());
 		}
 	}
-
-	// Send entries to system component
-	SystemReference.QueueInputTraitEvent(MakeShared<UE::UAF::FLayerStack_RefreshEvent>(MoveTemp(Elements)));
 }
 
-void UEntitySkeletonModifierStackImpl::OnTimelineFinished(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntitySkeletonModifierStackImpl::EvaluateStackForRelevancy()
 {
+	// Should only need this on servers
+	ensure(GetWorld() && GetWorld()->IsNetMode(NM_DedicatedServer));
+
+	verse::modifier_stack* Stack = GetStack();
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
 	check(Entity);
 
-#if WITH_SERVER_CODE
-	// Call back into Verse to cancel the modifier (only on servers/standalone - stack entry removal happens via replication on clients)
-	UWorld* World = Entity->GetWorld();
-	if (World->IsNetMode(NM_DedicatedServer) || World->IsNetMode(NM_Standalone))
+	FEntityModifierEvaluateRelevancyContextData ContextData
 	{
-		// Call cancel on all entries that use the modifier
-		const int32 NumEntries = GetNumStackEntries();
-		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		.Source = this,
+	};
+
+	FEntityModifierContext Context
+	{
+		.Entity = Entity,
+		.Type = verse::skeleton::StaticClass(),
+		.Generation = GetStructureGeneration(),
+		.ContextData = FStructView::Make(ContextData)
+	};
+
+	EvaluateStack([Context](TInterfaceInstance<verse::modifier> InModifier)
+	{
+		if (IEntityModifierInterface* SkeletonModifier = Cast<IEntityModifierInterface>(InModifier.GetObject().Get()))
 		{
-			const TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
-			if (Entry.IsSet() && Entry.GetValue().GetModifier().GetObject() == InModifier.GetObject())
-			{
-				UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity->GetRootEntity());
-				Entry.GetValue().GetCancelable()->Cancel(verse::FExecutionContext::GetActiveContext());
-			}
+			SkeletonModifier->CustomEvaluate(Context);
 		}
+	});
+}
+
+void UEntitySkeletonModifierStackImpl::EvaluateStackForUAF(bool bForce)
+{
+	verse::modifier_stack* Stack = GetStack();
+	if (!verse::SkeletalAnimation::IsOutputObservable(Stack))
+	{
+		return;
 	}
-#endif
+	
+	if (bForce)
+	{
+		BumpStructureGeneration();
+	}
+	
+	verse::entity* Entity = GetTypedOuter<verse::entity>();
+	check(Entity);
+	
+	FEntitySkeletonModifierUAFContextData ContextData
+	{
+		.System = GetSystemReference(),
+	};
+
+	FEntityModifierContext Context
+	{
+		.Entity = Entity,
+		.Type = verse::skeleton::StaticClass(),
+		.Generation = GetStructureGeneration(),
+		.ContextData = FStructView::Make(ContextData)
+	};
+
+	FUAFWeakSystemReference WeakSystemReference = GetSystemReference();
+	EvaluateStack([&Context](TInterfaceInstance<verse::modifier> InModifier)
+	{
+		if (IEntityModifierInterface* SkeletonModifier = Cast<IEntityModifierInterface>(InModifier.GetObject().Get()))
+		{
+			SkeletonModifier->CustomEvaluate(Context);
+		}
+	});
+
+	// Apply on change only. The structure fingerprint is the fast-path early-out for the common no-change
+	// frame; the collected element hash catches readiness transitions with no structural change (e.g. an
+	// asset finishing its async load makes a previously-unready modifier contribute an element), or
+	// Add/removes within a pass single window
+	FSHA1 CollectedHasher;
+	for (FUAFLayerStackElement& Element : ContextData.CollectedElements)
+	{
+		CollectedHasher.Update(Element.ElementDesc.Asset.Get().GetAssetTypeHash());
+	}
+
+	FSHAHash CollectedHash = CollectedHasher.Finalize();
+	if (Context.Generation == LastAppliedGeneration && CollectedHash == LastAppliedElementHash)
+	{
+		return;
+	}
+
+	LastAppliedGeneration = Context.Generation;
+	LastAppliedElementHash = CollectedHash;
+
+	// The ordered, traversal-collected element set replaces UpdateStackMirror's entry-iterated set.
+	SystemReference.QueueInputTraitEvent(MakeShared<UE::UAF::FLayerStack_RefreshEvent>(MoveTemp(ContextData.CollectedElements)));
 }
 
 void UEntitySkeletonModifierStackImpl::OnAddedToWorld()
@@ -136,7 +183,8 @@ void UEntitySkeletonModifierStackImpl::OnAddedToWorld()
 
 	if (verse::SkeletalAnimation::IsOutputObservable(GetStack()))
 	{
-		UpdateStackMirror();
+		// Seed the initial layer set via the traversal poll so the editor preview's initial tick has a pose.
+		EvaluateStackForUAF(true);
 
 #if WITH_EDITOR
 		SystemReference.RunInitialTickInEditor();

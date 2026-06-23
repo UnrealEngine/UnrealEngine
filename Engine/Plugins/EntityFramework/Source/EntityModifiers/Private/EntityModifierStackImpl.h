@@ -43,12 +43,6 @@ protected:
 
 	// Removes replicated data for an entry
 	UE_API void RemoveReplicatedData(const FVerseModifierStackEntry& InEntry) const;
-
-	// Calls BeginSimulation on the entry if it is a UEntityModifierBase
-	UE_API void BeginSimulationForEntry(const FVerseModifierStackEntry& InEntry) const;
-
-	// Calls EndSimulation on the entry if it is a UEntityModifierBase
-	UE_API void EndSimulationForEntry(const FVerseModifierStackEntry& InEntry) const;
 };
 
 #undef UE_API

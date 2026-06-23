@@ -556,6 +556,12 @@ void UMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 	{
 		FTaskTagScope TaskTagScope(ETaskTag::EParallelGameThread);
 
+		// Drive the modifier_stack(skeleton) traversal poll before reading the pose
+		if (ModifierStackImpl)
+		{
+			ModifierStackImpl->EvaluateStackForUAF();
+		}
+
 		// Here we attempt to read the pose from the UAF pose component that we assume is attached to our modifier stack
 		// This will check the serial number (key) that we pass into FUAFSystemOutputComponent::GenerateRenderData
 		// against the internal component's serial, and if they differ will call back into the ReadOutputPose lambda.

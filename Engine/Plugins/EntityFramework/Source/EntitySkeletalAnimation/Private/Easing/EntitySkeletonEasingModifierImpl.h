@@ -25,18 +25,15 @@ class UEntitySkeletonEasingModifierImpl : public UObject, public IEntityEasingMo
 	GENERATED_BODY()
 
 	// IEntityEasingModifierImplInterface interface
-	virtual FTopLevelAssetPath GetStackType() const override;
-	virtual void OnEasingModifierAdded(TNonNullPtr<verse::modifier_stack> InModifierStack, TInterfaceInstance<verse::cancelable> InCancelable, TNonNullPtr<verse::easing_modifier> InModifier) const override;
-	virtual void OnEasingModifierRemoved(TNonNullPtr<verse::modifier_stack> InModifierStack, TNonNullPtr<verse::easing_modifier> InModifier) const override;
+	virtual FTopLevelAssetPath GetValueType() const override;
+	virtual void OnEasingModifierDestroy(TNonNullPtr<verse::easing_modifier> InModifier) const override;
+	virtual void CustomEvaluate(TNonNullPtr<verse::easing_modifier> InModifier, const FEntityModifierContext& InContext) const override;
 
 	// IEntitySkeletonModifierImplInterface interface
 	virtual FTopLevelAssetPath GetClassKeyType() const override;
-	virtual void OnSkeletonModifierBindToWorld(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void OnSkeletonModifierUnbindFromWorld(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void OnSkeletonModifierAdded(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const override;
-	virtual void OnSkeletonModifierRemoved(TInterfaceInstance<verse::modifier> InModifier, TNonNullPtr<verse::modifier_stack> InModifierStack) const override;
+	virtual void OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const override;
 	virtual UE::UAF::FWeakAnimGraphReference GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual TOptional<double> GetLifetime(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const override;
 };
 

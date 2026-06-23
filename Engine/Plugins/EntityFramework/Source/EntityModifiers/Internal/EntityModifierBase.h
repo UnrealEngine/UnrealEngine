@@ -15,6 +15,8 @@
 class FEntityModifiersModule;
 class UWorld;
 class UEntityModifierStackImpl;
+class UEntityModifierReplicationProcessor;
+class IEntityModifierEvaluateRelevancySource;
 
 #define UE_API ENTITYMODIFIERS_API
 
@@ -39,20 +41,13 @@ public:
 		MassEntityHandle = InMassEntityHandle;
 	}
 
-	// Called when we are beginning simulation (already attached to an entity)
-	void BeginSimulation();
+	// Lazily call OnCreateModifier, return whether we are created
+	UE_API bool LazyCreate();
 
-	// Called when we are ending simulation (already attached to an entity)
-	void EndSimulation();
+	// Records participation in an Evaluate() chain
+	UE_API void RecordRelevancy(TNotNull<IEntityModifierEvaluateRelevancySource*> InSource);
 
 protected:
-	// IVerseModifierImplInterface interface
-	UE_API virtual void BindToStack(TNonNullPtr<verse::modifier_stack> InModifierStack, TInterfaceInstance<verse::cancelable> InCancelable) override final;
-	virtual void OnModifierAdded() override PURE_VIRTUAL(UEntityModifierBase::OnModifierAdded, )
-	virtual void OnModifierRemoved() override PURE_VIRTUAL(UEntityModifierBase::OnModifierRemoved, )
-	UE_API virtual void UnbindFromStack() override final;
-	virtual bool RequestResourcesReady() override PURE_VIRTUAL(UEntityModifierBase::RequestResourcesReady, return false; )
-
 	// INetRootObjectFactoryExtension interface
 	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const override;
 
@@ -63,28 +58,21 @@ protected:
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UE_API virtual UWorld* GetWorld() const override;
 
-	// Called when an entity we are bound to begins a simulation
-	virtual void OnBeginSimulation() {}
+	// Called lazily via LazyCreate for a modifier to create its resources
+	// Returning false allows modifiers to prevent creation until some future time when all their resources are ready
+	// Use this for instance to defer 'creation' on clients until all data is replicated
+	virtual bool TryCreateModifier() { return true; }
 
-	// Called when an entity we are bound to ends a simulation
-	virtual void OnEndSimulation() {}
+	// Called when a modifier is about to be destroyed
+	virtual void OnDestroyModifier() {}
 
-	// Called when this modifier is bound to a stack
-	virtual void OnBindToStack() {}
+	// Called when the modifier is constructed by Verse
+	UE_API void HandleNativeConstructInternal();
 
-	// Called when this modifier is unbound from a stack
-	virtual void OnUnbindFromStack() {}
-
-	// Called when we bind to a world. We may unbind and rebind to multiple worlds (such as in edit sessions/play sessions)
-	virtual void OnBindToWorld() {}
-
-	// Called when we unbind from a world. We may unbind and rebind to multiple worlds (such as in edit sessions/play sessions)
-	virtual void OnUnbindFromWorld() {}
-
-	// For use by derived classes - attempts to bind to an entity outer
+	// Attempts to bind to an entity outer
 	UE_API void BindToEntity();
 
-	// For use by derived classes - unbinds form an entity outer
+	// Unbinds form an entity outer
 	UE_API void UnbindFromEntity();
 
 	verse::entity* GetEntity() const
@@ -92,18 +80,9 @@ protected:
 		return Cast<verse::entity>(Entity);
 	}
 
-	TInterfaceInstance<verse::cancelable> GetCancelable() const
-	{
-		return WeakCancelable.Get();
-	}
-
-	verse::modifier_stack* GetStack() const
-	{
-		return Cast<verse::modifier_stack>(WeakStack.Get());
-	}
-
 private:
 	friend UEntityModifierStackImpl;
+	friend UEntityModifierReplicationProcessor;
 
 	// Bind to a world & set up replication. Will not bind to a world if we are already bound
 	void BindToWorld(TNotNull<UWorld*> InWorld);
@@ -122,16 +101,8 @@ private:
 	UPROPERTY(Transient)
 	FMassEntityHandle MassEntityHandle;
 
-	UPROPERTY(ReplicatedUsing = OnRep_Entity)
+	UPROPERTY(Transient, Replicated, ReplicatedUsing = OnRep_Entity)
 	TObjectPtr<UObject> Entity;
-
-	// Owning verse::cancelable in the modifier stack, valid when bound to a stack
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UObject> WeakCancelable;
-
-	// Weak reference to owning modifier_stack, valid when bound to a stack
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UObject> WeakStack;
 
 	// Weak reference to world, valid when in a world (replicated, constructed or loaded)
 	UPROPERTY(Transient)
@@ -140,8 +111,11 @@ private:
 	// Net adapter used for replication
 	UE::Net::FNetRootObjectAdapter NetAdapter;
 
-	// Whether we are currently in a simulation
-	uint8 bInSimulation : 1 = false;
+	// Whether are currently trying to create our resources (used to avoid re-entrant calls to TryCreateModifier())
+	uint8 bIsLazyCreating : 1 = false;
+
+	// Whether we have lazily created our resources
+	uint8 bIsLazyCreated : 1 = false;
 };
 
 #undef UE_API

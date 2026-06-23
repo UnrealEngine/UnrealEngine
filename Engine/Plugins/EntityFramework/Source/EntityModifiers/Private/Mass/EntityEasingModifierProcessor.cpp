@@ -2,6 +2,7 @@
 
 #include "Mass/EntityEasingModifierProcessor.h"
 
+#include "IEntityTimerInterface.h"
 #include "MassExecutionContext.h"
 #include "Verse.Verse.gen.h"
 #include "Mass/EntityEasingModifierFragment.h"
@@ -60,10 +61,8 @@ void UEntityEasingModifierProcessor::Execute(FMassEntityManager& EntityManager, 
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
-	const double SecondsSinceEpoch = verse::Verse::GetSecondsSinceEpoch();
-
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[SecondsSinceEpoch](FMassExecutionContext& Context)
+		[](FMassExecutionContext& Context)
 		{
 			TArrayView<FEntityEasingModifierFragment> ModifierFragments = Context.GetMutableFragmentView<FEntityEasingModifierFragment>();
 			TConstArrayView<FEntityTimerFragment> TimerFragments = Context.GetFragmentView<FEntityTimerFragment>();
@@ -73,17 +72,61 @@ void UEntityEasingModifierProcessor::Execute(FMassEntityManager& EntityManager, 
 				FEntityEasingModifierFragment& ModifierFragment = ModifierFragments[EntityIt];
 				const FEntityTimerFragment& TimerFragment = TimerFragments[EntityIt];
 
-				const double EaseOutStart = ((TimerFragment.EndTime + ModifierFragment.EaseOutOffset) - ModifierFragment.EaseOutDuration);
-				const double EaseOutEnd = TimerFragment.EndTime + ModifierFragment.EaseOutOffset;
+				const double CurrentTime = TimerFragment.CurrentTime;
 
 				Easing::EvaluateInOutEasing(
-					SecondsSinceEpoch,
+					CurrentTime,
 					ModifierFragment.EaseInStart, 
 					ModifierFragment.EaseInEnd, 
-					EaseOutStart, 
-					EaseOutEnd, 
+					ModifierFragment.EaseOutStart, 
+					ModifierFragment.EaseOutEnd, 
 					ModifierFragment.CurrentInParameter, 
 					ModifierFragment.CurrentOutParameter);
+
+				// Callback our various events, in fixed order (EaseInStart, EaseInEnd, EaseOutEvent, PostEaseOutEvent)
+				// depending on the progress of time
+				TArray<FName, TInlineAllocator<4>> EventsToFire;
+
+				if (ModifierFragment.PreviousTime <= ModifierFragment.EaseInStart &&
+					CurrentTime > ModifierFragment.EaseInStart)
+				{
+					EventsToFire.Add(FEntityEasingModifierFragment::EaseInEvent);
+				}
+
+				if (ModifierFragment.PreviousTime <= ModifierFragment.EaseInEnd &&
+					CurrentTime > ModifierFragment.EaseInEnd)
+				{
+					EventsToFire.Add(FEntityEasingModifierFragment::PostEaseInEvent);
+				}
+
+				if (ModifierFragment.PreviousTime <= ModifierFragment.EaseOutStart &&
+					CurrentTime > ModifierFragment.EaseOutStart)
+				{
+					EventsToFire.Add(FEntityEasingModifierFragment::EaseOutEvent);
+				}
+
+				if (ModifierFragment.PreviousTime <= ModifierFragment.EaseOutEnd &&
+					CurrentTime > ModifierFragment.EaseOutEnd)
+				{
+					EventsToFire.Add(FEntityEasingModifierFragment::PostEaseOutEvent);
+				}
+
+				ModifierFragment.PreviousTime = CurrentTime;
+
+				if (EventsToFire.Num() > 0)
+				{
+					Context.Defer().PushCommand<FMassDeferredSetCommand>(
+						[WeakTimer = TimerFragment.Timer, EntityHandle = EntityIt.GetEntityHandle(), EventsToFire = MoveTemp(EventsToFire)](FMassEntityManager& DeferredEntityManager)
+						{
+							if (IEntityTimerInterface* Timer = WeakTimer.Get())
+							{
+								for (FName EventToFire : EventsToFire)
+								{
+									Timer->OnTimerEvent(EventToFire);
+								}
+							}
+						});
+				}
 			}
 		});
 }
