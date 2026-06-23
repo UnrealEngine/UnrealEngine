@@ -26,6 +26,11 @@ namespace AutomationScripts.Oplog
 		// Mirrors TopologicallySortedChunks in the C++ implementation.
 		private List<int> _topologicalOrder;
 
+		// chunkId → its index within _topologicalOrder. Lets FindHighestSharedChunk pick the deepest
+		// common ancestor with a dictionary lookup instead of an O(n) List.IndexOf scan — material when
+		// the tree fills thousands of entries
+		private Dictionary<int, int> _topoIndex;
+
 		// Raw user-specified dependency pairs, preserved across Rebuild() calls.
 		private readonly List<(int ChunkId, int ParentChunkId)> _rawDeps;
 
@@ -50,6 +55,17 @@ namespace AutomationScripts.Oplog
 			_childToParents = childToParents;
 			_topologicalOrder = topologicalOrder;
 			_rawDeps = rawDeps;
+			_topoIndex = BuildTopoIndex(topologicalOrder);
+		}
+
+		private static Dictionary<int, int> BuildTopoIndex(List<int> topologicalOrder)
+		{
+			var index = new Dictionary<int, int>(topologicalOrder.Count);
+			for (int i = 0; i < topologicalOrder.Count; i++)
+			{
+				index[topologicalOrder[i]] = i;
+			}
+			return index;
 		}
 
 		/// <summary>
@@ -85,6 +101,29 @@ namespace AutomationScripts.Oplog
 			}
 
 			return Build(deps);
+		}
+
+		/// <summary>
+		/// Builds the dependency tree directly from in-memory chunk→parent pairs (no ini round-trip).
+		/// Used by assigners that derive the hierarchy from their own data (e.g. EVOChunkAssigner maps
+		/// each install item's chunk to its parent item's chunk) and then write it back out as a
+		/// generated <c>[/Script/CoreUObject.ChunkDependencyInfo]</c> ini. The pairs may be supplied in any
+		/// order; missing chunks below the highest id are filled to parent 0, mirroring the engine.
+		/// </summary>
+		public static ChunkDependencyTree FromDependencies(IEnumerable<(int ChunkId, int ParentChunkId)> dependencies)
+		{
+			return Build(dependencies);
+		}
+
+		/// <summary>
+		/// Transitive ancestor chunk IDs of <paramref name="chunkId"/> (its parent chain up to the root),
+		/// excluding the chunk itself. Empty when the chunk is the root or unknown.
+		/// </summary>
+		public IReadOnlyCollection<int> GetAncestorChunks(int chunkId)
+		{
+			return _childToParents.TryGetValue(chunkId, out HashSet<int>? parents)
+				? parents
+				: (IReadOnlyCollection<int>)Array.Empty<int>();
 		}
 
 		/// <summary>
@@ -147,8 +186,7 @@ namespace AutomationScripts.Oplog
 			int highestIdx = -1;
 			foreach (int candidate in commonAncestors)
 			{
-				int idx = _topologicalOrder.IndexOf(candidate);
-				if (idx > highestIdx)
+				if (_topoIndex.TryGetValue(candidate, out int idx) && idx > highestIdx)
 				{
 					highestIdx = idx;
 				}
@@ -278,6 +316,7 @@ namespace AutomationScripts.Oplog
 			ChunkDependencyTree rebuilt = Build(_rawDeps);
 			_childToParents = rebuilt._childToParents;
 			_topologicalOrder = rebuilt._topologicalOrder;
+			_topoIndex = rebuilt._topoIndex;
 		}
 
 		// ---- Build ----

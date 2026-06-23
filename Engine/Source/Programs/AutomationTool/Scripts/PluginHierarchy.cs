@@ -127,6 +127,20 @@ namespace AutomationScripts
 			return new PluginHierarchy(descriptors, pluginFiles);
 		}
 
+		/// <summary>
+		/// Build a hierarchy from explicit <see cref="PluginDescriptor"/> values (carrying their
+		/// <see cref="PluginDescriptor.Plugins"/> dependency lists) plus the matching <c>.uplugin</c>
+		/// file map. Unlike the file-only overload, the descriptors are populated, so the transitive
+		/// dependency walk (<c>GetPluginDependenciesRecursive</c>) and the GameFeatures path classification
+		/// are both exercisable without any disk IO — used by the plugin→chunk map tests.
+		/// </summary>
+		internal static PluginHierarchy CreateForTesting(
+			IReadOnlyDictionary<string, PluginDescriptor> descriptors,
+			IReadOnlyDictionary<string, FileReference> pluginFiles)
+		{
+			return new PluginHierarchy(descriptors, pluginFiles);
+		}
+
 		// ---- Scanning ----
 
 		private static void ScanPluginDirectory(

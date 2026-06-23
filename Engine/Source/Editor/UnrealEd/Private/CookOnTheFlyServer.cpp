@@ -11172,6 +11172,7 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	if (!CookInfo.bWorkerOnSharedSandbox)
 	{
 		Artifact::FStoreDataInOplogContext StoreDataContext;
+		StoreDataContext.TargetPlatform = TargetPlatform;
 		for (const TRefCountPtr<ICookArtifact>& Artifact : CookArtifacts)
 		{
 			Artifact->StoreDataInOplog(StoreDataContext);

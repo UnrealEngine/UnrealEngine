@@ -184,6 +184,9 @@ struct FStoreDataInOplogContext
 {
 	friend UCookOnTheFlyServer;
 public:
+	/** Target platform this oplog is being written for; null in contexts that don't set it. */
+	const ITargetPlatform* TargetPlatform = nullptr;
+
 	/**
 	 * Stores a pre-built FCbObject as the attachment for Key.
 	 */
