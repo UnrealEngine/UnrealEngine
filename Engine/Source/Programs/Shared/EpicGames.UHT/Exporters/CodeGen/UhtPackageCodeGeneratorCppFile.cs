@@ -72,7 +72,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				IoHash declarationsHash = IoHash.Compute(declarations.ToString());
 
-				singletons.Sort((lhs, rhs) => Comparer<int>.Default.Compare(lhs.ObjectTypeIndex, rhs.ObjectTypeIndex));
+				singletons.Sort((lhs, rhs) => Comparer<int>.Default.Compare(lhs.ObjectSortIndex, rhs.ObjectSortIndex));
 
 				builder.Append(HeaderCopyright);
 				builder.Append(RequiredCPPIncludes);
