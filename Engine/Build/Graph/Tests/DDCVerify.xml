@@ -73,12 +73,12 @@
 			</Node>
 			<Property Name="DDCVerifyRequires" Value="$(DDCVerifyRequires);DDC Priming Cook"/>
 
-			<Node Name="Spawn DDC Verify Job" After="DDC Priming Cook">
+			<Node Name="Spawn DDC Verify Job" Requires="DDC Priming Cook">
 				<SpawnJob TemplateId="$(DDCVerifySpawnJobTemplate)"
 					Name="$(DDCVerifySpawnJobName)"
 					Change="$(Change)"
 					Stream="$(Branch)"
-					Arguments="-set:BuildVersion=$(BuildVersion) -set:AgentType=$(AgentType) -set:ProjectFile=$(ProjectFile) -set:ProjectPath=$(ProjectPath) -set:ProjectName=$(ProjectName) -set:EditorTarget=$(EditorTarget) -set:DDCGraph=$(DDCGraph) -set:TargetPlatform=$(TargetPlatform) -set:WithUBA=$(WithUBA) -set:DDCVerifyDefaultRate=$(DDCVerifyDefaultRate) -set:DDCVerifyCustomBucketRates=$(DDCVerifyCustomBucketRates) -set:DDCVerifyArtifactStoragePath=$(DDCVerifyArtifactStoragePath) -set:WithPrimingCook=false"
+					Arguments="-set:AgentType=$(AgentType) -set:ProjectFile=$(ProjectFile) -set:ProjectPath=$(ProjectPath) -set:ProjectName=$(ProjectName) -set:EditorTarget=$(EditorTarget) -set:DDCGraph=$(DDCGraph) -set:TargetPlatform=$(TargetPlatform) -set:WithUBA=$(WithUBA) -set:DDCVerifyDefaultRate=$(DDCVerifyDefaultRate) -set:DDCVerifyCustomBucketRates=$(DDCVerifyCustomBucketRates) -set:DDCVerifyArtifactStoragePath=$(DDCVerifyArtifactStoragePath) -set:WithPrimingCook=false"
 				/>
 			</Node>
 		</Do>
