@@ -298,7 +298,8 @@ TSharedPtr<SGraphPin> FNodeFactory::CreateK2PinWidget(UEdGraphPin* InPin)
 		}
 		else if ((InPin->PinType.PinSubCategoryObject == VectorStruct) || (InPin->PinType.PinSubCategoryObject == Vector3fStruct) || (InPin->PinType.PinSubCategoryObject == RotatorStruct))
 		{
-			return SNew(SGraphPinVector<double>, InPin);
+			const bool bIsSpatial = !InPin->GetOwningNode()->GetPinMetaData(InPin->GetFName(), GraphEditorSpatialMetadataKey).IsEmpty();
+			return SNew(SGraphPinVector<double>, InPin).bIsSpatial(bIsSpatial);
 		}
 		else if (InPin->PinType.PinSubCategoryObject == Vector2DStruct)
 		{

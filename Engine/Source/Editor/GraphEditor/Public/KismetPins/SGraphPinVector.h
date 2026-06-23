@@ -22,6 +22,8 @@ class UEdGraphPin;
 extern GRAPHEDITOR_API TAutoConsoleVariable<bool> CVarGraphEditorLUFViewVector;
 extern GRAPHEDITOR_API TAutoConsoleVariable<bool> CVarGraphEditorLUFViewRotator;
 
+extern GRAPHEDITOR_API const FName GraphEditorSpatialMetadataKey;
+
 template <typename NumericType>
 class SGraphPinVector;
 

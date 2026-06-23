@@ -67,7 +67,8 @@ TSharedPtr<class SGraphPin> FMaterialEditorGraphPanelPinFactory::CreatePin(class
 			}
 			else if (InPin->PinType.PinSubCategory == MaterialGraphSchema->PSC_RGB)
 			{
-				return SNew(SGraphPinVector<float>, InPin);
+				const bool bIsSpatial = InProperty && InProperty->HasMetaData(GraphEditorSpatialMetadataKey);
+				return SNew(SGraphPinVector<float>, InPin).bIsSpatial(bIsSpatial);
 			}
 			else if (InPin->PinType.PinSubCategory == MaterialGraphSchema->PSC_RGBA)
 			{

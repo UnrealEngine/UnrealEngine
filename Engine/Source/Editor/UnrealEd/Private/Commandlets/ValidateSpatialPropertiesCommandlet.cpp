@@ -4,6 +4,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "KismetPins/SGraphPinVector.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -526,7 +527,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 				Entry.DisplayName = Property->HasMetaData(TEXT("DisplayName")) ? Property->GetMetaData(TEXT("DisplayName")) : FString();
 				Entry.Category = Property->HasMetaData(TEXT("Category")) ? Property->GetMetaData(TEXT("Category")) : FString();
 				Entry.OwningStructPath = DeclaringStruct->GetPathName();
-				Entry.bHasSpatial = Property->HasMetaData(TEXT("Spatial"));
+				Entry.bHasSpatial = Property->HasMetaData(GraphEditorSpatialMetadataKey);
 				Entry.bHasMakeEditWidget = Property->HasMetaData(TEXT("MakeEditWidget"));
 
 				AllFVector.Add(MoveTemp(Entry));

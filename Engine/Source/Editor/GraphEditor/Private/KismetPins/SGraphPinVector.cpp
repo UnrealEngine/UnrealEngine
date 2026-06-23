@@ -13,3 +13,5 @@ TAutoConsoleVariable<bool> CVarGraphEditorLUFViewRotator(
 	false,
 	TEXT("Enable LUF view mode for FRotator graph pins when the global coordinate system is LUF."),
 	ECVF_Default);
+
+const FName GraphEditorSpatialMetadataKey(TEXT("Spatial"));
