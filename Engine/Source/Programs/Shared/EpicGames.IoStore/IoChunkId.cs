@@ -21,13 +21,13 @@ namespace EpicGames.IoStore
 		ExportBundleData		= 1,
 
 		/// <summary>Default streaming bulkdata (.ubulk)</summary>
-		BulkData = 2,
+		BulkData				= 2,
 
 		/// <summary>Optional streaming bulkdata (.uptnl).</summary>
-		OptionalBulkData = 3,
+		OptionalBulkData		= 3,
 
 		/// <summary>Memory mapped streaming (.m.ubulk).</summary>
-		MemoryMappedBulkData = 4,
+		MemoryMappedBulkData	= 4,
 
 		/// <summary>Serialized script (native class) objects.</summary>
 		ScriptObjects			= 5,
