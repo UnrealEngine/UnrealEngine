@@ -170,6 +170,14 @@ void UAbilityTask::BeginDestroy()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UAbilityTask::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
+	// Receive: Setup the TaskOwner since we do not have TWeakInterfacePtr serialization
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive && !HasAnyFlags(RF_MirroredGarbage))
+	{
+		ensureMsgf(AbilitySystemComponent == TasksComponent, TEXT("%hs: %s had unexpected TasksComponent"), __FUNCTION__, *GetName());
+		ensureMsgf(!TaskOwner.IsValid() || TaskOwner.GetObject() == Ability, TEXT("%hs: %s had unexpected TaskOwner"), __FUNCTION__, *GetName());
+		TaskOwner = Cast<IGameplayTaskOwnerInterface>(Ability);
+	}
+
 	Super::PostMigrate(MigrationContext);
 
 	// Receive: nothing to do.

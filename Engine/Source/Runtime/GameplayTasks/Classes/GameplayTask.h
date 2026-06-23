@@ -296,6 +296,12 @@ protected:
 	 */
 	GAMEPLAYTASKS_API virtual void OnDestroy(bool bInOwnerFinished);
 
+	GAMEPLAYTASKS_API virtual void Serialize(FArchive& Ar) override;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	GAMEPLAYTASKS_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 	static GAMEPLAYTASKS_API IGameplayTaskOwnerInterface* ConvertToTaskOwner(UObject& OwnerObject);
 	static GAMEPLAYTASKS_API IGameplayTaskOwnerInterface* ConvertToTaskOwner(AActor& OwnerActor);
 

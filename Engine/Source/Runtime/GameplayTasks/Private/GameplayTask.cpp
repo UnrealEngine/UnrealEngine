@@ -7,6 +7,10 @@
 #include "GameplayTaskResource.h"
 #include "GameplayTasksComponent.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTask)
@@ -219,6 +223,70 @@ void UGameplayTask::OnDestroy(bool bInOwnerFinished)
 
 	MarkAsGarbage();
 }
+
+void UGameplayTask::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		Ar << Priority;
+		Ar << TaskState;
+
+		uint32 BitFields = 0;
+		BitFields |= (bTickingTask << 0);
+		BitFields |= (bSimulatedTask << 1);
+		BitFields |= (bIsSimulating << 2);
+		BitFields |= (bIsPausable << 3);
+		BitFields |= (bCaresAboutPriority << 4);
+		BitFields |= (bOwnedByTasksComponent << 5);
+		BitFields |= (bOwnerFinished << 6);
+
+		Ar << BitFields;
+
+		if (Ar.IsLoading())
+		{
+			bTickingTask 			= (BitFields & (1 << 0)) ? 1 : 0;
+			bSimulatedTask 			= (BitFields & (1 << 1)) ? 1 : 0;
+			bIsSimulating 			= (BitFields & (1 << 2)) ? 1 : 0;
+			bIsPausable 			= (BitFields & (1 << 3)) ? 1 : 0;
+			bCaresAboutPriority 	= (BitFields & (1 << 4)) ? 1 : 0;
+			bOwnedByTasksComponent 	= (BitFields & (1 << 5)) ? 1 : 0;
+			bOwnerFinished 			= (BitFields & (1 << 6)) ? 1 : 0;
+		}
+
+		//Ar << RequiredResources;
+		//Ar << ClaimedResources;
+
+		// TODO: We haven't yet implemented the TWeakInterfacePtr as remote-aware
+		//Ar << TaskOwner;
+		Ar << TasksComponent;
+	}
+#endif
+}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UGameplayTask::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	// Do not perform any more operations on garbage objects
+	if (HasAnyFlags(RF_MirroredGarbage))
+	{
+		return;
+	}
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		ensureMsgf(bOwnedByTasksComponent || TaskOwner.IsValid(), TEXT("%hs: %s could not deduce TaskOwner"), __FUNCTION__, *GetName());
+		if (!TaskOwner.IsValid() && bOwnedByTasksComponent)
+		{
+			TaskOwner = Cast<IGameplayTaskOwnerInterface>(TasksComponent);
+		}
+	}
+}
+#endif
 
 FString UGameplayTask::GetDebugString() const
 {
