@@ -1685,6 +1685,14 @@ namespace UnrealBuildTool
 			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(VCToolChain)));
 		}
 
+		private bool UseDwarf(LinkEnvironment LinkEnvironment)
+		{
+			return (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang) &&
+				Target.WindowsPlatform.bAllowClangLinker &&
+				Target.WindowsPlatform.bSampleBasedPGO &&
+				LinkEnvironment.bPGOProfile;
+		}
+
 		protected virtual void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
 			if ((Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang) && Target.WindowsPlatform.bAllowClangLinker)
@@ -1726,8 +1734,7 @@ namespace UnrealBuildTool
 			Arguments.Add("/NOLOGO");
 
 			// On Clang, use DWARF debug info format for sample based PGO profile configs
-			if ((Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang) && Target.WindowsPlatform.bAllowClangLinker && 
-				Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile)
+			if (UseDwarf(LinkEnvironment))
 			{
 				Arguments.Add("/DEBUG:DWARF");
 			}
@@ -3506,6 +3513,7 @@ namespace UnrealBuildTool
 				if (LinkEnvironment.bCreateDebugInfo)
 				{
 					// Write the PDB file to the output directory.
+					if (!UseDwarf(LinkEnvironment))
 					{
 						FileReference? PDBFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(OutputFile.AbsolutePath) + ".pdb");
 
