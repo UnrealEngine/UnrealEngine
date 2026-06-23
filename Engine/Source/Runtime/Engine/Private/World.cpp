@@ -6203,10 +6203,23 @@ bool UWorld::EndPlay(EEndPlayReason::Type EndPlayReason)
 		return false;
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	static const FName NAME_RouteEndPlay("RouteEndPlay");
+	for (FActorIterator ActorIt(this); ActorIt; ++ActorIt)
+	{
+		TObjectPtr<AActor> ActorPtr{ *ActorIt };
+		UE::RemoteExecutor::EnqueueWork(NAME_RouteEndPlay, true, [ActorPtr, EndPlayReason]()
+		{
+			ActorPtr->RouteEndPlay(EndPlayReason);
+		});
+	}
+	UE::RemoteExecutor::ExecutePendingWork();
+#else
 	for (FActorIterator ActorIt(this); ActorIt; ++ActorIt)
 	{
 		ActorIt->RouteEndPlay(EndPlayReason);
 	}
+#endif
 
 	SubsystemCollection.ForEachSubsystem([this](UWorldSubsystem* WorldSubsystem)
 	{
