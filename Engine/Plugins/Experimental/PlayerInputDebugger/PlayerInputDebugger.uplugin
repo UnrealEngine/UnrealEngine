@@ -14,8 +14,29 @@
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,
-	"EditorOnly": true,
+	"EditorOnly": false,
+	"SupportedPrograms": [ "PlayerInputDebugger" ],
 	"Modules": [
+		{
+			"Name": "PlayerInputDebuggerMessages",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "PreDefault",
+			"TargetConfigurationDenyList": [ "Shipping" ],
+			"ProgramAllowList": [ "PlayerInputDebugger" ]
+		},
+		{
+			"Name": "PlayerInputDebuggerCapture",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "PlayerInputDebuggerUI",
+			"Type": "EditorAndProgram",
+			"LoadingPhase": "PostEngineInit",
+			"TargetConfigurationDenyList": [ "Shipping" ],
+			"ProgramAllowList": [ "PlayerInputDebugger" ]
+		},
 		{
 			"Name": "PlayerInputDebugger",
 			"Type": "Editor",
@@ -25,11 +46,13 @@
 	"Plugins": [
 		{
 			"Name": "EnhancedInput",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [ "Program" ]
 		},
 		{
 			"Name": "CommonUI",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [ "Program" ]
 		}
 	]
 }

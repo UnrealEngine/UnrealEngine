@@ -92699,6 +92699,11 @@
     <File Name="Engine/Plugins/Experimental/PlainProps/Source/PlainProps.natvis" Hash="287bc73a0c49e03a0e599324465aaade590b956d" />
     <File Name="Engine/Plugins/Experimental/PlainPropsUObject/Source/PlainPropsUObject.natvis" Hash="fd08b58b9dd1592366374945b85e652432d581c8" />
     <File Name="Engine/Plugins/Experimental/PlatformCrypto/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceGamepad.svg" Hash="af490a4eb2f121f01fe6c7b65909c256d2344251" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceInstrument.svg" Hash="933293019847ded6a35ac5adc80a9556c526add0" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceKeyboardMouse.svg" Hash="057fc58207195f463d8e223fe6bc8f23fcb96712" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceSimulated.svg" Hash="62b289132ce130d548924335ef202f1c3864a653" />
+    <File Name="Engine/Plugins/Experimental/PlayerInputDebugger/Resources/Icons/DeviceTouch.svg" Hash="755e029be5d1b43471bedcf6059296e60a02072c" />
     <File Name="Engine/Plugins/Experimental/PostProcessMaterialChainGraph/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/PCG/SeedPointScatter.uasset" Hash="6889b777d69f0a101ebae2b3c1988b6a9a1c8523" />
     <File Name="Engine/Plugins/Experimental/ProceduralVegetationEditor/Content/DefaultAssets/PCG/SeedPointScatter_Inst.uasset" Hash="9535efc5c13a88e96615d85eefcb24116d5e7b6a" />

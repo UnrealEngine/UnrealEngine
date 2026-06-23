@@ -1,0 +1,378 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "InputCoreTypes.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
+#include "PlayerInputDebuggerRecords.generated.h"
+
+/**
+ * Serializable record types shared between the in-game capture service
+ * (PlayerInputDebuggerCapture) and the debugger UI (PlayerInputDebuggerUI),
+ * whether the UI is hosted in the editor or in the standalone
+ * PlayerInputDebugger program.
+ *
+ * These structs travel over the message bus, so they must not hold object
+ * pointers. Asset references are carried as FSoftObjectPath so an editor-hosted
+ * UI can offer "open asset" navigation, and engine enums that are not UENUMs
+ * are mirrored here (value-asserted against the engine enums in the capture
+ * module) or carried as ordinal + display string.
+ */
+
+/** Which capture hook produced an event record. */
+UENUM()
+enum class EInputDebugEventSource : uint8
+{
+	/** FSlateDebugging::InputEvent */
+	Slate,
+	/** FSlateDebugging::MouseCaptureEvent */
+	SlateMouseCapture,
+	/** FSlateDebugging::PreProcessInputEvent (a Slate IInputProcessor consumed an event) */
+	SlatePreProcess,
+	/** UE::Input::FPlayerInputDebugging::OnPlayerInputEventExecuted */
+	Player,
+	/** Flush marker from UE::Input::FPlayerInputDebugging::OnPlayerInputFlushed */
+	PlayerFlush,
+};
+
+/**
+ * Mirror of ETriggerEvent (EnhancedInput). Mirrored so the UI and Messages
+ * modules do not need an EnhancedInput dependency. Values are asserted to
+ * match in the capture module.
+ */
+UENUM()
+enum class EInputDebugTriggerEvent : uint8
+{
+	None      = 0,
+	Triggered = (1 << 0),
+	Started   = (1 << 1),
+	Ongoing   = (1 << 2),
+	Canceled  = (1 << 3),
+	Completed = (1 << 4),
+};
+
+/** Mirror of EMappingContextInputModeFilterOptions (EnhancedInput). */
+UENUM()
+enum class EInputDebugMappingContextFilterOptions : uint8
+{
+	UseProjectDefaultQuery,
+	UseCustomQuery,
+	DoNotFilter,
+};
+
+/** Mirror of EMappingContextRegistrationTrackingMode (EnhancedInput). */
+UENUM()
+enum class EInputDebugRegistrationTrackingMode : uint8
+{
+	Untracked,
+	CountRegistrations,
+};
+
+/** Mirror of EInputDeviceConnectionState (ApplicationCore). */
+UENUM()
+enum class EInputDebugDeviceConnectionState : uint8
+{
+	Invalid,
+	Unknown,
+	Disconnected,
+	Connected,
+};
+
+/** Mirror of EHardwareDevicePrimaryType (Engine). */
+UENUM()
+enum class EInputDebugHardwareDeviceType : uint8
+{
+	Unspecified,
+	KeyboardAndMouse,
+	Gamepad,
+	Touch,
+	MotionTracking,
+	RacingWheel,
+	FlightStick,
+	Camera,
+	Instrument,
+	CustomTypeA,
+	CustomTypeB,
+	CustomTypeC,
+	CustomTypeD,
+};
+
+/** A single entry in the combined input event log. */
+USTRUCT()
+struct FInputDebugEventRecord
+{
+	GENERATED_BODY()
+
+	/** GFrameNumber on the captured instance when the event fired. */
+	UPROPERTY()
+	uint32 FrameNumber = 0;
+
+	UPROPERTY()
+	EInputDebugEventSource Source = EInputDebugEventSource::Slate;
+
+	// ── Slate fields ─────────────────────────────────────────────────────────
+
+	/** ESlateDebuggingInputEvent ordinal; only meaningful within a version-matched session. */
+	UPROPERTY()
+	uint8 SlateEventTypeOrdinal = 0;
+
+	/** Display name of the Slate event type, resolved on the capture side. */
+	UPROPERTY()
+	FString SlateEventTypeText;
+
+	UPROPERTY()
+	FKey Key;
+
+	UPROPERTY()
+	float RawValue = 0.f;
+
+	UPROPERTY()
+	FString HandlerWidgetType;
+
+	/** Nearest UUserWidget class name, if any. */
+	UPROPERTY()
+	FString UserWidgetName;
+
+	/** Blueprint asset (ClassGeneratedBy) of the nearest UUserWidget, for editor navigation. */
+	UPROPERTY()
+	FSoftObjectPath UserWidgetAssetPath;
+
+	/** Title of the top-level window the event was routed to; lets a local tool filter its own window. */
+	UPROPERTY()
+	FString RoutedWindowTitle;
+
+	UPROPERTY()
+	FString AdditionalContent;
+
+	/** Slate: reply handled; SlateMouseCapture: true=captured, false=lost. */
+	UPROPERTY()
+	bool bReplyHandled = false;
+
+	// ── SlatePreProcess fields ───────────────────────────────────────────────
+
+	/** Debug name of the IInputProcessor that consumed the event. */
+	UPROPERTY()
+	FString PreprocessorName;
+
+	// ── Player fields ────────────────────────────────────────────────────────
+
+	/** Capture-side handle of the owning player controller (see FInputDebugPlayerControllerInfo). */
+	UPROPERTY()
+	int32 PlayerControllerId = INDEX_NONE;
+
+	/** PC that owns the PlayerInput; empty for Slate events. */
+	UPROPERTY()
+	FString PlayerControllerName;
+
+	UPROPERTY()
+	FString ActionName;
+
+	/** UInputAction asset path; only set for Enhanced Input actions. */
+	UPROPERTY()
+	FSoftObjectPath ActionAssetPath;
+
+	UPROPERTY()
+	FString InputComponentName;
+
+	UPROPERTY()
+	int32 InputComponentPriority = 0;
+
+	UPROPERTY()
+	FString OwnerName;
+
+	/** Blueprint asset of the input component's owner, for editor navigation. */
+	UPROPERTY()
+	FSoftObjectPath OwnerAssetPath;
+
+	UPROPERTY()
+	FString ListeningObjectName;
+
+	UPROPERTY()
+	FSoftObjectPath ListeningObjectAssetPath;
+
+	UPROPERTY()
+	FVector InputValue = FVector::ZeroVector;
+
+	// ── Flush fields ─────────────────────────────────────────────────────────
+
+	/** Blueprint VM callstack captured when the flush happened; empty if not invoked from script. */
+	UPROPERTY()
+	FString ScriptCallstack;
+};
+
+/** One input hardware device known to the captured instance. */
+USTRUCT()
+struct FInputDebugDeviceRecord
+{
+	GENERATED_BODY()
+
+	/** FPlatformUserId internal id. */
+	UPROPERTY()
+	int32 PlatformUserId = INDEX_NONE;
+
+	/** FInputDeviceId internal id. */
+	UPROPERTY()
+	int32 InputDeviceId = INDEX_NONE;
+
+	UPROPERTY()
+	FName InputClassName;
+
+	UPROPERTY()
+	FName HardwareDeviceIdentifierName;
+
+	UPROPERTY()
+	EInputDebugHardwareDeviceType PrimaryDeviceType = EInputDebugHardwareDeviceType::Unspecified;
+
+	/** EHardwareDeviceSupportedFeatures::Type mask. */
+	UPROPERTY()
+	int32 SupportedFeaturesMask = 0;
+
+	UPROPERTY()
+	EInputDebugDeviceConnectionState ConnectionState = EInputDebugDeviceConnectionState::Unknown;
+
+	/** True while a simulated descriptor override is active on this device. */
+	UPROPERTY()
+	bool bHasSimulatedDescriptor = false;
+
+	UPROPERTY()
+	FName SimulatedInputClassName;
+
+	UPROPERTY()
+	FName SimulatedHardwareIdentifierName;
+};
+
+/** A hardware device identifier that can be used as a simulated descriptor. */
+USTRUCT()
+struct FInputDebugHardwareDeviceOption
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName InputClassName;
+
+	UPROPERTY()
+	FName HardwareDeviceIdentifierName;
+};
+
+/** Identifies one player controller on the captured instance. */
+USTRUCT()
+struct FInputDebugPlayerControllerInfo
+{
+	GENERATED_BODY()
+
+	/** Capture-side stable handle (UObject unique id); used to target snapshots and commands. */
+	UPROPERTY()
+	int32 PlayerControllerId = INDEX_NONE;
+
+	UPROPERTY()
+	FString DisplayName;
+
+	UPROPERTY()
+	FString WorldName;
+
+	/** PIE instance index, or INDEX_NONE outside PIE. */
+	UPROPERTY()
+	int32 PIEInstance = INDEX_NONE;
+
+	/** True for locally controlled player controllers (the ones with input). */
+	UPROPERTY()
+	bool bIsLocalController = false;
+
+	/** FPlatformUserId internal id of the owning local player, or INDEX_NONE. */
+	UPROPERTY()
+	int32 PlatformUserId = INDEX_NONE;
+};
+
+/** One applied Input Mapping Context in the Enhanced Input snapshot. */
+USTRUCT()
+struct FInputDebugMappingContextRow
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ContextName;
+
+	UPROPERTY()
+	FSoftObjectPath ContextAssetPath;
+
+	UPROPERTY()
+	int32 Priority = 0;
+
+	UPROPERTY()
+	EInputDebugMappingContextFilterOptions FilterOptions = EInputDebugMappingContextFilterOptions::UseProjectDefaultQuery;
+
+	UPROPERTY()
+	EInputDebugRegistrationTrackingMode RegTrackingMode = EInputDebugRegistrationTrackingMode::Untracked;
+
+	/** Description of the input mode gameplay tag query, already resolved to text. */
+	UPROPERTY()
+	FString ModeQueryText;
+
+	UPROPERTY()
+	bool bShouldApplyModeFilter = false;
+
+	/** Only meaningful when bShouldApplyModeFilter is true. */
+	UPROPERTY()
+	bool bPassesModeFilter = false;
+};
+
+/** One action key mapping in the Enhanced Input snapshot. */
+USTRUCT()
+struct FInputDebugActionRow
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ActionName;
+
+	UPROPERTY()
+	FSoftObjectPath ActionAssetPath;
+
+	/** Index into FPlayerInputDebuggerEnhancedInputSnapshot::Contexts of the owning IMC. */
+	UPROPERTY()
+	int32 OwningContextIndex = INDEX_NONE;
+
+	UPROPERTY()
+	FKey BoundKey;
+
+	UPROPERTY()
+	EInputDebugTriggerEvent TriggerEvent = EInputDebugTriggerEvent::None;
+
+	UPROPERTY()
+	FString ValueText;
+};
+
+/** Mappable key profile state for the targeted player. */
+USTRUCT()
+struct FInputDebugKeyProfileInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ActiveProfileId;
+
+	/** False when the player has no UEnhancedInputUserSettings. */
+	UPROPERTY()
+	bool bUserSettingsAvailable = false;
+};
+
+/** One entry of the player controller's input component stack. */
+USTRUCT()
+struct FInputDebugStackRow
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Priority = 0;
+
+	UPROPERTY()
+	FString ComponentName;
+
+	UPROPERTY()
+	FString OwnerName;
+
+	UPROPERTY()
+	bool bIsBlockingComponent = false;
+};

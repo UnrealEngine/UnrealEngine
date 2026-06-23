@@ -2,22 +2,12 @@
 
 #include "SPlayerInputEventsTab.h"
 
-#include "Blueprint/UserWidget.h"
 #include "Brushes/SlateColorBrush.h"
-#include "Components/InputComponent.h"
-#include "Debugging/SlateDebugging.h"
-#include "Editor.h"
-#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/PlayerInput.h"
-#include "Input/Events.h"
-#include "InputAction.h"
-#include "Slate/SObjectWidget.h"
+#include "IInputDebugSession.h"
+#include "PlayerInputDebuggerMessages.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "UObject/Stack.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -25,6 +15,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -52,15 +43,6 @@ static const FTableRowStyle& GetSlateRowStyle()
 	return Style;
 }
 
-static FText GetSlateEventTypeText(ESlateDebuggingInputEvent Type)
-{
-	if (const UEnum* E = StaticEnum<ESlateDebuggingInputEvent>())
-	{
-		return E->GetDisplayNameTextByValue((int64)Type);
-	}
-	return FText::AsNumber((int32)Type);
-}
-
 // Compact value display: omit trailing zero axes.
 static FString FormatInputValue(const FVector& V)
 {
@@ -69,38 +51,65 @@ static FString FormatInputValue(const FVector& V)
 	return FString::Printf(TEXT("%.3f"), V.X);
 }
 
+// Hyperlink to the asset when host navigation is available, plain text otherwise.
+static TSharedRef<SWidget> MakeAssetWidget(const FString& Name, const FSoftObjectPath& AssetPath,
+	const FInputDebugUIExtensions& Extensions, const FHyperlinkStyle* LinkStyle = nullptr)
+{
+	if (!AssetPath.IsNull() && Extensions.CanNavigateToAssets())
+	{
+		FSimpleDelegate OnNavigate = FSimpleDelegate::CreateLambda([AssetPath, Navigate = Extensions.OnNavigateToAsset]()
+		{
+			Navigate.ExecuteIfBound(AssetPath);
+		});
+
+		if (LinkStyle)
+		{
+			return SNew(SHyperlink)
+				.Text(FText::FromString(Name))
+				.Style(LinkStyle)
+				.OnNavigate(OnNavigate);
+		}
+		return SNew(SHyperlink)
+			.Text(FText::FromString(Name))
+			.OnNavigate(OnNavigate);
+	}
+	return SNew(STextBlock).Text(FText::FromString(Name));
+}
+
 // ── Row widget ────────────────────────────────────────────────────────────────
 
 namespace
 {
 
-class SUnifiedInputEventRow : public SMultiColumnTableRow<TSharedPtr<FUnifiedInputEventRecord>>
+class SUnifiedInputEventRow : public SMultiColumnTableRow<TSharedPtr<FInputDebugEventRecord>>
 {
 public:
 	SLATE_BEGIN_ARGS(SUnifiedInputEventRow) {}
-		SLATE_ARGUMENT(TSharedPtr<FUnifiedInputEventRecord>, Item)
+		SLATE_ARGUMENT(TSharedPtr<FInputDebugEventRecord>, Item)
+		SLATE_ARGUMENT(FInputDebugUIExtensions, Extensions)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		Item = InArgs._Item;
+		Extensions = InArgs._Extensions;
 		FSuperRowType::FArguments SuperArgs = FSuperRowType::FArguments().Padding(FMargin(2.f, 1.f));
-		if (Item->Source == EInputEventSource::Slate
-			|| Item->Source == EInputEventSource::SlateMouseCapture
-			|| Item->Source == EInputEventSource::SlatePreProcess)
+		if (Item->Source == EInputDebugEventSource::Slate
+			|| Item->Source == EInputDebugEventSource::SlateMouseCapture
+			|| Item->Source == EInputDebugEventSource::SlatePreProcess)
 		{
 			SuperArgs.Style(&GetSlateRowStyle());
 		}
-		SMultiColumnTableRow<TSharedPtr<FUnifiedInputEventRecord>>::Construct(SuperArgs, InOwnerTableView);
+		SMultiColumnTableRow<TSharedPtr<FInputDebugEventRecord>>::Construct(SuperArgs, InOwnerTableView);
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
 		check(Item.IsValid());
 
-		const bool bIsFlush        = (Item->Source == EInputEventSource::PlayerFlush);
-		const bool bIsMouseCapture = (Item->Source == EInputEventSource::SlateMouseCapture);
-		const bool bIsPreProcess   = (Item->Source == EInputEventSource::SlatePreProcess);
+		const bool bIsFlush        = (Item->Source == EInputDebugEventSource::PlayerFlush);
+		const bool bIsMouseCapture = (Item->Source == EInputDebugEventSource::SlateMouseCapture);
+		const bool bIsPreProcess   = (Item->Source == EInputDebugEventSource::SlatePreProcess);
 		static const FLinearColor FlushColor(0.9f, 0.2f, 0.2f);
 		static const FLinearColor DimColor(0.5f, 0.5f, 0.5f);
 		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f); // orange — pre-processor consumption
@@ -110,7 +119,7 @@ public:
 		{
 			return SNew(STextBlock)
 				.Text(FText::AsNumber(Item->FrameNumber))
-				.Font(FAppStyle::GetFontStyle(bIsFlush ? "BoldFont" : "NormalFont"))
+				.Font(FAppStyle::GetFontStyle(bIsFlush ? "NormalFontBold" : "NormalFont"))
 				.ColorAndOpacity(bIsFlush ? FlushColor : DimColor);
 		}
 
@@ -121,20 +130,20 @@ public:
 			FLinearColor SourceColor;
 			switch (Item->Source)
 			{
-			case EInputEventSource::Slate:
-			case EInputEventSource::SlateMouseCapture:
+			case EInputDebugEventSource::Slate:
+			case EInputDebugEventSource::SlateMouseCapture:
 				SourceText  = LOCTEXT("SourceSlate",  "Slate");
 				SourceColor = FLinearColor(0.4f, 0.7f, 1.0f);   // blue
 				break;
-			case EInputEventSource::SlatePreProcess:
+			case EInputDebugEventSource::SlatePreProcess:
 				SourceText  = LOCTEXT("SourceSlatePre", "PreProc");
 				SourceColor = PreProcessColor;                  // orange
 				break;
-			case EInputEventSource::Player:
+			case EInputDebugEventSource::Player:
 				SourceText  = LOCTEXT("SourcePlayer", "Player");
 				SourceColor = FLinearColor(0.6f, 0.9f, 0.6f);   // green
 				break;
-			case EInputEventSource::PlayerFlush:
+			case EInputDebugEventSource::PlayerFlush:
 				SourceText  = LOCTEXT("SourcePlayer", "Player");
 				SourceColor = FlushColor;
 				break;
@@ -152,7 +161,7 @@ public:
 			{
 				return SNew(STextBlock)
 					.Text(LOCTEXT("FlushLabel", "--- Input Flushed ---"))
-					.Font(FAppStyle::GetFontStyle("BoldFont"))
+					.Font(FAppStyle::GetFontStyle("NormalFontBold"))
 					.ColorAndOpacity(FlushColor);
 			}
 
@@ -168,43 +177,26 @@ public:
 			if (bIsPreProcess)
 			{
 				return SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("PreProcConsumedFmt", "Consumed: {0}"), GetSlateEventTypeText(Item->SlateEventType)))
-					.Font(FAppStyle::GetFontStyle("BoldFont"))
+					.Text(FText::Format(LOCTEXT("PreProcConsumedFmt", "Consumed: {0}"), FText::FromString(Item->SlateEventTypeText)))
+					.Font(FAppStyle::GetFontStyle("NormalFontBold"))
 					.ColorAndOpacity(PreProcessColor);
 			}
 
-			if (Item->Source == EInputEventSource::Slate)
+			if (Item->Source == EInputDebugEventSource::Slate)
 			{
 				return SNew(STextBlock)
-					.Text(GetSlateEventTypeText(Item->SlateEventType))
+					.Text(FText::FromString(Item->SlateEventTypeText))
 					.Font(FAppStyle::GetFontStyle("NormalFont"));
 			}
 
-			// Player — action name; hyperlink if we resolved an asset
-			if (Item->ActionAsset.IsValid())
-			{
-				return SNew(SHyperlink)
-					.Text(FText::FromString(Item->ActionName))
-					.OnNavigate(FSimpleDelegate::CreateLambda([WeakAsset = Item->ActionAsset]()
-					{
-						if (UObject* Asset = WeakAsset.Get())
-						{
-							if (UAssetEditorSubsystem* Sub = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-							{
-								Sub->OpenEditorForAsset(Asset);
-							}
-						}
-					}));
-			}
-			return SNew(STextBlock)
-				.Text(FText::FromString(Item->ActionName))
-				.Font(FAppStyle::GetFontStyle("NormalFont"));
+			// Player — action name; hyperlink when an asset was resolved and the host can navigate.
+			return MakeAssetWidget(Item->ActionName, Item->ActionAssetPath, Extensions);
 		}
 
 		// ── Key ──────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Key"))
 		{
-			if (bIsFlush || bIsMouseCapture || Item->Source == EInputEventSource::Player)
+			if (bIsFlush || bIsMouseCapture || Item->Source == EInputDebugEventSource::Player)
 			{
 				return SNew(STextBlock).Text(FText::GetEmpty());
 			}
@@ -249,7 +241,7 @@ public:
 					.ColorAndOpacity(PreProcessColor);
 			}
 
-			if (Item->Source == EInputEventSource::Slate)
+			if (Item->Source == EInputDebugEventSource::Slate)
 			{
 				if (Item->HandlerWidgetType.IsEmpty())
 				{
@@ -264,7 +256,7 @@ public:
 					WidgetLabel = FString::Printf(TEXT("%s (%s)"), *Item->HandlerWidgetType, *Item->UserWidgetName);
 				}
 
-				if (Item->UserWidgetBlueprint.IsValid())
+				if (!Item->UserWidgetAssetPath.IsNull() && Extensions.CanNavigateToAssets())
 				{
 					static const FHyperlinkStyle BlueLinkStyle = []()
 					{
@@ -273,20 +265,7 @@ public:
 							.SetColorAndOpacity(FSlateColor(FLinearColor(0.2f, 0.6f, 1.0f))));
 						return Style;
 					}();
-					TWeakObjectPtr<UObject> WeakBP = Item->UserWidgetBlueprint;
-					return SNew(SHyperlink)
-						.Text(FText::FromString(WidgetLabel))
-						.Style(&BlueLinkStyle)
-						.OnNavigate(FSimpleDelegate::CreateLambda([WeakBP]()
-						{
-							if (UObject* BP = WeakBP.Get())
-							{
-								if (UAssetEditorSubsystem* Sub = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-								{
-									Sub->OpenEditorForAsset(BP);
-								}
-							}
-						}));
+					return MakeAssetWidget(WidgetLabel, Item->UserWidgetAssetPath, Extensions, &BlueLinkStyle);
 				}
 
 				return SNew(STextBlock)
@@ -305,7 +284,8 @@ public:
 	}
 
 private:
-	TSharedPtr<FUnifiedInputEventRecord> Item;
+	TSharedPtr<FInputDebugEventRecord> Item;
+	FInputDebugUIExtensions Extensions;
 };
 
 } // anonymous namespace
@@ -314,6 +294,8 @@ private:
 
 void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 {
+	Extensions = InArgs._Extensions;
+
 	TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow)
 		+ SHeaderRow::Column("Frame")
 		.DefaultLabel(LOCTEXT("ColFrame", "Frame"))
@@ -356,11 +338,7 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				.Text(LOCTEXT("ClearBtn", "Clear"))
 				.OnClicked_Lambda([this]() -> FReply
 				{
-					LogItems.Empty();
-					SelectedItem.Reset();
-					ListView->ClearSelection();
-					RebuildDetails();
-					ListView->RequestListRefresh();
+					ClearLog();
 					return FReply::Handled();
 				})
 			]
@@ -413,6 +391,7 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				{
 					bIgnoreDebuggerWindowEvents = (State == ECheckBoxState::Checked);
 				})
+				.ToolTipText(LOCTEXT("IgnoreDebuggerTip", "Hide events routed to this debugger's own window. Only relevant when attached to this process."))
 				[
 					SNew(STextBlock).Text(LOCTEXT("IgnoreDebuggerLabel", "Ignore events on this window"))
 				]
@@ -427,6 +406,7 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					bFilterZeroLegacyInputs = (State == ECheckBoxState::Checked);
+					UpdateSessionEventFilter();
 				})
 				[
 					SNew(STextBlock).Text(LOCTEXT("FilterZeroLegacyLabel", "Filters Legacy Inputs"))
@@ -443,6 +423,7 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					bShowSlateMouseFocusEvents = (State == ECheckBoxState::Checked);
+					UpdateSessionEventFilter();
 				})
 				[
 					SNew(STextBlock).Text(LOCTEXT("FilterMouseFocusLabel", "Show Mouse Focus Events"))
@@ -450,29 +431,15 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 			]
 		];
 
-#if !UE_PLAYER_INPUT_INCLUDE_DEBUG
-	VBox->AddSlot()
-	.AutoHeight()
-	.Padding(8.f, 4.f)
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("PlayerEventsNotAvailable",
-			"Player input events are not available in this configuration. "
-			"(Requires UE_PLAYER_INPUT_INCLUDE_DEBUG=1)"))
-		.ColorAndOpacity(FLinearColor(0.9f, 0.6f, 0.2f))
-		.AutoWrapText(true)
-	];
-#endif
-
 	VBox->AddSlot()
 	.FillHeight(1.f)
 	[
-		SAssignNew(ListView, SListView<TSharedPtr<FUnifiedInputEventRecord>>)
+		SAssignNew(ListView, SListView<TSharedPtr<FInputDebugEventRecord>>)
 		.ListItemsSource(&LogItems)
 		.OnGenerateRow(this, &SPlayerInputEventsTab::OnGenerateRow)
 		.HeaderRow(HeaderRow)
 		.SelectionMode(ESelectionMode::Single)
-		.OnSelectionChanged_Lambda([this](TSharedPtr<FUnifiedInputEventRecord> Item, ESelectInfo::Type)
+		.OnSelectionChanged_Lambda([this](TSharedPtr<FInputDebugEventRecord> Item, ESelectInfo::Type)
 		{
 			SelectedItem = Item;
 			RebuildDetails();
@@ -496,64 +463,99 @@ void SPlayerInputEventsTab::Construct(const FArguments& InArgs)
 	ChildSlot[ VBox ];
 
 	RebuildDetails();
-
-	// Store a weak reference to ourselves so we can identify our own window.
-	WeakSelfWidget = SharedThis(this);
-
-	BeginPIEHandle = FEditorDelegates::BeginPIE.AddRaw(this, &SPlayerInputEventsTab::OnBeginPIE);
-
-#if WITH_SLATE_DEBUGGING
-	SlateInputEventHandle    = FSlateDebugging::InputEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlateInputEvent);
-	SlateMouseCaptureHandle  = FSlateDebugging::MouseCaptureEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlateMouseCaptureEvent);
-	SlatePreProcessHandle    = FSlateDebugging::PreProcessInputEvent.AddRaw(this, &SPlayerInputEventsTab::OnSlatePreProcessInputEvent);
-#endif
-
-#if UE_PLAYER_INPUT_INCLUDE_DEBUG
-	EventExecutedHandle = UE::Input::FPlayerInputDebugging::OnPlayerInputEventExecuted.AddRaw(
-		this, &SPlayerInputEventsTab::OnPlayerInputEventExecuted);
-	FlushedHandle = UE::Input::FPlayerInputDebugging::OnPlayerInputFlushed.AddRaw(
-		this, &SPlayerInputEventsTab::OnPlayerInputFlushed);
-#endif
 }
 
 SPlayerInputEventsTab::~SPlayerInputEventsTab()
 {
-	FEditorDelegates::BeginPIE.Remove(BeginPIEHandle);
-
-#if WITH_SLATE_DEBUGGING
-	FSlateDebugging::InputEvent.Remove(SlateInputEventHandle);
-	FSlateDebugging::MouseCaptureEvent.Remove(SlateMouseCaptureHandle);
-	FSlateDebugging::PreProcessInputEvent.Remove(SlatePreProcessHandle);
-#endif
-
-#if UE_PLAYER_INPUT_INCLUDE_DEBUG
-	UE::Input::FPlayerInputDebugging::OnPlayerInputEventExecuted.Remove(EventExecutedHandle);
-	UE::Input::FPlayerInputDebugging::OnPlayerInputFlushed.Remove(FlushedHandle);
-#endif
+	SetSession(nullptr);
 }
 
-void SPlayerInputEventsTab::SetPlayerController(APlayerController* /*PC*/)
+void SPlayerInputEventsTab::SetSession(TSharedPtr<IInputDebugSession> InSession)
 {
-	// Player controller selection no longer filters events; all PCs are shown.
+	if (Session.IsValid())
+	{
+		Session->OnEventRecords().Remove(EventRecordsHandle);
+		EventRecordsHandle.Reset();
+	}
+
+	Session = InSession;
+	ClearLog();
+
+	if (Session.IsValid())
+	{
+		EventRecordsHandle = Session->OnEventRecords().AddSP(this, &SPlayerInputEventsTab::OnEventRecords);
+		UpdateSessionEventFilter();
+	}
 }
 
-void SPlayerInputEventsTab::OnBeginPIE(const bool /*bIsSimulating*/)
+void SPlayerInputEventsTab::UpdateSessionEventFilter()
+{
+	using namespace UE::PlayerInputDebugger;
+
+	if (Session.IsValid())
+	{
+		uint32 Flags = 0;
+		if (bShowSlateMouseFocusEvents)
+		{
+			Flags |= EEventFilter::IncludeMouseFocusEvents;
+		}
+		if (!bFilterZeroLegacyInputs)
+		{
+			Flags |= EEventFilter::IncludeZeroValueLegacyEvents;
+		}
+		Session->SetEventFilterFlags(Flags);
+	}
+}
+
+void SPlayerInputEventsTab::ClearLog()
 {
 	LogItems.Empty();
 	SelectedItem.Reset();
+	if (ListView.IsValid())
+	{
+		ListView->ClearSelection();
+		ListView->RequestListRefresh();
+	}
 	RebuildDetails();
-	ListView->RequestListRefresh();
 }
 
-// ── AppendRecord ──────────────────────────────────────────────────────────────
+void SPlayerInputEventsTab::OnEventRecords(TArrayView<const FInputDebugEventRecord> Records)
+{
+	for (const FInputDebugEventRecord& Record : Records)
+	{
+		if (ShouldDisplayRecord(Record))
+		{
+			AppendRecord(Record);
+		}
+	}
+}
 
-void SPlayerInputEventsTab::AppendRecord(TSharedPtr<FUnifiedInputEventRecord> Record)
+bool SPlayerInputEventsTab::ShouldDisplayRecord(const FInputDebugEventRecord& Record) const
+{
+	// Hide events routed to our own window (only matches when the capture runs
+	// in this process; remote window titles simply never match).
+	if (bIgnoreDebuggerWindowEvents && !Record.RoutedWindowTitle.IsEmpty() && FSlateApplication::IsInitialized())
+	{
+		const TSharedRef<SWidget> Self = ConstCastSharedRef<SWidget>(AsShared());
+		if (TSharedPtr<SWindow> OwnWindow = FSlateApplication::Get().FindWidgetWindow(Self))
+		{
+			if (OwnWindow->GetTitle().ToString() == Record.RoutedWindowTitle)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+void SPlayerInputEventsTab::AppendRecord(const FInputDebugEventRecord& Record)
 {
 	if (LogItems.Num() >= MaxLogEntries)
 	{
 		LogItems.RemoveAt(0, EAllowShrinking::No);
 	}
-	LogItems.Add(MoveTemp(Record));
+	LogItems.Add(MakeShared<FInputDebugEventRecord>(Record));
 	ListView->RequestListRefresh();
 
 	if (bAutoScroll && !SelectedItem.IsValid() && !LogItems.IsEmpty())
@@ -564,320 +566,12 @@ void SPlayerInputEventsTab::AppendRecord(TSharedPtr<FUnifiedInputEventRecord> Re
 
 // ── Row generation ────────────────────────────────────────────────────────────
 
-TSharedRef<ITableRow> SPlayerInputEventsTab::OnGenerateRow(TSharedPtr<FUnifiedInputEventRecord> Item, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SPlayerInputEventsTab::OnGenerateRow(TSharedPtr<FInputDebugEventRecord> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SUnifiedInputEventRow, OwnerTable)
-		.Item(Item);
+		.Item(Item)
+		.Extensions(Extensions);
 }
-
-// ── Slate input event handler ─────────────────────────────────────────────────
-
-#if WITH_SLATE_DEBUGGING
-
-void SPlayerInputEventsTab::OnSlateInputEvent(const FSlateDebuggingInputEventArgs& EventArgs)
-{
-	// Always skip high-frequency mouse move events.
-	if (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseMove)
-	{
-		return;
-	}
-
-	// Optionally filter mouse enter/leave (focus) events.
-	if (!bShowSlateMouseFocusEvents &&
-		(EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseEnter ||
-		 EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseLeave))
-	{
-		return;
-	}
-
-	// Filter events that originate inside our own debugger window.
-	if (bIgnoreDebuggerWindowEvents && EventArgs.HandlerWidget.IsValid())
-	{
-		if (TSharedPtr<SWidget> Self = WeakSelfWidget.Pin())
-		{
-			if (FSlateApplication::IsInitialized())
-			{
-				TSharedPtr<SWindow> HandlerWindow = FSlateApplication::Get().FindWidgetWindow(EventArgs.HandlerWidget.ToSharedRef());
-				TSharedPtr<SWindow> SelfWindow    = FSlateApplication::Get().FindWidgetWindow(Self.ToSharedRef());
-				if (HandlerWindow.IsValid() && HandlerWindow == SelfWindow)
-				{
-					return;
-				}
-			}
-		}
-	}
-
-	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
-	Record->FrameNumber    = GFrameNumber;
-	Record->Source         = EInputEventSource::Slate;
-	Record->SlateEventType = EventArgs.InputEventType;
-	Record->bReplyHandled  = EventArgs.Reply.IsEventHandled();
-	Record->AdditionalContent = EventArgs.AdditionalContent;
-
-	// Extract key and analog value from the typed FInputEvent pointer.
-	if (const FInputEvent* IE = EventArgs.InputEvent)
-	{
-		switch (EventArgs.InputEventType)
-		{
-		case ESlateDebuggingInputEvent::PreviewKeyDown:
-		case ESlateDebuggingInputEvent::KeyDown:
-		case ESlateDebuggingInputEvent::KeyUp:
-			{
-				const FKeyEvent* KE = static_cast<const FKeyEvent*>(IE);
-				Record->Key      = KE->GetKey();
-				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::KeyUp) ? 0.f : 1.f;
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::AnalogInput:
-			{
-				const FAnalogInputEvent* AE = static_cast<const FAnalogInputEvent*>(IE);
-				Record->Key      = AE->GetKey();
-				Record->RawValue = AE->GetAnalogValue();
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::PreviewMouseButtonDown:
-		case ESlateDebuggingInputEvent::MouseButtonDown:
-		case ESlateDebuggingInputEvent::MouseButtonUp:
-		case ESlateDebuggingInputEvent::MouseButtonDoubleClick:
-			{
-				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
-				Record->Key      = PE->GetEffectingButton();
-				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseButtonUp) ? 0.f : 1.f;
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::MouseWheel:
-			{
-				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
-				Record->RawValue = PE->GetWheelDelta();
-			}
-			break;
-
-		default:
-			break;
-		}
-	}
-
-	// Handler widget info: type name + walk up to find the nearest UUserWidget.
-	if (EventArgs.HandlerWidget.IsValid())
-	{
-		Record->HandlerWidgetType = EventArgs.HandlerWidget->GetType().ToString();
-
-		TSharedPtr<SWidget> Current = EventArgs.HandlerWidget;
-		while (Current.IsValid())
-		{
-			if (Current->GetType() == TEXT("SObjectWidget"))
-			{
-				if (UUserWidget* UW = static_cast<SObjectWidget*>(Current.Get())->GetWidgetObject())
-				{
-					Record->UserWidgetName      = UW->GetClass()->GetName();
-					Record->UserWidgetBlueprint = UW->GetClass()->ClassGeneratedBy;
-				}
-				break;
-			}
-			Current = Current->GetParentWidget();
-		}
-	}
-
-	AppendRecord(MoveTemp(Record));
-}
-
-void SPlayerInputEventsTab::OnSlateMouseCaptureEvent(const FSlateDebuggingMouseCaptureEventArgs& EventArgs)
-{
-	// Filter events originating in our own debugger window.
-	if (bIgnoreDebuggerWindowEvents && EventArgs.CaptureWidget.IsValid())
-	{
-		if (TSharedPtr<SWidget> Self = WeakSelfWidget.Pin())
-		{
-			if (FSlateApplication::IsInitialized())
-			{
-				TSharedPtr<SWindow> CaptureWindow = FSlateApplication::Get().FindWidgetWindow(
-					ConstCastSharedRef<SWidget>(EventArgs.CaptureWidget.ToSharedRef()));
-				TSharedPtr<SWindow> SelfWindow = FSlateApplication::Get().FindWidgetWindow(Self.ToSharedRef());
-				if (CaptureWindow.IsValid() && CaptureWindow == SelfWindow)
-				{
-					return;
-				}
-			}
-		}
-	}
-
-	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
-	Record->FrameNumber   = GFrameNumber;
-	Record->Source        = EInputEventSource::SlateMouseCapture;
-	Record->bReplyHandled = EventArgs.Captured; // true = captured, false = lost
-
-	if (EventArgs.CaptureWidget.IsValid())
-	{
-		Record->HandlerWidgetType = EventArgs.CaptureWidget->GetType().ToString();
-	}
-
-	AppendRecord(MoveTemp(Record));
-}
-
-void SPlayerInputEventsTab::OnSlatePreProcessInputEvent(const FSlateDebuggingPreProcessInputEventArgs& EventArgs)
-{
-	// We only care about events where the pre-processor actually consumed the input
-	// (preventing it from reaching the rest of the input pipeline). Unconsumed pre-process
-	// passes happen every frame for every processor and would drown the log.
-	if (!EventArgs.bHandled)
-	{
-		return;
-	}
-
-	// Skip high-frequency mouse moves regardless of pre-processor.
-	if (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseMove)
-	{
-		return;
-	}
-
-	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
-	Record->FrameNumber      = GFrameNumber;
-	Record->Source           = EInputEventSource::SlatePreProcess;
-	Record->SlateEventType   = EventArgs.InputEventType;
-	Record->bReplyHandled    = true; // pre-processor consumed = always handled
-	Record->PreprocessorName = EventArgs.PreprocessorName ? FString(EventArgs.PreprocessorName) : FString();
-
-	// Extract key/value from the typed FInputEvent pointer (same shape as OnSlateInputEvent).
-	if (const FInputEvent* IE = EventArgs.InputEvent)
-	{
-		switch (EventArgs.InputEventType)
-		{
-		case ESlateDebuggingInputEvent::PreviewKeyDown:
-		case ESlateDebuggingInputEvent::KeyDown:
-		case ESlateDebuggingInputEvent::KeyUp:
-			{
-				const FKeyEvent* KE = static_cast<const FKeyEvent*>(IE);
-				Record->Key      = KE->GetKey();
-				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::KeyUp) ? 0.f : 1.f;
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::AnalogInput:
-			{
-				const FAnalogInputEvent* AE = static_cast<const FAnalogInputEvent*>(IE);
-				Record->Key      = AE->GetKey();
-				Record->RawValue = AE->GetAnalogValue();
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::PreviewMouseButtonDown:
-		case ESlateDebuggingInputEvent::MouseButtonDown:
-		case ESlateDebuggingInputEvent::MouseButtonUp:
-		case ESlateDebuggingInputEvent::MouseButtonDoubleClick:
-			{
-				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
-				Record->Key      = PE->GetEffectingButton();
-				Record->RawValue = (EventArgs.InputEventType == ESlateDebuggingInputEvent::MouseButtonUp) ? 0.f : 1.f;
-			}
-			break;
-
-		case ESlateDebuggingInputEvent::MouseWheel:
-			{
-				const FPointerEvent* PE = static_cast<const FPointerEvent*>(IE);
-				Record->RawValue = PE->GetWheelDelta();
-			}
-			break;
-
-		default:
-			break;
-		}
-	}
-
-	AppendRecord(MoveTemp(Record));
-}
-
-#endif  // WITH_SLATE_DEBUGGING
-
-// ── Player input event handlers ───────────────────────────────────────────────
-
-#if UE_PLAYER_INPUT_INCLUDE_DEBUG
-
-void SPlayerInputEventsTab::OnPlayerInputEventExecuted(const UPlayerInput* PlayerInput, const UE::Input::FPlayerInputDebuggingArgs& Args)
-{
-	// Resolve the action name to a UInputAction asset (only succeeds for Enhanced Input actions).
-	UInputAction* Action = FindObject<UInputAction>(nullptr, *Args.ActionName);
-
-	// When filtering is enabled, drop legacy (non-Enhanced-Input) events whose value is zero.
-	// These represent un-pressed bindings that fire every tick and clutter the log.
-	if (bFilterZeroLegacyInputs && !Action && Args.InputValue.IsNearlyZero())
-	{
-		return;
-	}
-
-	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
-	Record->FrameNumber = GFrameNumber;
-	Record->Source      = EInputEventSource::Player;
-	Record->InputValue  = Args.InputValue;
-
-	// Identify the owning player controller so the PC column can be populated.
-	if (const APlayerController* OwningPC = PlayerInput->GetTypedOuter<APlayerController>())
-	{
-		Record->PlayerControllerName = OwningPC->GetName();
-	}
-
-	if (Action)
-	{
-		Record->ActionAsset = Action;
-		Record->ActionName  = Action->GetName();
-	}
-	else
-	{
-		Record->ActionName = Args.ActionName;
-	}
-
-	if (const UInputComponent* IC = Args.InputComponent.Get())
-	{
-		Record->InputComponentName     = IC->GetName();
-		Record->InputComponentPriority = IC->Priority;
-		if (const AActor* Owner = IC->GetOwner())
-		{
-			Record->OwnerName      = Owner->GetActorNameOrLabel();
-			Record->OwnerBlueprint = Owner->GetClass()->ClassGeneratedBy;
-		}
-		else if (const UObject* Outer = IC->GetOuter())
-		{
-			Record->OwnerName      = Outer->GetName();
-			Record->OwnerBlueprint = Outer->GetClass()->ClassGeneratedBy;
-		}
-	}
-
-	if (const UObject* Listener = Args.ListeningObject.Get())
-	{
-		if (const AActor* ListenerActor = Cast<AActor>(Listener))
-		{
-			Record->ListeningObjectName = ListenerActor->GetActorNameOrLabel();
-		}
-		else
-		{
-			Record->ListeningObjectName = Listener->GetName();
-		}
-		Record->ListeningObjectBlueprint = Listener->GetClass()->ClassGeneratedBy;
-	}
-
-	AppendRecord(MoveTemp(Record));
-}
-
-void SPlayerInputEventsTab::OnPlayerInputFlushed(const UPlayerInput* PlayerInput)
-{
-	TSharedPtr<FUnifiedInputEventRecord> Record = MakeShared<FUnifiedInputEventRecord>();
-	Record->FrameNumber = GFrameNumber;
-	Record->Source      = EInputEventSource::PlayerFlush;
-
-	if (const APlayerController* OwningPC = PlayerInput->GetTypedOuter<APlayerController>())
-	{
-		Record->PlayerControllerName = OwningPC->GetName();
-	}
-
-	// Capture the BP VM callstack so we can show what triggered the flush.
-	Record->ScriptCallstack = FFrame::GetScriptCallstack(/*bReturnEmpty*/ true);
-
-	AppendRecord(MoveTemp(Record));
-}
-
-#endif  // UE_PLAYER_INPUT_INCLUDE_DEBUG
 
 // ── Details panel ────────────────────────────────────────────────────────────
 
@@ -896,7 +590,7 @@ void SPlayerInputEventsTab::RebuildDetails()
 		return;
 	}
 
-	if (SelectedItem->Source == EInputEventSource::PlayerFlush)
+	if (SelectedItem->Source == EInputDebugEventSource::PlayerFlush)
 	{
 		TSharedRef<SVerticalBox> FlushBox = SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -949,28 +643,7 @@ void SPlayerInputEventsTab::RebuildDetails()
 		return;
 	}
 
-	TSharedPtr<FUnifiedInputEventRecord> Item = SelectedItem;
-
-	// Returns a hyperlink if the object has a blueprint asset, otherwise plain text.
-	auto MakeObjectWidget = [](const FString& Name, TWeakObjectPtr<UObject> Blueprint) -> TSharedRef<SWidget>
-	{
-		if (Blueprint.IsValid())
-		{
-			return SNew(SHyperlink)
-				.Text(FText::FromString(Name))
-				.OnNavigate(FSimpleDelegate::CreateLambda([Blueprint]()
-				{
-					if (UObject* BP = Blueprint.Get())
-					{
-						if (UAssetEditorSubsystem* Sub = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-						{
-							Sub->OpenEditorForAsset(BP);
-						}
-					}
-				}));
-		}
-		return SNew(STextBlock).Text(FText::FromString(Name));
-	};
+	TSharedPtr<FInputDebugEventRecord> Item = SelectedItem;
 
 	auto MakeRow = [](const FText& Label, TSharedRef<SWidget> Value) -> TSharedRef<SWidget>
 	{
@@ -997,22 +670,22 @@ void SPlayerInputEventsTab::RebuildDetails()
 	AddRow(LOCTEXT("DetailFrame", "Frame:"),
 		SNew(STextBlock).Text(FText::AsNumber(Item->FrameNumber)));
 
-	if (Item->Source == EInputEventSource::Slate)
+	if (Item->Source == EInputDebugEventSource::Slate)
 	{
 		AddRow(LOCTEXT("DetailSource",     "Source:"),
 			SNew(STextBlock).Text(LOCTEXT("SourceSlate", "Slate"))
 				.ColorAndOpacity(FLinearColor(0.4f, 0.7f, 1.0f)));
 		AddRow(LOCTEXT("DetailEventType",  "Event Type:"),
-			SNew(STextBlock).Text(GetSlateEventTypeText(Item->SlateEventType)));
+			SNew(STextBlock).Text(FText::FromString(Item->SlateEventTypeText)));
 		AddRow(LOCTEXT("DetailKey",        "Key:"),
 			SNew(STextBlock).Text(Item->Key.IsValid() ? FText::FromString(Item->Key.ToString()) : FText::GetEmpty()));
 		AddRow(LOCTEXT("DetailValue",      "Value:"),
 			SNew(STextBlock).Text(FText::FromString(FString::SanitizeFloat(Item->RawValue))));
 		AddRow(LOCTEXT("DetailHandler",    "Handler Widget:"),
-			MakeObjectWidget(Item->UserWidgetName.IsEmpty()
+			MakeAssetWidget(Item->UserWidgetName.IsEmpty()
 				? Item->HandlerWidgetType
 				: FString::Printf(TEXT("%s (%s)"), *Item->HandlerWidgetType, *Item->UserWidgetName),
-				Item->UserWidgetBlueprint));
+				Item->UserWidgetAssetPath, Extensions));
 		AddRow(LOCTEXT("DetailReply",      "Reply Handled:"),
 			SNew(STextBlock).Text(Item->bReplyHandled ? LOCTEXT("Yes","Yes") : LOCTEXT("No","No"))
 				.ColorAndOpacity(Item->bReplyHandled ? FLinearColor(0.2f,0.9f,0.2f) : FLinearColor(0.5f,0.5f,0.5f)));
@@ -1022,7 +695,7 @@ void SPlayerInputEventsTab::RebuildDetails()
 				SNew(STextBlock).Text(FText::FromString(Item->AdditionalContent)));
 		}
 	}
-	else if (Item->Source == EInputEventSource::SlateMouseCapture)
+	else if (Item->Source == EInputDebugEventSource::SlateMouseCapture)
 	{
 		const bool bCaptured = Item->bReplyHandled;
 		AddRow(LOCTEXT("DetailSource",        "Source:"),
@@ -1035,14 +708,14 @@ void SPlayerInputEventsTab::RebuildDetails()
 		AddRow(LOCTEXT("DetailCapWidget",     "Capturing Widget:"),
 			SNew(STextBlock).Text(FText::FromString(Item->HandlerWidgetType)));
 	}
-	else if (Item->Source == EInputEventSource::SlatePreProcess)
+	else if (Item->Source == EInputDebugEventSource::SlatePreProcess)
 	{
 		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f);
 		AddRow(LOCTEXT("DetailSource",     "Source:"),
 			SNew(STextBlock).Text(LOCTEXT("SourceSlatePreFull", "Slate (Input Pre-Processor)"))
 				.ColorAndOpacity(PreProcessColor));
 		AddRow(LOCTEXT("DetailPreProcEventType", "Event Type:"),
-			SNew(STextBlock).Text(GetSlateEventTypeText(Item->SlateEventType)));
+			SNew(STextBlock).Text(FText::FromString(Item->SlateEventTypeText)));
 		AddRow(LOCTEXT("DetailPreProcName",      "Consumed By:"),
 			SNew(STextBlock)
 				.Text(Item->PreprocessorName.IsEmpty()
@@ -1071,11 +744,11 @@ void SPlayerInputEventsTab::RebuildDetails()
 		AddRow(LOCTEXT("DetailPriority",   "Priority:"),
 			SNew(STextBlock).Text(FText::AsNumber(Item->InputComponentPriority)));
 		AddRow(LOCTEXT("DetailOwner",      "Owner:"),
-			MakeObjectWidget(Item->OwnerName, Item->OwnerBlueprint));
+			MakeAssetWidget(Item->OwnerName, Item->OwnerAssetPath, Extensions));
 		AddRow(LOCTEXT("DetailListener",   "Listening Object:"),
-			MakeObjectWidget(Item->ListeningObjectName, Item->ListeningObjectBlueprint));
+			MakeAssetWidget(Item->ListeningObjectName, Item->ListeningObjectAssetPath, Extensions));
 		AddRow(LOCTEXT("DetailAction",     "Action:"),
-			MakeObjectWidget(Item->ActionName, Item->ActionAsset));
+			MakeAssetWidget(Item->ActionName, Item->ActionAssetPath, Extensions));
 		AddRow(LOCTEXT("DetailValue",      "Value:"),
 			SNew(STextBlock).Text(FText::FromString(FormatInputValue(Item->InputValue))));
 	}

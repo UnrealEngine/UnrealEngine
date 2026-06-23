@@ -26,7 +26,8 @@
 		"TimeSynchronizationWriter",
 		"LiveLinkProviderSample",
 		"SpatialMetricsProfiler",
-		"ChaosVisualDebugger"
+		"ChaosVisualDebugger",
+		"PlayerInputDebugger"
 	],
 	"Modules" :
 	[
@@ -49,7 +50,8 @@
 				"TimeSynchronizationWriter",
 				"LiveLinkProviderSample",
 				"SpatialMetricsProfiler",
-				"ChaosVisualDebugger"
+				"ChaosVisualDebugger",
+				"PlayerInputDebugger"
 			]
 		}
 	]

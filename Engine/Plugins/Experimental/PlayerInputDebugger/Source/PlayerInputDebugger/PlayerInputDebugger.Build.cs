@@ -6,30 +6,21 @@ public class PlayerInputDebugger : ModuleRules
 {
 	public PlayerInputDebugger(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.AddRange(
-			new string[]
-			{
-
-			});
-
+		// Editor host for the shared debugger UI: nomad tab registration plus the
+		// editor-only affordances (asset navigation, PIE device-mapping-policy
+		// simulation controls, layout persistence).
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"ApplicationCore",
-				"CommonInput",
-				"CommonUI",
 				"Core",
 				"CoreUObject",
-				"Engine",
-				"EnhancedInput",
-				"GameplayTags",
-				"InputCore",
 				"EditorWidgets",
-				"PropertyEditor",
+				"Engine",
+				"PlayerInputDebuggerMessages",
+				"PlayerInputDebuggerUI",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
-				"UMG",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 			});
