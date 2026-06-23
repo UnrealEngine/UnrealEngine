@@ -262,7 +262,9 @@ bool IPCGBaseSubsystem::GetStackContext(UPCGGraph* InGraph, uint32 InGridSize, b
 
 	if (FPCGGraphCompiler* GraphCompiler = GetGraphCompiler())
 	{
-		GraphCompiler->GetCompiledTasks(InGraph, InGridSize, OutStackContext, /*bIsTopGraph=*/false);
+		// InGraph is always an execution source's root graph here, so compile it as a top graph for InGridSize. This produces stacks coherent with the
+		// grid the source executes; the non-top-graph compile is grid-blind and lists subgraphs from grid levels this source doesn't execute.
+		GraphCompiler->GetCompiledTasks(InGraph, InGridSize, OutStackContext, /*bIsTopGraph=*/true);
 		return true;
 	}
 	else

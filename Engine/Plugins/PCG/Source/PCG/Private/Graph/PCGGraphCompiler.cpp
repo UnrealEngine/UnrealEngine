@@ -567,7 +567,9 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				// Build task & element to hold the operation to perform
 				FPCGGraphTask& LinkTask = InOutCompiledTasks.Emplace_GetRef();
 				LinkTask.NodeId = InOutCompiledTasks.Num() - 1;
-				LinkTask.StackIndex = InOutCompiledTasks[TaskId].StackIndex;
+
+				// Attribute the link to the side it runs on (store=upstream grid, retrieve=downstream) so a store isn't tagged with the downstream subgraph's stack.
+				LinkTask.StackIndex = InputGraphGenerationGrid == InGenerationGrid ? InOutCompiledTasks[TaskInput.TaskId].StackIndex : InOutCompiledTasks[TaskId].StackIndex;
 
 				FPCGPinProperties UpstreamPinProps = UpstreamPin->Properties;
 
