@@ -19,17 +19,17 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Super class identifier
 		/// </summary>
-		public UhtToken[] SuperIdentifier { get; set; } = [];
+		public UhtTokenList SuperIdentifier { get; set; } = new();
 
 		/// <summary>
 		/// Collection of other base identifiers
 		/// </summary>
-		public List<UhtToken[]> BaseIdentifiers { get; } = [];
+		public List<UhtTokenList> BaseIdentifiers { get; } = [];
 
 		/// <summary>
 		/// Collection of verse interface identifiers
 		/// </summary>
-		public List<UhtToken[]> VerseInterfaceIdentifiers { get; } = [];
+		public List<UhtTokenList> VerseInterfaceIdentifiers { get; } = [];
 
 		/// <summary>
 		/// Line number that the VIDENTIFIER macro appeared
@@ -73,7 +73,7 @@ namespace EpicGames.UHT.Parsers
 						.RequireCppIdentifier(UhtCppIdentifierOptions.None, identifier =>
 						{
 							identifier.RedirectTypeIdentifier(config);
-							scratch.SuperIdentifier = identifier.ToArray();
+							scratch.SuperIdentifier = identifier;
 						})
 						.While(',', () =>
 						{
@@ -81,7 +81,7 @@ namespace EpicGames.UHT.Parsers
 								.Require("public", "public interface access specifier")
 								.RequireCppIdentifier(UhtCppIdentifierOptions.AllowTemplates, identifier =>
 								{
-									scratch.BaseIdentifiers.Add(identifier.ToArray());
+									scratch.BaseIdentifiers.Add(identifier);
 								});
 						})
 						.Optional("VINTERFACES", () =>
@@ -91,7 +91,7 @@ namespace EpicGames.UHT.Parsers
 							{
 								tokenReader.RequireCppIdentifier(UhtCppIdentifierOptions.None, identifier =>
 								{
-									scratch.VerseInterfaceIdentifiers.Add(identifier.ToArray());
+									scratch.VerseInterfaceIdentifiers.Add(identifier);
 								});
 							});
 							scratch.VerseInterfacesLine = tokenReader.InputLine;

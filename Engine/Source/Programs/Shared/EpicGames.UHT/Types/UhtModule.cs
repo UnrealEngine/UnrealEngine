@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Serialization;
+using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using UnrealBuildBase;
@@ -18,6 +19,7 @@ namespace EpicGames.UHT.Types
 		private readonly List<UhtHeaderFile> _headers = [];
 		private readonly SortedDictionary<string, UhtPackage> _packages = [];
 		private readonly Lazy<UhtInputCache> _inputCache;
+		private int _headersParsedCount = 0;
 
 		/// <summary>
 		/// The running session
@@ -57,6 +59,18 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public string NonAttributedApi { get; init; }
+
+		/// <summary>
+		/// Collection of all dependent modules
+		/// </summary>
+		[JsonIgnore]
+		public HashSet<UhtModule> ModuleDependencies { get; } = [];
+
+		/// <summary>
+		/// Collection of all verse dependent modules
+		/// </summary>
+		[JsonIgnore]
+		public HashSet<UhtModule> VerseDependencies { get; } = [];
 
 		/// <summary>
 		/// Enumeration of all the packages in the module.
@@ -311,6 +325,95 @@ namespace EpicGames.UHT.Types
 		private string GetNormalizedFullFilePath(string filePath)
 		{
 			return Session.FileManager!.GetFullFilePath(filePath).Replace('\\', '/');
+		}
+
+		/// <summary>
+		/// Counts the number of times a header is parsed and when all are parsed, it does symbol table updates
+		/// </summary>
+		public void OnHeaderParsed()
+		{
+			if (Interlocked.Increment(ref _headersParsedCount) == _headers.Count)
+			{
+				// Remove duplicate anonymous types in this module
+				MigrateAnonymousTypes();
+
+				// Populate the symbol tables
+				PopulateSymbolTables();
+			}
+		}
+
+		/// <summary>
+		/// Remove all duplicate anonymous types and update any header files who's types are being
+		/// eliminated.
+		/// </summary>
+		private void MigrateAnonymousTypes()
+		{
+			List<UhtAnonymousTypeReference> anonymousTypes = [];
+			foreach (UhtHeaderFile headerFile in Headers)
+			{
+				anonymousTypes.AddRange(headerFile.AnonymousTypes);
+			}
+			anonymousTypes.Sort((x, y) =>
+			{
+				int xHeaderIndex = x.RootType.HeaderFile.HeaderFileTypeIndex;
+				int yHeaderIndex = y.RootType.HeaderFile.HeaderFileTypeIndex;
+				if (xHeaderIndex != yHeaderIndex)
+				{
+					return xHeaderIndex < yHeaderIndex ? -1 : 1;
+				}
+				int xLineNumber = x.RootType.LineNumber;
+				int yLineNumber = y.RootType.LineNumber;
+				if (xLineNumber != yLineNumber)
+				{
+					return xLineNumber < yLineNumber ? -1 : 1;
+				}
+				return 0;
+			});
+
+			Dictionary<string, UhtType> anonymousTypeLookup = [];
+			foreach (UhtAnonymousTypeReference anonTypeRef in anonymousTypes)
+			{
+				if (anonymousTypeLookup.TryGetValue(anonTypeRef.AnonymousType.SourceName, out UhtType? existingType))
+				{
+					anonTypeRef.ReferencingType.UpdateAnonymousType(existingType);
+				}
+				else
+				{
+					anonymousTypeLookup.Add(anonTypeRef.AnonymousType.SourceName, anonTypeRef.AnonymousType);
+					anonTypeRef.RootType.HeaderFile.AddChildBefore(anonTypeRef.AnonymousType, anonTypeRef.RootType);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Populate the local symbol tables for all the defined types.  Also add all global types (regardless of namespace)
+		/// to the global symbol table
+		/// </summary>
+		private void PopulateSymbolTables()
+		{
+			// Add all the header file children to the symbol table
+			Session.GetGlobalSymbolTableUnderLock(globalSymbolTable =>
+			{
+				foreach (UhtHeaderFile headerFile in _headers)
+				{
+					foreach (UhtType type in headerFile.Children)
+					{
+						type.PopulateLocalSymbolTable(globalSymbolTable, true);
+					}
+					foreach (UhtType child in headerFile.Children)
+					{
+						if (child.Outer is UhtPackage package)
+						{
+							package.AddChildDirectly(child);
+						}
+						else
+						{
+							throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
+						}
+						globalSymbolTable.Add(child);
+					}
+				}
+			});
 		}
 	}
 }

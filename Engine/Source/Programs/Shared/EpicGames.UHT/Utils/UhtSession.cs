@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
@@ -89,7 +90,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="other">The other engine version</param>
 		/// <returns>Returns -1 if this version is less than the other, 1 if it is greater than the other, and 0 if they're equal</returns>
-		public int CompareTo(EngineVersion other)
+		public readonly int CompareTo(EngineVersion other)
 		{
 			if (MajorVersion != other.MajorVersion)
 			{
@@ -110,7 +111,7 @@ namespace EpicGames.UHT.Utils
 		/// Generates a string representation of the engine version.
 		/// </summary>
 		/// <returns></returns>
-		public override string ToString()
+		public override readonly string ToString()
 		{
 			return String.Format("{0}.{1}.{2}", MajorVersion, MinorVersion, PatchVersion);
 		}
@@ -664,17 +665,6 @@ namespace EpicGames.UHT.Utils
 	public partial class UhtSession : IUhtMessageSite, IUhtMessageSession
 	{
 
-		#region Local structures and enumerations
-		/// <summary>
-		/// Pair that represents a specific value for an enumeration
-		/// </summary>
-		private struct EnumAndValue
-		{
-			public UhtEnum Enum { get; set; }
-			public long Value { get; set; }
-		}
-		#endregion
-
 		#region Configurable settings
 		/// <summary>
 		/// Logger interface.
@@ -1035,26 +1025,26 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		private void ResolveWellKnownTypes()
 		{
-			_uobject = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UObject");
-			_upackage = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UPackage");
-			_uclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UClass");
-			_uverseclass = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseClass");
-			_uscriptstruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UScriptStruct");
-			_uversestruct = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseStruct");
-			_ufunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UFunction");
-			_uversefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseFunction");
-			_udelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UDelegateFunction");
-			_usparsedelegatefunction = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "USparseDelegateFunction");
-			_uenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UEnum");
-			_uverseenum = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UVerseEnum");
-			_uinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "UInterface");
-			_iinterface = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "IInterface");
-			EVerseNativeCallResult = (UhtEnum?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Enum, "EVerseNativeCallResult");
-			AActor = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "AActor");
-			INotifyFieldValueChanged = (UhtClass?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, "INotifyFieldValueChanged");
-			FInstancedStruct = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FInstancedStruct");
-			FSubScriptStructOf = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FSubScriptStructOf");
-			FStateTreePropertyRef = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
+			_uobject = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UObject");
+			_upackage = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UPackage");
+			_uclass = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UClass");
+			_uverseclass = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UVerseClass");
+			_uscriptstruct = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UScriptStruct");
+			_uversestruct = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UVerseStruct");
+			_ufunction = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UFunction");
+			_uversefunction = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UVerseFunction");
+			_udelegatefunction = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UDelegateFunction");
+			_usparsedelegatefunction = (UhtClass?)FindSourceType(UhtFindOptions.Class, "USparseDelegateFunction");
+			_uenum = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UEnum");
+			_uverseenum = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UVerseEnum");
+			_uinterface = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UInterface");
+			_iinterface = (UhtClass?)FindSourceType(UhtFindOptions.Class, "IInterface");
+			EVerseNativeCallResult = (UhtEnum?)FindSourceType(UhtFindOptions.Enum, "EVerseNativeCallResult");
+			AActor = (UhtClass?)FindSourceType(UhtFindOptions.Class, "AActor");
+			INotifyFieldValueChanged = (UhtClass?)FindSourceType(UhtFindOptions.Class, "INotifyFieldValueChanged");
+			FInstancedStruct = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FInstancedStruct");
+			FSubScriptStructOf = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FSubScriptStructOf");
+			FStateTreePropertyRef = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
 		}
 		#endregion
 
@@ -1138,8 +1128,6 @@ namespace EpicGames.UHT.Utils
 		private Task? _referenceDeleteTask = null;
 		private Task[]? _inputCacheWriteTasks = null;
 		private readonly Dictionary<string, bool> _exporterStates = new(StringComparer.OrdinalIgnoreCase);
-		private readonly Dictionary<string, EnumAndValue> _fullEnumValueLookup = [];
-		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
 		private JsonDocument? _projectJson = null;
 
 		#region IUHTMessageSession implementation
@@ -1630,41 +1618,25 @@ namespace EpicGames.UHT.Utils
 		public UhtNamespace GlobalNamespace { get; } = new(null, "", "", true);
 
 		/// <summary>
-		/// Get the given namespace
+		/// Given a collection of namespace names, convert them to a namespace
 		/// </summary>
-		/// <param name="namespaceElements">Elements of the namespace</param>
-		/// <param name="headerNamespaceLookupCache">Header file local version of the namespace cache (to avoid locking)</param>
-		/// <returns></returns>
-		/// <exception cref="UhtIceException"></exception>
-		public UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, Dictionary<string, UhtNamespace> headerNamespaceLookupCache)
+		/// <param name="namespaceElements"></param>
+		/// <returns>The requested namespace</returns>
+		public static UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements)
 		{
-			if (namespaceElements.Count == 0)
+			if (namespaceElements[^1].Namespace == null)
 			{
-				throw new UhtIceException("Namespace stack must have at least one element");
+				UhtNamespace currentNamespace = namespaceElements[0].Namespace!;
+				for (int index = 1; index < namespaceElements.Count; index++)
+				{
+					if (namespaceElements[index].Namespace == null)
+					{
+						namespaceElements[index] = new(namespaceElements[index].Name, currentNamespace.AddChild(namespaceElements[index].Name.ToString()));
+					}
+					currentNamespace = namespaceElements[index].Namespace!;
+				}
 			}
-
-			int index = namespaceElements.Count - 1;
-			if (namespaceElements[index].Namespace != null)
-			{
-				return namespaceElements[index].Namespace!;
-			}
-
-			int firstUnresolved = namespaceElements.FindIndex(x => x.Namespace == null);
-			StringBuilder builder = new();
-			builder.Append(namespaceElements[firstUnresolved - 1].Namespace!.FullSourceName);
-			foreach (UhtNamespaceElement namespaceElement in namespaceElements[firstUnresolved..])
-			{
-				builder.Append(namespaceElement.Name);
-				builder.Append("::");
-			}
-
-			string fullName = builder.ToString();
-			if (headerNamespaceLookupCache.TryGetValue(fullName, out UhtNamespace? namespaceObj))
-			{
-				return namespaceObj;
-			}
-
-			return GetNamespace(namespaceElements, index, builder.ToString(), headerNamespaceLookupCache);
+			return namespaceElements[^1].Namespace!;
 		}
 
 		/// <summary>
@@ -1697,26 +1669,7 @@ namespace EpicGames.UHT.Utils
 				}
 				parts = new(parts.Memory[(sep + 2)..]);
 			}
-
-			return GetNamespace(elements, elements.Count - 1, fullName, null);
-		}
-
-		private UhtNamespace GetNamespace(List<UhtNamespaceElement> namespaceElements, int index, string fullName, Dictionary<string, UhtNamespace>? headerNamespaceLookupCache)
-		{
-			if (!_namespaces.TryGetValue(fullName, out UhtNamespace? namespaceObj))
-			{
-				if (namespaceElements[index - 1].Namespace == null)
-				{
-					GetNamespace(namespaceElements, index - 1, fullName.Substring(0, fullName.Length - 2 - namespaceElements[index].Name.Length), headerNamespaceLookupCache);
-				}
-				namespaceObj = _namespaces.GetOrAdd(fullName, (x) =>
-				{
-					return new(namespaceElements[index - 1].Namespace, namespaceElements[index].Name.ToString(), fullName, false);
-				});
-			}
-			headerNamespaceLookupCache?.TryAdd(fullName, namespaceObj);
-			namespaceElements[index] = new(namespaceElements[index].Name, namespaceObj);
-			return namespaceObj;
+			return GetNamespace(elements);
 		}
 		#endregion
 
@@ -2102,10 +2055,35 @@ namespace EpicGames.UHT.Utils
 			{
 				Logger.LogTrace("Step - Prepare Modules");
 
+				Dictionary<string, UhtModule> moduleLookup = [];
+				Dictionary<string, UhtModule> verseModuleLookup = [];
 				foreach ((int index, UHTManifest.Module manifestModule) in ManifestFile.Manifest.Modules.Index())
 				{
 					UhtModule module = new(this, manifestModule, index);
 					_modules.Add(module);
+					moduleLookup.Add(module.Module.Name, module);
+					if (module.Module.VersePackageName.Length > 0)
+					{
+						verseModuleLookup.Add(module.Module.VersePackageName, module);
+					}
+				}
+
+				foreach(UhtModule module in _modules)
+				{
+					foreach (string name in module.Module.ModuleDependencies)
+					{
+						if (moduleLookup.TryGetValue(name, out UhtModule? dep))
+						{
+							module.ModuleDependencies.Add(dep);
+						}
+					}
+					foreach (string name in module.Module.VerseDependencies)
+					{
+						if (verseModuleLookup.TryGetValue(name, out UhtModule? dep))
+						{
+							module.VerseDependencies.Add(dep);
+						}
+					}
 				}
 			});
 		}
@@ -2173,6 +2151,9 @@ namespace EpicGames.UHT.Utils
 						Logger.LogWarning("Header '{Filename}' was parsed but contains no definitions.", headerFile.FilePath);
 					}
 				}
+
+				// Notify the module we are done
+				headerFile.Module.OnHeaderParsed();
 			}, true);
 		}
 
@@ -2212,11 +2193,6 @@ namespace EpicGames.UHT.Utils
 			Try(null, () =>
 			{
 				Logger.LogDebug("Step - Populate symbol table");
-
-				_sourceNameSymbolTable = new UhtSymbolTable(TypeCount);
-				_engineNameSymbolTable = new UhtSymbolTable(TypeCount);
-
-				MigrateAnonymousTypes();
 
 				PopulateSymbolTable();
 
@@ -2322,19 +2298,30 @@ namespace EpicGames.UHT.Utils
 
 		#region Symbol table support
 		/// <summary>
-		/// Collection of reserved names
+		/// Handles the lookup for global symbols
 		/// </summary>
-		private static readonly HashSet<string> s_reservedNames = ["none"];
+		private readonly UhtGlobalSymbolTable _globalSymbolTable = new();
 
 		/// <summary>
-		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
+		/// Locks the global symbol table and invokes the action with it.
 		/// </summary>
-		private UhtSymbolTable _sourceNameSymbolTable = new(0);
+		/// <param name="action">Action that will contain any code updating the symbol table</param>
+		public void GetGlobalSymbolTableUnderLock(Action<UhtGlobalSymbolTable> action)
+		{
+			lock (_globalSymbolTable)
+			{
+				action(_globalSymbolTable);
+			}
+		}
 
 		/// <summary>
-		/// Symbol table for the engine names derived from the source name.  This is case insensitive
+		/// Return the global symbol table without a global lock
 		/// </summary>
-		private UhtSymbolTable _engineNameSymbolTable = new(0);
+		/// <returns>The global symbol table</returns>
+		public UhtGlobalSymbolTable GetGlobalSymbolTableNoLock()
+		{
+			return _globalSymbolTable;
+		}
 
 		/// <summary>
 		/// If true, the symbol tables have been created following parsing
@@ -2348,25 +2335,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Associated regular enum type or null if not found or enum isn't a regular enum.</returns>
 		public UhtEnum? FindRegularEnumValue(string name)
 		{
-			//COMPATIBILITY-TODO - See comment below on a more robust version of the enum lookup
-			//if (RegularEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
-			//{
-			//	return enumObj;
-			//}
-			if (_fullEnumValueLookup.TryGetValue(name, out EnumAndValue value))
-			{
-				if (value.Value != -1)
-				{
-					return value.Enum;
-				}
-			}
-
-			if (!name.Contains("::", StringComparison.Ordinal) && _shortEnumValueLookup.TryGetValue(name, out UhtEnum? enumObj))
-			{
-				return enumObj;
-			}
-
-			return null;
+			return _globalSymbolTable.FindRegularEnumValue(name);
 		}
 
 		/// <summary>
@@ -2378,212 +2347,37 @@ namespace EpicGames.UHT.Utils
 		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
 		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
 		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		public UhtType? FindEngineType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
 			ValidateFindOptions(options);
-
-			UhtType? type = FindTypeInternal(startingType, options, name);
-			if (type == null && messageSite != null)
-			{
-				FindTypeError(messageSite, lineNumber, options, name);
-			}
-			return type;
+			return _globalSymbolTable.EngineSearch.FindEngineType(Modules, startingType, options, name, messageSite, lineNumber);
 		}
 
 		/// <summary>
-		/// Find the given type in the type hierarchy
+		/// Helper method to find a well known engine source type
 		/// </summary>
-		/// <param name="startingType">Starting point for searches</param>
 		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="name">Name of the type.</param>
-		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="name">Name of the symbol</param>
 		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, ref UhtToken name, IUhtMessageSite? messageSite = null)
+		private UhtType? FindSourceType(UhtFindOptions options, string name)
 		{
-			ValidateFindOptions(options);
-
-			UhtType? type = FindTypeInternal(startingType, options, name.Value.ToString());
-			if (type == null && messageSite != null)
-			{
-				FindTypeError(messageSite, name.InputLine, options, name.Value.ToString());
-			}
-			return type;
+			return FindSourceType(null, null, options, new(name));
 		}
 
 		/// <summary>
 		/// Find the given type in the type hierarchy
 		/// </summary>
+		/// <param name="startingNamespace">If specified, this is the starting namespace when resolving relative identifiers</param>
 		/// <param name="startingType">If specified, this represents the starting type to use when searching base/owner chain for a match</param>
 		/// <param name="options">Options controlling what is searched</param>
 		/// <param name="identifiers">Enumeration of identifiers.</param>
 		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
 		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
 		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		public UhtType? FindSourceType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
 			ValidateFindOptions(options);
-
-			// UHT uses a grossly primitive method of resolving namespaces.  We just look at the last two tokens and assume the type will match
-			UhtTokenList lookupIdentifiers = identifiers;
-			while (lookupIdentifiers.Next != null && lookupIdentifiers.Next.Next != null)
-			{
-				lookupIdentifiers = lookupIdentifiers.Next;
-			}
-
-			UhtType? type;
-			if (lookupIdentifiers.Next != null)
-			{
-				type = FindTypeTwoNamesInternal(startingType, options, lookupIdentifiers.Token.Value.ToString(), lookupIdentifiers.Next.Token.Value.ToString());
-			}
-			else
-			{
-				type = FindTypeInternal(startingType, options, lookupIdentifiers.Token.Value.ToString());
-			}
-
-			if (type == null && messageSite != null)
-			{
-				string fullIdentifier = identifiers.Join("::");
-				FindTypeError(messageSite, lineNumber, options, fullIdentifier);
-			}
-			return type;
-		}
-
-		/// <summary>
-		/// Find the given type in the type hierarchy
-		/// </summary>
-		/// <param name="startingType">If specified, this represents the starting type to use when searching base/owner chain for a match</param>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="identifiers">Enumeration of identifiers.</param>
-		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
-		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
-		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, UhtToken[] identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
-		{
-			ValidateFindOptions(options);
-
-			if (identifiers.Length == 0)
-			{
-				throw new UhtIceException("Empty identifier array");
-			}
-
-			UhtType? type;
-			if (identifiers.Length > 1)
-			{
-				type = FindTypeTwoNamesInternal(startingType, options, identifiers[^2].Value.ToString(), identifiers[^1].Value.ToString());
-			}
-			else
-			{
-				type = FindTypeInternal(startingType, options, identifiers[^1].Value.ToString());
-			}
-
-			if (type == null && messageSite != null)
-			{
-				string fullIdentifier = String.Join("::", identifiers.Select(x => x.Value));
-				FindTypeError(messageSite, lineNumber, options, fullIdentifier);
-			}
-			return type;
-		}
-
-		/// <summary>
-		/// Find the given type in the type hierarchy
-		/// </summary>
-		/// <param name="startingType">Starting point for searches</param>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="firstName">First name of the type.</param>
-		/// <param name="secondName">Second name used by delegates in classes and namespace enumerations</param>
-		/// <returns>The located type of null if not found</returns>
-		private UhtType? FindTypeTwoNamesInternal(UhtType? startingType, UhtFindOptions options, string firstName, string secondName)
-		{
-			// If we have two names
-			if (secondName.Length > 0)
-			{
-				if (options.HasAnyFlags(UhtFindOptions.DelegateFunction | UhtFindOptions.Enum))
-				{
-					UhtFindOptions subOptions = UhtFindOptions.NoParents | (options & ~UhtFindOptions.TypesMask) | (options & UhtFindOptions.Enum);
-					if (options.HasAnyFlags(UhtFindOptions.DelegateFunction))
-					{
-						subOptions |= UhtFindOptions.Class;
-					}
-					UhtType? type = FindTypeInternal(startingType, subOptions, firstName);
-					if (type == null)
-					{
-						return FindTypeInternal(startingType, options, secondName);
-					}
-					if (type is UhtEnum)
-					{
-						return type;
-					}
-					if (type is UhtClass)
-					{
-						//TODO - Old UHT compatibility.  In UWidget, it references USlateAccessibleWidgetData::FGetText.  However, since UWidget has a FGetText, that 
-						// is returned first.
-						UhtType? compatType = FindTypeInternal(startingType, UhtFindOptions.DelegateFunction | UhtFindOptions.NoParents | (options & ~UhtFindOptions.TypesMask), secondName);
-						if (compatType != null)
-						{
-							return compatType;
-						}
-						return FindTypeInternal(type, UhtFindOptions.DelegateFunction | UhtFindOptions.NoParents | (options & ~UhtFindOptions.TypesMask), secondName);
-					}
-				}
-
-				// Just try to match the second name normally
-				return FindTypeInternal(startingType, options, secondName);
-			}
-
-			// Perform the lookup for just a single name
-			return FindTypeInternal(startingType, options, firstName);
-		}
-
-		/// <summary>
-		/// Find the given type in the type hierarchy
-		/// </summary>
-		/// <param name="startingType">Starting point for searches</param>
-		/// <param name="options">Options controlling what is searched</param>
-		/// <param name="name">Name of the type.</param>
-		/// <returns>The located type of null if not found</returns>
-		public UhtType? FindTypeInternal(UhtType? startingType, UhtFindOptions options, string name)
-		{
-			if (options.HasAnyFlags(UhtFindOptions.PathName))
-			{
-				if (UhtUtilities.IsLongPathName(name) && UhtUtilities.ExtractLongPathParts(name, out StringView moduleName, out StringView engineName))
-				{
-					UhtModule? module = Modules.FirstOrDefault(x => x.ShortName == moduleName);
-					if (module != null)
-					{
-						return _engineNameSymbolTable.FindTypeInPackage(module.ScriptPackage, options & ~UhtFindOptions.PathName, engineName.ToString());
-					}
-					return null;
-				}
-				// Not a valid long path — strip the flag and fall through to a normal name search
-				options &= ~UhtFindOptions.PathName;
-			}
-
-			if (options.HasAnyFlags(UhtFindOptions.EngineName))
-			{
-				if (options.HasAnyFlags(UhtFindOptions.CaseCompare))
-				{
-					return _engineNameSymbolTable.FindCasedType(startingType, options, name);
-				}
-				else
-				{
-					return _engineNameSymbolTable.FindCaselessType(startingType, options, name);
-				}
-			}
-			else if (options.HasAnyFlags(UhtFindOptions.SourceName))
-			{
-				if (options.HasAnyFlags(UhtFindOptions.CaselessCompare))
-				{
-					return _sourceNameSymbolTable.FindCaselessType(startingType, options, name);
-				}
-				else
-				{
-					return _sourceNameSymbolTable.FindCasedType(startingType, options, name);
-				}
-			}
-			else
-			{
-				throw new UhtIceException("Either EngineName or SourceName must be specified in the options");
-			}
+			return _globalSymbolTable.SourceSearch.FindSourceType(GlobalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
 		}
 
 		/// <summary>
@@ -2592,16 +2386,6 @@ namespace EpicGames.UHT.Utils
 		/// <param name="options">Find options</param>
 		private void ValidateFindOptions(UhtFindOptions options)
 		{
-			if (!options.HasAnyFlags(UhtFindOptions.EngineName | UhtFindOptions.SourceName))
-			{
-				throw new UhtIceException("Either EngineName or SourceName must be specified in the options");
-			}
-
-			if (options.HasAnyFlags(UhtFindOptions.CaseCompare) && options.HasAnyFlags(UhtFindOptions.CaselessCompare))
-			{
-				throw new UhtIceException("Both CaseCompare and CaselessCompare can't be specified as FindType options");
-			}
-
 			UhtFindOptions typeOptions = options & UhtFindOptions.TypesMask;
 			if (typeOptions == 0)
 			{
@@ -2615,44 +2399,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Generate an error message for when a given symbol wasn't found.  The text will contain the list of types that the symbol must be
-		/// </summary>
-		/// <param name="messageSite">Destination for the message</param>
-		/// <param name="lineNumber">Line number generating the error</param>
-		/// <param name="options">Collection of required types</param>
-		/// <param name="name">The name of the symbol</param>
-		private static void FindTypeError(IUhtMessageSite messageSite, int lineNumber, UhtFindOptions options, string name)
-		{
-			List<string> types = [];
-			if (options.HasAnyFlags(UhtFindOptions.Enum))
-			{
-				types.Add("'enum'");
-			}
-			if (options.HasAnyFlags(UhtFindOptions.ScriptStruct))
-			{
-				types.Add("'struct'");
-			}
-			if (options.HasAnyFlags(UhtFindOptions.Class))
-			{
-				types.Add("'class'");
-			}
-			if (options.HasAnyFlags(UhtFindOptions.DelegateFunction))
-			{
-				types.Add("'delegate'");
-			}
-			if (options.HasAnyFlags(UhtFindOptions.Function))
-			{
-				types.Add("'function'");
-			}
-			if (options.HasAnyFlags(UhtFindOptions.Property))
-			{
-				types.Add("'property'");
-			}
-
-			messageSite.LogError(lineNumber, $"Unable to find {UhtUtilities.MergeTypeNames(types, "or")} with name '{name}'");
-		}
-
-		/// <summary>
 		/// Given an existing and a new instance, replace the given type in the symbol table.
 		/// This is used by the property resolution system to replace properties created during
 		/// the parsing phase that couldn't be resoled until after all headers are parsed.
@@ -2661,11 +2407,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="newType"></param>
 		public void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
-			_sourceNameSymbolTable.Replace(oldType, newType, oldType.SourceName);
-			if (oldType.EngineType.HasEngineName())
-			{
-				_engineNameSymbolTable.Replace(oldType, newType, oldType.EngineName);
-			}
+			_globalSymbolTable.Replace(oldType, newType);
 		}
 
 		/// <summary>
@@ -2674,159 +2416,14 @@ namespace EpicGames.UHT.Utils
 		/// <param name="typeToHide"></param>
 		public void HideTypeInSymbolTable(UhtType typeToHide)
 		{
-			_sourceNameSymbolTable.Hide(typeToHide, typeToHide.SourceName);
-			if (typeToHide.EngineType.HasEngineName())
-			{
-				_engineNameSymbolTable.Hide(typeToHide, typeToHide.EngineName);
-			}
-		}
-
-		/// <summary>
-		/// Anonymous types are created in the headers that need them.  This routine takes the
-		/// types in the individual headers and migrates them to the owning package.
-		/// Duplicates based on the generated source name are eliminated.
-		/// </summary>
-		private void MigrateAnonymousTypes()
-		{
-			Dictionary<string, UhtType> anonymousTypeLookup = [];
-			List<UhtAnonymousTypeReference> anonymousTypes = [];
-			foreach (UhtModule module in Modules)
-			{
-				anonymousTypes.Clear();
-				foreach (UhtHeaderFile headerFile in module.Headers)
-				{
-					anonymousTypes.AddRange(headerFile.AnonymousTypes);
-				}
-				anonymousTypes.Sort((x, y) =>
-				{
-					int xHeaderIndex = x.RootType.HeaderFile.HeaderFileTypeIndex;
-					int yHeaderIndex = y.RootType.HeaderFile.HeaderFileTypeIndex;
-					if (xHeaderIndex != yHeaderIndex)
-					{
-						return xHeaderIndex < yHeaderIndex ? -1 : 1;
-					}
-					int xLineNumber = x.RootType.LineNumber;
-					int yLineNumber = y.RootType.LineNumber;
-					if (xLineNumber != yLineNumber)
-					{
-						return xLineNumber < yLineNumber ? -1 : 1;
-					}
-					return 0;
-				});
-
-				anonymousTypeLookup.Clear();
-				foreach (UhtAnonymousTypeReference anonTypeRef in anonymousTypes)
-				{
-					if (anonymousTypeLookup.TryGetValue(anonTypeRef.AnonymousType.SourceName, out UhtType? existingType))
-					{
-						anonTypeRef.ReferencingType.UpdateAnonymousType(existingType);
-					}
-					else
-					{
-						anonymousTypeLookup.Add(anonTypeRef.AnonymousType.SourceName, anonTypeRef.AnonymousType);
-						anonTypeRef.RootType.HeaderFile.AddChildBefore(anonTypeRef.AnonymousType, anonTypeRef.RootType);
-					}
-				}
-			}
+			_globalSymbolTable.Hide(typeToHide);
 		}
 
 		private void PopulateSymbolTable()
 		{
-			foreach (UhtHeaderFile headerFile in _headerFiles)
-			{
-				foreach (UhtType child in headerFile.Children)
-				{
-					if (child.Outer is UhtPackage package)
-					{
-						package.AddChildDirectly(child);
-					}
-					else
-					{
-						throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
-					}
-					AddTypeToSymbolTable(child);
-				}
-			}
 			_symbolTablePopulated = true;
 		}
-
-		private void AddTypeToSymbolTable(UhtType type)
-		{
-			UhtEngineType engineExtendedType = type.EngineType;
-
-			if (type is UhtEnum enumObj)
-			{
-				//COMPATIBILITY-TODO: We can get more reliable results by only adding regular enums to the table
-				// and then in the lookup code in the property system to look for the '::' and just lookup
-				// the raw enum name.  In UHT we only care about the enum and not the value.
-				//
-				// The current algorithm has issues with two cases:
-				//
-				//		EnumNamespaceName::EnumTypeName::Value - Where the enum type name is included with a namespace enum
-				//		EnumName::Value - Where the value is defined in terms that can't be parsed.  The -1 check causes it
-				//			to be kicked out.
-				//if (Enum.CppForm == UhtEnumCppForm.Regular)
-				//{
-				//	foreach (UhtEnumValue Value in Enum.EnumValues)
-				//	{
-				//		RegularEnumValueLookup.Add(Value.Name.ToString(), Enum);
-				//	}
-				//}
-				bool addShortNames = enumObj.CppForm == UhtEnumCppForm.Namespaced || enumObj.CppForm == UhtEnumCppForm.EnumClass;
-				string checkName = $"{enumObj.SourceName}::";
-				foreach (UhtEnumValue value in enumObj.EnumValues)
-				{
-					if (!_fullEnumValueLookup.TryAdd(value.Name, new EnumAndValue { Enum = enumObj, Value = value.Value }))
-					{
-						//TODO - add a warning
-					}
-					if (addShortNames)
-					{
-						if (value.Name.StartsWith(checkName, StringComparison.Ordinal))
-						{
-							_shortEnumValueLookup.TryAdd(value.Name[checkName.Length..], enumObj);
-						}
-					}
-				}
-			}
-
-			if (engineExtendedType.FindOptions() != 0)
-			{
-				if (engineExtendedType.MustNotBeReserved())
-				{
-					if (s_reservedNames.Contains(type.EngineName))
-					{
-						type.HeaderFile.LogError(type.LineNumber, $"{engineExtendedType.CapitalizedText()} '{type.EngineName}' uses a reserved type name.");
-					}
-				}
-
-				if (engineExtendedType.HasEngineName() && engineExtendedType.MustBeUnique())
-				{
-					UhtType? existingType = _engineNameSymbolTable.FindCaselessType(null, engineExtendedType.MustBeUniqueFindOptions(), type.EngineName);
-					if (existingType != null)
-					{
-						type.HeaderFile.LogError(type.LineNumber,
-							$"{engineExtendedType.CapitalizedText()} '{type.SourceName}' shares engine name '{type.EngineName}' with " +
-							$"{existingType.EngineType.LowercaseText()} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
-					}
-				}
-
-				_sourceNameSymbolTable.Add(type, type.SourceName);
-				if (engineExtendedType.HasEngineName())
-				{
-					_engineNameSymbolTable.Add(type, type.EngineName);
-				}
-			}
-
-			if (engineExtendedType.AddChildrenToSymbolTable())
-			{
-				foreach (UhtType child in type.Children)
-				{
-					AddTypeToSymbolTable(child);
-				}
-			}
-		}
-		#endregion
+#endregion
 
 		#region Topological testing of headers and structs
 		private enum TopologicalState

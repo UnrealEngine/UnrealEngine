@@ -385,11 +385,6 @@ namespace EpicGames.UHT.Parsers
 		private readonly List<UhtNamespaceElement> _namespaces = [];
 
 		/// <summary>
-		/// Lookup cache for any namespaces defined in this header.
-		/// </summary>
-		private readonly Dictionary<string, UhtNamespace> _namespaceLookupCache = [];
-
-		/// <summary>
 		/// Parse the given header file
 		/// </summary>
 		/// <param name="headerFile">Header file to parse</param>
@@ -453,7 +448,6 @@ namespace EpicGames.UHT.Parsers
 			HeaderFile = headerFile;
 			TokenReader.TokenPreprocessor = this;
 			_namespaces.Add(new("", globalNamespace));
-			_namespaceLookupCache.Add("", globalNamespace);
 		}
 
 		/// <summary>
@@ -490,7 +484,7 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="token">Namespace being added</param>
 		public void PushNamespace(UhtToken token)
 		{
-			_namespaces.Add(new(token.Value, null));
+			_namespaces.Add(new(token.Value.ToString(), null));
 		}
 
 		/// <summary>
@@ -516,7 +510,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				throw new UhtIceException("Expected a top scope");
 			}
-			return _topScope.Session.GetNamespace(_namespaces, _namespaceLookupCache);
+			return UhtSession.GetNamespace(_namespaces);
 		}
 
 		/// <summary>

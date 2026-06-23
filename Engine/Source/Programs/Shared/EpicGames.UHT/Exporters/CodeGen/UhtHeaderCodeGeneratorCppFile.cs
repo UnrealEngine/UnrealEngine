@@ -3314,7 +3314,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					foreach (string sparseDataType in sparseDataTypes)
 					{
-						UhtType? type = Session.FindType(classObj, UhtFindOptions.ScriptStruct | UhtFindOptions.EngineName, sparseDataType);
+						UhtType? type = Session.FindEngineType(classObj, UhtFindOptions.ScriptStruct, sparseDataType);
 						if (type != null)
 						{
 							hashBuilder.Append(type.EngineName).Append("\r\n");

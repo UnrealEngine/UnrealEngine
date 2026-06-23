@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.Intrinsics;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
@@ -178,6 +179,16 @@ namespace EpicGames.UHT.Utils
 
 			ReadOnlySpan<char> span = text.Span;
 			int length = span.Length;
+
+			if (Vector128.IsHardwareAccelerated)
+			{
+				if (span.IndexOfAnyExceptInRange((char)32, (char)127) == -1 && span.IndexOf('"') == -1 && span.IndexOf('\\') == -1)
+				{
+					builder.Append(span);
+					builder.Append('\"');
+					return builder;
+				}
+			}
 
 			if (length > 0)
 			{

@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -90,7 +91,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			List<Task?> prereqs = [];
 
-			FastArraySerializer = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FFastArraySerializer") as UhtScriptStruct;
+			FastArraySerializer = Session.FindSourceType(null, null, UhtFindOptions.ScriptStruct, new UhtTokenList("FFastArraySerializer")) as UhtScriptStruct;
 
 			// Perform some startup initialization to compute things we need over and over again
 

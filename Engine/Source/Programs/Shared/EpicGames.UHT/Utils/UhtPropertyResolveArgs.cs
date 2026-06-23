@@ -223,7 +223,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			bool isNativeConstTemplateArg = false;
-			UhtTokenList? identifier = null;
+			UhtTokenList identifier = new();
 			TokenReader
 				.Require('<')
 				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
@@ -232,7 +232,7 @@ namespace EpicGames.UHT.Utils
 				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
 				.Require('>');
 
-			if (identifier == null)
+			if (identifier.Tokens.Count == 0)
 			{
 				throw new UhtIceException("Expected an identifier list");
 			}
@@ -246,8 +246,7 @@ namespace EpicGames.UHT.Utils
 			string scratchString;
 			if (mode == UhtTemplateObjectMode.NativeInterfaceProxy)
 			{
-				UhtTokenList last = identifier.Last;
-				UhtToken token = last.Token;
+				UhtToken token = identifier.Tokens[^1];
 				if (!token.Value.Span.StartsWith("I", StringComparison.Ordinal) || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix, StringComparison.Ordinal))
 				{
 					TokenReader.LogError(token.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
@@ -255,10 +254,10 @@ namespace EpicGames.UHT.Utils
 				}
 				scratchString = $"U{token.Value.Span[1..(token.Value.Length - UhtNames.VerseProxySuffix.Length)]}";
 				token.Value = scratchString;
-				last.Token = token;
+				identifier.SetToken(identifier.Tokens.Count - 1, token);
 			}
 
-			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
+			UhtClass? returnClass = PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
 			if (returnClass != null && (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst))
 			{
 				// Native interfaces will always return the interface and not the native interface
@@ -301,20 +300,20 @@ namespace EpicGames.UHT.Utils
 				return null;
 			}
 
-			UhtTokenList? identifier = null;
+			UhtTokenList identifier = new();
 			TokenReader
 				.Require('<')
 				.Optional("struct")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Require('>');
 
-			if (identifier == null)
+			if (identifier.Tokens.Count == 0)
 			{
 				throw new UhtIceException("Expected an identifier list");
 			}
 			identifier.RedirectTypeIdentifier(Config);
 
-			return PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, identifier, TokenReader) as UhtScriptStruct;
+			return PropertySettings.Outer.FindSourceType(UhtFindOptions.ScriptStruct, identifier, TokenReader) as UhtScriptStruct;
 		}
 
 		/// <summary>

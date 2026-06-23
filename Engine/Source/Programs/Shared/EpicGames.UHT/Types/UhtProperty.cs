@@ -1070,7 +1070,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Informs code generation if the property needs a Verse Value emitted instead of the original property (new VM only)
 		/// </summary>
-		public virtual UhtVerseValueEmitMode VerseValueEmitMode => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.IsWrappedInRestValue) ? UhtVerseValueEmitMode.WithLegacy : UhtVerseValueEmitMode.AsIs;
+		public virtual UhtVerseValueEmitMode VerseValueEmitMode => PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue) ? UhtVerseValueEmitMode.WithLegacy : UhtVerseValueEmitMode.AsIs;
 
 		/// <summary>
 		/// Name of the code generation structure used when doing params code gen
@@ -2330,7 +2330,8 @@ namespace EpicGames.UHT.Types
 				if (dim.Length > 0 && !UhtFCString.IsDigit(dim[0]))
 				{
 					UhtEnum? enumObj = Session.FindRegularEnumValue(dim.ToString());
-					enumObj ??= Session.FindType(Outer, UhtFindOptions.Enum | UhtFindOptions.SourceName, dim.ToString()) as UhtEnum;
+					UhtNamespace? namespaceObj = Outer is UhtField fieldObj ? fieldObj.Namespace : null;
+					enumObj ??= Session.FindSourceType(namespaceObj, Outer, UhtFindOptions.Enum, new UhtTokenList(dim.ToString(), false)) as UhtEnum;
 					if (enumObj != null)
 					{
 						MetaData.Add(UhtNames.ArraySizeEnum, enumObj.PathName);
@@ -2358,10 +2359,16 @@ namespace EpicGames.UHT.Types
 			{
 
 				// First check for duplicate name in self and then duplicate name in parents
-				UhtType? existing = Outer.FindType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.EngineName | UhtFindOptions.SelfOnly, EngineName);
+				UhtType? existing = Outer.FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfOnly, EngineName);
 				if (existing == this)
 				{
-					existing = Outer.FindType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.EngineName | UhtFindOptions.ParentsOnly | UhtFindOptions.NoGlobal | UhtFindOptions.NoIncludes, EngineName);
+					UhtType? superToCheck = Outer switch
+					{
+						UhtFunction functionObj => functionObj.Outer,
+						UhtStruct structObj => structObj.Super,
+						_ => null,
+					};
+					existing = superToCheck?.FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfAndParentsOnly, EngineName);
 				}
 
 				if (existing != null && existing != this)
