@@ -119,7 +119,7 @@ void Modules_Initialize()
 			if (bInsideExecutablePath)
 			{
 				UE_TRACE_METADATA_CLEAR_SCOPE();
-				LLM(UE_MEMSCOPE(ELLMTag::ProgramSize));
+				LLM(UE_MEMSCOPE(ELLMTag::ProgramSizeStatic));
 				MemoryTrace_Alloc(ModuleBase, ImageSize, 1);
 				MemoryTrace_MarkAllocAsHeap(ModuleBase, ProgramHeapId);
 				MemoryTrace_Alloc(ModuleBase, ImageSize, 1);

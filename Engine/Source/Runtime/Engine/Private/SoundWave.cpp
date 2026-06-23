@@ -58,6 +58,9 @@
 #include "UObject/ArchiveCookContext.h"
 #endif
 
+DECLARE_LLM_MEMORY_STAT(TEXT("AudioSoundWaveProxies"), STAT_AudioSoundWaveProxiesLLM, STATGROUP_LLMFULL);
+LLM_DEFINE_TAG(AudioSoundWaveProxies, TEXT("AudioSoundWaveProxies"), TEXT("Audio"), GET_STATFNAME(STAT_AudioSoundWaveProxiesLLM), GET_STATFNAME(STAT_AudioSummaryLLM));
+
 // WARNING: This cvar is used as part of incremental cook invalidation. Changing the name of the variable
 // will invalidate all cooked sound wave packages.
 
@@ -4463,7 +4466,7 @@ TSharedRef<const FSoundWaveProxy> USoundWave::GetSoundWaveProxy()
 		return Proxy;
 	}
 	
-	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
+	LLM_SCOPE_BYTAG(AudioSoundWaveProxies);
 
 #if WITH_EDITORONLY_DATA
 	LoadZerothChunk();
@@ -4483,7 +4486,7 @@ FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
 
 TSharedPtr<Audio::IProxyData> USoundWave::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
 {
-	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
+	LLM_SCOPE_BYTAG(AudioSoundWaveProxies);
 	
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	return Proxy;
@@ -5477,7 +5480,7 @@ FSoundWaveProxy::FSoundWaveProxy(USoundWave* InWave)
 
 void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 {
-	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
+	LLM_SCOPE_BYTAG(AudioSoundWaveProxies);
 
 	// this should have been allocated by the USoundWave and should always be valid
 

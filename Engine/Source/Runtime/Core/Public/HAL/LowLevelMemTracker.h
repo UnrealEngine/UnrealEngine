@@ -201,7 +201,7 @@ FString GetLLMProfilingDir();
 	macro(Audio,								"Audio",						GET_STATFNAME(STAT_AudioLLM),								GET_STATFNAME(STAT_AudioSummaryLLM),			-1)\
 	macro(AudioMisc,							"AudioMisc",					GET_STATFNAME(STAT_AudioMiscLLM),							GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
 	macro(AudioSoundWaves,						"AudioSoundWaves",				GET_STATFNAME(STAT_AudioSoundWavesLLM),						GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
-	macro(AudioSoundWaveProxies,				"AudioSoundWaveProxies",		GET_STATFNAME(STAT_AudioSoundWaveProxiesLLM),				GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
+	macro(ProgramSizeStatic,					"ProgramSize/Static",			GET_STATFNAME(STAT_ProgramSizeStaticLLM),					GET_STATFNAME(STAT_EngineSummaryLLM),			ELLMTag::ProgramSize)\
 	macro(AudioMixer,							"AudioMixer",					GET_STATFNAME(STAT_AudioMixerLLM),							GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
 	macro(AudioMixerPlugins,					"AudioMixerPlugins",			GET_STATFNAME(STAT_AudioMixerPluginsLLM),					GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
 	macro(AudioPrecache,						"AudioPrecache",				GET_STATFNAME(STAT_AudioPrecacheLLM),						GET_STATFNAME(STAT_AudioSummaryLLM),			ELLMTag::Audio)\
@@ -306,6 +306,8 @@ enum class ELLMTag : LLM_TAG_TYPE
 	// Project tags
 	ProjectTagStart = 150,
 	ProjectTagEnd = 255,
+
+	AudioSoundWaveProxies UE_DEPRECATED(6.0, "Use LLM_SCOPE_BYTAG(AudioSoundWaveProxies) instead") = ELLMTag::Audio,
 
 	// anything above this value is treated as an FName for a stat section
 };
@@ -614,6 +616,9 @@ public:
 
 	/** Optionally set the amount of memory taken up before the game starts for executable and data segments .*/
 	CORE_API void SetProgramSize(uint64 InProgramSize);
+
+	/** Optionally set the amount of memory taken up by currently-loaded dynamic modules .*/
+	CORE_API void SetDynamicProgramSize(uint64 InDynamicProgramSize);
 
 	/** console command handler */
 	CORE_API bool Exec(const TCHAR* Cmd, FOutputDevice& Ar);
