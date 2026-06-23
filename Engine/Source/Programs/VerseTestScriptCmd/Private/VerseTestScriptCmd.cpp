@@ -1017,6 +1017,11 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
             NewPackage->_UploadedAtFNVersion = *MaybeUploadedAtFNVersion;
         }
 
+        if (MaybePackageType.Get(EVersePackageType::Content) == EVersePackageType::Assets)
+        {
+            NewPackage->_bTreatModulesAsImplicit = true;
+        }
+
         if (MaybeAllowExperimental)
         {
             NewPackage->_bAllowExperimental = *MaybeAllowExperimental;

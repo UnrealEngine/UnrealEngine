@@ -105,6 +105,7 @@ public:
     virtual CSymbol GetScopeName() const override { return CNamed::GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
     virtual const CDefinition* ScopeAsDefinition() const override { return this; }
+    virtual SAccessLevel GetDefaultDefinitionAccessLevel() const override;
 
     // CLogicalScope interface
     UE_API virtual SmallDefinitionArray FindDefinitions(

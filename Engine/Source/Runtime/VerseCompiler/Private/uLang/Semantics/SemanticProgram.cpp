@@ -89,6 +89,27 @@ void CModule::MarkEntitlementCompatConstraint() const
     }
 }
 
+SAccessLevel CModule::GetDefaultDefinitionAccessLevel() const
+{
+    SAccessLevel Access(SAccessLevel::EKind::Scoped);
+    for (const CModulePart* Part : _Parts)
+    {
+        if (const CAstPackage* Package = Part->GetPackage())
+        {
+            if (Package->_bTreatModulesAsImplicit &&
+                VerseFN::UploadedAtFNVersion::DefaultImplicitModuleAccessibilityIsPackageScope(Package->_UploadedAtFNVersion))
+            {
+                Access._Scopes.AddUnique(Package->_RootModule->GetModule());
+            }
+            else
+            {
+                return CLogicalScope::GetDefaultDefinitionAccessLevel();
+            }
+        }
+    }
+    return Access;
+}
+
 SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
