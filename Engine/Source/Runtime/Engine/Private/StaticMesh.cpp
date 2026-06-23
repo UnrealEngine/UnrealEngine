@@ -8503,7 +8503,7 @@ void UStaticMesh::RebuildSectionInfoMap()
 
 		if (bUsedRenderDataFallback)
 		{
-			UE_LOGF(LogStaticMesh, Warning, "Mesh %ls derived section material assignments from cached render data because its source section info is incomplete. Please resave %ls so it builds deterministically.", *GetName(), *GetPathName());
+			//UE_LOGF(LogStaticMesh, Warning, "Mesh %ls derived section material assignments from cached render data because its source section info is incomplete. Please resave %ls so it builds deterministically.", *GetName(), *GetPathName());
 		}
 	}
 }
