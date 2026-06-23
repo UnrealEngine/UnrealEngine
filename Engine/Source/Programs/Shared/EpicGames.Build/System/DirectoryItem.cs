@@ -191,11 +191,17 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Enumerates all the subdirectories
 		/// </summary>
+		/// <param name="searchOption">Directory search options</param>
 		/// <returns>Sequence of subdirectory items</returns>
-		public IEnumerable<DirectoryItem> EnumerateDirectories()
+		public IEnumerable<DirectoryItem> EnumerateDirectories(SearchOption searchOption = SearchOption.TopDirectoryOnly)
 		{
 			CacheDirectories();
-			return Directories.Values;
+			if (searchOption == SearchOption.TopDirectoryOnly)
+			{
+				return Directories.Values;
+			}
+
+			return [..Directories.Values, ..Directories.Values.SelectMany(subdir => subdir.EnumerateDirectories(searchOption))];
 		}
 
 		/// <summary>
@@ -338,11 +344,17 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Enumerates all the files
 		/// </summary>
+		/// <param name="searchOption">Directory search options</param>
 		/// <returns>Sequence of FileItems</returns>
-		public IEnumerable<FileItem> EnumerateFiles()
+		public IEnumerable<FileItem> EnumerateFiles(SearchOption searchOption = SearchOption.TopDirectoryOnly)
 		{
 			CacheFiles();
-			return Files.Values;
+			if (searchOption == SearchOption.TopDirectoryOnly)
+			{
+				return Files.Values;
+			}
+
+			return [..Files.Values, ..EnumerateDirectories(searchOption).SelectMany(dir => dir.EnumerateFiles(SearchOption.TopDirectoryOnly))];
 		}
 
 		/// <summary>
