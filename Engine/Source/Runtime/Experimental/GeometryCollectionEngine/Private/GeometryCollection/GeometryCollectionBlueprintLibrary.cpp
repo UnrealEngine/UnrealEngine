@@ -4,9 +4,9 @@
 
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionExternalRenderInterface.h"
+#include "Engine/Engine.h"
 #if WITH_EDITOR
 #include "Engine/SCS_Node.h"
-#include "Editor/EditorEngine.h"
 #include "Engine/SimpleConstructionScript.h"
 #endif
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionBlueprintLibrary)
@@ -61,7 +61,7 @@ bool UGeometryCollectionBlueprintLibrary::AddGeometryCollectionsToBlueprint(UBlu
 		{
 			AllNodes[0]->AddChildNode(NewNode);
 		}
-		UEditorEngine::CopyPropertiesForUnrelatedObjects(Collection, NewNode->ComponentTemplate);
+		UEngine::CopyPropertiesForUnrelatedObjects(Collection, NewNode->ComponentTemplate);
 	}
 	Blueprint->Modify();
 #endif

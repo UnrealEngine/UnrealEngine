@@ -225,6 +225,9 @@ protected:
 	uint32 bCollectNavigationData : 1;
 	uint32 bForceUpdate : 1;
 	FTimerHandle TimerHandle;
+	// Timer manager the periodic timer was set on in OnRegister; cleared from the same one in OnUnregister
+	// (provider availability can differ between the two, e.g. during editor shutdown).
+	class FTimerManager* RegisteredTimerManager = nullptr;
 
 protected:
 #if WITH_RECAST && UE_ENABLE_DEBUG_DRAWING

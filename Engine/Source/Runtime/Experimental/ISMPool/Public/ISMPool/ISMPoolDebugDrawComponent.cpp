@@ -14,11 +14,7 @@
 #include "ISMPool/ISMPoolComponent.h"
 #include "Misc/CoreDelegates.h"
 
-#if WITH_EDITOR
-#include "Editor.h"
-#include "EditorViewportClient.h"
-#include "LevelEditorViewport.h"
-#endif
+#include "ISMPool/ISMPoolEditorInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ISMPoolDebugDrawComponent)
 
@@ -139,15 +135,10 @@ void UISMPoolDebugDrawComponent::TickComponent(float DeltaTime, enum ELevelTick 
 	if (bShowStats || bForceShowStats || bShowBounds || bForceShowBounds)
 	{
 #if WITH_EDITOR
-		if (GCurrentLevelEditingViewportClient)
+		if (IISMPoolEditorProvider* EditorProvider = GetISMPoolEditorProvider())
 		{
-			FViewport* Viewport = GCurrentLevelEditingViewportClient->Viewport;
-			HHitProxy* HitResult = Viewport->GetHitProxy(Viewport->GetMouseX(), Viewport->GetMouseY());
-			if (HActor* HitActor = HitProxyCast<HActor>(HitResult))
-			{
-				FoundISM = Cast<UInstancedStaticMeshComponent>(HitActor->PrimComponent);
-			}
-		} 
+			FoundISM = EditorProvider->GetEditorHoveredISMComponent();
+		}
 #endif
 		if (FoundISM == nullptr)
 		{

@@ -78,6 +78,7 @@ public class UnrealEd : ModuleRules
 				"NetworkFileSystem",
 				"UMG",
 				"NavigationSystem",
+				"ISMPool",
 				"MeshDescription",
 				"StaticMeshDescription",
 				"MeshBuilder",

@@ -13,8 +13,11 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/Texture2D.h"
-#include "Editor.h"
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+#include "NavigationSystemEditorInterface.h"
+#endif // WITH_EDITOR
 
 
 ANavSystemConfigOverride::ANavSystemConfigOverride(const FObjectInitializer& ObjectInitializer)
@@ -135,8 +138,14 @@ void ANavSystemConfigOverride::OverrideNavSystem()
 			UNavigationSystemBase* NewNavSys = World->GetNavigationSystem();
 			if (NewNavSys)
 			{
-				GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this
-					, &ANavSystemConfigOverride::InitializeForWorld, NewNavSys, World, RunMode));
+				if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
+				{
+					if (FTimerManager* EditorTimerManager = Provider->GetEditorTimerManager())
+					{
+						EditorTimerManager->SetTimerForNextTick(FTimerDelegate::CreateUObject(this
+							, &ANavSystemConfigOverride::InitializeForWorld, NewNavSys, World, RunMode));
+					}
+				}
 			}
 #endif // WITH_EDITOR
 		}

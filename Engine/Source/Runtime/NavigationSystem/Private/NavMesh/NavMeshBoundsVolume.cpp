@@ -8,8 +8,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavMeshBoundsVolume)
 
 #if WITH_EDITOR
-#include "ActorFactories/ActorFactory.h"
-#include "Editor.h"
+#include "NavigationSystemEditorInterface.h"
 #endif // WITH_EDITOR
 
 namespace UE::Navigation::Private
@@ -96,19 +95,9 @@ void ANavMeshBoundsVolume::PostEditUndo()
 
 void ANavMeshBoundsVolume::OnPostEngineInit()
 {
-	if (GEditor)
+	if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 	{
-		const TArray<UActorFactory*>& ActorFactories = GEditor->ActorFactories;
-		for (UActorFactory* Factory : ActorFactories)
-		{
-			// For ANavMeshBoundsVolume, do not use placement extent so that the volume embeds into the surface.
-			// When flush with the surface, the collision might not be in the volume and the navmesh might not generate.
-			const TSubclassOf<AActor> ActorClass = Factory->NewActorClass;
-			if (ActorClass != nullptr && ActorClass->IsChildOf(ANavMeshBoundsVolume::StaticClass()))
-			{
-				Factory->bUsePlacementExtent = false;
-			}
-		}
+		Provider->ConfigureNavMeshBoundsActorFactories();
 	}
 }
 

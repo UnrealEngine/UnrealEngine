@@ -31,10 +31,6 @@ namespace UnrealBuildTool.Rules
 					"Chaos",
 				}
 			);
-			if (Target.bBuildEditor)
-			{
-				PrivateDependencyModuleNames.Add("UnrealEd");
-			}
 		}
 	}
 }

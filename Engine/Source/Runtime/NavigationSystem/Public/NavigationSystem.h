@@ -28,7 +28,6 @@
 class AController;
 class ANavMeshBoundsVolume;
 class AWorldSettings;
-class FEdMode;
 class FNavDataGenerator;
 class INavigationInvokerInterface;
 class INavLinkCustomInterface;

@@ -17,11 +17,6 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
-			if (Target.bBuildEditor)
-			{
-				PublicDependencyModuleNames.Add("UnrealEd");
-			}
-
 			bDisableAutoRTFMInstrumentation = true;
 		}
 	}

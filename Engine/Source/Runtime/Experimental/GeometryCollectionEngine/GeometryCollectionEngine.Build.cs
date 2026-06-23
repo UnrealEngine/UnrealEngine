@@ -49,7 +49,6 @@ namespace UnrealBuildTool.Rules
 				PrivateIncludePathModuleNames.Add("NaniteBuilder");
 
 				PublicDependencyModuleNames.Add("EditorFramework");
-                PublicDependencyModuleNames.Add("UnrealEd");
 
 				PrivateDependencyModuleNames.Add("SkeletalMeshUtilitiesCommon");
 			}

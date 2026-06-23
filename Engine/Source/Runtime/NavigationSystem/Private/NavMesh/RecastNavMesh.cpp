@@ -29,7 +29,7 @@
 #include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
-#include "EditorSupportDelegates.h"
+#include "NavigationSystemEditorInterface.h"
 #include "ObjectEditorUtils.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
@@ -994,7 +994,10 @@ void ARecastNavMesh::UpdateNavMeshDrawing()
 	{
 		RenderingComp->MarkRenderStateDirty();
 #if WITH_EDITOR
-		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+		if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
+		{
+			Provider->RedrawAllEditorViewports();
+		}
 #endif
 	}
 #endif // UE_BUILD_SHIPPING

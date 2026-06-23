@@ -49,11 +49,8 @@
 #endif // WITH_RECAST
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "NavigationSystemEditorInterface.h"
 #include "AssetCompilingManager.h"
-#include "EditorModeManager.h"
-#include "EditorModes.h"
-#include "LevelEditor.h"
 #include "Misc/MessageDialog.h"
 #include "WorldPartition/WorldPartition.h"
 #include "SourceControlHelpers.h"
@@ -1186,7 +1183,7 @@ void UNavigationSystemV1::PostInitProperties()
 			// register for any actor move change
 			GEngine->OnActorMoved().AddUObject(this, &UNavigationSystemV1::OnActorMoved);
 
-			FEditorDelegates::OnMapOpened.AddUObject(this, &UNavigationSystemV1::OnMapOpened);
+			NavSysOnEditorMapOpened().AddUObject(this, &UNavigationSystemV1::OnMapOpened);
 		}
 #endif // WITH_EDITOR
 
@@ -2570,7 +2567,7 @@ bool UNavigationSystemV1::IsNavigationBuilt(const AWorldSettings* Settings) cons
 			FNavDataGenerator* Generator = NavData->GetGenerator();
 			if ((NavData->GetRuntimeGenerationMode() != ERuntimeGenerationType::Static
 #if WITH_EDITOR
-				|| GEditor != nullptr
+				|| GIsEditor
 #endif // WITH_EDITOR
 				) && (Generator == nullptr || Generator->IsBuildInProgressCheckDirty() == true))
 			{
@@ -2789,10 +2786,10 @@ void UNavigationSystemV1::ProcessRegistrationCandidates()
 				UE_LOGF(LogNavigation, Warning, "%s %ls will be removed. This warning will disapear once the map is saved.", 
 					__FUNCTION__, *GetNameSafe(NavDataPtr));
 				
-#if WITH_EDITOR				
-				if (GEditor)
+#if WITH_EDITOR
+				if (GIsEditor)
 				{
-					NavigationDataToRemove.Add(NavDataPtr);	
+					NavigationDataToRemove.Add(NavDataPtr);
 				}
 				else
 #endif // WITH_EDITOR					
@@ -5132,19 +5129,16 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 			{
 				bool bDeleted = false;
 
-				FPackageSourceControlHelper PackageHelper;
-				if (PackageHelper.UseSourceControl())
+				// Delete with source control via the editor provider when available.
+				if (INavigationSystemEditorProvider* EditorProvider = GetNavigationSystemEditorProvider())
 				{
-					// Delete with source control
-					bDeleted = PackageHelper.Delete(Package);
+					bDeleted = EditorProvider->DeletePackageWithSourceControl(Package);
 				}
-				else
+
+				// Direct file delete when source control is not enabled / did not delete.
+				if (!bDeleted && !PackageName.IsEmpty())
 				{
-					// Direct file delete
-					if (!PackageName.IsEmpty())
-					{
-						bDeleted = FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageName);
-					}
+					bDeleted = FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageName);
 				}
 
 				if (bDeleted)
@@ -5203,8 +5197,8 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 #if WITH_EDITOR
 	if (GIsEditor && GEngine)
 	{
-		FEditorDelegates::OnMapOpened.RemoveAll(this);
-		
+		NavSysOnEditorMapOpened().RemoveAll(this);
+
 		GEngine->OnActorMoved().RemoveAll(this);
 	}
 

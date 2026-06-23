@@ -27,8 +27,7 @@
 #endif
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "EditorViewportClient.h"
+#include "NavigationSystemEditorInterface.h"
 #endif
 
 static constexpr FColor NavMeshRenderColor_Recast_TriangleEdges(255, 255, 255);
@@ -1962,12 +1961,9 @@ namespace
 			return true;
 		}
 		
-		for (FEditorViewportClient* CurrentViewport : GEditor->GetAllViewportClients())
+		if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 		{
-			if (CurrentViewport && CurrentViewport->IsVisible())
-			{
-				return true;
-			}
+			return Provider->AreAnyEditorViewportsVisible();
 		}
 
 		return false;
@@ -1992,19 +1988,15 @@ bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
 	FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(World);
 
 #if WITH_EDITOR
-	if (GEditor && WorldContext && WorldContext->WorldType != EWorldType::Game)
+	if (GIsEditor && WorldContext && WorldContext->WorldType != EWorldType::Game)
 	{
 		bShowNavigation = WorldContext->GameViewport != nullptr && WorldContext->GameViewport->EngineShowFlags.Navigation;
 		if (bShowNavigation == false)
 		{
 			// we have to check all viewports because we can't to distinguish between SIE and PIE at this point.
-			for (FEditorViewportClient* CurrentViewport : GEditor->GetAllViewportClients())
+			if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 			{
-				if (CurrentViewport && CurrentViewport->EngineShowFlags.Navigation)
-				{
-					bShowNavigation = true;
-					break;
-				}
+				bShowNavigation = Provider->IsNavigationShowFlagSetOnAnyEditorViewport();
 			}
 		}
 	}
@@ -2021,7 +2013,7 @@ void UNavMeshRenderingComponent::TimerFunction()
 {
 	const UWorld* World = GetWorld();
 #if WITH_EDITOR
-	if (GEditor && (AreAnyViewportsRelevant(World) == false))
+	if (GIsEditor && (AreAnyViewportsRelevant(World) == false))
 	{
 		// unable to tell if the flag is on or not
 		return;
@@ -2044,32 +2036,28 @@ void UNavMeshRenderingComponent::OnRegister()
 
 #if WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
 	// it's a kind of HACK but there is no event or other information that show flag was changed by user => we have to check it periodically
+	FTimerManager* EditorTimerManager = nullptr;
 #if WITH_EDITOR
-	if (GEditor)
+	if (INavigationSystemEditorProvider* Provider = GetNavigationSystemEditorProvider())
 	{
-		GEditor->GetTimerManager()->SetTimer(TimerHandle, FTimerDelegate::CreateUObject(this, &UNavMeshRenderingComponent::TimerFunction), 1, true);
+		EditorTimerManager = Provider->GetEditorTimerManager();
 	}
-	else
 #endif //WITH_EDITOR
-	{
-		GetWorld()->GetTimerManager().SetTimer(TimerHandle, FTimerDelegate::CreateUObject(this, &UNavMeshRenderingComponent::TimerFunction), 1, true);
-	}
+	// Remember which timer manager we set the timer on so OnUnregister clears it from the same one
+	// (provider availability can change between register/unregister, e.g. during editor shutdown).
+	RegisteredTimerManager = EditorTimerManager ? EditorTimerManager : &GetWorld()->GetTimerManager();
+	RegisteredTimerManager->SetTimer(TimerHandle, FTimerDelegate::CreateUObject(this, &UNavMeshRenderingComponent::TimerFunction), 1, true);
 #endif //WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
 }
 
 void UNavMeshRenderingComponent::OnUnregister()
 {
 #if WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
-	// it's a kind of HACK but there is no event or other information that show flag was changed by user => we have to check it periodically
-#if WITH_EDITOR
-	if (GEditor)
+	// Clear from the same timer manager the timer was set on in OnRegister.
+	if (RegisteredTimerManager)
 	{
-		GEditor->GetTimerManager()->ClearTimer(TimerHandle);
-	}
-	else
-#endif //WITH_EDITOR
-	{
-		GetWorld()->GetTimerManager().ClearTimer(TimerHandle);
+		RegisteredTimerManager->ClearTimer(TimerHandle);
+		RegisteredTimerManager = nullptr;
 	}
 #endif //WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
 	Super::OnUnregister();

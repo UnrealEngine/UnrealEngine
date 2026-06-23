@@ -232,7 +232,6 @@ namespace UnrealBuildTool
 			new("Landscape", "MeshUtilities"),
 			new("Landscape", "UnrealEd"),
 			new("MovieSceneTools", "Sequencer"),
-			new("NavigationSystem", "UnrealEd"),
 			new("Sequencer", "MovieSceneTools"),
 			new("UMGEditor", "Blutility"),
 			new("UnrealEd", "CommonMenuExtensions"),

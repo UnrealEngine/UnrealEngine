@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Editor/UnrealEdEngine.h"
+#include "PhysicsAndNavEditorProvidersImpl.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "MaterialShaderQualitySettings.h"
@@ -165,6 +166,8 @@ namespace
 void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 {
 	Super::Init(InEngineLoop);
+
+	RegisterPhysicsAndNavEditorProviders();
 
 	RegisterEditorElements();
 
@@ -967,6 +970,8 @@ void UUnrealEdEngine::MakeSortedSpriteInfo(TArray<FSpriteCategoryInfo>& OutSorte
 
 void UUnrealEdEngine::PreExit()
 {
+	UnregisterPhysicsAndNavEditorProviders();
+
 	GetAutomationControllerRequestEndPlayMapDelegate().Unbind();
 	GetMaterialBakingResolveSourceMaterialDelegate().Unbind();
 	GetMaterialBakingGetParentWindowDelegate().Unbind();
