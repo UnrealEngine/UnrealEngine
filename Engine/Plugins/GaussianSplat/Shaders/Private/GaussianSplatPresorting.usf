@@ -4,6 +4,10 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "GaussianSplatCommon.ush"
 
+#ifndef FRONT_TO_BACK
+#define FRONT_TO_BACK 0
+#endif // FRONT_TO_BACK
+
 StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 RWBuffer<uint> RWSortKeys;
 RWBuffer<uint> RWSortValues;
@@ -21,8 +25,11 @@ void MainCS(
 		return;
 	}
 
-	// Back-to-front ordering, but move invalid splats to the end
 	float CameraDepth = ShadedGaussianSplatBuffer[DispatchThreadId].Position.w;
+#if FRONT_TO_BACK
+	RWSortKeys[DispatchThreadId] = (CameraDepth <= 0.0f) ? 0xFFFFFFFF : asuint(CameraDepth);
+#else
 	RWSortKeys[DispatchThreadId] = (CameraDepth <= 0.0f) ? 0xFFFFFFFF : ~asuint(CameraDepth);
+#endif
 	RWSortValues[DispatchThreadId] = DispatchThreadId;
 }
