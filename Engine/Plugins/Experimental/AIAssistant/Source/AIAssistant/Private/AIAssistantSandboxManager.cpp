@@ -165,7 +165,7 @@ namespace UE::AIAssistant
 	// Tool call coordination
 	// -------------------------------------------------------------------------
 
-	FAgentSandboxManager::FToolCallTransaction::FToolCallTransaction(
+	FAgentSandboxManager::FSandboxToolCallScope::FSandboxToolCallScope(
 		TSharedRef<FAgentSandboxManager> InManager,
 		FString InConversationId,
 		TSet<FString> InPriorSandboxFiles)
@@ -175,15 +175,15 @@ namespace UE::AIAssistant
 	{
 	}
 
-	void FAgentSandboxManager::FToolCallTransaction::Complete()
+	void FAgentSandboxManager::FSandboxToolCallScope::Complete()
 	{
 		check(IsInGameThread());
 		Manager->RecordSandboxForConversation(ConversationId);
 		Manager->UpdateFileAttributionMetadata(ConversationId, PriorSandboxFiles);
 	}
 
-	TValueOrError<TUniquePtr<FAgentSandboxManager::FToolCallTransaction>, FString>
-	FAgentSandboxManager::TryEnterSandboxForToolCall(
+	TValueOrError<TUniquePtr<IToolCallScope>, FString>
+	FAgentSandboxManager::BeginToolCall(
 		const FString& ToolCallName,
 		const TOptional<FString>& ToolCallId,
 		const FString& ConversationId)
@@ -219,7 +219,9 @@ namespace UE::AIAssistant
 			PriorSandboxFiles.Add(Change.Path);
 		}
 
-		return MakeValue(MakeUnique<FToolCallTransaction>(AsShared(), ConversationId, MoveTemp(PriorSandboxFiles)));
+		TUniquePtr<IToolCallScope> Scope =
+			MakeUnique<FSandboxToolCallScope>(AsShared(), ConversationId, MoveTemp(PriorSandboxFiles));
+		return MakeValue(MoveTemp(Scope));
 	}
 
 	// -------------------------------------------------------------------------

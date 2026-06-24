@@ -20,7 +20,7 @@
 #include "AIAssistantConsole.h"
 #include "AIAssistantConversationReadyExecutor.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantSandboxManager.h"
+#include "AIAssistantStagingBackend.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
@@ -273,10 +273,10 @@ namespace UE::AIAssistant
 		// only the latest generation's completion unblocks EDA responses.
 		std::atomic<uint32> AgentEnvironmentUpdateGeneration = 0;
 
-		// Owns all sandbox orchestration logic: conversation state tracking, file
-		// attribution, lifecycle handling, and tool-call sandbox entry. Created in
-		// EnsureInitialized() when EnableSandbox is set in dev options.
-		TSharedPtr<FAgentSandboxManager> SandboxManager;
+		// Owns all staging orchestration: per-conversation change tracking, tool-call
+		// entry, and accept/revert handling. The concrete backend (sandbox or source
+		// control) is chosen in EnsureInitialized() from the dev options.
+		TSharedPtr<IAgentStagingBackend> StagingBackend;
 
 	public:
 		// Create a factory for web API instances.

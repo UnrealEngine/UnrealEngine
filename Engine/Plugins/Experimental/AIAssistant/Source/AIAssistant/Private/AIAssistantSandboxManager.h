@@ -13,6 +13,7 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#include "AIAssistantStagingBackend.h"
 #include "AIAssistantWebApi.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 
@@ -36,10 +37,12 @@ namespace UE::AIAssistant
  * Being non-null is the canonical check for whether sandbox support is enabled.
  *
  * Must be heap-allocated via MakeShared — derives from TSharedFromThis so that
- * FToolCallTransaction can safely extend the manager's lifetime across async tool
+ * FSandboxToolCallScope can safely extend the manager's lifetime across async tool
  * execution without risking a dangling reference.
  */
-class FAgentSandboxManager : public TSharedFromThis<FAgentSandboxManager>
+class FAgentSandboxManager
+	: public IAgentStagingBackend
+	, public TSharedFromThis<FAgentSandboxManager>
 {
 public:
 	/**
@@ -55,6 +58,9 @@ public:
 	// Non-copyable, non-movable — owns unique state.
 	FAgentSandboxManager(const FAgentSandboxManager&) = delete;
 	FAgentSandboxManager& operator=(const FAgentSandboxManager&) = delete;
+
+	// IAgentStagingBackend: identifies this backend as "Sandbox".
+	FName GetBackendName() const override { return TEXT("Sandbox"); }
 
 	// -------------------------------------------------------------------------
 	// Sandbox state queries
@@ -73,14 +79,14 @@ public:
 	/**
 	 * RAII handle representing a sandbox scope for a single tool call.
 	 *
-	 * Created by TryEnterSandboxForToolCall on success. Holds the pre-tool file
-	 * snapshot; call Complete() after the tool succeeds to attribute file changes.
-	 * The pending file list is updated automatically via OnSandboxedFilesChanged.
+	 * Created by BeginToolCall on success. Holds the pre-tool file snapshot; call
+	 * Complete() after the tool succeeds to attribute file changes. The pending file
+	 * list is updated automatically via OnSandboxedFilesChanged.
 	 */
-	class FToolCallTransaction
+	class FSandboxToolCallScope : public IToolCallScope
 	{
 	public:
-		explicit FToolCallTransaction(
+		explicit FSandboxToolCallScope(
 			TSharedRef<FAgentSandboxManager> InManager,
 			FString InConversationId,
 			TSet<FString> InPriorSandboxFiles);
@@ -89,7 +95,7 @@ public:
 		 * Records sandbox attribution for this tool call. Must be called on the game thread.
 		 * The pending file list is updated automatically via OnSandboxedFilesChanged.
 		 */
-		void Complete();
+		void Complete() override;
 
 	private:
 		TSharedRef<FAgentSandboxManager> Manager;
@@ -100,16 +106,15 @@ public:
 	/**
 	 * Ensures the Epic Developer Assistant sandbox is active before a tool call executes.
 	 *
-	 * On success, returns a FToolCallTransaction that captures the current sandbox file
-	 * snapshot. After the tool succeeds, call FToolCallTransaction::Complete() to
-	 * attribute file changes and get FUpdatePendingFileListOptions to pass to
-	 * UpdatePendingFileList. On failure, returns an error; propagate it without
-	 * executing the tool.
+	 * On success, returns a FSandboxToolCallScope that captures the current sandbox file
+	 * snapshot. After the tool succeeds, call IToolCallScope::Complete() to attribute
+	 * file changes and refresh the pending file list. On failure, returns an error;
+	 * propagate it without executing the tool.
 	 */
-	TValueOrError<TUniquePtr<FToolCallTransaction>, FString> TryEnterSandboxForToolCall(
+	TValueOrError<TUniquePtr<IToolCallScope>, FString> BeginToolCall(
 		const FString& ToolCallName,
 		const TOptional<FString>& ToolCallId,
-		const FString& ConversationId);
+		const FString& ConversationId) override;
 
 	// -------------------------------------------------------------------------
 	// File decision handling
@@ -124,18 +129,18 @@ public:
 	 * decision cannot be processed (e.g., attribution was missing) so that the UI
 	 * remains intact and the user can retry.
 	 */
-	void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
+	void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) override;
 
 	// -------------------------------------------------------------------------
 	// State management
 	// -------------------------------------------------------------------------
 
 	/** Reset all conversation and sandbox state. */
-	void Reset();
+	void Reset() override;
 
 private:
 	// -------------------------------------------------------------------------
-	// Conversation sandbox tracking (private — accessed via FToolCallTransaction)
+	// Conversation sandbox tracking (private — accessed via FSandboxToolCallScope)
 	// -------------------------------------------------------------------------
 
 	/** Record that the agent entered a sandbox for a conversation. */
@@ -244,7 +249,7 @@ private:
 	UE::FMutex ShuttingDownMutex;
 	TOptional<FString> ShuttingDownSandboxName;
 
-	friend class FToolCallTransaction;
+	friend class FSandboxToolCallScope;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FAIAssistantWebApplicationAccessor;

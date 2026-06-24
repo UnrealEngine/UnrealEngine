@@ -427,7 +427,7 @@ void FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall::Define()
 	It(TEXT("enters the EDA sandbox and returns a transaction when no sandbox is active"), [this]
 	{
 		auto Result =
-			Manager->TryEnterSandboxForToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
+			Manager->BeginToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
 
 		if (!TestTrue(TEXT("HasValue"), Result.HasValue())) return;
 		(void)TestTrue(TEXT("EDASandboxNowActive"),
@@ -440,7 +440,7 @@ void FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall::Define()
 		FGlobalSandbox::Enter(TEXT("Epic Developer Assistant"), TEXT(""));
 
 		auto Result =
-			Manager->TryEnterSandboxForToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
+			Manager->BeginToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
 
 		(void)TestTrue(TEXT("HasValue"), Result.HasValue());
 	});
@@ -451,7 +451,7 @@ void FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall::Define()
 		FGlobalSandbox::Enter(TEXT("OtherSandbox"), TEXT(""));
 
 		auto Result =
-			Manager->TryEnterSandboxForToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
+			Manager->BeginToolCall(TEXT("Tool.Call"), {}, TEXT("conv-1"));
 
 		if (!TestTrue(TEXT("HasError"), Result.HasError())) return;
 		(void)TestTrue(TEXT("ErrorMentionsSandboxName"),
@@ -462,7 +462,7 @@ void FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall::Define()
 	{
 		It(TEXT("records the active sandbox for the conversation"), [this]
 		{
-			auto Entry = Manager->TryEnterSandboxForToolCall(
+			auto Entry = Manager->BeginToolCall(
 				TEXT("Tool"), {}, TEXT("conv-complete"));
 			if (!TestTrue(TEXT("EntrySuccess"), Entry.HasValue())) return;
 
@@ -490,7 +490,7 @@ private:
 	// for ConversationId, leaving attribution in the sandbox metadata.
 	bool EnterAndComplete(const FString& ConversationId) const
 	{
-		auto Entry = Manager->TryEnterSandboxForToolCall(TEXT("Tool"), {}, ConversationId);
+		auto Entry = Manager->BeginToolCall(TEXT("Tool"), {}, ConversationId);
 		if (!Entry.HasValue()) return false;
 		Entry.GetValue()->Complete();
 		return true;

@@ -491,34 +491,33 @@ namespace UE::AIAssistant
 			return MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue()).GetFuture();
 		}
 
-		// Ensure we are inside the AI Assistant sandbox before executing the tool.
-		// TryEnterSandboxForToolCall enters the sandbox if needed and captures the
-		// pre-call file snapshot; Complete() later attributes only the delta.
-		TUniquePtr<FAgentSandboxManager::FToolCallTransaction> ToolTransaction;
-		if (SandboxManager)
+		// Begin a staging scope before executing the tool. The backend captures the
+		// pre-call state it needs; Complete() later attributes only the agent's delta.
+		TUniquePtr<IToolCallScope> ToolScope;
+		if (StagingBackend)
 		{
-			TValueOrError<TUniquePtr<FAgentSandboxManager::FToolCallTransaction>, FString>
-				SandboxResult = SandboxManager->TryEnterSandboxForToolCall(
-					Name, ToolCallId, ConversationId);
-			if (SandboxResult.HasError())
+			TValueOrError<TUniquePtr<IToolCallScope>, FString> ScopeResult =
+				StagingBackend->BeginToolCall(Name, ToolCallId, ConversationId);
+			if (ScopeResult.HasError())
 			{
 				return MakeFulfilledPromise<TValueOrError<void, FString>>(
-					MakeError(SandboxResult.GetError())).GetFuture();
+					MakeError(ScopeResult.GetError())).GetFuture();
 			}
-			UE_LOGF(LogAIAssistant, Verbose, "Sandbox ready for tool call '%ls'", *Name);
-			ToolTransaction = SandboxResult.StealValue();
+			UE_LOGF(LogAIAssistant, Verbose, "Staging backend '%ls' ready for tool call '%ls'",
+				*StagingBackend->GetBackendName().ToString(), *Name);
+			ToolScope = ScopeResult.StealValue();
 		}
 
 		// Execute the tool and add the response to the conversation when the tool call completes.
 		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
 			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Name, ToolCallId,
-			 Transaction = MoveTemp(ToolTransaction)](
+			 Scope = MoveTemp(ToolScope)](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
 				auto This = WeakThis.Pin();
 				if (!This) return MakeError(WebApplicationShutDownMessage);
 
-				if (Transaction && !ToolResult.HasError())
+				if (Scope && !ToolResult.HasError())
 				{
 					const bool bSaved = FEditorFileUtils::SaveDirtyPackages(
 						/*bPromptUserToSave=*/false,
@@ -527,10 +526,10 @@ namespace UE::AIAssistant
 					if (!bSaved)
 					{
 						UE_LOGF(LogAIAssistant, Warning,
-							"SaveDirtyPackages returned false before sandbox attribution; "
+							"SaveDirtyPackages returned false before staging attribution; "
 							"some changes may not be attributed to this tool call");
 					}
-					Transaction->Complete();
+					Scope->Complete();
 				}
 
 				This->ProcessedToolCallIds.Add(*ToolCallId);
@@ -545,9 +544,9 @@ namespace UE::AIAssistant
 
 	void FWebApplication::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)
 	{
-		if (SandboxManager)
+		if (StagingBackend)
 		{
-			SandboxManager->OnPendingFileDecision(Options);
+			StagingBackend->OnPendingFileDecision(Options);
 		}
 	}
 
@@ -593,10 +592,10 @@ namespace UE::AIAssistant
 				});
 		}
 
-		// Create the sandbox manager when EnableSandbox is set in dev options JSON.
-		// The manager's presence is the canonical check for whether sandbox support is
-		// active. The manager registers its own lifecycle delegates in its constructor.
-		if (!SandboxManager.IsValid())
+		// Create the staging backend selected by the dev options JSON. The backend's
+		// presence is the canonical check for whether staging is active. The sandbox
+		// backend is enabled via the EnableSandbox dev option.
+		if (!StagingBackend.IsValid())
 		{
 			bool bEnableSandbox = false;
 			TSharedPtr<FJsonObject> DevOptions;
@@ -609,7 +608,7 @@ namespace UE::AIAssistant
 
 			if (bEnableSandbox)
 			{
-				SandboxManager = MakeShared<FAgentSandboxManager>(
+				StagingBackend = MakeShared<FAgentSandboxManager>(
 					[WeakThis = SharedThis(this).ToWeakPtr()](FUpdatePendingFileListOptions Opts)
 					{
 						TSharedPtr<FWebApplication> This = WeakThis.Pin();
@@ -806,7 +805,7 @@ namespace UE::AIAssistant
 		ProcessedToolCallIds.Empty();
 		CancelledConversationIds.Empty();
 		MaybeWebApi.Reset();
-		SandboxManager.Reset();
+		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;

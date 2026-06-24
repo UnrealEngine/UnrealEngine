@@ -344,9 +344,9 @@ namespace UE::AIAssistant
 	class FAIAssistantWebApplicationAccessor
 	{
 	public:
-		static TSharedPtr<FAgentSandboxManager> GetSandboxManager(const FWebApplication& App)
+		static TSharedPtr<IAgentStagingBackend> GetStagingBackend(const FWebApplication& App)
 		{
-			return App.SandboxManager;
+			return App.StagingBackend;
 		}
 	};
 
@@ -1985,20 +1985,22 @@ void FAIAssistantWebApplicationTestSandbox::Define()
 {
 	Describe(TEXT("EnsureInitialized"), [this]
 	{
-		It(TEXT("creates a SandboxManager when EnableSandbox is true"), [this]
+		It(TEXT("creates the sandbox backend when EnableSandbox is true"), [this]
 		{
 			if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
-			TSharedPtr<FAgentSandboxManager> SandboxManager =
-				FAIAssistantWebApplicationAccessor::GetSandboxManager(*App->WebApplication);
-			(void)TestTrue(TEXT("SandboxManagerCreated"), SandboxManager.IsValid());
+			TSharedPtr<IAgentStagingBackend> Backend =
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
+			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
+			(void)TestEqual(TEXT("BackendIsSandbox"),
+				Backend->GetBackendName(), FName(TEXT("Sandbox")));
 		});
 
-		It(TEXT("does not create a SandboxManager when EnableSandbox is absent"), [this]
+		It(TEXT("does not create a staging backend when no staging flag is set"), [this]
 		{
-			if (!TestTrue(TEXT("Sandbox initialized"), InitWithoutSandbox())) return;
-			TSharedPtr<FAgentSandboxManager> SandboxManager =
-				FAIAssistantWebApplicationAccessor::GetSandboxManager(*App->WebApplication);
-			(void)TestFalse(TEXT("SandboxManagerAbsent"), SandboxManager.IsValid());
+			if (!TestTrue(TEXT("Initialized"), InitWithoutSandbox())) return;
+			TSharedPtr<IAgentStagingBackend> Backend =
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
+			(void)TestFalse(TEXT("StagingBackendAbsent"), Backend.IsValid());
 		});
 	});
 
@@ -2055,11 +2057,11 @@ void FAIAssistantWebApplicationTestSandbox::Define()
 			Options.ConversationId.Id = TEXT("conv-1");
 			Options.ConversationId.Type = TEXT("ConversationId");
 			Options.bAccepted = true;
-			// Should not crash — sandbox manager is absent.
+			// Should not crash, staging backend is absent.
 			App->WebApplication->OnPendingFileDecision(Options);
 			(void)TestFalse(
-				TEXT("NoSandboxManager"),
-				FAIAssistantWebApplicationAccessor::GetSandboxManager(
+				TEXT("NoStagingBackend"),
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(
 					*App->WebApplication).IsValid());
 		});
 
@@ -2070,11 +2072,11 @@ void FAIAssistantWebApplicationTestSandbox::Define()
 			Options.ConversationId.Id = TEXT("conv-1");
 			Options.ConversationId.Type = TEXT("ConversationId");
 			Options.bAccepted = true;
-			// Should not crash — sandbox manager is present and handles the call.
+			// Should not crash, staging backend is present and handles the call.
 			App->WebApplication->OnPendingFileDecision(Options);
 			(void)TestTrue(
-				TEXT("HasSandboxManager"),
-				FAIAssistantWebApplicationAccessor::GetSandboxManager(
+				TEXT("HasStagingBackend"),
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(
 					*App->WebApplication).IsValid());
 		});
 	});
