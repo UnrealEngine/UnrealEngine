@@ -41,7 +41,6 @@ public class EditorInteractiveToolsFramework : ModuleRules
                 "SlateCore",
                 "InputCore",
 				"EditorFramework",
-                "ContentBrowser",
                 "ApplicationCore",
 				"Json",
 				"JsonUtilities",
