@@ -433,8 +433,12 @@ void UEditorEngine::EndPlayMap()
 				// Clear RF_Standalone flag from objects in the levels used for PIE so they get cleaned up.
 				Object->ClearFlags(RF_Standalone);
 			}
-			// Close any asset editors that are currently editing this object
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Object);
+			// Close any asset editors that are currently editing this object.
+			// The subsystem can be null if EndPlayMap runs during editor shutdown while PIE is still active.
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSubsystem->CloseAllEditorsForAsset(Object);
+			}
 		}
 	}
 
