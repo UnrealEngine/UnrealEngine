@@ -76,7 +76,7 @@ public:
 	}
 
 	/** Initialization constructor for the node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName")
+	UE_DEPRECATED(6.0, "Use the constructor without FName.")
 	explicit FBaseTreeNode(const FName InName, bool bInIsGroup)
 		: Name(InName)
 		, GroupData(bInIsGroup ? new FGroupNodeData() : &DefaultGroupData)
@@ -91,7 +91,7 @@ public:
 	/**
 	 * @returns a name of this node.
 	 */
-	//UE_DEPRECATED(5.8, "Override the GetDisplayName() instead")
+	UE_DEPRECATED(6.0, "Override the GetDisplayName() instead.")
 	const FName& GetName() const
 	{
 		return Name;
@@ -509,7 +509,7 @@ public:
 		return DefaultSortOrder;
 	}
 
-	//UE_DEPRECATED(5.8, "Override GetDefaultSortOrder() in a custom node instead")
+	UE_DEPRECATED(5.8, "Override GetDefaultSortOrder() in a custom node instead")
 	void SetDefaultSortOrder(uint32 Order)
 	{
 		DefaultSortOrder = Order;

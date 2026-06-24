@@ -75,15 +75,15 @@ public:
 	// Deprecated constructors
 
 	/** Initialization constructor for a table record node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_DEPRECATED(6.0, "Use the constructor without FName.")
 	UE_API explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex);
 
 	/** Initialization constructor for a group node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_DEPRECATED(6.0, "Use the constructor without FName.")
 	UE_API explicit FTableTreeNode(const FName InGroupName, TWeakPtr<FTable> InParentTable);
 
 	/** Initialization constructor for a table record node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName.")
+	UE_DEPRECATED(6.0, "Use the constructor without FName.")
 	UE_API explicit FTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, bool IsGroup);
 
 	//////////////////////////////////////////////////
@@ -94,6 +94,7 @@ public:
 	}
 
 	const TWeakPtr<FTable>& GetParentTable() const { return ParentTable; }
+
 	FTableRowId GetRowId() const { return RowId; }
 	int32 GetRowIndex() const { return RowId.RowIndex; }
 
@@ -251,23 +252,23 @@ public:
 	// Deprecated constructors
 
 	/** Initialization constructor for a table record node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_DEPRECATED(6.0, "Use the constructor without FName. Set name using SetDisplayName().")
 	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InColor, bool IsGroup);
 
 	/** Initialization constructor for a table record node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_DEPRECATED(6.0, "Use the constructor without FName. Set name using SetDisplayName().")
 	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, int32 InRowIndex, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor, bool IsGroup);
 
 	/** Initialization constructor for the group node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_DEPRECATED(6.0, "Use the constructor without FName. Set name using SetDisplayName().")
 	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, FLinearColor InColor);
 
 	/** Initialization constructor for the group node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_DEPRECATED(6.0, "Use the constructor without FName. Set name using SetDisplayName().")
 	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InColor);
 
 	/** Initialization constructor for the group node. */
-	//UE_DEPRECATED(5.8, "Use the constructor without FName. Set name using SetDisplayName().")
+	UE_DEPRECATED(6.0, "Use the constructor without FName. Set name using SetDisplayName().")
 	UE_API explicit FCustomTableTreeNode(const FName InName, TWeakPtr<FTable> InParentTable, const FSlateBrush* InIconBrush, FLinearColor InIconColor, FLinearColor InColor);
 
 	//////////////////////////////////////////////////
