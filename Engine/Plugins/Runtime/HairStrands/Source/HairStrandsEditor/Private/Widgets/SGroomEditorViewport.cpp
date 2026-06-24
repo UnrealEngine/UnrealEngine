@@ -369,7 +369,8 @@ TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
 					return;
 				}
 				
-				FToolMenuEntry Entry = FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(ToolbarContext->Viewport); 
+				TWeakPtr<FEditorViewportClient> WeakClient = ToolbarContext->Viewport.Pin()->GetViewportClient();
+				FToolMenuEntry Entry = FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(WeakClient);
 				
 				Entry.SetShowInToolbarTopLevel(true);
 				

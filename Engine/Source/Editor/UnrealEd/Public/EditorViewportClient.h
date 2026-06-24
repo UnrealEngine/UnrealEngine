@@ -13,6 +13,7 @@
 #include "Camera/CameraTypes.h"
 #include "UnrealWidgetFwd.h"
 #include "ShowFlags.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "UnrealClient.h"
 #include "SceneManagement.h"
 #include "EditorComponents.h"
@@ -342,7 +343,7 @@ private:
 DECLARE_MULTICAST_DELEGATE_OneParam(FEditorViewportViewModifierDelegate, FEditorViewportViewModifierParams&);
 
 /** Viewport client for editor viewports. Contains common functionality for camera movement, rendering debug information, etc. */
-class FEditorViewportClient : public FCommonViewportClient, public FViewElementDrawer, public FGCObject
+class FEditorViewportClient : public FCommonViewportClient, public FViewElementDrawer, public FGCObject, public IEditorViewportVisualizationClient
 {
 public:
 	friend class FMouseDeltaTracker;
@@ -1060,7 +1061,7 @@ public:
 	}
 
 	/** @return True if InViewModeIndex is the current view mode index */
-	bool IsViewModeEnabled(EViewModeIndex InViewModeIndex) const
+	bool IsViewModeEnabled(EViewModeIndex InViewModeIndex) const override
 	{
 		return GetViewMode() == InViewModeIndex;
 	}
@@ -1080,7 +1081,7 @@ public:
 	 * @param	bInvalidateChildViews		[opt] If true (the default), invalidate views that see this viewport as their parent.
 	 * @param	bInvalidateHitProxies		[opt] If true (the default), invalidates cached hit proxies too.
 	 */
-	UNREALED_API void Invalidate(bool bInvalidateChildViews=true, bool bInvalidateHitProxies=true);
+	UNREALED_API void Invalidate(bool bInvalidateChildViews=true, bool bInvalidateHitProxies=true) override;
 	
 	/**
 	 * Gets the dimensions of the viewport
@@ -1422,17 +1423,17 @@ public:
 	UNREALED_API bool IsFlightCameraActive() const;
 
 	/** Delegate handler fired when a show flag is toggled */
-	UNREALED_API virtual void HandleToggleShowFlag(FEngineShowFlags::EShowFlag EngineShowFlagIndex);
+	UNREALED_API virtual void HandleToggleShowFlag(FEngineShowFlags::EShowFlag EngineShowFlagIndex) override;
 
 	/** Delegate handler fired to determine the state of a show flag */
-	UNREALED_API virtual bool HandleIsShowFlagEnabled(FEngineShowFlags::EShowFlag EngineShowFlagIndex) const;
+	UNREALED_API virtual bool HandleIsShowFlagEnabled(FEngineShowFlags::EShowFlag EngineShowFlagIndex) const override;
 
 	/**
 	 * Changes the buffer visualization mode for this viewport.
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeBufferVisualizationMode( FName InName );
+	UNREALED_API void ChangeBufferVisualizationMode( FName InName ) override;
 
 	/**
 	 * Checks if a buffer visualization mode is selected.
@@ -1440,7 +1441,7 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied buffer visualization mode is checked
 	 */
-	UNREALED_API bool IsBufferVisualizationModeSelected( FName InName ) const;
+	UNREALED_API bool IsBufferVisualizationModeSelected( FName InName ) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentBufferVisualizationMode.
@@ -1452,7 +1453,7 @@ public:
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeNaniteVisualizationMode(FName InName);
+	UNREALED_API void ChangeNaniteVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a Nanite visualization mode is selected.
@@ -1460,7 +1461,7 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied Nanite visualization mode is checked
 	 */
-	UNREALED_API bool IsNaniteVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsNaniteVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentNaniteVisualizationMode.
@@ -1472,7 +1473,7 @@ public:
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeLumenVisualizationMode(FName InName);
+	UNREALED_API void ChangeLumenVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a Lumen visualization mode is selected.
@@ -1480,7 +1481,7 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied Lumen visualization mode is checked
 	 */
-	UNREALED_API bool IsLumenVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsLumenVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentLumenVisualizationMode.
@@ -1492,7 +1493,7 @@ public:
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeMegaLightsVisualizationMode(FName InName);
+	UNREALED_API void ChangeMegaLightsVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a MegaLights visualization mode is selected.
@@ -1500,19 +1501,25 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied MegaLights visualization mode is checked
 	 */
-	UNREALED_API bool IsMegaLightsVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsMegaLightsVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentMegaLightsVisualizationMode.
 	 */
 	UNREALED_API FText GetCurrentMegaLightsVisualizationModeDisplayName() const;
 
+	/** Returns the FName of the current MegaLights visualization mode. */
+	FName GetCurrentMegaLightsVisualizationMode() const override
+	{
+		return CurrentMegaLightsVisualizationMode;
+	}
+
 	/**
 	 * Changes the Substrate visualization mode for this viewport.
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeSubstrateVisualizationMode(FName InName);
+	UNREALED_API void ChangeSubstrateVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a Substrate visualization mode is selected.
@@ -1520,7 +1527,7 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied Substrate visualization mode is checked
 	 */
-	UNREALED_API bool IsSubstrateVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsSubstrateVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentSubstrateVisualizationMode.
@@ -1532,7 +1539,7 @@ public:
 	 *
 	 * @param InName	The ID of the required visualization mode
 	 */
-	UNREALED_API void ChangeGroomVisualizationMode(FName InName);
+	UNREALED_API void ChangeGroomVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a Groom visualization mode is selected.
@@ -1540,7 +1547,7 @@ public:
 	 * @param InName	The ID of the required visualization mode
 	 * @return	true if the supplied Groom visualization mode is checked
 	 */
-	UNREALED_API bool IsGroomVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsGroomVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Returns the FText display name associated with CurrentGroomVisualizationMode.
@@ -1552,7 +1559,7 @@ public:
 	*
 	* @param InName	The ID of the required visualization mode
 	*/
-	UNREALED_API void ChangeVirtualShadowMapVisualizationMode(FName InName);
+	UNREALED_API void ChangeVirtualShadowMapVisualizationMode(FName InName) override;
 
 	/**
 	* Checks if a virtual shadow map visualization mode is selected.
@@ -1560,7 +1567,7 @@ public:
 	* @param InName	The ID of the required visualization mode
 	* @return	true if the supplied virtual shadow map visualization mode is checked
 	*/
-	UNREALED_API bool IsVirtualShadowMapVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsVirtualShadowMapVisualizationModeSelected(FName InName) const override;
 
 	/**
 	* Returns the FText display name associated with CurrentVirtualShadowMapVisualizationMode.
@@ -1572,7 +1579,7 @@ public:
 	*
 	* @param InName	The ID of the required visualization mode
 	*/
-	UNREALED_API void ChangeVirtualTextureVisualizationMode(FName InName);
+	UNREALED_API void ChangeVirtualTextureVisualizationMode(FName InName) override;
 
 	/**
 	* Checks if a virtual texture visualization mode is selected.
@@ -1580,7 +1587,7 @@ public:
 	* @param InName	The ID of the required visualization mode
 	* @return	true if the supplied virtual texture visualization mode is checked
 	*/
-	UNREALED_API bool IsVirtualTextureVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsVirtualTextureVisualizationModeSelected(FName InName) const override;
 	
 	/**
 	* Returns the FText display name associated with CurrentVirtualTextureVisualizationMode.
@@ -1617,7 +1624,7 @@ public:
 	 *
 	 * @param InName	The ID of the required ray tracing debug visualization mode
 	 */
-	UNREALED_API void ChangeRayTracingDebugVisualizationMode(FName InName);
+	UNREALED_API void ChangeRayTracingDebugVisualizationMode(FName InName) override;
 
 	/**
 	 * Checks if a ray tracing debug visualization mode is selected
@@ -1625,7 +1632,7 @@ public:
 	 * @param InName	The ID of the required ray tracing debug visualization mode
 	 * @return	true if the supplied ray tracing debug visualization mode is checked
 	 */
-	UNREALED_API bool IsRayTracingDebugVisualizationModeSelected(FName InName) const;
+	UNREALED_API bool IsRayTracingDebugVisualizationModeSelected(FName InName) const override;
 
 	/**
 	 * Changes the GPU Skin Cache visualization mode for this viewport

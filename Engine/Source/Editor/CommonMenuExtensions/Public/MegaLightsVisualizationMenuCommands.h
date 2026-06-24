@@ -12,8 +12,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
-class SLevelViewport;
-class FEditorViewportClient;
+class IEditorViewportVisualizationClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
@@ -52,11 +51,11 @@ public:
 
 	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu, TWeakPtr<SLevelViewport> WeakViewport);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu, TWeakPtr<IEditorViewportVisualizationClient> WeakClient);
 
 	UE_API virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const;
 	
 	inline bool IsPopulated() const
 	{
@@ -65,10 +64,10 @@ public:
 
 private:
 	void BuildCommandMap();
-	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type, TWeakPtr<SLevelViewport> WeakViewport) const;
+	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type, TWeakPtr<IEditorViewportVisualizationClient> WeakClient) const;
 
-	static void ChangeMegaLightsVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
-	static bool IsMegaLightsVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
+	static void ChangeMegaLightsVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
+	static bool IsMegaLightsVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
 
 private:
 	TMegaLightsVisualizationModeCommandMap CommandMap;

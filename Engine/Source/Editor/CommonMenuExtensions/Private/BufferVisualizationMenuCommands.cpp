@@ -5,7 +5,7 @@
 #include "BufferVisualizationData.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -159,7 +159,7 @@ void FBufferVisualizationMenuCommands::RegisterCommands()
 	BuildCommandMap();
 }
 
-void FBufferVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FBufferVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	// Map Buffer visualization mode actions
 	for (FBufferVisualizationMenuCommands::TCommandConstIterator It = FBufferVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
@@ -173,17 +173,17 @@ void FBufferVisualizationMenuCommands::BindCommands(FUICommandList& CommandList,
 	}
 }
 
-void FBufferVisualizationMenuCommands::ChangeBufferVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+void FBufferVisualizationMenuCommands::ChangeBufferVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->ChangeBufferVisualizationMode(InName);
 	}
 }
 
-bool FBufferVisualizationMenuCommands::IsBufferVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+bool FBufferVisualizationMenuCommands::IsBufferVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->IsBufferVisualizationModeSelected(InName);
 	}

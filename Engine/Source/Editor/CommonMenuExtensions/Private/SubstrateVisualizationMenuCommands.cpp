@@ -3,7 +3,7 @@
 #include "SubstrateVisualizationMenuCommands.h"
 
 #include "Delegates/Delegate.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -110,7 +110,7 @@ void FSubstrateVisualizationMenuCommands::RegisterCommands()
 	BuildCommandMap();
 }
 
-void FSubstrateVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FSubstrateVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	// Map Substrate visualization mode actions
 	for (FSubstrateVisualizationMenuCommands::TCommandConstIterator It = FSubstrateVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
@@ -125,17 +125,17 @@ void FSubstrateVisualizationMenuCommands::BindCommands(FUICommandList& CommandLi
 	}
 }
 
-void FSubstrateVisualizationMenuCommands::ChangeSubstrateVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+void FSubstrateVisualizationMenuCommands::ChangeSubstrateVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->ChangeSubstrateVisualizationMode(InName);
 	}
 }
 
-bool FSubstrateVisualizationMenuCommands::IsSubstrateVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+bool FSubstrateVisualizationMenuCommands::IsSubstrateVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->IsSubstrateVisualizationModeSelected(InName);
 	}

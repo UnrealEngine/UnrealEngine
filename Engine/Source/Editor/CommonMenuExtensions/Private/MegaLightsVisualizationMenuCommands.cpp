@@ -3,8 +3,7 @@
 #include "MegaLightsVisualizationMenuCommands.h"
 
 #include "Delegates/Delegate.h"
-#include "EditorViewportClient.h"
-#include "SLevelViewport.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -82,7 +81,7 @@ void FMegaLightsVisualizationMenuCommands::BuildCommandMap()
 	}
 }
 
-void FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu, TWeakPtr<SLevelViewport> WeakViewport)
+void FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu, TWeakPtr<IEditorViewportVisualizationClient> WeakClient)
 {
 	const FMegaLightsVisualizationMenuCommands& Commands = FMegaLightsVisualizationMenuCommands::Get();
 	if (Commands.IsPopulated())
@@ -90,27 +89,27 @@ void FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilde
 		// Overview
 		{
 			Menu.BeginSection("LevelViewportMegaLightsVisualizationOverview", LOCTEXT("MegaLightsVisualizationOverviewHeader", "Overview"));
-			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::Overview, WeakViewport);
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::Overview, WeakClient);
 			Menu.EndSection();
 		}
-		
+
 		// General
 		{
 			Menu.BeginSection("LevelViewportMegaLightsVisualizationGeneral", LOCTEXT("MegaLightsVisualizationGeneralHeader", "General"));
-			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::General, WeakViewport);
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::General, WeakClient);
 			Menu.EndSection();
 		}
 
 		// Performance
 		{
 			Menu.BeginSection("LevelViewportMegaLightsVisualizationPerformance", LOCTEXT("MegaLightsVisualizationPerformanceHeader", "Performance"));
-			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::LightComplexity, WeakViewport);
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::LightComplexity, WeakClient);
 			Menu.EndSection();
 		}
 	}
 }
 
-bool FMegaLightsVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type, TWeakPtr<SLevelViewport> WeakViewport) const
+bool FMegaLightsVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type, TWeakPtr<IEditorViewportVisualizationClient> WeakClient) const
 {
 	bool bAddedCommands = false;
 
@@ -143,16 +142,15 @@ bool FMegaLightsVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Me
 				FUIAction(
 					FExecuteAction(),
 					FCanExecuteAction(),
-					FIsActionChecked::CreateLambda([WeakViewport, SubMenuName]()
+					FIsActionChecked::CreateLambda([WeakClient, SubMenuName]()
 					{
-						const TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin();
-						if (!Viewport.IsValid())
+						const TSharedPtr<IEditorViewportVisualizationClient> ViewportClient = WeakClient.Pin();
+						if (!ViewportClient.IsValid())
 						{
 							return false;
 						}
-						const FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-						return ViewportClient.IsViewModeEnabled(VMI_VisualizeMegaLights)
-							&& ViewportClient.CurrentMegaLightsVisualizationMode.ToString().StartsWith(SubMenuName.ToString());
+						return ViewportClient->IsViewModeEnabled(VMI_VisualizeMegaLights)
+							&& ViewportClient->GetCurrentMegaLightsVisualizationMode().ToString().StartsWith(SubMenuName.ToString());
 					})),
 				NAME_None,
 				EUserInterfaceActionType::RadioButton);
@@ -185,7 +183,7 @@ void FMegaLightsVisualizationMenuCommands::RegisterCommands()
 	BuildCommandMap();
 }
 
-void FMegaLightsVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FMegaLightsVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	// Map MegaLights visualization mode actions
 	for (FMegaLightsVisualizationMenuCommands::TCommandConstIterator It = FMegaLightsVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
@@ -200,17 +198,17 @@ void FMegaLightsVisualizationMenuCommands::BindCommands(FUICommandList& CommandL
 	}
 }
 
-void FMegaLightsVisualizationMenuCommands::ChangeMegaLightsVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+void FMegaLightsVisualizationMenuCommands::ChangeMegaLightsVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->ChangeMegaLightsVisualizationMode(InName);
 	}
 }
 
-bool FMegaLightsVisualizationMenuCommands::IsMegaLightsVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+bool FMegaLightsVisualizationMenuCommands::IsMegaLightsVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->IsMegaLightsVisualizationModeSelected(InName);
 	}

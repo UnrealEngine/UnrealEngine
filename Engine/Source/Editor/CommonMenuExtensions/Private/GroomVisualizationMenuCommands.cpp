@@ -3,7 +3,7 @@
 #include "GroomVisualizationMenuCommands.h"
 
 #include "Delegates/Delegate.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -17,7 +17,6 @@
 #include "Styling/AppStyle.h"
 #include "UObject/UnrealNames.h"
 #include "GroomVisualizationData.h"
-#include "SEditorViewport.h"
 
 #define LOCTEXT_NAMESPACE "GroomVisualizationMenuCommands"
 
@@ -149,17 +148,17 @@ void FGroomVisualizationMenuCommands::BuildVisualisationSubMenuForGroomEditor(FM
 	InternalBuildVisualisationSubMenu(Menu, true);
 }
 
-FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport)
+FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(const TWeakPtr<IEditorViewportVisualizationClient>& Client)
 {
-	return InternalBuildVisualizationSubMenuItem(Viewport, false);
+	return InternalBuildVisualizationSubMenuItem(Client, false);
 }
 
-FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<SEditorViewport>& Viewport)
+FToolMenuEntry FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<IEditorViewportVisualizationClient>& Client)
 {
-	return InternalBuildVisualizationSubMenuItem(Viewport, true);
+	return InternalBuildVisualizationSubMenuItem(Client, true);
 }
 
-FToolMenuEntry FGroomVisualizationMenuCommands::InternalBuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport, bool bIsGroomEditor)
+FToolMenuEntry FGroomVisualizationMenuCommands::InternalBuildVisualizationSubMenuItem(const TWeakPtr<IEditorViewportVisualizationClient>& Client, bool bIsGroomEditor)
 {
 	FToolMenuEntry MenuEntry = FToolMenuEntry::InitSubMenu(
 		"VisualizeGroomViewMode",
@@ -174,14 +173,11 @@ FToolMenuEntry FGroomVisualizationMenuCommands::InternalBuildVisualizationSubMen
 			FExecuteAction(),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda(
-				[WeakViewport = Viewport]()
+				[WeakClient = Client]()
 				{
-					if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+					if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 					{
-						if (const TSharedPtr<FEditorViewportClient>& Client = Viewport->GetViewportClient())
-						{
-							return Client->IsViewModeEnabled(VMI_VisualizeGroom);
-						}
+						return Client->IsViewModeEnabled(VMI_VisualizeGroom);
 					}
 					return false;
 				}
@@ -223,7 +219,7 @@ void FGroomVisualizationMenuCommands::RegisterCommands()
 	BuildCommandMap();
 }
 
-void FGroomVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FGroomVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	// Map Groom visualization mode actions
 	for (FGroomVisualizationMenuCommands::TCommandConstIterator It = FGroomVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
@@ -238,17 +234,17 @@ void FGroomVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, 
 	}
 }
 
-void FGroomVisualizationMenuCommands::ChangeGroomVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+void FGroomVisualizationMenuCommands::ChangeGroomVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->ChangeGroomVisualizationMode(InName);
 	}
 }
 
-bool FGroomVisualizationMenuCommands::IsGroomVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+bool FGroomVisualizationMenuCommands::IsGroomVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->IsGroomVisualizationModeSelected(InName);
 	}

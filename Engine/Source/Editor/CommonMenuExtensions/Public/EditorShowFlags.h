@@ -6,17 +6,15 @@
 #include "Framework/Commands/InputChord.h"
 #include "ShowFlags.h"
 
-class FLevelEditorViewportClient;
-
 /**
- * @todo Slate: Copied from wxLevelViewportToolBar.  We need both systems to work for now.                   
+ * @todo Slate: Copied from wxLevelViewportToolBar.  We need both systems to work for now.
  */
 class FShowFlagData
 {
 public:
 
 	/** Name for identifying the show flag */
-	FName			ShowFlagName; 
+	FName			ShowFlagName;
 	/** The display name of this show flag */
 	FText			DisplayName;
 	/** The engine show flag index in FEngineShowFlags */
@@ -38,7 +36,7 @@ public:
 	FShowFlagData(const FString& InName, const FText& InDisplayName, const uint32 InEngineShowFlagIndex, EShowFlagGroup InGroup = SFG_Normal);
 
 	/**
-	 *  FShowFlagData constructor with no chord associated
+	 *  FShowFlagData constructor with an associated input chord
 	 *
 	 * @param InName				The non-localized flag name string
 	 * @param InDisplayName			The localized display name for the flag
@@ -47,10 +45,6 @@ public:
 	 * @param InInputChord			InputChord to be used for the flag
 	 */
 	FShowFlagData(const FString& InName, const FText& InDisplayName, const uint32 InEngineShowFlagIndex, EShowFlagGroup InGroup, const FInputChord& InInputChord);
-
-	bool IsEnabled(const FLevelEditorViewportClient* ViewportClient) const;
-
-	void ToggleState(FLevelEditorViewportClient* ViewportClient) const;
 };
 
-UNREALED_API TArray<FShowFlagData>& GetShowFlagMenuItems();
+COMMONMENUEXTENSIONS_API TArray<FShowFlagData>& GetShowFlagMenuItems();

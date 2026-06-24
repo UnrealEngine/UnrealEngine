@@ -12,8 +12,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
-class SEditorViewport;
-class FEditorViewportClient;
+class IEditorViewportVisualizationClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
@@ -41,12 +40,12 @@ public:
 
 	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 	static UE_API void BuildVisualisationSubMenuForGroomEditor(FMenuBuilder& Menu);
-	static UE_API FToolMenuEntry BuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport);
-	static UE_API FToolMenuEntry BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<SEditorViewport>& Viewport);
+	static UE_API FToolMenuEntry BuildVisualizationSubMenuItem(const TWeakPtr<IEditorViewportVisualizationClient>& Client);
+	static UE_API FToolMenuEntry BuildVisualizationSubMenuItemForGroomEditor(const TWeakPtr<IEditorViewportVisualizationClient>& Client);
 
 	UE_API virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{
@@ -58,10 +57,10 @@ private:
 	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const EGroomViewMode Type) const;
 
 	static void InternalBuildVisualisationSubMenu(FMenuBuilder& Menu, bool bIsGroomEditor);
-	static void ChangeGroomVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
-	static bool IsGroomVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
-	
-	static FToolMenuEntry InternalBuildVisualizationSubMenuItem(const TWeakPtr<SEditorViewport>& Viewport, bool bIsGroomEditor);
+	static void ChangeGroomVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
+	static bool IsGroomVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
+
+	static FToolMenuEntry InternalBuildVisualizationSubMenuItem(const TWeakPtr<IEditorViewportVisualizationClient>& Client, bool bIsGroomEditor);
 
 private:
 	TGroomVisualizationModeCommandMap CommandMap;

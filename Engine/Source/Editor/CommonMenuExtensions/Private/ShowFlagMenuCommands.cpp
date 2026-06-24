@@ -7,7 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "EditorShowFlags.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
@@ -339,7 +339,7 @@ FSlateIcon FShowFlagMenuCommands::GetShowFlagIcon(const FShowFlagData& Flag) con
 		: FSlateIcon();
 }
 
-void FShowFlagMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FShowFlagMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	check(bCommandsInitialised);
 	check(Client.IsValid());
@@ -357,17 +357,17 @@ void FShowFlagMenuCommands::BindCommands(FUICommandList& CommandList, const TSha
 	}
 }
 
-void FShowFlagMenuCommands::ToggleShowFlag(TWeakPtr<FEditorViewportClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex)
+void FShowFlagMenuCommands::ToggleShowFlag(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->HandleToggleShowFlag(EngineShowFlagIndex);
 	}
 }
 
-bool FShowFlagMenuCommands::IsShowFlagEnabled(TWeakPtr<FEditorViewportClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex)
+bool FShowFlagMenuCommands::IsShowFlagEnabled(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->HandleIsShowFlagEnabled(EngineShowFlagIndex);
 	}

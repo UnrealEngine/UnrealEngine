@@ -12,7 +12,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
-class FEditorViewportClient;
+class IEditorViewportVisualizationClient;
 class FMenuBuilder;
 class FUICommandInfo;
 class FUICommandList;
@@ -54,7 +54,7 @@ public:
 
 	UE_API virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const;
 	
 	inline bool IsPopulated() const
 	{
@@ -65,8 +65,8 @@ private:
 	void BuildCommandMap();
 	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const FLumenVisualizationType Type) const;
 
-	static void ChangeLumenVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
-	static bool IsLumenVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
+	static void ChangeLumenVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
+	static bool IsLumenVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
 
 private:
 	TLumenVisualizationModeCommandMap CommandMap;

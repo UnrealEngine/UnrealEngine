@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "HAL/Platform.h"
@@ -17,7 +17,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
-class FEditorViewportClient;
+class IEditorViewportVisualizationClient;
 class FShowFlagData;
 class FUICommandInfo;
 class FUICommandList;
@@ -54,7 +54,7 @@ public:
 
 	UE_API virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const;
 	UE_API void BuildShowFlagsMenu(UToolMenu* Menu, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)) const;
 
 	UE_API void PopulateCommonShowFlagsSection(
@@ -69,8 +69,8 @@ public:
 
 private:
 	static void StaticCreateShowFlagsSubMenu(UToolMenu* Menu, TArray<uint32> FlagIndices, int32 EntryOffset);
-	static void ToggleShowFlag(TWeakPtr<FEditorViewportClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
-	static bool IsShowFlagEnabled(TWeakPtr<FEditorViewportClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
+	static void ToggleShowFlag(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
+	static bool IsShowFlagEnabled(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FEngineShowFlags::EShowFlag EngineShowFlagIndex);
 
 	FSlateIcon GetShowFlagIcon(const FShowFlagData& Flag) const;
 

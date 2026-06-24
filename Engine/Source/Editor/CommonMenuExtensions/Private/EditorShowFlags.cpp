@@ -2,7 +2,6 @@
 
 
 #include "EditorShowFlags.h"
-#include "LevelEditorViewport.h"
 
 bool ShouldFlagsInGroupKeepDeclarationOrder(EShowFlagGroup InGroup)
 {
@@ -33,23 +32,12 @@ FShowFlagData::FShowFlagData(const FString& InName, const FText& InDisplayName, 
 	ShowFlagName = *InName;
 }
 
-bool FShowFlagData::IsEnabled(const FLevelEditorViewportClient* ViewportClient) const
-{
-	return ViewportClient->EngineShowFlags.GetSingleFlag(EngineShowFlagIndex);
-}
-
-void FShowFlagData::ToggleState(FLevelEditorViewportClient* ViewportClient) const
-{
-	bool bOldState = ViewportClient->EngineShowFlags.GetSingleFlag(EngineShowFlagIndex);
-	ViewportClient->EngineShowFlags.SetSingleFlag(EngineShowFlagIndex, !bOldState);
-}
-
 TArray<FShowFlagData>& GetShowFlagMenuItems()
 {
 	static TArray<FShowFlagData> OutShowFlags;
 
 	static bool bInvalidated = false;
-	static bool bFirst = true; 
+	static bool bFirst = true;
 	if(bFirst)
 	{
 		// do this only once
@@ -60,7 +48,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 			bInvalidated = true;
 		});
 
-		// FEngineShowFlags 
+		// FEngineShowFlags
 		{
 			TMap<FString, FInputChord> EngineFlagsChords;
 
@@ -78,7 +66,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 
 			struct FIterSink
 			{
-				FIterSink(TArray<FShowFlagData>& InShowFlagData, const TMap<FString, FInputChord>& InChordsMap) 
+				FIterSink(TArray<FShowFlagData>& InShowFlagData, const TMap<FString, FInputChord>& InChordsMap)
 					: ShowFlagData(InShowFlagData), ChordsMap(InChordsMap)
 				{
 				}
@@ -121,7 +109,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 			FIterSink Sink(OutShowFlags, EngineFlagsChords);
 
 			FEngineShowFlags::IterateAllFlags(Sink);
-		}	
+		}
 
 		// Sort the show flags
 		struct FShowFlagSorter
@@ -158,7 +146,7 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 		}
 
 		FEngineShowFlags::IterateCustomFlags([&](uint32 Index, const FString& Name) {
-			if (SeenIndices.Contains(Index)) 
+			if (SeenIndices.Contains(Index))
 			{
 				return true;
 			}
@@ -173,8 +161,3 @@ TArray<FShowFlagData>& GetShowFlagMenuItems()
 
 	return OutShowFlags;
 }
-
-
-
-
-

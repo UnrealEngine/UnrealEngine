@@ -10,7 +10,6 @@ public class CommonMenuExtensions : ModuleRules
 	{
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
-				"LevelEditor",
 			}
 		);
 
@@ -26,7 +25,6 @@ public class CommonMenuExtensions : ModuleRules
 				"Slate",
 				"SlateCore",
 				"Engine",
-				"UnrealEd", 
 				"ToolMenus",
 			}
 		);

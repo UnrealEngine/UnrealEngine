@@ -11,7 +11,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
-class FEditorViewportClient;
+class IEditorViewportVisualizationClient;
 class UToolMenu;
 struct FToolMenuSection;
 
@@ -54,7 +54,7 @@ public:
 
 	UE_API virtual void RegisterCommands() override;
 
-	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UE_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{
@@ -68,8 +68,8 @@ private:
 	bool AddLayersSection(UToolMenu& InMenu) const;
 	bool AddOptionsSection(UToolMenu& InMenu) const;
 
-	static void ChangeRayTracingDebugVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
-	static bool IsRayTracingDebugVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
+	static void ChangeRayTracingDebugVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
+	static bool IsRayTracingDebugVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName);
 
 	TVisualizationModeCommandMap CommandMap;
 

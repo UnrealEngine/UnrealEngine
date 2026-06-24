@@ -2143,7 +2143,6 @@ void PopulateMetaHumanViewModesMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	TWeakPtr<SEditorViewport> WeakViewport = EditorViewport;
 	TWeakPtr<FEditorViewportClient> WeakClient = EditorViewport->GetViewportClient();
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
@@ -2241,7 +2240,7 @@ void PopulateMetaHumanViewModesMenu(UToolMenu* InMenu)
 
 	if (IsGroomEnabled())
 	{
-		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(WeakViewport));
+		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(WeakClient));
 	}
 
 	Section.AddSubMenu(

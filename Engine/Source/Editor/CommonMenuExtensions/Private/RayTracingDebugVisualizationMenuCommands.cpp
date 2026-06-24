@@ -9,7 +9,7 @@
 #include "Templates/Function.h"
 #include "RayTracingVisualizationData.h"
 #include "Styling/AppStyle.h"
-#include "EditorViewportClient.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "ToolMenu.h"
 
 int32 GRayTracingVisualizeTiming = 0;
@@ -194,7 +194,7 @@ void FRayTracingDebugVisualizationMenuCommands::RegisterCommands()
 	BuildCommandMap();
 }
 
-void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
+void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<IEditorViewportVisualizationClient>& Client) const
 {
 	// Map ray tracing debug visualization mode actions
 	for (FRayTracingDebugVisualizationMenuCommands::TCommandConstIterator It = FRayTracingDebugVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
@@ -208,7 +208,7 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 		);
 	}
 
-	TWeakPtr<FEditorViewportClient> WeakClient = Client;
+	TWeakPtr<IEditorViewportVisualizationClient> WeakClient = Client;
 	IConsoleVariable* FarFieldCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Visualize.FarField"));
 	check(FarFieldCVar);
 
@@ -218,7 +218,7 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 			{
 				FarFieldCVar->Set(false, ECVF_SetByConsole);
 
-				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 				{
 					Client->Invalidate();
 				}
@@ -233,7 +233,7 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 			{
 				FarFieldCVar->Set(true, ECVF_SetByConsole);
 				
-				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 				{
 					Client->Invalidate();
 				}
@@ -251,7 +251,7 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 			{
 				OpaqueOnlyCVar->Set(!OpaqueOnlyCVar->GetBool());
 
-				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 				{
 					Client->Invalidate();
 				}
@@ -261,17 +261,17 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 	);
 }
 
-void FRayTracingDebugVisualizationMenuCommands::ChangeRayTracingDebugVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+void FRayTracingDebugVisualizationMenuCommands::ChangeRayTracingDebugVisualizationMode(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		Client->ChangeRayTracingDebugVisualizationMode(InName);
 	}
 }
 
-bool FRayTracingDebugVisualizationMenuCommands::IsRayTracingDebugVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName)
+bool FRayTracingDebugVisualizationMenuCommands::IsRayTracingDebugVisualizationModeSelected(TWeakPtr<IEditorViewportVisualizationClient> WeakClient, FName InName)
 {
-	if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+	if (TSharedPtr<IEditorViewportVisualizationClient> Client = WeakClient.Pin())
 	{
 		return Client->IsRayTracingDebugVisualizationModeSelected(InName);
 	}

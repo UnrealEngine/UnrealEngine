@@ -42,6 +42,7 @@ public class MovieRenderPipelineEditor : ModuleRules
 			new string[]
 			{
 				"AssetDefinition",
+				"CommonMenuExtensions",
 				"ControlRig",	// Required for ControlRig manipulation done in Quick Render
 				"CoreUObject",
 				"Engine",

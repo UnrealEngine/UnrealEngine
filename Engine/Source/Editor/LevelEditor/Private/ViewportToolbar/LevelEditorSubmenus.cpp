@@ -20,6 +20,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "LevelViewportActions.h"
+#include "IEditorViewportVisualizationClient.h"
 #include "SLevelViewport.h"
 #include "Selection.h"
 #include "SortHelper.h"
@@ -1210,7 +1211,12 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			LOCTEXT("MegaLightsVisualizationMenu_ToolTip", "Select a mode for MegaLights visualization"),
 			FNewMenuDelegate::CreateLambda([WeakViewport = LevelViewport.ToWeakPtr()](FMenuBuilder& Menu)
 			{
-				FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(Menu, WeakViewport);
+				TWeakPtr<IEditorViewportVisualizationClient> WeakClient;
+				if (const TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin())
+				{
+					WeakClient = StaticCastSharedPtr<IEditorViewportVisualizationClient>(Viewport->GetViewportClient());
+				}
+				FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(Menu, WeakClient);
 			}),
 			FUIAction(
 				FExecuteAction(),
@@ -1261,7 +1267,8 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 	if (IsGroomEnabled())
 	{
 		FToolMenuSection& Section = InMenu->FindOrAddSection("ViewMode");
-		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(LevelViewport.ToWeakPtr()));
+		TWeakPtr<FEditorViewportClient> WeakClient = LevelViewport->GetViewportClient();
+		Section.AddEntry(FGroomVisualizationMenuCommands::BuildVisualizationSubMenuItem(WeakClient));
 	}
 
 	{
