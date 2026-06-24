@@ -420,7 +420,9 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		FAsyncTaskNotificationConfig NotificationConfig;
 		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
 		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), TestPathToTest.Num());
+#if !NO_LOGGING
 		NotificationConfig.LogCategory = &LogModularTest;
+#endif
 		RunNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
 	}
 	bSkipped = false;
