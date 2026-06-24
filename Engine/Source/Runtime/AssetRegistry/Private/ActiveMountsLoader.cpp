@@ -425,8 +425,8 @@ bool FActiveMountsLoaderWrapper::TryLoadStateAndRegisterAssetProvider(UAssetRegi
 	return OutLoadedState.Load(*FileArchive, UE::AssetRegistry::Premade::GetLoadOptions());
 }
 
-void FActiveMountsLoaderWrapper::UnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-	FStringView InStateFilePath)
+void FActiveMountsLoaderWrapper::UnregisterAssetProvider(UAssetRegistryImpl& UARI, FStringView InStateFilePath,
+	bool bUnloadFirst)
 {
 	FString StateFilePath = UE::AssetRegistry::CreateStandardFilename(InStateFilePath);
 	TSharedPtr<UE::FRecursiveMutex> RegistrationLock = GetRegistrationLock();
@@ -434,6 +434,16 @@ void FActiveMountsLoaderWrapper::UnregisterAssetProvider(UAssetRegistryImpl& UAR
 	{
 		UE::TUniqueLock RegistrationScopeLock(*RegistrationLock);
 		TArray<UE::Tasks::FTask> WaitOnAsync;
+		FEventRef WaitOnUnloadComplete;
+		WaitOnUnloadComplete->Reset();
+
+		// Completions queued synchronously by TryStartUnregisterAssetProvider are routed through this local
+		// EventContext rather than the caller's. In particular, an unload that completes immediately (e.g. because
+		// the AssetProvider's MountPoints are already unloaded) queues its NotifyUnloadComplete->Trigger() here.
+		// We must Broadcast it before WaitOnUnloadComplete->Wait() below; otherwise that Trigger would be deferred
+		// past the Wait and we would deadlock.
+		FActiveMountEvents StartEventContext;
+		bool bStartedUnregister = false;
 		if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
 		{
 			ON_SCOPE_EXIT
@@ -442,18 +452,32 @@ void FActiveMountsLoaderWrapper::UnregisterAssetProvider(UAssetRegistryImpl& UAR
 			};
 			if (!LocalInner->bShutdown)
 			{
-				if (!LocalInner->TryStartUnregisterAssetProvider(UARI, EventContext, WaitOnAsync, StateFilePath))
+				if (!LocalInner->TryStartUnregisterAssetProvider(UARI, StartEventContext, WaitOnAsync, WaitOnUnloadComplete, StateFilePath, bUnloadFirst))
 				{
 					return;
 				}
+				bStartedUnregister = true;
 			}
 		}
+
+		// If the loader was disabled or already shutting down we never called TryStartUnregisterAssetProvider, so
+		// nothing will ever signal WaitOnUnloadComplete and there is nothing to finish. Exit before waiting.
+		if (!bStartedUnregister)
+		{
+			return;
+		}
+
+		// Broadcast the synchronous completions before waiting, so that an immediately-completed unload signals
+		// WaitOnUnloadComplete. Done outside the LockIfEnabled lock, for the same reason as the wait below.
+		StartEventContext.Broadcast();
 
 		// Waiting has to be done outside the normal lock because the task threads have to enter the lock
 		// before they can exit. It does not have to be done outside the RegistrationLock, because the
 		// task threads do not use that lock.
 		UE::Tasks::Wait(WaitOnAsync);
+		WaitOnUnloadComplete->Wait();
 
+		FActiveMountEvents FinishEventContext;
 		if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
 		{
 			ON_SCOPE_EXIT
@@ -463,9 +487,10 @@ void FActiveMountsLoaderWrapper::UnregisterAssetProvider(UAssetRegistryImpl& UAR
 
 			if (!LocalInner->bShutdown)
 			{
-				LocalInner->FinishUnregisterAssetProvider(UARI, EventContext, StateFilePath);
+				LocalInner->FinishUnregisterAssetProvider(UARI, FinishEventContext, StateFilePath);
 			}
 		}
+		FinishEventContext.Broadcast();
 	}
 }
 
@@ -598,6 +623,16 @@ bool FAssetProvider::IsShutdown() const
 void FAssetProvider::SetIsShutdown(bool bValue)
 {
 	bShutdown = bValue;
+}
+
+bool FAssetProvider::IsRequestedShutdown() const
+{
+	return bRequestedShutdown;
+}
+
+void FAssetProvider::SetIsRequestedShutdown(bool bValue)
+{
+	bRequestedShutdown = bValue;
 }
 
 bool FAssetProvider::HasMissingMountPoints() const
@@ -845,7 +880,7 @@ void FActiveMountsLoader::LoadAsync(UAssetRegistryImpl& UARI, FActiveMountEvents
 			continue;
 		}
 		FAssetProvider* AssetProvider = MountPointData->GetAssetProvider();
-		if (!AssetProvider || AssetProvider->IsShutdown())
+		if (!AssetProvider || AssetProvider->IsRequestedShutdown())
 		{
 			continue;
 		}
@@ -943,7 +978,7 @@ void FActiveMountsLoader::ReloadAllAsync(UAssetRegistryImpl& UARI, FActiveMountE
 	for (FMountPointData& MountData : MountPoints)
 	{
 		FAssetProvider* AssetProvider = MountData.GetAssetProvider();
-		if (!AssetProvider || AssetProvider->IsShutdown())
+		if (!AssetProvider || AssetProvider->IsRequestedShutdown())
 		{
 			continue;
 		}
@@ -991,7 +1026,7 @@ void FActiveMountsLoader::UnloadAsync(UAssetRegistryImpl& UARI, FActiveMountEven
 			continue;
 		}
 		FAssetProvider* AssetProvider = MountPointData->GetAssetProvider();
-		if (!AssetProvider || AssetProvider->IsShutdown())
+		if (!AssetProvider || AssetProvider->IsShutdown()) // UnloadAsync is still allowed to operate when IsRequestedShutdown
 		{
 			continue;
 		}
@@ -1093,7 +1128,7 @@ void FActiveMountsLoader::UnloadAllUnmountedAsync(UAssetRegistryImpl& UARI, FAct
 	for (FMountPointData& MountData : MountPoints)
 	{
 		FAssetProvider* AssetProvider = MountData.GetAssetProvider();
-		if (!AssetProvider || AssetProvider->IsShutdown())
+		if (!AssetProvider || AssetProvider->IsShutdown()) // UnloadAsync is still allowed to operate when IsRequestedShutdown
 		{
 			continue;
 		}
@@ -1175,8 +1210,10 @@ bool FActiveMountsLoader::TryRegisterAssetProviderAndAppendStateOutsideARLock(UA
 	{
 		// Handling register/unregister races between different threads without a separate critical section would
 		// be complicated, so we require that our caller enter the registration critical section that is also entered
-		// when unregistering. AssetProvider.IsShutdown will only ever be set when the AssetProvider is also atomically
-		// cleared within that critical section. Therefore we cannot find an IsShutdown() == true in this function.
+		// when unregistering. AssetProvider.IsRequestedShutdown and IsShutdown will only ever be set when the
+		// AssetProvider is also atomically cleared within that critical section. Therefore we cannot find a
+		// IsRequestedShutdown() || IsShutdown() in this function.
+		check(!ExistingSetKey->GetAssetProvider().IsRequestedShutdown());
 		check(!ExistingSetKey->GetAssetProvider().IsShutdown());
 		return true;
 	}
@@ -1225,6 +1262,7 @@ bool FActiveMountsLoader::TryRegisterAssetProviderAndAppendStateOutsideARLock(UA
 				}
 				if (ExistingSetKey = AssetProviders.FindByHash(GetTypeHash(StateFilePath), StateFilePath); ExistingSetKey)
 				{
+					check(!ExistingSetKey->GetAssetProvider().IsRequestedShutdown());
 					check(!ExistingSetKey->GetAssetProvider().IsShutdown());
 					return true;
 				}
@@ -1251,6 +1289,7 @@ bool FActiveMountsLoader::TryRegisterAssetProviderAndAppendStateOutsideARLock(UA
 	}
 	if (ExistingSetKey = AssetProviders.FindByHash(GetTypeHash(StateFilePath), StateFilePath); ExistingSetKey)
 	{
+		check(!ExistingSetKey->GetAssetProvider().IsRequestedShutdown());
 		check(!ExistingSetKey->GetAssetProvider().IsShutdown());
 		return true;
 	}
@@ -1310,6 +1349,7 @@ bool FActiveMountsLoader::TryLoadStateAndRegisterAssetProvider(UAssetRegistryImp
 		// be complicated, so we require that our caller enter the registration critical section that is also entered
 		// when unregistering. AssetProvider.IsShutdown will only ever be set when the AssetProvider is also atomically
 		// cleared within that critical section. Therefore we cannot find an IsShutdown() == true in this function.
+		check(!ExistingAssetProvider.IsRequestedShutdown());
 		check(!ExistingAssetProvider.IsShutdown());
 		return true;
 	}
@@ -1335,7 +1375,8 @@ bool FActiveMountsLoader::TryLoadStateAndRegisterAssetProvider(UAssetRegistryImp
 }
 
 bool FActiveMountsLoader::TryStartUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-	TArray<UE::Tasks::FTask>& OutWaitOnAsync, FStringView StateFilePath)
+	TArray<UE::Tasks::FTask>& OutWaitOnAsync, FEventRef& NotifyUnloadComplete, FStringView StateFilePath,
+	bool bUnloadFirst)
 {
 	FAssetProviderSetKey* SetKey = AssetProviders.FindByHash(GetTypeHash(StateFilePath), StateFilePath);
 	if (!SetKey)
@@ -1356,12 +1397,40 @@ bool FActiveMountsLoader::TryStartUnregisterAssetProvider(UAssetRegistryImpl& UA
 	// AssetProvider.IsShutdown will only ever be set when the AssetProvider is also atomically cleared within that
 	// critical section. Therefore we cannot find an IsShutdown() already true in this function.
 	check(!AssetProvider.IsShutdown());
-	AssetProvider.SetIsShutdown(true);
+	check(!AssetProvider.IsRequestedShutdown());
+	AssetProvider.SetIsRequestedShutdown(true);
+
+	bool bUnloadQueued = false;
+	if (bUnloadFirst && bLoaderIsActive)
+	{
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>> MountPointsToUnload;
+		for (FMountPointData& MountData : MountPoints)
+		{
+			if (MountData.GetAssetProvider() == &AssetProvider)
+			{
+				MountPointsToUnload.Add(MountData.GetMountPoint());
+			}
+		}
+		if (!MountPointsToUnload.IsEmpty())
+		{
+			bUnloadQueued = true;
+			UnloadAsync(UARI, EventContext, MountPointsToUnload,
+				[&NotifyUnloadComplete](bool bCanceled)
+				{
+					NotifyUnloadComplete->Trigger();
+				});
+		}
+	}
+	if (!bUnloadQueued)
+	{
+		NotifyUnloadComplete->Trigger();
+	}
 
 	if (AssetProvider.GetLoadTask().IsValid())
 	{
 		OutWaitOnAsync.Add(AssetProvider.GetLoadTask());
 	}
+
 	return true;
 }
 
@@ -1375,6 +1444,16 @@ void FActiveMountsLoader::FinishUnregisterAssetProvider(UAssetRegistryImpl& UARI
 	// so it must still exist now.
 	check(SetKey);
 	FAssetProvider& AssetProvider = SetKey->GetAssetProvider();
+	// IsRequestedShutdown==true because it is set in TryStartUnregisterAssetProvider and nothing can unset until we
+	// leave the RegistrationLock.
+	check(AssetProvider.IsRequestedShutdown());
+	// IsShutdown!=true because it is only set inside the RegistrationLock, and AssetProvider is removed before leaving
+	check(!AssetProvider.IsShutdown());
+	// GetLoadTask can not be valid, because we set IsRequestedShutdown, which blocks any new one, and then waited on
+	// the existing one to finish.
+	check(!AssetProvider.GetLoadTask().IsValid());
+
+	AssetProvider.SetIsShutdown(true);
 
 	for (TSet<FMountPointData>::TIterator Iter(MountPoints); Iter; ++Iter)
 	{
@@ -1814,13 +1893,97 @@ void FActiveMountsLoader::ReleaseMountPointUnload(UAssetRegistryImpl& UARI, FMou
 	// refcount and shuts itself down when it sees 0.
 }
 
+void FActiveMountsLoader::AssetProviderLoadTask_GatherMountPoints(FAssetProvider& AssetProvider,
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& OutMountPointsToLoad, bool& bInOutHasMultiSegmentPath)
+{
+	OutMountPointsToLoad.Reserve(AssetProvider.GetLoadRefCountPtr());
+	for (FMountPointData& MountData : MountPoints)
+	{
+		if (MountData.GetCurrentState() == EMountState::Loading
+			&& MountData.GetAssetProvider() == &AssetProvider)
+		{
+			OutMountPointsToLoad.Add(MountData.GetMountPoint());
+			bInOutHasMultiSegmentPath |= MountData.IsMultiSegmentName();
+		}
+	}
+}
+
+void FActiveMountsLoader::AssetProviderLoadTask_MarkLoadingComplete(UAssetRegistryImpl& UARI,
+	FAssetProvider& AssetProvider, TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& MountPointsToLoad,
+	bool bLoadAborted, FActiveMountEvents& EventContext)
+{
+	for (TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountPointsToLoad)
+	{
+		// The MountPoints should still be in the Loading state, because nothing is allowed to take them out
+		// of the loading state other than this function running on their AssetProvider, and we do not allow
+		// a second instance of this function on the same AssetProvider at a time.
+		FMountPointData* MountData = MountPoints.FindByHash(GetTypeHash(MountPoint), MountPoint);
+		if (!MountData || MountData->GetAssetProvider() == nullptr)
+		{
+			// AssetProvider containing the MountData was unregistered.
+			continue;
+		}
+
+		if (MountData->GetCurrentState() != EMountState::Loading)
+		{
+			UE_LOGFMT(LogAssetRegistry, Error,
+				"ActiveMounts: Failed to reload AssetRegistry data for mountpoint because the mountpoint unexpectedly changed loading state while we were loading it. "
+				"The assets in the MountPoint might now be missing from the AssetRegistry. "
+				"AssetRegistryFile: '{StateFilePath}', MountPoint: '{MountPoint}', CurrentState: '{CurrentState}.'",
+				*FString(AssetProvider.GetFilePath()), *FString(MountPoint->GetLongPackageName()), int(MountData->GetCurrentState()));
+			continue;
+		}
+
+		if (!bLoadAborted)
+		{
+			// If the load was not canceled, even if it failed, we still have to mark all the MountDatas as loaded, to
+			// avoid having the AssetProviderLoadTask repeatedly continue trying to load them and kill performance.
+			MountData->SetCurrentState(EMountState::Loaded);
+			ReleaseMountPointLoad(UARI, MountData);
+			NotifyMountPointLoadComplete(EventContext, MountPoint, false /* bCanceled */);
+
+			// It is possible that a request came in to unload the MountPoint while we were still working on the
+			// load. The unload request was recorded in the targetstate if so, and no other action taken. Check
+			// for that now and kick off the unload if so.
+			if (MountData->GetTargetState() != EMountState::Loaded)
+			{
+				// TargetState can only be Loaded or Unloaded, transition states are not possible for it.
+				check(MountData->GetTargetState() == EMountState::Unloaded);
+				MountData->SetCurrentState(EMountState::Unloading);
+				check(MountData->GetAssetProvider()); // We checked above for GetAssetProvider()
+				AddRefMountPointUnload(UARI, MountData);
+			}
+		}
+		else
+		{
+			// If the load was aborted (we never updated the AR), mark that they are still in the Unloaded state, and
+			// immediately report the "unload" complete if one was requested, bypassing the unload task.
+			MountData->SetCurrentState(EMountState::Unloaded);
+			ReleaseMountPointLoad(UARI, MountData);
+			NotifyMountPointLoadComplete(EventContext, MountPoint, true /* bCanceled */);
+
+			if (MountData->GetTargetState() != EMountState::Loaded)
+			{
+				// TargetState can only be Loaded or Unloaded, transition states are not possible for it.
+				check(MountData->GetTargetState() == EMountState::Unloaded);
+				NotifyMountPointUnloadComplete(EventContext, MountPoint, false /* bCanceled */);
+			}
+		}
+	}
+}
+
 void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAssetProvider& AssetProvider)
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 	FActiveMountEvents OnIdleEvents;
+	TOptional<FActiveMountEvents> LoadNotifications;
 	ON_SCOPE_EXIT
 	{
 		OnIdleEvents.Broadcast();
+		if (LoadNotifications)
+		{
+			LoadNotifications->Broadcast();
+		}
 	};
 
 	auto MarkAsyncThreadComplete = [this, &AssetProvider, &UARI, &OnIdleEvents]()
@@ -1861,6 +2024,18 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 			// If no further MountPoints to load, leave the thread.
 			if (AssetProvider.GetLoadRefCountPtr() == 0)
 			{
+				MarkAsyncThreadComplete();
+				return;
+			}
+
+			if (AssetProvider.IsRequestedShutdown())
+			{
+				// The AssetProvider wants to shutdown, but wants us to cancel the load first so it can confirm
+				// the MountPoints under it are unloaded. Gather them all and cancel the load.
+				AssetProviderLoadTask_GatherMountPoints(AssetProvider, MountPointsToLoad, bHasMultiSegmentPath);
+				LoadNotifications.Emplace();
+				AssetProviderLoadTask_MarkLoadingComplete(UARI, AssetProvider, MountPointsToLoad,
+					true /* bLoadAborted */, *LoadNotifications);
 				MarkAsyncThreadComplete();
 				return;
 			}
@@ -1911,16 +2086,7 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 				return;
 			}
 
-			MountPointsToLoad.Reserve(AssetProvider.GetLoadRefCountPtr());
-			for (FMountPointData& MountData : MountPoints)
-			{
-				if (MountData.GetCurrentState() == EMountState::Loading
-					&& MountData.GetAssetProvider() == &AssetProvider)
-				{
-					MountPointsToLoad.Add(MountData.GetMountPoint());
-					bHasMultiSegmentPath |= MountData.IsMultiSegmentName();
-				}
-			}
+			AssetProviderLoadTask_GatherMountPoints(AssetProvider, MountPointsToLoad, bHasMultiSegmentPath);
 			if (MountPointsToLoad.Num() == 0)
 			{
 				// Unexpected, because MountPoints are supposed to drop their refcount before leaving the Loading
@@ -1932,6 +2098,17 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 				MarkAsyncThreadComplete();
 				return;
 			}
+
+			if (AssetProvider.IsRequestedShutdown())
+			{
+				// Handle IsRequestedShutdown here as well, see comment above.
+				LoadNotifications.Emplace();
+				AssetProviderLoadTask_MarkLoadingComplete(UARI, AssetProvider, MountPointsToLoad,
+					true /* bLoadAborted */, *LoadNotifications);
+				MarkAsyncThreadComplete();
+				return;
+			}
+
 			Store = AssetProvider.GetStore();
 			// Leave the lock to deserialize the AssetRegistry state
 		}
@@ -2046,46 +2223,8 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 			UE_LOGFMT(LogAssetRegistry, Log, "ActiveMountsLoading reloaded AssetRegistry data for {NumMountPoints} MountPoints.",
 				MountPointsToLoad.Num());
 
-			for (TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountPointsToLoad)
-			{
-				// The MountPoints should still be in the Loading state, because nothing is allowed to take them out
-				// of the loading state other than this function running on their AssetProvider, and we do not allow
-				// a second instance of this function on the same AssetProvider at a time.
-				FMountPointData* MountData = MountPoints.FindByHash(GetTypeHash(MountPoint), MountPoint);
-				if (!MountData || MountData->GetAssetProvider() == nullptr)
-				{
-					// AssetProvider containing the MountData was unregistered.
-					continue;
-				}
-
-				if (MountData->GetCurrentState() != EMountState::Loading)
-				{
-					UE_LOGFMT(LogAssetRegistry, Error,
-						"ActiveMounts: Failed to reload AssetRegistry data for mountpoint because the mountpoint unexpectedly changed loading state while we were loading it. "
-						"The assets in the MountPoint might now be be missing from the AssetRegistry. "
-						"AssetRegistryFile: '{StateFilePath}', MountPoint: '{MountPoint}', CurrentState: '{CurrentState}.'",
-						*StateFilePath, *FString(MountPoint->GetLongPackageName()), int(MountData->GetCurrentState()));
-					continue;
-				}
-
-				// Even if the load failed, we still have to mark all the MountDatas as loaded, to avoid having this thread
-				// repeatedly continue trying to load them and kill performance.
-				MountData->SetCurrentState(EMountState::Loaded);
-				ReleaseMountPointLoad(UARI, MountData);
-				NotifyMountPointLoadComplete(EventContext, MountPoint, false /* bCanceled */);
-
-				// It is possible that a request came in to unload the MountPoint while we were still working on the
-				// load. The unload requested was recorded in the targetstate if so, and no other action taken. Check
-				// for that now and kick off the unload if so.
-				if (MountData->GetTargetState() != EMountState::Loaded)
-				{
-					// TargetState can only be Loaded or Unloaded, transition states are not possible for it.
-					check(MountData->GetTargetState() == EMountState::Unloaded);
-					MountData->SetCurrentState(EMountState::Unloading);
-					check(MountData->GetAssetProvider()); // We checked above for GetAssetProvider()
-					AddRefMountPointUnload(UARI, MountData);
-				}
-			}
+			AssetProviderLoadTask_MarkLoadingComplete(UARI, AssetProvider, MountPointsToLoad, false /* bLoadAborted */,
+				EventContext);
 		}
 		EventContext.Broadcast();
 	}
@@ -2216,7 +2355,7 @@ void FActiveMountsLoader::RunMountPointUnloadTask(UAssetRegistryImpl& UARI)
 				{
 					UE_LOGFMT(LogAssetRegistry, Error,
 						"ActiveMounts: Failed to unload AssetRegistry data for mountpoint because the mountpoint unexpectedly changed unloading state while we were unloading it. "
-						"The assets in the MountPoint might now be be missing from the AssetRegistry. "
+						"The assets in the MountPoint might now be missing from the AssetRegistry. "
 						"MountPoint: '{MountPoint}', CurrentState: '{CurrentState}'.",
 						*FString(MountPoint->GetLongPackageName()), int(MountData->GetCurrentState()));
 					continue;

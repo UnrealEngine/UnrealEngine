@@ -166,6 +166,10 @@ namespace UE::GameFeatures
 		false,
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
 
+	static TAutoConsoleVariable<bool> CVarEnableActiveMountsUnregister(TEXT("GameFeaturePlugin.EnableActiveMountsUnregister"),
+		false,
+		TEXT("Enable the unregister of per-plugin AssetRegistry.bin files from plugins that have them when unmounted."));
+
 #if !UE_BUILD_SHIPPING
 	FString DebugGFPNameMatch = "";
 	static FAutoConsoleVariableRef CVarDebugGFPNameMatch(TEXT("GameFeaturePlugin.DebugGFPName"), DebugGFPNameMatch, TEXT("Set cvar and add breakpoint to \"ShouldDebugGFPNameMatch()\" To debug"));
@@ -2334,17 +2338,88 @@ struct FGameFeaturePluginState_ErrorRegistering : public FErrorGameFeaturePlugin
 	static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::ErrorRegistering] == EGameFeaturePluginState::Registering);
 };
 
+namespace UE::GameFeatures
+{
+
+static FString GetPluginAssetRegistryFilename(const FGameFeaturePluginStateMachineProperties& InStateProperties)
+{
+	const FString PluginFolder = FPaths::GetPath(InStateProperties.PluginInstalledFilename);
+	TArray<FString> PluginAssetRegistrySearchPaths;
+	FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+	// For GFPs cooked as DLC
+	PluginAssetRegistrySearchPaths.Add(PluginFolder / TEXT("AssetRegistry.bin"));
+	// For GFPs with a unique chunk
+	PluginAssetRegistrySearchPaths.Add(FPaths::ProjectDir() / FString::Printf(TEXT("AssetRegistry_GFP_%s.bin"), *InStateProperties.PluginName));
+	for (FString& Path : PluginAssetRegistrySearchPaths)
+	{
+		// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
+		bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*Path) : IFileManager::Get().FileExists(*Path);
+		if (bFileExists)
+		{
+			return MoveTemp(Path);
+		}
+	}
+	return FString();
+}
+
+}
+
 struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 {
 	using FGameFeaturePluginState::FGameFeaturePluginState;
 
 	UE::GameFeatures::FResult Result = MakeValue();
 	TArray<FName> PendingBundles;
-	bool bUnmounting = false;
-	bool bUnmounted = false;
-	bool bCheckedRealtimeMode = false;
+	enum class ESubState : uint8
+	{
+		NotStarted = 0,
+		CheckedRealtimeMode,
+		UnregisteringAssetRegistry,
+		UnregisteredAssetRegistry,
+		Unmounting,
+		Unmounted,
+		Complete,
+	};
+	ESubState SubState = ESubState::NotStarted;
 
-	void Unmount()
+	void Unmount_AssetRegistry()
+	{
+		if (StateProperties.bRegisteredPluginAssetRegistry && UE::GameFeatures::CVarEnableActiveMountsUnregister.GetValueOnGameThread())
+		{
+			FString PluginAssetRegistry = UE::GameFeatures::GetPluginAssetRegistryFilename(StateProperties);
+			if (!PluginAssetRegistry.IsEmpty())
+			{
+				IAssetRegistry& AssetRegistry = UAssetManager::Get().GetAssetRegistry();
+				AssetRegistry.ActiveMountsUnregisterFilePathAsync(PluginAssetRegistry, true /* bUnloadFirst*/,
+					[this]() { this->OnAssetRegistryUnmounted(); });
+				return;
+			}
+			const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+			UE_LOGF(LogGameFeatures, Warning, "Could not unregister PluginAssetRegistry for PluginURL(%.*ls) because the AssetRegistryFilename is no longer available",
+				ShortUrl.Len(), ShortUrl.GetData());
+		}
+		StateProperties.bRegisteredPluginAssetRegistry = false;
+		SubState = ESubState::UnregisteredAssetRegistry;
+	}
+
+	void OnAssetRegistryUnmounted()
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
+			{
+				StateProperties.bRegisteredPluginAssetRegistry = false;
+				if (SubState == ESubState::UnregisteringAssetRegistry)
+				{
+					SubState = ESubState::UnregisteredAssetRegistry;
+				}
+				else
+				{
+					Result = GetErrorResult(TEXT("Unexpected_AssetRegistry_Unmounted"));
+				}
+				UpdateStateMachineImmediate();
+			});
+	}
+
+	void Unmount_Plugin()
 	{
 		if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
 			Plugin && Plugin->GetDescriptor().bExplicitlyLoaded)
@@ -2364,8 +2439,10 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 			static constexpr bool bAllowUnloadCode = false;
 #endif // UE_MERGED_MODULES
 
-			// The asset registry listens to FPackageName::OnContentPathDismounted() and 
-			// will automatically cleanup the asset registry state we added for this plugin.
+			// If we are not using a premade AssetRegistry, the asset registry listens to
+			// FPackageName::OnMountPointDismounted() and will automatically cleanup the asset registry state we
+			// added for this plugin. If we are using a premade AssetRegistry, those assets will remain, unless they
+			// we removed by ActiveMountsUnloading in Unmount_AssetRegistry.
 			// This will also cause any assets we added to the asset manager to be removed.
 			// Scan paths added to the asset manager should have already been cleaned up.
 			FText FailureReason;
@@ -2386,7 +2463,7 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 
 		if (StateProperties.GetPluginProtocol() != EGameFeaturePluginProtocol::InstallBundle)
 		{
-			bUnmounted = true;
+			SubState = ESubState::Unmounted;
 			return;
 		}
 
@@ -2424,7 +2501,7 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 
 		if (RequestInfo.BundlesEnqueued.Num() == 0)
 		{
-			bUnmounted = true;
+			SubState = ESubState::Unmounted;
 		}
 		else
 		{
@@ -2454,7 +2531,14 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 
 		if (Result.HasValue())
 		{
-			bUnmounted = true;
+			if (SubState == ESubState::Unmounting)
+			{
+				SubState = ESubState::Unmounted;
+			}
+			else
+			{
+				Result = GetErrorResult(TEXT("BundleManager.UnexpectedOnReleased."), BundleResult.Result);
+			}
 		}
 
 		UpdateStateMachineImmediate();
@@ -2464,43 +2548,82 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 	{
 		Result = MakeValue();
 		PendingBundles.Empty();
-		bUnmounting = false;
-		bUnmounted = false;
-		bCheckedRealtimeMode = false;
+		SubState = ESubState::NotStarted;
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
 	{
-		if (!bCheckedRealtimeMode)
+		for (;;)
 		{
-			bCheckedRealtimeMode = true;
-			if (UE::GameFeatures::RealtimeMode)
+			if (!Result.HasValue())
 			{
-				UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
+				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorMounting, Result);
+				SubState = ESubState::Complete;
 				return;
 			}
-		}
 
-		if (!bUnmounting)
-		{
-			bUnmounting = true;
-			Unmount();
+			switch (SubState)
+			{
+			case ESubState::NotStarted:
+			{
+				// There is no CheckingRealtimeMode complete delegate, we just wait for the next call to UpdateState
+				SubState = ESubState::CheckedRealtimeMode;
+				if (UE::GameFeatures::RealtimeMode)
+				{
+					UE::GameFeatures::RealtimeMode->AddUpdateRequest(StateProperties);
+					return; // Exit UpdateState; we are waiting for one frame before moving to the next substate
+				}
+				continue; // Continue and move to the next substate
+			}
+			case ESubState::CheckedRealtimeMode:
+			{
+				SubState = ESubState::UnregisteringAssetRegistry;
+				Unmount_AssetRegistry();
+				continue; // Continue and check whether we are already finished waiting for OnAssetRegistryUnregistered
+			}
+			case ESubState::UnregisteringAssetRegistry:
+			{
+				return; // Exit UpdateState; we are waiting for the call to OnAssetRegistryUnregistered
+			}
+			case ESubState::UnregisteredAssetRegistry:
+			{
+				SubState = ESubState::Unmounting;
+				Unmount_Plugin();
+				continue; // Continue and check whether we are already finished waiting for OnContentReleased
+			}
+			case ESubState::Unmounting:
+			{
+				return; // Exit UpdateState; we are waiting for the call to OnContentReleased
+			}
+			case ESubState::Unmounted:
+			{
+				static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
+				static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
+				StateStatus.SetTransition(EGameFeaturePluginState::Installed);
+				SubState = ESubState::Complete;
+				return; // Exit UpdateState; we have Completed
+			}
+			case ESubState::Complete:
+			{
+				// Already finished in an earlier call to UpdateState, SetTransition should have already been called.
+				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+				ensureMsgf(false, TEXT("Unexpected call to UpdateState for PluginURL(%.*s) after it already reached ESubState::Complete!"),
+					ShortUrl.Len(), ShortUrl.GetData());
+				Result = GetErrorResult(TEXT("GameFeatureStateMachine.UnexpectedCallToUpdateState"));
+				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorMounting, Result);
+				return; // Exit UpdateState; we have Completed
+			}
+			default:
+			{
+				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
+				ensureMsgf(false, TEXT("Unexpected call to UpdateState for PluginURL(%.*s), with SubState == %u!"),
+					ShortUrl.Len(), ShortUrl.GetData(), (uint32)SubState);
+				Result = GetErrorResult(TEXT("GameFeatureStateMachine.InvalidSubState"));
+				StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorMounting, Result);
+				return; // Exit UpdateState; we have Completed
+			}
+			}
 		}
-
-		if (!Result.HasValue())
-		{
-			StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorMounting, Result);
-			return;
-		}
-
-		if (!bUnmounted)
-		{
-			return;
-		}
-
-		static_assert(UE::GameFeatures::NextStateTowardsTerminal[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
-		static_assert(UE::GameFeatures::NextStateTowardsActive[EGameFeaturePluginState::Unmounting] == EGameFeaturePluginState::Installed);
-		StateStatus.SetTransition(EGameFeaturePluginState::Installed);
 	}
 
 	virtual void EndState() override
@@ -2815,31 +2938,11 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			return;
 		}
 
-		FString PluginAssetRegistry;
+		FString PluginAssetRegistry = UE::GameFeatures::GetPluginAssetRegistryFilename(StateProperties);
+		if (PluginAssetRegistry.IsEmpty())
 		{
-			const FString PluginFolder = FPaths::GetPath(StateProperties.PluginInstalledFilename);
-			TArray<FString> PluginAssetRegistrySearchPaths;
-			FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-			// For GFPs cooked as DLC
-			PluginAssetRegistrySearchPaths.Add(PluginFolder / TEXT("AssetRegistry.bin"));
-			// For GFPs with a unique chunk
-			PluginAssetRegistrySearchPaths.Add(FPaths::ProjectDir() / FString::Printf(TEXT("AssetRegistry_GFP_%s.bin"), *StateProperties.PluginName));
-			for (FString& Path : PluginAssetRegistrySearchPaths)
-			{
-				// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
-				bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*Path) : IFileManager::Get().FileExists(*Path);
-				if (bFileExists)
-				{
-					PluginAssetRegistry = MoveTemp(Path);
-					break;
-				}
-			}
-
-			if (PluginAssetRegistry.IsEmpty())
-			{
-				CompletedSubStates |= ESubState::LoadAssetRegistry;
-				return;
-			}
+			CompletedSubStates |= ESubState::LoadAssetRegistry;
+			return;
 		}
 
 		auto RefreshPackageLocalizationCacheForPlugin = [NewlyMountedPlugin]()
@@ -2918,6 +3021,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 								Result = GetErrorResult(TEXT("Failed_To_Load_Plugin_AssetRegistry"));
 							}
 							CompletedSubStates |= ESubState::LoadAssetRegistry;
+							StateProperties.bRegisteredPluginAssetRegistry = true;
 							UpdateStateMachineImmediate();
 						});
 				}, UE::Tasks::ETaskPriority::BackgroundHigh);

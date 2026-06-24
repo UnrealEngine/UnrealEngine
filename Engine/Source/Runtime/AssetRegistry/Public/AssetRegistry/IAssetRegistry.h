@@ -1097,13 +1097,23 @@ public:
 	 */
 	virtual bool ActiveMountsRegisterAndLoadFilePathSynchronous(FStringView StateFilePath) = 0;
 	/**
-	 * Runs ActiveMountsRegisterAndLoadFilePathSynchronous on an async thread and calls OnComplete when done.
-	 * OnComplete is called from an async thread, and in game error cases might be called after IAssetRegistry
-	 * is shutdown. Caller should handle thread safety and should check for IAssetRegistry::Get != nullptr
-	 * if it is used in their callback.
-	*/
+	 * Runs ActiveMountsRegisterAndLoadFilePathSynchronous async. OnComplete is called from an async thread, possibly
+	 * after engine shutdown. Caller should handle threadsafety and test IAssetRegistry::Get != nullptr if used.
+	 */
 	virtual void ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
 		TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool bSucceeded)>(),
+		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) = 0;
+	/**
+	 * Unregisters an AssetRegistry.bin FilePath from ActiveMountsLoading, optionally removing all AssetDatas from it
+	 * first. MountPoints from this file will no longer be loadable/unloadable until it is registered again.
+	 */
+	virtual void ActiveMountsUnregisterFilePathSynchronous(FStringView StateFilePath, bool bUnloadFirst) = 0;
+	/**
+	 * Runs ActiveMountsUnregisterFilePathSynchronous async. OnComplete is called from an async thread, possibly
+	 * after engine shutdown. Caller should handle threadsafety and test IAssetRegistry::Get != nullptr if used.
+	 */
+	virtual void ActiveMountsUnregisterFilePathAsync(FStringView StateFilePath, bool bUnloadFirst,
+		TFunction<void()> OnComplete = TFunction<void()>(),
 		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) = 0;
 	/**
 	 * Requests that AssetDatas under the given MountPoints (looked up via FPackageName::FindOrAddMountPoint) be

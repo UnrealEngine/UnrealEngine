@@ -6194,7 +6194,7 @@ bool UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathSynchronous(FStringV
 {
 	if (StateFilePath.IsEmpty())
 	{
-		ensureMsgf(false, TEXT("AppendStateForActiveMounts called with an invalid empty StateFilePath."));
+		ensureMsgf(false, TEXT("ActiveMountsRegisterAndLoadFilePathSynchronous called with an invalid empty StateFilePath."));
 		return false;
 	}
 
@@ -6213,7 +6213,7 @@ void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView St
 {
 	if (StateFilePath.IsEmpty())
 	{
-		ensureMsgf(false, TEXT("AppendStateForActiveMounts called with an invalid empty StateFilePath."));
+		ensureMsgf(false, TEXT("ActiveMountsRegisterAndLoadFilePathAsync called with an invalid empty StateFilePath."));
 		if (OnComplete)
 		{
 			OnComplete(false);
@@ -6233,6 +6233,48 @@ void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView St
 			if (OnComplete)
 			{
 				OnComplete(bSuccess);
+			}
+		}, TaskPriority);
+}
+
+void UAssetRegistryImpl::ActiveMountsUnregisterFilePathSynchronous(FStringView StateFilePath, bool bUnloadFirst)
+{
+	if (StateFilePath.IsEmpty())
+	{
+		ensureMsgf(false, TEXT("ActiveMountsUnregisterFilePathSynchronous called with an invalid empty StateFilePath."));
+		return;
+	}
+
+	using namespace UE::AssetRegistry;
+
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	ActiveMountsLoader.UnregisterAssetProvider(*this, StateFilePath, bUnloadFirst);
+}
+
+void UAssetRegistryImpl::ActiveMountsUnregisterFilePathAsync(FStringView StateFilePath, bool bUnloadFirst,
+	TFunction<void()> OnComplete, UE::Tasks::ETaskPriority TaskPriority)
+{
+	if (StateFilePath.IsEmpty())
+	{
+		ensureMsgf(false, TEXT("ActiveMountsUnregisterFilePathAsync called with an invalid empty StateFilePath."));
+		if (OnComplete)
+		{
+			OnComplete();
+		}
+		return;
+	}
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete), bUnloadFirst]
+		{
+			IAssetRegistry* GlobalAR = IAssetRegistry::Get();
+			if (GlobalAR)
+			{
+				GlobalAR->ActiveMountsUnregisterFilePathSynchronous(StateFilePath, bUnloadFirst);
+			}
+			if (OnComplete)
+			{
+				OnComplete();
 			}
 		}, TaskPriority);
 }

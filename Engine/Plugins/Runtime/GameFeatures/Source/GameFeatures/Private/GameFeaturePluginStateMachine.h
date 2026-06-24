@@ -408,6 +408,9 @@ struct FGameFeaturePluginStateMachineProperties
 	/** Tracks whether or not this state machine added the plugin to the plugin manager. */
 	bool bAddedPluginToManager : 1 = false;
 
+	/** Tracks whether this state machine added the AssetRegistry.bin from this plugin to the AssetRegistry. */
+	bool bRegisteredPluginAssetRegistry : 1 = false;
+
 	/** Was this plugin loaded using LoadBuiltInGameFeaturePlugin */
 	bool bWasLoadedAsBuiltInGameFeaturePlugin : 1 = false;
 

@@ -122,6 +122,10 @@ public:
 	virtual void ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
 		TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool bSucceeded)>(),
 		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) override;
+	virtual void ActiveMountsUnregisterFilePathSynchronous(FStringView StateFilePath, bool bUnloadFirst) override;
+	virtual void ActiveMountsUnregisterFilePathAsync(FStringView StateFilePath, bool bUnloadFirst,
+		TFunction<void()> OnComplete = TFunction<void()>(),
+		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) override;
 	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
 	virtual void ActiveMountsReloadAllAsync(

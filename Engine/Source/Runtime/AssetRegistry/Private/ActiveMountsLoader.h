@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "HAL/Event.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/Optional.h"
 #include "Tasks/Task.h"
@@ -78,6 +79,15 @@ public:
 	 */
 	bool IsShutdown() const;
 	void SetIsShutdown(bool bValue);
+
+	/**
+	 * Whether this AssetProvider is about to shutdown and is therefore requesting no further loads. Unloads can still
+	 * occur. This field is used to allow unloads to finish when an AssetProvider is unregistering without allowing
+	 * hysteresis due to load requests.
+	 */
+	bool IsRequestedShutdown() const;
+	void SetIsRequestedShutdown(bool bValue);
+
 	/**
 	 * Information discovered during parsing of this provider's AssetRegistryState: true if there are
 	 * AssetDatas in this provider for which we could not find the FPackageName::IMountPoint and therefore cannot
@@ -99,6 +109,7 @@ private:
 	uint32 LoadRefCount = 0;
 	bool bInitialProvider : 1 = false;
 	bool bShutdown : 1 = false;
+	bool bRequestedShutdown : 1 = false;
 	bool bHasMissingMountPoints : 1 = false;
 	bool bErrorNoUnload : 1 = false;
 };
@@ -266,7 +277,8 @@ public:
 	 * not exist; FinishUnregisterAssetProvider should not be called in that case.
 	 */
 	bool TryStartUnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		TArray<UE::Tasks::FTask>& OutWaitOnAsync, FStringView StateFilePath);
+		TArray<UE::Tasks::FTask>& OutWaitOnAsync, FEventRef& NotifyUnloadComplete, FStringView StateFilePath,
+		bool bUnloadFirst);
 	/**
 	 * Called by FActiveMountsLoaderWrapper::UnregisterAssetProvider after waiting on EventRefs from StartShutdown.
 	 * Clears the AssetProvider's data and the data of any MountPoints it owned. 
@@ -306,6 +318,11 @@ private:
 	void ReleaseMountPointUnload(UAssetRegistryImpl& UARI, FMountPointData* MountPointData);
 	/** The DoTask function for an AssetProvider's LoadTask for any requested MountPoint loads in it. */
 	void RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAssetProvider& AssetProvider);
+	void AssetProviderLoadTask_GatherMountPoints(FAssetProvider& AssetProvider,
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& OutMountPointsToLoad, bool& bInOutHasMultiSegmentPath);
+	void AssetProviderLoadTask_MarkLoadingComplete(UAssetRegistryImpl& UARI, FAssetProvider& AssetProvider,
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>>& MountPointsToLoad, bool bLoadAborted,
+		FActiveMountEvents& EventContext);
 	/** The DoTask function for the UnloadTask for any requested MountPoint unloads. */
 	void RunMountPointUnloadTask(UAssetRegistryImpl& UARI);
 

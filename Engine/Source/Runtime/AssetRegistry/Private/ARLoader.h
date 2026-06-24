@@ -323,8 +323,7 @@ public:
 	 * provided by the AssetProvider can no longer be unloaded or reloaded (until the AssetProvider is registered
 	 * again). Invalid to call on the premade initial provider.
 	 */
-	void UnregisterAssetProvider(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
-		FStringView InStateFilePath);
+	void UnregisterAssetProvider(UAssetRegistryImpl& UARI, FStringView InStateFilePath, bool bUnloadFirst);
 	/**
 	 * Called when the premade AssetRegistryState has finished loading and is added to the AssetRegistry. We do not
 	 * yet try to identify the MountPoints used by the AssetDatas within the AssetRegistryState, because identifying
