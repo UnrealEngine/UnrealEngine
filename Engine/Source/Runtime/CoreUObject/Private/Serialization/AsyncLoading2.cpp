@@ -619,7 +619,7 @@ static FAutoConsoleVariableRef CVarGStallDetectorIdleLoops(
 );
 
 #if ALT2_DUMP_STATE_ON_HANG
-static bool GLoaderDumpThreadStacksOnHang = !UE_BUILD_SHIPPING;
+static bool GLoaderDumpThreadStacksOnHang = false; // !UE_BUILD_SHIPPING;
 static FAutoConsoleVariableRef CVarGLoaderDumpThreadStacksOnHang(
 	TEXT("s.LoaderDumpThreadStacksOnHang"),
 	GLoaderDumpThreadStacksOnHang,
