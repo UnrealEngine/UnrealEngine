@@ -1848,7 +1848,7 @@ namespace UnrealGameSync
 			logger.LogInformation("Total time: {TotalTime}", FormatTime(times.Sum(x => (long)(x.Item2.TotalMilliseconds / 1000))));
 			foreach (Tuple<string, TimeSpan> time in times)
 			{
-				logger.LogInformation("    {TimeSeconds-16} {Name}", FormatTime((long)(time.Item2.TotalMilliseconds / 1000)), time.Item1);
+				logger.LogInformation("    {TimeSeconds,-16} {Name}", FormatTime((long)(time.Item2.TotalMilliseconds / 1000)), time.Item1);
 			}
 			if (numFilesSynced > 0)
 			{
