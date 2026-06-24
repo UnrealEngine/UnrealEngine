@@ -160,7 +160,7 @@ namespace verse {
 		UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
 		UE_API void GetBoundedLocalBox(FBoundedBox& OutBoundedBox) const;
 		
-		UE_API TArray<TNonNullPtr<verse::mesh_part>> GetMeshParts();
+		UE_API TArray<TNonNullPtr<verse::mesh_part>> GetMeshParts() const;
 
 #if WITH_EDITOR
 
@@ -392,6 +392,7 @@ namespace verse {
 
 		// Iterates over each mesh part. The lambda returns EVisitResult::Continue to keep iterating, or EVisitResult::Stop to break out early.
 		void ForEachMeshPart(const TFunction<EVisitResult(verse::mesh_part&, const FObjectProperty&)>& Lambda);
+		void ForEachMeshPart(const TFunction<EVisitResult(const verse::mesh_part&, const FObjectProperty&)>& Lambda) const;
 
 	};
 

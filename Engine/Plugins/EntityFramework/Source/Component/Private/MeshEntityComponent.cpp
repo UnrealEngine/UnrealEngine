@@ -1290,17 +1290,16 @@ namespace verse {
 		}
 	}
 
-	TArray<TNonNullPtr<verse::mesh_part>> mesh_component::GetMeshParts() 
+	TArray<TNonNullPtr<verse::mesh_part>> mesh_component::GetMeshParts() const
 	{
 		TArray<TNonNullPtr<verse::mesh_part>> Result;
 
 		// Because we don't have a cached mesh_part array (like Materials does), there's not a nice way to know how many mesh_part's there are before iterating
-
-		ForEachMeshPart([this, &Result](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
-			{
-				Result.Add(&MeshPart);
-				return EVisitResult::Continue;
-			});
+		const_cast<mesh_component*>(this)->ForEachMeshPart([&Result](verse::mesh_part& MeshPart, const FObjectProperty& ObjectProperty)
+		{
+			Result.Add(&MeshPart);
+			return EVisitResult::Continue;
+		});
 
 		return Result;
 	}
