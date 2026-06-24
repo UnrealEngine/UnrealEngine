@@ -1465,9 +1465,17 @@ bool BuildClusterHierarchy(const FDynamicMesh3& InMesh, FClusterHierarchy& OutHi
 			// Grow the target so a retry (or the next level) coarsens more aggressively.
 			Target *= Options.EdgeLengthScalePerLevel;
 
-			// Empty means the target collapsed the mesh below a triangle; the target only grows, so no
-			// further coarsening is possible -- stop with what we have.
-			if (Cluster.ClusterToVID.IsEmpty())
+			// Stop if the level has no edges (every cluster its own component), as there's no coarse-grid work to do
+			bool bNoClusterEdges = true;
+			for (const auto& Neighbors : Cluster.ClusterVtxVtxNeighbors)
+			{
+				if (Neighbors.Num() > 0)
+				{
+					bNoClusterEdges = false;
+					break;
+				}
+			}
+			if (bNoClusterEdges)
 			{
 				return true;
 			}
