@@ -14,6 +14,7 @@
 
 class AInstancedActorsManager;
 struct FInstancedActorsSettings;
+struct FMassRepresentationFragment;
 
 namespace UE::InstancedActors
 {
@@ -91,7 +92,20 @@ public:
 	UE_API FMassEntityHandle GetEntity(FInstancedActorsInstanceIndex InstanceIndex) const;
 
 	UE_API void SetSharedInstancedActorDataStruct(FSharedStruct InSharedStruct);
-	
+
+	/**
+	 * Per-life re-init of this IAD's shared fragment (re-point InstanceData, clear the despawned flag, reset BulkLOD).
+	 * Returns the shared struct; the caller decides whether to cache it via SetSharedInstancedActorDataStruct. Shared by
+	 * BuildTemplate and CreateEntityTemplate (base-template reuse skips BuildTemplate on respawn).
+	 */
+	UE_API FSharedStruct RefreshSharedFragmentForCurrentLife(FMassEntityManager& EntityManager);
+
+	/**
+	 * Stamps the per-life representation default (default visualization's StaticMeshDescHandle + low-res->high-res
+	 * fallback) onto an entity template's FMassRepresentationFragment. Shared by BuildTemplate and CreateEntityTemplate.
+	 */
+	UE_API void StampDefaultRepresentation(FMassRepresentationFragment& RepresentationFragment) const;
+
 	/** @return current Bulk LOD of this InstancedActorData instance */
 	EInstancedActorsBulkLOD GetBulkLOD() const
 	{

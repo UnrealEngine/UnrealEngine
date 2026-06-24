@@ -188,6 +188,13 @@ namespace UE::InstancedActors
 			bDeferRuntimeRemoveInstancesEntityDestruction,
 			TEXT("If enabled, instanced actors entity destruction is deferred instead of being synchronous when removing the instance at runtime."),
 			ECVF_Default);
+
+		bool bDeferDespawnEntityDestructionWhenLocked = true;
+		FAutoConsoleVariableRef CVarDeferDespawnEntityDestructionWhenLocked(
+			TEXT("IA.DeferDespawnEntityDestructionWhenLocked"),
+			bDeferDespawnEntityDestructionWhenLocked,
+			TEXT("If enabled UInstancedActorsData::DespawnEntities defers entity and resource teardown into a Mass command when observers are locked"),
+			ECVF_Default);
 	} // CVars
 
 	namespace Helpers
@@ -329,7 +336,12 @@ void UInstancedActorsData::Deinitialize()
 
 	if (bHasEverInitialized && UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors)
 	{
+		// Only release when still valid: the deferred despawn path captured it for release by the command and cleared the ID. 
+		// This also avoids freeing a template slot still referenced by entities that command hasn't destroyed yet.
+		if (EntityTemplateID.IsValid())
+		{
 		ReleaseEntityTemplate();
+		}
 
 		ExemplarActorData.Reset();
 	}
@@ -337,6 +349,40 @@ void UInstancedActorsData::Deinitialize()
 	CachedSetReplicatedActorRequests.Empty();
 
 	OnDeinitialize();
+}
+
+FSharedStruct UInstancedActorsData::RefreshSharedFragmentForCurrentLife(FMassEntityManager& EntityManager)
+{
+	FInstancedActorsDataSharedFragment ManagerSharedFragment;
+	ManagerSharedFragment.InstanceData = this;
+	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(ManagerSharedFragment);
+
+	if (FInstancedActorsDataSharedFragment* AsShared = SubsystemFragment.GetPtr<FInstancedActorsDataSharedFragment>())
+	{
+		// Stream-out then back in can leave the same path object with a different pointer; the old instance should be garbage by now.
+		if (AsShared->bInstancedActorsDataDespawnedEntities || AsShared->InstanceData != this)
+		{
+			ensure(AsShared->bInstancedActorsDataDespawnedEntities || !AsShared->InstanceData.IsValid());
+			AsShared->InstanceData = this;
+		}
+
+		AsShared->bInstancedActorsDataDespawnedEntities = false;
+		// Reset bulk LOD: the shared fragment can outlive the original InstanceData while preserving the "runtime" value, which would otherwise mess up newly spawned entities.
+		AsShared->BulkLOD = EInstancedActorsBulkLOD::MAX;
+	}
+
+	return SubsystemFragment;
+}
+
+void UInstancedActorsData::StampDefaultRepresentation(FMassRepresentationFragment& RepresentationFragment) const
+{
+	RepresentationFragment.StaticMeshDescHandle = GetDefaultVisualizationChecked().MassStaticMeshDescHandle;
+
+	if (RepresentationFragment.LowResTemplateActorIndex == INDEX_NONE)
+	{
+		// With no distinct low-res actor, reuse the high-res one so the visualization actor isn't removed when switching from EMassLOD::High down to EMassLOD::Medium.
+		RepresentationFragment.LowResTemplateActorIndex = RepresentationFragment.HighResTemplateActorIndex;
+	}
 }
 
 void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
@@ -368,6 +414,32 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 	const FMassEntityTemplate& BaseEntityTemplate = EntityConfig.GetOrCreateEntityTemplate(*World);
 
 	FMassEntityTemplateData ModifiedTemplate(BaseEntityTemplate);
+
+	// The deferred-despawn path retains the base template across lives (see DespawnEntities), so GetOrCreateEntityTemplate reused it above and the usual per-life init in BuildTemplate was skipped
+	// Re-run it here via the shared helpers, before the extension hooks below so those can still override. Gated by the same CVar as the deferral so the two toggle together.
+	if (UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked)
+	{
+		SetSharedInstancedActorDataStruct(RefreshSharedFragmentForCurrentLife(MassEntityManager));
+
+		if (FInstancedActorsFragment* InstancedActorFragment = ModifiedTemplate.GetMutableFragment<FInstancedActorsFragment>())
+		{
+			InstancedActorFragment->InstanceData = this;
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("%s: expected an FInstancedActorsFragment in the entity template"), *GetDebugName());
+		}
+
+		if (FMassRepresentationFragment* RepresentationFragment = ModifiedTemplate.GetMutableFragment<FMassRepresentationFragment>())
+		{
+			StampDefaultRepresentation(*RepresentationFragment);
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("%s: expected an FMassRepresentationFragment in the entity template"), *GetDebugName());
+		}
+	}
+
 	ModifyEntityTemplate(ModifiedTemplate, ExemplarActor);
 	
 	// Allow UInstancedActorsComponent's to extend entity template
@@ -512,6 +584,9 @@ void UInstancedActorsData::DespawnEntities()
 	TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
 	UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
+	// BatchDestroyEntityChunks asserts if Mass is processing or observers are locked (e.g. EndPlay re-entering during an in-flight Mass phase - the original crash), so defer destruction in that case and destroy synchronously otherwise.
+	// Gated by a CVar (default on) so the deferral - and the coupled per-life re-init in CreateEntityTemplate - can be disabled together if the deferred teardown ever proves unsafe.
+	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && (MassEntityManager.IsProcessing() || MassEntityManager.GetObserverManager().IsLocked());
 	FMassExecutionContext ExecutionContext(MassEntityManager);
 	for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
 	{
@@ -532,10 +607,98 @@ void UInstancedActorsData::DespawnEntities()
 					++NumValidInstances;
 				}
 			});
-
-		// Destroy all entities while we're going
-		MassEntityManager.BatchDestroyEntityChunks(Collection);
 	}
+
+	if (bDeferDestruction)
+	{
+		// Can't destroy synchronously while Mass is processing or observers are locked, so move the teardown payload (entities, visualizations, finalized template) by value into a deferred command and clear this IAD now
+		// The command destroys the entities first, then releases the representation/template resources. Live entities resolve visuals via subsystem slots, not these IAD arrays, so releasing only after destroy avoids freeing a slot still in
+		// use ("Template actor type N"). Clearing now also lets the same instance be re-Initialized immediately
+
+		// Cancel in-flight async viz loads first: their delegates are weak-bound to this IAD and would corrupt the next life's arrays if they completed after reuse
+		for (FInstancedActorsVisualizationInfo& Visualization : InstanceVisualizations)
+		{
+			if (Visualization.AssetLoadHandle.IsValid())
+			{
+				Visualization.AssetLoadHandle->CancelHandle();
+				Visualization.AssetLoadHandle.Reset();
+			}
+		}
+
+		// Only the per-life finalized template is released (below); the base template never is (see step 3)
+		const bool bReleaseFinalizedTemplate = bHasEverInitialized
+			&& UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors;
+
+		// The by-value TObjectPtr captures aren't visible to the GC, so this relies on the command flushing before any GC (true for the locked-observer case). `mutable` is needed for the non-const range-for over the captured arrays
+		MassEntityManager.Defer().PushCommand<FMassDeferredDestroyCommand>(
+			[DeferredEntities = MoveTemp(Entities)
+			, CapturedVisualizations = MoveTemp(InstanceVisualizations)
+			, CapturedTemplateID = EntityTemplateID
+			, WeakManager = TWeakObjectPtr<AInstancedActorsManager>(&Manager)
+			, WeakWorld = TWeakObjectPtr<UWorld>(World)
+			, bReleaseFinalizedTemplate](FMassEntityManager& EntityManager) mutable
+			{
+				// 1: Destroy the captured entities first (the lock is released for the Destroy command group)
+				TArray<FMassArchetypeEntityCollection> DeferredCollections;
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, DeferredEntities, FMassArchetypeEntityCollection::NoDuplicates, DeferredCollections);
+				EntityManager.BatchDestroyEntityChunks(DeferredCollections);
+
+				// 2: Release the representation payload against the world subsystems. If the world is gone (full teardown)
+				// skip it - those subsystems are reclaimed by teardown anyway.
+				UWorld* ResolvedWorld = WeakWorld.Get();
+				if (!ResolvedWorld)
+				{
+					return;
+				}
+
+				if (UInstancedActorsRepresentationSubsystem* RepresentationSubsystem = ResolvedWorld->GetSubsystem<UInstancedActorsRepresentationSubsystem>())
+				{
+					AInstancedActorsManager* ResolvedManager = WeakManager.Get();
+					for (FInstancedActorsVisualizationInfo& Visualization : CapturedVisualizations)
+					{
+						if (Visualization.MassStaticMeshDescHandle.IsValid())
+						{
+							RepresentationSubsystem->RemoveVisualDesc(Visualization.MassStaticMeshDescHandle);
+						}
+						for (UInstancedStaticMeshComponent* ISMComponent : Visualization.ISMComponents)
+						{
+							if (IsValid(ISMComponent))
+							{
+								if (ResolvedManager)
+								{
+									ResolvedManager->UnregisterInstanceDatasComponent(*ISMComponent);
+								}
+								ISMComponent->DestroyComponent();
+								DEC_DWORD_STAT(STAT_RegisteredISMs);
+							}
+						}
+					}
+				}
+
+				// 3: Release only the per-life finalized template, not the base template (deterministic owner-path GUID): a synchronous respawn reuses it before this flushes, so releasing it and the representation slots it
+				// frees would pull them from under the new life ("Template actor type N is not referring a valid type"). The base template persists and is reclaimed at world teardown, like UInstancedActorsRuntimeRemovalProcessor
+				if (bReleaseFinalizedTemplate && CapturedTemplateID.IsValid())
+				{
+					if (UMassSpawnerSubsystem* MassSpawnerSubsystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(ResolvedWorld))
+					{
+						MassSpawnerSubsystem->GetMutableTemplateRegistryInstance().DestroyTemplate(CapturedTemplateID);
+					}
+				}
+			});
+
+		// Detach this IAD's bookkeeping so the same instance can be re-Initialized immediately (the arrays were moved into the command above; clearing EntityTemplateID also makes Deinitialize() skip its synchronous release).
+		InstanceVisualizations.Reset();
+		InstanceVisualizationAllocationFlags.Reset();
+		EntityConfig = FMassEntityConfig(*this);
+		EntityTemplateID = FMassEntityTemplateID();
+	}
+	else
+	{
+		// Safe to destroy synchronously now. RemoveAllVisualizations() runs here rather than at the tail (its old spot), the shared steps that follow don't read visualization state, so the order doesn't matter.
+		MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+		RemoveAllVisualizations();
+	}
+
 	Entities.Reset();
 
 	checkSlow(NumValidInstances == Algo::CountIf(InstanceTransforms, [](const FTransform& InstanceTransform)
@@ -576,12 +739,15 @@ void UInstancedActorsData::DespawnEntities()
 		// Decrement the stats before resetting
 		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
+
+		if (bDeferDestruction)
+		{
+			// Entities live until the deferred command flushes, but the bookkeeping is already cleared mark the fragment despawned so IA processors skip this IAD meanwhile. CreateEntityTemplate clears the flag on the next spawn.
+			AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+		}
 	}
 
 	DEC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstances);
-
-	// Reregister & destroy runtime ISMCs
-	RemoveAllVisualizations();
 
 	// Reset delta list, if this actor gets recycled on the server we'll get another persistence update restoring the deltas,
 	// if its recycled on the client, the network shadow state is the CDO state so we'll get this replicated again from fresh.

@@ -81,6 +81,7 @@ void UInstancedActorsVisualizationTrait::InitializeFromInstanceData(UInstancedAc
 
 void UInstancedActorsVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
+	// The per-life init below is shared with UInstancedActorsData::CreateEntityTemplate (RefreshSharedFragmentForCurrentLife/StampDefaultRepresentation), which re runs it when base-template reuse skips BuildTemplate on respawn
 	check(InstanceData.IsValid() || BuildContext.IsInspectingData());
 
 	Super::BuildTemplate(BuildContext, World);
@@ -93,33 +94,16 @@ void UInstancedActorsVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildC
 	BuildContext.AddFragment<FTransformFragment>();
 	BuildContext.AddFragment<FMassActorFragment>();
 
-	FInstancedActorsDataSharedFragment ManagerSharedFragment;
-	ManagerSharedFragment.InstanceData = InstanceData;
-	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(ManagerSharedFragment);
-
-	FInstancedActorsDataSharedFragment* AsShared = SubsystemFragment.GetPtr<FInstancedActorsDataSharedFragment>();
-	if (ensure(AsShared))
+	// Per-life shared-fragment refresh. Only with a live IAD, editor data inspection has no runtime shared state.
+	if (InstanceData.IsValid())
 	{
-		// this can happen when we unload data and then stream it back again - we end up with the same path object, but different pointer.
-		// The old instance should be garbage now
-		if (AsShared->bInstancedActorsDataDespawnedEntities || AsShared->InstanceData != InstanceData)
-		{
-			ensure(AsShared->bInstancedActorsDataDespawnedEntities || AsShared->InstanceData.IsValid() == false);
-			AsShared->InstanceData = InstanceData;
-		}
-
-		AsShared->bInstancedActorsDataDespawnedEntities = false;
-		
-		// we also need to make sure the bulk LOD is reset since the shared fragment can survive the death of the original 
-		// InstanceData while preserving the "runtime" value, which will mess up newly spawned entities.
-		AsShared->BulkLOD = EInstancedActorsBulkLOD::MAX;
-
+		const FSharedStruct SubsystemFragment = InstanceData->RefreshSharedFragmentForCurrentLife(EntityManager);
 		if (BuildContext.IsInspectingData() == false)
 		{
 			InstanceData->SetSharedInstancedActorDataStruct(SubsystemFragment);
 		}
 	}
-	// not adding SubsystemFragment do BuildContext on purpose, we temporarily use shared fragments to store IAD information.
+	// not adding SubsystemFragment to BuildContext on purpose, we temporarily use shared fragments to store IAD information.
 	// To be moved to InstancedActorSubsystem in the future
 
 	// ActorInstanceFragment will get initialized by UInstancedActorsInitializerProcessor
@@ -136,14 +120,7 @@ void UInstancedActorsVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildC
 			FMassRepresentationFragment* RepresentationFragment = BuildContext.GetFragment<FMassRepresentationFragment>();
 			if (ensureMsgf(RepresentationFragment, TEXT("Configuration error, we always expect to have a FMassRepresentationFragment instance at this point")))
 			{
-				RepresentationFragment->StaticMeshDescHandle = InstanceData->GetDefaultVisualizationChecked().MassStaticMeshDescHandle;
-
-				if (RepresentationFragment->LowResTemplateActorIndex == INDEX_NONE)
-				{
-					// if there's no "low res actor" we reuse the high-res one, otherwise we risk the visualization actor getting 
-					// removed when switching from EMassLOD::High down to EMassLOD::Medium
-					RepresentationFragment->LowResTemplateActorIndex = RepresentationFragment->HighResTemplateActorIndex;
-				}
+				InstanceData->StampDefaultRepresentation(*RepresentationFragment);
 			}
 		}
 	}
