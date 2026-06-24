@@ -5,12 +5,11 @@
 #if WITH_EDITOR
 
 #include "CoreMinimal.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "UObject/WeakObjectPtr.h"
 
 class AActor;
-class FLevelEditorViewportClient;
 class UCameraComponent;
-struct FEditorViewportViewModifierParams;
 struct FPostProcessSettings;
 struct FMovieSceneCameraCutParams;
 
@@ -32,7 +31,7 @@ namespace UE::MovieScene
 		TSharedPtr<FPreAnimatedCameraCutEditorStorage> PreAnimatedStorage;
 
 		/** Returns the target's location, rotation, and FOV */
-		void Get(FLevelEditorViewportClient* InClient, FVector& OutLocation, FRotator& OutRotation, float& OutFOV, FPostProcessSettings& OutPP, float& OutPPWeight) const;
+		void Get(FMovieSceneEditorViewportHandle InClient, FVector& OutLocation, FRotator& OutRotation, float& OutFOV, FPostProcessSettings& OutPP, float& OutPPWeight) const;
 	};
 
 	/**
@@ -71,8 +70,8 @@ namespace UE::MovieScene
 
 	private:
 
-		void UpdatePreviewLevelViewportClientFromCameraCut(FLevelEditorViewportClient& InViewportClient, UObject* InCameraObject, const FMovieSceneCameraCutParams& CameraCutParams);
-		void ModifyViewportClientView(FEditorViewportViewModifierParams& Params);
+		void UpdatePreviewLevelViewportClientFromCameraCut(FMovieSceneEditorViewportHandle InViewportClient, UObject* InCameraObject, const FMovieSceneCameraCutParams& CameraCutParams);
+		void ModifyViewportClientView(FMovieSceneEditorViewModifierParams& Params);
 		void OnLevelViewportClientListChanged();
 
 	private:
@@ -89,7 +88,9 @@ namespace UE::MovieScene
 		/** Whether we have registered viewport modifiers in the editor. */
 		bool bViewportModifiersRegistered = false;
 		/** Which viewport clients we have registered with */
-		TArray<FLevelEditorViewportClient*> RegisteredViewportClients;
+		TArray<FMovieSceneEditorViewportHandle> RegisteredViewportClients;
+		/** Handle to the editor bridge's viewport-list-changed delegate while registered. */
+		FDelegateHandle ViewportListChangedHandle;
 	};
 
 }  // namespace UE::MovieScene

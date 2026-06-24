@@ -48,9 +48,7 @@
 #include "SequencerAnimationOverride.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Editor/UnrealEdEngine.h"
-#include "UnrealEdGlobals.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSkeletalAnimationSystem)
@@ -314,20 +312,23 @@ void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMe
 	}
 
 #if WITH_EDITOR
-	if (OnBeginActorMovementHandle.IsValid() == false)
+	if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
 	{
-		OnBeginActorMovementHandle = GEditor->OnBeginObjectMovement().Add(UEditorEngine::FOnBeginTransformObject::FDelegate::CreateLambda([this](UObject&)
-				{
-					bActorBeingMoved = true;
-				}));
-	}
+		if (OnBeginActorMovementHandle.IsValid() == false)
+		{
+			OnBeginActorMovementHandle = Bridge->AddBeginObjectMovement([this]()
+					{
+						bActorBeingMoved = true;
+					});
+		}
 
-	if (OnEndActorMovementHandle.IsValid() == false)
-	{
-		OnEndActorMovementHandle = GEditor->OnEndObjectMovement().Add(UEditorEngine::FOnEndTransformObject::FDelegate::CreateLambda([this](UObject&)
-			{
-				bActorBeingMoved = false;
-			}));
+		if (OnEndActorMovementHandle.IsValid() == false)
+		{
+			OnEndActorMovementHandle = Bridge->AddEndObjectMovement([this]()
+				{
+					bActorBeingMoved = false;
+				});
+		}
 	}
 #endif
 }
@@ -343,9 +344,12 @@ void FBoneTransformFinalizeData::Unregister()
 	InverseMeshToActorRotation.Reset();
 
 #if WITH_EDITOR
-	GEditor->OnBeginObjectMovement().Remove(OnBeginActorMovementHandle);
+	if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
+	{
+		Bridge->RemoveBeginObjectMovement(OnBeginActorMovementHandle);
+		Bridge->RemoveEndObjectMovement(OnEndActorMovementHandle);
+	}
 	OnBeginActorMovementHandle.Reset();
-	GEditor->OnEndObjectMovement().Remove(OnEndActorMovementHandle);
 	OnEndActorMovementHandle.Reset();
 #endif
 }

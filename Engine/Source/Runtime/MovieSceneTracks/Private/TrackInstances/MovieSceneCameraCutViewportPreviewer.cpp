@@ -4,16 +4,17 @@
 
 #if WITH_EDITOR
 
+#include "Camera/CameraComponent.h"
 #include "Engine/PostProcessUtils.h"
 #include "Evaluation/CameraCutPlaybackCapability.h"
-#include "LevelEditorViewport.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "MovieSceneCommonHelpers.h"
 #include "TrackInstances/MovieSceneCameraCutEditorHandler.h"
 
 namespace UE::MovieScene
 {
 
-void FCameraCutViewportPreviewerTarget::Get(FLevelEditorViewportClient* InClient, FVector& OutLocation, FRotator& OutRotation, float& OutFOV, FPostProcessSettings& OutPP, float& OutPPWeight) const
+void FCameraCutViewportPreviewerTarget::Get(FMovieSceneEditorViewportHandle InClient, FVector& OutLocation, FRotator& OutRotation, float& OutFOV, FPostProcessSettings& OutPP, float& OutPPWeight) const
 {
 	if (CameraComponent)
 	{
@@ -37,6 +38,8 @@ void FCameraCutViewportPreviewerTarget::Get(FLevelEditorViewportClient* InClient
 		return;
 	}
 
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+
 	if (PreAnimatedStorage)
 	{
 		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(InClient);
@@ -45,17 +48,17 @@ void FCameraCutViewportPreviewerTarget::Get(FLevelEditorViewportClient* InClient
 			FPreAnimatedCameraCutEditorState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);
 			OutLocation = CachedValue.ViewportLocation;
 			OutRotation = CachedValue.ViewportRotation;
-			OutFOV = InClient->FOVAngle;
+			OutFOV = Bridge ? Bridge->GetFOVAngle(InClient) : 0.f;
 			OutPPWeight = 0.f;
 			return;
 		}
 	}
-	
+
 	// Provide sensible defaults even if we somehow have incorrect data.
 	ensureMsgf(CameraComponent || CameraActor || PreAnimatedStorage, TEXT("Invalid viewport preview target: nothing was set!"));
-	OutLocation = InClient->GetViewLocation();
-	OutRotation = InClient->GetViewRotation();
-	OutFOV = InClient->ViewFOV;
+	OutLocation = Bridge ? Bridge->GetViewLocation(InClient) : FVector::ZeroVector;
+	OutRotation = Bridge ? Bridge->GetViewRotation(InClient) : FRotator::ZeroRotator;
+	OutFOV = Bridge ? Bridge->GetViewFOV(InClient) : 0.f;
 	OutPPWeight = 0.f;
 }
 
@@ -73,7 +76,8 @@ FCameraCutViewportPreviewer::~FCameraCutViewportPreviewer()
 
 void FCameraCutViewportPreviewer::ToggleViewportPreviewModifiers(bool bEnabled)
 {
-	if (GEditor == nullptr || bViewportModifiersRegistered == bEnabled)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge == nullptr || bViewportModifiersRegistered == bEnabled)
 	{
 		return;
 	}
@@ -83,26 +87,27 @@ void FCameraCutViewportPreviewer::ToggleViewportPreviewModifiers(bool bEnabled)
 	if (bEnabled)
 	{
 		// We aren't registered with any viewport client, let's grab them all.
-		RegisteredViewportClients = GEditor->GetLevelViewportClients();
-		for (FLevelEditorViewportClient* LevelVC : RegisteredViewportClients)
+		Bridge->GetLevelViewportClients(RegisteredViewportClients);
+		for (FMovieSceneEditorViewportHandle LevelVC : RegisteredViewportClients)
 		{
-			LevelVC->ViewModifiers.AddRaw(this, &FCameraCutViewportPreviewer::ModifyViewportClientView);
+			Bridge->RegisterViewModifier(LevelVC, this, [this](FMovieSceneEditorViewModifierParams& Params) { ModifyViewportClientView(Params); });
 		}
 
 		// Also listen to viewports changing.
-		GEditor->OnLevelViewportClientListChanged().AddRaw(this, &FCameraCutViewportPreviewer::OnLevelViewportClientListChanged);
+		ViewportListChangedHandle = Bridge->AddLevelViewportClientListChanged([this]() { OnLevelViewportClientListChanged(); });
 	}
 	else
 	{
 		// Unregister from all the viewport clients we know of.
-		for (FLevelEditorViewportClient* LevelVC : RegisteredViewportClients)
+		for (FMovieSceneEditorViewportHandle LevelVC : RegisteredViewportClients)
 		{
-			LevelVC->ViewModifiers.RemoveAll(this);
+			Bridge->UnregisterViewModifier(LevelVC, this);
 		}
 		RegisteredViewportClients.Reset();
 
 		// Stop listening to viewports changing.
-		GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+		Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
+		ViewportListChangedHandle.Reset();
 	}
 }
 
@@ -119,14 +124,15 @@ void FCameraCutViewportPreviewer::TeardownBlend()
 	bApplyViewModifier = false;
 }
 
-void FCameraCutViewportPreviewer::ModifyViewportClientView(FEditorViewportViewModifierParams& Params)
+void FCameraCutViewportPreviewer::ModifyViewportClientView(FMovieSceneEditorViewModifierParams& Params)
 {
 	if (!bApplyViewModifier)
 	{
 		return;
 	}
 
-	if (!Params.ViewportClient->AllowsCinematicControl() || Params.ViewportClient->GetViewMode() == VMI_Unknown)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge || !Bridge->AllowsCinematicControl(Params.Viewport) || !Bridge->HasValidViewMode(Params.Viewport))
 	{
 		return;
 	}
@@ -136,7 +142,7 @@ void FCameraCutViewportPreviewer::ModifyViewportClientView(FEditorViewportViewMo
 	float FromViewFOV, ToViewFOV;
 	FPostProcessSettings FromPP; FPostProcessSettings ToPP;
 	float FromPPWeight, ToPPWeight;
-	FLevelEditorViewportClient* ViewportClient = static_cast<FLevelEditorViewportClient*>(Params.ViewportClient);
+	FMovieSceneEditorViewportHandle ViewportClient = Params.Viewport;
 
 	FromTarget.Get(ViewportClient, FromViewLocation, FromViewRotation, FromViewFOV, FromPP, FromPPWeight);
 	ToTarget.Get(ViewportClient, ToViewLocation, ToViewRotation, ToViewFOV, ToPP, ToPPWeight);
@@ -177,17 +183,25 @@ void FCameraCutViewportPreviewer::ModifyViewportClientView(FEditorViewportViewMo
 
 void FCameraCutViewportPreviewer::OnLevelViewportClientListChanged()
 {
-	TSet<FLevelEditorViewportClient*> NewVCs(GEditor->GetLevelViewportClients());
-	TSet<FLevelEditorViewportClient*> OldVCs(RegisteredViewportClients);
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
+	{
+		return;
+	}
+
+	TArray<FMovieSceneEditorViewportHandle> CurrentViewports;
+	Bridge->GetLevelViewportClients(CurrentViewports);
+	TSet<FMovieSceneEditorViewportHandle> NewVCs(CurrentViewports);
+	TSet<FMovieSceneEditorViewportHandle> OldVCs(RegisteredViewportClients);
 
 	// Register our callback on the new clients, remove it from the retired clients.
-	for (FLevelEditorViewportClient* NewVC : NewVCs.Difference(OldVCs))
+	for (FMovieSceneEditorViewportHandle NewVC : NewVCs.Difference(OldVCs))
 	{
-		NewVC->ViewModifiers.AddRaw(this, &FCameraCutViewportPreviewer::ModifyViewportClientView);
+		Bridge->RegisterViewModifier(NewVC, this, [this](FMovieSceneEditorViewModifierParams& Params) { ModifyViewportClientView(Params); });
 	}
-	for (FLevelEditorViewportClient* OldVC : OldVCs.Difference(NewVCs))
+	for (FMovieSceneEditorViewportHandle OldVC : OldVCs.Difference(NewVCs))
 	{
-		OldVC->ViewModifiers.RemoveAll(this);
+		Bridge->UnregisterViewModifier(OldVC, this);
 	}
 
 	RegisteredViewportClients = NewVCs.Array();

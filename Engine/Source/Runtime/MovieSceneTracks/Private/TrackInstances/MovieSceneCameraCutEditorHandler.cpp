@@ -5,9 +5,10 @@
 
 #if WITH_EDITOR
 
+#include "Camera/CameraComponent.h"
 #include "Evaluation/CameraCutPlaybackCapability.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "IMovieScenePlayer.h"
-#include "LevelEditorViewport.h"
 #include "MovieSceneTracksSettings.h"
 #include "Systems/MovieSceneMotionVectorSimulationSystem.h"
 #include "TrackInstances/MovieSceneCameraCutTrackInstance.h"
@@ -28,38 +29,45 @@ bool FPreAnimatedCameraCutEditorTraits::ShouldHandleViewportCameraCuts(UWorld* V
 			ViewportWorld->WorldType == EWorldType::EditorPreview ||
 			(
 				bSupportsSimulateWorlds &&
-				ViewportWorld->WorldType == EWorldType::PIE && 
-				GEditor && GEditor->bIsSimulatingInEditor));
+				ViewportWorld->WorldType == EWorldType::PIE &&
+				[]() { const IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge(); return Bridge && Bridge->IsSimulatingInEditor(); }()));
 }
 
 FPreAnimatedCameraCutEditorState FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(
-		FLevelEditorViewportClient* InKey)
+		FMovieSceneEditorViewportHandle InKey)
 {
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
 	FPreAnimatedCameraCutEditorState CachedValue;
-	CachedValue.ViewportLocation = InKey->GetViewLocation();
-	CachedValue.ViewportRotation = InKey->GetViewRotation();
+	if (Bridge)
+	{
+		CachedValue.ViewportLocation = Bridge->GetViewLocation(InKey);
+		CachedValue.ViewportRotation = Bridge->GetViewRotation(InKey);
+	}
 	return CachedValue;
 }
 
 void FPreAnimatedCameraCutEditorTraits::RestorePreAnimatedValue(
-		FLevelEditorViewportClient* InKey, 
-		const FPreAnimatedCameraCutEditorState& CachedValue, 
+		FMovieSceneEditorViewportHandle InKey,
+		const FPreAnimatedCameraCutEditorState& CachedValue,
 		const FRestoreStateParams& Params)
 {
-	if (!GEditor || !InKey)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge || !InKey)
 	{
 		return;
 	}
 
 	// Check that our pointer is still valid by searching it in active viewports,
 	// in case the user removed that viewport since we cached the pre-animated state.
-	if (GEditor->GetLevelViewportClients().Find(InKey) == INDEX_NONE)
+	TArray<FMovieSceneEditorViewportHandle> Viewports;
+	Bridge->GetLevelViewportClients(Viewports);
+	if (Viewports.Find(InKey) == INDEX_NONE)
 	{
 		return;
 	}
 
 	// Check that we have an editor viewport.
-	if (!ShouldHandleViewportCameraCuts(InKey->GetWorld()))
+	if (!ShouldHandleViewportCameraCuts(Bridge->GetViewportWorld(InKey)))
 	{
 		return;
 	}
@@ -68,27 +76,27 @@ void FPreAnimatedCameraCutEditorTraits::RestorePreAnimatedValue(
 	// However, we don't call `IsLockedToCinematics` because we want to also consider the case
 	// of a camera actor that is PendingKill after having been unspawned by sequencer in the
 	// current update.
-	if (InKey->GetCinematicActorLock().LockedActor.IsExplicitlyNull())
+	if (Bridge->IsCinematicActorLockExplicitlyNull(InKey))
 	{
 		return;
 	}
-	
+
 	// Restore pre-animated viewport position if needed. Then disable cinematic lock either way.
 	FInstanceRegistry* InstanceRegistry = Params.Linker->GetInstanceRegistry();
 	const FSequenceInstance& TerminalInstance = InstanceRegistry->GetInstance(Params.TerminalInstanceHandle);
 	FCameraCutPlaybackCapabilityCompatibilityWrapper Wrapper(TerminalInstance);
 	if (Wrapper.ShouldRestoreEditorViewports())
 	{
-		InKey->SetViewLocation(CachedValue.ViewportLocation);
-		InKey->SetViewRotation(CachedValue.ViewportRotation);
-		InKey->ViewFOV = InKey->FOVAngle;
+		Bridge->SetViewLocation(InKey, CachedValue.ViewportLocation);
+		Bridge->SetViewRotation(InKey, CachedValue.ViewportRotation);
+		Bridge->SetViewFOV(InKey, Bridge->GetFOVAngle(InKey));
 	}
 
-	InKey->SetCinematicActorLock(nullptr);
-	InKey->bLockedCameraView = false;
-	InKey->RemoveCameraRoll();
-	InKey->UpdateViewForLockedActor();
-	InKey->Invalidate();
+	Bridge->SetCinematicActorLock(InKey, nullptr);
+	Bridge->SetLockedCameraView(InKey, false);
+	Bridge->RemoveCameraRoll(InKey);
+	Bridge->UpdateViewForLockedActor(InKey);
+	Bridge->Invalidate(InKey);
 }
 
 TAutoRegisterPreAnimatedStorageID<FPreAnimatedCameraCutEditorStorage> FPreAnimatedCameraCutEditorStorage::StorageID;
@@ -97,7 +105,8 @@ void FCameraCutEditorHandler::CachePreAnimatedValue(
 		UMovieSceneEntitySystemLinker* Linker,
 		const FSequenceInstance& SequenceInstance)
 {
-	if (!GEditor)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
 	{
 		return;
 	}
@@ -110,20 +119,22 @@ void FCameraCutEditorHandler::CachePreAnimatedValue(
 	{
 		return;
 	}
-	
+
 	TSharedPtr<FPreAnimatedCameraCutEditorStorage> PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedCameraCutEditorStorage>();
 
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	TArray<FMovieSceneEditorViewportHandle> Viewports;
+	Bridge->GetLevelViewportClients(Viewports);
+	for (FMovieSceneEditorViewportHandle LevelVC : Viewports)
 	{
 		// Only handle the viewports that are tied to our playback context.
-		if (!LevelVC || LevelVC->GetWorld() != ContextWorld)
+		if (!LevelVC || Bridge->GetViewportWorld(LevelVC) != ContextWorld)
 		{
 			continue;
 		}
 
 		PreAnimatedStorage->CachePreAnimatedValue(
 				LevelVC,
-				[](FLevelEditorViewportClient* InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
+				[](FMovieSceneEditorViewportHandle InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
 				EPreAnimatedCaptureSourceTracking::AlwaysCache);
 	}
 }
@@ -133,7 +144,8 @@ void FCameraCutEditorHandler::ForcePreAnimatedValueOperation(
 		const FSequenceInstance& SequenceInstance,
 		EForcedCameraCutPreAnimatedStorageOperation Operation)
 {
-	if (!GEditor)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
 	{
 		return;
 	}
@@ -151,10 +163,12 @@ void FCameraCutEditorHandler::ForcePreAnimatedValueOperation(
 
 	TSharedPtr<FPreAnimatedCameraCutEditorStorage> PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedCameraCutEditorStorage>();
 
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	TArray<FMovieSceneEditorViewportHandle> Viewports;
+	Bridge->GetLevelViewportClients(Viewports);
+	for (FMovieSceneEditorViewportHandle LevelVC : Viewports)
 	{
 		// Only handle the viewports that are tied to our playback context.
-		if (!LevelVC || LevelVC->GetWorld() != ContextWorld)
+		if (!LevelVC || Bridge->GetViewportWorld(LevelVC) != ContextWorld)
 		{
 			continue;
 		}
@@ -170,7 +184,7 @@ void FCameraCutEditorHandler::ForcePreAnimatedValueOperation(
 						PreAnimatedStorage->DiscardPreAnimatedStateStorage(StorageIndex, EPreAnimatedStorageRequirement::Persistent);
 						PreAnimatedStorage->CachePreAnimatedValue(
 								LevelVC,
-								[](FLevelEditorViewportClient* InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
+								[](FMovieSceneEditorViewportHandle InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
 								EPreAnimatedCaptureSourceTracking::AlwaysCache);
 					}
 					break;
@@ -206,7 +220,8 @@ void FCameraCutEditorHandler::SetCameraCut(
 		UObject* CameraObject, 
 		const FMovieSceneCameraCutParams& CameraCutParams)
 {
-	if (!GEditor)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
 	{
 		return;
 	}
@@ -229,35 +244,34 @@ void FCameraCutEditorHandler::SetCameraCut(
 	// Make sure our viewport modifiers are correctly registered/unregistered.
 	ViewportPreviewer.ToggleViewportPreviewModifiers(bPreviewCameraCuts);
 
-	// Gather the viewports we want to affect.
-	TArray<FLevelEditorViewportClient*> CinematicVCs;
-
 	AActor* CameraActor = Cast<AActor>(CameraObject);
 	AActor* UnlockIfCameraActor = Cast<AActor>(CameraCutParams.UnlockIfCameraObject);
 	UCameraComponent* CameraComponent = MovieSceneHelpers::CameraComponentFromRuntimeObject(CameraObject);
 
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	TArray<FMovieSceneEditorViewportHandle> Viewports;
+	Bridge->GetLevelViewportClients(Viewports);
+	for (FMovieSceneEditorViewportHandle LevelVC : Viewports)
 	{
 		// Only handle the viewports that are tied to our playback context.
-		if (!LevelVC || LevelVC->GetWorld() != ContextWorld)
+		if (!LevelVC || Bridge->GetViewportWorld(LevelVC) != ContextWorld)
 		{
 			continue;
 		}
 
-		if (!bPreviewCameraCuts || !LevelVC->AllowsCinematicControl())
+		if (!bPreviewCameraCuts || !Bridge->AllowsCinematicControl(LevelVC))
 		{
-			ReleaseCameraCutForViewport(*LevelVC);
+			ReleaseCameraCutForViewport(LevelVC);
 			continue;
 		}
 
-		if (CameraActor == nullptr && 
-				UnlockIfCameraActor != nullptr && 
-				!LevelVC->IsLockedToActor(UnlockIfCameraActor))
+		if (CameraActor == nullptr &&
+				UnlockIfCameraActor != nullptr &&
+				!Bridge->IsLockedToActor(LevelVC, UnlockIfCameraActor))
 		{
 			continue;
 		}
 
-		SetCameraCutForViewport(*LevelVC, CameraActor, CameraComponent, CameraCutParams);
+		SetCameraCutForViewport(LevelVC, CameraActor, CameraComponent, CameraCutParams);
 	}
 
 	// Trigger any callback.
@@ -269,14 +283,20 @@ void FCameraCutEditorHandler::SetCameraCut(
 }
 
 void FCameraCutEditorHandler::SetCameraCutForViewport(
-		FLevelEditorViewportClient& ViewportClient, 
-		AActor* CameraActor, 
+		FMovieSceneEditorViewportHandle ViewportClient,
+		AActor* CameraActor,
 		UCameraComponent* CameraComponent,
 		const FMovieSceneCameraCutParams& CameraCutParams)
 {
-	FVector ViewLocation = ViewportClient.GetViewLocation();
-	FRotator ViewRotation = ViewportClient.GetViewRotation();
-	float ViewFOV = ViewportClient.ViewFOV;
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
+	{
+		return;
+	}
+
+	FVector ViewLocation = Bridge->GetViewLocation(ViewportClient);
+	FRotator ViewRotation = Bridge->GetViewRotation(ViewportClient);
+	float ViewFOV = Bridge->GetViewFOV(ViewportClient);
 	bool bCameraHasBeenCut = CameraCutParams.bJumpCut;
 
 	TSharedPtr<FPreAnimatedCameraCutEditorStorage> PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage(
@@ -288,14 +308,14 @@ void FCameraCutEditorHandler::SetCameraCutForViewport(
 	//
 	// Note that storage index can be invalid here if we never cached any pre-animated state, which
 	// is possible if the option to restore viewports on unlock is off.
-	if (!ViewportClient.IsLockedToCinematic())
+	if (!Bridge->IsLockedToCinematic(ViewportClient))
 	{
-		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(&ViewportClient);
+		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(ViewportClient);
 		if (!StorageIndex.IsValid())
 		{
 			PreAnimatedStorage->CachePreAnimatedValue(
-					&ViewportClient,
-					[](FLevelEditorViewportClient* InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
+					ViewportClient,
+					[](FMovieSceneEditorViewportHandle InKey) { return FPreAnimatedCameraCutEditorTraits::CachePreAnimatedValue(InKey); },
 					EPreAnimatedCaptureSourceTracking::AlwaysCache);
 		}
 	}
@@ -305,32 +325,32 @@ void FCameraCutEditorHandler::SetCameraCutForViewport(
 		// When possible, let's get values from the camera components instead of the actor itself.
 		ViewLocation = CameraComponent ? CameraComponent->GetComponentLocation() : CameraActor->GetActorLocation();
 		ViewRotation = CameraComponent ? CameraComponent->GetComponentRotation() : CameraActor->GetActorRotation();
-		ViewFOV = CameraComponent ? CameraComponent->FieldOfView : ViewportClient.FOVAngle;
-		bCameraHasBeenCut = bCameraHasBeenCut || !ViewportClient.IsLockedToActor(CameraActor);
+		ViewFOV = CameraComponent ? CameraComponent->FieldOfView : Bridge->GetFOVAngle(ViewportClient);
+		bCameraHasBeenCut = bCameraHasBeenCut || !Bridge->IsLockedToActor(ViewportClient, CameraActor);
 	}
 	else
 	{
 		// If CameraActor is null, we are releasing camera control. This can happen here instead of
 		// inside pre-animated state if we are *blending* out of the cinematic. In this case, let's
 		// restore the pre-animated viewport location ourselves and enable blending.
-		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(&ViewportClient);
+		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(ViewportClient);
 		if (StorageIndex.IsValid())
 		{
 			FPreAnimatedCameraCutEditorState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);
 			ViewLocation = CachedValue.ViewportLocation;
 			ViewRotation = CachedValue.ViewportRotation;
-			ViewFOV = ViewportClient.FOVAngle;
+			ViewFOV = Bridge->GetFOVAngle(ViewportClient);
 		}
 	}
 
 	// Set viewport properties.
-	ViewportClient.SetViewLocation(ViewLocation);
-	ViewportClient.SetViewRotation(ViewRotation);
-	ViewportClient.ViewFOV = ViewFOV;
+	Bridge->SetViewLocation(ViewportClient, ViewLocation);
+	Bridge->SetViewRotation(ViewportClient, ViewRotation);
+	Bridge->SetViewFOV(ViewportClient, ViewFOV);
 
 	if (bCameraHasBeenCut)
 	{
-		ViewportClient.SetIsCameraCut();
+		Bridge->SetIsCameraCut(ViewportClient);
 
 		if (UMovieSceneMotionVectorSimulationSystem* MotionVectorSim = Linker->FindSystem<UMovieSceneMotionVectorSimulationSystem>())
 		{
@@ -339,10 +359,10 @@ void FCameraCutEditorHandler::SetCameraCutForViewport(
 	}
 
 	// Set the actor lock.
-	ViewportClient.SetCinematicActorLock(CameraActor);
-	ViewportClient.SetActorLock(nullptr);
-	ViewportClient.bLockedCameraView = (CameraActor != nullptr);
-	ViewportClient.RemoveCameraRoll();
+	Bridge->SetCinematicActorLock(ViewportClient, CameraActor);
+	Bridge->SetActorLock(ViewportClient, nullptr);
+	Bridge->SetLockedCameraView(ViewportClient, CameraActor != nullptr);
+	Bridge->RemoveCameraRoll(ViewportClient);
 
 	// Deal with extra camera properties.
 	if (CameraComponent)
@@ -356,26 +376,23 @@ void FCameraCutEditorHandler::SetCameraCutForViewport(
 		// enforce aspect ratio.
 		if (CameraComponent->AspectRatio == 0)
 		{
-			ViewportClient.AspectRatio = 1.7f;
+			Bridge->SetAspectRatio(ViewportClient, 1.7f);
 		}
 		else
 		{
-			ViewportClient.AspectRatio = CameraComponent->AspectRatio;
+			Bridge->SetAspectRatio(ViewportClient, CameraComponent->AspectRatio);
 		}
 
 		// enforce viewport type.
 		if (CameraComponent->ProjectionMode == ECameraProjectionMode::Type::Perspective)
 		{
-			if (ViewportClient.GetViewportType() != LVT_Perspective)
-			{
-				ViewportClient.SetViewportType(LVT_Perspective);
-			}
+			Bridge->EnsurePerspectiveViewportType(ViewportClient);
 		}
 
 		// If there are selected actors, invalidate the viewports hit proxies, otherwise they won't be selectable afterwards
-		if (ViewportClient.Viewport && GEditor && GEditor->GetSelectedActorCount() > 0)
+		if (Bridge->HasSelectedActors())
 		{
-			ViewportClient.Viewport->InvalidateHitProxy();
+			Bridge->InvalidateHitProxy(ViewportClient);
 		}
 	}
 
@@ -421,19 +438,25 @@ void FCameraCutEditorHandler::SetCameraCutForViewport(
 	}
 
 	// Update ControllingActorViewInfo, so it is in sync with the updated viewport
-	ViewportClient.UpdateViewForLockedActor();
-	ViewportClient.Invalidate();
+	Bridge->UpdateViewForLockedActor(ViewportClient);
+	Bridge->Invalidate(ViewportClient);
 }
 
 void FCameraCutEditorHandler::ReleaseCameraCutForViewport(
-		FLevelEditorViewportClient& ViewportClient)
+		FMovieSceneEditorViewportHandle ViewportClient)
 {
-	// If the viewport was already released, we have nothing to do.
-	if (!ViewportClient.IsLockedToCinematic())
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (!Bridge)
 	{
 		return;
 	}
-	
+
+	// If the viewport was already released, we have nothing to do.
+	if (!Bridge->IsLockedToCinematic(ViewportClient))
+	{
+		return;
+	}
+
 	// Restore the viewport to its pre-animated state.
 	//
 	// Note that PreAnimatedStorage can be null here if we never cached any pre-animated state, which
@@ -442,22 +465,22 @@ void FCameraCutEditorHandler::ReleaseCameraCutForViewport(
 	TSharedPtr<FPreAnimatedCameraCutEditorStorage> PreAnimatedStorage = Linker->PreAnimatedState.FindStorage(FPreAnimatedCameraCutEditorStorage::StorageID);
 	if (PreAnimatedStorage.IsValid())
 	{
-		StorageIndex = PreAnimatedStorage->FindStorageIndex(&ViewportClient);
+		StorageIndex = PreAnimatedStorage->FindStorageIndex(ViewportClient);
 	}
 	if (StorageIndex.IsValid())
 	{
 		FPreAnimatedCameraCutEditorState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);
-		ViewportClient.SetViewLocation(CachedValue.ViewportLocation);
-		ViewportClient.SetViewRotation(CachedValue.ViewportRotation);
-		ViewportClient.ViewFOV = ViewportClient.FOVAngle;
+		Bridge->SetViewLocation(ViewportClient, CachedValue.ViewportLocation);
+		Bridge->SetViewRotation(ViewportClient, CachedValue.ViewportRotation);
+		Bridge->SetViewFOV(ViewportClient, Bridge->GetFOVAngle(ViewportClient));
 	}
 
 	// Actually release control.
-	ViewportClient.SetCinematicActorLock(nullptr);
-	ViewportClient.bLockedCameraView = false;
-	ViewportClient.RemoveCameraRoll();
-	ViewportClient.UpdateViewForLockedActor();
-	ViewportClient.Invalidate();
+	Bridge->SetCinematicActorLock(ViewportClient, nullptr);
+	Bridge->SetLockedCameraView(ViewportClient, false);
+	Bridge->RemoveCameraRoll(ViewportClient);
+	Bridge->UpdateViewForLockedActor(ViewportClient);
+	Bridge->Invalidate(ViewportClient);
 }
 
 }  // namespace UE::MovieScene

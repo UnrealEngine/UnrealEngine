@@ -50,6 +50,9 @@ namespace UE::MovieScene
 
 	private:
 		TMap<FInstanceHandle, TSharedRef<FCameraShakePreviewer>> Previewers;
+
+		/** Handle to the editor bridge's viewport-list-changed delegate, while we have previewers. */
+		FDelegateHandle ViewportListChangedHandle;
 	};
 #endif
 }

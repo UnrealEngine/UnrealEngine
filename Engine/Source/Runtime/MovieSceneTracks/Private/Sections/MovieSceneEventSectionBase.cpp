@@ -10,7 +10,6 @@
 #if WITH_EDITOR
 
 #include "Engine/Blueprint.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 
 UMovieSceneEventSectionBase::FFixupPayloadParameterNameEvent UMovieSceneEventSectionBase::FixupPayloadParameterNameEvent;
 UMovieSceneEventSectionBase::FUpgradeLegacyEventEndpoint UMovieSceneEventSectionBase::UpgradeLegacyEventEndpoint;

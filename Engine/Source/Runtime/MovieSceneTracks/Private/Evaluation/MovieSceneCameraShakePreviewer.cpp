@@ -6,8 +6,11 @@
 
 #include "Camera/CameraModifier_CameraShake.h"
 #include "Camera/CameraShakeSourceComponent.h"
-#include "LevelEditorViewport.h"
+#include "Engine/World.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "MovieSceneFwd.h"
+
+using namespace UE::MovieScene;
 
 FCameraShakePreviewer::FCameraShakePreviewer(UWorld* InWorld)
 	: World(InWorld)
@@ -140,12 +143,12 @@ void FCameraShakePreviewer::ResetModifiers()
 	LastPostProcessBlendWeights.Reset();
 }
 
-void FCameraShakePreviewer::ModifyView(FEditorViewportViewModifierParams& Params)
+void FCameraShakePreviewer::ModifyView(FMovieSceneEditorViewModifierParams& Params)
 {
 	OnModifyView(Params);
 }
 
-void FCameraShakePreviewer::OnModifyView(FEditorViewportViewModifierParams& Params)
+void FCameraShakePreviewer::OnModifyView(FMovieSceneEditorViewModifierParams& Params)
 {
 	FMinimalViewInfo& InOutPOV(Params.ViewInfo);
 	const FMinimalViewInfo OriginalPOV(Params.ViewInfo);
@@ -230,12 +233,13 @@ void FCameraShakePreviewer::OnModifyView(FEditorViewportViewModifierParams& Para
 
 void FCameraShakePreviewer::RegisterViewModifiers(bool bIgnoreDuplicateRegistration)
 {
-	RegisterViewModifiers([](FLevelEditorViewportClient*) { return true; }, bIgnoreDuplicateRegistration);
+	RegisterViewModifiers([](FMovieSceneEditorViewportHandle) { return true; }, bIgnoreDuplicateRegistration);
 }
 
 void FCameraShakePreviewer::RegisterViewModifiers(FViewportFilter ViewportFilter, bool bIgnoreDuplicateRegistration)
 {
-	if (GEditor == nullptr)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge == nullptr)
 	{
 		return;
 	}
@@ -243,11 +247,13 @@ void FCameraShakePreviewer::RegisterViewModifiers(FViewportFilter ViewportFilter
 	// Register our view modifier on all appropriate viewports, and remember which viewports we did that on.
 	// We will later make sure to unregister on the same list, except for any viewport that somehow disappeared since,
 	// which we will be notified about with the OnLevelViewportClientListChanged event.
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-	{		
-		if (LevelVC && 
-				LevelVC->GetViewMode() != VMI_Unknown &&
-				LevelVC->GetWorld() == World &&
+	TArray<FMovieSceneEditorViewportHandle> Viewports;
+	Bridge->GetLevelViewportClients(Viewports);
+	for (FMovieSceneEditorViewportHandle LevelVC : Viewports)
+	{
+		if (LevelVC &&
+				Bridge->HasValidViewMode(LevelVC) &&
+				Bridge->GetViewportWorld(LevelVC) == World &&
 				ViewportFilter(LevelVC))
 		{
 			RegisterViewModifier(LevelVC, bIgnoreDuplicateRegistration);
@@ -255,8 +261,14 @@ void FCameraShakePreviewer::RegisterViewModifiers(FViewportFilter ViewportFilter
 	}
 }
 
-void FCameraShakePreviewer::RegisterViewModifier(FLevelEditorViewportClient* ViewportClient, bool bIgnoreDuplicateRegistration)
+void FCameraShakePreviewer::RegisterViewModifier(FMovieSceneEditorViewportHandle ViewportClient, bool bIgnoreDuplicateRegistration)
 {
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge == nullptr)
+	{
+		return;
+	}
+
 	if (RegisteredViewportClients.Contains(ViewportClient))
 	{
 		// Already registered to this viewport.
@@ -266,35 +278,43 @@ void FCameraShakePreviewer::RegisterViewModifier(FLevelEditorViewportClient* Vie
 
 	UE_LOGF(LogMovieScene, Verbose, "CameraShakePreviewer::RegisterViewModifier");
 	RegisteredViewportClients.Add(ViewportClient);
-	ViewportClient->ViewModifiers.AddRaw(this, &FCameraShakePreviewer::OnModifyView);
+	Bridge->RegisterViewModifier(ViewportClient, this, [this](FMovieSceneEditorViewModifierParams& Params) { OnModifyView(Params); });
 	if (RegisteredViewportClients.Num() == 1)
 	{
 		// If this is the first viewport, start listening to viewports changing.
-		GEditor->OnLevelViewportClientListChanged().AddRaw(this, &FCameraShakePreviewer::OnLevelViewportClientListChanged);
+		ViewportListChangedHandle = Bridge->AddLevelViewportClientListChanged([this]() { OnLevelViewportClientListChanged(); });
 	}
 }
 
 
 void FCameraShakePreviewer::UnRegisterViewModifiers()
 {
-	if (GEditor == nullptr)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge == nullptr)
 	{
 		return;
 	}
 
-	GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+	Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
+	ViewportListChangedHandle.Reset();
 
-	for (FLevelEditorViewportClient* ViewportClient : RegisteredViewportClients)
+	for (FMovieSceneEditorViewportHandle ViewportClient : RegisteredViewportClients)
 	{
-		ViewportClient->ViewModifiers.RemoveAll(this);
+		Bridge->UnregisterViewModifier(ViewportClient, this);
 	}
-	UE_LOGF(LogMovieScene, Verbose, "CameraShakePreviewer::UnRegisterViewModifiers, %d unregistered", 
+	UE_LOGF(LogMovieScene, Verbose, "CameraShakePreviewer::UnRegisterViewModifiers, %d unregistered",
 			RegisteredViewportClients.Num());
 	RegisteredViewportClients.Reset();
 }
 
-void FCameraShakePreviewer::UnRegisterViewModifier(FLevelEditorViewportClient* ViewportClient)
+void FCameraShakePreviewer::UnRegisterViewModifier(FMovieSceneEditorViewportHandle ViewportClient)
 {
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge == nullptr)
+	{
+		return;
+	}
+
 	const int32 NumRemoved = RegisteredViewportClients.Remove(ViewportClient);
 	if (ensureMsgf(NumRemoved > 0, TEXT("The given viewport client wasn't registered.")))
 	{
@@ -303,36 +323,41 @@ void FCameraShakePreviewer::UnRegisterViewModifier(FLevelEditorViewportClient* V
 		// If this is the last viewport, stop listening to viewports changing.
 		if (RegisteredViewportClients.IsEmpty())
 		{
-			GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+			Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
+			ViewportListChangedHandle.Reset();
 		}
 
-		ViewportClient->ViewModifiers.RemoveAll(this);
+		Bridge->UnregisterViewModifier(ViewportClient, this);
 	}
 }
 
 void FCameraShakePreviewer::OnLevelViewportClientListChanged()
 {
-	if (GEditor != nullptr)
+	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
+	if (Bridge != nullptr)
 	{
 		// If any viewports were removed while we were playing, simply get rid of them from our list of
 		// registered viewports.
-		TSet<FLevelEditorViewportClient*> PreviousViewportClients(RegisteredViewportClients);
-		TSet<FLevelEditorViewportClient*> NewViewportClients(GEditor->GetLevelViewportClients());
+		TArray<FMovieSceneEditorViewportHandle> CurrentViewports;
+		Bridge->GetLevelViewportClients(CurrentViewports);
+		TSet<FMovieSceneEditorViewportHandle> PreviousViewportClients(RegisteredViewportClients);
+		TSet<FMovieSceneEditorViewportHandle> NewViewportClients(CurrentViewports);
 		RegisteredViewportClients = PreviousViewportClients.Intersect(NewViewportClients).Array();
 
-		// Unregister ourselves from the viewport-change callback if we don't have any registered 
+		// Unregister ourselves from the viewport-change callback if we don't have any registered
 		// viewports anymore.
 		if (RegisteredViewportClients.IsEmpty())
 		{
-			GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+			Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
+			ViewportListChangedHandle.Reset();
 		}
 
 		// Remove ourselves from the viewport that went away. It's probably not necessary since they
 		// will be destroyed, but better be safe.
-		TSet<FLevelEditorViewportClient*> RemovedViewportClients = PreviousViewportClients.Difference(NewViewportClients);
-		for (FLevelEditorViewportClient* RemovedViewportClient : RemovedViewportClients)
+		TSet<FMovieSceneEditorViewportHandle> RemovedViewportClients = PreviousViewportClients.Difference(NewViewportClients);
+		for (FMovieSceneEditorViewportHandle RemovedViewportClient : RemovedViewportClients)
 		{
-			RemovedViewportClient->ViewModifiers.RemoveAll(this);
+			Bridge->UnregisterViewModifier(RemovedViewportClient, this);
 		}
 	}
 }

@@ -35,8 +35,7 @@ public class MovieSceneTracks : ModuleRules
 				{
 					"AnimationBlueprintLibrary",
 					"DataLayerEditor",
-					"EditorFramework",
-					"UnrealEd"
+					"EditorFramework"
 				});
 		}
 	}

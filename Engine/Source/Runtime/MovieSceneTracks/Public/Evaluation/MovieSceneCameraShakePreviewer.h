@@ -7,12 +7,11 @@
 #include "Camera/CameraShakeBase.h"
 #include "Camera/CameraTypes.h"
 #include "CoreMinimal.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "UObject/GCObject.h"
 
-class FLevelEditorViewportClient;
 class UCameraShakeSourceComponent;
 struct FActiveCameraShakeInfo;
-struct FEditorViewportViewModifierParams;
 
 struct FCameraShakePreviewerAddParams
 {
@@ -38,21 +37,21 @@ struct FCameraShakePreviewerAddParams
 class FCameraShakePreviewer : public FGCObject, public TSharedFromThis<FCameraShakePreviewer>
 {
 public:
-	using FViewportFilter = TFunctionRef<bool(FLevelEditorViewportClient*)>;
+	using FViewportFilter = TFunctionRef<bool(UE::MovieScene::FMovieSceneEditorViewportHandle)>;
 
 	MOVIESCENETRACKS_API FCameraShakePreviewer(UWorld* InWorld);
 	MOVIESCENETRACKS_API ~FCameraShakePreviewer();
 
 	UWorld* GetWorld() const { return World; }
 
-	MOVIESCENETRACKS_API void ModifyView(FEditorViewportViewModifierParams& Params);
+	MOVIESCENETRACKS_API void ModifyView(UE::MovieScene::FMovieSceneEditorViewModifierParams& Params);
 
 	MOVIESCENETRACKS_API void RegisterViewModifiers(bool bIgnoreDuplicateRegistration = false);
 	MOVIESCENETRACKS_API void RegisterViewModifiers(FViewportFilter InViewportFilter, bool bIgnoreDuplicateRegistration = false);
 	MOVIESCENETRACKS_API void UnRegisterViewModifiers();
 
-	MOVIESCENETRACKS_API void RegisterViewModifier(FLevelEditorViewportClient* ViewportClient, bool bIgnoreDuplicateRegistration = false);
-	MOVIESCENETRACKS_API void UnRegisterViewModifier(FLevelEditorViewportClient* ViewportClient);
+	MOVIESCENETRACKS_API void RegisterViewModifier(UE::MovieScene::FMovieSceneEditorViewportHandle ViewportClient, bool bIgnoreDuplicateRegistration = false);
+	MOVIESCENETRACKS_API void UnRegisterViewModifier(UE::MovieScene::FMovieSceneEditorViewportHandle ViewportClient);
 
 	MOVIESCENETRACKS_API void Update(float DeltaTime, bool bIsPlaying);
 	MOVIESCENETRACKS_API void Scrub(float ScrubTime);
@@ -73,7 +72,7 @@ private:
 	virtual FString GetReferencerName() const override { return TEXT("FCameraShakePreviewer"); }
 
 private:
-	MOVIESCENETRACKS_API void OnModifyView(FEditorViewportViewModifierParams& Params);
+	MOVIESCENETRACKS_API void OnModifyView(UE::MovieScene::FMovieSceneEditorViewModifierParams& Params);
 	MOVIESCENETRACKS_API void OnLevelViewportClientListChanged();
 
 	MOVIESCENETRACKS_API void ResetModifiers();
@@ -81,7 +80,10 @@ private:
 private:
 	UWorld* World;
 
-	TArray<FLevelEditorViewportClient*> RegisteredViewportClients;
+	TArray<UE::MovieScene::FMovieSceneEditorViewportHandle> RegisteredViewportClients;
+
+	/** Handle to the editor bridge's viewport-list-changed delegate, while we have registered viewports. */
+	FDelegateHandle ViewportListChangedHandle;
 
 	struct FPreviewCameraShakeInfo
 	{

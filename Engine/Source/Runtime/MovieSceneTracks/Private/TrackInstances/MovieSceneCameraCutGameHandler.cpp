@@ -17,7 +17,7 @@
 #include "TrackInstances/MovieSceneCameraCutTrackInstance.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #endif
 
 namespace UE::MovieScene
@@ -59,7 +59,7 @@ bool FPreAnimatedCameraCutTraits::ShouldHandleWorldCameraCuts(UWorld* World)
 		World->WorldType != EWorldType::EditorPreview
 #if WITH_EDITOR
 		&&
-		(!GEditor || !GEditor->bIsSimulatingInEditor)
+		([]() { const IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge(); return !Bridge || !Bridge->IsSimulatingInEditor(); }())
 #endif
 		;
 }

@@ -5,12 +5,12 @@
 #if WITH_EDITOR
 
 #include "CoreMinimal.h"
+#include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateTypes.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStorageID.inl"
 
 class AActor;
-class FLevelEditorViewportClient;
 class UCameraComponent;
 class UMovieSceneEntitySystemLinker;
 struct FMovieSceneCameraCutParams;
@@ -34,20 +34,13 @@ struct FPreAnimatedCameraCutEditorState
 struct FPreAnimatedCameraCutEditorTraits : FPreAnimatedStateTraits
 {
 	// Key type is the viewport to restore location/rotation/FOV on.
-	using KeyType = FLevelEditorViewportClient*;
+	using KeyType = FMovieSceneEditorViewportHandle;
 	using StorageType = FPreAnimatedCameraCutEditorState;
 
 	static bool ShouldHandleViewportCameraCuts(UWorld* ViewportWorld);
 	static StorageType CachePreAnimatedValue(KeyType InKey);
 
 	void RestorePreAnimatedValue(KeyType InKey, const StorageType& CachedValue, const FRestoreStateParams& Params);
-};
-
-// Make it possible to declare our storage below with a forward-declared FLevelEditorViewportClient.
-template<>
-struct THasAddReferencedObjectForComponent<FLevelEditorViewportClient*>
-{
-	static constexpr bool Value = false;
 };
 
 /** Pre-animated state storage for in-editor camera cuts */
@@ -92,12 +85,12 @@ struct FCameraCutEditorHandler
 private:
 
 	void SetCameraCutForViewport(
-			FLevelEditorViewportClient& ViewportClient, 
-			AActor* CameraActor, 
+			FMovieSceneEditorViewportHandle ViewportClient,
+			AActor* CameraActor,
 			UCameraComponent* CameraComponent,
 			const FMovieSceneCameraCutParams& CameraCutParams);
 	void ReleaseCameraCutForViewport(
-			FLevelEditorViewportClient& ViewportClient);
+			FMovieSceneEditorViewportHandle ViewportClient);
 
 private:
 	UMovieSceneEntitySystemLinker* Linker;

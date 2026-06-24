@@ -537,9 +537,10 @@ void SCameraShakePreviewer::UpdateActiveViewportAndWorld()
 
 			// Immediately register the previewer with any viewport that wants shaking.
 			CameraShakePreviewUpdater->GetPreviewer().RegisterViewModifiers(
-					[this, NewWorld](FLevelEditorViewportClient* LevelVC)
+					[this, NewWorld](UE::MovieScene::FMovieSceneEditorViewportHandle InViewport)
 					{
-						return LevelVC->GetWorld() == NewWorld && 
+						FLevelEditorViewportClient* LevelVC = static_cast<FLevelEditorViewportClient*>(InViewport.Ptr);
+						return LevelVC && LevelVC->GetWorld() == NewWorld &&
 							CameraShakePreviewerModule->HasCameraShakesPreview(LevelVC);
 					},
 					// Pass false to help the Mac compiler along.
@@ -559,11 +560,11 @@ void SCameraShakePreviewer::OnTogglePreviewCameraShakes(const FTogglePreviewCame
 	{
 		if (Params.bPreviewCameraShakes)
 		{
-			CameraShakePreviewUpdater->GetPreviewer().RegisterViewModifier(Params.ViewportClient);
+			CameraShakePreviewUpdater->GetPreviewer().RegisterViewModifier(UE::MovieScene::FMovieSceneEditorViewportHandle(Params.ViewportClient));
 		}
 		else if (!Params.bPreviewCameraShakes)
 		{
-			CameraShakePreviewUpdater->GetPreviewer().UnRegisterViewModifier(Params.ViewportClient);
+			CameraShakePreviewUpdater->GetPreviewer().UnRegisterViewModifier(UE::MovieScene::FMovieSceneEditorViewportHandle(Params.ViewportClient));
 		}
 	}
 }
@@ -681,9 +682,10 @@ void SCameraShakePreviewer::OnLevelViewportClientListChanged()
 	if (UWorld* CurrentWorld = WeakCurrentWorld.Get())
 	{
 		CameraShakePreviewUpdater->GetPreviewer().RegisterViewModifiers(
-				[this, CurrentWorld](FLevelEditorViewportClient* LevelVC)
+				[this, CurrentWorld](UE::MovieScene::FMovieSceneEditorViewportHandle InViewport)
 				{
-					return LevelVC->GetWorld() == CurrentWorld && 
+					FLevelEditorViewportClient* LevelVC = static_cast<FLevelEditorViewportClient*>(InViewport.Ptr);
+					return LevelVC && LevelVC->GetWorld() == CurrentWorld &&
 						CameraShakePreviewerModule->HasCameraShakesPreview(LevelVC);
 				},
 				// Ignore duplicate registrations.

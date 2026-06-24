@@ -2,6 +2,7 @@
 
 #include "Editor/UnrealEdEngine.h"
 #include "PhysicsAndNavEditorProvidersImpl.h"
+#include "MovieSceneTracksEditorBridgeImpl.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "MaterialShaderQualitySettings.h"
@@ -168,6 +169,10 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 	Super::Init(InEngineLoop);
 
 	RegisterPhysicsAndNavEditorProviders();
+
+	// Bind the MovieSceneTracks editor bridge so the runtime MovieSceneTracks module can reach
+	// GEditor/level-viewport functionality without taking a module dependency on UnrealEd.
+	UE::MovieScene::RegisterMovieSceneTracksEditorBridge();
 
 	RegisterEditorElements();
 
@@ -971,6 +976,8 @@ void UUnrealEdEngine::MakeSortedSpriteInfo(TArray<FSpriteCategoryInfo>& OutSorte
 void UUnrealEdEngine::PreExit()
 {
 	UnregisterPhysicsAndNavEditorProviders();
+
+	UE::MovieScene::UnregisterMovieSceneTracksEditorBridge();
 
 	GetAutomationControllerRequestEndPlayMapDelegate().Unbind();
 	GetMaterialBakingResolveSourceMaterialDelegate().Unbind();
