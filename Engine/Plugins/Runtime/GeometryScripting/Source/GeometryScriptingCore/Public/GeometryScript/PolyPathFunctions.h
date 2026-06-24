@@ -14,8 +14,11 @@
 UENUM(BlueprintType)
 enum class EGeometryScriptSampleSpacing : uint8
 {
+	// Create NumSamples samples, with equal-distance spacing along the desired range of the spline
 	UniformDistance,
+	// Create NumSamples samples, with equal parameter-space separation along the desired range of the spline
 	UniformTime,
+	// Create samples along the desired range of the spline that fit to the desired ErrorTolerance. Note: NumSamples is not used in this spacing mode.
 	ErrorTolerance
 };
 
@@ -37,15 +40,19 @@ struct FGeometryScriptSplineSamplingOptions
 {
 	GENERATED_BODY()
 public:
+	// Only used by the "Uniform Distance" and "Uniform Time" Sample Spacing methods. This many samples (or a minimum of 2) will be placed to cover the desired range, spacing equally along the spline in either distance or parameter-space respectively.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "SampleSpacing != EGeometryScriptSampleSpacing::ErrorTolerance"))
 	int32 NumSamples = 10;
 
+	// Only used by the "Error Tolerance" Sample Spacing mode. Samples will be added at spline control points, and then further samples will be added until the max distance from the sampled curve to the spline is no higher than ErrorTolerance.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "SampleSpacing == EGeometryScriptSampleSpacing::ErrorTolerance"))
 	float ErrorTolerance = 1;
 
+	// The sample spacing mode controls how samples are distributed over the chosen spline range
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	EGeometryScriptSampleSpacing SampleSpacing = EGeometryScriptSampleSpacing::UniformDistance;
 
+	// The coordinate space to use for spline samples -- either the local space of the spline component, or world space
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	TEnumAsByte<ESplineCoordinateSpace::Type> CoordinateSpace = ESplineCoordinateSpace::Type::Local;
 
@@ -53,12 +60,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	EGeometryScriptEvaluateSplineRange RangeMethod = EGeometryScriptEvaluateSplineRange::FullSpline;
 
-	// If not evaluating the full spline, where to start sampling. Expressed in units based on the EvaluateRange value.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "EvaluateRange != EGeometryScriptEvaluateSplineRange::FullSpline"))
+	// If not evaluating the full spline, where to start sampling. Expressed in units based on the RangeMethod value.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "RangeMethod != EGeometryScriptEvaluateSplineRange::FullSpline"))
 	float RangeStart = 0;
 
-	// If not evaluating the full spline, where to stop sampling. Expressed in units based on the EvaluateRange value.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "EvaluateRange != EGeometryScriptEvaluateSplineRange::FullSpline"))
+	// If not evaluating the full spline, where to stop sampling. Expressed in units based on the RangeMethod value.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "RangeMethod != EGeometryScriptEvaluateSplineRange::FullSpline"))
 	float RangeEnd = 1;
 
 };
