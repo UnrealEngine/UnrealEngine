@@ -4,6 +4,7 @@
 #include "Animation/AnimStats.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimTrace.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_SaveCachedPose)
 
@@ -11,6 +12,13 @@ IMPLEMENT_ANIMGRAPH_MESSAGE(UE::Anim::FCachedPoseSkippedUpdateHandler);
 
 namespace UE::Anim
 {
+
+static int32 GAnimSaveCachedPoseBypassForSinglyUsedPoses = 1;
+static FAutoConsoleVariableRef CVarAnimSaveCachedPoseBypassForSinglyUsedPoses(
+	TEXT("a.AnimNode.SaveCachedPose.BypassForSinglyUsedPoses"),
+	GAnimSaveCachedPoseBypassForSinglyUsedPoses,
+	TEXT("If 1, bypasses the pose cache for singly used poses as determined by the latest graph update."),
+	ECVF_Default);
 
 /** Holds references to scoped cached poses to ensure lifetime is correct */
 struct FCachedPoseThreadContext : TThreadSingleton<FCachedPoseThreadContext>
@@ -76,6 +84,7 @@ FCachedPoseScope::~FCachedPoseScope()
 
 FAnimNode_SaveCachedPose::FAnimNode_SaveCachedPose()
 	: GlobalWeight(0.0f)
+	, NumActiveConsumers(0)
 {
 }
 
@@ -83,8 +92,7 @@ void FAnimNode_SaveCachedPose::Initialize_AnyThread(const FAnimationInitializeCo
 {
 	// StateMachines cause reinitialization on state changes.
 	// we only want to let them through if we're not relevant as to not create a pop.
-	if (!InitializationCounter.IsSynchronized_Counter(Context.AnimInstanceProxy->GetInitializationCounter())
-		|| (UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Context.AnimInstanceProxy->GetUpdateCounter())))
+	if (!InitializationCounter.IsSynchronized_Counter(Context.AnimInstanceProxy->GetInitializationCounter()))
 	{
 		InitializationCounter.SynchronizeWith(Context.AnimInstanceProxy->GetInitializationCounter());
 
@@ -129,6 +137,12 @@ void FAnimNode_SaveCachedPose::Update_AnyThread(const FAnimationUpdateContext& C
 void FAnimNode_SaveCachedPose::Evaluate_AnyThread(FPoseContext& Output)
 {
 	using namespace UE::Anim;
+
+	if ((GAnimSaveCachedPoseBypassForSinglyUsedPoses != 0) && (NumActiveConsumers == 1))
+	{
+		Pose.Evaluate(Output);
+		return;
+	}
 
 	FCachedPoseThreadContext& CachedPoseThreadContext = FCachedPoseThreadContext::Get();
 	const FCachedPoseThreadContext::FCachedPose* CachedPose = nullptr;
@@ -181,6 +195,9 @@ void FAnimNode_SaveCachedPose::PostGraphUpdate()
 
 	// Update GlobalWeight based on highest weight calling us.
 	const int32 NumContexts = CachedUpdateContexts.Num();
+
+	NumActiveConsumers = NumContexts;
+
 	if (NumContexts > 0)
 	{
 		GlobalWeight = CachedUpdateContexts[0].Context.GetFinalBlendWeight();

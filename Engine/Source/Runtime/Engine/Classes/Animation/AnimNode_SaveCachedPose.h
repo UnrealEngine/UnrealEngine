@@ -56,6 +56,9 @@ struct FAnimNode_SaveCachedPose : public FAnimNode_Base
 
 	float GlobalWeight;
 
+private:
+	int32 NumActiveConsumers;
+
 protected:
 	struct FCachedUpdateContext
 	{
@@ -75,7 +78,6 @@ protected:
 
 	FGraphTraversalCounter InitializationCounter;
 	FGraphTraversalCounter CachedBonesCounter;
-	FGraphTraversalCounter UpdateCounter;
 	FGraphTraversalCounter EvaluationCounter;
 
 public:	
