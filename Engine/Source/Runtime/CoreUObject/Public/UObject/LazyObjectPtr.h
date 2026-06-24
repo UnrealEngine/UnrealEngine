@@ -20,6 +20,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/PersistentObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include <type_traits>
 
@@ -204,7 +206,14 @@ public:
 	{
 		*this = GetUniqueID().FixupForPIE(PIEInstance);
 	}
-	
+
+	/**
+	 * Returns the save-time soft path corresponding to this lazy ref. Uses the live object's
+	 * path when loaded; otherwise consults FLazyObjectPathResolver. Returns an empty
+	 * FSoftObjectPath if the object cannot be located.
+	 */
+	COREUOBJECT_API FSoftObjectPath ToSoftObjectPath() const;
+
 	/** Called by UObject::Serialize so that we can save / load the Guid possibly associated with an object */
 	COREUOBJECT_API static void PossiblySerializeObjectGuid(UObject* Object, FStructuredArchive::FRecord Record);
 
@@ -358,6 +367,28 @@ public:
 	UE_FORCEINLINE_HINT explicit operator bool() const
 	{
 		return IsValid();
+	}
+
+	/**
+	 * Returns the save-time soft path corresponding to this lazy ref. Uses the live object's
+	 * path when loaded; otherwise consults FLazyObjectPathResolver.
+	 */
+	UE_FORCEINLINE_HINT FSoftObjectPath ToSoftObjectPath() const
+	{
+		return FLazyObjectPtr::ToSoftObjectPath();
+	}
+
+	/** 
+	 * Returns a TSoftObjectPtr<U> referencing the same target as this lazy ref
+	 * with implicit upcasting allowed.
+	 */
+	template <
+		typename U = T
+		UE_REQUIRES(std::is_convertible_v<T*, U*>)
+	>
+	TSoftObjectPtr<U> ToSoftObjectPtr() const
+	{
+		return TSoftObjectPtr<U>(ToSoftObjectPath());
 	}
 
 	/** Hash function. */

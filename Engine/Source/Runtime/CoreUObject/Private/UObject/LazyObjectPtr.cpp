@@ -8,6 +8,7 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
+#include "UObject/LazyObjectPathResolver.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectAnnotation.h"
@@ -209,4 +210,26 @@ void FLazyObjectPtr::ResetPIEFixups()
 	{
 		PIEGuidMap[PlayInEditorID].Reset();
 	}
+}
+
+FSoftObjectPath FLazyObjectPtr::ToSoftObjectPath() const
+{
+	const FUniqueObjectGuid& UID = GetUniqueID();
+	if (!UID.IsValid())
+	{
+		return FSoftObjectPath();
+	}
+
+	if (UObject* Live = Get())
+	{
+		return FSoftObjectPath(Live);
+	}
+
+	// TryResolve consults the GUID->path map and logs a warning if it can't resolve this valid GUID.
+	FSoftObjectPath FromMap;
+	if (FLazyObjectPathResolver::TryResolve(UID.GetGuid(), FromMap))
+	{
+		return FromMap;
+	}
+	return FSoftObjectPath();
 }
