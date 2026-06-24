@@ -340,13 +340,16 @@ FConfigBranch* FConfigContext::ReserveBranch(const TCHAR* InBaseIniName, FString
 		return nullptr;
 	}
 
+	ComputeDestIniFilename(InBaseIniName);
+
 	// if it's known, just return it, it's already made
 	if (ConfigSystem->IsKnownConfigName(InBaseIniName))
 	{
-		return ConfigSystem->FindBranchWithNoReload(InBaseIniName, FString());
+		// this cannot be null for a known branch
+		FConfigBranch* KnownBranch = ConfigSystem->FindBranchWithNoReload(InBaseIniName, OutFinalFilename);
+		KnownBranch->IniPath = DestIniFilename;
+		return KnownBranch;
 	}
-
-	ComputeDestIniFilename(InBaseIniName);
 
 	if (DestIniFilename.IsEmpty())
 	{
