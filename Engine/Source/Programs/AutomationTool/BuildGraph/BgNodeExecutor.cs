@@ -126,12 +126,25 @@ namespace AutomationTool
 
 				for (int idx = 0; idx < outputValues.Length; idx++)
 				{
-					if (outputValues[idx] is BgFileSetOutputExpr fileSet)
+					// A node function returns either a BgFileSet (the expression/bytecode path, which wraps
+					// a FileSet in a BgFileSetOutputExpr) or a concrete FileSet (the direct builder path).
+					// Handle both so the same executor serves either authoring style.
+					FileSet outputSet;
+					switch (outputValues[idx])
 					{
-						string tagName = _node.Outputs[idx + 1].TagName;
-						tagNameToFileSet[tagName] = new HashSet<FileReference>(fileSet.Value.Flatten().Values);
-						buildProducts.UnionWith(tagNameToFileSet[tagName]);
+						case BgFileSetOutputExpr fileSetExpr:
+							outputSet = fileSetExpr.Value;
+							break;
+						case FileSet fileSet:
+							outputSet = fileSet;
+							break;
+						default:
+							continue;
 					}
+
+					string tagName = _node.Outputs[idx + 1].TagName;
+					tagNameToFileSet[tagName] = new HashSet<FileReference>(outputSet.Flatten().Values);
+					buildProducts.UnionWith(tagNameToFileSet[tagName]);
 				}
 			}
 
