@@ -932,7 +932,7 @@ private:
 
 		self.UserContentController = [[WKUserContentController alloc] init];
 		
-		theConfiguration.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier: FAppleCookieManager::CookieManagerIdentifier];
+		theConfiguration.websiteDataStore = FAppleCookieManager::GetAssiciatedWebsiteDataStore();
 		
 		[theConfiguration.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
 		[theConfiguration.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
