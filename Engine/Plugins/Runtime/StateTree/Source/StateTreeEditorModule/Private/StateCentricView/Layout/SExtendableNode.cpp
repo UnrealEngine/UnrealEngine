@@ -620,6 +620,9 @@ void SExtendableNode::RegenerateWidgetForLOD(const EExtendableNodeLOD InLOD)
 
 	ResetCachedNodeAndLayout();
 
+	// Remove our refs to previously displayed content before building replacements. 
+	ChildSlot.DetachWidget();
+
 	Construct_GenerateMainNode(CurrentLOD);
 	Construct_GenerateBuiltInExtensions(CurrentLOD);
 	Construct_GenerateExternalExtensions(CurrentLOD);
