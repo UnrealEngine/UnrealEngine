@@ -8,14 +8,19 @@
 #include "Delegates/Delegate.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
+class FToolsetRegistryModule;
+
 namespace UE::ToolsetRegistry
 {
+
+	namespace Internal { struct FToolsetRegistryTestFactory; }
 
 	// Descriptor for a tool within a toolset.
 	struct FToolDescriptor
@@ -28,13 +33,20 @@ namespace UE::ToolsetRegistry
 	};
 
 	// Registry for AI toolsets. Allows registering, unregistering, finding, and executing
-	// tools from toolsets.
+	// tools from toolsets. Singleton-scoped: production code should reach the one instance
+	// directly through FToolsetRegistry::Get()-> UToolsetRegistrySubsystem exposes the same
+	// surface through FToolsetRegistrySingletonHandle for backwards compatibility with
+	// callers that already go via the subsystem. Tests that need isolated state use
+	// Internal::FToolsetRegistryTestFactory::CreateForTesting().
 	class FToolsetRegistry {
 	public:
-		UE_API FToolsetRegistry(
-			const TArray<FString>& InBlockedNames = {},
-			const TArray<FString>& InAllowedNames = {});
 		UE_API ~FToolsetRegistry();
+
+		// Returns the process-wide registry, or nullptr if the ToolsetRegistry module
+		// is not loaded (e.g. cooked builds or shutdown-late code paths). Callers
+		// that previously checked UToolsetRegistrySubsystem availability should
+		// null-check this pointer instead.
+		UE_API static FToolsetRegistry* Get();
 
 		// Add a pattern to the block-list. Any toolset or tool whose name matches the pattern
 		// will be treated as non-existent. Patterns enclosed in forward slashes
@@ -121,9 +133,14 @@ namespace UE::ToolsetRegistry
 			TNotNull<const FProperty*> Property);
 
 	private:
+		UE_API FToolsetRegistry();
+
 		// Calls SetNameFilters on every registered toolset, then broadcasts
 		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
 		void ApplyFiltersToAllToolsets();
+
+		friend struct Internal::FToolsetRegistryTestFactory;
+		friend class ::FToolsetRegistryModule;
 
 		// Block-list pattern strings.
 		TArray<FString> BlockedNames;
@@ -145,6 +162,47 @@ namespace UE::ToolsetRegistry
 		// Callbacks to be called when the toolset registry changes.
 		FOnToolsetRegistryChanged OnToolsetRegistryChanged;
 	};
+
+	// Stateless forwarder that dispatches every call to FToolsetRegistry::Get()
+	// Needed for backwards compatibility since UToolsetRegistrySubsystem used to expose FToolsetRegistry by value as a public variable
+	//
+	// New code should prefer calling FToolsetRegistry::Get() directly; this wrapper
+	// exists to keep existing Subsystem->ToolsetRegistry.Method() call sites compiling.
+	struct FToolsetRegistrySingletonHandle
+	{
+		// Implicit conversion so existing call sites that bind the subsystem field to a
+		// local FToolsetRegistry& keep compiling
+		operator FToolsetRegistry&() const { return *FToolsetRegistry::Get(); }
+
+		void AddBlockedName(const FString& Name) const { FToolsetRegistry::Get()->AddBlockedName(Name); }
+		void RemoveBlockedName(const FString& Name) const { FToolsetRegistry::Get()->RemoveBlockedName(Name); }
+		const TArray<FString>& GetBlockedNames() const { return FToolsetRegistry::Get()->GetBlockedNames(); }
+		void AddAllowedName(const FString& Name) const { FToolsetRegistry::Get()->AddAllowedName(Name); }
+		void RemoveAllowedName(const FString& Name) const { FToolsetRegistry::Get()->RemoveAllowedName(Name); }
+		const TArray<FString>& GetAllowedNames() const { return FToolsetRegistry::Get()->GetAllowedNames(); }
+		bool RegisterToolset(TSharedPtr<FToolset> ToolsetHandler) const { return FToolsetRegistry::Get()->RegisterToolset(ToolsetHandler); }
+		bool UnregisterToolset(TSharedPtr<FToolset> ToolsetHandler) const { return FToolsetRegistry::Get()->UnregisterToolset(ToolsetHandler); }
+		bool RegisterToolsetForPlugin(FName PluginName, TSharedPtr<FToolset> ToolsetHandler) const { return FToolsetRegistry::Get()->RegisterToolsetForPlugin(PluginName, ToolsetHandler); }
+		void UnregisterToolsetsForPlugin(FName PluginName) const { FToolsetRegistry::Get()->UnregisterToolsetsForPlugin(PluginName); }
+		TSharedPtr<FToolset> Find(const FString& ToolsetName, bool LogErrors = false, FString* ErrorMessage = nullptr) const { return FToolsetRegistry::Get()->Find(ToolsetName, LogErrors, ErrorMessage); }
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FString& ToolName, const FString& JsonInput) const { return FToolsetRegistry::Get()->ExecuteTool(ToolName, JsonInput); }
+		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FToolDescriptor& ToolDescriptor, const FString& JsonInput) const { return FToolsetRegistry::Get()->ExecuteTool(ToolDescriptor, JsonInput); }
+		void ForEachToolset(TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const { FToolsetRegistry::Get()->ForEachToolset(Callback); }
+		FString GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
+		FToolsetRegistry::FOnToolsetRegistryChanged& OnToolsetRegistered() const { return FToolsetRegistry::Get()->OnToolsetRegistered(); }
+		bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->RegisterConverter(JsonConverter); }
+		bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->UnregisterConverter(JsonConverter); }
+		TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(TNotNull<const FProperty*> Property) const { return FToolsetRegistry::Get()->GetConverterForProperty(Property); }
+	};
+
+	namespace Internal
+	{
+		// Factory for tests that need an isolated FToolsetRegistry. Do not use in non-test code
+		struct FToolsetRegistryTestFactory
+		{
+			UE_API static TSharedPtr<FToolsetRegistry> CreateForTesting();
+		};
+	}
 
 }
 

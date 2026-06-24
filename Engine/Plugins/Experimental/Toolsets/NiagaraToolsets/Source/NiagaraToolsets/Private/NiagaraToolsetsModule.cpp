@@ -105,23 +105,18 @@ void FNiagaraToolsetsModule::UnregisterToolsets()
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_System::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 
-		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
-		if (ToolsetRegistrySubsystem.HasError())
+		if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 		{
-			//Exit. We can unregister our converters if the subsystem no longer exists.
-			return;
-		}
-
-		if (InstancedValueConverter)
-		{
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterConverter(InstancedValueConverter);
+			if (InstancedValueConverter)
+			{
+				Registry->UnregisterConverter(InstancedValueConverter);
+			}
+			if (TypeDefConverter)
+			{
+				Registry->UnregisterConverter(TypeDefConverter);
+			}
 		}
 		InstancedValueConverter = nullptr;
-
-		if (TypeDefConverter)
-		{
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterConverter(TypeDefConverter);
-		}
 		TypeDefConverter = nullptr;
 	}
 }

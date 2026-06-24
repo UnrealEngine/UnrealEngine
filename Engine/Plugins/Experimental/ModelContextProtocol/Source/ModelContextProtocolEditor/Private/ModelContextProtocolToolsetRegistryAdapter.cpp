@@ -28,8 +28,7 @@ namespace UE::ModelContextProtocol::Private
 {
 	UE::ToolsetRegistry::FToolsetRegistry* GetToolsetRegistry()
 	{
-		UToolsetRegistrySubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
-		return Subsystem ? &Subsystem->ToolsetRegistry : nullptr;
+		return UE::ToolsetRegistry::FToolsetRegistry::Get();
 	}
 
 	// Cap recursive walks. Reflection-generated schemas are well under this; the cap protects the editor stack from arbitrary schemas reaching the API-exported `MakeMcpResultFromToolsetJson`.

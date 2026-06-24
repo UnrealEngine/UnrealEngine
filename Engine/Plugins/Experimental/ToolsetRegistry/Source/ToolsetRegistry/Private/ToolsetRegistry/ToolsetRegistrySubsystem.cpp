@@ -42,10 +42,6 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>();
-	ToolsetRegistry = UE::ToolsetRegistry::FToolsetRegistry(
-		Settings->BlockedNames,
-		Settings->AllowedNames);
 	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
 }
 

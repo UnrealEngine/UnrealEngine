@@ -82,8 +82,9 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// The set of registered toolset handlers.
-	UE::ToolsetRegistry::FToolsetRegistry ToolsetRegistry;
+	// The set of registered toolset handlers. Forwards each call to FToolsetRegistry::Get()
+	// Here for backwards compatible reasons. New code should just use the singleton directly
+	UE::ToolsetRegistry::FToolsetRegistrySingletonHandle ToolsetRegistry;
 };
 
 #undef UE_API

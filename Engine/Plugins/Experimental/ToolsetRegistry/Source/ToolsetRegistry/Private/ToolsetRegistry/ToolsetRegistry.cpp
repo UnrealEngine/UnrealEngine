@@ -18,17 +18,20 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 
 namespace UE::ToolsetRegistry
 {
-	FToolsetRegistry::FToolsetRegistry(
-		const TArray<FString>& InBlockedNames,
-		const TArray<FString>& InAllowedNames)
-		: BlockedNames(InBlockedNames),
-		  AllowedNames(InAllowedNames)
+	FToolsetRegistry::FToolsetRegistry()
 	{
+		if (const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>())
+		{
+			BlockedNames = Settings->BlockedNames;
+			AllowedNames = Settings->AllowedNames;
+		}
+
 		TSharedPtr<FToolsetColorConverter> ColorConverter = MakeShared<FToolsetColorConverter>();
 		RegisterConverter(ColorConverter);
 
@@ -43,6 +46,23 @@ namespace UE::ToolsetRegistry
 	}
 
 	FToolsetRegistry::~FToolsetRegistry() = default;
+
+	FToolsetRegistry* FToolsetRegistry::Get()
+	{
+		// Module-owned for predictable shutdown path. Returns null when the
+		// module is not loaded; callers must null-check.
+		if (FToolsetRegistryModule* Module =
+				FModuleManager::GetModulePtr<FToolsetRegistryModule>(TEXT("ToolsetRegistry")))
+		{
+			return Module->GetRegistry();
+		}
+		return nullptr;
+	}
+
+	TSharedPtr<FToolsetRegistry> Internal::FToolsetRegistryTestFactory::CreateForTesting()
+	{
+		return TSharedPtr<FToolsetRegistry>(new FToolsetRegistry());
+	}
 
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(
 		const FString& ToolsetAndToolName, bool LogErrors)
@@ -330,8 +350,18 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetRegistry::UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)
 	{
-		verify(JsonConverter.IsValid());
-		verify(JsonConverters.Remove(JsonConverter->GetName()));
+		if (!JsonConverter.IsValid())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning, "Converter must not be null");
+			return false;
+		}
+		if (JsonConverters.Remove(JsonConverter->GetName()) == 0)
+		{
+			UE_LOGF(
+				LogToolsetRegistry, Warning, "Converter '%ls' not registered",
+				*JsonConverter->GetName());
+			return false;
+		}
 		return true;
 	}
 

@@ -5,6 +5,8 @@
 
 #include "Modules/ModuleManager.h"
 
+#include "ToolsetRegistry/ToolsetRegistry.h"
+
 #define LOCTEXT_NAMESPACE "FToolsetRegistryModule"
 
 
@@ -13,14 +15,26 @@
 //
 
 
+FToolsetRegistryModule::FToolsetRegistryModule() = default;
+FToolsetRegistryModule::~FToolsetRegistryModule() = default;
+
+
 /*virtual*/ void FToolsetRegistryModule::StartupModule()
 {
+	Registry = TUniquePtr<UE::ToolsetRegistry::FToolsetRegistry>(
+		new UE::ToolsetRegistry::FToolsetRegistry());
 }
 
 
 /*virtual*/ void FToolsetRegistryModule::ShutdownModule()
 {
-	
+	Registry.Reset();
+}
+
+
+UE::ToolsetRegistry::FToolsetRegistry* FToolsetRegistryModule::GetRegistry()
+{
+	return Registry.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -328,7 +328,7 @@ namespace UE::AIAssistant
 
 		explicit FInitializedSpyWebApplication(
 				FAutomationTestBase& TestBase, const FString& DevOptionsRawJson = FString())
-			: Registry(MakeShared<UE::ToolsetRegistry::FToolsetRegistry>()),
+			: Registry(UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting()),
 			  Tracker(TestBase, DevOptionsRawJson)
 		{
 			Tracker.WebApplication->SetRegistry(Registry);
@@ -970,7 +970,7 @@ namespace UE::AIAssistant
 		{
 			BeforeEach([this]() -> void
 			{
-				Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 				FakeToolset = MakeShared<FFakeToolset>(ToolsetName);
 				Registry->RegisterToolset(FakeToolset);
 				ToolResult = FakeToolset->AddFakeToolCall(ToolName);
@@ -1051,7 +1051,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageTextContentMessage::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1079,7 +1079,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageToolCallMessage::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1137,7 +1137,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1186,7 +1186,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageProcessOnlyOnce::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1234,7 +1234,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnError::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1300,7 +1300,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnShutdown::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
@@ -1340,7 +1340,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1389,7 +1389,7 @@ namespace UE::AIAssistant
 	bool FAIAssistantWebApplicationProcessToolCallContentErroneousCall::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		auto Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
 		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
@@ -1629,7 +1629,7 @@ namespace UE::AIAssistant
 	{
 		BeforeEach([this]()
 		{
-			ToolsetRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+			ToolsetRegistry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 			WebApplicationWithTracker.Emplace(*this);
 			WebApplication = WebApplicationWithTracker->WebApplication;
 			WebApplication->SetRegistry(ToolsetRegistry);
@@ -1839,7 +1839,7 @@ namespace UE::AIAssistant
 		{
 			BeforeEach([this]
 			{
-				ToolsetRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				ToolsetRegistry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 				WebApplicationWithTracker.Emplace(*this);
 				WebApplication = WebApplicationWithTracker->WebApplication;
 				WebApplication->SetRegistry(ToolsetRegistry);
@@ -1883,7 +1883,7 @@ namespace UE::AIAssistant
 			It(TEXT("should resolve with an error when shut down before the deferred lambda runs"),
 				[this]
 			{
-				auto LocalRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				auto LocalRegistry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 				TFuture<TValueOrError<FConversationId, FString>> Future;
 				{
 					FSpyWebApplicationWithTracker Local(*this);
@@ -1902,7 +1902,7 @@ namespace UE::AIAssistant
 		{
 			BeforeEach([this]
 			{
-				ToolsetRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				ToolsetRegistry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 				WebApplicationWithTracker.Emplace(*this);
 				WebApplication = WebApplicationWithTracker->WebApplication;
 				WebApplication->SetRegistry(ToolsetRegistry);
@@ -1965,7 +1965,7 @@ private:
 	{
 		static const FString DevOptionsWithSandbox = TEXT(R"json({"EnableSandbox": true})json");
 		App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptionsWithSandbox);
-		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		App->WebApplication->SetRegistry(Registry);
 		return App->EnsureInitialized();
 	}
@@ -1975,7 +1975,7 @@ private:
 	bool InitWithoutSandbox()
 	{
 		App = MakeUnique<FInitializedSpyWebApplication>(*this);
-		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		Registry = UE::ToolsetRegistry::Internal::FToolsetRegistryTestFactory::CreateForTesting();
 		App->WebApplication->SetRegistry(Registry);
 		return App->EnsureInitialized();
 	}
