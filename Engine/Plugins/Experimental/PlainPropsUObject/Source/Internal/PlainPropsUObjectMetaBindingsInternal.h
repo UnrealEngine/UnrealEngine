@@ -289,6 +289,46 @@ struct FObjectPropertyBaseBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+struct FSoftClassPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FSoftClassProperty, MetaClass);
+	FSoftClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FFieldPathPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FFieldPathProperty, PropertyClass);
+	FFieldPathPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FDelegatePropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FDelegateProperty, SignatureFunction);
+	FDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FMulticastDelegatePropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FMulticastDelegateProperty, SignatureFunction);
+	FMulticastDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
 struct FInnerPropertyId
 {
 	FName Name;			// For construction via FField::Construct

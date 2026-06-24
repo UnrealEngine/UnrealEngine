@@ -301,6 +301,91 @@ void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView 
 	check(!Members.HasMore());
 }
 
+FSoftClassPropertyBinding::FSoftClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+{
+	Spec.Super = GUE.Properties.SoftObjectProperty;
+	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
+}
+
+void FSoftClassPropertyBinding::Save(FMemberBuilder& Dst, const FSoftClassProperty& Src, const FSoftClassProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.SoftObjectProperty, Ctx);
+	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FSoftClassPropertyBinding::Load(FSoftClassProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	LoadStruct(&Dst.MetaClass, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
+FFieldPathPropertyBinding::FFieldPathPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+{
+	Spec.Super = GUE.Properties.Property;
+	Spec.Members[M::PropertyClass] = GUE.Structs.Name;
+}
+
+void FFieldPathPropertyBinding::Save(FMemberBuilder& Dst, const FFieldPathProperty& Src, const FFieldPathProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	FName ClassName = Src.PropertyClass ? Src.PropertyClass->GetFName() : FName();
+	Dst.AddStruct(MemberIds[M::PropertyClass], GUE.Structs.Name, SaveStruct(&ClassName, GUE.Structs.Name, Ctx));
+}
+
+void FFieldPathPropertyBinding::Load(FFieldPathProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	FName ClassName;
+	LoadStruct(&ClassName, Members.GrabStruct());
+	Dst.PropertyClass = ClassName.IsNone() ? nullptr : FFieldClass::GetNameToFieldClassMap().FindRef(ClassName);
+	check(!Members.HasMore());
+}
+
+FDelegatePropertyBinding::FDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+{
+	Spec.Super = GUE.Properties.Property;
+	Spec.Members[M::SignatureFunction] = GUE.Structs.ObjectPtr;
+}
+
+void FDelegatePropertyBinding::Save(FMemberBuilder& Dst, const FDelegateProperty& Src, const FDelegateProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::SignatureFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FDelegatePropertyBinding::Load(FDelegateProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	LoadStruct(&Dst.SignatureFunction, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
+FMulticastDelegatePropertyBinding::FMulticastDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+{
+	Spec.Super = GUE.Properties.Property;
+	Spec.Members[M::SignatureFunction] = GUE.Structs.ObjectPtr;
+}
+
+void FMulticastDelegatePropertyBinding::Save(FMemberBuilder& Dst, const FMulticastDelegateProperty& Src, const FMulticastDelegateProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::SignatureFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FMulticastDelegatePropertyBinding::Load(FMulticastDelegateProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	LoadStruct(&Dst.SignatureFunction, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FArrayPropertyBinding::FArrayPropertyBinding(FInnerPropertyId InInner)
