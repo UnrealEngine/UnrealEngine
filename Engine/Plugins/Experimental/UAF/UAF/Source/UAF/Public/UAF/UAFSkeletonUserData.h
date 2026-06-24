@@ -12,6 +12,7 @@
 class UAbstractSkeletonLabelBinding;
 class UAbstractSkeletonSetBinding;
 class USkeleton;
+struct FUAFLabelReference;
 
 // Encapsulates the extra skeleton user data necessary for UAF
 UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "UAF Skeleton Data"))
@@ -29,6 +30,10 @@ public:
 
 	// The default abstract skeleton set binding asset to use
 	UE_API UAbstractSkeletonSetBinding* GetSetBinding() const;
+
+	// Returns the attribute name InLabel is bound to on InSkeleton's UAF label binding (a bone name for
+	// bone-transform labels, otherwise the curve / animation-attribute name). NAME_None if unresolved.
+	static UE_API FName GetLabelAttributeName(const USkeleton* InSkeleton, const FUAFLabelReference& InLabel);
 
 private:
 	// The default abstract skeleton label binding asset to use

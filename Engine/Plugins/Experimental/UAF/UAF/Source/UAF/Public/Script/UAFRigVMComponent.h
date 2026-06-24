@@ -54,7 +54,7 @@ struct FUAFRigVMComponent : public FUAFScriptComponent
 	virtual TConstArrayView<UE::UAF::FScriptEventInfo> GetScriptEvents() override;
 
 private:
-	// Calls an event in RigVM with appropriate context setup
+	// Calls an event in RigVM with appropriate context setup, possibly using external VMs / execute contexts if needed
 	UE_API static void StaticCallEvent(TStructView<FUAFScriptComponent> InScriptComponent, TConstStructView<FUAFScriptContextData> InContextData);
 
 	// FUAFAssetInstanceComponent interface
@@ -71,6 +71,12 @@ private:
 	static bool CopyArgumentCoerced(const FProperty* SrcProp, const void* SrcMem, int32 SrcSize, const FProperty* DstProp, void* DstMem, int32 DstSize);
 	
 	static const FAnimNextRigVMFunctionData* FindFunctionData(const UUAFRigVMAsset& Asset, const FAnimNextFunctionReference& Ref);
+
+	// True if we found an appropriate asset and execute context to call the given function / event on.
+	bool FindCallTargets(const UObject* InOwnerAsset, UUAFRigVMAsset*& OutTargetAsset, FRigVMExtendedExecuteContext*& OutTargetContext);
+
+	// Prepare a target context for method invocation. Currently sets delta time, owning object, world transform, etc.
+	void PrepareTargetExecuteContextForCall(FRigVMExtendedExecuteContext& InTargetContext, TConstStructView<FUAFScriptContextData> InContextData);
 
 	static void InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InExpectedExternalVariableCount);
 

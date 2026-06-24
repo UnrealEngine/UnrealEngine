@@ -7,21 +7,21 @@
 
 #include "LabelReference.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFLabelReference
 {
 	GENERATED_BODY()
 		
 	UPROPERTY(EditAnywhere, Category=Default)
-	TWeakObjectPtr<UAbstractSkeletonLabelCollection> LabelCollection;
-		
+	TObjectPtr<UAbstractSkeletonLabelCollection> LabelCollection;
+
 	UPROPERTY(EditAnywhere, Category=Default)
 	FUAFLabelGuid LabelGuid;
 	
 	FUAFLabelReference() = default;
 	
 	// TODO: Only allow label collections to be able to construct FUAFLabelReferences
-	FUAFLabelReference(TWeakObjectPtr<UAbstractSkeletonLabelCollection> InLabelCollection, FUAFLabelGuid InLabelGuid)
+	FUAFLabelReference(TObjectPtr<UAbstractSkeletonLabelCollection> InLabelCollection, FUAFLabelGuid InLabelGuid)
 		: LabelCollection(InLabelCollection)
 		, LabelGuid(InLabelGuid)
 	{
@@ -29,17 +29,17 @@ struct FUAFLabelReference
 	
 	FName FindName() const
 	{
-		return LabelCollection.IsValid() ? LabelCollection->FindLabelName(LabelGuid): NAME_None;
+		return LabelCollection ? LabelCollection->FindLabelName(LabelGuid): NAME_None;
 	}
 
 	const UScriptStruct* FindType() const
 	{
-		return LabelCollection.IsValid() ? LabelCollection->FindLabelType(LabelGuid) : nullptr;
+		return LabelCollection ? LabelCollection->FindLabelType(LabelGuid) : nullptr;
 	}
 	
 	[[nodiscard]] bool IsValid() const
 	{
-		return LabelCollection.IsValid() && LabelGuid.IsValid();
+		return LabelCollection && LabelGuid.IsValid();
 	}
 	
 	bool operator==(const FUAFLabelReference& Other) const

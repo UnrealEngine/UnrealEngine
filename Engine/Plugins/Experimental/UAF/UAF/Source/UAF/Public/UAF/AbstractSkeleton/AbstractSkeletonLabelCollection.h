@@ -8,7 +8,7 @@
 
 #define UE_API UAF_API
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFLabelGuid
 {
 	GENERATED_BODY()

@@ -9,7 +9,7 @@
 
 #include "LabelBinding.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFLabelBinding
 {
 	GENERATED_BODY()
@@ -21,68 +21,80 @@ struct FUAFLabelBinding
 	TObjectPtr<const UScriptStruct> LabelRequiredType;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFFloatLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 	
+	using FAttributeType = FFloatAnimationAttribute;
+
 	FUAFFloatLabelBinding()
 	{
-		LabelRequiredType = FFloatAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFIntegerLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 
+	using FAttributeType = FIntegerAnimationAttribute;
+
 	FUAFIntegerLabelBinding()
 	{
-		LabelRequiredType = FIntegerAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFTransformLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 
+	using FAttributeType = FTransformAnimationAttribute;
+
 	FUAFTransformLabelBinding()
 	{
-		LabelRequiredType = FTransformAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFVectorLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 
+	using FAttributeType = FVectorAnimationAttribute;
+
 	FUAFVectorLabelBinding()
 	{
-		LabelRequiredType = FVectorAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFQuaternionLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 
+	using FAttributeType = FQuaternionAnimationAttribute;
+
 	FUAFQuaternionLabelBinding()
 	{
-		LabelRequiredType = FQuaternionAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FUAFBoneTransformLabelBinding : public FUAFLabelBinding
 {
 	GENERATED_BODY()
 
+	using FAttributeType = FBoneTransformAnimationAttribute;
+
 	FUAFBoneTransformLabelBinding()
 	{
-		LabelRequiredType = FBoneTransformAnimationAttribute::StaticStruct();
+		LabelRequiredType = FAttributeType::StaticStruct();
 	}
 };

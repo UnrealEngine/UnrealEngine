@@ -8,6 +8,7 @@
 #include "Misc/CoreDelegates.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::UAF::Private
@@ -246,4 +247,32 @@ UAbstractSkeletonLabelBinding* UUAFSkeletonUserData::GetLabelBinding() const
 UAbstractSkeletonSetBinding* UUAFSkeletonUserData::GetSetBinding() const
 {
 	return SetBinding;
+}
+
+FName UUAFSkeletonUserData::GetLabelAttributeName(const USkeleton* InSkeleton, const FUAFLabelReference& InLabel)
+{
+	if (InSkeleton == nullptr)
+	{
+		return NAME_None;
+	}
+
+	UUAFSkeletonUserData* UserData = FromSkeleton(const_cast<USkeleton*>(InSkeleton));
+	if (UserData == nullptr)
+	{
+		return NAME_None;
+	}
+
+	UAbstractSkeletonLabelBinding* Binding = UserData->GetLabelBinding();
+	if (Binding == nullptr)
+	{
+		return NAME_None;
+	}
+
+	const TOptional<FAbstractSkeleton_LabelBinding> Found = Binding->FindBinding(InLabel);
+	if (!Found.IsSet())
+	{
+		return NAME_None;
+	}
+
+	return Found.GetValue().AttributeName;
 }

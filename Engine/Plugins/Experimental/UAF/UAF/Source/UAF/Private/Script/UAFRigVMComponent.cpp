@@ -6,12 +6,14 @@
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMFunctionData.h"
+#include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/UAFMeshTransformComponent.h"
 #include "Module/UAFModuleInstanceComponent.h"
 #include "Variables/UAFInstanceVariableContainer.h"
+#include "Variables/UAFInstanceVariableData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFRigVMComponent)
 
@@ -86,64 +88,16 @@ bool FUAFRigVMComponent::CallFunction(const UE::UAF::FFunctionCall& InCall)
 		return false;
 	}
 #endif
+
 	if (InstanceAssetEntry.VM == nullptr)
 	{
-		UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunction: instance asset entry not initialized (VM is null) — dispatch '%ls' rejected", *InCall.Function.GetDebugName());
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CallFunction: instance asset entry not initialized (VM is null) — dispatch '%ls' rejected", *InCall.Function.GetDebugName());
 		return false;
-	}
-
-	const UObject* FunctionOwnerAsset = InCall.Function.GetObject();
-	FUAFAssetInstance& AssetInstance = GetAssetInstance();
-
-	// Walk our host chain for the instance hosting the function.
-	FUAFAssetInstance* TargetInstance = &AssetInstance;
-	if (FunctionOwnerAsset)
-	{
-		while (TargetInstance && TargetInstance->GetAsset<UUAFRigVMAsset>() != FunctionOwnerAsset)
-		{
-			TargetInstance = TargetInstance->GetHost();
-		}
 	}
 
 	UUAFRigVMAsset* TargetAsset = nullptr;
 	FRigVMExtendedExecuteContext* TargetContext = nullptr;
-
-	if (TargetInstance == &AssetInstance)
-	{
-		// Same instance: use this component's entry directly.
-		TargetAsset = const_cast<UUAFRigVMAsset*>(AssetInstance.GetAsset<UUAFRigVMAsset>());
-		TargetContext = &InstanceAssetEntry.ExtendedExecuteContext;
-	}
-	else if (TargetInstance)
-	{
-		TargetAsset = const_cast<UUAFRigVMAsset*>(TargetInstance->GetAsset<UUAFRigVMAsset>());
-		if (FUAFRigVMComponent* TargetComponent = TargetInstance->TryGetComponent<FUAFRigVMComponent>())
-		{
-			TargetContext = &TargetComponent->GetExtendedExecuteContext();
-		}
-	}
-	else if (FunctionOwnerAsset)
-	{
-		// Fallback: walk our host chain for an instance that references the function's owning asset via its shared-variable map.
-		for (FUAFAssetInstance* CurrentHostInstance = &AssetInstance; CurrentHostInstance != nullptr; CurrentHostInstance = CurrentHostInstance->GetHost())
-		{
-			if (!CurrentHostInstance->Variables.AllSharedVariableContainersMap.Contains(FunctionOwnerAsset))
-			{
-				continue;
-			}
-
-			FUAFRigVMComponent& AncestorComponent = CurrentHostInstance->GetOrAddComponent<FUAFRigVMComponent>();
-			if (FUAFRigVMEntry* Entry = AncestorComponent.GetOrCreateReferencedAssetEntry(FunctionOwnerAsset, AssetInstance))
-			{
-				TargetAsset = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(FunctionOwnerAsset));
-				TargetContext = &Entry->ExtendedExecuteContext;
-			}
-
-			break;
-		}
-	}
-
-	if (TargetAsset == nullptr || TargetContext == nullptr)
+	if (!FindCallTargets(InCall.Function.GetObject(), TargetAsset, TargetContext))
 	{
 		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CallFunction: failed to resolve target for function '%ls'.", *InCall.Function.GetDebugName());
 		return false;
@@ -158,24 +112,10 @@ bool FUAFRigVMComponent::CallFunction(const UE::UAF::FFunctionCall& InCall)
 	}
 
 	// Cross-VM dispatch: propagate frame-level state (delta time, owning object, draw interface) into the target VM's context so its functions see matching state. Same-VM is a no-op.
-	FAnimNextExecuteContext& HostCtx = InstanceAssetEntry.ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-	FAnimNextExecuteContext& TargetCtx = TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>();
-	const float DeltaTime = HostCtx.GetDeltaTime<float>();
-	if (TargetContext != &InstanceAssetEntry.ExtendedExecuteContext)
-	{
-		TargetCtx.SetDeltaTime(DeltaTime);
-		if (FAnimNextModuleInstance* ModuleInstance = AssetInstance.GetRootInstance())
-		{
-			TargetCtx.SetOwningObject(ModuleInstance->GetObject());
-#if UE_ENABLE_DEBUG_DRAWING
-			TargetCtx.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
-#endif
-		}
-	}
-
-	// Inject base context data so called RigUnits can read GetContextData<FUAFAssetContextData>().
-	FUAFAssetContextData ContextData(AssetInstance, Function->EventName, DeltaTime);
-	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetCtx, ContextData);
+	const float DeltaTime = InstanceAssetEntry.ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>().GetDeltaTime<float>();
+	FUAFAssetContextData ContextData(GetAssetInstance(), Function->EventName, DeltaTime);
+	PrepareTargetExecuteContextForCall(*TargetContext, ContextData);
+	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>(), ContextData);
 
 	return CallFunctionOnAsset(*Function, *TargetAsset, *TargetContext, InCall);
 }
@@ -348,6 +288,96 @@ bool FUAFRigVMComponent::CopyOutputArgument(const UE::UAF::FFunctionArg& OutputA
 	return CopyArgumentCoerced(ArgProperty, ArgMemory, ArgProperty ? ArgProperty->GetElementSize() : 0, OutputArg.Property, OutputArg.Memory, OutputArg.Size);
 }
 
+bool FUAFRigVMComponent::FindCallTargets(const UObject* InOwnerAsset, UUAFRigVMAsset*& OutTargetAsset, FRigVMExtendedExecuteContext*& OutTargetContext)
+{
+	OutTargetAsset = nullptr;
+	OutTargetContext = nullptr;
+
+	FUAFAssetInstance& AssetInstance = GetAssetInstance();
+
+	// Walk our host chain for the instance hosting the owner asset.
+	FUAFAssetInstance* TargetInstance = &AssetInstance;
+	if (InOwnerAsset)
+	{
+		while (TargetInstance && TargetInstance->GetAsset<UUAFRigVMAsset>() != InOwnerAsset)
+		{
+			TargetInstance = TargetInstance->GetHost();
+		}
+	}
+
+	if (TargetInstance == &AssetInstance)
+	{
+		// Same instance: use this component's entry directly.
+		OutTargetAsset = const_cast<UUAFRigVMAsset*>(AssetInstance.GetAsset<UUAFRigVMAsset>());
+		OutTargetContext = &InstanceAssetEntry.ExtendedExecuteContext;
+	}
+	else if (TargetInstance)
+	{
+		OutTargetAsset = const_cast<UUAFRigVMAsset*>(TargetInstance->GetAsset<UUAFRigVMAsset>());
+		if (FUAFRigVMComponent* TargetComponent = TargetInstance->TryGetComponent<FUAFRigVMComponent>())
+		{
+			OutTargetContext = &TargetComponent->GetExtendedExecuteContext();
+		}
+	}
+	else if (InOwnerAsset)
+	{
+		// Dispatch on the relevent UAF SharedVariable Asset if we can
+		FUAFAssetInstance* OwningInstance = nullptr;
+		for (FUAFAssetInstance* CurrentHostInstance = &AssetInstance; CurrentHostInstance != nullptr; CurrentHostInstance = CurrentHostInstance->GetHost())
+		{
+			if (CurrentHostInstance->Variables.AllSharedVariableContainersMap.Contains(InOwnerAsset))
+			{
+				OwningInstance = CurrentHostInstance;
+				break;
+			}
+		}
+
+		// If not, see if we can still call this based on variables available on root. Events may use this as they are declared on external UAF assets
+		if (OwningInstance == nullptr)
+		{
+			OwningInstance = AssetInstance.GetRootInstance();
+		}
+
+		if (OwningInstance != nullptr)
+		{
+			FUAFRigVMComponent& OwningComponent = OwningInstance->GetOrAddComponent<FUAFRigVMComponent>();
+
+			// Try to create RigVM call endpoint on resolved asset. Fails if VM variables needed are not a subset of asset variables available.
+			if (FUAFRigVMEntry* Entry = OwningComponent.GetOrCreateReferencedAssetEntry(InOwnerAsset, AssetInstance))
+			{
+				OutTargetAsset = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(InOwnerAsset));
+				OutTargetContext = &Entry->ExtendedExecuteContext;
+			}
+		}
+	}
+
+	return OutTargetAsset != nullptr && OutTargetContext != nullptr;
+}
+
+void FUAFRigVMComponent::PrepareTargetExecuteContextForCall(FRigVMExtendedExecuteContext& InTargetContext, TConstStructView<FUAFScriptContextData> InContextData)
+{
+	// Frame state lives on FUAFAssetContextData (delta + instance); the bare base context carries none.
+	if (!InContextData.GetScriptStruct()->IsChildOf(FUAFAssetContextData::StaticStruct()))
+	{
+		return;
+	}
+	const FUAFAssetContextData& AssetContextData = InContextData.Get<FUAFAssetContextData>();
+
+	FAnimNextExecuteContext& TargetUAFContext = InTargetContext.GetPublicDataSafe<FAnimNextExecuteContext>();
+	TargetUAFContext.SetDeltaTime(AssetContextData.GetDeltaTime());
+	if (FAnimNextModuleInstance* ModuleInstance = AssetContextData.GetInstance().GetRootInstance())
+	{
+		TargetUAFContext.SetOwningObject(ModuleInstance->GetObject());
+		if (const FUAFMeshTransformComponent* MeshTransformComponent = ModuleInstance->TryGetComponent<FUAFMeshTransformComponent>())
+		{
+			TargetUAFContext.SetToWorldSpaceTransform(MeshTransformComponent->GetMeshTransform());
+		}
+#if UE_ENABLE_DEBUG_DRAWING
+		TargetUAFContext.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
+#endif
+	}
+}
+
 const FAnimNextRigVMFunctionData* FUAFRigVMComponent::FindFunctionData(const UUAFRigVMAsset& Asset, const FAnimNextFunctionReference& Ref)
 {
 	const FGuid& Guid = Ref.GetFunctionGuid();
@@ -387,13 +417,13 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	}
 
 	const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InReferencedAsset);
-	if (Asset == nullptr || Asset->RigVM == nullptr || Asset->FunctionData.Num() == 0)
+	if (Asset == nullptr || Asset->RigVM == nullptr)
 	{
 		return nullptr;
 	}
 
 	// Check the caller's host chain for a variable-container containing variable data for the provided asset. (see FUAFInstanceVariableData::AddVariablesContainerForAsset)
-	auto FindContainerForAsset = [&InCallingInstance](const UUAFRigVMAsset* Target) -> TSharedPtr<FUAFInstanceVariableContainer>
+	auto FindContainerForSource = [&InCallingInstance](const UObject* Target) -> TSharedPtr<FUAFInstanceVariableContainer>
 	{
 		for (const FUAFAssetInstance* Current = &InCallingInstance; Current != nullptr; Current = Current->GetHost())
 		{
@@ -415,26 +445,37 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	int32 TotalNumVariables = 0;
 
 	// Find variable container with variables for function-owning asset
-	TSharedPtr<FUAFInstanceVariableContainer> SelfContainer = FindContainerForAsset(Asset);
-	if (!SelfContainer.IsValid())
+	TSharedPtr<FUAFInstanceVariableContainer> SelfContainer = FindContainerForSource(Asset);
+	if (SelfContainer.IsValid())
+	{
+		AllContainers.Add(SelfContainer.ToSharedRef());
+		TotalNumVariables += SelfContainer->NumVariables;
+	}
+	else if (Asset->GetVariableDefaults().GetNumPropertiesInBag() != 0)
 	{
 		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: target asset's own variable container not reachable from caller's host chain.", *Asset->GetFName().ToString());
 		return nullptr;
 	}
-	AllContainers.Add(SelfContainer.ToSharedRef());
-	TotalNumVariables += SelfContainer->NumVariables;
 
 	// Find variable container with variables for each asset referenced _by the function-owning asset_ (required for, potential, cross asset variable references within function graph)
-	for (const UUAFRigVMAsset* Ref : Asset->GetReferencedVariableAssets())
+	bool bAllBundlesResolved = true;
+	Asset->VisitReferencedVariableSources([&](const UObject* InReferencedVariableSource) -> bool
 	{
-		TSharedPtr<FUAFInstanceVariableContainer> RefContainer = FindContainerForAsset(Ref);
+		TSharedPtr<FUAFInstanceVariableContainer> RefContainer = FindContainerForSource(InReferencedVariableSource);
 		if (!RefContainer.IsValid())
 		{
-			UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: transitively-referenced asset '%ls' has no container reachable from caller's host chain. Add '%ls' as a shared-variable reference somewhere in the chain.", *Asset->GetFName().ToString(), *Ref->GetFName().ToString(), *Ref->GetFName().ToString());
-			return nullptr;
+			UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: referenced bundle '%ls' has no container reachable from caller's host chain. Add '%ls' as a shared-variable reference somewhere in the chain.", *Asset->GetFName().ToString(), *InReferencedVariableSource->GetName(), *InReferencedVariableSource->GetName());
+			bAllBundlesResolved = false;
+			return false;
 		}
 		AllContainers.Add(RefContainer.ToSharedRef());
 		TotalNumVariables += RefContainer->NumVariables;
+		return true;
+	});
+
+	if (!bAllBundlesResolved)
+	{
+		return nullptr;
 	}
 
 	const int32 NumExternalVariables = Asset->RigVM->GetExternalVariableDefs().Num();
@@ -463,46 +504,59 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 	}
 #endif
 
-	FUAFRigVMEntry& Entry = This.InstanceAssetEntry;
+	const FName EventName = InContextData.Get<FUAFScriptContextData>().GetEventName();
 
-	if (Entry.VM == nullptr)
-	{
-		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: Could not call event - RigVM is not valid.");
-		return;
-	}
-
-	FName EventName = InContextData.Get<FUAFScriptContextData>().GetEventName();
-	if (!Entry.VM->ContainsEntry(EventName))
-	{
-		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: Could not call event - VM does not contain event [%ls]", *EventName.ToString());
-		return;
-	}
-
-	check(Entry.ExtendedExecuteContext.VMHash == Entry.VM->GetVMHash());
-
-	FAnimNextExecuteContext& AnimNextContext = Entry.ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
+	const UObject* OwnerAsset = nullptr;
 	if (InContextData.GetScriptStruct()->IsChildOf(FUAFAssetContextData::StaticStruct()))
 	{
-		const FUAFAssetContextData& AssetContextData = InContextData.Get<FUAFAssetContextData>();
-		AnimNextContext.SetDeltaTime(AssetContextData.GetDeltaTime());
-		if (FAnimNextModuleInstance* ModuleInstance = AssetContextData.GetInstance().GetRootInstance())
-		{
-			AnimNextContext.SetOwningObject(ModuleInstance->GetObject());
-			if (const FUAFMeshTransformComponent* MeshTransformComponent = ModuleInstance->TryGetComponent<FUAFMeshTransformComponent>())
-			{
-				AnimNextContext.SetToWorldSpaceTransform(MeshTransformComponent->GetMeshTransform());
-			}
-#if UE_ENABLE_DEBUG_DRAWING
-			AnimNextContext.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
-#endif
-		}
+		OwnerAsset = InContextData.Get<FUAFAssetContextData>().GetOwnerAsset();
 	}
 
-	// Insert our context data for the scope of execution
-	UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, InContextData);
+	// Resolve the target VM + context if needed, otherwise dispatch on this component's own entry.
+	FRigVMExtendedExecuteContext* TargetContext = nullptr;
+	URigVM* VM = nullptr;
+	if (OwnerAsset != nullptr)
+	{
+		// Cross-VM: resolve the (possibly external/referenced) asset hosting the event.
+		UUAFRigVMAsset* TargetAsset = nullptr;
+		if (!This.FindCallTargets(OwnerAsset, TargetAsset, TargetContext))
+		{
+			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: failed to resolve target for event '%ls'.", *EventName.ToString());
+			return;
+		}
+		VM = TargetAsset != nullptr ? TargetAsset->RigVM : nullptr;
+	}
+	else
+	{
+		// Local: this component's own VM entry.
+		FUAFRigVMEntry& Entry = This.InstanceAssetEntry;
+		TargetContext = &Entry.ExtendedExecuteContext;
+		VM = Entry.VM;
+	}
 
-	// Run the VM for this event
-	Entry.VM->ExecuteVM(Entry.ExtendedExecuteContext, EventName);
+	if (VM == nullptr || !VM->ContainsEntry(EventName))
+	{
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: VM does not contain event '%ls'.", *EventName.ToString());
+		return;
+	}
+	check(TargetContext->VMHash == VM->GetVMHash());
+
+	This.PrepareTargetExecuteContextForCall(*TargetContext, InContextData);
+
+	FAnimNextExecuteContext& TargetUAFContext = TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>();
+	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetUAFContext, InContextData);
+
+	if (OwnerAsset != nullptr)
+	{
+		// Cross-VM: Guard public data so a re-entrant dispatch restores it for the outer call.
+		FRigVMExecuteContext& ContextPublicData = TargetContext->GetPublicData<>();
+		TGuardValue<FRigVMExecuteContext> PublicDataGuard(ContextPublicData, ContextPublicData);
+		VM->ExecuteVM(*TargetContext, EventName);
+	}
+	else
+	{
+		VM->ExecuteVM(*TargetContext, EventName);
+	}
 }
 
 TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()

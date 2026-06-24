@@ -23,6 +23,7 @@ namespace UE::Workspace
 struct FAnimNextComponentInstanceData;
 class UUAFSystem;
 struct AnimNextVariableReference;
+struct FUAFBoneTransformLabelBinding;
 // TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
 struct FAnimMixerUtils;
 struct FUAFWeakSystemReference;
@@ -155,6 +156,9 @@ public:
 			InFunction(*reinterpret_cast<ValueType*>(InData.GetData()));
 		}) == EPropertyBagResult::Success;
 	}
+
+	// Read a bone-transform label's current world-space transform off the live system output pose. GT-safe. False if the system isn't live or the label can't resolve this frame.
+	UAF_API bool GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& InBinding, FTransform& OutWorldTransform) const;
 
 	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
 	UFUNCTION(BlueprintCallable, Category = "UAF")
