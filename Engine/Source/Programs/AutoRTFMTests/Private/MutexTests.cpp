@@ -26,17 +26,6 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 {
 	using MutexType = TestType;
 	
-	// TODO(SOL-7661): Unify the transactionally-safe mutex implementations so
-	// we can have a consistent set of behaviors across all variants.
-
-	// Some mutex implementations do not currently support having an unbalanced
-	// number of calls to Lock() / Unlock().
-	constexpr bool bSupportsUnbalancedLockingInTransaction = std::is_same_v<MutexType, UE::FTransactionallySafeMutex>;
-
-	// Some mutex implementations do not currently support locking and unlocking
-	// across open / closed boundaries.
-	constexpr bool bSupportsMixedOpenCloseLocking = std::is_same_v<MutexType, UE::FTransactionallySafeMutex>;
-
 	// True if the mutex supports TryLock() within a transaction
 	constexpr bool bSupportsTryLockInTransaction = true;
 
@@ -457,26 +446,23 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	SECTION("Lock Within, Unlock Outside")
 	{
-		SECTION("Lock Within, Unlock Outside")
+		MutexType Mutex;
+
+		AutoRTFM::Testing::Commit([&]
 		{
-			MutexType Mutex;
+			Mutex.Lock();
+		});
 
-			AutoRTFM::Testing::Commit([&]
-			{
-				Mutex.Lock();
-			});
-
-			RequireLocked(Mutex);
-			Mutex.Unlock();
-			RequireNotLocked(Mutex);
-		}
+		RequireLocked(Mutex);
+		Mutex.Unlock();
+		RequireNotLocked(Mutex);
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+	if constexpr (bSupportsTryLockInTransaction)
 	{
 		SECTION("TryLock Within, Unlock Outside")
 		{
@@ -495,17 +481,47 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	SECTION("Lock Outside, Unlock Within")
 	{
-		SECTION("Lock Outside, Unlock Within")
-		{
-			MutexType Mutex;
-			Mutex.Lock();
+		MutexType Mutex;
+		Mutex.Lock();
 
+		AutoRTFM::Testing::Commit([&]
+		{
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+		});
+
+		RequireNotLocked(Mutex);
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	SECTION("Lock, Unlock, Lock")
+	{
+		MutexType Mutex;
+
+		SECTION("Commit")
+		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				RequireLocked(Mutex);
+				Mutex.Lock();
 				Mutex.Unlock();
+				Mutex.Lock();
+			});
+
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Lock();
+				Mutex.Unlock();
+				Mutex.Lock();
+				AutoRTFM::AbortTransaction();
 			});
 
 			RequireNotLocked(Mutex);
@@ -514,43 +530,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
-	{
-		SECTION("Lock, Unlock, Lock")
-		{
-			MutexType Mutex;
-
-			SECTION("Commit")
-			{
-				AutoRTFM::Testing::Commit([&]
-				{
-					Mutex.Lock();
-					Mutex.Unlock();
-					Mutex.Lock();
-				});
-
-				RequireLocked(Mutex);
-				Mutex.Unlock();
-			}
-
-			SECTION("Abort")
-			{
-				AutoRTFM::Testing::Abort([&]
-				{
-					Mutex.Lock();
-					Mutex.Unlock();
-					Mutex.Lock();
-					AutoRTFM::AbortTransaction();
-				});
-
-				RequireNotLocked(Mutex);
-			}
-		}
-	}
-
-	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
-
-	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+	if constexpr (bSupportsTryLockInTransaction)
 	{
 		SECTION("TryLock, Unlock, TryLock")
 		{
@@ -586,44 +566,41 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	SECTION("Unlock, Lock, Unlock")
 	{
-		SECTION("Unlock, Lock, Unlock")
+		MutexType Mutex;
+		Mutex.Lock();
+
+		SECTION("Commit")
 		{
-			MutexType Mutex;
-			Mutex.Lock();
-
-			SECTION("Commit")
+			AutoRTFM::Testing::Commit([&]
 			{
-				AutoRTFM::Testing::Commit([&]
-				{
-					Mutex.Unlock();
-					Mutex.Lock();
-					Mutex.Unlock();
-				});
-
-				RequireNotLocked(Mutex);
-			}
-
-			SECTION("Commit")
-			{
-				AutoRTFM::Testing::Abort([&]
-				{
-					Mutex.Unlock();
-					Mutex.Lock();
-					Mutex.Unlock();
-					AutoRTFM::AbortTransaction();
-				});
-
-				RequireLocked(Mutex);
 				Mutex.Unlock();
-			}
+				Mutex.Lock();
+				Mutex.Unlock();
+			});
+
+			RequireNotLocked(Mutex);
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Unlock();
+				Mutex.Lock();
+				Mutex.Unlock();
+				AutoRTFM::AbortTransaction();
+			});
+
+			RequireLocked(Mutex);
+			Mutex.Unlock();
 		}
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+	if constexpr (bSupportsTryLockInTransaction)
 	{
 		SECTION("Unlock, TryLock, Unlock")
 		{
@@ -660,121 +637,114 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	SECTION("Lock Outside, Unlock & Lock Within")
 	{
-		SECTION("Lock Outside, Unlock & Lock Within")
+		MutexType Mutex;
+		Mutex.Lock();
+
+		AutoRTFM::Testing::Commit([&]
 		{
-			MutexType Mutex;
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			Mutex.Lock();
+		});
+
+		RequireLocked(Mutex);
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	SECTION("Commit(Lock, Commit(Unlock))")
+	{
+		MutexType Mutex;
+
+		AutoRTFM::Testing::Commit([&]
+		{
 			Mutex.Lock();
 
 			AutoRTFM::Testing::Commit([&]
 			{
-				RequireLocked(Mutex);
+				Mutex.Unlock();
+			});
+
+			RequireLocked(Mutex);
+		});
+
+		RequireNotLocked(Mutex);
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	SECTION("Abort(Lock, Commit(Unlock, Lock))")
+	{
+		MutexType Mutex;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Commit([&]
+			{
 				Mutex.Unlock();
 				Mutex.Lock();
 			});
 
 			RequireLocked(Mutex);
-		}
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		RequireNotLocked(Mutex);
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	SECTION("Contended Lock")
 	{
-		SECTION("Commit(Lock, Commit(Unlock))")
+		// These subtests do not support transactional retries.
+		AUTORTFM_SCOPED_DISABLE_RETRY();
+
+		SECTION("Contender Parks Transaction")
 		{
 			MutexType Mutex;
+			std::atomic_uint Orderer = 0;
+
+			std::thread Contender([&] AUTORTFM_OPEN
+			{
+				REQUIRE(0 == Orderer);
+				Mutex.Lock();
+				Orderer += 1; // unblock main thread
+				while (1 == Orderer) {} // wait on main thread
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				Mutex.Unlock();
+			});
+
+			while (0 == Orderer) {} // wait on contender
 
 			AutoRTFM::Testing::Commit([&]
 			{
-				Mutex.Lock();
-
-				AutoRTFM::Testing::Commit([&]
-				{
-					Mutex.Unlock();
-				});
-
-				RequireLocked(Mutex);
-			});
-
-			RequireNotLocked(Mutex);
-		}
-	}
-
-	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
-
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
-	{
-		SECTION("Abort(Lock, Commit(Unlock, Lock))")
-		{
-			MutexType Mutex;
-
-			AutoRTFM::Testing::Abort([&]
-			{
-				Mutex.Lock();
-
-				AutoRTFM::Testing::Commit([&]
-				{
-					Mutex.Unlock();
-					Mutex.Lock();
-				});
-
-				RequireLocked(Mutex);
-
-				AutoRTFM::AbortTransaction();
-			});
-
-			RequireNotLocked(Mutex);
-		}
-	}
-
-	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
-
-	if constexpr (bSupportsUnbalancedLockingInTransaction)
-	{
-		SECTION("Contended Lock")
-		{
-			// These subtests do not support transactional retries.
-			AUTORTFM_SCOPED_DISABLE_RETRY();
-
-			SECTION("Contender Parks Transaction")
-			{
-				MutexType Mutex;
-				std::atomic_uint Orderer = 0;
-
-				std::thread Contender([&] AUTORTFM_OPEN
-				{
-					REQUIRE(0 == Orderer);
-					Mutex.Lock();
-					Orderer += 1; // unblock main thread
-					while (1 == Orderer) {} // wait on main thread
-					std::this_thread::sleep_for(std::chrono::milliseconds(100));
-					Mutex.Unlock();
-				});
-
-				while (0 == Orderer) {} // wait on contender
-
-				AutoRTFM::Testing::Commit([&]
-				{
-					if constexpr (bSupportsIsLocked)
-					{
-						REQUIRE(Mutex.IsLocked());
-					}
-					AutoRTFM::Open([&] { Orderer += 1; }); // unblock contender
-					Mutex.Lock();
-				});
-
 				if constexpr (bSupportsIsLocked)
 				{
 					REQUIRE(Mutex.IsLocked());
 				}
-				Mutex.Unlock();
-				Contender.join();
-			}
+				AutoRTFM::Open([&] { Orderer += 1; }); // unblock contender
+				Mutex.Lock();
+			});
 
+			if constexpr (bSupportsIsLocked)
+			{
+				REQUIRE(Mutex.IsLocked());
+			}
+			Mutex.Unlock();
+			Contender.join();
+		}
+
+		if constexpr (!bIsRecursive)
+		{
 			SECTION("Transaction Parks Contender")
 			{
+				// This test unlocks from a different thread than the one that locked, which is only valid
+				// for a non-recursive mutex; a recursive mutex asserts that the unlocking thread owns the lock.
 				MutexType Mutex;
 				std::atomic_uint Orderer = 0;
 
@@ -805,45 +775,39 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	SECTION("In On-Commit")
 	{
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Transact(Lock, Unlock-On-Commit)")
 		{
-			SECTION("Transact(Lock, Unlock-On-Commit)")
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
 			{
-				MutexType Mutex;
-				AutoRTFM::Testing::Commit([&]
-				{
-					Mutex.Lock();
+				Mutex.Lock();
 
-					AutoRTFM::OnCommit([&]
-					{
-						RequireLocked(Mutex);
-						Mutex.Unlock();
-						RequireNotLocked(Mutex);
-					});
+				AutoRTFM::OnCommit([&]
+				{
+					RequireLocked(Mutex);
+					Mutex.Unlock();
+					RequireNotLocked(Mutex);
 				});
-			}
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Transact(Unlock-On-Commit, Lock)")
 		{
-			SECTION("Transact(Unlock-On-Commit, Lock)")
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
 			{
-				MutexType Mutex;
-				AutoRTFM::Testing::Commit([&]
+				AutoRTFM::OnCommit([&]
 				{
-					AutoRTFM::OnCommit([&]
-					{
-						RequireLocked(Mutex);
-						Mutex.Unlock();
-						RequireLocked(Mutex);
-					});
-						
-					Mutex.Lock();
+					RequireLocked(Mutex);
+					Mutex.Unlock();
+					RequireLocked(Mutex);
 				});
-			}
+					
+				Mutex.Lock();
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		if constexpr (bSupportsTryLockInTransaction)
 		{
 			SECTION("Transact(TryLock, Unlock-On-Commit)")
 			{
@@ -863,7 +827,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		if constexpr (bSupportsTryLockInTransaction)
 		{
 			SECTION("Transact(Unlock-On-Commit, TryLock)")
 			{
@@ -882,49 +846,43 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Lock, Transact(Lock-On-Commit, Unlock)")
 		{
-			SECTION("Lock, Transact(Lock-On-Commit, Unlock)")
-			{
-				MutexType Mutex;
-				Mutex.Lock();
+			MutexType Mutex;
+			Mutex.Lock();
 
-				AutoRTFM::Testing::Commit([&]
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&]
 				{
-					AutoRTFM::OnCommit([&]
-					{
-						RequireLocked(Mutex);
-						Mutex.Lock();
-						RequireLocked(Mutex);
-					});
-						
-					Mutex.Unlock();
+					RequireLocked(Mutex);
+					Mutex.Lock();
+					RequireLocked(Mutex);
 				});
-			}
+					
+				Mutex.Unlock();
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Lock, Transact(Unlock, Lock-On-Commit)")
 		{
-			SECTION("Lock, Transact(Unlock, Lock-On-Commit)")
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Commit([&]
 			{
-				MutexType Mutex;
-				Mutex.Lock();
+				Mutex.Unlock();
 
-				AutoRTFM::Testing::Commit([&]
+				AutoRTFM::OnCommit([&]
 				{
-					Mutex.Unlock();
-
-					AutoRTFM::OnCommit([&]
-					{
-						RequireNotLocked(Mutex);
-						Mutex.Lock();
-						RequireLocked(Mutex);
-					});
+					RequireNotLocked(Mutex);
+					Mutex.Lock();
+					RequireLocked(Mutex);
 				});
-			}
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		if constexpr (bSupportsTryLockInTransaction)
 		{
 			SECTION("Lock, Transact(Unlock, TryLock-On-Commit)")
 			{
@@ -943,7 +901,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		if constexpr (bSupportsTryLockInTransaction)
 		{
 			SECTION("Lock, Transact(TryLock-On-Commit, Unlock)")
 			{
@@ -1012,49 +970,47 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Lock, Transact(Check-On-Abort, Unlock, Abort)")
 		{
-			SECTION("Lock, Transact(Check-On-Abort, Unlock, Abort)")
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Abort([&]
 			{
-				MutexType Mutex;
-				Mutex.Lock();
-
-				AutoRTFM::Testing::Abort([&]
+				AutoRTFM::OnAbort([&]
 				{
-					AutoRTFM::OnAbort([&]
-					{
-						RequireLocked(Mutex);
-					});
-						
-					Mutex.Unlock();
-
-					AutoRTFM::AbortTransaction();
+					RequireLocked(Mutex);
 				});
-			}
+					
+				Mutex.Unlock();
+
+				AutoRTFM::AbortTransaction();
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		SECTION("Lock, Transact(Unlock, Check-On-Abort, Abort)")
 		{
-			SECTION("Lock, Transact(Unlock, Check-On-Abort, Abort)")
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Abort([&]
 			{
-				MutexType Mutex;
-				Mutex.Lock();
+				Mutex.Unlock();
 
-				AutoRTFM::Testing::Abort([&]
+				AutoRTFM::OnAbort([&]
 				{
-					Mutex.Unlock();
-
-					AutoRTFM::OnAbort([&]
-					{
-						RequireLocked(Mutex);
-					});
-
-					AutoRTFM::AbortTransaction();
+					RequireLocked(Mutex);
 				});
-			}
+
+				AutoRTFM::AbortTransaction();
+			});
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		// These two sections use TryLock() as a probe for "the lock is held". That idiom only works
+		// for a non-recursive lock: a recursive lock held by the current thread lets TryLock() succeed
+		// (it recurses), and acquiring it inside an on-abort handler leaves no transaction to reconcile
+		// the extra acquire against. Recursive lock state after abort is covered by RequireLocked().
+		if constexpr (bSupportsTryLockInTransaction && !bIsRecursive)
 		{
 			SECTION("Lock, Transact(Unlock, TryLock-On-Abort, Abort)")
 			{
@@ -1075,7 +1031,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 		}
 
-		if constexpr (bSupportsUnbalancedLockingInTransaction && bSupportsTryLockInTransaction)
+		if constexpr (bSupportsTryLockInTransaction && !bIsRecursive)
 		{
 			SECTION("Lock, Transact(TryLock-On-Abort, Unlock, Abort)")
 			{
@@ -1129,28 +1085,25 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsMixedOpenCloseLocking)
+	SECTION("Closed Lock Then Open Unlock")
 	{
-		SECTION("Closed Lock Then Open Unlock")
+		MutexType Mutex;
+		AutoRTFM::Testing::Commit([&]
 		{
-			MutexType Mutex;
-			AutoRTFM::Testing::Commit([&]
-			{
-				Mutex.Lock();
-				RequireLocked(Mutex);
+			Mutex.Lock();
+			RequireLocked(Mutex);
 
-				AutoRTFM::Open([&]
-				{
-					Mutex.Unlock();
-				});
+			AutoRTFM::Open([&]
+			{
+				Mutex.Unlock();
 			});
-			RequireNotLocked(Mutex);
-		}
+		});
+		RequireNotLocked(Mutex);
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsMixedOpenCloseLocking && bSupportsTryLockInTransaction)
+	if constexpr (bSupportsTryLockInTransaction)
 	{
 		SECTION("Closed TryLock Then Open Unlock")
 		{
@@ -1171,28 +1124,25 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsMixedOpenCloseLocking)
+	SECTION("Open Lock Then Closed Unlock")
 	{
-		SECTION("Open Lock Then Closed Unlock")
+		MutexType Mutex;
+		AutoRTFM::Testing::Commit([&]
 		{
-			MutexType Mutex;
-			AutoRTFM::Testing::Commit([&]
+			AutoRTFM::Open([&]
 			{
-				AutoRTFM::Open([&]
-				{
-					Mutex.Lock();
-				});
-				RequireLocked(Mutex);
-
-				Mutex.Unlock();
+				Mutex.Lock();
 			});
-			RequireNotLocked(Mutex);
-		}
+			RequireLocked(Mutex);
+
+			Mutex.Unlock();
+		});
+		RequireNotLocked(Mutex);
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 
-	if constexpr (bSupportsMixedOpenCloseLocking && bSupportsTryLockInTransaction)
+	if constexpr (bSupportsTryLockInTransaction)
 	{
 		SECTION("Open TryLock Then Closed Unlock")
 		{
@@ -1323,6 +1273,89 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 				});
 				RequireLocked(Mutex);
 			});
+			RequireNotLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bIsRecursive)
+	{
+		// Recursive locking combined with an unbalanced number of Lock()/Unlock() calls across the
+		// transaction boundary. The underlying lock's recursion depth must end up at
+		// (depth before the transaction) + (locks - unlocks within the transaction).
+
+		SECTION("Lock Outside, TryLock Within (recurse)")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Mutex.TryLock()); // recursive TryLock by the owner succeeds
+				RequireLocked(Mutex);
+			});
+			// Net +1: the transaction added one recursion level that leaks out.
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireNotLocked(Mutex);
+		}
+
+		SECTION("Transact(Lock x3, Unlock) leaves net +2")
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+				Mutex.Lock();
+				Mutex.Lock();
+				Mutex.Unlock();
+				RequireLocked(Mutex);
+			});
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireNotLocked(Mutex);
+		}
+
+		SECTION("Lock x3 Outside, Transact(Unlock) leaves net -1")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+			Mutex.Lock();
+			Mutex.Lock();
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Unlock(); // deferred; still held for the duration of the transaction
+				RequireLocked(Mutex);
+			});
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireNotLocked(Mutex);
+		}
+
+		SECTION("Unbalanced recursive Abort restores depth")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+			Mutex.Lock();
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Unlock();
+				Mutex.Lock();
+				Mutex.Lock();
+				RequireLocked(Mutex);
+				AutoRTFM::AbortTransaction();
+			});
+			// Abort restores the pre-transaction depth of 2.
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+			RequireLocked(Mutex);
+			Mutex.Unlock();
 			RequireNotLocked(Mutex);
 		}
 	}

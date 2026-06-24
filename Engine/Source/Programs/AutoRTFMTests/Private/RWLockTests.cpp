@@ -621,43 +621,40 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryLocks")
 		RWLock.WriteUnlock();
 	}
 
-	// Test case does not pass. RWLock cannot be locked in the open and unlocked in the closed: #jira SOL-7661
 	SECTION("TryWrite, Commit(TryWrite, Unlock)")
 	{
-//		FTransactionallySafeRWLock RWLock;
-//		REQUIRE(RWLock.TryWriteLock());
-//		AutoRTFM::Testing::Commit([&]
-//		{
-//			REQUIRE(!RWLock.TryWriteLock());
-//			RWLock.WriteUnlock();
-//		}); 
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryWriteLock());
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!RWLock.TryWriteLock());
+			RWLock.WriteUnlock();
+		});
 	}
 
-	// Test case does not pass. RWLock cannot be locked in the open and unlocked in the closed: #jira SOL-7661
 	SECTION("TryWrite, Abort(TryWrite, Unlock)")
 	{
-//		FTransactionallySafeRWLock RWLock;
-//		REQUIRE(RWLock.TryWriteLock());
-//		AutoRTFM::Testing::Abort([&]
-//		{
-//			REQUIRE(!RWLock.TryWriteLock());
-//			RWLock.WriteUnlock();
-//			AutoRTFM::AbortTransaction();
-//		}); 
-//		RWLock.WriteUnlock();
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryWriteLock());
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(!RWLock.TryWriteLock());
+			RWLock.WriteUnlock();
+			AutoRTFM::AbortTransaction();
+		});
+		RWLock.WriteUnlock();
 	}
 
 
-	// Test case does not pass. RWLock cannot be locked in the closed and unlocked in the open: #jira SOL-7661
 	SECTION("Commit(TryWrite, TryWrite), Unlock")
 	{
-//		FTransactionallySafeRWLock RWLock;
-//		AutoRTFM::Testing::Commit([&]
-//		{
-//			REQUIRE(RWLock.TryWriteLock());
-//			REQUIRE(!RWLock.TryWriteLock());
-//		});
-//		RWLock.WriteUnlock();
+		FTransactionallySafeRWLock RWLock;
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(RWLock.TryWriteLock());
+			REQUIRE(!RWLock.TryWriteLock());
+		});
+		RWLock.WriteUnlock();
 	}
 
 	SECTION("Abort(TryWrite, TryWrite)")
@@ -737,6 +734,8 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryLocks")
 
 TEST_CASE("Benchmarks.TransactionallySafeRWLock")
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	BENCHMARK("Transactional.ReadLockWriteLock")
 	{
 		for (int I = 0; I < 100; I++)
