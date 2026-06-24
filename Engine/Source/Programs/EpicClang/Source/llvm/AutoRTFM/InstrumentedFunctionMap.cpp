@@ -3,181 +3,129 @@
 #include "InstrumentedFunctionMap.h"
 
 #include "llvm/IR/Function.h"
-#include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Module.h"
 
 namespace llvm::AutoRTFM {
 
 #define Check(Condition) if (LLVM_UNLIKELY(bChecksEnabled) && LLVM_UNLIKELY(!(Condition))) { llvm::errs() << __FILE__ << ":" << __LINE__ << ": Check '" << #Condition << "' failed!\n"; llvm::errs().flush(); abort(); }
 
-InstrumentedFunctionMap::InstrumentedFunctionMap(bool bChecksEnabled, bool bNoMagicPrefix)
+InstrumentedFunctionMap::InstrumentedFunctionMap(bool bChecksEnabled)
 	: bChecksEnabled{bChecksEnabled}
-	, bNoMagicPrefix{bNoMagicPrefix}
 {}
 
-void InstrumentedFunctionMap::InsertInstrumented(Function* OriginalFunction, Function* InstrumentedFunction)
+void InstrumentedFunctionMap::SetFunctionInfo(Function* const F, const FunctionInfo Info)
 {
-	Check(!OpenToClosedMap.contains(OriginalFunction));
-	OpenToClosedMap[OriginalFunction] = InstrumentedFunction;
-
-	Check(!ClosedToOpenMap.contains(InstrumentedFunction));
-	ClosedToOpenMap[InstrumentedFunction] = OriginalFunction;
-
-	InstrumentedFunctions.insert(InstrumentedFunction);
-
-	TrySkipGlobalRegister(OriginalFunction);
+	[[maybe_unused]] const bool Inserted = Functions.try_emplace(F, Info).second;
+	Check(Inserted);
 }
 
-void InstrumentedFunctionMap::InsertExplicit(Function* OriginalFunction, Function* ExplicitFunction)
+void InstrumentedFunctionMap::AddInstrumentedClone(Function* const Open, Function* const Clone)
 {
-	Check(!OpenToClosedMap.contains(OriginalFunction));
-	OpenToClosedMap[OriginalFunction] = ExplicitFunction;
-
-	Check(!ClosedToOpenMap.contains(ExplicitFunction));
-	ClosedToOpenMap[ExplicitFunction] = OriginalFunction;
-
-	TrySkipGlobalRegister(OriginalFunction);
+	SetFunctionInfo(Open, {FunctionKind::Original, Clone});
+	SetFunctionInfo(Clone, {FunctionKind::InstrumentedClone, Open});
 }
 
-void InstrumentedFunctionMap::InsertSelf(Function* OriginalFunction)
+void InstrumentedFunctionMap::AddTrampoline(Function* const Open, Function* const Trampoline)
 {
-	Check(!OpenToClosedMap.contains(OriginalFunction));
-	OpenToClosedMap[OriginalFunction] = OriginalFunction;
-
-	Check(!ClosedToOpenMap.contains(OriginalFunction));
-	ClosedToOpenMap[OriginalFunction] = OriginalFunction;
-
-	TrySkipGlobalRegister(OriginalFunction);
+	SetFunctionInfo(Open, {FunctionKind::Original, Trampoline});
+	SetFunctionInfo(Trampoline, {FunctionKind::UninstrumentedClosed, Open});
 }
 
-// Erase the existence of a function and any
-// other entries that map to it.
-void InstrumentedFunctionMap::EraseFunction(Function* FunctionToErase)
+void InstrumentedFunctionMap::AddExternalMapping(Function* const Open, Function* const Closed)
 {
-	InstrumentedFunctions.erase(FunctionToErase);
-	OpenSkipsGlobalRegister.erase(FunctionToErase);
-
+	if (Open == Closed)
 	{
-		auto iter = OpenToClosedMap.find(FunctionToErase);
-		if(iter != OpenToClosedMap.end())
+		SetFunctionInfo(Open, {FunctionKind::SelfMapped, Open});
+	}
+	else
+	{
+		SetFunctionInfo(Open, {FunctionKind::Original, Closed});
+		SetFunctionInfo(Closed, {FunctionKind::UninstrumentedClosed, Open});
+	}
+}
+
+void InstrumentedFunctionMap::EraseFunction(Function* const F)
+{
+	auto Iter = Functions.find(F);
+	if (Iter != Functions.end())
+	{
+		Function* const Counterpart = Iter->second.Counterpart;
+		Functions.erase(Iter);
+		if (Counterpart != F)
 		{
-			ClosedToOpenMap.erase(iter->second);
-			OpenToClosedMap.erase(iter);
+			Functions.erase(Counterpart);
 		}
 	}
+}
 
+Function* InstrumentedFunctionMap::MapOpenToClosed(const Function* F) const
+{
+	auto Iter = Functions.find(F);
+	if (Iter == Functions.end())
 	{
-		auto iter = ClosedToOpenMap.find(FunctionToErase);
-		if (iter != ClosedToOpenMap.end())
-		{
-			OpenToClosedMap.erase(iter->second);
-			ClosedToOpenMap.erase(iter);
-		}
+		return nullptr;
+	}
+
+	// Original and SelfMapped are the open-side keys; their Counterpart is the
+	// closed variant (or, for SelfMapped, the function itself).
+	switch (Iter->second.Kind)
+	{
+		case FunctionKind::Original:
+		case FunctionKind::SelfMapped:
+			return Iter->second.Counterpart;
+		default:
+			return nullptr;
 	}
 }
 
 Function* InstrumentedFunctionMap::MapClosedToOpen(const Function* F) const
 {
-	auto iter = ClosedToOpenMap.find(F);
-	if(iter != ClosedToOpenMap.end())
+	auto Iter = Functions.find(F);
+	if (Iter == Functions.end())
 	{
-		return iter->second;
+		return nullptr;
 	}
 
-	return nullptr;
-}
-
-Function* InstrumentedFunctionMap::MapOpenToClosed(const Function* F) const
-{
-	auto iter = OpenToClosedMap.find(F);
-	if(iter != OpenToClosedMap.end())
+	// InstrumentedClone, UninstrumentedClosed and SelfMapped are the closed-side
+	// keys; their Counterpart is the original (or, for SelfMapped, itself).
+	switch (Iter->second.Kind)
 	{
-		return iter->second;
+		case FunctionKind::InstrumentedClone:
+		case FunctionKind::UninstrumentedClosed:
+		case FunctionKind::SelfMapped:
+			return Iter->second.Counterpart;
+		default:
+			return nullptr;
 	}
-
-	return nullptr;
 }
 
-bool InstrumentedFunctionMap::IsInstrumented(const Function* F) const
+bool InstrumentedFunctionMap::IsInstrumentedClone(const Function* F) const
 {
-	return InstrumentedFunctions.contains(F);
+	auto Iter = Functions.find(F);
+	return Iter != Functions.end() && Iter->second.Kind == FunctionKind::InstrumentedClone;
 }
 
-bool InstrumentedFunctionMap::DoesNotNeedGlobalRegister(const Function* F) const
+bool InstrumentedFunctionMap::IsClosedFunction(const Function* F) const
 {
-	return OpenSkipsGlobalRegister.contains(F);
+	return MapClosedToOpen(F) != nullptr;
 }
 
-void InstrumentedFunctionMap::SkipICFDefeating(Function* const F)
+SmallVector<Function*, 16> InstrumentedFunctionMap::GatherInstrumentedClones(Module& M) const
 {
-	DoNoDefeatICFFunctions.insert(F);
-}
-
-bool InstrumentedFunctionMap::ShouldNotDefeatICF(const Function* const F) const
-{
-	return IsInstrumented(F) || DoNoDefeatICFFunctions.contains(F);
+	SmallVector<Function*, 16> Clones;
+	for (Function& F : M.functions())
+	{
+		if (IsInstrumentedClone(&F))
+		{
+			Clones.push_back(&F);
+		}
+	}
+	return Clones;
 }
 
 void InstrumentedFunctionMap::Clear()
 {
-	InstrumentedFunctions.clear();
-	OpenToClosedMap.clear();
-	ClosedToOpenMap.clear();
-	OpenSkipsGlobalRegister.clear();
-	DoNoDefeatICFFunctions.clear();
-}
-
-void InstrumentedFunctionMap::TrySkipGlobalRegister(Function* const Open)
-{
-	// First check that we can use magic prefixes and that the function
-	// doesn't already have prefix data - in theory some other random LLVM
-	// pass could be trying to use the same mechanism as us!
-	if (!bNoMagicPrefix && !Open->hasPrefixData())
-	{
-		// Weak functions can be compiled in modules that have AutoRTFM
-		// enabled, and those without. And during linking only one of the
-		// definitions survives. Thus it is not safe to skip doing the
-		// register. We can only skip this for symbols that are internal
-		// to the linkage unit - the linker will mess up our prefix data
-		// for shared objects in particular (#jira SOL-9010).
-		if (!Open->isWeakForLinker() && Open->isDSOLocal())
-		{
-			OpenSkipsGlobalRegister.insert(Open);
-			return;
-		}
-	}
-
-	// Otherwise lets go through the users of the function, if they are all
-	// calls then we don't need the global register either (it isn't being
-	// used as a vfunc / func pointer). We can skip doing the register for
-	// private and internal linkage symbols because we know that they are
-	// only for our module, and so if we aren't taking their addresses then
-	// we cannot need to do the lookup.
-	if (Open->hasPrivateLinkage() || Open->hasInternalLinkage())
-	{
-		for (User* const U : Open->users())
-		{
-			CallBase* const Call = dyn_cast<CallBase>(U);
-
-			// If we don't have a call, bail cause the address might be taken.
-			if (!Call)
-			{
-				return;
-			}
-
-			// If we have a call where the called function isn't us, it means
-			// the address of our function is being taken so bail.
-			if (Call->getCalledFunction() != Open)
-			{
-				return;
-			}
-
-			// Keep going through the users...
-		}
-
-		OpenSkipsGlobalRegister.insert(Open);
-		return;
-	}
+	Functions.clear();
 }
 
 } // namespace llvm::AutoRTFM
-

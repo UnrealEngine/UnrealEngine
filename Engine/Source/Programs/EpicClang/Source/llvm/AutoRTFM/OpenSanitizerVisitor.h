@@ -27,8 +27,6 @@ class TargetLibraryInfo;
 
 namespace llvm::AutoRTFM {
 
-class InstrumentedFunctionMap;
-
 class OpenSanitizerVisitor : public InstVisitor<OpenSanitizerVisitor>
 {
 public:

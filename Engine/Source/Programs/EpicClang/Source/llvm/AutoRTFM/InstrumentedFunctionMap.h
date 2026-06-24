@@ -3,97 +3,133 @@
 #pragma once
 
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 
 namespace llvm {
 class Function;
+class Module;
 }
 
 namespace llvm::AutoRTFM {
 
 // InstrumentedFunctionMap:
 //
-// This structure is used to keep track of the mapping from
-// uninstrumented(open) functions to instrumented(closed) functions.
-// Additionally, we have a list of 'InstrumentedFunctions' which
-// ONLY contains the functions that we've actually applied our
-// transformation pass to.
+// The InstrumentationPass clones every transactional ("enable" mode) function
+// into a closed (`__RTFM.`-prefixed) variant, and pairs other functions with a
+// pre-formed closed variant. This class records that open <-> closed pairing
+// and classifies each participating function by the role the pass gave it.
 //
-// Some caveats and special meanings:
-// - Sometimes we map a function to itself. The OpenToClosedMap and
-//   ClosedToOpenMap will contain a mapping from the function to itself, and the
-//   function will NOT be in the InstrumentedFunctions list.
+// The classification is NOT the same as the function's `autortfm` mode
+// attribute (see Utils.h's GetMode). The mode attribute is set by the Clang
+// frontend and describes the *original* function (enable / disable / open /
+// internal). The role recorded here describes what the *pass produced*, which
+// the mode attribute cannot express - most importantly, an open function, its
+// instrumented closed clone, and an open-mode trampoline all carry the mode
+// attribute `enable` (the trampoline is stamped enable in CloneFunctions), so
+// the mode alone cannot tell them apart. That distinction is exactly what this
+// class captures, and it is why IsInstrumentedClone() cannot be replaced by a
+// mode query.
 //
-// - Functions with the "autortfm_always_open" attribute will create a 'closed'
-//   version of the function which acts as a pure calling-convention trampoline to
-//   the 'open' function.  Mode effects (sanitizer suspend/resume, maybe_throw) are
-//   encoded as autortfm_begin_mode / autortfm_end_mode markers directly in the open
-//   function body by EmitModeMarkers(), so they survive inlining without needing
-//   special trampoline logic.
-//
-// - Functions with the "noautortfm" will not have a closed function generated.
-//
+// Functions reached by neither cloning nor an external mapping (disable- and
+// internal-mode functions, global ctors/dtors, atexit-only functions, etc.)
+// simply do not appear in the map; the queries below return null / false for
+// them.
 class InstrumentedFunctionMap
 {
 public:
-	InstrumentedFunctionMap(bool bChecksEnabled, bool bNoMagicPrefix);
+	explicit InstrumentedFunctionMap(bool bChecksEnabled);
 
 	InstrumentedFunctionMap(const InstrumentedFunctionMap&) = delete;
 	void operator=(const InstrumentedFunctionMap&) = delete;
 
-	// Insert a mapping from OriginalFunction to InstrumentedFunction, where
-	// InstrumentedFunction is a function we've applied our transformation
-	// pass to.
-	void InsertInstrumented(Function* OriginalFunction, Function* InstrumentedFunction);
+	// Record an enable-mode function Open that was cloned into an instrumented
+	// closed variant Clone (whose body we transform).
+	void AddInstrumentedClone(Function* Open, Function* Clone);
 
-	// Insert a mapping from OriginalFunction to ExplicitFunction, where
-	// ExplicitFunction is a function we have NOT applied our transformation
-	// pass to, so we don't insert it into the InstrumentedFunctions list
-	void InsertExplicit(Function* OriginalFunction, Function* ExplicitFunction);
+	// Record an open-mode function Open paired with a calling-convention
+	// trampoline (not instrumented; its mode effects are encoded as
+	// autortfm_begin_mode / autortfm_end_mode markers in the body, so they
+	// survive inlining).
+	void AddTrampoline(Function* Open, Function* Trampoline);
 
-	// Insert a mapping from OriginalFunction to itself. It is not
-	// inserted into the InstrumentedFunctions list
-	void InsertSelf(Function* OriginalFunction);
+	// Record an external mapping pairing Open with a pre-formed closed function.
+	// When Open == Closed the function is its own closed variant (it resolves to
+	// itself in both directions).
+	void AddExternalMapping(Function* Open, Function* Closed);
 
-	// Erase the existence of a function and any
-	// other entries that map to it.
-	void EraseFunction(Function* FunctionToErase);
+	// Erase a function (and its counterpart's reverse entry) from the map. Used
+	// when a function is deleted from the module.
+	void EraseFunction(Function* F);
 
-	const DenseSet<Function*>& GetInstrumentedFunctions() const { return InstrumentedFunctions; }
-	const DenseMap<Function*, Function*>& GetOpenToClosedMap() const { return OpenToClosedMap; }
-	const DenseMap<Function*, Function*>& GetClosedToOpenMap() const { return ClosedToOpenMap; }
-
-	Function* MapClosedToOpen(const Function* F) const;
-
+	// Returns the closed variant of an open function (its instrumented clone,
+	// trampoline, external closed, or - for a self-mapped function - itself), or
+	// null if F has no closed variant.
 	Function* MapOpenToClosed(const Function* F) const;
 
-	bool IsInstrumented(const Function* F) const;
+	// Returns the original function for a closed variant (clone, trampoline,
+	// external closed, or - for a self-mapped function - itself), or null if F
+	// is not a closed function.
+	Function* MapClosedToOpen(const Function* F) const;
 
-	bool DoesNotNeedGlobalRegister(const Function* F) const;
+	// Returns true if F is a `__RTFM.` clone whose body the pass instrumented.
+	// This is the only role whose body was transformed; it is deliberately
+	// narrower than IsClosedFunction (which also matches trampolines and
+	// external closeds).
+	bool IsInstrumentedClone(const Function* F) const;
 
-	void SkipICFDefeating(Function* const F);
+	// Returns true if F is any closed function (instrumented clone, trampoline,
+	// external closed, or self-mapped). Equivalent to MapClosedToOpen(F) != null.
+	bool IsClosedFunction(const Function* F) const;
 
-	bool ShouldNotDefeatICF(const Function* const F) const;
+	// Returns every instrumented clone in module declaration order. Iterating
+	// the module (rather than the map) gives a deterministic order and keeps
+	// callers safe when the loop body adds runtime-function declarations to M.
+	SmallVector<Function*, 16> GatherInstrumentedClones(Module& M) const;
 
 	void Clear();
 
 private:
-	const bool bChecksEnabled;
-	const bool bNoMagicPrefix;
-	DenseSet<Function*> InstrumentedFunctions;
-	DenseMap<Function*, Function*> OpenToClosedMap;
-	DenseMap<Function*, Function*> ClosedToOpenMap;
-	DenseSet<Function*> OpenSkipsGlobalRegister;
-	DenseSet<Function*> DoNoDefeatICFFunctions;
+	// The role the pass gave a function. See the class comment for why this is
+	// distinct from the function's `autortfm` mode attribute.
+	enum class FunctionKind
+	{
+		// An original (frontend-authored) function that owns a closed
+		// counterpart: enable mode -> an InstrumentedClone, open mode -> an
+		// (UninstrumentedClosed) trampoline, external map -> the supplied closed.
+		Original,
 
-	// By default we have to inject a function call to store the lookup between
-	// an open -> closed function into a global constructor present in each
-	// module we've compiled with AutoRTFM enabled. This is costly though! Not
-	// just the cost of injecting the lookup in runtime performance, but also
-	// for executable size. So we try our best to skip this global registering
-	// within this function.
-	void TrySkipGlobalRegister(Function* const Open);
+		// A `__RTFM.` clone whose body we instrumented. Counterpart is its Original.
+		InstrumentedClone,
+
+		// A closed function we did NOT instrument: an open-mode trampoline or an
+		// external-mapping-supplied closed. No consumer distinguishes the two.
+		// Counterpart is its Original.
+		UninstrumentedClosed,
+
+		// An external mapping whose open and closed names are identical: the
+		// function is its own closed variant, so it is simultaneously an open-
+		// and closed-side key. Counterpart is the function itself.
+		SelfMapped,
+	};
+
+	struct FunctionInfo
+	{
+		FunctionKind Kind;
+		Function* Counterpart;
+	};
+
+	// Records F's role and counterpart, asserting (when checks are enabled) that
+	// F has no existing, conflicting entry. A single map keyed by both sides
+	// cannot represent a function that is simultaneously an open- and
+	// closed-side key; this guards that case rather than silently dropping a
+	// direction.
+	void SetFunctionInfo(Function* F, FunctionInfo Info);
+
+	const bool bChecksEnabled;
+
+	// Open <-> closed pairing, keyed by both sides; the mutators keep both
+	// directional entries in sync.
+	DenseMap<Function*, FunctionInfo> Functions;
 };
 
 } // namespace llvm::AutoRTFM
-

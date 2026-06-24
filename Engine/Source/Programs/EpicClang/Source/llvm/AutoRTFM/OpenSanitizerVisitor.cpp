@@ -3,7 +3,6 @@
 #include "OpenSanitizerVisitor.h"
 
 #include "ForceFixupCall.h"
-#include "InstrumentedFunctionMap.h"
 #include "Utils.h"
 
 #include "AutoRTFM/Constants.h"

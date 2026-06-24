@@ -904,7 +904,7 @@ All substantive implementation lives under `Engine/Source/Programs/EpicClang/`:
 | `Source/llvm/AutoRTFM/ClosedInstrumentationVisitor.h/.cpp` | `InstVisitor` for closed function instrumentation |
 | `Source/llvm/AutoRTFM/OpenSanitizerVisitor.h/.cpp` | `InstVisitor` for open sanitizer instrumentation |
 | `Source/llvm/AutoRTFM/ImportedFunctions.h/.cpp` | Lazy declarations of 40+ runtime API functions |
-| `Source/llvm/AutoRTFM/InstrumentedFunctionMap.h/.cpp` | Bidirectional open-to-closed function map |
+| `Source/llvm/AutoRTFM/InstrumentedFunctionMap.h/.cpp` | Open<->closed function map: pairs originals with closed variants and classifies each by role (instrumented clone / trampoline / external / self) |
 | `Source/llvm/AutoRTFM/ModeStackWalker.h` | RPOT walker that tracks the active mode-marker stack per instruction |
 | `Source/llvm/AutoRTFM/ParseExternalMappings.h/.cpp` | Parser for external function mapping files |
 | `Source/llvm/AutoRTFM/ForceFixupCall.h/.cpp` | Ensures correct calling convention/attributes on runtime calls |

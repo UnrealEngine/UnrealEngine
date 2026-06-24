@@ -114,7 +114,7 @@ struct OpenClosedFnPair
 // TODO(SOL-7455): lookup_and_call optimization disabled due to mis-compile.
 constexpr bool bAlwaysCallSlow = true;
 
-void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, ValueToValueMapTy &VMap)
+void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, ValueToValueMapTy &VMap, ArrayRef<Function*> InstrumentedClones)
 {
     // We re-use a single debug info finder for every function, and process
     // the module once upfront so that it is populated with all the debug
@@ -124,10 +124,10 @@ void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, V
 
     DenseSet<const DISubprogram*> Subprograms;
 
-    // Gather the instrumented functions that need their function body to be cloned.
+    // Pair each instrumented clone (gathered by the caller) with its open function.
     SmallVector<OpenClosedFnPair, 8> ToClone;
-    ToClone.reserve(IFM.GetInstrumentedFunctions().size());
-    for (Function* const Closed : IFM.GetInstrumentedFunctions())
+    ToClone.reserve(InstrumentedClones.size());
+    for (Function* const Closed : InstrumentedClones)
     {
         Function* const Open = IFM.MapClosedToOpen(Closed);
         Check(!Open->isDeclaration());
@@ -1086,7 +1086,7 @@ struct AutoRTFMInstrumentationPassImpl final
         }
     }
 
-    // Registers all the function mappings in ExternalMappings with the InstrumentedFunctionMap.
+    // Registers all the function mappings in ExternalMappings with the open<->closed function registry.
     // Replaces any use of the "autortfm_external_mappings" global variable with a populated
     // autortfm_open_to_closed_mappings table.
     void RegisterExternalMappings()
@@ -1127,7 +1127,8 @@ struct AutoRTFMInstrumentationPassImpl final
                 Closed->setCallingConv(Open->getCallingConv());
             }
 
-            IFM.InsertExplicit(Open, Closed);
+            IFM.AddExternalMapping(Open, Closed);
+            TrySkipGlobalRegister(Open);
         }
 
         // If the module uses a variable called autortfm_external_mappings then
@@ -1221,7 +1222,7 @@ struct AutoRTFMInstrumentationPassImpl final
                 F.setPrefixData(ConstantExpr::getAdd(PosOffsetMagicPrefix, Offset));
             }
         }
-        else if (!IFM.IsInstrumented(&F))
+        else if (!IFM.IsInstrumentedClone(&F))
         {
             // Store null as the prefix data when AutoRTFM is disabled
             // just to help the case where we try and call a function
@@ -1260,20 +1261,6 @@ struct AutoRTFMInstrumentationPassImpl final
             RegisterExternalMappings();
 
             CloneFunctions();
-
-            for (Function* InstrumentedFunction : IFM.GetInstrumentedFunctions())
-            {
-                [[maybe_unused]] Function* OriginalFunction = IFM.MapClosedToOpen(InstrumentedFunction);
-
-                Check(OriginalFunction != nullptr);
-
-                if (IFM.MapOpenToClosed(OriginalFunction) != InstrumentedFunction)
-                {
-                    llvm::errs() << OriginalFunction->getName() << " " << InstrumentedFunction->getName() << "\n";
-                }
-
-                Check(IFM.MapOpenToClosed(OriginalFunction) == InstrumentedFunction);
-            }
         }
 
         // Perform simplification of calls to autortfm_*() calls, including
@@ -1300,7 +1287,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
             // Apply the instrumentation by visiting each instruction and applying
             // the appropriate transformations.
-            for (Function* InstrumentedFunction : IFM.GetInstrumentedFunctions())
+            for (Function* InstrumentedFunction : IFM.GatherInstrumentedClones(M))
             {
                 ClosedInstrumentationVisitor::StoreMapType StoreMap = Visitor.Visit(*InstrumentedFunction);
                 RemoveRedundantStoreRecordings(*InstrumentedFunction, StoreMap);
@@ -1345,7 +1332,7 @@ struct AutoRTFMInstrumentationPassImpl final
                     }
                     else
                     {
-                        BaseMode = IFM.IsInstrumented(&F)
+                        BaseMode = IFM.IsInstrumentedClone(&F)
                             ? autortfm_mode_enable : autortfm_mode_open;
                     }
                     Visitor.Visit(F, BaseMode);
@@ -1605,7 +1592,7 @@ struct AutoRTFMInstrumentationPassImpl final
     //
     // ConvertModeMarkers() converts this begin_mode(open)/end_mode pair to
     // maybe_throw() in the trampoline since the trampoline runs in closed context
-    // (IFM.MapClosedToOpen returns non-null for it).
+    // (IFM.IsClosedFunction returns true for it).
     void BuildClosedToOpenTrampoline(Function& Trampoline, Function& Target)
     {
         BasicBlock* Block = BasicBlock::Create(C, "", &Trampoline);
@@ -1697,22 +1684,28 @@ struct AutoRTFMInstrumentationPassImpl final
             {
                 BuildClosedToOpenTrampoline(*NewF, F);
 
-                IFM.InsertExplicit(&F, NewF);
+                IFM.AddTrampoline(&F, NewF);
             }
             else
             {
-                IFM.InsertInstrumented(&F, NewF);
+                IFM.AddInstrumentedClone(&F, NewF);
             }
+
+            TrySkipGlobalRegister(&F);
 
             FixupAddressableFunction(F, NewF);
         }
 
-        CloneInstrumentedFunctions(M, IFM, VMap);
+        // The set of instrumented clones is fixed once the cloning loop above has
+        // run; gather it once and reuse it for body cloning and the DSO-local fixup.
+        const SmallVector<Function*, 16> InstrumentedClones = IFM.GatherInstrumentedClones(M);
+
+        CloneInstrumentedFunctions(M, IFM, VMap, InstrumentedClones);
 
         // We have to override DSO local here, because `copyAttributesFrom` that
         // is called above in `CopyFunctionSignature` will rather annoyingly copy
         // more than just actual LLVM attributes.
-        for (Function* const InstrumentedFunction : IFM.GetInstrumentedFunctions())
+        for (Function* const InstrumentedFunction : InstrumentedClones)
         {
             Function* const OriginalFunction = IFM.MapClosedToOpen(InstrumentedFunction);
 
@@ -2017,7 +2010,7 @@ struct AutoRTFMInstrumentationPassImpl final
             };
 
             AddDebugInfo(NewF);
-            IFM.SkipICFDefeating(NewF);
+            SkipICFDefeating.insert(NewF);
 
             GlobalCacheMap[CalledF] = NewF;
 
@@ -2113,7 +2106,7 @@ struct AutoRTFMInstrumentationPassImpl final
 #endif
 
             AddDebugInfo(SlowF);
-            IFM.SkipICFDefeating(SlowF);
+            SkipICFDefeating.insert(SlowF);
 
             {
                 SmallVector<Value*, 8> Args;
@@ -2175,7 +2168,7 @@ struct AutoRTFMInstrumentationPassImpl final
             NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 
-            IFM.SkipICFDefeating(NewF);
+            SkipICFDefeating.insert(NewF);
 
             GlobalCacheMap[CalledF] = NewF;
 
@@ -2268,7 +2261,7 @@ struct AutoRTFMInstrumentationPassImpl final
     //   MaybeThrow: maybe_throw()
     //   otherwise: strip
     //
-    // bIsClosedContext is true for closed clones and trampolines (IFM.MapClosedToOpen != null).
+    // bIsClosedContext is true for closed clones and trampolines (IFM.IsClosedFunction).
     // maybe_throw() is only emitted in closed context because open/enabled functions have no
     // transaction to propagate an abort to.
     //
@@ -2481,8 +2474,8 @@ struct AutoRTFMInstrumentationPassImpl final
         // begin_mode / end_mode to determine the required conversion action.
         //
         // All functions are processed uniformly. The bIsClosedContext flag (derived
-        // from the IFM) gates maybe_throw() so it is never emitted in functions that
-        // run in open/enabled context.
+        // from IFM.IsClosedFunction) gates maybe_throw() so it is never emitted in
+        // functions that run in open/enabled context.
         //
         // Sanitizer disable/enable is handled separately by direct calls emitted in
         // the EarlyPass (EmitSanitizerCalls). Markers only handle mode tracking and
@@ -2525,7 +2518,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
         for (Function* const F : FunctionsWithMarkers)
         {
-            bool const bIsClosedContext = IFM.MapClosedToOpen(F) != nullptr;
+            bool const bIsClosedContext = IFM.IsClosedFunction(F);
 
             ConvertVisitor V{bIsClosedContext, BeginActions, EndActions};
             WalkModeStack(*F, BeginModeF, EndModeF, V);
@@ -2707,7 +2700,7 @@ struct AutoRTFMInstrumentationPassImpl final
         // inside an inlined open/disabled region (from mode markers).
         auto IsUninstrumented = [&](Function* Parent, Instruction* I) -> bool
         {
-            if (!IFM.IsInstrumented(Parent))
+            if (!IFM.IsInstrumentedClone(Parent))
             {
                 return true;
             }
@@ -2772,7 +2765,7 @@ struct AutoRTFMInstrumentationPassImpl final
             for (CallBase* const Call : GetDirectCallers(*OpenF))
             {
                 // Skip (don't inline) calls to open from closed code.
-                if (IFM.IsInstrumented(Call->getFunction()))
+                if (IFM.IsInstrumentedClone(Call->getFunction()))
                 {
                     continue;
                 }
@@ -2842,7 +2835,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
             for (CallBase* const CI : GetDirectCallers(*LookupF))
             {
-                if (IFM.IsInstrumented(CI->getFunction()))
+                if (IFM.IsInstrumentedClone(CI->getFunction()))
                 {
                     // if the lookup call is within an instrumented function, let's do the lookup now and
                     // hand back the instrumented pointer
@@ -3005,15 +2998,14 @@ struct AutoRTFMInstrumentationPassImpl final
         {
             // First check whether F is an open function and dead, and if so we
             // can remove it instead.
-            if (!IFM.IsInstrumented(F) &&
+            if (!IFM.IsInstrumentedClone(F) &&
                 F->user_empty() &&
                 (F->hasPrivateLinkage() || F->hasInternalLinkage()))
             {
-                F->eraseFromParent();
-
-                // Erase our function from the map, so that we don't do an
-                // AutoRTFM register on a function that we just erased!
-                IFM.EraseFunction(F);
+                // Remove the now-dead open function from the module and our
+                // bookkeeping, so we don't try to AutoRTFM-register a function
+                // we just erased.
+                DeleteFunction(*F);
                 continue;
             }
 
@@ -3054,8 +3046,7 @@ struct AutoRTFMInstrumentationPassImpl final
             // Function must be a prototype and unused.
             if (F.isDeclaration() && F.use_empty())
             {
-                IFM.EraseFunction(&F);
-                F.eraseFromParent();
+                DeleteFunction(F);
             }
         }
         // Erase dead global var prototypes.
@@ -3129,7 +3120,10 @@ struct AutoRTFMInstrumentationPassImpl final
                 continue;
             }
 
-            if (IFM.ShouldNotDefeatICF(&F))
+            // Instrumented clones already have unique instrumented bodies, and
+            // the synthesized lookup wrappers were explicitly flagged; neither
+            // should be folded away by ICF.
+            if (IFM.IsInstrumentedClone(&F) || SkipICFDefeating.contains(&F))
             {
                 continue;
             }
@@ -3252,9 +3246,9 @@ struct AutoRTFMInstrumentationPassImpl final
 
             for (Function& OpenFn : M.functions())
             {
-                if (!IFM.DoesNotNeedGlobalRegister(&OpenFn))
+                if (!OpenSkipsGlobalRegister.contains(&OpenFn))
                 {
-                    if (Function* const ClosedFn = IFM.GetOpenToClosedMap().lookup(&OpenFn))
+                    if (Function* const ClosedFn = IFM.MapOpenToClosed(&OpenFn))
                     {
                         GlobalRegisterMappings.push_back(OpenClosedFnPair{ &OpenFn, ClosedFn });
                     }
@@ -3270,7 +3264,7 @@ struct AutoRTFMInstrumentationPassImpl final
                     continue;
                 }
 
-                if (Function* const ClosedFn = IFM.GetOpenToClosedMap().lookup(OpenFn))
+                if (Function* const ClosedFn = IFM.MapOpenToClosed(OpenFn))
                 {
                     GlobalRegisterMappings.push_back(OpenClosedFnPair{ &Alias, ClosedFn });
                 }
@@ -3389,10 +3383,80 @@ struct AutoRTFMInstrumentationPassImpl final
         return FunctionType::get(FTy->getReturnType(), ArgTypes, FTy->isVarArg());
     }
 
+    // Decide whether Open can skip the global open->closed registration table
+    // (consumed on the non-Windows path in InjectConstructor). MUST run while
+    // Open's users and prefix data are still in their pre-instrumentation state
+    // i.e. during CloneFunctions, before bodies are cloned and before
+    // ApplyMagicConstant adds prefix data, because it inspects both.
+    void TrySkipGlobalRegister(Function* const Open)
+    {
+        // First check that we can use magic prefixes and that the function
+        // doesn't already have prefix data - in theory some other random LLVM
+        // pass could be trying to use the same mechanism as us!
+        if (!NoMagicPrefixOpt && !Open->hasPrefixData())
+        {
+            // Weak functions can be compiled in modules that have AutoRTFM
+            // enabled, and those without. And during linking only one of the
+            // definitions survives. Thus it is not safe to skip doing the
+            // register. We can only skip this for symbols that are internal
+            // to the linkage unit - the linker will mess up our prefix data
+            // for shared objects in particular (#jira SOL-9010).
+            if (!Open->isWeakForLinker() && Open->isDSOLocal())
+            {
+                OpenSkipsGlobalRegister.insert(Open);
+                return;
+            }
+        }
+
+        // Otherwise lets go through the users of the function, if they are all
+        // calls then we don't need the global register either (it isn't being
+        // used as a vfunc / func pointer). We can skip doing the register for
+        // private and internal linkage symbols because we know that they are
+        // only for our module, and so if we aren't taking their addresses then
+        // we cannot need to do the lookup.
+        if (Open->hasPrivateLinkage() || Open->hasInternalLinkage())
+        {
+            for (User* const U : Open->users())
+            {
+                CallBase* const Call = dyn_cast<CallBase>(U);
+
+                // If we don't have a call, bail cause the address might be taken.
+                if (!Call)
+                {
+                    return;
+                }
+
+                // If we have a call where the called function isn't us, it means
+                // the address of our function is being taken so bail.
+                if (Call->getCalledFunction() != Open)
+                {
+                    return;
+                }
+
+                // Keep going through the users...
+            }
+
+            OpenSkipsGlobalRegister.insert(Open);
+            return;
+        }
+    }
+
+    // Deletes F from the module and scrubs it from our per-function bookkeeping
+    // (the open<->closed map and the register-skip set), so a later step can't
+    // register or otherwise reference a function we just erased.
+    void DeleteFunction(Function& F)
+    {
+        IFM.EraseFunction(&F);
+        OpenSkipsGlobalRegister.erase(&F);
+        F.eraseFromParent();
+    }
+
     // Clears out any big data items in the pass.
     void Reset()
     {
         IFM.Clear();
+        OpenSkipsGlobalRegister.clear();
+        SkipICFDefeating.clear();
         DeferredCallsToProcess.clear();
         Import.Clear();
 	}
@@ -3404,7 +3468,15 @@ struct AutoRTFMInstrumentationPassImpl final
     std::shared_ptr<FExternalMappings> ExternalMappings;
     BasicTypes Ty{M};
     ImportedFunctions Import{M};
-    InstrumentedFunctionMap IFM{VerifyOpt, NoMagicPrefixOpt};
+    InstrumentedFunctionMap IFM{VerifyOpt};
+
+    // Open functions that can skip the global open->closed registration table
+    // (see TrySkipGlobalRegister / InjectConstructor).
+    DenseSet<Function*> OpenSkipsGlobalRegister;
+
+    // Synthesized lookup wrappers (created during deferred-call processing) that
+    // must not be folded by linker ICF. Orthogonal to the open<->closed map.
+    DenseSet<Function*> SkipICFDefeating;
 
     const bool AutoRTFMEnabled;
     const bool SanitizerEnabled;
