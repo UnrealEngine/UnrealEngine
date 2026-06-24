@@ -268,7 +268,7 @@ void FNiagaraSystemViewModel::Cleanup()
 
 	if (System)
 	{
-		if (bSupportCompileForEdit && bIsCompileForEdit)
+		if (bSupportCompileForEdit && bIsCompileForEdit && !IsEngineExitRequested())
 		{
 			System->SetCompileForEdit(false);
 			System->InvalidateActiveCompiles();
