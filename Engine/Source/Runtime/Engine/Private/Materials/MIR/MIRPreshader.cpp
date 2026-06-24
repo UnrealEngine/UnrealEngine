@@ -288,12 +288,13 @@ MIR::FValue* FPreshaderEmitter::EmitConstant(const MIR::FValue* SourceConstant, 
 // Generates a new dummy constant for SourceConstant, which we can give a buffer location to, as constants
 // in the main MIR tree by design don't support preshader locations.  The only current example is a constant
 // to be passed to the Dot operation, where storing the constant in place in the output isn't possible, since
-// the output of Dot is a smaller dimension than the input.  Since these are allocated via the MemStack
-// context used by translation, they will get automatically freed when that goes out of scope.
+// the output of Dot is a smaller dimension than the input.  Allocated values are added to the
+// DummyConstantValues indirect array, so they will get automatically freed when the emitter gets deleted.
 MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, int32 NumComponents)
 {
-	MIR::FValue* DummyConstant = (MIR::FValue*)FMemStack::Get().Alloc(sizeof(MIR::FValue), alignof(MIR::FValue));
+	MIR::FValue* DummyConstant = new MIR::FValue;
 	FMemory::Memzero(DummyConstant, sizeof(MIR::FValue));
+	DummyConstantValues.Add(DummyConstant);
 
 	DummyConstant->Type = MIR::FType::MakeVector(SourceConstant->Type.AsPrimitive()->ScalarKind, NumComponents);
 
