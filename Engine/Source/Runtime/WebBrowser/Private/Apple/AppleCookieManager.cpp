@@ -24,6 +24,15 @@ FAppleCookieManager::~FAppleCookieManager()
 {
 }
 
+WKWebsiteDataStore* FAppleCookieManager::GetAssiciatedWebsiteDataStore()
+{
+	if (@available(macOS 14.0, iOS 17.0, *))
+	{
+		return [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier];
+	}
+	return [WKWebsiteDataStore defaultDataStore];
+}
+
 void FAppleCookieManager::SetCookie(const FString& URL, const FCookie& Cookie, TFunction<void(bool)> Completed)
 {
 	// not implemented
@@ -42,7 +51,7 @@ void FAppleCookieManager::DeleteCookies(const FString& URL, const FString& Cooki
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
 		// Delete matching cookies
-		WKHTTPCookieStore* Storage = [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier].httpCookieStore;
+		WKHTTPCookieStore* Storage = GetAssiciatedWebsiteDataStore().httpCookieStore;
 		bool CapturedURLEmpty = CapturedURL.IsEmpty();
 		
 		[Storage getAllCookies: ^(NSArray<NSHTTPCookie*>* Cookies) 
