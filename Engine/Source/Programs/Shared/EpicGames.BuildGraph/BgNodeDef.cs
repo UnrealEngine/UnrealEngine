@@ -288,7 +288,9 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Node constructed from a bytecode expression
+	/// Node definition with unresolved input/order expressions, produced by either the bytecode
+	/// deserializer or the direct builder API. Call <see cref="ResolveDependencies"/> to flatten its
+	/// inputs and dependency lists once its producing nodes are resolved.
 	/// </summary>
 	[BgObject(typeof(BgNodeExpressionDefSerializer))]
 	public class BgNodeExpressionDef : BgNodeDef
@@ -333,6 +335,54 @@ namespace EpicGames.BuildGraph
 			OutputCount = outputCount;
 		}
 
+		bool _resolved;
+		
+		/// <summary>
+		/// Resolves this node's flattened inputs and dependency lists from its input/optional/order
+		/// expressions. Producing nodes must already be resolved: the bytecode deserializer guarantees
+		/// this by deserializing producers first, and the direct builder guarantees it via depth-first
+		/// finalization. Idempotent - subsequent calls are a no-op.
+		/// </summary>
+		/// <remarks>
+		/// TRANSITIONAL: goes away with the removal of the VM layer.
+		/// </remarks>
+		public void ResolveDependencies()
+		{
+			if (_resolved)
+			{
+				return;
+			}
+
+			// Inputs/OptionalInputs start empty in both paths (only the *Exprs are serialized, never the
+			// flattened Inputs), so flattening here is the sole population and needs no de-duplication.
+			Inputs.AddRange(InputExprs.SelectMany(x => x.Flatten()));
+			OptionalInputs.AddRange(OptionalInputExprs.SelectMany(x => x.Flatten()));
+
+			HashSet<BgNodeDef> inputDependencies = [];
+			foreach (BgNodeOutput input in Inputs)
+			{
+				inputDependencies.Add(input.ProducingNode);
+				inputDependencies.UnionWith(input.ProducingNode.InputDependencies);
+			}
+
+			inputDependencies.ExceptWith(InputDependencies);
+			InputDependencies.AddRange(inputDependencies);
+			OrderDependencies.AddRange(OrderExprs);
+
+			HashSet<BgNodeDef> optionalInputDependencies = [];
+			foreach (BgNodeOutput optionalInput in OptionalInputs)
+			{
+				optionalInputDependencies.Add(optionalInput.ProducingNode);
+				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.InputDependencies);
+				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.OptionalInputDependencies);
+			}
+
+			optionalInputDependencies.ExceptWith(OptionalInputDependencies);
+			OptionalInputDependencies.AddRange(optionalInputDependencies);
+
+			_resolved = true;
+		}
+
 		static string[] GetOutputNames(string name, int numOutputs)
 		{
 			return [.. Enumerable.Range(0, numOutputs).Select(x => BgNode.GetDefaultTagName(name, x))];
@@ -346,33 +396,7 @@ namespace EpicGames.BuildGraph
 		{
 			BgNodeExpressionDef node = new(obj.Get(x => x.Agent, null!), obj.Get(x => x.Name, ""), obj.Get(x => x.Thunk!, null!), obj.Get(x => x.OutputCount, 0));
 			obj.CopyTo(node);
-
-			node.Inputs.AddRange(node.InputExprs.SelectMany(x => x.Flatten()));
-			node.OptionalInputs.AddRange(node.OptionalInputExprs.SelectMany(x => x.Flatten()));
-
-			HashSet<BgNodeDef> inputDependencies = [];
-			foreach (BgNodeOutput input in node.Inputs)
-			{
-				inputDependencies.Add(input.ProducingNode);
-				inputDependencies.UnionWith(input.ProducingNode.InputDependencies);
-			}
-
-			inputDependencies.ExceptWith(node.InputDependencies);
-			node.InputDependencies.AddRange(inputDependencies);
-			
-			node.OrderDependencies.AddRange(node.OrderExprs);
-
-			HashSet<BgNodeDef> optionalInputDependencies = [];
-			foreach (BgNodeOutput optionalInput in node.OptionalInputs)
-			{
-				optionalInputDependencies.Add(optionalInput.ProducingNode);
-				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.InputDependencies);
-				optionalInputDependencies.UnionWith(optionalInput.ProducingNode.OptionalInputDependencies);
-			}
-
-			optionalInputDependencies.ExceptWith(node.OptionalInputDependencies);
-			node.OptionalInputDependencies.AddRange(optionalInputDependencies);
-
+			node.ResolveDependencies();
 			return node;
 		}
 	}

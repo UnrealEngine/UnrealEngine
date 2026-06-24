@@ -108,6 +108,104 @@ namespace EpicGames.BuildGraph
 		}
 
 		/// <summary>
+		/// Constructs a graph directly from authored nodes and aggregates (the direct, non-VM builder
+		/// API). Dependency-producing nodes are pulled in automatically, so only the target nodes and
+		/// aggregates need to be passed.
+		/// </summary>
+		/// <remarks>
+		/// TRANSITIONAL: this constructor exists only while the bytecode/VM layer is being removed. Today
+		/// it routes through the expression tier (<see cref="BgGraphExpressionDef"/> /
+		/// <see cref="BgNodeExpressionDef"/>) because the direct builder reuses those types. Once the VM
+		/// layer is gone the direct builder will populate a BgGraphDef directly (as BgScriptReader already
+		/// does for XML), and this constructor - along with AddNodesAndAggregates and the whole
+		/// *ExpressionDef tier - goes away.
+		/// </remarks>
+		/// <param name="nodes">Nodes to include in the graph</param>
+		/// <param name="aggregates">Aggregates (named build targets)</param>
+		public BgGraphDef(IEnumerable<BgNodeDef> nodes, params BgAggregateDef[] aggregates)
+		{
+			BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
+			AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
+		}
+
+		/// <summary>
+		/// Registers the given nodes (and their dependency producers) and aggregates into this graph,
+		/// deriving agents from node references and collecting labels. Shared by the direct builder's
+		/// constructor and by <see cref="BgGraphExpressionDef.ToGraphDef"/> (the bytecode path).
+		/// </summary>
+		/// <remarks>
+		/// TRANSITIONAL: only needed while the bytecode/VM layer is being removed. It operates on the
+		/// expression tier (<see cref="BgNodeExpressionDef"/> / <see cref="BgAggregateExpressionDef"/>) so
+		/// the direct builder and the bytecode path can share one extraction step. Once the VM layer is
+		/// gone the direct builder will populate the graph directly (as BgScriptReader does for XML) and
+		/// this method - and the *ExpressionDef tier it consumes - is deleted.
+		/// </remarks>
+		internal void AddNodesAndAggregates(IReadOnlyList<BgNodeExpressionDef> rootNodes, IReadOnlyList<BgAggregateExpressionDef> aggregates)
+		{
+			List<BgNodeExpressionDef> nodes = [.. rootNodes];
+
+			foreach (BgAggregateExpressionDef aggregate in aggregates)
+			{
+				NameToAggregate[aggregate.Name] = aggregate.ToAggregateDef();
+				nodes.AddRange(aggregate.RequiredNodes.Select(x => (BgNodeExpressionDef)x));
+			}
+
+			HashSet<BgNodeDef> uniqueNodes = [];
+			HashSet<BgAgentDef> uniqueAgents = [];
+			foreach (BgNodeExpressionDef node in nodes)
+			{
+				RegisterNode(node, uniqueNodes, uniqueAgents);
+			}
+
+			HashSet<BgLabelDef> labels = [];
+			foreach (BgNodeExpressionDef node in nodes)
+			{
+				foreach (BgLabelDef label in node.Labels)
+				{
+					label.RequiredNodes.Add(node);
+					label.IncludedNodes.Add(node);
+					labels.Add(label);
+				}
+			}
+			foreach (BgAggregateExpressionDef aggregate in aggregates)
+			{
+				if (aggregate.Label != null)
+				{
+					aggregate.Label.RequiredNodes.UnionWith(aggregate.RequiredNodes);
+					aggregate.Label.IncludedNodes.UnionWith(aggregate.RequiredNodes);
+					labels.Add(aggregate.Label);
+				}
+			}
+			Labels.AddRange(labels);
+		}
+
+		// TRANSITIONAL: goes away with the removal of the VM layer.
+		void RegisterNode(BgNodeExpressionDef node, HashSet<BgNodeDef> uniqueNodes, HashSet<BgAgentDef> uniqueAgents)
+		{
+			if (uniqueNodes.Add(node))
+			{
+				foreach (BgNodeExpressionDef inputNode in node.InputDependencies.OfType<BgNodeExpressionDef>())
+				{
+					RegisterNode(inputNode, uniqueNodes, uniqueAgents);
+				}
+				foreach (BgNodeExpressionDef optionalInputNode in node.OptionalInputDependencies.OfType<BgNodeExpressionDef>())
+				{
+					RegisterNode(optionalInputNode, uniqueNodes, uniqueAgents);
+				}
+
+				BgAgentDef agent = node.Agent;
+				if (uniqueAgents.Add(agent))
+				{
+					Agents.Add(agent);
+					NameToAgent.Add(agent.Name, agent);
+				}
+
+				agent.Nodes.Add(node);
+				NameToNode.Add(node.Name, node);
+			}
+		}
+
+		/// <summary>
 		/// Checks whether a given name already exists
 		/// </summary>
 		/// <param name="name">The name to check.</param>
@@ -789,7 +887,9 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Definition of a graph from bytecode. Can be converted to regular graph definition.
+	/// Intermediate graph definition holding unresolved node/aggregate expressions. Produced by either
+	/// the bytecode path or the direct builder API, and finalized into a <see cref="BgGraphDef"/> via
+	/// <see cref="ToGraphDef"/>.
 	/// </summary>
 	public class BgGraphExpressionDef
 	{
@@ -809,68 +909,9 @@ namespace EpicGames.BuildGraph
 		/// <returns></returns>
 		public BgGraphDef ToGraphDef()
 		{
-			List<BgNodeExpressionDef> nodes = [.. Nodes];
-
 			BgGraphDef graph = new();
-			foreach (BgAggregateExpressionDef aggregate in Aggregates)
-			{
-				graph.NameToAggregate[aggregate.Name] = aggregate.ToAggregateDef();
-				nodes.AddRange(aggregate.RequiredNodes.Select(x => (BgNodeExpressionDef)x));
-			}
-
-			HashSet<BgNodeDef> uniqueNodes = [];
-			HashSet<BgAgentDef> uniqueAgents = [];
-			foreach (BgNodeExpressionDef node in nodes)
-			{
-				RegisterNode(graph, node, uniqueNodes, uniqueAgents);
-			}
-
-			HashSet<BgLabelDef> labels = [];
-			foreach (BgNodeExpressionDef node in nodes)
-			{
-				foreach (BgLabelDef label in node.Labels)
-				{
-					label.RequiredNodes.Add(node);
-					label.IncludedNodes.Add(node);
-					labels.Add(label);
-				}
-			}
-			foreach (BgAggregateExpressionDef aggregate in Aggregates)
-			{
-				if (aggregate.Label != null)
-				{
-					aggregate.Label.RequiredNodes.UnionWith(aggregate.RequiredNodes);
-					aggregate.Label.IncludedNodes.UnionWith(aggregate.RequiredNodes);
-					labels.Add(aggregate.Label);
-				}
-			}
-			graph.Labels.AddRange(labels);
+			graph.AddNodesAndAggregates(Nodes, Aggregates);
 			return graph;
-		}
-
-		static void RegisterNode(BgGraphDef graph, BgNodeExpressionDef node, HashSet<BgNodeDef> uniqueNodes, HashSet<BgAgentDef> uniqueAgents)
-		{
-			if (uniqueNodes.Add(node))
-			{
-				foreach (BgNodeExpressionDef inputNode in node.InputDependencies.OfType<BgNodeExpressionDef>())
-				{
-					RegisterNode(graph, inputNode, uniqueNodes, uniqueAgents);
-				}
-				foreach (BgNodeExpressionDef optionalInputNode in node.OptionalInputDependencies.OfType<BgNodeExpressionDef>())
-				{
-					RegisterNode(graph, optionalInputNode, uniqueNodes, uniqueAgents);
-				}
-
-				BgAgentDef agent = node.Agent;
-				if (uniqueAgents.Add(agent))
-				{
-					graph.Agents.Add(agent);
-					graph.NameToAgent.Add(agent.Name, agent);
-				}
-
-				agent.Nodes.Add(node);
-				graph.NameToNode.Add(node.Name, node);
-			}
 		}
 	}
 }

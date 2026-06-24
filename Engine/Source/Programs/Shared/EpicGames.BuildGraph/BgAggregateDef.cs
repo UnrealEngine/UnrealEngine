@@ -20,12 +20,30 @@ namespace EpicGames.BuildGraph
 		public HashSet<BgNodeDef> RequiredNodes { get; } = [];
 
 		/// <summary>
+		/// Optional label applied to this aggregate's nodes (authoring-time convenience).
+		/// </summary>
+		public BgLabelDef? Label { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="name">Name of this aggregate</param>
 		public BgAggregateDef(string name)
 		{
 			Name = name;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="name">Name of this aggregate</param>
+		/// <param name="nodes">Nodes required for the aggregate</param>
+		/// <param name="label">Optional label to apply to the aggregate's nodes</param>
+		public BgAggregateDef(string name, IEnumerable<BgNodeDef> nodes, BgLabelDef? label = null)
+		{
+			Name = name;
+			RequiredNodes.UnionWith(nodes);
+			Label = label;
 		}
 
 		/// <summary>

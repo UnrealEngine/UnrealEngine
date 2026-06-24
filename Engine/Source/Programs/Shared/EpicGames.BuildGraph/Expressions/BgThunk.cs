@@ -79,29 +79,7 @@ namespace EpicGames.BuildGraph.Expressions
 			: base(BgExprFlags.None)
 		{
 			Method = call.Method;
-			Arguments = GetArguments(call);
-		}
-
-		static object?[] GetArguments(MethodCallExpression call)
-		{
-			object?[] args = new object?[call.Arguments.Count];
-			for (int idx = 0; idx < call.Arguments.Count; idx++)
-			{
-				Expression argumentExpr = call.Arguments[idx];
-				if (argumentExpr is ParameterExpression parameterExpr)
-				{
-					if (parameterExpr.Type != typeof(BgContext))
-					{
-						throw new BgNodeException($"Unable to determine type of parameter '{parameterExpr.Name}'");
-					}
-				}
-				else
-				{
-					Delegate compiled = Expression.Lambda(argumentExpr).Compile();
-					args[idx] = compiled.DynamicInvoke();
-				}
-			}
-			return args;
+			Arguments = BgThunkDef.GetArguments(call);
 		}
 
 		/// <inheritdoc/>

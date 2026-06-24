@@ -116,6 +116,16 @@ namespace EpicGames.BuildGraph
 		}
 
 		/// <summary>
+		/// Resolve a node output (direct builder API) to its set of files.
+		/// </summary>
+		/// <param name="output">The node output</param>
+		/// <returns>Set of files for the referenced node output</returns>
+		public FileSet Get(BgNodeOutput output)
+		{
+			return _tagNameToFileSet[output.TagName];
+		}
+
+		/// <summary>
 		/// Resolve a file set
 		/// </summary>
 		/// <param name="fileSets">The token expression</param>

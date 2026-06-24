@@ -41,6 +41,28 @@ namespace EpicGames.BuildGraph
 		{
 			Name = name;
 		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="name">Name of this agent group</param>
+		/// <param name="type">Agent type to select. When running in the build system, this determines the class of machine to run on.</param>
+		public BgAgentDef(string name, string type)
+		{
+			Name = name;
+			PossibleTypes.Add(type);
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="name">Name of this agent group</param>
+		/// <param name="types">Agent types to select from, in order of preference</param>
+		public BgAgentDef(string name, params string[] types)
+		{
+			Name = name;
+			PossibleTypes.AddRange(types);
+		}
 	}
 
 	class BgAgentDefSerializer : BgObjectSerializer<BgAgentDef>
