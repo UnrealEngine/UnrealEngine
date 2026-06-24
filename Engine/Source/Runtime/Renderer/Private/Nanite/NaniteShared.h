@@ -598,6 +598,9 @@ public:
 		
 		// Use the spline mesh texture when possible for performance
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+	
+		const bool bNeedsAssemblyTransforms = NaniteAssembliesSupported() && (Parameters.MaterialParameters.bIsUsedWithNaniteAssemblies || Parameters.MaterialParameters.bIsDefaultMaterial);
+		OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
 
 		const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
 								(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));

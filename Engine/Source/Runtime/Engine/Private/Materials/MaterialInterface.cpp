@@ -2999,6 +2999,7 @@ FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
 	case MATUSAGE_Nanite: UsageName = TEXT("Nanite"); break;
 	case MATUSAGE_Voxels: UsageName = TEXT("Voxels"); break;
 	case MATUSAGE_Curves: UsageName = TEXT("Curves"); break;
+	case MATUSAGE_NaniteAssemblies: UsageName = TEXT("NaniteAssemblies"); break;
 	case MATUSAGE_VolumetricCloud: UsageName = TEXT("VolumetricCloud"); break;
 	case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("HeterogeneousVolumes"); break;
 	case MATUSAGE_StaticMesh: UsageName = TEXT("StaticMesh"); break;

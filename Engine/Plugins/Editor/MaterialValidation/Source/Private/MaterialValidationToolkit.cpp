@@ -965,6 +965,7 @@ static const FName UsageColumnIds[] = {
 	"CID_UsageNanite",
 	"CID_UsageVoxels",
 	"CID_UsageCurves",
+	"CID_UsageNaniteAssemblies",
 	"CID_UsageVolumetricCloud",
 	"CID_UsageHeterogeneousVolumes",
 	"CID_UsageStaticMesh",
