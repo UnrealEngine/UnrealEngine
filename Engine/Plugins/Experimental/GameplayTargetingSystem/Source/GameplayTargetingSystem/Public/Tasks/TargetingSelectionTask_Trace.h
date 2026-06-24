@@ -101,6 +101,20 @@ private:
 	/** Method to take the hit results and store them in the targeting result data */
 	void ProcessHitResults(const FTargetingRequestHandle& TargetingHandle, const TArray<FHitResult>& Hits) const;
 
+protected:
+	/**
+	 * Returns whether a hit result should be processed into a targeting result. Default keeps hits that have
+	 * an actor. Subclasses can override to accept other target representations (e.g. scene-graph entities).
+	 */
+	UE_API virtual bool ShouldProcessHitResult(const FHitResult& HitResult) const;
+
+	/**
+	 * Returns true when a hit result refers to the same target as an already-collected result (used for
+	 * de-duplication). Default compares the hit actor. Subclasses can broaden the identity check.
+	 */
+	UE_API virtual bool AreHitResultsEqual(const FHitResult& HitResult, const FTargetingDefaultResultData& ExistingResult) const;
+
+private:
 	/** Setup CollisionQueryParams for the trace */
 	void InitCollisionParams(const FTargetingRequestHandle& TargetingHandle, FCollisionQueryParams& OutParams) const;
 

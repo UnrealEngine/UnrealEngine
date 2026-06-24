@@ -265,8 +265,8 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 		const FVector SourceLocation = GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
 		for (const FOverlapResult& OverlapResult : Overlaps)
 		{
-
-			if (!OverlapResult.GetActor())
+			FVector OverlapLocation;
+			if (!GetOverlapResultLocation(OverlapResult, OverlapLocation))
 			{
 				continue;
 			}
@@ -276,7 +276,7 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 			{
 				const float CylinderRadius = HalfExtentX.GetValue();
 				const float RadiusSquared = (CylinderRadius * CylinderRadius);
-				const float DistanceSquared = FVector::DistSquared2D(OverlapResult.GetActor()->GetActorLocation(), SourceLocation);
+				const float DistanceSquared = FVector::DistSquared2D(OverlapLocation, SourceLocation);
 				if (DistanceSquared > RadiusSquared)
 				{
 					continue;
@@ -286,7 +286,7 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 			bool bAddResult = true;
 			for (const FTargetingDefaultResultData& ResultData : TargetingResults.TargetResults)
 			{
-				if (ResultData.HitResult.GetActor() == OverlapResult.GetActor())
+				if (AreOverlapResultsEqual(OverlapResult, ResultData))
 				{
 					bAddResult = false;
 					break;
@@ -298,12 +298,14 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 				FTargetingDefaultResultData* ResultData = new(TargetingResults.TargetResults) FTargetingDefaultResultData();
 				ResultData->HitResult.HitObjectHandle = OverlapResult.OverlapObjectHandle;
 				ResultData->HitResult.Component = OverlapResult.GetComponent();
-				ResultData->HitResult.ImpactPoint = OverlapResult.GetActor()->GetActorLocation();
-				ResultData->HitResult.Location = OverlapResult.GetActor()->GetActorLocation();
+				ResultData->HitResult.PhysicsObject = OverlapResult.PhysicsObject;
+				ResultData->HitResult.PhysicsObjectOwner = OverlapResult.PhysicsObjectOwner;
+				ResultData->HitResult.ImpactPoint = OverlapLocation;
+				ResultData->HitResult.Location = OverlapLocation;
 				ResultData->HitResult.bBlockingHit = OverlapResult.bBlockingHit;
 				ResultData->HitResult.TraceStart = SourceLocation;
 				ResultData->HitResult.Item = OverlapResult.GetItemIndex();
-				ResultData->HitResult.Distance = FVector::Distance(OverlapResult.GetActor()->GetActorLocation(), SourceLocation);
+				ResultData->HitResult.Distance = FVector::Distance(OverlapLocation, SourceLocation);
 			}
 		}
 
@@ -311,6 +313,22 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 		BuildDebugString(TargetingHandle, TargetingResults.TargetResults);
 #endif // ENABLE_DRAW_DEBUG
 	}
+}
+
+bool UTargetingSelectionTask_AOE::GetOverlapResultLocation(const FOverlapResult& OverlapResult, FVector& OutLocation) const
+{
+	if (const AActor* OverlapActor = OverlapResult.GetActor())
+	{
+		OutLocation = OverlapActor->GetActorLocation();
+		return true;
+	}
+	return false;
+}
+
+bool UTargetingSelectionTask_AOE::AreOverlapResultsEqual(const FOverlapResult& OverlapResult, const FTargetingDefaultResultData& ExistingResult) const
+{
+	const AActor* OverlapActor = OverlapResult.GetActor();
+	return OverlapActor && (ExistingResult.HitResult.GetActor() == OverlapActor);
 }
 
 FVector UTargetingSelectionTask_AOE::GetSourceLocation_Implementation(const FTargetingRequestHandle& TargetingHandle) const

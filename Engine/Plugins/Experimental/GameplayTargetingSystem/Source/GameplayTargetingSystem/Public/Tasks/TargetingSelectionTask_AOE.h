@@ -100,7 +100,21 @@ private:
 
 	/** Method to take the overlap results and store them in the targeting result data */
 	void ProcessOverlapResults(const FTargetingRequestHandle& TargetingHandle, const TArray<FOverlapResult>& Overlaps) const;
-	
+
+protected:
+	/**
+	 * Resolves the world location of an overlapped target and decides whether it should be processed.
+	 * Returns false to skip the overlap (e.g. no resolvable target). Default uses the overlapped actor.
+	 * Subclasses can override to source the location from other representations (e.g. scene-graph entities).
+	 */
+	UE_API virtual bool GetOverlapResultLocation(const FOverlapResult& OverlapResult, FVector& OutLocation) const;
+
+	/**
+	 * Returns true when an overlap result refers to the same target as an already-collected result (used for
+	 * de-duplication). Default compares the overlapped actor. Subclasses can broaden the identity check.
+	 */
+	UE_API virtual bool AreOverlapResultsEqual(const FOverlapResult& OverlapResult, const FTargetingDefaultResultData& ExistingResult) const;
+
 private:
 	/** Helper method to find the custom component defined on the source actor */
 	const UPrimitiveComponent* GetCollisionComponent(const FTargetingRequestHandle& TargetingHandle) const;

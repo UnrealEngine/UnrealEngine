@@ -345,7 +345,7 @@ void UTargetingSelectionTask_Trace::ProcessHitResults(const FTargetingRequestHan
 		FTargetingDefaultResultsSet& TargetingResults = FTargetingDefaultResultsSet::FindOrAdd(TargetingHandle);
 		for (const FHitResult& HitResult : Hits)
 		{
-			if (!HitResult.GetActor())
+			if (!ShouldProcessHitResult(HitResult))
 			{
 				continue;
 			}
@@ -353,7 +353,7 @@ void UTargetingSelectionTask_Trace::ProcessHitResults(const FTargetingRequestHan
 			bool bAddResult = true;
 			for (const FTargetingDefaultResultData& ResultData : TargetingResults.TargetResults)
 			{
-				if (ResultData.HitResult.GetActor() == HitResult.GetActor())
+				if (AreHitResultsEqual(HitResult, ResultData))
 				{
 					bAddResult = false;
 					break;
@@ -371,6 +371,17 @@ void UTargetingSelectionTask_Trace::ProcessHitResults(const FTargetingRequestHan
 		BuildTraceResultsDebugString(TargetingHandle, TargetingResults.TargetResults);
 #endif // ENABLE_DRAW_DEBUG
 	}
+}
+
+bool UTargetingSelectionTask_Trace::ShouldProcessHitResult(const FHitResult& HitResult) const
+{
+	return HitResult.GetActor() != nullptr;
+}
+
+bool UTargetingSelectionTask_Trace::AreHitResultsEqual(const FHitResult& HitResult, const FTargetingDefaultResultData& ExistingResult) const
+{
+	const AActor* HitActor = HitResult.GetActor();
+	return HitActor && (ExistingResult.HitResult.GetActor() == HitActor);
 }
 
 void UTargetingSelectionTask_Trace::InitCollisionParams(const FTargetingRequestHandle& TargetingHandle, FCollisionQueryParams& OutParams) const
