@@ -234,7 +234,7 @@ void FPPMChainGraphSceneViewExtension::GatherChainGraphProxies
 		bool bCameraOptionIsValid = PPMChainGraphComponent->CameraViewHandlingMode == ECameraViewHandling::IgnoreCameraViews ? true : false;
 		for (const TSoftObjectPtr<ACameraActor>& Camera : PPMChainGraphComponent->CameraList)
 		{
-			if (!Camera.IsValid())
+			if (!Camera.IsLoaded())
 			{
 				continue;
 			}

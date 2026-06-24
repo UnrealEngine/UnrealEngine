@@ -103,7 +103,7 @@ UObject* FEditorOnlyAssetReference::LoadSynchronous() const
 
 bool FEditorOnlyAssetReference::IsValid() const
 {
-	return Asset.IsValid();
+	return Asset.IsLoaded();
 }
 
 UObject* FEditorOnlyAssetReference::Get() const

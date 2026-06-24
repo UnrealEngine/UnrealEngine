@@ -156,7 +156,7 @@ EVisibility FDMXEntityFixtureTypeDetails::GetGDTFOptionsVisibility() const
 	{
 		const TSoftObjectPtr<UDMXImportGDTF>* GDTFAssetPtr = reinterpret_cast<const TSoftObjectPtr<UDMXImportGDTF>*>(RawDataArray[0]);
 
-		const bool bHasGDTF = GDTFAssetPtr && GDTFAssetPtr->IsValid();
+		const bool bHasGDTF = GDTFAssetPtr && GDTFAssetPtr->IsLoaded();
 		return bHasGDTF ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 

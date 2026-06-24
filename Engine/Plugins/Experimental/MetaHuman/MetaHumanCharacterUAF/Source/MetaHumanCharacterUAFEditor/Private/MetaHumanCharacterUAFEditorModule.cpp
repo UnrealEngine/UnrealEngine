@@ -138,7 +138,7 @@ public:
 			if (!ActorBlueprint.IsNull())
 			{
 				ActorBlueprint.LoadSynchronous();
-				if (ActorBlueprint)
+				if (ActorBlueprint.IsLoaded())
 				{
 					return ActorBlueprint.Get();
 				}

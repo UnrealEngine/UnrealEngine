@@ -461,7 +461,7 @@ namespace UE
 							JsonObject->SetStringField(TEXT("name"), InCodeGenObject->Name.ToString(true));
 						}
 
-						if(InCodeGenObject->ParentType.IsValid())
+						if(InCodeGenObject->ParentType.IsLoaded())
 						{
 							JsonObject->SetStringField(TEXT("base"), InCodeGenObject->ParentType->GetName());	
 						}

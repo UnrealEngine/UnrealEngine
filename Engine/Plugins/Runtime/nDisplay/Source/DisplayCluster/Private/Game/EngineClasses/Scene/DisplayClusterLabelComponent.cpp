@@ -169,7 +169,7 @@ void UDisplayClusterLabelComponent::UpdateWidgetComponent()
 	}
 
 	if (WidgetComponent->GetWidgetClass() != WidgetClass.Get() ||
-		(WidgetClass.IsValid() && WidgetComponent->GetWidget() == nullptr))
+		(WidgetClass.IsLoaded() && WidgetComponent->GetWidget() == nullptr))
 	{
 		WidgetComponent->SetWidgetClass(WidgetClass.Get());
 		WidgetComponent->InitWidget();

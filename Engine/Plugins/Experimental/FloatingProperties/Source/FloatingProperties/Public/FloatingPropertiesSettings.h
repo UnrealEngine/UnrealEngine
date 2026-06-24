@@ -32,7 +32,7 @@ struct FFloatingPropertiesClassProperty
 
 	bool IsValid() const
 	{
-		return Class.IsValid() && !PropertyPath.IsEmpty();
+		return Class.IsLoaded() && !PropertyPath.IsEmpty();
 	}
 
 	void Reset()

@@ -60,7 +60,7 @@ void FDatasmithCameraImporter::PostImportCameraActor( const TSharedRef< IDatasmi
 	ADatasmithSceneActor* DatasmithSceneActor = ImportContext.ActorsContext.ImportSceneActor;
 	TSoftObjectPtr< AActor > ActorObject = DatasmithSceneActor->RelatedActors.FindRef( CameraElement->GetName() );
 
-	if ( !ActorObject )
+	if ( !ActorObject.IsLoaded() )
 	{
 		return;
 	}
@@ -82,7 +82,7 @@ void FDatasmithCameraImporter::PostImportCameraActor( const TSharedRef< IDatasmi
 	if ( bEnableLookAt )
 	{
 		TSoftObjectPtr< AActor > LookAtActor = DatasmithSceneActor->RelatedActors.FindRef( CameraElement->GetLookAtActor() );
-		if (LookAtActor.IsValid())
+		if (LookAtActor.IsLoaded())
 		{
 			CameraActorTemplate->LookatTrackingSettings.ActorToTrack = LookAtActor;
 		}

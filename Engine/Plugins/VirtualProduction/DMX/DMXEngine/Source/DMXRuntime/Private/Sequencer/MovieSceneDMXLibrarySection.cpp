@@ -769,7 +769,7 @@ void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelV
 	Algo::TransformIf(DMXLibraries, RelevantDMXLibraries,
 		[this](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
 		{
-			return DMXLibrary.IsValid() && Algo::FindBy(FixturePatchChannels, DMXLibrary, [](const FDMXFixturePatchChannel& Channel) { return Channel.DMXLibrary.Get(); }) != nullptr;
+			return DMXLibrary.IsLoaded() && Algo::FindBy(FixturePatchChannels, DMXLibrary, [](const FDMXFixturePatchChannel& Channel) { return Channel.DMXLibrary.Get(); }) != nullptr;
 		},
 		[](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
 		{

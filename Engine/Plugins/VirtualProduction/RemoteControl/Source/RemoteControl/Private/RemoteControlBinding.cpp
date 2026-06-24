@@ -167,7 +167,7 @@ UObject* URemoteControlLevelIndependantBinding::ResolveForWorld(const UWorld* In
 
 bool URemoteControlLevelIndependantBinding::IsValid() const
 {
-	return BoundObject.IsValid();
+	return BoundObject.IsLoaded();
 }
 
 bool URemoteControlLevelIndependantBinding::IsBound(const TSoftObjectPtr<UObject>& Object) const
@@ -177,7 +177,7 @@ bool URemoteControlLevelIndependantBinding::IsBound(const TSoftObjectPtr<UObject
 
 bool URemoteControlLevelIndependantBinding::PruneDeletedObjects()
 {
-	if (!BoundObject.IsValid())
+	if (!BoundObject.IsLoaded())
 	{
 		Modify();
 		BoundObject.ResetWeakPtr();
@@ -198,7 +198,7 @@ void URemoteControlLevelIndependantBinding::PostLoad()
 
 void URemoteControlLevelDependantBinding::SetBoundObject(const TSoftObjectPtr<UObject>& InObject)
 {
-	if (ensure(InObject))
+	if (ensure(InObject.IsLoaded()))
 	{
 		UObject* EditorObject = FindObjectInEditorWorld(InObject.Get());
 		ULevel* OuterLevel = EditorObject->GetTypedOuter<ULevel>();
@@ -251,7 +251,7 @@ void URemoteControlLevelDependantBinding::UnbindObject(const TSoftObjectPtr<UObj
 	{
 		if (It.Value() == InBoundObject)
 		{
-			if (InBoundObject)
+			if (InBoundObject.IsLoaded())
 			{
 				SubLevelSelectionMapByPath.Remove(InBoundObject->GetWorld());
 			}
@@ -364,7 +364,7 @@ bool URemoteControlLevelDependantBinding::IsBound(const TSoftObjectPtr<UObject>&
 
 bool URemoteControlLevelDependantBinding::PruneDeletedObjects()
 {
-	if (!ResolveForCurrentWorld())
+	if (!ResolveForCurrentWorld().IsLoaded())
 	{
 		if (UWorld* World = GetCurrentWorld())
 		{
@@ -373,7 +373,7 @@ bool URemoteControlLevelDependantBinding::PruneDeletedObjects()
 				const FSoftObjectPath& LevelPath = LastLevelForBinding->ToSoftObjectPath();
 				const TSoftObjectPtr<UObject>* BoundObject = BoundObjectMapByPath.Find(LevelPath);
 
-				if (!BoundObject || !*BoundObject)
+				if (!BoundObject || !BoundObject->IsLoaded())
 				{
 					Modify();
 					BoundObjectMapByPath.Remove(LevelPath);
@@ -446,7 +446,7 @@ TSoftObjectPtr<UObject> URemoteControlLevelDependantBinding::ResolveForCurrentWo
 		{
 			if (const TSoftObjectPtr<UObject>* ObjectPtr = BoundObjectMapByPath.Find(LastBindingLevel->ToSoftObjectPath()))
 			{
-				if (*ObjectPtr)
+				if (ObjectPtr->IsLoaded())
 				{
 					return *ObjectPtr;
 				}
@@ -482,7 +482,7 @@ TSoftObjectPtr<UObject> URemoteControlLevelDependantBinding::ResolveForCurrentWo
 			const TSoftObjectPtr<ULevel>& WeakLevel = *LevelIt;
 			if (const TSoftObjectPtr<UObject>* ObjectPtr = BoundObjectMapByPath.Find(WeakLevel.ToSoftObjectPath()))
 			{
-				if (*ObjectPtr)
+				if (ObjectPtr->IsLoaded())
 				{
 					SubLevelSelectionMapByPath.FindOrAdd(World) = WeakLevel;
 					return *ObjectPtr;

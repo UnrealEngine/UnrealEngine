@@ -19,7 +19,7 @@ void UDisplayClusterMoviePipelineSettings::PostEditChangeProperty(FPropertyChang
 		&& PropertyChangedEvent.MemberProperty
 		&& PropertyChangedEvent.MemberProperty->GetFName() == PropName_Configuration)
 	{
-		if (Configuration.DCRootActor.IsValid())
+		if (Configuration.DCRootActor.IsLoaded())
 		{
 			Configuration.DCRootActorClass = Configuration.DCRootActor->GetClass();      // stores a soft ref to the class
 		}
@@ -45,7 +45,7 @@ ADisplayClusterRootActor* UDisplayClusterMoviePipelineSettings::GetRootActor(con
 
 	UClass* TargetClass = nullptr;
 
-	if (RootActorRef.IsValid())
+	if (RootActorRef.IsLoaded())
 	{
 		// If DCRootActor points to a live actor in this world, just return it.
 		if (RootActorRef->GetWorld() == InWorld)

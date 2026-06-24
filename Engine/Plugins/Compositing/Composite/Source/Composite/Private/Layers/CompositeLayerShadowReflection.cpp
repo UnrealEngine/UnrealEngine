@@ -300,7 +300,7 @@ void UCompositeLayerShadowReflection::UpdatePrimitiveVisibilityState(
 {
 	for (const TSoftObjectPtr<AActor>& Actor : Actors)
 	{
-		if (!Actor.IsValid())
+		if (!Actor.IsLoaded())
 		{
 			continue;
 		}

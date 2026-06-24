@@ -174,7 +174,7 @@ UCineCaptureComponent2D::UCineCaptureComponent2D(const FObjectInitializer& Objec
 
 void UCineCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder)
 {
-	if (!CineCameraComponent.IsValid() || !CineCaptureSVE.IsValid())
+	if (!CineCameraComponent.IsLoaded() || !CineCaptureSVE.IsValid())
 	{
 		return;
 	}
@@ -273,7 +273,7 @@ void UCineCaptureComponent2D::TickComponent(float DeltaTime, ELevelTick TickType
 
 	// Since CineCameraComponent properties can change any time, render target needs to be validated every frame.
 	// The rest of the properties are copied right before the view is setup.
-	if (CineCameraComponent.IsValid())
+	if (CineCameraComponent.IsLoaded())
 	{
 		CheckResizeRenderTarget();
 	}
@@ -290,7 +290,7 @@ void UCineCaptureComponent2D::ValidateCineCameraComponent()
 
 	CineCameraComponent = Cast<UCineCameraComponent>(GetAttachParent());
 
-	if (!CineCameraComponent)
+	if (!CineCameraComponent.IsLoaded())
 	{
 #if WITH_EDITOR
 		FNotificationInfo Info(FText::Format(LOCTEXT("AddCineCameraNotification", CINE_CAMERA_INVALID_PARENT_WARNING), FText::FromString(GetName()), FText::FromString(GetOuter()->GetName())));

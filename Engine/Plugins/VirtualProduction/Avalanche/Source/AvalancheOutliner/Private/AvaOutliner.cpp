@@ -138,9 +138,9 @@ bool FAvaOutliner::IsActorAllowedInOutliner(const AActor* InActor) const
 	// Check if actor is in a streaming level
 	for (ULevelStreaming* const LevelStreaming : OutlinerWorld->GetStreamingLevels())
 	{
-		if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset())
+		if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset(); WorldAsset.IsLoaded())
 		{
-			if (WorldAsset && WorldAsset->PersistentLevel
+			if (WorldAsset->PersistentLevel
 				&& WorldAsset->PersistentLevel->Actors.Contains(InActor))
 			{
 				return !IsDefaultWorldActorToHide(WorldAsset.Get(), InActor);
@@ -436,9 +436,9 @@ void FAvaOutliner::Refresh()
 		// Add all actors from streaming levels
 		for (ULevelStreaming* const LevelStreaming : World->GetStreamingLevels())
 		{
-			if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset())
+			if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset(); WorldAsset.IsLoaded())
 			{
-				if (WorldAsset && WorldAsset->PersistentLevel)
+				if (WorldAsset->PersistentLevel)
 				{
 					for (AActor* const Actor : WorldAsset->PersistentLevel->Actors)
 					{

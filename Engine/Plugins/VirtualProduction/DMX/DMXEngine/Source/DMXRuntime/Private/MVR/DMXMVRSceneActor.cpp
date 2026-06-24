@@ -232,7 +232,7 @@ void ADMXMVRSceneActor::RefreshFromDMXLibrary()
 	TMap<UDMXEntityFixturePatch*, AActor*> FixturePatchToSpawnedActorMap;
 	for (const TSoftObjectPtr<AActor>& SoftActorPtr : RelatedActors)
 	{
-		if (!SoftActorPtr.IsValid())
+		if (!SoftActorPtr.IsLoaded())
 		{
 			continue;
 		}
@@ -293,7 +293,7 @@ void ADMXMVRSceneActor::RefreshFromDMXLibrary()
 	{
 		for (const TSoftObjectPtr<AActor>& SoftRelatedActor : RelatedActors)
 		{
-			if (!SoftRelatedActor.IsValid())
+			if (!SoftRelatedActor.IsLoaded())
 			{
 				continue;
 			}
@@ -329,7 +329,7 @@ TArray<AActor*> ADMXMVRSceneActor::GetActorsSpawnedForFixtureType(const UDMXEnti
 
 	for (const TSoftObjectPtr<AActor>& SoftActorPtr : RelatedActors)
 	{
-		if (!SoftActorPtr.IsValid())
+		if (!SoftActorPtr.IsLoaded())
 		{
 			continue;
 		}
@@ -450,7 +450,7 @@ void ADMXMVRSceneActor::OnActorDeleted(AActor* DeletedActor)
 	{
 		for (const TSoftObjectPtr<AActor>& RelatedActor : RelatedActors)
 		{
-			if (AActor* Actor = RelatedActor.IsValid() ? RelatedActor.Get() : nullptr)
+			if (AActor* Actor = RelatedActor.IsLoaded() ? RelatedActor.Get() : nullptr)
 			{
 				Actor->Modify();
 				Actor->Destroy();

@@ -247,7 +247,7 @@ TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWid
 
 FText FCompositeLayerPlateCustomization::GetCompositeMeshMaterialLabel(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return FText::GetEmpty();
 	}
@@ -302,7 +302,7 @@ FText FCompositeLayerPlateCustomization::GetCompositeMeshMaterialLabel(TSoftObje
 
 FText FCompositeLayerPlateCustomization::GetCompositeMeshComponentsLabel(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return FText::GetEmpty();
 	}
@@ -565,7 +565,7 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu(FMenuBu
 	}
 	
 	TSoftObjectPtr<AActor> Actor = SelectedActors[0];
-	if (!Actor.IsValid())
+	if (!Actor.IsLoaded())
 	{
 		return;
 	}
@@ -613,7 +613,7 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu(FMenuBu
 
 void FCompositeLayerPlateCustomization::OnCompositeMeshActorToggled(TSoftObjectPtr<AActor> InActor)
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return;
 	}
@@ -645,7 +645,7 @@ void FCompositeLayerPlateCustomization::OnCompositeMeshActorToggled(TSoftObjectP
 
 bool FCompositeLayerPlateCustomization::CanToggleCompositeMeshActor(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return false;
 	}
@@ -670,7 +670,7 @@ bool FCompositeLayerPlateCustomization::CanToggleCompositeMeshActor(TSoftObjectP
 
 bool FCompositeLayerPlateCustomization::IsCompositeMeshActorChecked(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return false;
 	}
@@ -695,7 +695,7 @@ bool FCompositeLayerPlateCustomization::IsCompositeMeshActorChecked(TSoftObjectP
 
 void FCompositeLayerPlateCustomization::OnCompositeMeshPrimitiveToggled(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive)
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return;
 	}
@@ -724,7 +724,7 @@ void FCompositeLayerPlateCustomization::OnCompositeMeshPrimitiveToggled(TSoftObj
 
 bool FCompositeLayerPlateCustomization::IsCompositeMeshPrimitiveChecked(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive) const
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return false;
 	}
@@ -793,7 +793,7 @@ void FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded(TArray<TSoftO
 
 void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AActor>& InActor, UMaterialInterface* InMaterial)
 {
-	if (!InActor.IsValid())
+	if (!InActor.IsLoaded())
 	{
 		return;
 	}

@@ -50,7 +50,7 @@ ADisplayClusterRootActor* FDisplayClusterMoviePipelineViewportManager::ResolveRo
 	FName   TargetActorName;
 	if (!InRootActor.IsNull())
 	{
-		if (InRootActor.IsValid())
+		if (InRootActor.IsLoaded())
 		{
 			// RootActorRef points to a live actor — use its class and name for an exact match.
 			TargetClass = InRootActor->GetClass();

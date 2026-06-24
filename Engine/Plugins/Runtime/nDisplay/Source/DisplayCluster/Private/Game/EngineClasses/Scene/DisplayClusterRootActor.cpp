@@ -945,7 +945,7 @@ void ADisplayClusterRootActor::SetLightCardOwnership()
 		{
 			for (const TSoftObjectPtr<AActor>& Actor : LightCardVisibilityList.Actors)
 			{
-				if (ADisplayClusterLightCardActor* LightCardActor = Actor.IsValid() ? Cast<ADisplayClusterLightCardActor>(Actor.Get()) : nullptr)
+				if (ADisplayClusterLightCardActor* LightCardActor = Actor.IsLoaded() ? Cast<ADisplayClusterLightCardActor>(Actor.Get()) : nullptr)
 				{
 					LightCardActor->SetWeakRootActorOwner(this);
 				}
@@ -965,7 +965,7 @@ void ADisplayClusterRootActor::SetLightCardOwnership()
 
 				for (const TSoftObjectPtr<AActor>& Actor : ChromakeyCards.Actors)
 				{
-					if (ADisplayClusterChromakeyCardActor* ChromakeyCardActor = Actor.IsValid() ? Cast<ADisplayClusterChromakeyCardActor>(Actor.Get()) : nullptr)
+					if (ADisplayClusterChromakeyCardActor* ChromakeyCardActor = Actor.IsLoaded() ? Cast<ADisplayClusterChromakeyCardActor>(Actor.Get()) : nullptr)
 					{
 						ChromakeyCardActor->SetWeakRootActorOwner(this);
 					}

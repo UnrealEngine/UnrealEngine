@@ -67,7 +67,7 @@ namespace CameraCalibrationStepsController
 		{
 			TSoftObjectPtr<TObject> MediaSourcePtr(FSoftObjectPath(InItemData.GetInternalPath().ToString()));
 
-			if (MediaSourcePtr.IsValid() || MediaSourcePtr.IsPending())
+			if (MediaSourcePtr.IsLoaded() || MediaSourcePtr.IsPending())
 			{
 				Assets.Add(MediaSourcePtr);
 			}

@@ -86,7 +86,7 @@ void UDisplayClusterMovieGraphPathTracerRenderPassNode::PostEditChangeProperty(F
 		{
 			RootActorClassRef = nullptr;
 		}
-		else if (RootActorRef.IsValid())
+		else if (RootActorRef.IsLoaded())
 		{
 			RootActorClassRef = RootActorRef->GetClass();      // stores a soft ref to the class
 		}

@@ -164,7 +164,7 @@ void UGroomToMeshTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		UMaterialInterface* UseMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
 
-		FString NewName = TargetGroom.IsValid() ?
+		FString NewName = TargetGroom.IsLoaded() ?
 			FString::Printf(TEXT("%sMesh"), *TargetGroom->GetName()) : TEXT("Groom Mesh");
 
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("CreateMeshGroom", "Groom To Mesh"));
@@ -415,7 +415,7 @@ TSharedPtr<FDynamicMesh3, ESPMode::ThreadSafe> UGroomToMeshTool::UpdateVoxelizat
 		return CurrentVoxelizeResult;
 	}
 
-	check(TargetGroom.IsValid());
+	check(TargetGroom.IsLoaded());
 	AGroomActor* GroomActor = TargetGroom.Get();
 
 	TUniquePtr<FDynamicPointSet3d> Points = MakeUnique<FDynamicPointSet3d>();
@@ -1280,7 +1280,7 @@ void UGroomToMeshTool::UpdateLineSet()
 	FString GuideCurvesName = TEXT("HAIRSTRANDS_CURVES");
 	if (Settings->bShowGuides)
 	{
-		check(TargetGroom.IsValid());
+		check(TargetGroom.IsLoaded());
 		AGroomActor* GroomActor = TargetGroom.Get();
 		PreviewGeom->CreateOrUpdateLineSet(GuideCurvesName, 1, [&](int32 CurveIndex, TArray<FRenderableLine>& LinesOut)
 		{

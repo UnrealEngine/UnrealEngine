@@ -253,7 +253,7 @@ FReply FDMXMVRSceneActorDetails::OnWriteTransformsToDMXLibraryClicked()
 		const TArray<TSoftObjectPtr<AActor>> SoftRelatedActors = MVRSceneActor->GetRelatedActors();
 		for (const TSoftObjectPtr<AActor>& SoftRelatedActor : SoftRelatedActors)
 		{
-			if (!SoftRelatedActor.IsValid())
+			if (!SoftRelatedActor.IsLoaded())
 			{
 				continue;
 			}

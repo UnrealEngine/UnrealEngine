@@ -463,7 +463,7 @@ void UDeformableTetrahedralComponent::BeginPlay()
 			PrimaryComponentTick.AddPrerequisite(SkeletalMeshComponent, SkeletalMeshComponent->PrimaryComponentTick);
 		}
 	}
-	if (PrimarySolverComponent)
+	if (PrimarySolverComponent.IsLoaded())
 	{
 		PrimaryComponentTick.AddPrerequisite(PrimarySolverComponent.Get(), PrimarySolverComponent->PrimaryComponentTick);
 	}

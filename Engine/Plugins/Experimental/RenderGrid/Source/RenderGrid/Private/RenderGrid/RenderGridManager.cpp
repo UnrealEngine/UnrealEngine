@@ -58,7 +58,7 @@ URenderGridQueue* UE::RenderGrid::FRenderGridManager::RenderPreviewFrame(const F
 	const FRenderGridManagerRenderPreviewFrameArgsCallback Callback = Args.Callback;
 
 	URenderGrid* RenderGrid = Args.RenderGrid.Get();
-	if (!IsValid(RenderGrid) || RenderGrid->GetLevel().IsNull() || !RenderGrid->GetLevel().IsValid())
+	if (!IsValid(RenderGrid) || RenderGrid->GetLevel().IsNull() || !RenderGrid->GetLevel().IsLoaded())
 	{
 		Callback.ExecuteIfBound(false);
 		return nullptr;

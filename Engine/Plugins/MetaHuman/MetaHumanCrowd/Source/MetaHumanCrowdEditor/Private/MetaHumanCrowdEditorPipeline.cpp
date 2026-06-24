@@ -1876,7 +1876,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				TransientBakeMesh->SetPostProcessAnimGraphLODThreshold(SourceDNAMesh->GetPostProcessAnimGraphLODThreshold());
 			}
 
-			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter
+			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter.IsLoaded()
 				? HeadGroomFitTarget.Value.OptionalCharacter->GetName()
 				: TransientBakeMesh->GetName();
 

@@ -346,7 +346,7 @@ bool UDisplayClusterCameraComponent::IsICVFXCameraBeingUsed() const
 
 bool UDisplayClusterCameraComponent::IsExternalCameraBeingUsed() const
 {
-	return TargetCameraType == EDisplayClusterTargetCameraType::ExternalCineCameraActor && !IsICVFXCameraBeingUsed() && ExternalCineCameraActor.IsValid();
+	return TargetCameraType == EDisplayClusterTargetCameraType::ExternalCineCameraActor && !IsICVFXCameraBeingUsed() && ExternalCineCameraActor.IsLoaded();
 }
 
 bool UDisplayClusterCameraComponent::ShouldFollowCameraLocation() const

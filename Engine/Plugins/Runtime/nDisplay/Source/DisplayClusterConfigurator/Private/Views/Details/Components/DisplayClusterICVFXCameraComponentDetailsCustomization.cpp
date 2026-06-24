@@ -80,7 +80,7 @@ void FDisplayClusterICVFXCameraComponentDetailsCustomization::CustomizeDetails(I
 	}
 
 	// Hide some groups if an external CineCameraActor is set
-	if (EditedObject.IsValid() && EditedObject->CameraSettings.ExternalCameraActor.IsValid())
+	if (EditedObject.IsValid() && EditedObject->CameraSettings.ExternalCameraActor.IsLoaded())
 	{
 		InLayoutBuilder.HideCategory(TEXT("TransformCommon"));
 		InLayoutBuilder.HideCategory(TEXT("Current Camera Settings"));
@@ -113,7 +113,7 @@ void FDisplayClusterICVFXCameraComponentDetailsCustomization::CustomizeDetails(I
 	// Re-add the external camera to the category to ensure it is always above the camera's fiz properties in the details panel
 	CameraCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UDisplayClusterICVFXCameraComponent, ExternalCameraActorRef));
 
-	if (EditedObject.IsValid() && EditedObject->CameraSettings.ExternalCameraActor.IsValid())
+	if (EditedObject.IsValid() && EditedObject->CameraSettings.ExternalCameraActor.IsLoaded())
 	{
 		TArray<UObject*> ExternalCameraComponents = { EditedObject->CameraSettings.ExternalCameraActor.Get()->GetCineCameraComponent() };
 		CameraCategory.AddExternalObjectProperty(ExternalCameraComponents, GET_MEMBER_NAME_CHECKED(UCineCameraComponent, FocusSettings));

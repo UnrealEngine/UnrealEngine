@@ -1441,7 +1441,7 @@ void FDatasmithImporter::FinalizeActors( FDatasmithImportContext& ImportContext,
 
 		for ( const TPair< FName, TSoftObjectPtr< ULevelSequence > >& LevelSequencePair : ImportContext.SceneAsset->LevelSequences )
 		{
-			if (LevelSequencePair.Value)
+			if (LevelSequencePair.Value.IsLoaded())
 			{
 				PackagesToFix.Add( LevelSequencePair.Value->GetOutermost() );
 			}
@@ -1449,7 +1449,7 @@ void FDatasmithImporter::FinalizeActors( FDatasmithImportContext& ImportContext,
 
 		for ( const TPair< FName, TSoftObjectPtr< ULevelVariantSets > >& LevelVariantSetsPair : ImportContext.SceneAsset->LevelVariantSets )
 		{
-			if (LevelVariantSetsPair.Value)
+			if (LevelVariantSetsPair.Value.IsLoaded())
 			{
 				PackagesToFix.Add( LevelVariantSetsPair.Value->GetOutermost() );
 			}

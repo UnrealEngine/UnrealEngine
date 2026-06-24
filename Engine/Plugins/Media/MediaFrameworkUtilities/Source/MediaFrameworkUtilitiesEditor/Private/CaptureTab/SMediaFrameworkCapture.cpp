@@ -482,7 +482,7 @@ bool SMediaFrameworkCapture::CanEnableViewport() const
 			bEnabled = Info.MediaOutput && Info.Cameras.Num() > 0;
 			for (const TSoftObjectPtr<AActor>& CameraActorRef : Info.Cameras)
 			{
-				bEnabled = bEnabled && CameraActorRef.IsValid();
+				bEnabled = bEnabled && CameraActorRef.IsLoaded();
 			}
 
 			if (!bEnabled)

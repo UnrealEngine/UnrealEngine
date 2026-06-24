@@ -226,7 +226,7 @@ void UPCapPerformerActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor
 			{
 				NewPerformer->SetMocapMesh(PerformerScaledMesh);
 			}
-			if(!PerformerDataAsset->PerformerProportionedMesh.IsValid() && PerformerDataAsset->BaseSkeletalMesh.IsValid()) //If there is not ProportionedMesh but a valid Base Mesh, use that instead
+			if(!PerformerDataAsset->PerformerProportionedMesh.IsLoaded() && PerformerDataAsset->BaseSkeletalMesh.IsLoaded()) //If there is not ProportionedMesh but a valid Base Mesh, use that instead
 			{
 				USkeletalMesh* PerformerBaseMesh = PerformerDataAsset->BaseSkeletalMesh.LoadSynchronous();
 				NewPerformer->SetMocapMesh(PerformerBaseMesh);
@@ -266,7 +266,7 @@ UClass* UPCapPropActorFactory::GetDefaultActorClass(const FAssetData& AssetData)
 				return CustomClass;
 			}
 			
-			if(PropDataAsset->PropSkeletalMesh.IsValid())
+			if(PropDataAsset->PropSkeletalMesh.IsLoaded())
 			{
 				if(UClass* SkeletalMeshClass = ASkeletalMeshActor::StaticClass())
 				{
@@ -274,7 +274,7 @@ UClass* UPCapPropActorFactory::GetDefaultActorClass(const FAssetData& AssetData)
 				}
 			}
 
-			if(PropDataAsset->PropStaticMesh.IsValid())
+			if(PropDataAsset->PropStaticMesh.IsLoaded())
 			{
 				if(UClass* StaticMeshClass = AStaticMeshActor::StaticClass())
 				{

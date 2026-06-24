@@ -16,7 +16,7 @@ void FWebAPICodeGenSettings::GetModuleDependencies(TSet<FString>& OutModules) co
 	OutModules.Add(TEXT("DeveloperSettings"));
 
 	TArray<FString> BaseClassModuleDependencies;
-	if(ParentType.IsValid() && UE::WebAPI::FWebAPIEditorUtilities::Get()->GetModulesForClass(TSubclassOf<UObject>(ParentType.Get()), BaseClassModuleDependencies))
+	if(ParentType.IsLoaded() && UE::WebAPI::FWebAPIEditorUtilities::Get()->GetModulesForClass(TSubclassOf<UObject>(ParentType.Get()), BaseClassModuleDependencies))
 	{
 		OutModules.Append(BaseClassModuleDependencies);
 	}
@@ -29,7 +29,7 @@ void FWebAPICodeGenSettings::GetIncludePaths(TArray<FString>& OutIncludePaths) c
 	OutIncludePaths.Add(TEXT("Engine/DeveloperSettings.h"));
 
 	TArray<FString> BaseClassHeaders;
-	if(ParentType.IsValid() && UE::WebAPI::FWebAPIEditorUtilities::Get()->GetHeadersForClass(TSubclassOf<UObject>(ParentType.Get()), BaseClassHeaders))
+	if(ParentType.IsLoaded() && UE::WebAPI::FWebAPIEditorUtilities::Get()->GetHeadersForClass(TSubclassOf<UObject>(ParentType.Get()), BaseClassHeaders))
 	{
 		OutIncludePaths.Append(BaseClassHeaders);
 	}
@@ -44,7 +44,7 @@ void FWebAPICodeGenSettings::FromWebAPI(const UWebAPIDefinition* InSrcModel)
 	Name.TypeInfo->Prefix = TEXT("U");
 	Name.TypeInfo->Namespace = InSrcModel->GetGeneratorSettings().GetNamespace();
 
-	if(InSrcModel->GetGeneratorSettings().GeneratedSettingsBaseClass.IsValid())
+	if(InSrcModel->GetGeneratorSettings().GeneratedSettingsBaseClass.IsLoaded())
 	{
 		ParentType = InSrcModel->GetGeneratorSettings().GeneratedSettingsBaseClass;	
 	}

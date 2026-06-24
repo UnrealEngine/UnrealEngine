@@ -101,7 +101,7 @@ FWebAPITypeNameVariant::FWebAPITypeNameVariant(const TCHAR* InStringName)
 
 bool FWebAPITypeNameVariant::HasTypeInfo() const
 {
-	if(TypeInfo.IsValid() || !TypeInfo.IsNull())
+	if(TypeInfo.IsLoaded() || !TypeInfo.IsNull())
 	{
 		UWebAPITypeInfo* Resolved = TypeInfo.LoadSynchronous();
 		return Resolved != nullptr;

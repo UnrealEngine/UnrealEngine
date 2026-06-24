@@ -882,7 +882,7 @@ namespace UE::AnimGen::Editor
 		{
 			const int32 CharacterNum = FMath::Min(ActiveRanges.Num(), MaxCharacterNum);
 
-			if (!ToolKit->AutoEncoder->TrainingSettings->Database.IsValid()) { return; }
+			if (!ToolKit->AutoEncoder->TrainingSettings->Database.IsLoaded()) { return; }
 
 			// Draw Original Skeleton
 

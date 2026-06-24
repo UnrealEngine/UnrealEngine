@@ -123,7 +123,7 @@ TArray<FName> UPCapPropComponent::GetAttachBones() const
 	
 	for (TSoftObjectPtr<ACaptureCharacter> Character : DynamicAttachmentCharacters)
 	{
-		if (Character.IsValid())
+		if (Character.IsLoaded())
 		{
 			if (const UIKRetargeter* Retargeter = Character.Get()->GetRetargetComponent()->RetargetAsset)
 			{

@@ -126,7 +126,7 @@ namespace
 
 			for (const TSoftObjectPtr<AActor>& StencilActor : InActor->AffectedActors)
 			{
-				if (!StencilActor.IsValid())
+				if (!StencilActor.IsLoaded())
 				{
 					continue;
 				}

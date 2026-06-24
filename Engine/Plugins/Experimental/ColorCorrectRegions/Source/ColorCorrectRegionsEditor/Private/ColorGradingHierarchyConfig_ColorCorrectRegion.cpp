@@ -25,7 +25,7 @@ TArray<AActor*> FColorGradingHierarchyConfig_ColorCorrectRegion::FindAssociatedA
 		{
 			for (TSoftObjectPtr<AActor> Actor : Region->AffectedActors)
 			{
-				if (Actor.IsValid())
+				if (Actor.IsLoaded())
 				{
 					AssociatedActors.Add(Actor.Get());
 				}

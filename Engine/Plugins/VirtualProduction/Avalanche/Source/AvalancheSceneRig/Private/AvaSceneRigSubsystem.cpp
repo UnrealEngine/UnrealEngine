@@ -232,7 +232,7 @@ TArray<ULevelStreaming*> UAvaSceneRigSubsystem::FindAllSceneRigs() const
 
 	for (ULevelStreaming* const LevelStreaming : GetWorldRef().GetStreamingLevels())
 	{
-		if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset())
+		if (const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset(); WorldAsset.IsLoaded())
 		{
 			if (IsSceneRigAsset(WorldAsset.Get()))
 			{

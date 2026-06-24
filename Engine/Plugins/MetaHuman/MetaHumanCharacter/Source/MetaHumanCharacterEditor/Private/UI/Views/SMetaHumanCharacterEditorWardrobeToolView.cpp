@@ -335,7 +335,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeItemsForCompatible
 	UMetaHumanWardrobeItemFactory* WardrobeItemFactory = NewObject<UMetaHumanWardrobeItemFactory>();
 	for (const TSoftClassPtr<UObject>& SupportedType : SlotEditorEntry->SupportedPrincipalAssetTypes)
 	{
-		if (!SupportedType.IsValid())
+		if (!SupportedType.IsLoaded())
 		{
 			continue;
 		}
@@ -453,7 +453,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 
 	for (TSoftObjectPtr<UMetaHumanWardrobeItem> Item : IndividualAssets->Items)
 	{
-		if (!Item.IsValid())
+		if (!Item.IsLoaded())
 		{
 			continue;
 		}
@@ -818,7 +818,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedFolders(const TA
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{
-			return SoftClassPtr.IsValid();
+			return SoftClassPtr.IsLoaded();
 		},
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{
@@ -1074,7 +1074,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsFolderDeleted(con
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{
-			return SoftClassPtr.IsValid();
+			return SoftClassPtr.IsLoaded();
 		},
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{
@@ -1119,7 +1119,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobePathsFolder(TSh
 	Algo::TransformIf(SupportedTypes, SupportedClasses,
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{
-			return SoftClassPtr.IsValid();
+			return SoftClassPtr.IsLoaded();
 		},
 		[](const TSoftClassPtr<UObject>& SoftClassPtr)
 		{

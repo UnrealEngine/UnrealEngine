@@ -78,7 +78,7 @@ namespace UE::DatasmithImporter
 			TArray<TSoftObjectPtr<UObject>> AutoReimportObjectListCopy(PendingAutoReimportObjects.Array());
 			for (const TSoftObjectPtr<UObject>& Object : AutoReimportObjectListCopy)
 			{
-				if (Object.IsValid())
+				if (Object.IsLoaded())
 				{
 					EnableAssetAutoReimport(Object.Get());
 				}

@@ -128,7 +128,7 @@ void ACineCameraAttachMount::CreateConstraint()
 		Controller.RemoveConstraint(Constraint.Get());
 	}
 
-	if (!TargetActor.IsValid())
+	if (!TargetActor.IsLoaded())
 	{
 		return;
 	}

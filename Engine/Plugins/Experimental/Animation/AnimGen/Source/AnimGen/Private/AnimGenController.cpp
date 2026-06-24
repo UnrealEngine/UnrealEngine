@@ -60,7 +60,7 @@ void UAnimGenControllerTrainingSettings::PostEditChangeProperty(struct FProperty
 
 void UAnimGenControllerTrainingSettings::UpdateQueryEntries()
 {
-	if (Database.IsValid() && AutoEncoder.IsValid())
+	if (Database.IsLoaded() && AutoEncoder.IsLoaded())
 	{
 		const int32 ControlSetNum = ControlSets.Num();
 

@@ -76,7 +76,7 @@ void UE::RenderGrid::Private::SRenderGridEditorViewport::Render()
 
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (!Grid->GetLevel().IsValid() || (Grid->GetLevel().Get() != GetWorld()))
+			if (!Grid->GetLevel().IsLoaded() || (Grid->GetLevel().Get() != GetWorld()))
 			{
 				return;
 			}
@@ -335,7 +335,7 @@ void UE::RenderGrid::Private::SRenderGridViewerLive::Construct(const FArguments&
 										{
 											return LOCTEXT("PleaseSelectLevelForGrid", "Please select a level for this grid");
 										}
-										if (!Grid->GetLevel().IsValid())
+										if (!Grid->GetLevel().IsLoaded())
 										{
 											return LOCTEXT("ClickToOpenLevelOfGrid", "Click here to open the level of this grid");
 										}
@@ -383,7 +383,7 @@ FReply UE::RenderGrid::Private::SRenderGridViewerLive::OnClicked()
 	{
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsValid())
+			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsLoaded())
 			{
 				FEditorFileUtils::LoadMap(Grid->GetLevel().ToString(), false, true);
 				return FReply::Handled();
@@ -477,7 +477,7 @@ void UE::RenderGrid::Private::SRenderGridViewerLive::UpdateActionButton()
 	{
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsValid())
+			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsLoaded())
 			{
 				bIsUsable = true;
 			}

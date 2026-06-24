@@ -325,7 +325,7 @@ void UDMXEntityFixtureType::PostEditUndo()
 #if WITH_EDITOR
 FString UDMXEntityFixtureType::GetCleanGDTFFileNameSynchronous(bool bWithExtension) const
 {
-	if (GDTFSource.IsValid())
+	if (GDTFSource.IsLoaded())
 	{				
 		// Return the GDTF source filename if a GDTF is set
 		UDMXImportGDTF* GDTF = GDTFSource.LoadSynchronous();

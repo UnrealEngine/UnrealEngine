@@ -197,7 +197,7 @@ UObject* UDatasmithMaterialInstanceTemplate::UpdateObject( UObject* Destination,
 #if WITH_EDITORONLY_DATA
 	UDatasmithMaterialInstanceTemplate* PreviousTemplate = !bForce ? FDatasmithObjectTemplateUtils::GetObjectTemplate< UDatasmithMaterialInstanceTemplate >( MaterialInstance ) : nullptr;
 
-	if (ParentMaterial.IsValid() && MaterialInstance->Parent != ParentMaterial.Get())
+	if (ParentMaterial.IsLoaded() && MaterialInstance->Parent != ParentMaterial.Get())
 	{
 		MaterialInstance->SetParentEditorOnly(ParentMaterial.Get(), false);
 	}

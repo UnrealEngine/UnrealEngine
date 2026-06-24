@@ -300,7 +300,7 @@ void FDatasmithImporterUtils::DeleteNonImportedDatasmithElementFromSceneActor(AD
 		{
 			AActor* Actor = DestinationSceneActor.RelatedActors[ ActorUniqueId ].Get();
 			const TSoftObjectPtr< AActor > SourceActorPtr = SourceSceneActor.RelatedActors.FindRef( ActorUniqueId );
-			const bool bIsSourceActorValid = SourceActorPtr.IsValid() && !SourceActorPtr->IsPendingKillPending();
+			const bool bIsSourceActorValid = SourceActorPtr.IsLoaded() && !SourceActorPtr->IsPendingKillPending();
 
 			if ( Actor && !IgnoredDatasmithActors.Contains( ActorUniqueId ) )
 			{

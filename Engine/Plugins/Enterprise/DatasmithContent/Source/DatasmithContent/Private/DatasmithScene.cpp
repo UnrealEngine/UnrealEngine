@@ -86,7 +86,7 @@ void UDatasmithScene::OnPreWorldRename(UWorld* World, const TCHAR* InName, UObje
 		for (const TPair< FName, TSoftObjectPtr< ULevelSequence > >& NameLevelSequencePair : LevelSequences)
 		{
 			const TSoftObjectPtr< ULevelSequence >& LevelSequence = NameLevelSequencePair.Value;
-			if (LevelSequence.IsValid())
+			if (LevelSequence.IsLoaded())
 			{
 				LevelSequence->MarkPackageDirty();
 			}

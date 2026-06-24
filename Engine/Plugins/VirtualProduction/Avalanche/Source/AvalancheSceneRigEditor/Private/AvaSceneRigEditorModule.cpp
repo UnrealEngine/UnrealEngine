@@ -218,7 +218,7 @@ bool FAvaSceneRigEditorModule::RemoveAllSceneRigs(UWorld* const InWorld) const
 	for (const ULevelStreaming* const LevelStreaming : SceneRigSubsystem->FindAllSceneRigs())
 	{
 		const TSoftObjectPtr<UWorld>& WorldAsset = LevelStreaming->GetWorldAsset();
-		if (!WorldAsset.IsValid())
+		if (!WorldAsset.IsLoaded())
 		{
 			continue;
 		}

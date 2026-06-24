@@ -207,7 +207,7 @@ bool FCompositeSpawnableBindings::TryResolveStale(TArray<TSoftObjectPtr<AActor>>
 	const int32 Count = FMath::Min(Actors.Num(), Bindings.Num());
 	for (int32 i = 0; i < Count; ++i)
 	{
-		if (!Actors[i].IsValid() && Bindings[i].IsValid())
+		if (!Actors[i].IsLoaded() && Bindings[i].IsValid())
 		{
 			if (AActor* Resolved = UE::Composite::TryResolveSpawnable(Bindings[i], InWorld))
 			{
@@ -255,7 +255,7 @@ void FCompositeSpawnableBindings::SyncOnPropertyChange(TArrayView<TSoftObjectPtr
 			// side-channel across stale-pointer windows).
 			Bindings[i] = *Found;
 		}
-		else if (NewActors[i].IsValid())
+		else if (NewActors[i].IsLoaded())
 		{
 			// New, resolved actor — attempt detection.
 			Bindings[i] = UE::Composite::DetectSpawnableBinding(NewActors[i].Get(), InWorld);

@@ -26,7 +26,7 @@ struct VCAMCORE_API FChildWidgetReference
 	TSoftObjectPtr<UWidget> Template;
 	
 	UWidget* ResolveWidget(UUserWidget& OwnerWidget) const;
-	bool HasNoWidgetSet() const { return Template.IsValid(); }
+	bool HasNoWidgetSet() const { return Template.IsLoaded(); }
 };
 
 /** Version that restraints Widget to UVCamWidget instances. */

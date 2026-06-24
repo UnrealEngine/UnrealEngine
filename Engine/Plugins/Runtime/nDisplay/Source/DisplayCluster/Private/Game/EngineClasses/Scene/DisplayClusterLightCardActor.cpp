@@ -682,12 +682,12 @@ void ADisplayClusterLightCardActor::SetWeakRootActorOwner(ADisplayClusterRootAct
 	// owner for certain operations. We shouldn't automatically set the RootActorOwner, because it will cause competing
 	// ownership of the light card. Legacy LCs have a ShowOnlyList on the root actor to determine ownership, whereas
 	// new LCs determine the root actor they belong to.
-	const bool bCanSetWeakActorPtr = !StageActorComponent || !StageActorComponent->GetRootActor().IsValid()
+	const bool bCanSetWeakActorPtr = !StageActorComponent || !StageActorComponent->GetRootActor().IsLoaded()
 		|| InRootActor == StageActorComponent->GetRootActor().Get() || InRootActor == nullptr;
 	if (!bCanSetWeakActorPtr && !HasAnyFlags(RF_Transient))
 	{
 #if WITH_EDITOR
-		check(InRootActor && StageActorComponent && StageActorComponent->GetRootActor().IsValid());
+		check(InRootActor && StageActorComponent && StageActorComponent->GetRootActor().IsLoaded());
 		const FText CurrentClassName = GetClass()->GetDisplayNameText();
 		const FText CurrentActorName = FText::FromString(GetActorLabel());
 		const FText CurrentRootActorName = FText::FromString(StageActorComponent->GetRootActor()->GetActorLabel());
@@ -732,7 +732,7 @@ void ADisplayClusterLightCardActor::SetRootActorOwner(ADisplayClusterRootActor* 
 
 ADisplayClusterRootActor* ADisplayClusterLightCardActor::GetRootActorOwner() const
 {
-	return StageActorComponent && StageActorComponent->GetRootActor().IsValid() ? StageActorComponent->GetRootActor().Get() : WeakRootActorOwner.Get();
+	return StageActorComponent && StageActorComponent->GetRootActor().IsLoaded() ? StageActorComponent->GetRootActor().Get() : WeakRootActorOwner.Get();
 }
 
 UDisplayClusterStageActorComponent* ADisplayClusterLightCardActor::GetStageActorComponent() const

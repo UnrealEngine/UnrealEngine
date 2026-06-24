@@ -451,7 +451,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 	{
 		for (const auto& Context : InputSettings->DefaultMappingContexts)
 		{
-			if (Context.InputMappingContext)
+			if (!Context.InputMappingContext.IsNull())
 			{
 				TStrongObjectPtr<const UInputMappingContext> Obj(Context.InputMappingContext.LoadSynchronous());
 				InputMappingContextToPriorityMap.Add(Obj, Context.Priority);

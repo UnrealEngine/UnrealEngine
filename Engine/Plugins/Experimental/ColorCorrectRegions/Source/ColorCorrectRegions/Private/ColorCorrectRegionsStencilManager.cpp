@@ -132,7 +132,7 @@ namespace
 	static void ClearStencilIdFromActor(TSoftObjectPtr<AActor> ActorToAssignStencilTo)
 	{
 		uint8 StencilIdMin = FMath::Min(CVarStencilIdRangeMin.GetValueOnAnyThread(), CVarStencilIdRangeMax.GetValueOnAnyThread());
-		if (ActorToAssignStencilTo.IsValid())
+		if (ActorToAssignStencilTo.IsLoaded())
 		{
 			TArray<UPrimitiveComponent*> PrimitiveComponents;
 			ActorToAssignStencilTo->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
@@ -201,7 +201,7 @@ namespace
 void FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRegion(UWorld* CurrentWorld, AColorCorrectRegion* Region, TSoftObjectPtr<AActor> ActorToAssignStencilTo, bool bIgnoreUserNotifications, bool bSoftAssign)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("CCR.StencilManager.AssignStencilNumberToActorForSelectedRegion %s"), *Region->GetName()));
-	verify(ActorToAssignStencilTo.IsValid());
+	verify(ActorToAssignStencilTo.IsLoaded());
 	
 	TArray<FStencilData> StencilDatas;
 
@@ -385,7 +385,7 @@ void FColorCorrectRegionsStencilManager::ClearInvalidActorsForSelectedRegion(ACo
 	TArray<TSoftObjectPtr<AActor>> ActorsToCleanup;
 	for (TSoftObjectPtr<AActor> Actor : Region->AffectedActors)
 	{
-		if (!Actor.IsValid())
+		if (!Actor.IsLoaded())
 		{
 			ActorsToCleanup.Add(Actor);
 		}
@@ -402,7 +402,7 @@ void FColorCorrectRegionsStencilManager::AssignStencilIdsToAllActorsForCCR(UWorl
 	{
 		for (TSoftObjectPtr<AActor> Actor : Region->AffectedActors)
 		{
-			if (Actor.IsValid())
+			if (Actor.IsLoaded())
 			{
 				FColorCorrectRegionsStencilManager::AssignStencilNumberToActorForSelectedRegion(CurrentWorld, Region, Actor, bIgnoreUserNotifications, bSoftAssign);
 			}
@@ -425,7 +425,7 @@ void FColorCorrectRegionsStencilManager::CheckAssignedActorsValidity(AColorCorre
 		for (const TPair<TSoftObjectPtr<AActor>, TSharedPtr<FStencilData>>& StencilDataPair : Region->PerAffectedActorStencilData)
 		{
 			TSoftObjectPtr<AActor> Actor = StencilDataPair.Key;
-			if (Actor.IsValid())
+			if (Actor.IsLoaded())
 			{
 				TArray<UPrimitiveComponent*> PrimitiveComponents;
 

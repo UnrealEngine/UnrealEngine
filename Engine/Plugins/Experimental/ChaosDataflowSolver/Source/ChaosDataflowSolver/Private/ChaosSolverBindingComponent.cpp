@@ -39,7 +39,7 @@ void UChaosSolverBindingComponent::BeginPlay()
 		{
 			if (TObjectPtr<UPrimitiveComponent> SimulatingComponent = Cast<UPrimitiveComponent>(Component))
 			{				
-				if (SimulationActor)
+				if (SimulationActor.IsLoaded())
 				{
 					SimulationActor->RegisterPhysicsComponent(SimulatingComponent);
 
@@ -66,7 +66,7 @@ void UChaosSolverBindingComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 		{
 			if (TObjectPtr<UPrimitiveComponent> SimulatingComponent = Cast<UPrimitiveComponent>(Component))
 			{				
-				if (SimulationActor)
+				if (SimulationActor.IsLoaded())
 				{
 					SimulationActor->UnregisterPhysicsComponent(SimulatingComponent);
 				}

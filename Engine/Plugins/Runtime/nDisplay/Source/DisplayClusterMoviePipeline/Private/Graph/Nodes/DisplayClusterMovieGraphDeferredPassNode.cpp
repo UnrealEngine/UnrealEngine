@@ -87,7 +87,7 @@ void UDisplayClusterMovieGraphDeferredRenderPassNode::PostEditChangeProperty(FPr
 			// Path was cleared: drop the cached class.
 			RootActorClassRef = nullptr;
 		}
-		else if (RootActorRef.IsValid())
+		else if (RootActorRef.IsLoaded())
 		{
 			// Path is set and the asset is loaded: capture the class now.
 			RootActorClassRef = RootActorRef->GetClass();

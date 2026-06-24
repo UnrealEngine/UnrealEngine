@@ -567,7 +567,7 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 		{
 			const bool bHasValidCamera = OutputInfo.Cameras.ContainsByPredicate([](const TSoftObjectPtr<AActor>& ActorRef)
 			{
-				return ActorRef.IsValid();
+				return ActorRef.IsLoaded();
 			});
 			
 			if (bHasValidCamera)

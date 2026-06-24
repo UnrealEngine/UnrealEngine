@@ -131,7 +131,7 @@ void UE::RenderGrid::Private::SRenderGridViewerPreview::Construct(const FArgumen
 									{
 										return LOCTEXT("PleaseSelectLevelForGrid", "Please select a level for this grid");
 									}
-									if (!Grid->GetLevel().IsValid())
+									if (!Grid->GetLevel().IsLoaded())
 									{
 										return LOCTEXT("ClickToOpenLevelOfGrid", "Click here to open the level of this grid");
 									}
@@ -210,7 +210,7 @@ FReply UE::RenderGrid::Private::SRenderGridViewerPreview::OnClicked()
 	{
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsValid())
+			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsLoaded())
 			{
 				FEditorFileUtils::LoadMap(Grid->GetLevel().ToString(), false, true);
 				return FReply::Handled();
@@ -345,7 +345,7 @@ void UE::RenderGrid::Private::SRenderGridViewerPreview::InternalRenderNewPreview
 	{
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (Grid->GetLevel().IsNull() || !Grid->GetLevel().IsValid())
+			if (Grid->GetLevel().IsNull() || !Grid->GetLevel().IsLoaded())
 			{
 				// don't render, clear image and try again next frame
 				SetImageTexture(nullptr);
@@ -527,7 +527,7 @@ void UE::RenderGrid::Private::SRenderGridViewerPreview::UpdateActionButton()
 	{
 		if (URenderGrid* Grid = BlueprintEditor->GetInstance(); IsValid(Grid))
 		{
-			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsValid())
+			if (!Grid->GetLevel().IsNull() && !Grid->GetLevel().IsLoaded())
 			{
 				bIsUsable = true;
 			}

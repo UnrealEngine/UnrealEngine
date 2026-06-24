@@ -115,7 +115,7 @@ bool UDMXPixelMappingLayoutViewModel::CanApplyLayoutScript() const
 {
 	const EDMXPixelMappingLayoutViewModelMode LayoutMode = GetMode();
 	return 
-		LayoutScriptClass.IsValid() &&
+		LayoutScriptClass.IsLoaded() &&
 		LayoutMode != EDMXPixelMappingLayoutViewModelMode::LayoutNone;
 }
 
@@ -357,7 +357,7 @@ void UDMXPixelMappingLayoutViewModel::OnLayoutScriptClassChanged()
 	}
 
 	const FDMXPixelMappingDesignerSettings& DesignerSettings = GetDefault<UDMXPixelMappingEditorSettings>()->DesignerSettings;
-	if (DesignerSettings.bApplyLayoutScriptWhenLoaded && LayoutScriptClass)
+	if (DesignerSettings.bApplyLayoutScriptWhenLoaded && LayoutScriptClass.IsLoaded())
 	{
 		ForceApplyLayoutScript();
 	}
@@ -545,7 +545,7 @@ void UDMXPixelMappingLayoutViewModel::RefreshLayoutScriptClass()
 				continue;
 			}
 
-			if (FixtureGroup->LayoutScript && LayoutScriptClass && FixtureGroup->LayoutScript->GetClass() != LayoutScriptClass)
+			if (FixtureGroup->LayoutScript && LayoutScriptClass.IsLoaded() && FixtureGroup->LayoutScript->GetClass() != LayoutScriptClass)
 			{
 				// Multiple values
 				LayoutScriptClass = nullptr;
@@ -566,7 +566,7 @@ void UDMXPixelMappingLayoutViewModel::RefreshLayoutScriptClass()
 				continue;
 			}
 
-			if (Matrix->LayoutScript && LayoutScriptClass && Matrix->LayoutScript->GetClass() != LayoutScriptClass)
+			if (Matrix->LayoutScript && LayoutScriptClass.IsLoaded() && Matrix->LayoutScript->GetClass() != LayoutScriptClass)
 			{
 				// Multiple values
 				LayoutScriptClass = nullptr;

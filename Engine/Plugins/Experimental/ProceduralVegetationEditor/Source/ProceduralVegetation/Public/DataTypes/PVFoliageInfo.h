@@ -67,6 +67,6 @@ struct FPVFoliageInfo
 	{
 		// Asset is loaded and pointer is valid
 		// Path is valid, but asset is NOT loaded yet
-		return Mesh.IsValid() || Mesh.ToSoftObjectPath().IsValid();
+		return Mesh.IsLoaded() || Mesh.ToSoftObjectPath().IsValid();
 	}
 };

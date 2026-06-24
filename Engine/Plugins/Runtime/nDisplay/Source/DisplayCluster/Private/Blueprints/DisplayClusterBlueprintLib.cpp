@@ -252,7 +252,7 @@ void UDisplayClusterBlueprintLib::FindLightCardsForRootActor(const ADisplayClust
 
 	for (const TSoftObjectPtr<AActor>& LightCardActor : RootActorLightCards.Actors)
 	{
-		if (!LightCardActor.IsValid() || !LightCardActor->IsA<ADisplayClusterLightCardActor>())
+		if (!LightCardActor.IsLoaded() || !LightCardActor->IsA<ADisplayClusterLightCardActor>())
 		{
 			continue;
 		}
@@ -311,7 +311,7 @@ void UDisplayClusterBlueprintLib::FindChromakeyCardsForRootActor(const ADisplayC
 		{
 			for (const TSoftObjectPtr<AActor>& ChromakeyCardActor : CameraChromakeyShowOnlyList->Actors)
 			{
-				if (!ChromakeyCardActor.IsValid() || !ChromakeyCardActor->IsA<ADisplayClusterChromakeyCardActor>())
+				if (!ChromakeyCardActor.IsLoaded() || !ChromakeyCardActor->IsA<ADisplayClusterChromakeyCardActor>())
 				{
 					continue;
 				}

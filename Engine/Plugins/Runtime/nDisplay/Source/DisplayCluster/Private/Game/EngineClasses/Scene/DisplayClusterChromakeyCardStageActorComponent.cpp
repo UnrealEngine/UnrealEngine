@@ -15,7 +15,7 @@ void UDisplayClusterChromakeyCardStageActorComponent::PostEditChangeProperty(FPr
 	{
 		for (auto ComponentIt = ICVFXCameras.CreateIterator(); ComponentIt; ++ComponentIt)
 		{
-			if (ComponentIt->OtherActor.IsValid() && ComponentIt->OtherActor.Get() != RootActor.Get())
+			if (ComponentIt->OtherActor.IsLoaded() && ComponentIt->OtherActor.Get() != RootActor.Get())
 			{
 				ComponentIt.RemoveCurrent();
 			}

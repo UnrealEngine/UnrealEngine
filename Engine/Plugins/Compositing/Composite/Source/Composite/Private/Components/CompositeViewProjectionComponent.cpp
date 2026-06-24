@@ -157,7 +157,7 @@ void UCompositeViewProjectionComponent::ForceUpdate()
 
 UCameraComponent* UCompositeViewProjectionComponent::GetCameraComponent() const
 {
-	if (CameraActor.IsValid())
+	if (CameraActor.IsLoaded())
 	{
 		return CameraActor->GetComponentByClass<UCameraComponent>();
 	}

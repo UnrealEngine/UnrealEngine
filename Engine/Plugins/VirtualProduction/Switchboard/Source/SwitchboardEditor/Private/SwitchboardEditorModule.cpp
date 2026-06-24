@@ -73,7 +73,7 @@ UClass* FSwitchboardEditorModule::GetDisplayClusterRootActorClass()
 	// Searching by name of the class avoids dependency on nDisplay plugin
 
 	// Early return if we have already found it
-	if (DisplayClusterRootActorClass.IsValid())
+	if (DisplayClusterRootActorClass.IsLoaded())
 	{
 		return DisplayClusterRootActorClass.Get();
 	}

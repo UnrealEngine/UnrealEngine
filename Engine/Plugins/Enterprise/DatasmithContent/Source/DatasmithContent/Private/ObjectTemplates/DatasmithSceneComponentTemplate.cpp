@@ -34,7 +34,7 @@ UObject* UDatasmithSceneComponentTemplate::UpdateObject( UObject* Destination, b
 	{
 		// We can't attach a static component to a dynamic parent
 		EComponentMobility::Type TargetMobility = Mobility;
-		if (AttachParent)
+		if (AttachParent.IsLoaded())
 		{
 			TargetMobility = (EComponentMobility::Type) FMath::Max((uint8)Mobility, (uint8)AttachParent->Mobility);
 		}
@@ -56,8 +56,8 @@ UObject* UDatasmithSceneComponentTemplate::UpdateObject( UObject* Destination, b
 	}
 
 	const ULevel* SceneComponentLevel = SceneComponent->GetComponentLevel();
-	bool bCanAttach = ( AttachParent && AttachParent->GetComponentLevel() == SceneComponentLevel );
-	bCanAttach |= ( !AttachParent && ( SceneComponentLevel == nullptr || SceneComponentLevel->OwningWorld == Destination->GetWorld() ) );
+	bool bCanAttach = ( AttachParent.IsLoaded() && AttachParent->GetComponentLevel() == SceneComponentLevel );
+	bCanAttach |= ( !AttachParent.IsLoaded() && ( SceneComponentLevel == nullptr || SceneComponentLevel->OwningWorld == Destination->GetWorld() ) );
 
 	if ( !PreviousTemplate || PreviousTemplate->AttachParent == SceneComponent->GetAttachParent() )
 	{
@@ -75,7 +75,7 @@ UObject* UDatasmithSceneComponentTemplate::UpdateObject( UObject* Destination, b
 
 		if ( bCanAttach )
 		{
-			if ( AttachParent )
+			if ( AttachParent.IsLoaded() )
 			{
 				SceneComponent->AttachToComponent( AttachParent.Get(), AttachmentTransformRules );
 			}
@@ -99,7 +99,7 @@ UObject* UDatasmithSceneComponentTemplate::UpdateObject( UObject* Destination, b
 			// We were unable to attach to our parent so we need to compute the desired world transform
 			FTransform WorldTransform = RelativeTransform;
 
-			if ( AttachParent )
+			if ( AttachParent.IsLoaded() )
 			{
 				WorldTransform *= AttachParent->GetComponentTransform();
 			}

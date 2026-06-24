@@ -302,7 +302,7 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanProcess() const
 		{
 			return false;
 		}
-		else if (!Mesh.IsValid())
+		else if (!Mesh.IsLoaded())
 		{
 			return Mesh.LoadSynchronous() != nullptr;
 		}
@@ -845,14 +845,14 @@ FConformTargetMesh UMetaHumanCharacterEditorMeshImportToolProperties::GetConform
 
 	if (bUseCharacterParts)
 	{
-		if (BodyMesh.IsValid() && !HeadMesh.IsValid())
+		if (BodyMesh.IsLoaded() && !HeadMesh.IsLoaded())
 		{
 			TObjectPtr<UObject> BodyMeshObjectPtr = BodyMesh.LoadSynchronous();
 			UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(BodyMeshObjectPtr, TargetBodyVertices, TargetBodyVertexIndices);
 
 			TargetPartsType = ETargetPartsType::BodyOnly;
 		}
-		else if (!BodyMesh.IsValid() && HeadMesh.IsValid())
+		else if (!BodyMesh.IsLoaded() && HeadMesh.IsLoaded())
 		{
 			TObjectPtr<UObject> HeadMeshObjectPtr = HeadMesh.LoadSynchronous();
 			UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(HeadMeshObjectPtr, TargetHeadVertices, TargetHeadVertexIndices);

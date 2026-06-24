@@ -58,7 +58,7 @@ namespace UE
 			{
 				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
-					if (!PreEditMesh.IsValid())
+					if (!PreEditMesh.IsLoaded())
 					{
 						continue;
 					}
@@ -88,7 +88,7 @@ namespace UE
 			{
 				for (const TSoftObjectPtr<AActor>& Mesh : InMeshes)
 				{
-					if (!Mesh.IsValid())
+					if (!Mesh.IsLoaded())
 					{
 						continue;
 					}
@@ -125,7 +125,7 @@ namespace UE
 			void CleanUpPrimitiveReference(FCompositeMeshPrimitiveReference& PrimitiveReference)
 			{
 				// Don't try to clean up any soft pointers that aren't explicitly loaded
-				if (!PrimitiveReference.CompositeMeshActor.IsValid())
+				if (!PrimitiveReference.CompositeMeshActor.IsLoaded())
 				{
 					return;
 				}
@@ -133,7 +133,7 @@ namespace UE
 				TInlineComponentArray<UPrimitiveComponent*> PrimComponents(PrimitiveReference.CompositeMeshActor.Get());
 				PrimitiveReference.CompositeMeshPrimitives.RemoveAll([&PrimComponents](const TSoftObjectPtr<UPrimitiveComponent>& Primitive)
 				{
-					return !Primitive.IsValid() || !PrimComponents.Contains(Primitive.Get());
+					return !Primitive.IsLoaded() || !PrimComponents.Contains(Primitive.Get());
 				});
 			}
 			
@@ -763,7 +763,7 @@ void UCompositeLayerPlate::AppendIncludedPrimitivesForActor(const TSoftObjectPtr
 	{
 		for (const TSoftObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PrimitiveReference->CompositeMeshPrimitives)
 		{
-			if (PrimitiveComponent.IsValid())
+			if (PrimitiveComponent.IsLoaded())
 			{
 				OutPrimitiveComponents.Add(PrimitiveComponent.Get());
 			}
@@ -800,7 +800,7 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
 
 	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		if (!Actor.IsValid())
+		if (!Actor.IsLoaded())
 		{
 			continue;
 		}
@@ -813,7 +813,7 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
 
 TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid() || !CompositeMeshes.Contains(InActor))
+	if (!InActor.IsLoaded() || !CompositeMeshes.Contains(InActor))
 	{
 		return TArray<UPrimitiveComponent*>();
 	}
@@ -825,7 +825,7 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitivesForActor(TSoftOb
 
 TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetIncludedPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const
 {
-	if (!InActor.IsValid() || !CompositeMeshes.Contains(InActor))
+	if (!InActor.IsLoaded() || !CompositeMeshes.Contains(InActor))
 	{
 		return TArray<UPrimitiveComponent*>();
 	}
@@ -925,7 +925,7 @@ int32 UCompositeLayerPlate::GetValidPrimitivesNum() const
 
 	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
 	{
-		if (!Actor.IsValid())
+		if (!Actor.IsLoaded())
 		{
 			continue;
 		}
@@ -1182,7 +1182,7 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
 	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
 	{
-		if (!MeshActor.IsValid())
+		if (!MeshActor.IsLoaded())
 		{
 			continue;
 		}

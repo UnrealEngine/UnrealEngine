@@ -382,7 +382,7 @@ bool FDisplayClusterConfigurationICVFX_VisibilityList::IsVisibilityListValid() c
 
 	for (const TSoftObjectPtr<AActor>& ActorSOPtrIt : Actors)
 	{
-		if (ActorSOPtrIt.IsValid())
+		if (ActorSOPtrIt.IsLoaded())
 		{
 			return true;
 		}
@@ -398,7 +398,7 @@ bool FDisplayClusterConfigurationICVFX_VisibilityList::IsVisibilityListValid() c
 
 	for (const TSoftObjectPtr<AActor>& AutoAddedActor : AutoAddedActors)
 	{
-		if (AutoAddedActor.IsValid())
+		if (AutoAddedActor.IsLoaded())
 		{
 			return true;
 		}
@@ -538,7 +538,7 @@ bool FDisplayClusterConfigurationICVFX_ChromakeyRenderSettings::ShouldUseChromak
 void FDisplayClusterConfigurationICVFX_CameraDepthOfField::UpdateDynamicCompensationLUT()
 {
 	CompensationLUT.LoadSynchronous();
-	if (CompensationLUT)
+	if (CompensationLUT.IsLoaded())
 	{
 		FSharedImageConstRef CPUTextureRef = CompensationLUT->GetCPUCopy();
 		if (CPUTextureRef.IsValid() && CPUTextureRef->Format == ERawImageFormat::R32F)
@@ -632,7 +632,7 @@ UTexture2D* FDisplayClusterConfigurationICVFX_CameraDepthOfField::GetCompensatio
 		return ToRawPtr(DynamicCompensationLUT);
 	}
 	
-	if (CompensationLUT.IsValid())
+	if (CompensationLUT.IsLoaded())
 	{
 		return CompensationLUT.Get();
 	}

@@ -109,7 +109,7 @@ namespace UE::DisplayCluster::Configuration::VisibilityHelpers
 			{
 				for (const TSoftObjectPtr<AActor>& ActorSOPtrIt : InActorRefs)
 				{
-					if (ActorSOPtrIt.IsValid())
+					if (ActorSOPtrIt.IsLoaded())
 					{
 						if (ActorSOPtrIt->GetWorld() == CurrentWorld)
 						{

@@ -60,7 +60,7 @@ void UDeformablePhysicsComponent::CustomizeDetails(IDetailLayoutBuilder& DetailB
 void UDeformablePhysicsComponent::OnCreatePhysicsState()
 {
 	Super::OnCreatePhysicsState();
-	if (PrimarySolverComponent)
+	if (PrimarySolverComponent.IsLoaded())
 	{
 		FDeformableSolver::FGameThreadAccess GameThreadSolver = PrimarySolverComponent->GameThreadAccess();
 		if (GameThreadSolver())
@@ -73,7 +73,7 @@ void UDeformablePhysicsComponent::OnCreatePhysicsState()
 void UDeformablePhysicsComponent::OnDestroyPhysicsState()
 {
 	Super::OnDestroyPhysicsState();
-	if (PrimarySolverComponent)
+	if (PrimarySolverComponent.IsLoaded())
 	{
 		FDeformableSolver::FGameThreadAccess GameThreadSolver = PrimarySolverComponent->GameThreadAccess();
 		if (GameThreadSolver())
@@ -128,7 +128,7 @@ UDeformablePhysicsComponent::UDeformablePhysicsComponent(const FObjectInitialize
 
 void UDeformablePhysicsComponent::DisableSimulation()
 {
-	if (PrimarySolverComponent)
+	if (PrimarySolverComponent.IsLoaded())
 	{
 		if (!PrimarySolverComponent->ConnectedObjects.DeformableComponents.Contains(this))
 		{

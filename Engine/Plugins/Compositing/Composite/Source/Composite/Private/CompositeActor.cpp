@@ -443,7 +443,7 @@ void ACompositeActor::Tick(float DeltaTime)
 	// We throttle this to avoid per-frame world iteration when the sequence isn't playing yet.
 	const bool bThrottledTick = (GFrameCounter + GetUniqueID()) % 60 == 0;
 
-	if (CameraSpawnableBinding.IsValid() && !CameraActor.IsValid() && bThrottledTick)
+	if (CameraSpawnableBinding.IsValid() && !CameraActor.IsLoaded() && bThrottledTick)
 	{
 		if (AActor* ResolvedCamera = UE::Composite::TryResolveSpawnable(CameraSpawnableBinding, GetWorld()))
 		{
@@ -748,7 +748,7 @@ void ACompositeActor::SetIsEnabled(bool bInEnabled)
 
 UCameraComponent* ACompositeActor::GetCameraComponent() const
 {
-	if (CameraActor.IsValid())
+	if (CameraActor.IsLoaded())
 	{
 		return CameraActor->GetComponentByClass<UCameraComponent>();
 	}

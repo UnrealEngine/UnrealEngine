@@ -164,7 +164,7 @@ private:
 	{
 		TreeTextFilter = MakeShared<FTreeFilter>(FTreeFilter::FItemToStringArray::CreateLambda([](const FFilterType& InItem, TArray<FString>& OutStrings)
 		{
-			if (InItem.IsValid() && InItem->Actor.IsValid())
+			if (InItem.IsValid() && InItem->Actor.IsLoaded())
 			{
 				OutStrings.Add(InItem->Actor->GetActorNameOrLabel());
 				OutStrings.Add(InItem->Actor->GetClass()->GetDisplayNameText().ToString());
@@ -359,7 +359,7 @@ public:
 		{
 			return SNew(STextBlock).Text(this, &SCompositeActorListItemRow::GetActorType);
 		}
-		else if (OnGenerateColumnWidget.IsBound() && ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		else if (OnGenerateColumnWidget.IsBound() && ActorItem.IsValid() && ActorItem->Actor.IsLoaded())
 		{
 			return OnGenerateColumnWidget.Execute(ActorItem->Actor, InColumnName);
 		}
@@ -371,7 +371,7 @@ private:
 	/** Gets the icon to display for the actor */
 	const FSlateBrush* GetActorIcon() const
 	{
-		if (ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		if (ActorItem.IsValid() && ActorItem->Actor.IsLoaded())
 		{
 			return FSlateIconFinder::FindIconForClass(ActorItem->Actor->GetClass()).GetIcon();
 		}
@@ -382,7 +382,7 @@ private:
 	/** Gets the name to display for the actor */
 	FText GetActorName() const
 	{
-		if (ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		if (ActorItem.IsValid() && ActorItem->Actor.IsLoaded())
 		{
 			return FText::FromString(ActorItem->Actor->GetActorNameOrLabel());
 		}
@@ -403,7 +403,7 @@ private:
 	/** Gets the name of the actor's type to display */
 	FText GetActorType() const
 	{
-		if (ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		if (ActorItem.IsValid() && ActorItem->Actor.IsLoaded())
 		{
 			return ActorItem->Actor->GetClass()->GetDisplayNameText();
 		}
@@ -746,7 +746,7 @@ void SCompositeActorPickerTable::FillActorList()
 					{
 						FActorListItemRef* ActorToSelect = FilteredActorListItems.FindByPredicate([&Actor](const FActorListItemRef& Item)
 						{
-							return Item.IsValid() && Item->Actor.IsValid() && Item->Actor.Get() == Actor;
+							return Item.IsValid() && Item->Actor.IsLoaded() && Item->Actor.Get() == Actor;
 						});
 
 						if (ActorToSelect)
@@ -886,7 +886,7 @@ void SCompositeActorPickerTable::OnActorSelectionChanged(FActorListItemRef Actor
 			ValidActorsToSelect.Reserve(SelectedActors.Num());
 			for (const FActorListItemRef& Actor : SelectedActors)
 			{
-				if (Actor.IsValid() && Actor->Actor.IsValid())
+				if (Actor.IsValid() && Actor->Actor.IsLoaded())
 				{
 					ValidActorsToSelect.Add(Actor->Actor.Get());
 				}
@@ -945,7 +945,7 @@ void SCompositeActorPickerTable::OnLevelSelectionChanged(UObject* NewSelection)
 			{
 				FActorListItemRef* ActorToSelect = FilteredActorListItems.FindByPredicate([&Actor](const FActorListItemRef& Item)
 				{
-					return Item.IsValid() && Item->Actor.IsValid() && Item->Actor.Get() == Actor;
+					return Item.IsValid() && Item->Actor.IsLoaded() && Item->Actor.Get() == Actor;
 				});
 
 				if (ActorToSelect)
@@ -1192,7 +1192,7 @@ void SCompositeActorPickerTable::ApplyMaterialToActors(FString InMaterialPath)
 	for (int32 Index : ActorIndicesToEdit)
 	{
 		TSoftObjectPtr<AActor>& Actor = (*ActorListRef.ActorList)[Index];
-		if (!Actor.IsValid())
+		if (!Actor.IsLoaded())
 		{
 			continue;
 		}

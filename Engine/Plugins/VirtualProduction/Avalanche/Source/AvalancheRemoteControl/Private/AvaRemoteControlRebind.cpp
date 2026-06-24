@@ -40,7 +40,7 @@ namespace UE::AvaRemoteControl::Private
 				continue;
 			}
 
-			if (!BindingContext->SupportedClass)
+			if (!BindingContext->SupportedClass.IsLoaded())
 			{
 				continue;
 			}

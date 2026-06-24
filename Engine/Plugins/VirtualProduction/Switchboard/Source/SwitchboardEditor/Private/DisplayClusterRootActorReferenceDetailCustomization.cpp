@@ -104,7 +104,7 @@ void FDisplayClusterRootActorReferenceDetailCustomization::CustomizeHeader(TShar
 			{
 				FDisplayClusterRootActorReference* DCRAReference = GetDisplayClusterRootActorReference();
 
-				if (DCRAReference && DCRAReference->DCRA.IsValid())
+				if (DCRAReference && DCRAReference->DCRA.IsLoaded())
 				{
 					FAssetData AssetData(DCRAReference->DCRA.Get(), true);
 					return AssetData.GetObjectPathString();

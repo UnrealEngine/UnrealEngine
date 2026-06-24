@@ -746,7 +746,7 @@ void URenderGridQueue::OnStart()
 
 	Queue->Add(UE::RenderGrid::Private::FRenderGridGenericExecutionQueueAction::CreateLambda([this]()
 	{
-		if (!RenderGrid->GetLevel().IsValid())
+		if (!RenderGrid->GetLevel().IsLoaded())
 		{
 			FEditorFileUtils::LoadMap(RenderGrid->GetLevel().ToString(), false, true);
 		}

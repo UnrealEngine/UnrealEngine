@@ -659,7 +659,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 
 	for (TSoftObjectPtr<UMetaHumanCharacter> Item : IndividualAssets->Characters)
 	{
-		if (!Item.IsValid())
+		if (!Item.IsLoaded())
 		{
 			continue;
 		}

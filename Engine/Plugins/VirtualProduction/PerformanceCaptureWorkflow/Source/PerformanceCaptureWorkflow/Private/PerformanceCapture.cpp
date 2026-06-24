@@ -106,7 +106,7 @@ TSharedRef<SDockTab> FPerformanceCaptureModule::OnSpawnMocapManager(const FSpawn
 
 	if (Settings)
 	{
-		const bool bWidgetLoaded = Settings->MocapManagerUI.IsValid();
+		const bool bWidgetLoaded = Settings->MocapManagerUI.IsLoaded();
 	
 
 		if (FEngineAnalytics::IsAvailable())

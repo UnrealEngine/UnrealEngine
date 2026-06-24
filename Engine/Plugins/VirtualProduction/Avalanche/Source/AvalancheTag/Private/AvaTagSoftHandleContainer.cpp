@@ -131,7 +131,7 @@ bool FAvaTagSoftHandleContainer::SerializeFromMismatchedTag(const FPropertyTag& 
 
 bool FAvaTagSoftHandleContainer::AddTagHandle(const FAvaTagHandle& InTagHandle)
 {
-	if (!Source)
+	if (!Source.IsLoaded())
 	{
 		Source = InTagHandle.Source;
 	}
