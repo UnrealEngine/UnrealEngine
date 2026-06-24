@@ -710,7 +710,7 @@ bool UNiagaraNodeStaticSwitch::GetVarIndex(FTranslator* Translator, int32 InputP
 					Translator->Error(FText::Format(LOCTEXT("NumPinsNumEnumEntriesDifferent", "The number of pins on the static switch does not match the number of values defined in the enum."), FText::FromString(FString::FromInt(SwitchValue))), this, nullptr);
 				}
 			}
-			if (Value <= MaxValue && Value >= 0)
+			if (Value < MaxValue && Value >= 0)
 			{
 				VarIndexOut = Value * (InputPinCount / MaxValue);
 				Success = true;
@@ -770,7 +770,7 @@ void UNiagaraNodeStaticSwitch::CheckForOutdatedEnum(FTranslator* Translator) con
 		int NumChoices = IsSetByPin() ? InputPins.Num() - 1 : InputPins.Num();
 		if (NumChoices != NumOptionsPerVariable * OutputVars.Num())
 		{
-			Translator->Message(FNiagaraCompileEventSeverity::Error, LOCTEXT("InternalCalculationPinCountError", "An internal calculation error has occured. Please refresh the node."), this, nullptr);
+			Translator->Message(FNiagaraCompileEventSeverity::Error, LOCTEXT("InternalCalculationPinCountError", "An internal calculation error has occurred. Please refresh the node."), this, nullptr);
 		}
 
 		// this checks the new, up to date pin count against the old pin count
@@ -1080,7 +1080,7 @@ UEdGraphPin* UNiagaraNodeStaticSwitch::GetTracedOutputPin(UEdGraphPin* LocallyOw
 		}
 		int32 VarIdx;
 		int NumChoices = IsSetByPin() ? InputPins.Num() - 1 : InputPins.Num();
-		if (OutPin == LocallyOwnedOutputPin && GetVarIndex(nullptr, NumChoices, SwitchValue, VarIdx))
+		if (OutPin == LocallyOwnedOutputPin && GetVarIndex(nullptr, NumChoices, SwitchValue, VarIdx) && InputPins.IsValidIndex(VarIdx + i))
 		{
 			UEdGraphPin* InputPin = InputPins[VarIdx + i];
 			if (InputPin->LinkedTo.Num() == 1)
