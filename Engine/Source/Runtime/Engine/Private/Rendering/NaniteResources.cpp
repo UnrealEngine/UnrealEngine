@@ -2437,9 +2437,6 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
 		MaterialSection.MaterialIndex = MeshSection.MaterialIndex;
 		MaterialSection.bCastShadow = MeshSection.bCastShadow;
-	#if WITH_EDITORONLY_DATA
-		MaterialSection.bSelected = false;
-	#endif
 
 		// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
 		//
@@ -2464,8 +2461,32 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
 
-		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+	#if WITH_EDITORONLY_DATA
+		MaterialSection.bSelected = false;
+		if (GIsEditor)
+		{
+			if (InMeshDesc.GetSelectedEditorMaterial() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorMaterial() == UseMaterialIndex);
+			}
+			else if (InMeshDesc.GetSelectedEditorSection() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorSection() == SectionIndex);
+			}
+
+			if ((InMeshDesc.GetMaterialPreview() != INDEX_NONE) && (InMeshDesc.GetMaterialPreview() != UseMaterialIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+			if ((InMeshDesc.GetSectionPreview() != INDEX_NONE) && (InMeshDesc.GetSectionPreview() != SectionIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+		}
+	#endif
+
+		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material or hidden.
+		UMaterialInterface* ShadingMaterial = !MaterialSection.bHidden ? InMeshDesc.GetMaterial(UseMaterialIndex) : nullptr;
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
