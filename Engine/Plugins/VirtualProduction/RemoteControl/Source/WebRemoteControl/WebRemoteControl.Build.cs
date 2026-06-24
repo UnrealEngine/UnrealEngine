@@ -33,6 +33,7 @@ public class WebRemoteControl : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"DeveloperSettings",
+					"EditorFramework",
 					"Engine",
 					"ImageWrapper",
 					"RemoteControlUI",

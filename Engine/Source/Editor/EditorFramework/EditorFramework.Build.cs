@@ -20,18 +20,18 @@ public class EditorFramework : ModuleRules
 			new string[] {
 				"Analytics",
 				"Core",
-				"CoreUObject",
-				"Engine",
 				"Slate",
-				"SlateCore",
 				"ToolMenus"
 			}
 		);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"CoreUObject",
 				"EditorSubsystem",
+				"Engine",
 				"InteractiveToolsFramework",
+				"SlateCore",
 				"TypedElementFramework",
 				"TypedElementRuntime",
 			}

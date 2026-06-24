@@ -32,6 +32,7 @@ public class AvalancheMediaEditor : ModuleRules
 				"AvalancheRemoteControl",
 				"AvalancheTag",
 				"ContentBrowser",
+				"EditorFramework",
 				"EditorWidgets",
 				"GraphEditor",
 				"InputCore",

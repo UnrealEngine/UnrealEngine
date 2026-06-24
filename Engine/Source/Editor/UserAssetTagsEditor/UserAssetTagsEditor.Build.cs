@@ -29,6 +29,7 @@ public class UserAssetTagsEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorConfig",
+				"EditorFramework",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"ToolMenus",

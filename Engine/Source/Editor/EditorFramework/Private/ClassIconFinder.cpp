@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/SubclassOf.h"
+#include "Styling/SlateIconFinder.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
@@ -145,4 +146,9 @@ const UClass* FClassIconFinder::GetIconClassForAssetData(const FAssetData& InAss
 
 	// Default to using the class for the asset type
 	return AssetClass;
+}
+
+const FSlateBrush* FClassIconFinder::FindThumbnailForClass(const UClass* InClass, const FName& InDefaultName)
+{
+	return FSlateIconFinder::FindCustomIconBrushForClass(InClass, TEXT("ClassThumbnail"), InDefaultName);
 }

@@ -44,6 +44,7 @@ public class Fab : ModuleRules
 				"CoreUObject",
 				"DesktopWidgets",
 				"DeveloperToolSettings",
+				"EditorFramework",
 				"EditorScriptingUtilities",
 				"EditorStyle",
 				"EditorSubsystem",
