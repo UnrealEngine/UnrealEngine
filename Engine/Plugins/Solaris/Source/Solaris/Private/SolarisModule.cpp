@@ -3318,7 +3318,7 @@ FOnIsExperimentalAllowed& FSolarisModule::OnIsExperimentalAllowed()
 	return IsExperimentalAllowedDelegate;
 };
 
-void FSolarisModule::ResetWeakMaps()
+void FSolarisModule::ResetSessionWeakMaps()
 {
 	Verse::FSession::GetSession().ResetWeakMaps();
 }

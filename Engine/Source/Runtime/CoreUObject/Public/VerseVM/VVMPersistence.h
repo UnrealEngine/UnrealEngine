@@ -226,50 +226,40 @@ public:
 	virtual FOnPersistentMapsPairable& OnPersistentMapsPairable() = 0;
 
 	/**
-	 * Persistent map key added event, triggered when a persistent map key is added to Verse
+	 * Player joined event, triggered when a player logs into the server.
 	 *
-	 * @param Key the new key that was added
+	 * @param Player the player that joined
 	 */
-	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentMapKeyAdded, void* /*Key*/);
-	virtual FOnPersistentMapKeyAdded& OnPersistentMapKeyAdded() = 0;
+	DECLARE_EVENT_OneParam(IVersePersistence, FOnPlayerJoined, void* /*Player*/);
+	virtual FOnPlayerJoined& OnPlayerJoined() = 0;
 
 	/**
-	 * Persistent map key removed event, triggered when a persistent map key is removed from Verse
+	 * Player left event, triggered when a player logs out of the server.
 	 *
-	 * @param Key the key that was removed
+	 * @param Player the player that left
 	 */
-	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentMapKeyRemoved, void* /*Key*/);
-	virtual FOnPersistentMapKeyRemoved& OnPersistentMapKeyRemoved() = 0;
+	DECLARE_EVENT_OneParam(IVersePersistence, FOnPlayerLeft, void* /*Player*/);
+	virtual FOnPlayerLeft& OnPlayerLeft() = 0;
 
 	/**
-	 * Try to add key and value to a persistent `var` `weak_map` with Verse path `Path`.
+	 * Load a joining player's persisted key and value into the persistent `var` `weak_map`
+	 * with Verse path `Path`. `Key` is the joining player.
 	 * Returns false if the map is unregistered or the JSON value can't be deserialized.
 	 */
-	virtual bool TryAddPersistentPair(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) = 0;
+	virtual bool TryAddPlayerOnJoin(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) = 0;
 
+	/**
+	 * This method is for testing only. Production join goes through `TryAddPlayerOnJoin`.
+	 */
 #if WITH_VERSE_BPVM
-	/**
-	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
-	 */
-	virtual void AddPersistentPair(const FString& Path, const void* Key, const void* Data) = 0;
+	virtual void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, const void* Data) = 0;
 #else
-	/**
-	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
-	 */
-	AUTORTFM_DISABLE virtual void AddPersistentPair(const FString& Path, const void* Key, VValue Value) = 0;
+	AUTORTFM_DISABLE virtual void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, VValue Value) = 0;
 #endif
 
 	/**
-	 * Remove key from all persistent `var` `weak_map`s
+	 * Remove a leaving player's key from all persistent `var` `weak_map`s
 	 */
-	virtual void RemovePersistentPairs(const void* Key) = 0;
-
-	/**
-	 * Reset persistence by reinitialization all `var`s to a
-	 * default-constructed value
-	 * @note this assumes the `var` started out with a
-	 * default-constructed value
-	 */
-	virtual void ResetWeakMaps() = 0;
+	virtual void RemovePlayerOnLeave(const void* Key) = 0;
 };
 } // namespace Verse

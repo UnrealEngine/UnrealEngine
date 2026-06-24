@@ -91,11 +91,11 @@ public:
 	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPersistentPairsUpdated, FOnPersistentPairsUpdated);
 	FOnPersistentPairsUpdated& OnPersistentPairsUpdated() override;
 
-	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPersistentMapKeyAdded, FOnPersistentMapKeyAdded);
-	FOnPersistentMapKeyAdded& OnPersistentMapKeyAdded() override;
+	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPlayerJoined, FOnPlayerJoined);
+	FOnPlayerJoined& OnPlayerJoined() override;
 
-	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPersistentMapKeyRemoved, FOnPersistentMapKeyRemoved);
-	FOnPersistentMapKeyRemoved& OnPersistentMapKeyRemoved() override;
+	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPlayerLeft, FOnPlayerLeft);
+	FOnPlayerLeft& OnPlayerLeft() override;
 
 	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPersistentMapsReleased, FOnPersistentMapsReleased);
 	FOnPersistentMapsReleased& OnPersistentMapsReleased() override;
@@ -103,23 +103,18 @@ public:
 	DECLARE_DERIVED_EVENT(ISolarisPersistence, Verse::IVersePersistence::FOnPersistentMapsPairable, FOnPersistentMapsPairable);
 	FOnPersistentMapsPairable& OnPersistentMapsPairable() override;
 
-	bool TryAddPersistentPair(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) override;
+	/**
+	 * Add a joining player's key and value to a persistent `var` `weak_map` with Verse path `Path`.
+	 */
+	bool TryAddPlayerOnJoin(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) override;
 
 #if WITH_VERSE_BPVM
-	/**
-	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
-	 */
-	void AddPersistentPair(const FString& Path, const void* Key, const void* Data) override;
+	void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, const void* Data) override;
 #else
-	/**
-	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
-	 */
-	AUTORTFM_DISABLE void AddPersistentPair(const FString& Path, const void* Key, Verse::VValue Value) override;
+	AUTORTFM_DISABLE void TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, Verse::VValue Value) override;
 #endif
 
-	void RemovePersistentPairs(const void* Key) override;
-
-	void ResetWeakMaps() override;
+	void RemovePlayerOnLeave(const void* Key) override;
 
 private:
 	bool CheckJsonValue(TSharedPtr<FJsonValue>& Value) const;
@@ -139,9 +134,9 @@ private:
 
 	FOnPersistentPairsUpdated OnPersistentPairsUpdatedEvent;
 
-	FOnPersistentMapKeyAdded OnPersistentMapKeyAddedEvent;
+	FOnPlayerJoined OnPlayerJoinedEvent;
 
-	FOnPersistentMapKeyRemoved OnPersistentMapKeyRemovedEvent;
+	FOnPlayerLeft OnPlayerLeftEvent;
 
 	FOnPersistentMapsReleased OnPersistentMapsReleasedEvent;
 

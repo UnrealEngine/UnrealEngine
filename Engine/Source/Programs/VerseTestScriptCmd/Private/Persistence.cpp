@@ -42,9 +42,9 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
     Key->SetValid(true);
     AutoRTFM::Open([&] {
 #if WITH_VERSE_BPVM
-        Solaris.GetPersistence()->AddPersistentPair(FString(Path), Key.Get(), Value.GetDataPointer());
+        Solaris.GetPersistence()->TestOnly_AddPlayerOnJoin(FString(Path), Key.Get(), Value.GetDataPointer());
 #else
-        Solaris.GetPersistence()->AddPersistentPair(FString(Path), Key.Get(), Value.GetValue());
+        Solaris.GetPersistence()->TestOnly_AddPlayerOnJoin(FString(Path), Key.Get(), Value.GetValue());
 #endif
     });
     return {EVerseTrue::Value};
@@ -53,7 +53,7 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
 void Persistence::Dropped(TNonNullPtr<persistent_key> Key)
 {
     ISolarisModule& Solaris = ISolarisModule::Get();
-    Solaris.GetPersistence()->RemovePersistentPairs(Key.Get());
+    Solaris.GetPersistence()->RemovePlayerOnLeave(Key.Get());
     Key->SetValid(false);
 }
 

@@ -177,14 +177,14 @@ FSolarisPersistence::FOnPersistentPairsUpdated& FSolarisPersistence::OnPersisten
 	return OnPersistentPairsUpdatedEvent;
 }
 
-FSolarisPersistence::FOnPersistentMapKeyAdded& FSolarisPersistence::OnPersistentMapKeyAdded()
+FSolarisPersistence::FOnPlayerJoined& FSolarisPersistence::OnPlayerJoined()
 {
-	return OnPersistentMapKeyAddedEvent;
+	return OnPlayerJoinedEvent;
 }
 
-FSolarisPersistence::FOnPersistentMapKeyRemoved& FSolarisPersistence::OnPersistentMapKeyRemoved()
+FSolarisPersistence::FOnPlayerLeft& FSolarisPersistence::OnPlayerLeft()
 {
-	return OnPersistentMapKeyRemovedEvent;
+	return OnPlayerLeftEvent;
 }
 
 FSolarisPersistence::FOnPersistentMapsReleased& FSolarisPersistence::OnPersistentMapsReleased()
@@ -197,14 +197,14 @@ FSolarisPersistence::FOnPersistentMapsPairable& FSolarisPersistence::OnPersisten
 	return OnPersistentMapsPairableEvent;
 }
 
-bool FSolarisPersistence::TryAddPersistentPair(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& JsonValue)
+bool FSolarisPersistence::TryAddPlayerOnJoin(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& JsonValue)
 {
 #if WITH_VERSE_BPVM
 	FSolarisPersistentMapReference* Reference = PersistentMapReferences.Inner.Find(Path);
 	UObject* Container = Reference ? Reference->Container.Get() : nullptr;
 	if (!Container)
 	{
-		UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPersistentPair: Missing persistent map reference for path '%ls'"), *Path);
+		UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPlayerOnJoin: Missing persistent map reference for path '%ls'"), *Path);
 		return false;
 	}
 
@@ -218,7 +218,7 @@ bool FSolarisPersistence::TryAddPersistentPair(const FString& Path, const void* 
 	}
 	else
 	{
-		UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPersistentPair: Failed to deserialize persistent value from JSON for path '%ls'"), *Path);
+		UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPlayerOnJoin: Failed to deserialize persistent value from JSON for path '%ls'"), *Path);
 	}
 	ValueProperty->DestroyAndFreeValue(RetValue);
 	return bDeserialized;
@@ -229,7 +229,7 @@ bool FSolarisPersistence::TryAddPersistentPair(const FString& Path, const void* 
 		FSolarisPersistentMapReference* Reference = PersistentMapReferences->Inner.Find(Path);
 		if (!Reference || !Reference->Container.Get())
 		{
-			UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPersistentPair: Missing persistent map reference for path '%ls'"), *Path);
+			UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPlayerOnJoin: Missing persistent map reference for path '%ls'"), *Path);
 			return;
 		}
 		Verse::VPersistentMap* Container = Reference->Container.Get();
@@ -252,7 +252,7 @@ bool FSolarisPersistence::TryAddPersistentPair(const FString& Path, const void* 
 		}
 		else
 		{
-			UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPersistentPair: Failed to deserialize persistent value from JSON for path '%ls'"), *Path);
+			UE_LOGF(LogSolaris, Error, UTF8TEXT("TryAddPlayerOnJoin: Failed to deserialize persistent value from JSON for path '%ls'"), *Path);
 		}
 	});
 	return bSuccess;
@@ -260,7 +260,7 @@ bool FSolarisPersistence::TryAddPersistentPair(const FString& Path, const void* 
 }
 
 #if WITH_VERSE_BPVM
-void FSolarisPersistence::AddPersistentPair(const FString& Path, const void* Key, const void* Data)
+void FSolarisPersistence::TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, const void* Data)
 {
 	FSolarisPersistentMapReference* Reference = PersistentMapReferences.Inner.Find(Path);
 	ULANG_ASSERT(Reference);
@@ -271,7 +271,7 @@ void FSolarisPersistence::AddPersistentPair(const FString& Path, const void* Key
 	MapHelper.AddPair(&Key, Data);
 }
 #else
-void FSolarisPersistence::AddPersistentPair(const FString& Path, const void* Key, Verse::VValue Value)
+void FSolarisPersistence::TestOnly_AddPlayerOnJoin(const FString& Path, const void* Key, Verse::VValue Value)
 {
 	FSolarisPersistentMapReference* Reference = PersistentMapReferences->Inner.Find(Path);
 	ULANG_ASSERT(Reference);
@@ -285,7 +285,7 @@ void FSolarisPersistence::AddPersistentPair(const FString& Path, const void* Key
 }
 #endif
 
-void FSolarisPersistence::RemovePersistentPairs(const void* Key)
+void FSolarisPersistence::RemovePlayerOnLeave(const void* Key)
 {
 #if WITH_VERSE_BPVM
 	for (auto I = PersistentMapReferences.Inner.CreateIterator(); I; ++I)
@@ -305,25 +305,6 @@ void FSolarisPersistence::RemovePersistentPairs(const void* Key)
 		// TODO: Remove the key when we actually support removal.
 		// TODO: This should also cancel the `await` tasks that update the save service on mutation, which are currently getting leaked.
 	}
-#endif
-}
-
-void FSolarisPersistence::ResetWeakMaps()
-{
-#if WITH_VERSE_BPVM
-	for (auto It = PersistentMapReferences.Inner.CreateIterator(); It; ++It)
-	{
-		const FSolarisPersistentMapReference& Reference = It.Value();
-		ULANG_ASSERT(!It.Key().IsEmpty());
-		const FMapProperty* Property = Reference.Property;
-		ULANG_ASSERT(Property);
-		UObject* Container = Reference.Container.Get();
-		ULANG_ASSERT(Container);
-		Property->DestroyValue_InContainer(Container);
-		Property->InitializeValue_InContainer(Container);
-	}
-#else
-		// TODO: Reset when we actually support removal.
 #endif
 }
 

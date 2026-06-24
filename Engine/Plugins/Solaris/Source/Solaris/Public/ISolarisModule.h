@@ -384,9 +384,9 @@ public:
 	virtual FOnIsExperimentalAllowed& OnIsExperimentalAllowed() = 0;
 
 	/**
-	 * Resets weak maps owned by the Solaris module.
+	 * Resets the session weak maps owned by the Solaris module.
 	 */
-	virtual void ResetWeakMaps() = 0;
+	virtual void ResetSessionWeakMaps() = 0;
 
 	/**
 	 * Resets persistent data owned by the Solaris module by broadcasting `OnPersistentMapsReleased`. This can be

@@ -221,7 +221,7 @@ private:
 	virtual void InvalidateCachedAllVersePackages() const override;
 	virtual bool IsValidVerseDirectory(const FString& DirectoryPath) const override;
 	virtual FOnIsExperimentalAllowed& OnIsExperimentalAllowed() override;
-	virtual void ResetWeakMaps() override;
+	virtual void ResetSessionWeakMaps() override;
 	virtual void ResetPersistence() override;
 	virtual bool HaveAllModuleLoadingPhasesCompleted() const override { return bAllModuleLoadingPhasesComplete; }
 	virtual bool IsVerseBuildCurrentlyDeferred() const override;

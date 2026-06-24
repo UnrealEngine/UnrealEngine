@@ -385,7 +385,7 @@ void UVerseSimulationSubsystem::OnGameModePostLoginEvent(AGameModeBase* GameMode
 	Player->SetActive(true);
 
 	TSharedRef<Verse::IVersePersistence> Persistence = ISolarisModule::Get().GetPersistence();
-	Persistence->OnPersistentMapKeyAdded().Broadcast(Player);
+	Persistence->OnPlayerJoined().Broadcast(Player);
 
 	if (!GetWorld()->IsNetMode(NM_Client))
 	{
@@ -426,7 +426,7 @@ void UVerseSimulationSubsystem::OnGameModeLogoutEvent(AGameModeBase* GameMode, A
 	}
 
 	TSharedRef<Verse::IVersePersistence> Persistence = ISolarisModule::Get().GetPersistence();
-	Persistence->OnPersistentMapKeyRemoved().Broadcast(Player);
+	Persistence->OnPlayerLeft().Broadcast(Player);
 	Player->SetActive(false);
 
 	// NOTE: Normally, we would want to remove the player from the TrackedAgents and TrackedAgentsByID caches here, but
