@@ -853,7 +853,9 @@ bool FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(const FDynamicSkelMe
 		return true;
 	}
 
-	if (Current->ExternalMorphWeightData.HasActiveMorphs())
+	// If external morphs are present, we update each time. Make sure to check the previous frame's morph as well 
+	// or we can end up with stale render data.
+	if (Current->ExternalMorphWeightData.HasActiveMorphs() || Previous->ExternalMorphWeightData.HasActiveMorphs())
 	{
 		return true;
 	}
