@@ -155,6 +155,12 @@ Save as `<PluginName>/<PluginName>.uplugin`. Set `LoadingPhase` to `Default` so 
 
 Replace `PLUGIN_NAME` in `"Modules"[0].Name` with `<PluginName>`. `Type: EditorAndProgram` lets the module load both inside the Unreal Editor and inside the standalone UnrealInsights program.
 
+> **⚠️ `LoadingPhase: Default` is mandatory — `PostDefault` silently breaks the trace path.** The failure mode is invisible: the tab appears, rows stay permanently empty, no error, no warning, no log line anywhere.
+>
+> **The mechanism:** `FAudioInsightsTraceModule::OnAnalysisBegin` iterates the `TraceProviders` map exactly once when an analysis session starts and calls `ConstructAnalyzer` on every provider present at that instant. If `AddTraceProvider` hasn't run yet, the provider is absent from the map, no analyzer is created, `RouteEvent` is never called, and events are silently dropped for the lifetime of that session. `PostDefault` runs after the `Default` phase fully drains — which includes after the first `FAnalysisSession::Start()` has already fired `OnAnalysisBegin`. By the time a `PostDefault` module's `StartupModule` calls `AddTraceProvider`, the session has already started without the provider. Calling `Session.AddAnalyzer()` later also does not rescue this: analyzers added after `Start()` are never given an `OnAnalysisBegin` call, so `RouteEvent` never runs for them either.
+>
+> **Precedent:** `Engine/Plugins/AudioModulationInsights/AudioModulationInsights.uplugin` — also `LoadingPhase: Default`, same reason. Any plugin that adds a trace provider to AudioInsights must do the same.
+
 ---
 
 ## Step 3 — Create the `Build.cs`
@@ -1810,6 +1816,50 @@ Notes:
 - Use `ESystemControllingTimeMarker::External` for plugin-authored dashboards. The other enum values (`EventLog`, `PlotsWidget`, `SignalFlow`) are reserved for the built-in tabs.
 - Always pass `ESelectInfo::Type::Direct` when programmatically setting selection from `OnTimingViewTimeMarkerChanged` — otherwise the bidirectional sync loops.
 - If your dashboard needs the auto-scroll / focus-on-update behavior the Event Log has, copy the `FocusedItem` / `bAutoScroll` machinery from `AudioEventLogDashboardViewFactory.cpp`. The recipe above is the minimal pause-on-select / highlight-on-scrub version.
+
+---
+
+## Recipe 13 — Split into Two Modules for Standalone Compatibility
+
+**When to use:** if your plugin needs `UCLASS`-derived types (e.g. `UDeveloperSettings`, editor authoring tools, types with `FGameplayTag` or `USoundBase` properties) alongside a receiver path that must also load in the UnrealInsights standalone program.
+
+**Why `#if WITH_EDITOR` inside one module is not enough:** UHT processes `UCLASS`/`USTRUCT`/`UPROPERTY` macros regardless of preprocessor guards. The standalone `UnrealInsights.Target.cs` sets `bCompileAgainstEngine=false`, so any type that reflects an `FGameplayTag`, a soft-pointer to a `UObject`, or inherits from `UDeveloperSettings` must physically live in an editor-only module to prevent UHT from pulling Engine into the standalone link line. A single module with `#if WITH_EDITOR` around `UCLASS` definitions does not satisfy UHT — the declarations are still processed and the linker dependency is introduced unconditionally.
+
+**The split:**
+
+1. **Receiver module** (`Type: EditorAndProgram`, `ProgramAllowList: ["UnrealInsights"]`): messages, provider, base view factory with all read-only columns. No `UCLASS` types, no Engine dependency beyond what `AudioMixerCore` already pulls. This is what the UnrealInsights standalone program loads.
+2. **Editor module** (`Type: Editor`): every `UCLASS`-derived type — `UDeveloperSettings` subclasses, editor authoring tools, anything that needs `FGameplayTag` or `USoundBase` reflection. Also holds an extended view factory subclass that adds editor-only UI (toolbar controls, Tone columns, asset creation, etc.).
+
+**Registration handoff pattern:**
+
+- Receiver module `StartupModule`: registers the **base** view factory with AudioInsights as normal.
+- Editor module `StartupModule`: **unregisters** the base factory, then **registers** the editor subclass.
+- Editor module `ShutdownModule`: unregisters the editor subclass, re-registers the base.
+- Result: the standalone program gets the base factory; the editor gets the extended one. No dead code in either target.
+
+**`.uplugin` for a two-module plugin:**
+
+```json
+{
+    "Modules": [
+        {
+            "Name": "PLUGIN_NAME",
+            "Type": "EditorAndProgram",
+            "LoadingPhase": "Default",
+            "ProgramAllowList": [ "UnrealInsights" ]
+        },
+        {
+            "Name": "PLUGIN_NAMEEditor",
+            "Type": "Editor",
+            "LoadingPhase": "Default"
+        }
+    ]
+}
+```
+
+Both modules use `LoadingPhase: Default` — see the warning in Step 2. The editor module declares a dependency on the receiver module in its `Build.cs` (`PrivateDependencyModuleNames.Add("PLUGIN_NAME")`) so it can extend the base view factory.
+
+**Reference implementation:** `Engine/Restricted/NotForLicensees/Plugins/SoundLibraryInsights/` — `SoundLibraryInsights` is the receiver (trace messages, provider, base columns); `SoundLibraryInsightsEditor` is the editor extension (test tone authoring, viewport flash, `USoundLibraryInsightsSettings : UDeveloperSettings`, Tone column, Create Sound Library toolbar button).
 
 ---
 
