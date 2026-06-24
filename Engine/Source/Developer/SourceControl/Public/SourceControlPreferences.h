@@ -50,6 +50,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = SourceControl, meta = (ToolTip = "Enables Uncontrolled Changelists features. The editor must be restarted for the change to be fully taken into account.", ConfigRestartRequired = true))
 	bool bEnableUncontrolledChangelists = true;
 
+	/** If enabled, changelist validation will dependency-validate soft references too, not just hard ones */
+	UPROPERTY(config, EditAnywhere, Category = SourceControl)
+	bool bEnableValidatingSoftDependencies = false;
+
 	/** List of lines to add to any collection on checkin */
 	UPROPERTY(config, EditAnywhere, Category = SourceControl)
 	TArray<FString> CollectionChangelistTags;
