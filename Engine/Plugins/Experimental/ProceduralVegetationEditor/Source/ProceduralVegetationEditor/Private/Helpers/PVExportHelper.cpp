@@ -523,6 +523,11 @@ namespace PV::Export::Internal
 				FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
 				const FString FoliageName = Info.Mesh.ToString();
 				
+				if (FoliageName.IsEmpty())
+				{
+					continue;
+				}
+				
 				if (FoliageNameToDynamicMeshResult.Contains(FoliageName))
 				{
 					UE_LOGF(LogProceduralVegetationEditor, Warning, "Duplicate foliage name %ls in foliage facade", *FoliageName);
@@ -598,6 +603,11 @@ namespace PV::Export::Internal
  
 				for (FConvertFoliageToDynamicMeshResult& Result : ConvertFoliageToDynamicMeshResults)
 				{
+					if (Result.bSuccess == false)
+					{
+						continue;
+					}
+					
 					UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIDs = Result.OutDynamicMesh.Attributes()->GetMaterialID();
 					if (!MaterialIDs)
 					{
