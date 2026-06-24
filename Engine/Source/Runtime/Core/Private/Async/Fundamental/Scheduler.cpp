@@ -461,11 +461,16 @@ namespace LowLevelTasks
 
 	void FScheduler::StopWorkers(bool bDrainGlobalQueue)
 	{
-		// It always been a given that only the game thread should stop workers so just add validation.
-		check(IsInGameThread());
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 		if (OldActiveWorkers != 0 && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, 0, std::memory_order_relaxed))
 		{
+			// Only the game thread should stop workers.
+			// 
+			// Do the check if there are workers left to avoid doing it during static teardown.
+			// The scheduler static singleton and thread tagging teardown order isn't always consistent
+			// and could cause this check to fire on certain platforms.
+			check(IsInGameThread());
+
 			UE::TUniqueLock Lock(WorkerThreadsCS);
 
 			WaitingQueue[0].StartShutdown();
