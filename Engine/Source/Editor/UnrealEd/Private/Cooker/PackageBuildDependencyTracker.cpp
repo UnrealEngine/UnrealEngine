@@ -23,7 +23,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogPackageBuildDependencyTracker, Log, All);
 
 FPackageBuildDependencyTracker FPackageBuildDependencyTracker::Singleton;
-static FName NAME_EngineTransient(TEXT("/Engine/Transient"));
 
 void FPackageBuildDependencyTracker::Disable()
 {

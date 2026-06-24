@@ -178,6 +178,8 @@ public:
 	virtual bool VerseCreated(const FString& FilePath) override;
 	virtual bool VerseDeleted(const FString& FilePath) override;
 
+	virtual void PrimaryAssetCreated(FPrimaryAssetId PrimaryAssetId) override;
+
 	virtual void PackageDeleted(UPackage* DeletedPackage) override;
 
 	virtual IAssetRegistry::FAssetCollisionEvent& OnAssetCollision_Private() override;

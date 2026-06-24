@@ -10418,6 +10418,13 @@ bool UAssetRegistryImpl::SetPrimaryAssetIdForObjectPath(const FSoftObjectPath& O
 	return bResult;
 }
 
+void UAssetRegistryImpl::PrimaryAssetCreated(FPrimaryAssetId PrimaryAssetId)
+{
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
+	GuardedData.PrimaryAssetCreated(PrimaryAssetId);
+}
+
 namespace UE::AssetRegistry
 {
 
@@ -10439,6 +10446,19 @@ bool FAssetRegistryImpl::SetPrimaryAssetIdForObjectPath(Impl::FEventContext& Eve
 	UpdateAssetData(EventContext, AssetData, MoveTemp(NewAssetData), false /* bKeepDeletedTags */);
 
 	return true;
+}
+
+void FAssetRegistryImpl::PrimaryAssetCreated(FPrimaryAssetId PrimaryAssetId)
+{
+	if (!PrimaryAssetId.IsValid())
+	{
+		return;
+	}
+
+	// Ensure a DependsNode exists for the PrimaryAsset. The node is normally created when an on-disk asset
+	// declares the PrimaryAssetId, but a PrimaryAsset can be a placeholder that does not exist on disk; in that
+	// case nothing else would create the node and manage references targeting it would be dropped.
+	State.CreateOrFindDependsNode(FAssetIdentifier(PrimaryAssetId));
 }
 
 }

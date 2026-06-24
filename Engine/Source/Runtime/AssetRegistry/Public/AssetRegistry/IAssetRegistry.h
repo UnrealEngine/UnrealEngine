@@ -908,6 +908,15 @@ public:
 	/** Informs the asset registry that a Verse file has been deleted from disk */
 	virtual bool VerseDeleted(const FString& FilePathOnDisk) = 0;
 
+	/**
+	 * Informs the asset registry that a PrimaryAsset exists and should be represented in the registry, even if it
+	 * is a placeholder that does not exist on disk. This ensures the PrimaryAsset has a DependsNode so that manage
+	 * references to and from it (see SetManageReferences) are tracked even when no on-disk asset created the node.
+	 * This is the entry point for registering any data associated with a PrimaryAsset; for now it only adds the
+	 * DependsNode, but additional PrimaryAsset data may be added here in the future. Intended for the AssetManager.
+	 */
+	virtual void PrimaryAssetCreated(FPrimaryAssetId PrimaryAssetId) = 0;
+
 	/** Informs the asset registry that an in-memory package has been deleted, and all associated assets should be removed */
 	virtual void PackageDeleted (UPackage* DeletedPackage) = 0;
 
