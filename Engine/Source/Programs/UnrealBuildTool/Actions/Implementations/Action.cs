@@ -267,7 +267,7 @@ internal class Action : IExternalAction
 	}
 
 	/// <summary>
-	/// Writes an action to a json file
+	/// Reads an action from a JSON file.
 	/// </summary>
 	/// <param name="Object">The object to parse</param>
 	public static Action ImportJson(JsonObject Object)

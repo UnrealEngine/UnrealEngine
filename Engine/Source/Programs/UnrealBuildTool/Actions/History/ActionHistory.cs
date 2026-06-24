@@ -23,7 +23,7 @@ internal class ActionHistory
 	}
 
 	/// <summary>
-	/// Reads a cache from the given location, or creates it with the given settings
+	/// Adds a partition for the given base directory.
 	/// </summary>
 	/// <param name="baseDir">Base directory for files that this cache should store data for</param>
 	public void Mount(DirectoryReference baseDir)
@@ -37,12 +37,12 @@ internal class ActionHistory
 	}
 
 	/// <summary>
-	/// Gets the producing command line for the given file
+	/// Updates the producing attributes (typically a versioned command-line) for the given file.
 	/// </summary>
 	/// <param name="file">The output file to look for</param>
 	/// <param name="attributes">The attributes used to produce this file</param>
 	/// <param name="logger">Logger for output</param>
-	/// <returns>True if the output item exists</returns>
+	/// <returns>True if the attributes have changed for this file.</returns>
 	public bool UpdateProducingAttributes(FileReference file, string attributes, ILogger logger)
 	{
 		foreach (ActionHistoryPartition partition in _partitions)

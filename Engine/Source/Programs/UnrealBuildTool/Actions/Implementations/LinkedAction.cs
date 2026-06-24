@@ -122,7 +122,7 @@ internal class LinkedAction : IExternalAction
 	}
 
 	/// <summary>
-	/// Compares two actions based on total number of sort index, priority and dependent items, descending.
+	/// Compares two actions. See implementation for details.
 	/// </summary>
 	/// <param name="A">Action to compare</param>
 	/// <param name="B">Action to compare</param>

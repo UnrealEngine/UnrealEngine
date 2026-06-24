@@ -25,7 +25,6 @@ namespace UnrealBuildTool
 		/// <param name="Location">Location of the response file</param>
 		/// <param name="Contents">Contents of the file</param>
 		/// <param name="AllowAsync">Allows the backend to write the file in a separate task.</param>
-		/// <returns>New file item</returns>
 		void CreateIntermediateTextFile(FileItem Location, string Contents, bool AllowAsync = true);
 
 		/// <summary>
@@ -34,7 +33,6 @@ namespace UnrealBuildTool
 		/// <param name="Location">Location of the response file</param>
 		/// <param name="ContentLines">Contents of the file</param>
 		/// <param name="AllowAsync">Allows the backend to write the file in a separate task.</param>
-		/// <returns>New file item</returns>
 		void CreateIntermediateTextFile(FileItem Location, IEnumerable<string> ContentLines, bool AllowAsync = true);
 
 		/// <summary>
@@ -296,7 +294,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates an action which copies a file from one location to another
 		/// </summary>
-		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
+		/// <param name="Graph">Graph of actions to be executed. Additional actions will be added to this graph.</param>
 		/// <param name="SourceFile">The source file location</param>
 		/// <param name="TargetFile">The target file location</param>
 		/// <returns>File item for the output file</returns>

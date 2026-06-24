@@ -18,7 +18,8 @@ namespace UnrealBuildTool;
 internal record struct ActionHistoryLayerData(ConcurrentDictionary<FileReference, IoHash> OutputToAttributeHash);
 
 /// <summary>
-/// Caches include dependency information to speed up preprocessing on subsequent runs.
+/// Stores the attributes for previous action executions under a given directory,
+/// to allow detecting whether actions are stale and need to re-run.
 /// </summary>
 [DebuggerDisplay("{Location}")]
 internal class ActionHistoryLayer
