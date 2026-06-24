@@ -105888,6 +105888,12 @@
     <File Name="Engine/Plugins/Tests/EditorTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/FbxAutomationTestBuilder/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/FunctionalTestingEditor/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_basic.py" Hash="20cf8e261cf1cdf8256e9c1fc60cb1341689fe25" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_editor_op_handler.py" Hash="4f83d58f227320e72fca35bba33a076a81e90b96" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_invoke_by_name.py" Hash="f74e6f0454cdfe0ad4154e2ea0005e23602d69cf" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_op_handler.py" Hash="e0a3eaa43fd3eea5b5d8ef0e577a9807dd242bda" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_tick_until_by_name.py" Hash="b43f0f3d471b6f9753428824676b87a822d555ac" />
+    <File Name="Engine/Plugins/Tests/ModularTestFrameworkTests/Content/Python/Tests/test_python_wire_safety_reject.py" Hash="e314354556ebdca71aa6153fec5f2a19b44d24f8" />
     <File Name="Engine/Plugins/Tests/PythonAutomationTest/Content/Python/automation_test/__init__.py" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Tests/PythonAutomationTest/Content/Python/automation_test/unittest_utilities.py" Hash="6e14a294d7a6190e5c89777d437c7f9d6e6fd658" />
     <File Name="Engine/Plugins/Tests/PythonAutomationTest/Content/Python/unreal_pythonautomationtest.py" Hash="b1bcd72253410e78591df64d11011baad87417a3" />
@@ -105897,12 +105903,6 @@
     <File Name="Engine/Plugins/Tests/RuntimeTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/TestFramework/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/TestSamples/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_basic.py" Hash="20cf8e261cf1cdf8256e9c1fc60cb1341689fe25" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_editor_op_handler.py" Hash="4f83d58f227320e72fca35bba33a076a81e90b96" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_invoke_by_name.py" Hash="f74e6f0454cdfe0ad4154e2ea0005e23602d69cf" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_op_handler.py" Hash="e0a3eaa43fd3eea5b5d8ef0e577a9807dd242bda" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_tick_until_by_name.py" Hash="b43f0f3d471b6f9753428824676b87a822d555ac" />
-    <File Name="Engine/Plugins/Tests/Testing/ModularTestFrameworkTests/Content/Python/Tests/test_python_wire_safety_reject.py" Hash="e314354556ebdca71aa6153fec5f2a19b44d24f8" />
     <File Name="Engine/Plugins/Tests/VerseModuleIndependenceA/Content/a_class.verse" Hash="fd261a0109308d201a1c4ebd422bd7e6848dd4ab" />
     <File Name="Engine/Plugins/Tests/VerseModuleIndependenceB/Content/b_class.verse" Hash="6b30d9f2952cda83bb1a09a66088fbd4bf1c53a7" />
     <File Name="Engine/Plugins/Tests/WidgetAutomationTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
