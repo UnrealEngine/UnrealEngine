@@ -129,10 +129,12 @@ struct FTransactionallySafeMutex final
 private:
 	UE_NONCOPYABLE(FTransactionallySafeMutex)
 
+	// Runs the given member function in the closed, so that its writes to `*State` are instrumented
+	// and rolled back on abort. Used when we are transactional but currently running in the open.
 	template <bool (FTransactionallySafeMutex::*Functor)()>
 	bool InTheClosed()
 	{
-		bool Result;
+		bool Result = false;
 		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, &Result]
 		{
 			Result = (this->*Functor)();

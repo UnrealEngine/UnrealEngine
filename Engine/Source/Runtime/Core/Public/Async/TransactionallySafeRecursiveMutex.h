@@ -222,7 +222,7 @@ private:
 	template <bool (TTransactionallySafeMutex::*Functor)()>
 	bool InTheClosed()
 	{
-		bool Result;
+		bool Result = false;
 		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([this, &Result]
 		{
 			Result = (this->*Functor)();
