@@ -803,13 +803,6 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 
 	FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
 
-	// Ensure LOD render data has been serialized/streamed in by now. If data is not ready, it is possible
-	// the data is being loaded in from a different thread causing potential data races. 
-	if (!RenderData->IsLODDataReady())
-	{
-		return;
-	}
-
 	// TODO: Nanite-Skinning
 
 	ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
