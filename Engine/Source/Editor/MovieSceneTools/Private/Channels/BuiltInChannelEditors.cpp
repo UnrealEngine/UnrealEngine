@@ -8,6 +8,7 @@
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Sections/MovieSceneEventSectionBase.h"
 #include "ISequencerChannelInterface.h"
+#include "ClipboardTypes.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SNullWidget.h"
@@ -1240,6 +1241,18 @@ void DrawKeys(FMovieSceneFloatChannel* Channel, TArrayView<const FKeyHandle> InK
 void DrawKeys(FMovieSceneDoubleChannel* Channel, TArrayView<const FKeyHandle> InKeyHandles, const UMovieSceneSection* InOwner, TArrayView<FKeyDrawParams> OutKeyDrawParams)
 {
 	DrawKeysImpl(Channel, InKeyHandles, InOwner, OutKeyDrawParams);
+}
+
+void PasteKeys(FMovieSceneFloatChannel* InChannel, UMovieSceneSection* Section, const FMovieSceneClipboardKeyTrack& KeyTrack, const FMovieSceneClipboardEnvironment& SrcEnvironment, const FSequencerPasteEnvironment& DstEnvironment, TArray<FKeyHandle>& OutPastedKeys)
+{
+	Sequencer::PasteKeys(InChannel, Section, KeyTrack, SrcEnvironment, DstEnvironment, OutPastedKeys);
+	InChannel->AutoSetTangents();
+}
+
+void PasteKeys(FMovieSceneDoubleChannel* InChannel, UMovieSceneSection* Section, const FMovieSceneClipboardKeyTrack& KeyTrack, const FMovieSceneClipboardEnvironment& SrcEnvironment, const FSequencerPasteEnvironment& DstEnvironment, TArray<FKeyHandle>& OutPastedKeys)
+{
+	Sequencer::PasteKeys(InChannel, Section, KeyTrack, SrcEnvironment, DstEnvironment, OutPastedKeys);
+	InChannel->AutoSetTangents();
 }
 
 void DrawKeys(FMovieSceneParticleChannel* Channel, TArrayView<const FKeyHandle> InKeyHandles, const UMovieSceneSection* InOwner, TArrayView<FKeyDrawParams> OutKeyDrawParams)
