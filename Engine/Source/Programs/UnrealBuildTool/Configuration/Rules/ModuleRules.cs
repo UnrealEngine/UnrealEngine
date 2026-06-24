@@ -5,6 +5,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using Microsoft.Extensions.FileSystemGlobbing;
+using Microsoft.Extensions.FileSystemGlobbing.Abstractions;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -2018,6 +2020,71 @@ namespace UnrealBuildTool
 					yield return moduleType.Name;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Returns all the watched files, grouped by watch group
+		/// </summary>
+		/// <param name="bOnlyValid">Only include files from modules that are valid for the current Target</param>
+		/// <returns>Dictionary of groups. A meta entry named <see cref="FileSetWatchAttribute.ModuleGroup"/> will include Build.cs files for those modules</returns>
+		public Dictionary<string, HashSet<FileItem>> GetFileSetWatchGroups(bool bOnlyValid = true)
+		{
+			Dictionary<string, HashSet<FileItem>> results = [];
+
+			// figure out what platforms/groups aren't allowed with this opted in list
+			List<string>? disallowedPlatformsAndGroups = (bOnlyValid && Target.OptedInModulePlatforms != null) ? Utils.MakeListOfUnsupportedPlatforms([.. Target.OptedInModulePlatforms], false, Logger) : null;
+
+			foreach (Type moduleType in RulesAssembly.GetTypes()
+				.Where(t => t.IsSubclassOf(typeof(ModuleRules)) && t.IsDefined(typeof(FileSetWatchAttribute), true))
+				.Where(t => !bOnlyValid || IsValidForTarget(t, Target, out string? _))
+				)
+			{
+				FileReference? moduleFileName = RulesAssembly.GetModuleFileName(moduleType.Name);
+				if (moduleFileName == null)
+				{
+					continue;
+				}
+
+				// check if the module file is disallowed
+				if (disallowedPlatformsAndGroups != null)
+				{
+					if (moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, Unreal.EngineDirectory) ||
+						(Target.ProjectFile != null && moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, Target.ProjectFile.Directory)))
+					{
+						continue;
+					}
+				}
+
+				// Keep track of the module files, for dependency purposes
+				if (!results.TryGetValue(FileSetWatchAttribute.ModuleGroup, out HashSet<FileItem>? moduleFiles))
+				{
+					moduleFiles = [];
+					results[FileSetWatchAttribute.ModuleGroup] = moduleFiles;
+				}
+				moduleFiles.Add(FileItem.GetItemByFileReference(moduleFileName));
+
+				DirectoryReference moduleDirectory = new(GetModuleDirectory(moduleType.Name));
+
+				foreach (FileSetWatchAttribute attr in moduleType.GetCustomAttributes<FileSetWatchAttribute>())
+				{
+					Matcher matcher = new(StringComparison.OrdinalIgnoreCase);
+					matcher.AddIncludePatterns([attr.Glob, .. attr.AdditionalGlobs]);
+
+					PatternMatchingResult result = matcher.Execute(new DirectoryInfoWrapper(moduleDirectory.ToDirectoryInfo()));
+					if (result.HasMatches)
+					{
+						if (!results.TryGetValue(attr.Group, out HashSet<FileItem>? files))
+						{
+							files = [];
+							results[attr.Group] = files;
+						}
+
+						files.UnionWith(result.Files.Select(x => FileItem.GetItemByFileReference(FileReference.Combine(moduleDirectory, x.Path))));
+					}
+				}
+			}
+
+			return results;
 		}
 
 		/// <summary>

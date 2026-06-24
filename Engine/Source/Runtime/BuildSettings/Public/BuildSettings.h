@@ -138,6 +138,11 @@ namespace BuildSettings
 	BUILDSETTINGS_API const TCHAR* GetBuildMachine();
 
 	/**
+	 * Returns whether the current target has local changes to the watched file set for the provided group
+	 */
+	BUILDSETTINGS_API bool IsFileSetLocallyModified(const TCHAR* Group);
+
+	/**
 	 * Returns the live coding engine dir. Only set in monolithic builds (live coding engine dir is calculated differently in modular builds)
 	 */
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingEngineDir();

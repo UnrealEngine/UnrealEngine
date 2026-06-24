@@ -2,7 +2,10 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnrealBuildBase;
 using UnrealBuildTool;
@@ -55,6 +58,19 @@ public class BuildSettings : ModuleRules
 			if (Target.ProjectFile != null)
 			{
 				PrivateDefinitions.Add($"UE_LIVE_CODING_PROJECT=\"{Target.ProjectFile.FullName.Replace("\\", "\\\\")}\"");
+			}
+		}
+
+		{
+			Dictionary<string, HashSet<FileItem>> dict = GetFileSetWatchGroups();
+			ExternalDependencies.AddRange(dict.SelectMany(x => x.Value).Select(x => x.FullName).Distinct());
+			dict.Remove(FileSetWatchAttribute.ModuleGroup); // not a real group, remove
+
+			using ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, [], NullLogger.Instance);
+			HashSet<string> groups = [.. dict.Where(x => x.Value.Any(f => WorkingSet.Contains(f))).Select(x => x.Key)];
+			if (groups.Any())
+			{
+				PrivateDefinitions.Add($"UE_LOCAL_MODIFIED_FILE_SET_WATCH_GROUPS=\"{String.Join(';', groups.Order())}\"");
 			}
 		}
 

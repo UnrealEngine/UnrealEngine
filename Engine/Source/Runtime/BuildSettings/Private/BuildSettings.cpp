@@ -101,6 +101,36 @@ namespace BuildSettings
 		return TEXT(BUILD_MACHINENAME);
 	}
 
+	bool IsFileSetLocallyModified(const TCHAR* Group)
+	{
+		#ifdef UE_LOCAL_MODIFIED_FILE_SET_WATCH_GROUPS
+		const TCHAR* Entry = TEXT(UE_LOCAL_MODIFIED_FILE_SET_WATCH_GROUPS);
+		while (*Entry != 0)
+		{
+			const TCHAR* EntryEnd = FCString::Strchr(Entry, ';');
+			const int32 EntryLen = EntryEnd ? int32(EntryEnd - Entry) : FCString::Strlen(Entry);
+
+			int32 MatchLen = 0;
+			while (MatchLen < EntryLen && Group[MatchLen] != 0 && Entry[MatchLen] == Group[MatchLen])
+			{
+				++MatchLen;
+			}
+			if (MatchLen == EntryLen && Group[MatchLen] == 0)
+			{
+				return true;
+			}
+
+			if (!EntryEnd)
+			{
+				break;
+			}
+			Entry = EntryEnd + 1;
+		}
+		#endif
+
+		return false;
+	}
+
 	const TCHAR* GetLiveCodingEngineDir()
 	{
 		#ifdef UE_LIVE_CODING_ENGINE_DIR
@@ -149,16 +179,19 @@ namespace BuildSettings
 			const TCHAR* Value = NameEnd + 1;
 			const TCHAR* ValueEnd = FCString::Strchr(Value, ';');
 
-			FStringView NameView(Name, int32(NameEnd - Name));
-			if (NameView.Equals(InName))
+			const int32 NameLen = int32(NameEnd - Name);
+			int32 MatchLen = 0;
+			while (MatchLen < NameLen && InName[MatchLen] != 0 && Name[MatchLen] == InName[MatchLen])
 			{
-				if (OutValue)
+				++MatchLen;
+			}
+			if (MatchLen == NameLen && InName[MatchLen] == 0)
+			{
+				if (OutValue && OutValueCapacity > 0)
 				{
 					FStringView ValueView(Value, int32(ValueEnd - Value));
 
-					checkf(OutValueCapacity > ValueView.Len(), TEXT("Capacity of string sent in to BuildSettings::GetVariable is too short"));
-
-					int32 CopyCount = ValueView.CopyString(OutValue, OutValueCapacity, 0);
+					const int32 CopyCount = ValueView.CopyString(OutValue, OutValueCapacity - 1, 0);
 					OutValue[CopyCount] = 0;
 				}
 				return true;

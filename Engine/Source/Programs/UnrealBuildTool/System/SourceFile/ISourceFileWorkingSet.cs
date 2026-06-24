@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -7,7 +8,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Defines an interface which allows querying the working set. Files which are in the working set are excluded from unity builds, to improve iterative compile times.
 	/// </summary>
-	interface ISourceFileWorkingSet : IDisposable
+	public interface ISourceFileWorkingSet : IDisposable
 	{
 		/// <summary>
 		/// Checks if the given file is part of the working set
@@ -15,5 +16,12 @@ namespace UnrealBuildTool
 		/// <param name="File">File to check</param>
 		/// <returns>True if the file is part of the working set, false otherwise</returns>
 		abstract bool Contains(FileItem File);
+
+		/// <summary>
+		/// Checks if the given file is part of the working set
+		/// </summary>
+		/// <param name="File">File to check</param>
+		/// <returns>True if the file is part of the working set, false otherwise</returns>
+		bool Contains(FileReference File) => Contains(FileItem.GetItemByFileReference(File));
 	}
 }

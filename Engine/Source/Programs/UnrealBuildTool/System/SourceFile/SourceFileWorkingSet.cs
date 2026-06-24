@@ -10,12 +10,13 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Utility class for ISourceFileWorkingSet
 	/// </summary>
-	static class SourceFileWorkingSet
+	public static class SourceFileWorkingSet
 	{
 		enum ProviderType
 		{
 			None,
 			Default,
+			Writable,
 			Perforce,
 			Git
 		};
@@ -25,7 +26,7 @@ namespace UnrealBuildTool
 		/// Sets the provider to use for determining the working set.
 		/// </summary>
 		[XmlConfigFile]
-		static ProviderType Provider = ProviderType.Default;
+		static ProviderType Provider = Unreal.IsBuildMachine() ? ProviderType.None : ProviderType.Default;
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -66,7 +67,7 @@ namespace UnrealBuildTool
 				}
 				return WorkingSet;
 			}
-			else if (Provider == ProviderType.Perforce)
+			else if (Provider == ProviderType.Writable || Provider == ProviderType.Perforce)
 			{
 				return new WritableSourceFileWorkingSet();
 			}
@@ -77,7 +78,7 @@ namespace UnrealBuildTool
 				{
 					return WorkingSet;
 				}
-				else if (TryCreatePerforceWorkingSet(RootDir, out WorkingSet))
+				else if (TryCreateWritableWorkingSet(RootDir, out WorkingSet))
 				{
 					return WorkingSet;
 				}
@@ -116,18 +117,17 @@ namespace UnrealBuildTool
 			return OutWorkingSet != null;
 		}
 
-		static bool TryCreatePerforceWorkingSet(DirectoryReference RootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateWritableWorkingSet(DirectoryReference RootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
 		{
-			WritableSourceFileWorkingSet? WorkingSet = null;
-			// If an installed engine, or the root directory contains any read-only files assume this is a perforce working set
+			// If an installed engine, or the root directory contains any read-only files assume this is a writable working set
 			if (Unreal.IsEngineInstalled() || DirectoryReference.EnumerateFiles(RootDir).Any(x => x.ToFileInfo().Attributes.HasFlag(FileAttributes.ReadOnly)))
 			{
-				WorkingSet = new WritableSourceFileWorkingSet();
+				OutWorkingSet = new WritableSourceFileWorkingSet();
+				return true;
 			}
 
-			// Set the output value
-			OutWorkingSet = WorkingSet;
-			return OutWorkingSet != null;
+			OutWorkingSet = null;
+			return false;
 		}
 	}
 }

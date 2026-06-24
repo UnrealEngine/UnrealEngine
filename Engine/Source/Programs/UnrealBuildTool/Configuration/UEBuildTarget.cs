@@ -3475,7 +3475,7 @@ namespace UnrealBuildTool
 				Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Module.RulesFile));
 				foreach (string ExternalDependency in Module.Rules.ExternalDependencies)
 				{
-					FileReference Location = FileReference.Combine(Module.RulesFile.Directory, ExternalDependency);
+					FileReference Location = Path.IsPathRooted(ExternalDependency) ? new(ExternalDependency) : FileReference.Combine(Module.RulesFile.Directory, ExternalDependency);
 					Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Location));
 				}
 				if (Module.Rules.SubclassRules != null)
