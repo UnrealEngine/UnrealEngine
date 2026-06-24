@@ -12,9 +12,11 @@
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "SequencerContextMenus.h"
+#include "SequencerSelectedKey.h"
 #include "SequencerToolMenuContext.h"
 #include "SKeyEditInterface.h"
 #include "Styling/AppStyle.h"
+#include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "Widgets/SNullWidget.h"
 
@@ -263,27 +265,26 @@ namespace KeyContextMenu
 		TArray<FExtendKeyMenuParams> TimeWarpChannels;
 	};
 
-	void CreateToolableTimelineKeyStructForSelection(const TWeakPtr<ISequencer>& InWeakSequencer
+	// Simple view keeps its key selection on the Toolable Timeline (Sequencer's global key selection is
+	// intentionally empty in simple view), so build the key struct from the timeline's selected keys.
+	void CreateToolableTimelineKeyStructForSelection(const TSharedPtr<FToolableTimeline>& InTimeline
 		, TSharedPtr<FStructOnScope>& OutKeyStruct, TWeakObjectPtr<UMovieSceneSection>& OutKeyStructSection
 		, TWeakObjectPtr<UObject>& OutKeyStructOwningObject)
 	{
-		using namespace UE::Sequencer;
-
-		const TSharedPtr<ISequencer> Sequencer = InWeakSequencer.Pin();
-		if (!Sequencer.IsValid())
+		if (!InTimeline.IsValid())
 		{
 			return;
 		}
 
-		const FKeySelection& SelectedKeys = Sequencer->GetViewModel()->GetSelection()->KeySelection;
+		const TSet<FSequencerSelectedKey>& SelectedKeys = InTimeline->GetKeySelection().GetSelectedKeys();
 
 		if (SelectedKeys.Num() == 1)
 		{
-			for (const FKeyHandle Key : SelectedKeys)
+			for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
 			{
-				if (const TSharedPtr<FChannelModel> Channel = SelectedKeys.GetModelForKey(Key))
+				if (const TSharedPtr<FChannelModel> Channel = SelectedKey.WeakChannel.Pin())
 				{
-					OutKeyStruct = Channel->GetKeyArea()->GetKeyStruct(Key);
+					OutKeyStruct = Channel->GetKeyArea()->GetKeyStruct(SelectedKey.KeyHandle);
 					OutKeyStructSection = Channel->GetSection();
 					if (const FMovieSceneChannelMetaData* MetaData = Channel->GetKeyArea()->GetChannel().GetMetaData())
 					{
@@ -298,11 +299,11 @@ namespace KeyContextMenu
 			TArray<FKeyHandle> KeyHandles;
 			UMovieSceneSection* CommonSection = nullptr;
 
-			for (const FKeyHandle Key : SelectedKeys)
+			for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
 			{
-				if (const TSharedPtr<FChannelModel> Channel = SelectedKeys.GetModelForKey(Key))
+				if (const TSharedPtr<FChannelModel> Channel = SelectedKey.WeakChannel.Pin())
 				{
-					KeyHandles.Add(Key);
+					KeyHandles.Add(SelectedKey.KeyHandle);
 
 					if (!CommonSection)
 					{
@@ -325,18 +326,16 @@ namespace KeyContextMenu
 		}
 	}
 
-	TMap<FName, TArray<FExtendKeyMenuParams>> BuildSelectedKeyMenuParams(const TSharedRef<FSequencer>& InSequencer)
+	// Built from the Toolable Timeline's selected keys (the authority in simple view), grouped per channel
+	// so each Sequencer channel-editor interface receives the exact selected handles.
+	TMap<FName, TArray<FExtendKeyMenuParams>> BuildSelectedKeyMenuParams(const FToolableTimeline& InTimeline)
 	{
-		using namespace UE::Sequencer;
-
 		TMap<FName, TArray<FExtendKeyMenuParams>> OutChannelParams;
 		TMap<FName, TMap<const FMovieSceneChannel*, int32>> ChannelIndicesByType;
 
-		const FKeySelection& SelectedKeys = InSequencer->GetViewModel()->GetSelection()->KeySelection;
-
-		for (FKeyHandle KeyHandle : SelectedKeys)
+		for (const FSequencerSelectedKey& SelectedKey : InTimeline.GetKeySelection().GetSelectedKeys())
 		{
-			const TSharedPtr<FChannelModel> ChannelModel = SelectedKeys.GetModelForKey(KeyHandle);
+			const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
 			if (!ChannelModel.IsValid())
 			{
 				continue;
@@ -362,7 +361,7 @@ namespace KeyContextMenu
 
 			if (const int32* ExistingIndex = IndicesByChannel.Find(RawChannel))
 			{
-				ParamsArray[*ExistingIndex].Handles.Add(KeyHandle);
+				ParamsArray[*ExistingIndex].Handles.Add(SelectedKey.KeyHandle);
 				continue;
 			}
 
@@ -370,7 +369,7 @@ namespace KeyContextMenu
 			Params.Section = ChannelModel->GetSection();
 			Params.WeakOwner = ChannelModel->GetSection();
 			Params.Channel = ChannelHandle;
-			Params.Handles.Add(KeyHandle);
+			Params.Handles.Add(SelectedKey.KeyHandle);
 
 			IndicesByChannel.Add(RawChannel, ParamsArray.Num() - 1);
 		}
@@ -390,6 +389,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 	}
 
 	const TWeakPtr<FSequencer> WeakSequencer = Sequencer;
+	const TWeakPtr<FToolableTimeline> WeakTimeline = InMouseInput.Timeline;
 	const TSharedRef<FCurveInterpolationMenuExtension> CurveInterpolationMenu =
 		MakeShared<FCurveInterpolationMenuExtension>(WeakSequencer);
 
@@ -401,14 +401,14 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 		TSharedPtr<FStructOnScope> KeyStruct;
 		TWeakObjectPtr<UMovieSceneSection> KeyStructSection;
 		TWeakObjectPtr<UObject> KeyStructOwningObject;
-		CreateToolableTimelineKeyStructForSelection(WeakSequencer, KeyStruct, KeyStructSection, KeyStructOwningObject);
+		CreateToolableTimelineKeyStructForSelection(InMouseInput.Timeline, KeyStruct, KeyStructSection, KeyStructOwningObject);
 
 		if (KeyStruct.IsValid())
 		{
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("KeyProperties", "Properties"),
 				LOCTEXT("KeyPropertiesTooltip", "Modify the key properties"),
-				FNewMenuDelegate::CreateLambda([WeakSequencer](FMenuBuilder& SubMenuBuilder)
+				FNewMenuDelegate::CreateLambda([WeakSequencer, WeakTimeline](FMenuBuilder& SubMenuBuilder)
 				{
 					const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 					if (!Sequencer.IsValid())
@@ -417,10 +417,10 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 					}
 
 					const TSharedRef<SKeyEditInterface> KeyEditWidget = SNew(SKeyEditInterface, Sequencer.ToSharedRef())
-						.EditData_Lambda([WeakSequencer]
+						.EditData_Lambda([WeakTimeline]
 							{
 								FKeyEditData EditData;
-								CreateToolableTimelineKeyStructForSelection(WeakSequencer, EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
+								CreateToolableTimelineKeyStructForSelection(WeakTimeline.Pin(), EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
 								return EditData;
 							});
 					SubMenuBuilder.AddWidget(KeyEditWidget, FText::GetEmpty(), /*bInNoIndent=*/true);
@@ -438,7 +438,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 	//    Curve channel interpolation is added once below so multi-type selections do not duplicate it.
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
 
-	TMap<FName, TArray<FExtendKeyMenuParams>> ChannelAndHandlesByType = BuildSelectedKeyMenuParams(Sequencer.ToSharedRef());
+	TMap<FName, TArray<FExtendKeyMenuParams>> ChannelAndHandlesByType = BuildSelectedKeyMenuParams(*InMouseInput.Timeline);
 
 	for (TPair<FName, TArray<FExtendKeyMenuParams>>& Pair : ChannelAndHandlesByType)
 	{
@@ -470,19 +470,11 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 		CurveInterpolationMenu->ExtendMenu(MenuBuilder);
 	}
 
-	// 4) Add your own Edit section because you are NOT using FKeyHotspot.
-	//    The built-in ToolMenu will not add this section for you in that case.
-	MenuBuilder.BeginSection(TEXT("SequencerKeyEdit"), LOCTEXT("EditMenu", "Edit"));
-	{
-		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
-		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
-		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
-	}
-	MenuBuilder.EndSection();
-
-	// 5) Stock Keys widget LAST
+	// 4) Stock Keys widget LAST
 	//    We add ONLY the generated ToolMenu widget here, not FKeyContextMenu::BuildMenu,
-	//    so Properties stays at the top and does not get inserted again.
+	//    so Properties stays at the top and does not get inserted again. The shared menu owns the
+	//    Edit (Cut/Copy/Duplicate), Delete, and Keys sections for both views, so we do not duplicate
+	//    an Edit section here.
 	{
 		if (!UToolMenus::Get()->IsMenuRegistered(TEXT("Sequencer.KeyContextMenu")))
 		{
@@ -491,11 +483,18 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 			FKeyContextMenu::BuildMenu(RegistrationBuilder, RegistrationExtender, WeakSequencer);
 		}
 
-		USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
-		ContextObject->WeakSequencer = Sequencer;
+		USequencerToolMenuContext* const SequencerToolContext = NewObject<USequencerToolMenuContext>();
+		SequencerToolContext->WeakSequencer = Sequencer;
 
-		FToolMenuContext MenuContext(ContextObject);
-		MenuContext.AppendCommandList(Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer));
+		UToolableTimelineMenuContext* const SimpleViewTimelineContext = NewObject<UToolableTimelineMenuContext>();
+		SimpleViewTimelineContext->WeakTimeline = InMouseInput.Timeline;
+
+		FToolMenuContext MenuContext(SequencerToolContext);
+		MenuContext.AddObject(SimpleViewTimelineContext);
+		// In simple view the Toolable Timeline owns the key selection and the key-edit commands, so the
+		// shared menu's command entries (Cut/Copy/Duplicate/Delete/SetKeyTime/Rekey/SnapToFrame) must
+		// resolve against the timeline command list rather than the Sequencer bindings.
+		MenuContext.AppendCommandList(InMouseInput.Timeline->GetCommandList());
 		MenuContext.AddExtender(MenuExtender);
 
 		MenuBuilder.AddWidget(

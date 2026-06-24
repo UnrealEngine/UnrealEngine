@@ -76,6 +76,23 @@ void FToolableTimelineMenu::PopulateMenu(UToolMenu* const InMenu)
 	AddKeyDisplaySection(InMenu);
 	AddSnapSection(InMenu);
 	AddGeneralSection(InMenu);
+	AddEditSection(InMenu);
+}
+
+void FToolableTimelineMenu::AddEditSection(UToolMenu* const InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	// Paste resolves against the timeline command list supplied as the menu context (see GenerateWidget),
+	// which binds FGenericCommands::Paste to FToolableTimeline::PasteSelectedKeys. Surfacing it here makes
+	// the key paste action discoverable in the default timeline context menu; it disables itself when the
+	// timeline key clipboard is empty. Placed directly under the Timeline Options section.
+	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Edit"), LOCTEXT("EditSection", "Edit")
+		, FToolMenuInsert(TEXT("TimelineOptions"), EToolMenuInsertType::After));
+	Section.AddMenuEntry(FGenericCommands::Get().Paste);
 }
 
 void FToolableTimelineMenu::AddPlaybackRangeSection(UToolMenu* const InMenu)
