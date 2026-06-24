@@ -75,7 +75,7 @@ namespace UE::UAF
 
 	private:
 		// Baked anim node generated from the base and modifiers
-		UPROPERTY(VisibleAnywhere, Category = Properties, meta = (ExcludeBaseStruct, EditCondition = "bShowBakedNode", EditConditionHides, HideEditConditionToggle))
+		UPROPERTY(VisibleAnywhere, Category = Properties, meta = (ExcludeBaseStruct, EditCondition = "bShowBakedNode", EditConditionHides, HideEditConditionToggle, SkipBindingTraversal))
 		TInstancedStruct<FUAFAnimNodeDesc> BakedNode;
 
 #if WITH_EDITORONLY_DATA

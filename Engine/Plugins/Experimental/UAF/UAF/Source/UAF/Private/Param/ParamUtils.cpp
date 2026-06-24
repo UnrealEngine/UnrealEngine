@@ -21,6 +21,16 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 		{
 		case EPropertyBagPropertyType::Bool:
 			return EParamCompatibility::Compatible_Equal;
+		case EPropertyBagPropertyType::Byte:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Int32:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Int64:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Float:
+			return EParamCompatibility::Incompatible_DataLoss;
+		case EPropertyBagPropertyType::Double:
+			return EParamCompatibility::Incompatible_DataLoss;
 		}
 		break;
 	case EPropertyBagPropertyType::Byte:

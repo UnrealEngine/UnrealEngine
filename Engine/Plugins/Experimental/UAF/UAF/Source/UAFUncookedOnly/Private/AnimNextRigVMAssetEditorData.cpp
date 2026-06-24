@@ -6,6 +6,9 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextFunctionReference.h"
 #include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFPropertyBinding.h"
+#include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "RigVMModel/RigVMPin.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -956,10 +959,55 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 				PinStructValue.InitializeAs(PinStruct);
 				PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
 				
-				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor);
+				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor, Node);
 			}
 		}
 	}
+}
+
+void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	const UObject* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
+
+	// Log warning with object hyperlink (currently UObject 'owning' the binding)
+	auto ReportingValidationResult = [&InContext](EBindingValidationResult InResult, const FUAFBindingSite& InSite, const FString& InBindingLabel)
+	{
+		if (InResult == EBindingValidationResult::Valid)
+		{
+			return;
+		}
+
+		// Full path to the offending bindable: owning object name + property chain
+		UObject* OwningObject = const_cast<UObject*>(InSite.GetOwningObject());
+		FString BindablePath = GetNameSafe(OwningObject);
+		if (!InSite.PropertyPath.IsEmpty())
+		{
+			BindablePath += TEXT(".") + InSite.PropertyPath;
+		}
+
+		InContext.Warning(OwningObject, LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(InBindingLabel), FText::FromString(BindablePath), BindingPropertyUtils::Validation::ResultToText(InResult));
+	};
+
+	// Variable / sub-property bindings, and bindable-hosted function sources.
+	ForEachBindingProperty<FUAFPropertyBinding>([&ReportingValidationResult, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
+	{
+		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(InSite.GetBindableType(), InSite.GetOwningBindable());
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, ThisAsset);
+		ReportingValidationResult(ValidationResult, InSite, InBinding.GetSourceLabel());
+	});
+
+	// Backwards compat for standalone function calls (trait CallFunction, StateTree-task/condition)
+	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportingValidationResult, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	{
+		if (InSite.GetOwningBindable() != nullptr || InReference.IsNone())
+		{
+			return;
+		}
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionReference(InReference, ThisAsset);
+		ReportingValidationResult(ValidationResult, InSite, InReference.GetDebugName());
+	});
 }
 
 void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
@@ -1254,6 +1302,8 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 			BuildFunctionHeadersContext(Settings, GetFunctionHeaderCompileContext);
 			OnPreCompileGetProgrammaticFunctionHeaders(Settings, GetFunctionHeaderCompileContext);
 		}
+
+		ValidateBindings(CompileContext);
 
 		BuildFunctionWrapperEventVariables(CompileContext);
 

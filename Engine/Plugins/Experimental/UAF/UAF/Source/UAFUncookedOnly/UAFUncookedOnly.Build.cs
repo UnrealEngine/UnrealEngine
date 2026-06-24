@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"StructUtilsEditor",
+					"PropertyBindingUtils",
 					"ToolMenus",
 					"UniversalObjectLocator", 
 					"UniversalObjectLocatorEditor",

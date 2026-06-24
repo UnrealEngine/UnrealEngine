@@ -9,6 +9,7 @@
 #include "UAFBindableTypes.generated.h"
 
 struct FUAFAssetInstance;
+struct FAnimNextParamType;
 
 /**
  * Base struct for all strongly-typed bindable value wrappers.
@@ -83,6 +84,9 @@ struct FBindableValueBase
 	{
 		Binding.Reset();
 	}
+
+	// Retrieve bindable value underlying type from its UStruct, and instanced FBindableValueBase for any enum/struct/object variants
+	static UAF_API FAnimNextParamType GetBindableValueType(const UScriptStruct* InBindableStruct, const FBindableValueBase* InBindableInstance);
 
 	/**
 	 * Custom serialization is required because the Binding field is stored as a TUniquePtr<FUAFPropertyBinding>,

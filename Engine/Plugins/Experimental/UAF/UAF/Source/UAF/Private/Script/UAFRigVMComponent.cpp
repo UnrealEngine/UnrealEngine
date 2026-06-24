@@ -253,6 +253,24 @@ bool FUAFRigVMComponent::CopyArgumentCoerced(const FProperty* SrcProp, const voi
 		return ReturnProperty;
 	};
 
+	// Explicit bool coercion to numeric target as 0/1
+	if (const FBoolProperty* SrcBool = CastField<FBoolProperty>(SrcProp))
+	{
+		if (const FNumericProperty* DstNum = AsUnderlyingNumeric(DstProp))
+		{
+			const bool bValue = SrcBool->GetPropertyValue(SrcMem);
+			if (DstNum->IsFloatingPoint())
+			{
+				DstNum->SetFloatingPointPropertyValue(DstMem, bValue ? 1.0 : 0.0);
+			}
+			else
+			{
+				DstNum->SetIntPropertyValue(DstMem, bValue ? (int64)1 : (int64)0);
+			}
+			return true;
+		}
+	}
+
 	// Numeric coercion — float<->double and any int width / signedness / enum, via typed get/set on each side.
 	if (const FNumericProperty* SrcNum = AsUnderlyingNumeric(SrcProp))
 	{

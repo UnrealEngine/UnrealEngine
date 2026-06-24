@@ -2,15 +2,21 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API UAFUNCOOKEDONLY_API
+
 class UObject;
 class UStruct;
 class UScriptStruct;
+struct FAnimNextFunctionReference;
+struct FAnimNextParamType;
 struct FBindableValueBase;
+struct FRigVMGraphFunctionHeader;
 struct FUAFPropertyBinding;
 struct FInstancedStruct;
 enum class EUAFBindingSourceType : uint8;
@@ -18,6 +24,17 @@ enum class EUAFBindingSourceType : uint8;
 // Type-driven editor traversal of an asset's binding properties.
 namespace UE::UAF::UncookedOnly
 {
+	enum class EBindingValidationResult : uint8
+	{
+		Valid,
+		FunctionNotFound,
+		FunctionIncompatible,
+		FunctionNotCallableCrossAsset,
+		VariableNotFound,
+		VariableIncompatible,
+		SubPropertyNotFound,
+	};
+
 	// Context for a visited binding property
 	struct FUAFBindingSite
 	{
@@ -28,20 +45,56 @@ namespace UE::UAF::UncookedOnly
 		// How the owning bindable sources its value; unset when there is no owning bindable or no set binding.
 		UAFUNCOOKEDONLY_API TOptional<EUAFBindingSourceType> GetBindingType() const;
 
+		// Owning object for this bindable-instance (root object provided to visitor pattern)
+		const UObject* GetOwningObject() const { return OwningObject; }
+
 		const FBindableValueBase* OwningBindable = nullptr;
 		const UScriptStruct* BindableType = nullptr;
+		const UObject* OwningObject = nullptr;
+
+		// Property path from OwningObject down to the BindableValue property
+		FString PropertyPath;
 	};
 
 	using FBindableVisitor = TFunctionRef<void(const void* NodeMemory, const FUAFBindingSite& Site)>;
 
 	struct BindingPropertyUtils
 	{
-		// Walk one object/struct its properties, reporting each binding property whose (sub)type is InMatchType.
-		static UAFUNCOOKEDONLY_API void Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor);
-		static UAFUNCOOKEDONLY_API void Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor);
+		// Walk an object/struct's properties, reporting each binding property whose (sub)type is InMatchType.
+		static UAFUNCOOKEDONLY_API void Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
+		static UAFUNCOOKEDONLY_API void Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
+
+		struct Validation
+		{
+			// Validates whether the function exists and is valid to call from InUsingObject,
+			static UE_API EBindingValidationResult ValidateFunctionReference(const FAnimNextFunctionReference& InFunction, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+
+			// Validates whether the function has a single output signature, the output matches the required target-type and is valid to call from InUsingAsset
+			static UE_API EBindingValidationResult ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+
+			// Validates whether a property binding (variable / sub-property / function source) is resolvable from within InUsingAsset.
+			static UE_API EBindingValidationResult ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+
+			// Whether the function has a single output signature and return type matches (or coerces to) InTargetType.
+			static UE_API bool CanFunctionBindToType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType);
+
+			// Returns the underlying value type a bindable function provides (currently type of its single output value)
+			static UE_API FAnimNextParamType GetFunctionReturnType(const FRigVMGraphFunctionHeader& InHeader);
+
+			// Returns the underlying binding its value type variable type / sub-property leaf / function return)
+			static UE_API FAnimNextParamType GetBindingValueType(const FUAFPropertyBinding& InBinding);
+
+			static UE_API FText ResultToText(EBindingValidationResult InResult);
+
+		private:
+			// Validates whether the function is valid to call from InUsingObject
+			static EBindingValidationResult ValidateFunctionAccessibility(const FAnimNextFunctionReference& InFunction, const FRigVMGraphFunctionHeader& InHeader, const UObject* InUsingAsset);
+		};
 
 	private:
 		static void VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth);
 		static void HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth);
 	};
 }
+
+#undef UE_API
