@@ -430,7 +430,7 @@ public:
 	 */
 	FORCEINLINE static bool CanEverRenderAudio()
 	{
-#if UE_SERVER
+#if UE_SERVER || WITH_LOW_LEVEL_TESTS
 		return false;
 #else
 		static bool bHasNoAudioOnCommandline = FParse::Param(FCommandLine::Get(), TEXT("nosound")) && !FParse::Param(FCommandLine::Get(), TEXT("enablesound"));

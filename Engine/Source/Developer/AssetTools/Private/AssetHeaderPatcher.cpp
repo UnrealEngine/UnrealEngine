@@ -4103,6 +4103,10 @@ void FAssetHeaderPatcherInner::DumpState(FStringView OutputDirectory)
 
 #include "Tests/TestHarnessAdapter.h"
 
+#if WITH_LOW_LEVEL_TESTS
+#include "TestCommon/Expectations.h"
+#endif
+
 TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetTools.AssetHeaderPatcher.Redirects", "[AssetHeaderPatcher][EngineFilter]")
 {
 // Useful when iterating so you halt if something fails while a debugger is attached

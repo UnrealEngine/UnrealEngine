@@ -37,10 +37,15 @@ namespace UnrealBuildTool.Rules
 			if (TestTargetRules.bTestsRequireEditor)
 			{
 				PrivateDependencyModuleNames.Add("UnrealEd");
+				PrivateDependencyModuleNames.Add("Slate");
+				PrivateDependencyModuleNames.Add("SlateCore");
+				PrivateDependencyModuleNames.Add("SlateNullRenderer");
+				PrivateDependencyModuleNames.Add("DerivedDataCache");
 			}
 			if (TestTargetRules.bTestsRequireEngine == true)
 			{
 				PrivateDependencyModuleNames.Add("Engine");
+				PrivateDependencyModuleNames.Add("SlateNullRenderer");
 			}
 			if (TestTargetRules.bTestsRequireApplicationCore)
 			{

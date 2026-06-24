@@ -136,7 +136,7 @@ namespace UnrealBuildTool
 		private bool bMockEngineDefaultsPrivate { get; set; }
 
 		/// <summary>
-		/// Test metadata, set only if it can't be set through the test module.
+		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
 		/// </summary>
 		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
 
@@ -222,11 +222,11 @@ namespace UnrealBuildTool
 			// Initialize the logger before calling the constructor
 			testRules.Logger = rules.Logger;
 
-			ConstructorInfo? constructor = testTargetRulesType.GetConstructor(new Type[] { typeof(TargetRules), typeof(TargetInfo) })
+			ConstructorInfo? constructor = testTargetRulesType.GetConstructor([typeof(TargetRules), typeof(TargetInfo)])
 				?? throw new BuildException("No constructor found on {0} which takes first argument of type TargetRules and second of type TargetInfo.", testTargetRulesType.Name);
 			try
 			{
-				constructor.Invoke(testRules, new object[] { rules, targetInfo });
+				constructor.Invoke(testRules, [rules, targetInfo]);
 				CppCompileWarnings.ApplyTargetDefaults(testRules.CppCompileWarningSettings);
 			}
 			catch (Exception ex)
@@ -296,6 +296,7 @@ namespace UnrealBuildTool
 			DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 			Type = TargetType.Program;
+
 			if (bRequestModularLinking)
 			{
 				LinkType = TargetLinkType.Modular;
@@ -360,6 +361,10 @@ namespace UnrealBuildTool
 			GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
 			GlobalDefinitions.Add("STATS=0");
 			GlobalDefinitions.Add("TEST_FOR_VALID_FILE_SYSTEM_MEMORY=0");
+			if (target.Platform != UnrealTargetPlatform.Android && target.Platform != UnrealTargetPlatform.IOS)
+			{
+				GlobalDefinitions.Add("USE_NULL_RHI=1");
+			}
 
 			// LLT Globals
 			GlobalDefinitions.Add("UE_LLT_WITH_MOCK_ENGINE_DEFAULTS=0");
@@ -404,12 +409,14 @@ namespace UnrealBuildTool
 
 		private void SetupImplicitTestProperties(TargetRules testedTarget)
 		{
+			testedTarget.PrepareTargetForTests(this);
+
 			bool isEditorTestedTarget = (testedTarget.Type == TargetType.Editor);
 			bBuildWithEditorOnlyData = bCompileAgainstEditor = isEditorTestedTarget;
 			bBuildDeveloperTools = bCompileAgainstEngine && isEditorTestedTarget;
 
-			bUsePlatformFileStub = bCompileAgainstEngine;
-			bMockEngineDefaults = bCompileAgainstEngine;
+			bUsePlatformFileStub = bCompileAgainstEngine && !bCompileAgainstEditor;
+			bMockEngineDefaults = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bCompileWithPluginSupport = bCompileAgainstEngine;
 		}
 	}

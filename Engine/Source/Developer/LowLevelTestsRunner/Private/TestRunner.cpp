@@ -216,6 +216,7 @@ void FTestRunner::GlobalSetup()
 	FCommandLine::Set(*ExtraArgs);
 
 	// Finish setting up the Game Thread, which requires the command line.
+	FPlatformProcess::SetThreadPriority(FPlatformAffinity::GetGameThreadPriority());
 	FPlatformProcess::SetThreadAffinityMask(FPlatformAffinity::GetMainGameMask());
 	FPlatformProcess::SetupGameThread();
 
@@ -330,8 +331,11 @@ int RunTests(int32 ArgC, const ANSICHAR* ArgV[])
 		TestRunner.GlobalTeardown();
 		TestRunner.Terminate();
 		
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		RequestEngineExit(TEXT("Exiting"));
+		if (!IsEngineExitRequested())
+		{
+			FModuleManager::Get().UnloadModulesAtShutdown();
+			RequestEngineExit(TEXT("Exiting"));
+		}
 		// TearDown GLog at the end so RequestEngineExit can properly log ExitCode
 		if (GLog)
 		{

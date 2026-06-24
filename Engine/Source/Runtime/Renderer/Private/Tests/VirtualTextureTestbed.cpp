@@ -11,7 +11,7 @@
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FVirtualTextureTestbed, FAutomationTestBase, "System.Renderer.VirtualTexture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
 // TODO [jonathan.bard] : when it'll be possible, remove this and change FVirtualTextureTestbed into a Low-Level Test (LLT) : 
-#if WITH_LOW_LEVEL_TESTS
+#if 0 // LLTs and legacy test frameworks can't be mixed.
 #define LOCAL_CHECK(test) CHECK(test)
 #define LOCAL_REQUIRE_CHECK_SLOW(test) REQUIRE_CHECK_SLOW(test)
 #else // WITH_LOW_LEVEL_TESTS

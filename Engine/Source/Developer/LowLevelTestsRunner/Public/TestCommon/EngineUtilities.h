@@ -7,6 +7,8 @@
 void InitAsyncQueues();
 void InitRendering();
 void InitEngine();
+void LoadEngineModules();
 void CleanupEngine();
+void CleanRendering();
 
 #endif // WITH_ENGINE

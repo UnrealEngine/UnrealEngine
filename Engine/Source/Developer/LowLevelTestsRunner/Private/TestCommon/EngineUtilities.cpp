@@ -3,18 +3,31 @@
 #if WITH_ENGINE
 
 #include "TestCommon/EngineUtilities.h"
+#include "TestCommon/NullEngineLoop.h"
 
 #include "CoreMinimal.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "DistanceFieldAtlas.h"
-#include "MeshCardRepresentation.h"
+#include "EngineFontServices.h"
+#include "Engine/GameEngine.h"
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
+#include "ShaderCompiler.h"
 #include "ShaderParameterMetadata.h"
 
 #if WITH_COREUOBJECT
 	#include "Internationalization/EnginePackageLocalizationCache.h"
 	#include "Internationalization/PackageLocalizationManager.h"
+	#include "Misc/ConfigCacheIni.h"
+	#include "Misc/PackageName.h"
 	#include "Templates/SharedPointer.h"
+	#include "UObject/Linker.h"
+	#include "UObject/LinkerLoad.h"
+	#include "UObject/Package.h"
+	#include "UObject/PackageResourceManager.h"
+	#include "UObject/ReferencerFinder.h"
+	#include "UObject/UObjectHash.h"
 #endif
 
 struct GlobalEngineInitialization
@@ -25,36 +38,35 @@ struct GlobalEngineInitialization
 	}
 } GEngineInitializationLowLevelTests;
 
-void InitAsyncQueues()
-{
-	check(!GDistanceFieldAsyncQueue);
-	GDistanceFieldAsyncQueue = new FDistanceFieldAsyncQueue();
-}
-
 void InitRendering()
 {
+	FGenericDataDrivenShaderPlatformInfo::Initialize();
+
 	FShaderParametersMetadataRegistration::CommitAll();
 	FShaderTypeRegistration::CommitAll();
 	FShaderParametersMetadata::InitializeAllUniformBufferStructs();
 
-	{
-		// Initialize the RHI.
-		const bool bHasEditorToken = false;
-		RHIInit(bHasEditorToken);
-	}
+	GShaderCompilerStats = new FShaderCompilerStats();
 
-	{
-		// One-time initialization of global variables based on engine configuration.
-		RenderUtilsInit();
-	}
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreRHIInit);
+
+	const bool bHasEditorToken = WITH_EDITOR;
+	RHIInit(bHasEditorToken);
+
+	RenderUtilsInit();
 }
 
 void InitEngine()
 {
-	FModuleManager::Get().LoadModule(TEXT("Engine"));
-	FModuleManager::Get().LoadModule(TEXT("RenderCore"));
-
 #if WITH_COREUOBJECT
+	FString GameEngineClassName;
+	GConfig->GetString(TEXT("/Script/Engine.Engine"), TEXT("GameEngine"), GameEngineClassName, GEngineIni);
+	UClass* EngineClass = StaticLoadClass(UEngine::StaticClass(), nullptr, *GameEngineClassName);
+
+	GEngine = NewObject<UEngine>(GetTransientPackage(), EngineClass);
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::EndOfEngineInit);
+
 	FPackageLocalizationManager::Get().InitializeFromLazyCallback([](FPackageLocalizationManager& InPackageLocalizationManager)
 	{
 		InPackageLocalizationManager.InitializeFromCache(MakeShareable(new FEnginePackageLocalizationCache()));
@@ -62,8 +74,24 @@ void InitEngine()
 #endif
 }
 
+void LoadEngineModules()
+{
+	FModuleManager::Get().LoadModule(TEXT("Engine"));
+}
+
 void CleanupEngine()
 {
+	if (FEngineFontServices::IsInitialized())
+	{
+		FEngineFontServices::Destroy();
+	}
+}
+
+void CleanRendering()
+{
+	FRenderResource::ReleaseRHIForAllResources();
+	RHIExit();
+	GRHIGlobals.IsRHIInitialized = false;
 }
 
 #endif // WITH_ENGINE

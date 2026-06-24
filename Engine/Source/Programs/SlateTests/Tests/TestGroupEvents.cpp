@@ -1,27 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestRunner.h"
-#include "TestCommon/CoreUtilities.h"
-#include "TestCommon/CoreUObjectUtilities.h"
+#include "TestCommon/Initialization.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
-	InitTaskGraph();
-	InitThreadPool(true);
-#if WITH_COREUOBJECT
-	InitCoreUObject();
-#endif
+	InitAll(true, true);
 }
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
-#if WITH_COREUOBJECT
-	CleanupCoreUObject();
-#endif
-	CleanupThreadPool();
-	CleanupTaskGraph();
+	CleanupAll();
 }
 
 LLT_MAIN

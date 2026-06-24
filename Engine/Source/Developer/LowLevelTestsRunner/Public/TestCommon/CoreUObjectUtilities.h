@@ -4,8 +4,14 @@
 
 #if WITH_COREUOBJECT
 
-void InitCoreUObject();
-
 void CleanupCoreUObject();
+
+void InitializeNewAsyncIO();
+
+void InitPackageLocalizationManager();
+
+void LoadUObjectModule();
+
+void InitializeUObjectSystem();
 
 #endif // WITH_COREUOBJECT

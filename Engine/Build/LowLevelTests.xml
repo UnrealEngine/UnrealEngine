@@ -148,21 +148,23 @@
 			<Expand Name="$(TestName)AfterSteps" Platform="$(Platform)" If="!$(DryRun)"/>
 		</Node>
 		<Label Category="After" Name="$(ShortName) After $(Platform)" Requires="$(TestName) AfterStep $(Platform)"/>
-		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)Tests)' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)Tests)' == 'true'))"/>
+		<Property Name="TestNameSuffix" Value="Tests"/>
+		<Property Name="TestNameSuffix" Value="" If="'$(Implicit)' == 'True'"/>
+		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
 		<Property Name="TestRuns" Value="$(TestRuns) and ($(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform)))"/>
 		<Do If="$(TestRuns)">
 			<Property Name="AfterTestNodes" Value="$(AfterTestNodes);$(TestName) AfterStep $(Platform)"/>
 		</Do>
 	</Macro>
 	
-	<Macro Name="BuildAndStageTest" Arguments="Platform;TestName;StagesWithProjectFile;TargetName;ExtraCompilationArgs" OptionalArguments="ModularLinking">
+	<Macro Name="BuildAndStageTest" Arguments="Platform;TestName;StagesWithProjectFile;TargetName;ExtraCompilationArgs" OptionalArguments="ModularLinking;Implicit">
 		<Property Name="LocalAchiveDirectory" Value="$(RootDir)/$(TargetName)"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs)"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -architectures=x64" If="'$(Platform)' == 'Mac'"/>
-		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs) -Modular" If="'$(ModularLinking)' == 'True'"/>
+		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Modular" If="'$(ModularLinking)' == 'True'"/>
 		<Do If="'$(StagesWithProjectFile)' == 'True'">
 			<Do If="'$(BuildProject)' != ''">
-				<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs) -projectprogramoverride=$(RootDir)/$(BuildProject)"/>
+				<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -projectprogramoverride=$(RootDir)/$(BuildProject)"/>
 			</Do>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -ubtargs=&quot;-UBA &quot;" If="$(WithUBA)"/>
             <Property Name="BuildCookRunArgs" Value="-Build -NoBootstrapExe -NoCodeSign -SkipCook -SkipBuildEditor=True -Stage -NoSubmit -Archive -ArchiveDirectory=$(LocalAchiveDirectory) -project=$(TargetName) -configuration=$(Configuration) -platform=$(Platform) $(ExtraCompilationArgsFinal)"/>
@@ -171,15 +173,14 @@
 		</Do>
 		<Do If="'$(StagesWithProjectFile)' != 'True'">
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -UBA" If="$(WithUBA)"/>
-			<Do If="'$(BuildProject)' != ''">
-				<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs) -Project=$(RootDir)/$(BuildProject)"/>
-			</Do>
+			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Project=$(RootDir)/$(BuildProject)" If="'$(BuildProject)' != ''"/>
+			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Implicit" If="'$(Implicit)' == 'True'"/>
 			<Compile Target="$(TargetName)" Configuration="$(Configuration)" Platform="$(Platform)" Arguments="-Mode=Test $(ExtraCompilationArgsFinal)" If="!$(DryRun)"/>
 		</Do>
 	</Macro>
 	
 	<!-- Deploy and run test, one agent per test per platform -->
-	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="ModularLinking;Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs">
+	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="ModularLinking;Implicit;Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs">
 		<Do If="'$(Deactivated)' == 'True'">
 			<Warning Message="Test $(TestName) set as deactivated, will build but will not run."/>
 		</Do>
@@ -189,7 +190,9 @@
 
 		<Expand Name="SelectBuildPlatformAndAgentType" Platform="$(Platform)"/>
 
-		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)Tests)' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)Tests)' == 'true'))"/>
+		<Property Name="TestNameSuffix" Value="Tests"/>
+		<Property Name="TestNameSuffix" Value="" If="'$(Implicit)' == 'True'"/>
+		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
 		<Property Name="TestRuns" Value="$(TestRuns) and ($(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform)))"/>
 		
 		<Agent Name="Low Level Tests $(Platform)" Type="$(AgentType)">
@@ -199,16 +202,17 @@
 			</Do>
 			<Node Name="$(ShortName) Tests $(Platform)" Requires="$(TestRequirements)">
 				<Do If="'$(Deactivated)' == '' and $(TestRuns)">
-					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)" ModularLinking="$(ModularLinking)"/>
+					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)" ModularLinking="$(ModularLinking)" Implicit="$(Implicit)"/>
 				</Do>
 				<Do If="'$(RunUnsupported)' == '' and '$(Deactivated)' == '' and $(TestRuns)">
+					<Property Name="TargetNameFinal" Value="$(TargetName)"/>
+					<Property Name="TargetNameFinal" Value="$(TargetName)Tests" If="'$(Implicit)' == 'True'"/>
 					<Property Name="PlatformStageDirName" Value="$(Platform)"/>
 					<Property Name="PlatformStageDirName" Value="Windows" If="'$(Platform)' == 'Win64'"/>
 					<Property Name="DevicePool" Value="$(GauntletDevicePool)" />
 					<Property Name="DevicePool" Value="$(AlternateGauntletDevicePool)" If="ContainsItem('$(AlternateDevicePoolPlatforms)', '$(Platform)', ';')" />
 					<Property Name="TestArgsExt" Value="$(TestArgs)"/>
 					<Property Name="TestArgsExt" Value="$(TestArgsExt) -deviceurl=$(GauntletDeviceService) -devicepool=$(DevicePool)" If="'$(GauntletDeviceService)' != ''"/>
-					<Property Name="TestModeSuffix" Value=""/>
 					<Property Name="TestTags" Value=""/>
 					<Property Name="TestTags" Value="$(Tags)" If="'$(Tags)' != ''"/>
 					<Property Name="TestTags" Value="$(OverrideTags)" If="'$(OverrideTags)' != ''"/>
@@ -228,21 +232,21 @@
 						<Property Name="TestArgsExt" Value=""/>
 					</Do>
 
-					<Property Name="TestArgsExt" Value="$(TestArgsExt) -SkipStage -Build=&quot;$(RootDir)\$(TargetName)\$(PlatformStageDirName)&quot;" If="'$(StagesWithProjectFile)' == 'True'"/>
-					<Property Name="TestArgsExt" Value="$(TestArgsExt) -build=&quot;$(BinaryRelativePath)/$(Platform)/$(TargetName)$(TestModeSuffix)&quot;" If="'$(StagesWithProjectFile)' != 'True'"/>
+					<Property Name="TestArgsExt" Value="$(TestArgsExt) -SkipStage -Build=&quot;$(RootDir)\$(TargetNameFinal)\$(PlatformStageDirName)&quot;" If="'$(StagesWithProjectFile)' == 'True'"/>
+					<Property Name="TestArgsExt" Value="$(TestArgsExt) -build=&quot;$(BinaryRelativePath)/$(Platform)/$(TargetNameFinal)&quot;" If="'$(StagesWithProjectFile)' != 'True'"/>
 
 					<Property Name="AppRunsContainerized" Value="$(RunContainerized)"/>
 
 					<Do If="'$(AppRunsContainerized)' == 'True'">
 						<Property Name="TestTargetLowercase" Value=""/>
-						<StringOp Input="$(TargetName)" Method="ToLower" Output="TestTargetLowercase"/>
+						<StringOp Input="$(TargetNameFinal)" Method="ToLower" Output="TestTargetLowercase"/>
 
 						<Property Name="BinariesRelativeForwardSlash" Value=""/>
 						<StringOp Input="$(BinaryRelativePath)" Method="Replace" Arguments="\;/" Output="BinariesRelativeForwardSlash"/>
 
 						<!-- Builds docker image -->
 						<Expand Name="$(Platform)DockerCleanup" AppNameLowercase="$(TestTargetLowercase)" If="!$(DryRun)"/>
-						<Expand Name="$(Platform)DockerSetup" AppNameLowercase="$(TestTargetLowercase)" AppDir="$(BinariesRelativeForwardSlash)/$(Platform)/$(TargetName)$(TestModeSuffix)" If="!$(DryRun)"/>
+						<Expand Name="$(Platform)DockerSetup" AppNameLowercase="$(TestTargetLowercase)" AppDir="$(BinariesRelativeForwardSlash)/$(Platform)/$(TargetNameFinal)" If="!$(DryRun)"/>
 						<Property Name="TestArgsExt" Value="$(TestArgsExt) -containerized"/>
 					</Do>
 
@@ -254,7 +258,7 @@
 					<Property Name="TestDataKey" Value="$(ShortName) Tests$(PreflightSuffix)"/>
 
 					<Command Name="RunLowLevelTests"
-							Arguments="-test=LowLevelTests -testapp=$(TargetName)$(TestModeSuffix) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
+							Arguments="-test=LowLevelTests -testapp=$(TargetNameFinal) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
 
 					<Do If="'$(AppRunsContainerized)' == 'True'">
 						<Property Name="TestTargetLowercase" Value=""/>

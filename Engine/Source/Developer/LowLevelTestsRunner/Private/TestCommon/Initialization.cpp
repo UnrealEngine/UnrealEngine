@@ -4,6 +4,7 @@
 #include "TestCommon/CoreUtilities.h"
 #include "TestCommon/CoreUObjectUtilities.h"
 #include "TestCommon/EngineUtilities.h"
+#include "TestCommon/EditorUtilities.h"
 
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -12,16 +13,17 @@
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Sanitizer/RaceDetector.h"
 
 static IPlatformFile* DefaultPlatformFile;
 
-void InitAllThreadPoolsEditorEx(bool MultiThreaded)
+void InitAllThreadPoolsEx(bool MultiThreaded)
 {
+	InitAllThreadPools(MultiThreaded);
 #if WITH_EDITOR
 	InitEditorThreadPools();
 #endif // WITH_EDITOR
-	InitAllThreadPools(MultiThreaded);
 }
 
 void InitStats()
@@ -29,8 +31,6 @@ void InitStats()
 #if STATS
 	FThreadStats::StartThread();
 #endif // #if STATS
-
-	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StatSystemReady);
 }
 
 void UsePlatformFileStubIfRequired()
@@ -121,25 +121,79 @@ void InitAll(bool bAllowLogging, bool bMultithreaded)
 #endif
 	SaveDefaultPlatformFile();
 	UsePlatformFileStubIfRequired();
-	InitAllThreadPools(bMultithreaded);
-#if WITH_ENGINE
-	InitAsyncQueues();
-#endif // WITH_ENGINE
-	InitTaskGraph();
-#if WITH_ENGINE
-	InitGWarn();
-	InitEngine();
-#endif // WITH_ENGINE
-#if WITH_EDITOR
-	InitDerivedDataCache();
-	InitSlate();
-	InitForWithEditorOnlyData();
-	InitEditor();
-#endif // WITH_EDITOR
-#if WITH_COREUOBJECT
-	InitCoreUObject();
-#endif
+
+	PreInitPreStartup();
+	PreInitPostStartup();
+
 	GIsRunning = true;
+}
+
+void PreInitPreStartup()
+{
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
+
+	InitOutputDevices();
+
+#if !IS_MONOLITHIC
+	FModuleManager::Get().AddExtraBinarySearchPaths();
+#endif // WITH_ENGINE
+
+#if WITH_COREUOBJECT
+	InitializeNewAsyncIO();
+#endif // WITH_COREUOBJECT
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::FileSystemReady);
+
+	InitTaskGraph();
+	InitAllThreadPoolsEx(true);
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::TaskGraphSystemReady);
+
+	InitStats();
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StatSystemReady);
+
+	InitConfig();
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::IniSystemReady);
+
+#if WITH_COREUOBJECT
+	LoadUObjectModule();
+#endif
+
+#if WITH_ENGINE || WITH_EDITOR
+	LoadEngineModules();
+#endif // WITH_ENGINE
+
+#if WITH_EDITOR
+	LoadEditorModules();
+#endif // WITH_EDITOR
+
+#if WITH_COREUOBJECT
+	InitPackageLocalizationManager();
+#endif // WITH_COREUOBJECT
+
+#if WITH_EDITOR
+	InitRendering();
+#endif // WITH_EDITOR
+
+	InitDerivedDataCache();
+
+#if WITH_EDITOR
+	InitSlate();
+	InitSlateNullRenderer();
+#endif // WITH_EDITOR
+}
+
+void PreInitPostStartup()
+{
+#if WITH_COREUOBJECT
+	InitializeUObjectSystem();
+#endif // WITH_COREUOBJECT
+
+#if WITH_EDITOR
+	InitEditor();
+#endif
 }
 
 void CleanupLocalization()
@@ -150,14 +204,26 @@ void CleanupLocalization()
 
 void CleanupAll()
 {
-#if WITH_ENGINE
-	CleanupEngine();
+	RequestEngineExit(TEXT("Exiting"));
+
+#if WITH_EDITOR
+	CleanupEditor();
+	CleanupSlate();
 #endif
 #if WITH_COREUOBJECT
 	CleanupCoreUObject();
 #endif
+
+	FModuleManager::Get().UnloadModulesAtShutdown();
+
 	CleanupAllThreadPools();
+	
+#if WITH_EDITOR
+	CleanRendering();
+#endif // WITH_EDITOR
+
 	CleanupTaskGraph();
+
 	CleanupLocalization();
 
 #if USING_INSTRUMENTATION

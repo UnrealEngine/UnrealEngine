@@ -3631,11 +3631,19 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <summary>
-		/// Gets a list of platforms that this target supports
-		/// </summary>
-		/// <returns>Array of platforms that the target supports</returns>
-		internal UnrealTargetPlatform[] GetSupportedPlatforms()
+        /// <summary>
+        /// Additional setup for implicit test targets.
+        /// </summary>
+        public virtual void PrepareTargetForTests(TestTargetRules TestTarget)
+        {
+            // Implement in sublcasses as needed
+        }
+
+        /// <summary>
+        /// Gets a list of platforms that this target supports
+        /// </summary>
+        /// <returns>Array of platforms that the target supports</returns>
+        internal UnrealTargetPlatform[] GetSupportedPlatforms()
 		{
 			// Take the SupportedPlatformsAttribute from the first type in the inheritance chain that supports it
 			for (Type? currentType = GetType(); currentType != null; currentType = currentType.BaseType)

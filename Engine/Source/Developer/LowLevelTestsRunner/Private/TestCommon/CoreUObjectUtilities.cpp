@@ -5,12 +5,21 @@
 #include "TestCommon/CoreUObjectUtilities.h"
 
 #include "HAL/PlatformFileManager.h"
+#include "Internationalization/PackageLocalizationManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/GCObject.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
-#include "UObject/GCObject.h"
+#include "UObject/ReferencerFinder.h"
+#include "UObject/UObjectBase.h"
+
+#if WITH_EDITOR
+#include "Serialization/BulkDataRegistry.h"
+#endif // WITH_EDITOR
 
 #if WITH_ENGINE
 #if UE_LLT_USE_PLATFORM_FILE_STUB
@@ -19,6 +28,7 @@
 #if UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 #include "Materials/Material.h"
 #endif // UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+#include "Internationalization/EnginePackageLocalizationCache.h"
 #include "Styling/UMGCoreStyle.h"
 #endif //WITH_ENGINE
 
@@ -51,62 +61,87 @@ namespace
 }
 #endif // WITH_ENGINE && UE_LLT_USE_PLATFORM_FILE_STUB
 
-void InitCoreUObject()
+void LoadUObjectModule()
 {
-	IPackageResourceManager::Initialize();
-
-	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::FileSystemReady);
-
-	if (!GetTransientPackage())
-	{
-		FModuleManager::Get().AddExtraBinarySearchPaths();
-		FConfigCacheIni::InitializeConfigSystem();
-		FPlatformFileManager::Get().InitializeNewAsyncIO();
+	RegisterModularObjectsProcessing();
 
 #if WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
-		GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("AIControllerClassName"), TEXT("/Script/AIModule.AIController"), GEngineIni);
-		GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
-		GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultLightFunctionMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
-		GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultDeferredDecalMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
-		GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultPostProcessMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
+	GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("AIControllerClassName"), TEXT("/Script/AIModule.AIController"), GEngineIni);
+	GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
+	GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultLightFunctionMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
+	GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultDeferredDecalMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
+	GConfig->SetString(TEXT("/Script/Engine.Engine"), TEXT("DefaultPostProcessMaterialName"), TEXT("/Engine/Transient.MockDefaultMaterial"), GEngineIni);
 #endif // WITH_ENGINE && UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 
-		FModuleManager::Get().LoadModule(TEXT("CoreUObject"));
-		FCoreDelegates::OnInit.Broadcast();
+	FModuleManager::Get().LoadModule(TEXT("CoreUObject"));
+	FCoreDelegates::OnInit.Broadcast();
+}
+
+void InitializeUObjectSystem()
+{
+	FPackageName::RegisterShortPackageNamesForUObjectModules();
+	IPackageResourceManager::Initialize();
+
+#if WITH_EDITOR
+	IBulkDataRegistry::Initialize();
+#endif
 
 #if WITH_ENGINE
-		FUMGCoreStyle::ResetToDefault();
-	#if UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
-		UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
-	#endif // UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+	FUMGCoreStyle::ResetToDefault();
+#if UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
+	UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
+#endif // UE_LLT_WITH_MOCK_ENGINE_DEFAULTS
 
-	#if UE_LLT_USE_PLATFORM_FILE_STUB
-		for (const TCHAR* MissingPackage : KnownEngineMissingPackages)
-		{
-			FLinkerLoad::AddKnownMissingPackage(FName(MissingPackage));
-		}
-	#endif // UE_LLT_USE_PLATFORM_FILE_STUB
+#if UE_LLT_USE_PLATFORM_FILE_STUB
+	for (const TCHAR* MissingPackage : KnownEngineMissingPackages)
+	{
+		FLinkerLoad::AddKnownMissingPackage(FName(MissingPackage));
+	}
+#endif // UE_LLT_USE_PLATFORM_FILE_STUB
 #endif // WITH_ENGINE
 
-		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 
-		ProcessNewlyLoadedUObjects();
+	ProcessNewlyLoadedUObjects();
 
-		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
-	}
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
+
+	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
+
 	FGCObject::StaticInit();
 	if (GUObjectArray.IsOpenForDisregardForGC())
 	{
 		GUObjectArray.CloseDisregardForGC();
 	}
+	FReferencerFinder::NotifyRegistrationComplete();
+}
+
+void InitializeNewAsyncIO()
+{
+	FPlatformFileManager::Get().InitializeNewAsyncIO();
+}
+
+void InitPackageLocalizationManager()
+{
+#if WITH_ENGINE
+	FPackageLocalizationManager::Get().InitializeFromLazyCallback([](FPackageLocalizationManager& InPackageLocalizationManager)
+		{
+			InPackageLocalizationManager.InitializeFromCache(MakeShareable(new FEnginePackageLocalizationCache()));
+		});
+#endif // WITH_ENGINE
 }
 
 void CleanupCoreUObject()
 {
-	IPackageResourceManager::Shutdown();
-
 	FCoreDelegates::OnPreExit.Broadcast();
 	FCoreDelegates::OnExit.Broadcast();
+
+#if WITH_EDITOR
+	IBulkDataRegistry::Shutdown();
+#endif
+
+	IPackageResourceManager::Shutdown();
+	FModuleManager::Get().UnloadModule("AssetRegistry", true);
 }
 
 #endif // WITH_COREUOBJECT

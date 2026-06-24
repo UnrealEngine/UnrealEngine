@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Async/TaskGraphInterfaces.h"
 
-void InitGWarn();
+void InitOutputDevices();
 
 void InitIOThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
 
@@ -14,6 +14,10 @@ void InitThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
 void InitBackgroundPriorityThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
 
 void InitAllThreadPools(bool MultiThreaded = false);
+
+void InitConfig();
+
+void InitDerivedDataCache();
 
 void CleanupThreadPool();
 

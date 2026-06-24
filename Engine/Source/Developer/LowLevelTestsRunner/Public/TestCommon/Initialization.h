@@ -8,11 +8,12 @@ void UseDefaultPlatformFile();
 
 void SetProjectNameAndDirectory();
 
-void InitAllThreadPoolsEditorEx(bool MultiThreaded);
-
-void InitOutputDevicesEx();
+void InitAllThreadPoolsEx(bool MultiThreaded);
 
 void InitStats();
+
+void PreInitPreStartup();
+void PreInitPostStartup();
 
 void InitAll(bool bAllowLogging, bool bMultithreaded);
 

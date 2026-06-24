@@ -2,18 +2,32 @@
 
 #include "CoreMinimal.h"
 
+#include "TestCommon/CoreUtilities.h"
+
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/LogSuppressionInterface.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/QueuedThreadPool.h"
-
-#include "TestCommon/CoreUtilities.h"
+#include "Misc/QueuedThreadPoolWrapper.h"
 
 #if WITH_APPLICATION_CORE
 #include "HAL/PlatformApplicationMisc.h"
 #endif
+
+#if WITH_EDITOR
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/OutputDeviceStdOut.h"
+#endif
+
+#if WITH_EDITORONLY_DATA && defined(DERIVEDDATACACHE_API)
+#include "DerivedDataBuild.h"
+#include "DerivedDataCache.h"
+#include "Misc/CoreMisc.h"
+#endif // WITH_EDITORONLY_DATA && defined(DERIVEDDATACACHE_API)
+
 
 void InitCommandLine()
 {
@@ -23,16 +37,29 @@ void CleanupCommandLine()
 {
 }
 
-void InitGWarn()
+void InitConfig()
 {
-	if (GWarn == nullptr)
+	if (GConfig == nullptr)
 	{
-#if WITH_APPLICATION_CORE
-		GWarn = FPlatformApplicationMisc::GetFeedbackContext();
-#else
-		GWarn = FPlatformOutputDevices::GetFeedbackContext();
-#endif
+		FConfigCacheIni::InitializeConfigSystem();
+		FConfigCacheIni::LoadConsoleVariablesFromINI();
 	}
+}
+
+void InitOutputDevices()
+{
+#if WITH_APPLICATION_CORE
+	GError = FPlatformApplicationMisc::GetErrorOutputDevice();
+	GWarn = FPlatformApplicationMisc::GetFeedbackContext();
+#else
+	GError = FPlatformOutputDevices::GetError();
+	GWarn = FPlatformOutputDevices::GetFeedbackContext();
+#endif
+
+#if WITH_EDITOR
+	static TUniquePtr<FOutputDeviceStdOutput> GScopedStdOut = MakeUnique<FOutputDeviceStdOutput>();
+	GLog->AddOutputDevice(GScopedStdOut.Get());
+#endif
 }
 
 void InitIOThreadPool(bool MultiThreaded, int32 StackSize)
@@ -98,8 +125,19 @@ void InitTaskGraph(bool MultiThreaded, ENamedThreads::Type ThreadToAttach)
 {
 	FTaskGraphInterface::Startup(MultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
 	FTaskGraphInterface::Get().AttachToThread(ThreadToAttach);
+}
 
-	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::TaskGraphSystemReady);
+void InitDerivedDataCache()
+{
+#if WITH_EDITORONLY_DATA && defined(DERIVEDDATACACHE_API)
+	if (!FPlatformProperties::RequiresCookedData())
+	{
+		// Ensure that DDC is initialized from the game thread.
+		UE::DerivedData::GetCache();
+		UE::DerivedData::GetBuild();
+		GetDerivedDataCacheRef();
+	}
+#endif // WITH_EDITORONLY_DATA && defined(DERIVEDDATACACHE_API)
 }
 
 void CleanupTaskGraph()

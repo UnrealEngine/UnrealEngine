@@ -68,18 +68,7 @@ namespace
 	}
 	void TeardownUAFTests()
 	{
-		FModuleManager::Get().UnloadModule("UAFTests");
-		FModuleManager::Get().UnloadModule("UAFAnimNodeTests");
-		FModuleManager::Get().UnloadModule("UAFAnimGraphTests");
-		FModuleManager::Get().UnloadModule("UAFChooserTests");
-		FModuleManager::Get().UnloadModule("UAFControlRigTests");
-		FModuleManager::Get().UnloadModule("UAFLayeringTests");
-		FModuleManager::Get().UnloadModule("UAFMassTests");
-		FModuleManager::Get().UnloadModule("UAFMirroringTests");
-		FModuleManager::Get().UnloadModule("UAFPoseSearchTests");
-		FModuleManager::Get().UnloadModule("UAFStateTreeTests");
-		FModuleManager::Get().UnloadModule("UAFWarpingTests");
-
+		// All loaded modules are automatically unloaded at shutdown
 		CleanupAll();
 	}
 
