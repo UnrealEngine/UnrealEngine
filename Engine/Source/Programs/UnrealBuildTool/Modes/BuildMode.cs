@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
@@ -468,28 +469,10 @@ namespace UnrealBuildTool
 
 					QueuedActions[Idx] = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptor));
 
-					if (TargetDescriptor.SpecificFilesToCompile.Count != 0)
-					{
-						// Filter out SpecificFilesToCompile so only source files and headers included in the target are considered
-						HashSet<FileReference> TargetFiles = Makefile.SourceAndHeaderFiles.Select(x => x.Location).ToHashSet();
-						List<FileReference> FilesToBuild = TargetDescriptor.SpecificFilesToCompile
-							.Where(x => TargetFiles.Contains(x))
-							.ToList();
-
-						// If we have specific files to build we need to put those as MergedOutputItems (and create special single file actions if needed)
-						if (FilesToBuild.Count != 0)
-						{
-							// If there are headers in the list, expand the FilesToBuild to also include all files that include those headers
-							if (TargetDescriptor.bSingleFileBuildDependents)
-							{
-								FilesToBuild = GetAllSourceFilesIncludingHeader(FilesToBuild, TargetDescriptor.ProjectFile, Makefile.Actions, Logger);
-							}
-
-							// We have specific files to compile so we will only queue up those files.
-							List<FileItem> ProducedItems = CreateLinkedActionsFromFileList(TargetDescriptor, BuildConfiguration, FilesToBuild, QueuedActions[Idx], Logger);
-							MergedOutputItems.UnionWith(ProducedItems);
-						}
-					}
+					(ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) =
+						HandleSpecificFileActions(BuildConfiguration,  TargetDescriptor, Makefile, QueuedActions[Idx], Logger);
+					QueuedActions[Idx].AddRange(ProducedActions);
+					MergedOutputItems.UnionWith(ProducedItems);
 				}
 
 				// Clean up any previous hot reload runs, and reapply the current state if it's already active
@@ -845,11 +828,49 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static List<FileItem> CreateLinkedActionsFromFileList(TargetDescriptor Target, BuildConfiguration BuildConfiguration, List<FileReference> FileList, List<LinkedAction> Actions, ILogger Logger)
+		internal static (ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) HandleSpecificFileActions(
+			BuildConfiguration BuildConfiguration,
+			TargetDescriptor TargetDescriptor,
+			TargetMakefile Makefile,
+			List<LinkedAction> Actions,
+			ILogger Logger)
+		{
+			if (TargetDescriptor.SpecificFilesToCompile.Count != 0)
+			{
+				// Filter out SpecificFilesToCompile so only source files and headers included in the target are considered
+				HashSet<FileReference> TargetFiles = Makefile.SourceAndHeaderFiles.Select(x => x.Location).ToHashSet();
+				List<FileReference> FilesToBuild = TargetDescriptor.SpecificFilesToCompile
+					.Where(x => TargetFiles.Contains(x))
+					.ToList();
+
+				// If we have specific files to build we need to put those as MergedOutputItems (and create special single file actions if needed)
+				if (FilesToBuild.Count != 0)
+				{
+					// If there are headers in the list, expand the FilesToBuild to also include all files that include those headers
+					if (TargetDescriptor.bSingleFileBuildDependents)
+					{
+						FilesToBuild = GetAllSourceFilesIncludingHeader(FilesToBuild, TargetDescriptor.ProjectFile, Makefile.Actions, Logger);
+					}
+
+					// We have specific files to compile so we will only queue up those files.
+					return CreateLinkedActionsFromFileList(TargetDescriptor, BuildConfiguration, FilesToBuild, Actions, Logger);
+				}
+			}
+
+			return ([], []);
+		}
+
+		internal static (ImmutableArray<FileItem> ProducedItems, ImmutableArray<LinkedAction> ProducedActions) CreateLinkedActionsFromFileList(
+			TargetDescriptor Target,
+			BuildConfiguration BuildConfiguration,
+			IReadOnlyList<FileReference> FileList,
+			IReadOnlyList<LinkedAction> Actions,
+			ILogger Logger)
 		{
 			// We have specific files to compile so we will only queue up those files.
 			// We will also add them to the MergedOutputItems to make sure they are not skipped
-			List<FileItem> ProducedItems = new();
+			List<FileItem> ProducedItems = [];
+			List<LinkedAction> ProducedActions = [];
 
 			// First, find all the SpecificFileActions.
 			// These are used to create a custom action for the source file in case it is inside a unity or normally not part of the build (headers for example)
@@ -892,7 +913,7 @@ namespace UnrealBuildTool
 					IExternalAction? NewAction = SpecificFileAction.CreateAction(SourceFile, Logger);
 					if (NewAction != null)
 					{
-						Actions.Add(new LinkedAction(NewAction, Target));
+						ProducedActions.Add(new LinkedAction(NewAction, Target));
 						ProducedItems.AddRange(NewAction.ProducedItems);
 						continue;
 					}
@@ -922,12 +943,12 @@ namespace UnrealBuildTool
 				IExternalAction? NewPvsFinalizeAction = PVSToolChain.SingleFileFinalizeOutput(PvsFinalizeAction, PvsAnalysisActions);
 				if (NewPvsFinalizeAction != null)
 				{
-					Actions.Add(new LinkedAction(NewPvsFinalizeAction, Target));
+					ProducedActions.Add(new LinkedAction(NewPvsFinalizeAction, Target));
 					ProducedItems.AddRange(NewPvsFinalizeAction.ProducedItems);
 				}
 			}
 
-			return ProducedItems;
+			return ([.. ProducedItems], [.. ProducedActions]);
 		}
 
 		/// <summary>

@@ -22,6 +22,7 @@ namespace UnrealBuildTool
 		AvailableTargets,
 		TargetDetails,
 		TargetModuleReferences,
+		CompileDetails,
 	}
 
 	internal class TargetIntellisenseInfo
@@ -156,6 +157,9 @@ namespace UnrealBuildTool
 				case QueryType.TargetModuleReferences:
 					Logger.LogInformation("QueryTargetModuleReferences");
 					return QueryTargetModuleReferences(Arguments, Logger, ResponseOptions);
+				case QueryType.CompileDetails:
+					Logger.LogInformation("QueryCompileDetails");
+					return QueryCompileDetails(Arguments, Logger, ResponseOptions);
 			}
 
 			return Task.FromResult(0);
@@ -177,7 +181,14 @@ namespace UnrealBuildTool
 		{
 			var Reply = new
 			{
-				Queries = new List<string> { QueryType.Capabilities.ToString(), QueryType.AvailableTargets.ToString(), QueryType.TargetDetails.ToString(), QueryType.TargetModuleReferences.ToString() }
+				Queries = new List<string>
+				{
+					QueryType.Capabilities.ToString(),
+					QueryType.AvailableTargets.ToString(),
+					QueryType.TargetDetails.ToString(),
+					QueryType.TargetModuleReferences.ToString(),
+					QueryType.CompileDetails.ToString(),
+				}
 			};
 			await WriteResultsAsync(Reply, JsonOptions, Logger);
 			return 0;
@@ -252,7 +263,7 @@ namespace UnrealBuildTool
 								bool bUsePrecompiled = false;
 
 								// Prevent multiple conflicting processes building TargetRules at the same time
-								string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
+								string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 								using (await SingleInstanceMutex.AcquireAsync(MutexName))
 								{
 									CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
@@ -297,6 +308,104 @@ namespace UnrealBuildTool
 			catch (Exception Ex)
 			{
 				Logger.LogError("Failed to query available targets: {Error}", Ex.Message);
+				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+				return 1;
+			}
+		}
+
+		/// <summary>
+		/// Get compile details for a single file, intended for IDE support.
+		/// </summary>
+		/// <example>
+		/// Invoke UBT with:
+		/// <c>-Mode=Query -Query=CompileDetails -OutputPath=C:\path\to\query.json -Target=UnrealEditor -Configuration=Development -Platform=Win64 -SingleFile="C:\path\to\file.cpp" -SyntaxCheckOnly</c>
+		/// </example>
+		private async Task<int> QueryCompileDetails(CommandLineArguments Arguments, ILogger Logger, JsonSerializerOptions JsonOptions)
+		{
+			if (TargetName == null)
+			{
+				Logger.LogError("Missing argument Target");
+				return 1;
+			}
+			if (TargetConfiguration == null)
+			{
+				Logger.LogError("Missing argument Configuration");
+				return 1;
+			}
+			if (TargetPlatform == null)
+			{
+				Logger.LogError("Missing argument Platform");
+				return 1;
+			}
+
+			Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
+			List<string> RawArgs = [TargetName, TargetConfiguration, TargetPlatform];
+			if (ProjectFileArg != null)
+			{
+				RawArgs.Add(ProjectFileArg.ToString());
+			}
+			RawArgs.AddRange(Arguments.GetUnusedArguments());
+			CommandLineArguments Args = new CommandLineArguments([.. RawArgs]);
+			List<TargetDescriptor> TargetDescriptors = [];
+
+			TargetDescriptor.ParseSingleCommandLine(Args, false, false, false, TargetDescriptors, Logger);
+			if (TargetDescriptors.Count != 1)
+			{
+				Logger.LogError("Could not parse a target descriptor from the command line.");
+				return 1;
+			}
+
+			TargetDescriptor Descriptor = TargetDescriptors[0];
+
+			// Ensure the intermediate environment does not conflict with normal builds
+			Descriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+
+			try
+			{
+				UEBuildTarget CurrentTarget;
+				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
+				{
+					bool bUsePrecompiled = false;
+
+					// Prevent multiple conflicting processes building TargetRules at the same time
+					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+					using (await SingleInstanceMutex.AcquireAsync(MutexName))
+					{
+						CurrentTarget = UEBuildTarget.Create(Descriptor, false, false, bUsePrecompiled, Descriptor.IntermediateEnvironment, Logger);
+					}
+				}
+
+				// Create the makefile for the target and export the module information
+				using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
+				TargetMakefile Makefile;
+				try
+				{
+					Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, Descriptor, WorkingSet, Logger);
+					List<LinkedAction> LinkedActions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, Descriptor));
+					(_, ImmutableArray<LinkedAction> ProducedActions) = BuildMode.HandleSpecificFileActions(BuildConfiguration, Descriptor, Makefile, LinkedActions, Logger);
+					if (ProducedActions.Length != 1)
+					{
+						Logger.LogError("Could not identify a specific file action. Please check the command-line.");
+						return -1;
+					}
+					LinkedAction Action = ProducedActions[0];
+
+					var result = new
+					{
+						Executable = Action.CommandPath,
+						Arguments = Action.CommandArguments,
+					};
+					await WriteResultsAsync(result, JsonOptions, Logger);
+					return 0;
+				}
+				finally
+				{
+					SourceFileMetadataCache.SaveAll();
+				}
+			}
+			catch (Exception Ex)
+			{
+				Logger.LogError(Ex, "Failed to query compile details: {Error}", Ex.Message);
 				Logger.LogDebug(Ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
 				return 1;
 			}
@@ -349,7 +458,7 @@ namespace UnrealBuildTool
 					bool bUsePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
-					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
+					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 					using (await SingleInstanceMutex.AcquireAsync(MutexName))
 					{
 						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
@@ -531,7 +640,7 @@ namespace UnrealBuildTool
 					bool bUsePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
-					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
+					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 					using (await SingleInstanceMutex.AcquireAsync(MutexName))
 					{
 						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
@@ -606,5 +715,7 @@ namespace UnrealBuildTool
 				return 1;
 			}
 		}
+
+		private const string UEBuildTargetCreateMutexName = "UnrealBuildTool_QueryMode_UEBuildTarget-Create";
 	}
 }
