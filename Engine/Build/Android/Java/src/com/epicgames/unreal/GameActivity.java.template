@@ -3840,6 +3840,19 @@ Trace.endSection();
 		});
 	}
 
+	public void releaseGestureManager()
+	{
+		runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				// onTouchEvent null-checks gestureManager, so clearing it stops feeding the detectors.
+				gestureManager = null;
+			}
+		});
+	}
+
 	@Override
 	public void onCreate(Bundle savedInstanceState)
 	{

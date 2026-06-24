@@ -37,6 +37,8 @@ namespace UE::Jni
 		inline static TMember<FGameActivity*, jboolean ()> createGameControllerManager;
 
 		inline static TMember<FGameActivity*, void ()> initGestureManager;
+
+		inline static TMember<FGameActivity*, void ()> releaseGestureManager;
 #endif
 
 		static void JNICALL nativeHandleNewIntentData(JNIEnv* env, jobject thiz, jstring JavaIntent);
@@ -83,7 +85,8 @@ namespace UE::Jni
 		{
 			UE_JNI_MEMBER(gameControllerManager),
 			UE_JNI_MEMBER(createGameControllerManager),
-			UE_JNI_MEMBER(initGestureManager)
+			UE_JNI_MEMBER(initGestureManager),
+			UE_JNI_MEMBER(releaseGestureManager)
 		};
 #endif
 		

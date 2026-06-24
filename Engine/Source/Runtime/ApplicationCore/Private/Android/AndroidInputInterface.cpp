@@ -14,6 +14,7 @@
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "HAL/ThreadingBase.h"
 #include "Misc/CallbackDevice.h"
+#include "Misc/CoreDelegates.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
 #include "IHapticDevice.h"
@@ -37,6 +38,45 @@ TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> FAndroidInputInterface::GameC
 TMap<FInputDeviceId, TWeakPtr<FGenericWindow>> FAndroidInputInterface::InputMappedSurfaces;
 TArray<FInputDeviceId> FAndroidInputInterface::FreeSurfaceInputDeviceIds;
 TArray<int32> FAndroidInputInterface::GameControllerIdMapping;
+
+namespace
+{
+	// True while the native Android gesture detector is installed; install/teardown happen only on transitions.
+	// Touched only from the game thread (cvar sink + engine-init delegate), so no synchronization is needed.
+	bool GNativeGestureManagerInstalled = false;
+
+	// Match the native Android gesture detector to (bEnableGestureRecognizer && Input.EnableNativeGestureRecognition).
+	void UpdateNativeGestureManager()
+	{
+		using namespace UE::Jni;
+
+		bool bEnableGestureRecognizer = false;
+		GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
+
+		const bool bDesired = bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (bDesired == GNativeGestureManagerInstalled)
+		{
+			return;
+		}
+
+		FGameActivity* Activity = FGameActivity::Get();
+		if (Activity == nullptr)
+		{
+			// Activity not ready yet (e.g. cvar changed very early); a later call will retry.
+			return;
+		}
+
+		if (bDesired)
+		{
+			FGameActivity::initGestureManager(Activity);
+		}
+		else
+		{
+			FGameActivity::releaseGestureManager(Activity);
+		}
+		GNativeGestureManagerInstalled = bDesired;
+	}
+}
 
 FName FAndroidInputInterface::InputClassName_DefaultMobileTouch;
 FName FAndroidInputInterface::InputClassName_DefaultGamepad;
@@ -232,16 +272,18 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 		}
 	}
 
-	bool bEnableGestureRecognizer = false;
-	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
-	if (bEnableGestureRecognizer &&	FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	// Drive the native gesture detector from Input.EnableNativeGestureRecognition instead of installing it here:
+	// this constructor runs before device profiles / -dpcvars are applied, so evaluate the settled cvar on
+	// engine-init-complete and react to later runtime changes via a console-variable sink.
+	static bool bRegisteredNativeGestureLifecycle = false;
+	if (!bRegisteredNativeGestureLifecycle)
 	{
-		using namespace UE::Jni;
-		FGameActivity* Activity = FGameActivity::Get();
-		if (Activity)
+		bRegisteredNativeGestureLifecycle = true;
+		if (IConsoleVariable* CVarNativeGestures = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableNativeGestureRecognition")))
 		{
-			FGameActivity::initGestureManager(Activity);
+			CVarNativeGestures->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureManager(); }));
 		}
+		FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(&UpdateNativeGestureManager);
 	}
 }
 

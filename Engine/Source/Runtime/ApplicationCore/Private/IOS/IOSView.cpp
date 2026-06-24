@@ -4,6 +4,7 @@
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSApplication.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "IOS/IOSPlatformProcess.h"
@@ -37,6 +38,24 @@ namespace MTL
 }
 
 MTL::Device* GMetalDevice = nullptr;
+
+#if !PLATFORM_TVOS
+namespace
+{
+	// Match the native iOS gesture recognizers to (bEnableGestureRecognizer && Input.EnableNativeGestureRecognition).
+	void UpdateNativeGestureRecognizers()
+	{
+		bool bEnableGestureRecognizer = false;
+		GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
+
+		const bool bDesired = bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (FIOSView* View = [IOSAppDelegate GetDelegate].IOSView)
+		{
+			[View SetGestureRecognizersEnabled:bDesired];
+		}
+	}
+}
+#endif
 
 @interface IndexedPosition : UITextPosition {
 	NSUInteger _index;
@@ -236,11 +255,19 @@ MTL::Device* GMetalDevice = nullptr;
 #endif
 
 #if !PLATFORM_TVOS
-	bool bEnableGestureRecognizer = false;
-	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
-	if (bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	// Drive native gesture recognizers from Input.EnableNativeGestureRecognition (mirrors the Android lifecycle):
+	// install for this view based on the current value, then react to device-profile/-dpcvars/runtime changes.
+	UpdateNativeGestureRecognizers();
+
+	static bool bRegisteredNativeGestureLifecycle = false;
+	if (!bRegisteredNativeGestureLifecycle)
 	{
-		[self SetupGestureRecognizers];
+		bRegisteredNativeGestureLifecycle = true;
+		if (IConsoleVariable* CVarNativeGestures = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableNativeGestureRecognition")))
+		{
+			CVarNativeGestures->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureRecognizers(); }));
+		}
+		FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(&UpdateNativeGestureRecognizers);
 	}
 #endif
 
@@ -269,6 +296,9 @@ MTL::Device* GMetalDevice = nullptr;
 {
 	[CachedMarkedText release];
 	[markedTextStyle release];
+#if !PLATFORM_TVOS
+	[GestureRecognizers release];
+#endif
 	[super dealloc];
 }
 
@@ -1124,8 +1154,42 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 }
 
 #if !PLATFORM_TVOS
+- (void)SetGestureRecognizersEnabled:(BOOL)bEnable
+{
+    // Gesture recognizers must be added/removed on the main thread; the cvar sink may fire off it.
+    if (![NSThread isMainThread])
+    {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self SetGestureRecognizersEnabled:bEnable]; });
+        return;
+    }
+
+    const BOOL bInstalled = (GestureRecognizers.count > 0);
+    if (bEnable && !bInstalled)
+    {
+        [self SetupGestureRecognizers];
+    }
+    else if (!bEnable && bInstalled)
+    {
+        [self TeardownGestureRecognizers];
+    }
+}
+
+- (void)TeardownGestureRecognizers
+{
+    for (UIGestureRecognizer* Recognizer in GestureRecognizers)
+    {
+        [self removeGestureRecognizer:Recognizer];
+    }
+    [GestureRecognizers removeAllObjects];
+}
+
 - (void)SetupGestureRecognizers
 {
+    if (GestureRecognizers == nil)
+    {
+        GestureRecognizers = [[NSMutableArray alloc] init];
+    }
+
     // Pan — continuous single-finger drag
     UIPanGestureRecognizer* Pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePanGesture:)];
     Pan.minimumNumberOfTouches = 1;
@@ -1133,6 +1197,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     Pan.cancelsTouchesInView = NO;
     Pan.delegate = self;
     [self addGestureRecognizer:Pan];
+    [GestureRecognizers addObject:Pan];
     [Pan release];
 
     // Pinch — two-finger scale
@@ -1140,6 +1205,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     Pinch.cancelsTouchesInView = NO;
     Pinch.delegate = self;
     [self addGestureRecognizer:Pinch];
+    [GestureRecognizers addObject:Pinch];
     [Pinch release];
 
     // Rotate — two-finger rotation
@@ -1147,6 +1213,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     Rotation.cancelsTouchesInView = NO;
     Rotation.delegate = self;
     [self addGestureRecognizer:Rotation];
+    [GestureRecognizers addObject:Rotation];
     [Rotation release];
 
     // Tap — single tap
@@ -1155,6 +1222,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     Tap.cancelsTouchesInView = NO;
     Tap.delegate = self;
     [self addGestureRecognizer:Tap];
+    [GestureRecognizers addObject:Tap];
     [Tap release];
 
     // Long Press — continuous (Began → Changed → Ended)
@@ -1162,8 +1230,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     LongPress.cancelsTouchesInView = NO;
     LongPress.delegate = self;
     [self addGestureRecognizer:LongPress];
+    [GestureRecognizers addObject:LongPress];
     [LongPress release];
-
 }
 
 // Allow gesture recognizers to work simultaneously with raw touches

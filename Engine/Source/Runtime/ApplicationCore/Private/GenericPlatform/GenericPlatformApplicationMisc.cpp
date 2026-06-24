@@ -56,20 +56,14 @@ FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarAllowVirtualKeyboar
 	ECVF_Default
 );
 
-// In the editor, ECVF_Preview lets Preview Platform stomp this to the previewed platform's value, and
-// the absence of ECVF_ReadOnly keeps it runtime-settable (console/tooling). On-device and cooked builds
-// stay read-only because platforms like Android install their gesture detectors at startup.
-#if WITH_EDITOR
-	static constexpr uint32 EnableNativeGestureRecognitionFlags = ECVF_Preview;
-#else
-	static constexpr uint32 EnableNativeGestureRecognitionFlags = ECVF_ReadOnly;
-#endif
-
+// Runtime-settable so device profiles, -dpcvars, and console toggles are honored. Platforms that install
+// native detectors react to changes via a console-variable sink (see Android FAndroidInputInterface).
+// ECVF_Preview also lets the editor Preview Platform stomp it to the previewed platform's value.
 TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGestureRecognition(
 	TEXT("Input.EnableNativeGestureRecognition"),
 	false,
 	TEXT("Use native platform gesture recognizers instead of the software gesture detection. Enabled via platform ini on supported platforms."),
-	EnableNativeGestureRecognitionFlags
+	ECVF_Preview
 );
 
 bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()

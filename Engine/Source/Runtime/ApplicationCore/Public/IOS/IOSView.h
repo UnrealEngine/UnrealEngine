@@ -90,6 +90,9 @@ APPLICATIONCORE_API
 	UIInterfaceOrientationMask SupportedInterfaceOrientations;
 	// the orientation for the current frame we are displaying, or 0 if none is available
 	UIInterfaceOrientationMask LastFrameInterfaceOrientationMask;
+
+	// Native gesture recognizers attached to this view; tracked so they can be torn down when disabled.
+	NSMutableArray* GestureRecognizers;
 #endif
 }
 
@@ -133,8 +136,14 @@ APPLICATIONCORE_API
 #endif
 
 #if !PLATFORM_TVOS
-// Gesture recognizer setup (called during view init)
+// Install or tear down the native gesture recognizers to match bEnable; main-thread-safe and idempotent.
+- (void)SetGestureRecognizersEnabled:(BOOL)bEnable;
+
+// Gesture recognizer setup
 - (void)SetupGestureRecognizers;
+
+// Remove the native gesture recognizers from this view.
+- (void)TeardownGestureRecognizers;
 
 // Gesture callbacks
 - (void)HandlePanGesture:(nonnull UIPanGestureRecognizer*)Recognizer;
