@@ -95,6 +95,7 @@ public sealed class BuildCMakeLib : BuildCommand
 	{
 		public static DirectoryReference CMakeRootDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CMake");
 		public static DirectoryReference MakeRootDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "GNU_Make", "make-3.81");
+		private const string BundledCMakeVersion = "4.3.2";
 
 		private DirectoryReference PlatformEngineRoot => IsPlatformExtension
 			? DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Platforms", PlatformOrGroupName)
@@ -297,6 +298,8 @@ public sealed class BuildCMakeLib : BuildCommand
 			{
 				Args += " " + TargetLib.CMakeAdditionalArguments.Replace("${TARGET_CONFIG}", TargetConfiguration ?? "");
 			}
+
+			Args += " -DCMAKE_POLICY_VERSION_MINIMUM=" + BundledCMakeVersion;
 
 			return Args;
 		}

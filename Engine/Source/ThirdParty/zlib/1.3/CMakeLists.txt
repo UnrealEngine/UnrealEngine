@@ -120,7 +120,7 @@ set(ZLIB_SRCS
     zutil.c
 )
 
-if(NOT MINGW)
+if(NOT MINGW AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/win32/zlib1.rc")
     set(ZLIB_DLL_SRCS
         win32/zlib1.rc # If present will override custom build rule below.
     )
