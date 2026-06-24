@@ -9,6 +9,14 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionConvert.h"
+#include "Materials/MaterialExpressionEvaluate.h"
+#include "Materials/MaterialEditorBridge.h"
+#include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
+#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialEvaluate.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "ContentBrowserModule.h"
 #include "Styling/AppStyle.h"
@@ -130,6 +138,33 @@ public:
 		.SetDisplayName(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterials", "Find in Materials"))
 		.SetTooltipText(NSLOCTEXT("MaterialEditorModule", "FindInAllMaterialsTooltip", "Search for nodes across all Materials and Material Functions in the project"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
+
+		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),
+			[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
+			{
+				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
+				{
+					return SNew(SGraphNodeMaterialConvert, MaterialGraphNode);
+				}
+				return nullptr;
+			});
+		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass(),
+			[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
+			{
+				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
+				{
+					return SNew(SGraphNodeMaterialEvaluate, MaterialGraphNode);
+				}
+				return nullptr;
+			});
+		FMaterialEditorBridge::RebuildMaterialInstanceEditors = [](UMaterial* BaseMaterial)
+			{
+				UMaterialEditingLibrary::RebuildMaterialInstanceEditors(BaseMaterial);
+			};
+		FMaterialEditorBridge::InitExpressions = [](UMaterial* Material)
+			{
+				FMaterialEditorUtilities::InitExpressions(Material);
+			};
 	}
 
 	/**
@@ -153,6 +188,13 @@ public:
 		}
 		
 		FSubstrateMaterialEditorStyle::Shutdown();
+
+		// Clear the Engine-side hooks/factories that point into this module so they don't dangle if MaterialEditor
+		// is unloaded (hot reload / live coding) while Engine stays loaded.
+		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
+		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass());
+		FMaterialEditorBridge::InitExpressions = nullptr;
+		FMaterialEditorBridge::RebuildMaterialInstanceEditors = nullptr;
 	}
 
 	/**

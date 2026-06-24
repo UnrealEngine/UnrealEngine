@@ -164,7 +164,6 @@ public:
 
 	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const override;
 	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) override;
-	virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() override;
 	virtual void RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName) override;
 	#endif //WITH_EDITOR
 	//~ End UMaterialExpression Interface

@@ -135,7 +135,7 @@ class UMaterialExpressionMaterialFunctionCall : public UMaterialExpression
 	ENGINE_API virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
 	ENGINE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	ENGINE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;
-	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult) override;
+	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, bool& bOutEmbeddedViaNode) override;
 	ENGINE_API virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
 	ENGINE_API virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	ENGINE_API virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;

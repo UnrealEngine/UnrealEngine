@@ -94,7 +94,6 @@ class UMaterialExpressionEvaluate : public UMaterialExpression
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() override;
 	virtual int32 GetWidth() const override;
 	virtual TArray<FExpressionOutput>& GetOutputs() override;
 	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;

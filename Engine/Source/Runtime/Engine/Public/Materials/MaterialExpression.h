@@ -28,8 +28,6 @@ class UMaterialExpression;
 class UMaterialExpressionComment;
 class FMaterialExpressionKey;
 
-class FFindInMaterialResult;
-
 enum EEdGraphPinDirection : int;
 enum class EMaterialParameterType : uint8;
 
@@ -301,7 +299,13 @@ class UMaterialExpression : public UObject
 	 */
 	virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
 
-	virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() { return nullptr; }
+	/** Factory for a custom graph-node widget; registered by the MaterialEditor module (which owns the widget types). */
+	using FCustomGraphNodeWidgetFactory = TFunction<TSharedPtr<class SGraphNodeMaterialBase>(class UMaterialExpression*)>;
+	/** Register a custom graph-node widget factory for an expression class. */
+	static ENGINE_API void RegisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass, FCustomGraphNodeWidgetFactory Factory);
+	/** Unregister a custom graph-node widget factory (call on MaterialEditor shutdown so its lambdas don't outlive the module). */
+	static ENGINE_API void UnregisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass);
+	ENGINE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget();
 #endif // WITH_EDITOR
 
 	/**
@@ -447,13 +451,13 @@ class UMaterialExpression : public UObject
 	ENGINE_API virtual bool MatchesSearchQuery( const TCHAR* SearchQuery );
 
 	/**
-	 * MatchesSearchQuery: Check this expression and, if applicable, it's subobjects,to see if it matches the search query.
-	 * Also provides an FFindInMaterialResult object to return additional data for the result. 
+	 * Check this expression and, if applicable, its sub-objects, to see if it matches the search query.
 	 * @param SearchQuery - User's search query (never blank)
-	 * @param SearchResult - Result data
+	 * @param bInOutEmbeddedViaNode - Accumulator flag: set to true by function-call expressions when the match comes
+	 *        from an embedded sub-graph node. The base implementation leaves it unchanged; callers initialize it.
 	 * @return true if the expression matches the search query
 	 */
-	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult);
+	ENGINE_API virtual bool DeepSearchQuery(const TCHAR* SearchQuery, bool& bInOutEmbeddedViaNode);
 
 	/**
 	 * Copy the SrcExpressions into the specified material, preserving internal references.

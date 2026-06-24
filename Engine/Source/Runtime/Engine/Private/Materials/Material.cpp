@@ -114,7 +114,7 @@
 #include "UObject/SavePackage.h"
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
-#include "MaterialEditorUtilities.h"
+#include "Materials/MaterialEditorBridge.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -4579,7 +4579,10 @@ void UMaterial::PostLoad()
 		// Fix up if we are missing expressions
 		if (GetExpressions().Num() == 0)
 		{
-			FMaterialEditorUtilities::InitExpressions(this);
+			if (FMaterialEditorBridge::InitExpressions)
+			{
+				FMaterialEditorBridge::InitExpressions(this);
+			}
 		}
 		UpdateCachedExpressionData();
 	}

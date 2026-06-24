@@ -337,14 +337,9 @@ public class Engine : ModuleRules
 			// circular module reference (LogVisualizer depends on Engine).
 			DynamicallyLoadedModuleNames.Add("LogVisualizer");
 
-			PrivateIncludePathModuleNames.Add("GraphEditor");
-			PrivateDependencyModuleNames.Add("GraphEditor");
-
-			PrivateDependencyModuleNames.Add("MaterialEditor");
-			// Engine privately depends on the MaterialEditor module (above) while MaterialEditor depends
-			// on Engine, so declare the back-reference. This was previously masked by the traversal order
-			// of the now-removed Engine->UMG circular reference.
-			CircularlyReferencedDependentModules.Add("MaterialEditor");
+			// MaterialEditor is loaded by name at editor startup (see FEngineLoop::LoadStartupCoreModules) and binds
+			// FMaterialEditorBridge so Engine can reach its editor-only material helpers without a link/circular reference.
+			DynamicallyLoadedModuleNames.Add("MaterialEditor");
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{

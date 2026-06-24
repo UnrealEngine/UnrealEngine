@@ -636,7 +636,7 @@ void SFindInMaterial::MatchTokensInGraph(const UEdGraph* Graph, const TArray<FSt
 			{
 				for (int32 Index = 0; Index < Tokens.Num(); ++Index)
 				{
-					if (!MatNode->MaterialExpression->DeepSearchQuery(*Tokens[Index], NodeResult))
+					if (!MatNode->MaterialExpression->DeepSearchQuery(*Tokens[Index], NodeResult->bEmbeddedViaNode))
 					{
 						bMatchesAllTokens = false;
 						break;

@@ -11,7 +11,6 @@
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode.h"
-#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialEvaluate.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionEvaluate"
 
@@ -2272,15 +2271,6 @@ void UMaterialExpressionEvaluate::PostEditChangeProperty(FPropertyChangedEvent& 
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-TSharedPtr<class SGraphNodeMaterialBase> UMaterialExpressionEvaluate::CreateCustomGraphNodeWidget()
-{
-	if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(GraphNode))
-	{
-		return SNew(SGraphNodeMaterialEvaluate, MaterialGraphNode);
-	}
-	return nullptr;
 }
 
 int32 UMaterialExpressionEvaluate::GetWidth() const

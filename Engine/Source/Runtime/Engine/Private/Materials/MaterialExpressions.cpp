@@ -325,9 +325,6 @@
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
-#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
-#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
-#include "Editor/MaterialEditor/Public/FindInMaterial.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
@@ -2108,10 +2105,39 @@ bool UMaterialExpression::MatchesSearchQuery( const TCHAR* SearchQuery )
 	return Desc.Contains(SearchQuery);
 }
 
-bool UMaterialExpression::DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult)
+bool UMaterialExpression::DeepSearchQuery(const TCHAR* SearchQuery, bool& bInOutEmbeddedViaNode)
 {
+	// Base implementation only name-matches; it deliberately leaves bInOutEmbeddedViaNode unchanged
+	// (only function-call expressions set it during recursion).
 	//Unlike the matches call above, we always want to check the expression names in a deep search.
 	return GetName().Contains(SearchQuery) || MatchesSearchQuery(SearchQuery);
+}
+
+static TMap<TObjectPtr<UClass>, UMaterialExpression::FCustomGraphNodeWidgetFactory> GMaterialExpressionCustomWidgetFactories;
+
+void UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UClass* ExpressionClass, FCustomGraphNodeWidgetFactory Factory)
+{
+	if (ExpressionClass)
+	{
+		GMaterialExpressionCustomWidgetFactories.Add(ExpressionClass, MoveTemp(Factory));
+	}
+}
+
+void UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UClass* ExpressionClass)
+{
+	if (ExpressionClass)
+	{
+		GMaterialExpressionCustomWidgetFactories.Remove(ExpressionClass);
+	}
+}
+
+TSharedPtr<SGraphNodeMaterialBase> UMaterialExpression::CreateCustomGraphNodeWidget()
+{
+	if (FCustomGraphNodeWidgetFactory* Factory = GMaterialExpressionCustomWidgetFactories.Find(GetClass()))
+	{
+		return (*Factory)(this);
+	}
+	return nullptr;
 }
 
 bool UMaterialExpression::IsExpressionConnected( FExpressionInput* Input, int32 OutputIndex )
@@ -16541,20 +16567,20 @@ bool UMaterialExpressionMaterialFunctionCall::MatchesSearchQuery( const TCHAR* S
 	return Super::MatchesSearchQuery(SearchQuery);
 }
 
-bool UMaterialExpressionMaterialFunctionCall::DeepSearchQuery(const TCHAR* SearchQuery, TSharedPtr<FFindInMaterialResult> SearchResult)
+bool UMaterialExpressionMaterialFunctionCall::DeepSearchQuery(const TCHAR* SearchQuery, bool& bInOutEmbeddedViaNode)
 {
 	//First check to see if this expression matches, if not then inspect the subfunction(s)
-	if (Super::DeepSearchQuery(SearchQuery, SearchResult))
+	if (Super::DeepSearchQuery(SearchQuery, bInOutEmbeddedViaNode))
 	{
 		return true;
 	}
-	else if (SearchResult.IsValid() && MaterialFunction)
+	else if (MaterialFunction)
 	{
 		for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
 		{
-			SearchResult->bEmbeddedViaNode = Expression->DeepSearchQuery(SearchQuery, SearchResult);
-			if (SearchResult->bEmbeddedViaNode)
-			{			
+			bInOutEmbeddedViaNode = Expression->DeepSearchQuery(SearchQuery, bInOutEmbeddedViaNode);
+			if (bInOutEmbeddedViaNode)
+			{
 				return true;
 			}
 		}
@@ -23166,15 +23192,6 @@ void UMaterialExpressionConvert::DeletePin(EEdGraphPinDirection PinDirection, in
 	}
 }
 
-TSharedPtr<class SGraphNodeMaterialBase> UMaterialExpressionConvert::CreateCustomGraphNodeWidget()
-{
-	if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(GraphNode))
-	{
-		return SNew(SGraphNodeMaterialConvert, MaterialGraphNode);
-	}
-
-	return nullptr;
-}
 
 void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FText& CategoryName)
 {

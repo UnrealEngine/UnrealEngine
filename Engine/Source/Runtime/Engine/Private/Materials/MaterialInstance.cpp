@@ -71,7 +71,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
 #include "Editor.h"
-#include "MaterialEditingLibrary.h"
+#include "Materials/MaterialEditorBridge.h"
 #include "String/ParseTokens.h"
 #endif
 
@@ -1855,7 +1855,10 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 
 #if WITH_EDITOR
 			// Rebuild any open material instance editors.
-			UMaterialEditingLibrary::RebuildMaterialInstanceEditors(GetMaterial());
+			if (FMaterialEditorBridge::RebuildMaterialInstanceEditors)
+			{
+				FMaterialEditorBridge::RebuildMaterialInstanceEditors(GetMaterial());
+			}
 #endif
 		}
 		else
