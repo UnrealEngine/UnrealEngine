@@ -58,9 +58,10 @@ static bool IsMetaType(FBindId MetaBase, FStructSchemaHandle SchemaHandle, TCons
 	return IsMetaCache.Emplace(BindId, bIsMeta);
 }
 
-void FInstancedStructTypeHandleLoadBinding::Load(const UScriptStruct*& Dst, FStructLoadView Src) const
+void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const
 {
-	Dst = nullptr;
+	const UScriptStruct*& DstStruct = *static_cast<const UScriptStruct**>(Dst);
+	DstStruct = nullptr;
 
 	FMemberLoader It(Src);
 	if (!It.HasMore())
@@ -73,7 +74,7 @@ void FInstancedStructTypeHandleLoadBinding::Load(const UScriptStruct*& Dst, FStr
 		const int32 Index = It.GrabLeaf().AsS32();
 		if (PropertyBags.IsValidIndex(Index))
 		{
-			Dst = PropertyBags[Index];
+			DstStruct = PropertyBags[Index];
 		}
 		else
 		{
@@ -84,7 +85,7 @@ void FInstancedStructTypeHandleLoadBinding::Load(const UScriptStruct*& Dst, FStr
 	{
 		TObjectPtr<UObject> Export;
 		LoadStruct(&Export, It.GrabStruct());
-		Dst = Cast<UScriptStruct>(Export);
+		DstStruct = Cast<UScriptStruct>(Export);
 	}
 }
 
@@ -215,6 +216,7 @@ void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArray
 
 void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 {
+	TArray<const UPropertyBag*> LoadedPropertyBags;
 	bool bBoundAny = false;
 	while (uint64 NumBytes = It.GrabVarIntU())
 	{
@@ -227,7 +229,7 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 		++NumPropertyBags;
 
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
-		InstancedStructTypeHandleBinding.PropertyBags.AddUnique(PropertyBag);
+		LoadedPropertyBags.AddUnique(PropertyBag);
 
 		const FBindId BindId = GUE.Names.IndexBindId(IndexType(PropertyBag));
 		if (!GUE.Schemas.FindStruct(BindId))
@@ -237,6 +239,8 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 			bBoundAny = true;
 		}
 	}
+
+	InstancedStructTypeHandleBinding.PropertyBags = MoveTemp(LoadedPropertyBags);
 
 	if (bBoundAny)
 	{

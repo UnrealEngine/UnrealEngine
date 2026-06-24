@@ -41,24 +41,50 @@ struct FBatchSaver::FSavedDefault
 	FBuiltStruct*	Built;
 };
 
-void FInstancedStructTypeHandleSaveBinding::Save(FMemberBuilder& Dst, const UScriptStruct* Src, const FSaveContext& Ctx)
+FInstancedStructTypeHandleBinding::FInstancedStructTypeHandleBinding(FCustomBindings& InCustoms)
+	: ExportMember(GUE.Names.NameMember(FName("Export")))
+	, IndexMember(GUE.Names.NameMember(FName("Index")))
+	, Customs(InCustoms)
 {
-	if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(Src))
+	if (!Customs.FindStruct(GUE.Structs.InstancedStructTypeHandle))
 	{
-		int32 BagIndex = PropertyBags.IndexOfByPredicate([PropertyBag](const FSavedPropertyBag& Saved) { return Saved.Bag == PropertyBag; });
+		const FMemberId		Names[] = { ExportMember, IndexMember };
+		const FMemberSpec	Specs[] = { FMemberSpec(GUE.Structs.ObjectPtr), Specify<int32>() };
+		Customs.BindStruct(GUE.Structs.InstancedStructTypeHandle, *this,
+			PlainProps::Declare({ LowerCast(FBindId(GUE.Structs.InstancedStructTypeHandle)), NoId, 0, EMemberPresence::AllowSparse, Names, Specs }), {});
+		bBound = true;
+	}
+}
+
+FInstancedStructTypeHandleBinding::~FInstancedStructTypeHandleBinding()
+{
+	if (bBound)
+	{
+		Customs.DropStruct(GUE.Structs.InstancedStructTypeHandle);
+	}
+}
+
+void FInstancedStructTypeHandleBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx)
+{
+	const UScriptStruct* SrcStruct = *static_cast<const UScriptStruct* const*>(Src);
+	if (const UPropertyBag* Bag = Cast<UPropertyBag>(SrcStruct))
+	{
+		int32 BagIndex = PropertyBags.IndexOfByKey(Bag);
 		if (BagIndex == INDEX_NONE)
 		{
-			FPropertyBagMeta Meta(PropertyBag);
-			FBuiltStruct* Built = SaveStruct(&Meta, FBindId(GUE.Structs.PropertyBagMeta), Ctx);
-			BagIndex = PropertyBags.Add({ PropertyBag, Built });
+			BagIndex = PropertyBags.Add(Bag);
 		}
-
 		Dst.Add(IndexMember, BagIndex);
 	}
 	else
 	{
-		Dst.AddStruct(ExportMember, GUE.Structs.ObjectPtr, SaveStruct(&Src, GUE.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(ExportMember, GUE.Structs.ObjectPtr, SaveStruct(&SrcStruct, GUE.Structs.ObjectPtr, Ctx));
 	}
+}
+
+bool FInstancedStructTypeHandleBinding::DiffCustom(const void* A, const void* B, const FBindContext&) const
+{
+	return *static_cast<const UScriptStruct* const*>(A) != *static_cast<const UScriptStruct* const*>(B);
 }
 
 FBatchSaver::~FBatchSaver() = default;
@@ -158,6 +184,17 @@ void FBatchSaver::Skip(FBindId Id, const UObject* Object)
 	ObjectMap.Add(~0u);
 }
 
+void FBatchSaver::SavePropertyBags()
+{
+	SavedPropertyBags.Reserve(InstancedStructTypeHandleBinding.PropertyBags.Num());
+	for (const UPropertyBag* Bag : InstancedStructTypeHandleBinding.PropertyBags)
+	{
+		FPropertyBagMeta Meta(Bag);
+		FBindId Id(GUE.Structs.PropertyBagMeta);
+		SavedPropertyBags.Emplace(Id, SaveStruct(&Meta, Id, DeltaCtx));
+	}
+}
+
 void FBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const
 {
 	// Use existing SaveNameBatch() API for now, can be optimized later
@@ -196,9 +233,10 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	{
 		SchemaBuilders.NoteStructAndMembers(Default.Id, *Default.Built);
 	}
-	for (const FInstancedStructTypeHandleSaveBinding::FSavedPropertyBag& PropertyBag : InstancedStructTypeHandleBinding.PropertyBags)
+	check(SavedPropertyBags.Num() == InstancedStructTypeHandleBinding.PropertyBags.Num());
+	for (const FSavedObject& Object : SavedPropertyBags)
 	{
-		SchemaBuilders.NoteStructAndMembers(FBindId(GUE.Structs.PropertyBagMeta), *PropertyBag.Built);
+		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
 	}
 	FBuiltSchemas Schemas = SchemaBuilders.Build();
 
@@ -261,10 +299,10 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 
 	// Write property bags
 	WriteInt(Out, Magics[6]);
-	for (const FInstancedStructTypeHandleSaveBinding::FSavedPropertyBag& PropertyBag : InstancedStructTypeHandleBinding.PropertyBags)
+	for (const FSavedObject& Object : SavedPropertyBags)
 	{
-		WriteInt(/* out */ Tmp, Writer.GetWriteId(FBindId(GUE.Structs.PropertyBagMeta)).Get().Idx);
-		Writer.WriteMembers(/* out */ Tmp, FBindId(GUE.Structs.PropertyBagMeta), *PropertyBag.Built);
+		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
+		Writer.WriteMembers(/* out */ Tmp, Object.Id, *Object.Built);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
 	}

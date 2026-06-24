@@ -76,6 +76,8 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 		}
 	}
 
+	BatchSaver.SavePropertyBags();
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
 	FUObjectPacket Ret = BatchSaver.Write();
 

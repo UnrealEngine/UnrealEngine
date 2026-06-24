@@ -73,92 +73,20 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-template<typename Binding>
-struct TInstancedStructTypeHandleBinding : ICustomBinding
+struct FInstancedStructTypeHandleBinding : ICustomBinding
 {
-	FMemberId	ExportMember;
-	FMemberId	IndexMember;
+	FMemberId				ExportMember;
+	FMemberId				IndexMember;
+	bool					bBound = false;
+	FCustomBindings&		Customs;
+	TArray<const UPropertyBag*>	PropertyBags;
 
-	bool				bBound = false;
-	FCustomBindings&	Customs;	
+	FInstancedStructTypeHandleBinding(FCustomBindings& InCustoms);
+	~FInstancedStructTypeHandleBinding();
 
-	TInstancedStructTypeHandleBinding(FCustomBindings& InCustoms)
-		: ExportMember(GUE.Names.NameMember(FName("Export")))
-		, IndexMember(GUE.Names.NameMember(FName("Index")))
-		, bBound(false)
-		, Customs(InCustoms)
-	{
-		// Memory batch can bind as regular ObjectPtr so avoid binding if already bound
-		if (!Customs.FindStruct(GUE.Structs.InstancedStructTypeHandle))
-		{
-			Customs.BindStruct(GUE.Structs.InstancedStructTypeHandle, *this, Declare(), {});
-			bBound = true;
-		}
-	}
-
-	~TInstancedStructTypeHandleBinding()
-	{
-		if (bBound)
-		{
-			Customs.DropStruct(GUE.Structs.InstancedStructTypeHandle);
-			bBound = false;
-		}
-	}
-
-	FStructDeclarationPtr Declare() const
-	{
-		const FMemberId		Names[] = { ExportMember, IndexMember };
-		const FMemberSpec	Specs[] = { FMemberSpec(GUE.Structs.ObjectPtr), Specify<int32>() };
-		return PlainProps::Declare({ LowerCast(FBindId(GUE.Structs.InstancedStructTypeHandle)), NoId, 0, EMemberPresence::AllowSparse, Names, Specs });
-	}
-
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override
-	{
-		const UScriptStruct* Struct = *static_cast<const UScriptStruct* const*>(Src);
-		static_cast<Binding*>(this)->Save(Dst, Struct, Ctx);
-	}
-
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
-	{
-		const UScriptStruct*& Out = *static_cast<const UScriptStruct**>(Dst);
-		static_cast<const Binding*>(this)->Load(Out, Src);
-	}
-
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return *static_cast<const UScriptStruct* const*>(A) != *static_cast<const UScriptStruct* const*>(B);
-	}
-};
-
-struct FInstancedStructTypeHandleSaveBinding final : public TInstancedStructTypeHandleBinding<FInstancedStructTypeHandleSaveBinding>
-{
-	FInstancedStructTypeHandleSaveBinding(FCustomBindings& InCustoms)
-		: TInstancedStructTypeHandleBinding(InCustoms)
-	{
-	}
-
-	void Save(FMemberBuilder& Dst, const UScriptStruct* Src, const FSaveContext& Ctx);
-	void Load(const UScriptStruct*& Dst, FStructLoadView Src) const { unimplemented(); }
-
-	struct FSavedPropertyBag
-	{
-		const UPropertyBag*	Bag;
-		FBuiltStruct*		Built;
-	};
-	TArray<FSavedPropertyBag> PropertyBags;
-};
-
-struct FInstancedStructTypeHandleLoadBinding final : public TInstancedStructTypeHandleBinding<FInstancedStructTypeHandleLoadBinding>
-{
-	FInstancedStructTypeHandleLoadBinding(FCustomBindings& InCustoms)
-		: TInstancedStructTypeHandleBinding(InCustoms)
-	{
-	}
-
-	void Save(FMemberBuilder& Dst, const UScriptStruct* Src, const FSaveContext& Ctx) { unimplemented(); }
-	void Load(const UScriptStruct*& Dst, FStructLoadView Src) const;
-
-	TArray<const UPropertyBag*> PropertyBags;
+	void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override;
+	void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override;
+	bool DiffCustom(const void* A, const void* B, const FBindContext&) const override;
 };
 
 
@@ -173,6 +101,7 @@ public:
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
+	void SavePropertyBags();
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
 
 private:
@@ -182,10 +111,11 @@ private:
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 
-	FInstancedStructTypeHandleSaveBinding		InstancedStructTypeHandleBinding;
+	FInstancedStructTypeHandleBinding			InstancedStructTypeHandleBinding;
 	TArray<FSavedObject>						SavedObjects;
 	TArray<uint32>								ObjectMap;
 	TArray<FSavedDefault>						SavedDefaults;
+	TArray<FSavedObject>						SavedPropertyBags;
 	mutable FScratchAllocator					Scratch;
 	FSaveContext								FlatCtx;
 	FSaveContext								DeltaCtx;
@@ -221,7 +151,7 @@ private:
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 	void ReadStableNames(FByteReader& It);
 
-	FInstancedStructTypeHandleLoadBinding			InstancedStructTypeHandleBinding;
+	FInstancedStructTypeHandleBinding				InstancedStructTypeHandleBinding;
 	const FCustomBindings&							Customs;
 	const FSchemaBatch*								TranslatedSchemas = nullptr;
 	TArray<FSensitiveName>							Names;
