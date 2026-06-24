@@ -193,8 +193,12 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 		return Pos;
 	};
 
-	// Index <= Len holds throughout the optional elements below because each consumes only matched,
-	// non-null characters, and Fmt.Data[Len] is the readable null terminator.
+	// Reads the character at I, clamping to the readable null terminator at Fmt.Data[Len] for any
+	// position at or past the end. The optional elements below advance Index past matched, non-null
+	// characters without re-checking it against Len after every step, so this keeps every access in
+	// bounds: the null terminator fails to match any spec character and naturally stops the scan.
+	const auto CharAt = [Len](SIZE_T I) { return Fmt.Data[I <= Len ? I : Len]; };
+
 	if (Index >= Len)
 	{
 		return Fail(EStatus::UnterminatedFormatSpec, Index);
@@ -202,18 +206,18 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 
 	// Fill+align: when the second character is an align character, the first is the fill (std::format rule).
 	// '}' here is an empty spec, which is valid.
-	if (Fmt.Data[Index] != '}')
+	if (CharAt(Index) != '}')
 	{
-		if (IsFormatSpecAlign(Fmt.Data[Index + 1]))
+		if (IsFormatSpecAlign(CharAt(Index + 1)))
 		{
-			const auto FillCh = Fmt.Data[Index];
+			const auto FillCh = CharAt(Index);
 			if (FillCh < 0x20 || FillCh > 0x7E || FillCh == '{' || FillCh == '}')
 			{
 				return Fail(EStatus::InvalidFormatSpecFill, Index);
 			}
 			Index += 2;
 		}
-		else if (IsFormatSpecAlign(Fmt.Data[Index]))
+		else if (IsFormatSpecAlign(CharAt(Index)))
 		{
 			++Index;
 		}
@@ -221,7 +225,7 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 
 	// Sign
 	{
-		const auto Ch = Fmt.Data[Index];
+		const auto Ch = CharAt(Index);
 		if (Ch == '+' || Ch == '-' || Ch == ' ')
 		{
 			++Index;
@@ -229,20 +233,20 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 	}
 
 	// Alternate form
-	if (Fmt.Data[Index] == '#')
+	if (CharAt(Index) == '#')
 	{
 		++Index;
 	}
 
 	// Zero pad
-	if (Fmt.Data[Index] == '0')
+	if (CharAt(Index) == '0')
 	{
 		++Index;
 	}
 
 	// Width
 	{
-		const auto Ch = Fmt.Data[Index];
+		const auto Ch = CharAt(Index);
 		if (Ch == '0')
 		{
 			// Only reachable after the zero-pad flag: a width cannot start with '0'.
@@ -251,7 +255,7 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 		if (Ch >= '1' && Ch <= '9')
 		{
 			++Index;
-			while (Fmt.Data[Index] >= '0' && Fmt.Data[Index] <= '9')
+			while (CharAt(Index) >= '0' && CharAt(Index) <= '9')
 			{
 				++Index;
 			}
@@ -267,14 +271,14 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 	}
 
 	// Precision
-	if (Fmt.Data[Index] == '.')
+	if (CharAt(Index) == '.')
 	{
 		++Index;
-		const auto Ch = Fmt.Data[Index];
+		const auto Ch = CharAt(Index);
 		if (Ch >= '0' && Ch <= '9')
 		{
 			++Index;
-			while (Fmt.Data[Index] >= '0' && Fmt.Data[Index] <= '9')
+			while (CharAt(Index) >= '0' && CharAt(Index) <= '9')
 			{
 				++Index;
 			}
@@ -304,7 +308,7 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 		return Fail(EStatus::UnterminatedFormatSpec, Index);
 	}
 	{
-		const auto Ch = Fmt.Data[Index];
+		const auto Ch = CharAt(Index);
 		if (Ch != '}')
 		{
 			if (Ch == 'L')
@@ -324,7 +328,7 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 	{
 		return Fail(EStatus::UnterminatedFormatSpec, Index);
 	}
-	if (Fmt.Data[Index] != '}')
+	if (CharAt(Index) != '}')
 	{
 		return Fail(EStatus::InvalidFormatSpec, Index);
 	}
