@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "LevelEntity.h"
 #include "Operations/DragAndDrop/EntityUtilities.h"
+#include "Prefabs/EntityPrefabEditorMode.h"
 #include "SceneGraphUtil.h"
 #include "TedsOperationInput.h"
 #include "TransformEntityComponent.h"
@@ -94,6 +95,12 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 		{
 			TargetEntity = nullptr;
 		}
+	}
+
+	// While editing a prefab in place, only allow dropping onto sub-entities of the prefab being edited
+	if (TargetEntity != nullptr && !UEntityPrefabEditorMode::IsValidEditInPlaceDropTarget(TargetEntity, OutDescription))
+	{
+		return {};
 	}
 
 	const bool bWouldReparent = (TargetEntity != nullptr) && (SourceEntity->GetParentNative() != TargetEntity);

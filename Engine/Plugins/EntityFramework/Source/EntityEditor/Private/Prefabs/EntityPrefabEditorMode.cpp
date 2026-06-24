@@ -324,7 +324,15 @@ bool UEntityPrefabEditorMode::TryStartEditMode(FEditorModeTools& EditorModeTools
 	
 	EditorModeTools.ActivateMode(EM_EntityPrefabEditorModeId);
 	UEntityPrefabEditorMode* Mode = Cast<UEntityPrefabEditorMode>(EditorModeTools.GetActiveScriptableMode(EM_EntityPrefabEditorModeId));
-	return Mode && Mode->StepInto(Entity);
+
+	if (!Mode || !Mode->StepInto(Entity))
+	{
+		// Stepping in failed (e.g. the user canceled the checkout prompt), so back out of the mode instead of leaving it active with no entry.
+		EditorModeTools.DeactivateMode(EM_EntityPrefabEditorModeId);
+		return false;
+	}
+
+	return true;
 }
 
 TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindPrefabForEditMode(const FEditorModeTools& EditorModeTools, TNotNull<verse::entity*> Entity)
@@ -357,6 +365,40 @@ TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindP
 		Instance = Instance->GetParentNative();
 	} while (Instance);
 	return {};
+}
+
+bool UEntityPrefabEditorMode::IsValidEditInPlaceDropTarget(TNotNull<const verse::entity*> Entity, FText* OutOptionalError)
+{
+	const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (!LevelEditorModule)
+	{
+		return true;
+	}
+
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
+	if (!LevelEditor)
+	{
+		return true;
+	}
+
+	const UEntityPrefabEditorMode* Mode = Cast<UEntityPrefabEditorMode>(LevelEditor->GetEditorModeManager().GetActiveScriptableMode(EM_EntityPrefabEditorModeId));
+	const verse::entity* CurrentArchetype = Mode ? Mode->GetCurrentArchetype() : nullptr;
+	if (!CurrentArchetype)
+	{
+		// Not editing in place, so there is no prefab to constrain the target to.
+		return true;
+	}
+
+	if (Entity == CurrentArchetype || FForEachEntityHelper::IsAncestor(Entity, CurrentArchetype))
+	{
+		return true;
+	}
+
+	if (OutOptionalError)
+	{
+		*OutOptionalError = LOCTEXT("DropTargetOutsideEditedPrefab", "Entities can only be parented to entities of the prefab being edited.");
+	}
+	return false;
 }
 
 UEntityPrefabEditorMode::UEntityPrefabEditorMode()

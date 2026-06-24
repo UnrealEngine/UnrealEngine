@@ -93,6 +93,15 @@ public:
 	 */
 	static UE_API TOptional<FSearchResult> FindPotentiallyEditablePrefab(TNotNull<verse::entity*> Entity);
 
+	/**
+	 * Checks whether an entity may be used as a parent/drop target given the active in-place editing session. While a prefab is being edited in 
+	 * place, only entities that belong to that prefab (the current archetype or one of its descendants) are valid targets.
+	 * @param Entity The candidate target entity.
+	 * @param OutOptionalError Optional message populated with the reason when the target is rejected.
+	 * @returns False only when editing in place and the entity is outside the prefab being edited, otherwise true.
+	 */
+	static UE_API bool IsValidEditInPlaceDropTarget(TNotNull<const verse::entity*> Entity, FText* OutOptionalError = nullptr);
+
 	UE_API UEntityPrefabEditorMode();
 	UE_API virtual ~UEntityPrefabEditorMode() override;
 
