@@ -256,6 +256,37 @@ static FString GetWaveformTransformationHash(const USoundWave& InWave)
 }
 
 /**
+ * Builds the content-discriminator suffix that is appended to a SoundWave's audio DDC keys.
+ *
+ * The streamed and non-streamed audio keys are otherwise built from the cook/quality settings hash
+ * plus CompressedDataGuid. CompressedDataGuid is meant to uniquely identify the audio content, but
+ * it can be shared between SoundWaves with different content - e.g. a sub-object copy (SoundWave_0)
+ * that did not regenerate its GUID, observed in DDC-Verify as two SoundWaves writing the same key
+ * and clobbering each other non-deterministically (last-writer-wins). This appends two extra
+ * content-affecting inputs so distinct content can never share a key:
+ *   - the raw source-audio payload id: distinguishes different source PCM. For legacy bulkdata this
+ *     is a GUID derived from the payload's owner + name, so it also distinguishes sub-object copies.
+ *     It is read from already-loaded bulkdata metadata and does not hydrate the payload.
+ *   - the waveform transformation hash: distinguishes different cook-time transformations (fades,
+ *     trims, etc.) applied to the same source audio. Only present when transformations exist.
+ *
+ * SoundWaves with genuinely identical content still produce identical suffixes and correctly share
+ * a cache entry.
+ */
+static FString GetSoundWaveContentKeySuffix(const USoundWave& InWave)
+{
+	FString Suffix = TEXT("_RAW") + GetSoundWaveRawDataHash(InWave);
+
+	const FString WaveformTransformationHash = GetWaveformTransformationHash(InWave);
+	if (!WaveformTransformationHash.IsEmpty())
+	{
+		Suffix += TEXT("_XF") + WaveformTransformationHash;
+	}
+
+	return Suffix;
+}
+
+/**
  * Computes the derived data key suffix for a SoundWave's Streamed Audio.
  * @param SoundWave - The SoundWave for which to compute the derived data key.
  * @param AudioFormatName - The audio format we're creating the key for
@@ -300,7 +331,7 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 	}
 
 	const FString SoundWaveHash = GetSoundWaveHash(SoundWave, InTargetPlatform);
-		
+
 	// build the key
 	OutKeySuffix = FString::Printf(TEXT("%s_%d_%s_%s"),
 		*AudioFormatNameString,
@@ -308,6 +339,11 @@ static void GetStreamedAudioDerivedDataKeySuffix(
 		*SoundWaveHash,
 		*SoundWave.CompressedDataGuid.ToString()
 	);
+
+	// Append the content discriminator so SoundWaves that share a CompressedDataGuid but have
+	// different source audio / transformations do not collide on the same streamed-audio key.
+	// See GetSoundWaveContentKeySuffix.
+	OutKeySuffix += GetSoundWaveContentKeySuffix(SoundWave);
 
 #if PLATFORM_CPU_ARM_FAMILY
 	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given
@@ -1653,7 +1689,8 @@ struct FAudioCookInputs
 	bool                        bIsStreaming;
 	float                       CompressionQualityModifier;
 	FString						SoundWaveHash;
-		
+	FString						ContentKeySuffix;
+
 	TArray<Audio::FTransformationPtr> WaveTransformations;
 
 	// Those are the only refs we keep on the actual USoundWave until
@@ -1678,6 +1715,7 @@ struct FAudioCookInputs
 		, CompressionQuality(InSoundWave->GetCompressionQuality())
 		, CompressionQualityModifier(InCookOverrides ? InCookOverrides->CompressionQualityModifier : 1.0f)
 		, SoundWaveHash(GetSoundWaveHash(*InSoundWave, InTargetPlatform))
+		, ContentKeySuffix(GetSoundWaveContentKeySuffix(*InSoundWave))
 		, WaveTransformations(InSoundWave->CreateTransformations())
 		, BulkDataCriticalSection(InSoundWave->RawDataCriticalSection)
 		, BulkData(InSoundWave->RawData)
@@ -2262,8 +2300,17 @@ FString FDerivedAudioDataCompressor::GetPluginSpecificCacheKeySuffix() const
 	SoundWaveHash = CookInputs->SoundWaveHash;
 #endif //WITH_EDITORONLY_DATA
 	
-	return FString::Printf(TEXT("%s_%04X_%s%s%d"), *FormatHash, FormatVersion, *SoundWaveHash, *CookInputs->CompressedDataGuid.ToString(),
-		FAudioCookOutputs::GetVersion());
+	// Append the content discriminator so SoundWaves that share a CompressedDataGuid but have
+	// different source audio / transformations do not collide on the same compressed-audio key.
+	// Mirror of the streamed-audio key in GetStreamedAudioDerivedDataKeySuffix; see
+	// GetSoundWaveContentKeySuffix (precomputed into FAudioCookInputs::ContentKeySuffix).
+	FString ContentKeySuffix;
+#if WITH_EDITORONLY_DATA
+	ContentKeySuffix = CookInputs->ContentKeySuffix;
+#endif
+
+	return FString::Printf(TEXT("%s_%04X_%s%s%d%s"), *FormatHash, FormatVersion, *SoundWaveHash, *CookInputs->CompressedDataGuid.ToString(),
+		FAudioCookOutputs::GetVersion(), *ContentKeySuffix);
 }
 
 bool FDerivedAudioDataCompressor::IsBuildThreadsafe() const
