@@ -2100,7 +2100,10 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	if (dh.type == HandleType_StdIn)
 		return trueRun(True_GetStdHandle(STD_INPUT_HANDLE), TC("(STDIN)"));
 
-	UBA_ASSERT(dh.type != HandleType_StdIn);
+	UBA_ASSERT(dh.fileObject);
+	if (!dh.fileObject)
+		return trueRun(dh.trueHandle, TC(""));
+
 	auto& fo = *dh.fileObject;
 	fo.wasUsed = true;
 
