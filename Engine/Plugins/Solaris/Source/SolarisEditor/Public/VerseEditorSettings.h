@@ -25,9 +25,15 @@ public:
 	static UE_API void SetUseInsidersVSCodeIfAvailable(bool bValue);
 	static UE_API bool UseInsidersVSCodeIfAvailable();
 
+	static UE_API bool ShouldCompileVerseOnAssetEditorSave();
+
 private:
 	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Use Insiders Version of VSCode (if available)"))
 	bool bUseInsidersVSCodeIfAvailable = false;
+
+	/** While enabled, the manual Compile Verse button is hidden from the asset editors. */
+	UPROPERTY(config, EditAnywhere, Category = Code, meta = (DisplayName = "Compile Verse on Asset Editor Save", ConfigRestartRequired = true))
+	bool bCompileVerseOnAssetEditorSave = false;
 };
 
 #undef UE_API

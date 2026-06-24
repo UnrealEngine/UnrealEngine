@@ -2,13 +2,23 @@
 
 #include "VerseAssetCompileToolbar.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "Editor.h"
 #include "ISolarisEditorModule.h"
+#include "ISolarisModule.h"
+#include "Hash/xxhash.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CoreDelegates.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraSystem.h"
 #include "SolarisEditorStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
+#include "VerseEditorSettings.h"
 
+#include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Modules/ModuleManager.h"
@@ -18,10 +28,24 @@
 #define LOCTEXT_NAMESPACE "VerseCompileToolbar"
 
 FDelegateHandle FVerseCompileToolbar::NiagaraToolBarExtenderHandle;
+FDelegateHandle FVerseCompileToolbar::PostEngineInitHandle;
+FDelegateHandle FVerseCompileToolbar::AssetOpenedHandle;
+FDelegateHandle FVerseCompileToolbar::AssetClosedHandle;
+FDelegateHandle FVerseCompileToolbar::SaveExtenderHandle;
+TMap<TWeakObjectPtr<UObject>, uint64> FVerseCompileToolbar::OpenAssetMetadata;
+TMap<TWeakPtr<FUICommandList>, FUIAction> FVerseCompileToolbar::HookedLists;
 const FName FVerseCompileToolbar::MaterialMenuOwnerName = TEXT("VerseCompileToolbar");
 
 namespace VerseCompileToolbar_Private
 {
+	static bool IsTrackedAsset(const UObject* Asset)
+	{
+		return Asset != nullptr
+			&& !Asset->HasAnyFlags(RF_Transient)
+			&& Asset->GetPackage() != GetTransientPackage()
+			&& (Asset->IsA<UNiagaraSystem>() || Asset->IsA<UMaterialInterface>());
+	}
+
 	static FText GetButtonLabel()
 	{
 		return LOCTEXT("CompileVerse", "Compile Verse");
@@ -42,10 +66,84 @@ void FVerseCompileToolbar::Register()
 {
 	RegisterMaterialEditorButton();
 	RegisterNiagaraSystemEditorButton();
+
+	if (!UVerseEditorSettings::ShouldCompileVerseOnAssetEditorSave())
+	{
+		return;
+	}
+
+	// Seed the baseline manifest hash when a tracked asset's editor opens, so a save with no Verse change is a no-op.
+	// At Default loading phase GEditor is not created yet; defer until the editor subsystem exists.
+	if (GEditor)
+	{
+		BindAssetEditorDelegates();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&FVerseCompileToolbar::BindAssetEditorDelegates);
+	}
+
+	// Wrap each asset editor's Save command so we compile on (and only on) an in-editor save.
+	if (TSharedPtr<FExtensibilityManager> SharedToolBarManager = FAssetEditorToolkit::GetSharedToolBarExtensibilityManager())
+	{
+		TArray<FAssetEditorExtender>& Extenders = SharedToolBarManager->GetExtenderDelegates();
+		const int32 NewIndex = Extenders.Add(FAssetEditorExtender::CreateStatic(&FVerseCompileToolbar::ExtendToolbar));
+		SaveExtenderHandle = Extenders[NewIndex].GetHandle();
+	}
+}
+
+void FVerseCompileToolbar::BindAssetEditorDelegates()
+{
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr)
+	{
+		AssetOpenedHandle = AssetEditorSubsystem->OnAssetOpenedInEditor().AddStatic(&FVerseCompileToolbar::OnAssetEditorOpened);
+		AssetClosedHandle = AssetEditorSubsystem->OnAssetClosedInEditor().AddStatic(&FVerseCompileToolbar::OnAssetEditorClosed);
+	}
 }
 
 void FVerseCompileToolbar::Unregister()
 {
+	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	PostEngineInitHandle.Reset();
+
+	if (GEditor)
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			AssetEditorSubsystem->OnAssetOpenedInEditor().Remove(AssetOpenedHandle);
+			AssetEditorSubsystem->OnAssetClosedInEditor().Remove(AssetClosedHandle);
+		}
+	}
+	AssetOpenedHandle.Reset();
+	AssetClosedHandle.Reset();
+	OpenAssetMetadata.Empty();
+
+	if (SaveExtenderHandle.IsValid())
+	{
+		if (TSharedPtr<FExtensibilityManager> SharedToolBarManager = FAssetEditorToolkit::GetSharedToolBarExtensibilityManager())
+		{
+			SharedToolBarManager->GetExtenderDelegates().RemoveAll(
+				[](const FAssetEditorExtender& Delegate)
+				{
+					return Delegate.GetHandle() == SaveExtenderHandle;
+				});
+		}
+	}
+	SaveExtenderHandle.Reset();
+
+	// Restore the original Save action on any still-open editor before we let go, so no wrapper dangles after unload.
+	if (const TSharedPtr<const FUICommandInfo> SaveCommand = FInputBindingManager::Get().FindCommandInContext(TEXT("AssetEditor"), TEXT("SaveAsset")))
+	{
+		for (const TPair<TWeakPtr<FUICommandList>, FUIAction>& Hooked : HookedLists)
+		{
+			if (const TSharedPtr<FUICommandList> List = Hooked.Key.Pin())
+			{
+				List->MapAction(SaveCommand, Hooked.Value);
+			}
+		}
+	}
+	HookedLists.Empty();
+
 	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
 	{
 		ToolMenus->UnregisterOwnerByName(MaterialMenuOwnerName);
@@ -80,6 +178,12 @@ void FVerseCompileToolbar::CompileVerse()
 	}
 }
 
+bool FVerseCompileToolbar::ShouldShowCompileButton()
+{
+	// The manual button is redundant while compiling on save, so hide it when that setting is enabled.
+	return CanCompileVerse() && !UVerseEditorSettings::ShouldCompileVerseOnAssetEditorSave();
+}
+
 void FVerseCompileToolbar::RegisterMaterialEditorButton()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
@@ -99,7 +203,7 @@ void FVerseCompileToolbar::RegisterMaterialEditorButton()
 	FToolMenuSection& Section = ToolBar->FindOrAddSection("MaterialTools");
 	Section.AddDynamicEntry("VerseCompile", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
-		if (!FVerseCompileToolbar::CanCompileVerse())
+		if (!FVerseCompileToolbar::ShouldShowCompileButton())
 		{
 			return;
 		}
@@ -137,7 +241,7 @@ TSharedRef<FExtender> FVerseCompileToolbar::GetNiagaraSystemToolbarExtender(cons
 		return EditingObject != nullptr && EditingObject->IsA<UNiagaraSystem>();
 	});
 
-	if (bIsNiagaraSystem && CanCompileVerse())
+	if (bIsNiagaraSystem && ShouldShowCompileButton())
 	{
 		Extender->AddToolBarExtension(
 			"Compile",
@@ -165,6 +269,97 @@ void FVerseCompileToolbar::BuildNiagaraToolbarButton(FToolBarBuilder& ToolBarBui
 		);
 	}
 	ToolBarBuilder.EndSection();
+}
+
+uint64 FVerseCompileToolbar::ComputeManifestHash(UObject* Asset)
+{
+#if WITH_VERSE_COMPILER
+	if (Asset && ISolarisModule::IsAvailable())
+	{
+		const FAssetData AssetData(Asset);
+		if (const TOptional<ISolarisModule::FAssetManifestResult> Result = ISolarisModule::Get().GenerateAssetManifest(AssetData))
+		{
+			const uLang::CUTF8String& ManifestText = Result->Manifest;
+			return FXxHash64::HashBuffer(ManifestText.AsCString(), ManifestText.ByteLen()).Hash;
+		}
+	}
+#endif
+	return 0;
+}
+
+TSharedRef<FExtender> FVerseCompileToolbar::ExtendToolbar(const TSharedRef<FUICommandList> CommandList, const TArray<UObject*> EditingObjects)
+{
+	// Prune dead command lists so the guard stays bounded to currently-open editors.
+	for (auto It = HookedLists.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.IsValid()) { It.RemoveCurrent(); }
+	}
+
+	const TWeakPtr<FUICommandList> WeakCommandList = CommandList;
+	if (EditingObjects.ContainsByPredicate(&VerseCompileToolbar_Private::IsTrackedAsset) && !HookedLists.Contains(WeakCommandList))
+	{
+		const TSharedPtr<const FUICommandInfo> SaveCommand = FInputBindingManager::Get().FindCommandInContext(TEXT("AssetEditor"), TEXT("SaveAsset"));
+		if (const FUIAction* ExistingAction = SaveCommand.IsValid() ? CommandList->GetActionForCommand(SaveCommand) : nullptr)
+		{
+			HookedLists.Add(WeakCommandList, *ExistingAction);
+
+			// Chain the editor's real Save, then run compile check.
+			FUIAction WrappedAction = *ExistingAction;
+			const FExecuteAction OriginalExecute = WrappedAction.ExecuteAction;
+			const TArray<UObject*> SavedAssets = EditingObjects;
+			WrappedAction.ExecuteAction = FExecuteAction::CreateLambda([OriginalExecute, SavedAssets]()
+			{
+				OriginalExecute.ExecuteIfBound();
+				FVerseCompileToolbar::OnEditorSaved(SavedAssets);
+			});
+			CommandList->MapAction(SaveCommand, WrappedAction);
+		}
+	}
+
+	return MakeShared<FExtender>();
+}
+
+void FVerseCompileToolbar::OnEditorSaved(TArray<UObject*> SavedAssets)
+{
+	bool bChanged = false;
+	for (UObject* Asset : SavedAssets)
+	{
+		if (!VerseCompileToolbar_Private::IsTrackedAsset(Asset))
+		{
+			continue;
+		}
+
+		const uint64* PrevHash = OpenAssetMetadata.Find(Asset);
+		const uint64 NewHash = ComputeManifestHash(Asset);
+		bChanged |= (PrevHash == nullptr || *PrevHash != NewHash);
+		OpenAssetMetadata.Add(Asset, NewHash);
+	}
+
+	if (bChanged && UVerseEditorSettings::ShouldCompileVerseOnAssetEditorSave() && ISolarisEditorModule::IsModuleLoaded())
+	{
+		// UserAssetEditorSave behaves as a user-initiated build but skips the all dirty-asset save prompt.
+		ISolarisEditorModule::Get().BuildScripts(ISolarisEditorModule::EBuildScriptsInstigator::UserAssetEditorSave);
+	}
+}
+
+void FVerseCompileToolbar::OnAssetEditorOpened(UObject* Asset, IAssetEditorInstance* EditorInstance)
+{
+	if (!VerseCompileToolbar_Private::IsTrackedAsset(Asset))
+	{
+		return;
+	}
+
+	OpenAssetMetadata.Add(Asset, ComputeManifestHash(Asset));
+}
+
+void FVerseCompileToolbar::OnAssetEditorClosed(UObject* Asset, IAssetEditorInstance* EditorInstance)
+{
+	if (!VerseCompileToolbar_Private::IsTrackedAsset(Asset))
+	{
+		return;
+	}
+
+	OpenAssetMetadata.Remove(Asset);
 }
 
 #undef LOCTEXT_NAMESPACE

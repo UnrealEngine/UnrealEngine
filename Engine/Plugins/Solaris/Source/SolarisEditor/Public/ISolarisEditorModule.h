@@ -145,7 +145,15 @@ public:
 		Unspecified,
 		/** This call to BuildScripts was explicitly instigated by the user, eg, via the UI or a hotkey command */
 		User,
+		/** As User, but instigated in response to saving an asset from an asset editor instead of direct compile request */
+		UserAssetEditorSave,
 	};
+
+	/** Whether the instigator represents a user-initiated build, as opposed to a background or automated one. */
+	static bool IsUserInitiated(const EBuildScriptsInstigator BuildInstigator)
+	{
+		return BuildInstigator == EBuildScriptsInstigator::User || BuildInstigator == EBuildScriptsInstigator::UserAssetEditorSave;
+	}
 
 	/**
 	 * Builds Verse scripts.  References to outdated classes are also removed.

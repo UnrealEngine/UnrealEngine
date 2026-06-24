@@ -3002,7 +3002,7 @@ bool FSolarisEditorModule::CanOpenVerseClassInCurrentProject(const UClass* Verse
 
 static bool ShouldBuildAll(ISolarisEditorModule::EBuildScriptsInstigator BuildInstigator)
 {
-	if (BuildInstigator == ISolarisEditorModule::EBuildScriptsInstigator::User)
+	if (ISolarisEditorModule::IsUserInitiated(BuildInstigator))
 	{
 #if WITH_VERSE_VM
 		const int32 UseFingerprintsValue = false;
@@ -3047,7 +3047,7 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 	// Adding a slow task with a single progress frame so that users know what the editor is doing.
 	// We should update this with better progress tracking once the Verse compiler can report progress.
 	FScopedSlowTask RebuildSlowTask(1, LOCTEXT("BuildScripts.SlowTask", "Compiling Verse..."));
-	if (BuildInstigator == ISolarisEditorModule::EBuildScriptsInstigator::User)
+	if (ISolarisEditorModule::IsUserInitiated(BuildInstigator))
 	{
 		RebuildSlowTask.MakeDialog();
 	}

@@ -43,4 +43,9 @@ bool UVerseEditorSettings::UseInsidersVSCodeIfAvailable()
 	return GetDefault<UVerseEditorSettings>()->bUseInsidersVSCodeIfAvailable;
 }
 
+bool UVerseEditorSettings::ShouldCompileVerseOnAssetEditorSave()
+{
+	return GetDefault<UVerseEditorSettings>()->bCompileVerseOnAssetEditorSave;
+}
+
 #undef LOCTEXT_NAMESPACE
