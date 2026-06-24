@@ -624,6 +624,28 @@ void FAssetHeaderPatcher::FContext::GenerateAdditionalRemappings()
 				FCoreRedirectObjectName(DstNameBuilder.ToString()));
 			Redirects.Emplace(MoveTemp(DefaultBlueprintClassRedirect));
 		}
+
+		// Blueprint skeleton class names
+		{
+			SrcNameBuilder.Reset();
+			SrcNameBuilder.Append(SrcNameString);
+			SrcNameBuilder.AppendChar(TEXT('.'));
+			SrcNameBuilder.Append(TEXT("SKEL_"));
+			SrcNameBuilder.Append(SrcPackageName);
+			SrcNameBuilder.Append(TEXT("_C"));
+
+			DstNameBuilder.Reset();
+			DstNameBuilder.Append(DstNameString);
+			DstNameBuilder.AppendChar(TEXT('.'));
+			DstNameBuilder.Append(TEXT("SKEL_"));
+			DstNameBuilder.Append(DstPackageName);
+			DstNameBuilder.Append(TEXT("_C"));
+
+			FCoreRedirect SkeletonBlueprintClassRedirect(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Package,
+				FCoreRedirectObjectName(SrcNameBuilder.ToString()),
+				FCoreRedirectObjectName(DstNameBuilder.ToString()));
+			Redirects.Emplace(MoveTemp(SkeletonBlueprintClassRedirect));
+		}
 	}
 
 	// For best-effort string matches. Intentionally excluding external objects as AssetRegistry Tag data
