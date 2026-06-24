@@ -17,7 +17,7 @@
 #if ENABLE_RHI_VALIDATION
 extern RHI_API bool GRHIValidationEnabled;
 #else
-const bool GRHIValidationEnabled = false;
+inline constexpr bool GRHIValidationEnabled = false;
 #endif
 
 #if ENABLE_RHI_VALIDATION
