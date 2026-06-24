@@ -71,9 +71,12 @@ class _NtpTimecodeSynchronizer implements TimecodeSynchronizer {
   /// Whether this has been disposed.
   bool _bIsDisposed = false;
 
+  /// The time before applying the NTP offset.
+  DateTime get _baseTime => DateTime.timestamp(); // DateTime.timestamp is the current UTC time
+
   @override
   Timecode get timecode => _lastOffset != null
-      ? Timecode.fromDateTime(DateTime.now().add(_lastOffset!))
+      ? Timecode.fromDateTime(_baseTime.add(_lastOffset!))
       : Timecode.invalid(
           TimecodeInvalidReason.sourceSpecific,
           getSourceSpecificInvalidMessage: (context) =>
@@ -95,7 +98,10 @@ class _NtpTimecodeSynchronizer implements TimecodeSynchronizer {
 
     int? offsetMs;
     try {
-      offsetMs = await NTP.getNtpOffset(lookUpAddress: _serverAddress.getValue());
+      offsetMs = await NTP.getNtpOffset(
+        lookUpAddress: _serverAddress.getValue(),
+        localTime: _baseTime,
+      );
     } catch (e) {
       offsetMs = null;
 
