@@ -359,8 +359,14 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 	}
 
 	{
-		SpawnExecContext.Init(ParentSystemInstance, EmitterData->SpawnScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->SpawnScriptProps.Script));
-		UpdateExecContext.Init(ParentSystemInstance, EmitterData->UpdateScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->UpdateScriptProps.Script));
+		const bool bSpawnContextInitialized = SpawnExecContext.Init(ParentSystemInstance, EmitterData->SpawnScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->SpawnScriptProps.Script));
+		const bool bUpdateContextInitialized = UpdateExecContext.Init(ParentSystemInstance, EmitterData->UpdateScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->UpdateScriptProps.Script));
+		if (!bSpawnContextInitialized || !bUpdateContextInitialized)
+		{
+			UE_LOGF(LogNiagara, Warning, "Failed to initialize spawn/update execution contexts for emitter %ls; disabling emitter.", *EmitterHandle.GetName().ToString());
+			ExecutionState = ENiagaraExecutionState::Disabled;
+			return;
+		}
 
 		// setup the parameer store for the GPU execution context; since spawn and update are combined here, we build one with params from both script props
 		if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && EmitterData->GetGPUComputeScript() != nullptr)
