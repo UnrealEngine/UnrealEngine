@@ -8,6 +8,8 @@
 #include "JsonObjectGraph/Stringify.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -53,6 +55,16 @@ namespace UE::DumpAsset
 	// expand this to BFS later (either with AR if we know it's valid, or uasset-cracking open search)
 	static void PreloadDirectScriptModules(const FString& LongPackageName)
 	{
+#if IS_MONOLITHIC
+		// In a monolithic build every /Script/ module is statically linked and its UClasses are
+		// already registered by the time any commandlet runs, so there is nothing to pre-load for
+		// class resolution. Calling LoadModule here would only run the module's StartupModule — and a
+		// project's primary game module (e.g. FFortniteGameModule) performs game-runtime init that is
+		// not valid in a headless host and access-violates. Imported classes still resolve at
+		// LoadPackage without it. Pre-loading only matters for modular hosts, where loading a module's
+		// DLL is what registers its classes.
+		(void)LongPackageName;
+#else
 		FString PackageFilename;
 		if (!FPackageName::DoesPackageExist(LongPackageName, &PackageFilename))
 		{
@@ -103,6 +115,7 @@ namespace UE::DumpAsset
 			UE_LOGF(LogDumpAssetCommandlet, Display,
 				"Pre-loaded %d /Script/ module(s) referenced by %ls", Loaded, *LongPackageName);
 		}
+#endif // IS_MONOLITHIC
 	}
 
 	// Read package-header fields (file version, custom versions, GUIDs, hash, size,
@@ -142,6 +155,23 @@ namespace UE::DumpAsset
 		Writer->WriteValue(TEXT("DiskSize"), DiskSize);
 		Writer->WriteValue(TEXT("PersistentGuid"), Summary.PersistentGuid.ToString(EGuidFormats::Digits));
 		Writer->WriteValue(TEXT("SavedHash"), LexToString(Summary.GetSavedHash()));
+		// The engine-version stamps live only in the header (not the Asset Registry), so this
+		// block is the one place to read "which engine release last saved this package".
+		// SavedByEngineVersion is the release that wrote the file; CompatibleWithEngineVersion
+		// can differ on a hotfix save (its patch tracks the original release).
+		auto WriteEngineVersion = [&Writer](const TCHAR* FieldName, const FEngineVersion& Version)
+		{
+			Writer->WriteObjectStart(FieldName);
+			Writer->WriteValue(TEXT("Major"), (int32)Version.GetMajor());
+			Writer->WriteValue(TEXT("Minor"), (int32)Version.GetMinor());
+			Writer->WriteValue(TEXT("Patch"), (int32)Version.GetPatch());
+			Writer->WriteValue(TEXT("Changelist"), (int64)Version.GetChangelist());
+			Writer->WriteValue(TEXT("Branch"), Version.GetBranchDescriptor());
+			Writer->WriteValue(TEXT("String"), Version.ToString());
+			Writer->WriteObjectEnd();
+		};
+		WriteEngineVersion(TEXT("SavedByEngineVersion"), Summary.SavedByEngineVersion);
+		WriteEngineVersion(TEXT("CompatibleWithEngineVersion"), Summary.CompatibleWithEngineVersion);
 		Writer->WriteArrayStart(TEXT("CustomVersions"));
 		for (const FCustomVersion& V : Summary.GetCustomVersionContainer().GetAllVersions())
 		{
@@ -216,11 +246,249 @@ namespace UE::DumpAsset
 		}
 		return FPaths::ProjectSavedDir() / TEXT("DumpAsset") / (Sanitized + TEXT(".json"));
 	}
+
+	// Reads only the package header (FPackageReader parses the summary; no asset load)
+	// to recover the engine-version stamps. Returns false when the file can't be opened
+	// as a package (not a real .uasset/.umap, or an I/O error).
+	static bool ReadHeaderEngineVersions(const FString& PackageFilename,
+		FEngineVersion& OutSavedBy, FEngineVersion& OutCompatible)
+	{
+		FPackageReader Reader;
+		if (!Reader.OpenPackageFile(PackageFilename))
+		{
+			return false;
+		}
+		const FPackageFileSummary& Summary = Reader.GetPackageFileSummary();
+		OutSavedBy = Summary.SavedByEngineVersion;
+		OutCompatible = Summary.CompatibleWithEngineVersion;
+		return true;
+	}
+
+	// Packs Major.Minor.Patch into one comparable key. The components are uint16 in
+	// FEngineVersion, so they fit losslessly and ordering is preserved.
+	static uint64 MakeVersionKey(uint16 Major, uint16 Minor, uint16 Patch)
+	{
+		return ((uint64)Major << 32) | ((uint64)Minor << 16) | (uint64)Patch;
+	}
+
+	// Parses "Major[.Minor[.Patch]]" (e.g. "5.8" or "5.8.2"); missing components default
+	// to 0. Returns false when the major component isn't numeric.
+	static bool ParseVersionThreshold(const FString& In, uint16& OutMajor, uint16& OutMinor, uint16& OutPatch)
+	{
+		TArray<FString> Parts;
+		In.TrimStartAndEnd().ParseIntoArray(Parts, TEXT("."));
+		if (Parts.Num() == 0 || !Parts[0].IsNumeric())
+		{
+			return false;
+		}
+		OutMajor = (uint16)FCString::Atoi(*Parts[0]);
+		OutMinor = Parts.IsValidIndex(1) ? (uint16)FCString::Atoi(*Parts[1]) : 0;
+		OutPatch = Parts.IsValidIndex(2) ? (uint16)FCString::Atoi(*Parts[2]) : 0;
+		return true;
+	}
+
+	// Resolves one scan root (a mounted long package path like "/Engine", or an existing
+	// filesystem directory like the engine root) to an absolute directory to walk.
+	// Returns false when a "/..."-style path isn't a mounted root.
+	static bool ResolveScanRoot(const FString& InRoot, FString& OutDir)
+	{
+		const FString Root = InRoot.TrimStartAndEnd();
+		// A "/..." path that isn't an existing directory is treated as a long package
+		// mount path; anything else is taken as a filesystem directory. The directory
+		// form lets callers pass the engine root to also catch engine-plugin content
+		// that lives outside the /Engine mount.
+		if (Root.StartsWith(TEXT("/")) && !FPaths::DirectoryExists(Root))
+		{
+			const FString WithSlash = Root.EndsWith(TEXT("/")) ? Root : Root + TEXT("/");
+			return FPackageName::TryConvertLongPackageNameToFilename(WithSlash, OutDir);
+		}
+		OutDir = FPaths::ConvertRelativePathToFull(Root);
+		return true;
+	}
+
+	// One matched package in the scan report.
+	struct FScanMatch
+	{
+		FString Package;
+		FString SavedBy;
+		int32 Major = 0;
+		int32 Minor = 0;
+		int32 Patch = 0;
+		uint32 Changelist = 0;
+		FString Branch;
+	};
+
+	// Header-only bulk scan (no asset loads): enumerate every package under one or more
+	// content roots and report which engine version each was saved by. Driven by
+	// -ScanPath=<root>[,<root>...] with optional -MaxEngineVersion / -MaxChangelist filters
+	// (both exclusive upper bounds, i.e. "saved strictly before"). Writes a JSON report
+	// (histogram over all readable packages + the list of matches) to -Out.
+	static int32 RunScan(const TCHAR* Cmd, const FString& ScanPathArg)
+	{
+		TArray<FString> Roots;
+		ScanPathArg.ParseIntoArray(Roots, TEXT(","));
+		if (Roots.Num() == 0)
+		{
+			UE_LOGF(LogDumpAssetCommandlet, Error, "-ScanPath was empty.");
+			return 1;
+		}
+
+		uint16 MaxMajor = 0, MaxMinor = 0, MaxPatch = 0;
+		bool bHasVersionFilter = false;
+		FString MaxVerStr;
+		if (FParse::Value(Cmd, TEXT("MaxEngineVersion="), MaxVerStr))
+		{
+			if (!ParseVersionThreshold(MaxVerStr, MaxMajor, MaxMinor, MaxPatch))
+			{
+				UE_LOGF(LogDumpAssetCommandlet, Error,
+					"Could not parse -MaxEngineVersion=%ls (expected Major[.Minor[.Patch]]).", *MaxVerStr);
+				return 1;
+			}
+			bHasVersionFilter = true;
+		}
+		const uint64 MaxVersionKey = MakeVersionKey(MaxMajor, MaxMinor, MaxPatch);
+
+		FString MaxClStr;
+		const bool bHasChangelistFilter = FParse::Value(Cmd, TEXT("MaxChangelist="), MaxClStr);
+		const uint32 MaxChangelist = bHasChangelistFilter ? (uint32)FCString::Strtoui64(*MaxClStr, nullptr, 10) : 0;
+
+		FString OutPath;
+		if (!FParse::Value(Cmd, TEXT("Out="), OutPath))
+		{
+			OutPath = FPaths::ProjectSavedDir() / TEXT("DumpAsset") / TEXT("ScanReport.json");
+		}
+
+		// Enumerate package files across every requested root (deduplicated — roots can overlap,
+		// e.g. the engine dir plus a /Engine subpath).
+		TSet<FString> PackageFileSet;
+		for (const FString& Root : Roots)
+		{
+			FString RootDir;
+			if (!ResolveScanRoot(Root, RootDir))
+			{
+				UE_LOGF(LogDumpAssetCommandlet, Error,
+					"-ScanPath entry %ls is neither a mounted long package path nor an existing directory.", *Root);
+				return 1;
+			}
+			UE_LOGF(LogDumpAssetCommandlet, Display, "Scanning packages under %ls ...", *RootDir);
+			TArray<FString> Found;
+			FPackageName::FindPackagesInDirectory(Found, RootDir);
+			PackageFileSet.Append(Found);
+		}
+
+		TArray<FString> PackageFiles = PackageFileSet.Array();
+		const int32 NumFound = PackageFiles.Num();
+		UE_LOGF(LogDumpAssetCommandlet, Display, "Found %d unique package(s); reading headers...", NumFound);
+
+		TMap<FString, int32> VersionHistogram;   // "Major.Minor" -> count, over all readable packages
+		TArray<FScanMatch> Matches;
+		int32 NumReadFailed = 0;
+
+		for (int32 Index = 0; Index < NumFound; ++Index)
+		{
+			const FString& File = PackageFiles[Index];
+			if (Index > 0 && (Index % 5000) == 0)
+			{
+				UE_LOGF(LogDumpAssetCommandlet, Display, "  ... %d / %d", Index, NumFound);
+			}
+
+			FEngineVersion SavedBy, Compatible;
+			if (!ReadHeaderEngineVersions(File, SavedBy, Compatible))
+			{
+				++NumReadFailed;
+				continue;
+			}
+
+			VersionHistogram.FindOrAdd(FString::Printf(TEXT("%u.%u"), SavedBy.GetMajor(), SavedBy.GetMinor()))++;
+
+			bool bMatch = true;
+			if (bHasVersionFilter)
+			{
+				bMatch = MakeVersionKey(SavedBy.GetMajor(), SavedBy.GetMinor(), SavedBy.GetPatch()) < MaxVersionKey;
+			}
+			if (bMatch && bHasChangelistFilter)
+			{
+				bMatch = SavedBy.GetChangelist() < MaxChangelist;
+			}
+			if (!bMatch)
+			{
+				continue;
+			}
+
+			FString LongName;
+			FPackageName::TryConvertFilenameToLongPackageName(File, LongName);
+			FScanMatch& M = Matches.AddDefaulted_GetRef();
+			M.Package = LongName.IsEmpty() ? File : LongName;
+			M.SavedBy = SavedBy.ToString();
+			M.Major = (int32)SavedBy.GetMajor();
+			M.Minor = (int32)SavedBy.GetMinor();
+			M.Patch = (int32)SavedBy.GetPatch();
+			M.Changelist = SavedBy.GetChangelist();
+			M.Branch = SavedBy.GetBranchDescriptor();
+		}
+
+		FString Out;
+		TSharedRef<TJsonWriter<TCHAR>> Writer = TJsonWriterFactory<TCHAR>::Create(&Out);
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("scanPath"), ScanPathArg);
+		Writer->WriteValue(TEXT("numFound"), NumFound);
+		Writer->WriteValue(TEXT("numReadFailed"), NumReadFailed);
+		Writer->WriteValue(TEXT("numMatched"), Matches.Num());
+		if (bHasVersionFilter)
+		{
+			Writer->WriteValue(TEXT("maxEngineVersion"), FString::Printf(TEXT("%u.%u.%u"), MaxMajor, MaxMinor, MaxPatch));
+		}
+		if (bHasChangelistFilter)
+		{
+			Writer->WriteValue(TEXT("maxChangelist"), (double)MaxChangelist);
+		}
+		Writer->WriteObjectStart(TEXT("histogram"));
+		VersionHistogram.KeySort([](const FString& A, const FString& B) { return A < B; });
+		for (const TPair<FString, int32>& Pair : VersionHistogram)
+		{
+			Writer->WriteValue(Pair.Key, Pair.Value);
+		}
+		Writer->WriteObjectEnd();
+		Writer->WriteArrayStart(TEXT("packages"));
+		for (const FScanMatch& M : Matches)
+		{
+			Writer->WriteObjectStart();
+			Writer->WriteValue(TEXT("package"), M.Package);
+			Writer->WriteValue(TEXT("savedBy"), M.SavedBy);
+			Writer->WriteValue(TEXT("major"), M.Major);
+			Writer->WriteValue(TEXT("minor"), M.Minor);
+			Writer->WriteValue(TEXT("patch"), M.Patch);
+			Writer->WriteValue(TEXT("changelist"), (double)M.Changelist);
+			Writer->WriteValue(TEXT("branch"), M.Branch);
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
+		Writer->WriteObjectEnd();
+		Writer->Close();
+
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutPath), /*Tree*/ true);
+		if (!FFileHelper::SaveStringToFile(Out, *OutPath))
+		{
+			UE_LOGF(LogDumpAssetCommandlet, Error, "Could not write scan report to %ls", *OutPath);
+			return 1;
+		}
+		UE_LOGF(LogDumpAssetCommandlet, Display,
+			"Scan complete: %d found, %d read-failed, %d matched. Report: %ls",
+			NumFound, NumReadFailed, Matches.Num(), *OutPath);
+		return 0;
+	}
 }
 
 int32 UDumpAssetCommandlet::Main(const FString& Params)
 {
 	const TCHAR* Cmd = *Params;
+
+	// Header-only bulk scan mode (no asset loads): -ScanPath=<mount path or directory>[,...].
+	FString ScanPath;
+	if (FParse::Value(Cmd, TEXT("ScanPath="), ScanPath))
+	{
+		return UE::DumpAsset::RunScan(Cmd, ScanPath);
+	}
 
 	FString AssetArg;
 	if (!FParse::Value(Cmd, TEXT("AssetPath="), AssetArg)

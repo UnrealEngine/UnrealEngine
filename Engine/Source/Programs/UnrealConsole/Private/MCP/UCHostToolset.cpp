@@ -5,11 +5,14 @@
 #include "../ForeignContentMount.h"
 #include "../UnrealConsole.h"
 #include "Commandlets/Commandlet.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/DateTime.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectIterator.h"
 
@@ -154,6 +157,39 @@ FUCRunCommandletResult UUnrealConsoleHostToolset::RunPython(const FString& Scrip
 
 	CollectGarbage(RF_NoFlags);
 
+	return Result;
+}
+
+FUCExecConsoleCommandResult UUnrealConsoleHostToolset::ExecConsoleCommand(const FString& Command)
+{
+	FUCExecConsoleCommandResult Result;
+
+	const FString Trimmed = Command.TrimStartAndEnd();
+	if (Trimmed.IsEmpty())
+	{
+		Result.Error = TEXT("Console command was empty.");
+		return Result;
+	}
+	Result.Command = Trimmed;
+
+	// Capture whatever the command prints (CVar value reports, command output) so it comes back in the
+	// reply instead of only landing in the log.
+	FStringOutputDevice Capture;
+	Capture.SetAutoEmitLineTerminator(true);
+
+	// Headless dispatch, mirroring MultiUserServer's console executor: the console manager handles CVars
+	// and FAutoConsoleCommand-style commands; self-registered execs catch the rest. There is no World and
+	// no live GEngine to route through during the -mcp idle loop, so this is the full path that's reachable.
+	UWorld* World = nullptr;
+	bool bHandled = IConsoleManager::Get().ProcessUserConsoleInput(*Trimmed, Capture, World);
+	if (!bHandled)
+	{
+		bHandled |= FSelfRegisteringExec::StaticExec(World, *Trimmed, Capture);
+	}
+
+	Result.bHandled = bHandled;
+	Result.Output = MoveTemp(Capture);
+	Result.bOk = true;
 	return Result;
 }
 

@@ -90,6 +90,32 @@ struct FUCShutdownResult
 	FString Message;
 };
 
+USTRUCT(BlueprintType)
+struct FUCExecConsoleCommandResult
+{
+	GENERATED_BODY()
+
+	/** True when the request was well-formed and dispatched; see bHandled for whether a command actually matched. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	bool bOk = false;
+
+	/** True when the console manager or a self-registered exec recognized and ran the command. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	bool bHandled = false;
+
+	/** Command echoed back, trimmed. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString Command;
+
+	/** Everything the command printed while it ran (CVar value reports, command output, etc.). */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString Output;
+
+	/** Non-empty when the request was malformed (e.g. empty input); nothing was executed. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString Error;
+};
+
 /**
  * Host-side controls and metadata for the UnrealConsole process itself.
  * Wraps the -daemon built-ins (mount-plugin, listcommandlets) and its commandlet
@@ -149,4 +175,13 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCShutdownResult Shutdown();
+
+	/**
+	 * Execute a console command (CVar set/query, or any registered console command) and return
+	 * whatever it printed. Routed through the console manager and self-registered execs — the same
+	 * path that backs console input in a headless process — not through GEngine, which has no live
+	 * instance during the -mcp idle loop. Runs synchronously on the game thread.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static FUCExecConsoleCommandResult ExecConsoleCommand(const FString& Command);
 };

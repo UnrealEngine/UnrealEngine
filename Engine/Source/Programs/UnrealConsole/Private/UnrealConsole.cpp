@@ -8,6 +8,7 @@
 #include "Editor/EditorEngine.h"
 #include "Elements/Framework/EngineElements.h"
 #include "ForeignContentMount.h"
+#include "GameplayTagsManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
@@ -50,15 +51,17 @@
 
 DEFINE_LOG_CATEGORY(LogUnrealConsole);
 
-#define LOG_TIME() StartupTimings.Add({ __LINE__, (FPlatformTime::Seconds() - Start) * 1000.0 });
+// Records a startup timing sample. Desc is a 1-2 word label for the work done since the PREVIOUS
+// LOG_TIME() call (i.e. it describes the lines of code above this one), printed against the delta.
+#define LOG_TIME(Desc) StartupTimings.Add({ __LINE__, TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0 });
 
 void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 {
-	struct FTimingEntry { int32 Line; double TimeMs; };
+	struct FTimingEntry { int32 Line; const TCHAR* Desc; double TimeMs; };
 	TArray<FTimingEntry> StartupTimings;
 	double Start = FPlatformTime::Seconds();
 
-	LOG_TIME();
+	LOG_TIME("start");
 
 	FTaskTagScope Scope(ETaskTag::EGameThread);
 	GGameThreadId = FPlatformTLS::GetCurrentThreadId();
@@ -134,17 +137,17 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	FGenericDataDrivenShaderPlatformInfo::Initialize();
 	FApp::SetProjectName(TEXT("UnrealConsole"));
 	FPlatformOutputDevices::SetupOutputDevices();
-	LOG_TIME();
+	LOG_TIME("platform setup");
 	FTaskGraphInterface::Startup(FPlatformMisc::NumberOfWorkerThreadsToSpawn());
 	FTaskGraphInterface::Get().AttachToThread(ENamedThreads::GameThread);
 	GThreadPool = new FQueuedLowLevelThreadPool();
 	FPackageLocalizationManager::Get().InitializeFromDefaultCache();
-	LOG_TIME();
+	LOG_TIME("taskgraph");
 	FConfigCacheIni::InitializeConfigSystem();
-	LOG_TIME();
+	LOG_TIME("config");
 
 	InitRenderingThread();
-	LOG_TIME();
+	LOG_TIME("render thread");
 
 	// IoDispatcher must be live before IPackageResourceManager::Initialize(), so emit a fatal error
 	// on failure. Further loading code will not work without it having initialized
@@ -158,7 +161,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	FIoDispatcher::InitializePostSettings();   // mirrors LaunchEngineLoop's second-phase init
 	IBulkDataRegistry::Initialize();
 	FStarshipCoreStyle::ResetToDefault(false);
-	LOG_TIME();
+	LOG_TIME("io/resources");
 
 	// Skip proactive CDO construction. UClasses are still registered normally; CDOs are
 	// created lazily on first GetDefault<T>() call, so any class actually used will work.
@@ -166,7 +169,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	SetPreCreateCompiledInClassDefaultObjects(false);
 
 	RegisterModularObjectsProcessing();
-	LOG_TIME();
+	LOG_TIME("uobject init");
 
 	FModuleManager::Get().LoadModule(TEXT("CoreUObject"));
 	FCoreDelegates::OnInit.Broadcast();
@@ -182,9 +185,15 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	// scans of /Engine work the same way as scans of /Game.
 	UE::ForeignContent::MaybeRemapEngineMountPoint();
 
+	// Likewise correct /Game/ for a relocated standalone export: a compiled-in project
+	// module may have frozen the /Game mount to a binary-relative dir before -projectdir=
+	// was applied. Must also precede the AssetRegistry load so its initial scan sees the
+	// right project content root.
+	UE::ForeignContent::MaybeRemapGameMountPoint();
+
 	FModuleManager::Get().LoadModule(TEXT("Projects"));
 	FModuleManager::Get().LoadModule("AssetRegistry");
-	LOG_TIME();
+	LOG_TIME("core modules");
 
 	// Plugin discovery + content-mount registration. Has to run AFTER
 	// AssetRegistry loads, so AR's OnContentPathMounted listener catches each
@@ -278,11 +287,11 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 			Discovered.Num(), (T1 - T0) * 1000.0,
 			NumMounted, (T2 - T1) * 1000.0);
 	}
-	LOG_TIME();
+	LOG_TIME("plugin mounts");
 
 	FModuleManager::Get().LoadModule(TEXT("UnrealEd"));
 
-	LOG_TIME();
+	LOG_TIME("unrealed");
 
 	// DefaultMaterials expect to exist deep in some UMaterial code - and it's simpler to just make them point to a
 	// fake material, instead of trying to change that code
@@ -306,7 +315,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	}
 	UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
 
-	LOG_TIME();
+	LOG_TIME("mock material");
 
 	// load some other modules of note
 	// Networking must be loaded before PythonScriptPlugin: with project configs
@@ -327,7 +336,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	// async package load) calls IModularFeatures::GetModularFeature<IPropertyAccessEditor>.
 	// Same null-reference-dispatch pattern as above if the module isn't loaded.
 	FModuleManager::Get().LoadModule(TEXT("PropertyAccessEditor"));
-	LOG_TIME();
+	LOG_TIME("engine modules");
 
 	// Opt-in Perforce integration. Callers that need to write assets (e.g. the
 	// asset-modify skill) pass `-p4` so UE's standard save path can auto-check-out
@@ -357,13 +366,23 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 		UE_LOGF(LogUnrealConsole, Display, "Source control: Perforce provider connection %ls",
 			InitResult.bIsAvailable ? TEXT("established") : TEXT("FAILED (auto-checkout on save will not work)"));
 	}
-	LOG_TIME();
+	LOG_TIME("source control");
 
 	// @todo add all delayedautoregister phases?
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 	ProcessNewlyLoadedUObjects();
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
-	LOG_TIME();
+	LOG_TIME("uobject register");
+
+	// Pre-init the GameplayTags manager on the game thread, before PythonScriptPlugin's parallel
+	// type-wrapper generation runs. FPyWrapperTypeRegistry::GenerateWrappedClassType imports default
+	// property values under a ParallelFor; FGameplayTag::ImportTextItem lazily calls
+	// UGameplayTagsManager::Get(), whose InitializeManager() is an unguarded lazy singleton. Two
+	// worker threads racing first-entry double-construct the manager (and trip the OnPostEngineInit
+	// MTAccessDetector ensure). Forcing Get() here makes SingletonManager non-null up front so no
+	// worker thread ever enters InitializeManager().
+	UGameplayTagsManager::Get();
+	LOG_TIME("gameplaytags");
 
 	FModuleManager::Get().LoadModule(TEXT("PythonScriptPluginPreload"));
 	FModuleManager::Get().LoadModule(TEXT("PythonScriptPlugin"));
@@ -372,7 +391,7 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 	// this is just so we don't have to modify
 	FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
 	RegisterEngineElements();
-	LOG_TIME();
+	LOG_TIME("python/elements");
 
 	// MCP is only used by the -mcp run modes, so gate the module loads, MCP::Init(), and the full UClass
 	// scan/registration on -mcp. Otherwise non-MCP invocations (-daemon, -interactive, -run=, the import
@@ -421,24 +440,24 @@ void FUnrealConsole::Startup(int32 ArgC, TCHAR* ArgV[])
 			UE::UnrealConsole::MCP::RegisterToolsetClass(ToolsetClass);
 		}
 	}
-	LOG_TIME();
+	LOG_TIME("mcp setup");
 
 	// this oddly helps some checks in places
 	GIsEditor = true;
 	GIsImportingT3D = true;
 
-	LOG_TIME();
+	LOG_TIME("editor flags");
 
 	// needed for either UStaticMesh::Build or UProceduralMeshComponent
 	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
 
 	FCoreDelegates::GetOnPostEngineInit().Broadcast();
-	LOG_TIME();
+	LOG_TIME("post-init");
 
 	double PrevTimeMs = 0.0;
 	for (const FTimingEntry& Entry : StartupTimings)
 	{
-		UE_LOGF(LogUnrealConsole, Display, ":::::: Line %d, time: %.3fms (+%.3fms)", Entry.Line, Entry.TimeMs, Entry.TimeMs - PrevTimeMs);
+		UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] Line %d, time: %.3fms (+%.3fms)", Entry.Desc, Entry.Line, Entry.TimeMs, Entry.TimeMs - PrevTimeMs);
 		PrevTimeMs = Entry.TimeMs;
 	}
 }
@@ -523,7 +542,14 @@ void FUnrealConsole::Shutdown()
 
 // just make a fake FEngineLoop type since IMPLEMENT_APPLICATION uses it to make a global
 using FEngineLoop = FUnrealConsole;
+#if IS_PROGRAM
 IMPLEMENT_APPLICATION(UnrealConsole, "UnrealConsole");
+#elif defined(UE_PROJECT_NAME)
+FEngineLoop GEngineLoop;
+#else
+IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultModuleImpl, UnrealConsole, "");
+FEngineLoop GEngineLoop;
+#endif
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"

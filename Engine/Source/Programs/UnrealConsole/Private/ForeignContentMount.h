@@ -21,6 +21,22 @@ namespace UE::ForeignContent
 	// to a different target unregisters the previous foreign mount first.
 	void MaybeRemapEngineMountPoint(const FString& AssetInput = FString());
 
+	// Re-mount /Game/ to the foreign project's Content/ dir (FPaths::ProjectContentDir(),
+	// resolved from -projectdir=). Companion to MaybeRemapEngineMountPoint for the project's
+	// own content.
+	//
+	// The /Game mount is registered once, lazily, by FLongPackagePathsSingleton, which
+	// captures FPaths::ProjectContentDir() at construction. A compiled-in project module's
+	// static initializer can construct that singleton before main() applies -projectdir=,
+	// freezing /Game to a binary-relative default. In-tree that default coincides with the
+	// real project tree (so it works); in a relocated standalone export it points into the
+	// export's contentless tree and every /Game/* load fails. Unlike /Engine, nothing else
+	// corrects it.
+	//
+	// No-op when this binary has its own Engine/Content/ (in-tree / full-engine builds, which
+	// already resolve /Game correctly) and when -projectdir= is absent. Idempotent.
+	void MaybeRemapGameMountPoint();
+
 	// Discover a plugin's .uplugin by name in <project>/Plugins/ and <engine>/Plugins/
 	// (fast path on conventional layouts, BFS fallback) and register its
 	// /<PluginName>/ content mount.

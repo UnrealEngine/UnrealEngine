@@ -3,6 +3,7 @@
 #include "UnrealConsole.h"
 
 #include "LineEditor.h"
+#include "MCP/UCMcpIntegration.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -11,6 +12,7 @@
 #include "Containers/Ticker.h"
 #include "ForeignContentMount.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IAssetTools.h"
 #include "IModelContextProtocolModule.h"
@@ -21,12 +23,14 @@
 #include "IPAddress.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
@@ -150,6 +154,7 @@ namespace
 			ListCommandlets,
 			RunCommandlet,
 			DumpThumbnail,
+			ConsoleCommand,
 		};
 
 		EKind Kind = EKind::Empty;
@@ -182,6 +187,11 @@ namespace
 		int32 ImageWidth = 0;
 		int32 ImageHeight = 0;
 		int64 ByteCount = 0;
+
+		// ConsoleCommand
+		FString ConsoleCommandLine;
+		FString ConsoleOutput;
+		bool bConsoleHandled = false;
 	};
 
 	// Some extra information needed for daemon mode - the port and whether to capture warn/errors. Interactive
@@ -207,6 +217,8 @@ namespace
 		{ TEXT("mount-plugin"),    TEXT("mount-plugin <PluginName>"),  TEXT("Mount a plugin's /<PluginName>/ content directory.") },
 		{ TEXT("listcommandlets"), TEXT("listcommandlets"),            TEXT("List known UCommandlet subclasses discovered via reflection.") },
 		{ TEXT("dump-thumbnail"),  TEXT("dump-thumbnail -AssetPath=<path> -Out=<file>"), TEXT("Extract the stored PNG/JPEG thumbnail bytes for an asset and write them to a file.") },
+		{ TEXT("cmd"),             TEXT("cmd <console command>"),      TEXT("Execute a console command / CVar and print its output (mirrors the ExecConsoleCommand tool).") },
+		{ TEXT("exec"),            nullptr,                            nullptr },  // alias of cmd
 		{ nullptr,                 TEXT("<Commandlet> [args]"),        TEXT("Run a commandlet by name (suffix \"Commandlet\" optional).") },
 	};
 
@@ -413,6 +425,38 @@ namespace
 			}
 		}
 
+		// cmd / exec <console command>: run a console command or CVar and print whatever it emits.
+		// Inline short-circuit mirroring the ExecConsoleCommand tool — routed through the console
+		// manager and self-registered execs (there is no live UEngine in this process to Exec through).
+		{
+			const TCHAR* Cmd = *Line;
+			if (FParse::Command(&Cmd, TEXT("cmd")) || FParse::Command(&Cmd, TEXT("exec")))
+			{
+				Result.Kind = FCommandResult::EKind::ConsoleCommand;
+				const FString ConsoleCmd = FString(Cmd).TrimStartAndEnd();
+				if (ConsoleCmd.IsEmpty())
+				{
+					Result.bOk = false;
+					Result.Error = TEXT("usage: cmd <console command>");
+					return Result;
+				}
+				Result.ConsoleCommandLine = ConsoleCmd;
+
+				FStringOutputDevice Capture;
+				Capture.SetAutoEmitLineTerminator(true);
+				UWorld* World = nullptr;
+				bool bHandled = IConsoleManager::Get().ProcessUserConsoleInput(*ConsoleCmd, Capture, World);
+				if (!bHandled)
+				{
+					bHandled |= FSelfRegisteringExec::StaticExec(World, *ConsoleCmd, Capture);
+				}
+				Result.bConsoleHandled = bHandled;
+				Result.ConsoleOutput = MoveTemp(Capture);
+				Result.bOk = true;
+				return Result;
+			}
+		}
+
 		// fall-through case - treat anything else as a commandlet run, so convert to a -run= line
 		// unless it starts with a -, then we pass it along to UE unchanged
 		FString CommandletInput = Line;
@@ -524,6 +568,16 @@ namespace
 				TEXT("{\"ok\":false,\"assetPath\":\"%s\",\"class\":\"%s\",\"diskPath\":\"%s\",\"error\":\"%s\"}\n"),
 				*EscapeForJson(Result.AssetPath), *EscapeForJson(Result.AssetClass),
 				*EscapeForJson(Result.DiskPath), *EscapeForJson(Result.Error));
+
+		case FCommandResult::EKind::ConsoleCommand:
+			if (!Result.bOk)
+			{
+				return FString::Printf(TEXT("{\"ok\":false,\"error\":\"%s\"}\n"), *EscapeForJson(Result.Error));
+			}
+			return FString::Printf(
+				TEXT("{\"ok\":true,\"handled\":%s,\"command\":\"%s\",\"output\":\"%s\"}\n"),
+				BoolStr(Result.bConsoleHandled), *EscapeForJson(Result.ConsoleCommandLine),
+				*EscapeForJson(Result.ConsoleOutput));
 		}
 		// Defensive default — keeps the compiler quiet and matches the empty-error shape.
 		return TEXT("{\"ok\":false,\"error\":\"unhandled result kind\"}\n");
@@ -609,6 +663,17 @@ namespace
 					*Result.MimeType, Result.ImageWidth, Result.ImageHeight, (long long)Result.ByteCount, *Result.OutPath);
 			}
 			return FString::Printf(TEXT("error: %s\n"), *Result.Error);
+
+		case FCommandResult::EKind::ConsoleCommand:
+			if (!Result.bOk)
+			{
+				return FString::Printf(TEXT("error: %s\n"), *Result.Error);
+			}
+			if (Result.ConsoleOutput.IsEmpty())
+			{
+				return Result.bConsoleHandled ? TEXT("ok (no output)\n") : TEXT("error: command not recognized\n");
+			}
+			return Result.ConsoleOutput.EndsWith(TEXT("\n")) ? Result.ConsoleOutput : Result.ConsoleOutput + TEXT("\n");
 		}
 		return TEXT("error: unhandled result kind\n");
 	}
@@ -881,9 +946,52 @@ namespace
 }
 
 
+static void PrintUnrealConsoleUsage()
+{
+	// Printed straight to stdout (no log category/timestamp prefix) and led by blank lines so the
+	// help stands apart from the engine's startup log spam above it. printf is what the -calltool
+	// path uses to reach the console here; LocalPrint only hits the debugger on Windows.
+	const TCHAR* Usage =
+		TEXT("\n\n")
+		TEXT("UnrealConsole - headless Unreal Engine host\n")
+		TEXT("\n")
+		TEXT("Usage:\n")
+		TEXT("  UnrealConsole [-projectdir=<dir>] <mode> [options]\n")
+		TEXT("\n")
+		TEXT("Modes:\n")
+		TEXT("  -interactive                 Interactive REPL; reads console commands from stdin.\n")
+		TEXT("  -run=<Commandlet> [args]     Run a commandlet and exit.\n")
+		TEXT("                                 e.g. -run=DumpAsset -AssetPath=/Engine/BasicShapes/Cube -Out=cube.json\n")
+		TEXT("  -mcp [-mcp-port=<N>]         Start the MCP server (HTTP JSON-RPC at /mcp; default port 8000).\n")
+		TEXT("                                 Add -p4 to enable Perforce source control for write tools.\n")
+		TEXT("  -daemon [-port=<N>]          Persistent line-protocol daemon over a local socket.\n")
+		TEXT("                                 May be combined with -mcp to serve both transports.\n")
+		TEXT("  -inputdir=<dir> -outputdir=<dir>\n")
+		TEXT("                               Legacy: import every file under <inputdir>, save packages to <outputdir>.\n")
+		TEXT("\n")
+		TEXT("Common options:\n")
+		TEXT("  -projectdir=<dir>            Bind to a project (sets up its content mounts). Omit for engine-only.\n")
+		TEXT("  -help, -h, -?                Show this help.\n")
+		TEXT("\n")
+		TEXT("Examples:\n")
+		TEXT("  UnrealConsole -mcp -mcp-port=8123 -projectdir=D:/proj/MyGame\n")
+		TEXT("  UnrealConsole -run=DumpAsset -AssetPath=/Engine/BasicShapes/Cube -Out=cube.json\n")
+		TEXT("  UnrealConsole -interactive\n")
+		TEXT("\n");
+	printf("%s", TCHAR_TO_UTF8(Usage));
+}
+
 int FUnrealConsole::Run()
 {
 	FString CommandLine = FCommandLine::Get();
+
+	if (FParse::Param(*CommandLine, TEXT("help"))
+		|| FParse::Param(*CommandLine, TEXT("h"))
+		|| FParse::Param(*CommandLine, TEXT("?")))
+	{
+		PrintUnrealConsoleUsage();
+		return 0;
+	}
 
 	// -mcp is serviced when it runs alongside -daemon (whose accept loop pumps the core ticker) or
 	// stand-alone (RunMcpIdle pumps it below). It is NOT serviced under -interactive: that loop blocks
@@ -958,42 +1066,46 @@ int FUnrealConsole::Run()
 		return RunCommandletFromCmdLine(CommandLine);
 	}
 
+	// Legacy batch import: only runs when -inputdir= is explicitly given. Imports every file
+	// under <inputdir> and writes the resulting packages to <outputdir>.
 	FString InputDir, OutputDir;
-	if (!FParse::Value(*CommandLine, TEXT("-inputdir="), InputDir))
+	if (FParse::Value(*CommandLine, TEXT("-inputdir="), InputDir))
 	{
-		UE_LOG(LogUnrealConsole, Error, TEXT("Missing required argument: -inputdir="));
-		return 1;
-	}
-	if (!FParse::Value(*CommandLine, TEXT("-outputdir="), OutputDir))
-	{
-		UE_LOG(LogUnrealConsole, Error, TEXT("Missing required argument: -outputdir="));
-		return 1;
-	}
-
-	TArray<FString> FoundFiles;
-	IFileManager::Get().FindFiles(FoundFiles, *(InputDir / TEXT("*")), true, false);
-
-	TArray<FString> Inputs;
-	for (const FString& File : FoundFiles)
-	{
-		Inputs.Add(InputDir / File);
-	}
-
-	TArray<UObject*> Objects = IAssetTools::Get().ImportAssets(Inputs, TEXT("/Game/"), nullptr, false);
-
-	FSavePackageArgs SaveArgs;
-	SaveArgs.TopLevelFlags = RF_Standalone;
-	for (UObject* Obj : Objects)
-	{
-		if (Obj)
+		if (!FParse::Value(*CommandLine, TEXT("-outputdir="), OutputDir))
 		{
-			UPackage* Pkg = Obj->GetOutermost();
-			FString Filename = OutputDir / Pkg->GetName() + FPackageName::GetAssetPackageExtension();
-			UPackage::SavePackage(Pkg, nullptr, *Filename, SaveArgs);
+			UE_LOGF(LogUnrealConsole, Error, "-inputdir= requires -outputdir=");
+			return 1;
 		}
+
+		TArray<FString> FoundFiles;
+		IFileManager::Get().FindFiles(FoundFiles, *(InputDir / TEXT("*")), true, false);
+
+		TArray<FString> Inputs;
+		for (const FString& File : FoundFiles)
+		{
+			Inputs.Add(InputDir / File);
+		}
+
+		TArray<UObject*> Objects = IAssetTools::Get().ImportAssets(Inputs, TEXT("/Game/"), nullptr, false);
+
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Standalone;
+		for (UObject* Obj : Objects)
+		{
+			if (Obj)
+			{
+				UPackage* Pkg = Obj->GetOutermost();
+				FString Filename = OutputDir / Pkg->GetName() + FPackageName::GetAssetPackageExtension();
+				UPackage::SavePackage(Pkg, nullptr, *Filename, SaveArgs);
+			}
+		}
+
+		return 0;
 	}
 
-	return 0;
+	// No recognized mode on the command line — show usage instead of a stale error.
+	PrintUnrealConsoleUsage();
+	return 1;
 }
 
 int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FString>* OutCapturedDiagnostics)

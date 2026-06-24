@@ -164,6 +164,60 @@ namespace UE::ForeignContent
 		GMissingPluginNames.Reset();
 	}
 
+	// Track the foreign /Game/ mount we've registered (if any), mirroring
+	// GRemappedEngineContent for re-remap idempotency.
+	static FString GRemappedGameContent;
+
+	void MaybeRemapGameMountPoint()
+	{
+		const FString OwnEngineContent = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir());
+		if (FPaths::DirectoryExists(OwnEngineContent))
+		{
+			return; // in-tree or fully-deployed standalone — /Game already resolves correctly
+		}
+
+		FString ProjectDir;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir, false))
+		{
+			return; // no foreign project to point /Game at
+		}
+
+		// FPaths::ProjectContentDir() already reflects -projectdir= (SetOverrideProjectDir
+		// runs before this). Normalize to the same canonical form as the /Engine remap.
+		FString DesiredAbs = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+		FPaths::CollapseRelativeDirectories(DesiredAbs);
+		FPaths::RemoveDuplicateSlashes(DesiredAbs);
+		if (!DesiredAbs.EndsWith(TEXT("/")))
+		{
+			DesiredAbs += TEXT("/");
+		}
+		if (!FPaths::DirectoryExists(DesiredAbs))
+		{
+			// Registering a mount that resolves nowhere would silently fail every
+			// load; leave the original in place and surface why instead.
+			UE_LOGF(LogForeignContentMount, Warning,
+				"Project content dir %ls does not exist; leaving /Game/ unchanged.", *DesiredAbs);
+			return;
+		}
+		if (DesiredAbs.Equals(GRemappedGameContent, ESearchCase::IgnoreCase))
+		{
+			return; // already remapped to this project
+		}
+
+		if (!GRemappedGameContent.IsEmpty())
+		{
+			FPackageName::UnRegisterMountPoint(TEXT("/Game/"), GRemappedGameContent);
+		}
+		UE_LOGF(LogForeignContentMount, Display, "Remapping /Game/ to %ls", *DesiredAbs);
+		// A later RegisterMountPoint for an existing root replaces the root's
+		// resolution and takes the highest mount order (FLongPackagePathsSingleton::
+		// InsertMountPoint), so this wins over the stale mount the package-paths
+		// singleton froze before -projectdir= was applied — the same mechanism the
+		// /Engine remap above relies on.
+		FPackageName::RegisterMountPoint(TEXT("/Game/"), DesiredAbs);
+		GRemappedGameContent = DesiredAbs;
+	}
+
 	// PluginName -> absolute Content dir. Used to short-circuit re-mount attempts
 	// (a daemon call to `mount-plugin Lyra` after a previous one is a no-op).
 	static TMap<FString, FString> GPluginMounts;
