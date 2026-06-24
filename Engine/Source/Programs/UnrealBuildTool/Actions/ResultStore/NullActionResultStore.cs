@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Threading;
-using System.Threading.Tasks;
-
 namespace UnrealBuildTool.Actions.ResultStore;
 
 internal class NullActionResultStore : IActionResultStore

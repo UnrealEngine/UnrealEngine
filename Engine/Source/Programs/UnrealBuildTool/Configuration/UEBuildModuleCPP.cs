@@ -2,17 +2,12 @@
 
 //#define LOG_PCH_PARSING
 
-using System;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
-using System.Collections.Generic;
-using System.IO;
 using System.IO.Hashing;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.Core;
-using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 

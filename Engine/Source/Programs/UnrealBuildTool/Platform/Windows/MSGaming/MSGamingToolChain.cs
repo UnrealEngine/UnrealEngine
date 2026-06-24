@@ -2,9 +2,6 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using UnrealBuildTool.GDK;
 
 namespace UnrealBuildTool

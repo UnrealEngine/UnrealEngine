@@ -3,9 +3,6 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool

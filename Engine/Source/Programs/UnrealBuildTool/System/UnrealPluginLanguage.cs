@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Linq;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -30,7 +26,7 @@ namespace UnrealBuildTool
 	 * 
 	 *	<trace enable="true"/>
 	 *	
-	 * After this instuction all the nodes actually executed in your context will be written to the
+	 * After this instruction all the nodes actually executed in your context will be written to the
 	 * log until you do a <trace enable="false"/>.  You can also get a dump of all the variables in
 	 * your context with this command:
 	 * 

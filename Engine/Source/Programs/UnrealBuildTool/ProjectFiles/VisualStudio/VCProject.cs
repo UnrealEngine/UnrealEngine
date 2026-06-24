@@ -1,17 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Linq;
 using System.Security;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
-using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using UnrealBuildTool.ProjectFiles.VisualStudio;

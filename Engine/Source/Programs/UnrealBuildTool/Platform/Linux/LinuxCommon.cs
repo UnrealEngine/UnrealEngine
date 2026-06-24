@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using System.IO;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool

@@ -2,10 +2,6 @@
 
 global using ReferenceChain = System.Collections.Immutable.ImmutableArray<UnrealBuildTool.DependencyGraphs.DependencyGraphNode>;
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace UnrealBuildTool.DependencyGraphs;
 
 internal static class ReferenceChainExtensions

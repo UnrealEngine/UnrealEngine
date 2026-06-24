@@ -2,9 +2,6 @@
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using System;
-using System.IO;
-using System.Linq;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-using System.Threading;
 using EpicGames.Core;
 
 namespace UnrealBuildTool.Storage

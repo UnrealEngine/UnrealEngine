@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using System.Diagnostics;
 using EpicGames.UBA;
 using OpenTelemetry;

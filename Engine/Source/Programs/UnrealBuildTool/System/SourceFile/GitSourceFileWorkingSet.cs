@@ -1,10 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
