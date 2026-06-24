@@ -853,6 +853,50 @@ bool UDataRegistrySubsystem::AcquireItemBP(FDataRegistryId ItemId, FDataRegistry
 		}));
 }
 
+void UDataRegistrySubsystem::BeginBatchChanges()
+{
+	ensure(!bIsBatchingInvalidates);
+	bIsBatchingInvalidates = true;
+}
+
+void UDataRegistrySubsystem::EndBatchChanges()
+{
+	ensure(bIsBatchingInvalidates);
+	bIsBatchingInvalidates = false;
+
+	// Copy the list, in-case an Invalidate() broadcast triggers another batch change
+	TArray<TWeakObjectPtr<UDataRegistry>> InvalidatedRegistries = PendingInvalidatedRegistries;
+	PendingInvalidatedRegistries.Empty();
+
+	for (const TWeakObjectPtr<UDataRegistry>& WeakInvalidatedRegistry : InvalidatedRegistries)
+	{
+		UDataRegistry* InvalidatedRegistry = WeakInvalidatedRegistry.Get();
+		if (!InvalidatedRegistry)
+		{
+			continue;
+		}
+
+		InvalidatedRegistry->HandleInvalidate();
+	}
+}
+
+void UDataRegistrySubsystem::OnRegistryInvalidated(UDataRegistry* DataRegistry)
+{
+	if (!ensure(DataRegistry))
+	{
+		return;
+	}
+
+	if (bIsBatchingInvalidates)
+	{
+		PendingInvalidatedRegistries.AddUnique(DataRegistry);
+	}
+	else
+	{
+		DataRegistry->HandleInvalidate();
+	}
+}
+
 void UDataRegistrySubsystem::GetPossibleDataRegistryIdList(FDataRegistryType RegistryType, TArray<FDataRegistryId>& OutIdList)
 {
 	OutIdList.Reset();

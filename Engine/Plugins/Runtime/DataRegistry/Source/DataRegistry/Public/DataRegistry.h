@@ -234,6 +234,11 @@ public:
 	/** Gets the current time */
 	static UE_API float GetCurrentTime();
 
+	/** Called from EndBatchChanges, if we queued an invalidate during a batch change. 
+	 * Or, called immediately from OnRegistryInvalidated if not batching. 
+	 * Should broadcast Invalidate immediately */
+	UE_API virtual void HandleInvalidate();
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;

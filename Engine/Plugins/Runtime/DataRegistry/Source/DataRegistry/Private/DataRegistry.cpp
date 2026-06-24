@@ -405,8 +405,6 @@ FDataRegistryCacheGetResult UDataRegistry::GetCacheResultVersion() const
 
 void UDataRegistry::InvalidateCacheVersion()
 {
-	// TODO Do we need to defer calls to avoid multiple callbacks?
-
 	if (RuntimeCachePolicy.bUseCurveTableCacheVersion)
 	{
 		UCurveTable::InvalidateAllCachedCurves();
@@ -416,6 +414,19 @@ void UDataRegistry::InvalidateCacheVersion()
 		Cache->CurrentCacheVersion++;
 	}
 
+	UDataRegistrySubsystem* Subsystem = GEngine->GetEngineSubsystem<UDataRegistrySubsystem>();
+	if (Subsystem)
+	{
+		Subsystem->OnRegistryInvalidated(this);
+	}
+	else
+	{
+		HandleInvalidate();
+	}
+}
+
+void UDataRegistry::HandleInvalidate()
+{
 	OnCacheVersionInvalidated().Broadcast(this);
 }
 

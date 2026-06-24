@@ -236,6 +236,14 @@ public:
 	/** Start an async load of an item, delegate will be called on success or failure of acquire. Returns false if delegate could not be scheduled */
 	UE_API bool AcquireItem(const FDataRegistryId& ItemId, FDataRegistryItemAcquiredCallback DelegateToCall) const;
 
+	/** Used to defer & batch Invalidate() calls, if many data tables are about to change */
+	UE_API void BeginBatchChanges();
+
+	/** Broadcasts pending Invalidate() calls that were queued after BeginBatchChanges was called. Used when many data tables are changed */
+	UE_API void EndBatchChanges();
+
+	/** If batching, saves the registry, to broadcast Invalidate when EndBatchChanges is called. Otherwise, calls HandleInvalidate immediately */
+	UE_API void OnRegistryInvalidated(UDataRegistry* DataRegistry);
 
 	// Debug commands, bound as cvars or callable manually
 
@@ -299,6 +307,12 @@ protected:
 	UE_API virtual void EndPIE(bool bStartSimulate);
 #endif
 	UE_API void FlushDeferredRegistryLoad(bool bExpected) const;
+
+	/** True if BeginBatchChanges was called, and we should defer Invalidate() broadcasts until EndBatchChanges is called */
+	bool bIsBatchingInvalidates = false;
+
+	/** List of registries invalidated since BeginBatchChanges was called */
+	TArray<TWeakObjectPtr<UDataRegistry>> PendingInvalidatedRegistries;
 };
 
 /* Test actor, move later
