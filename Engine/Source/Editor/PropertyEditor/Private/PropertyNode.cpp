@@ -23,6 +23,9 @@
 #include "PropertyPermissionList.h"
 #include "StringPrefixTree.h"
 #include "StructurePropertyNode.h"
+#include "Columns/TedsPropertyNodeColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #include "UObject/MetaData.h"
 #include "UObject/TextProperty.h"
@@ -439,6 +442,18 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 	}
 
 	PropertyPath = FPropertyNode::CreatePropertyPath(this->AsShared())->ToString();
+	
+	{
+		using namespace UE::Editor::DataStorage;
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			// We don't always destroy the row on node de-init, so avoid overwriting and leaking the old row
+			if (!Storage->IsRowAvailable(PropertyNodeRow))
+			{
+				PropertyNodeRow = CreateRowHandle(*Storage);
+			}
+		}
+	}
 }
 
 namespace FPropertyNodeUtils
@@ -3119,6 +3134,19 @@ void FPropertyNode::DestroyTree(const bool bInDestroySelf)
 	}
 	
 	ChildNodes.Empty();
+	
+	if (bInDestroySelf)
+	{
+		// Also remove the TEDS row for this property node at this point
+		// It is done after the children are destroyed so that tree is destroyed bottom up
+		using namespace UE::Editor::DataStorage;
+
+		if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			Storage->RemoveRow(PropertyNodeRow);
+			PropertyNodeRow = InvalidRowHandle;
+		}
+	}
 }
 
 void FPropertyNode::MarkDestroyedRecursive()
@@ -3817,6 +3845,11 @@ TSharedRef<FEditPropertyChain> FPropertyNode::BuildPropertyChain( FProperty* InP
 	PropertyChain->SetActiveMemberPropertyNode( MemberProperty );
 
 	return PropertyChain;
+}
+
+UE::Editor::DataStorage::RowHandle FPropertyNode::GetRowHandle() const
+{
+	return PropertyNodeRow;
 }
 
 TSharedRef<FEditPropertyChain> FPropertyNode::BuildPropertyChain( FProperty* InProperty, const TSet<UObject*>& InAffectedArchetypeInstances ) const

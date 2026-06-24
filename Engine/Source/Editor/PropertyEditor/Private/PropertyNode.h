@@ -3,11 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DataStorage/Handles.h"
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "PropertyPath.h"
 #include "PropertyEditorModule.h"
 #include "EditConditionParser.h"
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
 
 class FCategoryPropertyNode;
 class FComplexPropertyNode;
@@ -1133,6 +1139,9 @@ public:
 
 	TSharedRef<FEditPropertyChain> BuildPropertyChain( FProperty* PropertyAboutToChange ) const;
 	
+	/** Get the TEDS row handle for this property node, can be InvalidRowHandle if this Property Node is not in TEDS. */
+	UE::Editor::DataStorage::RowHandle GetRowHandle() const;
+	
 protected:
 	TSharedRef<FEditPropertyChain> BuildPropertyChain( FProperty* PropertyAboutToChange, const TSet<UObject*>& InAffectedArchetypeInstances ) const;
 	TSharedRef<FEditPropertyChain> BuildPropertyChain( FProperty* PropertyAboutToChange, TSet<UObject*>&& InAffectedArchetypeInstances ) const;
@@ -1230,6 +1239,8 @@ protected:
 	 * @return	True if the property requires validation, false otherwise
 	 */
 	static bool DoesChildPropertyRequireValidation(FProperty* InChildProp);
+	
+	virtual UE::Editor::DataStorage::RowHandle CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const { return UE::Editor::DataStorage::InvalidRowHandle; };
 
 protected:
 
@@ -1333,6 +1344,9 @@ protected:
 	/** Edit condition expression used to determine if this property editor can modify its property */
 	TSharedPtr<FEditConditionExpression> EditConditionExpression;
 	TSharedPtr<FEditConditionContext> EditConditionContext;
+	
+	// TEDS row that represents this property node. Can be InvalidRowHandle if this node is not stored in TEDS
+	UE::Editor::DataStorage::RowHandle PropertyNodeRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/**
 	* Cached state of flags that are expensive to update

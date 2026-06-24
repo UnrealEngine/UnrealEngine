@@ -76,14 +76,6 @@ struct FDataStorageHasUnknownPropertiesTag : public FEditorDataStorageTag
 // Type Info Columns End
 
 // Property Info Columns Start
-USTRUCT(meta = (DisplayName = "Property Name"))
-struct FDataStoragePropertyNameColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY(meta = (Searchable, Sortable))
-	FText PropertyName;
-};
 
 USTRUCT(meta = (DisplayName = "Property Owner Type Row Handle"))
 struct FDataStoragePropertyOwnerTypeRowHandleColumn final : public FEditorDataStorageColumn
@@ -145,7 +137,6 @@ namespace UE::Editor::DataStorage
 	// Type Info Tags End
 
 	// Property Info Columns Start
-	using FPropertyNameColumn = FDataStoragePropertyNameColumn;
 	using FPropertyOwnerTypeRowHandleColumn = FDataStoragePropertyOwnerTypeRowHandleColumn;
 	using FPropertyTypeNameColumn = FDataStoragePropertyTypeNameColumn;
 	using FPropertyTypeNameInfoColumn = FDataStoragePropertyTypeNameInfoColumn;

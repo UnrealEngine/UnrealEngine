@@ -19,6 +19,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "TedsAlerts.h"
 #include "TedsAlertColumns.h"
+#include "Columns/TedsPropertyNodeColumns.h"
 
 #include "HAL/IConsoleManager.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -448,7 +449,7 @@ void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICorePr
 	FString PropertyName = UE::Editor::DataStorage::Internal::UnmanglePropertyName(InPropertyInfo->GetFName(), bNameWasMangled);
 
 	UE::FPropertyTypeName PropertyTypeNameInfo(InPropertyInfo);
-	DataStorage.AddColumn(PropertyRowHandle, FPropertyNameColumn{ .PropertyName = FText::FromString(PropertyName) });
+	DataStorage.AddColumn(PropertyRowHandle, FPropertyNameColumn{ .PropertyName = FName(PropertyName) });
 	DataStorage.AddColumn(PropertyRowHandle, FPropertyOwnerTypeRowHandleColumn{ .PropertyOwnerTypeRowHandle = OwnerTypeRowHandle });
 	DataStorage.AddColumn(PropertyRowHandle, FPropertyTypeNameInfoColumn{ .PropertyTypeNameInfo = PropertyTypeNameInfo });
 

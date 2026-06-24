@@ -28,10 +28,28 @@
 #include "UserInterface/PropertyEditor/SPropertyEditorSet.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorMap.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorOptional.h"
+
+#include "Kismet2/KismetEditorUtilities.h"
+#include "EditorClassUtils.h"
+#include "Columns/TedsPropertyNodeColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Engine/Selection.h"
 #include "UObject/PropertyOptional.h"
 #include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
+
+namespace UE::Editor::PropertyEditor
+{
+	bool bPropertyEditorTedsUiOverride = false;
+	
+	// Cvar to allow the TEDS UI to override property editor value widgets
+	static FAutoConsoleVariableRef CvarPropertyEditorTedsUiOverride(
+		TEXT("TEDS.UI.PropertyEditorOverride"),
+		bPropertyEditorTedsUiOverride,
+		TEXT("Allow TEDS UI to override property editor value widgets in the details panel."));
+}
 
 void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPropertyEditor> InPropertyEditor )
 {
@@ -149,6 +167,38 @@ TSharedRef<SWidget> SPropertyValueWidget::ConstructPropertyEditorWidget( TShared
 	TSharedPtr<SWidget> PropertyWidget; 
 	if( Property )
 	{
+		// TEDS short circuit - if a TEDS UI widget is found for this property row use it instead. If not, fallback to the original logic
+		if (UE::Editor::PropertyEditor::bPropertyEditorTedsUiOverride)
+		{
+			using namespace UE::Editor::DataStorage;
+		
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		
+			if (Storage && StorageUi)
+			{
+				RowHandle PropertyNodeRow = PropertyNode->GetRowHandle();
+				RowHandle PurposeRowHandle = StorageUi->FindPurpose(
+					IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID());
+
+				if (Storage->IsRowAvailable(PropertyNodeRow) && Storage->IsRowAvailable(PurposeRowHandle))
+				{
+					auto WidgetRowConfigureCallback = [Storage, PropertyEditorRef](const FTypedElementWidgetConstructor& Constructor, RowHandle WidgetRow, 
+						TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
+						{
+							// Add a column containing the property handle to the widget row, this is how the TEDS UI widget gets access to information
+							Storage->AddColumn(WidgetRow, FPropertyHandleWidgetColumn{.PropertyHandle = PropertyEditorRef->GetPropertyHandle()});
+						};
+					
+					if (TSharedPtr<SWidget> TedsPropertyWidget = StorageUi->ConstructWidget(PurposeRowHandle, IUiProvider::EMatchApproach::LongestMatch, 
+							PropertyNodeRow, FMetaDataView(), WidgetRowConfigureCallback))
+					{
+						return TedsPropertyWidget.ToSharedRef();
+					}
+				}
+			}
+		}
+		
 		// ORDER MATTERS: first widget type to support the property node wins!
 		if ( SPropertyEditorArray::Supports(PropertyEditorRef) )
 		{

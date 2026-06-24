@@ -6,12 +6,76 @@
 #include "ObjectPropertyNode.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyPathHelpers.h"
+#include "Columns/TedsPropertyNodeColumns.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Settings/EditorStyleSettings.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
 #include "UObject/PropertyOptional.h"
 #include "VerseVM/VVMCVars.h"
 
 #define LOCTEXT_NAMESPACE "ItemPropertyNode"
+
+namespace UE::Editor::PropertyEditor::Private
+{
+	UVerseClass* GetPropertyVerseClass(const FProperty& Property)
+	{
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&Property))
+		{
+			// PropertyClass is the UClass of the referenced object. A Verse-authored class is a
+			// UVerseClass *instance*; walk the chain so native subclasses of Verse classes also match
+			// (mirrors what FVerseClassProperty::GetVerseClass does internally).
+			for (UClass* Class = ObjectProperty->PropertyClass; Class; Class = Class->GetSuperClass())
+			{
+				if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+				{
+					return VerseClass;
+				}
+			}
+		}
+		
+		// ... Check optional property etc in the future
+		return nullptr;
+	}
+	
+	FName GetPropertyTableName(const FProperty& Property)
+	{
+		if (Property.IsA<FBoolProperty>())
+		{
+			return TEXT("BoolPropertyTable");
+		}
+		else if (Property.IsA<FNumericProperty>())
+		{
+			return TEXT("NumericPropertyTable");
+		}
+		else if (Property.IsA<FEnumProperty>())
+		{
+			return TEXT("EnumPropertyTable");
+		}
+		else if (Property.IsA<FObjectPropertyBase>())
+		{
+			return TEXT("ObjectPropertyTable");
+		}
+		else if (Property.IsA<FStructProperty>())
+		{
+			return TEXT("StructPropertyTable");
+		}
+		else if (Property.IsA<FArrayProperty>())
+		{
+			return TEXT("ArrayPropertyTable");
+		}
+		else if (Property.IsA<FTextProperty>())
+		{
+			return TEXT("TextPropertyTable");
+		}
+		else if (Property.IsA<FOptionalProperty>())
+		{
+			return TEXT("OptionalPropertyTable");
+		}
+		return NAME_None;
+	}
+}
 
 FItemPropertyNode::FItemPropertyNode()
 {
@@ -495,6 +559,37 @@ void FItemPropertyNode::InitChildNodes()
 			}
 		}
 	}
+}
+
+UE::Editor::DataStorage::RowHandle FItemPropertyNode::CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::PropertyEditor::Private;
+	
+	if (const FProperty* PropertyPtr = Property.Get())
+	{
+		FName PropertyTableName = GetPropertyTableName(*PropertyPtr);
+		TableHandle PropertyTable = Storage.FindTable(PropertyTableName);	
+			
+		if (Storage.IsTableValid(PropertyTable))
+		{
+			// Add the row directly to the right table and set the column values to minimize archetype moves
+			RowHandle PropertyRow = Storage.AddRow(PropertyTable, [&Storage, this, PropertyPtr](RowHandle PropertyRow)
+				{
+					Storage.GetColumn<FPropertyNameColumn>(PropertyRow)->PropertyName = PropertyPtr->GetFName();
+				});
+				
+			// Requires one archetype move for now, can avoid with builder in the future
+			if (UVerseClass* VerseClass = GetPropertyVerseClass(*PropertyPtr))
+			{
+				Storage.AddColumn(PropertyRow, FPropertyVerseClassColumn{.VerseClass = VerseClass});
+			}
+				
+			return PropertyRow;
+		}
+	}
+	
+	return InvalidRowHandle;
 }
 
 void FItemPropertyNode::SetFavorite(bool IsFavorite)

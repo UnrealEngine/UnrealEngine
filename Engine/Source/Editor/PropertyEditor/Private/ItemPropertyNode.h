@@ -61,6 +61,9 @@ protected:
 	 * Overridden function for Creating Child Nodes
 	 */
 	virtual void InitChildNodes() override;
+	
+	virtual UE::Editor::DataStorage::RowHandle CreateRowHandle(UE::Editor::DataStorage::ICoreProvider& Storage) const override;
+
 
 private:
 	/** Display name override to use instead of the property name */
