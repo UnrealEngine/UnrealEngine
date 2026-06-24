@@ -295,8 +295,15 @@ void UMTFRoleSetupOp_JIPAbandonFreesServerSlot::RunTest_E2E_Implementation(UMTFE
 
 	TEST_ASSERT_TRUE(TEXT("Server sees baseline+1 connections after join"), ServerSeesConnectionCount(Env, Server, 2));
 
-	Env->AbandonAdditionalClientSlot(FirstIdx);
-	TEST_ASSERT_TRUE(TEXT("Abandoned client actually leaves the server"), ServerSeesConnectionCount(Env, Server, 1));
+	bool bAbandonedClientLeft = false;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		Env->AbandonAdditionalClientSlot(FirstIdx);
+		bAbandonedClientLeft = ServerSeesConnectionCount(Env, Server, 1);
+	}
+
+	TEST_ASSERT_TRUE(TEXT("Abandoned client actually leaves the server"), bAbandonedClientLeft);
 
 	int32 SecondIdx = INDEX_NONE;
 	{
@@ -410,9 +417,15 @@ void UMTFRoleSetupOp_JIPEndTestTrimFreesServerSlot::RunTest_E2E_Implementation(U
 
 	TEST_ASSERT_TRUE(TEXT("Server sees the extra connection"), ServerSeesConnectionCount(Env, Server, 2));
 
-	Env->EndTest();
+	bool bTrimmedClientLeft = false;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
 
-	TEST_ASSERT_TRUE(TEXT("EndTest-trimmed client actually leaves the server"), ServerSeesConnectionCount(Env, Server, 1));
+		Env->EndTest();
+		bTrimmedClientLeft = ServerSeesConnectionCount(Env, Server, 1);
+	}
+
+	TEST_ASSERT_TRUE(TEXT("EndTest-trimmed client actually leaves the server"), bTrimmedClientLeft);
 }
 
 FString UMTFRoleSetupOp_JIPAbandonReusesSlot::GetTags_Implementation() const
