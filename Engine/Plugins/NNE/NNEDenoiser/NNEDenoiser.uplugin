@@ -22,12 +22,14 @@
 		{
 			"Name": "NNEDenoiser",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetDenyList": [ "Server" ]
 		},
 		{
 			"Name": "NNEDenoiserShaders",
 			"Type": "Runtime",
-			"LoadingPhase": "PostConfigInit"
+			"LoadingPhase": "PostConfigInit",
+			"TargetDenyList": [ "Server" ]
 		}
 	],
 	"Plugins": [
