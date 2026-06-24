@@ -929,6 +929,12 @@ void FEOSSDKManager::ApplyOverlayPlatformOptions(EOS_Platform_Options& PlatformO
 	{
 		PlatformOptions.Flags |= EOS_PF_CONSOLE_ENABLE_OVERLAY_AUTOMATIC_UNLOADING;
 	}
+
+	// The overlay installs DXGI detours and creates a D3D device on configs with -nullrhi or -server.
+	if (!FApp::CanEverRender())
+	{
+		PlatformOptions.Flags |= EOS_PF_DISABLE_OVERLAY | EOS_PF_DISABLE_SOCIAL_OVERLAY;
+	}
 }
 
 bool FEOSSDKManager::Tick(float)
