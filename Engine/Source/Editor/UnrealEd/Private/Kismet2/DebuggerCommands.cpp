@@ -76,7 +76,6 @@
 #include "Dialogs/Dialogs.h"
 
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
-#include "IUATHelperModule.h"
 #include "ISettingsEditorModule.h"
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"

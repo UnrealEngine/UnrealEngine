@@ -241,7 +241,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "PropertyEditor"),
 			new("UnrealEd", "SubobjectDataInterface"),
 			new("UnrealEd", "SubobjectEditor"),
-			new("UnrealEd", "UATHelper"),
 			new("UnrealEd", "UncontrolledChangelists"),
 			new("UnrealEd", "ViewportInteraction"),
 			new("UnrealEd", "WidgetRegistration"),
