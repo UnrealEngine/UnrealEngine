@@ -9,17 +9,10 @@
 
 namespace NiagaraStateless
 {
-	static constexpr uint32 MaxGpuSpawnInfos = 8;
-
+	// Spawn infos are stored at the tail of Common_DynamicDataBuffer (see FNiagaraStatelessSpawnInfoGpuData); these locate them.
 	BEGIN_SHADER_PARAMETER_STRUCT(FSpawnInfoShaderParameters, NIAGARASHADER_API)
-		SHADER_PARAMETER_SCALAR_ARRAY(uint32,	SpawnInfo_NumActive, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(uint32,	SpawnInfo_ParticleOffset, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(uint32,	SpawnInfo_UniqueOffset, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(float,	SpawnInfo_Time, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(float,	SpawnInfo_Rate, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(float,	SpawnInfo_Probability, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(float,	SpawnInfo_LifetimeScale, [MaxGpuSpawnInfos])
-		SHADER_PARAMETER_SCALAR_ARRAY(float,	SpawnInfo_LifetimeBias, [MaxGpuSpawnInfos])
+		SHADER_PARAMETER(uint32,	SpawnInfo_Count)
+		SHADER_PARAMETER(uint32,	SpawnInfo_BufferOffset)		// DWORD offset of the first spawn info within Common_DynamicDataBuffer
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FCommonShaderParameters, NIAGARASHADER_API)
@@ -71,7 +64,6 @@ namespace NiagaraStateless
 		{
 			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
-			OutEnvironment.SetDefine(TEXT("NIAGARA_MAX_GPU_SPAWN_INFOS"), NiagaraStateless::MaxGpuSpawnInfos);
 			OutEnvironment.SetDefine(TEXT("GPU_SIMULATION"), 1);
 		}
 

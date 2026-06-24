@@ -64,19 +64,17 @@ const FShaderParametersMetadata* FNiagaraStatelessEmitterData::GetShaderParamete
 //	return CompletionAge >= 0.0f ? CompletionAge + LifetimeRange.Y : 0.0f;
 //}
 
-uint32 FNiagaraStatelessEmitterData::CalculateActiveParticles(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos, TOptional<float> Age, NiagaraStateless::FSpawnInfoShaderParameters* SpawnParameters) const
+uint32 FNiagaraStatelessEmitterData::CalculateActiveParticles(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos, TOptional<float> Age, TArray<FNiagaraStatelessSpawnInfoGpuData>* OutGpuSpawnData) const
 {
-	int32	GpuSpawnIndex = 0;
 	uint32	TotalActiveParticles = 0;
 
-#if WITH_EDITOR && WITH_NIAGARA_DEBUG_EMITTER_NAME
-	uint32	AmountOverLimit = 0;
-#endif
+	if (OutGpuSpawnData)
+	{
+		OutGpuSpawnData->Reset(RuntimeSpawnInfos.Num());
+	}
 
 	for (const FNiagaraStatelessRuntimeSpawnInfo& SpawnInfo : RuntimeSpawnInfos)
 	{
-		uint32 SpawnInfoTotalParticles = 0;
-
 		const bool bIsValidForAge = !Age.IsSet() || (Age.GetValue() >= SpawnInfo.SpawnTimeStart && Age.GetValue() < SpawnInfo.SpawnTimeEnd + SpawnInfo.LifetimeMax);
 		if (bIsValidForAge == false)
 		{
@@ -117,63 +115,21 @@ uint32 FNiagaraStatelessEmitterData::CalculateActiveParticles(int32 InRandomSeed
 			continue;
 		}
 
-		if (GpuSpawnIndex >= NiagaraStateless::MaxGpuSpawnInfos)
+		if (OutGpuSpawnData)
 		{
-		#if WITH_EDITOR && WITH_NIAGARA_DEBUG_EMITTER_NAME
-			++AmountOverLimit;
-			continue;
-		#else
-			break;
-		#endif
-		}
-
-		if (SpawnParameters)
-		{
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_NumActive, GpuSpawnIndex)		= NumActive;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_ParticleOffset, GpuSpawnIndex)	= ParticleOffset;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_UniqueOffset, GpuSpawnIndex)	= SpawnInfo.UniqueOffset;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Time, GpuSpawnIndex)			= SpawnTimeStart;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Rate, GpuSpawnIndex)			= SpawnRate;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Probability, GpuSpawnIndex)		= SpawnInfo.Probability;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_LifetimeScale, GpuSpawnIndex)	= SpawnInfo.LifetimeMax - SpawnInfo.LifetimeMin;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_LifetimeBias, GpuSpawnIndex)	= SpawnInfo.LifetimeMin;
-			++GpuSpawnIndex;
+			FNiagaraStatelessSpawnInfoGpuData& OutData = OutGpuSpawnData->AddDefaulted_GetRef();
+			OutData.NumActive		= NumActive;
+			OutData.ParticleOffset	= ParticleOffset;
+			OutData.UniqueOffset	= SpawnInfo.UniqueOffset;
+			OutData.Time			= SpawnTimeStart;
+			OutData.Rate			= SpawnRate;
+			OutData.Probability		= SpawnInfo.Probability;
+			OutData.LifetimeScale	= SpawnInfo.LifetimeMax - SpawnInfo.LifetimeMin;
+			OutData.LifetimeBias	= SpawnInfo.LifetimeMin;
 		}
 		TotalActiveParticles += NumActive;
 	}
 
-#if WITH_EDITOR && WITH_NIAGARA_DEBUG_EMITTER_NAME
-	if (AmountOverLimit > 0)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			uint64(this),
-			1.f,
-			FColor::White,
-			*FString::Printf(
-				TEXT("Stateless Simulation (%s:%s) has overflowed spawn infos (%d of %d), this can result in flickering / missing particles.  Reduce the number of spawn infos / loop time / particle age / increase code limit to fix."),
-				*DebugSimulationName.ToString(), *DebugEmitterName.ToString(),
-				NiagaraStateless::MaxGpuSpawnInfos + AmountOverLimit,
-				NiagaraStateless::MaxGpuSpawnInfos
-			)
-		);
-	}
-#endif
-
-	if (SpawnParameters)
-	{
-		while (GpuSpawnIndex < NiagaraStateless::MaxGpuSpawnInfos)
-		{
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_NumActive, GpuSpawnIndex)		= 0;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_ParticleOffset, GpuSpawnIndex)	= 0;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_UniqueOffset, GpuSpawnIndex)	= 0;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Time, GpuSpawnIndex)			= 0.0f;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Rate, GpuSpawnIndex)			= 0.0f;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_Probability, GpuSpawnIndex)		= 0.0f;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_LifetimeScale, GpuSpawnIndex)	= 0.0f;
-			GET_SCALAR_ARRAY_ELEMENT(SpawnParameters->SpawnInfo_LifetimeBias, GpuSpawnIndex)	= 0.0f;
-			++GpuSpawnIndex;
-		}
-	}
 	return TotalActiveParticles;
 }
 

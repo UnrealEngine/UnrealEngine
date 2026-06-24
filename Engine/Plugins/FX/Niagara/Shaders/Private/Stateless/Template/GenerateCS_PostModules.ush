@@ -10,14 +10,8 @@ float	Common_SimulationInvDeltaTime;
 uint				Common_GPUCountBufferOffset;
 RWBuffer<uint>		Common_GPUCountBuffer;
 
-DECLARE_SCALAR_ARRAY(uint,	SpawnInfo_NumActive, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(uint,	SpawnInfo_ParticleOffset, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(uint,	SpawnInfo_UniqueOffset, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(float,	SpawnInfo_Time, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(float,	SpawnInfo_Rate, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(float,	SpawnInfo_Probability, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(float,	SpawnInfo_LifetimeScale, NIAGARA_MAX_GPU_SPAWN_INFOS);
-DECLARE_SCALAR_ARRAY(float,	SpawnInfo_LifetimeBias, NIAGARA_MAX_GPU_SPAWN_INFOS);
+uint	SpawnInfo_Count;
+uint	SpawnInfo_BufferOffset;		// DWORD offset of the first spawn info within Common_DynamicDataBuffer
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -40,16 +34,21 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	uint ModuleSeedOffset = 0;
 	{
 		uint SpawnInfoIndex = LinearThreadId;
-		for ( int i=0; i < NIAGARA_MAX_GPU_SPAWN_INFOS; ++i )
+		for ( uint i = 0; i < SpawnInfo_Count; ++i )
 		{
-			const uint SpawnInfoNumActive		= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_NumActive, i);
-			const uint SpawnInfoParticleOffset	= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_ParticleOffset, i);
-			const uint SpawnInfoUniqueOffset	= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_UniqueOffset, i);
-			const float SpawnInfoTime			= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_Time, i);
-			const float SpawnInfoRate			= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_Rate, i);
-			const float SpawnInfoProbability	= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_Probability, i);
-			const float SpawnInfoLifetimeScale	= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_LifetimeScale, i);
-			const float SpawnInfoLifetimeBias	= GET_SCALAR_ARRAY_ELEMENT(SpawnInfo_LifetimeBias, i);
+			// Two uint4 loads per FNiagaraStatelessSpawnInfoGpuData record (8 dwords / 32 bytes)
+			const uint SpawnInfoByteOffset		= (SpawnInfo_BufferOffset + i * 8) * 4;
+			const uint4 SpawnInfoPackedA		= Common_DynamicDataBuffer.Load4(SpawnInfoByteOffset);
+			const uint4 SpawnInfoPackedB		= Common_DynamicDataBuffer.Load4(SpawnInfoByteOffset + 16);
+
+			const uint SpawnInfoNumActive		= SpawnInfoPackedA.x;
+			const uint SpawnInfoParticleOffset	= SpawnInfoPackedA.y;
+			const uint SpawnInfoUniqueOffset	= SpawnInfoPackedA.z;
+			const float SpawnInfoTime			= asfloat(SpawnInfoPackedA.w);
+			const float SpawnInfoRate			= asfloat(SpawnInfoPackedB.x);
+			const float SpawnInfoProbability	= asfloat(SpawnInfoPackedB.y);
+			const float SpawnInfoLifetimeScale	= asfloat(SpawnInfoPackedB.z);
+			const float SpawnInfoLifetimeBias	= asfloat(SpawnInfoPackedB.w);
 			if ( SpawnInfoIndex < SpawnInfoNumActive )
 			{
 				const uint SpawnParticleIndex = SpawnInfoIndex + SpawnInfoParticleOffset;

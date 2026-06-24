@@ -81,7 +81,7 @@ namespace NiagaraStatelessComputeManagerPrivate
 
 		const FNiagaraStatelessEmitterData* EmitterData = EmitterInstance->EmitterData.Get();
 
-		FParticleSimulationContext ParticleSimulation(EmitterData, EmitterInstance->ShaderParameters.Get(), EmitterInstance->BindingBufferData);
+		FParticleSimulationContext ParticleSimulation(EmitterData, EmitterInstance->ShaderParameters.Get(), EmitterInstance->DynamicBufferData);
 		ParticleSimulation.Simulate(EmitterInstance->RandomSeed, EmitterInstance->Age, EmitterInstance->DeltaTime, EmitterInstance->SpawnInfos, DestinationBuffer);
 
 		INC_DWORD_STAT_BY(STAT_NiagaraStateless_CPUSimulate, 1);
@@ -95,7 +95,7 @@ namespace NiagaraStatelessComputeManagerPrivate
 
 		const FNiagaraStatelessEmitterData* EmitterData = EmitterInstance->EmitterData.Get();
 
-		FParticleSimulationContext ParticleSimulation(EmitterData, EmitterInstance->ShaderParameters.Get(), EmitterInstance->BindingBufferData);
+		FParticleSimulationContext ParticleSimulation(EmitterData, EmitterInstance->ShaderParameters.Get(), EmitterInstance->DynamicBufferData);
 		ParticleSimulation.SimulateGPU(RHICmdList, EmitterInstance->RandomSeed, EmitterInstance->Age, EmitterInstance->DeltaTime, EmitterInstance->SpawnInfos, DestinationBuffer);
 
 		INC_DWORD_STAT_BY(STAT_NiagaraStateless_CPUSimulate, 1);
@@ -140,20 +140,26 @@ namespace NiagaraStatelessComputeManagerPrivate
 					TransitionsAfter.Emplace(IntBuffer.Buffer, ERHIAccess::UAVCompute, ERHIAccess::SRVMask);
 				}
 
-				// Flush any pending updates to the binding buffer as this can break parallel dispatches on the GPU
+				// Rebuild the dynamic data buffer before dispatching as it can break parallel dispatches on the GPU
+				// Note: We rebuild every time we calculate the simulation as the spawn info array could have changed
 				const NiagaraStateless::FEmitterInstance_RT* EmitterInstance = GenerationRequest.EmitterInstance;
-				if (EmitterInstance->bBindingBufferDirty)
 				{
-					EmitterInstance->bBindingBufferDirty = false;
-					EmitterInstance->BindingBuffer.Release();
+					const uint32 ParamBytes		= EmitterInstance->DynamicBufferData.Num();
+					const uint32 SpawnInfoBytes	= GenerationRequest.SpawnInfoGpuData.Num() * sizeof(FNiagaraStatelessSpawnInfoGpuData);
+					const uint32 TotalBytes		= FMath::Max(ParamBytes + SpawnInfoBytes, 4u);
 
-					if (EmitterInstance->BindingBufferData.Num())
+					EmitterInstance->DynamicBuffer.Release();
+					EmitterInstance->DynamicBuffer.Initialize(RHICmdList, TEXT("FNiagaraStatelessEmitterInstance::DynamicBuffer"), TotalBytes, EBufferUsageFlags::Dynamic);
+					uint8* LockedBuffer = static_cast<uint8*>(RHICmdList.LockBuffer(EmitterInstance->DynamicBuffer.Buffer, 0, TotalBytes, RLM_WriteOnly));
+					if (ParamBytes > 0)
 					{
-						EmitterInstance->BindingBuffer.Initialize(RHICmdList, TEXT("FNiagaraStatelessEmitterInstance::BindingBuffer"), EmitterInstance->BindingBufferData.Num(), EBufferUsageFlags::Static);
-						void* LockedBuffer = RHICmdList.LockBuffer(EmitterInstance->BindingBuffer.Buffer, 0, EmitterInstance->BindingBuffer.NumBytes, RLM_WriteOnly);
-						FMemory::Memcpy(LockedBuffer, EmitterInstance->BindingBufferData.GetData(), EmitterInstance->BindingBuffer.NumBytes);
-						RHICmdList.UnlockBuffer(EmitterInstance->BindingBuffer.Buffer);
+						FMemory::Memcpy(LockedBuffer, EmitterInstance->DynamicBufferData.GetData(), ParamBytes);
 					}
+					if (SpawnInfoBytes > 0)
+					{
+						FMemory::Memcpy(LockedBuffer + ParamBytes, GenerationRequest.SpawnInfoGpuData.GetData(), SpawnInfoBytes);
+					}
+					RHICmdList.UnlockBuffer(EmitterInstance->DynamicBuffer.Buffer);
 				}
 			}
 		}
@@ -183,7 +189,9 @@ namespace NiagaraStatelessComputeManagerPrivate
 			ShaderParameters->Common_IntOutputBuffer = DestinationData->GetGPUBufferInt().UAV.IsValid() ? DestinationData->GetGPUBufferInt().UAV.GetReference() : EmptyIntBufferUAV;
 			ShaderParameters->Common_GPUCountBuffer = CountBufferUAV;
 			ShaderParameters->Common_StaticDataBuffer = EmitterData->StaticDataBufferGpu.SRV;
-			ShaderParameters->Common_DynamicDataBuffer = FNiagaraRenderer::GetSrvOrDefaultByteAddress(EmitterInstance->BindingBuffer.SRV);
+			ShaderParameters->Common_DynamicDataBuffer = FNiagaraRenderer::GetSrvOrDefaultByteAddress(EmitterInstance->DynamicBuffer.SRV);
+			ShaderParameters->SpawnParameters.SpawnInfo_Count = GenerationRequest.SpawnInfoGpuData.Num();
+			ShaderParameters->SpawnParameters.SpawnInfo_BufferOffset = EmitterInstance->DynamicBufferData.Num() / sizeof(uint32);
 
 			// Execute the simulation via the template, which dispatches the appropriate shader path.
 			const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(GenerationRequest.ActiveParticles, NiagaraStateless::FSimulationShader::ThreadGroupSize);
@@ -241,16 +249,13 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 
 	const FNiagaraStatelessEmitterData* EmitterData = EmitterInstance->EmitterData.Get();
 
-	uint32 ActiveParticles = 0;
-	{
-		NiagaraStateless::FCommonShaderParameters* ShaderParameters = EmitterInstance->ShaderParameters.Get();
-		ActiveParticles = EmitterData->CalculateActiveParticles(
-			EmitterInstance->RandomSeed,
-			EmitterInstance->SpawnInfos,
-			EmitterInstance->Age,
-			&ShaderParameters->SpawnParameters
-		);
-	}
+	TArray<FNiagaraStatelessSpawnInfoGpuData> SpawnInfoGpuData;
+	const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(
+		EmitterInstance->RandomSeed,
+		EmitterInstance->SpawnInfos,
+		EmitterInstance->Age,
+		&SpawnInfoGpuData
+	);
 	if (ActiveParticles == 0)
 	{
 		return nullptr;
@@ -308,7 +313,7 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 			CountOffset = CountManager.AcquireEntry();
 			if (CountOffset != INDEX_NONE)
 			{
-				GPUGenerationRequests.Emplace(CacheData->DataBuffer, EmitterInstance, ActiveParticles);
+				GPUGenerationRequests.Emplace(CacheData->DataBuffer, EmitterInstance, ActiveParticles, MoveTemp(SpawnInfoGpuData));
 				CountsToRelease.Add(CountOffset);
 			}
 		}
@@ -379,11 +384,12 @@ void FNiagaraStatelessComputeManager::GenerateDataBufferForDebugging(FRHICommand
 	check(IsInRenderingThread());
 
 	const FNiagaraStatelessEmitterData* EmitterData = EmitterInstance->EmitterData.Get();
+	TArray<FNiagaraStatelessSpawnInfoGpuData> SpawnInfoGpuData;
 	const uint32 ActiveParticlesEstimate = EmitterData->CalculateActiveParticles(
 		EmitterInstance->RandomSeed,
 		EmitterInstance->SpawnInfos,
 		EmitterInstance->Age,
-		&EmitterInstance->ShaderParameters->SpawnParameters
+		&SpawnInfoGpuData
 	);
 
 	if (ActiveParticlesEstimate == 0)
@@ -415,7 +421,7 @@ void FNiagaraStatelessComputeManager::GenerateDataBufferForDebugging(FRHICommand
 			GPUDataBuffer->SetGPUInstanceCountBufferOffset(CountIndex);
 
 			// Generate the data
-			FStatelessDataGenerationRequest GenerationRequest(GPUDataBuffer, EmitterInstance, ActiveParticlesEstimate);
+			FStatelessDataGenerationRequest GenerationRequest(GPUDataBuffer, EmitterInstance, ActiveParticlesEstimate, MoveTemp(SpawnInfoGpuData));
 
 			RHICmdList.BeginUAVOverlap();
 			GenerateGPUData(RHICmdList, ComputeInterface, MakeConstArrayView(&GenerationRequest, 1));

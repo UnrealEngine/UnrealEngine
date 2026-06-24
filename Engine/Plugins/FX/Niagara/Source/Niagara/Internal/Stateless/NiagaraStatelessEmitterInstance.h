@@ -39,9 +39,8 @@ namespace NiagaraStateless
 		TArray<FNiagaraStatelessRuntimeSpawnInfo>				SpawnInfos;
 		FShaderParametersPtr									ShaderParameters;
 
-		mutable bool											bBindingBufferDirty = true;
-		mutable TArray<uint8>									BindingBufferData;
-		mutable FByteAddressBuffer								BindingBuffer;
+		mutable TArray<uint8>									DynamicBufferData;
+		mutable FByteAddressBuffer								DynamicBuffer;
 
 		// Begin: INiagaraComputeDataBufferInterface
 		virtual bool HasTranslucentDataToRender() const override { return false; }

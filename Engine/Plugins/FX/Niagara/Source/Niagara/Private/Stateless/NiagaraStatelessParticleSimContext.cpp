@@ -69,8 +69,8 @@ namespace NiagaraStateless
 	{
 		NumInstances = 0;
 
-		FSpawnInfoShaderParameters SpawnParameters;
-		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &SpawnParameters);
+		TArray<FNiagaraStatelessSpawnInfoGpuData> GpuSpawnData;
+		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &GpuSpawnData);
 		if (ActiveParticles > 0)
 		{
 			// Setup data buffer pointers
@@ -80,7 +80,7 @@ namespace NiagaraStateless
 			BufferInt32Data	= DestinationData->GetComponentPtrInt32(0);
 
 			// Run Simulation
-			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, SpawnParameters, ActiveParticles);
+			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, GpuSpawnData, ActiveParticles);
 		}
 
 		// Set instance count
@@ -91,8 +91,8 @@ namespace NiagaraStateless
 	{
 		NumInstances = 0;
 
-		FSpawnInfoShaderParameters SpawnParameters;
-		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &SpawnParameters);
+		TArray<FNiagaraStatelessSpawnInfoGpuData> GpuSpawnData;
+		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &GpuSpawnData);
 		if (ActiveParticles > 0)
 		{
 			check(DestinationData->GetNumInstancesAllocated() >= ActiveParticles);
@@ -115,7 +115,7 @@ namespace NiagaraStateless
 			}
 
 			// Run Simulation
-			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, SpawnParameters, ActiveParticles);
+			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, GpuSpawnData, ActiveParticles);
 
 			// Unlock buffers
 			if (BufferFloatData)
@@ -132,7 +132,7 @@ namespace NiagaraStateless
 		DestinationData->SetNumInstances(NumInstances);
 	}
 
-	void FParticleSimulationContext::SimulateInternal(int32 InEmitterRandomSeed, float EmitterAge, float InDeltaTime, FSpawnInfoShaderParameters& SpawnParameters, uint32 ActiveParticles)
+	void FParticleSimulationContext::SimulateInternal(int32 InEmitterRandomSeed, float EmitterAge, float InDeltaTime, TConstArrayView<FNiagaraStatelessSpawnInfoGpuData> GpuSpawnData, uint32 ActiveParticles)
 	{
 		// Setup simulation	
 		NumInstances = 0;
@@ -182,31 +182,23 @@ namespace NiagaraStateless
 			float Particle_Lifetime = 0.0f;
 			{
 				uint32 SpawnInfoIndex = iParticle;
-				for (int32 GpuSpawnIndex = 0; GpuSpawnIndex < NiagaraStateless::MaxGpuSpawnInfos; ++GpuSpawnIndex)
+				for (const FNiagaraStatelessSpawnInfoGpuData& SpawnInfo : GpuSpawnData)
 				{
-					const uint32 SpawnInfoNumActive			= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_NumActive, GpuSpawnIndex);
-					const uint32 SpawnInfoParticleOffset	= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_ParticleOffset, GpuSpawnIndex);
-					const uint32 SpawnInfoUniqueOffset		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_UniqueOffset, GpuSpawnIndex);
-					const float  SpawnInfoTime				= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Time, GpuSpawnIndex);
-					const float  SpawnInfoRate				= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Rate, GpuSpawnIndex);
-					const float  SpawnInfoProbability		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_Probability, GpuSpawnIndex);
-					const float  SpawnInfoLifetimeScale		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_LifetimeScale, GpuSpawnIndex);
-					const float  SpawnInfoLifetimeBias		= GET_SCALAR_ARRAY_ELEMENT(SpawnParameters.SpawnInfo_LifetimeBias, GpuSpawnIndex);
-					if (SpawnInfoIndex < SpawnInfoNumActive)
+					if (SpawnInfoIndex < SpawnInfo.NumActive)
 					{
-						const uint32 SpawnParticleIndex = SpawnInfoIndex + SpawnInfoParticleOffset;
-						Particle_UniqueID	= SpawnInfoIndex + SpawnInfoUniqueOffset + SpawnInfoParticleOffset;
-						Particle_Age		= EmitterAge - (SpawnInfoTime + float(SpawnParticleIndex) * SpawnInfoRate);
+						const uint32 SpawnParticleIndex = SpawnInfoIndex + SpawnInfo.ParticleOffset;
+						Particle_UniqueID	= SpawnInfoIndex + SpawnInfo.UniqueOffset + SpawnInfo.ParticleOffset;
+						Particle_Age		= EmitterAge - (SpawnInfo.Time + float(SpawnParticleIndex) * SpawnInfo.Rate);
 
 						// Write unique index as it's needed for the random operation
 						GetParticleUniqueID()[NumInstances] = Particle_UniqueID;
 
-						Particle_Lifetime = RandomScaleBiasFloat(NumInstances, 0, SpawnInfoLifetimeScale, SpawnInfoLifetimeBias);
-						Particle_Lifetime = RandomFloat(NumInstances, 2) <= SpawnInfoProbability ? Particle_Lifetime : -1.0f;
+						Particle_Lifetime = RandomScaleBiasFloat(NumInstances, 0, SpawnInfo.LifetimeScale, SpawnInfo.LifetimeBias);
+						Particle_Lifetime = RandomFloat(NumInstances, 2) <= SpawnInfo.Probability ? Particle_Lifetime : -1.0f;
 						break;
 					}
 
-					SpawnInfoIndex -= SpawnInfoNumActive;
+					SpawnInfoIndex -= SpawnInfo.NumActive;
 				}
 				if (Particle_Age < 0.0f)
 				{

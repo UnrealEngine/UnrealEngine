@@ -16,7 +16,6 @@ class UNiagaraStatelessEmitterTemplate;
 namespace NiagaraStateless
 {
 	class FSimulationShader;
-	class FSpawnInfoShaderParameters;
 	class FParticleSimulationExecData;
 }
 struct FInstancedStruct;
@@ -77,9 +76,9 @@ struct FNiagaraStatelessEmitterData
 	//float CalculateCompletionAge(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos) const;
 
 	// Calculcate the active particle count for all the spawn infos
-	// Optionally fills out GPU spawning data into SpawnParameters
+	// Optionally appends the per spawn info GPU records into OutGpuSpawnData
 	// If no Age is provided we are calculating the maximum number of particles we could ever spawn
-	uint32 CalculateActiveParticles(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos, TOptional<float> Age = TOptional<float>(), NiagaraStateless::FSpawnInfoShaderParameters* SpawnParameters = nullptr) const;
+	uint32 CalculateActiveParticles(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos, TOptional<float> Age = TOptional<float>(), TArray<FNiagaraStatelessSpawnInfoGpuData>* OutGpuSpawnData = nullptr) const;
 };
 
 using FNiagaraStatelessEmitterDataPtr = TSharedPtr<const FNiagaraStatelessEmitterData, ESPMode::ThreadSafe>;

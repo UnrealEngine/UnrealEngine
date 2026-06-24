@@ -613,8 +613,8 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 
 			FCommonShaderParameters* ShaderParameters = nullptr;
 
-			bool bHasBindingBufferData = false;
-			TArray<uint8> BindingBufferData;
+			bool bHasDynamicBufferData = false;
+			TArray<uint8> DynamicBufferData;
 
 			bool bHasSpawnInfoData = false;
 			TArray<FNiagaraStatelessRuntimeSpawnInfo>	SpawnInfos;
@@ -629,9 +629,9 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 
 		if (bNeedsParametersUpdate)
 		{
-			DataForRenderThread.bHasBindingBufferData = true;
-			DataForRenderThread.BindingBufferData = RendererBindings.GetParameterDataArray();
-			check((DataForRenderThread.BindingBufferData.Num() % sizeof(uint32)) == 0);
+			DataForRenderThread.bHasDynamicBufferData = true;
+			DataForRenderThread.DynamicBufferData = RendererBindings.GetParameterDataArray();
+			check((DataForRenderThread.DynamicBufferData.Num() % sizeof(uint32)) == 0);
 		}
 
 		if (bNeedsShaderParametersUpdate)
@@ -661,10 +661,9 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds, 
 					RenderThreadData->ShaderParameters.Reset(EmitterData.ShaderParameters);
 				}
 
-				if (EmitterData.bHasBindingBufferData)
+				if (EmitterData.bHasDynamicBufferData)
 				{
-					RenderThreadData->bBindingBufferDirty = true;
-					RenderThreadData->BindingBufferData = MoveTemp(EmitterData.BindingBufferData);
+					RenderThreadData->DynamicBufferData = MoveTemp(EmitterData.DynamicBufferData);
 				}
 
 				if (EmitterData.bHasSpawnInfoData)

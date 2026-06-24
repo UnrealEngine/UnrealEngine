@@ -389,7 +389,6 @@ void UNiagaraStatelessEmitterTemplateAsset::SetupAndCacheResource(FComputeKernel
 	// Create defines
 	TSharedPtr<FComputeKernelDefinitionSet> DefinitionSet = MakeShared<FComputeKernelDefinitionSet>();
 	DefinitionSet->Defines.Emplace(TEXT("THREADGROUP_SIZE"),                       FString::FromInt(NiagaraStateless::FSimulationShader::ThreadGroupSize));
-	DefinitionSet->Defines.Emplace(TEXT("NIAGARA_MAX_GPU_SPAWN_INFOS"),            FString::FromInt(NiagaraStateless::MaxGpuSpawnInfos));
 	DefinitionSet->Defines.Emplace(TEXT("NIAGARA_STATELESS_NUM_OUTPUT_COMPONENTS"), FString::FromInt(NumShaderOutputVariables));
 	DefinitionSet->Defines.Emplace(TEXT("GPU_SIMULATION"),                         TEXT("1"));
 

@@ -11,12 +11,11 @@
 class FNiagaraDataBuffer;
 struct FNiagaraStatelessEmitterData;
 struct FNiagaraStatelessRuntimeSpawnInfo;
+struct FNiagaraStatelessSpawnInfoGpuData;
 class FRHICommandListBase;
 
 namespace NiagaraStateless
 {
-class FSpawnInfoShaderParameters;
-
 enum class EParticleComponent
 {
 	Alive,
@@ -41,7 +40,7 @@ public:
 	void SimulateGPU(FRHICommandListBase& RHICmdList, int32 EmitterRandomSeed, float EmitterAge, float DeltaTime, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> SpawnInfos, FNiagaraDataBuffer* DestinationData);
 
 private:
-	void SimulateInternal(int32 EmitterRandomSeed, float EmitterAge, float DeltaTime, FSpawnInfoShaderParameters& SpawnParameters, uint32 ActiveParticles);
+	void SimulateInternal(int32 EmitterRandomSeed, float EmitterAge, float DeltaTime, TConstArrayView<FNiagaraStatelessSpawnInfoGpuData> GpuSpawnData, uint32 ActiveParticles);
 	void CompactDeadParticles();
 
 public:

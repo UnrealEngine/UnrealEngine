@@ -5,6 +5,7 @@
 #include "NiagaraGpuComputeDataManager.h"
 #include "NiagaraDataSet.h"
 #include "NiagaraRendererProperties.h"
+#include "Stateless/NiagaraStatelessSpawnInfo.h"
 
 #include "RenderGraphFwd.h"
 
@@ -32,16 +33,18 @@ public:
 	struct FStatelessDataGenerationRequest
 	{
 		FStatelessDataGenerationRequest() = default;
-		explicit FStatelessDataGenerationRequest(FNiagaraDataBuffer* InDestinationData, const NiagaraStateless::FEmitterInstance_RT* InEmitterInstance, uint32 InActiveParticles)
+		explicit FStatelessDataGenerationRequest(FNiagaraDataBuffer* InDestinationData, const NiagaraStateless::FEmitterInstance_RT* InEmitterInstance, uint32 InActiveParticles, TArray<FNiagaraStatelessSpawnInfoGpuData>&& InSpawnInfoGpuData)
 			: DestinationData(InDestinationData)
 			, EmitterInstance(InEmitterInstance)
 			, ActiveParticles(InActiveParticles)
+			, SpawnInfoGpuData(MoveTemp(InSpawnInfoGpuData))
 		{
 		}
 
 		FNiagaraDataBufferRef							DestinationData;
 		const NiagaraStateless::FEmitterInstance_RT*	EmitterInstance = nullptr;
 		uint32											ActiveParticles = 0;
+		TArray<FNiagaraStatelessSpawnInfoGpuData>		SpawnInfoGpuData;	// Per generation, resolved on a worker thread; must not live on the shared FEmitterInstance_RT
 	};
 
 public:

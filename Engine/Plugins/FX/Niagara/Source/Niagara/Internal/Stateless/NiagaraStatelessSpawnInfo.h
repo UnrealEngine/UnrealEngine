@@ -77,3 +77,16 @@ struct FNiagaraStatelessRuntimeSpawnInfo
 	float	LifetimeMin		= 0.0f;
 	float	LifetimeMax		= 0.0f;
 };
+
+// The field layout must match the read in GenerateCS_PostModules.ush
+struct FNiagaraStatelessSpawnInfoGpuData
+{
+	uint32	NumActive		= 0;
+	uint32	ParticleOffset	= 0;
+	uint32	UniqueOffset	= 0;
+	float	Time			= 0.0f;
+	float	Rate			= 0.0f;
+	float	Probability		= 0.0f;
+	float	LifetimeScale	= 0.0f;
+	float	LifetimeBias	= 0.0f;
+};
