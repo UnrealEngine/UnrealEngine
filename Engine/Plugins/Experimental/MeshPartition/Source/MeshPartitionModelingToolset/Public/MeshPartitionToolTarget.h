@@ -64,6 +64,8 @@ protected:
 
 protected:
 	TArray<MeshPartition::UMeshProviderModifier*> MeshModifiers;
+	// 1:1 with MeshModifiers. Used to figure out which weight channels a section originally had.
+	TArray<TArray<FName>> PerSectionChannels;
 	// Cached world frame for the merged mesh
 	FTransform TargetTransform;
 	bool bIsMeshModifiersInitialized = false;

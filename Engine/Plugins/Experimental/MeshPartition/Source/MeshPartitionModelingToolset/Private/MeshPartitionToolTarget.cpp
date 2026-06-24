@@ -12,6 +12,7 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionModifierComponent.h"
+#include "MeshPartitionModifierUtils.h" // IsNonzeroWeightLayer
 #include "MeshPartitionPreviewSection.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
 #include "Components/DynamicMeshComponent.h"
@@ -39,6 +40,19 @@ void UMeshPartitionToolTarget::Initialize(UMeshPartitionEditorComponent* InEdito
 			if (UMeshProviderModifier* MeshProvider = Cast<UMeshProviderModifier>(InModifier))
 			{
 				MeshModifiers.Add(MeshProvider);
+
+				// Gather the weight maps this section started with, so we can tell which channels
+				//  were added during editing and prune unmodified ones on commit.
+				TArray<FName>& SectionChannels = PerSectionChannels.AddDefaulted_GetRef();
+				const FDynamicMesh3* SectionMesh = MeshProvider->GetMesh();
+				if (SectionMesh && SectionMesh->HasAttributes())
+				{
+					const FDynamicMeshAttributeSet* Attributes = SectionMesh->Attributes();
+					for (int32 LayerIndex = 0; LayerIndex < Attributes->NumWeightLayers(); ++LayerIndex)
+					{
+						SectionChannels.Add(Attributes->GetWeightLayer(LayerIndex)->GetName());
+					}
+				}
 			}
 		}
 		return true; // continue iterating
@@ -156,6 +170,12 @@ FDynamicMesh3 UMeshPartitionToolTarget::BuildMergedMesh()
 		// Note we separate out inverse transform, since FTransform::Inverse() can't handle non-uniform scales
 		MeshTransforms::ApplyTransformInverse(SectionMesh, TargetToWorld, true);
 
+		// Make sure meshes have matching sections, so AppendWithOffsets combines weights layers correctly
+		if (const FDynamicMeshAttributeSet* SectionAttributes = SectionMesh.Attributes())
+		{
+			AccumulatedMesh.Attributes()->EnableMatchingWeightLayersByNames(SectionAttributes, /*bDiscardUnmatched*/ false);
+		}
+
 		AccumulatedMesh.AppendWithOffsets(SectionMesh);
 	}
 
@@ -252,6 +272,28 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 			MeshTransforms::ApplyTransform(SectionMesh, TargetToWorld, true);
 			// Note we separate out inverse transform, since FTransform::Inverse() can't handle non-uniform scales
 			MeshTransforms::ApplyTransformInverse(SectionMesh, SectionToWorld, true);
+
+			// Remove any locally-all-zero weight layers that we added when building the merged mesh
+			if (FDynamicMeshAttributeSet* Attributes = SectionMesh.Attributes())
+			{
+				for (int32 LayerIndex = Attributes->NumWeightLayers() - 1; LayerIndex >= 0; --LayerIndex)
+				{
+					const FName LayerName = Attributes->GetWeightLayer(LayerIndex)->GetName();
+					if (PerSectionChannels[SectionIndex].Contains(LayerName))
+					{
+						continue;
+					}
+					if (UE::MeshPartition::Utils::IsNonzeroWeightLayer(SectionMesh, LayerIndex))
+					{
+						PerSectionChannels[SectionIndex].Add(LayerName);
+					}
+					else
+					{
+						Attributes->RemoveWeightLayer(LayerIndex);
+					}
+				}
+			}
+
 			MeshModifiers[SectionIndex]->SetIgnoreChanged(true);
 			MeshModifiers[SectionIndex]->SetMesh(MoveTemp(SectionMesh), /*bEmitChange*/ true);
 			MeshModifiers[SectionIndex]->SetIgnoreChanged(false);
