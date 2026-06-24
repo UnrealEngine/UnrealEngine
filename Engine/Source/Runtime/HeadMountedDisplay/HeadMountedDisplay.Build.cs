@@ -14,10 +14,14 @@ public class HeadMountedDisplay : ModuleRules
 				"Engine",
                 "InputCore",
                 "RHI",
-                "Renderer",
                 "RenderCore",
                 "EngineSettings",
             }
         );
+
+        if (Target.Type != TargetType.Server)
+        {
+            PrivateDependencyModuleNames.Add("Renderer");
+        }
 	}
 }

@@ -18,11 +18,15 @@ public class UMG : ModuleRules
 				"Slate",
 				"SlateCore",
 				"RenderCore",
-				"Renderer",
 				"RHI",
 				"ApplicationCore"
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
