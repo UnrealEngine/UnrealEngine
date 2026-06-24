@@ -2786,10 +2786,10 @@ void UNavigationSystemV1::ProcessRegistrationCandidates()
 				UE_LOGF(LogNavigation, Warning, "%s %ls will be removed. This warning will disapear once the map is saved.", 
 					__FUNCTION__, *GetNameSafe(NavDataPtr));
 				
-#if WITH_EDITOR
+#if WITH_EDITOR				
 				if (GIsEditor)
 				{
-					NavigationDataToRemove.Add(NavDataPtr);
+					NavigationDataToRemove.Add(NavDataPtr);	
 				}
 				else
 #endif // WITH_EDITOR					
@@ -4648,7 +4648,9 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			// Check if it's already wating for registration
 			const bool bIsWaitingForRegistration = NavDataRegistrationQueue.ContainsByPredicate([&NavConfig](const TObjectPtr<ANavigationData>& NavData)
 			{
-				return NavData->GetConfig().Name == NavConfig.Name;
+				// NavData can be null: the queue is a UPROPERTY array and GC nulls out entries
+				// whose actor was destroyed before registration was processed.
+				return NavData != nullptr && NavData->GetConfig().Name == NavConfig.Name;
 			});
 			
 			if (bIsWaitingForRegistration)
@@ -5137,9 +5139,9 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 
 				// Direct file delete when source control is not enabled / did not delete.
 				if (!bDeleted && !PackageName.IsEmpty())
-				{
-					bDeleted = FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageName);
-				}
+					{
+						bDeleted = FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageName);
+					}
 
 				if (bDeleted)
 				{
@@ -5198,7 +5200,7 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 	if (GIsEditor && GEngine)
 	{
 		NavSysOnEditorMapOpened().RemoveAll(this);
-
+		
 		GEngine->OnActorMoved().RemoveAll(this);
 	}
 
