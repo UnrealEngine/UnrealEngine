@@ -6,6 +6,7 @@
 #include "Materials/MaterialParameters.h"
 #include "Widgets/SCompoundWidget.h"
 #include "AnalyzedMaterialNode.h"
+#include <atomic>
 
 class ICollectionContainer;
 class ITableRow;
@@ -26,6 +27,11 @@ public:
 	TArray<FAssetData> AssetDataToAnalyze;
 
 	FString ParameterFilter;
+
+	std::atomic<bool> bCanceled = false;
+
+	void MarkAsCanceled() { bCanceled.store(true, std::memory_order_relaxed); }
+	bool IsCanceled() const { return bCanceled.load(std::memory_order_relaxed); }
 
 	/** Initializes the variables needed to load and verify the data */
 	FBuildBasicMaterialTreeAsyncTask(TArray<FAnalyzedMaterialNodeRef>& InMaterialTreeRoot, const TArray<FAssetData>& InAssetDataToAnalyze, const FString& InParameterFilter = TEXT(""))
@@ -71,6 +77,10 @@ public:
 
 	FText ParameterFilter;
 
+	std::atomic<bool> bCanceled = false;
+
+	void MarkAsCanceled() { bCanceled.store(true, std::memory_order_relaxed); }
+	bool IsCanceled() const { return bCanceled.load(std::memory_order_relaxed); }
 
 	FAnalyzeMaterialTreeAsyncTask(FAnalyzedMaterialNodeRef InMaterialTreeRoot, const TArray<FAssetData>& InAssetDataToAnalyze, const FText& InParameterFilter = FText::GetEmpty()):
 		MaterialTreeRoot(InMaterialTreeRoot),
@@ -157,6 +167,11 @@ public:
 	TMap<uint32, TArray<FSoftObjectPath>> MaterialPermutationHashToMaterialObjectPath;
 
 	int32 AssetCount;
+
+	std::atomic<bool> bCanceled = false;
+
+	void MarkAsCanceled() { bCanceled.store(true, std::memory_order_relaxed); }
+	bool IsCanceled() const { return bCanceled.load(std::memory_order_relaxed); }
 
 	FAnalyzeForIdenticalPermutationsAsyncTask(FAnalyzedMaterialNodeRef InMaterialTreeRoot) :
 		MaterialTreeRoot(InMaterialTreeRoot)

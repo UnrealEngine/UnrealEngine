@@ -52,7 +52,27 @@ SMaterialAnalyzer::SMaterialAnalyzer()
 
 SMaterialAnalyzer::~SMaterialAnalyzer()
 {
-
+	if (BuildBaseMaterialTreeTask)
+	{
+		BuildBaseMaterialTreeTask->Cancel();
+		BuildBaseMaterialTreeTask->EnsureCompletion();
+		delete BuildBaseMaterialTreeTask;
+		BuildBaseMaterialTreeTask = nullptr;
+	}
+	if (AnalyzeTreeTask)
+	{
+		AnalyzeTreeTask->Cancel();
+		AnalyzeTreeTask->EnsureCompletion();
+		delete AnalyzeTreeTask;
+		AnalyzeTreeTask = nullptr;
+	}
+	if (AnalyzeForIdenticalPermutationsTask)
+	{
+		AnalyzeForIdenticalPermutationsTask->Cancel();
+		AnalyzeForIdenticalPermutationsTask->EnsureCompletion();
+		delete AnalyzeForIdenticalPermutationsTask;
+		AnalyzeForIdenticalPermutationsTask = nullptr;
+	}
 }
 
 const FAssetData* FindParentAssetData(const FAssetData* InAssetData, const TArray<FAssetData>& ArrayToSearch)
@@ -901,7 +921,7 @@ FAnalyzedMaterialNodePtr FBuildBasicMaterialTreeAsyncTask::FindOrMakeBranchNode(
 
 void FBuildBasicMaterialTreeAsyncTask::DoWork()
 {
-	for(int i = 0; i < AssetDataToAnalyze.Num(); ++i)
+	for(int i = 0; i < AssetDataToAnalyze.Num() && !IsCanceled(); ++i)
 	{
 		const FAssetData& AssetData = AssetDataToAnalyze[i];
 
@@ -945,6 +965,11 @@ bool FAnalyzeMaterialTreeAsyncTask::LoadNextMaterial()
 
 void FAnalyzeMaterialTreeAsyncTask::DoWork()
 {
+	if (IsCanceled())
+	{
+		return;
+	}
+
 	MaterialQueue.Append(CurrentMaterialNode->GetChildNodes());
 
 	TArray<FMaterialParameterInfo> MaterialLayersParameterInfo;
@@ -1251,7 +1276,7 @@ bool FAnalyzeForIdenticalPermutationsAsyncTask::CreateMaterialPermutationHashFor
 
 void FAnalyzeForIdenticalPermutationsAsyncTask::DoWork()
 {
-	for(int i = 0; i < MaterialQueue.Num(); ++i)
+	for(int i = 0; i < MaterialQueue.Num() && !IsCanceled(); ++i)
 	{
 		FAnalyzedMaterialNodeRef CurrentMaterialNode = MaterialQueue[i];
 
