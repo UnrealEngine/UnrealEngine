@@ -20,6 +20,7 @@
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraComponentUserParametersBuilder"
 
@@ -435,6 +436,8 @@ void FNiagaraComponentUserParametersNodeBuilder::GenerateRowForUserParameterInte
 			.DisplayUseSelected(true)
 			.DisplayBrowse(true)
 			.DisplayThumbnail(true)
+			// Without a pool, SPropertyEditorAsset silently ignores DisplayThumbnail and renders the text-only layout.
+			.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
 			.NewAssetFactories(TArray<UFactory*>())
 			.OwnerAssetDataArray({ FAssetData(SystemAsset) })
 		];

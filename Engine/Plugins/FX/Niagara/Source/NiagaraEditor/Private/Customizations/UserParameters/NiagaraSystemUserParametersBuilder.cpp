@@ -18,6 +18,7 @@
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "INiagaraVerseReflectionUtilities.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "SNiagaraParameterEditor.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "Widgets/Input/SButton.h"
@@ -263,6 +264,8 @@ void FNiagaraSystemUserParameterBuilder::GenerateRowForUserParameterInternal(IDe
 			.DisplayUseSelected(true)
 			.DisplayBrowse(true)
 			.DisplayThumbnail(true)
+			// Without a pool, SPropertyEditorAsset silently ignores DisplayThumbnail and renders the text-only layout.
+			.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
 			.NewAssetFactories(TArray<UFactory*>())
 			.OwnerAssetDataArray({ FAssetData(SystemAsset) })
 		];
