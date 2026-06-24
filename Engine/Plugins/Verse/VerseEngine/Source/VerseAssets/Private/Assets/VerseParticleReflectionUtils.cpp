@@ -5,7 +5,9 @@
 #include "Colors/VerseColor.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
+#include "SpatialMath/Vector2.h"
 #include "SpatialMath/Vector3.h"
+#include "SpatialMath/Vector3_Deprecated.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Parser/ReservedSymbols.h"
 #include "ULangUEUtils.h"
@@ -14,6 +16,7 @@
 
 #include "NiagaraParameterStore.h"
 #include "NiagaraModule.h"
+#include "NiagaraRuntimeTypeUtilities.h"
 #include "NiagaraDataInterfaceArrayInt.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 
@@ -385,7 +388,7 @@ void FVerseParticleReflectionUtils::AddDependenciesForVariables(TConstArrayView<
 	}
 }
 
-void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const
+void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const
 {
 	if (VerseVariables.Num() == 0)
 	{
@@ -398,6 +401,13 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 	const bool bCallVerseSetter = InterfacePackage.IsValid() == false;
 	// We are required to have a default value for interface types
 	const bool bValueDefaultRequired = InterfacePackage.IsValid() == true;
+
+	// Getter/setter accessors reference the native attribute package.
+	if (bUseGetterSetter)
+	{
+		UsingPaths.Add("/Verse.org/Native");
+		DependencyPackages.Add("Verse/Verse");
+	}
 
 	const uLang::CUTF8String VerseInterfacePath = InterfacePackage.IsValid() ? uLang::CUTF8String("(%s:)", *InterfacePackage->VerseUsingPath) : uLang::CUTF8String();
 
@@ -611,18 +621,23 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 		}
 
 		// Make sure we add the dependencies for the variable
-		AddDependenciesForVariable(VerseVariable, Output);
+		VerseVariable.AppendDependencies(UsingPaths, DependencyPackages);
 	}
 }
 
 void FVerseParticleReflectionUtils::WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const
 {
-	WriteCodeForVariablesInternal(StringBuilder, Output, Indent, VerseVariables, nullptr);
+	WriteCodeForVariablesInternal(StringBuilder, Output.UsingPaths, Output.DependencyPackages, Indent, VerseVariables, nullptr);
+}
+
+void FVerseParticleReflectionUtils::WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const
+{
+	WriteCodeForVariablesInternal(StringBuilder, UsingPaths, DependencyPackages, Indent, VerseVariables, nullptr);
 }
 
 void FVerseParticleReflectionUtils::WriteCodeForInterfaceVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedRef<const FVersePackageInfo>& InterfacePackage) const
 {
-	WriteCodeForVariablesInternal(StringBuilder, Output, Indent, VerseVariables, InterfacePackage);
+	WriteCodeForVariablesInternal(StringBuilder, Output.UsingPaths, Output.DependencyPackages, Indent, VerseVariables, InterfacePackage);
 }
 
 uLang::CUTF8String FVerseParticleReflectionUtils::WriteFunctionArgumentsForVariables(TConstArrayView<FConvertedVariable> Variables) const
@@ -654,6 +669,91 @@ const FVerseParticleReflectionUtils* FVerseParticleReflectionUtils::Get()
 bool FVerseParticleReflectionUtils::ForceEnableReflection()
 {
 	return VerseParticleReflectionUtilsPrivate::GForceEnableReflection;
+}
+
+namespace VerseParticleReflectionUtilsPrivate
+{
+	void CopyVerseVector2ToNiagara(const void* FromPointer, void* ToPointer)
+	{
+		verse::vector2 FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const FVector2f ToValue = FVector2f(verse::SpatialMath::ToFVector2D(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyNiagaraToVerseVector2(const void* FromPointer, void* ToPointer)
+	{
+		FVector2f FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const verse::vector2 ToValue = verse::SpatialMath::ToVector2(FVector2D(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyVerseVector3ToNiagara(const void* FromPointer, void* ToPointer)
+	{
+		verse::vector3 FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const FVector3f ToValue = FVector3f(verse::SpatialMath::ToFVector(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyNiagaraToVerseVector3(const void* FromPointer, void* ToPointer)
+	{
+		FVector3f FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const verse::vector3 ToValue = verse::SpatialMath::FromFVector(FVector(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyVerseVVector3ToNiagara(const void* FromPointer, void* ToPointer)
+	{
+		FVVector3 FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const FVector3f ToValue = FVector3f(VerseSpatialMath::ToFVector(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyNiagaraToVerseVVector3(const void* FromPointer, void* ToPointer)
+	{
+		FVector3f FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const FVVector3 ToValue = VerseSpatialMath::FromFVector(FVector(FromValue));
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyVerseColorToNiagara(const void* FromPointer, void* ToPointer)
+	{
+		verse::color FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const FLinearColor ToValue = verse::Colors::ToFLinearColor(FromValue);
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+
+	void CopyNiagaraToVerseColor(const void* FromPointer, void* ToPointer)
+	{
+		FLinearColor FromValue;
+		FMemory::Memcpy(&FromValue, FromPointer, sizeof(FromValue));
+
+		const verse::color ToValue = verse::Colors::ToColor(FromValue);
+		FMemory::Memcpy(ToPointer, &ToValue, sizeof(ToValue));
+	}
+} // namespace VerseParticleReflectionUtilsPrivate
+
+void FVerseParticleReflectionUtils::RegisterRuntimeTypeConverters()
+{
+	using namespace VerseParticleReflectionUtilsPrivate;
+
+	FNiagaraRuntimeTypeUtilities::RegisterStructTypeConverter<verse::vector2>(FNiagaraRuntimeTypeUtilities::FTypeConverter(FNiagaraTypeDefinition::GetVec2Def(), CopyVerseVector2ToNiagara, CopyNiagaraToVerseVector2));
+	FNiagaraRuntimeTypeUtilities::RegisterStructTypeConverter<verse::vector3>(FNiagaraRuntimeTypeUtilities::FTypeConverter(FNiagaraTypeDefinition::GetVec3Def(), CopyVerseVector3ToNiagara, CopyNiagaraToVerseVector3));
+	FNiagaraRuntimeTypeUtilities::RegisterStructTypeConverter<FVVector3>(FNiagaraRuntimeTypeUtilities::FTypeConverter(FNiagaraTypeDefinition::GetVec3Def(), CopyVerseVVector3ToNiagara, CopyNiagaraToVerseVVector3));
+	FNiagaraRuntimeTypeUtilities::RegisterStructTypeConverter<verse::color>(FNiagaraRuntimeTypeUtilities::FTypeConverter(FNiagaraTypeDefinition::GetColorDef(), CopyVerseColorToNiagara, CopyNiagaraToVerseColor));
 }
 
 #endif //WITH_VERSE_COMPILER

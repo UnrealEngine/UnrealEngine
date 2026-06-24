@@ -5,29 +5,42 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 
-#include "VerseAssetReflection.h"
+#include "Assets/VersePropertyReflection.h"
 
-struct FNiagaraVariableBase;
-class FProperty;
+class UNiagaraSystem;
 
 namespace verse::ParticleReflection
 {
 #if WITH_VERSE_COMPILER
+	using namespace IPropertyReflection;
+
 	class FVerseParticleReflectionUtils;
 
-	struct FParticleSystemAssetReflection : public Verse::AssetReflection::FInstancedAssetImpl
+	// Particle-system reflection on the shared IPropertyReflection path; consumes VCE data with a fallback parameter scan.
+	struct FParticleSystemAssetReflection : public IPropertyReflection::InstancedReflection
 	{
-		FParticleSystemAssetReflection(const FString& AssetTypeName);
+	public:
+		explicit FParticleSystemAssetReflection(const FString& AssetTypeName);
 		virtual ~FParticleSystemAssetReflection();
 
-		virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
-		void ReflectInstancedAsset(FInstancedAssetReflectionOutput& Output, const FInstancedAssetReflectionInput& Input, const FDefinition& AssetDefinition, const FDefinition& ComponentDefinition) const;
+	protected:
+		virtual bool IsReflectionEnabledForAssetClass() const override;
+		virtual const FString& GetPropertyAssetClass() const override;
+		virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const override;
+		virtual void OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const override;
 
-		virtual void QueryInstancedAsset(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
-		virtual ERedirectorType GetRedirectorType() const override;
+		virtual bool GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const override;
+		virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
+		virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
 
 	private:
+		// Fallback when no VCE data is present: scan exposed user parameters into Output.ParametersFound.
+		void ReflectExposedParameters(UNiagaraSystem* NiagaraSystem, const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
+
 		TSharedPtr<FVerseParticleReflectionUtils> VerseParticleReflectionUtils;
 	};
-#endif
+
+	// Returns the legacy or common/VCE reflector based on the Valkyrie.ParticleReflection.UseCommonReflection cvar.
+	TSharedRef<Verse::AssetReflection::IInstancedAsset> MakeParticleSystemAssetReflection(const FString& AssetTypeName);
+#endif //WITH_VERSE_COMPILER
 }

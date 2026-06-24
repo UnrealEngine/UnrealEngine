@@ -50,6 +50,24 @@ public:
 		const uLang::CUTF8String& GetVerseCategory() const { return VerseCategory; }
 		const uLang::CUTF8String& GetVerseType() const { return VariableConversion->VerseType; }
 		const uLang::CUTF8String& GetVerseSetterNativeFunction() const { return VariableConversion->SetterNativeFunction; }
+		bool IsArray() const { return VariableConversion->bIsArray; }
+
+		// Adds this variable's Verse using-path / dependency-package (if any) to the given sets.
+		void AppendDependencies(TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages) const
+		{
+			if (VariableConversion->VersePackageInfo.IsValid())
+			{
+				const FVersePackageInfo& PackageInfo = *VariableConversion->VersePackageInfo;
+				if (!PackageInfo.VerseUsingPath.IsEmpty())
+				{
+					UsingPaths.Add(PackageInfo.VerseUsingPath);
+				}
+				if (!PackageInfo.VersePackagePath.IsEmpty())
+				{
+					DependencyPackages.Add(PackageInfo.VersePackagePath);
+				}
+			}
+		}
 
 	private:
 		FNiagaraVariableBase					NiagaraVariable;
@@ -83,14 +101,18 @@ public:
 	void AddDependenciesForVariables(TConstArrayView<FConvertedVariable> Variables, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output) const;
 
 private:
-	void WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const;
+	void WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const;
 public:
 	void WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const;
+	void WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const;
 	void WriteCodeForInterfaceVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedRef<const FVersePackageInfo>& InterfacePackage) const;
 	uLang::CUTF8String WriteFunctionArgumentsForVariables(TConstArrayView<FConvertedVariable> Variables) const;
 
 	static const FVerseParticleReflectionUtils* Get();
 	static bool ForceEnableReflection();
+
+	// Registers the runtime Niagara<->Verse struct type converters. Called by both reflection paths.
+	static void RegisterRuntimeTypeConverters();
 
 private:
 	TArray<TSharedRef<FVariableConversion>> VariableConversions;
