@@ -596,7 +596,7 @@ public:
 	FS3Request(FS3Client& S3Client);
 	~FS3Request();
 	
-	FS3Response Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body);
+	FS3Response Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue = nullptr);
 
 private:
 	static int StatusCallback(void* Ptr, curl_off_t TotalDownloadSize, curl_off_t CurrentDownloadSize, curl_off_t TotalUploadSize, curl_off_t CurrentUploadSize);
@@ -629,7 +629,7 @@ FS3Client::FS3Request::~FS3Request()
 	Client.Teardown(*this);
 }
 
-FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body)
+FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, FSharedBuffer Body, const ANSICHAR* RangeHeaderValue)
 {
 	using namespace UE::S3Client;
 
@@ -690,6 +690,11 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	{
 		CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<32>("Content-Length: ", ContentLength));
 		CurlHeaders = curl_slist_append(CurlHeaders, *WriteToAnsiString<64>("Content-Type: ", "application/octet-stream"));
+	}
+
+	if (RangeHeaderValue != nullptr && *RangeHeaderValue != '\0')
+	{
+		CurlHeaders = curl_slist_append(CurlHeaders, RangeHeaderValue);
 	}
 
 	// Setup the request
@@ -981,6 +986,25 @@ FS3GetObjectResponse FS3Client::GetObject(const FS3GetObjectRequest& GetRequest)
 
 	FS3Request Request(*this);
 	return Request.Perform(FS3Request::EMethod::Get, Url.ToString(), FSharedBuffer());
+}
+
+FS3GetObjectResponse FS3Client::GetObjectRange(const FS3GetObjectRequest& GetRequest, uint64 RangeStart, uint64 RangeLength)
+{
+	TAnsiStringBuilder<256> Url;
+	S3Client::AppendUrl(Url, Config.ServiceUrl, GetRequest.BucketName, GetRequest.Key);
+
+	FS3Request Request(*this);
+
+	const ANSICHAR* AnsiRangeHeader = nullptr;
+	if (RangeLength > 0)
+	{
+		const uint64 RangeEnd = RangeStart + RangeLength - 1;
+		TAnsiStringBuilder<64> RangeHeader;
+		RangeHeader.Appendf("Range: bytes=%llu-%llu", RangeStart, RangeEnd);
+		AnsiRangeHeader = RangeHeader.ToString();
+	}
+
+	return Request.Perform(FS3Request::EMethod::Get, Url.ToString(), FSharedBuffer(), AnsiRangeHeader);
 }
 
 FS3HeadObjectResponse FS3Client::HeadObject(const FS3HeadObjectRequest& GetRequest)

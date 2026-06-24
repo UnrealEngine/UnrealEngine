@@ -282,6 +282,7 @@ public:
 
 	/** Download an object associated with the specified request parameters. */
 	UE_API FS3GetObjectResponse GetObject(const FS3GetObjectRequest& Request);
+	UE_API FS3GetObjectResponse GetObjectRange(const FS3GetObjectRequest& Request, uint64 RangeStart, uint64 RangeLength);
 	/** Download object meta data. */
 	UE_API FS3HeadObjectResponse HeadObject(const FS3HeadObjectRequest& Request);
 	/** List all objects described by the specified request parameters. */
