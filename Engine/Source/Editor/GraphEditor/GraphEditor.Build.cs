@@ -38,7 +38,6 @@ public class GraphEditor : ModuleRules
 				"KismetWidgets",
 				"BlueprintGraph",
 				"Documentation",
-				"Persona",
 				"PropertyEditor",
 				"RenderCore",
 				"RHI",
@@ -59,7 +58,6 @@ public class GraphEditor : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 		   [
 				"Kismet",
-				"Persona",
 		   ]
 	   );
 	}
