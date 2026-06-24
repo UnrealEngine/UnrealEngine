@@ -28,4 +28,16 @@ namespace UnrealToolbox
 		/// <returns>List of tools available from this source</returns>
 		Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken);
 	}
+
+	/// <summary>
+	/// Optional marketplace signal used by the catalog to decide whether a successful refresh
+	/// can safely prune cached entries missing from the returned list.
+	/// </summary>
+	interface IToolMarketplaceRefreshState
+	{
+		/// <summary>
+		/// Whether the last successful refresh result was a complete source snapshot.
+		/// </summary>
+		bool LastRefreshWasAuthoritative { get; }
+	}
 }

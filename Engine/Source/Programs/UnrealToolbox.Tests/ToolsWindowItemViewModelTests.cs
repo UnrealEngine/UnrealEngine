@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using EpicGames.Horde.Tools;
 using Xunit;
@@ -51,6 +52,7 @@ namespace UnrealToolbox.Tests
 		sealed class FakeCatalog : IToolCatalog
 		{
 			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
+			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
 			public bool AutoUpdate { get; set; } = true;
 #pragma warning disable CS0067 // Event needed to satisfy IToolCatalog; tests don't fire it.
 			public event Action? OnItemsChanged;

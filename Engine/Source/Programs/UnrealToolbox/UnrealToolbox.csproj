@@ -61,9 +61,6 @@
     <Compile Update="Settings\AboutPage.axaml.cs">
       <DependentUpon>AboutPage.axaml</DependentUpon>
     </Compile>
-    <Compile Update="Tools\ToolsWindow.axaml.cs">
-      <DependentUpon>ToolsWindow.axaml</DependentUpon>
-    </Compile>
     <Compile Update="Tools\ToolsView.axaml.cs">
       <DependentUpon>ToolsView.axaml</DependentUpon>
     </Compile>

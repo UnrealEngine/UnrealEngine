@@ -66,18 +66,26 @@ namespace UnrealToolbox.Tests
 			ToolId id,
 			string name,
 			CurrentToolDeploymentInfo? current = null,
-			IReadOnlyList<ToolId>? deps = null)
+			IReadOnlyList<ToolId>? deps = null,
+			MarketplaceToolDeployment? latest = null,
+			ToolSourceInfo? source = null)
 		{
 			return new MarketplaceTool(
 				id,
 				name,
 				$"{name} desc",
 				MsiProductId: null,
-				LatestDeployment: null,
-				Source: null,
+				LatestDeployment: latest,
+				Source: source,
 				CurrentDeployment: current,
 				DependencyIds: deps);
 		}
+
+		static MarketplaceToolDeployment MakeMarketplaceDeployment(string id = "000000000000000000000002", string version = "1.0")
+			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(id)), version)
+			{
+				ExtractAsync = (_, _) => Task.CompletedTask,
+			};
 
 		sealed class BlockingMarketplace : IToolMarketplace
 		{
@@ -85,6 +93,8 @@ namespace UnrealToolbox.Tests
 			readonly TaskCompletionSource<IReadOnlyList<MarketplaceTool>> _completion = new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
 			readonly Action _onStarted;
 			readonly Action _onFinished;
+			readonly TaskCompletionSource _secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _callCount;
 
 			public BlockingMarketplace(Action onStarted, Action onFinished)
 			{
@@ -93,6 +103,7 @@ namespace UnrealToolbox.Tests
 			}
 
 			public Task Started => _started.Task;
+			public Task SecondStarted => _secondStarted.Task;
 
 #pragma warning disable CS0067 // Interface-required event; this fake is polled directly.
 			public event Action? OnStateChanged;
@@ -102,8 +113,13 @@ namespace UnrealToolbox.Tests
 
 			public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 			{
+				int callCount = Interlocked.Increment(ref _callCount);
 				_onStarted();
 				_started.TrySetResult();
+				if (callCount == 2)
+				{
+					_secondStarted.TrySetResult();
+				}
 				try
 				{
 					return await _completion.Task.WaitAsync(cancellationToken);
@@ -168,6 +184,72 @@ namespace UnrealToolbox.Tests
 				secondMarketplace.Complete();
 				await catalog.DisposeAsync();
 			}
+		}
+
+		[Fact]
+		public async Task CancelledFirstRefreshDoesNotCompleteInitialRefreshGate()
+		{
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { });
+			ToolCatalog catalog = CreateCatalog(marketplace);
+
+			try
+			{
+				catalog.Start();
+
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(5.0));
+				await marketplace.Started.WaitAsync(timeoutSource.Token);
+
+				catalog.RequestUpdate();
+				await marketplace.SecondStarted.WaitAsync(timeoutSource.Token);
+
+				Assert.False(((IToolCatalog)catalog).InitialRefreshCompletedTask.IsCompleted);
+
+				marketplace.Complete(MakeTool(new ToolId("fresh-tool"), "Fresh Tool"));
+				await ((IToolCatalog)catalog).InitialRefreshCompletedTask.WaitAsync(timeoutSource.Token);
+			}
+			finally
+			{
+				marketplace.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsKeepsCachedRowsForNonPrunableSource()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId cachedId = new ToolId("cached-horde-tool");
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
+
+			catalog.SetMarketplaceTools(
+				new[] { MakeTool(cachedId, "Cached Horde Tool", latest: MakeMarketplaceDeployment(), source: hordeSource) },
+				new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+			catalog.UpdateMainThread();
+
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind>());
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == cachedId);
+			Assert.Equal("Cached Horde Tool", item.Name);
+			Assert.NotNull(item.Latest);
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsPrunesCachedRowsForPrunableSource()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId cachedId = new ToolId("cached-horde-tool");
+			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
+
+			catalog.SetMarketplaceTools(
+				new[] { MakeTool(cachedId, "Cached Horde Tool", latest: MakeMarketplaceDeployment(), source: hordeSource) },
+				new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+			catalog.UpdateMainThread();
+
+			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
+			catalog.UpdateMainThread();
+
+			Assert.DoesNotContain(((IToolCatalog)catalog).Items, x => x.Id == cachedId);
 		}
 
 		[Fact]

@@ -22,12 +22,6 @@
 		<Style Selector="Border.ToolCard:pointerover">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
 		</Style>
-		<Style Selector="Border.ToolCard.dimmed">
-			<Setter Property="Opacity" Value="0.42"/>
-		</Style>
-		<Style Selector="Border.ToolCard.dimmed:pointerover">
-			<Setter Property="Opacity" Value="0.84"/>
-		</Style>
 
 		<Style Selector="Border.ToolTileHost">
 			<Setter Property="Width" Value="128"/>
@@ -44,15 +38,6 @@
 		</Style>
 		<Style Selector="Border.ToolTileHost:pointerover Border.TileBackdrop">
 			<Setter Property="Opacity" Value="1"/>
-		</Style>
-		<Style Selector="Border.ToolTileHost:not(.dimmed):pointerover">
-			<Setter Property="Opacity" Value="1"/>
-		</Style>
-		<Style Selector="Border.ToolTileHost.dimmed">
-			<Setter Property="Opacity" Value="0.42"/>
-		</Style>
-		<Style Selector="Border.ToolTileHost.dimmed:pointerover">
-			<Setter Property="Opacity" Value="0.84"/>
 		</Style>
 		<Style Selector="Border.ToolTile">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
@@ -102,60 +87,75 @@
 			<Setter Property="MinWidth" Value="0"/>
 			<Setter Property="BorderThickness" Value="0"/>
 		</Style>
+
+		<Style Selector="ToggleButton.InstalledFilterButton">
+			<Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+			<Setter Property="MinWidth" Value="0"/>
+			<Setter Property="MinHeight" Value="0"/>
+		</Style>
+		<Style Selector="ToggleButton.InstalledFilterButton:pointerover">
+			<Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+		</Style>
+		<Style Selector="ToggleButton.InstalledFilterButton:checked">
+			<Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+			<Setter Property="Foreground" Value="Black"/>
+		</Style>
+		<Style Selector="Ellipse.InstalledFilterBadge">
+			<Setter Property="Fill" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+		</Style>
+		<Style Selector="Path.InstalledFilterCheck">
+			<Setter Property="Stroke" Value="Black"/>
+		</Style>
+		<Style Selector="ToggleButton.InstalledFilterButton:checked Ellipse.InstalledFilterBadge">
+			<Setter Property="Fill" Value="Black"/>
+		</Style>
+		<Style Selector="ToggleButton.InstalledFilterButton:checked Path.InstalledFilterCheck">
+			<Setter Property="Stroke" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+		</Style>
 	</UserControl.Styles>
 
-	<DockPanel Margin="20">
-		<!-- Tab strip -->
-		<TabStrip DockPanel.Dock="Top" SelectedIndex="{Binding SelectedTab}">
-			<TabStripItem>
-				<StackPanel Orientation="Horizontal" Spacing="4">
-					<TextBlock Text="Shortcuts"/>
-					<TextBlock Text="("/>
-					<TextBlock Text="{Binding ShortcutsCount}"/>
-					<TextBlock Text=")"/>
+	<Grid Margin="20" RowDefinitions="Auto,*,Auto" ClipToBounds="True">
+		<!-- Search and view controls -->
+		<Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+			<TextBox x:Name="_searchBox" Grid.Column="0" MinWidth="0" PlaceholderText="Search tools..." Text="{Binding SearchText}" Margin="0 0 8 0"/>
+			<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+				<ToggleButton Classes="InstalledFilterButton" Width="34" Height="34" Padding="0" CornerRadius="17"
+					IsChecked="{Binding ShowInstalledOnly}"
+					AutomationProperties.Name="Installed"
+					ToolTip.Tip="Installed">
+					<Viewbox Width="20" Height="20">
+						<Canvas Width="24" Height="24">
+							<Path Opacity="0.95"
+								Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+								Data="M16.126 3.25a4.75 4.75 0 0 1 4.723 4.235l.855 7.86q.017.125.027.254l.014.12a1 1 0 0 1 .001.14q.003.07.004.141A4.75 4.75 0 0 1 17 20.75H7A4.75 4.75 0 0 1 2.25 16q0-.07.003-.14a1 1 0 0 1 .002-.141l.013-.12q.01-.129.028-.254l.855-7.86A4.75 4.75 0 0 1 7.874 3.25zM7 12.75a3.25 3.25 0 0 0 0 6.5h10a3.25 3.25 0 0 0 0-6.5zm5 2.5a.75.75 0 0 1 0 1.5H7a.75.75 0 0 1 0-1.5zm5 0a.75.75 0 0 1 0 1.5h-1.5a.75.75 0 0 1 0-1.5zM7.874 4.75a3.25 3.25 0 0 0-3.231 2.898l-.497 4.554A4.73 4.73 0 0 1 7 11.25h10c1.07 0 2.06.354 2.854.952l-.497-4.554a3.25 3.25 0 0 0-3.231-2.898z"/>
+							<Ellipse Classes="InstalledFilterBadge"
+								Width="10" Height="10" Canvas.Left="13.5" Canvas.Top="1.5"/>
+							<Path Classes="InstalledFilterCheck"
+								Data="M16 6.1L17.4 7.5L21 4.3"
+								StrokeThickness="1.5"
+								StrokeLineCap="Round"
+								StrokeJoin="Round"/>
+						</Canvas>
+					</Viewbox>
+				</ToggleButton>
+				<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+					<Border Width="1" Height="28" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0 0 6 0"/>
+					<Button Padding="6 4" ToolTip.Tip="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
+						<TextBlock Text="&#x2261;" FontSize="16" FontWeight="Bold"/>
+					</Button>
+					<Button Padding="6 4" ToolTip.Tip="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
+						<TextBlock Text="&#x25A6;" FontSize="16"/>
+					</Button>
 				</StackPanel>
-			</TabStripItem>
-			<TabStripItem>
-				<StackPanel Orientation="Horizontal" Spacing="4">
-					<TextBlock Text="Installed"/>
-					<TextBlock Text="("/>
-					<TextBlock Text="{Binding InstalledCount}"/>
-					<TextBlock Text=")"/>
-				</StackPanel>
-			</TabStripItem>
-			<TabStripItem>
-				<StackPanel Orientation="Horizontal" Spacing="4">
-					<TextBlock Text="Available"/>
-					<TextBlock Text="("/>
-					<TextBlock Text="{Binding AvailableCount}"/>
-					<TextBlock Text=")"/>
-				</StackPanel>
-			</TabStripItem>
-			<TabStripItem>
-				<StackPanel Orientation="Horizontal" Spacing="4">
-					<TextBlock Text="Updates"/>
-					<TextBlock Text="("/>
-					<TextBlock Text="{Binding UpdateCount}"/>
-					<TextBlock Text=")"/>
-				</StackPanel>
-			</TabStripItem>
-		</TabStrip>
-
-		<!-- Search box and view toggle -->
-		<Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0 12 0 0">
-			<TextBox x:Name="_searchBox" Grid.Column="0" PlaceholderText="Search tools..." Text="{Binding SearchText}"/>
-			<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="8 0 0 0" VerticalAlignment="Center">
-				<Button Padding="6 4" ToolTip.Tip="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
-					<TextBlock Text="&#x2261;" FontSize="16" FontWeight="Bold"/>
-				</Button>
-				<Button Padding="6 4" ToolTip.Tip="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
-					<TextBlock Text="&#x25A6;" FontSize="16"/>
-				</Button>
 			</StackPanel>
 		</Grid>
 
 		<!-- Source filter -->
-		<Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*" Margin="0 8 0 0" IsVisible="{Binding ShowSourceFilter}">
+		<Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0 8 0 0" IsVisible="{Binding ShowSourceFilter}">
 			<TextBlock Grid.Column="0" Text="Source:" VerticalAlignment="Center" Margin="0 0 8 0" FontSize="12"/>
 			<ComboBox Grid.Column="1" ItemsSource="{Binding SourceOptions}" SelectedIndex="{Binding SelectedSourceIndex}" HorizontalAlignment="Stretch">
 				<ComboBox.ItemTemplate>
@@ -170,12 +170,13 @@
 		</Grid>
 
 		<!-- No results -->
-		<TextBlock DockPanel.Dock="Top" Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 12 0 0" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+		<DockPanel Grid.Row="1" Margin="0 12 0 0">
+		<TextBlock DockPanel.Dock="Top" Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
-		<Panel Margin="0 12 0 0">
+		<Panel>
 		<!-- List view -->
 		<ScrollViewer IsVisible="{Binding IsListView}" HorizontalScrollBarVisibility="Disabled">
-			<ItemsControl ItemsSource="{Binding FilteredItems}">
+			<ItemsControl ItemsSource="{Binding FilteredItems}" Margin="0 0 16 0">
 				<ItemsControl.Styles>
 					<Style Selector="ItemsControl > ContentPresenter">
 						<Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -183,7 +184,7 @@
 				</ItemsControl.Styles>
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolCard" Classes.dimmed="{Binding IsTabDimmed}" Margin="0 4" ClipToBounds="True" Padding="12 20 12 10">
+						<Border Classes="ToolCard" Margin="0 4" ClipToBounds="True" Padding="12 20 12 10">
 							<Panel>
 								<!-- Source line (full-height, left edge) -->
 								<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-12 -20 0 -10"/>
@@ -267,7 +268,7 @@
 				</ItemsControl.ItemsPanel>
 				<ItemsControl.ItemTemplate>
 					<DataTemplate x:DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTileHost" Classes.dimmed="{Binding IsTabDimmed}" Tapped="OnGridTileTapped" Cursor="Hand" PointerEntered="OnTilePointerEntered" PointerExited="OnTilePointerExited">
+						<Border Classes="ToolTileHost" Tapped="OnGridTileTapped" Cursor="Hand" PointerEntered="OnTilePointerEntered" PointerExited="OnTilePointerExited">
 							<Border.ContextFlyout>
 								<MenuFlyout>
 									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
@@ -332,6 +333,7 @@
 			</ItemsControl>
 		</ScrollViewer>
 		</Panel>
-	</DockPanel>
+		</DockPanel>
+	</Grid>
 
 </UserControl>

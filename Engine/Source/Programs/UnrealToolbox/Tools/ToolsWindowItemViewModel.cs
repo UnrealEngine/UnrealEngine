@@ -246,9 +246,6 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		string _gridTooltip = String.Empty;
 
-		[ObservableProperty]
-		bool _isTabDimmed;
-
 		void UpdateFromModel()
 		{
 			Name = PreventHyphenBreak(SplitCamelCase(_item.Name));

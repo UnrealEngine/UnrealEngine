@@ -16,7 +16,7 @@ namespace UnrealToolbox
 	partial class ToolCatalog : IToolCatalog, IAsyncDisposable
 	{
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation);
-		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind);
+		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceKind? SourceKind, bool IsAuthoritative);
 
 		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
@@ -42,6 +42,7 @@ namespace UnrealToolbox
 
 		public event Action? OnItemsChanged;
 		public Task<ToolCatalogRefreshSummary> InitialRefreshTask => _initialRefreshCompletion.Task;
+		public Task InitialRefreshCompletedTask => _initialRefreshCompletion.Task;
 
 		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
@@ -309,8 +310,9 @@ namespace UnrealToolbox
 							current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
 						}
 
+						MarketplaceToolDeployment? latestMarketplace = jsonItem.LatestMarketplace?.ToCachedMarketplaceDeployment();
 						ToolSourceInfo source = (jsonItem.SourceKind != null) ? new ToolSourceInfo(jsonItem.SourceKind.Value, jsonItem.SourceDetail ?? String.Empty) : new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
-						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, null, source, jsonItem.IsPinned, jsonItem.PinOrder);
+						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, null, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds);
 						items.Add(jsonItem.Id, new Item(this, jsonItem.Id, itemState));
 					}
 				}
@@ -328,7 +330,7 @@ namespace UnrealToolbox
 				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
-					if ((item._state.Current != null || item._state.IsPinned) && !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
+					if ((item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null) && !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
 						state.Items.Add(new JsonItemState(item.Id, item._state));
 					}
@@ -400,6 +402,12 @@ namespace UnrealToolbox
 
 		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment)
 		{
+			if (deployment.IsCached)
+			{
+				_updateEvent.Pulse();
+				return;
+			}
+
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
@@ -991,9 +999,12 @@ namespace UnrealToolbox
 						ToolCatalogRefreshSummary refreshSummary = await PollForUpdatesOnceAsync(cancellationSource.Token);
 						_initialRefreshCompletion.TrySetResult(refreshSummary);
 					}
-					catch (OperationCanceledException)
+					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 					{
 						_initialRefreshCompletion.TrySetResult(ToolCatalogRefreshSummary.Skipped);
+					}
+					catch (OperationCanceledException)
+					{
 					}
 					catch (Exception ex)
 					{
@@ -1016,6 +1027,7 @@ namespace UnrealToolbox
 		async Task<ToolCatalogRefreshSummary> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
 			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
+			HashSet<ToolSourceKind> prunableSourceKinds = new HashSet<ToolSourceKind>();
 			int successCount = 0;
 			int failureCount = 0;
 			ToolboxTelemetryErrorKind firstErrorKind = ToolboxTelemetryErrorKind.None;
@@ -1028,6 +1040,10 @@ namespace UnrealToolbox
 				if (pollResult.Success)
 				{
 					successCount++;
+					if (pollResult.SourceKind.HasValue && pollResult.IsAuthoritative)
+					{
+						prunableSourceKinds.Add(pollResult.SourceKind.Value);
+					}
 				}
 				else
 				{
@@ -1039,18 +1055,20 @@ namespace UnrealToolbox
 				}
 			}
 
-			SetMarketplaceTools(marketplaceTools);
+			SetMarketplaceTools(marketplaceTools, prunableSourceKinds);
 			InjectLocalTools();
+			await SaveStateAsync(cancellationToken);
 			return ToolCatalogRefreshSummary.Create(_marketplaces.Count, successCount, failureCount, marketplaceTools.Count, firstErrorKind);
 		}
 
 		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
 		{
+			ToolSourceKind? sourceKind = GetToolSourceKind(marketplace);
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			if (!marketplace.IsConfigured)
 			{
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), 0, ToolboxTelemetryErrorKind.None);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, sourceKind, true);
 			}
 
 			try
@@ -1058,7 +1076,7 @@ namespace UnrealToolbox
 				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None);
 
-				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None);
+				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, sourceKind, IsAuthoritativeResult(marketplace));
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -1069,9 +1087,12 @@ namespace UnrealToolbox
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
 				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, sourceKind, false);
 			}
 		}
+
+		static bool IsAuthoritativeResult(IToolMarketplace marketplace)
+			=> marketplace is IToolMarketplaceRefreshState refreshState ? refreshState.LastRefreshWasAuthoritative : true;
 
 		void RecordCatalogRefresh(IToolMarketplace marketplace, bool success, long durationMs, int returnedToolCount, ToolboxTelemetryErrorKind errorKind)
 		{
@@ -1105,6 +1126,17 @@ namespace UnrealToolbox
 				GitHubToolMarketplace => ToolboxTelemetrySourceKind.GitHub,
 				UnrealGameSyncMarketplace => ToolboxTelemetrySourceKind.UnrealGameSync,
 				_ => ToolboxTelemetrySourceKind.Unknown,
+			};
+		}
+
+		static ToolSourceKind? GetToolSourceKind(IToolMarketplace marketplace)
+		{
+			return marketplace switch
+			{
+				HordeToolMarketplace => ToolSourceKind.Horde,
+				GitHubToolMarketplace => ToolSourceKind.GitHub,
+				UnrealGameSyncMarketplace => ToolSourceKind.UnrealGameSync,
+				_ => null,
 			};
 		}
 
@@ -1173,7 +1205,7 @@ namespace UnrealToolbox
 		// internal so tests can drive the reverse-dependency mapping computed in UpdateMainThread()
 		// without spinning up the background poll loop. Callers in production are still inside
 		// the catalog (OnMarketplaceChange / UpdateAsync paths).
-		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools)
+		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceKind>? prunableSourceKinds = null)
 		{
 			// Build a ToolId-to-Name lookup for resolving dependency names
 			Dictionary<ToolId, string> toolIdToName = new Dictionary<ToolId, string>();
@@ -1185,6 +1217,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
+				HashSet<ToolId> marketplaceToolIds = marketplaceTools.Select(tool => tool.Id).ToHashSet();
 				foreach (MarketplaceTool tool in marketplaceTools)
 				{
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
@@ -1225,6 +1258,26 @@ namespace UnrealToolbox
 						item._state = item._state with { Current = null };
 					}
 				}
+
+				if (prunableSourceKinds != null && prunableSourceKinds.Count > 0)
+				{
+					foreach ((ToolId id, Item item) in newItems.ToArray())
+					{
+						ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
+						if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
+						{
+							if (item._state.Current == null && !item._state.IsPinned)
+							{
+								newItems.Remove(id);
+							}
+							else
+							{
+								item._state = item._state with { LatestMarketplace = null };
+							}
+						}
+					}
+				}
+
 				_items = newItems;
 
 				if (_autoUpdate)
@@ -1233,7 +1286,7 @@ namespace UnrealToolbox
 					{
 						if (item._state.Current != null && !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId))
 						{
-							if (item._state.LatestMarketplace != null && item._state.LatestMarketplace.Id != item._state.Current.Id)
+							if (item._state.LatestMarketplace != null && !item._state.LatestMarketplace.IsCached && item._state.LatestMarketplace.Id != item._state.Current.Id)
 							{
 								UpdateMarketplaceDeployment(item, item._state.LatestMarketplace);
 							}

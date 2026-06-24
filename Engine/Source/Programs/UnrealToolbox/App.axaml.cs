@@ -25,6 +25,8 @@ namespace UnrealToolbox
 	/// </summary>
 	public sealed partial class App : Application, IToolboxPluginHost, IAsyncDisposable
 	{
+		const string TrayIconToolTipTitle = "Unreal Toolbox";
+
 		readonly ServiceProvider _serviceProvider;
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
@@ -181,6 +183,7 @@ namespace UnrealToolbox
 			_busyIcon = (WindowIcon)Resources["StatusBusy"]!;
 			_pausedIcon = (WindowIcon)Resources["StatusPaused"]!;
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
+			TrayIcon.GetIcons(this)![0].ToolTipText = TrayIconToolTipTitle;
 
 			RefreshPlugins();
 			UpdateMenu();
@@ -342,7 +345,7 @@ namespace UnrealToolbox
 			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.RefreshEventName);
 			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CommandEventName);
-			using EventWaitHandle? toolsEvent = _ugsMarketplaceEnabled ? new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsEventName) : null;
+			using EventWaitHandle toolsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsEventName);
 			using EventWaitHandle? toolsUgsEvent = _ugsMarketplaceEnabled ? new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsUgsEventName) : null;
 
 			List<WaitHandle> waitHandles = new List<WaitHandle>();
@@ -351,12 +354,8 @@ namespace UnrealToolbox
 			waitHandles.Add(settingsEvent);
 			waitHandles.Add(commandEvent);
 
-			int toolsEventIndex = -1;
-			if (toolsEvent != null)
-			{
-				toolsEventIndex = waitHandles.Count;
-				waitHandles.Add(toolsEvent);
-			}
+			int toolsEventIndex = waitHandles.Count;
+			waitHandles.Add(toolsEvent);
 
 			int toolsUgsEventIndex = -1;
 			if (toolsUgsEvent != null)
@@ -390,11 +389,11 @@ namespace UnrealToolbox
 				}
 				else if (index == toolsEventIndex)
 				{
-					Dispatcher.UIThread.Post(() => _serviceProvider.GetRequiredService<ToolsPlugin>().OpenTools());
+					Dispatcher.UIThread.Post(() => OpenToolboxPage(ToolboxPage.Tools));
 				}
 				else if (index == toolsUgsEventIndex)
 				{
-					Dispatcher.UIThread.Post(() => _serviceProvider.GetRequiredService<ToolsPlugin>().OpenToolsForUgs());
+					Dispatcher.UIThread.Post(() => OpenToolsForUgs());
 				}
 				else if (index == stopIndex)
 				{
@@ -515,15 +514,46 @@ namespace UnrealToolbox
 		private void TrayIcon_Click(object? sender, EventArgs e)
 		{
 			RefreshPlugins();
-			OpenSettings();
+			OpenToolboxPage(ToolboxPage.Tools);
 		}
 
 		private void TrayIcon_Settings(object? sender, EventArgs e)
 		{
-			OpenSettings();
+			OpenToolboxPage(ToolboxPage.GeneralSettings);
 		}
 
 		private void OpenSettings()
+		{
+			OpenToolboxPage(ToolboxPage.GeneralSettings);
+		}
+
+		/// <inheritdoc/>
+		public void OpenToolboxPage(ToolboxPage page)
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				OpenToolboxPageMainThread(page);
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(() => OpenToolboxPageMainThread(page));
+			}
+		}
+
+		/// <inheritdoc/>
+		public void OpenToolsForUgs()
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				OpenToolsForUgsMainThread();
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(OpenToolsForUgsMainThread);
+			}
+		}
+
+		void OpenToolboxPageMainThread(ToolboxPage page)
 		{
 			if (_settingsWindow == null)
 			{
@@ -531,7 +561,26 @@ namespace UnrealToolbox
 				_settingsWindow.Closed += SettingsWindow_Closed;
 			}
 
+			_settingsWindow.ShowPage(page);
 			Program.BringWindowToFront(_settingsWindow);
+
+			if (page == ToolboxPage.Tools)
+			{
+				_settingsWindow.FocusToolsSearch();
+			}
+		}
+
+		void OpenToolsForUgsMainThread()
+		{
+			if (_settingsWindow == null)
+			{
+				_settingsWindow = new SettingsWindow(_serviceProvider);
+				_settingsWindow.Closed += SettingsWindow_Closed;
+			}
+
+			_settingsWindow.ShowToolsForUgs();
+			Program.BringWindowToFront(_settingsWindow);
+			_settingsWindow.FocusToolsSearch();
 		}
 
 		private void SettingsWindow_Closed(object? sender, EventArgs e)
@@ -541,13 +590,26 @@ namespace UnrealToolbox
 
 		private void TrayIcon_Exit(object? sender, EventArgs e)
 		{
-			((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Shutdown();
+			ExitApplication();
 		}
 
 		/// <inheritdoc/>
 		public void UpdateStatus()
 		{
 			Dispatcher.UIThread.Post(() => UpdateStatusMainThread());
+		}
+
+		/// <inheritdoc/>
+		public void ExitApplication()
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				CloseMainThread();
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(CloseMainThread);
+			}
 		}
 
 		private void UpdateStatusMainThread()
@@ -581,7 +643,9 @@ namespace UnrealToolbox
 				TrayAppPluginState.Error => _errorIcon,
 				_ => _normalIcon
 			};
-			trayIcon.ToolTipText = String.Join("\n", messages);
+			trayIcon.ToolTipText = messages.Count == 0
+				? TrayIconToolTipTitle
+				: $"{TrayIconToolTipTitle}\n{String.Join("\n", messages)}";
 		}
 	}
 }

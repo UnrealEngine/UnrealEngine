@@ -27,6 +27,11 @@ namespace UnrealToolbox
 	record class MarketplaceToolDeployment(ToolDeploymentId Id, string Version)
 	{
 		/// <summary>
+		/// Whether this deployment came from persisted metadata and still needs a live marketplace refresh before install.
+		/// </summary>
+		public bool IsCached { get; init; }
+
+		/// <summary>
 		/// Delegate that extracts the deployment content into the given directory.
 		/// For Horde, this wraps <c>IToolDeployment.Content.ExtractAsync</c>.
 		/// For other sources, this could copy files, checkout from git, etc.

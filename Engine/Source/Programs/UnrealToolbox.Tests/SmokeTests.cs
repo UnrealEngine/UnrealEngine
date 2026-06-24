@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless.XUnit;
+using EpicGames.Horde.Tools;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.GitHubMarketplace;
+using UnrealToolbox.Plugins.Tools;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -32,18 +36,26 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void MigratedAvaloniaShellWindowsConstruct()
+		public async Task MigratedAvaloniaShellWindowsConstruct()
 		{
-			using ServiceProvider services = new ServiceCollection()
+			await using ServiceProvider services = new ServiceCollection()
 				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolboxPluginHost, NullToolboxPluginHost>()
+				.AddSingleton<IToolCatalog, NullToolCatalog>()
+				.AddSingleton<ToolsPlugin>()
+				.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>())
 				.BuildServiceProvider();
 
 			// Window construction forces AvaloniaXamlLoader to resolve the Avalonia 12
 			// shell controls used by the windows.
-			SettingsWindow settingsWindow = new SettingsWindow();
+			SettingsWindow settingsWindow = new SettingsWindow(services);
+			settingsWindow.ShowPage(ToolboxPage.Tools);
+			settingsWindow.ShowPage(ToolboxPage.GeneralSettings);
+			settingsWindow.ShowPage(ToolboxPage.About);
+			settingsWindow.ShowToolsForUgs();
+
 			using GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage(new SettingsContext(settingsWindow, services));
-			using ToolsView toolsView = new ToolsView();
-			using ToolsWindow toolsWindow = new ToolsWindow();
+			using ToolsView toolsView = new ToolsView(services);
 			using MigrationWindow migrationWindow = new MigrationWindow();
 			GitHubMarketplaceSettingsPage gitHubMarketplaceSettingsPage = new GitHubMarketplaceSettingsPage();
 			DownloadOptionsWindow downloadOptionsWindow = new DownloadOptionsWindow();
@@ -51,7 +63,6 @@ namespace UnrealToolbox.Tests
 
 			Assert.NotNull(generalSettingsPage);
 			Assert.NotNull(toolsView);
-			Assert.NotNull(toolsWindow);
 			Assert.NotNull(migrationWindow);
 			Assert.NotNull(gitHubMarketplaceSettingsPage);
 			Assert.NotNull(downloadOptionsWindow);
@@ -90,6 +101,46 @@ namespace UnrealToolbox.Tests
 
 			public IHordeClientRef? GetClientRef()
 				=> null;
+		}
+
+		sealed class NullToolboxPluginHost : IToolboxPluginHost
+		{
+			public void UpdateStatus()
+			{
+			}
+
+			public void OpenToolboxPage(ToolboxPage page)
+			{
+			}
+
+			public void OpenToolsForUgs()
+			{
+			}
+
+			public void ExitApplication()
+			{
+			}
+		}
+
+		sealed class NullToolCatalog : IToolCatalog
+		{
+#pragma warning disable CS0067 // Smoke test catalog never raises item changes.
+			public event Action? OnItemsChanged;
+#pragma warning restore CS0067
+
+			public bool AutoUpdate { get; set; }
+
+			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
+
+			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
+
+			public void RequestUpdate()
+			{
+			}
+
+			public void SetPinned(ToolId id, bool pinned)
+			{
+			}
 		}
 	}
 }

@@ -2,6 +2,7 @@
 
 using System.Collections.ObjectModel;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace UnrealToolbox
@@ -34,6 +35,8 @@ namespace UnrealToolbox
 		readonly Dictionary<IToolCatalogItem, ToolsWindowItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolsWindowItemViewModel>();
 		readonly HashSet<IToolCatalogItem> _subscribedItems = new HashSet<IToolCatalogItem>();
 		readonly List<SourceFilterEntry> _sourceFilters = new List<SourceFilterEntry>();
+		bool _hasCompletedInitialRefresh = true;
+		bool _disposed;
 
 		public ObservableCollection<ToolsWindowItemViewModel> FilteredItems { get; } = new ObservableCollection<ToolsWindowItemViewModel>();
 		public ObservableCollection<SourceOptionItem> SourceOptions { get; } = new ObservableCollection<SourceOptionItem>();
@@ -42,25 +45,13 @@ namespace UnrealToolbox
 		string _searchText = String.Empty;
 
 		[ObservableProperty]
-		int _selectedTab;
+		bool _showInstalledOnly;
 
 		[ObservableProperty]
 		bool _showNoResults;
 
 		[ObservableProperty]
 		bool _showResults = true;
-
-		[ObservableProperty]
-		int _availableCount;
-
-		[ObservableProperty]
-		int _shortcutsCount;
-
-		[ObservableProperty]
-		int _installedCount;
-
-		[ObservableProperty]
-		int _updateCount;
 
 		[ObservableProperty]
 		int _selectedSourceIndex;
@@ -88,6 +79,11 @@ namespace UnrealToolbox
 			_catalog = catalog;
 			if (_catalog != null)
 			{
+				_hasCompletedInitialRefresh = _catalog.InitialRefreshCompletedTask.IsCompleted;
+				if (!_hasCompletedInitialRefresh)
+				{
+					_ = _catalog.InitialRefreshCompletedTask.ContinueWith(_ => Dispatcher.UIThread.Post(MarkInitialRefreshComplete), TaskScheduler.Default);
+				}
 				_catalog.OnItemsChanged += RefreshItems;
 				RefreshItems();
 			}
@@ -98,7 +94,7 @@ namespace UnrealToolbox
 			ApplyFilter();
 		}
 
-		partial void OnSelectedTabChanged(int value)
+		partial void OnShowInstalledOnlyChanged(bool value)
 		{
 			ApplyFilter();
 		}
@@ -122,6 +118,7 @@ namespace UnrealToolbox
 
 		public void Dispose()
 		{
+			_disposed = true;
 			foreach (ToolsWindowItemViewModel item in _items.Values)
 			{
 				item.Dispose();
@@ -135,6 +132,16 @@ namespace UnrealToolbox
 			{
 				_catalog.OnItemsChanged -= RefreshItems;
 			}
+		}
+
+		void MarkInitialRefreshComplete()
+		{
+			if (_disposed)
+			{
+				return;
+			}
+			_hasCompletedInitialRefresh = true;
+			ApplyFilter();
 		}
 
 		void RefreshItems()
@@ -267,36 +274,13 @@ namespace UnrealToolbox
 			}
 
 			List<ToolsWindowItemViewModel> matched = new List<ToolsWindowItemViewModel>();
-			int availableCount = 0;
-			int shortcutsCount = 0;
-			int installedCount = 0;
-			int updateCount = 0;
 
 			foreach (IToolCatalogItem item in _catalog.Items)
 			{
 				if (_items.TryGetValue(item, out ToolsWindowItemViewModel? itemViewModel))
 				{
-					if (MatchesSearch(itemViewModel) && MatchesSource(item))
+					if (MatchesSearch(itemViewModel) && MatchesSource(item) && MatchesInstalledMode(itemViewModel))
 					{
-						if (itemViewModel.ShowRun)
-						{
-							shortcutsCount++;
-						}
-						if (itemViewModel.Category == ToolItemCategory.Installed)
-						{
-							installedCount++;
-						}
-						else if (itemViewModel.Category == ToolItemCategory.UpdateAvailable)
-						{
-							installedCount++;
-							updateCount++;
-						}
-						if (itemViewModel.Category == ToolItemCategory.Available)
-						{
-							availableCount++;
-						}
-
-						itemViewModel.IsTabDimmed = !MatchesTab(itemViewModel);
 						matched.Add(itemViewModel);
 					}
 				}
@@ -304,12 +288,18 @@ namespace UnrealToolbox
 
 			matched.Sort((a, b) =>
 			{
-				// Active (matching tab) items first, dimmed items last
-				int dimCompare = a.IsTabDimmed.CompareTo(b.IsTabDimmed);
-				if (dimCompare != 0)
+				int groupCompare = GetSortGroup(a).CompareTo(GetSortGroup(b));
+				if (groupCompare != 0)
 				{
-					return dimCompare;
+					return groupCompare;
 				}
+
+				int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+				if (nameCompare != 0)
+				{
+					return nameCompare;
+				}
+
 				if (a.IsPinned != b.IsPinned)
 				{
 					return b.IsPinned.CompareTo(a.IsPinned);
@@ -325,11 +315,6 @@ namespace UnrealToolbox
 			{
 				FilteredItems.Add(itemViewModel);
 			}
-
-			AvailableCount = availableCount;
-			ShortcutsCount = shortcutsCount;
-			InstalledCount = installedCount;
-			UpdateCount = updateCount;
 
 			ShowResults = FilteredItems.Count > 0;
 			ShowNoResults = FilteredItems.Count == 0;
@@ -380,25 +365,28 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		bool MatchesTab(ToolsWindowItemViewModel item)
+		bool MatchesInstalledFilter(ToolsWindowItemViewModel item)
 		{
-			if (SelectedTab == 0)
+			return item.Category == ToolItemCategory.Installed || item.Category == ToolItemCategory.UpdateAvailable;
+		}
+
+		bool MatchesInstalledMode(ToolsWindowItemViewModel item)
+		{
+			bool isInstalled = MatchesInstalledFilter(item);
+			if (ShowInstalledOnly)
 			{
-				return item.ShowRun;
+				return isInstalled;
 			}
-			if (SelectedTab == 1)
+			return _hasCompletedInitialRefresh || !isInstalled;
+		}
+
+		int GetSortGroup(ToolsWindowItemViewModel item)
+		{
+			if (ShowInstalledOnly)
 			{
-				return item.Category == ToolItemCategory.Installed || item.Category == ToolItemCategory.UpdateAvailable;
+				return 0;
 			}
-			if (SelectedTab == 2)
-			{
-				return item.Category == ToolItemCategory.Available;
-			}
-			if (SelectedTab == 3)
-			{
-				return item.Category == ToolItemCategory.UpdateAvailable;
-			}
-			return true;
+			return MatchesInstalledFilter(item) ? 1 : 0;
 		}
 	}
 }

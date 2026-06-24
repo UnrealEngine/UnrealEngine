@@ -110514,6 +110514,7 @@
     <File Name="Engine/Source/Programs/UnrealToolbox/Resources/StatusError.ico" Hash="97000c75eddca258622280c8812dc71caf477b63" />
     <File Name="Engine/Source/Programs/UnrealToolbox/Resources/StatusNormal.ico" Hash="2cd852d777d20df42b2c492bd4f47b48840180d9" />
     <File Name="Engine/Source/Programs/UnrealToolbox/Resources/StatusPaused.ico" Hash="098b2c3e0fe6aee5767538be3e9a12ca4d8d22a6" />
+    <File Name="Engine/Source/Programs/UnrealToolbox/Resources/UnrealEngineLogo.png" Hash="88a5cf29d9974f9d5e372322d670d152714a0139" />
     <File Name="Engine/Source/Programs/UnrealToolbox/UnrealToolbox.slnx" Hash="c52307cd27c6948ed5c80c5ec4a32f53b9278c64" />
     <File Name="Engine/Source/Programs/UnrealToolboxExampleApplication/Resources/utbea.icns" Hash="84a894b5d86d47c7de111d7b4a5f3b5d4cbfe283" />
     <File Name="Engine/Source/Programs/UnrealToolboxExampleApplication/Resources/utbea.ico" Hash="36584a7e435660f506f972935c4ffb76d7ee7037" />

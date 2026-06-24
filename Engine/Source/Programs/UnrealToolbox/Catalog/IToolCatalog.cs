@@ -21,6 +21,11 @@ namespace UnrealToolbox
 		void RequestUpdate();
 
 		/// <summary>
+		/// Completes after the first marketplace refresh attempt.
+		/// </summary>
+		Task InitialRefreshCompletedTask { get; }
+
+		/// <summary>
 		/// List of available tools
 		/// </summary>
 		IReadOnlyList<IToolCatalogItem> Items { get; }

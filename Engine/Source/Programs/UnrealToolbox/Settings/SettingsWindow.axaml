@@ -2,7 +2,6 @@
 		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 		xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 		xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-		xmlns:pages="using:UnrealToolbox"
 		xmlns:ui="using:FluentAvalonia.UI.Controls"
 		mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
 		x:Class="UnrealToolbox.SettingsWindow"
@@ -10,12 +9,48 @@
 		Height="600"
 		WindowStartupLocation="CenterScreen" 
 		ExtendClientAreaToDecorationsHint="False"
-		Title="Settings"
+		Title="Unreal Toolbox"
 		Icon="/Resources/StatusNormal.ico">
 
 	<Panel>
-		<ui:FANavigationView x:Name="_navView" OpenPaneLength="260" IsSettingsVisible="False" PaneDisplayMode="Left" PaneTitle="Unreal Toolbox" BorderBrush="Transparent">
+		<ui:FANavigationView x:Name="_navView"
+			OpenPaneLength="260"
+			IsSettingsVisible="False"
+			PaneDisplayMode="Top"
+			BorderBrush="Transparent">
+
+			<ui:FANavigationView.PaneHeader>
+				<Button Width="82" Height="56" Padding="8 4" Margin="4 0 10 0" ToolTip.Tip="Open menu">
+					<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+						<Image Source="/Resources/UnrealEngineLogo.png" Width="42" Height="42" Stretch="Uniform"/>
+						<TextBlock Text="v" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+					</StackPanel>
+					<Button.Flyout>
+						<MenuFlyout>
+							<MenuItem Header="Tools" Click="AppMenu_Tools"/>
+							<MenuItem Header="Settings" Click="AppMenu_Settings"/>
+							<MenuItem Header="About" Click="AppMenu_About"/>
+							<Separator/>
+							<MenuItem Header="Exit" Click="AppMenu_Exit"/>
+						</MenuFlyout>
+					</Button.Flyout>
+				</Button>
+			</ui:FANavigationView.PaneHeader>
+
+			<Border Margin="10 4 10 10"
+				Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+				BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+				BorderThickness="1"
+				CornerRadius="8">
+				<Border Margin="1"
+					Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+					CornerRadius="7"
+					ClipToBounds="True">
+					<ContentControl x:Name="_contentHost"/>
+				</Border>
+			</Border>
 		</ui:FANavigationView>
+
 	</Panel>
 
 </Window>

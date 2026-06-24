@@ -12,12 +12,15 @@ namespace UnrealToolbox
 	/// <summary>
 	/// <see cref="IToolMarketplace"/> implementation that discovers tools from a Horde server.
 	/// </summary>
-	class HordeToolMarketplace : IToolMarketplace
+	class HordeToolMarketplace : IToolMarketplace, IToolMarketplaceRefreshState
 	{
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly ILogger _logger;
 
 		Uri? _serverUri;
+
+		/// <inheritdoc/>
+		public bool LastRefreshWasAuthoritative { get; private set; }
 
 		/// <inheritdoc/>
 		public event Action? OnStateChanged;
@@ -41,6 +44,8 @@ namespace UnrealToolbox
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
 		{
+			LastRefreshWasAuthoritative = false;
+
 			using IHordeClientRef? hordeClientRef = _hordeClientProvider.GetClientRef();
 			if (hordeClientRef == null)
 			{
@@ -59,6 +64,7 @@ namespace UnrealToolbox
 			}
 
 			IEnumerable<ITool> tools = await hordeClientRef.Client.Tools.GetAllAsync(cancellationToken);
+			LastRefreshWasAuthoritative = true;
 
 			List<MarketplaceTool> result = new List<MarketplaceTool>();
 			foreach (ITool tool in tools)

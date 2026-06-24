@@ -21,10 +21,13 @@ namespace UnrealToolbox
 			public string Description { get; set; }
 			public string? MsiProductId { get; set; }
 			public JsonDeploymentState? Current { get; set; }
+			public JsonDeploymentState? LatestMarketplace { get; set; }
 			public ToolSourceKind? SourceKind { get; set; }
 			public string? SourceDetail { get; set; }
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
+			public List<string>? DependencyNames { get; set; }
+			public List<ToolId>? DependencyIds { get; set; }
 
 			public JsonItemState()
 			{
@@ -39,10 +42,13 @@ namespace UnrealToolbox
 				Description = state.Description;
 				MsiProductId = state.MsiProductId;
 				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
+				LatestMarketplace = (state.LatestMarketplace == null) ? null : new JsonDeploymentState(state.LatestMarketplace);
 				SourceKind = state.MarketplaceSource?.Kind;
 				SourceDetail = state.MarketplaceSource?.Detail;
 				IsPinned = state.IsPinned;
 				PinOrder = state.PinOrder;
+				DependencyNames = state.DependencyNames?.ToList();
+				DependencyIds = state.DependencyIds?.ToList();
 			}
 		}
 
@@ -62,8 +68,21 @@ namespace UnrealToolbox
 				Version = current.Version;
 			}
 
+			public JsonDeploymentState(MarketplaceToolDeployment deployment)
+			{
+				Id = deployment.Id;
+				Version = deployment.Version;
+			}
+
 			public ToolDeploymentInfo ToToolDeploymentInfo()
 				=> new ToolDeploymentInfo(Id, Version);
+
+			public MarketplaceToolDeployment ToCachedMarketplaceDeployment()
+				=> new MarketplaceToolDeployment(Id, Version)
+				{
+					IsCached = true,
+					ExtractAsync = (_, _) => throw new InvalidOperationException("Cached marketplace metadata must be refreshed before install."),
+				};
 		}
 	}
 }

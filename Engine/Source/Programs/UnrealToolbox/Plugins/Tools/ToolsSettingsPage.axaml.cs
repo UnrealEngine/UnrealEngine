@@ -27,6 +27,16 @@ namespace UnrealToolbox.Plugins.Tools
 			}
 		}
 
+		public void FocusSearch()
+		{
+			_toolsView?.FocusSearch();
+		}
+
+		public void SelectSourceFilter(ToolSourceKind kind)
+		{
+			_toolsView?.SelectSourceFilter(kind);
+		}
+
 		public void Dispose()
 		{
 			_toolsView?.Dispose();

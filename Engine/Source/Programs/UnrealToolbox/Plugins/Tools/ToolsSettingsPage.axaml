@@ -11,8 +11,5 @@
 		<StyleInclude Source="/Styles.axaml"/>
 	</UserControl.Styles>
 
-	<Grid RowDefinitions="Auto,*">
-		<TextBlock Grid.Row="0" Margin="20 20 20 0" Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Text="Tools"/>
-		<ContentControl x:Name="_toolsHost" Grid.Row="1"/>
-	</Grid>
+	<ContentControl x:Name="_toolsHost"/>
 </UserControl>

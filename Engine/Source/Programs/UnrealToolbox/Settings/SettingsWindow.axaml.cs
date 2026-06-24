@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using UnrealToolbox.Plugins.Tools;
@@ -14,6 +15,9 @@ namespace UnrealToolbox
 
 	partial class SettingsWindow : Window
 	{
+		const string GeneralSettingsTag = "UnrealToolbox.GeneralSettings";
+		const string AboutTag = "UnrealToolbox.About";
+
 		readonly IServiceProvider? _serviceProvider;
 		readonly Dictionary<string, IToolboxPlugin> _typeToPlugin = new Dictionary<string, IToolboxPlugin>();
 		readonly Dictionary<IToolboxPlugin, Control> _pluginPages = new Dictionary<IToolboxPlugin, Control>();
@@ -41,7 +45,7 @@ namespace UnrealToolbox
 		{
 			if (_serviceProvider != null)
 			{
-				object? selectedItemContent = (_navView.SelectedItem as FANavigationViewItem)?.Content;
+				object? selectedItemTag = (_navView.SelectedItem as FANavigationViewItem)?.Tag;
 
 				_typeToPlugin.Clear();
 
@@ -77,7 +81,7 @@ namespace UnrealToolbox
 					_navView.MenuItems.Add(toolsItem);
 				}
 
-				_navView.MenuItems.Add(new FANavigationViewItem() { Content = "General", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
+				_navView.MenuItems.Add(new FANavigationViewItem() { Content = "General", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Settings }, Tag = GeneralSettingsTag });
 
 				foreach (FANavigationViewItem item in otherPluginItems)
 				{
@@ -85,11 +89,11 @@ namespace UnrealToolbox
 				}
 
 				_navView.FooterMenuItems.Clear();
-				_navView.FooterMenuItems.Add(new FANavigationViewItem() { Content = "About", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Help } });
+				_navView.FooterMenuItems.Add(new FANavigationViewItem() { Content = "About", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Help }, Tag = AboutTag });
 
 				_navView.SelectedItem =
-					_navView.MenuItems.FirstOrDefault(x => Object.Equals((x as FANavigationViewItem)?.Content, selectedItemContent))
-					?? _navView.FooterMenuItems.FirstOrDefault(x => Object.Equals((x as FANavigationViewItem)?.Content, selectedItemContent))
+					FindNavigationItemByTag(selectedItemTag)
+					?? FindNavigationItemByTag(typeof(ToolsPlugin).FullName!)
 					?? _navView.MenuItems[0];
 
 				NavView_UpdateContent();
@@ -112,6 +116,69 @@ namespace UnrealToolbox
 			}
 		}
 
+		public void ShowPage(ToolboxPage page)
+		{
+			if (_serviceProvider == null)
+			{
+				return;
+			}
+
+			FANavigationViewItem? item = FindNavigationItemByTag(GetTagForPage(page));
+			if (item == null)
+			{
+				Refresh();
+				item = FindNavigationItemByTag(GetTagForPage(page));
+			}
+
+			if (item != null)
+			{
+				_navView.SelectedItem = item;
+				NavView_UpdateContent();
+			}
+		}
+
+		public void ShowToolsForUgs()
+		{
+			ShowPage(ToolboxPage.Tools);
+			GetRealizedToolsSettingsPage()?.SelectSourceFilter(ToolSourceKind.UnrealGameSync);
+		}
+
+		public void FocusToolsSearch()
+		{
+			GetRealizedToolsSettingsPage()?.FocusSearch();
+		}
+
+		static string GetTagForPage(ToolboxPage page)
+			=> page switch
+			{
+				ToolboxPage.Tools => typeof(ToolsPlugin).FullName!,
+				ToolboxPage.GeneralSettings => GeneralSettingsTag,
+				ToolboxPage.About => AboutTag,
+				_ => GeneralSettingsTag
+			};
+
+		FANavigationViewItem? FindNavigationItemByTag(object? tag)
+		{
+			if (tag == null)
+			{
+				return null;
+			}
+
+			return _navView.MenuItems.OfType<FANavigationViewItem>().FirstOrDefault(x => Object.Equals(x.Tag, tag))
+				?? _navView.FooterMenuItems.OfType<FANavigationViewItem>().FirstOrDefault(x => Object.Equals(x.Tag, tag));
+		}
+
+		ToolsSettingsPage? GetRealizedToolsSettingsPage()
+		{
+			if (_typeToPlugin.TryGetValue(typeof(ToolsPlugin).FullName!, out IToolboxPlugin? plugin)
+				&& _pluginPages.TryGetValue(plugin, out Control? page))
+			{
+				return page as ToolsSettingsPage;
+			}
+
+			return null;
+		}
+
 		private void NavView_SelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
 		{
 			if (sender == _navView)
@@ -130,17 +197,17 @@ namespace UnrealToolbox
 				if (typeName != null && _typeToPlugin.TryGetValue(typeName, out IToolboxPlugin? plugin))
 				{
 					Control pluginPage = CreatePluginPage(plugin, context);
-					_navView.Content = pluginPage;
+					_contentHost.Content = pluginPage;
 				}
-				else if (nvi == _navView.FooterMenuItems.FirstOrDefault())
+				else if (Object.Equals(nvi.Tag, AboutTag))
 				{
 					_aboutPage ??= new AboutPage(context);
-					_navView.Content = _aboutPage;
+					_contentHost.Content = _aboutPage;
 				}
 				else
 				{
 					_generalSettingsPage ??= new GeneralSettingsPage(context);
-					_navView.Content = _generalSettingsPage;
+					_contentHost.Content = _generalSettingsPage;
 				}
 			}
 		}
@@ -154,6 +221,27 @@ namespace UnrealToolbox
 				_pluginPages.Add(plugin, pluginPage);
 			}
 			return pluginPage;
+		}
+
+		void AppMenu_Tools(object? sender, RoutedEventArgs e)
+		{
+			ShowPage(ToolboxPage.Tools);
+			FocusToolsSearch();
+		}
+
+		void AppMenu_Settings(object? sender, RoutedEventArgs e)
+		{
+			ShowPage(ToolboxPage.GeneralSettings);
+		}
+
+		void AppMenu_About(object? sender, RoutedEventArgs e)
+		{
+			ShowPage(ToolboxPage.About);
+		}
+
+		void AppMenu_Exit(object? sender, RoutedEventArgs e)
+		{
+			_serviceProvider?.GetService<IToolboxPluginHost>()?.ExitApplication();
 		}
 
 		protected override void OnClosed(EventArgs e)
