@@ -155,6 +155,8 @@ namespace AutomationScripts.Oplog
 
 		private IReadOnlyList<OplogEntry> ParseEntries(byte[] oplogData)
 		{
+			Log.Logger.LogInformation("Parsing entries from oplog...");
+
 			var results = new ConcurrentBag<OplogEntry>();
 
 			string baseOplogUrl = GetBaseOplogURL();
