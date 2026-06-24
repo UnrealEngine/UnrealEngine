@@ -14,16 +14,20 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
+#include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataPluginInterface.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataThreadPoolTask.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsMisc.h"
@@ -500,6 +504,48 @@ private:
 
 const TCHAR* GetDefaultCacheGraphName();
 
+/** Convert the stats for a single cache store into a legacy stats node. */
+static void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStoreStats& Stats)
+{
+	EDerivedDataCacheStatus StatusCode;
+	switch (Stats.StatusCode)
+	{
+	default:
+		checkNoEntry();
+		[[fallthrough]];
+	case ECacheStoreStatusCode::None:
+		StatusCode = EDerivedDataCacheStatus::None;
+		break;
+	case ECacheStoreStatusCode::Warning:
+		StatusCode = EDerivedDataCacheStatus::Warning;
+		break;
+	case ECacheStoreStatusCode::Error:
+		StatusCode = EDerivedDataCacheStatus::Error;
+		break;
+	}
+
+	TUniqueLock StatsLock(Stats.Mutex);
+	OutNode = FDerivedDataCacheStatsNode(Stats.Type, Stats.Path, EnumHasAnyFlags(Stats.Flags, ECacheStoreFlags::Local), StatusCode, *Stats.Status.ToString());
+
+#if ENABLE_COOK_STATS
+	FDerivedDataCacheUsageStats& UsageStats = OutNode.UsageStats.FindOrAdd({});
+	UsageStats.GetStats = Stats.GetStats;
+	UsageStats.PutStats = Stats.PutStats;
+
+	for (const TTuple<FString, FString>& Attribute : Stats.Attributes)
+	{
+		OutNode.CustomStats.Emplace(WriteToString<64>(Stats.Name, TEXT('.'), Attribute.Key), Attribute.Value);
+	}
+#endif
+
+	FMonotonicTimePoint Now = FMonotonicTimePoint::Now();
+	OutNode.SpeedStats.LatencyMS = Stats.AverageLatency.GetValue(Now) * 1000.0;
+	OutNode.SpeedStats.ReadSpeedMBs = Stats.AveragePhysicalReadSize.GetRate(Now) / 1024.0 / 1024.0;
+	OutNode.SpeedStats.WriteSpeedMBs = Stats.AveragePhysicalWriteSize.GetRate(Now) / 1024.0 / 1024.0;
+
+	OutNode.SetTotalPhysicalSize(Stats.TotalPhysicalSize);
+}
+
 /**
  * Implementation of the derived data cache
  * This API is fully threadsafe
@@ -847,15 +893,130 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
-		TSharedRef<FDerivedDataCacheStatsNode> Stats = MakeShared<FDerivedDataCacheStatsNode>();
-		Owner.LegacyStats(Stats.Get());
-		return Stats;
+		TSharedRef<FDerivedDataCacheStatsNode> Node = MakeShared<FDerivedDataCacheStatsNode>();
+
+		const FCacheStats& CacheStats = Owner.GetCacheStats();
+		TUniqueLock CacheStatsLock(CacheStats.Mutex);
+
+#if ENABLE_COOK_STATS
+		FDerivedDataCacheUsageStats AggregateUsageStats;
+		for (const TUniquePtr<FCacheBucketStats>& Bucket : CacheStats.BucketStats)
+		{
+			TUniqueLock BucketLock(Bucket->Mutex);
+			AggregateUsageStats.GetStats.Combine(Bucket->GetStats);
+			AggregateUsageStats.PutStats.Combine(Bucket->PutStats);
+		}
+		Node->UsageStats.Add(FString(), MoveTemp(AggregateUsageStats));
+#endif
+
+		Node->Children.Reserve(CacheStats.StoreStats.Num());
+		for (const TUniquePtr<FCacheStoreStats>& Stats : CacheStats.StoreStats)
+		{
+			ConvertToLegacyStats(Node->Children.Add_GetRef(MakeShared<FDerivedDataCacheStatsNode>()).Get(), *Stats);
+		}
+
+		return Node;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const override
 	{
-		Owner.LegacyResourceStats(DDCResourceStats);
+#if ENABLE_COOK_STATS
+		using FCallStats = FCookStats::CallStats;
+		using EHitOrMiss = FCallStats::EHitOrMiss;
+		using EStatType = FCallStats::EStatType;
+
+		const FCacheStats& CacheStats = Owner.GetCacheStats();
+
+		TArray<const FCacheBucketStats*, TInlineAllocator<64>> Buckets;
+		{
+			TUniqueLock CacheStatsLock(CacheStats.Mutex);
+			for (const TUniquePtr<FCacheBucketStats>& Bucket : CacheStats.BucketStats)
+			{
+				Buckets.Add(Bucket.Get());
+			}
+		}
+
+		TMap<FString, int32> BucketNameToIndex;
+
+		for (const FCacheBucketStats* BucketStats : Buckets)
+		{
+			TUniqueLock BucketLock(BucketStats->Mutex);
+
+			TStringBuilder<64> DisplayName;
+			BucketStats->Bucket.ToDisplayName(DisplayName);
+			FString BucketName(DisplayName);
+
+			int32 Index;
+			if (const int32* IndexPtr = BucketNameToIndex.Find(BucketName))
+			{
+				Index = *IndexPtr;
+			}
+			else
+			{
+				Index = DDCResourceStats.Emplace(BucketName);
+				BucketNameToIndex.Add(BucketName, Index);
+			}
+
+			const int64 BuildCycles =
+				BucketStats->GetStats.GetAccumulatedValueAnyThread(EHitOrMiss::Miss, EStatType::Cycles) +
+				BucketStats->PutStats.GetAccumulatedValueAnyThread(EHitOrMiss::Hit, EStatType::Cycles);
+			DDCResourceStats[Index] += FDerivedDataCacheResourceStat(BucketName, /*bIsGameThreadTime*/ false,
+				double(BucketStats->GetStats.GetAccumulatedValueAnyThread(EHitOrMiss::Hit, EStatType::Cycles)) * FPlatformTime::GetSecondsPerCycle(),
+				double(BucketStats->GetStats.GetAccumulatedValueAnyThread(EHitOrMiss::Hit, EStatType::Bytes)) / 1024.0 / 1024.0,
+				BucketStats->GetStats.GetAccumulatedValueAnyThread(EHitOrMiss::Hit, EStatType::Counter),
+				double(BuildCycles) * FPlatformTime::GetSecondsPerCycle(),
+				double(BucketStats->PutStats.GetAccumulatedValueAnyThread(EHitOrMiss::Miss, EStatType::Bytes)) / 1024.0 / 1024.0,
+				BucketStats->PutStats.GetAccumulatedValueAnyThread(EHitOrMiss::Hit, EStatType::Counter));
+
+			const int64 MainThreadCycles =
+				BucketStats->GetStats.GetAccumulatedValue(EHitOrMiss::Hit, EStatType::Cycles, /*bIsInGameThread*/ true) +
+				BucketStats->GetStats.GetAccumulatedValue(EHitOrMiss::Miss, EStatType::Cycles, /*bIsInGameThread*/ true) +
+				BucketStats->PutStats.GetAccumulatedValue(EHitOrMiss::Hit, EStatType::Cycles, /*bIsInGameThread*/ true) +
+				BucketStats->PutStats.GetAccumulatedValue(EHitOrMiss::Miss, EStatType::Cycles, /*bIsInGameThread*/ true);
+			DDCResourceStats[Index].GameThreadTimeSec += double(MainThreadCycles) * FPlatformTime::GetSecondsPerCycle();
+		}
+
+		// Add in build times from the legacy stats because those are not captured by ICacheStats.
+		TArray<FDerivedDataCacheResourceStat> ResourceStats;
+		GatherDerivedDataCacheResourceStats(ResourceStats);
+
+		TMultiMap<FString, int32> LegacyNameToIndex;
+		for (auto It = ResourceStats.CreateConstIterator(); It; ++It)
+		{
+			if (int32 ParenIndex; It->AssetType.FindChar(TEXT('('), ParenIndex))
+			{
+				LegacyNameToIndex.Add(It->AssetType.Left(ParenIndex - 1), It.GetIndex());
+			}
+			else
+			{
+				LegacyNameToIndex.Add(It->AssetType, It.GetIndex());
+			}
+		}
+
+		for (FDerivedDataCacheResourceStat& Stat : DDCResourceStats)
+		{
+			double ResourceBuildTimeSec = 0.0;
+			double ResourceGameThreadTimeSec = 0.0;
+
+			TArray<int32, TInlineAllocator<4>> ResourceStatsForType;
+			LegacyNameToIndex.MultiFind(Stat.AssetType, ResourceStatsForType);
+			for (int32 Index : ResourceStatsForType)
+			{
+				const FDerivedDataCacheResourceStat& ResourceStat = ResourceStats[Index];
+				ResourceBuildTimeSec += ResourceStat.BuildTimeSec;
+				ResourceGameThreadTimeSec += ResourceStat.GameThreadTimeSec;
+			}
+
+			Stat.BuildTimeSec += ResourceBuildTimeSec;
+			if (Stat.GameThreadTimeSec < ResourceGameThreadTimeSec)
+			{
+				// Add the game thread time that was tracked in excess of the cache.
+				// This is an approximation of the build time.
+				Stat.GameThreadTimeSec += ResourceGameThreadTimeSec - Stat.GameThreadTimeSec;
+			}
+		}
+#endif
 	}
 
 	virtual void GatherSummaryStats(FDerivedDataCacheSummaryStats& DDCSummaryStats) const override
