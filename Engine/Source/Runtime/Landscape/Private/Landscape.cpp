@@ -1063,7 +1063,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!GrassTypes_DEPRECATED.IsEmpty())
 		{
 			check(NamedGrassTypes.IsEmpty()); 
-			for (TObjectPtr<ULandscapeGrassType> GrassType : GrassTypes_DEPRECATED)
+			const TSet<TObjectPtr<ULandscapeGrassType>> UniqueGrassTypes(GrassTypes_DEPRECATED);
+			for (TObjectPtr<ULandscapeGrassType> GrassType : UniqueGrassTypes)
 			{
 				if (GrassType != nullptr)
 				{
