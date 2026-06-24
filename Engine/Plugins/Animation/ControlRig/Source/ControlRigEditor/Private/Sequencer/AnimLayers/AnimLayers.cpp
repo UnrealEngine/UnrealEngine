@@ -989,7 +989,8 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 			int32 Index = AnimLayers->GetAnimLayerIndex(this);
 			if (Index != INDEX_NONE)
 			{
-				AnimLayers->DeleteAnimLayer(SequencerPtr.Get(), Index);
+				//Removing this layer's selected items emptied it; keep the Base layer regardless.
+				AnimLayers->DeleteAnimLayer(SequencerPtr.Get(), Index, /*bRemoveIfOnlyBaseLeft*/ false);
 			}
 		}
 	}
@@ -1904,7 +1905,25 @@ int32 UAnimLayers::GetAnimLayerIndex(UAnimLayer* InAnimLayer) const
 	return INDEX_NONE;
 }
 
-bool UAnimLayers::DeleteAnimLayer(ISequencer* SequencerPtr, int32 Index)
+// Removes the UAnimLayers asset user data from the level sequence so it returns to a clean
+// "never had anim layers" state: GetAnimLayers() then returns null and anim-layer-aware code stops
+// treating the sequence as layered. Call only once all layers have been removed; the absolute (base)
+// sections stay on their tracks. Modifies the level sequence so the removal participates in undo.
+static void RemoveAnimLayersUserDataFromSequence(ISequencer* InSequencer)
+{
+	ULevelSequence* LevelSequence = InSequencer ? Cast<ULevelSequence>(InSequencer->GetFocusedMovieSceneSequence()) : nullptr;
+	if (!LevelSequence)
+	{
+		return;
+	}
+	if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(LevelSequence))
+	{
+		LevelSequence->Modify();
+		AssetUserDataInterface->RemoveUserDataOfClass(UAnimLayers::StaticClass());
+	}
+}
+
+bool UAnimLayers::DeleteAnimLayer(ISequencer* SequencerPtr, int32 Index, bool bRemoveIfOnlyBaseLeft)
 {
 	if (Index >= 1 && Index < AnimLayers.Num()) //don't delete base
 	{
@@ -1933,11 +1952,28 @@ bool UAnimLayers::DeleteAnimLayer(ISequencer* SequencerPtr, int32 Index)
 				}
 			}
 			AnimLayers.RemoveAt(Index);
+
+			// If only the Base layer is left, remove it too, but don't go through Delete functions since that would also remove sections.
+			//  Call SetKeyed to make sure the correct SectionToKeyed is called.
+			if (bRemoveIfOnlyBaseLeft && AnimLayers.Num() == 1)
+			{
+				if (UAnimLayer* BaseAnimLayer = AnimLayers[0])
+				{
+					BaseAnimLayer->SetKeyed();
+				}
+				Modify();
+				AnimLayers.Empty();
+				RemoveAnimLayersUserDataFromSequence(SequencerPtr);
+			}
+
 			SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
 		}
-		if (UAnimLayer* BaseAnimLayer = AnimLayers[0]) //set base as keyed
+		if (AnimLayers.Num() > 0)
 		{
-			BaseAnimLayer->SetKeyed();
+			if (UAnimLayer* BaseAnimLayer = AnimLayers[0]) //set base as keyed
+			{
+				BaseAnimLayer->SetKeyed();
+			}
 		}
 		SetAnimLayerIndices(false /*bResetSectionOrders*/);
 		AnimLayerListChangedBroadcast();
@@ -3005,7 +3041,8 @@ int32 UAnimLayers::ExtractSelectedObjects(ISequencer* SequencerPtr, int32 Index)
 			const int32 ExistingIndex = GetAnimLayerIndex(ExistingAnimLayer);
 			if (ExistingIndex != INDEX_NONE)
 			{
-				DeleteAnimLayer(SequencerPtr, ExistingIndex);
+				//Extract keeps the Base layer (a new layer was just added); don't auto-remove it here.
+				DeleteAnimLayer(SequencerPtr, ExistingIndex, /*bRemoveIfOnlyBaseLeft*/ false);
 				NewIndex = GetAnimLayerIndex(NewAnimLayer); //index may have shifted after deletion
 			}
 		}
@@ -3499,7 +3536,10 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 		int32 LayerIndex = GetAnimLayerIndex(AnimLayer);
 		if (LayerIndex != INDEX_NONE)
 		{
-			DeleteAnimLayer(InSequencer, LayerIndex);
+			// Merge manages the Base layer itself (see lone-Base cleanup after this loop), so don't
+			// let DeleteAnimLayer remove the Base mid-merge - that would leave AnimLayers empty and
+			// crash the AnimLayers[0] access below.
+			DeleteAnimLayer(InSequencer, LayerIndex, /*bRemoveIfOnlyBaseLeft*/ false);
 		}
 	}
 	UAnimLayer* BaseLayer = LayersToMerge[LayersToMerge.Num() - 1];
@@ -3517,7 +3557,22 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 	}
 	else
 	{
-		SetUpBaseLayerSections(); //if it is the base reset it
+		if (AnimLayers.Num() == 1)
+		{
+			// Everything was merged into the Base layer and nothing else is left. A lone Base
+			// layer can't track its own sections, so remove it - the merged keys remain in the
+			// absolute sections. Then drop the UAnimLayers asset user data entirely so the sequence
+			// returns to a clean "never had anim layers" state. The preceding DeleteAnimLayer calls
+			// (passed bRemoveIfOnlyBaseLeft = false) already repointed the tracks' SectionToKey.
+			Modify();
+			AnimLayers.Empty();
+			RemoveAnimLayersUserDataFromSequence(InSequencer);
+			AnimLayerListChangedBroadcast();
+		}
+		else
+		{
+			SetUpBaseLayerSections(); //if it is the base reset it
+		}
 	}
 	SetAnimLayerIndices(false /*bResetSectionOrders*/);
 

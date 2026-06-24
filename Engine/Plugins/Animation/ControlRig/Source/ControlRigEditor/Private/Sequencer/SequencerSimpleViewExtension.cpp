@@ -169,6 +169,7 @@ void FSequencerSimpleViewExtension::AddSequencerSimpleViewChannelFilters()
 
 			TSet<const UMovieSceneSection*> SelectedLayerSections;
 			bool bHasAnySelectedLayer = false;
+			bool bBaseLayerSelected = false;
 
 			for (UAnimLayer* const AnimLayer : AnimLayers->AnimLayers)
 			{
@@ -178,6 +179,10 @@ void FSequencerSimpleViewExtension::AddSequencerSimpleViewChannelFilters()
 				}
 
 				bHasAnySelectedLayer = true;
+				if (AnimLayer->GetType() == EAnimLayerType::Base)
+				{
+					bBaseLayerSelected = true;
+				}
 
 				TArray<UMovieSceneSection*> LayerSections;
 				AnimLayer->GetSections(LayerSections);
@@ -197,7 +202,23 @@ void FSequencerSimpleViewExtension::AddSequencerSimpleViewChannelFilters()
 				return true;
 			}
 
-			return SelectedLayerSections.Contains(ChannelSection);
+			if (SelectedLayerSections.Contains(ChannelSection))
+			{
+				return true;
+			}
+
+			// The Base layer represents all base (absolute-blend) animation, but it only records its own
+			// sections when other layers exist (see UAnimLayers::SetUpBaseLayerSections), so GetSections()
+			// under-reports - and is empty when the Base layer is the only layer. Match absolute sections
+			// directly so the base keys stay visible and keyable.
+			if (bBaseLayerSelected
+				&& ChannelSection->GetBlendType().IsValid()
+				&& ChannelSection->GetBlendType() == EMovieSceneBlendType::Absolute)
+			{
+				return true;
+			}
+
+			return false;
 		});
 }
 
