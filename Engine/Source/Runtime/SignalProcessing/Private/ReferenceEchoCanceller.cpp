@@ -24,6 +24,35 @@ namespace
 		const int32 Samples = FMath::RoundToInt(FMath::Max(0.f, DelayMs) * SampleRate / 1000.f);
 		return FMath::Clamp(Samples, 0, RefDelayCapacitySamples(SampleRate));
 	}
+
+	// Maps a 0..1 RES "strength" to the over-subtraction (gamma) and gain-floor (beta) endpoints for
+	// the vocal CORE and the spectral EDGES. Edges are always suppressed aggressively (no near-end
+	// voice there); strength controls how much the vocal CORE is suppressed. Anchored piecewise-linear
+	// so strength 0.5 reproduces the "Protect" curve exactly:
+	//   s=0   -> core untouched (gamma 0.0, beta 1.0)
+	//   s=0.5 -> Protect:    core gamma 0.4, beta 0.70   (the soft-voice-safe default)
+	//   s=1.0 -> Aggressive: core gamma 5.0, beta 0.05   (== edges; max depth, not soft-safe)
+	struct FResCurveEndpoints { float GammaVocal; float BetaVocal; float GammaEdge; float BetaEdge; };
+	FResCurveEndpoints CurveFromStrength(float S)
+	{
+		S = FMath::Clamp(S, 0.f, 1.f);
+		FResCurveEndpoints C;
+		C.GammaEdge = 5.0f;
+		C.BetaEdge  = 0.05f;
+		if (S <= 0.5f)
+		{
+			const float t = S / 0.5f;                      // [off .. Protect]
+			C.GammaVocal = FMath::Lerp(0.0f, 0.4f, t);
+			C.BetaVocal  = FMath::Lerp(1.0f, 0.70f, t);
+		}
+		else
+		{
+			const float t = (S - 0.5f) / 0.5f;             // [Protect .. Aggressive]
+			C.GammaVocal = FMath::Lerp(0.4f, 5.0f, t);
+			C.BetaVocal  = FMath::Lerp(0.70f, 0.05f, t);
+		}
+		return C;
+	}
 }
 
 FReferenceEchoCanceller::FReferenceEchoCanceller(const FSettings& InSettings)
@@ -77,6 +106,55 @@ FReferenceEchoCanceller::FReferenceEchoCanceller(const FSettings& InSettings)
 	CrossPowerReal.SetNumZeroed(NumBins);
 	CrossPowerImag.SetNumZeroed(NumBins);
 	RefPowerSmoothed.SetNumZeroed(NumBins);
+
+	if (InSettings.bEnableResidualSuppression)
+	{
+		DetCrossReal.SetNumZeroed(NumBins);
+		DetCrossImag.SetNumZeroed(NumBins);
+		DetMicPower.SetNumZeroed(NumBins);
+		DetRefPower.SetNumZeroed(NumBins);
+		DetectorG2.SetNumZeroed(NumBins);
+		LeakageRho.SetNumZeroed(NumBins);
+		ResidPowerSmoothed.SetNumZeroed(NumBins);
+		RefPowerForRes.SetNumZeroed(NumBins);
+		GainSmoothed.Init(1.f, NumBins);
+
+		auto AlphaFromTau = [&](float TauMs){
+			const float HopDurSec = (float)HopSize / InSettings.SampleRate;
+			return 1.f - FMath::Exp(-HopDurSec / FMath::Max(1e-4f, TauMs / 1000.f));
+		};
+		DetectorAlpha = AlphaFromTau(InSettings.DetectorTimeConstantMs);
+		LeakageAlpha  = AlphaFromTau(InSettings.LeakageTimeConstantMs);
+		ResPowerAlpha = AlphaFromTau(InSettings.PowerTimeConstantMs);
+		GainAlpha     = AlphaFromTau(InSettings.GainSmoothingTimeConstantMs);
+		GateWarmupBlocks = FMath::Max(0, FMath::RoundToInt(InSettings.GateWarmupMs / 1000.f * InSettings.SampleRate / HopSize));
+
+		// Per-bin gamma(k)/beta(k): smooth log-frequency ramp, 0 in the vocal core -> 1 at the edges.
+		GammaCurve.SetNumZeroed(NumBins);
+		BetaCurve.SetNumZeroed(NumBins);
+		const FResCurveEndpoints ResCurve = CurveFromStrength(InSettings.ResidualSuppressionStrength);
+		const float BinHz = InSettings.SampleRate / (float)FFTSize;
+		for (int32 k = 0; k < NumBins; ++k)
+		{
+			const float Freq = k * BinHz;
+			float Edge = 1.f;
+			if (Freq >= InSettings.ResVocalLoHz && Freq <= InSettings.ResVocalHiHz)
+			{
+				Edge = 0.f;
+			}
+			else if (Freq >= 150.f && Freq < InSettings.ResVocalLoHz)
+			{
+				Edge = (FMath::Log2(InSettings.ResVocalLoHz) - FMath::Log2(FMath::Max(1.f, Freq))) / (FMath::Log2(InSettings.ResVocalLoHz) - FMath::Log2(150.f));
+			}
+			else if (Freq > InSettings.ResVocalHiHz && Freq <= 4000.f)
+			{
+				Edge = (FMath::Log2(Freq) - FMath::Log2(InSettings.ResVocalHiHz)) / (FMath::Log2(4000.f) - FMath::Log2(InSettings.ResVocalHiHz));
+			}
+			Edge = FMath::Clamp(Edge, 0.f, 1.f);
+			GammaCurve[k] = ResCurve.GammaVocal + (ResCurve.GammaEdge - ResCurve.GammaVocal) * Edge;
+			BetaCurve[k]  = ResCurve.BetaVocal  + (ResCurve.BetaEdge  - ResCurve.BetaVocal)  * Edge;
+		}
+	}
 
 	// a = 1 - exp(-hopDuration / tau): the one-pole step that reaches ~63% of a level
 	// change in one time constant, evaluated at the hop rate.
@@ -171,6 +249,19 @@ void FReferenceEchoCanceller::Reset()
 	Audio::ArraySetToConstantInplace(CrossPowerReal, 0.f);
 	Audio::ArraySetToConstantInplace(CrossPowerImag, 0.f);
 	Audio::ArraySetToConstantInplace(RefPowerSmoothed, 0.f);
+	if (Settings.bEnableResidualSuppression)
+	{
+		Audio::ArraySetToConstantInplace(DetCrossReal, 0.f);
+		Audio::ArraySetToConstantInplace(DetCrossImag, 0.f);
+		Audio::ArraySetToConstantInplace(DetMicPower, 0.f);
+		Audio::ArraySetToConstantInplace(DetRefPower, 0.f);
+		Audio::ArraySetToConstantInplace(DetectorG2, 0.f);
+		Audio::ArraySetToConstantInplace(LeakageRho, 0.f);
+		Audio::ArraySetToConstantInplace(ResidPowerSmoothed, 0.f);
+		Audio::ArraySetToConstantInplace(RefPowerForRes, 0.f);
+		Audio::ArraySetToConstantInplace(GainSmoothed, 1.f);
+	}
+	BlocksSinceActive = 0;
 	ReferenceDelay->Reset();
 	MicSlidingBuffer->Reset();
 	RefSlidingBuffer->Reset();
@@ -234,6 +325,13 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 		float* RESTRICT Smr_i = CrossPowerImag.GetData();
 		float* RESTRICT Srr = RefPowerSmoothed.GetData();
 
+		// Hoist detector buffer pointers (only non-null / indexed when bEnableResidualSuppression).
+		float* RESTRICT DetCR  = Settings.bEnableResidualSuppression ? DetCrossReal.GetData()  : nullptr;
+		float* RESTRICT DetCI  = Settings.bEnableResidualSuppression ? DetCrossImag.GetData()  : nullptr;
+		float* RESTRICT DetMP  = Settings.bEnableResidualSuppression ? DetMicPower.GetData()   : nullptr;
+		float* RESTRICT DetRP  = Settings.bEnableResidualSuppression ? DetRefPower.GetData()   : nullptr;
+		float* RESTRICT DetG2  = Settings.bEnableResidualSuppression ? DetectorG2.GetData()    : nullptr;
+
 		for (int32 k = 0; k < NumBins; ++k)
 		{
 			const float Mr = MicSpec[2 * k];
@@ -246,6 +344,24 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 			const float CrossI = Mi * Rr - Mr * Ri;
 			const float RefP = Rr * Rr + Ri * Ri;
 
+			// Soft coherence gate: scales the Wiener adaptation rate per bin.
+			// High coherence (echo-dominated) → Gate≈1 → adapt fully.
+			// Low coherence (near-end voice) → Gate≈GateFloor → freeze Ĥ.
+			// Warm-up holds Gate=1 so cancellation engages smoothly before the gate activates.
+			float Gate = 1.f;
+			if (Settings.bEnableResidualSuppression)
+			{
+				const float DetAlpha = DetectorAlpha;
+				DetCR[k] += DetAlpha * (CrossR - DetCR[k]);
+				DetCI[k] += DetAlpha * (CrossI - DetCI[k]);
+				DetMP[k] += DetAlpha * ((Mr * Mr + Mi * Mi) - DetMP[k]);
+				DetRP[k] += DetAlpha * (RefP - DetRP[k]);
+				const float G2 = (DetCR[k] * DetCR[k] + DetCI[k] * DetCI[k])
+				                 / (DetMP[k] * DetRP[k] + 1e-20f);
+				DetG2[k] = G2;
+				Gate = (BlocksSinceActive >= GateWarmupBlocks) ? FMath::Max(G2, Settings.GateFloor) : 1.f;
+			}
+
 			if (bBatch)
 			{
 				Smr_r[k] += CrossR;
@@ -254,9 +370,10 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 			}
 			else
 			{
-				Smr_r[k] += Alpha * (CrossR - Smr_r[k]);
-				Smr_i[k] += Alpha * (CrossI - Smr_i[k]);
-				Srr[k] += Alpha * (RefP - Srr[k]);
+				const float Ae = Alpha * Gate;     // gate freezes the estimator on near-end voice
+				Smr_r[k] += Ae * (CrossR - Smr_r[k]);
+				Smr_i[k] += Ae * (CrossI - Smr_i[k]);
+				Srr[k]   += Ae * (RefP   - Srr[k]);
 			}
 
 			// Ĥ(k) = Smr / (Srr + eps)  (complex numerator, real denominator).
@@ -270,11 +387,66 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 			MicSpec[2 * k] = Mr - EchoR;
 			MicSpec[2 * k + 1] = Mi - EchoI;
 		}
+
+		if (Settings.bEnableResidualSuppression)
+		{
+			++BlocksSinceActive;
+			TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_RES);
+			float* RESTRICT ResSpec = MicSpectrum.GetData();       // now holds the linear residual e(k)
+			const float* RESTRICT ResRefSpec = RefSpectrum.GetData();
+			float* RESTRICT Pref = RefPowerForRes.GetData();
+			float* RESTRICT Pres = ResidPowerSmoothed.GetData();
+			float* RESTRICT Rho  = LeakageRho.GetData();
+			float* RESTRICT Gsm  = GainSmoothed.GetData();
+			const float* RESTRICT G2 = DetectorG2.GetData();
+			const float* RESTRICT Gam = GammaCurve.GetData();
+			const float* RESTRICT Bet = BetaCurve.GetData();
+			const float PowerAlpha = ResPowerAlpha;
+			const float RhoAlpha = LeakageAlpha;
+			const float GainSmoothAlpha = GainAlpha;
+			const float LearnCoh = Settings.LeakageLearnCoherence;
+
+			// Relative epsilon from mean reference power this block (scale-correct).
+			const int32 NB = FFT->NumOutputFloats() / 2;
+			float MeanRefP = 0.f;
+			for (int32 k = 0; k < NB; ++k)
+			{
+				const float Rr = ResRefSpec[2 * k];
+				const float Ri = ResRefSpec[2 * k + 1];
+				MeanRefP += Rr * Rr + Ri * Ri;
+			}
+			const float EpsR = 1e-6f * (MeanRefP / FMath::Max(1, NB)) + 1e-20f;
+
+			for (int32 k = 0; k < NB; ++k)
+			{
+				const float Er = ResSpec[2 * k];
+				const float Ei = ResSpec[2 * k + 1];
+				const float Rr = ResRefSpec[2 * k];
+				const float Ri = ResRefSpec[2 * k + 1];
+				const float ResidP = Er * Er + Ei * Ei;
+				const float RefP = Rr * Rr + Ri * Ri;
+				Pref[k] += PowerAlpha * (RefP - Pref[k]);
+				Pres[k] += PowerAlpha * (ResidP - Pres[k]);
+
+				// Learn rho ONLY on confidently echo-dominated bins; never warm-up-forced.
+				if (G2[k] > LearnCoh)
+				{
+					const float InstRho = ResidP / (Pref[k] + EpsR);
+					Rho[k] += RhoAlpha * (InstRho - Rho[k]);
+				}
+
+				const float Pecho = Rho[k] * Pref[k];
+				const float G = FMath::Max(Bet[k], 1.f - Gam[k] * Pecho / (Pres[k] + EpsR));
+				Gsm[k] += GainSmoothAlpha * (G - Gsm[k]);   // temporal smoothing (anti-musical-noise)
+				ResSpec[2 * k] = Er * Gsm[k];
+				ResSpec[2 * k + 1] = Ei * Gsm[k];
+			}
+		}
 	}
 
 	// Synthesis: inverse transform and overlap-add the block into the output FIFO.
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Sythesize);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Synthesize);
 
 		FFT->InverseComplexToReal(MicSpectrum.GetData(), IfftOut.GetData());
 

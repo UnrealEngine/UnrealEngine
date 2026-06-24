@@ -85,8 +85,23 @@ public:
 		float WienerEpsilon = 1e-6f;
 
 		// When true, Ĥ accumulates the cross/reference power over the whole stream (closed-form
-		// least-squares, matches the offline oracle); when false (default), one-pole smoothing.
+		// least-squares); when false (default), one-pole smoothing.
 		bool bBatchEstimation = false;
+
+		// --- Voice-guarded residual echo suppression (RES) ---
+		bool  bEnableResidualSuppression = false;   // master gate for the gate+RES stage
+		float DetectorTimeConstantMs = 300.f;       // coherence detector window (separate, longer than Wiener)
+		float GateFloor = 0.05f;                    // min adaptation fraction (bins always slowly re-track)
+		float GateWarmupMs = 600.f;                 // full-adapt (gate=1) duration after cancellation engages
+		float LeakageTimeConstantMs = 500.f;        // rho smoothing
+		float LeakageLearnCoherence = 0.40f;        // rho learns ONLY where raw detector gamma^2 exceeds this
+		float PowerTimeConstantMs = 60.f;           // Pref/Pres smoothing for the gain
+		float GainSmoothingTimeConstantMs = 50.f;   // anti-musical-noise smoothing of the gain mask
+		float ResVocalLoHz = 200.f, ResVocalHiHz = 3000.f;
+		// RES aggressiveness on a single 0..1 axis (expanded into the per-bin gamma/beta curve at
+		// construction by CurveFromStrength). 0 = vocal core untouched; 0.5 = Protect (soft-voice-safe
+		// default); 1 = Aggressive (core suppressed like the edges; NOT soft-safe).
+		float ResidualSuppressionStrength = 0.5f;
 	};
 
 	UE_API explicit FReferenceEchoCanceller(const FSettings& InSettings);
@@ -166,6 +181,18 @@ private:
 	Audio::FAlignedFloatBuffer CrossPowerReal;
 	Audio::FAlignedFloatBuffer CrossPowerImag;
 	Audio::FAlignedFloatBuffer RefPowerSmoothed;
+
+	// RES state (all sized NumBins; active only when Settings.bEnableResidualSuppression)
+	Audio::FAlignedFloatBuffer DetCrossReal, DetCrossImag, DetMicPower, DetRefPower; // detector cross/auto PSDs
+	Audio::FAlignedFloatBuffer DetectorG2;  // per-bin coherence gamma^2 from the detector (scratch, read by RES)
+	Audio::FAlignedFloatBuffer LeakageRho;          // residual-echo / reference power ratio
+	Audio::FAlignedFloatBuffer ResidPowerSmoothed;  // smoothed |residual|^2
+	Audio::FAlignedFloatBuffer RefPowerForRes;      // smoothed |Ref|^2 (RES-rate, separate from Wiener Srr)
+	Audio::FAlignedFloatBuffer GainSmoothed;        // one-pole-smoothed suppression gain G(k)
+	Audio::FAlignedFloatBuffer GammaCurve, BetaCurve; // precomputed per-bin gamma(k), beta(k)
+	float DetectorAlpha = 0.f, LeakageAlpha = 0.f, ResPowerAlpha = 0.f, GainAlpha = 0.f;
+	int32 GateWarmupBlocks = 0;
+	int32 BlocksSinceActive = 0;
 
 	// One-pole per-hop smoothing coefficient derived from WienerSmoothingTimeConstantMs.
 	float WienerSmoothingAlpha = 0.f;
