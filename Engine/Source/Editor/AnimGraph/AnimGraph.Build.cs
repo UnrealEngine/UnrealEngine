@@ -46,7 +46,6 @@ public class AnimGraph : ModuleRules
 				"KismetCompiler",
 				"Kismet",
 				"BlueprintGraph",
-				"PropertyEditor",
 			]
 		);
 
