@@ -12,6 +12,7 @@
 #include "IInputDeviceModule.h"
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
 
 //
@@ -212,6 +213,11 @@ void FLinuxApplication::InitializeWindow(	const TSharedRef< FGenericWindow >& In
 void FLinuxApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
+	
+	ForEachInputDevice([&InMessageHandler](const TSharedPtr<IInputDevice>& Device)
+	{
+		Device->SetMessageHandler(InMessageHandler);
+	});
 }
 
 namespace
@@ -1424,12 +1430,7 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 
 	RegisterInputDeviceModules();
 
-	// Poll externally-implemented devices
-	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
-	{
-		Device->Tick(TimeDelta);
-		Device->SendControllerEvents();
-	});
+	FGenericPlatformInputPump::Get().PollAllDevices();
 }
 
 TArray<TSharedPtr<IInputDevice>> FLinuxApplication::GetAllInputDevices() const
@@ -1556,7 +1557,13 @@ bool FLinuxApplication::IsGamepadAttached() const
 		}
 	}
 	
-	return false;
+	bool bIsAttached = false;
+	ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
+	{
+		bIsAttached |= Device->IsGamepadAttached();
+	});
+
+	return bIsAttached;
 }
 
 void FLinuxApplication::UpdateMouseCaptureWindow(SDL_HWindow TargetWindow)

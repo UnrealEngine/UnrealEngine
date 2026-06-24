@@ -33,6 +33,12 @@ void FLinuxPlatformMisc::PlatformTearDown()
 	FUnixPlatformMisc::PlatformTearDown();
 }
 
+bool FLinuxPlatformMisc::AllowInputThread()
+{
+	// Allow Linux to utilize multi-threaded input if requested.
+	return true;
+}
+
 ENetworkConnectionType FLinuxPlatformMisc::GetNetworkConnectionType()
 {
 	struct ifaddrs* InterfaceAddrs = nullptr;

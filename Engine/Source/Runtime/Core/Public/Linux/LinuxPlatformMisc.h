@@ -17,6 +17,8 @@ struct FLinuxPlatformMisc : public FUnixPlatformMisc
 	static CORE_API void PlatformInit();
 	static CORE_API void PlatformTearDown();
 
+	static CORE_API bool AllowInputThread();
+
 	/**
 	 * Returns the current network connection type by checking non-loopback interfaces via getifaddrs().
 	 */
