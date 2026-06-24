@@ -118,6 +118,20 @@ namespace EntityPrefabEditorViewportClientLocals
 		return false;
 	}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	// Gives options to use for GetNormalizedSelection when moving selection
+	FTypedElementSelectionNormalizationOptions MakeNormalizationOptionsForTransform(TWeakPtr<FEntityPrefabToolkit> EditorToolkit)
+	{
+		FTypedElementSelectionNormalizationOptions Options;
+		// Currently, this tells our customization to follow the transform attachment for normalization
+		Options.SetFollowAttachment(true);
+		if (const TSharedPtr<const FEntityPrefabToolkit> PinnedToolkit = EditorToolkit.Pin(); ensure(PinnedToolkit))
+		{
+			Options.SetNameForTEDSIntegration(PinnedToolkit->GetTEDSSelectionSetName());
+		}
+
+		return Options;
+	}
 }
 
 FEntityPrefabEditorViewportClient::FEntityPrefabEditorViewportClient(const TSharedRef<FEntityPrefabToolkit>& InAssetEditorToolkit, FPreviewScene* InPreviewScene, const TWeakPtr<SEditorViewport>& InEditorViewportWidget)
@@ -362,8 +376,10 @@ void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEvent
 {
 	auto BeginGizmoManipulation = [this]()
 	{
-		FName TedsSelectionSetName = AssetEditorToolkit.Pin()->GetTEDSSelectionSetName();
-		ViewportInteraction->BeginGizmoManipulation(ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions().SetNameForTEDSIntegration(TedsSelectionSetName)), GetWidgetMode());
+		ViewportInteraction->BeginGizmoManipulation(
+			ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(
+				EntityPrefabEditorViewportClientLocals::MakeNormalizationOptionsForTransform(AssetEditorToolkit)),
+			GetWidgetMode());
 	};
 
 	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
@@ -398,8 +414,10 @@ void FEntityPrefabEditorViewportClient::TrackingStopped()
 
 	auto EndGizmoManipulation = [this]()
 	{
-		FName TedsSelectionSetName = AssetEditorToolkit.Pin()->GetTEDSSelectionSetName();
-		ViewportInteraction->EndGizmoManipulation(ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions().SetNameForTEDSIntegration(TedsSelectionSetName)), GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Drag);
+		ViewportInteraction->EndGizmoManipulation(
+			ModeTools->GetEditorSelectionSet()->GetNormalizedSelection(
+				EntityPrefabEditorViewportClientLocals::MakeNormalizationOptionsForTransform(AssetEditorToolkit)),
+			GetWidgetMode(), ETypedElementViewportInteractionGizmoManipulationType::Drag);
 	};
 
 	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
@@ -466,8 +484,7 @@ bool FEntityPrefabEditorViewportClient::InputWidgetDelta(FViewport* InViewport, 
 	FInputDeviceState InputState;
 	InputState.SetModifierKeyStates(IsShiftPressed(), IsAltPressed(), IsCtrlPressed(), IsCmdPressed());
 
-	FTypedElementSelectionNormalizationOptions Options;
-	Options.SetFollowAttachment(true);
+	const FTypedElementSelectionNormalizationOptions Options = EntityPrefabEditorViewportClientLocals::MakeNormalizationOptionsForTransform(AssetEditorToolkit);
 
 	const UTypedElementSelectionSet* const EditorSelectionSet = ModeTools->GetEditorSelectionSet();
 	const FTypedElementListRef NormalizedSelection = EditorSelectionSet->GetNormalizedSelection(Options);
