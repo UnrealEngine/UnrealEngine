@@ -4,6 +4,36 @@
 
 #include "CoreMinimal.h"
 
+// Debug-only stats/registry; compiled out of Shipping.
+#ifndef SPAN_ALLOCATOR_STATS
+#define SPAN_ALLOCATOR_STATS (!UE_BUILD_SHIPPING)
+#endif
+
+// Snapshot from FSpanAllocator::GetStats(). Counts are in elements; bytes need a non-zero BytesPerElement.
+struct FSpanAllocatorStats
+{
+	int32 AllocatedCount = 0;		// elements in use
+	int32 MaxSize = 0;				// GetMaxSize() (peak when grow-only)
+	int32 CurrentMaxSize = 0;		// live linear range
+	int32 PeakMaxSize = 0;			// peak since last Reset/Empty
+	int32 FreeCount = 0;			// free elements inside the range (the holes)
+	int32 NumFreeSpans = 0;			// hole count, adjacent/overlapping merged
+	int32 LargestFreeSpan = 0;
+	int32 SmallestFreeSpan = 0;		// 0 when no holes
+	int32 NumPendingFreeSpans = 0;	// frees not yet consolidated
+	SIZE_T BookkeepingBytes = 0;	// the allocator's own free-list memory
+	uint32 BytesPerElement = 0;		// 0 = counts only
+	bool bGrowOnly = false;
+
+	// 0 = free space is one contiguous block, approaches 1 as it scatters into more holes.
+	float ExternalFragmentation = 0.0f;
+	float Utilization = 0.0f;		// AllocatedCount / CurrentMaxSize
+
+	inline float GetAverageFreeSpanSize() const
+	{
+		return NumFreeSpans > 0 ? (float)FreeCount / (float)NumFreeSpans : 0.0f;
+	}
+};
 
 /**
  * Allocator for spans from some range that is allowed to grow and shrink to accomodate the allocations.
@@ -18,6 +48,17 @@ public:
 	 * If bInGrowOnly is true the size reported by GetMaxSize() will never decrease except when for when Reset() or Empty() is called.
 	 */
 	ENGINE_API FSpanAllocator(bool bInGrowOnly = false);
+
+#if SPAN_ALLOCATOR_STATS
+	ENGINE_API ~FSpanAllocator();
+
+	// The registry is keyed by address, so a copy/move just isn't registered until RegisterForStats() is
+	// called again (Unregister is a no-op for an unknown address). Defaulting keeps the existing value semantics.
+	FSpanAllocator(const FSpanAllocator&) = default;
+	FSpanAllocator& operator=(const FSpanAllocator&) = default;
+	FSpanAllocator(FSpanAllocator&&) = default;
+	FSpanAllocator& operator=(FSpanAllocator&&) = default;
+#endif
 
 	// Allocate a range.  Returns allocated StartOffset.
 	inline int32 Allocate(int32 Num = 1)
@@ -111,6 +152,28 @@ public:
 	 */
 	ENGINE_API void Consolidate();
 
+	// Reads the free list, so call from the thread that owns the allocator (render-thread allocators go
+	// through the registry's render-thread capture). Non-mutating.
+	ENGINE_API FSpanAllocatorStats GetStats() const;
+
+#if SPAN_ALLOCATOR_STATS
+	/**
+	 * Adds this allocator to the stats registry so the SpanAllocator.Stats.* overlay can show it. Call once
+	 * after construction.
+	 * @param InBytesPerElement  Element stride for byte sizes; 0 = counts only.
+	 * @param InContext          Grouping label, e.g. the owning world ("Editor"/"PIE"/"Game"/"Preview").
+	 * @param bInIsPrimary       False for preview/thumbnail scenes, which the overlay hides by default.
+	 */
+	ENGINE_API void RegisterForStats(FName InDebugName, uint32 InBytesPerElement = 0, FName InContext = NAME_None, bool bInIsPrimary = true);
+
+	// Called automatically from the destructor.
+	ENGINE_API void UnregisterFromStats();
+#else
+	// No-ops so call sites need no #if guards in Shipping.
+	inline void RegisterForStats(FName, uint32 = 0, FName = NAME_None, bool = true) {}
+	inline void UnregisterFromStats() {}
+#endif
+
 private:
 	
 	struct FLinearAllocation
@@ -137,6 +200,15 @@ private:
 	// Unordered list of freed items since last consolidate
 	TArray<FLinearAllocation, TInlineAllocator<10>> PendingFreeSpans;
 	bool bGrowOnly;
+
+#if SPAN_ALLOCATOR_STATS
+	// Registry metadata; only valid while bRegisteredForStats.
+	FName StatsDebugName;
+	FName StatsContext;
+	uint32 StatsBytesPerElement = 0;
+	bool bStatsIsPrimary = true;
+	bool bRegisteredForStats = false;
+#endif
 
 	ENGINE_API int32 SearchFreeList(int32 Num, int32 SearchStartIndex = 0);
 };

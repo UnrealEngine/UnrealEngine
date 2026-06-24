@@ -458,6 +458,9 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 
 	LLM_SCOPE_BYTAG(Nanite);
 
+	// Register with the SpanAllocator.Stats.* overlay; each virtual page is one streaming-page-sized GPU chunk.
+	VirtualPageAllocator.RegisterForStats(TEXT("Nanite.VirtualPages"), NANITE_STREAMING_PAGE_GPU_SIZE);
+
 	HierarchyDepthManager = MakePimpl<FHierarchyDepthManager>(NANITE_MAX_CLUSTER_HIERARCHY_DEPTH);
 	ReadbackManager = MakePimpl<FReadbackManager>(4);
 	QualityScalingManager = MakePimpl<FQualityScalingManager>();

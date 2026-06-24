@@ -3,6 +3,10 @@
 #include "SpanAllocator.h"
 #include "CoreGlobals.h"
 
+#if SPAN_ALLOCATOR_STATS
+#include "SpanAllocatorStatsRegistry.h"
+#endif
+
 FSpanAllocator::FSpanAllocator(bool bInGrowOnly) 
 	: CurrentSize(0)
 	, CurrentMaxSize(0)
@@ -136,3 +140,117 @@ int32 FSpanAllocator::SearchFreeList(int32 Num, int32 SearchStartIndex)
 
 	return INDEX_NONE;
 }
+
+FSpanAllocatorStats FSpanAllocator::GetStats() const
+{
+	FSpanAllocatorStats Stats;
+	Stats.AllocatedCount = CurrentSize;
+	Stats.MaxSize = GetMaxSize();
+	Stats.CurrentMaxSize = CurrentMaxSize;
+	Stats.PeakMaxSize = PeakMaxSize;
+	Stats.FreeCount = CurrentMaxSize - CurrentSize;
+	Stats.NumPendingFreeSpans = PendingFreeSpans.Num();
+	Stats.BookkeepingBytes = GetAllocatedSize();
+	Stats.bGrowOnly = bGrowOnly;
+	Stats.Utilization = CurrentMaxSize > 0 ? (float)CurrentSize / (float)CurrentMaxSize : 1.0f;
+
+#if SPAN_ALLOCATOR_STATS
+	Stats.BytesPerElement = StatsBytesPerElement;
+#endif
+
+	// Merge both free lists (sorted, fusing adjacent/overlapping spans) so each hole counts once. Doesn't mutate.
+	TArray<FLinearAllocation, TInlineAllocator<32>> Holes;
+	Holes.Reserve(FreeSpans.Num() + PendingFreeSpans.Num());
+	for (const FLinearAllocation& Span : FreeSpans)
+	{
+		if (Span.Num > 0)
+		{
+			Holes.Add(Span);
+		}
+	}
+	for (const FLinearAllocation& Span : PendingFreeSpans)
+	{
+		if (Span.Num > 0)
+		{
+			Holes.Add(Span);
+		}
+	}
+	Holes.Sort();
+
+	int32 NumHoles = 0;
+	int32 LargestHole = 0;
+	int32 SmallestHole = MAX_int32;
+	int32 MergedStart = INDEX_NONE;
+	int32 MergedEnd = INDEX_NONE;
+
+	const auto FlushHole = [&NumHoles, &LargestHole, &SmallestHole, &MergedStart, &MergedEnd]()
+	{
+		if (MergedStart != INDEX_NONE)
+		{
+			const int32 HoleSize = MergedEnd - MergedStart;
+			++NumHoles;
+			LargestHole = FMath::Max(LargestHole, HoleSize);
+			SmallestHole = FMath::Min(SmallestHole, HoleSize);
+		}
+	};
+
+	for (const FLinearAllocation& Span : Holes)
+	{
+		const int32 SpanEnd = Span.StartOffset + Span.Num;
+		if (MergedStart == INDEX_NONE)
+		{
+			MergedStart = Span.StartOffset;
+			MergedEnd = SpanEnd;
+		}
+		else if (Span.StartOffset <= MergedEnd)
+		{
+			// Adjacent or overlapping — fuse into the running hole.
+			MergedEnd = FMath::Max(MergedEnd, SpanEnd);
+		}
+		else
+		{
+			FlushHole();
+			MergedStart = Span.StartOffset;
+			MergedEnd = SpanEnd;
+		}
+	}
+	FlushHole();
+
+	Stats.NumFreeSpans = NumHoles;
+	Stats.LargestFreeSpan = LargestHole;
+	Stats.SmallestFreeSpan = NumHoles > 0 ? SmallestHole : 0;
+	Stats.ExternalFragmentation = Stats.FreeCount > 0
+		? 1.0f - (float)LargestHole / (float)Stats.FreeCount
+		: 0.0f;
+
+	return Stats;
+}
+
+#if SPAN_ALLOCATOR_STATS
+
+FSpanAllocator::~FSpanAllocator()
+{
+	if (bRegisteredForStats)
+	{
+		UnregisterFromStats();
+	}
+}
+
+void FSpanAllocator::RegisterForStats(FName InDebugName, uint32 InBytesPerElement, FName InContext, bool bInIsPrimary)
+{
+	StatsDebugName = InDebugName;
+	StatsContext = InContext;
+	StatsBytesPerElement = InBytesPerElement;
+	bStatsIsPrimary = bInIsPrimary;
+	bRegisteredForStats = true;
+	FSpanAllocatorStatsRegistry::Get().Register(this, InDebugName, InBytesPerElement, InContext, bInIsPrimary);
+}
+
+void FSpanAllocator::UnregisterFromStats()
+{
+	FSpanAllocatorStatsRegistry::Get().Unregister(this);
+	bRegisteredForStats = false;
+	StatsDebugName = NAME_None;
+}
+
+#endif // SPAN_ALLOCATOR_STATS

@@ -3,6 +3,7 @@
 #include "SkinningSceneExtension.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
+#include "SpanAllocatorStatsSceneContext.h"
 #include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SkeletalRenderPublic.h"
@@ -247,6 +248,16 @@ FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
 {
 	WorldRef = InScene.GetWorld();
 	UpdateTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSkinningSceneExtension::Tick));
+
+	// Register with the SpanAllocator.Stats.* overlay, tagged by world so preview scenes can be filtered out.
+	// Strides: bone map + uint32 hierarchy are 4 bytes, object-space is floats, transforms are FCompressedBoneTransform.
+	FName SceneContext;
+	bool bPrimaryScene;
+	SpanAllocatorStats::GetSceneContext(InScene, SceneContext, bPrimaryScene);
+	BoneMapAllocator.RegisterForStats(TEXT("Skinning.BoneMap"), sizeof(uint32), SceneContext, bPrimaryScene);
+	BoneHierarchyAllocator.RegisterForStats(TEXT("Skinning.BoneHierarchy"), sizeof(uint32), SceneContext, bPrimaryScene);
+	ObjectSpaceAllocator.RegisterForStats(TEXT("Skinning.ObjectSpace"), sizeof(float), SceneContext, bPrimaryScene);
+	TransformAllocator.RegisterForStats(TEXT("Skinning.Transform"), sizeof(FCompressedBoneTransform), SceneContext, bPrimaryScene);
 }
 
 FSkinningSceneExtension::~FSkinningSceneExtension()

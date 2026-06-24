@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "SpanAllocatorStatsSceneContext.h"
 #include "LogRenderer.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Rendering/NaniteResources.h"
@@ -542,6 +543,15 @@ FGPUScene::FGPUScene(FScene &InScene)
 	, InstanceSceneDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 	, ShaderPlatform(InScene.GetShaderPlatform())
 {
+	// Register with the SpanAllocator.Stats.* overlay, tagged by world so preview scenes can be filtered out.
+	// Strides: a per-instance record, a float4 for payload, an FLightmapSceneShaderData record for lightmaps.
+	FName SceneContext;
+	bool bPrimaryScene;
+	SpanAllocatorStats::GetSceneContext(InScene, SceneContext, bPrimaryScene);
+	InstanceSceneDataAllocator.RegisterForStats(TEXT("GPUScene.InstanceSceneData"), FInstanceSceneShaderData::GetEffectiveNumBytes(), SceneContext, bPrimaryScene);
+	InstancePayloadDataAllocator.RegisterForStats(TEXT("GPUScene.InstancePayloadData"), sizeof(FVector4f), SceneContext, bPrimaryScene);
+	LightmapDataAllocator.RegisterForStats(TEXT("GPUScene.LightmapData"), sizeof(FLightmapSceneShaderData::Data), SceneContext, bPrimaryScene);
+
 #if !UE_BUILD_SHIPPING
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 	{
