@@ -3234,8 +3234,17 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 	}
 
 	// Need to modify the pcg graph so comments are also caught.
-	FocusedEditorGraph->GetPCGGraph()->Modify();
-	FocusedEditorGraph->GetPCGGraph()->AddNodes(NodesToPaste);
+	UPCGGraph* PastedIntoGraph = FocusedEditorGraph->GetPCGGraph();
+	PastedIntoGraph->Modify();
+
+	PastedIntoGraph->DisableNotificationsForEditor();
+
+	ON_SCOPE_EXIT
+	{
+		PastedIntoGraph->EnableNotificationsForEditor();
+	};
+
+	PastedIntoGraph->AddNodes(NodesToPaste);
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
