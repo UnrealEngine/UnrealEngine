@@ -55,6 +55,8 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		Fields.AddInteger(ANSITEXTVIEW("IntegerPositive"), 63);
 		Fields.AddFloat(ANSITEXTVIEW("Float"), 128.25f);
 		Fields.AddFloat(ANSITEXTVIEW("Double"), 123.456);
+		Fields.AddInteger(ANSITEXTVIEW("Large"), 1234567);
+		Fields.AddFloat(ANSITEXTVIEW("LargeDouble"), 1234567.5);
 		Fields.AddBool(ANSITEXTVIEW("False"), false);
 		Fields.AddBool(ANSITEXTVIEW("True"), true);
 		Fields.AddInteger(ANSITEXTVIEW("Width"), 30);
@@ -264,6 +266,15 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(UTF8TEXT("{Double:a}"), ANSITEXTVIEW(R"(0x1.edd2f1a9fbe77p+6)"));
 	Test(UTF8TEXT("{Double:.2}"), ANSITEXTVIEW(R"(1.2e+02)"));
 
+	// Test the locale grouping flag end-to-end. Non-localized logs use an invariant ',' separator
+	// for the integral part of decimal integers and floats; other presentations are unaffected.
+	Test(UTF8TEXT("{Large:L}"), ANSITEXTVIEW(R"(1,234,567)"));
+	Test(UTF8TEXT("{Large:Ld}"), ANSITEXTVIEW(R"(1,234,567)"));
+	Test(UTF8TEXT("{IntegerNegative:Ld}"), ANSITEXTVIEW(R"(-64)"));
+	Test(UTF8TEXT("{LargeDouble:.1Lf}"), ANSITEXTVIEW(R"(1,234,567.5)"));
+	Test(UTF8TEXT("{Large:010Ld}"), ANSITEXTVIEW(R"(01,234,567)"));
+	Test(UTF8TEXT("{Large:Lx}"), ANSITEXTVIEW(R"(12d687)"));
+
 	// Test string format specifiers.
 	Test(UTF8TEXT("{String:.5}"), ANSITEXTVIEW(R"("Quot)"));
 	Test(UTF8TEXT("{String:>30}"), ANSITEXTVIEW(R"(         "Quote" with 4 words.)"));
@@ -373,6 +384,27 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	// Test format specifiers that require invariant pre-formatting.
 	TestLoc(LOCTEXT("SpecHex", "{IntegerPositive:#x}"), ANSITEXTVIEW(R"(0x3f)"));
+
+	// The locale flag is implied for culture-aware formatting, so it must not change the result:
+	// a numeric field formats identically with and without 'L'. Comparing the two outputs keeps this
+	// assertion independent of the active culture's grouping separator.
+	{
+		const auto FormatLoc = [&Fields](const FText& FormatText) -> FString
+		{
+			const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
+			const TOptional<FString> Key = FTextInspector::GetKey(FormatText);
+			const FString* Format = FTextInspector::GetSourceString(FormatText);
+			TUtf8StringBuilder<64> Utf8Format(InPlace, **Format);
+			FInlineLogTemplate Template(**Namespace, **Key, *Utf8Format, {});
+			TUtf8StringBuilder<64> Message;
+			Template.FormatTo(Message, Fields);
+			return FString(Message);
+		};
+		// A decimal integer keeps its raw value for culture-aware grouping with or without 'L'.
+		CHECK(FormatLoc(LOCTEXT("LocLargeL", "{Large:Ld}")) == FormatLoc(LOCTEXT("LocLargePlain", "{Large}")));
+		// A hex integer cannot map onto number formatting, so 'L' is dropped during invariant pre-formatting.
+		CHECK(FormatLoc(LOCTEXT("LocLargeHexL", "{Large:Lx}")) == FormatLoc(LOCTEXT("LocLargeHex", "{Large:x}")));
+	}
 
 	// A no-op specifier keeps the raw numeric argument, so a format that combines a specifier with
 	// an argument modifier, which a translation may introduce at runtime, still pluralizes.

@@ -20,7 +20,7 @@ namespace UE::Logging::Private { template <TStringLiteral Lit> struct TLogFieldN
  * escapes for the localized variants. Enforces that:
  *   - Braces are balanced and field names match [A-Za-z0-9][A-Za-z0-9_]*.
  *   - Field references may carry a std::format-style specifier: `{Name:Spec}` with
- *     spec = [[fill]align][sign]['#']['0'][width]['.'precision][type]. Width and precision
+ *     Spec = [[fill]align][sign]['#']['0'][width]['.'precision]['L'][type]. Width and precision
  *     may be dynamic `{FieldName}` references, which consume arguments exactly like
  *     ordinary field references in textual left-to-right order.
  *   - Positional calls supply exactly one argument per field reference and the format
@@ -176,7 +176,7 @@ consteval SIZE_T ParseNestedFieldAt(FFormatFields& Fields, SIZE_T Index)
 /**
  * Parse the specifier of a `{Name:Spec}` field reference, starting just past the ':'.
  *
- * spec = [[fill]align][sign]['#']['0'][width]['.'precision][type]
+ * Spec = [[fill]align][sign]['#']['0'][width]['.'precision]['L'][type]
  * Width and precision are digit runs or nested `{FieldName}` references.
  *
  * Returns the position just past the closing '}'.
@@ -302,6 +302,12 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 		}
 	}
 
+	// Locale flag. Applies invariant ',' digit grouping in the standard dialect; implied in the localized dialect.
+	if (CharAt(Index) == 'L')
+	{
+		++Index;
+	}
+
 	// Type. Check the end first so a truncated spec reports UnterminatedFormatSpec.
 	if (Index >= Len)
 	{
@@ -311,10 +317,6 @@ consteval SIZE_T ParseSpecAt(FFormatFields& Fields, SIZE_T Index)
 		const auto Ch = CharAt(Index);
 		if (Ch != '}')
 		{
-			if (Ch == 'L')
-			{
-				return Fail(EStatus::LocaleFormatSpecNotSupported, Index);
-			}
 			if (!IsFormatSpecType(Ch))
 			{
 				const bool bIsLetter = (Ch >= 'A' && Ch <= 'Z') || (Ch >= 'a' && Ch <= 'z');

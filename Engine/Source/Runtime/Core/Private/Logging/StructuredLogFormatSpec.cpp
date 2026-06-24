@@ -307,6 +307,13 @@ int32 TryParseFormatSpec(const FUtf8StringView Format, FFormatSpec& OutSpec)
 		}
 	}
 
+	// Locale flag. Requests invariant ',' digit grouping; see FFormatSpec::bLocale.
+	if (Offset < Len && Format[Offset] == 'L')
+	{
+		OutSpec.bLocale = true;
+		++Offset;
+	}
+
 	if (Offset < Len && GSpecTypeChars.Contains(Format[Offset]))
 	{
 		OutSpec.Type = ANSICHAR(Format[Offset]);
@@ -328,8 +335,12 @@ struct FSpecPayload
 	TUtf8StringBuilder<256> Text;
 	/** Offset where zero-padding is inserted, after any sign and base prefix. */
 	int32 ZeroPadOffset = 0;
+	/** End of the integral digit run that locale grouping applies to. Start is ZeroPadOffset. */
+	int32 IntegralEndOffset = 0;
 	bool bNumeric = false;
 	bool bAllowZeroPad = false;
+	/** Insert invariant ',' separators into the integral digit run [ZeroPadOffset, IntegralEndOffset). */
+	bool bGroupIntegral = false;
 };
 
 static int32 ResolveSpecSize(const FUtf8StringView Ref, const bool bHasStatic, const int32 StaticValue, const int32 DynamicValue)
@@ -453,7 +464,15 @@ static void RenderIntegerWithSpec(FSpecPayload& Payload, const uint64 Magnitude,
 	}
 	default:
 		Payload.Text << Magnitude;
+		// Locale grouping applies only to the decimal presentation of integers.
+		Payload.bGroupIntegral = Spec.bLocale;
 		break;
+	}
+
+	if (Payload.bGroupIntegral)
+	{
+		// Integers have no fractional or exponent part, so the integral run extends to the end.
+		Payload.IntegralEndOffset = Payload.Text.Len();
 	}
 }
 
@@ -551,10 +570,115 @@ static void RenderFloatWithSpec(FSpecPayload& Payload, const FCbFieldView& Field
 		ZeroPadOffset += 2;
 	}
 	Payload.ZeroPadOffset = ZeroPadOffset;
+
+	// Locale grouping applies to the integral digits of finite values; the fractional part,
+	// the exponent, and non-finite text such as "inf" are left untouched.
+	if (Spec.bLocale && FPlatformMath::IsFinite(Value))
+	{
+		int32 IntegralEnd = ZeroPadOffset;
+		while (IntegralEnd < Text.Len() && Text[IntegralEnd] >= '0' && Text[IntegralEnd] <= '9')
+		{
+			++IntegralEnd;
+		}
+		if (IntegralEnd > ZeroPadOffset)
+		{
+			Payload.bGroupIntegral = true;
+			Payload.IntegralEndOffset = IntegralEnd;
+		}
+	}
+}
+
+static void AppendTextWithAlignment(FUtf8StringBuilderBase& Out, const FUtf8StringView Text, const FFormatSpec& Spec, const int32 PadCount, const bool bNumeric)
+{
+	FFormatSpec::EAlign Align = Spec.Align;
+	if (Align == FFormatSpec::EAlign::Default)
+	{
+		Align = bNumeric ? FFormatSpec::EAlign::Right : FFormatSpec::EAlign::Left;
+	}
+
+	// Center puts the extra fill character on the right, matching std::format.
+	int32 LeftPad = 0;
+	if (Align == FFormatSpec::EAlign::Right)
+	{
+		LeftPad = PadCount;
+	}
+	else if (Align == FFormatSpec::EAlign::Center)
+	{
+		LeftPad = PadCount / 2;
+	}
+
+	for (int32 Index = 0; Index < LeftPad; ++Index)
+	{
+		Out.AppendChar(UTF8CHAR(Spec.Fill));
+	}
+	Out.Append(Text);
+	for (int32 Index = LeftPad; Index < PadCount; ++Index)
+	{
+		Out.AppendChar(UTF8CHAR(Spec.Fill));
+	}
+}
+
+// Emits a numeric value whose integral digit run is grouped with the invariant ',' separator. The
+// prefix (sign and any base marker), integral digits, separators, and suffix (fraction and exponent)
+// are all ASCII, so the field width measured in code points equals the byte length throughout.
+static void AppendGroupedNumberWithPadding(FUtf8StringBuilderBase& Out, const FSpecPayload& Payload, const FFormatSpec& Spec, const int32 Width)
+{
+	const FUtf8StringView Text = Payload.Text.ToView();
+	const FUtf8StringView Prefix = Text.Left(Payload.ZeroPadOffset);
+	const int32 IntegralLen = Payload.IntegralEndOffset - Payload.ZeroPadOffset;
+	const FUtf8StringView Digits = Text.Mid(Payload.ZeroPadOffset, IntegralLen);
+	const FUtf8StringView Suffix = Text.RightChop(Payload.IntegralEndOffset);
+
+	const auto FieldWidth = [&Prefix, &Suffix](const int32 DigitCount) -> int32
+	{
+		const int32 SeparatorCount = DigitCount > 0 ? (DigitCount - 1) / 3 : 0;
+		return Prefix.Len() + DigitCount + SeparatorCount + Suffix.Len();
+	};
+
+	// Zero-padding fills the integral run with leading zeros that also participate in grouping. The
+	// separators count toward the field width, so widen one digit at a time until the width is met.
+	int32 DigitCount = IntegralLen;
+	const bool bZeroFill = Spec.bZeroPad && Spec.Align == FFormatSpec::EAlign::Default && Payload.bAllowZeroPad && Width >= 0;
+	if (bZeroFill)
+	{
+		while (FieldWidth(DigitCount) < Width)
+		{
+			++DigitCount;
+		}
+	}
+
+	TUtf8StringBuilder<288> Grouped;
+	Grouped.Append(Prefix);
+	const int32 LeadingZeros = DigitCount - IntegralLen;
+	for (int32 Index = 0; Index < DigitCount; ++Index)
+	{
+		if (Index > 0 && (DigitCount - Index) % 3 == 0)
+		{
+			Grouped.AppendChar(UTF8CHAR(','));
+		}
+		Grouped.AppendChar(Index < LeadingZeros ? UTF8CHAR('0') : Digits[Index - LeadingZeros]);
+	}
+	Grouped.Append(Suffix);
+
+	const FUtf8StringView GroupedText = Grouped.ToView();
+	const int32 PadCount = Width >= 0 ? Width - GroupedText.Len() : 0;
+	if (PadCount <= 0)
+	{
+		Out.Append(GroupedText);
+		return;
+	}
+	// Any width beyond the grouped value (e.g. an explicit alignment that disabled zero-fill) uses fill.
+	AppendTextWithAlignment(Out, GroupedText, Spec, PadCount, /*bNumeric*/ true);
 }
 
 static void AppendPayloadWithPadding(FUtf8StringBuilderBase& Out, const FSpecPayload& Payload, const FFormatSpec& Spec, const int32 Width)
 {
+	if (Payload.bGroupIntegral && Payload.IntegralEndOffset > Payload.ZeroPadOffset)
+	{
+		AppendGroupedNumberWithPadding(Out, Payload, Spec, Width);
+		return;
+	}
+
 	const FUtf8StringView Text = Payload.Text.ToView();
 	int32 PadCount = 0;
 	if (Width >= 0)
@@ -584,32 +708,7 @@ static void AppendPayloadWithPadding(FUtf8StringBuilderBase& Out, const FSpecPay
 		return;
 	}
 
-	FFormatSpec::EAlign Align = Spec.Align;
-	if (Align == FFormatSpec::EAlign::Default)
-	{
-		Align = Payload.bNumeric ? FFormatSpec::EAlign::Right : FFormatSpec::EAlign::Left;
-	}
-
-	// Center puts the extra fill character on the right, matching std::format.
-	int32 LeftPad = 0;
-	if (Align == FFormatSpec::EAlign::Right)
-	{
-		LeftPad = PadCount;
-	}
-	else if (Align == FFormatSpec::EAlign::Center)
-	{
-		LeftPad = PadCount / 2;
-	}
-
-	for (int32 Index = 0; Index < LeftPad; ++Index)
-	{
-		Out.AppendChar(UTF8CHAR(Spec.Fill));
-	}
-	Out.Append(Text);
-	for (int32 Index = LeftPad; Index < PadCount; ++Index)
-	{
-		Out.AppendChar(UTF8CHAR(Spec.Fill));
-	}
+	AppendTextWithAlignment(Out, Text, Spec, PadCount, Payload.bNumeric);
 }
 
 void FormatFieldValueWithSpec(FUtf8StringBuilderBase& Out, const FCbFieldView& Field, const FFormatSpec& Spec, const int32 DynamicWidth, const int32 DynamicPrecision)

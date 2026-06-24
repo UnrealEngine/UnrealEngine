@@ -41,8 +41,11 @@ template <typename FuncType> class TFunctionRef;
  * Field values will be serialized using SerializeForLog or operator<<(FCbWriter&, FieldType).
  *
  * Field references support optional std::format-style format specifiers:
- * {Name:[[fill]align][sign][#][0][width][.precision][type]} with integer types b B c d o x X,
+ * {Name:[[fill]align][sign][#][0][width][.precision][L][type]} with integer types b B c d o x X,
  * float types a A e E f F g G, and string type s. Examples: {Size:.1f}, {Hash:#010x}, {Value:{Width}}.
+ * The optional `L` flag groups digits: in non-localized logs it inserts ',' as an invariant thousands
+ * separator into the integral part of decimal integers and floating-point values; non-decimal bases and
+ * non-numeric values are unaffected.
  *
  * Width and precision may be dynamic references to other fields. Every replacement field, including
  * nested width/precision references, consumes one positional argument in textual left-to-right
@@ -92,7 +95,8 @@ template <typename FuncType> class TFunctionRef;
  *
  * Format specifiers are supported as described for UE_LOGFMT. Numeric specifiers that map onto
  * culture-aware number formatting are formatted for the active culture; other specifiers produce
- * invariant text. A format specifier cannot be combined with a '|' text modifier on the same field.
+ * invariant text. The `L` flag is accepted but has no effect because culture-aware grouping is already
+ * applied. A format specifier cannot be combined with a '|' text modifier on the same field.
  *
  * @param CategoryName   Name of a log category declared by DECLARE_LOG_CATEGORY_*.
  * @param Verbosity      Name of a log verbosity level from ELogVerbosity.

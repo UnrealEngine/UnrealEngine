@@ -33,10 +33,14 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		Fields.AddInteger(ANSITEXTVIEW("CharEmoji"), 0x1F600);
 		Fields.AddInteger(ANSITEXTVIEW("CharSurrogate"), 0xD800);
 		Fields.AddInteger(ANSITEXTVIEW("CharOutOfRange"), 0x110000);
+		Fields.AddInteger(ANSITEXTVIEW("Grouped"), 1234567);
+		Fields.AddInteger(ANSITEXTVIEW("NegGrouped"), -1234567);
+		Fields.AddInteger(ANSITEXTVIEW("Thousand"), 1000);
 		Fields.AddFloat(ANSITEXTVIEW("Double"), 123.456);
 		Fields.AddFloat(ANSITEXTVIEW("NegDouble"), -123.456);
 		Fields.AddFloat(ANSITEXTVIEW("Half"), 0.5);
 		Fields.AddFloat(ANSITEXTVIEW("OnePointFive"), 1.5);
+		Fields.AddFloat(ANSITEXTVIEW("GroupedFloat"), 1234567.5);
 		Fields.AddFloat(ANSITEXTVIEW("NaN"), std::numeric_limits<double>::quiet_NaN());
 		Fields.AddFloat(ANSITEXTVIEW("Inf"), std::numeric_limits<double>::infinity());
 		Fields.AddString(ANSITEXTVIEW("Str"), UTF8TEXTVIEW("h\u00E9llo"));
@@ -137,6 +141,7 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		CHECK_FALSE(Spec.bZeroPad);
 		CHECK_FALSE(Spec.bHasWidth);
 		CHECK_FALSE(Spec.bHasPrecision);
+		CHECK_FALSE(Spec.bLocale);
 		CHECK(Spec.WidthRef.IsEmpty());
 		CHECK(Spec.PrecisionRef.IsEmpty());
 
@@ -217,7 +222,7 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		CHECK((Spec.Width == 10 && Spec.PrecisionRef.Equals(UTF8TEXTVIEW("P"))));
 
 		// Every grammar element together.
-		CHECK(ParsesTo(ANSITEXTVIEW("{N:*<+#012.10f}"), Spec));
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:*<+#012.10Lf}"), Spec));
 		CHECK(Spec.Fill == '*');
 		CHECK(Spec.Align == FFormatSpec::EAlign::Left);
 		CHECK(Spec.Sign == FFormatSpec::ESign::Plus);
@@ -225,7 +230,20 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		CHECK(Spec.bZeroPad);
 		CHECK((Spec.bHasWidth && Spec.Width == 12));
 		CHECK((Spec.bHasPrecision && Spec.Precision == 10));
+		CHECK(Spec.bLocale);
 		CHECK(Spec.Type == 'f');
+
+		// The locale flag parses after precision and before the type, with or without a type.
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:L}"), Spec));
+		CHECK((Spec.bLocale && Spec.Type == 0));
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:Ld}"), Spec));
+		CHECK((Spec.bLocale && Spec.Type == 'd'));
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:.2Lf}"), Spec));
+		CHECK((Spec.bLocale && Spec.Precision == 2 && Spec.Type == 'f'));
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:10Lx}"), Spec));
+		CHECK((Spec.bLocale && Spec.Width == 10 && Spec.Type == 'x'));
+		CHECK(ParsesTo(ANSITEXTVIEW("{N:{W}.{P}Lf}"), Spec));
+		CHECK((Spec.bLocale && Spec.WidthRef.Equals(UTF8TEXTVIEW("W")) && Spec.PrecisionRef.Equals(UTF8TEXTVIEW("P")) && Spec.Type == 'f'));
 
 		// Every presentation type.
 		for (const ANSICHAR Type : ANSITEXTVIEW("bBcdoxXaAeEfFgGs"))
@@ -252,8 +270,12 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 
 		// Unknown presentation types.
 		CHECK(Rejects(ANSITEXTVIEW("{N:q}")));
-		CHECK(Rejects(ANSITEXTVIEW("{N:L}")));
 		CHECK(Rejects(ANSITEXTVIEW("{N:5z}")));
+
+		// The locale flag must precede the type: a trailing 'L' or a second 'L' is rejected.
+		CHECK(Rejects(ANSITEXTVIEW("{N:fL}")));
+		CHECK(Rejects(ANSITEXTVIEW("{N:LL}")));
+		CHECK(Rejects(ANSITEXTVIEW("{N:Lq}")));
 
 		// Width with a leading zero and a missing precision.
 		CHECK(Rejects(ANSITEXTVIEW("{N:00}")));
@@ -402,6 +424,54 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		TestSpec(True, ANSITEXTVIEW(":6"), ANSITEXTVIEW("true  "));
 		TestSpec(True, ANSITEXTVIEW(":^6"), ANSITEXTVIEW(" true "));
 		TestSpec(False, ANSITEXTVIEW(":>7"), ANSITEXTVIEW("  false"));
+	}
+
+	SECTION("FormatFieldValueWithSpec Locale Grouping")
+	{
+		const FCbFieldView Grouped = FindField(UTF8TEXTVIEW("Grouped"));
+		const FCbFieldView NegGrouped = FindField(UTF8TEXTVIEW("NegGrouped"));
+		const FCbFieldView Thousand = FindField(UTF8TEXTVIEW("Thousand"));
+		const FCbFieldView GroupedFloat = FindField(UTF8TEXTVIEW("GroupedFloat"));
+
+		// The 'L' flag groups the integral digits of decimal integers with an invariant ',' separator.
+		TestSpec(Grouped, ANSITEXTVIEW(":L"), ANSITEXTVIEW("1,234,567"));
+		TestSpec(Grouped, ANSITEXTVIEW(":Ld"), ANSITEXTVIEW("1,234,567"));
+		TestSpec(NegGrouped, ANSITEXTVIEW(":Ld"), ANSITEXTVIEW("-1,234,567"));
+		TestSpec(Thousand, ANSITEXTVIEW(":L"), ANSITEXTVIEW("1,000"));
+		// Values with fewer than four integral digits are unchanged.
+		TestSpec(FindField(UTF8TEXTVIEW("Int")), ANSITEXTVIEW(":L"), ANSITEXTVIEW("63"));
+		TestSpec(FindField(UTF8TEXTVIEW("Zero")), ANSITEXTVIEW(":L"), ANSITEXTVIEW("0"));
+
+		// The sign is part of the prefix and is not grouped.
+		TestSpec(Grouped, ANSITEXTVIEW(":+L"), ANSITEXTVIEW("+1,234,567"));
+		TestSpec(Grouped, ANSITEXTVIEW(": L"), ANSITEXTVIEW(" 1,234,567"));
+
+		// Separators count toward the width, and a plain width applies right-aligned fill by default.
+		TestSpec(Grouped, ANSITEXTVIEW(":12L"), ANSITEXTVIEW("   1,234,567"));
+		TestSpec(Grouped, ANSITEXTVIEW(":<12L"), ANSITEXTVIEW("1,234,567   "));
+
+		// Zero-padding fills with leading zeros that participate in grouping; the fill stops once the
+		// field width is reached, so a separator that pushes the value past the width is kept.
+		TestSpec(Thousand, ANSITEXTVIEW(":09Ld"), ANSITEXTVIEW("0,001,000"));
+		TestSpec(Grouped, ANSITEXTVIEW(":013Ld"), ANSITEXTVIEW("0,001,234,567"));
+		TestSpec(NegGrouped, ANSITEXTVIEW(":014Ld"), ANSITEXTVIEW("-0,001,234,567"));
+		// An explicit alignment disables zero-fill even when grouping, matching std::format.
+		TestSpec(Grouped, ANSITEXTVIEW(":>013Ld"), ANSITEXTVIEW("    1,234,567"));
+
+		// Floats group the integral part only; the fractional part and exponent are untouched.
+		TestSpec(GroupedFloat, ANSITEXTVIEW(":.1Lf"), ANSITEXTVIEW("1,234,567.5"));
+		TestSpec(GroupedFloat, ANSITEXTVIEW(":.2Lf"), ANSITEXTVIEW("1,234,567.50"));
+		TestSpec(GroupedFloat, ANSITEXTVIEW(":Lf"), ANSITEXTVIEW("1,234,567.500000"));
+		TestSpec(GroupedFloat, ANSITEXTVIEW(":+.1Lf"), ANSITEXTVIEW("+1,234,567.5"));
+		TestSpec(FindField(UTF8TEXTVIEW("OnePointFive")), ANSITEXTVIEW(":.1Lf"), ANSITEXTVIEW("1.5"));
+
+		// The flag is ignored where grouping does not apply: non-decimal bases, non-finite floats,
+		// strings, and booleans all format exactly as they would without 'L'.
+		TestSpec(Grouped, ANSITEXTVIEW(":Lx"), ANSITEXTVIEW("12d687"));
+		TestSpec(Grouped, ANSITEXTVIEW(":Lb"), ANSITEXTVIEW("100101101011010000111"));
+		TestSpec(FindField(UTF8TEXTVIEW("Inf")), ANSITEXTVIEW(":Lf"), ANSITEXTVIEW("inf"));
+		TestSpec(FindField(UTF8TEXTVIEW("Str")), ANSITEXTVIEW(":L"), UTF8TEXTVIEW("héllo"));
+		TestSpec(FindField(UTF8TEXTVIEW("True")), ANSITEXTVIEW(":L"), ANSITEXTVIEW("true"));
 	}
 
 	SECTION("FormatFieldValueWithSpec Fallback Types")
@@ -612,6 +682,20 @@ TEST_CASE_NAMED(FStructuredLogFormatSpecTest, "Core::Logging::StructuredLogForma
 		CHECK(Map(ANSITEXTVIEW("{N:0{W}d}"), ECbFieldType::IntegerPositive, Options, bIsNoOp, 8, -1));
 		CHECK(Options.MinimumIntegralDigits == 8);
 		CHECK(IsNotMappable(ANSITEXTVIEW("{N:0{W}d}"), ECbFieldType::IntegerPositive, -1, -1));
+
+		// The locale flag is ignored in localized formatting because culture-aware grouping is
+		// already implied, so a spec with 'L' maps exactly like the same spec without it.
+		CHECK(Map(ANSITEXTVIEW("{N:Ld}"), ECbFieldType::IntegerPositive, Options, bIsNoOp));
+		CHECK(bIsNoOp);
+		CHECK(Map(ANSITEXTVIEW("{N:L}"), ECbFieldType::Float64, Options, bIsNoOp));
+		CHECK(bIsNoOp);
+		CHECK(Map(ANSITEXTVIEW("{N:+Ld}"), ECbFieldType::IntegerPositive, Options, bIsNoOp));
+		CHECK_FALSE(bIsNoOp);
+		CHECK(Options.AlwaysSign);
+		CHECK(Map(ANSITEXTVIEW("{N:.2Lf}"), ECbFieldType::Float64, Options, bIsNoOp));
+		CHECK((Options.MinimumFractionalDigits == 2 && Options.MaximumFractionalDigits == 2));
+		CHECK(Map(ANSITEXTVIEW("{N:08Ld}"), ECbFieldType::IntegerPositive, Options, bIsNoOp));
+		CHECK((Options.MinimumIntegralDigits == 8 && !Options.UseGrouping));
 
 		// Everything else requires invariant pre-formatting.
 		CHECK(IsNotMappable(ANSITEXTVIEW("{N:#x}"), ECbFieldType::IntegerPositive));

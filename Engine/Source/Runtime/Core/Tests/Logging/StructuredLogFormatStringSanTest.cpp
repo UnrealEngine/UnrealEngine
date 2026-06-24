@@ -335,6 +335,19 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}f} {W}", Standard, Named<"A">, 1.0, Named<"W">, 10));
 	}
 
+	SECTION("Ok — Format Spec Locale")
+	{
+		// The 'L' flag is accepted after precision and before the type, in both dialects.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:L}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:Ld}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.2Lf}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:10Lx}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:#010Ld}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}.{P}Lf}", Standard, 1.0, 10, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:Ld}", Localized, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.2Lf}", Localized, 1.0));
+	}
+
 	SECTION("Format Spec — Positional Binding")
 	{
 		// Nested references consume arguments: too few args for outer + nested.
@@ -353,12 +366,6 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 	{
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:q}", Standard));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:10z}", Standard));
-	}
-
-	SECTION("Parse Error — LocaleFormatSpecNotSupported")
-	{
-		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LocaleFormatSpecNotSupported, "{A:L}", Standard));
-		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LocaleFormatSpecNotSupported, "{A:.2Lf}", Standard));
 	}
 
 	SECTION("Parse Error — InvalidFormatSpecFill")
@@ -385,6 +392,15 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:.}", Standard));
 		// At most one sign character.
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:++d}", Standard));
+	}
+
+	SECTION("Parse Error — Misplaced Locale Flag")
+	{
+		// 'L' must precede the type; trailing 'L' after a type is an extra character.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:fL}", Standard));
+		// A second 'L' or any non-type char in the type position is an invalid type.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:LL}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:Lq}", Standard));
 	}
 
 	SECTION("Parse Error — InvalidDynamicSpecField")

@@ -17,9 +17,10 @@ namespace UE::Logging::Private
 /**
  * A format specifier parsed from a field reference like {Name:Spec}.
  *
- * Follows the std::format grammar [[fill]align][sign][#][0][width][.precision][type]
+ * Follows the std::format grammar [[fill]align][sign][#][0][width][.precision][L][type]
  * Types are bBcdoxX (integer), aAeEfFgG (float), and s (string).
  * Width and precision may be dynamic references to other fields, like {Value:{Width}.{Precision}f}.
+ * The 'L' flag requests locale-aware digit grouping. See bLocale.
  */
 struct FFormatSpec
 {
@@ -44,6 +45,15 @@ struct FFormatSpec
 	bool bZeroPad = false;
 	bool bHasWidth = false;
 	bool bHasPrecision = false;
+	/**
+	 * Set by the 'L' flag to request locale-aware digit grouping.
+	 *
+	 * In the standard (non-localized) renderer this groups the integral digits of decimal integers
+	 * and floating-point values using an invariant culture whose grouping separator is always ','.
+	 * Non-decimal integer bases, the 'c' character type, and non-numeric values are unaffected.
+	 * In localized formatting the flag is ignored because culture-aware grouping is already applied.
+	 */
+	bool bLocale = false;
 };
 
 /**
