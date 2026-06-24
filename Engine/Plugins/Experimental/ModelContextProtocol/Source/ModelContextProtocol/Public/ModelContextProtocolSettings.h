@@ -19,6 +19,7 @@ class UModelContextProtocolSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 public:
+	UModelContextProtocolSettings();
 
 	/** The URL base path to serve from e.g: "/mcp" -> http://localhost/mcp */
 	UPROPERTY(Config, EditAnywhere, Category="Server")

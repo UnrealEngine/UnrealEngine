@@ -60,6 +60,12 @@ bool UE::ModelContextProtocol::ShouldAutoStartServer()
 	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
 }
 
+UModelContextProtocolSettings::UModelContextProtocolSettings()
+{
+	CategoryName = TEXT("Plugins");
+	SectionName = TEXT("Model Context Protocol");
+}
+
 void UModelContextProtocolSettings::EnforceValidServerUrlPath(FString& InOutPath)
 {
 	if (!FHttpPath(InOutPath).IsValidPath())
