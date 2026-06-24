@@ -39,10 +39,14 @@ public class CascadeRuntime : ModuleRules
 				//"ToolMenus",
 				"RHI",
 				"RenderCore",
-				"Renderer",
 				"PhysicsCore"
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		// DerivedDataCache usage in ParticleModulesBase.cpp and SubUVAnimation.cpp is wrapped in
 		// WITH_EDITORONLY_DATA, and DerivedDataCache isn't supported on console platforms (PS4 etc.) —

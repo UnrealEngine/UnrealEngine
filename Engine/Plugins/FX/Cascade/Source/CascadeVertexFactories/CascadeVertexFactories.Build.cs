@@ -12,10 +12,14 @@ public class CascadeVertexFactories : ModuleRules
 				"Engine",
 				"Projects",
 				"RenderCore",
-				"Renderer",
 				"RHI",
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
