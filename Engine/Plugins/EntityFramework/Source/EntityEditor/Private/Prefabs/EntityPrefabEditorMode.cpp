@@ -75,6 +75,34 @@ namespace EntityPrefabEditorModeLocals
 			return true;
 		});
 	}
+
+	verse::entity* GetFirstSelectedEntity(const UTypedElementSelectionSet* SelectionSet)
+	{
+		if (!SelectionSet)
+		{
+			return nullptr;
+		}
+
+		verse::entity* SelectedEntity = nullptr;
+		SelectionSet->ForEachSelectedObject<verse::entity>([&SelectedEntity](verse::entity* Entity)
+		{
+			SelectedEntity = Entity;
+			// Continue if not found... But shouldn't be getting a null here.
+			return !ensure(SelectedEntity); 
+		});
+
+		// If that failed, try proxy actors
+		if (!SelectedEntity && UE::SceneGraph::AreEntityProxyActorsEnabled())
+		{
+			SelectionSet->ForEachSelectedObject<AEntityProxyActor>([&SelectedEntity](AEntityProxyActor* Proxy)
+			{
+				SelectedEntity = Proxy ? Proxy->GetEntity() : nullptr;
+				return !SelectedEntity; // continue if not found
+			});
+		}
+
+		return SelectedEntity;
+	}
 }
 
 /** Creates a transient entity. The location is set so that the archetype as a child would be at the same location as the instance. */
@@ -559,14 +587,9 @@ void UEntityPrefabEditorMode::StepOut()
 	}
 	
 	// Remove Archetype & TempParent
-	// Currently, we have to go through the proxy system for CDOs.
 	TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetLevelEntityActorChecked(Instance);
-	AEntityProxyActor* Proxy = LevelEntityActor->GetEntityProxyFromEntity(Archetype);
-	checkf(Proxy != nullptr, TEXT("Expected archetype proxy to be found."));
-	LevelEntityActor->DestroyEntity(Archetype, Proxy);
-	Proxy = LevelEntityActor->GetEntityProxyFromEntity(TempParent);
-	checkf(Proxy != nullptr, TEXT("Expected temp parent proxy to be found."));
-	LevelEntityActor->DestroyEntity(TempParent, Proxy);
+	LevelEntityActor->DestroyEntity(Archetype, LevelEntityActor->GetEntityProxyFromEntity(Archetype));
+	LevelEntityActor->DestroyEntity(TempParent, LevelEntityActor->GetEntityProxyFromEntity(TempParent));
 	
 	HideEntityTree(Instance, false);
 	SelectEntity(Instance);
@@ -621,22 +644,16 @@ void UEntityPrefabEditorMode::Deactivate(EHandleChanges HandleChanges)
 
 bool UEntityPrefabEditorMode::StepIntoSelection()
 {
-	if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(GetFirstSelectedActorInstance()))
-	{
-		verse::entity* Entity = Proxy->GetEntity();
-		return Entity && StepInto(Entity);
-	}
-	return false;
+	FEditorModeTools* ModeManager = GetModeManager();
+	verse::entity* Entity = ModeManager ? EntityPrefabEditorModeLocals::GetFirstSelectedEntity(ModeManager->GetEditorSelectionSet()) : nullptr;
+	return Entity && StepInto(Entity);
 }
 
 bool UEntityPrefabEditorMode::CanStepIntoSelection() const
 {
-	if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(GetFirstSelectedActorInstance()))
-	{
-		verse::entity* Entity = Proxy->GetEntity();
-		return Entity && FindEditablePrefab(Entity);
-	}
-	return false;
+	FEditorModeTools* ModeManager = GetModeManager();
+	verse::entity* Entity = ModeManager ? EntityPrefabEditorModeLocals::GetFirstSelectedEntity(ModeManager->GetEditorSelectionSet()) : nullptr;
+	return Entity && FindEditablePrefab(Entity);
 }
 
 void UEntityPrefabEditorMode::SelectEntity(verse::entity* Entity)
