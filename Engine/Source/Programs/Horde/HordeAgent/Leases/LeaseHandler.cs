@@ -245,7 +245,7 @@ namespace HordeAgent.Leases
 			logger.LogInformation("Running child process: {Executable} {CommandLine}", CommandLineArguments.Quote(executable), commandLine);
 			try
 			{
-				using ManagedProcessGroup processGroup = new ManagedProcessGroup(bForceTreeKill: true, logger: logger);
+				using ManagedProcessGroup processGroup = new ManagedProcessGroup();
 				using ManagedProcess process = new ManagedProcess(processGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal);
 				return await RunProcessCoreAsync(process, logger, cancellationToken);
 			}

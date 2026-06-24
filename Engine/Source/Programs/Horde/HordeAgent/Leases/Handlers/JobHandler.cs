@@ -292,7 +292,7 @@ namespace HordeAgent.Leases.Handlers
 			logger.LogInformation("Starting child process: {Executable} {CommandLine}", CommandLineArguments.Quote(executable), commandLine);
 			try
 			{
-				_driverProcessGroup = new ManagedProcessGroup(bForceTreeKill: true, logger: logger);
+				_driverProcessGroup = new ManagedProcessGroup();
 				_driverProcess = new ManagedProcess(_driverProcessGroup, executable, commandLine, null, environment, ProcessPriorityClass.Normal);
 			}
 			catch (Exception ex)
@@ -340,12 +340,6 @@ namespace HordeAgent.Leases.Handlers
 				catch (OperationCanceledException)
 				{
 					_driverProcess.Kill();
-
-					// Verify the driver tree is actually gone before propagating the cancellation. For the opt-in
-					// (forced tree-kill) group, Kill() authoritatively terminates the whole job; this confirms it.
-					// An escaped orphan (compiler/linker/build-tool host) would keep build intermediates open and
-					// break the next lease's workspace clean, so warn loudly if anything survives.
-					await VerifyDriverProcessTreeExitedAsync(logger);
 					throw;
 				}
 				return _driverProcess.ExitCode;
@@ -354,33 +348,6 @@ namespace HordeAgent.Leases.Handlers
 			{
 				logger.LogError(ex, "Failed to run process: {Message}", ex.Message);
 				throw;
-			}
-		}
-
-		/// <summary>
-		/// Polls (bounded) until the driver process tree has fully exited after a kill, logging a warning if any
-		/// descendant survives. Windows-only; a no-op elsewhere (descendants are killed directly off-Windows).
-		/// </summary>
-		private async Task VerifyDriverProcessTreeExitedAsync(ILogger logger)
-		{
-			if (_driverProcess == null || !OperatingSystem.IsWindows())
-			{
-				return;
-			}
-
-			int driverPid = _driverProcess.Id;
-			Stopwatch timer = Stopwatch.StartNew();
-			IReadOnlyList<int> survivors = ProcessUtils.GetDescendantProcessIds(driverPid);
-			while (survivors.Count > 0 && timer.Elapsed < TimeSpan.FromSeconds(5.0))
-			{
-				await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
-				survivors = ProcessUtils.GetDescendantProcessIds(driverPid);
-			}
-
-			if (survivors.Count > 0)
-			{
-				// Diagnostic only (no further kill action). May include PID-reuse false positives now that the root pid is free.
-				logger.LogWarning("Driver process tree (root pid {DriverPid}) still appears to have {Count} live descendant process(es) {Pids} after kill; they may keep build files open and break workspace clean.", driverPid, survivors.Count, String.Join(", ", survivors));
 			}
 		}
 

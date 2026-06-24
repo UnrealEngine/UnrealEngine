@@ -2114,7 +2114,7 @@ namespace JobDriver.Execution
 
 			using (CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 			{
-				using (ManagedProcessGroup processGroup = new ManagedProcessGroup(bForceTreeKill: true, logger: logger))
+				using (ManagedProcessGroup processGroup = new ManagedProcessGroup())
 				{
 					using (ManagedProcess process = new ManagedProcess(processGroup, fileName, arguments, null, newEnvironment, null, ProcessPriorityClass.Normal))
 					{

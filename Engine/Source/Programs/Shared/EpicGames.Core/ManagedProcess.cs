@@ -11,7 +11,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Win32.SafeHandles;
 
@@ -115,10 +114,6 @@ namespace EpicGames.Core
 		static extern bool IsProcessInJob(IntPtr hProcess, IntPtr hJob, out bool result);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
-		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool TerminateJobObject(SafeFileHandle hJob, uint uExitCode);
-
-		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern IntPtr GetCurrentProcess();
 #pragma warning restore IDE1006 // Naming Styles
 #pragma warning restore IDE0049 // Naming Styles
@@ -138,27 +133,11 @@ namespace EpicGames.Core
 		/// </summary>
 		internal static bool SupportsJobObjects => OperatingSystem.IsWindows();
 
-		readonly bool _forceTreeKill;
-
-		/// <summary>
-		/// Whether this group was created to forcibly kill its entire process tree on teardown. Opt-in groups omit
-		/// JOB_OBJECT_LIMIT_BREAKAWAY_OK so no child can escape the job, and are torn down via TerminateJobObject.
-		/// </summary>
-		internal bool ForceTreeKill => _forceTreeKill;
-
-		readonly ILogger? _logger;
-
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="bKillOnJobClose">Whether to terminate the processes in the job when the job handle is closed</param>
-		/// <param name="bForceTreeKill">Whether to guarantee the whole process tree dies with the group: omits
-		/// breakaway so no child can escape the job, and authoritatively terminates the job on teardown. Implies kill-on-close.</param>
-		/// <param name="logger">Optional logger used to report a failed job termination during teardown (forced tree-kill groups only)</param>
-		public ManagedProcessGroup(bool bKillOnJobClose = true, bool bForceTreeKill = false, ILogger? logger = null)
+		public ManagedProcessGroup(bool bKillOnJobClose = true)
 		{
-			_forceTreeKill = bForceTreeKill;
-			_logger = logger;
 			if (SupportsJobObjects)
 			{
 				// Create the job object that the child process will be added to
@@ -170,19 +149,10 @@ namespace EpicGames.Core
 
 				// Configure the job object to terminate the processes added to it when the handle is closed
 				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = new();
-				if (bForceTreeKill)
+				limitInformation.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+				if (bKillOnJobClose)
 				{
-					// Forced tree-kill groups must never let a child break away from the job, and must always be
-					// killed when the handle is closed. Do not set JOB_OBJECT_LIMIT_BREAKAWAY_OK.
-					limitInformation.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-				}
-				else
-				{
-					limitInformation.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-					if (bKillOnJobClose)
-					{
-						limitInformation.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-					}
+					limitInformation.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 				}
 
 				int length = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
@@ -248,34 +218,10 @@ namespace EpicGames.Core
 				: 0;
 
 		/// <summary>
-		/// Authoritatively terminates every process currently assigned to this job object. Synchronous and
-		/// idempotent: terminating an already-empty or already-terminated job is harmless. No-op when job objects
-		/// are unsupported (non-Windows) or the handle has already been closed.
-		/// </summary>
-		/// <param name="exitCode">Exit code reported for the terminated processes</param>
-		public void TerminateAll(uint exitCode = 0)
-		{
-			if (JobHandle is { IsInvalid: false, IsClosed: false })
-			{
-				if (!TerminateJobObject(JobHandle, exitCode))
-				{
-					int error = Marshal.GetLastWin32Error();
-					_logger?.LogWarning("Failed to terminate job object (Win32 error {ErrorCode}); processes in the job may have survived.", error);
-				}
-			}
-		}
-
-		/// <summary>
 		/// Dispose of the process group
 		/// </summary>
 		public void Dispose()
 		{
-			// Opt-in tree-kill groups tear the whole job down authoritatively rather than relying on implicit
-			// kill-on-close, so no child process can outlive the group. Other groups keep their existing behavior.
-			if (_forceTreeKill)
-			{
-				TerminateAll();
-			}
 			JobHandle?.Dispose();
 			JobHandle = null;
 		}
@@ -538,12 +484,6 @@ namespace EpicGames.Core
 		/// Used to perform CPU usage and resource accounting of all children process involved in a single compilation unit.
 		/// </summary>
 		ManagedProcessGroup? _accountingProcessGroup;
-
-		/// <summary>
-		/// The caller-owned group this process was added to (Win32 path only). Used so Kill() can authoritatively
-		/// terminate the whole job tree for opt-in groups. Never disposed here - the caller owns its lifetime.
-		/// </summary>
-		ManagedProcessGroup? _owningGroup;
 
 		byte[] _buffer = [];
 		int _bufferPos = 0;
@@ -828,7 +768,6 @@ namespace EpicGames.Core
 
 					// Add it to our job object
 					group?.AddProcess(processInfo.hProcess);
-					_owningGroup = group;
 
 					// Create a JobObject for each spawned process to do CPU usage accounting of spawned process and all its children
 					_accountingProcessGroup = new ManagedProcessGroup(bKillOnJobClose: false);
@@ -1494,13 +1433,9 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Kill the process if it's still running, optionally kill child processes.
-		/// On Windows, when <paramref name="killDescendants"/> is true and the owning group opted in to forced
-		/// tree-kill, the whole job is terminated via TerminateJobObject; only the root is then waited on
-		/// synchronously, so descendants are signaled but may still be tearing down briefly when this returns.
-		/// Callers needing the whole tree confirmed dead should poll <see cref="ProcessUtils.GetDescendantProcessIds"/>.
+		/// Kill the process if it's still running, optionally kill child processes
 		/// </summary>
-		/// <param name="killDescendants">Whether to also kill descendant processes (Windows: only honored for forced tree-kill groups)</param>
+		/// <param name="killDescendants"></param>
 		public void Kill(bool killDescendants = true)
 		{
 			if (_frameworkProcess != null)
@@ -1525,16 +1460,6 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				// For opt-in (forced tree-kill) groups, killing descendants means authoritatively terminating the
-				// whole job - the caller (e.g. JobHandler) kills the process without disposing the group, so the
-				// job must be torn down here or orphaned children would survive. Non-opt-in groups and Kill(false)
-				// keep the existing root-only behavior.
-				if (killDescendants && _owningGroup is { ForceTreeKill: true })
-				{
-					_owningGroup.TerminateAll();
-				}
-				// Always terminate the root directly as well: it is harmless if the job teardown already killed it,
-				// and it guarantees the wait below completes even if TerminateJobObject failed.
 				_ = TerminateProcess(_processHandle!, 0);
 				_ = WaitForSingleObject(_processHandle!, INFINITE);
 			}
