@@ -514,10 +514,6 @@ void FAnimInstanceProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSec
 
 	NotifyQueue.Reset(SkeletalMeshComponent);
 
-#if ENABLE_ANIM_DRAW_DEBUG
-	QueuedDrawDebugItems.Reset();
-#endif
-
 #if ENABLE_ANIM_LOGGING
 	//Reset logged update messages
 	LoggedMessagesMap.FindOrAdd(NAME_Update).Reset();
