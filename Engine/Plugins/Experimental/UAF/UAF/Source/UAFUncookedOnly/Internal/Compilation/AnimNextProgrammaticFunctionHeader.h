@@ -15,6 +15,9 @@ struct FAnimNextProgrammaticFunctionHeader
 	/** RigVM Function Header we are wrapping */
 	FRigVMGraphFunctionHeader FunctionHeader;
 
+	/** Whether or not this function header represents a public (or private) function */
+	bool bIsPublic = true;
+
 	bool operator==(const FAnimNextProgrammaticFunctionHeader& Other) const = default;
 };
 

@@ -154,6 +154,20 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 	}
 }
 
+void UUAFLayerStack_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
+{
+	Super::ForEachBindingProperty(InMatchType, InVisitor);
+
+	// Traverses layer models for contained bindables
+	for (const UUAFLayer* Layer : GetAllLayers())
+	{
+		if (Layer != nullptr)
+		{
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Layer, InMatchType, InVisitor);
+		}
+	}
+}
+
 void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
 	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutCompileContext);

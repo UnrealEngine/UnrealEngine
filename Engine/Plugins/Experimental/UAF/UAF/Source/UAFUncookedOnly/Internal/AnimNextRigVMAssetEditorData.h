@@ -13,6 +13,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "BindingPropertyUtils.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
@@ -418,6 +419,9 @@ protected:
 	// Compilation phase 1: Called before RigVM compilation to setup compiler settings and clean our outer asset of compiler-generated data
 	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) {}
 
+	// Reports each binding property whose type is InMatchType or a subtype
+	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const;
+
 	// Compilation phase 2: Called before RigVM compilation to allow this asset to specify function headers that require generation, along with function generation metadata.
 	// While users may manually generate graphs using function headers, for convience we provide an autogeneration process for function headers requested here.
 	virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) {}
@@ -672,6 +676,16 @@ protected:
 
 	// Called during compilation to generate wrapper events for natively-callable RigVM functions
 	UE_API void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
+
+	// Reports every binding property of type T (FBindableValueBase default; or FUAFPropertyBinding / FAnimNextFunctionReference) bound anywhere in this asset, with its binding-site.
+	template<typename T = FBindableValueBase>
+	void ForEachBindingProperty(TFunctionRef<void(const T&, const UE::UAF::UncookedOnly::FUAFBindingSite&)> InVisitor) const
+	{
+		ForEachBindingProperty(T::StaticStruct(), [&InVisitor](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+		{
+			InVisitor(*static_cast<const T*>(NodeMemory), Site);
+		});
+	}
 
 	// Generates a combined property bag consisting of all variables both internal and shared
 	UE_API FInstancedPropertyBag GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const;
