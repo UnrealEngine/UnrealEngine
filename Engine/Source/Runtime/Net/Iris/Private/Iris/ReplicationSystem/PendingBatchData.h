@@ -40,7 +40,7 @@ struct FQueuedDataChunk
 struct FPendingBatchData
 {
 	// We use a single array to store the actual data, it will grow if required.
-	TArray<uint32, TInlineAllocator<32>> DataChunkStorage;		
+	TArray<uint32, TInlineAllocator<32>> DataChunkStorage;
 	TArray<FQueuedDataChunk, TInlineAllocator<4>> QueuedDataChunks;
 
 	// The MustBeMapped references that are still not resolved
@@ -66,6 +66,9 @@ struct FPendingBatchData
 
 	// The async loading priority of the Owner
 	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Invalid;
+
+	// If set this batch has an enqued end replication chunk and is subject to be discarded if we cannot resolve parent
+	bool bHasEndReplicationChunk : 1 = false;
 };
 
 typedef TUniquePtr<FPendingBatchData> FPendingBatchDataPtr;

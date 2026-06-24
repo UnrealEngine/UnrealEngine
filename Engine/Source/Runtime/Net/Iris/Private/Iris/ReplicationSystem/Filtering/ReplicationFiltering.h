@@ -255,7 +255,13 @@ private:
 	void PostUpdateObjectScopeHysteresis();
 	void ClearObjectsFromHysteresis();
 
-	/** Build the list of always relevant objects + objects that are currently relevant to at least one connection. */
+	// Called if we do not have any dynamic filters to update objects in scope and creation dependencies.
+	void UpdateObjectsInScopeAndCreationDependencies();
+
+	// Notify ReplicationWriters about updated creation dependencies and clear the bitset.
+	void UpdateDirtyCreationDependenciesForWriters();
+
+	// Build the list of always relevant objects + objects that are currently relevant to at least one connection.
 	void FilterNonRelevantObjects();
 
 	bool HasDynamicFilters() const;
@@ -266,6 +272,11 @@ private:
 	void FilterInCreationDependents(uint32 ParentIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
 	// Reevaluate the filter status of an object based on creation dependencies. This may only be called from within the creation dependency update.
 	void RefreshCreationDependencyFilterStatus(uint32 ObjectIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
+
+	// Optimized per-connection creation dependency update: reevaluates explicitly dirtied objects, then diffs the previous and new in-scope sets to filter creation dependents in/out.
+	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const;
+	// Legacy per-connection creation dependency update: walks ObjectsWithCreationDependencies and updates parents recursively via UpdateCreationDependentParent.
+	void UpdateConnectionCreationDependenciesLegacy(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependencies) const;
 
 	void UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bIsRecursive) const;
 

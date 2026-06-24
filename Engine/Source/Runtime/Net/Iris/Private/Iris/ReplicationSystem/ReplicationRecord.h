@@ -48,14 +48,15 @@ public:
 		FChangeMaskStorageOrPointer ChangeMaskOrPtr;	// used for ChangeMask storage or a pointer to the changemask (could be repurposed to always be an index to save space)
 		uint32 Index : ObjectIndexBitCount;				// Index in the ReplicationInfo array, effectively identifying the object
 		uint32 ReplicatedObjectState : ReplicatedObjectStateBitCount; // Encode EReplicatedObjectState using as few bits as we can
-		uint32 HasChangeMask : 1;						// Do we have a changeMask? 
+		uint32 HasChangeMask : 1;						// Do we have a changeMask?
 		uint32 HasAttachments : 1;						// If this flag is set there's an associated AttachmentRecord
 		uint32 WroteTearOff : 1;						// If this flag is set, we wrote TearOff
 		uint32 WroteDestroySubObject : 1;				// If this flag is set, we wrote DestroySubObject
 		uint32 NewBaselineIndex : 2;					// This is a new Baseline pending ack
 		uint32 HasSubObjectRecord : 1;					// If this flag is set there's an associated SubObjectRecord
 		ReplicationRecordIndex NextIndex;				// Points to next older record index
-		uint16 Padding : 16;
+		uint16 WroteCreationDependencies : 1;			// If this flag is set, this batch carried an authoritative creation-dependency list
+		uint16 Padding : 15;
 	};
 
 	static_assert(sizeof(FRecordInfo) == 16, "Expected sizeof FRecordInfo to be 16 bytes");

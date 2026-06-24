@@ -85,6 +85,12 @@ public:
 		return ResolvedDynamicHandleToDependents.Num();
 	}
 
+	// Get the number of pending batches
+	int32 GetPendingBatchCount() const
+	{
+		return PendingBatchHolder.Num();
+	}
+
 private:
 	// ChangeMaskOffset -> FNetRefHandle
 	enum EConstants : uint32
@@ -240,6 +246,9 @@ private:
 	// If we are queuing data for a batch we must also defer calls to EndReplication
 	// This method writes this method in the form of a QueuedChunk
 	bool EnqueueEndReplication(FPendingBatchData* PendingBatchData, FNetRefHandle NetRefHandleToEndReplication, EInternalDetachReason DetachReason);
+
+	// Drop a pending batch without processing its queued data. Releases tracked references and scrubs related state.
+	void DiscardPendingBatch(FNetRefHandle Owner);
 
 	// Remove a handle from the hot and cold unresolved caches used by ResolveAndDispatchUnresolvedReferences(). If this handle is marked as unresolved
 	// again, it will be added to the hot cache.

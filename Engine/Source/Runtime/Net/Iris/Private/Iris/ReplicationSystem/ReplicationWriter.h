@@ -144,6 +144,7 @@ public:
 				uint64 PendingBaselineIndex : 2;						// Baseline index pending acknowledgment from client
 				uint64 FlushFlags : 3;									// Flags indicating what we are waiting for when flushing
 				uint64 HasDirtyConditionals : 1;						// If this flag is set, we must update conditionals.
+				uint64 HasDirtyCreationDependencies : 1;				// If this flag is set, creation dependencies changed after initial state and must be re-sent.
 				mutable uint64 HasCannotSendInfo : 1;					// If this flag is set, the object has been prevented from being sent at least once.
 				uint64 IsDebugObject : 1;								// If this flag is set, the object is a debugobject and is always sent using DebugObject attachments.
 				uint64 IsFilteredOutSubObjectPendingCreate : 1;			// If this flag is set, the object is a subobject that was filtered out while sending pending create which requires some extra attention
@@ -185,6 +186,9 @@ public:
 
 	// Called to propagate changes to global lifetime conditionals
 	void UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInternalNetRefIndex> ObjectsWithDirtyConditionals);
+
+	// Called to propagate changes to creation dependencies
+	void UpdateDirtyCreationDependencies(TArrayView<FInternalNetRefIndex> ObjectsWithDirtyCreationDeps);
 
 	// Propagate dirty changemasks
 	void UpdateDirtyChangeMasks(const FChangeMaskCache& CachedChangeMasks) { InternalUpdateDirtyChangeMasks(CachedChangeMasks, EFlushFlags::FlushFlags_None, false); }
@@ -341,6 +345,7 @@ private:
 		uint32 bSentTearOff : 1;
 		uint32 bSentDestroySubObject : 1;
 		uint32 bSentBatchData : 1;
+		uint32 bSentCreationDependencies : 1;
 	};
 
 	enum class EBatchInfoType : uint32

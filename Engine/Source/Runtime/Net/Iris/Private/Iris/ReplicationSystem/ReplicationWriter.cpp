@@ -820,7 +820,7 @@ void FReplicationWriter::SetPendingDestroyOrSubObjectPendingDestroyState(uint32 
 				
 	ObjectsPendingDestroy.SetBit(InternalIndex);
 	ObjectsWithDirtyChanges.ClearBit(InternalIndex);
-	SetState(InternalIndex, EReplicatedObjectState::PendingDestroy);				
+	SetState(InternalIndex, EReplicatedObjectState::PendingDestroy);
 	Info.HasDirtyChangeMask = 0U;
 }
 
@@ -839,7 +839,7 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 			StartReplication(Index);
 		}
 		else if (State == EReplicatedObjectState::WaitOnFlush)
-		{			
+		{
 			// If we are waiting on flush but are re-added to scope we reset flush flags to default.
 			ObjectsPendingDestroy.ClearBit(Index);
 			Info.FlushFlags = GetDefaultFlushFlags();
@@ -848,7 +848,7 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 			// If we have accumulated changes while WaitingOnFlush, we should send them now
 			Info.SubObjectPendingDestroy = 0U;
 			Info.HasDirtyChangeMask |= FNetBitArrayView(Info.GetChangeMaskStoragePointer(), Info.ChangeMaskBitCount).IsAnyBitSet();
-			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask);
+			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask || Info.HasDirtyCreationDependencies);
 		}
 		else if (State == EReplicatedObjectState::WaitOnCreateConfirmation)
 		{
@@ -859,7 +859,7 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 			// If we have accumulated changes while waiting on flush, we should send them now
 			Info.SubObjectPendingDestroy = 0U;
 			Info.HasDirtyChangeMask |= FNetBitArrayView(Info.GetChangeMaskStoragePointer(), Info.ChangeMaskBitCount).IsAnyBitSet();
-			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask);
+			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask || Info.HasDirtyCreationDependencies);
 		}
 		else if (State == EReplicatedObjectState::WaitOnDestroyConfirmation || State == EReplicatedObjectState::CancelPendingDestroy)
 		{
@@ -878,7 +878,8 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 
 			Info.SubObjectPendingDestroy = 0U;
 			Info.HasDirtyChangeMask |= FNetBitArrayView(Info.GetChangeMaskStoragePointer(), Info.ChangeMaskBitCount).IsAnyBitSet();
-			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask);
+			// Mark dirty if we have dirty changes or if creation dependencies changed
+			ObjectsWithDirtyChanges.SetBitValue(Index, Info.HasDirtyChangeMask || Info.HasDirtyCreationDependencies);
 			ObjectsPendingDestroy.ClearBit(Index);
 
 			if (State == EReplicatedObjectState::SubObjectPendingDestroy)
@@ -1056,6 +1057,37 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 				Info.HasDirtyConditionals = 1U;
 				Info.HasDirtySubObjects = 1U;
 			}
+		}
+	}
+}
+
+void FReplicationWriter::UpdateDirtyCreationDependencies(TArrayView<FInternalNetRefIndex> ObjectsWithDirtyCreationDeps)
+{
+	ensureMsgf(!Parameters.ReplicationSystem->GetReplicationSystemInternal()->IsInParallelPhase(), TEXT("UpdateDirtyCreationDependencies should never be called from within a parallel phase"));
+
+	for (FInternalNetRefIndex InternalObjectIndex : ObjectsWithDirtyCreationDeps)
+	{
+		FReplicationInfo& Info = ReplicatedObjects[InternalObjectIndex];
+		const EReplicatedObjectState State = Info.GetState();
+
+		// Skip objects we no longer track on this connection.
+		if (State == EReplicatedObjectState::Invalid || State >= EReplicatedObjectState::WaitOnDestroyConfirmation)
+		{
+			continue;
+		}
+
+		// No need to mark dirty
+		if (IsInitialState(State))
+		{
+			continue;
+		}
+
+		// Mark object as having dirty creation dependencies
+		Info.HasDirtyCreationDependencies = 1U;
+
+		if (State < EReplicatedObjectState::PendingDestroy && ObjectsInScope.GetBit(InternalObjectIndex))
+		{
+			MarkObjectDirty(InternalObjectIndex, "UpdateDirtyCreationDependencies");
 		}
 	}
 }
@@ -1695,8 +1727,10 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 			bNeedToResendState = LostChangeMask.IsAnyBitSet();
 		}
 
+		const bool bNeedToResendCreationDependencies = RecordInfo.WroteCreationDependencies != 0U;
+
 		// if we lost changes that are not already retransmitted we update the changemask
-		if (bNeedToResendState | bNeedToResendAttachments | Info.TearOff)
+		if (bNeedToResendState | bNeedToResendAttachments | (Info.TearOff != 0U) | bNeedToResendCreationDependencies)
 		{
 			if (bNeedToResendState)
 			{
@@ -1708,6 +1742,9 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 			{
 				// Mark object as having dirty changes
 				MarkObjectDirty(InternalIndex, "DroppedCreated");
+
+				// Mark creation dependencies dirty
+				Info.HasDirtyCreationDependencies |= bNeedToResendCreationDependencies;
 
 				// Mark changemask as dirty
 				Info.HasDirtyChangeMask |= bNeedToResendState;
@@ -2025,6 +2062,7 @@ void FReplicationWriter::CreateObjectRecord(const FNetBitArrayView* ChangeMask, 
 	RecordInfo.WroteTearOff = ObjectInfo.bSentTearOff;
 	RecordInfo.WroteDestroySubObject = Info.SubObjectPendingDestroy;
 	RecordInfo.HasSubObjectRecord = 0U;
+	RecordInfo.WroteCreationDependencies = ObjectInfo.bSentCreationDependencies;
 	// If we wrote a new baseline we need to store it in the record
 	RecordInfo.NewBaselineIndex = ObjectInfo.bSentState ? ObjectInfo.NewBaselineIndex : FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
@@ -2584,6 +2622,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	uint32 InitialStateHeaderPos = 0U;
 	const uint32 NumBitsUsedForBatchSize = WriteObjectTraits.bIsWritingHugeObjectBatch == 0U ? Parameters.NumBitsUsedForBatchSize : Parameters.NumBitsUsedForHugeObjectBatchSize;
 
+	const bool bIsInitialState = IsInitialState(State);
+
+	// Initial state always carries fresh creation deps; non-initial sends fresh deps only when the dirty bit is set.
+	const bool bHasDirtyCreationDependencies = bIsInitialState || Info.HasDirtyCreationDependencies;
+
 	// This is the beginning of what we treat as a batch on the receiving end
 	if (bWriteBatchHeader)
 	{
@@ -2593,7 +2636,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 
 		WriteSentinel(&Writer, TEXT("RootObjectBatchInfo"));
 
-		// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports | bHasCreationDependencyHandles | ?CreationParentHandleList)
+		// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports | bHasDirtyCreationDependencies | ?CreationParentHandleList)
 		// We write the header up front, and then we seek back and update relevant info is the object + subobjects is successfully serialized along with necessary exports
 
 		// We send the Index of the handle to the remote end
@@ -2606,43 +2649,48 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			Writer.WriteBits(0U, NumBitsUsedForBatchSize);
 		}
 
-		// Did we write serialize any data related to batch owner
+		// Did we write any data related to batch owner
 		constexpr bool bHasBatchOwnerData = false;
 		Writer.WriteBool(bHasBatchOwnerData);
 
 		// If the batch has exports, they are at the end of the batch
-		// We handle this on the reading side to avoid rewriting the entire object to insert exports up front.	
+		// We handle this on the reading side to avoid rewriting the entire object to insert exports up front.
 		constexpr bool bHasExports = false;
 		Writer.WriteBool(bHasExports);
 
 		// Write the object creation dependencies
-		//TODO: Only send the CreationDependency data when it's an InitState creation data payload
+		Writer.WriteBool(bHasDirtyCreationDependencies);
 
-		TConstArrayView<const FInternalNetRefIndex> CreationDependencies = NetRefHandleManager->GetCreationDependencies(InternalIndex);
+		if (bHasDirtyCreationDependencies)
+		{
+			TConstArrayView<const FInternalNetRefIndex> CreationDependencies = NetRefHandleManager->GetCreationDependencies(InternalIndex);
 
-		if (CreationDependencies.IsEmpty())
-		{
-			constexpr bool bHasCreationDependencyHandles = false;
-			Writer.WriteBool(bHasCreationDependencyHandles);
-		}
-		else
-		{
-			for (FInternalNetRefIndex ParentInternalIndex : CreationDependencies)
+			// To be able to properly handle changed creation dependencies on the client we need distinguish between initial and updated ones.
+			Writer.WriteBool(bIsInitialState);
+			if (CreationDependencies.IsEmpty())
 			{
-				constexpr bool bHasCreationDependencyHandles = true;
+				constexpr bool bHasCreationDependencyHandles = false;
 				Writer.WriteBool(bHasCreationDependencyHandles);
-
-				const FNetRefHandle ParentHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(ParentInternalIndex);
-				ensureMsgf(ParentHandle.IsValid(), TEXT("Invalid parent found in CreationDependency of child: %s. Stored parent was:  (InternalIndex: %u)"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), ParentInternalIndex);
-
-				//UE_LOGF(LogIris, Verbose, "Writing CreationDependency to child: %ls | Parent: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(ParentInternalIndex));
-				
-				WriteNetRefHandle(Context, ParentHandle);
 			}
+			else
+			{
+				for (FInternalNetRefIndex ParentInternalIndex : CreationDependencies)
+				{
+					constexpr bool bHasCreationDependencyHandles = true;
+					Writer.WriteBool(bHasCreationDependencyHandles);
 
-			// Flag that this was the last handle
-			constexpr bool bHasCreationDependencyHandles = false;
-			Writer.WriteBool(bHasCreationDependencyHandles);
+					const FNetRefHandle ParentHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(ParentInternalIndex);
+					ensureMsgf(ParentHandle.IsValid(), TEXT("Invalid parent found in CreationDependency of child: %s. Stored parent was:  (InternalIndex: %u)"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), ParentInternalIndex);
+
+					//UE_LOGF(LogIris, Verbose, "Writing CreationDependency to child: %ls | Parent: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(ParentInternalIndex));
+
+					WriteNetRefHandle(Context, ParentHandle);
+				}
+
+				// Flag that this was the last handle
+				constexpr bool bHasCreationDependencyHandles = false;
+				Writer.WriteBool(bHasCreationDependencyHandles);
+			}
 		}
 
 		if (Writer.IsOverflown())
@@ -2671,7 +2719,6 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	// Only write data for the object if we have data to write
 	uint8* ReplicatedObjectStateBuffer = NetRefHandleManager->GetReplicatedObjectStateBufferNoCheck(InternalIndex);
 
-	const bool bIsInitialState = IsInitialState(State);
 	if (InternalIndex != ObjectIndexForOOBAttachment && !ObjectData.Protocol)
 	{
 		ensureMsgf(ObjectData.Protocol, TEXT("Failed to replicate ( InternalIndex: %u ) %s, Protocol: nullptr, InstanceProtocol pointer: %p, HasCachedCreationInfo: %u"), InternalIndex, *NetRefHandle.ToString(), ObjectData.InstanceProtocol, ObjectData.bHasCachedCreationInfo);
@@ -2944,7 +2991,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 					{
 						// Clear stall time now that we were theoretically able to send something.
 						DebugObjectSendQueue.Stats.StartStallTime = 0;
-					}			
+					}
 				}
 
 				// If we didn't manage to fit any attachments then clear the HasAttachments bool in the packet
@@ -3135,9 +3182,9 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	if (OutBatchInfo.ParentInternalIndex == InternalIndex)
 	{
 		FBatchObjectInfo& ParentBatchEntry = OutBatchInfo.ObjectInfos[ParentBatchEntryIndex];
-		
+
 		const bool bWroteData = (ParentBatchEntry.bSentState || ParentBatchEntry.bSentAttachments || bSentTearOff || Info.SubObjectPendingDestroy);
-		if (bWroteData || (SubObjectsWrittenBits != 0U))
+		if (bWroteData || (SubObjectsWrittenBits != 0U) || (bHasDirtyCreationDependencies && !bIsInitialState))
 		{
 			const uint32 MaxBatchSize = NumBitsUsedForBatchSize == 32U ? ~0U : ((1U << NumBitsUsedForBatchSize) - 1U);
 			const uint32 WrittenBitsInBatch = (Writer.GetPosBits() - InitialStateHeaderPos) - NumBitsUsedForBatchSize;
@@ -3174,6 +3221,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			}
 
 			ParentBatchEntry.bSentBatchData = 1U;
+			ParentBatchEntry.bSentCreationDependencies = bHasDirtyCreationDependencies ? 1U : 0U;
 
 			UE_NET_IRIS_STATS_ADD_BITS_WRITTEN_FOR_OBJECT(Context.GetNetStatsContext(), (Writer.GetPosBits() - ObjectRollbackScope.GetStartPos()) - SubObjectsWrittenBits, Write, InternalIndex);
 		}
@@ -3182,7 +3230,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		{
 			// if we or our subobjects did not write any data, rollback and forget about everything
 			ObjectRollbackScope.Rollback();
-		}	
+		}
 	}
 
 	return EWriteObjectStatus::Success;
@@ -4021,7 +4069,7 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 				++DeltaCompressedObjectCount;
 			}
 		}
-		else if (BatchObjectInfo.AttachmentRecord.IsValid() || BatchObjectInfo.bSentTearOff || BatchObjectInfo.bSentDestroySubObject)
+		else if (BatchObjectInfo.AttachmentRecord.IsValid() || BatchObjectInfo.bSentTearOff || BatchObjectInfo.bSentDestroySubObject || BatchObjectInfo.bSentCreationDependencies)
 		{
 			FObjectRecord& ObjectRecord = OutRecord.ObjectReplicationRecords.AddDefaulted_GetRef();
 			CreateObjectRecord(nullptr, Info, BatchObjectInfo, ObjectRecord);
@@ -4044,7 +4092,7 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 			WriteContext.PushAdditionalScheduledObjects(DependentObjects);
 		}
 
-		if (BatchObjectInfo.bSentState | BatchObjectInfo.bSentAttachments | BatchObjectInfo.bSentTearOff | BatchObjectInfo.bSentDestroySubObject)
+		if (BatchObjectInfo.bSentState | BatchObjectInfo.bSentAttachments | BatchObjectInfo.bSentTearOff | BatchObjectInfo.bSentDestroySubObject | BatchObjectInfo.bSentCreationDependencies)
 		{
 			++WrittenObjectCount;
 		}
@@ -4054,6 +4102,7 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 		Info.HasDirtyChangeMask = 0U;
 		Info.HasDirtySubObjects = BatchObjectInfo.bHasDirtySubObjects;
 		Info.HasAttachments = BatchObjectInfo.bHasUnsentAttachments;
+		Info.HasDirtyCreationDependencies = 0U;
 
 		// Indicate that we are now waiting for a new baseline to be acknowledged
 		if (BatchObjectInfo.bSentState && BatchObjectInfo.NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)

@@ -246,7 +246,7 @@ public:
 				FPlatformMemory::Memcpy(NewObjectsToDispatch, ObjectsToDispatch, ObjectsToDispatchCount*sizeof(FDispatchObjectInfo));
 			}
 			ObjectsToDispatch = NewObjectsToDispatch;
-		}		
+		}
 	}
 
 	FDispatchObjectInfo& AddPendingDispatchObjectInfo(FMemStackBase& Allocator)
@@ -978,9 +978,22 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	// Do we have exports or not?
 	const bool bHasExports = Reader.ReadBool();
 
-	// Read the optional creation dependency handles
-	TArray<FNetRefHandle, TInlineAllocator<4>> CreationDependentParents;
+	// When set, an authoritative creation-dependency list follows (possibly empty, meaning "no deps"). We use this to update creation dependencies if needed.
+	const bool bHasDirtyCreationDependencies = Reader.ReadBool();
+
+	struct FCreationDependencyData
 	{
+		TArray<FNetRefHandle, TInlineAllocator<4>> CreationDependentParents;
+		bool bIsForNewInstance = false;
+	};
+	
+	// Read the optional creation dependency handles
+	FCreationDependencyData CreationDependencyData;
+	
+	if (bHasDirtyCreationDependencies)
+	{
+		CreationDependencyData.bIsForNewInstance = Reader.ReadBool();
+
 		bool bHasCreationDependencyHandles = Reader.ReadBool();
 		if (bHasCreationDependencyHandles && !bAllowIncomingObjectReplication)
 		{
@@ -991,7 +1004,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	
 		while (bHasCreationDependencyHandles)
 		{
-			CreationDependentParents.Emplace(ReadNetRefHandle(Context));
+			CreationDependencyData.CreationDependentParents.Emplace(ReadNetRefHandle(Context));
 			bHasCreationDependencyHandles = Reader.ReadBool();
 
 			//UE_LOGF(LogIris, Verbose, "Reading CreationDependency for child: %ls. Dependent Parent: %ls %ls", *IncompleteHandle.ToString(), *CreationDependentParents.Last().ToString(), DoesParentExist(CreationDependentParents.Last())?TEXT("Exists"):TEXT("NotFound"));
@@ -1041,36 +1054,60 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 	// False if the object has a creation dependency and one of it's parent does not exist yet
 	bool bDoAllParentsExist = true;
-
-	if (CreationDependentParents.Num() > 0)
+	for (FNetRefHandle ParentHandle : CreationDependencyData.CreationDependentParents)
 	{
-		for (FNetRefHandle ParentHandle : CreationDependentParents)
+		const bool bParentExists = DoesParentExist(ParentHandle);
+
+		// Check if its a broken handle
+		if (!bParentExists && BrokenObjects.FindByKey(ParentHandle))
 		{
-			const bool bParentExists = DoesParentExist(ParentHandle);
+			// The parent will never resolve so the object can never resolve also. Mark it broken so we don't queue up it's data indefinitely.
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject RootObject: %ls has a creation dependency on a broken parent: %ls. RootObject will be marked broken too", *IncompleteHandle.ToString(), *ParentHandle.ToString());
+					
+			BrokenObjects.AddUnique(IncompleteHandle);
+					
+			UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+			UE_NET_TRACE_SCOPE(SkippedData, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
-			// Check if its a broken handle
-			if (!bParentExists && BrokenObjects.FindByKey(ParentHandle))
+			Reader.Seek(BatchEndPos);
+			return 0U;
+		}
+
+		bDoAllParentsExist = bDoAllParentsExist && bParentExists;
+	}
+
+	if (bHasDirtyCreationDependencies)
+	{
+		// Update creation dependencies for pending batch
+		if (FPendingBatchData* ExistingPending = PendingBatchHolder.Find(IncompleteHandle))
+		{
+			// If we have failed to instantiate previous instance due to missing creation dependencies, we discard old queued batched data to avoid ping ponging instantiation.
+			if (CreationDependencyData.bIsForNewInstance)
 			{
-				// The parent will never resolve so the object can never resolve also. Mark it broken so we don't queue up it's data indefinitely.
-
-				//TODO: Test and support an object removing a broken dependency and becoming resolveable again.
-
-				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject RootObject: %ls has a creation dependency on a broken parent: %ls. RootObject will be marked broken too", *IncompleteHandle.ToString(), *ParentHandle.ToString());
-					
-				BrokenObjects.AddUnique(IncompleteHandle);
-					
-				UE_NET_TRACE_OBJECT_SCOPE(IncompleteHandle, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-				UE_NET_TRACE_SCOPE(SkippedData, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-
-				Reader.Seek(BatchEndPos);
-				return 0U;
+				for (FNetRefHandle ParentHandle : ExistingPending->CreationDependentParents)
+				{
+					if (!DoesParentExist(ParentHandle))
+					{
+						UE_LOGF(LogIris, Verbose, "FReplicationReader::ReadObjectBatch discarding stale pending batch for %ls superseded by fresh creation dependencies.", *IncompleteHandle.ToString());
+						DiscardPendingBatch(IncompleteHandle);
+						break;
+					}
+				}
 			}
-
-			bDoAllParentsExist = bDoAllParentsExist && bParentExists;
+			else
+			{
+				// Update the pending batch to allow it to be instantiated if the new creation dependencies are fulfilled.
+				// Note: Only updated if we had previous CreationDependentParents, For new instances we discard pending batches before processing new data.
+				if (ExistingPending->CreationDependentParents.Num())
+				{
+					ExistingPending->CreationDependentParents = CreationDependencyData.CreationDependentParents;
+					UE_LOGF(LogIris, Verbose, "FReplicationReader::ReadObjectBatch updating creation dependencies for pending batch %ls on request by server. %d creation dependencies", *IncompleteHandle.ToString(), CreationDependencyData.CreationDependentParents.Num());
+				}
+			}
 		}
 	}
 
-	FPendingBatchData* PendingBatchData = nullptr; 
+	FPendingBatchData* PendingBatchData = nullptr;
 	
 	if (ObjectReferenceCache->ShouldAsyncLoad())
 	{
@@ -1104,10 +1141,9 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	// If the object's data cannot be processed and must be queued for later
 	if (PendingBatchData)
 	{
-		// TODO: Test and support a case where the parents changed and now exist but we still have queued data waiting on the previous parents.
 		if (!bDoAllParentsExist)
 		{
-			PendingBatchData->CreationDependentParents = CreationDependentParents;
+			PendingBatchData->CreationDependentParents = CreationDependencyData.CreationDependentParents;
 		}
 
 		UE_LOGF(LogIris, Verbose, "FReplicationReader::ReadObjectBatch Handle %ls will be defered as it has %d unresolved references and/or %d dependent parents not yet created.", 
@@ -1249,7 +1285,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		{
 			// The owner is the same as the Batch owner
 			const FNetRefHandle IncompleteOwnerHandle = BatchHandle;
-				
+
 			FInternalNetRefIndex RootObjectInternalIndex = NetRefHandleManager->GetInternalIndex(IncompleteOwnerHandle);
 			if (Reader.IsOverflown() || RootObjectInternalIndex == InvalidInternalNetRefIndex)
 			{
@@ -1296,7 +1332,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		const FReplicationBridgeCreateNetRefHandleResult CreateResult = FBridgeSerialization::CreateNetRefHandleFromRemote(ReplicationBridge, RootObjectOfSubObject, IncompleteHandle, BridgeContext);
 		FNetRefHandle NetRefHandle = CreateResult.NetRefHandle;
 		if (!NetRefHandle.IsValid())
-		{	
+		{
 			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Unable to create handle for %ls.", *IncompleteHandle.ToString());
 
 			// Mark error, but do not mark the bitstream as overflown as we want to handle this error.
@@ -2585,6 +2621,7 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 
 	// Make sure we have space
 	PendingBatchData->DataChunkStorage.AddUninitialized(NumDataWords);
+	PendingBatchData->bHasEndReplicationChunk = true;
 
 	FNetBitStreamWriter Writer;
 	Writer.InitBytes(PendingBatchData->DataChunkStorage.GetData() + DataChunk.StorageOffset, NumDataWords*sizeof(uint32));
@@ -2610,6 +2647,20 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 	PendingBatchData->QueuedDataChunks.Add(MoveTemp(DataChunk));
 
 	return true;
+}
+
+void FReplicationReader::DiscardPendingBatch(FNetRefHandle Owner)
+{
+	if (FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(Owner))
+	{
+		for (const FNetRefHandle& RefHandle : PendingBatchData->ResolvedReferences)
+		{
+			ObjectReferenceCache->RemoveTrackedQueuedBatchObjectReference(RefHandle);
+		}
+	}
+
+	BrokenObjects.RemoveSwap(Owner);
+	PendingBatchHolder.Remove(Owner);
 }
 
 void FReplicationReader::RemoveFromUnresolvedCache(const FNetRefHandle Handle)
@@ -2647,6 +2698,10 @@ void FReplicationReader::ProcessQueuedBatches()
 
 	// List of objects that were processed
 	TQueue<FNetRefHandle, EQueueMode::SingleThreaded> ObjectsProcessed;
+
+	// Owners whose pending batch has an end-replication chunk queued but cannot make progress on
+	// creation deps. Drained after the main loop to avoid mutating PendingBatchHolder mid-iteration.
+	TArray<FNetRefHandle, TInlineAllocator<4>> ObjectsToDiscard;
 
 	// Map of dependent parent handles and the pending batch owners that are waiting on them.
 	TMap<FNetRefHandle /*CreationDependentParent*/, TArray<FNetRefHandle, TInlineAllocator<16>>/* OwnersWaitingOnParent*/> WaitedOnParentHandles;
@@ -2816,6 +2871,29 @@ void FReplicationReader::ProcessQueuedBatches()
 		// Batch is still pending something, track how long its been waiting
 		else
 		{
+			// If end-replication has been queued for an owner whose creation dependencies remain unresolved, the
+			// owner will never be instantiated on the client and the queued chunks describe an instance
+			// the server has already decided to destroy. Drop the batch instead of warning forever.
+			if (PendingBatchData->bHasEndReplicationChunk && !bAllParentsExist && bAllReferencesResolved)
+			{
+				bool bHasEndReplicationChunk = false;
+				for (const FQueuedDataChunk& Chunk : PendingBatchData->QueuedDataChunks)
+				{
+					if (Chunk.bIsEndReplicationChunk)
+					{
+						bHasEndReplicationChunk = true;
+						break;
+					}
+				}
+
+				if (bHasEndReplicationChunk)
+				{
+					UE_LOGF(LogIris, Verbose, "FReplicationReader::ProcessQueuedBatches discarding %d queued chunk(s) for %ls: end-replication queued, %d/%d creation parents unresolved.", PendingBatchData->QueuedDataChunks.Num(), *OwnerHandle.ToString(), NumUnknownParents, PendingBatchData->CreationDependentParents.Num());
+					ObjectsToDiscard.Add(OwnerHandle);
+					continue;
+				}
+			}
+
 			// Check how long we've been blocked only every 30 ticks
 			++PendingBatchData->PendingBatchTryProcessCount;
 
@@ -2906,6 +2984,11 @@ void FReplicationReader::ProcessQueuedBatches()
 				PendingBatchData->PendingBatchTryProcessCount = 0;
 			}
 		}
+	}
+
+	for (const FNetRefHandle& DiscardedObject : ObjectsToDiscard)
+	{
+		DiscardPendingBatch(DiscardedObject);
 	}
 
 	FNetRefHandle ProcessedObject;
