@@ -2,16 +2,22 @@
 
 #include "BlutilityUMGEditorExtensions.h"
 
+#include "Algo/RemoveIf.h"
+#include "ContentBrowserMenuContexts.h"
 #include "IDocumentation.h"
 #include "BlueprintEditor.h"
 #include "BlueprintEditorContext.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorUtilitySubsystem.h"
 #include "EditorUtilityWidget.h"
 #include "EditorUtilityWidgetBlueprint.h"
+#include "Engine/Blueprint.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "ToolMenus.h"
 #include "UMGEditorModule.h"
@@ -179,6 +185,79 @@ void FBlutilityUMGEditorExtensions::RemoveHooks()
 
 	RemoveExtensionsUMGEditorToolbar(FWidgetBlueprintApplicationModes::DesignerMode, UE::Blutility::Private::WidgetBlueprintEditorToolbarName);
 	RemoveExtensionsUMGEditorToolbar(FWidgetBlueprintApplicationModes::GraphMode, UE::Blutility::Private::WidgetBlueprintEditorToolbarName);
+}
+
+namespace UE::Blutility::Private::WidgetBlueprintGeneratedClassMenu
+{
+	UClass* GetParentClass(const FAssetData& AssetData)
+	{
+		UClass* ParentClass = nullptr;
+		FString ParentClassName;
+		if (!AssetData.GetTagValue(FBlueprintTags::NativeParentClassPath, ParentClassName))
+		{
+			AssetData.GetTagValue(FBlueprintTags::ParentClassPath, ParentClassName);
+		}
+
+		if (!ParentClassName.IsEmpty())
+		{
+			ParentClass = UClass::TryFindTypeSlow<UClass>(FPackageName::ExportTextPathToObjectPath(ParentClassName));
+		}
+
+		return ParentClass;
+	}
+
+	void ExecuteEditorUtilityEdit(const FToolMenuContext& InContext, TArray<FAssetData> AssetData)
+	{
+		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			if (UEditorUtilitySubsystem* EditorUtilitySubsystem = GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>())
+			{
+				TArray<UWidgetBlueprintGeneratedClass*> WidgetBlueprints = Context->LoadSelectedObjects<UWidgetBlueprintGeneratedClass>();
+
+				for (UWidgetBlueprintGeneratedClass* WidgetBlueprint : WidgetBlueprints)
+				{
+					EditorUtilitySubsystem->SpawnAndRegisterTabGeneratedClass(WidgetBlueprint);
+				}
+			}
+		}
+	}
+
+	FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	{
+		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+		{
+			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+			UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UWidgetBlueprintGeneratedClass::StaticClass());
+
+			FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+			Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
+				{
+					TArray<FAssetData> SelectedAssets(Context->SelectedAssets);
+
+					const int32 EndOfRange = Algo::StableRemoveIf(SelectedAssets, [](const FAssetData& AssetData)
+					{
+						// Make sure this BP Generated Class is an actual EUW, and not just a UserWidget.
+						return !(GetParentClass(AssetData) == UEditorUtilityWidget::StaticClass());
+					});
+
+					SelectedAssets.SetNum(EndOfRange);
+
+					if (!SelectedAssets.IsEmpty())
+					{
+						const TAttribute<FText> Label = LOCTEXT("EditorUtilityWidget_Edit", "Run Editor Utility Widget");
+						const TAttribute<FText> ToolTip = LOCTEXT("EditorUtilityWidget_EditTooltip", "Opens the tab built by this Editor Utility Widget Blueprint.");
+						const FSlateIcon Icon = FSlateIcon();
+
+						FToolUIAction UIAction;
+						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteEditorUtilityEdit, MoveTemp(SelectedAssets));
+						InSection.AddMenuEntry("EditorUtility_Run", Label, ToolTip, Icon, UIAction);
+					}
+				}
+			}));
+		}));
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

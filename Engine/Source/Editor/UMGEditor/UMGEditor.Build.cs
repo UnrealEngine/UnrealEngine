@@ -39,7 +39,6 @@ public class UMGEditor : ModuleRules
 				"EditorWidgets",
 				"KismetCompiler",
 				"BlueprintGraph",
-				"Blutility",
 				"GraphEditor",
 				"Kismet",  // for FWorkflowCentricApplication
 				"Projects",
@@ -72,11 +71,5 @@ public class UMGEditor : ModuleRules
 				"WorkspaceMenuStructure"
 			}
 			);
-
-		// Circular references that need to be cleaned up
-		CircularlyReferencedDependentModules.AddRange(
-		   [
-				"Blutility",
-		   ]);
 	}
 }
