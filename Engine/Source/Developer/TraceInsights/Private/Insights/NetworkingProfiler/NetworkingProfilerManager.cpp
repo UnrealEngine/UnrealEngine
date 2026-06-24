@@ -3,10 +3,16 @@
 #include "NetworkingProfilerManager.h"
 
 #include "MessageLogModule.h"
+#include "Misc/CString.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+
+// TraceServices
+#include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsMenuBuilder.h"
@@ -160,6 +166,341 @@ void FNetworkingProfilerManager::UnregisterMajorTabs()
 {
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
 	bIsTabRegistered = false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
+{
+	// Match the longer name first: "ExportNetStats" is a prefix of "ExportNetStatsTree".
+	bool bTreeMode = false;
+	if (FParse::Command(&Cmd, TEXT("NetworkingInsights.ExportNetStatsTree")))
+	{
+		bTreeMode = true;
+	}
+	else if (FParse::Command(&Cmd, TEXT("NetworkingInsights.ExportNetStats")))
+	{
+		bTreeMode = false;
+	}
+	else
+	{
+		return false;
+	}
+
+	const TCHAR* const CommandName = bTreeMode ? TEXT("NetworkingInsights.ExportNetStatsTree") : TEXT("NetworkingInsights.ExportNetStats");
+	Ar.Logf(TEXT("%s %s"), CommandName, Cmd);
+
+	const bool bUseEscape = true;
+	FString Filename = FParse::Token(Cmd, bUseEscape);
+	Filename.TrimQuotesInline();
+	if (Filename.IsEmpty())
+	{
+		Ar.Logf(ELogVerbosity::Error, TEXT("%s: missing output filename."), CommandName);
+		return true;
+	}
+
+	uint32 TargetGameInstanceId = 0;
+
+	// Which connection modes to include. Default: outgoing only.
+	bool bExportOutgoing = true;
+	bool bExportIncoming = false;
+
+	while (Cmd && Cmd[0] != TEXT('\0'))
+	{
+		FString Token;
+		if (!FParse::Token(Cmd, Token, bUseEscape))
+		{
+			break;
+		}
+
+		static constexpr TCHAR GameInstanceToken[] = TEXT("-gameInstance=");
+		static constexpr TCHAR ModeToken[] = TEXT("-mode=");
+
+		if (Token.StartsWith(GameInstanceToken))
+		{
+			// Default: -gameInstance=0
+			Token.RightChopInline(UE_ARRAY_COUNT(GameInstanceToken) - 1);
+			Token.TrimQuotesInline();
+			TargetGameInstanceId = static_cast<uint32>(FCString::Atoi(*Token));
+		}
+		else if (Token.StartsWith(ModeToken))
+		{
+			// Default: -mode=outgoing. Accepts outgoing|incoming|both.
+			Token.RightChopInline(UE_ARRAY_COUNT(ModeToken) - 1);
+			Token.TrimQuotesInline();
+			if (Token.Equals(TEXT("outgoing"), ESearchCase::IgnoreCase))
+			{
+				bExportOutgoing = true;
+				bExportIncoming = false;
+			}
+			else if (Token.Equals(TEXT("incoming"), ESearchCase::IgnoreCase))
+			{
+				bExportOutgoing = false;
+				bExportIncoming = true;
+			}
+			else if (Token.Equals(TEXT("both"), ESearchCase::IgnoreCase))
+			{
+				bExportOutgoing = true;
+				bExportIncoming = true;
+			}
+			else
+			{
+				Ar.Logf(ELogVerbosity::Warning, TEXT("Unsupported mode value: %s (expected outgoing|incoming|both)"), *Token);
+			}
+		}
+		else
+		{
+			Ar.Logf(ELogVerbosity::Warning, TEXT("Unknown Cmd Param: %s"), *Token);
+		}
+	}
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (!Session.IsValid())
+	{
+		Ar.Logf(ELogVerbosity::Error, TEXT("%s: no analysis session."), CommandName);
+		return true;
+	}
+
+	FString Output;
+	int32 RowCount = 0;
+
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+		const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
+		if (!NetProfilerProvider || NetProfilerProvider->GetNetTraceVersion() == 0)
+		{
+			Ar.Logf(ELogVerbosity::Error, TEXT("%s: trace has no network data."), CommandName);
+			return true;
+		}
+
+		// Resolve the game instance index for the requested GameInstanceId.
+		bool bFoundGameInstance = false;
+		uint32 TargetGameInstanceIndex = 0;
+		FString AvailableGameInstanceIds;
+		NetProfilerProvider->ReadGameInstances([&bFoundGameInstance, &TargetGameInstanceIndex, &AvailableGameInstanceIds, TargetGameInstanceId](const TraceServices::FNetProfilerGameInstance& GameInstance)
+		{
+			if (!bFoundGameInstance && GameInstance.GameInstanceId == TargetGameInstanceId)
+			{
+				bFoundGameInstance = true;
+				TargetGameInstanceIndex = GameInstance.GameInstanceIndex;
+			}
+
+			if (!AvailableGameInstanceIds.IsEmpty())
+			{
+				AvailableGameInstanceIds += TEXT(", ");
+			}
+			AvailableGameInstanceIds += FString::Printf(TEXT("%u%s"), GameInstance.GameInstanceId, GameInstance.bIsServer ? TEXT(" (server)") : TEXT(""));
+		});
+
+		if (!bFoundGameInstance)
+		{
+			Ar.Logf(ELogVerbosity::Error, TEXT("%s: game instance %u not found. Available game instance ids: [%s]."),
+				CommandName, TargetGameInstanceId, AvailableGameInstanceIds.IsEmpty() ? TEXT("none") : *AvailableGameInstanceIds);
+			return true;
+		}
+
+		// Collect the connections for this game instance.
+		TArray<uint32> ConnectionIndices;
+		NetProfilerProvider->ReadConnections(TargetGameInstanceIndex, [&ConnectionIndices](const TraceServices::FNetProfilerConnection& Connection)
+		{
+			ConnectionIndices.Add(Connection.ConnectionIndex);
+		});
+
+		TArray<TraceServices::ENetProfilerConnectionMode, TInlineAllocator<2>> Modes;
+		if (bExportOutgoing)
+		{
+			Modes.Add(TraceServices::ENetProfilerConnectionMode::Outgoing);
+		}
+		if (bExportIncoming)
+		{
+			Modes.Add(TraceServices::ENetProfilerConnectionMode::Incoming);
+		}
+
+		// Count connections that sent/received data.
+		uint32 ConnectionCount = 0;
+		for (uint32 ConnectionIndex : ConnectionIndices)
+		{
+			for (TraceServices::ENetProfilerConnectionMode Mode : Modes)
+			{
+				if (NetProfilerProvider->GetPacketCount(ConnectionIndex, Mode) > 0)
+				{
+					++ConnectionCount;
+					break;
+				}
+			}
+		}
+
+		// Resolves an event type index to its name string (shared by both export variants).
+		auto GetEventName = [NetProfilerProvider](uint32 EventTypeIndex) -> FString
+		{
+			FString EventName;
+			NetProfilerProvider->ReadEventType(EventTypeIndex, [&EventName, NetProfilerProvider](const TraceServices::FNetProfilerEventType& EventType)
+			{
+				NetProfilerProvider->ReadName(EventType.NameIndex, [&EventName](const TraceServices::FNetProfilerName& Name)
+				{
+					EventName = Name.Name;
+				});
+			});
+			// Quote the name and double up embedded quotes to keep the CSV well formed.
+			return EventName.Replace(TEXT("\""), TEXT("\"\""));
+		};
+
+		if (bTreeMode)
+		{
+			// Rebuild the call-path tree from packet content events, which arrive in DFS pre-order with a
+			// nesting Level. Nodes are keyed by (ParentId, EventTypeIndex) so identical paths aggregate.
+			struct FTreeNode
+			{
+				int32 ParentId;
+				uint32 EventTypeIndex;
+				uint16 Level;
+				uint64 Inclusive = 0;
+				uint64 ChildInclusive = 0;
+				uint64 Count = 0;
+			};
+			TArray<FTreeNode> Nodes;
+			TMap<TPair<int32, uint32>, int32> NodeMap;
+			TArray<int32> NodeStack;
+
+			for (uint32 ConnectionIndex : ConnectionIndices)
+			{
+				for (TraceServices::ENetProfilerConnectionMode Mode : Modes)
+				{
+					const uint32 PacketCount = NetProfilerProvider->GetPacketCount(ConnectionIndex, Mode);
+					if (PacketCount == 0)
+					{
+						continue;
+					}
+
+					// Content events are indexed per connection; find the end of the range from the packets.
+					uint32 MaxEventIndexEnd = 0;
+					NetProfilerProvider->EnumeratePackets(ConnectionIndex, Mode, 0, PacketCount - 1, [&MaxEventIndexEnd](const TraceServices::FNetProfilerPacket& Packet)
+					{
+						MaxEventIndexEnd = FMath::Max(MaxEventIndexEnd, Packet.StartEventIndex + Packet.EventCount);
+					});
+					if (MaxEventIndexEnd == 0)
+					{
+						continue;
+					}
+
+					NodeStack.Reset();
+					NetProfilerProvider->EnumeratePacketContentEventsByIndex(ConnectionIndex, Mode, 0, MaxEventIndexEnd - 1, [&Nodes, &NodeMap, &NodeStack](const TraceServices::FNetProfilerContentEvent& Event)
+					{
+						const uint16 Level = static_cast<uint16>(Event.Level);
+
+						// DFS order guarantees the parent at Level-1 was pushed before this event.
+						const int32 ParentId = (Level == 0 || Level > NodeStack.Num()) ? INDEX_NONE : NodeStack[Level - 1];
+
+						const TPair<int32, uint32> Key(ParentId, Event.EventTypeIndex);
+						int32 NodeId;
+						if (const int32* Found = NodeMap.Find(Key))
+						{
+							NodeId = *Found;
+						}
+						else
+						{
+							NodeId = Nodes.Num();
+							Nodes.Add(FTreeNode{ ParentId, Event.EventTypeIndex, Level });
+							NodeMap.Add(Key, NodeId);
+						}
+
+						const uint64 Inclusive = static_cast<uint64>(Event.EndPos - Event.StartPos);
+						Nodes[NodeId].Inclusive += Inclusive;
+						++Nodes[NodeId].Count;
+						if (ParentId != INDEX_NONE)
+						{
+							Nodes[ParentId].ChildInclusive += Inclusive;
+						}
+
+						if (NodeStack.Num() < Level + 1)
+						{
+							NodeStack.SetNum(Level + 1);
+						}
+						NodeStack[Level] = NodeId;
+					});
+				}
+			}
+
+			Output = TEXT("NodeId,ParentId,Name,Level,TotalInclusiveBits,TotalExclusiveBits,InstanceCount,ConnectionCount\n");
+			for (int32 NodeId = 0; NodeId < Nodes.Num(); ++NodeId)
+			{
+				const FTreeNode& Node = Nodes[NodeId];
+				// Exclusive bits = a node's own bits minus those attributed to its children.
+				const uint64 Exclusive = Node.Inclusive >= Node.ChildInclusive ? Node.Inclusive - Node.ChildInclusive : 0;
+				Output += FString::Printf(TEXT("%d,%d,\"%s\",%u,%llu,%llu,%llu,%u\n"),
+					NodeId, Node.ParentId, *GetEventName(Node.EventTypeIndex), static_cast<uint32>(Node.Level),
+					Node.Inclusive, Exclusive, Node.Count, ConnectionCount);
+			}
+			RowCount = Nodes.Num();
+		}
+		else
+		{
+			// Flat per-event-type totals, summed across all connections.
+			struct FEventTypeAccumulator
+			{
+				uint64 TotalInclusiveBits = 0;
+				uint64 TotalExclusiveBits = 0;
+				uint64 InstanceCount = 0;
+			};
+			TMap<uint32, FEventTypeAccumulator> AccumulatedStats;
+
+			for (uint32 ConnectionIndex : ConnectionIndices)
+			{
+				for (TraceServices::ENetProfilerConnectionMode Mode : Modes)
+				{
+					const uint32 PacketCount = NetProfilerProvider->GetPacketCount(ConnectionIndex, Mode);
+					if (PacketCount == 0)
+					{
+						continue;
+					}
+
+					// Aggregate every packet for this connection.
+					TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedStats>> AggregationTable(
+						NetProfilerProvider->CreateAggregation(ConnectionIndex, Mode, 0, PacketCount - 1, 0, TNumericLimits<uint32>::Max()));
+					if (!AggregationTable.IsValid())
+					{
+						continue;
+					}
+
+					TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedStats>> TableReader(AggregationTable->CreateReader());
+					for (; TableReader->IsValid(); TableReader->NextRow())
+					{
+						const TraceServices::FNetProfilerAggregatedStats* Row = TableReader->GetCurrentRow();
+						FEventTypeAccumulator& Accum = AccumulatedStats.FindOrAdd(Row->EventTypeIndex);
+						Accum.TotalInclusiveBits += Row->TotalInclusive;
+						// Note: We clamp to inclusive here because the provider can underflow on TotalExclusive with HugeObjectState
+						Accum.TotalExclusiveBits += FMath::Min(Row->TotalExclusive, Row->TotalInclusive);
+						Accum.InstanceCount += Row->InstanceCount;
+					}
+				}
+			}
+
+			Output = TEXT("EventTypeIndex,Name,Level,TotalInclusiveBits,TotalExclusiveBits,InstanceCount,ConnectionCount\n");
+			for (const TPair<uint32, FEventTypeAccumulator>& Pair : AccumulatedStats)
+			{
+				uint16 Level = 0;
+				NetProfilerProvider->ReadEventType(Pair.Key, [&Level](const TraceServices::FNetProfilerEventType& EventType)
+				{
+					Level = EventType.Level;
+				});
+
+				Output += FString::Printf(TEXT("%u,\"%s\",%u,%llu,%llu,%llu,%u\n"),
+					Pair.Key, *GetEventName(Pair.Key), static_cast<uint32>(Level),
+					Pair.Value.TotalInclusiveBits, Pair.Value.TotalExclusiveBits, Pair.Value.InstanceCount, ConnectionCount);
+			}
+			RowCount = AccumulatedStats.Num();
+		}
+	}
+
+	if (!FFileHelper::SaveStringToFile(Output, *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		Ar.Logf(ELogVerbosity::Error, TEXT("%s: failed to write file \"%s\"."), CommandName, *Filename);
+		return true;
+	}
+
+	Ar.Logf(TEXT("%s: wrote %d rows to \"%s\"."), CommandName, RowCount, *Filename);
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
