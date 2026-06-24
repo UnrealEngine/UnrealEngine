@@ -12,6 +12,15 @@
 
 #if !PLATFORM_TVOS
 #import "WebKit/WebKit.h"
+
+WKWebsiteDataStore* FAppleCookieManager::GetAssiciatedWebsiteDataStore()
+{
+	if (@available(macOS 14.0, iOS 17.0, *))
+	{
+		return [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier];
+	}
+	return [WKWebsiteDataStore defaultDataStore];
+}
 #endif
 
 NSUUID *FAppleCookieManager::CookieManagerIdentifier = [[NSUUID alloc] initWithUUIDString: @"0986df82-fc1b-4dd1-864d-e149a7e79119"];
@@ -22,15 +31,6 @@ FAppleCookieManager::FAppleCookieManager()
 
 FAppleCookieManager::~FAppleCookieManager()
 {
-}
-
-WKWebsiteDataStore* FAppleCookieManager::GetAssiciatedWebsiteDataStore()
-{
-	if (@available(macOS 14.0, iOS 17.0, *))
-	{
-		return [WKWebsiteDataStore dataStoreForIdentifier: CookieManagerIdentifier];
-	}
-	return [WKWebsiteDataStore defaultDataStore];
 }
 
 void FAppleCookieManager::SetCookie(const FString& URL, const FCookie& Cookie, TFunction<void(bool)> Completed)

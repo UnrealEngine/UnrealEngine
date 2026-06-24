@@ -8,7 +8,10 @@
 #include "IWebBrowserCookieManager.h"
 
 @class NSUUID;
+
+#if !PLATFORM_TVOS
 @class WKWebsiteDataStore;
+#endif
 
 /**
  * Implementation of interface for dealing with a Web Browser cookies for iOS.
@@ -19,7 +22,9 @@ class FAppleCookieManager
 {
 public:
 	
+#if !PLATFORM_TVOS
 	static WKWebsiteDataStore* GetAssiciatedWebsiteDataStore();
+#endif
 	
 	// IWebBrowserCookieManager interface
 	
