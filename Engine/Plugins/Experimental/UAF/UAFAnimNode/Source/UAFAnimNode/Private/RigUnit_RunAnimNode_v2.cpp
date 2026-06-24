@@ -84,11 +84,12 @@ FRigUnit_RunAnimNode_v2_Execute()
 		WorkData.GCReferences = MakeShared<FUAFAnimNodeReferenceCollector>();
 	}
 
-	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
-
 	// Allocate some scratch space on the stack for our graph traversal
 	// This way, small graphs won't have to allocate anything
+	// Note: Scratch Memory created before context so that context destructor doesn't read released data
 	uint8 ScratchMemory[4096];
+
+	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
 	Context.GetStackAllocator().AddScratchBlock(ScratchMemory, sizeof(ScratchMemory));
 
 #if UAF_TRACE_ENABLED
