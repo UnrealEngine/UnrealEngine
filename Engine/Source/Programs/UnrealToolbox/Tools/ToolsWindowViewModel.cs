@@ -365,7 +365,7 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		bool MatchesInstalledFilter(ToolsWindowItemViewModel item)
+		static bool MatchesInstalledFilter(ToolsWindowItemViewModel item)
 		{
 			return item.Category == ToolItemCategory.Installed || item.Category == ToolItemCategory.UpdateAvailable;
 		}

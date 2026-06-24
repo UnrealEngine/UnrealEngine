@@ -5,7 +5,7 @@
 
 	<Agent Name="UnrealToolbox Tests" Type="Win64">
 		<Node Name="Test UnrealToolbox">
-			<DotNet Arguments="test &quot;$(ToolboxTestsDir)/UnrealToolbox.Tests.csproj&quot; -c Release --nologo --logger:trx --logger:&quot;console;verbosity=normal&quot;"/>
+			<DotNet Arguments="test &quot;$(ToolboxTestsDir)/UnrealToolbox.Tests.csproj&quot; -c Analyze --nologo --logger:trx --logger:&quot;console;verbosity=normal&quot;"/>
 		</Node>
 	</Agent>
 
