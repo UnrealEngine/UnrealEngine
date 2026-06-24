@@ -12,6 +12,11 @@ namespace NiagaraParameterBindingAdapterCustomizationPrivate
 	public:
 		explicit FAdapter(uint8* ObjectAddress)
 		{
+			SetObjectAddress(ObjectAddress);
+		}
+
+		virtual void SetObjectAddress(uint8* ObjectAddress) override
+		{
 			check(ObjectAddress != nullptr);
 			ParameterBinding = reinterpret_cast<FNiagaraParameterBinding*>(ObjectAddress);
 		}

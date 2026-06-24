@@ -27,6 +27,8 @@ class FNiagaraParameterBindingAdapter
 public:
 	virtual ~FNiagaraParameterBindingAdapter() = default;
 
+	virtual void SetObjectAddress(uint8* ObjectAddress) = 0;
+
 	virtual bool IsSetToParameter() const = 0;	// !AllowConstantValue || ResolveParameter.GetName().IsNone() == false
 	virtual bool IsSetToConstant() const { return IsSetToParameter() == false; }
 
@@ -71,8 +73,6 @@ public:
 	/** IPropertyTypeCustomization interface end */
 
 private:
-	bool IsValid() const;
-
 	FNiagaraParameterBindingAdapter* GetParameterBindingAdapter() const;
 
 	bool IsBindingEnabled() const;

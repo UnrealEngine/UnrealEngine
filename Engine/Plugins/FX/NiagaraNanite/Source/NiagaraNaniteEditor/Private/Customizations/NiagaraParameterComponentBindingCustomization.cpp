@@ -16,6 +16,12 @@ namespace NiagaraFloatParameterComponentBindingCustomizationPrivate
 			ParameterBinding = reinterpret_cast<FNiagaraFloatParameterComponentBinding*>(ObjectAddress);
 		}
 
+		virtual void SetObjectAddress(uint8* ObjectAddress) override
+		{
+			check(ObjectAddress != nullptr);
+			ParameterBinding = reinterpret_cast<FNiagaraFloatParameterComponentBinding*>(ObjectAddress);
+		}
+
 		virtual bool IsSetToParameter() const override
 		{
 			return ParameterBinding->ResolvedParameter.IsValid();

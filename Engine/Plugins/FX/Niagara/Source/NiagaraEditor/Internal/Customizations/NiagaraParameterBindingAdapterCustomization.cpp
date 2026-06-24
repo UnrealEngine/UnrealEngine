@@ -355,14 +355,22 @@ void FNiagaraParameterBindingAdapterCustomization::CustomizeHeader(TSharedRef<IP
 	];
 }
 
-bool FNiagaraParameterBindingAdapterCustomization::IsValid() const
-{
-	return OwnerWeakPtr.IsValid();
-}
-
 FNiagaraParameterBindingAdapter* FNiagaraParameterBindingAdapterCustomization::GetParameterBindingAdapter() const
 {
-	return IsValid() ? ParameterBindingAdapter.Get() : nullptr;
+	UObject* OwnerObject = OwnerWeakPtr.Get();
+	if (OwnerObject == nullptr || !PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle() || !ParameterBindingAdapter.IsValid())
+	{
+		return nullptr;
+	}
+
+	uint8* ValueAddress = PropertyHandle->GetValueBaseAddress((uint8*)OwnerObject);
+	if (ValueAddress == nullptr)
+	{
+		return nullptr;
+	}
+
+	ParameterBindingAdapter->SetObjectAddress(ValueAddress);
+	return ParameterBindingAdapter.Get();
 }
 
 bool FNiagaraParameterBindingAdapterCustomization::IsBindingEnabled() const
