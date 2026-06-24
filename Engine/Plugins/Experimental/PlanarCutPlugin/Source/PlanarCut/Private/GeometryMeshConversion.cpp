@@ -8,6 +8,7 @@
 #include "PlanarCutPlugin.h"
 
 #include "Distance/DistLine3Triangle3.h"
+#include "MeshQueries.h"
 #include "Spatial/MeshSpatialSort.h"
 #include "Distance/DistSegment3Triangle3.h"
 #include "VertexConnectedComponents.h"
@@ -683,20 +684,8 @@ namespace AugmentedDynamicMesh
 		// Set an approx ceiling for max collision samples; these are only used for point-implicit collision so 10k should be well above the max useful
 		constexpr int32 MaxCollisionSampleCount = 10000;
 		double UseSpacing = Spacing;
-		double TotalArea = 0;
-		double TotalLongestEdge = 0;
-		for (int TID : Mesh.TriangleIndicesItr())
-		{
-			FVector3d V0, V1, V2;
-			Mesh.GetTriVertices(TID, V0, V1, V2);
-			TotalArea += VectorUtil::Area(V0, V1, V2);
-			TotalLongestEdge += FMathd::Sqrt(FMath::Max3(DistanceSquared(V0, V1), DistanceSquared(V1, V2), DistanceSquared(V2, V0)));
-		}
-		// Area clamp for well-shaped triangles that we'd fill in proportional to area
-		const double AreaMinSpacing = FMathd::Sqrt(2.0 * TotalArea / double(MaxCollisionSampleCount));
-		// Max edge length clamp for long skinny triangles that the area clamp could fail to account for
-		const double EdgeMinSpacing = TotalLongestEdge / double(MaxCollisionSampleCount);
-		const double MinSpacing = FMath::Max(AreaMinSpacing, EdgeMinSpacing);
+		const double TotalArea = TMeshQueries<FDynamicMesh3>::GetVolumeArea(Mesh).Y;
+		const double MinSpacing = FMathd::Sqrt(2.0 * TotalArea / double(MaxCollisionSampleCount));
 		if (MinSpacing > Spacing)
 		{
 			UseSpacing = MinSpacing;
