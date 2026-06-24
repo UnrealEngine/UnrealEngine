@@ -68,6 +68,7 @@ struct FCsvProfilerMinTrace
 
 private:
 	static bool bIsRecording;
+	static bool bIsCapturing;
 };
 
 #define TRACE_MINIMAL_CSV_START_RECORDING() \

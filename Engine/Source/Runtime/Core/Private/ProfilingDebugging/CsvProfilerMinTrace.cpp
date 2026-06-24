@@ -152,6 +152,7 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(CsvProfilerMin, Event)
 UE_TRACE_MINIMAL_EVENT_END()
 
 bool FCsvProfilerMinTrace::bIsRecording = false;
+bool FCsvProfilerMinTrace::bIsCapturing = false;
 
 static FAutoConsoleCommand CVarCsvStartTraceRecording(
 	TEXT("csv.StartTraceRecording"),
@@ -265,6 +266,7 @@ void FCsvProfilerMinTrace::StopRecording()
 
 void FCsvProfilerMinTrace::OutputBeginCapture(const TCHAR* Filename)
 {
+	bIsCapturing = bool(CsvChannel);
 	UE_TRACE_MINIMAL_LOG(CsvProfilerMin, BeginCapture, CsvChannel)
 		<< BeginCapture.Cycles(FPlatformTime::Cycles64())
 		<< BeginCapture.Filename(Filename);
@@ -272,8 +274,11 @@ void FCsvProfilerMinTrace::OutputBeginCapture(const TCHAR* Filename)
 
 void FCsvProfilerMinTrace::OutputEndCapture()
 {
-	UE_TRACE_MINIMAL_LOG(CsvProfilerMin, EndCapture, CsvChannel)
+	// If BeginCapture was emitted, we need to emit the EndCapture event
+	// no matter if CsvChannel has been turned off already.
+	UE_TRACE_MINIMAL_LOG(CsvProfilerMin, EndCapture, bIsCapturing)
 		<< EndCapture.Cycles(FPlatformTime::Cycles64());
+	bIsCapturing = false;
 }
 
 void FCsvProfilerMinTrace::OutputMetadata(const TCHAR* Key, const TCHAR* Value)
