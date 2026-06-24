@@ -7,11 +7,10 @@
 
 #define UE_API COREUOBJECT_API
 
-UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseRuntimeError, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseRuntime, Log, All);
 
 namespace Verse
 {
-// NOTE: (yiliang.siew) Right now, these are all errors, but in the future there could be warnings potentially.
 #define VERSE_RUNTIME_GLITCH_ENUM_DIAGNOSTICS(v)                                                                                                                                                                                  \
 	v(UnrecoverableError, ErrRuntime_Internal, "An internal runtime error occurred. There is no other information available.")                                                                                                    \
 	v(UnrecoverableError, ErrRuntime_TransactionAbortedByLanguage, "An internal transactional runtime error occurred. There is no other information available.")                                                                  \
@@ -23,7 +22,6 @@ namespace Verse
 	v(UnrecoverableError, ErrRuntime_Underflow, "Underflow encountered.")                                                                                                                                                         \
 	v(UnrecoverableError, ErrRuntime_FloatingPointOverflow, "Floating-point overflow encountered.")                                                                                                                               \
 	v(UnrecoverableError, ErrRuntime_IntegerOverflow, "Integer overflow encountered.")                                                                                                                                            \
-	v(UnrecoverableError, ErrRuntime_ErrorRequested, "A runtime error was explicitly raised from user code.")                                                                                                                     \
 	v(UnrecoverableError, ErrRuntime_IntegerBoundsExceeded, "A value does not fall inside the representable range of a Verse integer.")                                                                                           \
 	v(UnrecoverableError, ErrRuntime_MemoryLimitExceeded, "Exceeded memory limit(s).")                                                                                                                                            \
 	v(UnrecoverableError, ErrRuntime_DivisionByZero, "Division by zero attempted.")                                                                                                                                               \
@@ -38,7 +36,10 @@ namespace Verse
 	v(UnrecoverableError, ErrRuntime_FailedToRegisterLeaderboard, "Leaderboard could not be registered with the back end.")                                                                                                       \
 	v(UnrecoverableError, ErrRuntime_UnregisteredLeaderboard, "Trying to interact with an unregistered Leaderboard.")                                                                                                             \
 	v(UnrecoverableError, ErrRuntime_UnimplementedGlobalVariable, "Allocating a global var is not yet implemented.")                                                                                                              \
-	v(UnrecoverableError, ErrRuntime_InvalidRef, "A ref was invalidated and then read.")
+	v(UnrecoverableError, ErrRuntime_InvalidRef, "A ref was invalidated and then read.")                                                                                                                                          \
+	v(UnrecoverableError, ErrorRequested, "A runtime error was explicitly raised from user code.")                                                                                                                                \
+                                                                                                                                                                                                                                  \
+	v(Warning, WarningRequested, "A runtime warning was explicitly raised from user code.")
 
 enum class ERuntimeDiagnostic : uint16_t
 {
@@ -49,7 +50,8 @@ enum class ERuntimeDiagnostic : uint16_t
 
 enum class ERuntimeDiagnosticSeverity : uint8_t
 {
-	UnrecoverableError
+	UnrecoverableError,
+	Warning
 };
 
 struct SRuntimeDiagnosticInfo
@@ -64,10 +66,12 @@ UE_API const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiag
 UE_API FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& MessageText);
 
 UE_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText);
+
+UE_API void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText);
 } // namespace Verse
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseUnwindRuntimeErrorHandler, const Verse::ERuntimeDiagnostic, const FText&);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseRuntimeErrorReportHandler, const Verse::ERuntimeDiagnostic, const FText&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&);
 
 class FVerseRuntimeErrorDelegates
 {
@@ -76,7 +80,13 @@ public:
 	static UE_API FVerseUnwindRuntimeErrorHandler OnUnwindRuntimeError;
 #endif
 
-	static UE_API FVerseRuntimeErrorReportHandler OnVerseRuntimeError;
+	static UE_API FVerseRuntimeReportHandler OnVerseRuntimeError;
+};
+
+class FVerseRuntimeWarningDelegates
+{
+public:
+	static UE_API FVerseRuntimeReportHandler OnVerseRuntimeWarning;
 };
 
 // Mechanism for raising a Verse runtime error.
@@ -114,5 +124,14 @@ public:
 		}                                                                                                  \
 	}                                                                                                      \
 	while (false)
+
+// Mechanism for raising a Verse runtime warning.
+#define RAISE_VERSE_RUNTIME_WARNING_FORMAT(Diagnostic, FormatString, ...)                           \
+	do                                                                                              \
+	{                                                                                               \
+		const FText MessageAsText(FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__))); \
+		::Verse::RaiseVerseRuntimeWarning(Diagnostic, MessageAsText);                               \
+	}                                                                                               \
+	while (0)
 
 #undef UE_API

@@ -55,8 +55,13 @@ namespace verse
 	{
 		EVerseFalse Err(verse::string const& Message)
 		{
-			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_ErrorRequested, TEXT("Err: %s"), *VerseStringToFString(Message));
+			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrorRequested, TEXT("User Message: '%s'"), *VerseStringToFString(Message));
 			return EVerseFalse::Value;
+		}
+
+		void Warn(verse::string const& Message)
+		{
+			RAISE_VERSE_RUNTIME_WARNING_FORMAT(::Verse::ERuntimeDiagnostic::WarningRequested, TEXT("User Message: '%s'"), *VerseStringToFString(Message));
 		}
 
 		int64 GetIntegerOrRuntimeError(double Value)

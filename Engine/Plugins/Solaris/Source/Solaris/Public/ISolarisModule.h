@@ -306,22 +306,22 @@ public:
 	 */
 	virtual TOptional<FString> GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const = 0;
 
-	enum class ERetrieveVerseRuntimeErrorsResult : uint8_t
+	enum class ERetrieveVerseRuntimeCallstackResult : uint8_t
 	{
 		Success = 0,
 		NoCallstackAvailable
 	};
 
 	/**
-	 * Formats a Verse runtime error message, appends the current Verse callstack, and generates a report suitable for end-users.
+	 * Formats a Verse runtime message, appends the current Verse callstack, and generates a report suitable for end-users.
 	 *
-	 * @param Diagnostic		The runtime error diagnostic code associated with the runtime error.
+	 * @param Diagnostic		The runtime diagnostic code.
 	 * @param Message			The message to include with the report.
 	 * @param Options			Controls how the debug information should be generated.
 	 *
 	 * @return					Whether or not the callstack was retrieved successfully.
 	 */
-	virtual ERetrieveVerseRuntimeErrorsResult GetVerseRuntimeErrorAsString(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, FText& OutText) const = 0;
+	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const Verse::EDebugCallstackOptions Options, FText& OutText) const = 0;
 
 	/// These options control the behaviour of how Verse runtime errors are reported to the content service/Crash Reporter.
 	enum class EReportVerseRuntimeErrors : uint8_t

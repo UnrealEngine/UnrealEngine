@@ -5,7 +5,7 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogVerbosity.h"
 #include "CoreGlobals.h"  // for LogScript
-#include "VerseVM/VVMRuntimeError.h"  // for LogVerseRuntimeError
+#include "VerseVM/VVMRuntimeError.h"  // for LogVerseRuntime
 
 class FVerseErrorLogs
 {
@@ -42,8 +42,8 @@ private:
 	{
 		static const LogToSuppress SuppressedLogs[] =
 		{
-			{&LogScript,            LogScript.GetVerbosity()},
-			{&LogVerseRuntimeError, LogVerseRuntimeError.GetVerbosity()},
+			{&LogScript,       LogScript.GetVerbosity()},
+			{&LogVerseRuntime, LogVerseRuntime.GetVerbosity()},
 		};
 		return SuppressedLogs;
 	}

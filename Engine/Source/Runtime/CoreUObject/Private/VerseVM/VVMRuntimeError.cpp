@@ -12,7 +12,7 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
 
-DEFINE_LOG_CATEGORY(LogVerseRuntimeError);
+DEFINE_LOG_CATEGORY(LogVerseRuntime);
 
 namespace Verse
 {
@@ -28,7 +28,7 @@ const SRuntimeDiagnosticInfo& GetRuntimeDiagnosticInfo(const ERuntimeDiagnostic 
 	{
 		return DiagnosticInfos[size_t(Diagnostic)];
 	}
-	// Just return that an unknown internal error occured if the code can't be found
+	// Just return that an unknown internal error occurred if the code can't be found
 	return DiagnosticInfos[size_t(ERuntimeDiagnostic::ErrRuntime_Internal)];
 }
 
@@ -36,18 +36,7 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 {
 	const SRuntimeDiagnosticInfo& Info = GetRuntimeDiagnosticInfo(Diagnostic);
 	TStringBuilder<128> Result;
-	Result += TEXT("Verse ");
-	switch (Info.Severity)
-	{
-		case ERuntimeDiagnosticSeverity::UnrecoverableError:
-			Result.Append(TEXT("unrecoverable error"));
-			break;
-		default:
-			// Unreachable code
-			ensureMsgf(false, TEXT("Unsupported enum: %d!"), int32{EnumToUnderlyingType(Info.Severity)});
-			break;
-	}
-	Result.Appendf(TEXT(": %hs: %hs"), Info.Name, Info.Description);
+	Result.Appendf(TEXT("%hs: %hs"), Info.Name, Info.Description);
 	if (!MessageText.IsEmpty())
 	{
 		Result.Appendf(TEXT(" (%s)"), *MessageText.ToString());
@@ -148,10 +137,17 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 }
 #endif
 
+void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
+{
+	// The warning does not stop execution, so no transactional code is needed
+	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Broadcast(Diagnostic, MessageText);
+}
+
 } // namespace Verse
 
 #if !WITH_VERSE_VM
 FVerseUnwindRuntimeErrorHandler FVerseRuntimeErrorDelegates::OnUnwindRuntimeError;
 #endif
 
-FVerseRuntimeErrorReportHandler FVerseRuntimeErrorDelegates::OnVerseRuntimeError;
+FVerseRuntimeReportHandler FVerseRuntimeErrorDelegates::OnVerseRuntimeError;
+FVerseRuntimeReportHandler FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning;

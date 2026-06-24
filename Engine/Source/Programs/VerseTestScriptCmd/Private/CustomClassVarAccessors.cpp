@@ -22,13 +22,13 @@ void accessors_test::SetX(Eaccessor __1, int64 N) // const
 
 int64 accessors_test_runtime_error::GetX(Eaccessor __0) // const
 {
-    RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_ErrorRequested, TEXT("native getter err"));
+    RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrorRequested, TEXT("native getter err"));
     return XData.Get();
 }
 
 void accessors_test_runtime_error::SetX(Eaccessor __1, int64 N) // const
 {
-    RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_ErrorRequested, TEXT("native setter err"));
+    RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrorRequested, TEXT("native setter err"));
     XData.Set(N, this);
 }
 

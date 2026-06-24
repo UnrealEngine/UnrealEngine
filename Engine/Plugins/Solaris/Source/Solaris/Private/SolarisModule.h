@@ -196,12 +196,12 @@ private:
 	virtual bool GetDebugCallstack(FSolarisAddDiagnosticEntry&& AddDiagnosticEntry, Verse::EDebugCallstackOptions Options) const override;
 	virtual TOptional<FString> GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const override;
 
-	virtual ERetrieveVerseRuntimeErrorsResult GetVerseRuntimeErrorAsString(const Verse::ERuntimeDiagnostic Code, const FText& Msg, const Verse::EDebugCallstackOptions Options, FText& OutText) const override;
+	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Code, const FText& Msg, const Verse::EDebugCallstackOptions Options, FText& OutText) const override;
 
 	/// This is responsible for routing Verse runtime error diagnostics to Crash Reporter.
 	/// This should be the main way Verse runtime errors in UEFN get logged in the engine and reported to Crash Reporter; other
 	/// subscribers of `OnVerseRuntimeError` should refrain from attempting to format a different callstack or attempting to send
-	/// duplicate reports and just call `GetVerseRuntimeErrorAsString` instead.
+	/// duplicate reports and just call `GetVerseRuntimeCallstackAsText` instead.
 	virtual bool ReportVerseRuntimeErrorToCrashReporter(
 		const Verse::ERuntimeDiagnostic Diagnostic,
 		const FText& Message,
@@ -297,6 +297,11 @@ private:
 	// `ReportVerseRuntimeErrorToCrashReporter` within their callback instead.
 	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message);
 	FDelegateHandle VerseRuntimeErrorDelegateHandle;
+
+	// This is subscribed to `OnVerseRuntimeWarning` and just prints the runtime warning itself to the log.
+	// Clients who specifically want to report Verse runtime warnings should subscribe to `OnVerseRuntimeWarning`.
+	static void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message);
+	FDelegateHandle VerseRuntimeWarningDelegateHandle;
 
 	struct FVersePackages
 	{

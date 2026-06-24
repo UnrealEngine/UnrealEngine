@@ -29,7 +29,7 @@ struct FScriptDiagnosticMessage;
 struct FScriptScreenLogMessageWithLocalization;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FScriptDiagnosticMessageDelegate, const FScriptDiagnosticMessage& /* Message */);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnVerseRuntimeErrorMessageDelegate, const FText& /* ErrorMessage */);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnVerseRuntimeMessageDelegate, const FText& /* LogMessage */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnrecoverableErrorMessageDelegate, const FOnUnrecoverableErrorMessage& /* Message */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FScriptScreenLogMessageDelegate, const FScriptScreenLogMessage& /* Message */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FScriptScreenLogMessageWithLocalizationDelegate, const FScriptScreenLogMessageWithLocalization& /* Message */);
@@ -77,7 +77,24 @@ struct FOnVerseRuntimeErrorMessage
 	UPROPERTY()
 	FText MessageStr;
 
-	static UE_API FOnVerseRuntimeErrorMessageDelegate MessageDelegate;
+	static UE_API FOnVerseRuntimeMessageDelegate MessageDelegate;
+};
+
+USTRUCT()
+struct FOnVerseRuntimeWarningMessage
+{
+	GENERATED_BODY()
+
+	FOnVerseRuntimeWarningMessage() : Timestamp(0), MessageStr() {}
+	FOnVerseRuntimeWarningMessage(const FText& InMessage, const FDateTime InTimestamp = FDateTime::UtcNow()) : Timestamp(InTimestamp), MessageStr(InMessage) {}
+
+	UPROPERTY()
+	FDateTime Timestamp;
+
+	UPROPERTY()
+	FText MessageStr;
+
+	static UE_API FOnVerseRuntimeMessageDelegate MessageDelegate;
 };
 
 USTRUCT()
