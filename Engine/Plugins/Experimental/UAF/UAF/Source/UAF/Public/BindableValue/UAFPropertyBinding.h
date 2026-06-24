@@ -58,4 +58,23 @@ struct FUAFPropertyBinding
 	/** How to source the bound value. */
 	UPROPERTY(EditAnywhere, Category = "Binding")
 	EUAFBindingSourceType SourceType = EUAFBindingSourceType::Variable;
+
+#if WITH_EDITOR
+	// Human-readable label for the source: the function's debug name, or the variable name with any sub-property path appended.
+	FString GetSourceLabel() const
+	{
+		if (SourceType == EUAFBindingSourceType::Function)
+		{
+			return SourceFunction.GetDebugName();
+		}
+
+		FString Label = SourceVariable.GetName().ToString();
+		if (SubPropertyPath.NumSegments() > 0)
+		{
+			Label += TEXT(".") + SubPropertyPath.ToString();
+		}
+
+		return Label;
+	}
+#endif
 };

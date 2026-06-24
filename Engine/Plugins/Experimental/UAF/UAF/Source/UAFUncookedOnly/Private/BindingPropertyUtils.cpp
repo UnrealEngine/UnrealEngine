@@ -3,12 +3,23 @@
 #include "BindingPropertyUtils.h"
 
 #include "AnimNextFunctionReference.h"
+#include "AnimNextRigVMAsset.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "Param/ParamCompatibility.h"
+#include "Param/ParamType.h"
+#include "Param/ParamUtils.h"
+#include "PropertyBindingPath.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "RigVMModel/RigVMClient.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UncookedOnlyUtils.h"
 #include "UObject/Class.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UnrealType.h"
+
+#define LOCTEXT_NAMESPACE "UAFBindingValidation"
 
 namespace UE::UAF::UncookedOnly
 {
@@ -33,6 +44,9 @@ namespace
 {
 	// Bounds recursion into a bindable's binding (stored as a non-UPROPERTY TUniquePtr); guards cyclic data.
 	constexpr int32 MaxVisitDepth = 16;
+
+	// UPROPERTY metadata used to exclude it from the visitor walk/pattern.
+	const FName NAME_SkipBindingTraversal(TEXT("SkipBindingTraversal"));
 }
 
 // Reports a match at this struct; for bindables, also recurses into the off-UPROPERTY TUniquePtr binding that reflection cannot reach.
@@ -88,6 +102,11 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 			const FProperty* Property = Context.Path.Top().Property;
 			const void* Data = Context.Data.PropertyData;
 
+			if (Property->HasMetaData(NAME_SkipBindingTraversal))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
 			// Skip traversal of object/interface properties
 			if (CastField<FObjectPropertyBase>(Property) || CastField<FInterfaceProperty>(Property))
 			{
@@ -106,24 +125,28 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 				return EPropertyVisitorControlFlow::StepInto;
 			}
 
+			// Full path from the owning object to this property
+			FUAFBindingSite Site = InSite;
+			Site.PropertyPath = Context.Path.ToString(TEXT("."));
+
 			if (StructProperty->Struct == FAnimNextFunctionReference::StaticStruct())
 			{
-				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, InSite, InDepth);
+				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth);
 				return EPropertyVisitorControlFlow::StepOver; // a reference is a leaf
 			}
 
-			// BindableValue its binding is stored a TUniquePtr so needs explicit handling
+			// BindableValue its binding is stored as a TUniquePtr so needs explicit handling
 			if (StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()))
 			{
-				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, InSite, InDepth);
+				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth);
 				return EPropertyVisitorControlFlow::StepInto;
 			}
 
 			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
 			{
-				// Handle FInstancedStruct explicitly as it might be a InMatchType, otherwise FPropertyVisitor only steps into the structs properties
+				// Handle FInstancedStruct explicitly as it might be an InMatchType, otherwise FPropertyVisitor only steps into the struct properties.
 				const FInstancedStruct& Instanced = *static_cast<const FInstancedStruct*>(Data);
-				HandleBindingProperty(Instanced.GetScriptStruct(), Instanced.GetMemory(), InMatchType, InVisit, InSite, InDepth);
+				HandleBindingProperty(Instanced.GetScriptStruct(), Instanced.GetMemory(), InMatchType, InVisit, Site, InDepth);
 				return EPropertyVisitorControlFlow::StepInto;
 			}
 
@@ -131,20 +154,289 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 		});
 }
 
-void BindingPropertyUtils::Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor)
+void BindingPropertyUtils::Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject)
 {
 	if (InMatchType != nullptr)
 	{
-		VisitStruct(InObject.GetClass(), &InObject, InMatchType, InVisitor, FUAFBindingSite(), 0);
+		FUAFBindingSite BaseBindingSite;
+		BaseBindingSite.OwningObject = InOwningObject;
+		VisitStruct(InObject.GetClass(), &InObject, InMatchType, InVisitor, BaseBindingSite, 0);
 	}
 }
 
-void BindingPropertyUtils::Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor)
+void BindingPropertyUtils::Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject)
 {
 	if (InMatchType != nullptr)
 	{
-		VisitStruct(InInstancedStruct.GetScriptStruct(), InInstancedStruct.GetMemory(), InMatchType, InVisitor, FUAFBindingSite(), 0);
+		FUAFBindingSite BaseBindingSite;
+		BaseBindingSite.OwningObject = InOwningObject;
+		VisitStruct(InInstancedStruct.GetScriptStruct(), InInstancedStruct.GetMemory(), InMatchType, InVisitor, BaseBindingSite, 0);
 	}
 }
+
+namespace
+{
+bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
+{
+	int32 InputCount = 0;
+	int32 OutputCount = 0;
+	for (const FRigVMGraphFunctionArgument& Arg : InHeader.Arguments)
+	{
+		if (Arg.IsExecuteContext() || Arg.bIsInputVariable)
+		{
+			continue;
+		}
+		if (Arg.Direction == ERigVMPinDirection::Input)
+		{
+			InputCount++;
+		}
+		if (Arg.Direction == ERigVMPinDirection::Output)
+		{
+			OutputCount++;
+		}
+	}
+
+	return InputCount == 0 && OutputCount == 1;
+}
+}
+
+bool BindingPropertyUtils::Validation::CanFunctionBindToType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType)
+{
+	if (!IsFunctionBindable(InHeader))
+	{
+		return false;
+	}
+
+	if (!InTargetType.IsValid())
+	{
+		return true;
+	}
+
+	const FAnimNextParamType ReturnType = GetFunctionReturnType(InHeader);
+	return ReturnType.IsValid() && FParamUtils::GetCompatibility(InTargetType, ReturnType).IsCompatibleWithDataLoss();
+}
+
+FAnimNextParamType BindingPropertyUtils::Validation::GetFunctionReturnType(const FRigVMGraphFunctionHeader& InHeader)
+{
+	if (!IsFunctionBindable(InHeader))
+	{
+		return FAnimNextParamType();
+	}
+
+	// Get and return first output variable its type
+	for (const FRigVMGraphFunctionArgument& Arg : InHeader.Arguments)
+	{
+		if (!Arg.IsExecuteContext() && !Arg.bIsInputVariable && Arg.Direction == ERigVMPinDirection::Output)
+		{
+			const FRigVMTemplateArgumentType RigVMArgType(Arg.CPPType, Arg.CPPTypeObject.Get());
+			return FAnimNextParamType::FromRigVMTemplateArgument(RigVMArgType);
+		}
+	}
+
+	return FAnimNextParamType();
+}
+
+FAnimNextParamType BindingPropertyUtils::Validation::GetBindingValueType(const FUAFPropertyBinding& InBinding)
+{
+	switch (InBinding.SourceType)
+	{
+	case EUAFBindingSourceType::Variable:
+	    {
+		    return FUtils::FindVariableType(InBinding.SourceVariable);
+	    }
+	case EUAFBindingSourceType::SubProperty:
+	    {
+		    if (const UStruct* VariableStruct = Cast<UStruct>(FUtils::FindVariableType(InBinding.SourceVariable).GetValueTypeObject()))
+		    {
+			    TArray<FPropertyBindingPathIndirection> Indirections;
+			    if (InBinding.SubPropertyPath.ResolveIndirections(VariableStruct, Indirections) && Indirections.Num() > 0)
+			    {
+				    if (const FProperty* LeafProperty = Indirections.Last().GetProperty())
+				    {
+					    return FAnimNextParamType::FromProperty(LeafProperty);
+				    }
+			    }
+		    }
+		    return FAnimNextParamType();
+	    }
+	case EUAFBindingSourceType::Function:
+	    {
+		    return GetFunctionReturnType(FUtils::ResolveFunctionHeader(InBinding.SourceFunction));
+	    }
+	}
+
+	return FAnimNextParamType();
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionAccessibility(const FAnimNextFunctionReference& InFunction, const FRigVMGraphFunctionHeader& InHeader, const UObject* InUsingAsset)
+{
+	// A private function is only dispatchable within its owning asset; a cross-asset function being referenced must be public
+	const UObject* OwningAsset = InFunction.GetObject();
+	const bool bFunctionFromDifferentAsset = OwningAsset != InUsingAsset;
+	if (InUsingAsset != nullptr && OwningAsset != nullptr && bFunctionFromDifferentAsset)
+	{
+		if (const UUAFRigVMAsset* OwningRigVMAsset = Cast<UUAFRigVMAsset>(OwningAsset))
+		{
+			if (const UUAFRigVMAssetEditorData* OwningEditorData = FUtils::GetEditorData(OwningRigVMAsset))
+			{
+				if (!OwningEditorData->IsFunctionPublic(InHeader.Name))
+				{
+					return EBindingValidationResult::FunctionNotCallableCrossAsset;
+				}
+			}
+		}
+	}
+
+	return EBindingValidationResult::Valid;
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionReference(const FAnimNextFunctionReference& InFunction, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
+{
+	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(InFunction);
+	if (!Header.IsValid())
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
+	if (OutResolvedFunctionName != nullptr)
+	{
+		*OutResolvedFunctionName = Header.Name;
+	}
+
+	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
+{
+	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(InFunction);
+	if (!Header.IsValid())
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
+	if (OutResolvedFunctionName != nullptr)
+	{
+		*OutResolvedFunctionName = Header.Name;
+	}
+
+	// As a value source the function must be bindable-shaped (no caller inputs, single output) with a fitting return type.
+	if (!CanFunctionBindToType(Header, InTargetType))
+	{
+		return EBindingValidationResult::FunctionIncompatible;
+	}
+
+	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
+}
+
+EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
+{
+	switch (InBinding.SourceType)
+	{
+	case EUAFBindingSourceType::Variable:
+	    {
+		    if (!InBinding.SourceVariable.IsValid())
+		    {
+			    return EBindingValidationResult::VariableNotFound;
+		    }
+    
+		    // Get the variable type from editor-data entry directly, as compiled data might be stale (different type or deleted)
+		    const FAnimNextParamType VariableType = FUtils::FindVariableType(InBinding.SourceVariable);
+		    if (!VariableType.IsValid())
+		    {
+			    return EBindingValidationResult::VariableNotFound;
+		    }
+    
+		    // Catch type change after binding was set, data-loss coercion type does currently not output a warning 
+		    if (InTargetType.IsValid() && !FParamUtils::GetCompatibility(InTargetType, VariableType).IsCompatibleWithDataLoss())
+		    {
+			    return EBindingValidationResult::VariableIncompatible;
+		    }
+    
+		    return EBindingValidationResult::Valid;
+	    }
+	case EUAFBindingSourceType::SubProperty:
+	    {
+		    if (!InBinding.SourceVariable.IsValid())
+		    {
+			    return EBindingValidationResult::VariableNotFound;
+		    }
+    
+		    const FAnimNextParamType VariableType = FUtils::FindVariableType(InBinding.SourceVariable);
+		    if (!VariableType.IsValid())
+		    {
+			    return EBindingValidationResult::VariableNotFound;
+		    }
+    
+		    const UStruct* VariableStruct = Cast<UStruct>(VariableType.GetValueTypeObject());
+		    if (VariableStruct == nullptr)
+		    {
+			    return EBindingValidationResult::SubPropertyNotFound;
+		    }
+    
+		    // Sub-property must still exist on the (possibly changed) struct type
+		    TArray<FPropertyBindingPathIndirection> Indirections;
+		    if (!InBinding.SubPropertyPath.ResolveIndirections(VariableStruct, Indirections) || Indirections.Num() == 0)
+		    {
+			    return EBindingValidationResult::SubPropertyNotFound;
+		    }
+    
+		    // Leaf type must remain compatible with the property (Indirections is non-empty, guarded above).
+		    if (InTargetType.IsValid())
+		    {
+			    if (const FProperty* LeafProperty = Indirections.Last().GetProperty())
+			    {
+				    const FAnimNextParamType LeafType = FAnimNextParamType::FromProperty(LeafProperty);
+				    if (LeafType.IsValid() && !FParamUtils::GetCompatibility(InTargetType, LeafType).IsCompatibleWithDataLoss())
+				    {
+					    return EBindingValidationResult::VariableIncompatible;
+				    }
+			    }
+		    }
+    
+		    return EBindingValidationResult::Valid;
+	    }
+	case EUAFBindingSourceType::Function:
+	    {
+		    return ValidateFunctionBinding(InBinding.SourceFunction, InTargetType, InUsingAsset, OutResolvedFunctionName);
+	    }
+	}
+
+	return EBindingValidationResult::Valid;
+}
+
+FText BindingPropertyUtils::Validation::ResultToText(EBindingValidationResult InResult)
+{
+	switch (InResult)
+	{
+	case EBindingValidationResult::FunctionNotFound:
+	    {
+		    return LOCTEXT("StatusFunctionNotFound", "Bound function no longer exists");
+	    }
+	case EBindingValidationResult::FunctionIncompatible:
+	    {
+		    return LOCTEXT("StatusFunctionIncompatible", "Bound function signature/return type is incompatible");
+	    }
+	case EBindingValidationResult::FunctionNotCallableCrossAsset:
+	    {
+		    return LOCTEXT("StatusFunctionCrossAsset", "Bound private function is not callable from another asset");
+	    }
+	case EBindingValidationResult::VariableNotFound:
+	    {
+		    return LOCTEXT("StatusVariableNotFound", "Bound variable no longer exists");
+	    }
+	case EBindingValidationResult::VariableIncompatible:
+	    {
+		    return LOCTEXT("StatusVariableIncompatible", "Bound variable's type is incompatible with this property");
+	    }
+	case EBindingValidationResult::SubPropertyNotFound:
+	    {
+		    return LOCTEXT("StatusSubPropertyNotFound", "Bound sub-property path could not be resolved");
+	    }
+	}
+
+	return FText::GetEmpty();
+}
+
+#undef LOCTEXT_NAMESPACE
 
 }

@@ -7,6 +7,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextRigVMFunctionData.h"
 #include "AutomationTestModule.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "UAFCompilationScope.h"
 #include "Factories/Factory.h"
 #include "Module/AnimNextModule_EditorData.h"
@@ -272,6 +273,20 @@ public:
 			if (FuncData)
 			{
 				EditorData->GraphFunctionStore.MarkFunctionAsPublic(FuncData->Header.LibraryPointer, true);
+			}
+		}
+	}
+
+	// Test helper: mark a function as private so the wrap-everything path drives its dispatch
+	static void MarkFunctionAsPrivate(UUAFRigVMAsset* InAsset, FName InFunctionName)
+	{
+		if (InAsset)
+		{
+			UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+			FRigVMGraphFunctionData* FuncData = EditorData->GraphFunctionStore.FindFunctionByName(InFunctionName);
+			if (FuncData)
+			{
+				EditorData->GraphFunctionStore.MarkFunctionAsPublic(FuncData->Header.LibraryPointer, false);
 			}
 		}
 	}

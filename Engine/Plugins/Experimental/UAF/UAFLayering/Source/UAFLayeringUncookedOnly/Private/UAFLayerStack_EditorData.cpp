@@ -163,7 +163,7 @@ void UUAFLayerStack_EditorData::ForEachBindingProperty(const UStruct* InMatchTyp
 	{
 		if (Layer != nullptr)
 		{
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Layer, InMatchType, InVisitor);
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Layer, InMatchType, InVisitor, Layer);
 		}
 	}
 }

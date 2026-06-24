@@ -235,6 +235,7 @@ protected:
 	friend class UE::UAF::Editor::SRigVMAssetViewRow;
 	friend struct UE::UAF::Editor::FUtils;
 	friend struct UE::UAF::UncookedOnly::FUtils;
+	friend struct UE::UAF::UncookedOnly::BindingPropertyUtils::Validation;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend class UE::UAF::Editor::FWorkspaceEditor;
 	friend class UUAFRigVMAssetEntry;
@@ -676,6 +677,9 @@ protected:
 
 	// Called during compilation to generate wrapper events for natively-callable RigVM functions
 	UE_API void BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings);
+
+	// Walks every binding in this asset during compilation, outputting warnings for any validation failure
+	UE_API void ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const;
 
 	// Reports every binding property of type T (FBindableValueBase default; or FUAFPropertyBinding / FAnimNextFunctionReference) bound anywhere in this asset, with its binding-site.
 	template<typename T = FBindableValueBase>

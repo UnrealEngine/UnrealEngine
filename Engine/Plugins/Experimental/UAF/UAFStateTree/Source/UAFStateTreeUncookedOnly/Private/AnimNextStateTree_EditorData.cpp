@@ -143,22 +143,22 @@ void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatc
 	}
 
 	// Walk each state-tree node struct (condition/tasks)
-	StateTreeEditorData->VisitHierarchy([InMatchType, &InVisitor](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	StateTreeEditorData->VisitHierarchy([InMatchType, &InVisitor, AnimStateTree](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 	{
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
 		}
 		for (FStateTreeTransition& Transition : State.Transitions)
 		{
 			for (FStateTreeEditorNode& Node : Transition.Conditions)
 			{
-				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
+				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
 			}
 		}
 		for (FStateTreeEditorNode& Node : State.Tasks)
 		{
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor);
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
 		}
 		return EStateTreeVisitor::Continue;
 	});

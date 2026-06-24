@@ -74,11 +74,25 @@ namespace UE::UAF::Private
 
 		const FNumericProperty* NumLeaf   = CastField<FNumericProperty>(LeafProp);
 		const FNumericProperty* NumTarget = TargetProp ? CastField<FNumericProperty>(TargetProp) : nullptr;
+		const FBoolProperty* BoolLeaf  = CastField<FBoolProperty>(LeafProp);
 		if (NumLeaf && NumTarget && NumLeaf->IsFloatingPoint() && NumTarget->IsFloatingPoint())
 		{
 			NumTarget->SetFloatingPointPropertyValue(
 				OutMem,
 				NumLeaf->GetFloatingPointPropertyValue(Leaf.GetPropertyAddress()));
+		}
+		else if (BoolLeaf && NumTarget)
+		{
+			// Bool coerces to a numeric target as 0/1
+			const bool bValue = BoolLeaf->GetPropertyValue(Leaf.GetPropertyAddress());
+			if (NumTarget->IsFloatingPoint())
+			{
+				NumTarget->SetFloatingPointPropertyValue(OutMem, bValue ? 1.0 : 0.0);
+			}
+			else
+			{
+				NumTarget->SetIntPropertyValue(OutMem, bValue ? (int64)1 : (int64)0);
+			}
 		}
 		else
 		{
@@ -601,6 +615,98 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 	}
 
 	return ConstantValue;
+}
+
+namespace UE::UAF::Private
+{
+	// If InBindableStruct is TBindable's struct, sets OutType from its ConstantValue getter and return true
+	template<typename TBindable>
+	bool TryResolveBindableType(const UScriptStruct* InBindableStruct, FAnimNextParamType& OutType)
+	{
+		static_assert(std::is_base_of_v<FBindableValueBase, TBindable>, "TryResolveBindableType only resolves FBindableValueBase-derived bindables");
+
+		if (InBindableStruct == TBindable::StaticStruct())
+		{
+			OutType = FAnimNextParamType::GetType<std::decay_t<decltype(DeclVal<TBindable>().GetConstantValue())>>();
+			return true;
+		}
+
+		return false;
+	}
+
+	// Returns the param type of whichever pack bindable matches InBindableStruct (|| fold stops at the first returning true); invalid if none match
+	template<typename... TBindables>
+	FAnimNextParamType ResolveBindableType(const UScriptStruct* InBindableStruct)
+	{
+		static_assert((std::is_base_of_v<FBindableValueBase, TBindables> && ...), "ResolveBindableType only resolves FBindableValueBase-derived bindables");
+
+		FAnimNextParamType Result;
+		(TryResolveBindableType<TBindables>(InBindableStruct, Result) || ...);
+		return Result;
+	}
+}
+
+FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct* InBindableStruct, const FBindableValueBase* InBindableInstance)
+{
+	using EValueType = EPropertyBagPropertyType;
+	using EContainerType = EPropertyBagContainerType;
+
+	// Reject non-bindable-base types
+	if (InBindableStruct == nullptr || !InBindableStruct->IsChildOf(FBindableValueBase::StaticStruct()))
+	{
+		return FAnimNextParamType();
+	}
+
+	// For most POD types deduce type from the ConstantValue getter (no per-type mapping). Enum/Struct/Object need extra handling to retrieve polymorphic type from the actual bindable instance
+	const FAnimNextParamType SimpleType = UE::UAF::Private::ResolveBindableType<
+			FBindableBool, FBindableFloat, FBindableDouble, FBindableInt32, FBindableInt64,
+			FBindableByte, FBindableName, FBindableVector, FBindableQuat, FBindableTransform>(InBindableStruct);
+
+	if (SimpleType.IsValid())
+	{
+		return SimpleType;
+	}
+
+	if (InBindableStruct == FBindableEnum::StaticStruct())
+	{
+		if (const FBindableEnum* Bindable = static_cast<const FBindableEnum*>(InBindableInstance))
+		{
+			if (UEnum* EnumClass = Bindable->GetEnumClass())
+			{
+				return FAnimNextParamType(EValueType::Enum, EContainerType::None, EnumClass);
+			}
+		}
+	}
+
+	if (InBindableStruct == FBindableStruct::StaticStruct())
+	{
+		if (const FBindableStruct* Bindable = static_cast<const FBindableStruct*>(InBindableInstance))
+		{
+			UScriptStruct* InnerStruct = Bindable->GetStructClass();
+			if (InnerStruct == nullptr)
+			{
+				InnerStruct = const_cast<UScriptStruct*>(Bindable->GetConstantValue().GetScriptStruct());
+			}
+
+			if (InnerStruct != nullptr)
+			{
+				return FAnimNextParamType(EValueType::Struct, EContainerType::None, InnerStruct);
+			}
+		}
+	}
+
+	if (InBindableStruct == FBindableObject::StaticStruct())
+	{
+		UClass* ObjClass = nullptr;
+		if (const FBindableObject* Bindable = static_cast<const FBindableObject*>(InBindableInstance))
+		{
+			ObjClass = Bindable->GetObjectClass();
+		}
+
+		return FAnimNextParamType(EValueType::Object, EContainerType::None, ObjClass != nullptr ? ObjClass : UObject::StaticClass());
+	}
+
+	return FAnimNextParamType();
 }
 
 //------------------------------------------------------------------------------

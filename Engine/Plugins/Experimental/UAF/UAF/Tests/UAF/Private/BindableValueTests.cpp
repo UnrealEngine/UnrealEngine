@@ -10,7 +10,9 @@
 #include "UAFAssetInstance.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Param/ParamType.h"
 #include "UAFTestVars.h"
+#include "UObject/UObjectIterator.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -186,6 +188,20 @@ TEST_CASE("FBindableFloat.VariableBindingResolvesValue", "[UAF][unit][MustPass]"
 	REQUIRE(Field.GetValue(&Owner) == 1.5f);
 }
 
+TEST_CASE("FBindableFloat.BoolVariableCoercesToFloat", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+
+	FBindableFloat Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 1.0f);
+
+	REQUIRE(Owner.SetVariable(Ref, false) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 0.0f);
+}
+
 TEST_CASE("FBindableFloat.SubPropertyVectorXResolvesToFloat", "[UAF][unit][MustPass]")
 {
 	auto [Owner, VectorRef] = MakeOwnerAndRef("VectorVar");
@@ -273,6 +289,17 @@ TEST_CASE("FBindableDouble.VariableBindingResolvesValue", "[UAF][unit][MustPass]
 	REQUIRE(Field.GetValue(&Owner) == 2.718);
 }
 
+TEST_CASE("FBindableDouble.BoolVariableCoercesToDouble", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+
+	FBindableDouble Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Field.GetValue(&Owner) == 1.0);
+}
+
 TEST_CASE("FBindableDouble.SubPropertyVectorXResolvesToDouble", "[UAF][unit][MustPass]")
 {
 	auto [Owner, VectorRef] = MakeOwnerAndRef("VectorVar");
@@ -319,6 +346,20 @@ TEST_CASE("FBindableInt32.VariableBindingResolvesValue", "[UAF][unit][MustPass]"
 	Field.SetBinding(MakeVariablePropertyBinding(Ref));
 
 	REQUIRE(Field.GetValue(&Owner) == 99);
+}
+
+TEST_CASE("FBindableInt32.BoolVariableCoercesToInt32", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+
+	FBindableInt32 Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 1);
+
+	REQUIRE(Owner.SetVariable(Ref, false) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -894,5 +935,47 @@ TEST_CASE("FBindableObject.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][M
 
 	FUAFAssetInstance Empty;
 	REQUIRE(Field.GetValue(&Empty) == TestObj);
+}
+
+// ---------------------------------------------------------------------------
+// GetBindableValueType — type-pack coverage
+// ---------------------------------------------------------------------------
+
+TEST_CASE("FBindableValueBase.GetBindableValueType.ResolvesEveryBindableType", "[UAF][unit][MustPass]")
+{
+	// Every concrete FBindableValueBase subclass must resolve to a valid param type. A newly added bindable that is
+	// missing from GetBindableValueType (its compile-time pack, or the polymorphic enum/struct/object handling) fails here.
+	TArray<UScriptStruct*> BindableStructs;
+	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+	{
+		if (*StructIt != FBindableValueBase::StaticStruct() && StructIt->IsChildOf(FBindableValueBase::StaticStruct()))
+		{
+			BindableStructs.Add(*StructIt);
+		}
+	}
+	REQUIRE(!BindableStructs.IsEmpty());
+
+	for (UScriptStruct* BindableStruct : BindableStructs)
+	{
+		FInstancedStruct Instance;
+		Instance.InitializeAs(BindableStruct);
+		FBindableValueBase* Bindable = reinterpret_cast<FBindableValueBase*>(Instance.GetMutableMemory());
+		REQUIRE(Bindable != nullptr);
+
+		// The enum/struct variants resolve their type from the instance, so give them a concrete type
+		// (mirrors a declaring node setting these in its constructor) before querying.
+		if (BindableStruct == FBindableEnum::StaticStruct())
+		{
+			static_cast<FBindableEnum*>(Bindable)->SetEnumClass(StaticEnum<EUAFTestEnum>());
+		}
+		else if (BindableStruct == FBindableStruct::StaticStruct())
+		{
+			static_cast<FBindableStruct*>(Bindable)->SetStructClass(TBaseStructure<FVector>::Get());
+		}
+
+		const FAnimNextParamType ResolvedType = FBindableValueBase::GetBindableValueType(BindableStruct, Bindable);
+		INFO("Bindable struct: " << TCHAR_TO_UTF8(*BindableStruct->GetName()));
+		CHECK(ResolvedType.IsValid());
+	}
 }
 
