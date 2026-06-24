@@ -15,7 +15,6 @@ public class SubsonicEngine : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
-				"GameplayTags",
 				"SubsonicCore",
 			}
 		);

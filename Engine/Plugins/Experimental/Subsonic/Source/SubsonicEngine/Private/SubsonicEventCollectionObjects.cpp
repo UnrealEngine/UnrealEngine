@@ -10,6 +10,8 @@
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicValidation.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 
 namespace UE::Subsonic
@@ -116,9 +118,14 @@ namespace UE::Subsonic
 			}
 		}
 
-		// Any authored-content edit may change what descendants inherit; notify subscribers (descendant
-		// editor toolkits, the K2Node subsystem) so they refresh their effective views / diagnostics.
-		OnAncestorSignatureChanged.Broadcast(*this);
+		// Inherited events / parameters resolve dynamically on descendants, but their VALUES are
+		// materialized onto descendant action fields, so an authored-content edit must re-materialize
+		// every loaded descendant -- a dynamic-view refresh alone would leave those values stale.
+		// Interactive churn (e.g. a slider drag) is skipped; the committing change does the propagation.
+		if ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0)
+		{
+			PropagateChangeToLoadedDescendants();
+		}
 	}
 
 	void USubsonicEventCollection::PostEditUndo()
@@ -129,7 +136,9 @@ namespace UE::Subsonic
 		RejectCyclicReferences();
 		CollectionDefinition.RemoveStaleBindings(GetHandle());
 		CollectionDefinition.BindAllParameters();
-		OnAncestorSignatureChanged.Broadcast(*this);
+
+		// Restoring this collection's content also changes what its descendants inherit; re-materialize them.
+		PropagateChangeToLoadedDescendants();
 	}
 
 	EDataValidationResult USubsonicEventCollection::IsDataValid(FDataValidationContext& Context) const
@@ -191,6 +200,39 @@ namespace UE::Subsonic
 		}
 
 		return !CyclicCollectionIds.IsEmpty();
+	}
+
+	void USubsonicEventCollection::RefreshInheritedContent()
+	{
+		Modify();
+
+		// Drop bindings left dangling by an ancestor structural change (silent: no user gesture drives
+		// the cascade), then re-copy inherited parameter values onto local action fields. BindAllParameters
+		// reads the live ancestor stores, so the result reflects the ancestors' current content.
+		CollectionDefinition.RemoveStaleBindings(GetHandle());
+		CollectionDefinition.BindAllParameters();
+
+		OnAncestorSignatureChanged.Broadcast(*this);
+	}
+
+	void USubsonicEventCollection::PropagateChangeToLoadedDescendants()
+	{
+		const Core::FSubsonicEventCollectionDefinition& EditedDefinition = GetDefinition();
+		for (TObjectIterator<USubsonicEventCollection> CollectionIt; CollectionIt; ++CollectionIt)
+		{
+			USubsonicEventCollection* Descendant = *CollectionIt;
+			if (Descendant == this || !IsValid(Descendant) || Descendant->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				continue;
+			}
+
+			// GetEffectiveAncestors is transitive and dedups diamonds, so this single pass selects every
+			// descendant (child, grandchild, diamond leaf) exactly once.
+			if (Descendant->GetDefinition().GetEffectiveAncestors().Contains(&EditedDefinition))
+			{
+				Descendant->RefreshInheritedContent();
+			}
+		}
 	}
 #endif // WITH_EDITOR
 
@@ -254,6 +296,42 @@ namespace UE::Subsonic
 
 		Super::PostLoad();
 
+#if WITH_EDITOR
+		// Fan out PostLoad to every action so subclasses can perform per-action load-time fixup
+		// (e.g. rebuild transient parameter metadata derived from referenced sound assets).
+		for (TPair<FName, Core::FSubsonicEvent>& EventPair : CollectionDefinition.GetMutableEvents())
+		{
+			for (Core::FSubsonicEventActionDefinition& ActionDef : EventPair.Value.GetMutableActionCollection())
+			{
+				if (Core::FSubsonicEventActionBase* ActionBase = ActionDef.GetMutableActionBase())
+				{
+					ActionBase->OnPostLoad();
+				}
+			}
+		}
+
+		// A referenced (parent) collection may have changed since this asset was last saved, and inherited
+		// parameter values are materialized onto local action fields. Force referenced parents to finish
+		// loading (PostLoad order between assets is not guaranteed), then re-resolve stale bindings and
+		// re-materialize inherited values so the loaded surface reflects the ancestors' current content.
+		// Runs after the per-action OnPostLoad fan-out so binding writes into the rebuilt action schema.
+		CollectionDefinition.IterateReferencedCollectionObjects([](UObject& ReferencedObject)
+		{
+			ReferencedObject.ConditionalPostLoad();
+		});
+		CollectionDefinition.RemoveStaleBindings(GetHandle());
+		CollectionDefinition.BindAllParameters();
+#else // !WITH_EDITOR
+		// Cooked / shipping: resolve inheritance once and fold ancestor content into local storage so
+		// the runtime executor reads a self-contained surface (no per-fire ancestor merge). The
+		// descendant's serialized data is unchanged -- only in-memory state is populated -- so cook
+		// output stays independent of ancestor content.
+		if (!IsRunningCookCommandlet())
+		{
+			CollectionDefinition.FlattenInheritedContentForRuntime();
+		}
+#endif // !WITH_EDITOR
+
 		Audio::FDeviceId DeviceId = INDEX_NONE;
 		if (const UWorld* World = GetWorld())
 		{
@@ -264,27 +342,6 @@ namespace UE::Subsonic
 		}
 
 		CollectionDefinition.Register(GetHandle(), DeviceId);
-
-#if WITH_EDITOR
-		// Fan out PostLoad to every action so subclasses can perform per-action load-time fixup
-		// (e.g. rebuild transient parameter metadata derived from referenced sound assets).
-		for (TPair<FGameplayTag, Core::FSubsonicEvent>& EventPair : CollectionDefinition.GetMutableEvents())
-		{
-			for (Core::FSubsonicEventActionDefinition& ActionDef : EventPair.Value.GetMutableActionCollection())
-			{
-				if (Core::FSubsonicEventActionBase* ActionBase = ActionDef.GetMutableActionBase())
-				{
-					ActionBase->OnPostLoad();
-				}
-			}
-		}
-#else // !WITH_EDITOR
-		// Cooked / shipping: resolve inheritance once and fold ancestor content into local storage so
-		// the runtime executor reads a self-contained surface (no per-fire ancestor merge). The
-		// descendant's serialized data is unchanged -- only in-memory state is populated -- so cook
-		// output stays independent of ancestor content.
-		CollectionDefinition.FlattenInheritedContentForRuntime();
-#endif // WITH_EDITOR
 	}
 
 	void USubsonicEventCollection::BeginDestroy()
@@ -347,9 +404,9 @@ namespace UE::Subsonic
 		return nullptr;
 	}
 
-	bool USubsonicEventCollectionExecutor::ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters)
+	bool USubsonicEventCollectionExecutor::ExecuteEvent(FName EventName, const FSubsonicParameterStore& Parameters)
 	{
-		return Executor.IsValid() && Executor->IsValid() && Executor->ExecuteEvent(EventTag.GetTagName(), Parameters);
+		return Executor.IsValid() && Executor->IsValid() && Executor->ExecuteEvent(EventName, Parameters);
 	}
 
 	DEFINE_FUNCTION(USubsonicEventCollectionExecutor::execExecuteEventBP)
@@ -361,9 +418,9 @@ namespace UE::Subsonic
 			const void* Address = nullptr;
 		};
 
-		// Declared parameters first, in declaration order: EventTag (FGameplayTag, by value)
+		// Declared parameters first, in declaration order: EventName (FName, by value)
 		// then Override (FSubsonicParameterStore, by ref due to UPARAM(Ref)).
-		P_GET_STRUCT(FGameplayTag, EventTag);
+		P_GET_PROPERTY(FNameProperty, EventName);
 		P_GET_STRUCT_REF(FSubsonicParameterStore, Override);
 
 		// Variadic tail: (FName, wildcard) pairs until the BP VM emits
@@ -405,14 +462,14 @@ namespace UE::Subsonic
 
 				Store.MergeFrom(Override);
 
-				bResult = Self->Executor->ExecuteEvent(EventTag.GetTagName(), Store);
+				bResult = Self->Executor->ExecuteEvent(EventName, Store);
 			}
 		}
 		*static_cast<bool*>(RESULT_PARAM) = bResult;
 		P_NATIVE_END;
 	}
 
-	bool USubsonicEventCollectionExecutor::ExecuteEventBP(FGameplayTag /*EventTag*/, const FSubsonicParameterStore& /*Override*/)
+	bool USubsonicEventCollectionExecutor::ExecuteEventBP(FName /*EventName*/, const FSubsonicParameterStore& /*Override*/)
 	{
 		// CustomThunk placeholder: real dispatch runs in execExecuteEventBP.
 		// UHT requires a definition for CustomThunk UFUNCTIONs even though the

@@ -249,14 +249,14 @@ namespace UE::Subsonic
 	{
 		static const FName EventPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModifier_ExecuteOnFinished, Event);
 
-		const FGameplayTag* ResolvedEvent = GetParameter<FGameplayTag>(InContext, EventPropName, StaticStruct());
-		if (!ResolvedEvent || !ResolvedEvent->IsValid())
+		const FName* ResolvedEvent = GetParameter<FName>(InContext, EventPropName, StaticStruct());
+		if (!ResolvedEvent || ResolvedEvent->IsNone())
 		{
 			return;
 		}
 
 		AudioComponent.OnAudioFinishedNative.Remove(ActiveDelegate);
-		ActiveDelegate = AudioComponent.OnAudioFinishedNative.AddLambda([ExecWeakPtr = InExecutor.AsWeak(), EventName = ResolvedEvent->GetTagName()](UAudioComponent* Component)
+		ActiveDelegate = AudioComponent.OnAudioFinishedNative.AddLambda([ExecWeakPtr = InExecutor.AsWeak(), EventName = *ResolvedEvent](UAudioComponent* Component)
 		{
 			if (TSharedPtr<const Core::FSubsonicExecutor> ExecPtr = ExecWeakPtr.Pin())
 			{

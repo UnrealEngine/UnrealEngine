@@ -20,8 +20,8 @@ namespace UE::Subsonic
 		static const FName EventNamePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_DelayEvent, EventName);
 		static const FName DelayPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_DelayEvent, Delay);
 
-		const FGameplayTag* ResolvedEventName = GetParameter<FGameplayTag>(InContext, EventNamePropName);
-		if (!ResolvedEventName || !ResolvedEventName->IsValid())
+		const FName* ResolvedEventName = GetParameter<FName>(InContext, EventNamePropName);
+		if (!ResolvedEventName || ResolvedEventName->IsNone())
 		{
 			return;
 		}
@@ -37,11 +37,11 @@ namespace UE::Subsonic
 		{
 			if (*ResolvedDelay > 0.0f)
 			{
-				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, ResolvedEventName->GetTagName(), *ResolvedDelay, InExecutor.AsWeak());
+				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, *ResolvedEventName, *ResolvedDelay, InExecutor.AsWeak());
 			}
-			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, ResolvedEventName->GetTagName()))
+			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, *ResolvedEventName))
 			{
-				UE_LOG(LogSubsonic, Warning, TEXT("Cycle detected: delayed execution of event '%s' caused re-entrant dispatch. Skipping execution."), *ResolvedEventName->GetTagName().ToString());
+				UE_LOG(LogSubsonic, Warning, TEXT("Cycle detected: delayed execution of event '%s' caused re-entrant dispatch. Skipping execution."), *ResolvedEventName->ToString());
 			}
 		}
 	}
@@ -51,11 +51,11 @@ namespace UE::Subsonic
 	{
 		if (!DelayName.IsNone())
 		{
-			if (EventName.IsValid())
+			if (!EventName.IsNone())
 			{
 				return FText::Format(LOCTEXT("DelayEvent_DisplayInfoFormat", "{0} ({1}, {2}s)"),
 					FText::FromName(DelayName),
-					FText::FromName(EventName.GetTagName()),
+					FText::FromName(EventName),
 					FText::AsNumber(Delay));
 			}
 

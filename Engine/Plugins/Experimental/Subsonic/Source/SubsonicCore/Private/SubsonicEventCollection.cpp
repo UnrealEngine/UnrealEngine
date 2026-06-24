@@ -3,7 +3,6 @@
 #include "SubsonicEventCollection.h"
 
 #include "ISubsonicEventRegistry.h"
-#include "NativeGameplayTags.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
@@ -20,20 +19,11 @@
 
 namespace UE::Subsonic::Core
 {
-	UE_DEFINE_GAMEPLAY_TAG(TAG_SubsonicCore, "Subsonic");
-	UE_DEFINE_GAMEPLAY_TAG(TAG_SubsonicCore_Event_Play, "Subsonic.Event.Play");
-	UE_DEFINE_GAMEPLAY_TAG(TAG_SubsonicCore_Event_Stop, "Subsonic.Event.Stop");
+	const FName PlayEventName("Play");
+	const FName StopEventName("Stop");
 
 	namespace CollectionPrivate
 	{
-		constexpr bool bErrorOnMissingTag =
-#if WITH_EDITOR
-		// Validation will catch missing tags. While fixing up tags or
-		// creating new events with an unset tag, this messaging is too pervasive.
-		false;
-#else // !WITH_EDITOR
-		true;
-#endif // !WITH_EDITOR
 		constexpr uint32 InvalidId = static_cast<uint32>(INDEX_NONE);
 	} // namespace CollectionPrivate
 
@@ -62,8 +52,8 @@ namespace UE::Subsonic::Core
 
 	FName FSubsonicEventActionBase::GenerateDefaultBaseIdentifier(const FEventHandle& OwnerHandle)
 	{
-		const bool bIsPlayEvent = OwnerHandle.EventName == TAG_SubsonicCore_Event_Play.GetTag().GetTagName();
-		const bool bIsStopEvent = OwnerHandle.EventName == TAG_SubsonicCore_Event_Stop.GetTag().GetTagName();
+		const bool bIsPlayEvent = OwnerHandle.EventName == PlayEventName;
+		const bool bIsStopEvent = OwnerHandle.EventName == StopEventName;
 		FName DefaultName = bIsPlayEvent || bIsStopEvent || OwnerHandle.EventName.IsNone()
 			? OwnerHandle.Collection.CollectionName
 			: OwnerHandle.EventName;
@@ -444,14 +434,14 @@ namespace UE::Subsonic::Core
 		return nullptr;
 	}
 
-	FSubsonicEvent* FSubsonicEventCollectionDefinition::AddEvent(const FGameplayTag& InTag, FSubsonicEvent NewEvent)
+	FSubsonicEvent* FSubsonicEventCollectionDefinition::AddEvent(FName InName, FSubsonicEvent NewEvent)
 	{
-		if (ContainsEvent(InTag))
+		if (ContainsEvent(InName))
 		{
 			return nullptr;
 		}
 
-		return &Events.Add(InTag, MoveTemp(NewEvent));
+		return &Events.Add(InName, MoveTemp(NewEvent));
 	}
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
@@ -463,7 +453,7 @@ namespace UE::Subsonic::Core
 		});
 
 		// Bind event-level parameters that have no collection-level counterpart.
-		for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
+		for (TPair<FName, FSubsonicEvent>& Pair : Events)
 		{
 			Pair.Value.GetParameters().ForEachParameter(
 				[this, &Pair](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
@@ -497,7 +487,7 @@ namespace UE::Subsonic::Core
 					return;
 				}
 
-				for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
+				for (TPair<FName, FSubsonicEvent>& Pair : Events)
 				{
 					Pair.Value.BindParameter(AncestorStore, Desc.Name);
 				}
@@ -507,7 +497,7 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindParameter(FName ParamName)
 	{
-		for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
+		for (TPair<FName, FSubsonicEvent>& Pair : Events)
 		{
 			Pair.Value.BindParameter(Parameters, ParamName);
 		}
@@ -518,7 +508,7 @@ namespace UE::Subsonic::Core
 		bool bBindingsRemoved = false;
 
 #if WITH_EDITORONLY_DATA
-		for (TPair<FGameplayTag, FSubsonicEvent>& EventPair : Events)
+		for (TPair<FName, FSubsonicEvent>& EventPair : Events)
 		{
 			for (FSubsonicEventActionDefinition& ActionDef : EventPair.Value.GetMutableActionCollection())
 			{
@@ -608,14 +598,14 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::UnbindParameter(FName ParamName)
 	{
-		for (TPair<FGameplayTag, FSubsonicEvent>& Pair : Events)
+		for (TPair<FName, FSubsonicEvent>& Pair : Events)
 		{
 			Pair.Value.UnbindParameter(ParamName);
 		}
 	}
 #endif // WITH_EDITOR
 
-	FSubsonicEventCollectionDefinition FSubsonicEventCollectionDefinition::Create(FName Name, TMap<FGameplayTag, FSubsonicEvent> InEvents, Audio::FDeviceId InDeviceId)
+	FSubsonicEventCollectionDefinition FSubsonicEventCollectionDefinition::Create(FName Name, TMap<FName, FSubsonicEvent> InEvents, Audio::FDeviceId InDeviceId)
 	{
 		FSubsonicEventCollectionDefinition NewDefinition;
 		NewDefinition.AssignId();
@@ -682,21 +672,9 @@ namespace UE::Subsonic::Core
 	}
 #endif // WITH_EDITOR
 
-	bool FSubsonicEventCollectionDefinition::ContainsEvent(const FGameplayTag& EventTag) const
-	{
-		return Events.Contains(EventTag);
-	}
-
 	bool FSubsonicEventCollectionDefinition::ContainsEvent(FName Name) const
 	{
-		const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(Name, CollectionPrivate::bErrorOnMissingTag);
-		if (EventTag.GetTagName().IsValid() || Name.IsNone())
-		{
-			return ContainsEvent(EventTag);
-		}
-
-		return false;
-
+		return Events.Contains(Name);
 	}
 
 	bool FSubsonicEventCollectionDefinition::ContainsEvent(const FEventHandle& InHandle) const
@@ -723,15 +701,9 @@ namespace UE::Subsonic::Core
 		return nullptr;
 	}
 
-	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEvent(const FGameplayTag& EventTag) const
-	{
-		return Events.Find(EventTag);
-	}
-
 	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEvent(FName Name) const
 	{
-		const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(Name, CollectionPrivate::bErrorOnMissingTag);
-		return FindEvent(EventTag);
+		return Events.Find(Name);
 	}
 
 	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEvent(const FEventHandle& InHandle) const
@@ -763,11 +735,7 @@ namespace UE::Subsonic::Core
 	{
 		if (InHandle.Collection.CollectionId == GetCollectionId())
 		{
-			const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(InHandle.EventName, CollectionPrivate::bErrorOnMissingTag);
-			if (EventTag.GetTagName().IsValid() || InHandle.EventName.IsNone())
-			{
-				return Events.Find(EventTag);
-			}
+			return Events.Find(InHandle.EventName);
 		}
 
 		return nullptr;
@@ -779,7 +747,7 @@ namespace UE::Subsonic::Core
 		return CollectionId;
 	}
 
-	const TMap<FGameplayTag, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetEvents() const
+	const TMap<FName, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetEvents() const
 	{
 		return Events;
 	}
@@ -804,7 +772,7 @@ namespace UE::Subsonic::Core
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, Parameters);
 	}
 
-	TMap<FGameplayTag, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetMutableEvents()
+	TMap<FName, FSubsonicEvent>& FSubsonicEventCollectionDefinition::GetMutableEvents()
 	{
 		return Events;
 	}
@@ -892,16 +860,16 @@ namespace UE::Subsonic::Core
 		return Ancestors;
 	}
 
-	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEffectiveEvent(const FGameplayTag& EventTag) const
+	const FSubsonicEvent* FSubsonicEventCollectionDefinition::FindEffectiveEvent(FName EventName) const
 	{
-		if (const FSubsonicEvent* LocalEvent = FindEvent(EventTag))
+		if (const FSubsonicEvent* LocalEvent = FindEvent(EventName))
 		{
 			return LocalEvent;
 		}
 
 		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
 		{
-			if (const FSubsonicEvent* InheritedEvent = Ancestor->FindEvent(EventTag))
+			if (const FSubsonicEvent* InheritedEvent = Ancestor->FindEvent(EventName))
 			{
 				return InheritedEvent;
 			}
@@ -918,9 +886,9 @@ namespace UE::Subsonic::Core
 		for (const FSubsonicEventCollectionDefinition* Ancestor : Ancestors)
 		{
 			// Events: duplicate any inherited event not already present locally. Iteration is depth-first
-			// leftmost-first, so the first occurrence of a tag wins; a tag already in local Events is
+			// leftmost-first, so the first occurrence of a name wins; a name already in local Events is
 			// an override and is left untouched.
-			for (const TPair<FGameplayTag, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
+			for (const TPair<FName, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
 			{
 				if (!Events.Contains(AncestorEvent.Key))
 				{
@@ -980,14 +948,14 @@ namespace UE::Subsonic::Core
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, CollectionReferences);
 	}
 
-	UObject* FSubsonicEventCollectionDefinition::FindEffectiveEventSourceObject(const FGameplayTag& EventTag) const
+	UObject* FSubsonicEventCollectionDefinition::FindEffectiveEventSourceObject(FName EventName) const
 	{
 		// Depth-first leftmost walk over the reference graph: the first reference object whose local
-		// Events defines the tag is the authoring source; otherwise descend into that reference's own
+		// Events defines the name is the authoring source; otherwise descend into that reference's own
 		// references. Mirrors the resolution order of FindEffectiveEvent / GetEffectiveAncestors, but
 		// yields the owning UObject so the editor can bind property handles into it.
 		UObject* SourceObject = nullptr;
-		IterateReferencedCollectionObjects([&SourceObject, &EventTag](UObject& ReferenceObject)
+		IterateReferencedCollectionObjects([&SourceObject, &EventName](UObject& ReferenceObject)
 		{
 			if (SourceObject)
 			{
@@ -997,11 +965,11 @@ namespace UE::Subsonic::Core
 			if (const ISubsonicEventCollectionCore* ReferenceInterface = Cast<ISubsonicEventCollectionCore>(&ReferenceObject))
 			{
 				const FSubsonicEventCollectionDefinition& ReferenceDefinition = ReferenceInterface->GetDefinition();
-				if (ReferenceDefinition.FindEvent(EventTag))
+				if (ReferenceDefinition.FindEvent(EventName))
 				{
 					SourceObject = &ReferenceObject;
 				}
-				else if (UObject* DeeperSource = ReferenceDefinition.FindEffectiveEventSourceObject(EventTag))
+				else if (UObject* DeeperSource = ReferenceDefinition.FindEffectiveEventSourceObject(EventName))
 				{
 					SourceObject = DeeperSource;
 				}
@@ -1036,13 +1004,13 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-	bool FSubsonicEventCollectionDefinition::GetAutoAudition(const FGameplayTag& EventTag) const
+	bool FSubsonicEventCollectionDefinition::GetAutoAudition(FName EventName) const
 	{
-		// Auto-audition is a per-collection editor preview preference keyed by event tag. A local sidecar
+		// Auto-audition is a per-collection editor preview preference keyed by event name. A local sidecar
 		// entry applies whether the event is locally authored or inherited, so a child collection may toggle
 		// audition on an inherited row without overriding the event. Private events never auto-audition: the
 		// option is meaningless for an event that cannot be executed from outside its own collection.
-		if (const FSubsonicEvent* Event = FindEffectiveEvent(EventTag))
+		if (const FSubsonicEvent* Event = FindEffectiveEvent(EventName))
 		{
 			if (Event->GetAccess() != ESubsonicMemberAccess::Public)
 			{
@@ -1052,7 +1020,7 @@ namespace UE::Subsonic::Core
 
 		for (const FSubsonicEditorEventMetadata& Entry : EventMetadata)
 		{
-			if (Entry.EventTag == EventTag)
+			if (Entry.EventName == EventName)
 			{
 				return Entry.bAutoAudition;
 			}
@@ -1061,11 +1029,11 @@ namespace UE::Subsonic::Core
 		return false;
 	}
 
-	void FSubsonicEventCollectionDefinition::SetAutoAudition(const FGameplayTag& EventTag, bool bInAutoAudition)
+	void FSubsonicEventCollectionDefinition::SetAutoAudition(FName EventName, bool bInAutoAudition)
 	{
 		for (int32 Index = 0; Index < EventMetadata.Num(); ++Index)
 		{
-			if (EventMetadata[Index].EventTag == EventTag)
+			if (EventMetadata[Index].EventName == EventName)
 			{
 				if (bInAutoAudition)
 				{
@@ -1083,29 +1051,29 @@ namespace UE::Subsonic::Core
 		if (bInAutoAudition)
 		{
 			FSubsonicEditorEventMetadata NewEntry;
-			NewEntry.EventTag = EventTag;
+			NewEntry.EventName = EventName;
 			NewEntry.bAutoAudition = true;
 			EventMetadata.Add(MoveTemp(NewEntry));
 		}
 	}
 
-	void FSubsonicEventCollectionDefinition::ForEachEffectiveEvent(TFunctionRef<void(const FGameplayTag&, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)> Func) const
+	void FSubsonicEventCollectionDefinition::ForEachEffectiveEvent(TFunctionRef<void(FName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)> Func) const
 	{
-		TSet<FGameplayTag> EmittedTags;
+		TSet<FName> EmittedNames;
 
-		for (const TPair<FGameplayTag, FSubsonicEvent>& LocalEvent : Events)
+		for (const TPair<FName, FSubsonicEvent>& LocalEvent : Events)
 		{
-			EmittedTags.Add(LocalEvent.Key);
+			EmittedNames.Add(LocalEvent.Key);
 			const FEventCollectionAncestorMetadata Source { .CollectionId = GetCollectionId() };
 			Func(LocalEvent.Key, LocalEvent.Value, /*bIsInherited=*/false, Source);
 		}
 
 		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
 		{
-			for (const TPair<FGameplayTag, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
+			for (const TPair<FName, FSubsonicEvent>& AncestorEvent : Ancestor->GetEvents())
 			{
 				bool bAlreadyEmitted = false;
-				EmittedTags.Add(AncestorEvent.Key, &bAlreadyEmitted);
+				EmittedNames.Add(AncestorEvent.Key, &bAlreadyEmitted);
 				if (bAlreadyEmitted)
 				{
 					continue;
@@ -1143,21 +1111,21 @@ namespace UE::Subsonic::Core
 		}
 	}
 
-	void FSubsonicEventCollectionDefinition::ForEachEffectiveEventParameter(const FGameplayTag& EventTag, TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)> Func) const
+	void FSubsonicEventCollectionDefinition::ForEachEffectiveEventParameter(FName EventName, TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess, bool, const FEventCollectionAncestorMetadata&)> Func) const
 	{
-		const FSubsonicEvent* Event = FindEffectiveEvent(EventTag);
+		const FSubsonicEvent* Event = FindEffectiveEvent(EventName);
 		if (!Event)
 		{
 			return;
 		}
 
-		const bool bIsInherited = !Events.Contains(EventTag);
+		const bool bIsInherited = !Events.Contains(EventName);
 		uint32 SourceCollectionId = GetCollectionId();
 		if (bIsInherited)
 		{
 			for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
 			{
-				if (Ancestor->FindEvent(EventTag))
+				if (Ancestor->FindEvent(EventName))
 				{
 					SourceCollectionId = Ancestor->GetCollectionId();
 					break;
@@ -1231,11 +1199,7 @@ namespace UE::Subsonic::Core
 	{
 		if (InHandle.Collection.CollectionId == CollectionId)
 		{
-			const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(InHandle.EventName, CollectionPrivate::bErrorOnMissingTag);
-			if (EventTag.GetTagName().IsValid() || InHandle.EventName.IsNone())
-			{
-				return Events.Remove(EventTag) > 0;
-			}
+			return Events.Remove(InHandle.EventName) > 0;
 		}
 
 		return false;

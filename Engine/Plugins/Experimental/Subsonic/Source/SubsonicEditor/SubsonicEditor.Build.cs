@@ -29,8 +29,6 @@ public class SubsonicEditor : ModuleRules
 				"EditorFramework",
 				"EditorSubsystem",
 				"Engine",
-				"GameplayTags",
-				"GameplayTagsEditor",
 				"GraphEditor",
 				"InputCore",
 				"KismetCompiler",

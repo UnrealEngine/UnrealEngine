@@ -15,7 +15,6 @@ public class SubsonicEngineTest : ModuleRules
 				"CoreUObject",
 				"CQTest",
 				"Engine",
-				"GameplayTags",
 				"SubsonicCore",
 				"SubsonicEngine"
 			}

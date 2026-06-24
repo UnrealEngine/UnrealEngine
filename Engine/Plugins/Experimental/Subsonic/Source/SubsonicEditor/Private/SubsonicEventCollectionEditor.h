@@ -17,6 +17,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+class SEditableTextBox;
+
 
 namespace UE::Subsonic
 {
@@ -138,9 +140,9 @@ namespace UE::Subsonic
 			// the per-action-row duplicate button. Local rows only (the source is resolved local-first).
 			void DuplicateAction(const Core::FActionHandle ActionHandle);
 
-			// Adds a new unnamed event (no gameplay tag) and refreshes the tree. No-ops while an unnamed
-			// event is already present, so the tree never accumulates multiple empty-tag events. Backs the
-			// Add Event button; the new row's tag combo is used to name it.
+			// Adds a new event under a unique "NewEvent_N" name, refreshes the tree, selects the new row,
+			// and drops its name text box into rename mode (focused, text selected) so the user can rename
+			// it immediately. Backs the Add Event button.
 			void AddEvent();
 
 			// Moves an action to the position relative to TargetAction per the given DropZone.
@@ -180,6 +182,11 @@ namespace UE::Subsonic
 
 			void RebuildEventTree(bool bRebuildListView = false);
 
+			// Rebuilds the event tree and force-refreshes the Variables and Inspector views so all three
+			// re-derive their rows from the collection's current (effective) data. Shared by the
+			// references-change path, undo, and the ancestor-change handler.
+			void RefreshAllViews();
+
 			void RestartAudition(bool bAutoEventsEnabled = true);
 			void StartAudition();
 			void StopAudition();
@@ -204,9 +211,17 @@ namespace UE::Subsonic
 			bool bIsSyncingSelection = false;
 			FString EventViewFilter;
 
+			// When set, a freshly added event (AddEvent) should drop straight into rename mode. The row
+			// generator stores the matching row's name text box in PendingRenameTextBox as it is built;
+			// a polling timer started by AddEvent focuses that box and selects its text once realized,
+			// then clears both fields. Decoupling the focus from row generation avoids registering a
+			// timer mid-generation and survives row re-generation (virtualization / re-measure passes).
+			FName PendingRenameEventName;
+			TWeakPtr<SEditableTextBox> PendingRenameTextBox;
+
 			// Event-tree inheritance state, rebuilt each RebuildEventTree. An event name is in
 			// InheritedEventNames when it is contributed solely by an ancestor (no local entry); it is in
-			// OverriddenEventNames when a local entry shadows an ancestor entry of the same tag. Local-only
+			// OverriddenEventNames when a local entry shadows an ancestor entry of the same name. Local-only
 			// events appear in neither. The row generator reads these to render inherited rows disabled and
 			// to drive the lock (override) / unlock (revert) toggle in the trash-icon slot.
 			TSet<FName> InheritedEventNames;
@@ -220,6 +235,10 @@ namespace UE::Subsonic
 			TSharedPtr<ISinglePropertyView> CollectionView;
 
 			FDelegateHandle StaleBindingsDelegateHandle;
+
+			// Subscription to this editor's own collection's OnAncestorSignatureChanged, fired when an
+			// ancestor edit re-materializes this collection's inherited content. Refreshes the views.
+			FDelegateHandle AncestorSignatureChangedHandle;
 
 			// Tracks the last time each event was test-executed via the play button,
 			// used to Lerp the button green and fade back to white.

@@ -46,13 +46,26 @@ namespace UE::Subsonic
 		// inheritance-signature checks) and routes Error findings into the validation context.
 		UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 
-		// Broadcast when this collection's authored content (events / parameters / references) changes.
-		// Editor toolkits and the K2Node subsystem subscribe to the full effective-ancestor set on
-		// demand, so a descendant's view / diagnostics refresh when any ancestor changes. The argument
-		// is the collection that changed. The UObject only EXPOSES this delegate -- it does not
-		// subscribe to other collections, so there is no cross-collection subscription lifecycle.
-		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAncestorSignatureChanged, const USubsonicEventCollection& /*Changed*/);
+		// Broadcast on a collection after its inherited content has been re-materialized in response to
+		// an ancestor edit (see RefreshInheritedContent). An open editor toolkit subscribes to its own
+		// collection's delegate to rebuild views; the argument is the refreshed collection. A collection
+		// does NOT fire this for its own local edits -- those drive the owning editor through the normal
+		// property-change path -- so a fire always means "an ancestor changed, re-derive inherited rows."
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAncestorSignatureChanged, const USubsonicEventCollection& /*Refreshed*/);
 		UE_API FOnAncestorSignatureChanged& GetOnAncestorSignatureChangedDelegate();
+
+		// Re-resolves stale bindings and re-materializes inherited parameter values onto this collection's
+		// local action fields from the current ancestor content, then broadcasts OnAncestorSignatureChanged.
+		// Inherited events / parameters are resolved dynamically, but their VALUES are copied onto local
+		// actions by FSubsonicEventCollectionDefinition::BindAllParameters, so a child must re-run this
+		// whenever an ancestor changes or the child is loaded. Idempotent.
+		UE_INTERNAL UE_API void RefreshInheritedContent();
+
+		// Sweeps every loaded USubsonicEventCollection and calls RefreshInheritedContent on each whose
+		// effective ancestors include this collection. The ancestor walk is transitive, so one sweep
+		// reaches children, grandchildren, and diamond descendants, each exactly once. Editor-only;
+		// invoked from this collection's PostEditChangeChainProperty / PostEditUndo.
+		UE_INTERNAL UE_API void PropagateChangeToLoadedDescendants();
 #endif // WITH_EDITOR
 
 	private:
@@ -87,7 +100,7 @@ namespace UE::Subsonic
 		// Creates a transient executor that is bound to the given collection.
 		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
 
-		// Executes an event with the given gameplay tag if it exists.
+		// Executes an event with the given name if it exists.
 		// Returns true if event was found and executed, false otherwise.
 		//
 		// BlueprintInternalUseOnly: callers in Blueprint graphs should use the
@@ -95,7 +108,7 @@ namespace UE::Subsonic
 		// surfaces a dropdown of the bound Collection's public events and
 		// strongly-typed per-parameter pins, then expands into ExecuteEventBP.
 		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Subsonic|Internal", meta = (AutoCreateRefTerm = "Parameters"))
-		UE_API bool ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters);
+		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& Parameters);
 
 		// CustomThunk-driven Blueprint entry point spawned by UK2Node_ExecuteSubsonicEvent.
 		// Reads (FName, wildcard) pairs off the BP script stack until the variadic
@@ -104,7 +117,7 @@ namespace UE::Subsonic
 		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, CustomThunk,
 			Category = "Subsonic|Internal",
 			meta = (Variadic, AutoCreateRefTerm = "Override"))
-		UE_API bool ExecuteEventBP(FGameplayTag EventTag, UPARAM(Ref) const FSubsonicParameterStore& Override);
+		UE_API bool ExecuteEventBP(FName EventName, UPARAM(Ref) const FSubsonicParameterStore& Override);
 
 		DECLARE_FUNCTION(execExecuteEventBP);
 

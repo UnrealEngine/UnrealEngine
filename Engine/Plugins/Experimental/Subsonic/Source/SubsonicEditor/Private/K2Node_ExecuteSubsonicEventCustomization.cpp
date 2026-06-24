@@ -88,13 +88,13 @@ namespace UE::Subsonic::Editor
 				return StaticGetTypeId();
 			}
 
-			FGameplayTag EventTag;
+			FName EventName;
 
 			FSelectSubsonicEventAction() = default;
 
-			FSelectSubsonicEventAction(FText InCategory, FText InMenuDesc, FText InToolTip, int32 InGrouping, FGameplayTag InEventTag)
+			FSelectSubsonicEventAction(FText InCategory, FText InMenuDesc, FText InToolTip, int32 InGrouping, FName InEventName)
 				: FEdGraphSchemaAction(MoveTemp(InCategory), MoveTemp(InMenuDesc), MoveTemp(InToolTip), InGrouping)
-				, EventTag(MoveTemp(InEventTag))
+				, EventName(InEventName)
 			{
 			}
 
@@ -311,10 +311,9 @@ namespace UE::Subsonic::Editor
 				FIsResetToDefaultVisible::CreateSP(this, &FK2Node_ExecuteSubsonicEventCustomization::IsResetToDefaultVisible),
 				FResetToDefaultHandler::CreateSP(this, &FK2Node_ExecuteSubsonicEventCustomization::OnResetToDefault)));
 
-		// Event property -- only meaningful in variadic mode. The default
-		// FGameplayTag picker would show the entire tag tree; swap in an
-		// SComboButton-driven picker filtered to events defined on the
-		// bound Interface Collection.
+		// Event property -- only meaningful in variadic mode. The default Name
+		// editor is a free-form text box; swap in an SComboButton-driven picker
+		// filtered to events defined on the bound Interface Collection.
 		Category.AddProperty(SelectedEventPropertyHandle.ToSharedRef())
 			.Visibility(TAttribute<EVisibility>::CreateSP(this, &FK2Node_ExecuteSubsonicEventCustomization::GetVariadicRowVisibility))
 			.CustomWidget()
@@ -468,8 +467,8 @@ namespace UE::Subsonic::Editor
 
 	TSharedRef<SWidget> FK2Node_ExecuteSubsonicEventCustomization::BuildEventSelectorMenu()
 	{
-		// Filters the gameplay tag picker down to public events defined on the
-		// bound Interface Collection -- no other tags appear.
+		// Custom event picker listing the public events defined on the bound
+		// Interface Collection -- no other names appear.
 		return SNew(SBox)
 			.WidthOverride(280.f)
 			.HeightOverride(360.f)
@@ -499,14 +498,14 @@ namespace UE::Subsonic::Editor
 			const FText MenuDesc = FText::FromName(EventSig.DisplayName);
 			const FText ToolTip = FText::Format(
 				LOCTEXT("EventActionTooltipFmt", "Select event '{0}'."),
-				FText::FromName(EventSig.EventTag.GetTagName()));
+				FText::FromName(EventSig.EventName));
 
 			TSharedPtr<FSelectSubsonicEventAction> Action = MakeShared<FSelectSubsonicEventAction>(
 				/*Category*/ FText::GetEmpty(),
 				/*MenuDesc*/ MenuDesc,
 				/*ToolTip*/  ToolTip,
 				/*Grouping*/ 0,
-				EventSig.EventTag);
+				EventSig.EventName);
 
 			OutBuilder.AddAction(StaticCastSharedPtr<FEdGraphSchemaAction>(Action));
 		}
@@ -664,7 +663,7 @@ namespace UE::Subsonic::Editor
 #if WITH_EDITORONLY_DATA
 		if (const UK2Node_ExecuteSubsonicEvent* Node = NodeWeak.Get())
 		{
-			if (Node->InterfaceCollection == nullptr || !Node->SelectedEvent.IsValid())
+			if (Node->InterfaceCollection == nullptr || Node->SelectedEvent.IsNone())
 			{
 				return EVisibility::Collapsed;
 			}
@@ -697,15 +696,9 @@ namespace UE::Subsonic::Editor
 #if WITH_EDITORONLY_DATA
 		if (const UK2Node_ExecuteSubsonicEvent* Node = NodeWeak.Get())
 		{
-			if (Node->SelectedEvent.IsValid())
+			if (!Node->SelectedEvent.IsNone())
 			{
-				// Show the tag's leaf segment ("Play" for "Subsonic.Event.Play")
-				// to match GetNodeTitle and the dropdown's row text.
-				const FString FullPath = Node->SelectedEvent.GetTagName().ToString();
-				int32 LastDot = INDEX_NONE;
-				FullPath.FindLastChar(TEXT('.'), LastDot);
-				const FString Leaf = (LastDot != INDEX_NONE) ? FullPath.Mid(LastDot + 1) : FullPath;
-				return FText::FromString(Leaf);
+				return FText::FromName(Node->SelectedEvent);
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
@@ -775,11 +768,10 @@ namespace UE::Subsonic::Editor
 
 			if (SelectedEventPropertyHandle.IsValid())
 			{
-				// Route the new tag through the property handle so undo/redo
+				// Route the new name through the property handle so undo/redo
 				// records the change and PostEditChangeProperty fires
 				// (PruneInvalidActiveParameters + ReconstructNode).
-				const FString Formatted = FString::Printf(TEXT("(TagName=\"%s\")"), *SelectAction.EventTag.GetTagName().ToString());
-				SelectedEventPropertyHandle->SetValueFromFormattedString(Formatted);
+				SelectedEventPropertyHandle->SetValueFromFormattedString(SelectAction.EventName.ToString());
 			}
 			break;
 		}

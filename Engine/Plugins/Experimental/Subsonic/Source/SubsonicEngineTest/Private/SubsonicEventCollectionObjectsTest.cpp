@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CQTest.h"
-#include "GameplayTagContainer.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicParameterStore.h"
+#include "UObject/Package.h"
 
 
 namespace UE::Subsonic::Test
@@ -12,8 +12,8 @@ namespace UE::Subsonic::Test
 	namespace TestPrivate
 	{
 		// Creates a transient USubsonicEventCollection with a single no-op event registered
-		// under the provdied EventTag. Returns null if creation or event registration fails.
-		USubsonicEventCollection* CreateCollectionWithEvent(const FGameplayTag EventTag)
+		// under the provided EventName. Returns null if creation or event registration fails.
+		USubsonicEventCollection* CreateCollectionWithEvent(const FName EventName)
 		{
 			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
 			if (!Collection)
@@ -21,7 +21,7 @@ namespace UE::Subsonic::Test
 				return nullptr;
 			}
 
-			if (!Collection->GetMutableDefinition().AddEvent(EventTag))
+			if (!Collection->GetMutableDefinition().AddEvent(EventName))
 			{
 				return nullptr;
 			}
@@ -35,18 +35,18 @@ namespace UE::Subsonic::Test
 	{
 		TEST_METHOD(CreateCollectionWithNoOpEvent)
 		{
-			USubsonicEventCollection* Collection = TestPrivate::CreateCollectionWithEvent(Core::TAG_SubsonicCore_Event_Play);
+			USubsonicEventCollection* Collection = TestPrivate::CreateCollectionWithEvent(Core::PlayEventName);
 			ASSERT_THAT(IsNotNull(Collection));
 
 			if (Collection)
 			{
-				ASSERT_THAT(IsTrue(Collection->GetDefinition().ContainsEvent(Core::TAG_SubsonicCore_Event_Play)));
+				ASSERT_THAT(IsTrue(Collection->GetDefinition().ContainsEvent(Core::PlayEventName)));
 			}
 		}
 
 		TEST_METHOD(CreateExecutorAndFireNoOpEvent)
 		{
-			USubsonicEventCollection* Collection = TestPrivate::CreateCollectionWithEvent(Core::TAG_SubsonicCore_Event_Play);
+			USubsonicEventCollection* Collection = TestPrivate::CreateCollectionWithEvent(Core::PlayEventName);
 			ASSERT_THAT(IsNotNull(Collection));
 
 			if (Collection)
@@ -61,7 +61,7 @@ namespace UE::Subsonic::Test
 
 					if (Executor->IsValid())
 					{
-						const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::TAG_SubsonicCore_Event_Play.GetTag().GetTagName(), { });
+						const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::PlayEventName, { });
 						ASSERT_THAT(IsTrue(bExecuted));
 					}
 				}

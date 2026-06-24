@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "GameplayTagContainer.h"
 #include "SubsonicValidation.h"
 #include "UObject/NameTypes.h"
 
@@ -46,9 +45,9 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	// Same rule at event scope: event parameter sets match by name + binding-compatible type.
 	UE_API bool AreEventsSignatureCompatible(const FSubsonicEvent& A, const FSubsonicEvent& B);
 
-	// Tags whose local override is no longer signature-compatible with the leftmost matching
+	// Event names whose local override is no longer signature-compatible with the leftmost matching
 	// ancestor (e.g. the ancestor's parameter type changed or was removed).
-	UE_API TArray<FGameplayTag> FindInvalidOverrides(const FSubsonicEventCollectionDefinition& Definition);
+	UE_API TArray<FName> FindInvalidOverrides(const FSubsonicEventCollectionDefinition& Definition);
 
 	// Local collection-parameter names whose override is no longer signature-compatible with the
 	// leftmost matching ancestor parameter.

@@ -73,7 +73,7 @@ namespace UE::Subsonic
 	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		// A Play action with no Sound assigned produces no audio, so flag it as a Warning. The owning
-		// event tag and action index are stamped onto the finding by Validation::ValidateDefinition.
+		// event name and action index are stamped onto the finding by Validation::ValidateDefinition.
 		if (Context.Sound == nullptr)
 		{
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext

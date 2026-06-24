@@ -62,9 +62,7 @@ namespace UE::Subsonic::Editor
 			if (TSharedPtr<IPropertyHandle> EventKeyHandle = EventEntryHandle->GetKeyHandle(); EventKeyHandle.IsValid())
 			{
 				FName EventName;
-				TSharedPtr<IPropertyHandle> TagNameHandle = EventKeyHandle->GetChildHandle("TagName");
-				if (TagNameHandle.IsValid()
-					&& TagNameHandle->GetValue(EventName) == FPropertyAccess::Success
+				if (EventKeyHandle->GetValue(EventName) == FPropertyAccess::Success
 					&& EventName == Name)
 				{
 					return EventEntryHandle;
@@ -202,11 +200,11 @@ namespace UE::Subsonic::Editor
 		// events; it is disabled only for Private events, which cannot auto-audition (the audition pass
 		// fires Public events only). A Private event still shows the row, unchecked, so the Inspector
 		// consistently surfaces Access, Auto-Audition and Parameters.
-		void AddAutoAuditionRow(IDetailCategoryBuilder& CategoryBuilder, USubsonicEventCollection& Collection, const FGameplayTag& EventTag, bool bEnabled)
+		void AddAutoAuditionRow(IDetailCategoryBuilder& CategoryBuilder, USubsonicEventCollection& Collection, FName EventName, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
 
-			const FSubsonicEvent* EffectiveEvent = Collection.GetDefinition().FindEffectiveEvent(EventTag);
+			const FSubsonicEvent* EffectiveEvent = Collection.GetDefinition().FindEffectiveEvent(EventName);
 			if (!EffectiveEvent)
 			{
 				return;
@@ -227,15 +225,15 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(SCheckBox)
 				.IsEnabled(bRowEnabled)
-				.IsChecked_Lambda([CollectionPtr, EventTag]()
+				.IsChecked_Lambda([CollectionPtr, EventName]()
 				{
-					return CollectionPtr->GetDefinition().GetAutoAudition(EventTag) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return CollectionPtr->GetDefinition().GetAutoAudition(EventName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
-				.OnCheckStateChanged_Lambda([CollectionPtr, EventTag](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([CollectionPtr, EventName](ECheckBoxState NewState)
 				{
 					FScopedTransaction Transaction(LOCTEXT("ToggleAutoAuditionInspector", "Toggle event auto audition"));
 					CollectionPtr->Modify();
-					CollectionPtr->GetMutableDefinition().SetAutoAudition(EventTag, NewState == ECheckBoxState::Checked);
+					CollectionPtr->GetMutableDefinition().SetAutoAudition(EventName, NewState == ECheckBoxState::Checked);
 				})
 			];
 		}
@@ -443,8 +441,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(View->Event, false /* ErrorIfNotFound */);
-		if (!Collection->GetDefinition().FindEffectiveEvent(EventTag))
+		if (!Collection->GetDefinition().FindEffectiveEvent(View->Event))
 		{
 			return;
 		}
@@ -453,13 +450,13 @@ namespace UE::Subsonic::Editor
 		IDetailCategoryBuilder& CategoryBuilder = LayoutBuilder.EditCategory(FSubsonicEventCollectionDefinition::GetEventsPropertyName(), CategoryDisplayName);
 		CategoryBuilder.InitiallyCollapsed(false);
 
-		const bool bIsLocal = Collection->GetDefinition().GetEvents().Contains(EventTag);
+		const bool bIsLocal = Collection->GetDefinition().GetEvents().Contains(View->Event);
 		if (bIsLocal)
 		{
 			// Local selection: handle-driven rows bound to this collection's own data, editable.
 			CollectionViewsPrivate::AddEventDetailRows(LayoutBuilder, CategoryBuilder, *Collection, *View, /*bEnabled=*/true);
 		}
-		else if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(EventTag))
+		else if (UObject* SourceObject = Collection->GetDefinition().FindEffectiveEventSourceObject(View->Event))
 		{
 			// Inherited selection: the event / action lives in an ancestor asset. Bind the same property
 			// handles into that authoring collection and render them disabled, so an inherited row looks
@@ -472,7 +469,7 @@ namespace UE::Subsonic::Editor
 		// (local or inherited) and disabled only for Private events (handled inside AddAutoAuditionRow).
 		if (View->ActionIndex < 0)
 		{
-			CollectionViewsPrivate::AddAutoAuditionRow(CategoryBuilder, *Collection, EventTag, /*bEnabled=*/true);
+			CollectionViewsPrivate::AddAutoAuditionRow(CategoryBuilder, *Collection, View->Event, /*bEnabled=*/true);
 		}
 	}
 } // namespace UE::Subsonic::Editor

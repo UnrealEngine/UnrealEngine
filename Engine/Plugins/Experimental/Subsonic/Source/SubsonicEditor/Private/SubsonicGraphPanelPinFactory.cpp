@@ -17,11 +17,10 @@ namespace UE::Subsonic::Editor
 			return nullptr;
 		}
 
-		// Only target the Event pin on UK2Node_ExecuteSubsonicEvent. When the
-		// Collection is unresolved the Event pin is a PC_Struct / FGameplayTag
-		// and handled by the standard gameplay tag pin widget; this factory
-		// only steps in for the PC_Name form that's used when the Collection
-		// is resolved.
+		// Only target the Event pin on UK2Node_ExecuteSubsonicEvent. The Event
+		// pin is always a PC_Name pin; this factory supplies the event-name
+		// dropdown when the node has resolved events. With no bound Collection
+		// GetResolvedEvents is empty and the default Name widget is used.
 		if (Pin->PinType.PinCategory != UEdGraphSchema_K2::PC_Name)
 		{
 			return nullptr;
@@ -44,7 +43,7 @@ namespace UE::Subsonic::Editor
 		EventNames.Reserve(Events.Num());
 		for (const FSubsonicEventSignature& Sig : Events)
 		{
-			EventNames.Add(MakeShared<FName>(Sig.EventTag.GetTagName()));
+			EventNames.Add(MakeShared<FName>(Sig.EventName));
 		}
 
 		return SNew(SGraphPinSubsonicEventName, Pin, MoveTemp(EventNames));

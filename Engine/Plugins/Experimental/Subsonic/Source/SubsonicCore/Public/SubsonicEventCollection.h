@@ -2,8 +2,6 @@
 #pragma once
 
 #include "AudioDefines.h"
-#include "GameplayTagContainer.h"
-#include "NativeGameplayTags.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
@@ -36,9 +34,10 @@ namespace UE::Subsonic::Core
 	} // namespace Validation
 #endif // WITH_EDITOR
 
-	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
-	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
-	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Stop)
+	// Well-known built-in event names. These are plain FName keys into
+	// FSubsonicEventCollectionDefinition::Events.
+	UE_API extern const FName PlayEventName;
+	UE_API extern const FName StopEventName;
 
 	USTRUCT()
 	struct FSubsonicEventActionBoundProperties
@@ -88,9 +87,9 @@ namespace UE::Subsonic::Core
 		// Editor-only per-action self-validation. Overrides emit findings describing configuration
 		// problems with this action (e.g. a required asset is unset). Invoked once per action by
 		// Validation::ValidateDefinition -- the single pass behind USubsonicEventCollection::IsDataValid,
-		// the editor row diagnostics, and the inheritance tests. The pass stamps the owning event tag
+		// the editor row diagnostics, and the inheritance tests. The pass stamps the owning event name
 		// and this action's index onto each finding that left them unset, so an override need not set
-		// FSubsonicDataValidationContext::EventTag / FSubsonicDataValidationContext::ActionIndex. Base implementation is a no-op.
+		// FSubsonicDataValidationContext::EventName / FSubsonicDataValidationContext::ActionIndex. Base implementation is a no-op.
 		virtual void IsDataValid(const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
 
 		// Per-action load-time fixup hook. Invoked from USubsonicEventCollection::PostLoad once
@@ -368,7 +367,7 @@ namespace UE::Subsonic::Core
 
 	// Editor-only, per-event options stored alongside (not inside) a definition's keyed Events map.
 	// Wraps editor-session option(s) so future editor-only toggles extend this struct without
-	// touching the runtime-facing FSubsonicEvent. Associated to an event by EventTag.
+	// touching the runtime-facing FSubsonicEvent. Associated to an event by EventName.
 	USTRUCT()
 	struct FSubsonicEditorEventMetadata
 	{
@@ -376,7 +375,7 @@ namespace UE::Subsonic::Core
 
 		// Identifies which event in the owning definition's Events map this metadata applies to.
 		UPROPERTY()
-		FGameplayTag EventTag;
+		FName EventName;
 
 		// If true, execute this event as soon as an audition executor is created.
 		UPROPERTY()
@@ -405,14 +404,14 @@ namespace UE::Subsonic::Core
 		// Create a collection definition with a valid transient Id for tracking
 		// within the Subsonic System. Used to create and register definitions
 		// outside of UObject reflection.
-		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FGameplayTag, FSubsonicEvent> InEvents, Audio::FDeviceId DeviceId);
+		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FName, FSubsonicEvent> InEvents, Audio::FDeviceId DeviceId);
 
 #if WITH_EDITOR
 		// Adds action to event with handle if it exists. If insert index set to less than 0 (default), adds to end of collection array.
 		UE_INTERNAL UE_API FSubsonicEventActionDefinition* AddAction(const FEventHandle& InHandle, int32 InsertIndex = INDEX_NONE);
 
-		// Adds event with given tag if does not yet exists. Returns pointer to new event if added, null if none added.
-		UE_INTERNAL UE_API FSubsonicEvent* AddEvent(const FGameplayTag& InTag = { }, FSubsonicEvent NewEvent = {});
+		// Adds event with given name if it does not yet exist. Returns pointer to new event if added, null if none added.
+		UE_INTERNAL UE_API FSubsonicEvent* AddEvent(FName InName = NAME_None, FSubsonicEvent NewEvent = {});
 #endif // WITH_EDITOR
 
 		// Assigns a universal CollectionId to the given collection.
@@ -436,7 +435,6 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 		UE_API bool ContainsEvent(FName Name) const;
-		UE_API bool ContainsEvent(const FGameplayTag& EventTag) const;
 		UE_API bool ContainsEvent(const FEventHandle& InHandle) const;
 
 		// Returns pointer to action at handle if it exists
@@ -444,7 +442,6 @@ namespace UE::Subsonic::Core
 
 		// Returns event with the given name.
 		UE_API const FSubsonicEvent* FindEvent(FName Name) const;
-		UE_API const FSubsonicEvent* FindEvent(const FGameplayTag& EventTag) const;
 		UE_API const FSubsonicEvent* FindEvent(const FEventHandle& InHandle) const;
 
 #if WITH_EDITOR
@@ -457,7 +454,7 @@ namespace UE::Subsonic::Core
 
 		UE_API uint32 GetCollectionId() const;
 
-		UE_API const TMap<FGameplayTag, FSubsonicEvent>& GetEvents() const;
+		UE_API const TMap<FName, FSubsonicEvent>& GetEvents() const;
 
 		// Returns Id of invalid (default constructed or unregistered/reset collection).
 		UE_API static uint32 GetInvalidId();
@@ -469,7 +466,7 @@ namespace UE::Subsonic::Core
 		// Mutable accessor for editor-side bulk operations that need to walk every action across
 		// every event (e.g. seeding default SourceParameter signatures on newly added Play actions).
 		// Gated to editor so cooked content can't reach through it.
-		UE_INTERNAL UE_API TMap<FGameplayTag, FSubsonicEvent>& GetMutableEvents();
+		UE_INTERNAL UE_API TMap<FName, FSubsonicEvent>& GetMutableEvents();
 
 		// Mutable accessor for the local collection parameter store, for editor-side operations such
 		// as overriding an inherited parameter into local storage or reverting one. Editor-gated.
@@ -494,9 +491,9 @@ namespace UE::Subsonic::Core
 		// editor-only operation, so the per-call walk is negligible.
 		UE_API TArray<const FSubsonicEventCollectionDefinition*> GetEffectiveAncestors() const;
 
-		// Resolves an event by tag across the effective set: the local override if present, else
-		// the leftmost ancestor that defines the tag. Returns nullptr if none.
-		UE_API const FSubsonicEvent* FindEffectiveEvent(const FGameplayTag& EventTag) const;
+		// Resolves an event by name across the effective set: the local override if present, else
+		// the leftmost ancestor that defines the name. Returns nullptr if none.
+		UE_API const FSubsonicEvent* FindEffectiveEvent(FName EventName) const;
 
 		// Folds all inherited events / parameters into local Events / Parameters for runtime
 		// self-containment. Cooked builds call this once at PostLoad; not used in editor.
@@ -518,10 +515,10 @@ namespace UE::Subsonic::Core
 		UE_API static FName GetCollectionReferencesPropertyName();
 
 		// Returns the reference UObject (a USubsonicEventCollection) that authored the effective event
-		// for EventTag -- depth-first leftmost across the reference graph -- or nullptr if the tag is
+		// for EventName -- depth-first leftmost across the reference graph -- or nullptr if the name is
 		// local or unresolved. Lets the editor bind disabled property handles into the authoring asset
 		// when an inherited event / action is selected.
-		UE_INTERNAL UE_API UObject* FindEffectiveEventSourceObject(const FGameplayTag& EventTag) const;
+		UE_INTERNAL UE_API UObject* FindEffectiveEventSourceObject(FName EventName) const;
 
 		// Resolves a collection-level parameter by name across the effective set: the local store if it
 		// defines Name, else the leftmost ancestor that does. Returns the descriptor and sets
@@ -532,24 +529,24 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-		// Visits every effective event (local + inherited). bIsInherited is true when the tag is not
+		// Visits every effective event (local + inherited). bIsInherited is true when the name is not
 		// present in local Events. Source names the authoring collection.
-		UE_API void ForEachEffectiveEvent(TFunctionRef<void(const FGameplayTag& /*Tag*/, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
+		UE_API void ForEachEffectiveEvent(TFunctionRef<void(FName /*EventName*/, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
 
 		// Visits every effective collection parameter (local + inherited), Public and Private alike.
 		UE_API void ForEachEffectiveParameter(TFunctionRef<void(const FPropertyBagPropertyDesc& /*Desc*/, ESubsonicMemberAccess /*Access*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
 
 		// Visits the full parameter set (Public + Private) of the effective event resolved for
-		// EventTag -- the same set the authoring collection sees for its own copy.
-		UE_API void ForEachEffectiveEventParameter(const FGameplayTag& EventTag, TFunctionRef<void(const FPropertyBagPropertyDesc& /*Desc*/, ESubsonicMemberAccess /*Access*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
+		// EventName -- the same set the authoring collection sees for its own copy.
+		UE_API void ForEachEffectiveEventParameter(FName EventName, TFunctionRef<void(const FPropertyBagPropertyDesc& /*Desc*/, ESubsonicMemberAccess /*Access*/, bool /*bIsInherited*/, const FEventCollectionAncestorMetadata& /*Source*/)> Func) const;
 
 		// Per-event auto-audition, backed by the EventMetadata sidecar. Auto-audition is a per-collection
-		// editor preview preference keyed by tag, so GetAutoAudition reads this collection's own sidecar
+		// editor preview preference keyed by name, so GetAutoAudition reads this collection's own sidecar
 		// for local and inherited events alike (a child can toggle audition on an inherited row without
 		// overriding it). Private events always read false (the option is meaningless for them).
 		// SetAutoAudition find-or-adds the local entry and prunes it when it returns to the default state.
-		UE_API bool GetAutoAudition(const FGameplayTag& EventTag) const;
-		UE_INTERNAL UE_API void SetAutoAudition(const FGameplayTag& EventTag, bool bInAutoAudition);
+		UE_API bool GetAutoAudition(FName EventName) const;
+		UE_INTERNAL UE_API void SetAutoAudition(FName EventName, bool bInAutoAudition);
 #endif // WITH_EDITORONLY_DATA
 
 		UE_API bool IsValid() const;
@@ -618,10 +615,10 @@ namespace UE::Subsonic::Core
 		FSubsonicParameterStore Parameters;
 
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
-		TMap<FGameplayTag, FSubsonicEvent> Events;
+		TMap<FName, FSubsonicEvent> Events;
 
 #if WITH_EDITORONLY_DATA
-		// Per-event options (auto-audition, future toggles), associated to Events by FGameplayTag and
+		// Per-event options (auto-audition, future toggles), associated to Events by FName and
 		// stored beside the map so runtime-facing event data stays clean. Transient: audition is
 		// ephemeral editor-session state, never cooked, never persisted.
 		UPROPERTY(Transient)

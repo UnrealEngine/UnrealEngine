@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "GameplayTagContainer.h"
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
@@ -28,7 +27,7 @@ namespace UE::Subsonic::Core
 			ESeverity Severity = ESeverity::Warning;
 			FText Message;
 			FName ProducerId;
-			FGameplayTag EventTag;
+			FName EventName;
 			FName ParameterName;
 			int32 ActionIndex = INDEX_NONE;
 		};

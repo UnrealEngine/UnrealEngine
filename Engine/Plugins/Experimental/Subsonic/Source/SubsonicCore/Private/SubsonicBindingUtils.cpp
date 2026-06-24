@@ -413,10 +413,10 @@ namespace UE::Subsonic::Core::BindingUtils
 	{
 		FStaleBindingsMap StaleBindings;
 
-		for (const TPair<FGameplayTag, FSubsonicEvent>& EventPair : Definition.GetEvents())
+		for (const TPair<FName, FSubsonicEvent>& EventPair : Definition.GetEvents())
 		{
 			const FSubsonicEvent& Event = EventPair.Value;
-			const FEventHandle EventHandle = { .Collection = ParentHandle, .EventName = EventPair.Key.GetTagName() };
+			const FEventHandle EventHandle = { .Collection = ParentHandle, .EventName = EventPair.Key };
 
 			int32 ActionIndex = 0;
 			for (const FSubsonicEventActionDefinition& ActionDef : Event.GetActionCollection())
@@ -498,7 +498,7 @@ namespace UE::Subsonic::Core::BindingUtils
 		// Collect all parameter names referenced by ANY binding across the ENTIRE collection,
 		// so that pre-existing parameters bound elsewhere are excluded as rename candidates.
 		TSet<FName> ExistingBoundParams;
-		for (const TPair<FGameplayTag, FSubsonicEvent>& EventPair : Definition.GetEvents())
+		for (const TPair<FName, FSubsonicEvent>& EventPair : Definition.GetEvents())
 		{
 			for (const FSubsonicEventActionDefinition& ActionDef : EventPair.Value.GetActionCollection())
 			{
@@ -558,7 +558,7 @@ namespace UE::Subsonic::Core::BindingUtils
 			return *Result;
 		}
 
-		for (const TPair<FGameplayTag, FSubsonicEvent>& EventPair : Definition.GetEvents())
+		for (const TPair<FName, FSubsonicEvent>& EventPair : Definition.GetEvents())
 		{
 			if (const FName* Result = FindCandidateInBag(EventPair.Value.GetParameters().GetConstParameters().GetPropertyBagStruct()))
 			{

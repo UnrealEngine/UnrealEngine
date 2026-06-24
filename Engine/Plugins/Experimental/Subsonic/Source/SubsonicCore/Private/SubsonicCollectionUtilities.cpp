@@ -79,12 +79,12 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		return AreParameterStoresSignatureCompatible(A.GetParameters(), B.GetParameters());
 	}
 
-	TArray<FGameplayTag> FindInvalidOverrides(const FSubsonicEventCollectionDefinition& Definition)
+	TArray<FName> FindInvalidOverrides(const FSubsonicEventCollectionDefinition& Definition)
 	{
-		TArray<FGameplayTag> InvalidTags;
+		TArray<FName> InvalidNames;
 		const TArray<const FSubsonicEventCollectionDefinition*>& Ancestors = Definition.GetEffectiveAncestors();
 
-		for (const TPair<FGameplayTag, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
+		for (const TPair<FName, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
 		{
 			for (const FSubsonicEventCollectionDefinition* Ancestor : Ancestors)
 			{
@@ -92,7 +92,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 				{
 					if (!AreEventsSignatureCompatible(LocalEvent.Value, *AncestorEvent))
 					{
-						InvalidTags.Add(LocalEvent.Key);
+						InvalidNames.Add(LocalEvent.Key);
 					}
 					// Leftmost matching ancestor wins; stop after the first match.
 					break;
@@ -100,7 +100,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 			}
 		}
 
-		return InvalidTags;
+		return InvalidNames;
 	}
 
 	TArray<FName> FindInvalidParameters(const FSubsonicEventCollectionDefinition& Definition)
@@ -137,14 +137,14 @@ namespace UE::Subsonic::Core::CollectionUtilities
 	{
 		using namespace UE::Subsonic::Core::Validation;
 
-		for (const FGameplayTag& Tag : FindInvalidOverrides(Definition))
+		for (const FName& EventName : FindInvalidOverrides(Definition))
 		{
 			OutValidationContext.Add(FSubsonicDataValidationContext
 			{
 				.Severity = ESeverity::Error,
-				.Message = FText::Format(LOCTEXT("InvalidOverride", "Override of event '{0}' is no longer signature-compatible with its inherited source."), FText::FromName(Tag.GetTagName())),
+				.Message = FText::Format(LOCTEXT("InvalidOverride", "Override of event '{0}' is no longer signature-compatible with its inherited source."), FText::FromName(EventName)),
 				.ProducerId = "InheritanceSignature",
-				.EventTag = Tag
+				.EventName = EventName
 			});
 		}
 
@@ -164,7 +164,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		// Access bypass (events): a local override stored Public whose inherited source is Private.
 		// The editor toggle prevents this through the UI, but reflection / script writes can reach
 		// the field directly, so validation catches it before submit.
-		for (const TPair<FGameplayTag, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
+		for (const TPair<FName, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
 		{
 			if (LocalEvent.Value.GetAccess() != ESubsonicMemberAccess::Public)
 			{
@@ -180,9 +180,9 @@ namespace UE::Subsonic::Core::CollectionUtilities
 						OutValidationContext.Add(FSubsonicDataValidationContext
 						{
 							.Severity = ESeverity::Error,
-							.Message = FText::Format(LOCTEXT("EventAccessBypass", "Event '{0}' is marked Public but its inherited source is Private; Private-inherited members cannot be promoted."), FText::FromName(LocalEvent.Key.GetTagName())),
+							.Message = FText::Format(LOCTEXT("EventAccessBypass", "Event '{0}' is marked Public but its inherited source is Private; Private-inherited members cannot be promoted."), FText::FromName(LocalEvent.Key)),
 							.ProducerId = "InheritanceAccess",
-							.EventTag = LocalEvent.Key
+							.EventName = LocalEvent.Key
 						});
 					}
 					break;

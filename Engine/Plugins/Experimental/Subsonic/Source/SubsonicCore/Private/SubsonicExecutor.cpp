@@ -77,7 +77,7 @@ namespace UE::Subsonic::Core
 				// child executor. Cooked builds folded inherited content into local storage at PostLoad,
 				// so FindEvent on the local storage is complete (and avoids the effective-view machinery).
 #if WITH_EDITOR
-				const FSubsonicEvent* Event = Definition->FindEffectiveEvent(FGameplayTag::RequestGameplayTag(EventName, /*ErrorIfNotFound=*/false));
+				const FSubsonicEvent* Event = Definition->FindEffectiveEvent(EventName);
 #else // !WITH_EDITOR
 				const FSubsonicEvent* Event = Definition->FindEvent(EventName);
 #endif // WITH_EDITOR

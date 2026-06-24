@@ -60,15 +60,6 @@ namespace UE::Subsonic::Editor
 			return PinType;
 		}
 
-		// Pin type for FGameplayTag struct pins (used when the Collection is unresolved).
-		static FEdGraphPinType GetGameplayTagPinType()
-		{
-			FEdGraphPinType PinType;
-			PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-			PinType.PinSubCategoryObject = TBaseStructure<FGameplayTag>::Get();
-			return PinType;
-		}
-
 		// Pin type for Name pins (used for the Event dropdown when the Collection is resolved).
 		static FEdGraphPinType GetNamePinType()
 		{
@@ -247,10 +238,8 @@ namespace UE::Subsonic::Editor
 	void UK2Node_ExecuteSubsonicEvent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	{
 #if WITH_EDITORONLY_DATA
-		// For struct UPROPERTYs (like SelectedEvent, an FGameplayTag), edits
-		// via IPropertyHandle::SetValueFromFormattedString and child-handle
-		// writes can report Property as the inner field (e.g. TagName) while
-		// MemberProperty stays as the outer UPROPERTY on this node. Match on
+		// SelectedEvent is an FName UPROPERTY. Edits via IPropertyHandle write
+		// paths can report Property and MemberProperty differently, so match on
 		// either so the branch fires regardless of how the value was set.
 		const FName PropertyName = (PropertyChangedEvent.Property != nullptr)
 			? PropertyChangedEvent.Property->GetFName()
@@ -268,7 +257,7 @@ namespace UE::Subsonic::Editor
 		{
 			// Swapping or clearing the bound Collection invalidates any
 			// previously-selected event and any opted-in parameter pins.
-			SelectedEvent = FGameplayTag();
+			SelectedEvent = NAME_None;
 			ActiveParameterPinNames.Empty();
 			CachedNodeTitle.MarkDirty();
 			ReconstructNode();
@@ -319,8 +308,8 @@ namespace UE::Subsonic::Editor
 		// Layout decision: in variadic mode the Event is a UPROPERTY managed
 		// from the Details panel and per-parameter pins are opt-in (no Event
 		// pin, no Parameters override pin appear on the graph node). In the
-		// unresolved layout the Event is a runtime FGameplayTag pin and
-		// overrides flow through the FSubsonicParameterStore pin.
+		// unresolved layout the Event is a runtime Name pin and overrides flow
+		// through the FSubsonicParameterStore pin.
 		const bool bCollectionResolved = IsCollectionResolved();
 		if (bCollectionResolved)
 		{
@@ -328,8 +317,8 @@ namespace UE::Subsonic::Editor
 		}
 		else
 		{
-			UEdGraphPin* EventPin = CreatePin(EGPD_Input, GetGameplayTagPinType(), EventPinName);
-			EventPin->PinToolTip = LOCTEXT("EventPinUnresolvedTooltip", "Gameplay tag of the event to execute. No Interface Collection is bound; use the Parameters pin to pass runtime overrides.").ToString();
+			UEdGraphPin* EventPin = CreatePin(EGPD_Input, GetNamePinType(), EventPinName);
+			EventPin->PinToolTip = LOCTEXT("EventPinUnresolvedTooltip", "Name of the event to execute. No Interface Collection is bound; use the Parameters pin to pass runtime overrides.").ToString();
 
 			UEdGraphPin* ParametersPin = CreatePin(EGPD_Input, GetParameterStorePinType(), ParametersOverridePinName);
 			ParametersPin->PinToolTip = LOCTEXT("ParametersStoreTooltip", "Parameter store overlaid on top of the event's defaults. Properties in this store are only utilized if they override matching event parameters.").ToString();
@@ -343,7 +332,7 @@ namespace UE::Subsonic::Editor
 #if WITH_EDITORONLY_DATA
 		using namespace ExecuteSubsonicEventPrivate;
 
-		if (!IsCollectionResolved() || !SelectedEvent.IsValid() || ActiveParameterPinNames.IsEmpty())
+		if (!IsCollectionResolved() || SelectedEvent.IsNone() || ActiveParameterPinNames.IsEmpty())
 		{
 			return;
 		}
@@ -352,7 +341,7 @@ namespace UE::Subsonic::Editor
 		const FSubsonicEventSignature* SelectedEventSig = Events.FindByPredicate(
 			[this](const FSubsonicEventSignature& Candidate)
 			{
-				return Candidate.EventTag == SelectedEvent;
+				return Candidate.EventName == SelectedEvent;
 			});
 		if (!SelectedEventSig)
 		{
@@ -434,14 +423,14 @@ namespace UE::Subsonic::Editor
 	void UK2Node_ExecuteSubsonicEvent::AddParameterPin(FName ParameterName)
 	{
 #if WITH_EDITORONLY_DATA
-		if (!IsCollectionResolved() || !SelectedEvent.IsValid() || ParameterName.IsNone())
+		if (!IsCollectionResolved() || SelectedEvent.IsNone() || ParameterName.IsNone())
 		{
 			return;
 		}
 
 		const TArray<FSubsonicEventSignature> Events = GetResolvedEvents();
 		const FSubsonicEventSignature* Sig = Events.FindByPredicate(
-			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventTag == SelectedEvent; });
+			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventName == SelectedEvent; });
 		if (!Sig)
 		{
 			return;
@@ -472,14 +461,14 @@ namespace UE::Subsonic::Editor
 	void UK2Node_ExecuteSubsonicEvent::AddAllParameterPins()
 	{
 #if WITH_EDITORONLY_DATA
-		if (!IsCollectionResolved() || !SelectedEvent.IsValid())
+		if (!IsCollectionResolved() || SelectedEvent.IsNone())
 		{
 			return;
 		}
 
 		const TArray<FSubsonicEventSignature> Events = GetResolvedEvents();
 		const FSubsonicEventSignature* Sig = Events.FindByPredicate(
-			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventTag == SelectedEvent; });
+			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventName == SelectedEvent; });
 		if (!Sig)
 		{
 			return;
@@ -574,14 +563,14 @@ namespace UE::Subsonic::Editor
 		TArray<FSubsonicParameterSignature> Result;
 
 #if WITH_EDITORONLY_DATA
-		if (!IsCollectionResolved() || !SelectedEvent.IsValid())
+		if (!IsCollectionResolved() || SelectedEvent.IsNone())
 		{
 			return Result;
 		}
 
 		const TArray<FSubsonicEventSignature> Events = GetResolvedEvents();
 		const FSubsonicEventSignature* Sig = Events.FindByPredicate(
-			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventTag == SelectedEvent; });
+			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventName == SelectedEvent; });
 		if (!Sig)
 		{
 			return Result;
@@ -603,7 +592,7 @@ namespace UE::Subsonic::Editor
 	void UK2Node_ExecuteSubsonicEvent::PruneInvalidActiveParameters()
 	{
 #if WITH_EDITORONLY_DATA
-		if (!IsCollectionResolved() || !SelectedEvent.IsValid())
+		if (!IsCollectionResolved() || SelectedEvent.IsNone())
 		{
 			ActiveParameterPinNames.Empty();
 			return;
@@ -611,7 +600,7 @@ namespace UE::Subsonic::Editor
 
 		const TArray<FSubsonicEventSignature> Events = GetResolvedEvents();
 		const FSubsonicEventSignature* Sig = Events.FindByPredicate(
-			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventTag == SelectedEvent; });
+			[this](const FSubsonicEventSignature& Candidate) { return Candidate.EventName == SelectedEvent; });
 		if (!Sig)
 		{
 			ActiveParameterPinNames.Empty();
@@ -664,19 +653,19 @@ namespace UE::Subsonic::Editor
 		}
 
 #if WITH_EDITORONLY_DATA
-		if (!SelectedEvent.IsValid())
+		if (SelectedEvent.IsNone())
 		{
 			// Empty selection isn't a rebuild candidate -- handled by the
 			// "no event selected" branch in EarlyValidation instead.
 			return Result;
 		}
 
-		const FName SelectedTagName = SelectedEvent.GetTagName();
+		const FName SelectedEventName = SelectedEvent;
 		const TArray<FSubsonicEventSignature> Events = GetResolvedEvents();
 		const FSubsonicEventSignature* SelectedEventSig = Events.FindByPredicate(
 			[this](const FSubsonicEventSignature& Candidate)
 			{
-				return Candidate.EventTag == SelectedEvent;
+				return Candidate.EventName == SelectedEvent;
 			});
 
 		if (!SelectedEventSig)
@@ -685,7 +674,7 @@ namespace UE::Subsonic::Editor
 			Result.Reason = FText::Format(
 				LOCTEXT("PinDiag_EventMissingFmt",
 					"Selected event '{0}' is no longer present on the bound Interface Collection."),
-				FText::FromName(SelectedTagName));
+				FText::FromName(SelectedEventName));
 			return Result;
 		}
 
@@ -713,7 +702,7 @@ namespace UE::Subsonic::Editor
 					LOCTEXT("PinDiag_ActiveStaleFmt",
 						"Active parameter '{0}' is no longer on event '{1}'."),
 					FText::FromName(ActiveName),
-					FText::FromName(SelectedTagName));
+					FText::FromName(SelectedEventName));
 				return Result;
 			}
 
@@ -737,7 +726,7 @@ namespace UE::Subsonic::Editor
 						"Pin '{0}' type does not match parameter '{1}' on event '{2}'."),
 					MatchingPin->PinFriendlyName.IsEmpty() ? FText::FromName(MatchingPin->PinName) : MatchingPin->PinFriendlyName,
 					FText::FromName(ActiveName),
-					FText::FromName(SelectedTagName));
+					FText::FromName(SelectedEventName));
 				return Result;
 			}
 		}
@@ -1055,7 +1044,7 @@ namespace UE::Subsonic::Editor
 		// the right copy regardless of authorship. Private events (including Private-inherited) are
 		// filtered out below.
 		Definition.ForEachEffectiveEvent(
-			[&Result](const FGameplayTag& EventTag, const Core::FSubsonicEvent& Event, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata& /*Source*/)
+			[&Result](FName EventName, const Core::FSubsonicEvent& Event, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata& /*Source*/)
 			{
 				if (Event.GetAccess() != ESubsonicMemberAccess::Public)
 				{
@@ -1063,15 +1052,8 @@ namespace UE::Subsonic::Editor
 				}
 
 				FSubsonicEventSignature Sig;
-				Sig.EventTag = EventTag;
-
-				// Use the tag's leaf (after the last '.') for the dropdown display
-				// name, falling back to the full path when the tag has no parent.
-				const FString FullPath = EventTag.GetTagName().ToString();
-				int32 LastDot = INDEX_NONE;
-				FullPath.FindLastChar(TEXT('.'), LastDot);
-				const FString Leaf = LastDot != INDEX_NONE ? FullPath.Mid(LastDot + 1) : FullPath;
-				Sig.DisplayName = FName(*Leaf);
+				Sig.EventName = EventName;
+				Sig.DisplayName = EventName;
 
 				// Collect this event's public parameters.
 				const FSubsonicParameterStore& EventParams = Event.GetParameters();
@@ -1180,7 +1162,7 @@ namespace UE::Subsonic::Editor
 			// event no longer on the Interface Collection" and per-parameter
 			// pin mismatches.
 #if WITH_EDITORONLY_DATA
-			if (!SelectedEvent.IsValid())
+			if (SelectedEvent.IsNone())
 			{
 				MessageLog.Error(*LOCTEXT("NoEventSelected", "Execute Subsonic Event: No event selected. @@").ToString(), this);
 				return;
@@ -1199,7 +1181,7 @@ namespace UE::Subsonic::Editor
 		}
 		else
 		{
-			// Unresolved layout: the runtime Event pin holds the tag.
+			// Unresolved layout: the runtime Event pin holds the name.
 			if (!EventPin)
 			{
 				MessageLog.Error(*LOCTEXT("MissingEventPin", "Execute Subsonic Event: Event pin missing. @@").ToString(), this);
@@ -1235,7 +1217,7 @@ namespace UE::Subsonic::Editor
 
 		// 1. Spawn a single intermediate UK2Node_CallFunction targeting
 		// USubsonicEventCollectionExecutor::ExecuteEventBP. Declared params
-		// (Self / EventTag / Override) are wired here; user-set per-parameter
+		// (Self / EventName / Override) are wired here; user-set per-parameter
 		// pins are appended as variadic Name/Value RHS arg pairs after
 		// AllocateDefaultPins. Variadic UFUNCTION metadata on ExecuteEventBP
 		// tells the BP compiler's CallFunctionHandler to collect the unmatched
@@ -1248,7 +1230,7 @@ namespace UE::Subsonic::Editor
 		ExecuteCallNode->AllocateDefaultPins();
 
 		UEdGraphPin* ExecuteSelfPin = Schema->FindSelfPin(*ExecuteCallNode, EGPD_Input);
-		UEdGraphPin* ExecuteEventTagPin = ExecuteCallNode->FindPinChecked(TEXT("EventTag"));
+		UEdGraphPin* ExecuteEventNamePin = ExecuteCallNode->FindPinChecked(TEXT("EventName"));
 		UEdGraphPin* ExecuteOverridePin = ExecuteCallNode->FindPinChecked(TEXT("Override"));
 		UEdGraphPin* ExecuteReturnPin = ExecuteCallNode->GetReturnValuePin();
 
@@ -1265,16 +1247,15 @@ namespace UE::Subsonic::Editor
 			}
 		}
 
-		// 3. Thread the selected event tag -> EventTag arg. In variadic mode
-		// (no Event pin) the tag is read from the SelectedEvent UPROPERTY,
+		// 3. Thread the selected event name -> EventName arg. In variadic mode
+		// (no Event pin) the name is read from the SelectedEvent UPROPERTY,
 		// which duplicates cleanly into the consolidated event graph. In the
-		// unresolved layout the Event pin is an FGameplayTag struct pin that
-		// the user can wire upstream or set to a literal.
+		// unresolved layout the Event pin is a Name pin that the user can wire
+		// upstream or set to a literal.
 #if WITH_EDITORONLY_DATA
 		if (!OriginalEventPin)
 		{
-			const FName SelectedTagName = SelectedEvent.IsValid() ? SelectedEvent.GetTagName() : NAME_None;
-			ExecuteEventTagPin->DefaultValue = FString::Printf(TEXT("(TagName=\"%s\")"), *SelectedTagName.ToString());
+			ExecuteEventNamePin->DefaultValue = SelectedEvent.IsNone() ? FString() : SelectedEvent.ToString();
 		}
 		else
 #endif // WITH_EDITORONLY_DATA
@@ -1282,11 +1263,11 @@ namespace UE::Subsonic::Editor
 		{
 			if (OriginalEventPin->LinkedTo.Num() > 0)
 			{
-				CompilerContext.MovePinLinksToIntermediate(*OriginalEventPin, *ExecuteEventTagPin);
+				CompilerContext.MovePinLinksToIntermediate(*OriginalEventPin, *ExecuteEventNamePin);
 			}
 			else
 			{
-				ExecuteEventTagPin->DefaultValue = OriginalEventPin->DefaultValue;
+				ExecuteEventNamePin->DefaultValue = OriginalEventPin->DefaultValue;
 			}
 		}
 
@@ -1425,17 +1406,12 @@ namespace UE::Subsonic::Editor
 		// nodes wired up to the same executor. Non-variadic mode (no
 		// Interface Collection bound) shows just the base title -- no
 		// collection or event name decorates the node.
-		if (IsCollectionResolved() && SelectedEvent.IsValid())
+		if (IsCollectionResolved() && !SelectedEvent.IsNone())
 		{
 			if (CachedNodeTitle.IsOutOfDate(this))
 			{
-				const FString FullPath = SelectedEvent.GetTagName().ToString();
-				int32 LastDot = INDEX_NONE;
-				FullPath.FindLastChar(TEXT('.'), LastDot);
-				const FString Leaf = (LastDot != INDEX_NONE) ? FullPath.Mid(LastDot + 1) : FullPath;
-
 				FFormatNamedArguments Args;
-				Args.Add(TEXT("EventName"), FText::FromString(Leaf));
+				Args.Add(TEXT("EventName"), FText::FromName(SelectedEvent));
 				CachedNodeTitle.SetCachedText(
 					FText::Format(LOCTEXT("NodeTitleEventFmt", "Execute Subsonic Event ({EventName})"), Args),
 					this);

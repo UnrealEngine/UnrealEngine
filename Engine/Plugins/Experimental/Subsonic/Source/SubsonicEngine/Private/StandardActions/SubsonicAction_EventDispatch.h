@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "GameplayTagContainer.h"
 #include "SubsonicEventCollection.h"
 
 #include "SubsonicAction_EventDispatch.generated.h"
@@ -45,7 +44,7 @@ namespace UE::Subsonic
 
 		// Event to execute after the given delay.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action")
-		FGameplayTag EventName;
+		FName EventName;
 
 		// Delay amount in seconds. If 0.0f or negative, event is executed immediately.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action", meta = (DisplayName = "Delay (sec)"))

@@ -2,7 +2,6 @@
 #pragma once
 
 #include "EdGraph/EdGraphNodeUtils.h"
-#include "GameplayTagContainer.h"
 #include "K2Node.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -36,8 +35,9 @@ namespace UE::Subsonic::Editor
 	// Shape information for a single public event on a Subsonic event collection.
 	struct FSubsonicEventSignature
 	{
-		FGameplayTag EventTag;
-		// Leaf name of the tag for dropdown display (e.g. "Play" for "Subsonic.Event.Play").
+		FName EventName;
+		// Name shown in the dropdown. Currently identical to EventName, kept distinct so display
+		// formatting can diverge from the stored key without touching call sites.
 		FName DisplayName;
 		TArray<FSubsonicParameterSignature> Parameters;
 	};
@@ -58,9 +58,9 @@ namespace UE::Subsonic::Editor
 	// Two operational modes, driven by the InterfaceCollection property:
 	// - InterfaceCollection set: the Event pin becomes a filtered Name dropdown
 	//   and the node synthesizes one pin per public event-level parameter.
-	// - InterfaceCollection null: the Event pin falls back to a plain
-	//   FGameplayTag picker and a single FSubsonicParameterStore input pin is
-	//   exposed for arbitrary runtime overrides.
+	// - InterfaceCollection null: the Event pin falls back to a plain Name
+	//   pin and a single FSubsonicParameterStore input pin is exposed for
+	//   arbitrary runtime overrides.
 	//
 	// The property is seeded automatically when the node is first placed by
 	// tracing back from the Target pin to find a Collection literal upstream
@@ -81,12 +81,12 @@ namespace UE::Subsonic::Editor
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (DisplayName = "Interface Collection"))
 		TObjectPtr<USubsonicEventCollection> InterfaceCollection;
 
-		// In variadic mode (InterfaceCollection set), the selected event tag.
+		// In variadic mode (InterfaceCollection set), the selected event name.
 		// Replaces the runtime Event pin used by the unresolved layout; cycles
 		// through events on the bound Interface Collection. Display row in the
 		// Details panel is gated on variadic mode by the customization.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (DisplayName = "Event"))
-		FGameplayTag SelectedEvent;
+		FName SelectedEvent;
 
 		// Names of parameters the user has opted into as per-parameter pins.
 		// Empty by default -- the Details panel exposes Add / Add All / Remove

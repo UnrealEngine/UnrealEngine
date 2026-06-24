@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "GameplayTagContainer.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundModulationDestination.h"
 #include "StructUtils/InstancedStruct.h"
@@ -321,7 +320,7 @@ namespace UE::Subsonic
 
 		// Event in parent collection to execute.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FGameplayTag Event;
+		FName Event;
 
 	private:
 		// Should really be tracked by subscriber to support cancelation, replacement, data-oriented execution ordering, const correctness, etc.

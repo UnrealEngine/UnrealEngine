@@ -9,12 +9,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "GameplayTagContainer.h"
 #include "ISinglePropertyView.h"
 #include "Input/DragAndDrop.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "SGameplayTagCombo.h"
 #include "SSubsonicEventCard.h"
 #include "ScopedTransaction.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
@@ -33,6 +31,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -129,7 +128,7 @@ namespace UE::Subsonic::Editor
 			return nullptr;
 		}
 
-		TSharedPtr<IPropertyHandle> GetEventTagPropertyHandle(TSharedRef<ISinglePropertyView> CollectionView, FName EventName)
+		TSharedPtr<IPropertyHandle> GetEventKeyHandle(TSharedRef<ISinglePropertyView> CollectionView, FName EventName)
 		{
 			TSharedPtr<IPropertyHandle> CollectionProperty = CollectionView->GetPropertyHandle();
 			if (!CollectionProperty)
@@ -161,9 +160,7 @@ namespace UE::Subsonic::Editor
 				if (TSharedPtr<IPropertyHandle> EventKeyHandle = EventEntryHandle->GetKeyHandle(); EventKeyHandle.IsValid())
 				{
 					FName Name;
-					TSharedPtr<IPropertyHandle> TagNameHandle = EventKeyHandle->GetChildHandle("TagName");
-					if (TagNameHandle.IsValid()
-						&& TagNameHandle->GetValue(Name) == FPropertyAccess::Success
+					if (EventKeyHandle->GetValue(Name) == FPropertyAccess::Success
 						&& EventName == Name)
 					{
 						return EventKeyHandle;
@@ -179,8 +176,7 @@ namespace UE::Subsonic::Editor
 		// rows can render their content.
 		const Core::FSubsonicEvent* FindEffectiveEvent(const USubsonicEventCollection& Collection, FName EventName)
 		{
-			const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(EventName, false /* ErrorIfNotFound */);
-			return Collection.GetDefinition().FindEffectiveEvent(EventTag);
+			return Collection.GetDefinition().FindEffectiveEvent(EventName);
 		}
 
 		// Resolves an action by handle from the effective event set, so inherited action rows can
@@ -339,7 +335,7 @@ namespace UE::Subsonic::Editor
 			return NewRow;
 		}
 
-		// Tri-state for this row's event tag (for action rows, the parent event tag). Inherited rows
+		// Tri-state for this row's event name (for action rows, the parent event name). Inherited rows
 		// render the same widgets but disabled; the trash-icon slot becomes a lock (override) toggle,
 		// or an unlock (revert) toggle on an overridden row.
 		const FName RowEventName = HandleVariant->GetEvent().EventName;
@@ -393,32 +389,52 @@ namespace UE::Subsonic::Editor
 		{
 			if (bIsInherited)
 			{
-				// Inherited event: no local property handle exists for the tag, so render the same
-				// combo in read-only mode seeded with the literal tag. The row is greyed below by
-				// disabling the name container.
-				NameWidget = SNew(SGameplayTagCombo)
-				.Filter(TAG_SubsonicCore.GetTag().GetTagName().ToString())
-				.Tag(FGameplayTag::RequestGameplayTag(RowEventName, false /* ErrorIfNotFound */))
-				.ReadOnly(true);
+				// Inherited event: no local key handle exists, so render a read-only text box seeded
+				// with the inherited name. The row is greyed below by disabling the name container.
+				NameWidget = SNew(SEditableTextBox)
+				.Text(FText::FromName(RowEventName))
+				.IsReadOnly(true);
 			}
 			else if (CollectionView.IsValid())
 			{
-				TSharedPtr<IPropertyHandle> EventNameProperty = EventCollectionEditorPrivate::GetEventTagPropertyHandle(CollectionView.ToSharedRef(), HandleVariant->GetEvent().EventName);
+				TSharedPtr<IPropertyHandle> EventNameProperty = EventCollectionEditorPrivate::GetEventKeyHandle(CollectionView.ToSharedRef(), HandleVariant->GetEvent().EventName);
 				if (EventNameProperty.IsValid())
 				{
-					NameWidget = SNew(SGameplayTagCombo)
-					.Filter(TAG_SubsonicCore.GetTag().GetTagName().ToString())
-					.PropertyHandle(EventNameProperty)
-					.OnTagChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](const FGameplayTag NewTag)
+					TSharedRef<SEditableTextBox> EventNameBox = SNew(SEditableTextBox)
+					.Text_Lambda([HandleRef = HandleVariant.ToSharedRef()]()
 					{
-						if (NewTag.GetTagName() != HandleRef->GetEvent().EventName)
+						return FText::FromName(HandleRef->GetEvent().EventName);
+					})
+					.HintText(LOCTEXT("EventNameHint", "Event Name"))
+					.OnTextCommitted_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), EventNameProperty](const FText& NewText, ETextCommit::Type)
+					{
+						const FName NewName(*NewText.ToString());
+						// Reject an empty name (reverts to the current name): an unnamed event is invalid
+						// and validation flags it. A non-empty duplicate is rejected by SetValue below.
+						if (!NewName.IsNone() && NewName != HandleRef->GetEvent().EventName)
 						{
-							FEventHandle NewEvent = HandleRef->GetEvent();
-							NewEvent.EventName = NewTag.GetTagName();
-							HandleRef->Set(MoveTemp(NewEvent));
-							RebuildEventTree(true /* bRebuildListView */);
+							// Write through the map key handle to rename the key (transacts and rejects a
+							// duplicate name); only sync the in-memory handle and rebuild on success.
+							if (EventNameProperty->SetValue(NewName) == FPropertyAccess::Success)
+							{
+								FEventHandle NewEvent = HandleRef->GetEvent();
+								NewEvent.EventName = NewName;
+								HandleRef->Set(MoveTemp(NewEvent));
+								RebuildEventTree(true /* bRebuildListView */);
+							}
 						}
 					});
+
+					// A freshly added event (see AddEvent) drops into rename mode. Row widgets do not exist
+					// synchronously after RequestListRefresh and a row may be re-generated (virtualization /
+					// re-measure) before focus lands, so just record this row's text box here -- the polling
+					// timer AddEvent started focuses whichever box is current once it is realized.
+					if (!PendingRenameEventName.IsNone() && RowEventName == PendingRenameEventName)
+					{
+						PendingRenameTextBox = EventNameBox;
+					}
+
+					NameWidget = EventNameBox;
 				}
 			}
 		}
@@ -668,8 +684,8 @@ namespace UE::Subsonic::Editor
 						if (bWasPublic)
 						{
 							// Demoting to Private: auto-audition is meaningless for a non-executable event, so clear it.
-							const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-							Definition.SetAutoAudition(EventTag, false);
+							const FName EventName = HandleRef->GetEvent().EventName;
+							Definition.SetAutoAudition(EventName, false);
 						}
 					});
 					return FReply::Handled();
@@ -732,11 +748,11 @@ namespace UE::Subsonic::Editor
 				.OnClicked_Lambda([this, HandleRef]()
 				{
 					// Auto-audition now lives in the definition's EventMetadata sidecar, not on FSubsonicEvent.
-					// Writing the sidecar by tag works for local and inherited rows alike.
+					// Writing the sidecar by name works for local and inherited rows alike.
 					TransactEventCollection(LOCTEXT("ToggleAutoAudition", "Toggle event auto audition"), [&](FSubsonicEventCollectionDefinition& Definition)
 					{
-						const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-						Definition.SetAutoAudition(EventTag, !Definition.GetAutoAudition(EventTag));
+						const FName EventName = HandleRef->GetEvent().EventName;
+						Definition.SetAutoAudition(EventName, !Definition.GetAutoAudition(EventName));
 					});
 					return FReply::Handled();
 				})
@@ -744,8 +760,8 @@ namespace UE::Subsonic::Editor
 				{
 					if (const USubsonicEventCollection* Collection = GetEventCollection())
 					{
-						const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-						if (Collection->GetDefinition().GetAutoAudition(EventTag))
+						const FName EventName = HandleRef->GetEvent().EventName;
+						if (Collection->GetDefinition().GetAutoAudition(EventName))
 						{
 							return LOCTEXT("AutoAuditionEnabled_Tooltip", "Auto Audition is enabled. Event will execute automatically when audition starts.");
 						}
@@ -761,8 +777,8 @@ namespace UE::Subsonic::Editor
 
 					if (const USubsonicEventCollection* Collection = GetEventCollection())
 					{
-						const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-						if (Collection->GetDefinition().GetAutoAudition(EventTag))
+						const FName EventName = HandleRef->GetEvent().EventName;
+						if (Collection->GetDefinition().GetAutoAudition(EventName))
 						{
 							return EVisibility::Visible;
 						}
@@ -779,8 +795,8 @@ namespace UE::Subsonic::Editor
 					{
 						if (const USubsonicEventCollection* Collection = GetEventCollection())
 						{
-							const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-							if (Collection->GetDefinition().GetAutoAudition(EventTag))
+							const FName EventName = HandleRef->GetEvent().EventName;
+							if (Collection->GetDefinition().GetAutoAudition(EventName))
 							{
 								const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 								if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
@@ -880,25 +896,25 @@ namespace UE::Subsonic::Editor
 					{
 						TransactEventCollection(LOCTEXT("RevertEventDesc", "Revert event to inherited"), [&](FSubsonicEventCollectionDefinition& Definition)
 						{
-							const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
+							const FName EventName = HandleRef->GetEvent().EventName;
 							Definition.RemoveEvent(HandleRef->GetEvent());
 							// Drop any local auto-audition entry; the event reverts to inherited.
-							Definition.SetAutoAudition(EventTag, false);
+							Definition.SetAutoAudition(EventName, false);
 						});
 					}
 					else
 					{
 						TransactEventCollection(LOCTEXT("OverrideEventDesc", "Override inherited event"), [&](FSubsonicEventCollectionDefinition& Definition)
 						{
-							const FGameplayTag EventTag = FGameplayTag::RequestGameplayTag(HandleRef->GetEvent().EventName, false /* ErrorIfNotFound */);
-							// Capture inherited auto-audition before AddEvent makes the tag local, then re-apply
+							const FName EventName = HandleRef->GetEvent().EventName;
+							// Capture inherited auto-audition before AddEvent makes the name local, then re-apply
 							// it: DuplicateEvent no longer carries the flag (it moved off FSubsonicEvent).
-							const bool bInheritedAutoAudition = Definition.GetAutoAudition(EventTag);
-							if (const FSubsonicEvent* Inherited = Definition.FindEffectiveEvent(EventTag))
+							const bool bInheritedAutoAudition = Definition.GetAutoAudition(EventName);
+							if (const FSubsonicEvent* Inherited = Definition.FindEffectiveEvent(EventName))
 							{
-								Definition.AddEvent(EventTag, CollectionUtilities::DuplicateEvent(*Inherited));
+								Definition.AddEvent(EventName, CollectionUtilities::DuplicateEvent(*Inherited));
 							}
-							Definition.SetAutoAudition(EventTag, bInheritedAutoAudition);
+							Definition.SetAutoAudition(EventName, bInheritedAutoAudition);
 						});
 					}
 					RebuildEventTree(true /* bRebuildListView */);
@@ -1403,6 +1419,7 @@ namespace UE::Subsonic::Editor
 			if (Handle.IsValid() && Handle->IsEvent() && Handle->GetEvent().EventName == EventName)
 			{
 				EventListView->SetSelection(Handle, ESelectInfo::Direct);
+				EventListView->RequestScrollIntoView(Handle);
 				return;
 			}
 		}
@@ -1481,12 +1498,12 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Seed root handles from the EFFECTIVE event set (local + inherited) so inherited ancestor
-		// events render in the tree. Inherited-only tags are tracked in InheritedEventNames; local
-		// tags that shadow an ancestor entry are tracked in OverriddenEventNames. The row generator
+		// events render in the tree. Inherited-only names are tracked in InheritedEventNames; local
+		// names that shadow an ancestor entry are tracked in OverriddenEventNames. The row generator
 		// reads both to render inherited rows disabled and drive the lock / revert toggle.
 		struct FEffectiveEventEntry
 		{
-			FGameplayTag Tag;
+			FName EventName;
 			const FSubsonicEvent* Event = nullptr;
 			bool bIsInherited = false;
 		};
@@ -1495,10 +1512,13 @@ namespace UE::Subsonic::Editor
 
 		TArray<FEffectiveEventEntry> SortedEvents;
 		Definition.ForEachEffectiveEvent(
-		[this, &SortedEvents](const FGameplayTag& Tag, const FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
+		[this, &SortedEvents](FName EventName, const FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
 		{
 			const bool bPassesFilter = EventViewFilter.IsEmpty()
-				|| Tag.GetTagName().ToString().Contains(EventViewFilter)
+				// Always surface a just-added event awaiting rename, even under an active filter, so it
+				// is visible and its row generates (the rename focus depends on the row existing).
+				|| EventName == PendingRenameEventName
+				|| EventName.ToString().Contains(EventViewFilter)
 				|| Event.GetActionCollection().ContainsByPredicate([this](const FSubsonicEventActionDefinition& Action)
 				{
 					const UScriptStruct* Struct = Action.GetAction().GetScriptStruct();
@@ -1509,21 +1529,21 @@ namespace UE::Subsonic::Editor
 				return;
 			}
 
-			SortedEvents.Add({ Tag, &Event, bIsInherited });
+			SortedEvents.Add({ EventName, &Event, bIsInherited });
 			if (bIsInherited)
 			{
-				InheritedEventNames.Add(Tag.GetTagName());
+				InheritedEventNames.Add(EventName);
 			}
 		});
 
-		// A local event whose tag also exists in an ancestor is an override (not purely local).
-		for (const TPair<FGameplayTag, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
+		// A local event whose name also exists in an ancestor is an override (not purely local).
+		for (const TPair<FName, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
 		{
 			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
 			{
 				if (Ancestor && Ancestor->FindEvent(LocalEvent.Key))
 				{
-					OverriddenEventNames.Add(LocalEvent.Key.GetTagName());
+					OverriddenEventNames.Add(LocalEvent.Key);
 					break;
 				}
 			}
@@ -1531,12 +1551,12 @@ namespace UE::Subsonic::Editor
 
 		SortedEvents.Sort([](const FEffectiveEventEntry& A, const FEffectiveEventEntry& B)
 		{
-			return A.Tag.GetTagName().LexicalLess(B.Tag.GetTagName());
+			return A.EventName.LexicalLess(B.EventName);
 		});
 		for (const FEffectiveEventEntry& Entry : SortedEvents)
 		{
 			FHandleVariant EventVariant;
-			const FEventHandle EventHandle = { .Collection = EventCollection->GetHandle(), .EventName = Entry.Tag.GetTagName() };
+			const FEventHandle EventHandle = { .Collection = EventCollection->GetHandle(), .EventName = Entry.EventName };
 			EventVariant.Set(EventHandle);
 			TSharedPtr<FHandleVariant> EventPtr = MakeShared<FHandleVariant>(MoveTemp(EventVariant));
 			EventTreeRootHandles.Add(EventPtr);
@@ -1631,6 +1651,7 @@ namespace UE::Subsonic::Editor
 		if (USubsonicEventCollection* Collection = GetEventCollection())
 		{
 			Collection->GetMutableDefinition().GetOnStaleBindingsDetectedDelegate().Remove(StaleBindingsDelegateHandle);
+			Collection->GetOnAncestorSignatureChangedDelegate().Remove(AncestorSignatureChangedHandle);
 		}
 
 		StopAudition();
@@ -1656,6 +1677,24 @@ namespace UE::Subsonic::Editor
 		Definition.RemoveStaleBindings(Collection->GetHandle());
 		BindingUtils::FOnStaleBindingsDetected& StaleBindingsDelegate = Definition.GetOnStaleBindingsDetectedDelegate();
 		StaleBindingsDelegate.Remove(StaleBindingsDelegateHandle);
+
+		// Refresh this editor's views when an ANCESTOR collection changes. The collection fires
+		// OnAncestorSignatureChanged after its inherited content is re-materialized by an ancestor edit
+		// (USubsonicEventCollection::RefreshInheritedContent). Deferred to next tick so the rebuild runs
+		// outside the originating collection's edit / undo dispatch.
+		USubsonicEventCollection::FOnAncestorSignatureChanged& AncestorDelegate = Collection->GetOnAncestorSignatureChangedDelegate();
+		AncestorDelegate.Remove(AncestorSignatureChangedHandle);
+		AncestorSignatureChangedHandle = AncestorDelegate.AddLambda([WeakThis = TWeakPtr<FEventCollectionEditor>(SharedThis(this))](const USubsonicEventCollection&)
+		{
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshOnAncestorChange"), 0.0f, [WeakThis](float)
+			{
+				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
+				{
+					Editor->RefreshAllViews();
+				}
+				return false;
+			});
+		});
 
 		// Register handler to show a confirmation dialog when a structural parameter change
 		// (type or name change) would invalidate editor property bindings.
@@ -2086,19 +2125,72 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		// Ignore the click while an unnamed event (no gameplay tag) is already pending a tag, so the tree
-		// never accumulates multiple empty-tag events.
-		if (Collection->GetDefinition().ContainsEvent(FGameplayTag()))
+		// Generate a unique "NewEvent_N" name. Checking the effective set (local + inherited) keeps the
+		// new event from colliding with an inherited one, which would silently make it an override.
+		TSet<FName> ExistingNames;
+		Collection->GetDefinition().ForEachEffectiveEvent(
+			[&ExistingNames](FName ExistingName, const FSubsonicEvent&, bool, const Core::FEventCollectionAncestorMetadata&)
+			{
+				ExistingNames.Add(ExistingName);
+			});
+
+		FName NewEventName;
+		for (int32 Suffix = 1; ; ++Suffix)
 		{
-			return;
+			NewEventName = *FString::Printf(TEXT("NewEvent_%d"), Suffix);
+			if (!ExistingNames.Contains(NewEventName))
+			{
+				break;
+			}
 		}
 
 		TransactEventCollection(LOCTEXT("AddEventDescription", "Add new Subsonic event to collection"), [&](FSubsonicEventCollectionDefinition& Definition)
 		{
-			Definition.AddEvent();
+			Definition.AddEvent(NewEventName);
 		});
 
+		// Drop the new event straight into rename mode. RebuildEventTree repopulates the handles but the
+		// row widgets are generated asynchronously on a later tick, so: flag the pending name (the row
+		// generator records its text box in PendingRenameTextBox once built), rebuild, select / scroll
+		// the row into view, then poll on a list-view active timer until the box is realized and focus +
+		// select-all it. Registering the timer here (a button handler), not during row generation, keeps
+		// it clear of the list view's own generation pass.
+		PendingRenameEventName = NewEventName;
+		PendingRenameTextBox.Reset();
 		RebuildEventTree(true /* bRebuildListView */);
+		SelectEventInTree(NewEventName);
+
+		if (EventListView.IsValid())
+		{
+			const double StartTime = FSlateApplication::Get().GetCurrentTime();
+			EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
+				[this, StartTime](double CurrentTime, float) -> EActiveTimerReturnType
+				{
+					if (PendingRenameEventName.IsNone())
+					{
+						return EActiveTimerReturnType::Stop;
+					}
+
+					if (const TSharedPtr<SEditableTextBox> RenameBox = PendingRenameTextBox.Pin())
+					{
+						FSlateApplication::Get().SetKeyboardFocus(RenameBox, EFocusCause::SetDirectly);
+						RenameBox->SelectAllText();
+						PendingRenameEventName = NAME_None;
+						PendingRenameTextBox.Reset();
+						return EActiveTimerReturnType::Stop;
+					}
+
+					// Row not realized yet. Keep polling briefly, but give up after a short window so a
+					// filtered-out or never-generated row can never spin the timer forever.
+					if (CurrentTime - StartTime > 2.0)
+					{
+						PendingRenameEventName = NAME_None;
+						return EActiveTimerReturnType::Stop;
+					}
+
+					return EActiveTimerReturnType::Continue;
+				}));
+		}
 	}
 
 	void FEventCollectionEditor::MoveDroppedAction(const FActionHandle& SourceAction, const FHandleVariant& TargetHandle, EItemDropZone DropZone)
@@ -2308,15 +2400,7 @@ namespace UE::Subsonic::Editor
 			{
 				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
 				{
-					Editor->RebuildEventTree(true /* bRebuildListView */);
-					if (Editor->VariablesDetailsView.IsValid())
-					{
-						Editor->VariablesDetailsView->ForceRefresh();
-					}
-					if (Editor->EventTreeInspectorView.IsValid())
-					{
-						Editor->EventTreeInspectorView->ForceRefresh();
-					}
+					Editor->RefreshAllViews();
 				}
 				return false;
 			});
@@ -2382,16 +2466,14 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	void FEventCollectionEditor::PostUndo(bool bSuccess)
+	void FEventCollectionEditor::RefreshAllViews()
 	{
-		FSlateApplication::Get().DismissAllMenus();
 		RebuildEventTree(true /* bRebuildListView */);
 
 		// The Parameters tab and the event Inspector are property customizations over view objects that
-		// pull in the collection's data indirectly. An undo / redo that mutates the collection (for
-		// example overriding or reverting an inherited parameter) does not otherwise prompt them to
-		// rebuild, leaving stale rows -- an overridden-then-undone parameter would disappear from the
-		// list entirely. Force both to refresh so they re-derive their rows from the restored data.
+		// pull in the collection's data indirectly, so a structural change to the collection (overriding
+		// or reverting an inherited parameter, an ancestor edit) does not otherwise prompt them to rebuild,
+		// leaving stale rows. Force both to re-derive their rows from the current data.
 		if (VariablesDetailsView.IsValid())
 		{
 			VariablesDetailsView->ForceRefresh();
@@ -2400,6 +2482,12 @@ namespace UE::Subsonic::Editor
 		{
 			EventTreeInspectorView->ForceRefresh();
 		}
+	}
+
+	void FEventCollectionEditor::PostUndo(bool bSuccess)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+		RefreshAllViews();
 
 		FEditorUndoClient::PostUndo(bSuccess);
 	}
@@ -2430,12 +2518,12 @@ namespace UE::Subsonic::Editor
 						// auto-audition set also auto-fires (GetAutoAudition resolves through ancestors),
 						// consistent with the flag shown on inherited Inspector rows.
 						CollectionDefinition.ForEachEffectiveEvent(
-						[this, &CollectionDefinition, LerpTime](const FGameplayTag& Tag, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata&)
+						[this, &CollectionDefinition, LerpTime](FName EventName, const FSubsonicEvent& /*Event*/, bool /*bIsInherited*/, const Core::FEventCollectionAncestorMetadata&)
 						{
-							if (CollectionDefinition.GetAutoAudition(Tag))
+							if (CollectionDefinition.GetAutoAudition(EventName))
 							{
-								PreviewExecutor->GetExecutor().ExecuteEvent(Tag.GetTagName(), { });
-								EventExecuteLerpTimes.Add(Tag.GetTagName(), LerpTime);
+								PreviewExecutor->GetExecutor().ExecuteEvent(EventName, { });
+								EventExecuteLerpTimes.Add(EventName, LerpTime);
 							}
 						});
 
