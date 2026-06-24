@@ -3508,7 +3508,8 @@ void FTurnkeySupportModule::UpdateSdkInfo()
 	}
 
 	// don't run UAT from commandlets (like the cooker) that are often launched from UAT and this will go poorly
-	if (IsRunningCommandlet() || FApp::IsUnattended())
+	// SDK/device status only feeds editor platform menus
+	if (IsRunningCommandlet() || FApp::IsUnattended() || !GIsEditor)
 	{
 		return;
 	}
