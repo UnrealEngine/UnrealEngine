@@ -13,6 +13,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
 
@@ -77,6 +79,45 @@ FString FVariablesOutlinerEntryItem::GetPackageName() const
 	}
 	
 	return ISceneOutlinerTreeItem::GetPackageName();
+}
+
+TSharedRef<SWidget> FVariablesOutlinerEntryItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
+{
+	return
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			FOutlinerEntryItem::GenerateLabelWidget(Outliner, InRow)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(15.0f)
+			.HeightOverride(15.0f)
+			[
+				SNew(SImage)
+				.Visibility_Lambda([WeakEntryRef = WeakEntry]()
+				{
+					const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntryRef.Get());
+					return Variable && !Variable->GetType().IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.Image(FAppStyle::Get().GetBrush("Icons.ErrorWithColor"))
+				.ToolTipText_Lambda([WeakEntryRef = WeakEntry]() -> FText
+				{
+					const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntryRef.Get());
+					if(!Variable)
+					{
+						return FText::GetEmpty();
+					}
+					return FText::Format(LOCTEXT("InvalidTypeTooltipFmt", "Variable '{0}' has an invalid type. Pick a new type to restore it."), FText::FromName(Variable->GetVariableName()));
+				})
+			]
+		];
 }
 
 void FVariablesOutlinerEntryItem::Rename(const FText& InNewName) const

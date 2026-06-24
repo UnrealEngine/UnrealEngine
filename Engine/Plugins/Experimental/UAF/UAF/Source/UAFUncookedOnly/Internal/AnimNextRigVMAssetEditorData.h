@@ -64,6 +64,7 @@ namespace UE::UAF::Editor
 	class FFunctionsOutlinerHierarchy;
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
+	class FSharedVariablesEntryCustomization;
 	class FAnimNextAnimGraphEditorModule;
 	class FAnimNextFunctionReferenceDetails;
 	class FAssetCompilationHandler;
@@ -76,6 +77,7 @@ namespace UE::UAF::Editor
 	class FSharedVariablesEntryCustomization;
 	class SCommonOutliner;
 	class FOutOfDateAssetCompilation;
+	class FUAFUserDefinedTypeChangeHelper;
 }
 
 namespace UE::UAF::Tests
@@ -108,6 +110,7 @@ enum class EAnimNextEditorDataNotifType : uint8
 	CategoryRemoved, // A category has been removed (Subject == UUAFRigVMAssetEditorData)
 	VariablesReordered,  // Asset entries have been reordered (Subject == UUAFRigVMAssetEditorData)
 	ReferencedSharedVariablesChanged, // A referenced SharedVariables asset (referenced through UUAFSharedVariablesEntry has changed) (Subject == UUAFRigVMAssetEditorData)
+	UserDefinedTypeChanged, // Similar to VariableTypeChanged but explicitly for variables of UDS type (Subject == UAnimNextVariableEntry)
 };
 
 namespace UE::UAF::UncookedOnly
@@ -263,6 +266,7 @@ protected:
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend class UUAFSharedVariablesEntry;
 	friend class UUAFTestBlueprintLibrary;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
@@ -279,6 +283,7 @@ protected:
 	friend struct FAnimNextSchemaAction_Function;
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 	friend FAnimNextRigVMAssetCompileContext;
 	friend UE::UAF::Editor::FFunctionsOutlinerEntryItem;
 	friend UE::UAF::Editor::FFunctionsOutlinerCollapsedGraphItem;

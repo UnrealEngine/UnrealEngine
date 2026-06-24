@@ -19,6 +19,7 @@ namespace UE::UAF::Editor
 	class SRigVMAssetViewRow;
 	struct FRigVMAssetViewEntry;
 	class FVariableCustomization;
+	class FUAFUserDefinedTypeChangeHelper;
 }
 
 /** Base class that defines an entry in a module, e.g. a parameter or a graph */
@@ -64,6 +65,7 @@ protected:
 
 	friend class UE::UAF::Editor::FVariableCustomization;
 	friend class UE::UAF::Editor::SRigVMAssetView;
+	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
 
 	UPROPERTY()
 	uint32 bHiddenInOutliner : 1 = false;

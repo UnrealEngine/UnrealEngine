@@ -3,6 +3,8 @@
 #include "AnimNextEditorModule.h"
 
 #include "AnimNextConfig.h"
+#include "RigVMEditorModule.h"
+#include "UAFUserDefinedTypeListeners.h"
 #include "EdGraphNode_Comment.h"
 #include "ISettingsModule.h"
 #include "IWorkspaceEditor.h"
@@ -38,6 +40,8 @@
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AssetCompilationHandler.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
@@ -99,6 +103,16 @@
 #include "BindableValue/UAFBindableValueCustomization.h"
 #include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "Editor.h"
+#include "AnimNextRigVMAsset.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Entries/AnimNextRigVMAssetEntry.h"
+#include "Entries/AnimNextVariableEntry.h"
+#include "Engine/UserDefinedEnum.h"
+#include "Param/ParamType.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "UAFCompilationScope.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -663,6 +677,10 @@ void FAnimNextEditorModule::StartupModule()
 	ToggleUAFContentHidden.Execute();
 
 	IModularFeatures::Get().RegisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
+
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	OnInMemoryAssetDeletedHandle = AssetRegistry.OnInMemoryAssetDeleted().AddRaw(this, &FAnimNextEditorModule::HandleInMemoryAssetDeleted);
+	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FAnimNextEditorModule::HandleAssetsPreDelete);
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -753,6 +771,141 @@ void FAnimNextEditorModule::ShutdownModule()
 	DisableAssetWizard();
 	
 	IModularFeatures::Get().UnregisterModularFeature(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName(), &PIE_UAFCompilationHandler);
+
+	if(FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	{
+		AssetRegistryModule->Get().OnInMemoryAssetDeleted().Remove(OnInMemoryAssetDeletedHandle);
+	}
+	OnInMemoryAssetDeletedHandle.Reset();
+
+	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	OnAssetsPreDeleteHandle.Reset();
+	PreDeleteUDSVariableSnapshot.Reset();
+}
+
+void FAnimNextEditorModule::HandleAssetsPreDelete(const TArray<UObject*>& InObjectsToDelete)
+{
+	// Delete + Replace References hard-mutates the UDS type UPROPERTY; downstream state needs an explicit SetVariableType refresh.
+	TSet<const UUserDefinedStruct*> DeletingStructs;
+	for (UObject* Object : InObjectsToDelete)
+	{
+		if (const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(Object))
+		{
+			DeletingStructs.Add(UDS);
+		}
+	}
+	if (DeletingStructs.IsEmpty())
+	{
+		return;
+	}
+
+	// Drop entries from a prior batch that isn't this one — cancelled cycles leak otherwise.
+	// Entries from the same UDS being re-broadcast within this cycle are preserved.
+	for (auto It = PreDeleteUDSVariableSnapshot.CreateIterator(); It; ++It)
+	{
+		const UUserDefinedStruct* OriginalUDS = It->Value.Get();
+		if (!It->Key.IsValid() || !OriginalUDS || !DeletingStructs.Contains(OriginalUDS))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (TObjectIterator<UAnimNextVariableEntry> It(RF_ClassDefaultObject | RF_Transient, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		UAnimNextVariableEntry* Entry = *It;
+		if (!IsValid(Entry))
+		{
+			continue;
+		}
+		const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(Entry->GetType().GetValueTypeObject());
+		if (UDS && DeletingStructs.Contains(UDS))
+		{
+			// First-broadcast-in-cycle wins; later broadcasts may see a ref-swapped type.
+			PreDeleteUDSVariableSnapshot.FindOrAdd(Entry, const_cast<UUserDefinedStruct*>(UDS));
+		}
+	}
+}
+
+void FAnimNextEditorModule::HandleInMemoryAssetDeleted(UObject* InDeletedObject)
+{
+	if(!InDeletedObject)
+	{
+		return;
+	}
+
+	if (UUserDefinedStruct* DeletedUDS = Cast<UUserDefinedStruct>(InDeletedObject))
+	{
+		const FGuid DeletedUDSGuid = DeletedUDS->Guid;
+
+		// Match UDS by Guid so reinstance duplicates (which inherit the source Guid) are caught.
+		for(TObjectIterator<UUAFRigVMAssetEditorData> It(RF_ClassDefaultObject | RF_Transient, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			UUAFRigVMAssetEditorData* EditorData = *It;
+			if(!IsValid(EditorData))
+			{
+				continue;
+			}
+
+			bool bRequiresCompilation = false;
+			for(UUAFRigVMAssetEntry* Entry : EditorData->Entries)
+			{
+				UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry);
+				if(!VariableEntry)
+				{
+					continue;
+				}
+
+				const FAnimNextParamType& Type = VariableEntry->GetType();
+				if(!Type.RequiresTypeObject())
+				{
+					continue;
+				}
+
+				const UObject* TypeObject = Type.GetValueTypeObject();
+
+				if(const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(TypeObject))
+				{
+					if (UDS->Guid == DeletedUDSGuid)
+					{
+						// Null out any entries referring to the deleted UDS
+						VariableEntry->SetType(FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), nullptr));
+						bRequiresCompilation = true;
+					}
+				}
+			}
+
+			if(bRequiresCompilation)
+			{
+				if(UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(EditorData->GetOuter()))
+				{
+					UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(Asset);
+				}
+			}
+		}
+
+		// Delete + Replace References requires refreshing the type explicitly so compiled/cached state is updated.
+		for (auto It = PreDeleteUDSVariableSnapshot.CreateIterator(); It; ++It)
+		{
+			UAnimNextVariableEntry* Entry = It->Key.Get();
+			const UUserDefinedStruct* OriginalUDS = It->Value.Get();
+			if (!IsValid(Entry) || OriginalUDS != DeletedUDS)
+			{
+				if (!It->Key.IsValid() || !It->Value.IsValid())
+				{
+					It.RemoveCurrent();
+				}
+				continue;
+			}
+
+			const FAnimNextParamType CurrentType = Entry->GetType();
+			const UUserDefinedStruct* CurrentUDS = Cast<UUserDefinedStruct>(CurrentType.GetValueTypeObject());
+			if (IsValid(CurrentUDS) && CurrentUDS != OriginalUDS)
+			{
+				UE::UAF::UncookedOnly::FUtils::SetVariableType(Entry, CurrentType, false, false);
+			}
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

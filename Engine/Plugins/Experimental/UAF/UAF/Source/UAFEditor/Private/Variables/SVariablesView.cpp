@@ -96,6 +96,7 @@ void SVariablesView::OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData
 	case EAnimNextEditorDataNotifType::CategoryChanged:
 	case EAnimNextEditorDataNotifType::CategoryRemoved:	
 	case EAnimNextEditorDataNotifType::EntryRemoved:
+	case EAnimNextEditorDataNotifType::UserDefinedTypeChanged:
 		VariablesOutliner->UpdateAssets();
 		VariablesOutliner->FullRefresh();
 		break;

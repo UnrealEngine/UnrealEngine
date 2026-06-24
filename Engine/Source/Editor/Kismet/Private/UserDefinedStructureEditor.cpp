@@ -1019,7 +1019,7 @@ public:
 	FText OnGetMetaData(const FName Key) const
 	{
 		const TSharedPtr<FUserDefinedStructureDetails> Details = StructureDetails.Pin();
-		if (!Details)
+		if (!Details || !Details->FindStructureFieldByGuid(FieldGuid))
 		{
 			return FText();
 		}

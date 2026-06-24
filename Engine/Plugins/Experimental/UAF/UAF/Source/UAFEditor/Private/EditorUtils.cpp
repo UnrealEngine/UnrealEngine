@@ -249,17 +249,7 @@ namespace Private
 
 static bool IsPinTypeAllowed(const FEdGraphPinType& PinType)
 {
-	if ((PinType.PinCategory == UEdGraphSchema_K2::PC_Struct))
-	{
-		if (const UObject* TypeObject = PinType.PinSubCategoryObject.Get())
-		{
-			if (TypeObject->IsA<UUserDefinedStruct>())
-			{
-				return false;
-			}
-		}
-	}
-	else if (
+	if (
 		(PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) ||
 		(PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard) ||
 		(PinType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate) ||
@@ -275,7 +265,7 @@ static bool IsPinTypeAllowed(const FEdGraphPinType& PinType)
 	{
 		return false;
 	}
-	
+
 	return true;
 }
 

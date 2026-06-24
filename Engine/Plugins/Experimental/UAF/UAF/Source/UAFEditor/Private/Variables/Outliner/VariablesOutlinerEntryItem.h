@@ -31,6 +31,7 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	virtual FString GetDisplayString() const override;
 	virtual bool CanInteract() const override { return true; }
 	virtual FString GetPackageName() const override;
+	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	// End ISceneOutlinerTreeItem overrides
 
 	// Renames the item to the specified name

@@ -20180,10 +20180,14 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 			RemovePin(Pin, false);
 		}
 	}
+	// Add parent-first — depth-first pin construction guarantees parent index < child index.
+	TArray<int32> SortedNewPinsToAdd = NodeData.NewPinsToAdd;
+	SortedNewPinsToAdd.Sort();
+
 	// add missing pins
-	for (int32 Index = 0; Index < NodeData.NewPinsToAdd.Num(); Index++)
+	for (int32 Index = 0; Index < SortedNewPinsToAdd.Num(); Index++)
 	{
-		const FString& PinPath = NodeData.NewPinInfos.GetPinPath(NodeData.NewPinsToAdd[Index]);
+		const FString& PinPath = NodeData.NewPinInfos.GetPinPath(SortedNewPinsToAdd[Index]);
 		FString ParentPinPath, PinName;
 		UObject* OuterForPin = InNode;
 		if (URigVMPin::SplitPinPathAtEnd(PinPath, ParentPinPath, PinName))
@@ -20196,7 +20200,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 			}
 		}
 
-		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[NodeData.NewPinsToAdd[Index]], PinPath, OuterForPin);
+		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[SortedNewPinsToAdd[Index]], PinPath, OuterForPin);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 		UE_LOGF(LogRigVMDeveloper, Display, "Adding new pin '%ls'.", *PinPath);
 #endif
@@ -20320,7 +20324,9 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	SortPinArray(InNode->Pins, PinOrder.Find(FString()));
 	for (URigVMPin* Pin : InNode->Pins)
 	{
-		SortPinArray(Pin->SubPins, PinOrder.Find(Pin->GetPinPath()));
+		// The map is keyed on prefix-free paths ("Value", "Value.field1"); the node-prefixed
+		// form ("MyNode.Value") wouldn't match.
+		SortPinArray(Pin->SubPins, PinOrder.Find(Pin->GetSegmentPath(true)));
 	}
 
 	if (DispatchNode)
@@ -25290,8 +25296,29 @@ FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
 							// Patch UserDefinedStruct subpins that are named after their display name
 							StructSubProperty = UDStruct->CustomFindProperty(*SubPinPath);
 						}
+						if (!StructSubProperty && SubPinPath.Len() >= 32)
+						{
+							// Property GUID is the trailing 32 hex chars of the FName; survives field rename.
+							FGuid PropertyGuid;
+							if (FGuid::ParseExact(SubPinPath.Right(32), EGuidFormats::Digits, PropertyGuid))
+							{
+								const FName CurrentName = UDStruct->FindPropertyNameFromGuid(PropertyGuid);
+								if (CurrentName != NAME_None)
+								{
+									StructSubProperty = UDStruct->FindPropertyByName(CurrentName);
+								}
+							}
+						}
 						if (StructSubProperty)
 						{
+							// Update display name first so any rename notification below carries the fresh display.
+							FName DisplayName = *StructSubProperty->GetAuthoredName();
+							if (SubPin->GetDisplayName() != DisplayName)
+							{
+								Result.bChangedContent = true;
+								SubPin->SetDisplayName(DisplayName);
+							}
+
 							FString NewNameSubPin = *StructSubProperty->GetName();
 							if (!NewNameSubPin.Equals(SubPin->GetName(), ESearchCase::IgnoreCase))
 							{
@@ -25308,6 +25335,7 @@ FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
 									Link->UpdatePinPointers();
 								}
 								RenameObject(SubPin, *NewNameSubPin);
+								SubPin->ClearPinPathCache();
 								for (URigVMLink* Link : SubPin->GetSourceLinks(true))
 								{
 									Link->UpdatePinPaths();
@@ -25316,13 +25344,8 @@ FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
 								{
 									Link->UpdatePinPaths();
 								}
-							}
-
-							FName DisplayName = *StructSubProperty->GetAuthoredName();
-							if (SubPin->GetDisplayName() != DisplayName)
-							{
-								Result.bChangedContent = true;
-								SubPin->SetDisplayName(DisplayName);
+								SubPin->IncrementVersion();
+								Notify(ERigVMGraphNotifType::PinRenamed, SubPin);
 							}
 						}
 					}
@@ -25331,6 +25354,11 @@ FRigVMClientPatchResult URigVMController::PatchUserDefinedStructPinNames()
 		}
 	}
 	return Result;
+}
+
+void URigVMController::RefreshUserDefinedStructPinNames()
+{
+	(void)PatchUserDefinedStructPinNames();
 }
 
 FRigVMClientPatchResult URigVMController::PatchLocalVariableTypes()
