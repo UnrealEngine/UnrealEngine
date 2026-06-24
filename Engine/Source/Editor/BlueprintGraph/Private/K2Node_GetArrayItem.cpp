@@ -32,7 +32,6 @@
 #include "KismetCompiler.h" // for FKismetCompilerContext
 #include "KismetCompilerMisc.h"
 #include "Misc/AssertionMacros.h"
-#include "SPinTypeSelector.h"
 #include "ScopedTransaction.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -202,7 +201,7 @@ class FNodeHandlingFunctor* UK2Node_GetArrayItem::CreateNodeHandler(class FKisme
 
 TSharedPtr<SWidget> UK2Node_GetArrayItem::CreateNodeImage() const
 {
-	return SPinTypeSelector::ConstructPinTypeImage(GetTargetArrayPin());
+	return UK2Node::CreatePinTypeImageWidget(GetTargetArrayPin());
 }
 
 void UK2Node_GetArrayItem::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const

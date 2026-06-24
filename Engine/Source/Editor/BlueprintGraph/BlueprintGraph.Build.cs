@@ -31,7 +31,6 @@ public class BlueprintGraph : ModuleRules
                 "GraphEditor",
 				"SlateCore",
                 "Kismet",
-                "KismetWidgets",
                 "PropertyEditor",
 				"ToolMenus",
 				"AssetTools",

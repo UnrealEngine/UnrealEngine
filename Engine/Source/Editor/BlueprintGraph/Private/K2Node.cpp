@@ -32,6 +32,10 @@
 
 #include "Kismet2/WatchedPin.h"
 
+#include "Widgets/SWidget.h"
+#include "Widgets/Images/SLayeredImage.h"
+#include "Styling/SlateColor.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node)
 
 #define LOCTEXT_NAMESPACE "K2Node"
@@ -2226,6 +2230,63 @@ UClass* UK2Node::GetBlueprintClassFromNode() const
 		? (BP->SkeletonGeneratedClass ? *BP->SkeletonGeneratedClass : *BP->GeneratedClass)
 		: nullptr;
 	return BPClass;
+}
+
+TSharedRef<SWidget> UK2Node::CreatePinTypeImageWidget(UEdGraphPin* Pin)
+{
+	// Primary type icon/color.
+	TAttribute<const FSlateBrush*> PrimaryIcon = TAttribute<const FSlateBrush*>::Create(
+		TAttribute<const FSlateBrush*>::FGetter::CreateLambda([Pin]() -> const FSlateBrush*
+		{
+			if (!Pin->IsPendingKill())
+			{
+				return FBlueprintEditorUtils::GetIconFromPin(Pin->PinType, /*bIsLarge=*/true);
+			}
+			return nullptr;
+		}));
+	TAttribute<FSlateColor> PrimaryColor = TAttribute<FSlateColor>::Create(
+		TAttribute<FSlateColor>::FGetter::CreateLambda([Pin]() -> FSlateColor
+		{
+			if (!Pin->IsPendingKill())
+			{
+				if (const UEdGraphSchema_K2* PCSchema = Cast<UEdGraphSchema_K2>(Pin->GetSchema()))
+				{
+					FLinearColor PrimaryLinearColor = PCSchema->GetPinTypeColor(Pin->PinType);
+					PrimaryLinearColor.A = .25f;
+					return PrimaryLinearColor;
+				}
+			}
+			return FSlateColor(FLinearColor::White);
+		}));
+
+	// Secondary (container) type icon/color.
+	TAttribute<const FSlateBrush*> SecondaryIcon = TAttribute<const FSlateBrush*>::Create(
+		TAttribute<const FSlateBrush*>::FGetter::CreateLambda([Pin]() -> const FSlateBrush*
+		{
+			if (!Pin->IsPendingKill())
+			{
+				return FBlueprintEditorUtils::GetSecondaryIconFromPin(Pin->PinType);
+			}
+			return nullptr;
+		}));
+	TAttribute<FSlateColor> SecondaryColor = TAttribute<FSlateColor>::Create(
+		TAttribute<FSlateColor>::FGetter::CreateLambda([Pin]() -> FSlateColor
+		{
+			if (!Pin->IsPendingKill())
+			{
+				if (const UEdGraphSchema_K2* SCSchema = Cast<UEdGraphSchema_K2>(Pin->GetSchema()))
+				{
+					FLinearColor SecondaryLinearColor = SCSchema->GetSecondaryPinTypeColor(Pin->PinType);
+					SecondaryLinearColor.A = .25f;
+					return SecondaryLinearColor;
+				}
+			}
+			return FSlateColor(FLinearColor::White);
+		}));
+
+	return SNew(SLayeredImage, SecondaryIcon, SecondaryColor)
+		.Image(PrimaryIcon)
+		.ColorAndOpacity(PrimaryColor);
 }
 
 #undef LOCTEXT_NAMESPACE

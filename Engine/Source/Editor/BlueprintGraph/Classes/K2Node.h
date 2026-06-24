@@ -601,6 +601,9 @@ public:
 
 	/** Util to get the generated class from a node. */
 	BLUEPRINTGRAPH_API UClass* GetBlueprintClassFromNode() const;
+
+	/** Builds a pin-type image widget (primary+secondary type icons/colors) for a node's CreateNodeImage(). */
+	static BLUEPRINTGRAPH_API TSharedRef<class SWidget> CreatePinTypeImageWidget(class UEdGraphPin* Pin);
 };
 
 #undef UE_API

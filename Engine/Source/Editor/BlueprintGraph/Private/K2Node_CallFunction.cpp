@@ -44,7 +44,6 @@
 #include "FindInBlueprintManager.h"
 #include "ScopedTransaction.h"
 #include "ObjectEditorUtils.h"
-#include "SPinTypeSelector.h"
 #include "SourceCodeNavigation.h"
 #include "HAL/FileManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -3521,7 +3520,7 @@ TSharedPtr<SWidget> UK2Node_CallFunction::CreateNodeImage() const
 		if(NodeImagePin)
 		{
 			// Find the first array param pin and bind that to our array image:
-			return SPinTypeSelector::ConstructPinTypeImage(NodeImagePin);
+			return UK2Node::CreatePinTypeImageWidget(NodeImagePin);
 		}
 	}
 
