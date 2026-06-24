@@ -89,8 +89,27 @@ namespace Audio
 			return true;
 		}
 
+		// Clamp incoming Azimuth to valid range. (-180 to +180)
+		float AzimuthClamped = FMath::Clamp(InParams.AzimuthDegrees, -180.f, 180.f);
+
+		// Optionally mirror the northern hemisphere if there's nothing in the southern hemisphere.
+		// This MUST happen before span selection: the span we solve against has to be the one
+		// that actually contains the mirrored direction, otherwise the active pair and the solved
+		// source disagree and the result collapses onto the wrong speakers.
+		if (InParams.bAllowAzimuthMirroring && MinAzimuth > -90.f && MaxAzimuth <= 90.f )
+		{
+			if (AzimuthClamped > 90.f)	// 90 to 180. (right side).
+			{
+				AzimuthClamped = 180.f - AzimuthClamped;
+			}
+			else if (AzimuthClamped < -90.f) // -90 to -180 (left side).
+			{
+				AzimuthClamped = -180.f - AzimuthClamped;
+			}
+		}
+
 		// Find span that contains azimuth
-		const int32 BestSpan = FindBestSpan(InParams.AzimuthDegrees);
+		const int32 BestSpan = FindBestSpan(AzimuthClamped);
 		if (BestSpan == INDEX_NONE)
 		{
 			return false;
@@ -98,10 +117,6 @@ namespace Audio
 
 		check(Spans.IsValidIndex(BestSpan));
 		const FSpan& Span = Spans[BestSpan];
-
-		// Clamp incoming Azimuth to valid range. (-180 to +180)
-		float AzimuthClamped = InParams.AzimuthDegrees;
-		AzimuthClamped = FMath::Clamp(AzimuthClamped, -180.f, 180.f);
 
 		// Vector Based Amplitude Panning in 2D.
 		// Source Direction (p) is Linear Combination of the Both Speakers (l1 and l2) and two gains (g1 and g2). p = l1*g1 + l2*g2
@@ -112,26 +127,7 @@ namespace Audio
 
 		// Edge cases:
 		// If span is > 180 the math will fail.
-		
-		// Optionally mirror the northern hemisphere if there's nothing in the southern hemisphere
-		if (InParams.bAllowAzimuthMirroring && MinAzimuth > -90.f && MaxAzimuth <= 90.f )
-		{
-			if (AzimuthClamped > 90.f)	// 90 to 180. (right side).
-			{
-				AzimuthClamped = 180.f - AzimuthClamped; 
-			}
-			else if (AzimuthClamped < -90.f) // -90 to -180 (left side).
-			{
-				AzimuthClamped = -180 - AzimuthClamped; 
-			}
-		}
 
-		//const int32 SpanRangeMin = Span.A.AzimuthDegrees;
-		//const int32 SpanRangeMax = Span.B.AzimuthDegrees;
-		
-		// Clamp to valid extent of chosen span. (so each edge will be 100% if off the end).
-		//AzimuthClamped = FMath::Clamp(AzimuthClamped, SpanRangeMin, SpanRangeMax);
-						
 		const FVector3f SourceDir = SphericalToUnitCartesian(AzimuthClamped, 0.f);
 		
 		FVector2f P(SourceDir.X, SourceDir.Y);															// P = Source dir 2d.
