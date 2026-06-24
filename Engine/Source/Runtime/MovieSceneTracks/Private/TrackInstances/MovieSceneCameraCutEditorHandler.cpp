@@ -37,7 +37,7 @@ FPreAnimatedCameraCutEditorState FPreAnimatedCameraCutEditorTraits::CachePreAnim
 		FMovieSceneEditorViewportHandle InKey)
 {
 	IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
-	FPreAnimatedCameraCutEditorState CachedValue;
+	FPreAnimatedCameraCutEditorState CachedValue = {};
 	if (Bridge)
 	{
 		CachedValue.ViewportLocation = Bridge->GetViewLocation(InKey);
