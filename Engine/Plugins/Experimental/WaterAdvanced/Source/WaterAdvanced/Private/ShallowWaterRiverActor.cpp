@@ -2102,23 +2102,33 @@ void UShallowWaterRiverComponent::BakeInputPaintTextures()
 	if (MaterialPaintRT)
 	{
 		MaterialPaintTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintTexture"), TextureObjectFlags);
-
-		// The water material samples this at render time, so stream it as a virtual texture when the component
-		// is using VTs - exactly like the baked surface/foam/normal textures above: ConstructTexture2D, then
-		// InitializeVirtualTexture (which sets mip/power-of-two/streaming and rebuilds the resource). Texture
-		// format is derived from the RT by ConstructTexture2D, so no manual SRGB/compression/mip setup here.
-		if (MaterialPaintTexture && bUseVirtualTextures)
+		if (MaterialPaintTexture)
 		{
-			InitializeVirtualTexture(MaterialPaintTexture);
+			// The mask packs three independent 0-1 channels (R=normal, G=foam, B=custom) that the water
+			// material samples at render time. Compress as BC7 (LDR, linear) rather than the float RGBA that
+			// ConstructTexture2D derives from the canvas RT: ~8x smaller and VT-streamable via the PF_BC7 pool
+			// added in DefaultEngine.ini. BC7's RGB coupling is harmless here because the channels occupy
+			// disjoint regions, and 8-bit is ample for blend weights. SRGB off: these are linear control values.
+			MaterialPaintTexture->SRGB = false;
+			MaterialPaintTexture->CompressionSettings = TC_BC7;
 
-			// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
-			// when re-entering paint after a bake. (Not needed in the non-VT case - MaterialPaintTexture is
-			// itself Canvas-seedable then, see EnsureInputPaintCanvases.)
-			MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
-		}
-		else
-		{
-			MaterialPaintSeedTexture = nullptr; // non-VT: seed directly from MaterialPaintTexture
+			if (bUseVirtualTextures)
+			{
+				// Sets mip/power-of-two/streaming and rebuilds the resource (picking up the BC7 setting above).
+				InitializeVirtualTexture(MaterialPaintTexture);
+
+				// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
+				// when re-entering paint after a bake. Left as ConstructTexture2D's float output (no BC7) so the
+				// re-seed stays exact. (Not needed in the non-VT case - MaterialPaintTexture is itself seedable.)
+				MaterialPaintSeedTexture = MaterialPaintRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
+			}
+			else
+			{
+				// Non-VT: rebuild so the BC7 setting takes effect; seed directly from MaterialPaintTexture.
+				MaterialPaintTexture->UpdateResource();
+				MaterialPaintTexture->PostEditChange();
+				MaterialPaintSeedTexture = nullptr;
+			}
 		}
 	}
 }
