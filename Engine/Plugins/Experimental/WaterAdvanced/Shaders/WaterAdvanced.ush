@@ -95,6 +95,28 @@ float2 CalculateUV(float2 vAxis, float2 TextureAxis, float2 position, float Time
 	return uv;
 }
 
+// Rotates a tangent-space normal so its bumps line up with the advected texture,
+// which was sampled in CalculateUV's flow-aligned (TextureAxis-rotated) frame.
+// Pass the original (un-bracketed) Velocity and the same TextureAxis used to
+// sample. Rotates XY only; Z is left for DeriveNormalZ. No-op at zero velocity.
+float3 RotateNormalToFlow(float3 N, float2 Velocity, float2 TextureAxis)
+{
+	const float VelocityMag = length(Velocity);
+	if (VelocityMag < 1e-8)
+	{
+		return N;
+	}
+
+	const float2 vAxis = Velocity / VelocityMag;
+
+	// same basis CalculateUV builds: flow frame rotated by TextureAxis
+	const float2 vTex = float2(vAxis.x * TextureAxis.x - vAxis.y * TextureAxis.y,
+	                           vAxis.x * TextureAxis.y + vAxis.y * TextureAxis.x);
+	const float2 uAxis = float2(-vTex.y, vTex.x);
+
+	return float3(N.x * uAxis + N.y * vTex, N.z);
+}
+
 float ComputeMipLevel(float2 uv, int2 sz)
 {	
 	const float2 dxval = ddx(uv) * sz;
