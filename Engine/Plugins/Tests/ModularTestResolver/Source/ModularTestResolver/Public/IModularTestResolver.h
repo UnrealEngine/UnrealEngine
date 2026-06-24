@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Features/IModularFeatures.h"
+#include "Internationalization/Text.h"
+#include "ModularTestConfig.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/NameTypes.h"
+
+#define UE_API MODULARTESTRESOLVER_API
+
+template <typename T>
+struct TModularTestResolutionResult
+{
+	/** The Verse path or plugin name that was resolved. */
+	FModularTestUnresolvedPluginRef UnresolvedName;
+
+	/** The resolved handle on success, or error information on failure. */
+	TValueOrError<TSharedRef<T>, FText> HandleOrError;
+};
+
+/**
+ * Handle to a fully resolved (downloaded and installed) plugin, ready for use by the ModularTestFramework.
+ * Concrete implementations may perform clean-up when the handle is destroyed.
+ */
+class IModularTestResolvedPluginHandle
+{
+public:
+	virtual ~IModularTestResolvedPluginHandle() = default;
+
+	/** Get the resolved name of the plugin that was queried. */
+	virtual const FString& GetResolvedName() const = 0;
+};
+using FModularTestResolvedPluginResult = TModularTestResolutionResult<IModularTestResolvedPluginHandle>;
+
+/**
+ * Handle to a resolved test configuration, returned by IModularTestResolver::ResolvePluginTestConfigs.
+ * Concrete implementations may perform clean-up when the handle is destroyed.
+ */
+class IModularTestResolvedConfigHandle
+{
+public:
+	virtual ~IModularTestResolvedConfigHandle() = default;
+
+	/** Get the resolved name of the plugin that was queried. */
+	virtual const FString& GetResolvedName() const = 0;
+
+	/** Get name of the plugin that specifies the config, which may or may not be a real plugin name (eg, it may be a synthesized name). */
+	virtual const FString& GetParentName() const = 0;
+
+	/** Get the parsed test configuration for this parent plugin. */
+	virtual const FModularTestConfig& GetTestConfig() const = 0;
+};
+using FModularTestResolvedConfigResult = TModularTestResolutionResult<IModularTestResolvedConfigHandle>;
+
+/**
+ * Extension point for plugin resolvers.
+ *
+ * Register via IModularFeatures::Get().RegisterModularFeature() in StartupModule.
+ *
+ * Multiple resolvers may be registered simultaneously. The framework runs them in descending priority order (a waterfall).
+ * Each resolver receives only the inputs not yet handled by a higher-priority resolver.
+ */
+class IModularTestResolver : public IModularFeature
+{
+public:
+	static UE_API const FName FeatureName;
+
+	virtual ~IModularTestResolver() = default;
+
+	/**
+	 * Priority of this resolver. Higher values run first in the waterfall.
+	 * An input successfully resolved by a higher-priority resolver is not passed to lower ones.
+	 */
+	virtual int32 GetPriority() const = 0;
+
+	/**
+	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
+	 *
+	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
+	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
+	 *
+	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
+	 * @return One handle/error per-resolved input; unhandled inputs are omitted.
+	 */
+	virtual TArray<FModularTestResolvedPluginResult> ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) = 0;
+
+	/**
+	 * Resolve inputs (Verse paths or plugin names) to their test configurations.
+	 *
+	 * Each returned handle identifies the parent plugin whose TestConfig covers the input.
+	 * Inputs that cannot be handled by this resolver should be omitted from the result array so that lower-priority resolvers get a chance to handle them.
+	 *
+	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
+	 * @return One handle/error per-resolved input; unhandled inputs are omitted.
+	 */
+	virtual TArray<FModularTestResolvedConfigResult> ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) = 0;
+};
+
+#undef UE_API

@@ -1,0 +1,1496 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "E2E/MTFMultiProcessBackend.h"
+
+#include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFE2ELog.h"
+#include "E2E/MTFE2EWarmPool.h"
+#include "E2E/MTFOpRegistry.h"
+#include "E2E/MTFRemoteRoles.h"
+#include "E2E/MTFRoles.h"
+#include "E2E/MTFWireMessages.h"
+#include "E2E/MTFWireSession.h"
+#include "E2E/MTFWorkerLaunchStrategy.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#if WITH_MODULAR_TEST_RUNNER
+#include "IAutomationControllerModule.h"
+#endif
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+#include "MTFTimeoutSettings.h"
+#include "MTFTimeoutTypes.h"
+#include "Engine/Engine.h"
+#include "Misc/CommandLine.h"
+#include "Misc/MonitoredProcess.h"
+#include "Misc/Parse.h"
+#include "Misc/Timespan.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/CoreNet.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+
+DEFINE_LOG_CATEGORY(LogMTFE2EProc);
+
+namespace
+{
+	struct FMTFInitTimeouts
+	{
+		double Handshake = 0.0;
+		double Ceiling = 0.0;
+		double BusSettle = 0.0;
+	};
+
+	FMTFInitTimeouts GetInitTimeouts(double BackendCost)
+	{
+		const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+		const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+		return FMTFInitTimeouts{
+			Settings->HandshakeSeconds * Scale * BackendCost,
+			Settings->OverallCeilingSeconds * Scale * BackendCost,
+			Settings->BusSettleSeconds * Scale * BackendCost
+		};
+	}
+}
+
+namespace
+{
+	FMTFOpInvocation ToWireInvocation(const FMTFRoleSetupOp& Spec)
+	{
+		FMTFOpInvocation Wire;
+		Wire.OpHash = Spec.OpHash;
+		Wire.bServerSide = Spec.bServerSide;
+		Wire.MarshalledArgs = Spec.MarshalledArgs;
+		return Wire;
+	}
+}
+
+FMTFMultiProcessBackend::FMTFMultiProcessBackend(UMTFEnv* InOwningEnv, const FMTFEnvBuilder& Builder)
+	: OwningEnv(InOwningEnv)
+{
+	int32 ServerRoleIdx = INDEX_NONE;
+	TArray<int32> ClientRoleIndices;
+	TMap<FName, TMap<FString, FString>> LocalRoleCVarOverrides;
+	TMap<FName, FMTFOpInvocation> LocalRoleInitOps;
+	TMap<FName, FMTFOpInvocation> LocalRoleCleanupOps;
+
+	const TArray<FMTFRoleSpec>& Roles = Builder.GetRoles();
+	int32 ClientIndex = 0;
+	for (int32 RoleIdx = 0; RoleIdx < Roles.Num(); ++RoleIdx)
+	{
+		const FMTFRoleSpec& Spec = Roles[RoleIdx];
+		const FName RoleTag = Spec.IsServer() ? UE::MTF::E2E::NAME_Server : UE::MTF::E2E::ClientRoleName(ClientIndex);
+
+		if (Spec.IsServer())
+		{
+			if (ServerRoleIdx == INDEX_NONE)
+			{
+				ServerRoleIdx = RoleIdx;
+			}
+		}
+		else
+		{
+			ClientRoleIndices.Add(RoleIdx);
+		}
+
+		if (Spec.GetCVarOverrides().Num() > 0)
+		{
+			LocalRoleCVarOverrides.Add(RoleTag, Spec.GetCVarOverrides());
+		}
+
+		if (Spec.GetInitOp().IsSet())
+		{
+			LocalRoleInitOps.Add(RoleTag, ToWireInvocation(Spec.GetInitOp()));
+		}
+
+		if (Spec.GetCleanupOp().IsSet())
+		{
+			LocalRoleCleanupOps.Add(RoleTag, ToWireInvocation(Spec.GetCleanupOp()));
+		}
+
+		if (!Spec.IsServer())
+		{
+			++ClientIndex;
+			++RequestedClientCount;
+		}
+	}
+
+	const FMTFResolvedRoleConfig* ResolvedServer = nullptr;
+	if (ServerRoleIdx != INDEX_NONE && InOwningEnv != nullptr)
+	{
+		ResolvedServer = &InOwningEnv->GetResolvedRoleConfig(ServerRoleIdx);
+	}
+
+	TArray<const FMTFResolvedRoleConfig*> ResolvedClients;
+	ResolvedClients.Reserve(ClientRoleIndices.Num());
+	for (int32 ClientRoleIdx : ClientRoleIndices)
+	{
+		ResolvedClients.Add(InOwningEnv != nullptr ? &InOwningEnv->GetResolvedRoleConfig(ClientRoleIdx) : nullptr);
+	}
+
+	BeginInit(ResolvedServer, ResolvedClients, LocalRoleCVarOverrides, LocalRoleInitOps, LocalRoleCleanupOps);
+}
+
+FMTFMultiProcessBackend::~FMTFMultiProcessBackend()
+{
+	ShutdownWorkers();
+}
+
+FMTFWireSession* FMTFMultiProcessBackend::GetActiveWireSession() const
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	return Pool != nullptr ? Pool->GetWireSession() : nullptr;
+}
+
+void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Pool, int32 GapServers)
+{
+	FindClaimGapRoles.Reset();
+	if (GapServers > 0)
+	{
+		FindClaimGapRoles.Add(UE::MTF::E2E::NAME_Server);
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (!ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex])
+		{
+			FindClaimGapRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
+		}
+	}
+
+	// Clear prior-life advertisements so HasWorkerAdvertised stays false until the woken worker re-advertises; otherwise find/claim adopts a dead address.
+	for (const FName& GapRole : FindClaimGapRoles)
+	{
+		Pool->ClearWorkerAdvertisement(GapRole);
+	}
+
+	Pool->RequestWorkerCensus();
+
+	bFindClaimActive = true;
+	bFindClaimBootstrapSent = false;
+	FindClaimStartTime = FPlatformTime::Seconds();
+	FindClaimAssignedRoles.Reset();
+	FindClaimAdoptedRoles.Reset();
+
+	UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: census requested for %d gap role(s)", FindClaimGapRoles.Num());
+}
+
+void FMTFMultiProcessBackend::DriveFindClaim()
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr)
+	{
+		bFindClaimActive = false;
+		SpawnGapAndConfigure();
+		return;
+	}
+
+	Pool->ProgressAllSlots();
+
+	const bool bSuppressTimeouts = UE::MTF::AreTimeoutsSuppressed();
+	const double CensusBudget = bSuppressTimeouts ? 60.0 : 6.0;
+	const double WakeBudget = bSuppressTimeouts ? 600.0 : 60.0;
+	const double Now = FPlatformTime::Seconds();
+
+	// Census phase: wait for enough responders or the census budget, then broadcast the wake once.
+	if (!bFindClaimBootstrapSent)
+	{
+		const TArray<FGuid> Discovered = Pool->GetDiscoveredInstanceIds();
+		if (Discovered.Num() < FindClaimGapRoles.Num() && (Now - FindClaimStartTime) < CensusBudget)
+		{
+			return;
+		}
+
+		if (Discovered.IsEmpty())
+		{
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: no co-session workers discovered in %.0fs; spawning the gap", CensusBudget);
+			bFindClaimActive = false;
+			SpawnGapAndConfigure();
+			return;
+		}
+
+		TMap<FGuid, FName> InstanceRoles;
+		const int32 AssignCount = FMath::Min(Discovered.Num(), FindClaimGapRoles.Num());
+		for (int32 AssignIndex = 0; AssignIndex < AssignCount; ++AssignIndex)
+		{
+			InstanceRoles.Add(Discovered[AssignIndex], FindClaimGapRoles[AssignIndex]);
+			FindClaimAssignedRoles.Add(FindClaimGapRoles[AssignIndex]);
+		}
+
+		UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: discovered %d worker(s); waking %d for the gap", Discovered.Num(), InstanceRoles.Num());
+		Pool->BroadcastBootstrap(InstanceRoles);
+
+		bFindClaimBootstrapSent = true;
+		FindClaimBroadcastTime = Now;
+		return;
+	}
+
+	// Wake phase: adopt each assigned role as it advertises into the pool's wire session.
+	for (const FName& RoleTag : FindClaimAssignedRoles)
+	{
+		if (FindClaimAdoptedRoles.Contains(RoleTag))
+		{
+			continue;
+		}
+
+		FMessageAddress WorkerAddr;
+		if (!Pool->HasWorkerAdvertised(RoleTag) || !Pool->GetAdvertisedWorkerAddress(RoleTag, WorkerAddr))
+		{
+			continue;
+		}
+
+		Pool->AdoptAdvertisedWorker(RoleTag, WorkerAddr, Pool->GetCoSessionAdoptLifetime(), SuiteConfigGuid);
+		if (Pool->ClaimAdoptedSlot(RoleTag, SuiteConfigGuid))
+		{
+			RecordClaimedRole(RoleTag);
+		}
+		else
+		{
+			UE_LOGF(LogMTFE2EProc, Warning, "MultiProcess find/claim: adopted %ls had no claimable slot; leaving it for the spawn block", *RoleTag.ToString());
+		}
+
+		FindClaimAdoptedRoles.Add(RoleTag);
+		UE_LOGF(LogMTFE2EProc, Log, "MultiProcess find/claim: adopted woken %ls", *RoleTag.ToString());
+	}
+
+	const bool bAllAdopted = FindClaimAdoptedRoles.Num() >= FindClaimAssignedRoles.Num();
+	if (!bAllAdopted && (Now - FindClaimBroadcastTime) < WakeBudget)
+	{
+		return;
+	}
+
+	for (const FName& RoleTag : FindClaimAssignedRoles)
+	{
+		if (!FindClaimAdoptedRoles.Contains(RoleTag))
+		{
+			UE_LOGF(LogMTFE2EProc, Warning, "MultiProcess find/claim: woken %ls did not advertise within %.0fs", *RoleTag.ToString(), WakeBudget);
+		}
+	}
+
+	bFindClaimActive = false;
+	SpawnGapAndConfigure();
+}
+
+void FMTFMultiProcessBackend::BeginInit(const FMTFResolvedRoleConfig* InResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& InResolvedClients, const TMap<FName, TMap<FString, FString>>& InRoleCVarOverrides, const TMap<FName, FMTFOpInvocation>& InRoleInitOps, const TMap<FName, FMTFOpInvocation>& InRoleCleanupOps)
+{
+	checkf(InResolvedServer != nullptr, TEXT("MultiProcess backend requires a server role"));
+
+	const UModularTestSuite* OwningSuite = OwningEnv.IsValid() ? Cast<UModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
+	SuiteConfigGuid = OwningSuite != nullptr ? OwningSuite->GetWorkerConfigurationGuid() : FGuid();
+
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::EnsurePool();
+	if (Pool == nullptr || Pool->GetWireSession() == nullptr)
+	{
+		Phase = EPhase::Failed;
+		InitErrorText = TEXT("MultiProcess init: warm pool unavailable or pool WireSession null");
+		UE_LOGF(LogMTFE2EProc, Error, "%ls", *InitErrorText);
+		return;
+	}
+
+	if (!Pool->TryClaim(/*RequiredServers=*/1, RequestedClientCount, SuiteConfigGuid, ClaimedServers, ClaimedClientIndices))
+	{
+		Phase = EPhase::Failed;
+		InitErrorText = TEXT("MultiProcess init: warm pool busy (another backend bound)");
+		UE_LOGF(LogMTFE2EProc, Error, "%ls", *InitErrorText);
+		return;
+	}
+
+	bUsingPool = true;
+
+	// AdvanceInit resolves these as pool slots advertise; empty is fine while slots are still Spawning.
+	ServerWorkerAddr = FMessageAddress();
+	ClientWorkerAddrs.Reset();
+	ClientWorkerAddrs.SetNum(RequestedClientCount);
+	ClientEverConnected.Init(false, RequestedClientCount);
+	ClientConnectRetryCounts.Init(0, RequestedClientCount);
+
+	// Copy the spawn inputs now: the CVar/op maps are constructor-owned (dangle once the ctor returns) and the resolved configs are Env-owned; both must outlive a deferred find/claim poll.
+	DeferredInit.ResolvedServer = *InResolvedServer;
+	DeferredInit.ResolvedClients.Reset();
+	DeferredInit.ResolvedClients.SetNum(RequestedClientCount);
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (InResolvedClients.IsValidIndex(ClientIndex) && InResolvedClients[ClientIndex] != nullptr)
+		{
+			DeferredInit.ResolvedClients[ClientIndex] = *InResolvedClients[ClientIndex];
+		}
+	}
+
+	DeferredInit.RoleCVarOverrides = InRoleCVarOverrides;
+	DeferredInit.RoleInitOps = InRoleInitOps;
+	DeferredInit.RoleCleanupOps = InRoleCleanupOps;
+	DeferredInit.PoolSessionGuid = Pool->GetSessionGuid();
+	DeferredInit.ExtraServerArgs = OwningSuite != nullptr ? OwningSuite->GetExtraServerCmdlineArgs() : FString();
+	DeferredInit.ExtraClientArgs.Reset();
+	DeferredInit.ExtraClientArgs.SetNum(RequestedClientCount);
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		DeferredInit.ExtraClientArgs[ClientIndex] = OwningSuite != nullptr ? OwningSuite->GetExtraClientCmdlineArgs(ClientIndex) : FString();
+	}
+
+	int32 ClaimedClients = 0;
+	for (bool bIndexClaimed : ClaimedClientIndices)
+	{
+		if (bIndexClaimed)
+		{
+			++ClaimedClients;
+		}
+	}
+
+	SpawnTime = FPlatformTime::Seconds();
+	const FMTFInitTimeouts InitTimeouts = GetInitTimeouts(GetCostMultiplier());
+	UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: pool path armed (claimed=%dS+%dC handshake=%.1fs ceiling=%.1fs)", ClaimedServers, ClaimedClients, InitTimeouts.Handshake, InitTimeouts.Ceiling);
+
+	// Only attempt co-session adoption when workers are expected; a standalone editor has none and must self-spawn.
+	const int32 GapServers = 1 - ClaimedServers;
+	const int32 GapClients = RequestedClientCount - ClaimedClients;
+	if ((GapServers > 0 || GapClients > 0) && Pool->ExpectsCoSessionWorkers())
+	{
+		KickoffFindClaim(Pool, GapServers);
+		return;
+	}
+
+	SpawnGapAndConfigure();
+}
+
+void FMTFMultiProcessBackend::SpawnGapAndConfigure()
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr)
+	{
+		Phase = EPhase::Failed;
+		InitErrorText = TEXT("MultiProcess init: warm pool vanished before gap spawn");
+		UE_LOGF(LogMTFE2EProc, Error, "%ls", *InitErrorText);
+		return;
+	}
+
+	int32 ClaimedClients = 0;
+	for (bool bIndexClaimed : ClaimedClientIndices)
+	{
+		if (bIndexClaimed)
+		{
+			++ClaimedClients;
+		}
+	}
+
+	const int32 GapServers = 1 - ClaimedServers;
+	const int32 GapClients = RequestedClientCount - ClaimedClients;
+
+	if (GapServers > 0 || GapClients > 0)
+	{
+		auto SpawnWorker = [](const FString& Args, FName Role) -> TUniquePtr<FMonitoredProcess>
+		{
+			const FString Exe = UE::MTF::E2E::GetWorkerExecutable(Role);
+
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: spawning %ls %ls %ls", *Role.ToString(), *Exe, *Args);
+
+			// Pipes forward worker stdout/stderr to controller log; needed to see crashes that fire before the bus endpoint comes up.
+			TUniquePtr<FMonitoredProcess> Proc = MakeUnique<FMonitoredProcess>(Exe, Args, /*bHidden=*/false, /*bCreatePipes=*/true);
+			Proc->OnOutput().BindLambda([Role](FString Line)
+			{
+				UE_LOGF(LogMTFE2EProc, Log, "[Worker:%ls] %ls", *Role.ToString(), *Line);
+			});
+
+			if (!Proc->Launch())
+			{
+				return nullptr;
+			}
+
+			return Proc;
+		};
+
+		if (GapServers > 0)
+		{
+			const FString ServerArgs = UE::MTF::E2E::BuildServerCmdline(DeferredInit.PoolSessionGuid, DeferredInit.ResolvedServer, DeferredInit.ExtraServerArgs);
+			ServerProc = SpawnWorker(ServerArgs, UE::MTF::E2E::NAME_Server);
+			if (!ServerProc.IsValid())
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Failed to spawn server worker (exe=%ls)"), *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::NAME_Server));
+				return;
+			}
+		}
+
+		// Spawn exactly the unclaimed indices into ClientProcs at matching positions; the warm set can be non-contiguous, and RetainBackendWorkers re-uses these under their role tags.
+		ClientProcs.SetNum(RequestedClientCount);
+		for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+		{
+			if (ClaimedClientIndices.IsValidIndex(ClientIndex) && ClaimedClientIndices[ClientIndex])
+			{
+				continue;
+			}
+
+			if (!DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) || !DeferredInit.ResolvedClients[ClientIndex].IsSet())
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Failed to spawn client%d worker: no resolved role config"), ClientIndex);
+				return;
+			}
+
+			const FString ClientArgs = UE::MTF::E2E::BuildClientCmdline(ClientIndex, DeferredInit.PoolSessionGuid, DeferredInit.ResolvedClients[ClientIndex].GetValue(), DeferredInit.ExtraClientArgs[ClientIndex]);
+			TUniquePtr<FMonitoredProcess> ClientProc = SpawnWorker(ClientArgs, UE::MTF::E2E::ClientRoleName(ClientIndex));
+			if (!ClientProc.IsValid())
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Failed to spawn client%d worker (exe=%ls)"), ClientIndex, *UE::MTF::E2E::GetWorkerExecutable(UE::MTF::E2E::ClientRoleName(ClientIndex)));
+				return;
+			}
+
+			ClientProcs[ClientIndex] = MoveTemp(ClientProc);
+		}
+	}
+
+	const FString ServerURL = UE::MTF::E2E::BuildServerURL(DeferredInit.ResolvedServer);
+	Pool->Configure(SuiteConfigGuid, ServerURL, DeferredInit.RoleCVarOverrides, DeferredInit.RoleInitOps, DeferredInit.RoleCleanupOps);
+
+	// Per-role ops ride FMTFWorkerConfigure, which only reaches pool slots; gap-spawned workers self-configure from their cmdline and never see them.
+	auto WarnIfGapRoleHasOps = [this](FName Role)
+	{
+		const FMTFOpInvocation* InitOp = DeferredInit.RoleInitOps.Find(Role);
+		const FMTFOpInvocation* CleanupOp = DeferredInit.RoleCleanupOps.Find(Role);
+
+		if ((InitOp != nullptr && InitOp->IsSet()) || (CleanupOp != nullptr && CleanupOp->IsSet()))
+		{
+			UE_LOGF(LogMTFE2EProc, Warning, "MultiProcess init: per-role Init/Cleanup op for gap-spawned role %ls will not run", *Role.ToString());
+		}
+	};
+
+	if (GapServers > 0)
+	{
+		WarnIfGapRoleHasOps(UE::MTF::E2E::NAME_Server);
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (ClaimedClientIndices.IsValidIndex(ClientIndex) && ClaimedClientIndices[ClientIndex])
+		{
+			continue;
+		}
+
+		WarnIfGapRoleHasOps(UE::MTF::E2E::ClientRoleName(ClientIndex));
+	}
+
+	UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: gap spawned (%dS+%dC)", GapServers, GapClients);
+}
+
+void FMTFMultiProcessBackend::RecordClaimedRole(FName RoleTag)
+{
+	if (RoleTag == UE::MTF::E2E::NAME_Server)
+	{
+		++ClaimedServers;
+		return;
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (RoleTag == UE::MTF::E2E::ClientRoleName(ClientIndex))
+		{
+			ClaimedClientIndices[ClientIndex] = true;
+			return;
+		}
+	}
+}
+
+bool FMTFMultiProcessBackend::AreAllRolesSettled() const
+{
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return false;
+	}
+
+	if (!ActiveSession->IsRoleSettled(UE::MTF::E2E::NAME_Server))
+	{
+		return false;
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (!ActiveSession->IsRoleSettled(UE::MTF::E2E::ClientRoleName(ClientIndex)))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FMTFMultiProcessBackend::AdvanceInit()
+{
+	if (Phase == EPhase::Failed || Phase == EPhase::Skipped)
+	{
+		return;
+	}
+
+	if (!UE::MTF::AreTimeoutsSuppressed() && SpawnTime > 0.0 && !AreAllRolesSettled())
+	{
+		const double TimeSinceSpawn = FPlatformTime::Seconds() - SpawnTime;
+		const FMTFInitTimeouts InitTimeouts = GetInitTimeouts(GetCostMultiplier());
+		if (TimeSinceSpawn > InitTimeouts.Ceiling)
+		{
+			Phase = EPhase::Failed;
+			InitErrorText = FString::Printf(TEXT("Init overall ceiling (%.1fs) exceeded; backend never reached settled state"), InitTimeouts.Ceiling);
+			UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+			return;
+		}
+	}
+
+	if (Phase != EPhase::Pending)
+	{
+		return;
+	}
+
+	// Drive the census/wake poll until find/claim resolves; it spawns the residual gap + Configure on completion, after which the normal pool-progress path below picks up next tick.
+	if (bFindClaimActive)
+	{
+		DriveFindClaim();
+		return;
+	}
+
+	// Pool no longer self-ticks; drive each claimed slot so Spawning -> Idle + Configure dispatch advance every poll iteration regardless of whether FTSTicker is firing.
+	if (bUsingPool)
+	{
+		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
+		{
+			Pool->ProgressClaimedSlot(UE::MTF::E2E::NAME_Server);
+			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+			{
+				Pool->ProgressClaimedSlot(UE::MTF::E2E::ClientRoleName(ClientIndex));
+			}
+		}
+	}
+
+	ProbeWorkerHealth();
+	MaintainClientConnections();
+	if (Phase != EPhase::Pending)
+	{
+		return;
+	}
+
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return;
+	}
+
+	// Worker advertised the required map absent from its content; skip the suite before any handshake/connect/configured gate reads it as Failed.
+	FString MissingContent;
+	if (ActiveSession->IsRoleContentUnavailable(UE::MTF::E2E::NAME_Server, MissingContent))
+	{
+		Phase = EPhase::Skipped;
+		InitSkipReason = FString::Printf(TEXT("Server lacks required content: %ls"), *MissingContent);
+		UE_LOGF(LogMTFE2EProc, Display, "MultiProcess init: %ls", *InitSkipReason);
+		return;
+	}
+
+	const FMTFInitTimeouts InitTimeouts = GetInitTimeouts(GetCostMultiplier());
+
+	UE::MTF::E2E::FMTFE2EWarmPool* PoolForAddrResolve = FModularTestFrameworkModule::GetPool();
+
+	// Pool's guid-disambiguated lookup wins over WireSession's RoleTag-keyed map; the wire map is the gap-spawn fallback.
+	if (!ServerWorkerAddr.IsValid())
+	{
+		if (PoolForAddrResolve != nullptr)
+		{
+			ServerWorkerAddr = PoolForAddrResolve->GetClaimedWorkerAddress(UE::MTF::E2E::NAME_Server, SuiteConfigGuid);
+		}
+
+		if (!ServerWorkerAddr.IsValid())
+		{
+			ActiveSession->ResolveWorker(UE::MTF::E2E::NAME_Server, /*ShortPoll=*/0.0, ServerWorkerAddr);
+		}
+	}
+
+	bool bAllClientsResolved = true;
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (!ClientWorkerAddrs[ClientIndex].IsValid())
+		{
+			if (PoolForAddrResolve != nullptr)
+			{
+				ClientWorkerAddrs[ClientIndex] = PoolForAddrResolve->GetClaimedWorkerAddress(UE::MTF::E2E::ClientRoleName(ClientIndex), SuiteConfigGuid);
+			}
+
+			if (!ClientWorkerAddrs[ClientIndex].IsValid())
+			{
+				ActiveSession->ResolveWorker(UE::MTF::E2E::ClientRoleName(ClientIndex), /*ShortPoll=*/0.0, ClientWorkerAddrs[ClientIndex]);
+			}
+
+			if (!ClientWorkerAddrs[ClientIndex].IsValid())
+			{
+				bAllClientsResolved = false;
+			}
+		}
+	}
+
+	// Surface client travel failures immediately; otherwise the suite blocks on IsConnected forever under -MTF.NoTimeouts.
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		FString ClientConnectError;
+		if (ActiveSession->TryGetWorkerConnectError(UE::MTF::E2E::ClientRoleName(ClientIndex), ClientConnectError))
+		{
+			Phase = EPhase::Failed;
+			InitErrorText = FString::Printf(TEXT("Client%d SetClientTravel failed: %ls"), ClientIndex, *ClientConnectError);
+			UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+			return;
+		}
+	}
+
+	if (ServerWorkerAddr.IsValid() && bAllClientsResolved)
+	{
+		// Pool path: every role must report bConfigured before handshake; gating only on server lets a mid-mount client produce a checksum mismatch.
+		if (bUsingPool)
+		{
+			if (!ActiveSession->IsRoleConfigured(UE::MTF::E2E::NAME_Server))
+			{
+				return;
+			}
+			bool bAllClientsConfigured = true;
+			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+			{
+				if (!ActiveSession->IsRoleConfigured(UE::MTF::E2E::ClientRoleName(ClientIndex)))
+				{
+					bAllClientsConfigured = false;
+					break;
+				}
+			}
+			if (!bAllClientsConfigured)
+			{
+				return;
+			}
+		}
+
+		// UdpMessaging multicast routing lags first advertisement; settle before direct Send.
+		if (AllResolvedTime == 0.0)
+		{
+			AllResolvedTime = FPlatformTime::Seconds();
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: all workers resolved, settling bus for %.1fs (elapsed=%.1fs)", InitTimeouts.BusSettle, FPlatformTime::Seconds() - SpawnTime);
+		}
+
+		// Handshake on bus runs while client is still in GameDefaultMap; sending FMTFConnectToServer before handshake would race UClass lookups against a mid-Browse client.
+		if (!bHandshakeAttempted && (FPlatformTime::Seconds() - AllResolvedTime) >= InitTimeouts.BusSettle)
+		{
+			bHandshakeAttempted = true;
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: starting handshake (elapsed=%.1fs)", FPlatformTime::Seconds() - SpawnTime);
+
+			TArray<FMTFHandshakeEntry> Expected;
+			BuildExpectedHandshake(Expected);
+
+			// FTimespan::MaxValue is UE's "wait forever" idiom; matches TFuture::Get and TaskGraph defaults.
+			const double HandshakeWaitSeconds = UE::MTF::AreTimeoutsSuppressed()
+				? FTimespan::MaxValue().GetTotalSeconds()
+				: InitTimeouts.Handshake;
+
+			FString Err;
+			const bool bServerOk = ActiveSession->ExecuteHandshake(ServerWorkerAddr, UE::MTF::E2E::NAME_Server, Expected, HandshakeWaitSeconds, Err);
+			if (!bServerOk)
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Server handshake rejected: %ls"), *Err);
+				UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+				return;
+			}
+
+			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+			{
+				FString ClientErr;
+				const bool bClientOk = ActiveSession->ExecuteHandshake(ClientWorkerAddrs[ClientIndex], UE::MTF::E2E::ClientRoleName(ClientIndex), Expected, HandshakeWaitSeconds, ClientErr);
+				if (!bClientOk)
+				{
+					Phase = EPhase::Failed;
+					InitErrorText = FString::Printf(TEXT("Client%d handshake rejected: %ls"), ClientIndex, *ClientErr);
+					UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+					return;
+				}
+			}
+
+			UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: handshake complete after %.1fs", FPlatformTime::Seconds() - SpawnTime);
+		}
+
+		// Defer ConnectToServer until handshake settles - client doing TryFindTypeSlow on the bus thread mid-Browse races UClass lookups.
+		if (bHandshakeAttempted && !bConnectToServerSent)
+		{
+			FString ServerListenAddress;
+			if (ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
+			{
+				FString ClientURL = ServerListenAddress;
+				if (UE::MTF::AreTimeoutsSuppressed())
+				{
+					ClientURL += TEXT("?NoTimeouts");
+				}
+				else
+				{
+					const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+					if (Scale != 1.0)
+					{
+						ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
+					}
+				}
+
+				const UE2EModularTestSuite* E2ESuite = OwningEnv.IsValid() ? Cast<UE2EModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
+				const bool bFrameworkConnects = E2ESuite == nullptr || E2ESuite->ShouldFrameworkConnectClient();
+
+				if (!bFrameworkConnects)
+				{
+					UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: suite drives client connect (elapsed=%.1fs)", FPlatformTime::Seconds() - SpawnTime);
+				}
+				else
+				{
+					// Worker no-ops a connect to an already-open server, so dispatch unconditionally and let it decide.
+					for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+					{
+						ActiveSession->SendConnectToServer(ClientWorkerAddrs[ClientIndex], ClientURL);
+					}
+
+					bFrameworkDrivesClientConnect = true;
+					UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: connect dispatched to %d client(s) (url=%ls, elapsed=%.1fs)", RequestedClientCount, *ClientURL, FPlatformTime::Seconds() - SpawnTime);
+				}
+
+				bConnectToServerSent = true;
+				Phase = EPhase::Ready;
+
+				// Deferred to Ready: pre-spawning during BeginInit stacks a fourth editor boot onto the baseline workers' boot window and can starve their liveness threads past the silent limit.
+				if (E2ESuite != nullptr)
+				{
+					if (UE::MTF::E2E::FMTFE2EWarmPool* PrewarmPool = FModularTestFrameworkModule::GetPool())
+					{
+						const int32 PrewarmCount = E2ESuite->GetAdditionalClientPrewarmCount();
+						for (int32 PrewarmIndex = 0; PrewarmIndex < PrewarmCount; ++PrewarmIndex)
+						{
+							PrewarmPool->PreSpawnAdditionalClient(RequestedClientCount + PrewarmIndex);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FMTFMultiProcessBackend::MaintainClientConnections()
+{
+	constexpr double ClientConnectRetryIntervalSeconds = 15.0;
+	constexpr int32 MaxClientConnectRetries = 20;
+
+	if (!bFrameworkDrivesClientConnect || (Phase != EPhase::Ready && Phase != EPhase::Finalized))
+	{
+		return;
+	}
+
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return;
+	}
+
+	bool bAnyAwaitingFirstConnect = false;
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (ClientEverConnected[ClientIndex])
+		{
+			continue;
+		}
+
+		if (ActiveSession->IsWorkerGameNetConnected(UE::MTF::E2E::ClientRoleName(ClientIndex)))
+		{
+			ClientEverConnected[ClientIndex] = true;
+			continue;
+		}
+
+		bAnyAwaitingFirstConnect = true;
+	}
+
+	if (!bAnyAwaitingFirstConnect)
+	{
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	if (Now - LastConnectRetryTime < ClientConnectRetryIntervalSeconds)
+	{
+		return;
+	}
+	LastConnectRetryTime = Now;
+
+	// Re-dispatching mid-restart lands on a dying listen socket; wait for the server to advertise a settled session again.
+	if (!ActiveSession->IsRoleSettled(UE::MTF::E2E::NAME_Server))
+	{
+		return;
+	}
+
+	FString ServerListenAddress;
+	if (!ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
+	{
+		return;
+	}
+
+	FString ClientURL = ServerListenAddress;
+	if (UE::MTF::AreTimeoutsSuppressed())
+	{
+		ClientURL += TEXT("?NoTimeouts");
+	}
+	else
+	{
+		const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+		if (Scale != 1.0)
+		{
+			ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
+		}
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (ClientEverConnected[ClientIndex] || !ClientWorkerAddrs[ClientIndex].IsValid())
+		{
+			continue;
+		}
+
+		// Every retry below dispatched against a settled server; exhaustion is a dead client, not a slow one. Fail now instead of stalling to the suite-setup ceiling.
+		if (ClientConnectRetryCounts[ClientIndex] >= MaxClientConnectRetries)
+		{
+			Phase = EPhase::Failed;
+			InitErrorText = FString::Printf(TEXT("Client%d never connected after %d ConnectToServer retries against a settled server"), ClientIndex, MaxClientConnectRetries);
+			UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+			return;
+		}
+		ClientConnectRetryCounts[ClientIndex]++;
+
+		ActiveSession->SendConnectToServer(ClientWorkerAddrs[ClientIndex], ClientURL);
+		UE_LOGF(LogMTFE2EProc, Warning, "MultiProcess init: Client%d disconnected before first connect; re-dispatched ConnectToServer (retry %d/%d, url=%ls)", ClientIndex, ClientConnectRetryCounts[ClientIndex], MaxClientConnectRetries, *ClientURL);
+	}
+}
+
+// FTSTicker / FAsyncLoading not pumped (reentrancy risk: EndPIE, Slate, async-load callbacks mid-test); for waits depending on those, override UModularTest::IsTestComplete on a UModularTest subclass instead.
+bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRef<bool()> Predicate, double TimeoutSeconds)
+{
+	UE_LOGF(LogMTFE2EProc, Verbose, "TickUntil enter: %.*ls (cap %.2fs)", WaitLabel.Len(), WaitLabel.GetData(), TimeoutSeconds);
+	const double CallerDeadline = FPlatformTime::Seconds() + TimeoutSeconds;
+	// AutomationController logs "ignoring very large delta" past 2s; heartbeat keeps it quiet while we yield for bus messages.
+	double LastHeartbeat = FPlatformTime::Seconds();
+
+	while (UE::MTF::AreTimeoutsSuppressed() || FPlatformTime::Seconds() < CallerDeadline)
+	{
+		if (GEngine != nullptr)
+		{
+			GEngine->DelayGarbageCollection();
+		}
+
+		AdvanceInit();
+
+		if (Predicate())
+		{
+			return true;
+		}
+
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastHeartbeat >= 1.0)
+		{
+#if WITH_MODULAR_TEST_RUNNER
+			// Ping replies are game-thread tasks that cannot land while this wait owns the GT; this heartbeat is the device's liveness, so attest it before ticking the reaper. A truly hung GT stops this loop too and still gets reaped.
+			IAutomationControllerModule& AutomationControllerModule = IAutomationControllerModule::Get();
+			AutomationControllerModule.GetAutomationController()->ResetDevicePingTimes();
+			AutomationControllerModule.Tick();
+#endif
+			LastHeartbeat = Now;
+		}
+
+		// 5ms gives AdvanceInit fresh bus-thread state inside one frame budget.
+		FPlatformProcess::SleepNoStats(0.005f);
+	}
+
+	return false;
+}
+
+double FMTFMultiProcessBackend::GetCostMultiplier() const
+{
+	// Cross-process IPC + bus settle adds slack relative to in-process; 2.0 keeps per-test deadlines from biting on otherwise-healthy multi-process runs.
+	return 2.0;
+}
+
+bool FMTFMultiProcessBackend::TryFinalize(TObjectPtr<UMTFServerRole>& OutServer, TArray<TObjectPtr<UMTFClientRole>>& OutClients)
+{
+	AdvanceInit();
+
+	if (Phase == EPhase::Finalized)
+	{
+		OutServer = StagedServer;
+		OutClients.Reset();
+		for (const TObjectPtr<UMTFClientRole>& Client : StagedClients)
+		{
+			OutClients.Add(Client);
+		}
+
+		return true;
+	}
+
+	if (Phase != EPhase::Ready)
+	{
+		return false;
+	}
+
+	// Bail if the requesting suite was collected mid-init - otherwise remote roles outer to TransientPackage and survive until backend dtor.
+	UMTFEnv* const OwningEnvObj = OwningEnv.Get();
+	if (OwningEnvObj == nullptr)
+	{
+		Phase = EPhase::Failed;
+		InitErrorText = TEXT("OwningEnv collected before finalize");
+		UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
+		return false;
+	}
+
+	FMTFWireSession* const RoleWireSession = GetActiveWireSession();
+
+	UMTFServerRole_Remote* ServerRemote = NewObject<UMTFServerRole_Remote>(OwningEnvObj);
+	ServerRemote->SetWireContext(RoleWireSession, ServerWorkerAddr);
+	StagedServer = ServerRemote;
+
+	StagedClients.Reset();
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		UMTFClientRole_Remote* ClientRole = NewObject<UMTFClientRole_Remote>(OwningEnvObj);
+		ClientRole->SetWireContext(RoleWireSession, ClientWorkerAddrs[ClientIndex]);
+		ClientRole->SetIndex(ClientIndex);
+		StagedClients.Add(ClientRole);
+	}
+
+	Phase = EPhase::Finalized;
+	UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: finalized (server=1 clients=%d)", RequestedClientCount);
+
+	OutServer = StagedServer;
+	OutClients.Reset();
+	for (const TObjectPtr<UMTFClientRole>& Client : StagedClients)
+	{
+		OutClients.Add(Client);
+	}
+
+	return true;
+}
+
+bool FMTFMultiProcessBackend::IsInitFailed() const
+{
+	return Phase == EPhase::Failed;
+}
+
+FString FMTFMultiProcessBackend::GetInitFailureReason() const
+{
+	return Phase == EPhase::Failed ? InitErrorText : FString();
+}
+
+bool FMTFMultiProcessBackend::IsInitSkipped() const
+{
+	return Phase == EPhase::Skipped;
+}
+
+FString FMTFMultiProcessBackend::GetInitSkipReason() const
+{
+	return Phase == EPhase::Skipped ? InitSkipReason : FString();
+}
+
+bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx)
+{
+	return RequestAdditionalClient(ReservedIdx, FMTFRoleSetupOp{}, FMTFRoleSetupOp{});
+}
+
+bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx, const FMTFRoleSetupOp& InInitOp, const FMTFRoleSetupOp& InCleanupOp)
+{
+	if (Phase != EPhase::Finalized)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: backend not finalized (phase=%d)", static_cast<int32>(Phase));
+		return false;
+	}
+
+	if (!bUsingPool)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: MultiProcess Join In Progress requires pool path; fresh-spawn topology is not supported");
+		return false;
+	}
+
+	if (PendingJoinInProgress.IsSet())
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: previous Join In Progress request still pending at slot %d", PendingJoinInProgress->SlotIndex);
+		return false;
+	}
+
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: module pool not found");
+		return false;
+	}
+
+	const FName TargetRoleTag = UE::MTF::E2E::ClientRoleName(ReservedIdx);
+
+	if (Pool->IsSlotResetting(TargetRoleTag) || Pool->IsSlotDisconnecting(TargetRoleTag))
+	{
+		const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+		const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+		const double ResetWaitSeconds = Settings->WorkerSilentSeconds * Scale * GetCostMultiplier();
+
+		const bool bResetCleared = TickUntilLambda(TEXT("JIP slot transition"), [Pool, TargetRoleTag]() -> bool
+		{
+			Pool->ProgressAllSlots();
+			return !Pool->IsSlotResetting(TargetRoleTag) && !Pool->IsSlotDisconnecting(TargetRoleTag);
+		}, ResetWaitSeconds);
+
+		if (!bResetCleared)
+		{
+			UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: slot %ls still transitioning after %.2fs", *TargetRoleTag.ToString(), ResetWaitSeconds);
+			return false;
+		}
+	}
+
+	const FMTFOpInvocation WireInitOp = ToWireInvocation(InInitOp);
+	const FMTFOpInvocation WireCleanupOp = ToWireInvocation(InCleanupOp);
+
+	FMessageAddress JoinInProgressAddr;
+	FName JoinInProgressTag;
+	if (!Pool->ClaimAdditionalClient(ReservedIdx, WireInitOp, WireCleanupOp, JoinInProgressAddr, JoinInProgressTag))
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: pool could not provide an additional client slot");
+		return false;
+	}
+
+	// ClaimAdditionalClient may have sent a dirty-slot Reset; drain it now so the Reset+Configure cycle completes before TryFinalize polls the wire-cached IsRoleConfigured (which would return stale-true and skip the wait).
+	if (Pool->IsSlotResetting(JoinInProgressTag) || Pool->IsSlotDisconnecting(JoinInProgressTag))
+	{
+		const UMTFTimeoutSettings* PostClaimSettings = UMTFTimeoutSettings::Get();
+		const double PostClaimScale = UE::MTF::GetEffectiveTimeoutScale();
+		const double PostClaimResetWaitSeconds = PostClaimSettings->WorkerSilentSeconds * PostClaimScale * GetCostMultiplier();
+
+		const bool bPostClaimResetCleared = TickUntilLambda(TEXT("JIP post-claim dirty-slot drain"), [Pool, JoinInProgressTag]() -> bool
+		{
+			Pool->ProgressAllSlots();
+			return !Pool->IsSlotResetting(JoinInProgressTag) && !Pool->IsSlotDisconnecting(JoinInProgressTag);
+		}, PostClaimResetWaitSeconds);
+
+		if (!bPostClaimResetCleared)
+		{
+			UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: slot %ls still transitioning after dirty-slot drain (%.2fs)", *JoinInProgressTag.ToString(), PostClaimResetWaitSeconds);
+			Pool->AbandonAdditionalClientSlot(JoinInProgressTag);
+			return false;
+		}
+	}
+
+	FPendingJoinInProgress Pending;
+	Pending.SlotIndex = ReservedIdx;
+	Pending.WorkerAddr = JoinInProgressAddr;
+	Pending.ClaimTime = FPlatformTime::Seconds();
+	PendingJoinInProgress.Emplace(MoveTemp(Pending));
+
+	UE_LOGF(LogMTFE2EProc, Log, "RequestAdditionalClient: pool claimed Join In Progress slot %d (tag=%ls addr-resolved=%d initOp=%llu cleanupOp=%llu)", ReservedIdx, *JoinInProgressTag.ToString(), JoinInProgressAddr.IsValid() ? 1 : 0, static_cast<uint64>(WireInitOp.OpHash), static_cast<uint64>(WireCleanupOp.OpHash));
+	return true;
+}
+
+bool FMTFMultiProcessBackend::TryFinalizeAdditionalClient(int32 Index, TObjectPtr<UMTFClientRole>& OutClient)
+{
+	if (!PendingJoinInProgress.IsSet() || PendingJoinInProgress->SlotIndex != Index)
+	{
+		return false;
+	}
+
+	const FName ClientRoleTag = UE::MTF::E2E::ClientRoleName(PendingJoinInProgress->SlotIndex);
+
+	UMTFEnv* const OwningEnvObj = OwningEnv.Get();
+	if (OwningEnvObj == nullptr)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: env collected before Join In Progress finalize at slot %d", Index);
+		AbandonPendingJoinInProgress();
+		return false;
+	}
+
+	FMTFWireSession* const ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: wire session null at slot %d", Index);
+		AbandonPendingJoinInProgress();
+		return false;
+	}
+
+	UE::MTF::E2E::FMTFE2EWarmPool* const Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr || !Pool->IsClaimedSlotAlive(ClientRoleTag))
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d worker died (tag=%ls)", Index, *ClientRoleTag.ToString());
+		AbandonPendingJoinInProgress();
+		return false;
+	}
+
+	Pool->ProgressClaimedSlot(ClientRoleTag);
+
+	const FMTFInitTimeouts Timeouts = GetInitTimeouts(GetCostMultiplier());
+	const double Elapsed = FPlatformTime::Seconds() - PendingJoinInProgress->ClaimTime;
+	if (!UE::MTF::AreTimeoutsSuppressed() && Elapsed > Timeouts.Ceiling)
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d timed out after %.1fs (ceiling=%.1fs)", Index, Elapsed, Timeouts.Ceiling);
+		AbandonPendingJoinInProgress();
+		return false;
+	}
+
+	if (!PendingJoinInProgress->WorkerAddr.IsValid())
+	{
+		ActiveSession->ResolveWorker(ClientRoleTag, /*ShortPoll=*/0.0, PendingJoinInProgress->WorkerAddr);
+		if (!PendingJoinInProgress->WorkerAddr.IsValid())
+		{
+			return false;
+		}
+	}
+
+	if (!ActiveSession->IsRoleConfigured(ClientRoleTag))
+	{
+		return false;
+	}
+
+	const UE2EModularTestSuite* E2ESuite = OwningEnv.IsValid() ? Cast<UE2EModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
+	const bool bFrameworkConnects = E2ESuite == nullptr || E2ESuite->ShouldFrameworkConnectClient();
+
+	if (!PendingJoinInProgress->bConnectToServerSent)
+	{
+		if (!bFrameworkConnects)
+		{
+			PendingJoinInProgress->bConnectToServerSent = true;
+
+			UE_LOGF(LogMTFE2EProc, Log, "TryFinalizeAdditionalClient: suite drives client connect for Join In Progress slot %d (tag=%ls)", Index, *ClientRoleTag.ToString());
+		}
+		else
+		{
+			FString ServerListenAddress;
+			if (!ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
+			{
+				return false;
+			}
+
+			FString ClientURL = ServerListenAddress;
+			if (UE::MTF::AreTimeoutsSuppressed())
+			{
+				ClientURL += TEXT("?NoTimeouts");
+			}
+			else
+			{
+				const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+				if (Scale != 1.0)
+				{
+					ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
+				}
+			}
+
+			ActiveSession->SendConnectToServer(PendingJoinInProgress->WorkerAddr, ClientURL);
+			PendingJoinInProgress->bConnectToServerSent = true;
+			PendingJoinInProgress->LastConnectDispatchTime = FPlatformTime::Seconds();
+
+			UE_LOGF(LogMTFE2EProc, Log, "TryFinalizeAdditionalClient: connect dispatched for Join In Progress slot %d (tag=%ls url=%ls)", Index, *ClientRoleTag.ToString(), *ClientURL);
+		}
+	}
+	else if (bFrameworkConnects && !ActiveSession->IsWorkerGameNetConnected(ClientRoleTag))
+	{
+		// The worker no-ops a connect that lands mid-travel; a one-shot dispatch would then wait on a join that never started.
+		constexpr double JoinInProgressConnectRetrySeconds = 15.0;
+		constexpr int32 MaxJoinInProgressConnectRetries = 20;
+
+		const double Now = FPlatformTime::Seconds();
+		if (Now - PendingJoinInProgress->LastConnectDispatchTime >= JoinInProgressConnectRetrySeconds)
+		{
+			// Exhaustion is a dead client, not a slow one; this cap stays live under timeout suppression so a never-joining client cannot re-dispatch forever.
+			if (PendingJoinInProgress->ConnectRetryCount >= MaxJoinInProgressConnectRetries)
+			{
+				UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d (tag=%ls) never connected after %d ConnectToServer retries", Index, *ClientRoleTag.ToString(), MaxJoinInProgressConnectRetries);
+				AbandonPendingJoinInProgress();
+				return false;
+			}
+
+			FString ServerListenAddress;
+			if (ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
+			{
+				FString ClientURL = ServerListenAddress;
+				if (UE::MTF::AreTimeoutsSuppressed())
+				{
+					ClientURL += TEXT("?NoTimeouts");
+				}
+				else
+				{
+					const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+					if (Scale != 1.0)
+					{
+						ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
+					}
+				}
+
+				ActiveSession->SendConnectToServer(PendingJoinInProgress->WorkerAddr, ClientURL);
+				PendingJoinInProgress->LastConnectDispatchTime = Now;
+				PendingJoinInProgress->ConnectRetryCount++;
+
+				UE_LOGF(LogMTFE2EProc, Log, "TryFinalizeAdditionalClient: connect re-dispatched for Join In Progress slot %d (tag=%ls retry %d/%d url=%ls)", Index, *ClientRoleTag.ToString(), PendingJoinInProgress->ConnectRetryCount, MaxJoinInProgressConnectRetries, *ClientURL);
+			}
+		}
+	}
+
+	FString ConnectError;
+	if (ActiveSession->TryGetWorkerConnectError(ClientRoleTag, ConnectError))
+	{
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d SetClientTravel failed: %ls", Index, *ConnectError);
+		AbandonPendingJoinInProgress();
+		return false;
+	}
+
+	if (!ActiveSession->IsWorkerGameNetConnected(ClientRoleTag))
+	{
+		return false;
+	}
+
+	if (!ActiveSession->IsRoleSettled(ClientRoleTag))
+	{
+		return false;
+	}
+
+	UMTFClientRole_Remote* JoinInProgressClient = NewObject<UMTFClientRole_Remote>(OwningEnvObj);
+	JoinInProgressClient->SetWireContext(ActiveSession, PendingJoinInProgress->WorkerAddr);
+	JoinInProgressClient->SetIndex(Index);
+	StagedClients.Add(JoinInProgressClient);
+
+	UE_LOGF(LogMTFE2EProc, Log, "TryFinalizeAdditionalClient: Join In Progress slot %d connected after %.2fs (tag=%ls)", Index, Elapsed, *ClientRoleTag.ToString());
+
+	OutClient = JoinInProgressClient;
+	PendingJoinInProgress.Reset();
+	return true;
+}
+
+void FMTFMultiProcessBackend::AbandonPendingJoinInProgress()
+{
+	if (!PendingJoinInProgress.IsSet())
+	{
+		return;
+	}
+
+	const int32 SlotIndex = PendingJoinInProgress->SlotIndex;
+	const FName ClientRoleTag = UE::MTF::E2E::ClientRoleName(SlotIndex);
+
+	if (UMTFEnv* Env = OwningEnv.Get())
+	{
+		Env->AbandonAdditionalClientSlot(SlotIndex);
+	}
+
+	if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
+	{
+		Pool->AbandonAdditionalClientSlot(ClientRoleTag);
+	}
+
+	PendingJoinInProgress.Reset();
+}
+
+void FMTFMultiProcessBackend::AbandonAdditionalClient(int32 ReservedIdx)
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr)
+	{
+		return;
+	}
+
+	Pool->AbandonAdditionalClientSlot(UE::MTF::E2E::ClientRoleName(ReservedIdx));
+}
+
+void FMTFMultiProcessBackend::ResetPerTestState()
+{
+	if (PendingJoinInProgress.IsSet())
+	{
+		UE_LOGF(LogMTFE2EProc, Warning, "ResetPerTestState: abandoning unfinalized Join In Progress slot %d", PendingJoinInProgress->SlotIndex);
+		AbandonPendingJoinInProgress();
+	}
+
+	// Release any finalized additional-client slots back to warm-retained (bInUse=false). Without this the next test's ClaimAdditionalClient refuses on bInUse=true even though the slot is idle and re-usable.
+	if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
+	{
+		Pool->ReleaseAdditionalClientSlots();
+	}
+}
+
+void FMTFMultiProcessBackend::ProbeWorkerHealth()
+{
+	// Backend-owned procs (gap-spawn) report their own death; pool-claimed roles report via the pool.
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+
+	if (ServerProc.IsValid())
+	{
+		if (!ServerProc->Update())
+		{
+			Phase = EPhase::Failed;
+			InitErrorText = FString::Printf(TEXT("Server worker exited during init (code %d)"), ServerProc->GetReturnCode());
+			return;
+		}
+	}
+	else if (bUsingPool)
+	{
+		if (Pool == nullptr || !Pool->IsClaimedSlotAlive(UE::MTF::E2E::NAME_Server))
+		{
+			Phase = EPhase::Failed;
+			InitErrorText = TEXT("Pool's claimed Server worker died during init");
+			return;
+		}
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		const bool bBackendOwnsClient = ClientProcs.IsValidIndex(ClientIndex) && ClientProcs[ClientIndex].IsValid();
+		if (bBackendOwnsClient)
+		{
+			if (!ClientProcs[ClientIndex]->Update())
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Client%d worker exited during init (code %d)"), ClientIndex, ClientProcs[ClientIndex]->GetReturnCode());
+				return;
+			}
+		}
+		else if (bUsingPool)
+		{
+			if (Pool == nullptr || !Pool->IsClaimedSlotAlive(UE::MTF::E2E::ClientRoleName(ClientIndex)))
+			{
+				Phase = EPhase::Failed;
+				InitErrorText = FString::Printf(TEXT("Pool's claimed Client%d worker died during init"), ClientIndex);
+				return;
+			}
+		}
+	}
+}
+
+void FMTFMultiProcessBackend::ShutdownWorkers()
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+
+	if (bUsingPool && Pool != nullptr)
+	{
+		// Detach pool-claimed slots: clears bInUse + per-test wire state, slots stay claimed for next backend's TryClaim re-attach. Full Release happens on module shutdown / topology change.
+		Pool->DetachBackend();
+	}
+
+	bUsingPool = false;
+
+	bool bHasGapWorkers = ServerProc.IsValid();
+	if (!bHasGapWorkers)
+	{
+		for (const TUniquePtr<FMonitoredProcess>& ClientProc : ClientProcs)
+		{
+			if (ClientProc.IsValid())
+			{
+				bHasGapWorkers = true;
+				break;
+			}
+		}
+	}
+
+	if (bHasGapWorkers)
+	{
+		// Retain only when init reached a healthy phase. A failed init may have left workers mid-Configure or partially handshaked; handing them to the pool would cascade the failure into the next test's TryClaim.
+		const bool bSafeToRetain = Phase != EPhase::Failed && Pool != nullptr;
+
+		if (bSafeToRetain)
+		{
+			Pool->RetainBackendWorkers(SuiteConfigGuid, MoveTemp(ServerProc), ServerWorkerAddr, MoveTemp(ClientProcs), ClientWorkerAddrs);
+		}
+		else
+		{
+			if (ServerProc.IsValid())
+			{
+				ServerProc->Cancel(/*KillTree=*/true);
+			}
+
+			for (TUniquePtr<FMonitoredProcess>& ClientProc : ClientProcs)
+			{
+				if (ClientProc.IsValid())
+				{
+					ClientProc->Cancel(/*KillTree=*/true);
+				}
+			}
+		}
+	}
+
+	ServerProc.Reset();
+	ClientProcs.Reset();
+	ServerWorkerAddr = FMessageAddress();
+	ClientWorkerAddrs.Reset();
+}
+
+void FMTFMultiProcessBackend::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(StagedServer);
+	Collector.AddReferencedObjects(StagedClients);
+}
+
+FString FMTFMultiProcessBackend::GetReferencerName() const
+{
+	return TEXT("FMTFMultiProcessBackend");
+}
+
+void FMTFMultiProcessBackend::BuildExpectedHandshake(TArray<FMTFHandshakeEntry>& OutExpected) const
+{
+	FClassNetCacheMgr CacheMgr;
+
+	TArray<UClass*> ServerOpClasses;
+	GetDerivedClasses(UMTFServerOpHandler::StaticClass(), ServerOpClasses, /*bRecursive=*/true);
+	TArray<UClass*> ClientOpClasses;
+	GetDerivedClasses(UMTFClientOpHandler::StaticClass(), ClientOpClasses, /*bRecursive=*/true);
+
+	TArray<UClass*> AllOpClasses;
+	AllOpClasses.Append(ServerOpClasses);
+	AllOpClasses.Append(ClientOpClasses);
+
+	const UClass* const ServerBase = UMTFServerOpHandler::StaticClass();
+	const UClass* const ClientBase = UMTFClientOpHandler::StaticClass();
+
+	for (UClass* OpClass : AllOpClasses)
+	{
+		if (!OpClass || OpClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			continue;
+		}
+
+		// IncludeSuper so UFUNCTIONs declared on abstract op-handler bases get checksum/wire-safety pre-flighted against the concrete leaf class that the dispatcher actually sends over the wire.
+		for (TFieldIterator<UFunction> FnIt(OpClass, EFieldIterationFlags::IncludeSuper); FnIt; ++FnIt)
+		{
+			UFunction* Fn = *FnIt;
+			if (!Fn || !Fn->HasAllFunctionFlags(FUNC_Native))
+			{
+				continue;
+			}
+
+			const UClass* const OwnerClass = Fn->GetOwnerClass();
+			if (OwnerClass == nullptr)
+			{
+				continue;
+			}
+
+			const bool bIsUserServerOp = OwnerClass->IsChildOf(ServerBase) && OwnerClass != ServerBase;
+			const bool bIsUserClientOp = OwnerClass->IsChildOf(ClientBase) && OwnerClass != ClientBase;
+			if (!bIsUserServerOp && !bIsUserClientOp)
+			{
+				continue;
+			}
+
+			const FString FnName = Fn->GetName();
+			if (FnName.StartsWith(TEXT("ExecuteUbergraph")) || FnName.StartsWith(TEXT("__")))
+			{
+				continue;
+			}
+
+			FMTFHandshakeEntry Entry;
+			Entry.HandlerClass = FName(*OpClass->GetPathName());
+			Entry.FunctionName = Fn->GetFName();
+			Entry.Checksum = CacheMgr.GetFunctionChecksum(Fn, /*InitialChecksum=*/0);
+			OutExpected.Add(Entry);
+		}
+	}
+
+	// GetDerivedClasses + TFieldIterator have no order guarantee; sort so CI logs reproduce the same drift index.
+	OutExpected.StableSort([](const FMTFHandshakeEntry& Left, const FMTFHandshakeEntry& Right)
+	{
+		const int32 ClassCompare = Left.HandlerClass.Compare(Right.HandlerClass);
+		if (ClassCompare != 0)
+		{
+			return ClassCompare < 0;
+		}
+		return Left.FunctionName.Compare(Right.FunctionName) < 0;
+	});
+}
+
+namespace UE::MTF::MultiProcess
+{
+	TUniquePtr<IMTFBackendState> CreateBackendState(UMTFEnv& Env, FMTFEnvBuilder& Builder, TObjectPtr<UMTFServerRole>& OutServer, TArray<TObjectPtr<UMTFClientRole>>& OutClients)
+	{
+		return MakeUnique<FMTFMultiProcessBackend>(&Env, Builder);
+	}
+}

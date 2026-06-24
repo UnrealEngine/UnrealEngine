@@ -1,0 +1,1679 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestExecutor.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+#include "ControlFlow.h"
+#include "ControlFlowNode.h"
+#include "E2E/MTFEnv.h"
+#include "E2E/ModularTestE2ESuite.h"
+#include "MTFAutomationShim.h"
+#include "MTFTestContext.h"
+#include "ModularSpec.h"
+#include "ModularSuiteLifecycleTest.h"
+#include "ModularTestErrorCapture.h"
+#include "ModularTestLog.h"
+#include "ModularTestRegistry.h"
+#include "ModularTestRunner.h"
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+#include "MTFTimeoutSettings.h"
+#include "MTFTimeoutTypes.h"
+#include "Containers/Ticker.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/PlatformProcess.h"
+#include "IAutomationControllerModule.h"
+#include "IAutomationControllerManager.h"
+#include "Misc/AsyncTaskNotification.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
+#include "HAL/PlatformMisc.h"
+#include "UObject/UObjectGlobals.h"
+
+#define LOCTEXT_NAMESPACE "ModularTestExecutor"
+
+void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout)
+{
+	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
+	// Weak-ref the flow this poll is bound to. If ExecuteTest runs again before this ticker
+	// fires, the old flow may be cancelled and CurrentFlow reassigned. We must bail in that
+	// case rather than drive ContinueFlow on a stale node or call a stale IsComplete closure.
+	TWeakPtr<FControlFlow> WeakPollFlow = CurrentFlow;
+	TSharedRef<double> StartTime = MakeShared<double>(FPlatformTime::Seconds());
+	TSharedRef<bool> bTimeoutFired = MakeShared<bool>(false);
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda(
+			[WeakSelf, WeakPollFlow, FlowHandle, IsComplete = MoveTemp(IsComplete), Timeout, OnTimeout = MoveTemp(OnTimeout), StartTime, bTimeoutFired](float DeltaTime) -> bool
+			{
+				TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin();
+				if (!Self.IsValid())
+				{
+					return false;
+				}
+
+				if (Self->bFlowStepExecuting)
+				{
+					return true;
+				}
+
+				// Bail if the flow we were bound to is gone, the executor has moved on to a
+				// different flow, or the flow has been cancelled/completed. The IsRunning()
+				// check matters because FlowHandle (captured by value) keeps the node alive
+				// independently of its owning flow - we must not call ContinueFlow() on a
+				// node whose flow is no longer driving its state machine.
+				TSharedPtr<FControlFlow> PollFlow = WeakPollFlow.Pin();
+				if (!PollFlow.IsValid() || PollFlow != Self->CurrentFlow || !PollFlow->IsRunning())
+				{
+					return false;
+				}
+
+				bool bComplete;
+				{
+					TGuardValue<bool> ReentrancyGuard(Self->bFlowStepExecuting, true);
+					bComplete = IsComplete();
+				}
+
+				if (bComplete)
+				{
+					FlowHandle->ContinueFlow();
+					return false;
+				}
+
+				if (UE::MTF::AreTimeoutsSuppressed())
+				{
+					return true;
+				}
+
+				double Elapsed = FPlatformTime::Seconds() - *StartTime;
+
+				if (!*bTimeoutFired && Elapsed > static_cast<double>(Timeout))
+				{
+					*bTimeoutFired = true;
+					TGuardValue<bool> ReentrancyGuard(Self->bFlowStepExecuting, true);
+					if (OnTimeout)
+					{
+						OnTimeout();
+					}
+				}
+
+				if (Elapsed > static_cast<double>(Timeout) * 3.0)
+				{
+					FlowHandle->ContinueFlow();
+					return false;
+				}
+				return true;
+			}));
+}
+
+void FModularTestExecutor::PollUntilComplete(TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout, TFunction<void()> OnComplete)
+{
+	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
+	TSharedRef<double> StartTime = MakeShared<double>(FPlatformTime::Seconds());
+	TSharedRef<bool> bTimeoutFired = MakeShared<bool>(false);
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda(
+			[WeakSelf, IsComplete = MoveTemp(IsComplete), Timeout, OnTimeout = MoveTemp(OnTimeout), OnComplete = MoveTemp(OnComplete), StartTime, bTimeoutFired](float DeltaTime) -> bool
+			{
+				TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin();
+				if (!Self.IsValid())
+				{
+					return false;
+				}
+
+				if (IsComplete())
+				{
+					if (OnComplete)
+					{
+						OnComplete();
+					}
+					return false;
+				}
+
+				if (UE::MTF::AreTimeoutsSuppressed())
+				{
+					return true;
+				}
+
+				double Elapsed = FPlatformTime::Seconds() - *StartTime;
+
+				if (!*bTimeoutFired && Elapsed > static_cast<double>(Timeout))
+				{
+					*bTimeoutFired = true;
+					if (OnTimeout)
+					{
+						OnTimeout();
+					}
+				}
+
+				if (Elapsed > static_cast<double>(Timeout) * 3.0)
+				{
+					if (OnComplete)
+					{
+						OnComplete();
+					}
+					return false;
+				}
+				return true;
+			}));
+}
+
+FModularTestExecutor::FModularTestExecutor()
+{
+	ErrorCapture = MakeShared<FErrorLogCapture>();
+}
+
+FModularTestExecutor::~FModularTestExecutor()
+{
+	Cleanup();
+}
+
+void FModularTestExecutor::RegisterBucket(const FString& BucketKey, TSharedRef<FModularTestBucket> Bucket, const TArray<FString>& TestPaths, const TArray<UModularTest*>& Tests, const TArray<FString>& InnerSpecPaths, int32 SortPriority)
+{
+	check(TestPaths.Num() == Tests.Num());
+	check(TestPaths.Num() == InnerSpecPaths.Num());
+	for (int32 Index = 0; Index < TestPaths.Num(); ++Index)
+	{
+		TestPathToBucketKey.Add(TestPaths[Index], BucketKey);
+		TestPathToTest.Add(TestPaths[Index], Tests[Index]);
+		TestPathToSortPriority.Add(TestPaths[Index], SortPriority);
+		if (!InnerSpecPaths[Index].IsEmpty())
+		{
+			FullPathToInnerSpecPath.Add(TestPaths[Index], InnerSpecPaths[Index]);
+		}
+	}
+	Buckets.Add(BucketKey, MoveTemp(Bucket));
+}
+
+bool FModularTestExecutor::RegisterSuiteLifecycle(const FString& BucketKey, UModularSuiteLifecycleTest* SetupTest, const FString& SetupPath, int32 SetupPriority, UModularSuiteLifecycleTest* TeardownTest, const FString& TeardownPath, int32 TeardownPriority)
+{
+	if (TestPathToBucketKey.Contains(SetupPath) || TestPathToBucketKey.Contains(TeardownPath))
+	{
+		UE_LOGF(LogModularTest, Warning, "[Executor] Lifecycle path collision for bucket '%ls' - falling back to lazy suite lifecycle for this bucket.", *BucketKey);
+		return false;
+	}
+
+	TestPathToBucketKey.Add(SetupPath, BucketKey);
+	TestPathToTest.Add(SetupPath, SetupTest);
+	TestPathToSortPriority.Add(SetupPath, SetupPriority);
+	TestPathToLifecycle.Add(SetupPath, SetupTest);
+	LifecycleTests.Add(TStrongObjectPtr<UModularTest>(SetupTest));
+
+	TestPathToBucketKey.Add(TeardownPath, BucketKey);
+	TestPathToTest.Add(TeardownPath, TeardownTest);
+	TestPathToSortPriority.Add(TeardownPath, TeardownPriority);
+	TestPathToLifecycle.Add(TeardownPath, TeardownTest);
+	LifecycleTests.Add(TStrongObjectPtr<UModularTest>(TeardownTest));
+
+	return true;
+}
+
+void FModularTestExecutor::SetTestDependenciesEnabled(bool bEnabled)
+{
+	bTestDependenciesEnabled = bEnabled;
+}
+
+bool FModularTestExecutor::ShouldSkipForUnsatisfiedPrereq(const FString& Companion, const TMap<FString, TSet<FString>>& CompanionDependencies, const TSet<FString>& InFailedCompanions, const TSet<FString>& InSkippedCompanions, FString& OutPrereq, bool& bOutPrereqFailed)
+{
+	const TSet<FString>* Prerequisites = CompanionDependencies.Find(Companion);
+	if (!Prerequisites)
+	{
+		return false;
+	}
+
+	for (const FString& Prerequisite : *Prerequisites)
+	{
+		if (InFailedCompanions.Contains(Prerequisite))
+		{
+			OutPrereq = Prerequisite;
+			bOutPrereqFailed = true;
+			return true;
+		}
+	}
+
+	for (const FString& Prerequisite : *Prerequisites)
+	{
+		if (InSkippedCompanions.Contains(Prerequisite))
+		{
+			OutPrereq = Prerequisite;
+			bOutPrereqFailed = false;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins)
+{
+	if (!Companion.IsEmpty())
+	{
+		OutFailedCompanions.Add(Companion);
+	}
+
+	if (bTestDependenciesEnabled && !PluginName.IsEmpty())
+	{
+		OutFailedPlugins.Add(PluginName);
+	}
+}
+
+bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Bucket) const
+{
+	FString UnusedPrereq;
+	bool bUnusedPrereqFailed = false;
+	if (ShouldSkipForUnsatisfiedPrereq(Bucket.TestCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnusedPrereq, bUnusedPrereqFailed))
+	{
+		return true;
+	}
+
+	if (!bTestDependenciesEnabled)
+	{
+		return false;
+	}
+
+	const TMap<FString, TSet<FString>>& DepMap = FModularTestRegistry::Get().GetPluginDependencies();
+	for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+	{
+		UModularTest* BucketTest = TestPtr.Get();
+		if (!BucketTest)
+		{
+			continue;
+		}
+
+		const TSet<FString>* Deps = DepMap.Find(BucketTest->GetPluginName());
+		bool bThisTestSkips = false;
+		if (Deps)
+		{
+			for (const FString& FailedPlugin : FailedPlugins)
+			{
+				if (Deps->Contains(FailedPlugin))
+				{
+					bThisTestSkips = true;
+					break;
+				}
+			}
+		}
+
+		if (!bThisTestSkips)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void FModularTestExecutor::GetTests(TArray<FAutomationTestInfo>& OutTests) const
+{
+	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
+
+	int32 NumExcluded = 0;
+	TSet<FString> ExcludedSuites;
+
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		UModularTest* Test = Pair.Value.Get();
+		if (!Test)
+		{
+			// Bucket holds TStrongObjectPtr; this firing means the bucket was removed or
+			// its Tests array was mutated.
+			ensureMsgf(false, TEXT("[Executor] Test '%s' GC'd while registered."), *Pair.Key);
+			UE_LOGF(LogModularTest, Error, "[Executor] Test '%ls' was garbage-collected; dropping from GetTests.", *Pair.Key);
+			continue;
+		}
+
+		const EMTFTestContext Required = Test->GetRequiredContext();
+
+		const FString* BucketKeyPtr = TestPathToBucketKey.Find(Pair.Key);
+		const TSharedRef<FModularTestBucket>* BucketPtr = BucketKeyPtr ? Buckets.Find(*BucketKeyPtr) : nullptr;
+		UModularTestSuite* Suite = BucketPtr ? (*BucketPtr)->Suite.Get() : nullptr;
+
+		// Drop a test only when its suite is known and cannot run in this process; an absent suite falls through to dispatch.
+		if (Suite)
+		{
+			const EMTFTestContext Effective = Suite->GetSupportedContexts() & ProcessContexts;
+			if (!UE::MTF::Matches(Required, Effective))
+			{
+				++NumExcluded;
+				ExcludedSuites.Add(Suite->GetClass()->GetName());
+				continue;
+			}
+		}
+
+		const EAutomationTestFlags SFFlags = UE::MTF::MakeFullFlags(Required);
+
+		FAutomationTestInfo Info(Pair.Key, Pair.Key, Pair.Key, SFFlags, 1);
+		Info.SetSortPriority(TestPathToSortPriority.FindRef(Pair.Key));
+		OutTests.Add(MoveTemp(Info));
+	}
+
+	if (NumExcluded > 0)
+	{
+		TArray<FString> ExcludedSuiteNames = ExcludedSuites.Array();
+		ExcludedSuiteNames.Sort();
+		const FString ExcludedSuiteList = FString::Join(ExcludedSuiteNames, TEXT(", "));
+
+		const FString Signature = FString::Printf(TEXT("%d|%s"), NumExcluded, *ExcludedSuiteList);
+		if (Signature != LastExclusionSignature)
+		{
+			LastExclusionSignature = Signature;
+			UE_LOGF(LogModularTest, Display, "[Executor] %d test(s) not applicable to %ls context; excluded from this run (suites: %ls).", NumExcluded, *UE::MTF::ToString(ProcessContexts), *ExcludedSuiteList);
+		}
+	}
+}
+
+// Builds a FControlFlow per dispatch that drives one test through its full lifecycle.
+//
+// Flow structure:
+//   [TeardownPrevSuite]   Only if the previous bucket differs from this one (suite swap).
+//   [SetupNewSuite]       Only on suite swap. Commits CurrentHotBucketKey inside the step.
+//   SkipCheck             Sets bSkipped if suite or test asks to skip.
+//   OnBeforeTest          Hooks error capture to this test + fires suite hook.
+//   Setup / RunTest / Teardown   Each: sync call then PollUntilComplete on its IsXComplete().
+//                                Short-circuits on bSkipped or HasFatalFailure.
+//   OnAfterTest           Fires suite hook + unhooks error capture.
+//   OnFlowComplete        Calls FinishAndReport which builds result + fires OnComplete.
+//
+// Same-bucket dispatches skip the teardown/setup steps - the suite stays hot between tests
+// in one bucket. Cleanup() cancels the flow and tears the suite down explicitly.
+void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete)
+{
+	// Cancel any prior flow before touching Pending* so cancel-side delegates see old state.
+	if (CurrentFlow.IsValid())
+	{
+		UE_LOGF(LogModularTest, Warning, "[Executor] Prior flow still active when ExecuteTest called; cancelling.");
+		EmitCancelledEnd();
+		CurrentFlow->CancelFlow();
+	}
+
+	// IAutomationControllerManager::CurrentTestPass is private with no public accessor; duplicate dispatch is the only signal available to the worker.
+	if (DispatchedPathsThisPass.Contains(FullTestPath))
+	{
+		UE_LOGF(LogModularTest, Display, "[Executor] Pass boundary: re-dispatch of '%ls' - rebuilding cached Test/Suite UObjects.", *FullTestPath);
+
+		CurrentTestScope.Reset();
+		CurrentTest.Reset();
+		CurrentSuite.Reset();
+
+		TeardownCurrentHotBucket();
+		RebuildBucketsForPassBoundary();
+		FailedPlugins.Reset();
+		FailedCompanions.Reset();
+		SkippedCompanions.Reset();
+		DispatchedPathsThisPass.Reset();
+	}
+	DispatchedPathsThisPass.Add(FullTestPath);
+
+	PendingOnComplete = MoveTemp(OnComplete);
+	PendingTestPath = FullTestPath;
+	TestStartTime = FPlatformTime::Seconds();
+	if (!bRunStarted)
+	{
+		bRunStarted = true;
+		bTallyEmitted = false;
+		bRunStartTimeSet = true;
+		RunStartTime = FPlatformTime::Seconds();
+
+		FAsyncTaskNotificationConfig NotificationConfig;
+		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
+		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), TestPathToTest.Num());
+		NotificationConfig.LogCategory = &LogModularTest;
+		RunNotification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+	}
+	bSkipped = false;
+
+	if (RunNotification.IsValid() && !TestPathToLifecycle.Contains(FullTestPath))
+	{
+		const int32 CompletedTests = NumPassed + NumFailed + NumSkipped + NumXFail + NumXPass;
+		const int32 TotalTests = TestPathToTest.Num();
+		RunNotification->SetProgressText(FText::Format(LOCTEXT("RunProgress", "({0}/{1}) {2}"), FMath::Min(CompletedTests + 1, TotalTests), TotalTests, FText::FromString(FullTestPath)));
+	}
+
+	const FString* BucketKeyPtr = TestPathToBucketKey.Find(FullTestPath);
+	if (!BucketKeyPtr)
+	{
+		FAutomationTestExecutionInfo ErrorInfo;
+		ErrorInfo.AddError(FString::Printf(TEXT("No bucket found for test '%ls'"), *FullTestPath));
+		FireAndReset(MoveTemp(ErrorInfo));
+		return;
+	}
+	const FString BucketKey = *BucketKeyPtr;
+
+	UModularTest* Test = TestPathToTest.FindRef(FullTestPath).Get();
+	if (!Test)
+	{
+		FAutomationTestExecutionInfo ErrorInfo;
+		ErrorInfo.AddError(FString::Printf(TEXT("Test not found for path '%ls'"), *FullTestPath));
+		FireAndReset(MoveTemp(ErrorInfo));
+		return;
+	}
+
+	{
+		FModularTestBucket& GuardBucket = Buckets.FindChecked(BucketKey).Get();
+		UModularTestSuite* GuardSuite = GuardBucket.Suite.Get();
+		const EMTFTestContext Required = Test->GetRequiredContext();
+		const EMTFTestContext SuiteSupported = GuardSuite
+			? GuardSuite->GetSupportedContexts()
+			: EMTFTestContext::None;
+		const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
+		const EMTFTestContext Effective = SuiteSupported & ProcessContexts;
+
+		if (!UE::MTF::Matches(Required, Effective))
+		{
+			UE_LOGF(LogModularTest, Display,
+				"SKIP: %ls - context-mismatch (requires %ls, suite %ls supports %ls)",
+				*FullTestPath, *UE::MTF::ToString(Required),
+				GuardSuite ? *GuardSuite->GetClass()->GetName() : TEXT("<none>"),
+				*UE::MTF::ToString(Effective));
+
+			FAutomationTestExecutionInfo SkipInfo;
+			SkipInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info,
+				FString::Printf(TEXT("Skipped: requires %ls context, suite supports %ls"),
+					*UE::MTF::ToString(Required), *UE::MTF::ToString(Effective))), 0, false);
+			SkipInfo.bSuccessful = true;
+			++NumSkipped;
+			FireAndReset(MoveTemp(SkipInfo));
+			return;
+		}
+	}
+
+	if (!bErrorCaptureRegistered)
+	{
+		GLog->AddOutputDevice(ErrorCapture.Get());
+		FErrorLogCapture::RegisterActive(ErrorCapture.Get());
+		bErrorCaptureRegistered = true;
+	}
+
+	CurrentTestScope.Reset();
+	CurrentTest.Reset(Test);
+	CurrentTestScope = MakeUnique<UE::MTF::Private::FMTFCurrentTestScope>(Test);
+	Test->ClearDiagnostics();
+	const EAutomationTestFlags ShimFlags = UE::MTF::MakeFullFlags(Test->GetRequiredContext());
+	Test->Shim = MakeUnique<FMTFAutomationShim>(FullTestPath, ShimFlags);
+
+	FAutomationTestFramework::Get().OnTestStartEvent.Broadcast(Test->Shim.Get());
+	bStartBroadcast = true;
+
+	if (TWeakObjectPtr<UModularSuiteLifecycleTest>* LifecycleEntry = TestPathToLifecycle.Find(FullTestPath))
+	{
+		if (UModularSuiteLifecycleTest* LifecycleTest = LifecycleEntry->Get())
+		{
+			ExecuteSuiteLifecycle(FullTestPath, LifecycleTest);
+			return;
+		}
+	}
+
+	FModularTestBucket& NewBucket = Buckets.FindChecked(BucketKey).Get();
+	UModularTestSuite* NewSuite = NewBucket.Suite.Get();
+	check(NewSuite);
+
+	TStrongObjectPtr<UModularTest> StrongTest(Test);
+	TWeakObjectPtr<UModularTestSuite> WeakNewSuite(NewSuite);
+	CurrentSuite = WeakNewSuite;
+	float PhaseTimeout = Test->GetPhaseTimeout();
+	const FString BucketCompanion = NewBucket.TestCompanion;
+
+	TSharedRef<FControlFlow> Flow = MakeShared<FControlFlow>();
+	CurrentFlow = Flow;
+
+	const bool bIsBucketSwap = (CurrentHotBucketKey != BucketKey);
+	const bool bRecycleWithinBucket = !bIsBucketSwap && !CurrentHotBucketKey.IsEmpty() && NewSuite->ShouldRecycleEnvBetweenTests();
+
+	if (bIsBucketSwap || bRecycleWithinBucket)
+	{
+		// Clear the sticky setup-failure flag before the next setup runs.
+		bSuiteSetupFailed = false;
+
+		// Swap only: a recycle's SuiteSetup entry still carries the failure, so keep the reported flag.
+		if (bIsBucketSwap)
+		{
+			bSetupFailureReportedViaLifecycleTest = false;
+		}
+		QueueSuiteTeardown(*Flow, CurrentHotBucketKey);
+
+		// One companion per bucket, so a failed "Then" prerequisite skips it whole; the plugin-dep path is per-test.
+		bool bAllWillSkip = false;
+		if (bIsBucketSwap)
+		{
+			// Read-only pre-skip; the per-test SkipCheck records the forward-cascade when the gate fires.
+			bAllWillSkip = ShouldSkipEntireBucket(NewBucket);
+		}
+
+		if (!bAllWillSkip)
+		{
+			QueueSuiteSetup(*Flow, WeakNewSuite, BucketKey);
+		}
+		else
+		{
+			UE_LOGF(LogModularTest, Display,
+				"[SuiteSkip] %ls - all tests cascade-skipped; not running SetupTestSuite",
+				*BucketKey);
+			CurrentHotBucketKey.Empty();
+		}
+	}
+
+	Flow->QueueFunction(TEXT("SkipCheck"))
+		.BindLambda([this, StrongTest, WeakNewSuite, BucketCompanion]()
+		{
+			UModularTest* Test = StrongTest.Get();
+			if (!Test)
+			{
+				CurrentSkipReason.Reset();
+				bSkipped = true;
+				return;
+			}
+			FString Reason;
+			UModularTestSuite* Suite = WeakNewSuite.Get();
+			if (Suite && Suite->ShouldSkipTests())
+			{
+				CurrentSkipReason = Suite->GetSkipReason();
+				UE_LOGF(LogModularTest, Display, "SKIP: %ls - %ls",
+					*Test->GetDisplayName().ToString(), *Suite->GetSkipReason());
+				// A suite-level skip means the whole prerequisite did not run, so cascade to its dependents.
+				// A setup failure is already in FailedCompanions, so don't also record it as a skip.
+				if (!bSuiteSetupFailed)
+				{
+					SkippedCompanions.Add(BucketCompanion);
+				}
+				bSkipped = true;
+				return;
+			}
+			if (Test->ShouldSkip(Reason))
+			{
+				CurrentSkipReason = Reason;
+				UE_LOGF(LogModularTest, Display, "SKIP: %ls - %ls",
+					*Test->GetDisplayName().ToString(), *Reason);
+				bSkipped = true;
+				return;
+			}
+
+			if (bTestDependenciesEnabled)
+			{
+				const TSet<FString>* Deps = FModularTestRegistry::Get().GetPluginDependencies().Find(Test->GetPluginName());
+				if (Deps)
+				{
+					FString FailedDep;
+					for (const FString& FailedPlugin : FailedPlugins)
+					{
+						if (Deps->Contains(FailedPlugin))
+						{
+							FailedDep = FailedPlugin;
+							break;
+						}
+					}
+					if (!FailedDep.IsEmpty())
+					{
+						CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
+						UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed",
+							*Test->GetDisplayName().ToString(), *FailedDep);
+						FailedPlugins.Add(Test->GetPluginName());
+						bSkipped = true;
+						return;
+					}
+				}
+			}
+			FString UnsatisfiedPrereqCompanion;
+			bool bPrereqFailed = false;
+			if (ShouldSkipForUnsatisfiedPrereq(BucketCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnsatisfiedPrereqCompanion, bPrereqFailed))
+			{
+				const TCHAR* PrereqState = bPrereqFailed ? TEXT("failed") : TEXT("did not run");
+				CurrentSkipReason = FString::Printf(TEXT("prerequisite '%ls' %ls"), *UnsatisfiedPrereqCompanion, PrereqState);
+				UE_LOGF(LogModularTest, Display, "SKIP: %ls - prerequisite '%ls' %ls", *Test->GetDisplayName().ToString(), *UnsatisfiedPrereqCompanion, PrereqState);
+				PrereqSkipCounts.FindOrAdd(UnsatisfiedPrereqCompanion)++;
+				// This dependent did not run (it is skipping), so it cascades to its own dependents as a skip, not a failure.
+				SkippedCompanions.Add(BucketCompanion);
+				bSkipped = true;
+				return;
+			}
+		});
+
+	Flow->QueueFunction(TEXT("OnBeforeTest"))
+		.BindLambda([this, StrongTest, WeakNewSuite]()
+		{
+			if (bSkipped)
+			{
+				return;
+			}
+			UModularTest* Test = StrongTest.Get();
+			ErrorCapture->SetCurrentTest(Test);
+			if (UModularTestSuite* Suite = WeakNewSuite.Get())
+			{
+				Suite->OnBeforeTest(Test);
+			}
+			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+			{
+				Spec->BoundSuite = WeakNewSuite;
+			}
+		});
+
+	auto QueuePhase = [this, FlowCopy = Flow, StrongTest, WeakNewSuite, PhaseTimeout](
+		const FString& Name,
+		TFunction<void(UModularTest*, UModularTestSuite*)> Execute,
+		TFunction<bool(UModularTest*)> IsComplete)
+	{
+		FlowCopy->QueueWait(Name)
+			.BindLambda([this, StrongTest, WeakNewSuite, PhaseTimeout, Execute = MoveTemp(Execute), IsComplete = MoveTemp(IsComplete)](FControlFlowNodeRef FlowHandle)
+			{
+				UModularTest* Test = StrongTest.Get();
+				if (bSkipped || !Test || Test->HasFatalFailure())
+				{
+					FlowHandle->ContinueFlow();
+					return;
+				}
+				{
+					TGuardValue<bool> ReentrancyGuard(bFlowStepExecuting, true);
+					Execute(Test, WeakNewSuite.Get());
+				}
+				PollUntilComplete(
+					FlowHandle,
+					[StrongTest, IsComplete]() { UModularTest* Test = StrongTest.Get(); return !Test || Test->HasFatalFailure() || IsComplete(Test); },
+					PhaseTimeout,
+					[StrongTest]() { if (UModularTest* Test = StrongTest.Get()) { Test->AddError(TEXT("Phase timed out")); } });
+			});
+	};
+
+	QueuePhase(TEXT("Setup"),
+		[](UModularTest* Test, UModularTestSuite* Suite) { Test->Setup(Suite); },
+		[](UModularTest* Test) { return Test->IsSetupComplete(); });
+
+	QueuePhase(TEXT("RunTest"),
+		[this](UModularTest* Test, UModularTestSuite* Suite)
+		{
+			UMTFEnv* Env = UE2EModularTestSuite::GetEnv(Suite);
+			if (Env != nullptr)
+			{
+				if (UE::MTF::AreTimeoutsSuppressed())
+				{
+					// Unstamped deadline = no per-test budget; wait sites still gate on AreTimeoutsSuppressed for FTimespan::MaxValue.
+					Env->StartTest(0.0);
+				}
+				else
+				{
+					const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+					const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+					Env->StartTest(Settings->TestTotalSeconds * Scale);
+				}
+			}
+
+			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+			{
+				const FString* InnerPath = FullPathToInnerSpecPath.Find(PendingTestPath);
+				ensureMsgf(InnerPath != nullptr, TEXT("Spec dispatch missing InnerPath for '%ls'"), *PendingTestPath);
+				Spec->RunPath(InnerPath != nullptr ? *InnerPath : FString());
+			}
+			else
+			{
+				Test->RunTest(Suite);
+			}
+		},
+		[](UModularTest* Test) { return Test->IsTestComplete(); });
+
+	QueuePhase(TEXT("EndTest"),
+		[](UModularTest* Test, UModularTestSuite* Suite)
+		{
+			UMTFEnv* Env = UE2EModularTestSuite::GetEnv(Suite);
+			if (Env != nullptr)
+			{
+				Env->EndTest();
+			}
+		},
+		[](UModularTest* Test) { return true; });
+
+	QueuePhase(TEXT("Teardown"),
+		[](UModularTest* Test, UModularTestSuite* Suite) { Test->Teardown(Suite); },
+		[](UModularTest* Test) { return Test->IsTeardownComplete(); });
+
+	Flow->QueueFunction(TEXT("OnAfterTest"))
+		.BindLambda([this, StrongTest, WeakNewSuite]()
+		{
+			if (!bSkipped)
+			{
+				if (UModularTestSuite* Suite = WeakNewSuite.Get())
+				{
+					Suite->OnAfterTest(StrongTest.Get());
+				}
+			}
+			if (UModularSpec* Spec = Cast<UModularSpec>(StrongTest.Get()))
+			{
+				Spec->BoundSuite.Reset();
+			}
+			ErrorCapture->SetCurrentTest(nullptr);
+		});
+
+	// AddSP (not AddRaw) so the delegate silently no-ops if this executor is destroyed
+	// before the flow completes - protects against future FControlFlow behavior changes
+	// or race conditions in module-unload paths.
+	Flow->OnFlowComplete().AddSP(this, &FModularTestExecutor::FinishAndReport);
+
+	Flow->ExecuteFlow();
+}
+
+void FModularTestExecutor::Cleanup()
+{
+	if (CurrentFlow.IsValid())
+	{
+		EmitCancelledEnd();
+		CurrentFlow->CancelFlow();
+		CurrentFlow.Reset();
+	}
+
+	if (RunNotification.IsValid())
+	{
+		RunNotification->SetComplete(LOCTEXT("RunTitle", "Modular tests"), LOCTEXT("RunCancelled", "Run cancelled"), /*bSuccess*/ false);
+		RunNotification.Reset();
+	}
+
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		Framework.UnregisterAutomationTestTags(Pair.Key);
+	}
+
+	TeardownCurrentHotBucket();
+
+	if (bErrorCaptureRegistered)
+	{
+		GLog->RemoveOutputDevice(ErrorCapture.Get());
+		FErrorLogCapture::UnregisterActive(ErrorCapture.Get());
+		bErrorCaptureRegistered = false;
+	}
+	ErrorCapture->SetCurrentTest(nullptr);
+	// Leave Test->Shim alive: Test outlives the executor in cancel paths, and post-dispatch
+	// queries of Test->GetExecutionInfo() need a live shim. Shim is destroyed on Test GC.
+	CurrentTestScope.Reset();
+	CurrentTest.Reset();
+
+	UnbindOnTestsComplete();
+}
+
+void FModularTestExecutor::BeginSuiteTeardown(UModularTestSuite* Suite)
+{
+	UE_LOGF(LogModularTest, Display, "[SuiteTeardown] Starting: %ls", *Suite->GetDisplayName().ToString());
+	Suite->TeardownTestSuite();
+}
+
+void FModularTestExecutor::TeardownCurrentHotBucket()
+{
+	if (CurrentHotBucketKey.IsEmpty())
+	{
+		return;
+	}
+	UModularTestSuite* Suite = Buckets.FindChecked(CurrentHotBucketKey).Get().Suite.Get();
+	if (!Suite)
+	{
+		CurrentHotBucketKey.Empty();
+		return;
+	}
+
+	const FString SuiteName = Suite->GetDisplayName().ToString();
+	const FString Companion = Buckets.FindChecked(CurrentHotBucketKey).Get().TestCompanion;
+	const FString PluginName = Buckets.FindChecked(CurrentHotBucketKey).Get().PluginName;
+	const float SuiteTimeout = Suite->GetPhaseTimeout();
+	TWeakObjectPtr<UModularTestSuite> WeakSuite(Suite);
+
+	BeginSuiteTeardown(Suite);
+
+	// Wait for async teardown to actually complete. Pumping the core ticker here lets
+	// deferred work (PluginHandler::DeferredGCDelegate, etc.) fire naturally - the engine
+	// wires plugin-unload GC + leak detection through FTSTicker, so if we don't let it
+	// tick we exit while those tickers are still pending.
+	const double StartTime = FPlatformTime::Seconds();
+	bool bTimedOut = false;
+	while (true)
+	{
+		Suite = WeakSuite.Get();
+		if (!Suite || Suite->IsTeardownTestSuiteComplete())
+		{
+			break;
+		}
+		if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - StartTime > SuiteTimeout)
+		{
+			Suite->AddError(TEXT("Suite teardown timed out"));
+			bTimedOut = true;
+			break;
+		}
+		FTSTicker::GetCoreTicker().Tick(0.016f);
+		FPlatformProcess::Sleep(0.001f);
+	}
+
+	if (bTimedOut)
+	{
+		UE_LOGF(LogModularTest, Warning, "[SuiteTeardown] Timed out: %ls", *SuiteName);
+	}
+	ReportSuiteTeardownErrors(WeakSuite.Get(), Companion, PluginName);
+	CurrentHotBucketKey.Empty();
+}
+
+void FModularTestExecutor::RebuildBucketsForPassBoundary()
+{
+	TMap<UModularTest*, UModularTest*> OldToNew;
+	OldToNew.Reserve(TestPathToTest.Num());
+
+	for (TPair<FString, TSharedRef<FModularTestBucket>>& BucketPair : Buckets)
+	{
+		FModularTestBucket& Bucket = BucketPair.Value.Get();
+
+		TArray<UModularTest*> OldTests;
+		OldTests.Reserve(Bucket.Tests.Num());
+		for (const TStrongObjectPtr<UModularTest>& Slot : Bucket.Tests)
+		{
+			OldTests.Add(Slot.Get());
+		}
+
+		FModularTestScheduler::RebuildBucket(Bucket);
+
+		check(Bucket.Tests.Num() == OldTests.Num());
+		for (int32 Index = 0; Index < OldTests.Num(); ++Index)
+		{
+			OldToNew.Add(OldTests[Index], Bucket.Tests[Index].Get());
+		}
+	}
+
+	for (TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		UModularTest* OldTest = Pair.Value.Get();
+		UModularTest* const* FreshTest = OldToNew.Find(OldTest);
+		if (FreshTest && *FreshTest)
+		{
+			Pair.Value = TWeakObjectPtr<UModularTest>(*FreshTest);
+		}
+	}
+
+	// Lifecycle tests are executor-owned; diagnostics clear per dispatch.
+}
+
+void FModularTestExecutor::QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey)
+{
+	if (OldBucketKey.IsEmpty())
+	{
+		return;
+	}
+
+	// CurrentHotBucketKey is only set to keys that exist in Buckets (map is append-only).
+	UModularTestSuite* OldSuite = Buckets.FindChecked(OldBucketKey).Get().Suite.Get();
+	if (!OldSuite)
+	{
+		CurrentHotBucketKey.Empty();
+		return;
+	}
+
+	const FString OldCompanion = Buckets.FindChecked(OldBucketKey).Get().TestCompanion;
+	const FString OldPluginName = Buckets.FindChecked(OldBucketKey).Get().PluginName;
+	TWeakObjectPtr<UModularTestSuite> WeakOldSuite(OldSuite);
+	float SuiteTimeout = OldSuite->GetPhaseTimeout();
+	Flow.QueueWait(TEXT("TeardownPrevSuite"))
+		.BindLambda([this, WeakOldSuite, SuiteTimeout](FControlFlowNodeRef FlowHandle)
+		{
+			if (UModularTestSuite* Suite = WeakOldSuite.Get())
+			{
+				TGuardValue<bool> ReentrancyGuard(bFlowStepExecuting, true);
+				BeginSuiteTeardown(Suite);
+			}
+			// Clear the hot key once teardown starts so a cancelled flow doesn't see it hot.
+			CurrentHotBucketKey.Empty();
+			PollUntilComplete(
+				FlowHandle,
+				[WeakOldSuite]() { UModularTestSuite* Suite = WeakOldSuite.Get(); return !Suite || Suite->IsTeardownTestSuiteComplete(); },
+				SuiteTimeout,
+				[WeakOldSuite]() { if (UModularTestSuite* Suite = WeakOldSuite.Get()) { Suite->AddError(TEXT("Suite teardown timed out")); } });
+		});
+
+	Flow.QueueFunction(TEXT("TeardownPrevSuiteComplete"))
+		.BindLambda([this, WeakOldSuite, OldCompanion, OldPluginName]()
+		{
+			if (UModularTestSuite* Suite = WeakOldSuite.Get())
+			{
+				ReportSuiteTeardownErrors(Suite, OldCompanion, OldPluginName, !bTeardownCountSuppressed);
+			}
+
+			// Reap UObjects the suite leaked before the next suite starts.
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		});
+}
+
+void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey)
+{
+	UModularTestSuite* Suite = WeakSuite.Get();
+	if (!Suite)
+	{
+		CurrentHotBucketKey = BucketKey;
+		return;
+	}
+
+	Flow.QueueWait(TEXT("SetupNewSuite"))
+		.BindLambda([this, WeakSuite, BucketKey](FControlFlowNodeRef FlowHandle)
+		{
+			bSuiteSetupGateSkipped = false;
+
+			// Reset here, not at swap time: a fallback teardown queued ahead still needs the prior fence.
+			SuiteErrorEntriesReportedBySetup = 0;
+
+			FString UnsatisfiedPrereq;
+			bool bPrereqFailed = false;
+			const FString SetupCompanion = Buckets.FindChecked(BucketKey).Get().TestCompanion;
+			if (ShouldSkipForUnsatisfiedPrereq(SetupCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnsatisfiedPrereq, bPrereqFailed))
+			{
+				const TCHAR* PrereqState = bPrereqFailed ? TEXT("failed") : TEXT("did not run");
+				UE_LOGF(LogModularTest, Display, "[SuiteSkip] %ls - prerequisite '%ls' %ls; not running SetupTestSuite", *SetupCompanion, *UnsatisfiedPrereq, PrereqState);
+				bSuiteSetupGateSkipped = true;
+				FlowHandle->ContinueFlow();
+				return;
+			}
+
+			if (UModularTestSuite* Suite = WeakSuite.Get())
+			{
+				UE_LOGF(LogModularTest, Display, "[SuiteSetup] Starting: %ls", *Suite->GetDisplayName().ToString());
+				Suite->ClearDiagnostics();
+				TGuardValue<bool> ReentrancyGuard(bFlowStepExecuting, true);
+				Suite->SetupTestSuite();
+			}
+			// Commit the hot key once setup starts so a cancelled poll still tears down.
+			CurrentHotBucketKey = BucketKey;
+
+			// Query timeout AFTER SetupTestSuite so the backend cost multiplier reflects the live Env.
+			UModularTestSuite* SuiteNow = WeakSuite.Get();
+			const float SuiteTimeout = SuiteNow != nullptr ? SuiteNow->GetPhaseTimeout() : 0.0f;
+
+			PollUntilComplete(
+				FlowHandle,
+				[WeakSuite]() { UModularTestSuite* Suite = WeakSuite.Get(); return !Suite || Suite->IsSetupTestSuiteComplete(); },
+				SuiteTimeout,
+				[WeakSuite]() { if (UModularTestSuite* Suite = WeakSuite.Get()) { Suite->AddError(TEXT("Suite setup timed out")); } });
+		});
+
+	Flow.QueueFunction(TEXT("SetupNewSuiteComplete"))
+		.BindLambda([this, WeakSuite]()
+		{
+			// The gate skipped SetupTestSuite, so the suite is uninitialized; don't read its errors.
+			if (bSuiteSetupGateSkipped)
+			{
+				return;
+			}
+
+			UModularTestSuite* Suite = WeakSuite.Get();
+			if (!Suite)
+			{
+				return;
+			}
+			const FString SuiteName = Suite->GetDisplayName().ToString();
+			if (Suite->HasErrors())
+			{
+				UE_LOGF(LogModularTest, Error, "[SuiteSetup] FAIL: %ls", *SuiteName);
+				for (const FAutomationExecutionEntry& Entry : Suite->GetExecutionInfo().GetEntries())
+				{
+					if (Entry.Event.Type == EAutomationEventType::Error)
+					{
+						UE_LOGF(LogModularTest, Error, "[MTF-SuiteLifecycle-FAIL] %ls.Setup: %ls",
+							*SuiteName, *Entry.Event.Message);
+					}
+				}
+				// Keyed off this flag, not Suite->HasErrors(), so a stray AddError isn't read as setup failure.
+				bSuiteSetupFailed = true;
+				Suite->SetShouldSkipTests(true, TEXT("Suite setup failed"));
+			}
+			else if (Suite->ShouldSkipTests())
+			{
+				UE_LOGF(LogModularTest, Display, "[SuiteSetup] Skipped: %ls - %ls", *SuiteName, *Suite->GetSkipReason());
+			}
+			else
+			{
+				UWorld* TestWorld = Suite->GetTestWorld();
+				const TCHAR* TypeStr = TestWorld ? LexToString(TestWorld->WorldType) : TEXT("None");
+				UE_LOGF(LogModularTest, Display, "[SuiteSetup] Complete: %ls World=0x%p Type=%ls", *SuiteName, TestWorld, TypeStr);
+			}
+		});
+}
+
+void FModularTestExecutor::ReportSuiteTeardownErrors(UModularTestSuite* Suite, const FString& Companion, const FString& PluginName, bool bCountAsUnreportedTeardownFailure)
+{
+	// Reads the suite's own errors only; a teardown TEST_ASSERT routes to the active test, so use AddError to survive here.
+
+	// Skip entries below the fence: already failed the SuiteSetup entry, don't double-fail the bucket.
+	const TArray<FAutomationExecutionEntry>* SuiteEntries = Suite ? &Suite->GetExecutionInfo().GetEntries() : nullptr;
+
+	bool bHasErrorsBeyondFence = false;
+	if (SuiteEntries)
+	{
+		for (int32 EntryIndex = SuiteErrorEntriesReportedBySetup; EntryIndex < SuiteEntries->Num(); ++EntryIndex)
+		{
+			if ((*SuiteEntries)[EntryIndex].Event.Type == EAutomationEventType::Error)
+			{
+				bHasErrorsBeyondFence = true;
+				break;
+			}
+		}
+	}
+
+	if (!Suite || !bHasErrorsBeyondFence)
+	{
+		if (Suite)
+		{
+			UE_LOGF(LogModularTest, Display, "[SuiteTeardown] Complete: %ls", *Suite->GetDisplayName().ToString());
+		}
+		return;
+	}
+
+	const FString SuiteName = Suite->GetDisplayName().ToString();
+	UE_LOGF(LogModularTest, Error, "[SuiteTeardown] FAIL: %ls", *SuiteName);
+	for (int32 EntryIndex = SuiteErrorEntriesReportedBySetup; EntryIndex < SuiteEntries->Num(); ++EntryIndex)
+	{
+		const FAutomationExecutionEntry& Entry = (*SuiteEntries)[EntryIndex];
+		if (Entry.Event.Type != EAutomationEventType::Error)
+		{
+			continue;
+		}
+
+		UE_LOGF(LogModularTest, Error, "[MTF-SuiteLifecycle-FAIL] %ls.Teardown: %ls",
+			*SuiteName, *Entry.Event.Message);
+		if (bCountAsUnreportedTeardownFailure)
+		{
+			SuiteTeardownFailureSummary.Add(FString::Printf(TEXT("%ls: %ls"), *SuiteName, *Entry.Event.Message));
+		}
+	}
+	if (bCountAsUnreportedTeardownFailure)
+	{
+		++NumSuiteTeardownFailed;
+	}
+
+	// Teardown failure cascades like a test failure: a prerequisite that leaks on teardown can poison dependents.
+	RecordPrereqSuiteFailure(Companion, PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+}
+
+void FModularTestExecutor::FireAndReset(FAutomationTestExecutionInfo&& Info)
+{
+	FString PathCopy = MoveTemp(PendingTestPath);
+	FOnExecutorTestComplete CompleteCopy = MoveTemp(PendingOnComplete);
+	// Test->Shim stays alive - next ExecuteTest replaces it. Nulling here would race
+	// with FErrorLogCapture's background-thread AddError.
+	CurrentTestScope.Reset();
+	CurrentTest.Reset();
+	ErrorCapture->SetCurrentTest(nullptr);
+	CurrentFlow.Reset();
+	bTeardownCountSuppressed = false;
+	CompleteCopy.ExecuteIfBound(PathCopy, Info);
+}
+
+void FModularTestExecutor::EmitEndAndReport(FAutomationTestExecutionInfo&& Info)
+{
+	UModularTest* Test = CurrentTest.Get();
+	if (Test && Test->Shim && bStartBroadcast)
+	{
+		Test->Shim->FinalizeForReporting(Info.bSuccessful, Info.Duration);
+		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+		bStartBroadcast = false;
+	}
+	FireAndReset(MoveTemp(Info));
+}
+
+void FModularTestExecutor::EmitCancelledEnd()
+{
+	if (!bStartBroadcast)
+	{
+		return;
+	}
+	UModularTest* Test = CurrentTest.Get();
+	if (Test && Test->Shim)
+	{
+		const double Duration = FPlatformTime::Seconds() - TestStartTime;
+		Test->Shim->FinalizeForReporting(false, Duration);
+		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+	}
+	bStartBroadcast = false;
+}
+
+void FModularTestExecutor::FinishAndReport()
+{
+	FAutomationTestExecutionInfo Info;
+	Info.Duration = FPlatformTime::Seconds() - TestStartTime;
+
+	if (bSkipped)
+	{
+		// Lazy setup-failure path: rewrite each suite error as a named Fail entry. If a SuiteSetup entry already reported it, fall through to skip so NumFailed isn't double-counted.
+		UModularTestSuite* Suite = CurrentSuite.Get();
+		if (bSuiteSetupFailed && !bSetupFailureReportedViaLifecycleTest && Suite)
+		{
+			const FString SuiteName = Suite->GetDisplayName().ToString();
+			for (const FAutomationExecutionEntry& Entry : Suite->GetExecutionInfo().GetEntries())
+			{
+				if (Entry.Event.Type == EAutomationEventType::Error)
+				{
+					FAutomationEvent Rewritten = Entry.Event;
+					Rewritten.Message = FString::Printf(TEXT("[Suite setup failure: %ls] %ls"),
+						*SuiteName, *Entry.Event.Message);
+					Info.AddEvent(Rewritten, 0, false);
+				}
+			}
+			Info.bSuccessful = false;
+			++NumFailed;
+			if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
+			{
+				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+			}
+			EmitEndAndReport(MoveTemp(Info));
+			return;
+		}
+
+		++NumSkipped;
+		Info.bSuccessful = true;
+		const FString SkipMessage = CurrentSkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *CurrentSkipReason);
+		Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, SkipMessage), 0, false);
+		EmitEndAndReport(MoveTemp(Info));
+		return;
+	}
+
+	UModularTest* Test = CurrentTest.Get();
+	check(Test); // OnFlowComplete only fires on natural completion; CurrentTest is still live.
+
+	const FString TestName = Test->GetDisplayName().ToString();
+	const bool bHadErrors = Test->HasErrors();
+	const bool bHasUnexpected = Test->HasUnexpectedErrors();
+	const bool bMetExpected = Test->HasMetExpectedErrors();
+	const bool bIsXFail = Test->IsExpectedFailure();
+
+	// For tests that pass despite having error entries (XFAIL or matched expected errors),
+	// downgrade errors to info so FAutomation's ReportsHaveErrors() doesn't trigger non-zero exit code.
+	const FAutomationTestExecutionInfo& TestInfo = Test->GetExecutionInfo();
+	const bool bSuccessWithErrors = (bIsXFail && bHadErrors) || (!bIsXFail && bHadErrors && !bHasUnexpected && bMetExpected);
+	for (const FAutomationExecutionEntry& Entry : TestInfo.GetEntries())
+	{
+		if (bSuccessWithErrors && Entry.Event.Type == EAutomationEventType::Error)
+		{
+			FAutomationEvent DowngradedEvent = Entry.Event;
+			DowngradedEvent.Type = EAutomationEventType::Info;
+			DowngradedEvent.Message = FString::Printf(TEXT("XFAIL: %ls"), *Entry.Event.Message);
+			Info.AddEvent(DowngradedEvent, 0, false);
+		}
+		else
+		{
+			Info.AddEvent(Entry.Event, 0, false);
+		}
+	}
+
+	if (bIsXFail)
+	{
+		Info.bSuccessful = bHadErrors;
+	}
+	else
+	{
+		Info.bSuccessful = !bHasUnexpected && bMetExpected;
+	}
+
+	// Counter bump. XFAIL/XPASS emit a log line (FAutomation doesn't know XFAIL semantics);
+	// plain pass/fail are silent here because FAutomation already emits "Test Completed. Result={...}".
+	if (bIsXFail && bHadErrors)
+	{
+		UE_LOGF(LogModularTest, Display, "PASS: %ls (XFAIL)", *TestName);
+		++NumXFail;
+	}
+	else if (bIsXFail && !bHadErrors)
+	{
+		const FString XPassMessage = FString::Printf(TEXT("XPASS: %ls passed but was marked as expected failure"), *TestName);
+		UE_LOGF(LogModularTest, Error, "%ls", *XPassMessage);
+		Info.AddEvent(FAutomationEvent(EAutomationEventType::Error, XPassMessage), 0, false);
+		++NumXPass;
+	}
+	else if (bHasUnexpected || !bMetExpected)
+	{
+		++NumFailed;
+	}
+	else
+	{
+		++NumPassed;
+	}
+
+	if (bTestDependenciesEnabled && !Info.bSuccessful)
+	{
+		FailedPlugins.Add(Test->GetPluginName());
+	}
+
+	if (!Info.bSuccessful)
+	{
+		if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
+		{
+			FailedCompanions.Add((*HotBucket)->TestCompanion);
+		}
+	}
+
+	EmitEndAndReport(MoveTemp(Info));
+}
+
+void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UModularSuiteLifecycleTest* LifecycleTest)
+{
+	const FString BucketKey = LifecycleTest->GetBucketKey();
+	FModularTestBucket& Bucket = Buckets.FindChecked(BucketKey).Get();
+	UModularTestSuite* Suite = Bucket.Suite.Get();
+	check(Suite);
+
+	CurrentLifecycleTest = LifecycleTest;
+	CurrentSuite = Suite;
+	bSuiteSetupGateSkipped = false;
+	bTeardownCountSuppressed = false;
+
+	// TODO: suite-phase window unowned by error capture (ambient boot errors would fail every entry); re-own via ErrorCapture->SetCurrentTest when quiet.
+
+	TSharedRef<FControlFlow> Flow = MakeShared<FControlFlow>();
+	CurrentFlow = Flow;
+
+	if (LifecycleTest->GetLifecyclePhase() == EModularSuiteLifecyclePhase::SuiteSetup)
+	{
+		const bool bIsBucketSwap = (CurrentHotBucketKey != BucketKey);
+
+		if (bIsBucketSwap)
+		{
+			bSuiteSetupFailed = false;
+			bSetupFailureReportedViaLifecycleTest = false;
+
+			// Fallback: prior bucket's SuiteTeardown entry never dispatched; tear it down here, counter stays live.
+			QueueSuiteTeardown(*Flow, CurrentHotBucketKey);
+
+			if (!ShouldSkipEntireBucket(Bucket))
+			{
+				QueueSuiteSetup(*Flow, TWeakObjectPtr<UModularTestSuite>(Suite), BucketKey);
+			}
+			else
+			{
+				UE_LOGF(LogModularTest, Display, "[SuiteSkip] %ls - all tests cascade-skipped; not running SetupTestSuite", *BucketKey);
+				bSuiteSetupGateSkipped = true;
+				CurrentHotBucketKey.Empty();
+			}
+		}
+	}
+	else
+	{
+		bLifecycleTeardownWasHot = (CurrentHotBucketKey == BucketKey);
+		if (bLifecycleTeardownWasHot)
+		{
+			bTeardownCountSuppressed = true;
+			QueueSuiteTeardown(*Flow, CurrentHotBucketKey);
+		}
+		else if (!CurrentHotBucketKey.IsEmpty())
+		{
+			UE_LOGF(LogModularTest, Warning, "[Executor] SuiteTeardown '%ls' dispatched while a different bucket ('%ls') is hot; skipping.", *FullTestPath, *CurrentHotBucketKey);
+		}
+	}
+
+	Flow->OnFlowComplete().AddSP(this, &FModularTestExecutor::FinishAndReportSuiteLifecycle);
+	Flow->ExecuteFlow();
+}
+
+void FModularTestExecutor::FinishAndReportSuiteLifecycle()
+{
+	FAutomationTestExecutionInfo Info;
+	Info.Duration = FPlatformTime::Seconds() - TestStartTime;
+
+	UModularSuiteLifecycleTest* LifecycleTest = CurrentLifecycleTest.Get();
+	UModularTestSuite* Suite = CurrentSuite.Get();
+	CurrentLifecycleTest.Reset();
+
+	if (!LifecycleTest || !Suite)
+	{
+		Info.AddError(TEXT("Suite lifecycle dispatch lost its test or suite object"));
+		Info.bSuccessful = false;
+		++NumFailed;
+		EmitEndAndReport(MoveTemp(Info));
+		return;
+	}
+
+	const FString SuiteName = Suite->GetDisplayName().ToString();
+
+	// Errors captured during the suite phase attribute to this entry, not the suite object.
+	const bool bCapturedErrors = LifecycleTest->HasErrors();
+	if (bCapturedErrors)
+	{
+		for (const FAutomationExecutionEntry& Entry : LifecycleTest->GetExecutionInfo().GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Error)
+			{
+				Info.AddEvent(Entry.Event, 0, false);
+			}
+		}
+	}
+
+	if (LifecycleTest->GetLifecyclePhase() == EModularSuiteLifecyclePhase::SuiteSetup)
+	{
+		if (bSuiteSetupGateSkipped)
+		{
+			Info.bSuccessful = true;
+			Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipped: prerequisite for '%ls' unsatisfied"), *SuiteName)), 0, false);
+			++NumSkipped;
+		}
+		else if (bSuiteSetupFailed || bCapturedErrors)
+		{
+			// Setup failed (AddError or captured assertion); the bucket's tests skip and dependents cascade.
+			if (bSuiteSetupFailed)
+			{
+				for (const FAutomationExecutionEntry& Entry : Suite->GetExecutionInfo().GetEntries())
+				{
+					if (Entry.Event.Type == EAutomationEventType::Error)
+					{
+						Info.AddEvent(Entry.Event, 0, false);
+					}
+				}
+			}
+			else
+			{
+				Suite->SetShouldSkipTests(true, TEXT("Suite setup assertion failed"));
+				bSuiteSetupFailed = true;
+			}
+
+			Info.bSuccessful = false;
+			++NumFailed;
+			bSetupFailureReportedViaLifecycleTest = true;
+			SuiteErrorEntriesReportedBySetup = Suite->GetExecutionInfo().GetEntries().Num();
+
+			// CurrentHotBucketKey is the failing bucket here.
+			if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
+			{
+				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+			}
+		}
+		else if (Suite->ShouldSkipTests())
+		{
+			Info.bSuccessful = true;
+			Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipped: %ls"), *Suite->GetSkipReason())), 0, false);
+			++NumSkipped;
+		}
+		else
+		{
+			Info.bSuccessful = true;
+			++NumPassed;
+		}
+	}
+	else
+	{
+		if (!bLifecycleTeardownWasHot)
+		{
+			Info.bSuccessful = true;
+			Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipped: suite '%ls' was not set up"), *SuiteName)), 0, false);
+			++NumSkipped;
+		}
+		else
+		{
+			const TArray<FAutomationExecutionEntry>& SuiteEntries = Suite->GetExecutionInfo().GetEntries();
+
+			bool bSuiteErrorsBeyondFence = false;
+			for (int32 EntryIndex = SuiteErrorEntriesReportedBySetup; EntryIndex < SuiteEntries.Num(); ++EntryIndex)
+			{
+				if (SuiteEntries[EntryIndex].Event.Type == EAutomationEventType::Error)
+				{
+					Info.AddEvent(SuiteEntries[EntryIndex].Event, 0, false);
+					bSuiteErrorsBeyondFence = true;
+				}
+			}
+
+			if (bSuiteErrorsBeyondFence || bCapturedErrors)
+			{
+				Info.bSuccessful = false;
+				++NumFailed;
+
+				// A teardown assertion lands on this entry, not the suite, so cascade to dependents here.
+				if (bCapturedErrors && !bSuiteErrorsBeyondFence)
+				{
+					if (const TSharedRef<FModularTestBucket>* TeardownBucket = Buckets.Find(LifecycleTest->GetBucketKey()))
+					{
+						RecordPrereqSuiteFailure((*TeardownBucket)->TestCompanion, (*TeardownBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+					}
+				}
+			}
+			else
+			{
+				Info.bSuccessful = true;
+				++NumPassed;
+			}
+		}
+		bLifecycleTeardownWasHot = false;
+	}
+
+	EmitEndAndReport(MoveTemp(Info));
+}
+
+void FModularTestExecutor::HandleOnTestsComplete()
+{
+	if (bTallyEmitted)
+	{
+		return;
+	}
+	bTallyEmitted = true;
+	bRunStarted = false;
+	DispatchedPathsThisPass.Reset();
+	LastExclusionSignature.Reset();
+
+	// Emit summary inline so external shutdown (e.g. -ExecCmds Quit) cannot preempt OnEndFrame and lose it. Inline [MTF-SuiteLifecycle-FAIL] log already surfaces each teardown failure.
+	const double SummaryElapsedSeconds = FPlatformTime::Seconds() - RunStartTime;
+	const int32 SummaryNumTotal = NumPassed + NumFailed + NumSkipped + NumXFail + NumXPass;
+	UE_LOGF(LogModularTest, Display,
+		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed (%.1fs)",
+		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, SummaryElapsedSeconds);
+
+	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
+	{
+		UE_LOGF(LogModularTest, Display, "[ModularTestSummary] %d skipped due to unsatisfied prerequisite '%ls'", PrereqSkip.Value, *PrereqSkip.Key);
+	}
+
+	if (RunNotification.IsValid())
+	{
+		const bool bRunSucceeded = NumFailed == 0 && NumSuiteTeardownFailed == 0;
+		RunNotification->SetComplete(
+			LOCTEXT("RunTitle", "Modular tests"),
+			FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} failed, {2} skipped ({3}s)"), NumPassed, NumFailed, NumSkipped, FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds))),
+			bRunSucceeded);
+		RunNotification.Reset();
+	}
+
+	// One-shot ticker; re-entering OnEndFrame here can UAF when a co-subscriber's Add reallocs the invocation list mid-broadcast on a busy client.
+	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda(
+			[WeakSelf](float DeltaTime) -> bool
+			{
+				if (TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin())
+				{
+					Self->FinalizeTeardownAndExit();
+				}
+				return false;
+			}));
+}
+
+void FModularTestExecutor::FinalizeTeardownAndExit()
+{
+	if (CurrentHotBucketKey.IsEmpty())
+	{
+		EmitFinalReportAndExit();
+		return;
+	}
+
+	UModularTestSuite* Suite = Buckets.FindChecked(CurrentHotBucketKey).Get().Suite.Get();
+	if (!Suite)
+	{
+		CurrentHotBucketKey.Empty();
+		EmitFinalReportAndExit();
+		return;
+	}
+
+	const FString SuiteName = Suite->GetDisplayName().ToString();
+	const float SuiteTimeout = Suite->GetPhaseTimeout();
+	TWeakObjectPtr<UModularTestSuite> WeakSuite(Suite);
+
+	BeginSuiteTeardown(Suite);
+
+	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
+	PollUntilComplete(
+		[WeakSuite]()
+		{
+			UModularTestSuite* Suite = WeakSuite.Get();
+
+			return !Suite || Suite->IsTeardownTestSuiteComplete();
+		},
+		SuiteTimeout,
+		[WeakSuite, SuiteName]()
+		{
+			if (UModularTestSuite* Suite = WeakSuite.Get())
+			{
+				Suite->AddError(TEXT("Suite teardown timed out"));
+			}
+			UE_LOGF(LogModularTest, Warning, "[SuiteTeardown] Timed out: %ls", *SuiteName);
+		},
+		[WeakSelf, WeakSuite]()
+		{
+			TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin();
+			if (!Self.IsValid())
+			{
+				return;
+			}
+
+			// End-of-run teardown: no dependents remain, so don't feed the cascade set.
+			Self->ReportSuiteTeardownErrors(WeakSuite.Get(), FString(), FString());
+			Self->CurrentHotBucketKey.Empty();
+
+			Self->EmitFinalReportAndExit();
+		});
+}
+
+void FModularTestExecutor::EmitFinalReportAndExit()
+{
+	if (SuiteTeardownFailureSummary.Num() > 0)
+	{
+		UE_LOGF(LogModularTest, Error, "[MTF-SuiteLifecycle-FAIL-SUMMARY] %d suite teardown failure(s):", SuiteTeardownFailureSummary.Num());
+		for (const FString& Line : SuiteTeardownFailureSummary)
+		{
+			UE_LOGF(LogModularTest, Error, "[MTF-SuiteLifecycle-FAIL-SUMMARY]   %ls", *Line);
+		}
+	}
+
+	const bool bHasFailures = (NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0);
+
+	const TCHAR* Cmdline = FCommandLine::Get();
+	const bool bUnattendedOrCommandlet = FParse::Param(Cmdline, TEXT("Unattended")) || IsRunningCommandlet();
+
+	FString IgnoredRunValue;
+	const bool bBootRunInvocation = FParse::Value(Cmdline, TEXT("ModularTest.Run="), IgnoredRunValue)
+		|| FParse::Param(Cmdline, TEXT("ModularTest.RunAll"));
+
+	if (bUnattendedOrCommandlet && bBootRunInvocation)
+	{
+		if (bHasFailures && !GIsCriticalError)
+		{
+			UE_LOGF(LogModularTest, Display, "[Executor] Setting GIsCriticalError due to test failures (will cause non-zero exit code).");
+			GIsCriticalError = true;
+		}
+
+		const uint8 ExitCode = GIsCriticalError ? 1 : 0;
+		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code %u.", ExitCode);
+		FPlatformMisc::RequestExitWithStatus(true, ExitCode);
+	}
+}
+
+bool FModularTestExecutor::IsRunStarted() const
+{
+	return bRunStarted;
+}
+
+bool FModularTestExecutor::IsRunActive() const
+{
+	return bRunStarted && !bTallyEmitted;
+}
+
+void FModularTestExecutor::SeedRunStartTime(double Now)
+{
+	if (!bRunStartTimeSet)
+	{
+		bRunStartTimeSet = true;
+		RunStartTime = Now;
+	}
+}
+
+void FModularTestExecutor::CancelCurrentRun()
+{
+	Cleanup();
+}
+
+void FModularTestExecutor::ListLoadedTests() const
+{
+	TArray<FString> SortedPaths;
+	SortedPaths.Reserve(TestPathToTest.Num());
+	for (const TPair<FString, TWeakObjectPtr<UModularTest>>& Pair : TestPathToTest)
+	{
+		SortedPaths.Add(Pair.Key);
+	}
+	SortedPaths.Sort();
+
+	UE_LOGF(LogModularTest, Display, "[ListLoadedTests] %d test(s) registered", SortedPaths.Num());
+
+	for (const FString& Path : SortedPaths)
+	{
+		const FString* InnerSpecPath = FullPathToInnerSpecPath.Find(Path);
+		if (InnerSpecPath != nullptr)
+		{
+			UE_LOGF(LogModularTest, Display, "[ListLoadedTests]   %ls (Spec inner: %ls)", *Path, **InnerSpecPath);
+		}
+		else
+		{
+			UE_LOGF(LogModularTest, Display, "[ListLoadedTests]   %ls", *Path);
+		}
+	}
+}
+
+void FModularTestExecutor::BindOnTestsComplete()
+{
+	if (OnTestsCompleteHandle.IsValid())
+	{
+		return;
+	}
+	IAutomationControllerModule& Module = FModuleManager::LoadModuleChecked<IAutomationControllerModule>("AutomationController");
+	IAutomationControllerManagerRef Controller = Module.GetAutomationController();
+	TWeakPtr<FModularTestExecutor> WeakSelf = SharedThis(this);
+	OnTestsCompleteHandle = Controller->OnTestsComplete().AddLambda([WeakSelf]()
+	{
+		if (TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin())
+		{
+			Self->HandleOnTestsComplete();
+		}
+	});
+
+	// Fallback path. OnTestsComplete won't fire if the controller disables itself mid-run (e.g. GameInstanceLostTimerSeconds trips); this drives teardown so the run can't hang forever.
+	OnTestsAvailableHandle = Controller->OnTestsAvailable().AddLambda([WeakSelf](EAutomationControllerModuleState::Type NewState)
+	{
+		if (NewState != EAutomationControllerModuleState::Disabled)
+		{
+			return;
+		}
+
+		if (TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin())
+		{
+			UE_LOGF(LogModularTest, Warning, "[Executor] FAutomation controller transitioned to Disabled mid-run; firing HandleOnTestsComplete fallback so the run can reach teardown.");
+			Self->HandleOnTestsComplete();
+		}
+	});
+}
+
+void FModularTestExecutor::UnbindOnTestsComplete()
+{
+	if (!OnTestsCompleteHandle.IsValid() && !OnTestsAvailableHandle.IsValid())
+	{
+		return;
+	}
+
+	IAutomationControllerModule* Module = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController");
+	if (Module)
+	{
+		IAutomationControllerManagerRef Controller = Module->GetAutomationController();
+		if (OnTestsCompleteHandle.IsValid())
+		{
+			Controller->OnTestsComplete().Remove(OnTestsCompleteHandle);
+		}
+		if (OnTestsAvailableHandle.IsValid())
+		{
+			Controller->OnTestsAvailable().Remove(OnTestsAvailableHandle);
+		}
+	}
+
+	OnTestsCompleteHandle.Reset();
+	OnTestsAvailableHandle.Reset();
+}
+
+#undef LOCTEXT_NAMESPACE
+
+#endif // WITH_MODULAR_TEST_RUNNER

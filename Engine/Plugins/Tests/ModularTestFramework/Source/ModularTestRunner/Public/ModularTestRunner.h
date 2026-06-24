@@ -1,0 +1,152 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+#include "Misc/DelegateFilter.h"
+#include "ModularTest.h"
+#include "ModularTestDiscovery.h"
+
+class IModularTestDiscoveryProvider;
+
+/** Carries the outer Test (for tag/gate checks) and the registered FullPath (for the name substring filter). */
+struct FModularTestFilterCandidate
+{
+	const UModularTest* Test = nullptr;
+	FStringView FullPath;
+};
+
+using FModularTestFilter = TDelegateFilter<const FModularTestFilterCandidate&>;
+
+/**
+ * This stores a cache of resolved test companion plugin names, and can be used to resolve/unresolve plugin names 
+ * for test companion plugins that have previously been processed, without needing to go via a IModularTestResolver.
+ */
+class FModularTestResolvedNameCache
+{
+public:
+	void AddResolvedName(const FModularTestUnresolvedPluginRef& UnresolvedName, const FString& ResolvedName)
+	{
+		UnresolvedToResolvedMapping.Add(UnresolvedName, ResolvedName);
+		ResolvedToUnresolvedMapping.Add(ResolvedName, UnresolvedName);
+	}
+
+	FString ResolvePluginName(const FModularTestUnresolvedPluginRef& UnresolvedName) const
+	{
+		return UnresolvedToResolvedMapping.FindRef(UnresolvedName);
+	}
+
+	FModularTestUnresolvedPluginRef UnresolvePluginName(const FString& ResolvedName) const
+	{
+		return ResolvedToUnresolvedMapping.FindRef(ResolvedName);
+	}
+
+	bool IsEmpty() const
+	{
+		check(UnresolvedToResolvedMapping.IsEmpty() == ResolvedToUnresolvedMapping.IsEmpty());
+		return UnresolvedToResolvedMapping.IsEmpty();
+	}
+
+private:
+	TMap<FModularTestUnresolvedPluginRef, FString> UnresolvedToResolvedMapping;
+	TMap<FString, FModularTestUnresolvedPluginRef> ResolvedToUnresolvedMapping;
+};
+
+/**
+ * Parameters for a test run. Filled by console commands or programmatic callers.
+ */
+struct FModularTestRunParams
+{
+	/** Run tests for these specific plugin names. Empty = honor bRunAll. */
+	TArray<FModularTestUnresolvedPluginRef> PluginNames;
+
+	/** Run tests for all discovered companion plugins. Ignored if PluginNames is non-empty. */
+	bool bRunAll = false;
+
+	/** Test dependencies first. Walks each plugin's .uplugin deps leaf-first, runs their tests before the target.
+	 *  Skips target if a dep fails. Only works for plugin-to-plugin deps (.uplugin Plugins array).
+	 *  Module-level deps (Build.cs) are not queryable at runtime and won't be walked. */
+	bool bTestDependencies = false;
+
+	/** If true, RegisterWithAutomation requests engine exit when it produces zero registered tests
+	 *  (under -Unattended / commandlet). Set by Run/RunAll commands; false for Mount commands. */
+	bool bExitOnEmpty = false;
+
+	/** Run the same filter N times in the same process via FAutomation's pass loop. Counts
+	 *  and timers accumulate across passes; one ModularTestSummary at the end. Values < 1 clamp to 1. */
+	int32 RunCount = 1;
+
+	/** Only run tests that pass this filter. */
+	TUniquePtr<FModularTestFilter> TestFilter;
+
+	MODULARTESTRUNNER_API static TUniquePtr<FModularTestFilter> CreateNameFilter(const FString& TestNameFilter, bool bIsRunAll = false);
+
+	/** Per-run tag filter expression. Composes with the global -TagFilter=
+	 *  cmdline value (read from Automation.TestTagGlobalFilter CVar) via AND. Empty = no per-run filter. */
+	FString TagFilter;
+};
+
+/**
+ * Top-level runner. All dispatch funnels through FModularTestExecutor via FAutomation.
+ *
+ * Flow:
+ *   1. Discovery - scan all enabled plugins for TestConfig in .uplugin
+ *   2. Mount - MountExplicitlyLoadedPlugin for test companion plugins
+ *   3. Deferred discovery per test companion (C++ via module package, BP via AR, Python execution)
+ *   4. Dependency expansion + topo sort (if -TestDependencies)
+ *   5. Build buckets (FModularTestScheduler), register each with FModularTestExecutor
+ *   6. Dispatch via "Automation RunTests <filter>" so FAutomation drives ExecuteTest per test
+ */
+struct FModularTestRunner
+{
+	MODULARTESTRUNNER_API static TArray<FString> DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies);
+
+	/** Discovers, registers with FAutomationTestFramework, and dispatches via
+	 *  GEngine->Exec("Automation RunTests <filter>"). Returns immediately; callers poll
+	 *  IsRunning() for completion. Unattended/commandlet exit-on-complete is handled by
+	 *  FModularTestExecutor::HandleOnTestsComplete. */
+	MODULARTESTRUNNER_API static void RunTests(const FModularTestRunParams& Params);
+
+	/** Discover tests and register them with FAutomationTestFramework without dispatching.
+	 *  Used for UI/Session-Frontend browsing. RunTests() calls this internally.
+	 *  Returns resolved test-companion plugin list; empty on failure. */
+	MODULARTESTRUNNER_API static TArray<FString> RegisterWithAutomation(const FModularTestRunParams& Params);
+
+	MODULARTESTRUNNER_API static void CancelTests();
+
+	/** Unregister all adapters and the executor from FAutomationTestFramework. */
+	MODULARTESTRUNNER_API static void UnregisterFromAutomation();
+
+	MODULARTESTRUNNER_API static void ListLoadedTests();
+
+	MODULARTESTRUNNER_API static bool DoesEntryAllowSuite(const FModularTestConfigEntry& Entry, FStringView SuiteClassName);
+
+	MODULARTESTRUNNER_API static FString ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter);
+
+	/** Returns true if an executor test run is active (from first ExecuteTest dispatch until
+	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */
+	MODULARTESTRUNNER_API static bool IsRunning();
+
+	MODULARTESTRUNNER_API static TMap<FString, FModularTestConfig> DiscoverTestCompanions(const FModularTestRunParams& Params);
+
+	MODULARTESTRUNNER_API static void SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
+
+	// Callers must pre-populate InOutPluginToTestCompanion with seed plugin -> companion entries; ExpandWithDependencies only adds transitive-dep entries.
+	MODULARTESTRUNNER_API static void ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
+
+	// Depth-first pre-order walk over the TestConfig-references graph rooted at SeedPlugins.
+	// Each TestConfig entry's TestPlugin is looked up in Configs to recurse before assigning a priority to the entry itself.
+	// Cycles are rejected with a diagnostic and the offending plugin is treated as a leaf (its remaining children are not visited).
+	MODULARTESTRUNNER_API static void AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority);
+
+private:
+	static TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache);
+	static void RunDeferredDiscovery(const TMultiMap<FString, FString>& PluginToTestCompanion);
+
+	static TArray<IModularTestDiscoveryProvider*> GetDiscoveryProviders();
+};
+
+#endif // WITH_MODULAR_TEST_RUNNER

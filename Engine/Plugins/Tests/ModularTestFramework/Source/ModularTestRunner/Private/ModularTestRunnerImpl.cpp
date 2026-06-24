@@ -1,0 +1,652 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestRunner.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+#include "ModularTestLog.h"
+#include "ModularTestDiscovery.h"
+#include "ModularTestRegistry.h"
+#include "ModularTestScheduler.h"
+#include "ModularSpec.h"
+#include "ModularSuiteLifecycleTest.h"
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+#include "ModularTestExecutor.h"
+#include "Templates/SubclassOf.h"
+#include "IModularTestResolver.h"
+#include "IModularTestDiscoveryProvider.h"
+#include "Engine/Engine.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
+#include "IAutomationControllerModule.h"
+#include "String/Find.h"
+
+static TSharedPtr<FModularTestExecutor> GRegisteredExecutor;
+
+namespace
+{
+	enum class ESortVisitState : uint8
+	{
+		Unvisited,
+		InStack,
+		Done,
+	};
+
+	void VisitForSortPriority(const FString& PluginName, const TMap<FString, FModularTestConfig>& Configs, TMap<FString, ESortVisitState>& VisitStates, int32& NextPriority, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority)
+	{
+		const ESortVisitState Existing = VisitStates.FindOrAdd(PluginName, ESortVisitState::Unvisited);
+		if (Existing == ESortVisitState::Done)
+		{
+			return;
+		}
+
+		if (Existing == ESortVisitState::InStack)
+		{
+			UE_LOGF(LogModularTest, Error, "[ModularTestRunner] TestConfig cycle detected at '%ls'; treating as leaf to break cycle", *PluginName);
+			return;
+		}
+
+		VisitStates[PluginName] = ESortVisitState::InStack;
+
+		if (const FModularTestConfig* Config = Configs.Find(PluginName))
+		{
+			for (const FModularTestConfigEntry& Entry : Config->Entries)
+			{
+				const FString ResolvedTestPlugin = ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
+				if (ResolvedTestPlugin.IsEmpty())
+				{
+					UE_LOGF(LogModularTest, Error, "[ModularTestRunner] TestConfig Entry '%ls' for plugin '%ls' failed to resolve to a known plugin name!", *Entry.TestPlugin.ToString(), *PluginName);
+					continue;
+				}
+
+				// A config listing itself is the supported self-listing pattern, not a cycle; recursing would trip the InStack check below.
+				if (ResolvedTestPlugin == PluginName)
+				{
+					continue;
+				}
+
+				VisitForSortPriority(ResolvedTestPlugin, Configs, VisitStates, NextPriority, ResolvedNameCache, OutNameToPriority);
+			}
+		}
+
+		OutNameToPriority.Add(PluginName, NextPriority++);
+		VisitStates[PluginName] = ESortVisitState::Done;
+	}
+}
+
+void FModularTestRunner::AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority)
+{
+	OutNameToPriority.Reset();
+
+	TMap<FString, ESortVisitState> VisitStates;
+	int32 NextPriority = 0;
+
+	for (const FString& Seed : SeedPlugins)
+	{
+		VisitForSortPriority(Seed, Configs, VisitStates, NextPriority, ResolvedNameCache, OutNameToPriority);
+	}
+}
+
+static FString ReadGlobalTagFilter()
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Automation.TestTagGlobalFilter")))
+	{
+		return CVar->GetString();
+	}
+	return FString();
+}
+
+static FString ComposeTagFilter(const FString& GlobalTagFilter, const FString& ConfigTagFilter)
+{
+	if (GlobalTagFilter.IsEmpty())
+	{
+		return ConfigTagFilter;
+	}
+
+	if (ConfigTagFilter.IsEmpty())
+	{
+		return GlobalTagFilter;
+	}
+
+	return FString::Printf(TEXT("(%ls) AND (%ls)"), *GlobalTagFilter, *ConfigTagFilter);
+}
+
+static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCHAR* Reason)
+{
+	if (!Params.bExitOnEmpty)
+	{
+		return;
+	}
+	UE_LOGF(LogModularTest, Warning, "[Executor] %ls", Reason);
+	if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
+	{
+		UE_LOGF(LogModularTest, Display, "[Executor] Requesting engine exit with code 0.");
+		FPlatformMisc::RequestExitWithStatus(true, 0);
+	}
+}
+
+TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FString& TestNameFilter, bool bIsRunAll)
+{
+	const FModularTestFilter::FPredicate FilterDelegate = FModularTestFilter::FPredicate::CreateLambda([Filter = TestNameFilter, bIsRunAll](const FModularTestFilterCandidate& Candidate)
+	{
+		const UModularTest* Test = Candidate.Test;
+
+		if (!Filter.IsEmpty() && UE::String::FindFirst(Candidate.FullPath, Filter, ESearchCase::IgnoreCase) == INDEX_NONE)
+		{
+			return false;
+		}
+
+		// Empty filter = bare sweep, respect ShouldRunByDefault; a matching named filter force-runs an opt-out.
+		// RunAll stays quiet about declines since opt-outs are expected in a full sweep.
+		if (Filter.IsEmpty())
+		{
+			TSubclassOf<UModularTestSuite> SuiteClass = Test->GetTestSuite();
+			if (SuiteClass && !SuiteClass->GetDefaultObject<UModularTestSuite>()->ShouldRunByDefault())
+			{
+				if (!bIsRunAll)
+				{
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - suite %ls opts out of default runs; pass -ModularTest.Filter to force.", *FString(Candidate.FullPath), *SuiteClass->GetName());
+				}
+				return false;
+			}
+
+			if (!Test->ShouldRunByDefault())
+			{
+				if (!bIsRunAll)
+				{
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - test opts out of default runs; pass -ModularTest.Filter to force.", *FString(Candidate.FullPath));
+				}
+				return false;
+			}
+		}
+
+		return true;
+	});
+	return MakeUnique<FModularTestFilter>(FilterDelegate);
+}
+
+bool FModularTestRunner::IsRunning()
+{
+	return GRegisteredExecutor.IsValid() && GRegisteredExecutor->IsRunActive();
+}
+
+void FModularTestRunner::CancelTests()
+{
+	// Abort any in-flight FAutomation dispatch before tearing down the executor. Without this,
+	// tests FAutomation has already queued in its own pipeline continue dispatching into a
+	// torn-down executor bucket, producing spurious failures.
+	if (IAutomationControllerModule* Module = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController"))
+	{
+		Module->GetAutomationController()->StopTests();
+	}
+
+	if (GRegisteredExecutor.IsValid())
+	{
+		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Cancelling executor test run.");
+		GRegisteredExecutor->CancelCurrentRun();
+	}
+}
+
+void FModularTestRunner::ListLoadedTests()
+{
+	if (!GRegisteredExecutor.IsValid())
+	{
+		UE_LOGF(LogModularTest, Warning, "[ListLoadedTests] No executor registered. Mount a test plugin first.");
+		return;
+	}
+
+	GRegisteredExecutor->ListLoadedTests();
+}
+
+TArray<FString> FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies)
+{
+	FModularTestRegistry::Get().Clear();
+	UE::MTF::ClearActiveTestCompanionPlugins();
+
+	TArray<FModularTestUnresolvedPluginRef> TestCompanionNames;
+	for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
+	{
+		for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+		{
+			TestCompanionNames.AddUnique(Entry.TestPlugin);
+		}
+	}
+
+	const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions = LoadTestCompanions(TestCompanionNames, InOutResolvedNameCache);
+
+	UE::MTF::SetActiveTestCompanionPlugins(LoadedTestCompanions);
+
+	if (LoadedTestCompanions.Num() > 0)
+	{
+		const TArray<FString> LoadedTestCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedTestCompanions);
+
+		for (IModularTestDiscoveryProvider* Provider : GetDiscoveryProviders())
+		{
+			Provider->OnTestCompanionsMounted(LoadedTestCompanionResolvedNames);
+		}
+
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		for (const FString& CompanionName : LoadedTestCompanionResolvedNames)
+		{
+			TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(CompanionName);
+			if (CompanionPlugin.IsValid())
+			{
+				Framework.LoadTestTagMappings(CompanionPlugin->GetBaseDir(), /*RestrictedPathsOnly=*/false);
+			}
+		}
+	}
+
+	TMultiMap<FString, FString> AllDiscoveryMap;
+
+	for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
+	{
+		for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+		{
+			// Note: This is checking LoadedTestCompanions rather than InOutResolvedNameCache, as we expect this plugin to be in the set that was just loaded
+			if (const TSharedRef<IModularTestResolvedPluginHandle>* ResolvedHandle = LoadedTestCompanions.Find(Entry.TestPlugin))
+			{
+				AllDiscoveryMap.Add(Pair.Key, (*ResolvedHandle)->GetResolvedName());
+
+				if (const FString ResolvedDependsOnCompanion = InOutResolvedNameCache.ResolvePluginName(Entry.DependsOnCompanion);
+					!ResolvedDependsOnCompanion.IsEmpty())
+				{
+					// A companion can be claimed by multiple parents under RunAll; keep every "Then"
+					// prerequisite and skip the companion if any of them failed.
+					FModularTestRegistry::Get().GetMutableCompanionDependencies().FindOrAdd((*ResolvedHandle)->GetResolvedName()).Add(ResolvedDependsOnCompanion);
+				}
+			}
+		}
+	}
+
+	RunDeferredDiscovery(AllDiscoveryMap);
+
+	TArray<FString> PluginNames;
+	AllDiscoveryMap.GetKeys(PluginNames);
+
+	TMap<FString, TSet<FString>>* DepMapOut = bFindDependencies ? &FModularTestRegistry::Get().GetMutablePluginDependencies() : nullptr;
+
+	if (bFindDependencies && PluginNames.Num() > 0)
+	{
+		ExpandWithDependencies(PluginNames, AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, DepMapOut);
+	}
+	else
+	{
+		SortByDependencyOrder(PluginNames, DepMapOut);
+	}
+
+	return PluginNames;
+}
+
+void FModularTestRunner::RunTests(const FModularTestRunParams& Params)
+{
+	check(IsInGameThread());
+	check(GEngine);
+
+	const TArray<FString> DispatchPluginNames = RegisterWithAutomation(Params);
+
+	// If RegisterWithAutomation bailed (no tests discovered / filtered out), the executor
+	// was reset and there's nothing to dispatch. RegisterWithAutomation already handled
+	// the empty-set exit-on-Unattended path internally.
+	if (!GRegisteredExecutor.IsValid())
+	{
+		return;
+	}
+
+	FString AutoFilter;
+	if (Params.bRunAll || Params.PluginNames.IsEmpty())
+	{
+		AutoFilter = TEXT("ModularTest.");
+	}
+	else
+	{
+		for (const FString& Name : DispatchPluginNames)
+		{
+			if (!AutoFilter.IsEmpty())
+			{
+				AutoFilter += TEXT("+");
+			}
+			AutoFilter += FString::Printf(TEXT("ModularTest.%ls"), *Name);
+		}
+	}
+
+	const FString Cmd = FString::Printf(TEXT("Automation RunTests %ls"), *AutoFilter);
+	const bool bExecOk = GEngine->Exec(nullptr, *Cmd);
+
+	// Set passes AFTER Exec: AutomationCommandline::Init() runs inside Exec and resets
+	// NumTestPasses to the -TestLoops= default. Setting it after Init means our value
+	// wins before RequestTests calls Controller->RunTests().
+	if (bExecOk)
+	{
+		if (IAutomationControllerModule* Module = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController"))
+		{
+			Module->GetAutomationController()->SetNumPasses(FMath::Max(1, Params.RunCount));
+		}
+	}
+
+	if (!bExecOk)
+	{
+		// Exec returned false means the "Automation RunTests" command handler is not registered
+		// (e.g., AutomationController module not loaded). Executor would otherwise stay bound to
+		// OnTestsComplete forever with no dispatch to trigger it. Tear down and exit non-zero
+		// under Unattended/Commandlet so CI surfaces the failure instead of hanging.
+		UE_LOGF(LogModularTest, Error,
+			"[ModularTestRunner] GEngine->Exec('%ls') returned false; dispatch did not run. Tearing down executor and aborting run.",
+			*Cmd);
+		CancelTests();
+		// Fully unregister so interactive UI callers polling IsRunning() see a clean idle state,
+		// not a stuck registered-but-never-dispatched executor. Next RunTests call re-registers fresh.
+		UnregisterFromAutomation();
+		if (IsRunningCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("Unattended")))
+		{
+			FPlatformMisc::RequestExitWithStatus(true, 1);
+		}
+	}
+}
+
+TArray<FString> FModularTestRunner::RegisterWithAutomation(const FModularTestRunParams& Params)
+{
+	if (GRegisteredExecutor.IsValid())
+	{
+		if (GRegisteredExecutor->IsRunActive())
+		{
+			UE_LOGF(LogModularTest, Warning,
+				"[ModularTestRunner] RegisterWithAutomation called while a prior executor run is still active - abandoning prior run.");
+		}
+		GRegisteredExecutor.Reset();
+	}
+
+	TMap<FString, FModularTestConfig> Configs = DiscoverTestCompanions(Params);
+	if (Configs.IsEmpty())
+	{
+		MaybeExitOnEmptyTests(Params, TEXT("No test companions found"));
+		return {};
+	}
+
+	FModularTestResolvedNameCache ResolvedNameCache;
+	TArray<FString> PluginNames = DiscoverTests(Configs, ResolvedNameCache, Params.bTestDependencies);
+	if (PluginNames.IsEmpty())
+	{
+		MaybeExitOnEmptyTests(Params, TEXT("No tests discovered"));
+		return {};
+	}
+
+	TMap<FString, int32> NameToPriority;
+	FModularTestRunner::AssignSortPriorities(PluginNames, Configs, ResolvedNameCache, NameToPriority);
+
+	TArray<FModularTestBucket> AllBuckets = FModularTestScheduler::BuildBuckets(PluginNames);
+	if (AllBuckets.IsEmpty())
+	{
+		MaybeExitOnEmptyTests(Params, TEXT("No test buckets built"));
+		return {};
+	}
+
+	GRegisteredExecutor = MakeShared<FModularTestExecutor>();
+	GRegisteredExecutor->SetTestDependenciesEnabled(Params.bTestDependencies);
+	int32 TotalTests = 0;
+
+	// Mirror GetTags() into FAutomation for every candidate FullPath BEFORE filtering.
+	// GetTestFullNamesMatchingTagPattern below queries FAutomation's tag map; entries must be present.
+	{
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		for (FModularTestBucket& Bucket : AllBuckets)
+		{
+			const FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
+			for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+			{
+				UModularTest* Test = TestPtr.Get();
+				if (!Test)
+				{
+					continue;
+				}
+
+				const FString TagString = Test->GetTags();
+
+				if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+				{
+					TArray<FString> SpecInnerPaths;
+					Spec->EnumerateTestPaths(SpecInnerPaths);
+					for (const FString& InnerPath : SpecInnerPaths)
+					{
+						const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+						Framework.UnregisterAutomationTestTags(FullPath);
+						Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
+					}
+				}
+				else
+				{
+					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Test->GetDisplayName().ToString());
+					Framework.UnregisterAutomationTestTags(FullPath);
+					Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
+				}
+			}
+		}
+	}
+
+	TMap<FString, TSet<FString>> TagPatternCache;
+
+	const FString GlobalTagFilter = ReadGlobalTagFilter();
+
+	constexpr int32 PhaseStride = 3;
+	constexpr int32 SetupPhaseOffset = 0;
+	constexpr int32 BodyPhaseOffset = 1;
+	constexpr int32 TeardownPhaseOffset = 2;
+	static_assert(TeardownPhaseOffset < PhaseStride, "Phase offsets must stay below the stride or adjacent companion bands collide.");
+
+	for (FModularTestBucket& Bucket : AllBuckets)
+	{
+		const FModularTestConfig* OwnerConfig = Configs.Find(Bucket.PluginName);
+
+		const FModularTestUnresolvedPluginRef UnresolvedTestCompanion = ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion);
+		const FModularTestConfigEntry* MatchingEntry = OwnerConfig ? OwnerConfig->FindMatchingEntry(UnresolvedTestCompanion) : nullptr;
+
+		if (OwnerConfig)
+		{
+			if (!MatchingEntry)
+			{
+				UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Skipping bucket (%ls / %ls) - parent has TestConfig but no matching entry.", *Bucket.PluginName, *Bucket.TestCompanion);
+				continue;
+			}
+
+			const FString SuiteClassName = Bucket.Suite.IsValid() ? Bucket.Suite->GetClass()->GetName() : FString();
+			if (!FModularTestRunner::DoesEntryAllowSuite(*MatchingEntry, SuiteClassName))
+			{
+				UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Skipping bucket (%ls / %ls / %ls) - entry does not allow this suite.", *Bucket.PluginName, *Bucket.TestCompanion, *SuiteClassName);
+				continue;
+			}
+		}
+
+		TSet<FString> BucketAllowedPaths;
+		bool bBucketHasTagFilter = false;
+
+		const FString EffectiveFilter = ComposeTagFilter(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : Params.TagFilter);
+
+		if (!EffectiveFilter.IsEmpty())
+		{
+			TSet<FString>* CachedPaths = TagPatternCache.Find(EffectiveFilter);
+			if (!CachedPaths)
+			{
+				TArray<FString> Matched;
+				FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, EffectiveFilter);
+
+				TSet<FString>& NewCacheEntry = TagPatternCache.Add(EffectiveFilter);
+				NewCacheEntry.Reserve(Matched.Num());
+				for (FString& Path : Matched)
+				{
+					NewCacheEntry.Add(MoveTemp(Path));
+				}
+
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TagFilter '%ls' matched %d test paths.", *EffectiveFilter, NewCacheEntry.Num());
+
+				CachedPaths = &NewCacheEntry;
+			}
+
+			BucketAllowedPaths.Append(*CachedPaths);
+			bBucketHasTagFilter = true;
+		}
+
+		FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
+		FString BucketKey = Bucket.MakeKey();
+
+		TArray<FString> TestPaths;
+		TArray<UModularTest*> TestObjects;
+		TArray<FString> InnerSpecPaths;
+
+		for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+		{
+			UModularTest* Test = TestPtr.Get();
+			if (!Test)
+			{
+				continue;
+			}
+
+			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+			{
+				TArray<FString> SpecInnerPaths;
+				Spec->EnumerateTestPaths(SpecInnerPaths);
+				if (SpecInnerPaths.IsEmpty())
+				{
+					UE_LOGF(LogModularTest, Warning, "Spec '%ls' enumerated zero test paths -- empty Define()? Skipping.", *Spec->GetClass()->GetName());
+					continue;
+				}
+
+				int32 AcceptedInThisSpec = 0;
+				for (const FString& InnerPath : SpecInnerPaths)
+				{
+					FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+
+					if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+					{
+						continue;
+					}
+
+					if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+					{
+						continue;
+					}
+
+					TestPaths.Add(MoveTemp(FullPath));
+					TestObjects.Add(Test);
+					InnerSpecPaths.Add(InnerPath);
+					++AcceptedInThisSpec;
+				}
+
+				if (AcceptedInThisSpec == 0 && Params.TestFilter)
+				{
+					UE_LOGF(LogModularTest, Verbose, "[Executor] Spec '%ls' has %d Its but all were excluded by filter.", *Spec->GetClass()->GetName(), SpecInnerPaths.Num());
+				}
+			}
+			else
+			{
+				FString TestDisplayName = Test->GetDisplayName().ToString();
+				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *TestDisplayName);
+
+				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+				{
+					continue;
+				}
+
+				if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+				{
+					continue;
+				}
+
+				TestPaths.Add(MoveTemp(FullPath));
+				TestObjects.Add(Test);
+				InnerSpecPaths.Add(FString());
+			}
+		}
+
+		if (TestPaths.IsEmpty())
+		{
+			continue;
+		}
+
+		const int32* FoundPriority = NameToPriority.Find(Bucket.TestCompanion);
+		const int32 CompanionPriority = FoundPriority ? *FoundPriority : 0;
+		const int32 BucketBandBase = CompanionPriority * PhaseStride;
+		const int32 BucketSortPriority = BucketBandBase + BodyPhaseOffset;
+
+		if (FoundPriority)
+		{
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' dispatch band %d (tests %d).", *Bucket.TestCompanion, BucketBandBase, BucketSortPriority);
+		}
+		else
+		{
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' absent from sort graph; defaulting to band 0.", *Bucket.TestCompanion);
+		}
+
+		const FString FirstAcceptedTags = TestObjects[0]->GetTags();
+
+		// Wildcard so a mixed-context bucket doesn't context-skip its lifecycle entries; the suite's gate still governs setup.
+		const EMTFTestContext LifecycleContext = EMTFTestContext::None;
+
+		TSharedRef<FModularTestBucket> SharedBucket = MakeShared<FModularTestBucket>(MoveTemp(Bucket));
+		GRegisteredExecutor->RegisterBucket(BucketKey, SharedBucket, TestPaths, TestObjects, InnerSpecPaths, BucketSortPriority);
+		TotalTests += TestPaths.Num();
+
+		const FString SetupPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *SharedBucket->PluginName, *SuiteDisplayName);
+		const FString TeardownPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *SharedBucket->PluginName, *SuiteDisplayName);
+
+		UModularSuiteLifecycleTest* SetupTest = NewObject<UModularSuiteLifecycleTest>();
+		SetupTest->InitializeLifecycle(EModularSuiteLifecyclePhase::SuiteSetup, BucketKey, FirstAcceptedTags, LifecycleContext);
+		SetupTest->SetPluginName(SharedBucket->PluginName);
+
+		UModularSuiteLifecycleTest* TeardownTest = NewObject<UModularSuiteLifecycleTest>();
+		TeardownTest->InitializeLifecycle(EModularSuiteLifecyclePhase::SuiteTeardown, BucketKey, FirstAcceptedTags, LifecycleContext);
+		TeardownTest->SetPluginName(SharedBucket->PluginName);
+
+		if (GRegisteredExecutor->RegisterSuiteLifecycle(BucketKey, SetupTest, SetupPath, BucketBandBase + SetupPhaseOffset, TeardownTest, TeardownPath, BucketBandBase + TeardownPhaseOffset))
+		{
+			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+			Framework.UnregisterAutomationTestTags(SetupPath);
+			Framework.RegisterAutomationTestTags(SetupPath, FirstAcceptedTags, /*bImmutable=*/true);
+			Framework.UnregisterAutomationTestTags(TeardownPath);
+			Framework.RegisterAutomationTestTags(TeardownPath, FirstAcceptedTags, /*bImmutable=*/true);
+			TotalTests += 2;
+		}
+	}
+
+	if (TotalTests == 0)
+	{
+		GRegisteredExecutor.Reset();
+		MaybeExitOnEmptyTests(Params, TEXT("No tests to run after filter"));
+		return {};
+	}
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	FlushAsyncLoading();
+
+	FAutomationTestFramework::Get().RegisterExecutor(GRegisteredExecutor.ToSharedRef());
+	GRegisteredExecutor->BindOnTestsComplete();
+
+	// Defensive: if OnTestsComplete fires before any ExecuteTest dispatch (e.g., FAutomation's
+	// own test filter matches zero MTF paths), RunStartTime would be 0.0 and tally would print
+	// a nonsense duration. Seed it here so the elapsed time is bounded from registration.
+	if (!GRegisteredExecutor->IsRunStarted())
+	{
+		GRegisteredExecutor->SeedRunStartTime(FPlatformTime::Seconds());
+	}
+
+	UE_LOGF(LogModularTest, Display, "[Executor] Registered %d tests with FAutomationTestFramework", TotalTests);
+
+	return PluginNames;
+}
+
+void FModularTestRunner::UnregisterFromAutomation()
+{
+	if (GRegisteredExecutor.IsValid())
+	{
+		GRegisteredExecutor->UnbindOnTestsComplete();
+	}
+	GRegisteredExecutor.Reset();
+}
+
+FString FModularTestRunner::ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter)
+{
+	return ComposeTagFilter(GlobalTagFilter, EntryTagFilter);
+}
+
+#endif // WITH_MODULAR_TEST_RUNNER

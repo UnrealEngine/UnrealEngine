@@ -1,0 +1,227 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+#include "Misc/AutomationTest.h"
+#include "ModularTest.h"
+#include "ModularTestScheduler.h"
+
+class UModularTest;
+class UModularTestSuite;
+class FControlFlow;
+class FControlFlowNode;
+class FErrorLogCapture;
+class FAsyncTaskNotification;
+
+using FControlFlowNodeRef = TSharedRef<FControlFlowNode>;
+
+/**
+ * MTF implementation of IAutomationTestExecutor. Keeps the current suite hot across
+ * dispatches from the same bucket; tears down on bucket switch or Cleanup. Each
+ * ExecuteTest builds a FControlFlow that drives the test through its phases.
+ */
+class FModularTestExecutor : public IAutomationTestExecutor, public TSharedFromThis<FModularTestExecutor>
+{
+public:
+	MODULARTESTRUNNER_API FModularTestExecutor();
+	MODULARTESTRUNNER_API ~FModularTestExecutor();
+
+	MODULARTESTRUNNER_API void RegisterBucket(const FString& BucketKey, TSharedRef<struct FModularTestBucket> Bucket, const TArray<FString>& TestPaths, const TArray<UModularTest*>& Tests, const TArray<FString>& InnerSpecPaths, int32 SortPriority);
+
+	/** Registers the synthesized SuiteSetup/SuiteTeardown entries for a bucket.
+	 *  Returns false (and registers nothing for the bucket) when either path is already taken - the lazy bucket-swap lifecycle remains the fallback for that bucket. */
+	MODULARTESTRUNNER_API bool RegisterSuiteLifecycle(const FString& BucketKey, class UModularSuiteLifecycleTest* SetupTest, const FString& SetupPath, int32 SetupPriority, class UModularSuiteLifecycleTest* TeardownTest, const FString& TeardownPath, int32 TeardownPriority);
+
+	/** Enables runtime dep-cascade skipping. When true, if a test's plugin dependency fails, dependents skip. */
+	void SetTestDependenciesEnabled(bool bEnabled);
+
+	/** True if ANY of Companion's "Then" prerequisites did not pass (prereq set is unioned across all declaring
+	 *  parents). A failed prereq takes precedence over a self-skipped one; bOutPrereqFailed reports which. */
+	static MODULARTESTRUNNER_API bool ShouldSkipForUnsatisfiedPrereq(const FString& Companion, const TMap<FString, TSet<FString>>& CompanionDependencies, const TSet<FString>& InFailedCompanions, const TSet<FString>& InSkippedCompanions, FString& OutPrereq, bool& bOutPrereqFailed);
+
+	/** Records a failed prerequisite suite: companion always (the "Then" gate is always live), plugin only under -TestDependencies. */
+	static MODULARTESTRUNNER_API void RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins);
+
+	/** Cancels any active test flow and tears down the current hot bucket. */
+	void CancelCurrentRun();
+
+	void ListLoadedTests() const;
+
+	/** Subscribes this executor to the controller's OnTestsComplete broadcast. Idempotent. */
+	void BindOnTestsComplete();
+
+	/** Unsubscribes from the controller's OnTestsComplete broadcast. Idempotent. */
+	void UnbindOnTestsComplete();
+
+	/** True once the first ExecuteTest has dispatched. Distinct from bRunStartTimeSet,
+	 *  which may be true earlier via SeedRunStartTime. */
+	bool IsRunStarted() const;
+
+	/** True from the first ExecuteTest dispatch until HandleOnTestsComplete has run.
+	 *  FModularTestRunner::IsRunning() keys off this for UI/worker callers polling completion. */
+	bool IsRunActive() const;
+
+	/** Seeds RunStartTime so the end-of-run elapsed-time print is bounded even if
+	 *  OnTestsComplete fires before any ExecuteTest dispatch. Does not flip bRunStarted -
+	 *  IsRunActive() must stay false until a real dispatch. Idempotent. */
+	void SeedRunStartTime(double Now);
+
+	MODULARTESTRUNNER_API virtual void GetTests(TArray<FAutomationTestInfo>& OutTests) const override;
+	virtual void ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete) override;
+	virtual void Cleanup() override;
+
+private:
+	void QueueSuiteTeardown(FControlFlow& Flow, const FString& OldBucketKey);
+	void QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UModularTestSuite> WeakSuite, const FString& BucketKey);
+	void FinishAndReport();
+	void FireAndReset(FAutomationTestExecutionInfo&& Info);
+	void EmitEndAndReport(FAutomationTestExecutionInfo&& Info);
+	void EmitCancelledEnd();
+
+	/** Inspects a suite after teardown for accumulated errors and logs [MTF-SuiteLifecycle-FAIL]
+	 *  per error. When bCountAsUnreportedTeardownFailure is true, also bumps NumSuiteTeardownFailed
+	 *  and appends to the end-of-run summary; callers pass false when a dispatched SuiteTeardown
+	 *  entry already carries the failure, so the fallback counter must not double-count. */
+	void ReportSuiteTeardownErrors(UModularTestSuite* Suite, const FString& Companion, const FString& PluginName, bool bCountAsUnreportedTeardownFailure = true);
+
+	/** Polls IsComplete() each tick until true, then advances FlowHandle. Soft timeout records
+	 *  error + keeps waiting; hard timeout (3x) forces continuation. Ticker bails if the
+	 *  executor is destroyed, the bound flow is destroyed, the executor has moved on to a
+	 *  different flow, or the bound flow has been cancelled/completed. */
+	void PollUntilComplete(FControlFlowNodeRef FlowHandle, TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout);
+
+	/** Polls IsComplete() each tick until true, then fires OnComplete. Same soft/hard timeout
+	 *  semantics as the flow-bound overload. Used outside an active FControlFlow (e.g. end-of-run
+	 *  teardown). Ticker bails silently if the executor is destroyed. */
+	void PollUntilComplete(TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout, TFunction<void()> OnComplete);
+
+	/** True when every test in Bucket would skip: an unsatisfied "Then" companion prerequisite,
+	 *  or (under -TestDependencies) every test's plugin dependency set intersecting FailedPlugins.
+	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow. */
+	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket) const;
+
+	/** Builds and runs the dedicated FControlFlow for a SuiteSetup/SuiteTeardown dispatch. */
+	void ExecuteSuiteLifecycle(const FString& FullTestPath, class UModularSuiteLifecycleTest* LifecycleTest);
+
+	/** OnFlowComplete handler for lifecycle flows; maps suite state to the entry's result. */
+	void FinishAndReportSuiteLifecycle();
+
+	// Lifecycle dispatch state, game-thread only, valid for one lifecycle flow.
+	TWeakObjectPtr<class UModularSuiteLifecycleTest> CurrentLifecycleTest;
+	bool bLifecycleTeardownWasHot = false;
+
+	TMap<FString, FString> TestPathToBucketKey;
+	TMap<FString, TWeakObjectPtr<UModularTest>> TestPathToTest;
+
+	// Keyed by test path so priorities survive bucket rebuilds that swap UModularTest* instances.
+	TMap<FString, int32> TestPathToSortPriority;
+	TMap<FString, TSharedRef<struct FModularTestBucket>> Buckets;
+
+	// Last logged not-applicable set, so the exclusion summary logs once and re-logs only when the set changes.
+	mutable FString LastExclusionSignature;
+
+	// Lifecycle entries are dispatched through a dedicated flow; this map routes ExecuteTest.
+	TMap<FString, TWeakObjectPtr<class UModularSuiteLifecycleTest>> TestPathToLifecycle;
+
+	// Keeps synthesized lifecycle UObjects alive (buckets only own discovered tests).
+	TArray<TStrongObjectPtr<UModularTest>> LifecycleTests;
+
+	// Set when the SuiteSetup entry reported the failure, so the fallback path doesn't double-report. Cleared on swap, not recycle.
+	bool bSetupFailureReportedViaLifecycleTest = false;
+
+	// True only while a SuiteTeardown entry runs its own bucket's teardown, so the fallback counter stays quiet. Reset per dispatch.
+	bool bTeardownCountSuppressed = false;
+
+	// Fence: entries below it were reported by the SuiteSetup entry, so teardown reads beyond it. Reset at next setup, not swap.
+	int32 SuiteErrorEntriesReportedBySetup = 0;
+
+	// Stored so the RunTest phase doesn't parse it back out of a dot-joined path.
+	TMap<FString, FString> FullPathToInnerSpecPath;
+
+	// CurrentFlow is set per dispatch; the poll ticker reads it to bail if cancelled. bFlowStepExecuting guards reentrancy during synchronous user code.
+	TSharedPtr<FControlFlow> CurrentFlow;
+	bool bFlowStepExecuting = false;
+
+	FString CurrentHotBucketKey;
+
+	TStrongObjectPtr<UModularTest> CurrentTest;
+	TUniquePtr<UE::MTF::Private::FMTFCurrentTestScope> CurrentTestScope;
+	TWeakObjectPtr<UModularTestSuite> CurrentSuite;
+	FOnExecutorTestComplete PendingOnComplete;
+	FString PendingTestPath;
+	double TestStartTime = 0.0;
+	bool bSkipped = false;
+	bool bStartBroadcast = false;
+
+	// Sticky per-bucket: set when SuiteSetup fails, cleared on swap. Keyed on this, not Suite->HasErrors(), so a stray AddError isn't read as failure.
+	bool bSuiteSetupFailed = false;
+
+	// Skips evaluating a suite whose setup the prerequisite gate bypassed.
+	bool bSuiteSetupGateSkipped = false;
+
+	TSharedPtr<FErrorLogCapture> ErrorCapture;
+	bool bErrorCaptureRegistered = false;
+
+	bool bTestDependenciesEnabled = false;
+	TSet<FString> FailedPlugins;
+	TSet<FString> FailedCompanions;
+
+	// Prereq companions that self-skipped; kept apart from FailedCompanions for an accurate "did not run" cascade reason.
+	TSet<FString> SkippedCompanions;
+
+	// Per-prereq count of skipped dependents, rolled into the summary so a cascade isn't buried in the aggregate.
+	TMap<FString, int32> PrereqSkipCounts;
+	FString CurrentSkipReason;
+
+	/** First repeat marks the pass boundary - AutomationControllerManager increments CurrentTestPass
+	 *  internally with no broadcast event, so duplicate dispatch is the only signal MTF has. */
+	TSet<FString> DispatchedPathsThisPass;
+
+	int32 NumPassed = 0;
+	int32 NumFailed = 0;
+	int32 NumSkipped = 0;
+	int32 NumXFail = 0;
+	int32 NumXPass = 0;
+	int32 NumSuiteTeardownFailed = 0;
+	TArray<FString> SuiteTeardownFailureSummary;
+	double RunStartTime = 0.0;
+	bool bRunStartTimeSet = false;
+	bool bRunStarted = false;
+	bool bTallyEmitted = false;
+
+	// Run progress surface: an editor toast, or LogModularTest lines when headless.
+	TUniquePtr<FAsyncTaskNotification> RunNotification;
+
+	FDelegateHandle OnTestsCompleteHandle;
+	FDelegateHandle OnTestsAvailableHandle;
+
+	void HandleOnTestsComplete();
+
+	/** OnEndFrame-deferred end-of-run tail. Kicks off async suite teardown (poll predicate from
+	 *  a per-frame ticker so the engine main tick keeps running between checks - InProcess EndPlayMap
+	 *  is queued and only processes during a full editor tick), then chains to EmitFinalReportAndExit. */
+	void FinalizeTeardownAndExit();
+
+	/** Emits the [MTF-SuiteLifecycle-FAIL-SUMMARY] block and requests engine exit with the
+	 *  appropriate status code. Called once teardown polling has resolved (success or timeout). */
+	void EmitFinalReportAndExit();
+
+	/** Synchronously tears down the current hot-bucket suite if one exists. Idempotent. Used by
+	 *  the cancel path (Cleanup / dtor) where we cannot defer to a future tick. */
+	void TeardownCurrentHotBucket();
+
+	/** Replaces every cached Test/Suite UObject via FModularTestScheduler::RebuildBucket and
+	 *  refreshes TestPathToTest weak pointers to point at the new instances. */
+	void RebuildBucketsForPassBoundary();
+
+	/** Shared teardown preamble (log + invoke). Callers own the post-teardown wait strategy
+	 *  (sync tick pump in TeardownCurrentHotBucket; async ticker in FinalizeTeardownAndExit;
+	 *  PollUntilComplete in the flow path). */
+	void BeginSuiteTeardown(UModularTestSuite* Suite);
+};
+
+#endif // WITH_MODULAR_TEST_RUNNER

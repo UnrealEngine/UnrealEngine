@@ -1,0 +1,323 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LocalModularTestResolver.h"
+
+#include "MTFPluginMount.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/VersePath.h"
+#include "Interfaces/IPluginManager.h"
+#include "ModularTestConfigRegistry.h"
+#include "ModularTestLog.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+class FLocalModularTestResolvedPluginHandle : public IModularTestResolvedPluginHandle
+{
+public:
+	explicit FLocalModularTestResolvedPluginHandle(FString InName)
+		: ResolvedName(MoveTemp(InName))
+	{}
+
+	virtual const FString& GetResolvedName() const override { return ResolvedName; }
+
+private:
+	FString ResolvedName;
+};
+
+class FLocalModularTestResolvedConfigHandle : public IModularTestResolvedConfigHandle
+{
+public:
+	FLocalModularTestResolvedConfigHandle(FString InName, FString InParentName, FModularTestConfig InConfig)
+		: ResolvedName(MoveTemp(InName))
+		, ParentName(MoveTemp(InParentName))
+		, Config(MoveTemp(InConfig))
+	{}
+
+	virtual const FString& GetResolvedName() const override { return ResolvedName; }
+	virtual const FString& GetParentName() const override { return ParentName; }
+	virtual const FModularTestConfig& GetTestConfig() const override { return Config; }
+
+private:
+	FString ResolvedName;
+	FString ParentName;
+	FModularTestConfig Config;
+};
+
+namespace LocalModularTestResolver
+{
+
+static TMap<UE::Core::FVersePath, FString> BuildPluginVersePathToNameMap()
+{
+	TMap<UE::Core::FVersePath, FString> PluginVersePathToNameMap;
+
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+	{
+		if (const FString& VersePath = Plugin->GetDescriptor().VersePath;
+			!VersePath.IsEmpty())
+		{
+			if (UE::Core::FVersePath ParsedPath;
+				UE::Core::FVersePath::TryMake(ParsedPath, VersePath) && !PluginVersePathToNameMap.Contains(ParsedPath))
+			{
+				PluginVersePathToNameMap.Add(MoveTemp(ParsedPath), Plugin->GetName());
+			}
+		}
+	}
+
+	return PluginVersePathToNameMap;
+}
+
+static FString ResolvePluginName(const FModularTestUnresolvedPluginRef& VersePathOrPluginName, const TMap<UE::Core::FVersePath, FString>& PluginVersePathToNameMap)
+{
+	if (UE::Core::FVersePath ParsedPath;
+		UE::Core::FVersePath::TryMake(ParsedPath, FStringView(VersePathOrPluginName.ToString())))
+	{
+		if (const FString* FoundName = PluginVersePathToNameMap.Find(ParsedPath))
+		{
+			return *FoundName;
+		}
+		else
+		{
+			return {};
+		}
+	}
+	return VersePathOrPluginName.ToString();
+}
+
+static bool LooksLikeTestCompanionPlugin(const IPlugin& Plugin)
+{
+	if (!Plugin.GetDescriptor().bExplicitlyLoaded)
+	{
+		return false;
+	}
+
+	for (const FPluginReferenceDescriptor& DepRef : Plugin.GetDescriptor().Plugins)
+	{
+		if (DepRef.bEnabled && DepRef.Name == TEXT("ModularTestFramework"))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
+static TOptional<FModularTestResolvedConfigResult> TryDirectParentHit(
+	const FModularTestUnresolvedPluginRef& Input,
+	const FString& ResolvedName,
+	FModularTestConfigRegistry& Registry,
+	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions)
+{
+	const FModularTestConfig* Config = Registry.FindByParentPlugin(ResolvedName);
+	if (!Config)
+	{
+		return {};
+	}
+
+	UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Found TestConfig for parent '%ls' (as '%ls') (%d entries).", *Input.ToString(), *ResolvedName, Config->Entries.Num());
+	for (const FModularTestConfigEntry& Entry : Config->Entries)
+	{
+		MatchedCompanions.Add(Entry.TestPlugin);
+	}
+	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FLocalModularTestResolvedConfigHandle>(ResolvedName, ResolvedName, *Config)) };
+}
+
+static TOptional<FModularTestResolvedConfigResult> TryCompanionFallback(
+	const FModularTestUnresolvedPluginRef& Input,
+	const FString& ResolvedName,
+	FModularTestConfigRegistry& Registry,
+	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions)
+{
+	TArray<TPair<FString, const FModularTestConfig*>> Candidates;
+	for (const TPair<FString, FModularTestConfig>& Pair : Registry.AllByParent())
+	{
+		for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+		{
+			if (Entry.TestPlugin == Input)
+			{
+				Candidates.Emplace(Pair.Key, &Pair.Value);
+				break;
+			}
+		}
+	}
+
+	if (Candidates.IsEmpty())
+	{
+		return {};
+	}
+
+	Candidates.Sort([](const TPair<FString, const FModularTestConfig*>& A, const TPair<FString, const FModularTestConfig*>& B)
+	{
+		return A.Key < B.Key;
+	});
+
+	if (Candidates.Num() > 1)
+	{
+		FString OtherParents;
+		for (int32 Index = 1; Index < Candidates.Num(); ++Index)
+		{
+			if (!OtherParents.IsEmpty())
+			{
+				OtherParents += TEXT(", ");
+			}
+			OtherParents += Candidates[Index].Key;
+		}
+		UE_LOGF(LogModularTest, Warning, "[LocalModularTestResolver] '%ls' (as '%ls') claimed by multiple parents (also: %ls). Using '%ls'.", *Input.ToString(), *ResolvedName, *OtherParents, *Candidates[0].Key);
+	}
+
+	const FString& ParentName = Candidates[0].Key;
+	const FModularTestConfig* ParentConfig = Candidates[0].Value;
+
+	if (MatchedCompanions.Contains(Input))
+	{
+		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] '%ls' (as '%ls') already covered via parent '%ls'.", *Input.ToString(), *ResolvedName, *ParentName);
+	}
+	else
+	{
+		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Resolved '%ls' (as '%ls') as TestPlugin of '%ls'.", *Input.ToString(), *ResolvedName, *ParentName);
+		MatchedCompanions.Add(Input);
+	}
+
+	FModularTestConfig Filtered;
+	Filtered.SourceLabel = ParentConfig->SourceLabel;
+	for (const FModularTestConfigEntry& Entry : ParentConfig->Entries)
+	{
+		if (Entry.TestPlugin == Input)
+		{
+			Filtered.Entries.Add(Entry);
+		}
+	}
+	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FLocalModularTestResolvedConfigHandle>(ResolvedName, ParentName, MoveTemp(Filtered))) };
+}
+
+static TOptional<FModularTestResolvedConfigResult> TrySelfReferentialFallback(
+	const FModularTestUnresolvedPluginRef& Input,
+	const FString& ResolvedName,
+	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions)
+{
+	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ResolvedName);
+	if (!Plugin.IsValid() || !LooksLikeTestCompanionPlugin(*Plugin))
+	{
+		return {};
+	}
+
+	UE_LOGF(LogModularTest, Warning, "[LocalModularTestResolver] '%ls' (as '%ls') has no TestConfig - treating as self-referential test companion.", *Input.ToString(), *ResolvedName);
+	const FString SyntheticParentKey = FString::Printf(TEXT("<self:%ls>"), *Input.ToString());
+	FModularTestConfig Synthesized;
+	Synthesized.SourceLabel = SyntheticParentKey;
+	FModularTestConfigEntry SyntheticEntry;
+	SyntheticEntry.TestPlugin = Input;
+	Synthesized.Entries.Add(MoveTemp(SyntheticEntry));
+	MatchedCompanions.Add(Input);
+	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FLocalModularTestResolvedConfigHandle>(ResolvedName, SyntheticParentKey, MoveTemp(Synthesized))) };
+}
+
+} // namespace LocalModularTestResolver
+
+TArray<FModularTestResolvedPluginResult> FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve)
+{
+	if (PluginsToResolve.IsEmpty())
+	{
+		return {};
+	}
+
+	IPluginManager& PM = IPluginManager::Get();
+	TMap<UE::Core::FVersePath, FString> PluginVersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
+
+	TArray<FModularTestResolvedPluginResult> Results;
+	Results.Reserve(PluginsToResolve.Num());
+
+	for (const FModularTestUnresolvedPluginRef& PluginToResolve : PluginsToResolve)
+	{
+		FString ResolvedPluginName = LocalModularTestResolver::ResolvePluginName(PluginToResolve, PluginVersePathToNameMap);
+		if (ResolvedPluginName.IsEmpty())
+		{
+			continue;
+		}
+
+		TSharedPtr<IPlugin> Plugin = PM.FindPlugin(ResolvedPluginName);
+		if (!Plugin.IsValid())
+		{
+			continue;
+		}
+
+		ensureMsgf(Plugin->GetDescriptor().bExplicitlyLoaded,
+			TEXT("TestCompanion '%s' is missing ExplicitlyLoaded=true in its .uplugin. ")
+			TEXT("Test companions MUST be ExplicitlyLoaded so they are only loaded when the test runner mounts them."),
+			*ResolvedPluginName);
+
+		if (Plugin->IsEnabled() && Plugin->IsMounted())
+		{
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] TestCompanion '%ls' (as '%ls') already enabled.", *PluginToResolve.ToString(), *ResolvedPluginName);
+		}
+		else
+		{
+			UE::MTF::MountExplicitlyLoadedDependencies(ResolvedPluginName, TEXT("[LocalModularTestResolver]"));
+			if (!PM.MountExplicitlyLoadedPlugin(ResolvedPluginName))
+			{
+				continue;
+			}
+			Plugin = PM.FindPlugin(ResolvedPluginName);
+			if (!Plugin.IsValid() || !Plugin->IsEnabled())
+			{
+				continue;
+			}
+		}
+
+		Results.Add({ PluginToResolve, MakeValue(MakeShared<FLocalModularTestResolvedPluginHandle>(MoveTemp(ResolvedPluginName))) });
+	}
+
+	return Results;
+}
+
+TArray<FModularTestResolvedConfigResult> FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve)
+{
+	if (PluginsToResolve.IsEmpty())
+	{
+		return {};
+	}
+
+	FModularTestConfigRegistry& Registry = FModularTestConfigRegistry::Get();
+	Registry.EnsureBuilt();
+
+	TMap<UE::Core::FVersePath, FString> VersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
+
+	TArray<FModularTestResolvedConfigResult> Results;
+	Results.Reserve(PluginsToResolve.Num());
+
+	// Tracks companion names already covered by a result from an earlier input in this batch
+	// (mirrors the IsCompanionAlreadyClaimed check from the previous framework-side waterfall).
+	TSet<FModularTestUnresolvedPluginRef> MatchedCompanions;
+
+	for (const FModularTestUnresolvedPluginRef& Input : PluginsToResolve)
+	{
+		const FString ResolvedName = LocalModularTestResolver::ResolvePluginName(Input, VersePathToNameMap);
+		if (ResolvedName.IsEmpty())
+		{
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryDirectParentHit(Input, ResolvedName, Registry, MatchedCompanions))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryCompanionFallback(Input, ResolvedName, Registry, MatchedCompanions))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TrySelfReferentialFallback(Input, ResolvedName, MatchedCompanions))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+	}
+
+	return Results;
+}
+
+#endif // WITH_MODULAR_TEST_RUNNER

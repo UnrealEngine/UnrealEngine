@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class ModularTestRunner : ModuleRules
+{
+	public ModularTestRunner(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		bool bEnableModularTestRunner = Target.bBuildEditor || Target.Configuration != UnrealTargetConfiguration.Shipping;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"ModularTestFramework",
+		});
+
+		if (bEnableModularTestRunner)
+		{
+			PublicDependencyModuleNames.Add("ModularTestResolver");
+
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"Json",
+				"JsonUtilities",
+				"Projects",
+				"AssetRegistry",
+				"ControlFlows",
+				"AutomationController",
+				"AutomationWorker",
+			});
+
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.Add("UnrealEd");
+
+				// Soft dependency - include path only, no link. Python support is editor-only.
+				PrivateIncludePathModuleNames.Add("PythonScriptPlugin");
+			}
+		}
+	}
+}

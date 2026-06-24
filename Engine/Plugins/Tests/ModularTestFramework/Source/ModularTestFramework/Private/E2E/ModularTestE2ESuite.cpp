@@ -1,0 +1,264 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "E2E/ModularTestE2ESuite.h"
+
+#include "E2E/MTFEnv.h"
+#include "E2E/MTFRoles.h"
+#include "MTFTimeoutSettings.h"
+#include "MTFTimeoutTypes.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogMTFE2ESuite, Log, All);
+
+UMTFEnv* UE2EModularTestSuite::GetEnv(UModularTestSuite* Suite)
+{
+	const UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Suite);
+	return E2ESuite != nullptr ? E2ESuite->Env.Get() : nullptr;
+}
+
+void UE2EModularTestSuite::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer();
+	Builder.RequireClient();
+}
+
+void UE2EModularTestSuite::SetupTestSuite_Implementation()
+{
+	Super::SetupTestSuite_Implementation();
+
+	FMTFEnvBuilder Builder;
+	DeclareTopology(Builder);
+
+	const TOptional<EMTFBackend> Required = Builder.GetRequiredBackend();
+	if (Required.IsSet())
+	{
+		const EMTFBackend Resolved = UMTFEnv::GetRequestedBackend();
+		if (Resolved != Required.GetValue())
+		{
+			const FString Reason = FString::Printf(
+				TEXT("Suite %ls requires backend %ls; runner resolved %ls. Pass -Env.Mode=%ls on cmdline to run this suite."),
+				*GetClass()->GetName(),
+				LexToString(Required.GetValue()),
+				LexToString(Resolved),
+				LexToString(Required.GetValue()));
+			UE_LOGF(LogMTFE2ESuite, Display, "%ls", *Reason);
+			SetShouldSkipTests(true, Reason);
+			bSetupComplete = true;
+			return;
+		}
+	}
+
+	Env = NewObject<UMTFEnv>(this);
+
+	PostWorldsTickedHandle = Env->OnPostWorldsTicked.AddUObject(this, &UE2EModularTestSuite::OnPostWorldsTicked);
+
+	SetupStartTimeSeconds = FPlatformTime::Seconds();
+
+	// Async - readiness polled via IsSetupTestSuiteComplete below.
+	Env->InitBackend(Builder);
+}
+
+void UE2EModularTestSuite::OnPostWorldsTicked()
+{
+}
+
+bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
+{
+	if (bSetupComplete)
+	{
+		return true;
+	}
+	if (Env == nullptr)
+	{
+		return false;
+	}
+
+	if (!Env->IsInitBackendComplete())
+	{
+		return false;
+	}
+
+	// Backend cannot honor the suite's required content (e.g. a cooked worker lacking the map). Skip without error so the runner records a clean skip, not a failure.
+	if (Env->IsBackendInitSkipped())
+	{
+		const FString Reason = FString::Printf(TEXT("MTF E2E suite skipped: %ls"), *Env->GetBackendInitSkipReason());
+		UE_LOGF(LogMTFE2ESuite, Display, "%ls", *Reason);
+		SetShouldSkipTests(true, Reason);
+		bSetupComplete = true;
+		return true;
+	}
+
+	// Terminal failure (timeout, cancelled PIE, factory returned null). Record + skip so the runner moves on instead of polling forever.
+	if (Env->IsBackendInitFailed())
+	{
+		const FString BackendReason = Env->GetBackendInitFailureReason();
+		const double ElapsedSeconds = FPlatformTime::Seconds() - SetupStartTimeSeconds;
+
+		const FString Reason = BackendReason.IsEmpty()
+			? FString::Printf(TEXT("MTF E2E backend init failed after %.2fs. See LogMTFE2EInProc for details."), ElapsedSeconds)
+			: FString::Printf(TEXT("MTF E2E backend init failed after %.2fs: %ls"), ElapsedSeconds, *BackendReason);
+
+		UE_LOGF(LogMTFE2ESuite, Error, "%ls", *Reason);
+		AddError(Reason);
+		SetShouldSkipTests(true, Reason);
+		bSetupComplete = true;
+		return true;
+	}
+
+	if (!bLoggedBackendInitComplete)
+	{
+		bLoggedBackendInitComplete = true;
+		ReadyWaitStartTimeSeconds = FPlatformTime::Seconds();
+		UE_LOGF(LogMTFE2ESuite, Display, "%ls backend init complete after %.2fs - waiting for server ready + client connections", LexToString(Env->GetBackend()), FPlatformTime::Seconds() - SetupStartTimeSeconds);
+	}
+
+	// Fail the suite at the phase budget: the executor's watchdog only errors at the budget and force-continues at triple it, so a wedged setup would otherwise stall the run.
+	// Anchored at backend-init-complete because cold worker boot is budgeted by the backend's own init ceiling, not this one.
+	if (!UE::MTF::AreTimeoutsSuppressed())
+	{
+		const double SetupElapsedSeconds = FPlatformTime::Seconds() - ReadyWaitStartTimeSeconds;
+		const double SetupCeilingSeconds = static_cast<double>(GetPhaseTimeout());
+
+		if (SetupElapsedSeconds > SetupCeilingSeconds)
+		{
+			UMTFServerRole* StalledServer = Env->GetServer();
+			FString RoleStatus = FString::Printf(TEXT("server-ready=%d"), StalledServer != nullptr && StalledServer->IsReady() ? 1 : 0);
+			for (int32 ClientIndex = 0; ClientIndex < Env->GetClientCount(); ++ClientIndex)
+			{
+				UMTFClientRole* StalledClient = Env->GetClient(ClientIndex);
+				RoleStatus += FString::Printf(TEXT(" client%d-connected=%d"), ClientIndex, StalledClient != nullptr && StalledClient->IsConnected() ? 1 : 0);
+			}
+
+			const FString Reason = FString::Printf(TEXT("MTF E2E suite setup exceeded %.0fs ceiling waiting for server ready + client connections (%ls)"), SetupCeilingSeconds, *RoleStatus);
+
+			UE_LOGF(LogMTFE2ESuite, Error, "%ls", *Reason);
+			AddError(Reason);
+			SetShouldSkipTests(true, Reason);
+			bSetupComplete = true;
+			return true;
+		}
+	}
+
+	// Outer engine tick drives the handshake between our polls - don't pump it here.
+	// Gate test start on server listening + every client having its PlayerController.
+	UMTFServerRole* Server = Env->GetServer();
+	if (Server == nullptr || !Server->IsReady())
+	{
+		return false;
+	}
+
+	const bool bFrameworkConnects = ShouldFrameworkConnectClient();
+
+	if (bFrameworkConnects)
+	{
+		for (int32 ClientIndex = 0; ClientIndex < Env->GetClientCount(); ++ClientIndex)
+		{
+			UMTFClientRole* Client = Env->GetClient(ClientIndex);
+			if (Client == nullptr || !Client->IsConnected())
+			{
+				return false;
+			}
+		}
+	}
+
+	UE_LOGF(LogMTFE2ESuite, Display, "Backend ready (server%ls) after %.2fs total", bFrameworkConnects ? TEXT(" + clients") : TEXT("; suite drives client connect"), FPlatformTime::Seconds() - SetupStartTimeSeconds);
+
+	bSetupComplete = true;
+	return true;
+}
+
+void UE2EModularTestSuite::TeardownTestSuite_Implementation()
+{
+	if (Env != nullptr)
+	{
+		Env->OnPostWorldsTicked.Remove(PostWorldsTickedHandle);
+		PostWorldsTickedHandle.Reset();
+
+		Env->ShutdownBackend();
+		Env = nullptr;
+	}
+	// Reset setup state so a suite UObject reused for a second run re-initialises the backend
+	// instead of short-circuiting on bSetupComplete.
+	bSetupComplete = false;
+	bLoggedBackendInitComplete = false;
+	SetupStartTimeSeconds = 0.0;
+	ReadyWaitStartTimeSeconds = 0.0;
+	bTeardownComplete = true;
+	Super::TeardownTestSuite_Implementation();
+}
+
+bool UE2EModularTestSuite::IsTeardownTestSuiteComplete_Implementation()
+{
+	if (!bTeardownComplete)
+	{
+		return false;
+	}
+
+	return Env == nullptr || Env->IsShutdownBackendComplete();
+}
+
+UWorld* UE2EModularTestSuite::GetTestWorld_Implementation() const
+{
+	// Pick the server world as the representative (log-capture + editor integration
+	// need one UWorld). Multi-process backends return null here - Super handles fallback.
+	if (bSetupComplete && Env != nullptr)
+	{
+		if (UMTFServerRole* Server = Env->GetServer())
+		{
+			return Server->GetHandlerWorld();
+		}
+	}
+	return Super::GetTestWorld_Implementation();
+}
+
+void UE2EModularTestSuite::OnBeforeTest(UModularTest* Test)
+{
+	Super::OnBeforeTest(Test);
+
+	if (!bSetupComplete || Env == nullptr)
+	{
+		return;
+	}
+
+	if (UMTFServerRole* Server = Env->GetServer())
+	{
+		Server->ClearHandlers();
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < Env->GetClientCount(); ++ClientIndex)
+	{
+		if (UMTFClientRole* Client = Env->GetClient(ClientIndex))
+		{
+			Client->ClearHandlers();
+		}
+	}
+
+	Env->ClearEditorHandlers();
+}
+
+EMTFTestContext UE2EModularTestSuite::GetSupportedContexts_Implementation() const
+{
+	// PIE backend orchestrates from editor; spawns Game workers internally.
+	// Framework filter intersects this with current process contexts.
+	return EMTFTestContext::Editor;
+}
+
+float UE2EModularTestSuite::GetPhaseTimeout_Implementation() const
+{
+	// Suite phase (setup / teardown) has to cover backend init in the worst case; pull from the same setting that bounds init so they stay in sync.
+	const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+	const double BaseSeconds = Settings != nullptr ? Settings->OverallCeilingSeconds : 450.0;
+	const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+	const double Multiplier = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
+
+	return static_cast<float>(BaseSeconds * Scale * Multiplier);
+}
+
+bool UE2EModularTestSuite::ShouldFrameworkConnectClient_Implementation() const
+{
+	return true;
+}
+
+int32 UE2EModularTestSuite::GetAdditionalClientPrewarmCount_Implementation() const
+{
+	return 0;
+}

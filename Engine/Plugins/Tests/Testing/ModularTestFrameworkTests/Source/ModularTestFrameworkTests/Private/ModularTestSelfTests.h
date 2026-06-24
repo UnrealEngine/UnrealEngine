@@ -1,0 +1,578 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ModularSpec.h"
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+#include "Engine/EngineTypes.h"
+#include "ModularTestSelfTests.generated.h"
+
+UCLASS()
+class USelfTest_BasicAssertions : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AssertIsValid : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AsyncPhases : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	bool IsSetupComplete_Implementation() override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+
+private:
+	int32 TicksRemaining = 3;
+	bool bSetupCallbackFired = false;
+};
+
+UCLASS()
+class USelfTest_AsyncRunTest : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	bool IsTestComplete_Implementation() override;
+
+private:
+	int32 TicksRemaining = 3;
+	bool bRunTestFired = false;
+};
+
+UCLASS()
+class USelfTest_TeardownPhase : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	void Teardown_Implementation(UModularTestSuite* Suite) override;
+	bool IsTeardownComplete_Implementation() override;
+
+private:
+	int32 TeardownTicks = 2;
+	bool bTeardownCalled = false;
+};
+
+UCLASS()
+class USelfTest_Discovery : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_PythonDiscovery : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldSkip_Implementation(FString& OutReason) const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FingerprintNoPriorIsDirty : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FingerprintMatchIsClean : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FingerprintHashDifferentIsDirty : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FingerprintForgetRemoves : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_NoMap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AlwaysSkipped : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldSkip_Implementation(FString& OutReason) const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AlwaysXfail : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FailureRecording : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AssertionFailures : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_FatalAssertions : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_SkipAndXfail : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_DiagnosticMessages : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_ComparisonAssertions : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_ExtendedRequire : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Verifies the latent command pipeline executes phases in order and
+// records each phase call so we can assert the sequence after completion.
+UCLASS()
+class USelfTest_LatentPhaseOrder : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	void Teardown_Implementation(UModularTestSuite* Suite) override;
+
+private:
+	TArray<FString> PhaseLog;
+};
+
+// Verifies that a fatal failure in Setup prevents RunTest from executing.
+// Setup marks xfail then calls RequireTrue(false). If RunTest executes
+// despite the fatal, it adds a distinct regression error.
+UCLASS()
+class USelfTest_FatalSkipsRunTest : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+
+private:
+	bool bRunTestCalled = false;
+};
+
+class FControlFlow;
+class FControlFlowNode;
+
+// Demonstrates using FControlFlow to sequence async steps within a test.
+UCLASS()
+class USelfTest_ControlFlowAsync : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	bool IsTestComplete_Implementation() override;
+
+private:
+	void StepOne();
+	void StepTwoAsync(TSharedRef<FControlFlowNode> FlowHandle);
+	void StepThree();
+
+	TSharedPtr<FControlFlow> Flow;
+	TArray<FString> StepLog;
+};
+
+// Demonstrates async Setup with a deferred callback.
+// Setup schedules a ticker that fires after 2 ticks, IsSetupComplete
+// polls the result. RunTest verifies the async work completed.
+UCLASS()
+class USelfTest_AsyncDelegateSetup : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	bool IsSetupComplete_Implementation() override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+
+private:
+	bool bAsyncWorkDone = false;
+	int32 TickCount = 0;
+};
+
+// Demonstrates conditional skip based on runtime state.
+// Skips if a specific module is not loaded (e.g. editor-only module).
+UCLASS()
+class USelfTest_ConditionalSkip : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldSkip_Implementation(FString& OutReason) const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Concrete UObject for GC lifetime tests - no logic, just something to track.
+UCLASS()
+class UTeardownTestObject : public UObject
+{
+	GENERATED_BODY()
+};
+
+// Demonstrates teardown with cleanup verification.
+// Setup creates a root-set UObject, RunTest verifies it,
+// Teardown removes it from root and runs GC.
+UCLASS()
+class USelfTest_TeardownCleanup : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void Setup_Implementation(UModularTestSuite* Suite) override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	void Teardown_Implementation(UModularTestSuite* Suite) override;
+
+private:
+	TWeakObjectPtr<UTeardownTestObject> WeakRef;
+};
+
+// Verifies parameterization: one class produces three test instances.
+UCLASS()
+class USelfTest_Parameterized : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TArray<FName> GetParameterNames_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UCustomMapTestSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	void SetupTestSuite_Implementation() override;
+	void TeardownTestSuite_Implementation() override;
+
+	UWorld* GetLoadedWorld() const;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UWorld> LoadedWorld = nullptr;
+
+	bool bOwnsWorld = false;
+	EWorldType::Type PreviousWorldType = EWorldType::None;
+};
+
+UCLASS()
+class USelfTest_CustomMap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldSkip_Implementation(FString& OutReason) const override;
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Counts OnBefore/OnAfterTest hook fires and asserts they match inside TeardownTestSuite.
+// A mismatch there surfaces as [MTF-SuiteLifecycle-FAIL] + non-zero process exit via the
+// suite-teardown-failure path. Order-agnostic: assertion doesn't care which test ran first.
+UCLASS()
+class UHookTrackingSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	void OnBeforeTest(UModularTest* Test) override;
+	void OnAfterTest(UModularTest* Test) override;
+	void TeardownTestSuite_Implementation() override;
+
+	int32 BeforeTestCount = 0;
+	int32 AfterTestCount = 0;
+	TWeakObjectPtr<UModularTest> LastBeforeTest;
+	TWeakObjectPtr<UModularTest> LastAfterTest;
+};
+
+UCLASS()
+class USelfTest_OnBeforeAfterTest : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// FErrorLogCapture self-test: fires a UE_LOG(Error) from a non-LogModularTest category
+// and verifies it was attributed to this test as an error. Works because the atomic-pointer
+// pattern in FErrorLogCapture calls AddError at Serialize time (no buffering).
+UCLASS()
+class USelfTest_ErrorLogCapture : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_RequireEqualName : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Inert UModularTest used as the inner subject in USelfTestSpec_ExpectedErrors so we can
+// drive AddExpectedError state without dragging it into the outer Spec's execution info.
+UCLASS()
+class UExpectedErrorHarness : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override {}
+};
+
+// Verifies AddExpectedError, HasUnexpectedErrors, and HasMetExpectedErrors end-to-end.
+UCLASS()
+class USelfTestSpec_ExpectedErrors : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
+// Verifies that the runner's soft and hard timeout mechanism works.
+// Uses a tiny phase timeout (0.5s) so the test completes in ~1.5s.
+// RunTest stalls IsTestComplete forever; the runner's soft timeout
+// records "Phase timed out" at 0.5s, hard timeout forces continuation at 1.5s.
+UCLASS()
+class USelfTest_PhaseTimeout : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldSkip_Implementation(FString& OutReason) const override;
+	float GetPhaseTimeout_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+	bool IsTestComplete_Implementation() override;
+};
+
+// Tracks suite lifecycle callbacks for the hot-bucket reuse test:
+//   SetupCount    :: exactly 1 proves the suite was reused across the bucket
+//   TeardownCount :: stays 0 until end-of-bucket (catches teardown-between-tests)
+UCLASS()
+class UHotBucketCountSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	void SetupTestSuite_Implementation() override;
+	void TeardownTestSuite_Implementation() override;
+
+	int32 SetupCount = 0;
+	int32 TeardownCount = 0;
+};
+
+// Parameterized across { "A", "B" } so one class produces two guaranteed dispatches into the
+// same bucket. Both instances make identical assertions so the test is order-agnostic - a
+// test randomizer couldn't regress the check.
+UCLASS()
+class USelfTest_HotBucketReuse : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	TArray<FName> GetParameterNames_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Verifies AddTelemetryData routes through the shim into ExecutionInfo.TelemetryItems.
+// Regresses if the shim isn't wired (TelemetryItems stays empty after the call).
+UCLASS()
+class USelfTest_Telemetry : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Verifies AddAnalyticsItem routes through the shim into ExecutionInfo.AnalyticsItems.
+UCLASS()
+class USelfTest_Analytics : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Inert carrier for tags/name, used by USelfTest_NameFilter + USelfTest_SuiteRunByDefault.
+UCLASS()
+class USelfTest_FilterStub : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString StubTags;
+	FString StubName;
+
+	FString GetTags_Implementation() const override;
+	FText GetDisplayName_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Exercises CreateNameFilter substring matching: spec inner paths, spec class names, Describe prefixes.
+UCLASS()
+class USelfTest_NameFilter : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves: GetTags() value is mirrored into FAutomation; multi-tag bracket parsing works;
+// boolean tag patterns (AND/OR/NOT) evaluate against MTF-registered paths.
+UCLASS()
+class USelfTest_TagsMirroredAndPatternMatch : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves: a direct FAutomationTestFramework::RegisterAutomationTestTags call on a synthetic
+// test name is queryable, then cleanly unregistered. Covers the third author path
+// (direct C++ register) which the rework promised to keep working.
+UCLASS()
+class USelfTest_TagsDirectRegisterApplies : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves: the Automation.TestTagGlobalFilter CVar (the plumbing -TagFilter= writes through)
+// is readable, set/get/clear round-trips, and survives the path the runner uses.
+UCLASS()
+class USelfTest_TagFilterCVarPlumbing : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Suite that opts out of bare RunAll via ShouldRunByDefault=false.
+UCLASS()
+class UOptOutSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	bool ShouldRunByDefault_Implementation() const override;
+};
+
+// Test whose suite opts out - used as a fixture in USelfTest_SuiteRunByDefault.
+// Inherits StubTags/StubName from USelfTest_FilterStub so the same carrier pattern applies.
+UCLASS()
+class USelfTest_OptOutStub : public USelfTest_FilterStub
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+};
+
+// Exercises UModularTestSuite::ShouldRunByDefault: default RunAll excludes opt-out suites;
+// -ModularTest.Run=<plugin> honors the user and includes them.
+UCLASS()
+class USelfTest_SuiteRunByDefault : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_TestConfig_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
+// Inherits the default GetSupportedContexts (UE::MTF::All), so it is runnable in any process.
+UCLASS()
+class USelfTest_AllContextSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+};
+
+// Supports no context, so its intersection with any process is empty - always excluded by GetTests.
+UCLASS()
+class USelfTest_NoContextSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	EMTFTestContext GetSupportedContexts_Implementation() const override;
+};
