@@ -1975,6 +1975,11 @@ bool UMeshPartitionEditorComponent::IsAnyPreviewSectionBuildActive() const
 		|| bPendingModifierListChange;
 }
 
+bool UMeshPartitionEditorComponent::IsAnyTransformerPipelineActive() const
+{
+	return PreviewSectionTransformerContexts.Num() != 0;
+}
+
 void UMeshPartitionEditorComponent::ResetGroupRegistry(TConstArrayView<const MeshPartition::FModifierGroup> InModifierGroups)
 {
 	GroupRegistry.Reset(InModifierGroups);

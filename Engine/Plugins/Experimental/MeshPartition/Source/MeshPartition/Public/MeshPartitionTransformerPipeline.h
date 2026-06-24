@@ -27,7 +27,12 @@ class UTransformerPipeline : public UDataAsset
 
 public:
 	const TArray<TInstancedStruct<MeshPartition::FTransformer>>& GetTransformers() const { return Transformers;	}
-	
+
+#if WITH_EDITOR
+	/** Editor/test-only: replace the transformer list. */
+	void SetTransformers(TArray<TInstancedStruct<MeshPartition::FTransformer>> InTransformers) { Transformers = MoveTemp(InTransformers); }
+#endif // WITH_EDITOR
+
 #ifdef WITH_EDITOR
 	void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const;
 #endif // WITH_EDITOR

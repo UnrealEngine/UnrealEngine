@@ -389,6 +389,9 @@ public:
 	/** True if any preview section build is running, queued, or pending modifier-list reconciliation. */
 	UE_API bool IsAnyPreviewSectionBuildActive() const;
 
+	/** True while any transformer pipeline context is still running or pending finalize. */
+	UE_API bool IsAnyTransformerPipelineActive() const;
+
 	/** Re-initializes the group registry with the provided modifier groups. */
 	UE_API void ResetGroupRegistry(TConstArrayView<const MeshPartition::FModifierGroup> InModifierGroups);
 	UE_API void ResetGroupRegistry();
