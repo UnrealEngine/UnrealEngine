@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"ApplicationCore",
+					"ContentBrowser",
 					"CoreUObject",
 					"Engine",
 					"UnrealEd",
