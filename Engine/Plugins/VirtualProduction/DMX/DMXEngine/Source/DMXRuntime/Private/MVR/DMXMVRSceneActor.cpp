@@ -362,7 +362,7 @@ TArray<AActor*> ADMXMVRSceneActor::GetActorsSpawnedForGDTF(const UDMXImportGDTF*
 
 	for (const TSoftObjectPtr<AActor>& SoftActorPtr : RelatedActors)
 	{
-		if (!SoftActorPtr.IsValid())
+		if (!SoftActorPtr.IsLoaded())
 		{
 			continue;
 		}

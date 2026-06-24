@@ -168,7 +168,7 @@ void UGameSettingDetailView::FillSettingDetails(UGameSetting* InSetting)
 			ExtensionPaths.Reserve(ExtensionClassPtrs.Num());
 			for (TSoftClassPtr<UGameSettingDetailExtension> SoftClassPtr : ExtensionClassPtrs)
 			{
-				bEverythingAlreadyLoaded &= SoftClassPtr.IsValid();
+				bEverythingAlreadyLoaded &= SoftClassPtr.IsLoaded();
 				ExtensionPaths.Add(SoftClassPtr.ToSoftObjectPath());
 			}
 

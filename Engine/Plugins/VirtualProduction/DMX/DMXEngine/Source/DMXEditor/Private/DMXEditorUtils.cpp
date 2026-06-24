@@ -460,7 +460,7 @@ void FDMXEditorUtils::ClearFixturePatchCachedData()
 		TArray<TSoftObjectPtr<UDMXLibrary>> DMXLibraries = Subsystem->GetDMXLibraries();
 		for (const TSoftObjectPtr<UDMXLibrary>& Library : DMXLibraries)
 		{
-			if (Library.IsValid())
+			if (Library.IsLoaded())
 			{
 				Library.Get()->ForEachEntityOfType<UDMXEntityFixturePatch>([](UDMXEntityFixturePatch* Patch) {
 					Patch->RebuildCache();
