@@ -268,6 +268,161 @@ TEST_CASE("Core::Logging::StructuredLogFormatStringSan", "[Core][Logging][Struct
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::MissingArgForField, "{A}", Localized, Named<"B">, 1));
 		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::MixedNamedAndPositional, "{A} {B}", Localized, Named<"A">, 1, 2));
 	}
+
+	// -------------------------------------------------------------------------
+	// Format Specifiers
+	// -------------------------------------------------------------------------
+	SECTION("Ok — Format Spec Presentation Types")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:b}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:B}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:c}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:d}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:o}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:x}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:X}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:a}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:A}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:e}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:E}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:f}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:F}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:g}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:G}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:s}", Standard, "str"));
+	}
+
+	SECTION("Ok — Format Spec Fill, Align, Sign, Alternate, Zero")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:<10}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:>10}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:^10}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:*^10}", Standard, 1));
+		// '0' and ' ' are ordinary fill characters when followed by an align character.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:0^5}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A: >5}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:->5}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:+d}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:-d}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A: d}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:#x}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:08d}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:#010x}", Standard, 1));
+	}
+
+	SECTION("Ok — Format Spec Width and Precision")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.3f}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.0f}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:10.3f}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.5}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.5s}", Standard, "str"));
+		// An empty spec after the ':' is valid.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:}", Standard, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.2f} {B:#x}", Standard, 1.0, 2));
+	}
+
+	SECTION("Ok — Format Spec Dynamic Width and Precision")
+	{
+		// Nested width/precision references consume one positional argument each, in textual order.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}f}", Standard, 1.0, 10));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}.{P}f}", Standard, 1.0, 10, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.{P}f}", Standard, 1.0, 2));
+		// Named arguments may arrive in any order.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}.{P}f}", Standard, Named<"A">, 1.0, Named<"W">, 10, Named<"P">, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}.{P}f}", Standard, Named<"P">, 2, Named<"A">, 1.0, Named<"W">, 10));
+		// Named mode allows re-referencing a field used for dynamic width.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}f} {W}", Standard, Named<"A">, 1.0, Named<"W">, 10));
+	}
+
+	SECTION("Format Spec — Positional Binding")
+	{
+		// Nested references consume arguments: too few args for outer + nested.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::FieldCountMismatch, "{A:{W}f}", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::FieldCountMismatch, "{A:{W}.{P}f}", Standard, 1.0, 10));
+		// A spec without nested references consumes only the outer argument.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::FieldCountMismatch, "{A:.2f}", Standard, 1.0, 2));
+		// Nested references participate in positional duplicate checks.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::DuplicateFieldInFormat, "{A:{A}d}", Standard, 1, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::DuplicateFieldInFormat, "{A:{W}f} {W}", Standard, 1.0, 10, 3));
+		// Named mode requires an argument for every nested reference.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::MissingArgForField, "{A:{W}f}", Standard, Named<"A">, 1.0));
+	}
+
+	SECTION("Parse Error — InvalidFormatSpecType")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:q}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:10z}", Standard));
+	}
+
+	SECTION("Parse Error — LocaleFormatSpecNotSupported")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LocaleFormatSpecNotSupported, "{A:L}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LocaleFormatSpecNotSupported, "{A:.2Lf}", Standard));
+	}
+
+	SECTION("Parse Error — InvalidFormatSpecFill")
+	{
+		// '{' cannot be a fill character.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecFill, "{A:{<5}", Standard));
+		// Non-printable fill characters are rejected.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecFill, "{A:\x01<5}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecFill, "{A:\x7F<5}", Standard));
+	}
+
+	SECTION("Parse Error — UnterminatedFormatSpec")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::UnterminatedFormatSpec, "{A:", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::UnterminatedFormatSpec, "{A:.2", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::UnterminatedFormatSpec, "{A:{W", Standard));
+	}
+
+	SECTION("Parse Error — InvalidFormatSpec")
+	{
+		// A width cannot start with '0'; the first '0' is the zero-pad flag.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:00d}", Standard));
+		// '.' must be followed by digits or a nested field reference.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:.}", Standard));
+		// At most one sign character.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpec, "{A:++d}", Standard));
+	}
+
+	SECTION("Parse Error — InvalidDynamicSpecField")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidDynamicSpecField, "{A:{W:>3}f}", Standard));
+	}
+
+	SECTION("Parse Error — Nested Field Name Rules")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::LeadingUnderscoreInField, "{A:{_W}f}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::EmptyField, "{A:{}f}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::SubObjectPathNotAllowed, "{A:{W/X}f}", Standard));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::ArrayIndexNotAllowed, "{A:{W[0]}f}", Standard));
+	}
+
+	SECTION("Localized — Format Specs")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:.2f}", Localized, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:#06x}", Localized, 1));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:*^10s}", Localized, "str"));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}.{P}f}", Localized, 1.0, 10, 2));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{A:{W}f}", Localized, Named<"A">, 1.0, Named<"W">, 10));
+		// Specs parse identically next to backtick escapes.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "`{{Pct:.1f}`}", Localized, 1.0));
+		// A field without a spec may still be followed by a text modifier.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{N}|plural(one=x,other=y)", Localized, 1));
+		// Spec parse errors are reported in the localized dialect too.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::UnterminatedFormatSpec, "{A:", Localized));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::InvalidFormatSpecType, "{A:q}", Localized));
+	}
+
+	SECTION("Localized — FormatSpecWithTextModifier")
+	{
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::FormatSpecWithTextModifier, "{N:.2f}|plural(one=x,other=y)", Localized));
+		// The standard dialect treats '|' as literal text.
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{N:.2f}|plural(one=x,other=y)", Standard, 1.0));
+		STATIC_CHECK(UE_CHECK_LOGFMT_ERR(EStatus::Ok, "{N:.2f}|text", Standard, 1.0));
+	}
 }
 
 } // UE::Logging::Private::FmtSan::Test

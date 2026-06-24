@@ -57,6 +57,16 @@ public:
 		return CachedCodepoint;
 	}
 
+	/**
+	 * Returns a pointer to the first code unit of the codepoint at the current position.
+	 * Subtracting the source view's data pointer yields the byte offset of the current
+	 * codepoint. Only valid when operator bool() returns true.
+	 */
+	[[nodiscard]] UE_REWRITE const UTF8CHAR* GetData() const
+	{
+		return CurrentPos;
+	}
+
 	/** Advance to the next codepoint. */
 	CORE_API void operator++();
 	UE_REWRITE void operator++(int)
@@ -70,6 +80,7 @@ private:
 	void DecodeNext();
 
 	const UTF8CHAR* Pos;
+	const UTF8CHAR* CurrentPos;
 	const UTF8CHAR* ViewEnd;
 	UTF32CHAR       CachedCodepoint;
 };

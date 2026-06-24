@@ -21,6 +21,7 @@
 #include "Internationalization/Text.h"
 #include "Logging/LogTrace.h"
 #include "Logging/StructuredLogFormat.h"
+#include "Logging/StructuredLogFormatSpec.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/DateTime.h"
 #include "Misc/FeedbackContext.h"
@@ -47,15 +48,6 @@ void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const ANSICHAR* DescriptionFormat, va_list DescriptionArgs);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs);
 
-namespace UE::Serialization::Private
-{
-
-// Implemented in CompactBinarySerialization.cpp
-template <typename CharType>
-void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringView Value);
-
-} // UE::Serialization::Private
-
 namespace UE::Logging::Private
 {
 
@@ -63,8 +55,9 @@ namespace UE::Logging::Private
 CORE_API bool GPrependLogContextToLogMessage = false;
 
 static constexpr ANSICHAR GFieldPathDelimiter = '/';
+static constexpr FAsciiSet GFieldPathOperators = "/[]";
 static constexpr FAsciiSet GValidLogFieldName("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_");
-static constexpr FAsciiSet GValidLogFieldPath = GValidLogFieldName | FAsciiSet({GFieldPathDelimiter, '[', ']', '\0'});
+static constexpr FAsciiSet GValidLogFieldPath = GValidLogFieldName | GFieldPathOperators;
 
 static constexpr FAnsiStringView GLogContextsFieldName = ANSITEXTVIEW("$Contexts");
 
@@ -72,7 +65,7 @@ static constexpr FAnsiStringView GLogContextsFieldName = ANSITEXTVIEW("$Contexts
 
 struct FLogTemplateOp
 {
-	enum EOpCode : int32 { OpEnd, OpSkip, OpText, OpName, OpPath, OpIndex, OpLocalized, OpCount };
+	enum EOpCode : int32 { OpEnd, OpSkip, OpText, OpName, OpPath, OpSpec, OpIndex, OpLocalized, OpCount };
 
 	static constexpr int32 ValueShift = 3;
 	static_assert(OpCount <= (1 << ValueShift));
@@ -108,143 +101,6 @@ inline void FLogTemplateOp::Save(const FLogTemplateOp& Op, uint8*& Data)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-static void LogFieldValue(FUtf8StringBuilderBase& Out, const FCbFieldView& Field)
-{
-	switch (FCbValue Accessor = Field.GetValue(); Accessor.GetType())
-	{
-	case ECbFieldType::Null:
-		Out.Append(ANSITEXTVIEW("null"));
-		break;
-	case ECbFieldType::Object:
-	case ECbFieldType::UniformObject:
-		{
-			FCbObjectView Object = Accessor.AsObjectView();
-
-			// Use $text if present.
-			if (FCbFieldView TextField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$text")); TextField.IsString())
-			{
-				Out.Append(TextField.AsString());
-				break;
-			}
-
-			// Use $format for formatting if present.
-			if (FCbFieldView FormatField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$format")); FormatField.IsString())
-			{
-				TUtf8StringBuilder<128> Format(InPlace, FormatField.AsString());
-				FInlineLogTemplate Template(*Format, {.bAllowSubObjectReferences = true});
-				Template.FormatTo(Out, Object.CreateViewIterator());
-				break;
-			}
-
-			// Use $locformat/$locns/$loctext for localized formatting if present.
-			FCbFieldView LocFormatField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$locformat"));
-			FCbFieldView LocNamespaceField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$locns"));
-			FCbFieldView LocKeyField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$lockey"));
-			if (LocFormatField.IsString() && LocNamespaceField.IsString() && LocKeyField.IsString())
-			{
-				TStringBuilder<32> Namespace(InPlace, LocNamespaceField.AsString());
-				TStringBuilder<32> Key(InPlace, LocKeyField.AsString());
-				TUtf8StringBuilder<128> Format(InPlace, LocFormatField.AsString());
-				FInlineLogTemplate Template(*Namespace, *Key, *Format, {.bAllowSubObjectReferences = true});
-				Template.FormatTo(Out, Object.CreateViewIterator());
-				break;
-			}
-
-			// Write as JSON as a fallback.
-			Out.AppendChar('{');
-			bool bNeedsComma = false;
-			for (FCbFieldView It : Field)
-			{
-				if (bNeedsComma)
-				{
-					Out.AppendChar(',').AppendChar(' ');
-				}
-				bNeedsComma = true;
-				Serialization::Private::AppendQuotedJsonString(Out, It.GetName());
-				Out.AppendChar(':').AppendChar(' ');
-				LogFieldValue(Out, It);
-			}
-			Out.AppendChar('}');
-		}
-		break;
-	case ECbFieldType::Array:
-	case ECbFieldType::UniformArray:
-		{
-			Out.AppendChar('[');
-			bool bNeedsComma = false;
-			for (FCbFieldView It : Field)
-			{
-				if (bNeedsComma)
-				{
-					Out.AppendChar(',').AppendChar(' ');
-				}
-				bNeedsComma = true;
-				LogFieldValue(Out, It);
-			}
-			Out.AppendChar(']');
-		}
-		break;
-	case ECbFieldType::Binary:
-		CompactBinaryToCompactJson(Field.RemoveName(), Out);
-		break;
-	case ECbFieldType::String:
-		Out.Append(Accessor.AsString());
-		break;
-	case ECbFieldType::IntegerPositive:
-		Out << Accessor.AsIntegerPositive();
-		break;
-	case ECbFieldType::IntegerNegative:
-		Out << Accessor.AsIntegerNegative();
-		break;
-	case ECbFieldType::Float32:
-	case ECbFieldType::Float64:
-		CompactBinaryToCompactJson(Field.RemoveName(), Out);
-		break;
-	case ECbFieldType::BoolFalse:
-		Out.Append(ANSITEXTVIEW("false"));
-		break;
-	case ECbFieldType::BoolTrue:
-		Out.Append(ANSITEXTVIEW("true"));
-		break;
-	case ECbFieldType::ObjectAttachment:
-	case ECbFieldType::BinaryAttachment:
-		Out << Accessor.AsAttachment();
-		break;
-	case ECbFieldType::Hash:
-		Out << Accessor.AsHash();
-		break;
-	case ECbFieldType::Uuid:
-		Out << Accessor.AsUuid();
-		break;
-	case ECbFieldType::DateTime:
-		Out << FDateTime(Accessor.AsDateTimeTicks()).ToIso8601();
-		break;
-	case ECbFieldType::TimeSpan:
-	{
-		const FTimespan Span(Accessor.AsTimeSpanTicks());
-		if (Span.GetDays() == 0)
-		{
-			Out << Span.ToString(TEXT("%h:%m:%s.%n"));
-		}
-		else
-		{
-			Out << Span.ToString(TEXT("%d.%h:%m:%s.%n"));
-		}
-		break;
-	}
-	case ECbFieldType::ObjectId:
-		Out << Accessor.AsObjectId();
-		break;
-	case ECbFieldType::CustomById:
-	case ECbFieldType::CustomByName:
-		CompactBinaryToCompactJson(Field.RemoveName(), Out);
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
-}
 
 static void AddFieldValue(FFormatNamedArguments& Out, FUtf8StringView FieldPath, const FCbFieldView& Field)
 {
@@ -283,7 +139,7 @@ public:
 	{
 	}
 
-	const FCbFieldView& Find(FUtf8StringView Name, int32 IndexHint = -1)
+	FCbFieldView Find(FUtf8StringView Name, int32 IndexHint = -1)
 	{
 		if (IndexHint >= 0)
 		{
@@ -316,17 +172,23 @@ public:
 				return It;
 			}
 		}
-		checkf(false, TEXT("Log format requires field '%s' which was not provided. [[%hs]]"), *WriteToString<32>(Name), Format);
-		return It;
+		return FCbFieldView();
 	}
 
-	FCbFieldView FindByPath(FUtf8StringView Path, int32 IndexHint = -1)
+	FCbFieldView FindChecked(FUtf8StringView Name, int32 IndexHint = -1)
+	{
+		FCbFieldView Field = Find(Name, IndexHint);
+		checkf(Field, TEXT("Log format requires field '%s' which was not provided. [[%hs]]"), *WriteToString<32>(Name), Format);
+		return Field;
+	}
+
+	FCbFieldView FindByPathChecked(FUtf8StringView Path, int32 IndexHint = -1)
 	{
 		FUtf8StringView Name = Path;
 		FUtf8StringView IndexDigits;
 		bool bMore = String::SplitFirstChar(Path, UTF8CHAR(GFieldPathDelimiter), Name, Path);
 		bool bArray = Name.EndsWith(']') && String::SplitLastChar(Name, UTF8CHAR('['), Name, IndexDigits);
-		FCbFieldView Field = Find(Name, IndexHint);
+		FCbFieldView Field = FindChecked(Name, IndexHint);
 		for (;;)
 		{
 			if (UNLIKELY(bArray))
@@ -363,7 +225,7 @@ public:
 			checkf(Field, TEXT("Log format requires field '%s' which was not provided. [[%hs]]"), *WriteToString<32>(Path), Format);
 		}
 		return Field;
-	};
+	}
 
 private:
 	const UTF8CHAR* Format;
@@ -371,6 +233,141 @@ private:
 	FCbFieldViewIterator It{Fields};
 	int32 Index{0};
 };
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/** Validates a dynamic width/precision field reference at template creation time. Nothing is stored for the reference. */
+static void ValidateSpecFieldRef(
+	const FUtf8StringView Ref,
+	const UTF8CHAR* Format,
+	const bool bValidatePresence,
+	const FLogField* Fields,
+	const int32 FieldCount,
+	int32& FieldSearchIndex)
+{
+	if (Ref.IsEmpty())
+	{
+		return;
+	}
+
+	checkf(!FAsciiSet::HasAny(Ref, GFieldPathOperators),
+		TEXT("Log format has a sub-object reference (%c or []) in a dynamic width or precision field, which is not supported. [[%hs]]"),
+		GFieldPathDelimiter, Format);
+
+	if (bValidatePresence)
+	{
+		bool bFoundField = false;
+		for (int32 SearchCount = FieldCount; SearchCount > 0; --SearchCount)
+		{
+			FieldSearchIndex = (FieldSearchIndex + 1) % FieldCount;
+			if (Ref.Equals(Fields[FieldSearchIndex].Name))
+			{
+				bFoundField = true;
+				break;
+			}
+		}
+		checkf(bFoundField, TEXT("Log format requires field '%s' which was not provided. [[%hs]]"),
+			*WriteToString<32>(Ref), Format);
+	}
+}
+
+/** Resolves a dynamic width/precision field reference at format time. Missing, non-integer, and negative values are absent. */
+static int32 ResolveDynamicSpecRef(FFieldFinder& FieldFinder, const FUtf8StringView Ref)
+{
+	if (Ref.IsEmpty())
+	{
+		return -1;
+	}
+	FCbFieldView Field = FieldFinder.Find(Ref);
+	const int64 Value = Field.AsInt64();
+	if (Field.HasError() || Value < 0)
+	{
+		return -1;
+	}
+	return int32(FPlatformMath::Min<int64>(Value, MAX_int32));
+}
+
+/**
+ * Formats the value of a field using the format specifier in its field reference.
+ *
+ * SpecText is the specifier that follows the ':' in a field reference {Name:Spec}, up to and including
+ * the closing brace. Returns false without writing to Out when the specifier does not parse, which can
+ * only occur for templates that were created without validation.
+ */
+static bool TryFormatFieldWithSpec(
+	FUtf8StringBuilderBase& Out,
+	FFieldFinder& FieldFinder,
+	const FCbFieldView& Field,
+	const FUtf8StringView SpecText)
+{
+	FFormatSpec Spec;
+	if (TryParseFormatSpec(SpecText, Spec) == INDEX_NONE)
+	{
+		return false;
+	}
+	const int32 DynamicWidth = ResolveDynamicSpecRef(FieldFinder, Spec.WidthRef);
+	const int32 DynamicPrecision = ResolveDynamicSpecRef(FieldFinder, Spec.PrecisionRef);
+	FormatFieldValueWithSpec(Out, Field, Spec, DynamicWidth, DynamicPrecision);
+	return true;
+}
+
+/**
+ * Adds the value of a field as a text format argument using the format specifier in its field reference.
+ *
+ * SpecText is the specifier that follows the ':' in a field reference {Name:Spec}, up to and including
+ * the closing brace. Returns false without adding an argument when the specifier does not parse or is a
+ * no-op, in which case the caller must add the raw field value. Keeping the raw numeric argument for
+ * no-op specifiers preserves text modifiers like |plural that match on numeric arguments.
+ */
+static bool TryAddFieldValueWithSpec(
+	FFormatNamedArguments& Out,
+	FFieldFinder& FieldFinder,
+	const FCbFieldView& Field,
+	const FUtf8StringView FieldPath,
+	const FUtf8StringView SpecText)
+{
+	FFormatSpec Spec;
+	if (TryParseFormatSpec(SpecText, Spec) == INDEX_NONE)
+	{
+		return false;
+	}
+	const int32 DynamicWidth = ResolveDynamicSpecRef(FieldFinder, Spec.WidthRef);
+	const int32 DynamicPrecision = ResolveDynamicSpecRef(FieldFinder, Spec.PrecisionRef);
+
+	const FCbValue Accessor = Field.GetValue();
+	FNumberFormattingOptions Options;
+	bool bIsNoOp = false;
+	if (TryMapSpecToNumberFormatting(Spec, Accessor.GetType(), DynamicWidth, DynamicPrecision, Options, bIsNoOp))
+	{
+		if (bIsNoOp)
+		{
+			return false;
+		}
+		switch (Accessor.GetType())
+		{
+		case ECbFieldType::IntegerPositive:
+			Out.Emplace(FString(FieldPath), FText::AsNumber(Accessor.AsIntegerPositive(), &Options));
+			return true;
+		case ECbFieldType::IntegerNegative:
+			Out.Emplace(FString(FieldPath), FText::AsNumber(Accessor.AsIntegerNegative(), &Options));
+			return true;
+		case ECbFieldType::Float32:
+			Out.Emplace(FString(FieldPath), FText::AsNumber(Accessor.AsFloat32(), &Options));
+			return true;
+		case ECbFieldType::Float64:
+			Out.Emplace(FString(FieldPath), FText::AsNumber(Accessor.AsFloat64(), &Options));
+			return true;
+		default:
+			break;
+		}
+	}
+
+	// Pre-format to an invariant string when the specifier cannot map onto number formatting options.
+	TUtf8StringBuilder<128> Text;
+	FormatFieldValueWithSpec(Text, Field, Spec, DynamicWidth, DynamicPrecision);
+	Out.Emplace(FString(FieldPath), FText::FromString(FString(Text)));
+	return true;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -383,7 +380,13 @@ public:
 	int32 Add(FTextFormat&& Format)
 	{
 		TUniqueLock Lock(Mutex);
-		return Table.Emplace(MoveTemp(Format));
+		return Table.Add({.Format = MoveTemp(Format)});
+	}
+
+	int32 Add(const FText& FormatText)
+	{
+		TUniqueLock Lock(Mutex);
+		return Table.Add({.SourceText = FormatText, .bHasFormatSpecs = true});
 	}
 
 	void RemoveAt(int32 Index)
@@ -392,14 +395,45 @@ public:
 		Table.RemoveAt(Index);
 	}
 
-	FTextFormat Get(int32 Index) const
+	FTextFormat Get(int32 Index)
 	{
 		TUniqueLock Lock(Mutex);
-		return Table[Index];
+		FEntry& Entry = Table[Index];
+		if (!Entry.bHasFormatSpecs)
+		{
+			return Entry.Format;
+		}
+		if (!Entry.CompiledFrom.IdenticalTo(Entry.SourceText))
+		{
+			// Strip the specifiers from the current display string, which reflects the active
+			// translation and culture, because FTextFormat cannot parse them. The source format's
+			// specifiers govern value formatting; specifiers in translations are only stripped.
+			TStringBuilder<256> Stripped;
+			{
+				TUtf8StringBuilder<256> Utf8Display(InPlace, Entry.SourceText.ToString());
+				TUtf8StringBuilder<256> Utf8Stripped;
+				RewriteFormatWithoutSpecs(Utf8Stripped, Utf8Display, ELogFormatDialect::Localized, [](FUtf8StringView, const FFormatSpec*) {});
+				Stripped.Append(Utf8Stripped);
+			}
+			Entry.Format = FTextFormat::FromString(FString(Stripped));
+			Entry.CompiledFrom = FTextSnapshot(Entry.SourceText);
+		}
+		return Entry.Format;
 	}
 
 private:
-	TSparseArray<FTextFormat> Table;
+	struct FEntry
+	{
+		/** The source format string. Only set when bHasFormatSpecs. */
+		FText SourceText;
+		/** The compiled pattern that formatting uses. Lazily recompiled when bHasFormatSpecs. */
+		FTextFormat Format;
+		/** Detects display string changes from translation or culture changes. */
+		FTextSnapshot CompiledFrom;
+		bool bHasFormatSpecs = false;
+	};
+
+	TSparseArray<FEntry> Table;
 	mutable FTransactionallySafeMutex Mutex;
 };
 
@@ -537,20 +571,37 @@ FLogTemplate* FLogTemplate::Create(
 			*FieldStart, *FieldStart, *FieldStart, Format);
 		const UTF8CHAR* const FieldPathEnd = FAsciiSet::Skip(FieldStart + 1, GValidLogFieldPath);
 		checkf(*FieldPathEnd, TEXT("Log format has an unterminated field reference. Use '{{' to escape '{' if needed. [[%hs]]"), Format);
-		checkf(*FieldPathEnd == '}', TEXT("Log format has invalid character '%c' in field name. "
+		checkf(*FieldPathEnd == '}' || *FieldPathEnd == ':', TEXT("Log format has invalid character '%c' in field name. "
 			"Use '{{' to escape '{' if needed. Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"), *FieldPathEnd, Format);
-		const UTF8CHAR* const FieldEnd = FieldPathEnd + 1;
-		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldEnd - FieldStart);
+
+		// FieldLen measures {Name} for a plain reference and {Name: for a reference with a format
+		// specifier, which keeps the name at (FieldStart + 1, FieldLen - 2) in both cases.
+		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldPathEnd + 1 - FieldStart);
 		checkf(FieldStart[1] != '_', TEXT("Log format uses reserved field name '%s' with leading '_'. "
 			"Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
 			*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
+
+		// SpecLen measures the specifier text plus the closing brace, so the OpName/OpPath skip
+		// followed by the OpSpec skip covers the whole {Name:Spec} reference.
+		FFormatSpec Spec;
+		int32 SpecLen = 0;
+		const UTF8CHAR* FieldEnd = FieldPathEnd + 1;
+		if (*FieldPathEnd == ':')
+		{
+			const int32 SpecCloseOffset = TryParseFormatSpec(FieldPathEnd + 1, Spec);
+			checkf(SpecCloseOffset != INDEX_NONE, TEXT("Log format has an invalid format specifier in field '%s'. "
+				"Specifiers must match \"[[fill]align][sign][#][0][width][.precision][type]\". [[%hs]]"),
+				*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
+			SpecLen = SpecCloseOffset + 1;
+			FieldEnd = FieldPathEnd + 1 + SpecLen;
+		}
 
 		const int32 FieldPathIndex = FieldPathData.Len();
 		FieldPathData.Append(FieldStart + 1, FieldLen - 2);
 		const FAnsiStringView FieldPath = FieldPathData.ToView().RightChop(FieldPathIndex);
 		FieldPathSizes.Add(FieldPath.Len());
 
-		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GValidLogFieldPath & ~GValidLogFieldName);
+		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GFieldPathOperators);
 		checkf(!bHasSubObjectReference || Options.bAllowSubObjectReferences,
 			TEXT("Log format has a sub-object reference (%c or []) in a context that does not allow them. [[%hs]]"),
 			GFieldPathDelimiter, Format);
@@ -574,6 +625,16 @@ FLogTemplate* FLogTemplate::Create(
 
 		Ops.Add({bHasSubObjectReference ? FLogTemplateOp::OpPath : FLogTemplateOp::OpName, FieldLen});
 		++FormatFieldCount;
+
+		if (SpecLen > 0)
+		{
+			Ops.Add({FLogTemplateOp::OpSpec, SpecLen});
+			// Dynamic width/precision references consume positional arguments in textual order after the outer field.
+			FormatFieldCount += (Spec.WidthRef.IsEmpty() ? 0 : 1) + (Spec.PrecisionRef.IsEmpty() ? 0 : 1);
+			const bool bValidatePresence = bFindFields && !bPositional;
+			ValidateSpecFieldRef(Spec.WidthRef, Format, bValidatePresence, Fields, FieldCount, FieldSearchIndex);
+			ValidateSpecFieldRef(Spec.PrecisionRef, Format, bValidatePresence, Fields, FieldCount, FieldSearchIndex);
+		}
 
 		TextStart = FieldEnd;
 	}
@@ -601,8 +662,9 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 	TFunctionWithContext<void* (int32)> Allocate)
 {
 	// A localized format string consists of an OpLocalized op followed by a sequence of OpSkip and OpName/OpPath ops
-	// that are terminated by an OpEnd op. Only the first occurrence of each name/path is included and everything else
-	// in the format string is skipped. Anything following the last name/path is ignored and not even skipped.
+	// that are terminated by an OpEnd op. An OpName/OpPath whose first occurrence has a format specifier is followed
+	// by an OpSpec op. Only the first occurrence of each name/path is included and everything else in the format
+	// string is skipped. Anything following the last name/path is ignored and not even skipped.
 
 	using namespace Logging::Private;
 
@@ -611,13 +673,15 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 		TEXT("Validation of field names is not compatible with sub-object references. [[%hs]]"), Format);
 
 	TArray<FLogTemplateOp, TInlineAllocator<16>> Ops;
-	Ops.Add({FLogTemplateOp::OpLocalized, GetLocalizedLogFormatTable().Add(FTextFormat(FormatText))});
+	// The table entry is added after the parse because its contents depend on whether the format has specifiers.
+	Ops.Add({FLogTemplateOp::OpLocalized, 0});
 
 	// Track unique field names to avoid adding multiple ops for the same name.
 	TAnsiStringBuilder<256> FieldPathData;
 	TArray<int32, TInlineAllocator<16>> FieldPathSizes;
 
 	// Parse the format string to find unique field names and optionally validate that required fields are present.
+	bool bHasFormatSpecs = false;
 	int32 FieldSearchIndex = -1;
 	int32 SymbolSearchOffset = 0;
 	for (const UTF8CHAR* TextStart = Format;;)
@@ -647,20 +711,37 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 			*FieldStart, *FieldStart, Format);
 		const UTF8CHAR* const FieldPathEnd = FAsciiSet::Skip(FieldStart + 1, GValidLogFieldPath);
 		checkf(*FieldPathEnd, TEXT("Log format has an unterminated field reference. Use '`{' to escape '{' if needed. [[%hs]]"), Format);
-		checkf(*FieldPathEnd == '}', TEXT("Log format has invalid character '%c' in field name. "
+		checkf(*FieldPathEnd == '}' || *FieldPathEnd == ':', TEXT("Log format has invalid character '%c' in field name. "
 			"Use '`{' to escape '{' if needed. Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
 			*FieldPathEnd, Format);
-		const UTF8CHAR* const FieldEnd = FieldPathEnd + 1;
-		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldEnd - FieldStart);
+
+		// FieldLen measures {Name} for a plain reference and {Name: for a reference with a format
+		// specifier, which keeps the name at (FieldStart + 1, FieldLen - 2) in both cases.
+		const int32 FieldLen = UE_PTRDIFF_TO_INT32(FieldPathEnd + 1 - FieldStart);
 		checkf(FieldStart[1] != '_', TEXT("Log format uses reserved field name '%s' with leading '_'. "
 			"Names must match \"[A-Za-z0-9][A-Za-z0-9_]*\". [[%hs]]"),
 			*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
+
+		// SpecLen measures the specifier text plus the closing brace, so the OpName/OpPath skip
+		// followed by the OpSpec skip covers the whole {Name:Spec} reference.
+		FFormatSpec Spec;
+		int32 SpecLen = 0;
+		const UTF8CHAR* FieldEnd = FieldPathEnd + 1;
+		if (*FieldPathEnd == ':')
+		{
+			const int32 SpecCloseOffset = TryParseFormatSpec(FieldPathEnd + 1, Spec);
+			checkf(SpecCloseOffset != INDEX_NONE, TEXT("Log format has an invalid format specifier in field '%s'. "
+				"Specifiers must match \"[[fill]align][sign][#][0][width][.precision][type]\". [[%hs]]"),
+				*WriteToString<32>(MakeStringView(FieldStart + 1, FieldLen - 2)), Format);
+			SpecLen = SpecCloseOffset + 1;
+			FieldEnd = FieldPathEnd + 1 + SpecLen;
+		}
 
 		const int32 FieldPathIndex = FieldPathData.Len();
 		FieldPathData.Append(FieldStart + 1, FieldLen - 2);
 		const FAnsiStringView FieldPath = FieldPathData.ToView().RightChop(FieldPathIndex);
 
-		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GValidLogFieldPath & ~GValidLogFieldName);
+		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GFieldPathOperators);
 		checkf(!bHasSubObjectReference || Options.bAllowSubObjectReferences,
 			TEXT("Log format has a sub-object reference (%c or []) in a context that does not allow them. [[%hs]]"),
 			GFieldPathDelimiter, Format);
@@ -705,8 +786,22 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 
 		Ops.Add({bHasSubObjectReference ? FLogTemplateOp::OpPath : FLogTemplateOp::OpName, FieldLen});
 
+		if (SpecLen > 0)
+		{
+			bHasFormatSpecs = true;
+			Ops.Add({FLogTemplateOp::OpSpec, SpecLen});
+			ValidateSpecFieldRef(Spec.WidthRef, Format, bFindFields, Fields, FieldCount, FieldSearchIndex);
+			ValidateSpecFieldRef(Spec.PrecisionRef, Format, bFindFields, Fields, FieldCount, FieldSearchIndex);
+		}
+
 		TextStart = FieldEnd;
 	}
+
+	// A format with specifiers stores its source text so that Get() can strip the specifiers from
+	// the active translation before compiling, because FTextFormat cannot parse them.
+	Ops[0].Value = bHasFormatSpecs
+		? GetLocalizedLogFormatTable().Add(FormatText)
+		: GetLocalizedLogFormatTable().Add(FTextFormat(FormatText));
 
 	const uint32 TotalSize = sizeof(FLogTemplate) + Algo::TransformAccumulate(Ops, FLogTemplateOp::SaveSize, 0);
 	FLogTemplate* const Template = new(Allocate(TotalSize)) FLogTemplate(Format);
@@ -739,6 +834,7 @@ void FLogTemplate::FormatTo(FUtf8StringBuilderBase& Out, const FCbFieldViewItera
 	FFieldFinder FieldFinder(NextFormat, Fields);
 	for (;;)
 	{
+		int32 SpecSkipSize = 0;
 		const FLogTemplateOp Op = FLogTemplateOp::Load(NextOp);
 		switch (Op.Code)
 		{
@@ -753,21 +849,29 @@ void FLogTemplate::FormatTo(FUtf8StringBuilderBase& Out, const FCbFieldViewItera
 			FieldIndexHint = Op.Value;
 			break;
 		case FLogTemplateOp::OpName:
-			{
-				const FUtf8StringView Name(NextFormat + 1, Op.Value - 2);
-				LogFieldValue(Out, FieldFinder.Find(Name, FieldIndexHint));
-				FieldIndexHint = -1;
-			}
-			break;
 		case FLogTemplateOp::OpPath:
 			{
 				const FUtf8StringView Path(NextFormat + 1, Op.Value - 2);
-				LogFieldValue(Out, FieldFinder.FindByPath(Path, FieldIndexHint));
+				const FCbFieldView Field = Op.Code == FLogTemplateOp::OpName
+					? FieldFinder.FindChecked(Path, FieldIndexHint)
+					: FieldFinder.FindByPathChecked(Path, FieldIndexHint);
 				FieldIndexHint = -1;
+
+				bool bUsedSpec = false;
+				if (const uint8* PeekOp = NextOp; FLogTemplateOp::Load(PeekOp).Code == FLogTemplateOp::OpSpec)
+				{
+					const FLogTemplateOp SpecOp = FLogTemplateOp::Load(NextOp);
+					SpecSkipSize = SpecOp.GetSkipSize();
+					bUsedSpec = TryFormatFieldWithSpec(Out, FieldFinder, Field, FUtf8StringView(NextFormat + Op.Value, SpecOp.Value));
+				}
+				if (!bUsedSpec)
+				{
+					LogFieldValue(Out, Field);
+				}
 			}
 			break;
 		}
-		NextFormat += Op.GetSkipSize();
+		NextFormat += Op.GetSkipSize() + SpecSkipSize;
 	}
 }
 
@@ -806,6 +910,7 @@ FText FLogTemplate::FormatLocalizedToText(const FCbFieldViewIterator& Fields) co
 	FFieldFinder FieldFinder(NextFormat, Fields);
 	while (NextOp)
 	{
+		int32 SpecSkipSize = 0;
 		const FLogTemplateOp Op = FLogTemplateOp::Load(NextOp);
 		switch (Op.Code)
 		{
@@ -819,21 +924,30 @@ FText FLogTemplate::FormatLocalizedToText(const FCbFieldViewIterator& Fields) co
 			FieldIndexHint = Op.Value;
 			break;
 		case FLogTemplateOp::OpName:
-			{
-				const FUtf8StringView Name(NextFormat + 1, Op.Value - 2);
-				AddFieldValue(TextFormatArguments, Name, FieldFinder.Find(Name, FieldIndexHint));
-				FieldIndexHint = -1;
-			}
-			break;
 		case FLogTemplateOp::OpPath:
 			{
 				const FUtf8StringView Path(NextFormat + 1, Op.Value - 2);
-				AddFieldValue(TextFormatArguments, Path, FieldFinder.FindByPath(Path, FieldIndexHint));
+				const FCbFieldView Field = Op.Code == FLogTemplateOp::OpName
+					? FieldFinder.FindChecked(Path, FieldIndexHint)
+					: FieldFinder.FindByPathChecked(Path, FieldIndexHint);
 				FieldIndexHint = -1;
+
+				bool bUsedSpec = false;
+				if (const uint8* PeekOp = NextOp; FLogTemplateOp::Load(PeekOp).Code == FLogTemplateOp::OpSpec)
+				{
+					const FLogTemplateOp SpecOp = FLogTemplateOp::Load(NextOp);
+					SpecSkipSize = SpecOp.GetSkipSize();
+					bUsedSpec = TryAddFieldValueWithSpec(TextFormatArguments, FieldFinder, Field,
+						Path, FUtf8StringView(NextFormat + Op.Value, SpecOp.Value));
+				}
+				if (!bUsedSpec)
+				{
+					AddFieldValue(TextFormatArguments, Path, Field);
+				}
 			}
 			break;
 		}
-		NextFormat += Op.GetSkipSize();
+		NextFormat += Op.GetSkipSize() + SpecSkipSize;
 	}
 
 	checkf(TextFormat, TEXT("Missing text format when formatting localized template. [[%hs]]"), StaticFormat);
@@ -962,12 +1076,9 @@ void FLogRecord::FormatMessageTo(FUtf8StringBuilderBase& Out) const
 
 	if (const FLogTemplate* LocalTemplate = Template)
 	{
-		LocalTemplate->FormatTo(Out, GetFields().CreateViewIterator());
+		return LocalTemplate->FormatTo(Out, Fields.CreateViewIterator());
 	}
-	else
-	{
-		FormatDynamicRecordMessageTo(Out, *this);
-	}
+	FormatDynamicRecordMessageTo(Out, *this);
 }
 
 void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
@@ -977,14 +1088,90 @@ void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
 	Out.Append(Utf8);
 }
 
+/** Resolves a dynamic width/precision reference leniently against the top-level fields of a record. */
+static int32 ResolveCommonLogSpecRef(const FCbObject& Fields, const FUtf8StringView Ref)
+{
+	if (Ref.IsEmpty())
+	{
+		return -1;
+	}
+	// Only an exact top-level field name resolves. Sub-object paths cannot match a top-level name
+	// and resolve as absent, which keeps this conversion free of failure paths.
+	FCbFieldView Field = Fields.FindView(Ref);
+	const int64 Value = Field.AsInt64();
+	if (Field.HasError() || Value < 0)
+	{
+		return -1;
+	}
+	return int32(FPlatformMath::Min<int64>(Value, MAX_int32));
+}
+
 void FLogRecord::ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const
 {
 	using namespace Logging::Private;
+	using FFieldSpecPair = TPair<FUtf8StringView, TOptional<FFormatSpec>>;
+
+	TArray<FFieldSpecPair, TInlineAllocator<16>> FieldSpecs;
+
+	// TODO: Process localized format strings to remove argument modifiers and convert escaped braces.
+	if (LIKELY(Format))
+	{
+		const ELogFormatDialect Dialect = TextKey ? ELogFormatDialect::Localized : ELogFormatDialect::Standard;
+		RewriteFormatWithoutSpecs(OutFormat, FUtf8StringView(Format), Dialect,
+			[&FieldSpecs](FUtf8StringView FieldPath, const FFormatSpec* Spec)
+			{
+				// The first occurrence wins, including a spec-less one, to match the approximation
+				// used by every other consumer that renders one text per field.
+				const bool bSeen = FieldSpecs.ContainsByPredicate(
+					[FieldPath](const FFieldSpecPair& Pair) { return Pair.Key.Equals(FieldPath); });
+				if (!bSeen)
+				{
+					FieldSpecs.Emplace(FieldPath, Spec ? TOptional<FFormatSpec>(*Spec) : TOptional<FFormatSpec>());
+				}
+			});
+	}
 
 	for (FCbField& Field : Fields)
 	{
-		OutFields.SetName(Field.GetName());
-		if (FCbArray Array = Field.AsArray(); !Field.HasError())
+		const FUtf8StringView FieldName = Field.GetName();
+		// A spec on a sub-object path is stripped from the format but does not pre-format the
+		// containing field, because its $text describes the whole field.
+		const FFieldSpecPair* SpecPair = FieldSpecs.FindByPredicate(
+			[FieldName](const FFieldSpecPair& Pair) { return Pair.Key.Equals(FieldName); });
+		const FFormatSpec* Spec = SpecPair && SpecPair->Value.IsSet() ? &SpecPair->Value.GetValue() : nullptr;
+
+		OutFields.SetName(FieldName);
+		if (Spec)
+		{
+			TUtf8StringBuilder<256> Text;
+			const int32 DynamicWidth = ResolveCommonLogSpecRef(Fields, Spec->WidthRef);
+			const int32 DynamicPrecision = ResolveCommonLogSpecRef(Fields, Spec->PrecisionRef);
+			FormatFieldValueWithSpec(Text, Field, *Spec, DynamicWidth, DynamicPrecision);
+			OutFields.BeginObject();
+			if (FCbArray Array = Field.AsArray(); !Field.HasError())
+			{
+				OutFields.AddArray(ANSITEXTVIEW("$value"), Array);
+			}
+			else if (FCbObject Object = Field.AsObject(); !Field.HasError())
+			{
+				// The spec applies fill/align/width on top of the object's own $text rendering,
+				// so any existing $text child is replaced rather than kept.
+				for (FCbField& Child : Object)
+				{
+					if (!Child.GetName().Equals(UTF8TEXTVIEW("$text")))
+					{
+						OutFields.AddField(Child.GetName(), Child);
+					}
+				}
+			}
+			else
+			{
+				OutFields.AddField(ANSITEXTVIEW("$value"), Field);
+			}
+			OutFields.AddString(ANSITEXTVIEW("$text"), Text);
+			OutFields.EndObject();
+		}
+		else if (FCbArray Array = Field.AsArray(); !Field.HasError())
 		{
 			OutFields.BeginObject();
 			OutFields.AddArray(ANSITEXTVIEW("$value"), Array);
@@ -1009,12 +1196,6 @@ void FLogRecord::ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter
 		{
 			OutFields.AddField(Field);
 		}
-	}
-
-	// TODO: Process localized format strings to remove argument modifiers and convert escaped braces.
-	if (LIKELY(Format))
-	{
-		OutFormat.Append(Format);
 	}
 }
 
@@ -1101,28 +1282,52 @@ public:
 
 private:
 	FUtf8StringView Name;
+	FUtf8StringView PendingName;
 	const uint8* NextOp = nullptr;
 	const UTF8CHAR* NextFormat = nullptr;
 };
 
 FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
 {
-	using namespace Logging::Private;
+	if (!PendingName.IsEmpty())
+	{
+		Name = PendingName;
+		PendingName.Reset();
+		return *this;
+	}
 
 	while (NextOp)
 	{
 		FLogTemplateOp Op = FLogTemplateOp::Load(NextOp);
-		if (Op.Code == FLogTemplateOp::OpName)
+		ON_SCOPE_EXIT { NextFormat += Op.GetSkipSize(); };
+		if (Op.Code == FLogTemplateOp::OpName || Op.Code == FLogTemplateOp::OpPath)
 		{
 			Name = FUtf8StringView(NextFormat + 1, Op.Value - 2);
-			NextFormat += Op.GetSkipSize();
 			return *this;
 		}
-		if (Op.Code == FLogTemplateOp::OpEnd)
+		else if (Op.Code == FLogTemplateOp::OpSpec)
+		{
+			FFormatSpec Spec;
+			// NextFormat is one past the ':', so it points at the specifier text covered by Op.Value.
+			if (TryParseFormatSpec(FUtf8StringView(NextFormat, Op.Value), Spec) != INDEX_NONE)
+			{
+				if (!Spec.WidthRef.IsEmpty())
+				{
+					Name = Spec.WidthRef;
+					PendingName = Spec.PrecisionRef;
+					return *this;
+				}
+				if (!Spec.PrecisionRef.IsEmpty())
+				{
+					Name = Spec.PrecisionRef;
+					return *this;
+				}
+			}
+		}
+		else if (Op.Code == FLogTemplateOp::OpEnd)
 		{
 			break;
 		}
-		NextFormat += Op.GetSkipSize();
 	}
 
 	NextOp = nullptr;

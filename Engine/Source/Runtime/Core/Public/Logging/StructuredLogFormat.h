@@ -39,6 +39,7 @@ private:
 	// FLogTemplate is 8 bytes plus the encoded ops.
 	// There are 2 ops for each field. There is 1 op for each contiguous region of literal text.
 	// There is 1 op for each escaped character. There is 1 op to mark the end.
+	// A field with a format specifier adds 1 op for the specifier.
 	// Most ops encode as 1 byte. A format string that has 12 fields with text surrounding each
 	// field will typically be encoded in 46 bytes.
 	TArray<uint8, TInlineAllocator<48>> Data;

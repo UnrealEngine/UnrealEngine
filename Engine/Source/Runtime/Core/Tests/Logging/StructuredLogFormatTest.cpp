@@ -6,6 +6,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Internationalization/Internationalization.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/Timespan.h"
@@ -56,6 +57,8 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		Fields.AddFloat(ANSITEXTVIEW("Double"), 123.456);
 		Fields.AddBool(ANSITEXTVIEW("False"), false);
 		Fields.AddBool(ANSITEXTVIEW("True"), true);
+		Fields.AddInteger(ANSITEXTVIEW("Width"), 30);
+		Fields.AddInteger(ANSITEXTVIEW("Prec"), 2);
 		Fields.AddObjectAttachment(ANSITEXTVIEW("ObjectAttachment"), ObjectAttachment);
 		Fields.AddBinaryAttachment(ANSITEXTVIEW("BinaryAttachment"), BinaryAttachment);
 		Fields.AddHash(ANSITEXTVIEW("Hash"), Hash);
@@ -242,6 +245,48 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(UTF8TEXT("{ArrayWithNestedFormat[1]/Y}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
 	Test(UTF8TEXT("{ArrayWithNestedFormat[2]/Z}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
 
+	// Test integer format specifiers.
+	Test(UTF8TEXT("{IntegerPositive:#06x}"), ANSITEXTVIEW(R"(0x003f)"));
+	Test(UTF8TEXT("{IntegerPositive:b}"), ANSITEXTVIEW(R"(111111)"));
+	Test(UTF8TEXT("{IntegerPositive:B}"), ANSITEXTVIEW(R"(111111)"));
+	Test(UTF8TEXT("{IntegerPositive:o}"), ANSITEXTVIEW(R"(77)"));
+	Test(UTF8TEXT("{IntegerPositive:X}"), ANSITEXTVIEW(R"(3F)"));
+	Test(UTF8TEXT("{IntegerPositive:+d}"), ANSITEXTVIEW(R"(+63)"));
+	Test(UTF8TEXT("{IntegerPositive: d}"), ANSITEXTVIEW(R"( 63)"));
+	Test(UTF8TEXT("{IntegerNegative:05d}"), ANSITEXTVIEW(R"(-0064)"));
+
+	// Test float format specifiers.
+	Test(UTF8TEXT("{Double:.1f}"), ANSITEXTVIEW(R"(123.5)"));
+	Test(UTF8TEXT("{Double:e}"), ANSITEXTVIEW(R"(1.234560e+02)"));
+	Test(UTF8TEXT("{Double:E}"), ANSITEXTVIEW(R"(1.234560E+02)"));
+	Test(UTF8TEXT("{Double:g}"), ANSITEXTVIEW(R"(123.456)"));
+	Test(UTF8TEXT("{Double:.0f}"), ANSITEXTVIEW(R"(123)"));
+	Test(UTF8TEXT("{Double:a}"), ANSITEXTVIEW(R"(0x1.edd2f1a9fbe77p+6)"));
+	Test(UTF8TEXT("{Double:.2}"), ANSITEXTVIEW(R"(1.2e+02)"));
+
+	// Test string format specifiers.
+	Test(UTF8TEXT("{String:.5}"), ANSITEXTVIEW(R"("Quot)"));
+	Test(UTF8TEXT("{String:>30}"), ANSITEXTVIEW(R"(         "Quote" with 4 words.)"));
+	Test(UTF8TEXT("{String:*^30s}"), ANSITEXTVIEW(R"(****"Quote" with 4 words.*****)"));
+
+	// Test format specifiers on types that use default formatting.
+	Test(UTF8TEXT("{True:d}"), ANSITEXTVIEW(R"(1)"));
+	Test(UTF8TEXT("{Hash:>45}"), ANSITEXTVIEW(R"(     700b0783bebf169c6d473141e82dd88c67f31ce2)"));
+	Test(UTF8TEXT("{Null:^6}"), ANSITEXTVIEW(R"( null )"));
+	Test(UTF8TEXT("{Object:>30}"), ANSITEXTVIEW(R"(      {"X": 1, "Y": 2, "Z": 3})"));
+
+	// Test dynamic width and precision references.
+	Test(UTF8TEXT("{Double:{Width}.{Prec}f}"), ANSITEXTVIEW(R"(                        123.46)"));
+	Test(UTF8TEXT("{String:{Width}}"), ANSITEXTVIEW(R"("Quote" with 4 words.         )"));
+
+	// Test a format specifier on a sub-object reference. Dynamic width and precision references must
+	// be plain field names and cannot themselves be sub-object references.
+	Test(UTF8TEXT("{Object/X:5}"), ANSITEXTVIEW(R"(    1)"), {.bAllowSubObjectReferences = true});
+
+	// Test repeated references with different specifiers and escaped braces around specifiers.
+	Test(UTF8TEXT("{Double:.1f} {Double:.3f}"), ANSITEXTVIEW(R"(123.5 123.456)"));
+	Test(UTF8TEXT("{{{Double:.1f}}}"), ANSITEXTVIEW(R"({123.5})"));
+
 	const auto TestLoc = [&Fields](const FText& FormatText, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
 		const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
@@ -320,6 +365,19 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex1Y", "{ArrayWithNestedFormat[1]/Y}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
 	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex2Z", "{ArrayWithNestedFormat[2]/Z}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
 
+	// Test format specifiers that map onto culture-aware number formatting.
+	TestLoc(LOCTEXT("SpecDouble", "{Double:.2f}"), ANSITEXTVIEW(R"(123.46)"));
+	TestLoc(LOCTEXT("SpecSign", "{IntegerPositive:+d}"), ANSITEXTVIEW(R"(+63)"));
+	TestLoc(LOCTEXT("SpecZeroPad", "{IntegerPositive:08d}"), ANSITEXTVIEW(R"(00000063)"));
+	TestLoc(LOCTEXT("SpecDynamicPrecision", "{Double:.{Prec}f}"), ANSITEXTVIEW(R"(123.46)"));
+
+	// Test format specifiers that require invariant pre-formatting.
+	TestLoc(LOCTEXT("SpecHex", "{IntegerPositive:#x}"), ANSITEXTVIEW(R"(0x3f)"));
+
+	// A no-op specifier keeps the raw numeric argument, so a format that combines a specifier with
+	// an argument modifier, which a translation may introduce at runtime, still pluralizes.
+	TestLoc(LOCTEXT("SpecPlural", "Found {IntegerPositive:d} {IntegerPositive:d}|plural(one=error,other=errors)!"), ANSITEXTVIEW("Found 63 errors!"));
+
 	// Test constructing a template from FText.
 	{
 		FText FormatText = LOCTEXT("TextFormat", "FText bWorks={True}");
@@ -328,6 +386,174 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		TUtf8StringBuilder<24> Message;
 		Template.FormatTo(Message, Fields);
 		CHECK(Message.ToView().Equals(ANSITEXTVIEW(R"(FText bWorks=true)")));
+	}
+
+	// Test constructing templates with field arrays when the format has a dynamic width reference.
+	// The nested reference consumes one positional argument after the outer field.
+	{
+		using Logging::Private::FLogField;
+
+		const double AValue = 123.456;
+		const int32 WValue = 12;
+
+		TCbWriter<256> Writer;
+		Writer.AddFloat(ANSITEXTVIEW("A"), AValue);
+		Writer.AddInteger(ANSITEXTVIEW("W"), WValue);
+		const FCbFieldIterator TemplateFields = Writer.Save();
+
+		const FLogField AnonymousFields[] =
+		{
+			{nullptr, &AValue, FLogField::Write<double>},
+			{nullptr, &WValue, FLogField::Write<int32>},
+		};
+		FInlineLogTemplate AnonymousTemplate(UTF8TEXT("{A:{W}f}"), {}, AnonymousFields, UE_ARRAY_COUNT(AnonymousFields));
+		TUtf8StringBuilder<64> AnonymousMessage;
+		AnonymousTemplate.FormatTo(AnonymousMessage, TemplateFields);
+		CHECK(AnonymousMessage.ToView().Equals(ANSITEXTVIEW(R"(  123.456000)")));
+
+		const FLogField NamedFields[] =
+		{
+			{"A", &AValue, FLogField::Write<double>},
+			{"W", &WValue, FLogField::Write<int32>},
+		};
+		FInlineLogTemplate NamedTemplate(UTF8TEXT("{A:{W}f}"), {}, NamedFields, UE_ARRAY_COUNT(NamedFields));
+		TUtf8StringBuilder<64> NamedMessage;
+		NamedTemplate.FormatTo(NamedMessage, TemplateFields);
+		CHECK(NamedMessage.ToView().Equals(ANSITEXTVIEW(R"(  123.456000)")));
+	}
+
+	// Test ConvertToCommonLog with format specifiers.
+	{
+		const auto Convert = [](const FLogRecord& Record, FUtf8StringBuilderBase& OutFormat) -> FCbObject
+		{
+			TCbWriter<1024> Writer;
+			Writer.BeginObject();
+			Record.ConvertToCommonLog(OutFormat, Writer);
+			Writer.EndObject();
+			return Writer.Save().AsObject();
+		};
+
+		// A dynamic width reference is consumed by the rewrite and the field it referenced stays plain.
+		{
+			TCbWriter<256> Writer;
+			Writer.BeginObject();
+			Writer.AddFloat(ANSITEXTVIEW("A"), 123.456);
+			Writer.AddInteger(ANSITEXTVIEW("W"), 10);
+			Writer.EndObject();
+
+			const UTF8CHAR* Format = UTF8TEXT("{A:{W}.2f}u");
+			FInlineLogTemplate Template(Format);
+			FLogRecord Record;
+			Record.SetFormat(Format);
+			Record.SetTemplate(Template.Get());
+			Record.SetFields(Writer.Save().AsObject());
+
+			TUtf8StringBuilder<128> OutFormat;
+			FCbObject OutFields = Convert(Record, OutFormat);
+			CHECK(OutFormat.ToView().Equals(ANSITEXTVIEW(R"({A}u)")));
+			CHECK(OutFields[ANSITEXTVIEW("A")][ANSITEXTVIEW("$value")].AsDouble() == 123.456);
+			CHECK(OutFields[ANSITEXTVIEW("A")][ANSITEXTVIEW("$text")].AsString().Equals(ANSITEXTVIEW(R"(    123.46)")));
+			CHECK(OutFields[ANSITEXTVIEW("W")].AsInt32() == 10);
+
+			// Round-trip: a record rebuilt from the converted format and fields formats the same message.
+			TUtf8StringBuilder<128> Message;
+			Record.FormatMessageTo(Message);
+			CHECK(Message.ToView().Equals(ANSITEXTVIEW(R"(    123.46u)")));
+
+			FLogRecord Rebuilt;
+			Rebuilt.SetFormat(*OutFormat);
+			Rebuilt.SetFields(FCbObject(OutFields));
+			TUtf8StringBuilder<128> RebuiltMessage;
+			Rebuilt.FormatMessageTo(RebuiltMessage);
+			CHECK(RebuiltMessage.ToView().Equals(Message.ToView()));
+		}
+
+		// The first occurrence of a repeated reference provides the specifier for $text.
+		{
+			TCbWriter<256> Writer;
+			Writer.BeginObject();
+			Writer.AddFloat(ANSITEXTVIEW("X"), 123.456);
+			Writer.EndObject();
+
+			FLogRecord Record;
+			Record.SetFormat(UTF8TEXT("{X:.1f} {X:.3f}"));
+			Record.SetFields(Writer.Save().AsObject());
+
+			TUtf8StringBuilder<128> OutFormat;
+			FCbObject OutFields = Convert(Record, OutFormat);
+			CHECK(OutFormat.ToView().Equals(ANSITEXTVIEW(R"({X} {X})")));
+			CHECK(OutFields[ANSITEXTVIEW("X")][ANSITEXTVIEW("$value")].AsDouble() == 123.456);
+			CHECK(OutFields[ANSITEXTVIEW("X")][ANSITEXTVIEW("$text")].AsString().Equals(ANSITEXTVIEW(R"(123.5)")));
+		}
+
+		// A specifier on an array keeps the array in $value, and a specifier on an object keeps the
+		// object's fields and overrides its $text.
+		{
+			TCbWriter<256> Writer;
+			Writer.BeginObject();
+			Writer.BeginArray(ANSITEXTVIEW("Arr"));
+			Writer.AddInteger(1);
+			Writer.AddInteger(2);
+			Writer.AddInteger(3);
+			Writer.EndArray();
+			Writer.BeginObject(ANSITEXTVIEW("Obj"));
+			Writer.AddInteger(ANSITEXTVIEW("X"), 1);
+			Writer.AddString(ANSITEXTVIEW("$text"), ANSITEXTVIEW("X-ONE"));
+			Writer.EndObject();
+			Writer.EndObject();
+
+			FLogRecord Record;
+			Record.SetFormat(UTF8TEXT("{Arr:>15} {Obj:>10}"));
+			Record.SetFields(Writer.Save().AsObject());
+
+			TUtf8StringBuilder<128> OutFormat;
+			FCbObject OutFields = Convert(Record, OutFormat);
+			CHECK(OutFormat.ToView().Equals(ANSITEXTVIEW(R"({Arr} {Obj})")));
+			CHECK(OutFields[ANSITEXTVIEW("Arr")][ANSITEXTVIEW("$value")].AsArrayView().Num() == 3);
+			CHECK(OutFields[ANSITEXTVIEW("Arr")][ANSITEXTVIEW("$text")].AsString().Equals(ANSITEXTVIEW(R"(      [1, 2, 3])")));
+			CHECK(OutFields[ANSITEXTVIEW("Obj")][ANSITEXTVIEW("X")].AsInt32() == 1);
+			CHECK(OutFields[ANSITEXTVIEW("Obj")][ANSITEXTVIEW("$text")].AsString().Equals(ANSITEXTVIEW(R"(     X-ONE)")));
+		}
+
+		// Records without specifiers convert exactly as before.
+		{
+			TCbWriter<256> Writer;
+			Writer.BeginObject();
+			Writer.AddInteger(ANSITEXTVIEW("A"), 1);
+			Writer.AddString(ANSITEXTVIEW("B"), ANSITEXTVIEW("s"));
+			Writer.EndObject();
+
+			FLogRecord Record;
+			Record.SetFormat(UTF8TEXT("{A} {B}"));
+			Record.SetFields(Writer.Save().AsObject());
+
+			TUtf8StringBuilder<128> OutFormat;
+			FCbObject OutFields = Convert(Record, OutFormat);
+			CHECK(OutFormat.ToView().Equals(ANSITEXTVIEW(R"({A} {B})")));
+			CHECK(OutFields[ANSITEXTVIEW("A")].AsInt32() == 1);
+			CHECK(OutFields[ANSITEXTVIEW("B")].AsString().Equals(ANSITEXTVIEW(R"(s)")));
+		}
+
+		// A localized record strips specifiers but keeps backtick escapes and argument modifiers,
+		// and the first occurrence of the field carries the specifier.
+		{
+			TCbWriter<256> Writer;
+			Writer.BeginObject();
+			Writer.AddInteger(ANSITEXTVIEW("N"), 63);
+			Writer.EndObject();
+
+			FLogRecord Record;
+			Record.SetFormat(UTF8TEXT("`{N`} {N:#x} {N}|plural(one=error,other=errors)"));
+			Record.SetTextNamespace(TEXT("StructuredLogFormatTest"));
+			Record.SetTextKey(TEXT("ConvertToCommonLogLoc"));
+			Record.SetFields(Writer.Save().AsObject());
+
+			TUtf8StringBuilder<128> OutFormat;
+			FCbObject OutFields = Convert(Record, OutFormat);
+			CHECK(OutFormat.ToView().Equals(ANSITEXTVIEW(R"(`{N`} {N} {N}|plural(one=error,other=errors))")));
+			CHECK(OutFields[ANSITEXTVIEW("N")][ANSITEXTVIEW("$value")].AsInt32() == 63);
+			CHECK(OutFields[ANSITEXTVIEW("N")][ANSITEXTVIEW("$text")].AsString().Equals(ANSITEXTVIEW(R"(0x3f)")));
+		}
 	}
 }
 

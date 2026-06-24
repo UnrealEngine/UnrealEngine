@@ -29,6 +29,7 @@ namespace
 
 FUtf8Iterator::FUtf8Iterator(FUtf8StringView InView)
 	: Pos(InView.GetData())
+	, CurrentPos(InView.GetData())
 	, ViewEnd(InView.GetData() + InView.Len())
 	, CachedCodepoint(ReplacementCharacter)
 {
@@ -58,6 +59,7 @@ void FUtf8Iterator::operator++()
 void FUtf8Iterator::DecodeNext()
 {
 	// Precondition: Pos < ViewEnd
+	CurrentPos = Pos;
 	const uint32 Lead = (uint32)(uint8)*Pos;
 
 	// -----------------------------------------------------------------------

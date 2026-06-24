@@ -40,6 +40,17 @@ template <typename FuncType> class TFunctionRef;
  * Field names must match "[A-Za-z0-9_]+" and must be unique within this log event.
  * Field values will be serialized using SerializeForLog or operator<<(FCbWriter&, FieldType).
  *
+ * Field references support optional std::format-style format specifiers:
+ * {Name:[[fill]align][sign][#][0][width][.precision][type]} with integer types b B c d o x X,
+ * float types a A e E f F g G, and string type s. Examples: {Size:.1f}, {Hash:#010x}, {Value:{Width}}.
+ *
+ * Width and precision may be dynamic references to other fields. Every replacement field, including
+ * nested width/precision references, consumes one positional argument in textual left-to-right
+ * order, so UE_LOGFMT(LogCore, Log, "{A:{B}.{C}f}", X, Y, Z) binds A=X, B=Y, C=Z.
+ *
+ * Formatting never fails at runtime: specifier parts that do not apply to the type of the value are
+ * ignored, and fill/align/width still apply to the default-formatted value.
+ *
  * @param CategoryName   Name of a log category declared by DECLARE_LOG_CATEGORY_*.
  * @param Verbosity      Name of a log verbosity level from ELogVerbosity.
  * @param Format         Format string in the style of FLogTemplate.
@@ -78,6 +89,10 @@ template <typename FuncType> class TFunctionRef;
  * Field names must match "[A-Za-z0-9_]+" and must be unique within this log event.
  * Field values will be serialized using SerializeForLog or operator<<(FCbWriter&, FieldType).
  * The fields must contain every field referenced by Format. Order is irrelevant and extra fields are permitted.
+ *
+ * Format specifiers are supported as described for UE_LOGFMT. Numeric specifiers that map onto
+ * culture-aware number formatting are formatted for the active culture; other specifiers produce
+ * invariant text. A format specifier cannot be combined with a '|' text modifier on the same field.
  *
  * @param CategoryName   Name of a log category declared by DECLARE_LOG_CATEGORY_*.
  * @param Verbosity      Name of a log verbosity level from ELogVerbosity.
@@ -240,6 +255,11 @@ public:
 	 * The common format string uses '{{' as a literal '{' and uses as a literal '}}'.
 	 * The common format string contains no format specifiers or format argument modifiers.
 	 * The common format string uses field names matching [A-Za-z0-9_]+.
+	 *
+	 * Format specifiers are removed from the format string. A field referenced with a format
+	 * specifier is converted to an object containing the original value in $value, or the original
+	 * object's fields, along with the formatted text in $text. The first occurrence's specifier
+	 * wins when a field is referenced more than once.
 	 *
 	 * When a compatible field is an object, it will have a string field named $text containing the formatted value.
 	 * A compatible field will never be an array.
