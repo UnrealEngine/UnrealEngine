@@ -77,7 +77,6 @@ public class Persona : ModuleRules
 				"NaniteUtilities",
 				"ToolMenus",
                 "CurveEditor",
-                "MirrorDataTableEditor",
 				"SequencerWidgets",
 				"TimeManagement",
                 "Sequencer",
@@ -100,6 +99,7 @@ public class Persona : ModuleRules
                 "AnimationEditor",
                 "MeshReductionInterface",
                 "SequenceRecorder",
+                "MirrorDataTableEditor",
 			}
         );
     }
