@@ -5,6 +5,7 @@
 #include "Editor/ControlRigEditor.h"
 #include "RigDependencyGraph/SRigDependencyGraph.h"
 #include "Styling/AppStyle.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "RigDependencyGraphSummoner"
 
