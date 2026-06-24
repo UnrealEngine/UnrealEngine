@@ -4,9 +4,34 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Misc/Char.h"
 
 namespace UE::Editor::DataStorage
 {
+	int32 FindLastVersePathSeparator(FStringView Path)
+	{
+		int32 SlashCount = 0;
+		for (TCHAR Ch : Path)
+		{
+			if (Ch == TEXT('/'))
+			{
+				++SlashCount;
+			}
+		}
+		for (int32 Index = Path.Len() - 1; Index >= 0; --Index)
+		{
+			if (Path[Index] == TEXT('/'))
+			{
+				return Index;
+			}
+			if (Path[Index] == TEXT('.') && SlashCount >= 2)
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+
 	const FName VerseAccessSpecifierFeatureName = "EditorDataStorageVerseAccessSpecifier";
 
 	const FName VersePathMappingDomain = "VersePathDomain";
@@ -76,5 +101,27 @@ namespace UE::Editor::DataStorage
 			Segments[i].AppendString(Path);
 		}
 		return Path;
+	}
+
+	FString NormalizeVersePathForLookup(FStringView Path)
+	{
+		FString Result(Path);
+
+		const int32 LastSep = FindLastVersePathSeparator(Result);
+		if (LastSep != INDEX_NONE && Result[LastSep] != TEXT('/'))
+		{
+			Result[LastSep] = TEXT('/');
+		}
+
+		// Lowercase only the domain segment (up to the 2nd '/'), matching FVersePath::NormalizeDomainCase.
+		if (!Result.IsEmpty() && Result[0] == TEXT('/'))
+		{
+			for (int32 Index = 1; Index < Result.Len() && Result[Index] != TEXT('/'); ++Index)
+			{
+				Result[Index] = FChar::ToLower(Result[Index]);
+			}
+		}
+
+		return Result;
 	}
 } // namespace UE::Editor::DataStorage

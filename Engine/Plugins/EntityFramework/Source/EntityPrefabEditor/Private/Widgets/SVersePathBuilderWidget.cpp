@@ -63,8 +63,9 @@ void SVersePathBuilderWidget::Construct(const FArguments& InArgs)
 		]
 	];
 
-	// Seed state from the initial text without firing the OnPathChanged delegate,
-	// since the caller already knows about the initial selection.
+	// Seed the committed baseline + validation state from the initial selection without firing
+	// OnPathChanged (the caller already knows it).
+	CurrentLeafRow = InArgs._InitialSelection;
 	Validate(InitialPath, /*bFireDelegateOnChange=*/false);
 }
 
@@ -99,8 +100,9 @@ void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOn
 	}
 	else
 	{
+		const FString LookupKey = NormalizeVersePathForLookup(Text);
 		const RowHandle Row = Storage->LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(Text)));
+			VersePathMappingDomain, FMapKeyView(FStringView(LookupKey)));
 		if (!Storage->IsRowAvailable(Row))
 		{
 			NewState = EValidationState::NotFound;
@@ -122,12 +124,15 @@ void SVersePathBuilderWidget::Validate(const FString& Text, bool bFireDelegateOn
 	}
 
 	const bool bRowChanged = (NewRow != CurrentLeafRow);
-	CurrentLeafRow = NewRow;
 	ValidationState = NewState;
 
-	if (bRowChanged && bFireDelegateOnChange)
+	if (bFireDelegateOnChange)
 	{
-		OnPathChanged.ExecuteIfBound(CurrentLeafRow);
+		CurrentLeafRow = NewRow;
+		if (bRowChanged)
+		{
+			OnPathChanged.ExecuteIfBound(CurrentLeafRow);
+		}
 	}
 }
 
@@ -219,8 +224,10 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 		{
 			return;
 		}
+		
+		const FString ParentLookupKey = NormalizeVersePathForLookup(ParentPath);
 		const RowHandle ParentRow = Storage->LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(ParentPath)));
+			VersePathMappingDomain, FMapKeyView(FStringView(ParentLookupKey)));
 		if (!Storage->IsRowAvailable(ParentRow))
 		{
 			return;

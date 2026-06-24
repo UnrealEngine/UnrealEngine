@@ -97,36 +97,6 @@ namespace
 		return Storage.CreateRelation(RelationType, Subject, Object);
 	}
 
-	// Find the last '/' or '.' separator in a Verse path. '.' counts as a
-	// separator only when the path has 2+ '/' characters.
-	// Reason for the complexity is because there is a bug in the verse compiler at the moment
-	// that generates malformed verse paths for fields.  Fields are always preceded with a '.'
-	// separator.
-	// ie. /domain.com/ModuleA/ClassB.FieldQ
-	int32 FindLastVersePathSeparator(FStringView Path)
-	{
-		int32 SlashCount = 0;
-		for (TCHAR Ch : Path)
-		{
-			if (Ch == TEXT('/'))
-			{
-				++SlashCount;
-			}
-		}
-		for (int32 i = Path.Len() - 1; i >= 0; --i)
-		{
-			if (Path[i] == TEXT('/'))
-			{
-				return i;
-			}
-			if (Path[i] == TEXT('.') && SlashCount >= 2)
-			{
-				return i;
-			}
-		}
-		return INDEX_NONE;
-	}
-
 	// Returns the last segment of a Verse path: the substring after the last
 	// separator as defined by FindLastVersePathSeparator, or the full path when
 	// no separator is present.
@@ -143,20 +113,11 @@ namespace
 			|| Storage.HasColumns<FVersePathKindInterfaceTag>(Row);
 	}
 
-	// Workaround for the verse-compiler bug described above FindLastVersePathSeparator:
-	// some VPR-emitted paths use '.' between a class and its field where the canonical
-	// separator is '/'. Force the last separator to '/' so every reader / writer agrees
-	// on the row's key in VersePathMappingDomain.
+	// Interning key form for VersePathMappingDomain. Forwards to the shared encoder so writer and
+	// readers can't drift; see UE::Editor::DataStorage::NormalizeVersePathForLookup.
 	FString NormalizeVersePath(const FString& Path)
 	{
-		const int32 LastSep = FindLastVersePathSeparator(Path);
-		if (LastSep == INDEX_NONE || Path[LastSep] == TEXT('/'))
-		{
-			return Path;
-		}
-		FString Result = Path;
-		Result[LastSep] = TEXT('/');
-		return Result;
+		return NormalizeVersePathForLookup(Path);
 	}
 } // namespace
 
@@ -435,10 +396,11 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 			const FStringView Segment = GetVersePathLastSegment(Path);
 			Storage.AddColumn(Row, FVersePathNameSegmentColumn{.NameSegment = FName(Segment)});
 
-			// Hardcoded list mirrors Solaris SemanticProgram.cpp.
-			if (Segment.Equals(TEXTVIEW("Verse.org")) ||
-				Segment.Equals(TEXTVIEW("UnrealEngine.com")) ||
-				Segment.Equals(TEXTVIEW("Fortnite.com")))
+			// Hardcoded list mirrors Solaris SemanticProgram.cpp. Compared case-insensitively
+			// because stub paths are domain-normalized to lowercase by NormalizeVersePath.
+			if (Segment.Equals(TEXTVIEW("Verse.org"), ESearchCase::IgnoreCase) ||
+				Segment.Equals(TEXTVIEW("UnrealEngine.com"), ESearchCase::IgnoreCase) ||
+				Segment.Equals(TEXTVIEW("Fortnite.com"), ESearchCase::IgnoreCase))
 			{
 				Storage.AddColumn<FVersePathEpicInternalTag>(Row);
 			}
@@ -453,7 +415,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 			continue;
 		}
 
-		const FString& LeafPath = Pair.Value.Path;
+		// Normalize before slicing so every ancestor stub inherits the canonical key form.
+		const FString LeafPath = NormalizeVersePath(Pair.Value.Path);
 
 		// Collect all ancestor path strings from root toward the leaf.
 		TArray<FString, TInlineAllocator<8>> AncestorPaths;

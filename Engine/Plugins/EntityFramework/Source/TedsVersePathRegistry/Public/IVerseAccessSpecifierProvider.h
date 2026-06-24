@@ -87,6 +87,24 @@ namespace UE::Editor::DataStorage
 	 * grants into asset metadata).
 	 */
 	UE_API FString GetVersePathStringForRow(ICoreProvider& Storage, RowHandle Row);
+
+	/**
+	 * Index of the last '/' or '.' separator in a Verse path, or INDEX_NONE. '.' counts as a
+	 * separator only when the path has 2+ '/' characters -- a workaround for the Verse compiler
+	 * emitting '.' before data fields (e.g. "/domain.com/Module/Class.Field").
+	 */
+	UE_API int32 FindLastVersePathSeparator(FStringView Path);
+
+	/**
+	 * Converts a Verse path string into the exact key form used to intern and resolve rows in
+	 * VersePathMappingDomain. Two normalizations are done:
+	 * 1. Force the final separator to '/' (the Verse compiler emits '.' before data fields, e.g.
+	 *     "/domain.com/Module/Class.Field", where the canonical separator is '/').  This is a workaround for
+	 *     a bug when getting verse paths of properties out of the UObject system
+	 * 2. lowercase the domain segment (everything up to the second '/'), mirroring
+	 *     FVersePath::TryMake's NormalizeDomainCase.
+	 */
+	UE_API FString NormalizeVersePathForLookup(FStringView Path);
 } // namespace UE::Editor::DataStorage
 
 #undef UE_API

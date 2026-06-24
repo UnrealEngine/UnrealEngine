@@ -31,46 +31,6 @@ namespace
 		TEXT("If non-zero, IVerseAccessSpecifierProvider access checks log the scope and target verse paths plus the dispatched branch and final result."),
 		ECVF_Default);
 
-	// Mirrors UTedsVersePathRegistryFactory::FWriterImpl::NormalizeVersePath in
-	// TedsVersePathSyncImpl.cpp. Verse compiler emits "/Module/Class.Field" for
-	// data fields where the canonical separator is '/'; force the last separator
-	// to '/' so debug paths match the row keys actually stored in TEDS.
-	int32 DebugFindLastVersePathSeparator(FStringView Path)
-	{
-		int32 SlashCount = 0;
-		for (TCHAR Ch : Path)
-		{
-			if (Ch == TEXT('/'))
-			{
-				++SlashCount;
-			}
-		}
-		for (int32 i = Path.Len() - 1; i >= 0; --i)
-		{
-			if (Path[i] == TEXT('/'))
-			{
-				return i;
-			}
-			if (Path[i] == TEXT('.') && SlashCount >= 2)
-			{
-				return i;
-			}
-		}
-		return INDEX_NONE;
-	}
-
-	FString DebugNormalizeVersePath(const FString& Path)
-	{
-		const int32 LastSep = DebugFindLastVersePathSeparator(Path);
-		if (LastSep == INDEX_NONE || Path[LastSep] == TEXT('/'))
-		{
-			return Path;
-		}
-		FString Result = Path;
-		Result[LastSep] = TEXT('/');
-		return Result;
-	}
-
 	// Resolve a TEDS row to its verse path string for logging. Tries the VPR
 	// registry handle first (canonical), then falls back to walking
 	// VersePathChildOf + FVersePathNameSegmentColumn (covers stub rows). Returns
@@ -89,7 +49,7 @@ namespace
 			UE::VersePathRegistry::FPathData PathData;
 			if (UE::VersePathRegistry::FVersePathRegistry::Get().TryGetPathData(Handle, PathData))
 			{
-				return DebugNormalizeVersePath(PathData.Path);
+				return NormalizeVersePathForLookup(PathData.Path);
 			}
 		}
 

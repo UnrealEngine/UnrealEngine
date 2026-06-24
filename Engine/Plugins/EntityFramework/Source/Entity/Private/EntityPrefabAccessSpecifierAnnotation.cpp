@@ -114,8 +114,10 @@ static void RestoreGrants(
 		{
 			continue;
 		}
+
+		const FString TargetKey = NormalizeVersePathForLookup(Path);
 		const RowHandle TargetRow = Storage.LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(Path)));
+			VersePathMappingDomain, FMapKeyView(FStringView(TargetKey)));
 		if (!Storage.IsRowAvailable(TargetRow))
 		{
 			UE_LOG(LogEntity, Warning,

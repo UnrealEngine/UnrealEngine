@@ -300,7 +300,8 @@ namespace
 					return;
 				}
 
-				const FString& Path = Args[0];
+				// Normalize so authored casing (e.g. "/Verse.org") resolves to the stored key.
+				const FString Path = NormalizeVersePathForLookup(Args[0]);
 				const RowHandle Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
 				if (Row == InvalidRowHandle)
 				{
@@ -361,8 +362,11 @@ namespace
 					return;
 				}
 
-				const RowHandle ScopeRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Args[0]));
-				const RowHandle TargetRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(Args[1]));
+				// Normalize the human-typed arguments to the interned key form
+				const RowHandle ScopeRow = Storage->LookupMappedRow(
+					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[0])));
+				const RowHandle TargetRow = Storage->LookupMappedRow(
+					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[1])));
 				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
 				const TCHAR* ResultStr =
 					Result == EAccessResult::Full ? TEXT("Full") : Result == EAccessResult::Partial ? TEXT("Partial") : TEXT("Hidden");
