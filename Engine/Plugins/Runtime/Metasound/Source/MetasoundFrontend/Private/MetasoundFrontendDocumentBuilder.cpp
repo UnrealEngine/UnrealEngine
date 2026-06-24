@@ -14,12 +14,14 @@
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontend.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentCache.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendDocumentVersioning.h"
+#include "MetasoundFrontendGraphLinter.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistryKey.h"
@@ -4493,6 +4495,66 @@ Metasound::Frontend::EInvalidEdgeReason FMetaSoundFrontendDocumentBuilder::IsVal
 	}
 
 	return EInvalidEdgeReason::None;
+}
+
+Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID) const
+{
+	using namespace Metasound::Frontend;
+
+	FConnectability OutConnectability;
+	OutConnectability.Connectable = FConnectability::EConnectable::No;
+	OutConnectability.Reason = FConnectability::EReason::None;
+
+	const FMetasoundFrontendVertex* OutputVertex = FindNodeOutput(InEdge.FromNodeID, InEdge.FromVertexID, InPageID);
+	const FMetasoundFrontendVertex* InputVertex = FindNodeInput(InEdge.ToNodeID, InEdge.ToVertexID, InPageID);
+
+	// The evaluation below assumes both endpoints resolve to real vertices. If either endpoint
+	// cannot be resolved there is no defined compatibility result, so report not-connectable.
+	if (!OutputVertex || !InputVertex)
+	{
+		return OutConnectability;
+	}
+
+	const FName& InputDataType = InputVertex->TypeName;
+	const FName& OutputDataType = OutputVertex->TypeName;
+
+	if (InputDataType.IsNone())
+	{
+		OutConnectability.Connectable = FConnectability::EConnectable::No;
+		OutConnectability.Reason = FConnectability::EReason::IncompatibleDataTypes;
+	}
+	else if (!FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(
+		GetNodeOutputAccessType(InEdge.FromNodeID, InEdge.FromVertexID, InPageID),
+		GetNodeInputAccessType(InEdge.ToNodeID, InEdge.ToVertexID, InPageID)))
+	{
+		OutConnectability.Connectable = FConnectability::EConnectable::No;
+		OutConnectability.Reason = FConnectability::EReason::IncompatibleAccessTypes;
+	}
+	else if (Metasound::IsCastable(OutputDataType, InputDataType))
+	{
+		OutConnectability.Connectable = FConnectability::EConnectable::Yes;
+		OutConnectability.Reason = FConnectability::EReason::None;
+	}
+	else
+	{
+		OutConnectability.PossibleConverterNodeClasses = FMetasoundFrontendRegistryContainer::Get()->GetPossibleConverterNodes(OutputDataType, InputDataType);
+
+		if (OutConnectability.PossibleConverterNodeClasses.Num() > 0)
+		{
+			OutConnectability.Connectable = FConnectability::EConnectable::YesWithConverterNode;
+		}
+	}
+
+	if (FConnectability::EConnectable::No != OutConnectability.Connectable)
+	{
+		if (FGraphLinter::DoesConnectionCauseLoop(*this, InEdge.FromNodeID, InEdge.ToNodeID, InPageID))
+		{
+			OutConnectability.Connectable = FConnectability::EConnectable::No;
+			OutConnectability.Reason = FConnectability::EReason::CausesLoop;
+		}
+	}
+
+	return OutConnectability;
 }
 
 void FMetaSoundFrontendDocumentBuilder::IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID)

@@ -58,6 +58,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -790,8 +791,9 @@ namespace Metasound
 								
 								if (PinUnderCursor != nullptr && PinUnderCursor->Direction == EGPD_Input)
 								{
-									Frontend::FConstInputHandle InputHandle = Editor::FGraphBuilder::GetConstInputHandleFromPin(PinUnderCursor);
-									const FName& DataType = InputHandle->GetDataType();
+									const FMetaSoundFrontendDocumentBuilder& PinDocBuilder = Editor::FGraphBuilder::GetBuilderFromPinChecked(*PinUnderCursor).GetConstBuilder();
+									const FMetasoundFrontendVertex* Vertex = Editor::FGraphBuilder::GetPinVertex(PinDocBuilder, PinUnderCursor);
+									const FName DataType = Vertex ? Vertex->TypeName : FName();
 									const FName& OtherDataType = GraphMember->GetDataType();
 
 									FConnectability Connectability = CanBeConnected(OtherDataType, DataType);
@@ -832,8 +834,9 @@ namespace Metasound
 
 									if (PinUnderCursor != nullptr && PinUnderCursor->Direction == EGPD_Output)
 									{
-										Frontend::FConstOutputHandle OutputHandle = Editor::FGraphBuilder::GetConstOutputHandleFromPin(PinUnderCursor);
-										const FName& DataType = OutputHandle->GetDataType();
+										const FMetaSoundFrontendDocumentBuilder& PinDocBuilder = Editor::FGraphBuilder::GetBuilderFromPinChecked(*PinUnderCursor).GetConstBuilder();
+										const FMetasoundFrontendVertex* Vertex = Editor::FGraphBuilder::GetPinVertex(PinDocBuilder, PinUnderCursor);
+										const FName DataType = Vertex ? Vertex->TypeName : FName();
 										const FName& OtherDataType = GraphMember->GetDataType();
 
 										FConnectability Connectability = CanBeConnected(OtherDataType, DataType);
@@ -869,16 +872,14 @@ namespace Metasound
 								const FText GetterToolTip = FText::Format(LOCTEXT("DropTargetGetterVariableToolTipFormat", "{0}\nAdd:\n* Get (Drop)\n* Get Delayed (Alt+Drop)\n"), DisplayName);
 								static const FText GetJumpToToolTip = LOCTEXT("JumpToGettersToolTip", "Get (Ctrl+Drop)");
 								static const FText AddOrJumpToSetToolTip;
-								FConstNodeHandle MutatorNodeHandle = Variable->GetConstVariableHandle()->FindMutatorNode();
-								if (MutatorNodeHandle->IsValid())
+								const FMetasoundFrontendVariable* FrontendVariable = Variable->GetFrontendVariable();
+								if (FrontendVariable && FrontendVariable->MutatorNodeID.IsValid())
 								{
 									Message = FText::Format(LOCTEXT("DropTargetVariableJumpToFormat", "{0}\nJump To:\n* {1}\n* Set (Shift+Drop, One per graph)"), GetterToolTip, GetJumpToToolTip);
 								}
 								else
 								{
-									TArray<FConstNodeHandle> AccessorNodeHandles = Variable->GetConstVariableHandle()->FindAccessorNodes();
-
-									if (AccessorNodeHandles.IsEmpty())
+									if (!FrontendVariable || FrontendVariable->AccessorNodeIDs.IsEmpty())
 									{
 										Message = FText::Format(LOCTEXT("DropTargetVariableAddSetGetFormat", "{0}* Set (Shift+Drop)"), GetterToolTip);
 									}
@@ -892,8 +893,9 @@ namespace Metasound
 
 								if (PinUnderCursor != nullptr && PinUnderCursor->Direction == EGPD_Input)
 								{
-									Frontend::FConstInputHandle InputHandle = Editor::FGraphBuilder::GetConstInputHandleFromPin(PinUnderCursor);
-									const FName& DataType = InputHandle->GetDataType();
+									const FMetaSoundFrontendDocumentBuilder& PinDocBuilder = Editor::FGraphBuilder::GetBuilderFromPinChecked(*PinUnderCursor).GetConstBuilder();
+									const FMetasoundFrontendVertex* Vertex = Editor::FGraphBuilder::GetPinVertex(PinDocBuilder, PinUnderCursor);
+									const FName DataType = Vertex ? Vertex->TypeName : FName();
 									const FName& OtherDataType = GraphMember->GetDataType();
 
 									FConnectability Connectability = CanBeConnected(OtherDataType, DataType);
@@ -4686,25 +4688,42 @@ namespace Metasound
 			{
 				if (UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(Object))
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					Metasound::Frontend::FNodeHandle NodeHandle = ExternalNode->GetNodeHandle();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					const FMetasoundFrontendClassMetadata& Metadata = NodeHandle->GetClassMetadata();
+					FMetaSoundFrontendDocumentBuilder& DocBuilder = ExternalNode->GetBuilderChecked().GetBuilder();
+					const FGuid NodeID = ExternalNode->GetNodeID();
+
+					const FMetasoundFrontendNode* Node = DocBuilder.FindNode(NodeID);
+					if (!Node)
+					{
+						continue;
+					}
+
+					const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node->ClassID);
+					if (!Class)
+					{
+						continue;
+					}
+
+					const FMetasoundFrontendClassMetadata Metadata = Class->Metadata;
 
 					// Check for new version
-					FMetasoundFrontendVersionNumber HighestVersion = ExternalNode->FindHighestVersionInRegistry();
+					const FMetasoundFrontendVersionNumber HighestVersion = ExternalNode->FindHighestVersionInRegistry();
 					const bool bHasNewVersion = HighestVersion.IsValid() && HighestVersion > Metadata.GetVersion();
 
 					// Check for asset classes
 					const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
 					if (bHasNewVersion || bIsAssetClass)
 					{
-						// These are ignored here when updating as the user is actively
-						// forcing an update.
-						constexpr TArray<INodeController::FVertexNameAndType>* DisconnectedInputs = nullptr;
-						constexpr TArray<INodeController::FVertexNameAndType>* DisconnectedOutputs = nullptr;
+						// Only perform the swap when the target version is registered; otherwise leave the node untouched.
+						if (HighestVersion.IsValid())
+						{
+							const FNodeClassRegistryKey NewVersionKey(Metadata.GetType(), Metadata.GetClassName(), HighestVersion);
 
-						FNodeHandle NewNode = NodeHandle->ReplaceWithVersion(HighestVersion, DisconnectedInputs, DisconnectedOutputs);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+							FBaseNodeUpdateTransform UpdateTransform(NewVersionKey);
+							UpdateTransform.Update(DocBuilder, NodeID, nullptr);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+						}
+
 						bReplacedNodes = true;
 					}
 				}
@@ -4712,11 +4731,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (bReplacedNodes)
 			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FDocumentHandle DocumentHandle = Graph.GetDocumentHandle();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				DocumentHandle->RemoveUnreferencedDependencies();
-				DocumentHandle->SynchronizeDependencyMetadata();
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+				DocBuilder.RemoveUnusedDependencies();
+				DocBuilder.SynchronizeDependencyMetadata();
 				FMetasoundFrontendDocumentModifyContext& ModifyContext = FGraphBuilder::GetOutermostMetaSoundChecked(Graph).GetModifyContext();
 				ModifyContext.SetDocumentModified();
 			}

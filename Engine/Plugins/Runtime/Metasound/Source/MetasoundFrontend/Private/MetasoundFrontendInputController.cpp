@@ -272,11 +272,13 @@ namespace Metasound
 			// If data types are connectable, check if causes loop.
 			if (FConnectability::EConnectable::No != OutConnectability.Connectable)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (FGraphLinter::DoesConnectionCauseLoop(*this, InController))
 				{
 					OutConnectability.Connectable = FConnectability::EConnectable::No;
 					OutConnectability.Reason = FConnectability::EReason::CausesLoop;
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			return OutConnectability;

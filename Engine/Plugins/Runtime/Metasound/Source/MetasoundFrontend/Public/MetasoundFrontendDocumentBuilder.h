@@ -34,9 +34,12 @@ class FMetasoundAssetBase;
 namespace Metasound::Frontend
 {
 	// Forward Declarations
+	struct FConnectability;
+	struct FMetaSoundClassInfo;
+
 	class INodeTemplate;
 	class INodeUpdateTransform;
-	struct FMetaSoundClassInfo;
+
 	using FNodePredicateFunctionRef = TFunctionRef<bool(const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&)>;
 	using FConstClassAndNodeAndPageIDFunctionRef = TFunctionRef<void(const FMetasoundFrontendClass&, const FMetasoundFrontendNode&, const FGuid&)>;
@@ -437,6 +440,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		return nullptr;
 	}
 
+	// Returns whether the given edge's output can connect to its input, reporting compatibility,
+	// the reason for any incompatibility, and any converter node classes that could bridge mismatched
+	// data types.
+	UE_API Metasound::Frontend::FConnectability GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
+
 #if WITH_EDITOR
 	// Returns mutable struct view of document template if set. Internal use only to avoid
 	// writing against struct members in invalid or dangerous, non-editor contexts (use
@@ -476,12 +484,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// Gets the editor-only style of a node with the given ID.
 	UE_API const FMetasoundFrontendNodeStyle* GetNodeStyle(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
-	// Title used when displaying the given node. Returned text falls back in the following order:
-	// 1. If input, output, or variable (member), returns member type name.
-	// 2. If external or template node, uses:
-		// a. Node's class display name if set
-		// b. Asset name (if class is defined as an asset)
-		// c. Class name (if class is defined in code)
+	UE_DEPRECATED(5.9, "Node title logic moved entirely to editor module.")
 	UE_API FText GetNodeTitle(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 #endif // WITH_EDITOR
 
