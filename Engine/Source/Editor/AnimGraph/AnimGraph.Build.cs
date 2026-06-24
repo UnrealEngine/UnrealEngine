@@ -43,7 +43,6 @@ public class AnimGraph : ModuleRules
         CircularlyReferencedDependentModules.AddRange(
 			[
                 "UnrealEd",
-                "GraphEditor",
 				"KismetCompiler",
 				"Kismet",
 				"BlueprintGraph",
