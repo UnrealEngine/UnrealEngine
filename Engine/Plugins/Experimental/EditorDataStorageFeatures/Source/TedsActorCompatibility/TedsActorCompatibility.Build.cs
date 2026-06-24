@@ -24,6 +24,7 @@ public class TedsActorCompatibility : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"EditorFramework",
 					"Engine",
 					"TypedElementFramework",
 					"UnrealEd",

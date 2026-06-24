@@ -31,6 +31,8 @@
 #include "Templates/UniqueObj.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "RHIShaderPlatform.h"
+// FActorLabelUtilities now lives in EditorFramework; forwarded here so existing consumers keep compiling.
+#include "Editor/ActorLabelUtilities.h"
 #include "EditorEngine.generated.h"
 
 #define UE_API UNREALED_API
@@ -3439,44 +3441,6 @@ public:
 	// UE_DEPRECATED(4.25, "Use IsSimulateInEditorInProgress instead.")
 	UPROPERTY()
 	uint32 bIsSimulatingInEditor:1;
-};
-
-//////////////////////////////////////////////////////////////////////////
-// FActorLabelUtilities
-
-struct FActorLabelUtilities
-{
-public:
-	/**
-	 * Given a label, attempts to split this into its alpha/numeric parts.
-	 *
-	 * @param	InOutLabel	The label to start with, this will only be modified if it ends in a number.
-	 * @param	OutIdx		The number which the string ends with, if any.
-	 *
-	 * @return	true if the label ends with a number.
-	 */
-	static UE_API bool SplitActorLabel(FString& InOutLabel, int32& OutIdx);
-
-	/**
-	 * Assigns a new label to an actor. If the name exists it will be appended with a number to make it unique. Actor labels are only available in development builds.
-	 *
-	 * @param	Actor					The actor to change the label of
-	 * @param	NewActorLabel			The new label string to assign to the actor.  If empty, the actor will have a default label.
-	 * @param	InExistingActorLabels	(optional) Pointer to a set of actor labels that are currently in use
-	 */
-	static UE_API void SetActorLabelUnique(AActor* Actor, const FString& NewActorLabel, const FCachedActorLabels* InExistingActorLabels = nullptr);
-
-	/** 
-	 * Does an explicit actor rename. In addition to changing the label this will also fix any soft references pointing to it 
-	 * 
-	 * @param	Actor					The actor to change the label of
-	 * @param	NewActorLabel			The new label string to assign to the actor.  If empty, the actor will have a default label.
-	 * @param	bMakeUnique				If true, it will call SetActorLabelUnique, if false it will use the exact label specified
-	 */
-	static UE_API void RenameExistingActor(AActor* Actor, const FString& NewActorLabel, bool bMakeUnique = false);
-
-private:
-	FActorLabelUtilities() {}
 };
 
 #undef UE_API

@@ -57,6 +57,7 @@ public class MeshModelingToolsEditorOnlyExp : ModuleRules
 			{
 				"BSPUtils",
 				"CoreUObject",
+				"EditorFramework",
 				"Engine",
 				"RenderCore",
 				"InputCore",

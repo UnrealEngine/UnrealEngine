@@ -26,7 +26,11 @@ public class EditorWidgets : ModuleRules
 				"AssetDefinition",
 			}
 		);
-		
+
+		PrivateDependencyModuleNames.AddRange([
+				"EditorFramework",
+		]);
+
 		DynamicallyLoadedModuleNames.Add("AssetRegistry");
 	}
 }

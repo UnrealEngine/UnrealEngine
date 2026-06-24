@@ -30,6 +30,7 @@ public class SubobjectDataInterface : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"EditorFramework",
 					"UnrealEd",	// ComponentEditorUtils, AssetBrokerage
 					"GameProjectGeneration",
 					"TypedElementFramework"

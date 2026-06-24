@@ -23,6 +23,9 @@
 #include "Toolkits/FConsoleCommandExecutor.h"
 #include "TexAlignTools.h"
 #include "IAssetTools.h"
+#include "AssetToolsModule.h"
+#include "Editor/ActorLabelUtilities.h"
+#include "Editor/EditorEngine.h"
 #include "ISourceControlModule.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Settings/EditorExperimentalSettings.h"
@@ -344,6 +347,67 @@ namespace UnrealEdMiscTransaction
 			FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined);
 		}
 	};
+
+	void SetActorLabelUnique_Impl(AActor* Actor, const FString& NewActorLabel, const FCachedActorLabels* InExistingActorLabels)
+	{
+		check(Actor);
+
+		FString Prefix = NewActorLabel;
+		FString ModifiedActorLabel = NewActorLabel;
+		int32   LabelIdx = 0;
+
+		FCachedActorLabels ActorLabels;
+		if (!InExistingActorLabels)
+		{
+			InExistingActorLabels = &ActorLabels;
+
+			TSet<AActor*> IgnoreActors;
+			IgnoreActors.Add(Actor);
+			ActorLabels.Populate(Actor->GetWorld(), IgnoreActors);
+		}
+
+		if (InExistingActorLabels->Contains(ModifiedActorLabel))
+		{
+			// See if the current label ends in a number, and try to create a new label based on that
+			if (!FActorLabelUtilities::SplitActorLabel(Prefix, LabelIdx))
+			{
+				// If there wasn't a number on there, append a number, starting from 2 (1 before incrementing below)
+				LabelIdx = 1;
+			}
+
+			// Update the actor label until we find one that doesn't already exist
+			while (InExistingActorLabels->Contains(ModifiedActorLabel))
+			{
+				++LabelIdx;
+				ModifiedActorLabel = FString::Printf(TEXT("%s%d"), *Prefix, LabelIdx);
+			}
+		}
+
+		Actor->SetActorLabel(ModifiedActorLabel);
+	}
+
+	void RenameExistingActor_Impl(AActor* Actor, const FString& NewActorLabel, bool bMakeUnique)
+	{
+		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+
+		FSoftObjectPath OldPath = FSoftObjectPath(Actor);
+		if (bMakeUnique)
+		{
+			SetActorLabelUnique_Impl(Actor, NewActorLabel, nullptr);
+		}
+		else
+		{
+			Actor->SetActorLabel(NewActorLabel);
+		}
+		FSoftObjectPath NewPath = FSoftObjectPath(Actor);
+
+		if (OldPath != NewPath)
+		{
+			TArray<FAssetRenameData> RenameData;
+			RenameData.Add(FAssetRenameData(OldPath, NewPath, true));
+			AssetToolsModule.Get().RenameAssetsWithDialog(RenameData);
+		}
+	}
 }
 
 void FUnrealEdMisc::OnInit()
@@ -377,6 +441,10 @@ void FUnrealEdMisc::OnInit()
 	{
 		FEditorFileUtils::PromptForCheckoutAndSave(ToSave, /*bCheckDirty=*/ false, /*bPromptToSave=*/ false);
 	});
+
+	// Provide the heavy FActorLabelUtilities implementations (which live in EditorFramework) from UnrealEd.
+	FActorLabelUtilities::GetSetActorLabelUniqueDelegate().BindStatic(&UnrealEdMiscTransaction::SetActorLabelUnique_Impl);
+	FActorLabelUtilities::GetRenameExistingActorDelegate().BindStatic(&UnrealEdMiscTransaction::RenameExistingActor_Impl);
 
 	// Invert the AnimationBlueprintLibrary -> UnrealEd dependency: the library raises this delegate to mark the blueprint modified.
 	GetMarkBlueprintModifiedDelegate().BindLambda([](UBlueprint* Blueprint)
@@ -1212,6 +1280,9 @@ void FUnrealEdMisc::OnExit()
 	SetEditorFileSaveProvider(nullptr);
 	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
+
+	FActorLabelUtilities::GetSetActorLabelUniqueDelegate().Unbind();
+	FActorLabelUtilities::GetRenameExistingActorDelegate().Unbind();
 
 	OnIsDeletingEditorPreferences().Unbind();
 

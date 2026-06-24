@@ -41,6 +41,7 @@ public class ClonerEffector : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
+				"EditorFramework",
 				"UnrealEd",
 				"Slate",
 				"SlateCore"

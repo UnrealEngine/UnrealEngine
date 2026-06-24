@@ -63,6 +63,7 @@ public class DisplayCluster : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"EditorFramework",
 					"ConcertSyncClient"
 				});
 		}

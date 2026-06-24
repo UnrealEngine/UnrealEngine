@@ -27,7 +27,10 @@ public class DisplayClusterScenePreview : ModuleRules
 
 		if (Target.bBuildEditor == true)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.AddRange([
+				"EditorFramework",
+				"UnrealEd",
+			]);
 		}
 	}
 }
