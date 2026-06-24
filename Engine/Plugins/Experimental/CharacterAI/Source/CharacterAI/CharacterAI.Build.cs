@@ -20,9 +20,13 @@ public class CharacterAI : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Slate",
-				"Renderer",
 			}
 			);
+
+			if (Target.Type != TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("Renderer");
+			}
 
 		if (Target.bBuildEditor == true)
 		{

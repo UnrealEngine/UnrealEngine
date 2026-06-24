@@ -19,11 +19,10 @@ public class Paper2D : ModuleRules
 			}
 		);
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-				"Renderer",
-			}
-		);
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		if (Target.bBuildEditor == true)
 		{
