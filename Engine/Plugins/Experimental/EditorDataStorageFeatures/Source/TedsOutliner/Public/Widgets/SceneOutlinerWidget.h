@@ -85,7 +85,7 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 	/** Called after the Outliner and its row are created. Override to perform post-creation setup such as adding the settings cache column */
-	TEDSOUTLINER_API virtual void PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow);
+	TEDSOUTLINER_API virtual void PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow, const UE::Editor::Outliner::FTedsOutlinerParams& Params);
 	/** Adds parameters to the default (non-TEDS) SceneOutlinerInitializationOptions used to create the SSceneOutliner */
 	TEDSOUTLINER_API virtual void GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions);
 	/** Gets the query description that will be used to populate rows in this Teds Outliner */
@@ -118,6 +118,9 @@ public:
 	/** Binds the delegate fired by the mode's CustomAddToBanner so the widget can populate the outliner top banner */
 	TEDSOUTLINER_API virtual void GetOnCustomAddToBanner(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams,
 		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi);
+	/** Creates the MarkItemForRename delegate in OutlinerParams; delegate is bound in TedsOutlinerImpl to mark rows as renamed to trigger re-sort
+		Can be replaced if TEDS events are implemented */
+	TEDSOUTLINER_API virtual void GetMarkItemForRename(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Registers interactive filters */
 	TEDSOUTLINER_API virtual void GetOnRegisterInteractiveFilters(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */

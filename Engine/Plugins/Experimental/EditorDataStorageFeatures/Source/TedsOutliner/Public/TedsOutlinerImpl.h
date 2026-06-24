@@ -61,6 +61,7 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
 		DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
+	DECLARE_DELEGATE_OneParam(FMarkItemForRename, DataStorage::RowHandle /* Row */);
 	// Lets type-aware code contribute legacy (non-TEDS) drag-drop operations for the dragged rows, so drop
 	// targets that have not been TEDS-ified can still consume drags originating from the TEDS Outliner. The
 	// returned operations are bundled into a composite alongside the FTedsDragDropOp by the mode.
@@ -214,6 +215,11 @@ struct FTedsOutlinerParams
 
 	// Delegate invoked once after the outliner is constructed so callers can register interactive filters via SSceneOutliner::AddInteractiveFilter.
 	FOnRegisterInteractiveFilters OnRegisterInteractiveFilters;
+
+	// Delegate used to mark items as renamed to trigger sort
+	// Is a shared pointer since it binds to a TedsOutlinerImpl function and needs to bind after the outliner is created
+	// Can be replaced if TEDS events are implemented
+	TSharedPtr<FMarkItemForRename> MarkItemForRenameDelegate;
 
 	// If true, this Outliner will include a column for row handle
 	bool bShowRowHandleColumn;
@@ -372,6 +378,7 @@ protected:
 private:
 	void OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet);
 	RowHandle GetRowHandleFromOutlinerItem(const ISceneOutlinerTreeItem& Item) const;
+	void MarkItemForRename(DataStorage::RowHandle Row);
 
 protected:
 	// TEDS Storage Constructs
@@ -502,6 +509,9 @@ protected:
 	// Addition and Label Updates are deferred because they access data storage implicitly
 	// Deletion is currently not deferred to work nicely with object lifecycles in some cases - but can be once everything goes through the query stack
 	TSet<DataStorage::RowHandle> RowsPendingLabelUpdate;
+
+	// Rows whose labels were renamed since the last PostDataStorageUpdate
+	TSet<DataStorage::RowHandle> RowsPendingLabelRename;
 
 	// The Row Handle associated with this outliner
 	DataStorage::RowHandle OutlinerRowHandle = DataStorage::InvalidRowHandle;

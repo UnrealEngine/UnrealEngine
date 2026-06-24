@@ -4,12 +4,15 @@
 
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
+#include "Columns/SlateHeaderColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "DataStorage/Features.h"
 #include "Entity.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Sorting/NaturalSortKey.h"
 #include "TedsActorTableNames.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
@@ -25,6 +28,7 @@
 #include "TypedElementOutliner/TedsHybridOutlinerHelpers.h"
 #include "TypedElementOutliner/ActorCompatibility/TEDSActorOutlinerMode.h"
 #include "UObject/SoftObjectPath.h"
+#include "EntityNameHelpers.h"
 
 #define LOCTEXT_NAMESPACE "TedsEntityEditorSceneOutlinerWidget"
 
@@ -73,6 +77,73 @@ static FAutoConsoleVariableRef CVarValkyrieUseTedsOutliner(
 		}
 	}));
 
+namespace UE::Editor::DataStorage
+{
+	// If the Row is an Entity, strip the Guid from the label before returning
+	// If the Row is not an Entity, return the Label without modifying it
+	static FString GetGuidStrippedLabel(const ICoreProvider& Storage, const RowHandle& Row, const FTypedElementLabelColumn* LabelColumn)
+	{
+		FString Label;
+		if (LabelColumn)
+		{
+			Label = LabelColumn->Label;
+			if (Storage.HasColumns<FEntityTag>(Row))
+			{
+				FName LabelFName = FName(*LabelColumn->Label);
+				UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
+				if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(LabelFName, &Result))
+				{
+					Label = Result.PlainName.Left(Result.SuffixIndex);
+				}
+			}
+		}
+		return Label;
+	}
+
+	FText FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetShortName() const
+	{
+		return LOCTEXT("FEntityEditorTedsSceneOutlinerLabelWidgetSorter", "Teds Scene Outliner Label Sorter");
+	}
+
+	int32 FEntityEditorTedsSceneOutlinerLabelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		const int32 LeftTypePriority = GetTypeInfoPriorityForRow(Storage, Left);
+		const int32 RightTypePriority = GetTypeInfoPriorityForRow(Storage, Right);
+		if (LeftTypePriority != RightTypePriority)
+		{
+			return LeftTypePriority - RightTypePriority;
+		}
+		const FTypedElementLabelColumn* LeftLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Left);
+		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
+		if (LeftLabelColumn && RightLabelColumn)
+		{
+			// Compare using the same encoded key that CalculatePrefix emits so the
+			// HybridSort's prefix buckets and comparator tiebreaker stay consistent.
+			// Must use CompareNaturalSortKeys (not FString::Compare) because the encoded
+			// key contains embedded 0x0000 TCHARs that would truncate strcmp-based compares.
+			// If Left or Right are entities, strip the GUID before comparison
+			FString LeftLabel = GetGuidStrippedLabel(Storage, Left, LeftLabelColumn);
+			FString RightLabel = GetGuidStrippedLabel(Storage, Right, RightLabelColumn);
+			return CompareNaturalSortKeys(
+				BuildNaturalSortKey(LeftLabel),
+				BuildNaturalSortKey(RightLabel));
+		}
+		return 0;
+	}
+
+	FPrefixInfo FEntityEditorTedsSceneOutlinerLabelWidgetSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
+		{
+			// strip Guid if row is an entity
+			FString Label = GetGuidStrippedLabel(Storage, Row, LabelColumn);
+			const FString SortKey = BuildNaturalSortKey(Label);
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey));
+		}
+		return CreateSortPrefix(ByteIndex, -1);
+	}
+}
+
 namespace UE::EntityEditor::Private
 {
 	UE::Editor::DataStorage::RowHandle LookupOutlinerRow(const UE::Editor::DataStorage::ICoreProvider* Storage, const FName OutlinerId)
@@ -116,6 +187,10 @@ void UEntityEditorSceneOutlinerWidgetFactory::RegisterWidgetConstructors(UE::Edi
 
 	DataStorageUi.RegisterWidgetFactory<FEntityEditorTedsSceneOutlinerWidgetConstructor>(DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(
 		"LevelEditor", "SceneOutliner", "TedsSGOutliner").GeneratePurposeID()));
+
+	DataStorageUi.RegisterWidgetFactory<FEntityEditorTedsSceneOutlinerLabelHeaderConstructor>(DataStorageUi.FindPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo(
+		"SceneOutliner", "Header", NAME_None).GeneratePurposeID()),
+		TColumn<FTypedElementLabelColumn>());
 }
 
 FEntityEditorHybridSceneOutlinerWidgetConstructor::FEntityEditorHybridSceneOutlinerWidgetConstructor()
@@ -399,6 +474,36 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			BaseSet(Row, bIsExpanded);
 		}
 	};
+}
+
+FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::FEntityEditorTedsSceneOutlinerLabelHeaderConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
+		{
+			.ColumnSizeMode = EColumnSizeMode::Fill,
+			.Width = 5.0f
+		});
+	return SNew(STextBlock)
+		.Text(LOCTEXT("EntityEditorSceneOutlinerLabelHeaderText", "Item Label"));
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FEntityEditorTedsSceneOutlinerLabelHeaderConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FEntityEditorTedsSceneOutlinerLabelWidgetSorter>()
+		});
 }
 
 #undef LOCTEXT_NAMESPACE

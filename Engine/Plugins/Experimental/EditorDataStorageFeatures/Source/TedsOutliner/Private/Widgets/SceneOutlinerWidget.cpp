@@ -236,6 +236,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetAdditionalObserverQueries(Params);
 	GetOnCustomAddToToolbar(Params, DataStorage);
 	GetOnCustomAddToBanner(Params, DataStorage, DataStorageUi);
+	GetMarkItemForRename(Params);
 
 	GetOnRegisterInteractiveFilters(Params, DataStorage);
 
@@ -243,12 +244,12 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	TSharedRef<ISceneOutliner> Outliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params);
 	DataStorage->AddColumn(WidgetRow, FSceneOutlinerColumn { .Outliner = Outliner });
 
-	PostOutlinerCreated(DataStorage, DataStorage->LookupMappedRow(MappingDomain, FMapKey(TabIdentifier)));
+	PostOutlinerCreated(DataStorage, DataStorage->LookupMappedRow(MappingDomain, FMapKey(TabIdentifier)), Params);
 
 	return Outliner;
 }
 
-void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow)
+void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow, const UE::Editor::Outliner::FTedsOutlinerParams& Params)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -275,12 +276,12 @@ void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataSt
 	}
 	DataStorage->AddColumn(OutlinerRow, MoveTemp(InitSettingsColumn));
 
-	// Refresh the Outliner when there is an update on the level instance edit mode so the interactivity of items is refreshed
-	if (ILevelInstanceEditorModule* LevelInstanceEditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
+	if (FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(OutlinerRow))
 	{
-		if (FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(OutlinerRow))
+		if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
 		{
-			if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+			// Refresh the Outliner when there is an update on the level instance edit mode so the interactivity of items is refreshed
+			if (ILevelInstanceEditorModule* LevelInstanceEditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
 			{
 				LevelInstanceEditorModule->OnLevelInstanceEditModeChanged().AddSPLambda(Outliner.Get(),
 					[WeakOutliner = OutlinerColumn->Outliner](ILevelInstanceInterface*, ILevelInstanceEditorModule::ELevelInstanceEditMode)
@@ -291,8 +292,32 @@ void FTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataSt
 						}
 					});
 			}
+
+			// Mark items as renamed on OnObjectRenamed and OnActorLabelChanged to trigger re-sort in outliner
+			// Can be replaced if TEDS events are implemented
+			if (Params.MarkItemForRenameDelegate)
+			{
+				auto MarkRowRenamed = [WeakDelegate = Params.MarkItemForRenameDelegate.ToWeakPtr()](const UObject* Object, UObject* OldOuter = nullptr, FName OldName = NAME_None)
+					{
+						if (IsInGameThread())
+						{
+							if (TSharedPtr<UE::Editor::Outliner::FMarkItemForRename> Delegate = WeakDelegate.Pin())
+							{
+								if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+								{
+									const RowHandle Row = Compatibility->FindRowWithCompatibleObject(Object);
+									if (Row != InvalidRowHandle)
+									{
+										Delegate->ExecuteIfBound(Row);
+									}
+								}
+							}
+						}
+					};
+				FCoreUObjectDelegates::OnObjectRenamed.AddSPLambda(Outliner.Get(), MarkRowRenamed);
+				FCoreDelegates::OnActorLabelChanged.AddSPLambda(Outliner.Get(), MarkRowRenamed);
+			}
 		}
-		
 	}
 }
 
@@ -1166,6 +1191,11 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToBanner(UE::Editor::Out
 					return true;
 				});
 		});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetMarkItemForRename(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	OutlinerParams.MarkItemForRenameDelegate = MakeShared<UE::Editor::Outliner::FMarkItemForRename>();
 }
 
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const

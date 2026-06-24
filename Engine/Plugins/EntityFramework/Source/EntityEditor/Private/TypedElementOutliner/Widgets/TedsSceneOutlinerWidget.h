@@ -6,6 +6,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/SceneOutlinerWidget.h"
+#include "Widgets/OutlinerLabelWidget.h"
 
 #include "TedsSceneOutlinerWidget.generated.h"
 
@@ -13,6 +14,14 @@ namespace UE::Editor::DataStorage
 {
 	class IHierarchyViewerDataInterface;
 	class ICoreProvider;
+
+	class FEntityEditorTedsSceneOutlinerLabelWidgetSorter final : public FOutlinerLabelWidgetSorter
+	{
+	public:
+		virtual FText GetShortName() const override;
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+	};
 }
 
 namespace UE::Editor::Outliner
@@ -65,4 +74,23 @@ public:
 	virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const override;
 	// Persist expansion state for entity/prefab rows across reinstancing by parenting per-outliner UI rows under the outliner row in the widget hierarchy
 	virtual void GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams) override;
+};
+
+USTRUCT()
+struct FEntityEditorTedsSceneOutlinerLabelHeaderConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+public:
+	FEntityEditorTedsSceneOutlinerLabelHeaderConstructor();
+	~FEntityEditorTedsSceneOutlinerLabelHeaderConstructor() override = default;
+	ENTITYEDITOR_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	ENTITYEDITOR_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

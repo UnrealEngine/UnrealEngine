@@ -12,21 +12,21 @@ struct FTypedElementLabelColumn;
 
 namespace UE::Editor::DataStorage
 {
-	class FOutlinerLabelWidgetSorter final : public FColumnSorterInterface
+	class FOutlinerLabelWidgetSorter : public FColumnSorterInterface
 	{
 	public:
-		virtual ESortType GetSortType() const override;
+		TEDSOUTLINER_API virtual ESortType GetSortType() const override;
 		
-		virtual FText GetShortName() const override;
+		TEDSOUTLINER_API virtual FText GetShortName() const override;
 
-		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		TEDSOUTLINER_API virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
 		
-		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		TEDSOUTLINER_API virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
 
-	private:
-		int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
+	protected:
+		TEDSOUTLINER_API int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
 	};
-	}
+}
 
 UCLASS()
 class UOutlinerLabelWidgetFactory : public UEditorDataStorageFactory

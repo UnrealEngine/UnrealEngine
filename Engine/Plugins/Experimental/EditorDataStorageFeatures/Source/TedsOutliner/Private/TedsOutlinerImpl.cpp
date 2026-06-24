@@ -437,6 +437,13 @@ void FTedsOutlinerImpl::Init()
 			HierarchyChangedEvent.Broadcast(EventData);
 		});
 	}
+
+	// Triggers re-sort on rename
+	// Can be replaced if TEDS events are implemented
+	if (CreationParams.MarkItemForRenameDelegate)
+	{
+		CreationParams.MarkItemForRenameDelegate->BindSP(this, &FTedsOutlinerImpl::MarkItemForRename);
+	}
 	
 	RegisterTedsOutliner();
 	CreateFilterQueries();
@@ -529,6 +536,11 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 	}
 
 	SceneOutliner->OnTextFilterChanged().Remove(OnTextFilteredChangedHandle);
+
+	if (CreationParams.MarkItemForRenameDelegate)
+	{
+		CreationParams.MarkItemForRenameDelegate->Unbind();
+	}
 
 	UnregisterQueries();
 	FTSTicker::RemoveTicker(TickerHandle);
@@ -940,6 +952,16 @@ RowHandle FTedsOutlinerImpl::GetRowHandleFromOutlinerItem(const ISceneOutlinerTr
 void FTedsOutlinerImpl::OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet)
 {
 	bSelectionDirty = true;
+}
+
+void FTedsOutlinerImpl::MarkItemForRename(DataStorage::RowHandle Row)
+{
+	check(IsInGameThread());
+	if (Storage->IsRowAssigned(Row))
+	{
+		RowsPendingLabelUpdate.Add(Row);
+		RowsPendingLabelRename.Add(Row);
+	}
 }
 
 void FTedsOutlinerImpl::SetPendingSelectionType(ESelectInfo::Type InSelectionType)
@@ -1408,15 +1430,16 @@ void FTedsOutlinerImpl::PostDataStorageUpdate()
 		// Outliner
 		if (RowSortMapNode->GetRowIndex(Row) != INDEX_NONE)
 		{
-			// If the item already exists, it only needs an update if it passed a filter previously and does not now (or vice versa)
+			// If the item already exists, it only needs an update if it was renamed, or if it passed a filter previously and does not now (or vice versa)
 			if (FSceneOutlinerTreeItemPtr ExistingItem = SceneOutliner->GetTreeItem(Row))
 			{
+				const bool bRenamed = RowsPendingLabelRename.Contains(Row);
 				bool bCachedFilteredFlag = ExistingItem->Flags.bIsFilteredOut;
 
 				// This implicitly calls into the data storage to get the label of the row and check against the search query
 				ExistingItem->Flags.bIsFilteredOut = !SceneOutliner->PassesAllFilters(ExistingItem);
 
-				if (bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
+				if (bRenamed || bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
 				{
 					SceneOutliner->OnItemLabelChanged(ExistingItem, false);
 				}
@@ -1431,6 +1454,7 @@ void FTedsOutlinerImpl::PostDataStorageUpdate()
 	}
 	
 	RowsPendingLabelUpdate.Empty();
+	RowsPendingLabelRename.Empty();
 }
 
 void FTedsOutlinerImpl::Tick()
