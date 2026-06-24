@@ -76,6 +76,7 @@ public:
 	{
 		FInstanceDrawList DrawList;
 		FHitProxyIdList   HitProxyIds;
+		FLinearColor      OverlayColor = FLinearColor::Transparent;
 	};
 
 	enum class ESelectionGroup : uint32
@@ -84,6 +85,8 @@ public:
 		Selected,
 		/** Secondary selection type for views with selected components when the parent is selected but this component is not. */
 		ParentOnlySelected,
+		/** Mesh sections that have been highlighted in the mesh editor. */
+		MeshSectionHighlighted,
 
 		Num
 	};

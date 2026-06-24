@@ -1395,14 +1395,17 @@ FORCENOINLINE HHitProxy* FSceneProxy::CreateHitProxies(IPrimitiveComponent* Comp
 			for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
 			{
 				FMaterialSection& Section = MaterialSections[SectionIndex];
-				HHitProxy* ActorHitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
+				HHitProxy* HitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
 
-				if (ActorHitProxy)
+				if (!HitProxy)
 				{
-					check(!Section.HitProxy);
-					Section.HitProxy = ActorHitProxy;
-					OutHitProxies.Add(ActorHitProxy);
+					// There's no owning actor for this component to select, just create an ownerless one
+					HitProxy = new HHitProxy(HPP_World);
 				}
+
+				check(!Section.HitProxy);
+				Section.HitProxy = HitProxy;
+				OutHitProxies.Add(HitProxy);
 			}
 			break;
 		}
@@ -2624,8 +2627,8 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 			|| EngineShowFlags.Bounds
 			|| IsSelected()
 		#if WITH_EDITORONLY_DATA
-			|| MeshObject->SelectedEditorMaterial != -1
-			|| MeshObject->SelectedEditorSection != -1
+			|| MeshObject->SelectedEditorMaterial != INDEX_NONE
+			|| MeshObject->SelectedEditorSection != INDEX_NONE
 		#endif
 			|| GetGPUSkinCacheVisualizationData().IsActive();
 	#else
