@@ -38,6 +38,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(5.0f, 2.0f)
 				[
 					SNew(STextBlock)
@@ -45,6 +46,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					.ToolTipText(LOCTEXT("BlendModeLabelToolTip", "The blend mode this layer uses to blend its result with the pose result of the previous layer"))
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(SLayerMemberView)
@@ -52,6 +54,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 						.Member(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode))
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(SBox)
@@ -75,6 +78,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(5.0f, 2.0f)
 				[
 					SNew(STextBlock)
@@ -82,6 +86,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					.ToolTipText(LOCTEXT("LayerWeightLabelTooltip", "The weight to use to apply this layer. 0 == this layer won't get applied at all, 1 == 100% of the layer gets applied"))
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(SBox)
@@ -94,6 +99,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					]
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(5.0f, 2.0f)
 				[
 					SNew(SEditableTextBox)
@@ -112,6 +118,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(5.0f, 2.0f)
 				[
 					SNew(STextBlock)
@@ -119,6 +126,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					.ToolTipText(LOCTEXT("BlendSettingLabelTooltip", "These settings drive the discrete blend when a layer gets dynamically enabled or disabled during runtime"))
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(SHorizontalBox)
@@ -151,6 +159,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
 				.Padding(0.0f, 2.0f)
 				[
 					SNew(SHorizontalBox)
