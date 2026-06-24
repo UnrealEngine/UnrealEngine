@@ -387,7 +387,7 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 						}
 
 						// Catalogue verse asset redirectors.
-						if (Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread() && VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(FSolarisIde::GetVerseUploadedAtFNVersion()))
+						if (Package->_bEnableAssetRedirectorReflection)
 						{
 							for (const uLang::CTypeAlias* TypeAlias : ModulePart->AsLogicalScopeNullable()->GetDefinitionsOfKind<uLang::CTypeAlias>())
 							{

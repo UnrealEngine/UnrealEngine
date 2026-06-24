@@ -1516,6 +1516,8 @@ void CAstPackage::VisitImmediates(SAstVisitor& Visitor) const
     Visitor.VisitImmediate("bAllowNative", _bAllowNative);
     Visitor.VisitImmediate("bTreatModulesAsImplicit", _bTreatModulesAsImplicit);
     Visitor.VisitImmediate("AllowExperimental", _bAllowExperimental);
+    Visitor.VisitImmediate("EnableAssetRedirectorReflection", _bEnableAssetRedirectorReflection);
+    Visitor.VisitImmediate("DefaultAssetAccessSpecifier", ToString(_DefaultAssetAccessSpecifier));
     Visitor.VisitImmediate("EnableVNI", _bEnableVNI);
 }
 

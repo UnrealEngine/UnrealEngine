@@ -326,11 +326,21 @@ static bool SaveIntermediateFileData(const FPersistedIntermediateFileData::Paths
 
 static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::SSettings* OutPackageSettings, const FVersePackageSettings* SourcePackageSettings)
 {
-	// Sanity check that these two enums can in fact be directly converted via integer cast
-	static_assert((int)uLang::EVerseScope::PublicAPI == (int)::EVerseScope::PublicAPI, "");
-	static_assert((int)uLang::EVerseScope::InternalAPI == (int)::EVerseScope::InternalAPI, "");
-	static_assert((int)uLang::EVerseScope::PublicUser == (int)::EVerseScope::PublicUser, "");
-	static_assert((int)uLang::EVerseScope::InternalUser == (int)::EVerseScope::InternalUser, "");
+	// Sanity check that these three sets of enums can in fact be directly converted via integer cast
+
+	static_assert((int)uLang::EVerseScope::PublicAPI == (int)::EVerseScope::PublicAPI);
+	static_assert((int)uLang::EVerseScope::InternalAPI == (int)::EVerseScope::InternalAPI);
+	static_assert((int)uLang::EVerseScope::PublicUser == (int)::EVerseScope::PublicUser);
+	static_assert((int)uLang::EVerseScope::InternalUser == (int)::EVerseScope::InternalUser);
+
+	static_assert((int)uLang::EPackageRole::Source == (int)EVersePackageRole::Source);
+	static_assert((int)uLang::EPackageRole::External == (int)EVersePackageRole::External);
+	static_assert((int)uLang::EPackageRole::GeneralCompatConstraint == (int)EVersePackageRole::GeneralCompatConstraint);
+	static_assert((int)uLang::EPackageRole::PersistenceCompatConstraint == (int)EVersePackageRole::PersistenceCompatConstraint);
+	static_assert((int)uLang::EPackageRole::PersistenceSoftCompatConstraint == (int)EVersePackageRole::PersistenceSoftCompatConstraint);
+
+	static_assert((int)uLang::EAssetAccessSpecifier::Private == (int)EVerseAssetAccessSpecifier::Private);
+	static_assert((int)uLang::EAssetAccessSpecifier::EpicInternal == (int)EVerseAssetAccessSpecifier::EpicInternal);
 
 	OutPackageSettings->_VersePath = SourcePackageSettings->_VersePath;
 	OutPackageSettings->_VerseScope = static_cast<uLang::EVerseScope>(SourcePackageSettings->_VerseScope);
@@ -349,6 +359,8 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 	OutPackageSettings->_bAllowExperimental = SourcePackageSettings->_bAllowExperimental;
 	OutPackageSettings->_bEnableSceneGraph = SourcePackageSettings->_bEnableSceneGraph;
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->_bEnableSceneGraphAnimation;
+	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->_bEnableAssetRedirectorReflection;
+	OutPackageSettings->_DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(SourcePackageSettings->_DefaultAssetAccessSpecifier);
 	OutPackageSettings->_bDefsInClassesInAssetManifests = SourcePackageSettings->_bDefsInClassesInAssetManifests;
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->_bEnableVNI;
 }
@@ -363,11 +375,15 @@ static void SetPackageDescFromSourcePackageDesc(uLang::SPackageDesc* OutPackageD
 
 static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourcePackage::SSettings* OutPackageSettings, const FVersePackageContainerSettings* SourcePackageSettings)
 {
-	// Sanity check that these two enums can in fact be directly converted via integer cast
-	static_assert((int)uLang::EVerseScope::PublicAPI == (int)::EVersePackageScope::PublicAPI, "");
-	static_assert((int)uLang::EVerseScope::InternalAPI == (int)::EVersePackageScope::InternalAPI, "");
-	static_assert((int)uLang::EVerseScope::PublicUser == (int)::EVersePackageScope::PublicUser, "");
-	static_assert((int)uLang::EVerseScope::InternalUser == (int)::EVersePackageScope::InternalUser, "");
+	// Sanity check that these two sets of enums can in fact be directly converted via integer cast
+
+	static_assert((int)uLang::EVerseScope::PublicAPI == (int)::EVersePackageScope::PublicAPI);
+	static_assert((int)uLang::EVerseScope::InternalAPI == (int)::EVersePackageScope::InternalAPI);
+	static_assert((int)uLang::EVerseScope::PublicUser == (int)::EVersePackageScope::PublicUser);
+	static_assert((int)uLang::EVerseScope::InternalUser == (int)::EVersePackageScope::InternalUser);
+
+	static_assert((int)uLang::EAssetAccessSpecifier::Private == (int)EVersePackageAssetAccessSpecifier::Private);
+	static_assert((int)uLang::EAssetAccessSpecifier::EpicInternal == (int)EVersePackageAssetAccessSpecifier::EpicInternal);
 
 	OutPackageSettings->_VersePath = FULangConversionUtils::FStringToULangStr(SourcePackageSettings->VersePath);
 	OutPackageSettings->_VerseScope = uLang::EVerseScope(SourcePackageSettings->VerseScope);
@@ -386,6 +402,8 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 	OutPackageSettings->_bAllowExperimental = SourcePackageSettings->bAllowExperimental;
 	OutPackageSettings->_bEnableSceneGraph = SourcePackageSettings->bEnableSceneGraph;
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->bEnableSceneGraphAnimation;
+	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->bEnableAssetRedirectorReflection;
+	OutPackageSettings->_DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier(SourcePackageSettings->DefaultAssetAccessSpecifier);
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->bEnableVNI;
 }
 
@@ -398,20 +416,19 @@ static void SetPackageDescFromSourcePackageDescForUpload(uLang::SPackageDesc* Ou
 
 static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContainerSettings& OutPackageSettings, const FVersePackageSettings& SourcePackageSettings)
 {
-	// Sanity check that these two enums can in fact be directly converted via integer cast
-	static_assert((int)EVersePackageScope::PublicAPI == (int)::EVerseScope::PublicAPI, "");
-	static_assert((int)EVersePackageScope::InternalAPI == (int)::EVerseScope::InternalAPI, "");
-	static_assert((int)EVersePackageScope::PublicUser == (int)::EVerseScope::PublicUser, "");
-	static_assert((int)EVersePackageScope::InternalUser == (int)::EVerseScope::InternalUser, "");
-	static_assert((int)EVersePackageRole::Source == (int)uLang::EPackageRole::Source, "");
-	static_assert((int)EVersePackageRole::External == (int)uLang::EPackageRole::External, "");
-	static_assert((int)EVersePackageRole::GeneralCompatConstraint == (int)uLang::EPackageRole::GeneralCompatConstraint, "");
-	static_assert((int)EVersePackageRole::PersistenceCompatConstraint == (int)uLang::EPackageRole::PersistenceCompatConstraint, "");
-	static_assert((int)EVersePackageRole::PersistenceSoftCompatConstraint == (int)uLang::EPackageRole::PersistenceSoftCompatConstraint, "");
+	// Sanity check that these two sets of enums can in fact be directly converted via integer cast
+
+	static_assert((int)EVersePackageScope::PublicAPI == (int)::EVerseScope::PublicAPI);
+	static_assert((int)EVersePackageScope::InternalAPI == (int)::EVerseScope::InternalAPI);
+	static_assert((int)EVersePackageScope::PublicUser == (int)::EVerseScope::PublicUser);
+	static_assert((int)EVersePackageScope::InternalUser == (int)::EVerseScope::InternalUser);
+
+	static_assert((int)EVersePackageAssetAccessSpecifier::Private == (int)EVerseAssetAccessSpecifier::Private);
+	static_assert((int)EVersePackageAssetAccessSpecifier::EpicInternal == (int)EVerseAssetAccessSpecifier::EpicInternal);
 
 	OutPackageSettings.VersePath = FULangConversionUtils::ULangStrToFString(SourcePackageSettings._VersePath);
 	OutPackageSettings.VerseScope = EVersePackageScope(SourcePackageSettings._VerseScope);
-	OutPackageSettings.VerseRole = EVersePackageRole(SourcePackageSettings._VersePackageRole);
+	OutPackageSettings.VerseRole = SourcePackageSettings._VersePackageRole;
 	for (const Verse::CUTF8String& DependencyPackage : SourcePackageSettings._DependencyPackages)
 	{
 		OutPackageSettings.DependencyPackages.Add(FULangConversionUtils::ULangStrToFString(DependencyPackage));
@@ -427,6 +444,8 @@ static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContaine
 	OutPackageSettings.bAllowExperimental = SourcePackageSettings._bAllowExperimental;
 	OutPackageSettings.bEnableSceneGraph = SourcePackageSettings._bEnableSceneGraph;
 	OutPackageSettings.bEnableSceneGraphAnimation = SourcePackageSettings._bEnableSceneGraphAnimation;
+	OutPackageSettings.bEnableAssetRedirectorReflection = SourcePackageSettings._bEnableAssetRedirectorReflection;
+	OutPackageSettings.DefaultAssetAccessSpecifier = EVersePackageAssetAccessSpecifier(SourcePackageSettings._DefaultAssetAccessSpecifier);
 	OutPackageSettings.bEnableVNI = SourcePackageSettings._bEnableVNI;
 }
 
@@ -861,6 +880,8 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	}
 	Settings._bEnableSceneGraph = Descriptor.bEnableSceneGraph;
 	Settings._bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation;
+	Settings._bEnableAssetRedirectorReflection = Descriptor.bEnableVerseAssetRedirectorReflection;
+	Settings._DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(Descriptor.DefaultVerseAssetAccessSpecifier);
 	Settings._bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse;
 
 	const uLang::CUTF8String PackageName = FULangConversionUtils::FStringToULangStr(MountPointName);
@@ -1997,6 +2018,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		bool bClosureComputed = false;
 		bool bEnableSceneGraph = false;
 		bool bEnableSceneGraphAnimation = false;
+		bool bEnableAssetRedirectorReflection = false;
+		EVerseAssetAccessSpecifier::Type DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
 		bool bDefsInClassesInAssetManifests = true;
 		bool bHasCookedVerseContent = false;
 	};
@@ -2043,6 +2066,9 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 	{
 		bHasDLCOrFastCook = true;
 	}
+
+	// Legacy CVar to set bEnableAssetRedirectorReflection globally.
+	const bool bEnableAssetClassRedirectors = Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread();
 
 	IPluginManager& PluginManager = IPluginManager::Get();
 
@@ -2235,6 +2261,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				.bClosureComputed = false,
 				.bEnableSceneGraph = Descriptor.bEnableSceneGraph,
 				.bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation,
+				.bEnableAssetRedirectorReflection = bEnableAssetClassRedirectors || Descriptor.bEnableVerseAssetRedirectorReflection,
+				.DefaultAssetAccessSpecifier = Descriptor.DefaultVerseAssetAccessSpecifier,
 				.bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse,
 				.bHasCookedVerseContent = MountedPlugin.bHasCookedVerseContent
 			});
@@ -2370,6 +2398,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				._bAllowExperimental = IsExperimentalAllowed(MountPointRecord.Value.bIsExperimentalVersion, MountPointRecord.Value.VerseScope),
 				._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 				._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+				._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
+				._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 				._bDefsInClassesInAssetManifests = MountPointRecord.Value.bDefsInClassesInAssetManifests
 			},
 			._PackageType = EVersePackageType::Content,
@@ -2403,6 +2433,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bAllowExperimental = IsExperimentalAllowed(false, MountPointRecord.Value.VerseScope), // Initially just `VniDependencyPackages` and `PublishedAssetsPackageName`.
 					._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
+					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._bDefsInClassesInAssetManifests = true
 				},
 				._PackageType = EVersePackageType::PublishedContent,
@@ -2432,6 +2464,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bAllowExperimental = IsExperimentalAllowed(true, EVerseScope::InternalUser),
 					._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
+					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._bDefsInClassesInAssetManifests = true
 				},
 				._PackageType = EVersePackageType::PublishedContent,
@@ -2549,6 +2583,8 @@ FVersePackageDesc FSolarisModule::ConvertVniPackage(const FVniPackageDesc* VniPa
 			._bAllowExperimental = false,
 			._bEnableSceneGraph = false,
 			._bEnableSceneGraphAnimation = false,
+			._bEnableAssetRedirectorReflection = false,
+			._DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private,
 			._bEnableVNI = VniPackage->bEnableVNI,
 		},
 		._PackageType = EVersePackageType::VNI,
@@ -2755,11 +2791,12 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		}
 	}
 
-	auto ShouldRunAssetReflection = [&Packages, &AdditionalPackages](int32 DescIndex)
+	auto ShouldRunAssetReflection = [&Packages, &AdditionalPackages](int32 DescIndex, bool& OutEnableAssetRedirectorReflection)
 	{
 		if (DescIndex < Packages.Num())
 		{
 			const FVersePackageDesc& PackageDesc = Packages[DescIndex];
+			OutEnableAssetRedirectorReflection = PackageDesc._Settings._bEnableAssetRedirectorReflection;
 			return (PackageDesc._PackageType == EVersePackageType::Content
 				&& PackageDesc._bEnableVerseAssetReflection);
 		}
@@ -2768,13 +2805,11 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 			// Package descs for additional packages
 			checkf(AdditionalPackages != nullptr, TEXT("Package index %d out of bounds of provided packages list and no Additionalpackages provided"), DescIndex);
 			const FVersePackageContainer& PackageDesc = AdditionalPackages->Packages[DescIndex - Packages.Num()];
+			OutEnableAssetRedirectorReflection = PackageDesc.Settings.bEnableAssetRedirectorReflection;
 			return (PackageDesc.PackageType == EVersePackageType::Content
 				&& PackageDesc.bEnableVerseAssetReflection);
 		}
 	};
-
-	const bool bAllowRedirectorReflection = VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(FSolarisIde::GetVerseUploadedAtFNVersion())
-											&& Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread();
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CollectDigestsAndAssetManifests);
@@ -2817,7 +2852,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 			FindDigestsForPackage(Package, bProjectRequiresInternalAPI);
 
 			// Should we run asset reflection on this package?
-			if (ShouldRunAssetReflection(DescIndex))
+			bool bEnableAssetRedirectorReflection = false;
+			if (ShouldRunAssetReflection(DescIndex, bEnableAssetRedirectorReflection))
 			{
 				FString PackageName = FULangConversionUtils::ULangStrToFString(Package.GetName());
 				FString AssetPackageName = Verse::FPackageName::GetVersePackageNameForAssets(*PackageName);
@@ -2878,7 +2914,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 						}
 
 						// Ensure that redirectors are considered as valid binary assets
-						if (bAllowRedirectorReflection)
+						if (bEnableAssetRedirectorReflection)
 						{
 							FARFilter Filter;
 							Filter.bRecursivePaths = true;

@@ -1156,11 +1156,12 @@ namespace Vst
         // Whether to allow the use of experimental definitions in this package.
         bool _bAllowExperimental = false;
 
-        // Whether Scene Graph is enabled or not. Impacts the asset digest generated.
-        bool _bEnableSceneGraph = false;
+        // Whether to include asset redirectors in asset reflection.
+        // At this level, this specifically controls whether to emit CoreRedirects for type aliases.
+        bool _bEnableAssetRedirectorReflection = false;
 
-        // Whether Scene Graph Animation is enabled or not. Impacts the asset digest generated.
-        bool _bEnableSceneGraphAnimation = false;
+        // Default accessibility for modules created by asset reflection.
+        uLang::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier::Private;
 
         // Whether non-imported native types need VNI or UHT generated code.
         bool _bEnableVNI = true;

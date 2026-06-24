@@ -317,8 +317,9 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		return ReadError;
 	}
 
-	TryGetStringField(Object, TEXT("VersePath"), Result.VersePath);
 	TryGetStringField(Object, TEXT("DeprecatedEngineVersion"), Result.DeprecatedEngineVersion);
+
+	TryGetStringField(Object, TEXT("VersePath"), Result.VersePath);
 
 	// Read the Verse scope
 	Json::FValue::ConstMemberIterator VerseScopeValue = Object.FindMember(TEXT("VerseScope"));
@@ -349,11 +350,23 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		}
 	}
 
-	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
-
-	TryGetBoolField(Object, TEXT("EnableSceneGraphAnimation"), Result.bEnableSceneGraphAnimation);
-	
 	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
+	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
+	TryGetBoolField(Object, TEXT("EnableSceneGraphAnimation"), Result.bEnableSceneGraphAnimation);
+	TryGetBoolField(Object, TEXT("EnableVerseAssetRedirectorReflection"), Result.bEnableVerseAssetRedirectorReflection);
+	
+	Json::FValue::ConstMemberIterator AssetAccessSpecifier = Object.FindMember(TEXT("DefaultVerseAssetAccessSpecifier"));
+	if (AssetAccessSpecifier != Object.MemberEnd() && AssetAccessSpecifier->value.IsString())
+	{
+		if (TOptional<EVerseAssetAccessSpecifier::Type> MaybeAccessSpecifier = EVerseAssetAccessSpecifier::FromString(AssetAccessSpecifier->value.GetString()))
+		{
+			Result.DefaultVerseAssetAccessSpecifier = *MaybeAccessSpecifier;
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("PluginWithInvalidVerseAssetAccessSpecifier", "Plugin entry 'DefaultVerseAssetAccessSpecifier' specified an unrecognized value '{0}'"), FText::FromString(AssetAccessSpecifier->value.GetString()));
+		}
+	}
 
 	TryGetBoolField(Object, TEXT("EnableIAD"), Result.bEnableIAD);
 	TryGetBoolField(Object, TEXT("EnableIAS"), Result.bEnableIAS);
@@ -510,6 +523,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("VersePath"));
 	}
 
+	if (VerseVersion.IsSet())
+	{
+		JsonObject.SetNumberField(TEXT("VerseVersion"), VerseVersion.GetValue());
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("VerseVersion"));
+	}
+
 	if (VerseScope != EVerseScope::PublicUser)
 	{
 		JsonObject.SetStringField(TEXT("VerseScope"), EVerseScope::ToString(VerseScope));
@@ -519,13 +541,13 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("VerseScope"));
 	}
 
-	if (VerseVersion.IsSet())
+	if (bEnableVerseAssetReflection)
 	{
-		JsonObject.SetNumberField(TEXT("VerseVersion"), VerseVersion.GetValue());
+		JsonObject.SetBoolField(TEXT("EnableVerseAssetReflection"), bEnableVerseAssetReflection);
 	}
 	else
 	{
-		JsonObject.RemoveField(TEXT("VerseVersion"));
+		JsonObject.RemoveField(TEXT("EnableVerseAssetReflection"));
 	}
 
 	if (bEnableSceneGraph)
@@ -546,13 +568,22 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 		JsonObject.RemoveField(TEXT("EnableSceneGraphAnimation"));
 	}
 
-	if (bEnableVerseAssetReflection)
+	if (bEnableVerseAssetRedirectorReflection)
 	{
-		JsonObject.SetBoolField(TEXT("EnableVerseAssetReflection"), bEnableVerseAssetReflection);
+		JsonObject.SetBoolField(TEXT("EnableVerseAssetRedirectorReflection"), bEnableVerseAssetRedirectorReflection);
 	}
 	else
 	{
-		JsonObject.RemoveField(TEXT("EnableVerseAssetReflection"));
+		JsonObject.RemoveField(TEXT("EnableVerseAssetRedirectorReflection"));
+	}
+
+	if (DefaultVerseAssetAccessSpecifier != EVerseAssetAccessSpecifier::Private)
+	{
+		JsonObject.SetStringField(TEXT("DefaultVerseAssetAccessSpecifier"), EVerseAssetAccessSpecifier::ToString(DefaultVerseAssetAccessSpecifier));
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("DefaultVerseAssetAccessSpecifier"));
 	}
 
 	if (bEnableIAD)

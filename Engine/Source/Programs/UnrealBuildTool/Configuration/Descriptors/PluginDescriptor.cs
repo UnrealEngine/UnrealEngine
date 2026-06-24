@@ -161,6 +161,11 @@ namespace UnrealBuildTool
 		public uint? VerseVersion;
 
 		/// <summary>
+		/// Whether to generate Verse source code definitions from assets contained in this plugin
+		/// </summary>
+		public bool? bEnableVerseAssetReflection = false;
+
+		/// <summary>
 		/// Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest.
 		/// </summary>
 		public bool? bEnableSceneGraph = false;
@@ -171,9 +176,14 @@ namespace UnrealBuildTool
 		public bool? bEnableSceneGraphAnimation = false;
 
 		/// <summary>
-		/// If to generate Verse source code definitions from assets contained in this plugin
+		/// Whether to include asset redirectors in the generated Verse Asset Digest.
 		/// </summary>
-		public bool? bEnableVerseAssetReflection = false;
+		public bool? bEnableVerseAssetRedirectorReflection = false;
+
+		/// <summary>
+		/// Default accessibility of Verse modules created by asset reflection.
+		/// </summary>
+		public VerseAssetAccessSpecifier DefaultVerseAssetAccessSpecifier = VerseAssetAccessSpecifier.Private;
 
 		/// <summary>
 		/// Whether this plugin should be enabled by default for all projects
@@ -374,6 +384,12 @@ namespace UnrealBuildTool
 				VerseVersion = PluginVerseVersion;
 			}
 
+			bool bPluginEnableVerseAssetReflection;
+			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out bPluginEnableVerseAssetReflection))
+			{
+				bEnableVerseAssetReflection = bPluginEnableVerseAssetReflection;
+			}
+
 			bool bPluginEnableSceneGraph;
 			if (RawObject.TryGetBoolField("EnableSceneGraph", out bPluginEnableSceneGraph))
 			{
@@ -386,10 +402,16 @@ namespace UnrealBuildTool
 				bEnableSceneGraphAnimation = bPluginEnableSceneGraphAnimation;
 			}
 
-			bool bPluginEnableVerseAssetReflection;
-			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out bPluginEnableVerseAssetReflection))
+			bool bPluginEnableVerseAssetRedirectorReflection;
+			if (RawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out bPluginEnableVerseAssetRedirectorReflection))
 			{
-				bEnableVerseAssetReflection = bPluginEnableVerseAssetReflection;
+				bEnableVerseAssetRedirectorReflection = bPluginEnableVerseAssetRedirectorReflection;
+			}
+
+			VerseAssetAccessSpecifier PluginAssetAccessSpecifier;
+			if (RawObject.TryGetEnumField<VerseAssetAccessSpecifier>("DefaultVerseAssetAccessSpecifier", out PluginAssetAccessSpecifier))
+			{
+				DefaultVerseAssetAccessSpecifier = PluginAssetAccessSpecifier;
 			}
 
 			bool bEnabledByDefaultValue;

@@ -519,7 +519,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 		, bProjectRequiresInternalAPI(bInProjectRequiresInternalAPI)
 		, AssetsConfig(GetDefault<UVerseAssetsConfig>())
 		, VerseUploadedAtFNVersion(FSolarisIde::GetVerseUploadedAtFNVersion())
-		, bAllowRedirectorReflection(VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(VerseUploadedAtFNVersion) && Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread())
+		, bAllowRedirectorReflection(Settings._bEnableAssetRedirectorReflection)
 		, EffectiveVerseVersion(Settings._VerseVersion.Get(Verse::Version::Default))
 		, ReservedWords(uLang::GetReservedSymbols(EffectiveVerseVersion, VerseUploadedAtFNVersion))
 		, PackageVersePath(Settings._VersePath)

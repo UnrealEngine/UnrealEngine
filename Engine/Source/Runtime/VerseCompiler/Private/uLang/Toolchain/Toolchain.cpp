@@ -230,8 +230,8 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(BuildContext._Params._UploadedAtFNVersion);
         VstPackage->_VerseVersion = PackageSettings._VerseVersion;
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
-        VstPackage->_bEnableSceneGraph = PackageSettings._bEnableSceneGraph;
-        VstPackage->_bEnableSceneGraphAnimation = PackageSettings._bEnableSceneGraphAnimation;
+        VstPackage->_bEnableAssetRedirectorReflection = PackageSettings._bEnableAssetRedirectorReflection;
+        VstPackage->_DefaultAssetAccessSpecifier = PackageSettings._DefaultAssetAccessSpecifier;
         VstPackage->_bEnableVNI = PackageSettings._bEnableVNI;
         if (VstPackage->_FilePath.IsFilled())
         {

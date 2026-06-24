@@ -92,11 +92,11 @@ struct FPluginDescriptor
 	/** List of all localization targets associated with this plugin */
 	TArray<FLocalizationTargetDescriptor> LocalizationTargets;
 
-	/** The Verse path to the root of this plugin's content directory */
-	FString VersePath;
-
 	/** Set when a plugin is loaded that has the DeprecatedEngineVersion set. */
 	FString DeprecatedEngineVersion; 
+
+	/** The Verse path to the root of this plugin's content directory */
+	FString VersePath;
 
 	/** The version of the Verse language that this plugin targets.
 		If no value is specified, the latest stable version is used. */
@@ -105,14 +105,21 @@ struct FPluginDescriptor
 	/** Origin/visibility of Verse code in this plugin's Content/Verse folder */
 	EVerseScope::Type VerseScope = EVerseScope::PublicUser;
 
+	/** Whether to generate Verse source code definitions from assets contained in this plugin */
+	bool bEnableVerseAssetReflection = false;
+
 	/** Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest. */
 	bool bEnableSceneGraph = false;
 
 	/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
 	bool bEnableSceneGraphAnimation = false;
 
-	/** If to generate Verse source code definitions from assets contained in this plugin */
-	bool bEnableVerseAssetReflection = false;
+	/** Whether to include asset redirectors in the generated Verse Asset Digest. */
+	bool bEnableVerseAssetRedirectorReflection = false;
+
+	/** Default accessibility of modules created by asset reflection.
+	    Only used when asset redirector reflection is enabled. */
+	EVerseAssetAccessSpecifier::Type DefaultVerseAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
 
 	/** Use IAD for this plugin */
 	bool bEnableIAD = false;

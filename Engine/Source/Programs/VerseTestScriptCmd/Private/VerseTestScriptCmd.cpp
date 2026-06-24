@@ -771,6 +771,8 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
         TOptional<uint32_t> MaybeVerseVersion;
         TOptional<uint32_t> MaybeUploadedAtFNVersion;
         TOptional<bool> MaybeAllowExperimental;
+        TOptional<bool> MaybeEnableAssetRedirectorReflection;
+        TOptional<EAssetAccessSpecifier> MaybeAssetAccessSpecifier;
         TOptional<bool> MaybeAllowNative;
         TOptional<EVersePackageType> MaybePackageType;
         for (int ArgIndex = 2; ArgIndex < SettingsClause.GetChildCount(); ++ArgIndex)
@@ -905,7 +907,7 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
             }
             else if (ArgNameIdentifier->GetSourceText() == "AllowExperimental")
             {
-                // Handle ?AllowExperimental:=(Yes|No)
+                // Handle ?AllowExperimental:=(true|false)
                 bool bAllowExperimental = bDefaultAllowExperimental;
                 if (ArgValueNode->IsA<Identifier>() &&
                     ParseBoolLiteral(ArgValueNode->As<Identifier>().GetSourceText(), bAllowExperimental))
@@ -921,9 +923,42 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
                     return;
                 }
             }
+            else if (ArgNameIdentifier->GetSourceText() == "EnableAssetRedirectorReflection")
+            {
+                // Handle ?EnableAssetRedirectorReflection:=(true|false)
+                bool bEnableAssetRedirectorReflection = false;
+                if (ArgValueNode->IsA<Identifier>() &&
+                    ParseBoolLiteral(ArgValueNode->As<Identifier>().GetSourceText(), bEnableAssetRedirectorReflection))
+                {
+                    MaybeEnableAssetRedirectorReflection = bEnableAssetRedirectorReflection;
+                }
+                else
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "Malformed 'vpackage' EnableAssetRedirectorReflection value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "DefaultAssetAccessSpecifier")
+            {
+                // Handle ?DefaultAssetAccessSpecifier:=Private|EpicInternal
+                if (ArgValueNode->IsA<Identifier>())
+                {
+                    MaybeAssetAccessSpecifier = ToAssetAccessSpecifier(ArgValueNode->As<Identifier>().GetSourceText());
+                }
+                if (!MaybeAssetAccessSpecifier.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' asset access specifier value."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
             else if (ArgNameIdentifier->GetSourceText() == "AllowNative")
             {
-                // Handle ?AllowNative:=(Yes|No)
+                // Handle ?AllowNative:=(true|false)
                 bool bAllowNative = false;
                 if (ArgValueNode->IsA<Identifier>() &&
                     ParseBoolLiteral(ArgValueNode->As<Identifier>().GetSourceText(), bAllowNative))
@@ -948,7 +983,6 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
                     if (MaybeUEPackageType)
                     {
                         MaybePackageType = MaybeUEPackageType.GetValue();
-                        ;
                     }
                 }
                 if (!MaybePackageType.IsSet())
@@ -1025,6 +1059,16 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
         if (MaybeAllowExperimental)
         {
             NewPackage->_bAllowExperimental = *MaybeAllowExperimental;
+        }
+
+        if (MaybeEnableAssetRedirectorReflection)
+        {
+            NewPackage->_bEnableAssetRedirectorReflection = *MaybeEnableAssetRedirectorReflection;
+        }
+
+        if (MaybeAssetAccessSpecifier)
+        {
+            NewPackage->_DefaultAssetAccessSpecifier = *MaybeAssetAccessSpecifier;
         }
 
         if (MaybeAllowNative && *MaybeAllowNative)
@@ -2797,8 +2841,8 @@ FVersePackageContainer MakeVersePackageContainer(const Verse::Vst::Package& Pack
     PackageContainer.PackageType = Verse::FPackageName::GetPackageType(*PackageContainer.Name);
     PackageContainer.Settings.VerseScope = (EVersePackageScope)Package._VerseScope;
     PackageContainer.Settings.bAllowExperimental = Package._bAllowExperimental;
-    PackageContainer.Settings.bEnableSceneGraph = Package._bEnableSceneGraph;
-    PackageContainer.Settings.bEnableSceneGraphAnimation = Package._bEnableSceneGraphAnimation;
+    PackageContainer.Settings.bEnableAssetRedirectorReflection = Package._bEnableAssetRedirectorReflection;
+    PackageContainer.Settings.DefaultAssetAccessSpecifier = (EVersePackageAssetAccessSpecifier)Package._DefaultAssetAccessSpecifier;
     PackageContainer.Settings.VersePath = FULangConversionUtils::ULangStrToFString(Package._VersePath);
     if (Package._VerseVersion)
     {

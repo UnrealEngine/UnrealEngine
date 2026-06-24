@@ -96,16 +96,27 @@ SAccessLevel CModule::GetDefaultDefinitionAccessLevel() const
     {
         if (const CAstPackage* Package = Part->GetPackage())
         {
-            if (Package->_bTreatModulesAsImplicit &&
-                VerseFN::UploadedAtFNVersion::DefaultImplicitModuleAccessibilityIsPackageScope(Package->_UploadedAtFNVersion))
+            if (Package->_bTreatModulesAsImplicit && Package->_bEnableAssetRedirectorReflection)
             {
-                Access._Scopes.AddUnique(Package->_RootModule->GetModule());
+                switch (Package->_DefaultAssetAccessSpecifier)
+                {
+                case EAssetAccessSpecifier::Private:
+                    Access._Scopes.AddUnique(Package->_RootModule->GetModule());
+                    break;
+                case EAssetAccessSpecifier::EpicInternal:
+                    Access._Kind = SAccessLevel::EKind::EpicInternal;
+                    break;
+                }
             }
             else
             {
                 return CLogicalScope::GetDefaultDefinitionAccessLevel();
             }
         }
+    }
+    if (Access._Kind != SAccessLevel::EKind::Scoped)
+    {
+        Access._Scopes.Empty();
     }
     return Access;
 }
@@ -775,6 +786,8 @@ void CSemanticProgram::PopulateCoreAPI()
         false, // bAllowNative
         false, // bTreatDefinitionsAsImplicit
         true,  // bAllowExperimental
+        false, // bEnableAssetRedirectorReflection
+        EAssetAccessSpecifier::Private,
         false  // bEnableVNI
         );
 

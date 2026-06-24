@@ -161,13 +161,15 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"bIsPluginExtension": true,
 	"EnabledByDefault": false,
 	"Installed": true,
-	"VersePath": "/VersePath.com",
 	"DeprecatedEngineVersion": "5.5",
-	"VerseScope": "InternalAPI",
+	"VersePath": "/VersePath.com",
 	"VerseVersion": 1,
+	"VerseScope": "InternalAPI",
+	"EnableVerseAssetReflection": true,
 	"EnableSceneGraph": true,
 	"EnableSceneGraphAnimation": true,
-	"EnableVerseAssetReflection": true,
+	"EnableVerseAssetRedirectorReflection": true,
+	"DefaultVerseAssetAccessSpecifier": "EpicInternal",
 	"EnableIAD": true,
 	"CanContainContent": true,
 	"CanContainVerse": true,
@@ -283,13 +285,15 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.SupportedPrograms[0] == TEXT("UnrealInsights"));
 	REQUIRE(Descriptor.SupportedPrograms[1] == TEXT("UnrealHeaderTool")); // added by CanBeUsedWithUnrealHeaderTool
 	REQUIRE(Descriptor.bIsPluginExtension == true);
-	REQUIRE(Descriptor.VersePath == TEXT("/VersePath.com"));
 	REQUIRE(Descriptor.DeprecatedEngineVersion == TEXT("5.5"));
-	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
+	REQUIRE(Descriptor.VersePath == TEXT("/VersePath.com"));
 	REQUIRE(Descriptor.VerseVersion == 1);
+	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
+	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
 	REQUIRE(Descriptor.bEnableSceneGraph == true);
 	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);
-	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
+	REQUIRE(Descriptor.bEnableVerseAssetRedirectorReflection == true);
+	REQUIRE(Descriptor.DefaultVerseAssetAccessSpecifier == EVerseAssetAccessSpecifier::EpicInternal);
 	REQUIRE(Descriptor.bEnableIAD == true);
 	REQUIRE(Descriptor.EnabledByDefault == EPluginEnabledByDefault::Disabled);
 	REQUIRE(Descriptor.bCanContainContent == true);

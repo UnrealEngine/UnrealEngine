@@ -3648,6 +3648,10 @@ public:
 
     bool _bAllowExperimental; // Whether to allow the use of experimental definitions in this package.
 
+    bool _bEnableAssetRedirectorReflection = false; // Whether to emit CoreRedirects for type aliases.
+
+    uLang::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier::Private;
+
     bool _bEnableVNI; // If true, non-import native types required VNI generated code.  Otherwise UHT generated code is expected.
 
     CAstCompilationUnit* _CompilationUnit = nullptr; // Reverse pointer to our owner
@@ -3661,6 +3665,8 @@ public:
                 const bool bAllowNative,
                 const bool bTreatDefinitionsAsImplicit,
                 const bool bAllowExperimental,
+                const bool bEnableAssetRedirectorReflection,
+                const EAssetAccessSpecifier DefaultAssetAccessSpecifier,
                 const bool bEnableVNI)
         : _Name(Name)
         , _VersePath(VersePath)
@@ -3671,6 +3677,8 @@ public:
         , _bAllowNative(bAllowNative)
         , _bTreatModulesAsImplicit(bTreatDefinitionsAsImplicit)
         , _bAllowExperimental(bAllowExperimental)
+        , _bEnableAssetRedirectorReflection(bEnableAssetRedirectorReflection)
+        , _DefaultAssetAccessSpecifier(DefaultAssetAccessSpecifier)
         , _bEnableVNI(bEnableVNI)
     {}
 

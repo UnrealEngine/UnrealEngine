@@ -6175,7 +6175,7 @@ public:
 
 	static void CompileTypeAlias(const uLang::CTypeAlias& TypeAlias, VPackage& Package)
 	{
-		if (!CVarEnableAssetClassRedirectors.GetValueOnAnyThread())
+		if (!TypeAlias._EnclosingScope.GetPackage()->_bEnableAssetRedirectorReflection)
 		{
 			return;
 		}

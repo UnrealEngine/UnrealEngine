@@ -78,6 +78,15 @@ bool ToJSON(const EPackageRole Role, JSONValue* JSON, JSONMemoryPoolAllocator& A
     return ToJSON(CUTF8StringView(ToString(Role)), JSON, Allocator);
 }
 
+bool ToJSON(const EAssetAccessSpecifier AssetAccessSpecifier, JSONValue* JSON, JSONMemoryPoolAllocator& Allocator)
+{
+    if (!JSON)
+    {
+        return false;
+    }
+    return ToJSON(CUTF8StringView(ToString(AssetAccessSpecifier)), JSON, Allocator);
+}
+
 bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryPoolAllocator& Allocator)
 {
     if (!JSON)
@@ -95,6 +104,8 @@ bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryP
         && ToJSON(Value._DependencyPackages, "dependencyPackages", JSON, Allocator)
         && ToJSON(Value._VniDestDir, "vniDestDir", JSON, Allocator)
         && ToJSON(Value._bAllowExperimental, "allowExperimental", JSON, Allocator)
+        && ToJSON(Value._bEnableAssetRedirectorReflection, "enableAssetRedirectorReflection", JSON, Allocator)
+        && ToJSON(Value._DefaultAssetAccessSpecifier, "defaultAssetAccessSpecifier", JSON, Allocator)
         && ToJSON(Value._bEnableVNI, "enableVNI", JSON, Allocator);
 }
 

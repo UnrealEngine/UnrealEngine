@@ -28,4 +28,20 @@ namespace EVerseScope
 	 * Returns the name of a Verse scope.
 	 */
 	PROJECTS_API const TCHAR* ToString(const EVerseScope::Type Value);
-};
+}
+
+/**
+ * Describes the default accessibility for Verse modules created by asset reflection
+ **/
+namespace EVerseAssetAccessSpecifier 
+{
+	enum Type : uint8
+	{
+		Private,      // Accessible to the containing plugin's Verse path
+		EpicInternal, // Accessible to any Epic-authored package
+	};
+
+	PROJECTS_API TOptional<EVerseAssetAccessSpecifier::Type> FromString(const TCHAR* Text);
+
+	PROJECTS_API const TCHAR* ToString(const EVerseAssetAccessSpecifier::Type Value);
+}

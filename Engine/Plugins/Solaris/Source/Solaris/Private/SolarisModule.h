@@ -90,6 +90,10 @@ struct FVersePackageSettings
 	bool                                 _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
 	bool                                 _bEnableSceneGraph = false; // If true, this package can use scene graph (which impacts the generated asset digest)
 	bool                                 _bEnableSceneGraphAnimation = false; // If true, this package can use scene graph animation (which impacts the generated asset digest)
+	// Whether to include asset redirectors in asset reflection.
+	bool                                 _bEnableAssetRedirectorReflection = false;
+	// Default accessibility for modules created (solely) by asset reflection.
+	EVerseAssetAccessSpecifier::Type     _DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
 	// If false, asset manifest packages derived from this package should not
 	// generate classes without any contained definitions.  Only referenced
 	// when _VersePackageRole is Source.

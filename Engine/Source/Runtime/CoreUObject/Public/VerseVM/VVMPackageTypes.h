@@ -37,6 +37,15 @@ enum class EVersePackageRole : uint8
 	PersistenceSoftCompatConstraint
 };
 
+// Default accessibility for Verse modules created by asset reflection.
+// Does not include <public> to avoid unintentionally exposing assets.
+UENUM()
+enum class EVersePackageAssetAccessSpecifier : uint8
+{
+	Private,      // Accessible to the containing plugin's Verse path
+	EpicInternal, // Accessible to any Epic-authored package
+};
+
 static inline TOptional<EVersePackageType> ToVersePackageType(const FStringView String)
 {
 	if (String == TEXT("VNI"))

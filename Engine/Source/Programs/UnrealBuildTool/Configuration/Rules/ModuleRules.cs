@@ -65,6 +65,22 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Describes the default accessibility for Verse modules created by asset reflection.
+	/// </summary>
+	public enum VerseAssetAccessSpecifier
+	{
+		/// <summary>
+		/// Modules are private to their containing plugin.
+		/// </summary>
+		Private,
+
+		/// <summary>
+		/// Modules are exposed to other Epic-authored plugins.
+		/// </summary>
+		EpicInternal,
+	}
+
+	/// <summary>
 	/// Indicates if VNI will generate code for the module.
 	/// </summary>
 	public enum VerseVNI

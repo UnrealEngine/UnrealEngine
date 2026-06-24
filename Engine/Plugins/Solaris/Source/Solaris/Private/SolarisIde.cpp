@@ -670,7 +670,7 @@ void FAssetUsageVisitor::ProcessTypeAlias(const uLang::CTypeAlias& TypeAlias)
 	}
 
 	// Process class aliases that represent Asset redirectors.
-	if (Verse::CVarEnableAssetClassRedirectors.GetValueOnAnyThread() && VerseFN::UploadedAtFNVersion::AllowRedirectorReflection(AliasPackage->_UploadedAtFNVersion))
+	if (AliasPackage->_bEnableAssetRedirectorReflection)
 	{
 		if (const uLang::CTypeBase* ToType = TypeAlias.GetType())
 		{

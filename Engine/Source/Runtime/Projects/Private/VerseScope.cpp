@@ -39,3 +39,31 @@ const TCHAR* EVerseScope::ToString(const Type Value)
 		return TEXT("<unknown>");
 	}
 }
+
+TOptional<EVerseAssetAccessSpecifier::Type> EVerseAssetAccessSpecifier::FromString(const TCHAR* Text)
+{
+	if (!FCString::Stricmp(Text, TEXT("Private")))
+	{
+		return { EVerseAssetAccessSpecifier::Private };
+	}
+	else if (!FCString::Stricmp(Text, TEXT("EpicInternal")))
+	{
+		return { EVerseAssetAccessSpecifier::EpicInternal };
+	}
+	else
+	{
+		return {};
+	}
+}
+
+const TCHAR* EVerseAssetAccessSpecifier::ToString(const Type Value)
+{
+	switch (Value)
+	{
+	case Private: return TEXT("Private");
+	case EpicInternal:  return TEXT("EpicInternal");
+	default:
+		ensure(false);
+		return TEXT("<unknown>");
+	}
+}

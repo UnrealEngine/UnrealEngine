@@ -43,6 +43,12 @@ struct FVersePackageContainerSettings
 	bool bEnableSceneGraphAnimation = false; // If true, this package can use scene graph animation (which impacts the generated asset digest)
 
 	UPROPERTY()
+	bool bEnableAssetRedirectorReflection = false;
+
+	UPROPERTY()
+	EVersePackageAssetAccessSpecifier DefaultAssetAccessSpecifier = EVersePackageAssetAccessSpecifier::Private;
+
+	UPROPERTY()
 	bool bEnableVNI = true; // If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be used
 };
 

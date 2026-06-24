@@ -273,6 +273,8 @@ private:
             AstNode._bAllowNative,
             AstNode._bTreatModulesAsImplicit,
             AstNode._bAllowExperimental,
+            AstNode._bEnableAssetRedirectorReflection,
+            AstNode._DefaultAssetAccessSpecifier,
             AstNode._bEnableVNI);
         _PackageCache.Add(AstNode, IrNode);
 

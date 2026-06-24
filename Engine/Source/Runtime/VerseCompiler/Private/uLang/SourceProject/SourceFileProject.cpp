@@ -169,6 +169,22 @@ bool FromJSON(const JSONValue& JSON, EPackageRole* Value)
     return false;
 }
 
+bool FromJSON(const JSONValue& JSON, EAssetAccessSpecifier* Value)
+{
+    if (JSON.IsString())
+    {
+        const CUTF8StringView ValueString(JSON.GetString(), JSON.GetStringLength());
+        TOptional<EAssetAccessSpecifier> MaybeAssetAccessSpecifier = ToAssetAccessSpecifier(ValueString);
+        if (MaybeAssetAccessSpecifier.IsSet())
+        {
+            *Value = *MaybeAssetAccessSpecifier;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
 {
     return FromJSON(JSON, "versePath", &Value->_VersePath, false)
@@ -179,6 +195,8 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
         && FromJSON(JSON, "treatModulesAsImplicit", &Value->_bTreatModulesAsImplicit, false)
         && FromJSON(JSON, "vniDestDir", &Value->_VniDestDir, false)
         && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false)
+        && FromJSON(JSON, "enableAssetRedirectorReflection", &Value->_bEnableAssetRedirectorReflection, false)
+        && FromJSON(JSON, "defaultAssetAccessSpecifier", &Value->_DefaultAssetAccessSpecifier, false)
         && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false);
 }
 

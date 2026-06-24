@@ -79,4 +79,38 @@ static inline TOptional<EVerseScope> ToVerseScope(const CUTF8StringView& String)
     }
 }
 
+// Describes the default accessibility of modules created by Verse asset reflection.
+// This mirrors EVerseAssetAccessSpecifier in VerseScope.h in the Projects module.
+enum class EAssetAccessSpecifier
+{
+    Private,
+    EpicInternal,
+};
+
+inline const char* ToString(EAssetAccessSpecifier AssetAccessSpecifier)
+{
+    switch (AssetAccessSpecifier)
+    {
+    case EAssetAccessSpecifier::Private: return "Private";
+    case EAssetAccessSpecifier::EpicInternal: return "EpicInternal";
+    default: ULANG_UNREACHABLE();
+    }
+}
+
+inline TOptional<EAssetAccessSpecifier> ToAssetAccessSpecifier(const CUTF8StringView& String)
+{
+    if (String == "Private")
+    {
+        return { EAssetAccessSpecifier::Private };
+    }
+    else if (String == "EpicInternal")
+    {
+        return { EAssetAccessSpecifier::EpicInternal };
+    }
+    else
+    {
+        return {};
+    }
+}
+
 }
