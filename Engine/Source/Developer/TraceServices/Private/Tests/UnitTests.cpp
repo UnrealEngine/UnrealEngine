@@ -443,7 +443,8 @@ bool FFrameStatsAggregationTest::RunTest(const FString& Parameters)
 			else if (KV.Key == 2) { Inner = &KV.Value; }
 		}
 
-		if (TestNotNull(TEXT("Outer timer present"), Outer))
+		TestNotNull(TEXT("Outer timer present"), Outer);
+		if (Outer != nullptr)
 		{
 			// Inclusive per frame: F0=6, F1=6, F2=5 (30..35); counted once per frame it touches.
 			TestEqual(TEXT("Outer InstanceCount"), Outer->InstanceCount, (uint64)3);
@@ -457,7 +458,8 @@ bool FFrameStatsAggregationTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Outer AverageInclusiveTime"), Outer->AverageInclusiveTime, 17.0 / 3.0, 1.e-9);
 		}
 
-		if (TestNotNull(TEXT("Inner timer present"), Inner))
+		TestNotNull(TEXT("Inner timer present"), Inner);
+		if (Inner != nullptr)
 		{
 			// Inner appears only in F0; absent from F1 and F2, so Min over frames is 0.
 			TestEqual(TEXT("Inner InstanceCount"), Inner->InstanceCount, (uint64)1);
@@ -491,7 +493,8 @@ bool FFrameStatsAggregationTest::RunTest(const FString& Parameters)
 		{
 			if (KV.Key == 5) { Rec = &KV.Value; }
 		}
-		if (TestNotNull(TEXT("Recursive timer present"), Rec))
+		TestNotNull(TEXT("Recursive timer present"), Rec);
+		if (Rec != nullptr)
 		{
 			// Non-recursive inclusive = outer span [10,40] = 30 (inner suppressed). All 30 is self time. Count = 2.
 			TestEqual(TEXT("Rec InstanceCount"), Rec->InstanceCount, (uint64)2);
@@ -523,7 +526,8 @@ bool FFrameStatsAggregationTest::RunTest(const FString& Parameters)
 		{
 			if (KV.Key == 7) { Shared = &KV.Value; }
 		}
-		if (TestNotNull(TEXT("Shared timer present"), Shared))
+		TestNotNull(TEXT("Shared timer present"), Shared);
+		if (Shared != nullptr)
 		{
 			// Combined inclusive for the frame = 3 + 7 = 10; counted on each timeline -> 2.
 			TestEqual(TEXT("Shared InstanceCount"), Shared->InstanceCount, (uint64)2);
@@ -555,7 +559,8 @@ bool FFrameStatsAggregationTest::RunTest(const FString& Parameters)
 		{
 			if (KV.Key == 9) { Span = &KV.Value; }
 		}
-		if (TestNotNull(TEXT("Span timer present"), Span))
+		TestNotNull(TEXT("Span timer present"), Span);
+		if (Span != nullptr)
 		{
 			// One scope touched by 3 frames -> counted 3 times. Inclusive per frame: F0=5 (5..10),
 			// F1=10 (full, no events of its own), F2=10 (20..30, leave clamped to the range end).
