@@ -208,7 +208,7 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
-	GenerateRequiredPluginsData(GetRigVMExtendedExecuteContext());
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMHost::BeginDestroy()
@@ -1463,7 +1463,12 @@ const TArray<FString>& URigVMHost::GetRequiredPlugins() const
 	return RequiredPlugins;
 }
 
-void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+{
+	return GenerateRequiredPluginsData(true /* filter self references */);
+}
+
+void URigVMHost::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
 	RequiredPlugins.Reset();
 	if (VM)
@@ -1483,6 +1488,23 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InCon
 		{
 			RequiredPlugins.AddUnique(PluginName);
 		}
+	}
+
+	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
+}
+
+void URigVMHost::RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences)
+{
+	if (!bFilterSelfReferences)
+	{
+		return;
+	}
+
+	// Remove self-reference (asset's own containing plugin is not an external dependency)
+	const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
+	if (!OwnPluginName.IsEmpty())
+	{
+		RequiredPlugins.Remove(OwnPluginName);
 	}
 }
 

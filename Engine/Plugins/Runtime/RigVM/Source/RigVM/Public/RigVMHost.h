@@ -460,7 +460,10 @@ protected:
 
 	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
 	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_DEPRECATED(5.8.2, "Please use the override using the bFilterReferences")
 	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context);
+	UE_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences);
+	UE_API void RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences);
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;

@@ -471,7 +471,7 @@ const TArray<FString>& URigVMBlueprint::GetRequiredPlugins(bool bRefresh) const
 		const bool bCreateCDO = !IsAsyncLoading();
 		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)))
 		{
-			CDO->GenerateRequiredPluginsData(CDO->GetRigVMExtendedExecuteContext());
+			CDO->GenerateRequiredPluginsData(true /* filter self references */);
 			return CDO->GetRequiredPlugins();
 		}
 	}

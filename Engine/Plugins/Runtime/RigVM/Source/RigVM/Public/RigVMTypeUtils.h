@@ -67,6 +67,7 @@ private:
 	
 	UE_API void OnPluginMounted(IPlugin& InPlugin);
 	UE_API void OnPluginUnmounted(IPlugin& InPlugin);
+	UE_API static bool IsEnabledPlugin(const IPlugin& InPlugin);
 	
 	struct FRigVMPluginReferences
 	{

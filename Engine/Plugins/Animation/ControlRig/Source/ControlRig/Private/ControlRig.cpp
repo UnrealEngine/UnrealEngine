@@ -4255,9 +4255,9 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
-void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+void UControlRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
-	Super::GenerateRequiredPluginsData(Context);
+	Super::GenerateRequiredPluginsData(false /* filtering self references at the end */);
 
 	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
@@ -4268,6 +4268,8 @@ void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 			{
 				const FRigBaseComponent* Component = ElementComponents[Index].GetPtr<FRigBaseComponent>();
 				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct());
+				
+				// avoid self references
 				if (!PluginName.IsEmpty())
 				{
 					RequiredPlugins.AddUnique(PluginName);
@@ -4275,6 +4277,8 @@ void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 			}
 		}
 	}
+	
+	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)

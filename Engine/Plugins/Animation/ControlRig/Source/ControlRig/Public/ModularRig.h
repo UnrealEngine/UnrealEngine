@@ -347,7 +347,7 @@ public:
 	
 protected:
 
-	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
+	CONTROLRIG_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences) override;
 
 private:
 
