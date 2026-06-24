@@ -2896,7 +2896,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em);
 
 	// Emit the atlas texture parameter
-	FValueRef AtlasTexture = Em.TextureUniform(GetParameterName(), Atlas, SAMPLERTYPE_LinearColor);
+	FValueRef AtlasTexture = Em.TextureUniform(NAME_None, Atlas, SAMPLERTYPE_LinearColor);
 
 	// Query texture size.
 	FValueRef AtlasSize   = Em.PreshaderParameter(MIR::FType::MakeFloatVector(2), EPreshader2Opcode::TextureSize, AtlasTexture);
