@@ -9,16 +9,18 @@
 //   TS_SCALAR   - scalar return type for single-channel samplers (MaterialFloat or float)
 //   TS_FN(Name) - function name (Name or Name##_Prec)
 //
-// Common.ush includes this file twice: first with the MaterialFloatN family and
+// Common.ush includes this file three times: first with the MaterialFloatN family and
 // no suffix to produce the default (half-when-enabled) wrappers, then with the
 // float / float4 family and a _Prec suffix to produce explicit full-precision
-// variants. The new material translator selects the _Prec variant at the call
-// site when the texture sample has been resolved to full precision.
+// variants, and finally a third time — on targets that define PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION —
+// for the LDR relaxed-precision overloads described below. The new material translator selects the _Prec variant
+// at the call site when the texture sample has been resolved to full precision.
 //
-// Texture resources are intentionally left untyped (Texture2D, etc). The shader
-// compiler infers the sample destination precision from the return type, which
-// is sufficient on most current backends; revisit if profiling shows redundant
-// float-to-half conversions surviving optimization on a target platform.
+// LDR sampler precision: on targets that define PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION (mobile ES3_1/PC VULKAN_ES3_1)
+// Common.ush includes this file a third time with TS_LDR_PASS=1 and the resource-type macros (TS_TEXTURE2D, etc.) redefined 
+// to Texture2D<min16float4>. That pass emits texture-typed OVERLOADS of the sample/gather wrappers so that material bindings declared
+// Texture2D<min16float4> (see UE_LDR_TEXTURE_ELEMENT in Platform.ush and IsLDRSamplerType in MaterialShared.h) type-check. 
+// Texture2D<min16float4> and Texture2D (i.e. Texture2D<float4>) are distinct types for overload resolution, so both must coexist
 //=============================================================================
 
 #ifndef TS_VECTOR4
@@ -31,6 +33,28 @@
 	#error "TS_FN must be defined before including TextureSampleFunctions.ush"
 #endif
 
+// LDR relaxed-precision resource types
+#ifndef TS_TEXTURE2D
+	#define TS_TEXTURE2D Texture2D
+#endif
+#ifndef TS_TEXTURE3D
+	#define TS_TEXTURE3D Texture3D
+#endif
+#ifndef TS_TEXTURECUBE
+	#define TS_TEXTURECUBE TextureCube
+#endif
+#ifndef TS_TEXTURE2DARRAY
+	#define TS_TEXTURE2DARRAY Texture2DArray
+#endif
+#ifndef TS_TEXTURECUBEARRAY
+	#define TS_TEXTURECUBEARRAY TextureCubeArray
+#endif
+
+#ifndef TS_LDR_PASS
+	#define TS_LDR_PASS 0
+#endif
+
+#if !TS_LDR_PASS
 // This would need to be a #define in GLSL to ignore the SamplerState, however, it is currently a function call in HLSL
 // for type checking of the parameters - ironically the type checking is really only needed in GLSL!
 TS_VECTOR4 TS_FN(Texture1DSample)(Texture1D Tex, SamplerState Sampler, float UV)
@@ -41,7 +65,8 @@ TS_VECTOR4 TS_FN(Texture1DSample)(Texture1D Tex, SamplerState Sampler, float UV)
 	return Tex.Sample(Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DSample)(Texture2D Tex, SamplerState Sampler, float2 UV)
+#endif // !TS_LDR_PASS
+TS_VECTOR4 TS_FN(Texture2DSample)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + GlobalTextureMipBias);
@@ -49,7 +74,7 @@ TS_VECTOR4 TS_FN(Texture2DSample)(Texture2D Tex, SamplerState Sampler, float2 UV
 	return Tex.Sample(Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DSample)(Texture2D Tex, SamplerState Sampler, FloatDeriv2 UV)
+TS_VECTOR4 TS_FN(Texture2DSample)(TS_TEXTURE2D Tex, SamplerState Sampler, FloatDeriv2 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV.Value, ComputeRayConeLod(Tex) + GlobalTextureMipBias);
@@ -57,7 +82,7 @@ TS_VECTOR4 TS_FN(Texture2DSample)(Texture2D Tex, SamplerState Sampler, FloatDeri
 	return Tex.SampleGrad(Sampler, UV.Value, UV.Ddx, UV.Ddy);
 #endif
 }
-TS_SCALAR TS_FN(Texture2DSample_A8)(Texture2D Tex, SamplerState Sampler, float2 UV)
+TS_SCALAR TS_FN(Texture2DSample_A8)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + GlobalTextureMipBias) A8_SAMPLE_MASK;
@@ -65,7 +90,7 @@ TS_SCALAR TS_FN(Texture2DSample_A8)(Texture2D Tex, SamplerState Sampler, float2 
 	return Tex.Sample(Sampler, UV) A8_SAMPLE_MASK;
 #endif
 }
-TS_VECTOR4 TS_FN(Texture3DSample)(Texture3D Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture3DSample)(TS_TEXTURE3D Tex, SamplerState Sampler, float3 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -73,7 +98,7 @@ TS_VECTOR4 TS_FN(Texture3DSample)(Texture3D Tex, SamplerState Sampler, float3 UV
 	return Tex.Sample(Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(TextureCubeSample)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeSample)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -81,7 +106,7 @@ TS_VECTOR4 TS_FN(TextureCubeSample)(TextureCube Tex, SamplerState Sampler, float
 	return Tex.Sample(Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DArraySample)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArraySample)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -89,15 +114,17 @@ TS_VECTOR4 TS_FN(Texture2DArraySample)(Texture2DArray Tex, SamplerState Sampler,
 	return Tex.Sample(Sampler, UV);
 #endif
 }
+#if !TS_LDR_PASS
 TS_VECTOR4 TS_FN(Texture1DSampleLevel)(Texture1D Tex, SamplerState Sampler, float UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_VECTOR4 TS_FN(Texture2DSampleLevel)(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat Mip)
+#endif // !TS_LDR_PASS
+TS_VECTOR4 TS_FN(Texture2DSampleLevel)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_VECTOR4 TS_FN(Texture2DSampleBias)(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat MipBias)
+TS_VECTOR4 TS_FN(Texture2DSampleBias)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV, MaterialFloat MipBias)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, ComputeRayConeLod(Tex) + MipBias + GlobalTextureMipBias);
@@ -105,15 +132,15 @@ TS_VECTOR4 TS_FN(Texture2DSampleBias)(Texture2D Tex, SamplerState Sampler, float
 	return Tex.SampleBias(Sampler, UV, MipBias);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DSampleGrad)(Texture2D Tex, SamplerState Sampler, float2 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
+TS_VECTOR4 TS_FN(Texture2DSampleGrad)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
 {
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
-TS_VECTOR4 TS_FN(Texture3DSampleLevel)(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
+TS_VECTOR4 TS_FN(Texture3DSampleLevel)(TS_TEXTURE3D Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_VECTOR4 TS_FN(Texture3DSampleBias)(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
+TS_VECTOR4 TS_FN(Texture3DSampleBias)(TS_TEXTURE3D Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -121,23 +148,23 @@ TS_VECTOR4 TS_FN(Texture3DSampleBias)(Texture3D Tex, SamplerState Sampler, float
 	return Tex.SampleBias(Sampler, UV, MipBias);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture3DSampleGrad)(Texture3D Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
+TS_VECTOR4 TS_FN(Texture3DSampleGrad)(TS_TEXTURE3D Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
 {
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
-TS_VECTOR4 TS_FN(Texture2DArraySampleLevel)(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
+TS_VECTOR4 TS_FN(Texture2DArraySampleLevel)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_VECTOR4 TS_FN(TextureCubeSampleLevel)(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
+TS_VECTOR4 TS_FN(TextureCubeSampleLevel)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_SCALAR TS_FN(TextureCubeSampleDepthLevel)(TextureCube TexDepth, SamplerState Sampler, float3 UV, MaterialFloat Mip)
+TS_SCALAR TS_FN(TextureCubeSampleDepthLevel)(TS_TEXTURECUBE TexDepth, SamplerState Sampler, float3 UV, MaterialFloat Mip)
 {
 	return TexDepth.SampleLevel(Sampler, UV, Mip).x;
 }
-TS_VECTOR4 TS_FN(TextureCubeSampleBias)(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
+TS_VECTOR4 TS_FN(TextureCubeSampleBias)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -145,10 +172,11 @@ TS_VECTOR4 TS_FN(TextureCubeSampleBias)(TextureCube Tex, SamplerState Sampler, f
 	return Tex.SampleBias(Sampler, UV, MipBias);
 #endif
 }
-TS_VECTOR4 TS_FN(TextureCubeSampleGrad)(TextureCube Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
+TS_VECTOR4 TS_FN(TextureCubeSampleGrad)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
 {
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
+#if !TS_LDR_PASS
 TS_VECTOR4 TS_FN(TextureExternalSample)(TextureExternal Tex, SamplerState Sampler, float2 UV)
 {
 #if USE_FORCE_TEXTURE_MIP
@@ -169,55 +197,56 @@ TS_VECTOR4 TS_FN(TextureExternalSampleLevel)(TextureExternal Tex, SamplerState S
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
-TS_VECTOR4 TS_FN(Texture2DGatherRed)(Texture2D Tex, SamplerState Sampler, float2 UV)
+#endif // !TS_LDR_PASS
+TS_VECTOR4 TS_FN(Texture2DGatherRed)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 	return Tex.GatherRed(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DGatherGreen)(Texture2D Tex, SamplerState Sampler, float2 UV)
+TS_VECTOR4 TS_FN(Texture2DGatherGreen)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 	return Tex.GatherGreen(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DGatherBlue)(Texture2D Tex, SamplerState Sampler, float2 UV)
+TS_VECTOR4 TS_FN(Texture2DGatherBlue)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 	return Tex.GatherBlue(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DGatherAlpha)(Texture2D Tex, SamplerState Sampler, float2 UV)
+TS_VECTOR4 TS_FN(Texture2DGatherAlpha)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 	return Tex.GatherAlpha(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(TextureCubeGatherRed)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeGatherRed)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherRed(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeGatherGreen)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeGatherGreen)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeGatherBlue)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeGatherBlue)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeGatherAlpha)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeGatherAlpha)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(Texture2DArrayGatherRed)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArrayGatherRed)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 	return Tex.GatherRed(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DArrayGatherGreen)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArrayGatherGreen)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 	return Tex.GatherGreen(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DArrayGatherBlue)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArrayGatherBlue)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 	return Tex.GatherBlue(Sampler, UV);
 }
-TS_VECTOR4 TS_FN(Texture2DArrayGatherAlpha)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArrayGatherAlpha)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 	return Tex.GatherAlpha(Sampler, UV);
 }
@@ -225,6 +254,7 @@ TS_VECTOR4 TS_FN(Texture2DArrayGatherAlpha)(Texture2DArray Tex, SamplerState Sam
 // Re-routed texture sampling for decals
 // On iOS and Android MALI devices decal UVs has issues with deriavatives on polygon edges resulting in 'wireframe' rendering artifacts (UE-50971)
 // to workaround we always sample top mip level
+#if !TS_LDR_PASS
 TS_VECTOR4 TS_FN(Texture1DSample_Decal)(Texture1D Tex, SamplerState Sampler, float UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
@@ -233,7 +263,8 @@ TS_VECTOR4 TS_FN(Texture1DSample_Decal)(Texture1D Tex, SamplerState Sampler, flo
 	return TS_FN(Texture1DSample)(Tex, Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DSample_Decal)(Texture2D Tex, SamplerState Sampler, float2 UV)
+#endif // !TS_LDR_PASS
+TS_VECTOR4 TS_FN(Texture2DSample_Decal)(TS_TEXTURE2D Tex, SamplerState Sampler, float2 UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
 	return TS_FN(Texture2DSampleLevel)(Tex, Sampler, UV, 0);
@@ -241,7 +272,7 @@ TS_VECTOR4 TS_FN(Texture2DSample_Decal)(Texture2D Tex, SamplerState Sampler, flo
 	return TS_FN(Texture2DSample)(Tex, Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture3DSample_Decal)(Texture3D Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture3DSample_Decal)(TS_TEXTURE3D Tex, SamplerState Sampler, float3 UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
 	return TS_FN(Texture3DSampleLevel)(Tex, Sampler, UV, 0);
@@ -249,7 +280,7 @@ TS_VECTOR4 TS_FN(Texture3DSample_Decal)(Texture3D Tex, SamplerState Sampler, flo
 	return TS_FN(Texture3DSample)(Tex, Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DArraySample_Decal)(Texture2DArray Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(Texture2DArraySample_Decal)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
 	return TS_FN(Texture2DArraySampleLevel)(Tex, Sampler, UV, 0);
@@ -257,7 +288,7 @@ TS_VECTOR4 TS_FN(Texture2DArraySample_Decal)(Texture2DArray Tex, SamplerState Sa
 	return TS_FN(Texture2DArraySample)(Tex, Sampler, UV);
 #endif
 }
-TS_VECTOR4 TS_FN(TextureCubeSample_Decal)(TextureCube Tex, SamplerState Sampler, float3 UV)
+TS_VECTOR4 TS_FN(TextureCubeSample_Decal)(TS_TEXTURECUBE Tex, SamplerState Sampler, float3 UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
 	return TS_FN(TextureCubeSampleLevel)(Tex, Sampler, UV, 0);
@@ -265,6 +296,7 @@ TS_VECTOR4 TS_FN(TextureCubeSample_Decal)(TextureCube Tex, SamplerState Sampler,
 	return TS_FN(TextureCubeSample)(Tex, Sampler, UV);
 #endif
 }
+#if !TS_LDR_PASS
 TS_VECTOR4 TS_FN(TextureExternalSample_Decal)(TextureExternal Tex, SamplerState Sampler, float2 UV)
 {
 #if METAL_ES3_1_PROFILE || COMPILER_GLSL_ES3_1
@@ -273,8 +305,9 @@ TS_VECTOR4 TS_FN(TextureExternalSample_Decal)(TextureExternal Tex, SamplerState 
 	return TS_FN(TextureExternalSample)(Tex, Sampler, UV);
 #endif
 }
+#endif // !TS_LDR_PASS
 
-TS_VECTOR4 TS_FN(Texture2DArraySampleBias)(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
+TS_VECTOR4 TS_FN(Texture2DArraySampleBias)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV, MaterialFloat MipBias)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -282,22 +315,22 @@ TS_VECTOR4 TS_FN(Texture2DArraySampleBias)(Texture2DArray Tex, SamplerState Samp
 	return Tex.SampleBias(Sampler, UV, MipBias);
 #endif
 }
-TS_VECTOR4 TS_FN(Texture2DArraySampleGrad)(Texture2DArray Tex, SamplerState Sampler, float3 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
+TS_VECTOR4 TS_FN(Texture2DArraySampleGrad)(TS_TEXTURE2DARRAY Tex, SamplerState Sampler, float3 UV, MaterialFloat2 DDX, MaterialFloat2 DDY)
 {
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
 
-TS_VECTOR4 TS_FN(TextureCubeArraySample)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+TS_VECTOR4 TS_FN(TextureCubeArraySample)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV)
 {
 	return Tex.Sample(Sampler, UV);
 }
 
-TS_VECTOR4 TS_FN(TextureCubeArraySampleLevel)(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat Mip)
+TS_VECTOR4 TS_FN(TextureCubeArraySampleLevel)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV, MaterialFloat Mip)
 {
 	return Tex.SampleLevel(Sampler, UV, Mip);
 }
 
-TS_VECTOR4 TS_FN(TextureCubeArraySampleBias)(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat MipBias)
+TS_VECTOR4 TS_FN(TextureCubeArraySampleBias)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV, MaterialFloat MipBias)
 {
 #if USE_FORCE_TEXTURE_MIP
 	return Tex.SampleLevel(Sampler, UV, 0);
@@ -306,34 +339,42 @@ TS_VECTOR4 TS_FN(TextureCubeArraySampleBias)(TextureCubeArray Tex, SamplerState 
 #endif
 }
 
-TS_VECTOR4 TS_FN(TextureCubeArraySampleGrad)(TextureCubeArray Tex, SamplerState Sampler, float4 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
+TS_VECTOR4 TS_FN(TextureCubeArraySampleGrad)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV, MaterialFloat3 DDX, MaterialFloat3 DDY)
 {
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
 
 // Overload with explicit array parameter, used by some non-material shader code
-TS_VECTOR4 TS_FN(TextureCubeArraySampleLevel)(TextureCubeArray Tex, SamplerState Sampler, float3 UV, float ArrayIndex, MaterialFloat Mip)
+TS_VECTOR4 TS_FN(TextureCubeArraySampleLevel)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float3 UV, float ArrayIndex, MaterialFloat Mip)
 {
 	return TS_FN(TextureCubeArraySampleLevel)(Tex, Sampler, float4(UV, ArrayIndex), Mip);
 }
 
-TS_VECTOR4 TS_FN(TextureCubeArrayGatherRed)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+TS_VECTOR4 TS_FN(TextureCubeArrayGatherRed)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherRed(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeArrayGatherGreen)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+TS_VECTOR4 TS_FN(TextureCubeArrayGatherGreen)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherGreen(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeArrayGatherBlue)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+TS_VECTOR4 TS_FN(TextureCubeArrayGatherBlue)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherBlue(Sampler, UV, StatusIgnored);
 }
-TS_VECTOR4 TS_FN(TextureCubeArrayGatherAlpha)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
+TS_VECTOR4 TS_FN(TextureCubeArrayGatherAlpha)(TS_TEXTURECUBEARRAY Tex, SamplerState Sampler, float4 UV)
 {
 	uint StatusIgnored;
 	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
 }
+
+// Reset the LDR resource-type macros
+#undef TS_TEXTURE2D
+#undef TS_TEXTURE3D
+#undef TS_TEXTURECUBE
+#undef TS_TEXTURE2DARRAY
+#undef TS_TEXTURECUBEARRAY
+#undef TS_LDR_PASS

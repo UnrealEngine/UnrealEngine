@@ -403,6 +403,16 @@
 	#define ushort2_resource uint16_t2
 #endif
 
+// LDR material texture bindings are declared with a min16float4 so the sampled image is decorated with RelaxedPrecision (mediump sampler2D on ESSL, texture2d<half> on MSL)
+#ifndef PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
+	#define PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION 0
+#endif
+#if PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
+	#define UE_LDR_TEXTURE_ELEMENT min16float4
+#else
+	#define UE_LDR_TEXTURE_ELEMENT float4
+#endif
+
 // ---------------------------------------------------- Profile config
 
 

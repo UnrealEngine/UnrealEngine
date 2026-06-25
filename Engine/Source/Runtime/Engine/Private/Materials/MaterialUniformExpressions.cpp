@@ -14,6 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "RHIStaticStates.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "Shader/Preshader2.h"
@@ -792,14 +793,37 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 		AddMemberIfNeeded(MaterialTextureParameterInfo.ShaderFrequencyMask);
 	};
 
+	// Returns the HLSL resource type string for a material texture binding, applying mobile relaxed-precision decoration ("Texture2D" -> "Texture2D<UE_LDR_TEXTURE_ELEMENT>") for LDR sampler types:
+	// - UE_LDR_TEXTURE_ELEMENT resolves to min16float4 on mobile platforms that opt in (see Platform.ush) and to float4 everywhere else
+	// - bResolvedHalfPrecision drives the decision rather than IsLDRSamplerType(SamplerType) directly, so a user precision override on the sample sites (from MIR analyzer) moves the binding's declared element type to match
+	auto GetLDRTextureType = [this](EMaterialTextureParameterType MaterialTextureParameterType, int32 i, const TCHAR* BaseType, const TCHAR* LDRType) -> const TCHAR*
+	{
+#if WITH_EDITORONLY_DATA
+		switch (MaterialTextureParameterType)
+		{
+		case EMaterialTextureParameterType::Standard2D:
+		case EMaterialTextureParameterType::Cube:
+		case EMaterialTextureParameterType::Array2D:
+		case EMaterialTextureParameterType::ArrayCube:
+		case EMaterialTextureParameterType::Volume:
+			return UniformTextureParameters[(uint32)MaterialTextureParameterType][i].bResolvedHalfPrecision ? LDRType : BaseType;
+		default:
+			return BaseType;
+		}
+#else
+		return BaseType;
+#endif
+	};
+
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		new(Members) FShaderParametersMetadata::FMember(*Texture2DNames[i],TEXT("Texture2D"),__LINE__,NextMemberOffset,UBMT_TEXTURE,EShaderPrecisionModifier::Float,1,1,0,NULL);
+		const TCHAR* TextureTypeName = GetLDRTextureType(EMaterialTextureParameterType::Standard2D, i, TEXT("Texture2D"), TEXT("Texture2D<UE_LDR_TEXTURE_ELEMENT>"));
+		new(Members) FShaderParametersMetadata::FMember(*Texture2DNames[i], TextureTypeName, __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Standard2D);
-		new(Members) FShaderParametersMetadata::FMember(*Texture2DSamplerNames[i],TEXT("SamplerState"),__LINE__,NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
+		new(Members) FShaderParametersMetadata::FMember(*Texture2DSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Standard2D);
 	}
@@ -808,10 +832,11 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		new(Members) FShaderParametersMetadata::FMember(*TextureCubeNames[i],TEXT("TextureCube"),__LINE__,NextMemberOffset,UBMT_TEXTURE,EShaderPrecisionModifier::Float,1,1,0,NULL);
+		const TCHAR* TextureTypeName = GetLDRTextureType(EMaterialTextureParameterType::Cube, i, TEXT("TextureCube"), TEXT("TextureCube<UE_LDR_TEXTURE_ELEMENT>"));
+		new(Members) FShaderParametersMetadata::FMember(*TextureCubeNames[i], TextureTypeName, __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Cube);
-		new(Members) FShaderParametersMetadata::FMember(*TextureCubeSamplerNames[i],TEXT("SamplerState"),__LINE__,NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
+		new(Members) FShaderParametersMetadata::FMember(*TextureCubeSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Cube);
 	}
@@ -820,7 +845,8 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		new(Members) FShaderParametersMetadata::FMember(*Texture2DArrayNames[i], TEXT("Texture2DArray"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+		const TCHAR* TextureTypeName = GetLDRTextureType(EMaterialTextureParameterType::Array2D, i, TEXT("Texture2DArray"), TEXT("Texture2DArray<UE_LDR_TEXTURE_ELEMENT>"));
+		new(Members) FShaderParametersMetadata::FMember(*Texture2DArrayNames[i], TextureTypeName, __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Array2D);
 		new(Members) FShaderParametersMetadata::FMember(*Texture2DArraySamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
@@ -832,7 +858,8 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		new(Members) FShaderParametersMetadata::FMember(*TextureCubeArrayNames[i], TEXT("TextureCubeArray"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+		const TCHAR* TextureTypeName = GetLDRTextureType(EMaterialTextureParameterType::ArrayCube, i, TEXT("TextureCubeArray"), TEXT("TextureCubeArray<UE_LDR_TEXTURE_ELEMENT>"));
+		new(Members) FShaderParametersMetadata::FMember(*TextureCubeArrayNames[i], TextureTypeName, __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::ArrayCube);
 		new(Members) FShaderParametersMetadata::FMember(*TextureCubeArraySamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
@@ -843,10 +870,11 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Volume].Num(); ++i)
 	{
 		const FMaterialTextureParameterInfo& Parameter = UniformTextureParameters[(uint32)EMaterialTextureParameterType::Volume][i];
-		
+
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		new(Members) FShaderParametersMetadata::FMember(*VolumeTextureNames[i], TEXT("Texture3D"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
+		const TCHAR* TextureTypeName = GetLDRTextureType(EMaterialTextureParameterType::Volume, i, TEXT("Texture3D"), TEXT("Texture3D<UE_LDR_TEXTURE_ELEMENT>"));
+		new(Members) FShaderParametersMetadata::FMember(*VolumeTextureNames[i], TextureTypeName, __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
 		AddTextureMember(i, EMaterialTextureParameterType::Volume);
 		new(Members) FShaderParametersMetadata::FMember(*VolumeTextureSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
@@ -2358,6 +2386,7 @@ void FMaterialUniformExpressionTexture::GetTextureParameterInfo(FMaterialTexture
 	OutParameter.VirtualTextureLayerIndex = TextureLayerIndex;	// VirtualTextureLayerIndex will be 255 if PageTableLayerIndex==INDEX_NONE.
 #if WITH_EDITORONLY_DATA
 	OutParameter.ShaderFrequencyMask = 0;
+	OutParameter.bResolvedHalfPrecision = IsLDRSamplerType(SamplerType);
 #endif
 }
 

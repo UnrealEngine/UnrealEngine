@@ -1482,6 +1482,13 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 	}
 	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
 
+	// Relaxed-precision (mediump) LDR material texture samplers on mobile and PC Vulkan ES3.1. This is independent of FORCE_FLOATS / PLATFORM_SUPPORTS_RELAXED_PRECISION
+	// min16float-typed images get RelaxedPrecision under DXC even when the material math runs full precision. Drives UE_LDR_TEXTURE_ELEMENT + the sample overloads (see Platform.ush)
+	if (InternalState.IsAndroid() || InternalState.IsMobileES31())
+	{
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION"), 1);
+	}
+
 	Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_ATTRIBUTES"), (uint32)1);
 	Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), (uint32)1);
 	Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_ROV"), 0); // Disabled until DXC->SPRIV ROV support is implemented

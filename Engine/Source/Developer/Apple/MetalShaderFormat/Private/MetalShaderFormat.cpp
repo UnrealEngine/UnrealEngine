@@ -478,6 +478,11 @@ public:
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
+		// Relaxed-precision (texture2d<half>) LDR material texture samplers (min16float -> RelaxedPrecision in SPIR-V -> texture2d<half> in MSL). Mobile Metal only
+		if (bIsMobile)
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION"), 1);
+		}
 		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless((EShaderPlatform)Input.Target.Platform)
 												&& FShaderPlatformConfig::GetBindlessConfiguration((EShaderPlatform)Input.Target.Platform) != ERHIBindlessConfiguration::Disabled;
 		

@@ -89,11 +89,15 @@ public:
 			Input.Environment.SetDefine(TEXT("COMPILER_GLSL_ES3_1"), 1);
 			Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
 			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
+			// Relaxed-precision (mediump) LDR material texture samplers on mobile GLES (min16float -> RelaxedPrecision in SPIR-V -> mediump sampler2D in ESSL)
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION"), 1);
 			break;
 
 		case GLSL_150_ES3_1:
 			Input.Environment.SetDefine(TEXT("COMPILER_GLSL"), 1);
 			Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
+			// Match the Android GLES path's LDR sampler define so the PC-GL ES3.1 PIE preview shows the same mediump LDR samplers
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION"), 1);
 			Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
 			break;
 

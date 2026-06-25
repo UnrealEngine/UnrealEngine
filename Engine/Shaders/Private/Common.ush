@@ -283,14 +283,17 @@ float2 ClampToHalfFloatRange(float2 X) { return clamp(X, float(0).xx, MaxHalfFlo
 float3 ClampToHalfFloatRange(float3 X) { return clamp(X, float(0).xxx, MaxHalfFloat.xxx); }
 float4 ClampToHalfFloatRange(float4 X) { return clamp(X, float(0).xxxx, MaxHalfFloat.xxxx); }
 
-// Texture sample / gather wrappers are generated from TextureSampleFunctions.ush, included twice:
+// Texture sample / gather wrappers are generated from TextureSampleFunctions.ush, included up to three times:
 //   1. Default precision: returns MaterialFloat4 (half4 when half precision math is enabled).
 //   2. Explicit full precision: returns float4 and uses a _Prec function-name suffix. The new
 //      material translator selects this variant when a texture sample has been resolved to full
 //      precision (either by explicit per-node markup or by inheritance from a full-precision
 //      texture object).
+//   3. LDR relaxed precision (mobile only when PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION): no-suffix overloads
+//      whose resource params are Texture2D<min16float4> etc., so mobile LDR bindings declared with the
+//      relaxed element type type-check (See the LDR pass below and Platform.ush's UE_LDR_TEXTURE_ELEMENT)
 //
-// New texture sample wrappers should be added to TextureSampleFunctions.ush so both precisions
+// New texture sample wrappers should be added to TextureSampleFunctions.ush so all precisions
 // are generated automatically.
 
 #define TS_VECTOR4 MaterialFloat4
@@ -308,6 +311,37 @@ float4 ClampToHalfFloatRange(float4 X) { return clamp(X, float(0).xxxx, MaxHalfF
 #undef TS_FN
 #undef TS_SCALAR
 #undef TS_VECTOR4
+
+#if PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
+// Overload needed because the LDR TextureSampleFunctions.ush included below binds the texture types to Texture2D<min16float4>
+// which HLSL won't match against the plain Texture2D overload
+float ComputeRayConeLod(Texture2D<min16float4> Tex)
+{
+#if USE_RAYTRACED_TEXTURE_RAYCONE_LOD
+	uint2 Dimensions;
+	Tex.GetDimensions(Dimensions.x, Dimensions.y);
+	int TexArea = Dimensions.x * Dimensions.y;
+	return 0.5f * log2(GlobalRayCone_TexArea * TexArea);
+#else
+	return FORCED_TEXTURE_MIP;
+#endif
+}
+
+// Default-precision (no-suffix) LDR overloads: return MaterialFloat4 (half4 when half-precision math is enabled)
+#define TS_VECTOR4 MaterialFloat4
+#define TS_SCALAR  MaterialFloat
+#define TS_FN(Name) Name
+#define TS_TEXTURE2D        Texture2D<min16float4>
+#define TS_TEXTURE3D        Texture3D<min16float4>
+#define TS_TEXTURECUBE      TextureCube<min16float4>
+#define TS_TEXTURE2DARRAY   Texture2DArray<min16float4>
+#define TS_TEXTURECUBEARRAY TextureCubeArray<min16float4>
+#define TS_LDR_PASS 1
+#include "TextureSampleFunctions.ush"
+#undef TS_FN
+#undef TS_SCALAR
+#undef TS_VECTOR4
+#endif // PLATFORM_SUPPORTS_LDR_TEXTURE_PRECISION
 
 //converts an input 1d to 2d position. Useful for locating z frames that have been laid out in a 2d grid like a flipbook.
 float2 Tile1Dto2D(float xsize, float idx)

@@ -58,6 +58,11 @@ struct FValueAnalyzer
 	// call multiple times on the same Value).
 	void MarkLivePreshaderFringe(MIR::FValue* Value);
 
+	// Collects every value reachable from the entry-point outputs in forward dependency order (operands before
+	// the values that use them). The result is shared by the backward precision pass (which walks it in reverse)
+	// and the texture-read reconcile pass (which walks it forward). This way the traversal is only built once
+	void CollectForwardDependencies(TArray<MIR::FValue*>& OutOrderedValues) const;
+
 	// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
 	// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
 	// consumer demotes still-unconstrained operands to Half, a Full consumer promotes them.  Acts as a no-op
@@ -65,7 +70,15 @@ struct FValueAnalyzer
 	// precision is implicitly determined, and uniform expressions.  Currently gated by CVar
 	// r.Material.Translator.PrecisionBackwardProp for tech art evaluation purposes, with three modes -- disabled,
 	// full only, and full plus half propagation.  TODO:  finalize on one mode, for consistency!
-	void PerformBackwardPrecisionPropagation();
+	// OrderedValues is the forward dependency ordering from CollectForwardDependencies, walked in reverse here
+	void PerformBackwardPrecisionPropagation(const TArray<MIR::FValue*>& OrderedValues);
+
+	// Reconciles each LDR-classified texture binding's declared element-type precision (Texture2D<min16float4> vs Texture2D)
+	// with the resolved precision of its sample sites, after the forward and backward precision passes.
+	// A binding is declared mediump iff every one of its reads resolved half; if ANY read is full precision the binding
+	// is declared full and all of its reads are promoted to full. This guarantees the generated _Prec/non-_Prec sample
+	// call always matches the binding's declared element type. OrderedValues is the forward dependency ordering from CollectForwardDependencies
+	void ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& OrderedValues);
 
 	// The material being built.
 	UMaterialInterface* MaterialInterface{};

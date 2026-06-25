@@ -4,7 +4,6 @@
 
 #if WITH_EDITOR
 
-#include "Algo/Reverse.h"
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -14,6 +13,7 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
@@ -383,23 +383,26 @@ static void PrimitiveUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FPrimitiveUn
 }
 
 static int32 RegisterTextureUniform(
-	FValueAnalyzer& Analyzer, 
-	FName Name, 
-	UObject* TextureObject, 
-	EMaterialValueType TextureValueType, 
+	FValueAnalyzer& Analyzer,
+	FName Name,
+	UObject* TextureObject,
+	EMaterialValueType TextureValueType,
 	int32 VTLayerIndex,
-	EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, int32 LayerIndex = INDEX_NONE)
+	EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter,
+	int32 LayerIndex = INDEX_NONE,
+	EMaterialSamplerType InSamplerType = SAMPLERTYPE_MAX)
 {
 	check(VTLayerIndex <= UINT8_MAX);
 
 	// TODO: TextureIndex should *not* rely on MaterialInterface->GetDefaultTextureIdx, as this relies on CachedExpressionData which
 	//       should be removed entirely. Instead, we should investigate what this TextureIndex is, and instead determine it here directly.
-	const FMaterialTextureParameterInfo TextureParameterInfo
+	FMaterialTextureParameterInfo TextureParameterInfo
 	{
 		.ParameterInfo            = { Name, Association, LayerIndex },
 		.TextureIndex             = Analyzer.MaterialInterface->GetDefaultTextureIdx(TextureObject),
 		.SamplerSource            = SSM_FromTextureAsset,
 		.VirtualTextureLayerIndex = (uint8)VTLayerIndex,
+		.bResolvedHalfPrecision   = IsLDRSamplerType(InSamplerType) && !IsHDRTexture(TextureObject),
 	};
 
 	check(TextureParameterInfo.TextureIndex != INDEX_NONE);
@@ -476,13 +479,13 @@ static void TextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTextureUnifor
 {
 	if (TextureUniform->Type.IsRuntimeVirtualTexture())
 	{
-		// RVT: layer index is baked by the asset.
-		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, MCT_TextureVirtual, TextureUniform->VTLayerIndex, TextureUniform->Association, TextureUniform->LayerIndex);
+		// RVT: layer index is baked by the asset. Forward SamplerType so RVT bindings get the same LDR/mediump classification as the sibling branches below
+		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, MCT_TextureVirtual, TextureUniform->VTLayerIndex, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 		return;
 	}
 	if (TextureUniform->Type.IsSparseVolumeTexture())
 	{
-		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, MCT_SparseVolumeTexture, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex);
+		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, MCT_SparseVolumeTexture, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 		return;
 	}
 
@@ -500,7 +503,7 @@ static void TextureUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FTextureUnifor
 	}
 	else
 	{
-		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex);
+		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX, TextureUniform->Association, TextureUniform->LayerIndex, TextureUniform->SamplerType);
 	}
 }
 
@@ -1049,11 +1052,21 @@ void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
 		// they're full precision unless explicitly marked.
 		bResolvedHalf = false;
 	}
+	else if (const MIR::FTextureRead* TextureRead = Value->As<MIR::FTextureRead>())
+	{
+		bResolvedHalf = IsLDRSamplerType(TextureRead->SamplerType);
+
+		// HDR/float textures (incl. float render targets) stay full precision even when LDR-classified.
+		if (bResolvedHalf)
+		{
+			bResolvedHalf = !IsHDRTexture(TextureRead->TextureUniform->GetTextureObject());
+		}
+	}
 	else
 	{
-		// Parameters default to half if bDefaultParametersHalf is set, while texture reads always default to half.
+		// Parameters default to half if bDefaultParametersHalf is set.
 		// Other leaves (Builtins, GetVertexInterpolator) stay full unless explicitly marked.
-		bResolvedHalf = (bDefaultParametersHalf && Value->Kind == MIR::VK_PrimitiveUniform) || Value->Kind == MIR::VK_TextureRead;
+		bResolvedHalf = (bDefaultParametersHalf && Value->Kind == MIR::VK_PrimitiveUniform);
 	}
 
 	if (bResolvedHalf)
@@ -1201,12 +1214,18 @@ static bool BackwardPass_VotesOnOperands(const MIR::FValue* Value)
 	}
 }
 
-// Collect values in forward dependency order from each entry point's outputs.  The caller then reverses this to
-// drive backward propagation.
+// Collect values in forward dependency order (operands before their users) from each entry point's outputs.
+// The result is shared by PerformBackwardPrecisionPropagation (walked in reverse) and ReconcileTextureReadPrecision
+// (walked forward), so it is built once per module.
 // TODO:  Could potentially build this array in the original analysis pass, to save a bit of perf.
-static void BackwardPass_CollectForwardDependencies(const MIR::FModule* Module, TArray<MIR::FValue*>& OutOrder)
+void FValueAnalyzer::CollectForwardDependencies(TArray<MIR::FValue*>& OutOrder) const
 {
 	OutOrder.Reset();
+
+	if (!Module)
+	{
+		return;
+	}
 
 	TSet<const MIR::FValue*> Visited;
 
@@ -1256,7 +1275,7 @@ static void BackwardPass_CollectForwardDependencies(const MIR::FModule* Module, 
 	}
 }
 
-void FValueAnalyzer::PerformBackwardPrecisionPropagation()
+void FValueAnalyzer::PerformBackwardPrecisionPropagation(const TArray<MIR::FValue*>& OrderedValues)
 {
 	const int32 Mode = CVarMaterialPrecisionBackwardProp.GetValueOnAnyThread();
 	if (!Module || Mode <= 0)
@@ -1268,12 +1287,8 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation()
 	// Mode 2: Full promotes AND Half demotes (full bidirectional propagation).
 	const bool bAllowHalfDemotion = (Mode >= 2);
 
-	// 1. Build a forward dependency ordering reachable from material outputs, and reverse it.
-	TArray<MIR::FValue*> Order;
-	BackwardPass_CollectForwardDependencies(Module, Order);
-	Algo::Reverse(Order);
-
-	// 2. Walk sinks-first, leaves-last. Each step has two phases:
+	// Walk sinks-first, leaves-last. OrderedValues is in forward dependency order, so iterate it in reverse
+	// Each step has two phases:
 	//    (a) If this value is adjustable, look at the vote flags stamped onto its PrecisionFlags
 	//        by already-processed consumers and update Analysis_Half.  Full wins on conflict,
 	//        matching the forward pass's bias.
@@ -1299,8 +1314,10 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation()
 		| VotedFull
 		| (bAllowHalfDemotion ? (MIR::EPrecisionFlags::HalfRequested | VotedHalf) : MIR::EPrecisionFlags::None);
 
-	for (MIR::FValue* Value : Order)
+	for (int32 OrderIndex = OrderedValues.Num() - 1; OrderIndex >= 0; --OrderIndex)
 	{
+		MIR::FValue* Value = OrderedValues[OrderIndex];
+
 		if (BackwardPass_CanAdjust(Value))
 		{
 			if (EnumHasAnyFlags(Value->PrecisionFlags, VotedFull))
@@ -1364,6 +1381,97 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation()
 			}
 
 			Operand->PrecisionFlags |= VoteBit;
+		}
+	}
+}
+
+void FValueAnalyzer::ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& OrderedValues)
+{
+	if (!Module)
+	{
+		return;
+	}
+
+	// Packs (param type, uniform index) into a single map key. 
+	auto MakeBindingKey = [](EMaterialTextureParameterType ParamType, int32 UniformIndex) -> uint32
+	{
+		return ((uint32)ParamType << 24) | ((uint32)UniformIndex & 0xFFFFFFu);
+	};
+
+	auto GetStandardBinding = [](const MIR::FTextureRead* Read, EMaterialTextureParameterType& OutParamType, int32& OutIndex) -> bool
+	{
+		if (!EnumHasAnyFlags(Read->Flags, MIR::EValueFlags::AnalyzedInAllStagesMask) || !Read->Type.IsFloat())
+		{
+			return false;
+		}
+
+		const MIR::FTextureUniform* Uniform = Read->TextureUniform ? Read->TextureUniform->As<MIR::FTextureUniform>() : nullptr;
+		if (!Uniform || Uniform->Analysis_UniformIndex < 0)
+		{
+			return false;
+		}
+
+		switch (Uniform->Type.GetKind())
+		{
+			case MIR::ETypeKind::Texture2D:        OutParamType = EMaterialTextureParameterType::Standard2D;  break;
+			case MIR::ETypeKind::TextureCube:      OutParamType = EMaterialTextureParameterType::Cube;        break;
+			case MIR::ETypeKind::Texture2DArray:   OutParamType = EMaterialTextureParameterType::Array2D;     break;
+			case MIR::ETypeKind::TextureCubeArray: OutParamType = EMaterialTextureParameterType::ArrayCube;    break;
+			case MIR::ETypeKind::Texture3D:        OutParamType = EMaterialTextureParameterType::Volume;      break;
+			default:                               return false;
+		}
+
+		OutIndex = Uniform->Analysis_UniformIndex;
+		return true;
+	};
+
+	// Phase 1: a binding stays half only if every one of its reachable reads resolved half (conservative approach to minimise potential precision issues)
+	// Important: any full read makes the binding full precision
+	TMap<uint32, bool> Bindings;
+	for (MIR::FValue* Value : OrderedValues)
+	{
+		const MIR::FTextureRead* Read = Value->As<MIR::FTextureRead>();
+		EMaterialTextureParameterType ParamType;
+		int32 UniformIndex;
+		if (!Read || !GetStandardBinding(Read, ParamType, UniformIndex))
+		{
+			continue;
+		}
+
+		const bool bReadHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
+		Bindings.FindOrAdd(MakeBindingKey(ParamType, UniformIndex), true) &= bReadHalf;
+	}
+
+	if (Bindings.IsEmpty())
+	{
+		return;
+	}
+
+	// Write the resolved decision onto each binding so GetLDRTextureType() declares the matching element type
+	FUniformExpressionSet& UniformExpressionSet = Module->GetCompilationOutput().UniformExpressionSet;
+	for (const TPair<uint32, bool>& Pair : Bindings)
+	{
+		const EMaterialTextureParameterType ParamType = (EMaterialTextureParameterType)(Pair.Key >> 24);
+		const int32 UniformIndex = (int32)(Pair.Key & 0xFFFFFFu);
+		UniformExpressionSet.SetTextureResolvedHalfPrecision(ParamType, UniformIndex, Pair.Value);
+	}
+
+	// Phase 2: force each read to its binding's resolved precision so the local declaration and the _Prec/non-_Prec selection match the declared element type
+	// This only ever promotes a half read to full (a binding is full iff some read was already full), never the reverse (conservative approach)
+	for (MIR::FValue* Value : OrderedValues)
+	{
+		const MIR::FTextureRead* Read = Value->As<MIR::FTextureRead>();
+		EMaterialTextureParameterType ParamType;
+		int32 UniformIndex;
+		if (!Read || !GetStandardBinding(Read, ParamType, UniformIndex))
+		{
+			continue;
+		}
+		// Phase 1 inserted an entry for every read passing this same GetStandardBinding gate, so the key always exists
+		const bool bAllHalf = Bindings.FindChecked(MakeBindingKey(ParamType, UniformIndex));
+		if (!bAllHalf)
+		{
+			Value->Flags &= ~MIR::EValueFlags::Analysis_Half;
 		}
 	}
 }

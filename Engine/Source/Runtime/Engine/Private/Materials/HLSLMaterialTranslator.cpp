@@ -2114,6 +2114,11 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			FMaterialTextureParameterInfo& TextureParameter = MaterialCompilationOutput.UniformExpressionSet.UniformTextureParameters[TypeIndex].AddDefaulted_GetRef();
 			TextureExpression->GetTextureParameterInfo(TextureParameter);
 			TextureParameter.ShaderFrequencyMask = TextureExpression->ShaderFrequencyMask;
+
+			if (TextureParameter.bResolvedHalfPrecision)
+			{
+				TextureParameter.bResolvedHalfPrecision = !IsHDRTexture(GetReferencedTexture(TextureExpression->GetTextureIndex()));
+			}
 		}
 	}
 
@@ -14175,6 +14180,19 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 			}
 			InputParamDecl += TEXT(",");
 			const FString InputNameStr = Custom->Inputs[i].InputName.ToString();
+
+			const TCHAR* LDRTextureElement = TEXT("");
+			{
+				int32 InputTextureIndex = INDEX_NONE;
+				// Do initialisation with SAMPLERTYPE_MAX: GetTextureForExpression can return true without writing OutSamplerType, and an unresolved type must default to full precision to stay consistent with the uniform-buffer member type (which would then be plain Texture2D)
+				EMaterialSamplerType InputSamplerType = SAMPLERTYPE_MAX;
+				TOptional<FName> InputParameterNameIgnored;
+				if (GetTextureForExpression(CompiledInputs[i], InputTextureIndex, InputSamplerType, InputParameterNameIgnored) && IsLDRSamplerType(InputSamplerType) && !IsHDRTexture(GetReferencedTexture(InputTextureIndex)))
+				{
+					LDRTextureElement = TEXT("<UE_LDR_TEXTURE_ELEMENT>");
+				}
+			}
+
 			switch (GetParameterType(CompiledInputs[i]))
 			{
 			case MCT_Float:
@@ -14219,28 +14237,36 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 				InputParamDecl += InputNameStr;
 				break;
 			case MCT_Texture2D:
-				InputParamDecl += TEXT("Texture2D ");
+				InputParamDecl += TEXT("Texture2D");
+				InputParamDecl += LDRTextureElement;
+				InputParamDecl += TEXT(" ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT(", SamplerState ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT("Sampler ");
 				break;
 			case MCT_TextureCube:
-				InputParamDecl += TEXT("TextureCube ");
+				InputParamDecl += TEXT("TextureCube");
+				InputParamDecl += LDRTextureElement;
+				InputParamDecl += TEXT(" ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT(", SamplerState ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT("Sampler ");
 				break;
 			case MCT_Texture2DArray:
-				InputParamDecl += TEXT("Texture2DArray ");
+				InputParamDecl += TEXT("Texture2DArray");
+				InputParamDecl += LDRTextureElement;
+				InputParamDecl += TEXT(" ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT(", SamplerState ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT("Sampler ");
 				break;
 			case MCT_TextureCubeArray:
-				InputParamDecl += TEXT("TextureCubeArray ");
+				InputParamDecl += TEXT("TextureCubeArray");
+				InputParamDecl += LDRTextureElement;
+				InputParamDecl += TEXT(" ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT(", SamplerState ");
 				InputParamDecl += InputNameStr;
@@ -14254,7 +14280,9 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 				InputParamDecl += TEXT("Sampler ");
 				break;
 			case MCT_VolumeTexture:
-				InputParamDecl += TEXT("Texture3D ");
+				InputParamDecl += TEXT("Texture3D");
+				InputParamDecl += LDRTextureElement;
+				InputParamDecl += TEXT(" ");
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT(", SamplerState ");
 				InputParamDecl += InputNameStr;

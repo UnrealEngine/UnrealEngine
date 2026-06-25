@@ -31,6 +31,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "EngineModule.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget.h"
 #include "Engine/Font.h"
 #include "SceneView.h"
 #include "Serialization/ShaderKeyGenerator.h"
@@ -154,6 +155,47 @@ EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
 {
 	const int32 Value = CVarMaterialTranslatorDefaultProfile.GetValueOnAnyThread();
 	return Value == 0 ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Strict;
+}
+
+bool IsLDRSamplerType(EMaterialSamplerType SamplerType)
+{
+	// Note:
+	// - SAMPLERTYPE_Data is intentionally excluded due to textures being able to carry arbitrary data where mediump(fp16) sampling precision might not be enough. Keep Data samplers full precision
+	// - SAMPLERTYPE_DistanceFieldFont is intentionally excluded where mediump can cause issues. Keep it as full precision
+	switch (SamplerType)
+	{
+	case SAMPLERTYPE_Color:
+	case SAMPLERTYPE_Grayscale:
+	case SAMPLERTYPE_Alpha:
+	case SAMPLERTYPE_Masks:
+	case SAMPLERTYPE_LinearColor:
+	case SAMPLERTYPE_LinearGrayscale:
+	case SAMPLERTYPE_VirtualColor:
+	case SAMPLERTYPE_VirtualGrayscale:
+	case SAMPLERTYPE_VirtualAlpha:
+	case SAMPLERTYPE_VirtualMasks:
+	case SAMPLERTYPE_VirtualLinearColor:
+	case SAMPLERTYPE_VirtualLinearGrayscale:
+	case SAMPLERTYPE_Normal:
+	case SAMPLERTYPE_VirtualNormal:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool IsHDRTexture(const UObject* TextureObject)
+{
+	if (const UTextureRenderTarget* RenderTarget = Cast<UTextureRenderTarget>(TextureObject))
+	{
+		return IsFloatFormat(RenderTarget->GetFormat());
+	}
+
+	if (const UTexture* Texture = Cast<UTexture>(TextureObject))
+	{
+		return UE::TextureDefines::IsHDR(Texture->CompressionSettings);
+	}
+	return false;
 }
 
 static TAutoConsoleVariable<int32> CVarMaterialUseShaderCompilationParameters(

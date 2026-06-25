@@ -571,6 +571,7 @@ public:
 	LAYOUT_FIELD(TEnumAsByte<ESamplerSourceMode>, SamplerSource);
 	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, 0u);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
+	LAYOUT_FIELD_EDITORONLY(bool, bResolvedHalfPrecision);	// Resolved mediump-vs-full decision for this binding's declared element type (Texture2D<min16float4> when true), read by GetLDRTextureType()
 };
 
 class FMaterialTextureCollectionParameterInfo
@@ -752,6 +753,12 @@ public:
 	void AddTextureShaderFrequencyMask(EMaterialTextureParameterType Type, int32 Index, EShaderFrequencyMask Mask)
 	{
 		UniformTextureParameters[(int32)Type][Index].ShaderFrequencyMask |= Mask;
+	}
+	// Records the resolved mediump-vs-full element-type decision for a texture binding. Written by the MIR analyzer's texture-precision 
+	// reconciliation so GetLDRTextureType() declares Texture2D<min16float4> iff the sample sites are half
+	void SetTextureResolvedHalfPrecision(EMaterialTextureParameterType Type, int32 Index, bool bHalf)
+	{
+		UniformTextureParameters[(int32)Type][Index].bResolvedHalfPrecision = bHalf;
 	}
 	void AddVTStackShaderFrequencyMask(int32 Index, EShaderFrequencyMask Mask)
 	{

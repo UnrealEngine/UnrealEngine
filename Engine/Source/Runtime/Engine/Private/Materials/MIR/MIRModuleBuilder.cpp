@@ -1683,11 +1683,14 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Post-analysis fixups that require the full IR graph to be finalized (buffer layout, preshader codegen).
 	bool Step_PerformModuleWideAnalysis()
 	{
+		TArray<MIR::FValue*> OrderedValues;
+		ValueAnalyzer.CollectForwardDependencies(OrderedValues);
+
 		// Pass-2 backward precision propagation, gated by r.Material.Translator.PrecisionBackwardProp.
 		// Runs before PreshaderFixup so any Analysis_Half changes are visible to the half/full preshader
 		// buffer split. The pass is currently a no-op on preshader values themselves (backward propagation
 		// doesn't run on uniforms), but this might change in the future.
-		ValueAnalyzer.PerformBackwardPrecisionPropagation();
+		ValueAnalyzer.PerformBackwardPrecisionPropagation(OrderedValues);
 
 		// Initialize precision flag on values that were never analyzed, such as folded operations that never ended
 		// up in the output graph.  Needed before FinalizeConnectionInsightPrecision.
@@ -1698,6 +1701,9 @@ struct MIR::Internal::FModuleBuilderImpl
 				MIR::ResolveAnalysisPrecision(OutputValueIt.Value(), ValueAnalyzer.bDefaultParametersHalf);
 			}
 		}
+
+		// Reconcile each LDR texture binding's declared element-type precision with the resolved precision of its sample sites, so the emitted _Prec/non-_Prec call always agrees with the Texture2D<...> element type
+		ValueAnalyzer.ReconcileTextureReadPrecision(OrderedValues);
 
 		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
 		// so the graph editor can color half-precision wires.
