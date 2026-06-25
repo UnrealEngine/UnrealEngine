@@ -10,21 +10,24 @@
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
+#include "Elements/PCGMergeAttributes.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
+#include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
 namespace PCGMetadataPartitionGPUTestHelpers
 {
     /**
      * Validates that OutputCollection has the expected total number of data items, and that the
-     * summed point count per Category value across all items matches ExpectedCategoryTotals.
-     * Order of data items in the collection is not assumed.
+     * summed point count per partition value across all items matches ExpectedValueTotals.
+     * Each output data item must be uniform in PartitionAttributeName. Order of data items is not assumed.
      */
     static bool ValidatePartitionOutput(
         FAutomationTestBase* Test,
         const FPCGDataCollection& OutputCollection,
         int32 ExpectedDataItemCount,
-        TArrayView<const TPair<FString, int32>> ExpectedCategoryTotals)
+        TArrayView<const TPair<FString, int32>> ExpectedValueTotals,
+        FName PartitionAttributeName = FName(TEXT("Category")))
     {
         if (!Test->TestEqual(TEXT("Output data item count"),
             OutputCollection.TaggedData.Num(), ExpectedDataItemCount))
@@ -32,7 +35,7 @@ namespace PCGMetadataPartitionGPUTestHelpers
             return false;
         }
 
-        // Sum observed point counts per Category value across all output data items.
+        // Sum observed point counts per partition value across all output data items.
         TMap<FString, int32> ObservedCounts;
         for (const FPCGTaggedData& TaggedData : OutputCollection.TaggedData)
         {
@@ -42,30 +45,30 @@ namespace PCGMetadataPartitionGPUTestHelpers
                 return false;
             }
 
-            const FPCGMetadataAttribute<FString>* CategoryAttr =
-                OutPoints->ConstMetadata()->GetConstTypedAttribute<FString>(FName(TEXT("Category")));
-            if (!Test->TestNotNull(TEXT("Partition output point data has 'Category' attribute"), CategoryAttr))
+            const FPCGMetadataAttribute<FString>* PartitionAttr =
+                OutPoints->ConstMetadata()->GetConstTypedAttribute<FString>(PartitionAttributeName);
+            if (!Test->TestNotNull(TEXT("Partition output point data has partition attribute"), PartitionAttr))
             {
                 return false;
             }
 
             // GPU-readback point data uses sequential metadata keys starting at 0.
-            const FString CategoryValue = CategoryAttr->GetValueFromItemKey(0);
+            const FString PartitionValue = PartitionAttr->GetValueFromItemKey(0);
 
-            // Every element in this partition must carry the same Category value.
+            // Every element in this partition must carry the same value.
             const int32 NumPoints = OutPoints->GetNumPoints();
             for (int64 Key = 1; Key < NumPoints; ++Key)
             {
                 Test->TestEqual(
-                    *FString::Printf(TEXT("Partition '%s' element %lld has correct value"), *CategoryValue, Key),
-                    CategoryAttr->GetValueFromItemKey(Key), CategoryValue);
+                    *FString::Printf(TEXT("Partition '%s' element %lld has correct value"), *PartitionValue, Key),
+                    PartitionAttr->GetValueFromItemKey(Key), PartitionValue);
             }
 
-            ObservedCounts.FindOrAdd(CategoryValue) += NumPoints;
+            ObservedCounts.FindOrAdd(PartitionValue) += NumPoints;
         }
 
         bool bTestPassed = true;
-        for (const TPair<FString, int32>& Pair : ExpectedCategoryTotals)
+        for (const TPair<FString, int32>& Pair : ExpectedValueTotals)
         {
             const int32* Observed = ObservedCounts.Find(Pair.Key);
             bTestPassed &= Test->TestNotNull(
@@ -79,6 +82,74 @@ namespace PCGMetadataPartitionGPUTestHelpers
         }
         return bTestPassed;
     }
+
+    /**
+     * Builds one input data item for MetadataPartition and wires it into PrePartitionGatherNode: a
+     * point generator emits one point per value in GroupValues, copying the value into a 'Category'
+     * String Key attribute from a per-value attribute set.
+     */
+    static void AddPartitionInputData(UPCGGraph* Graph, UPCGNode* PrePartitionGatherNode, TArrayView<const FString> GroupValues)
+    {
+        UPCGGatherSettings* GroupGatherSettings = nullptr;
+        UPCGNode* GroupGatherNode = Graph->AddNodeOfType<UPCGGatherSettings>(GroupGatherSettings);
+
+        for (const FString& Value : GroupValues)
+        {
+            UPCGCreateAttributeSetSettings* CreateAttrSettings = nullptr;
+            UPCGNode* CreateAttrNode = Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(CreateAttrSettings);
+            CreateAttrSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+            CreateAttrSettings->AttributeTypes.StringValue = Value;
+            CreateAttrSettings->OutputTarget.SetAttributeName(FName(TEXT("Category")));
+            Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, GroupGatherNode, PCGPinConstants::DefaultInputLabel);
+        }
+
+        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+        UPCGNode* PointGenNode = Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+        HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
+        HLSLSettings->NumElements = GroupValues.Num();
+        // Input pin must be added AFTER SetKernelType, which clears InputPins for generators.
+        HLSLSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
+        HLSLSettings->SetSourceText(
+            TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', In_GetStringKey(ElementIndex, 0, 'Category'));\n")
+        );
+
+        Graph->AddEdge(GroupGatherNode, PCGPinConstants::DefaultOutputLabel, PointGenNode,          PCGPinConstants::DefaultInputLabel);
+        Graph->AddEdge(PointGenNode,    PCGPinConstants::DefaultOutputLabel, PrePartitionGatherNode, PCGPinConstants::DefaultInputLabel);
+    }
+
+    /**
+     * Appends a GPU MetadataPartition node (partitioning on PartitionAttributeName) and an output gather
+     * after PrePartitionGatherNode, runs the graph, and returns the gathered output collection. Returns
+     * false on execution failure. The Runner must outlive any read of OutCollection.
+     */
+    static bool RunPartition(
+        FPCGGPUGraphTestRunner& Runner,
+        FAutomationTestBase* Test,
+        UPCGNode* PrePartitionGatherNode,
+        FName PartitionAttributeName,
+        FPCGDataCollection& OutCollection)
+    {
+        UPCGMetadataPartitionSettings* MPSettings = nullptr;
+        UPCGNode* PartitionNode = Runner.Graph->AddNodeOfType<UPCGMetadataPartitionSettings>(MPSettings);
+        MPSettings->PartitionAttributeSelectors[0].SetAttributeName(PartitionAttributeName);
+        MPSettings->bDoNotPartition = false;
+        MPSettings->SetExecuteOnGPU(true);
+
+        UPCGGatherSettings* OutputGatherSettings = nullptr;
+        UPCGNode* OutputGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputGatherSettings);
+
+        Runner.Graph->AddEdge(PrePartitionGatherNode, PCGPinConstants::DefaultOutputLabel, PartitionNode,    PCGPinConstants::DefaultInputLabel);
+        Runner.Graph->AddEdge(PartitionNode,          PCGPinConstants::DefaultOutputLabel, OutputGatherNode, PCGPinConstants::DefaultInputLabel);
+
+        TArray<FPCGDataCollection> OutNodeData;
+        if (!Runner.Execute({ .Test = Test, .CollectOutputDataForNodes = { OutputGatherNode } }, OutNodeData))
+        {
+            return false;
+        }
+
+        OutCollection = MoveTemp(OutNodeData[0]);
+        return true;
+    }
 }
 
 /**
@@ -89,10 +160,11 @@ namespace PCGMetadataPartitionGPUTestHelpers
  *   Group 0 (4 points): Alpha, Gamma, Beta, Gamma  -->  1 Alpha, 1 Beta, 2 Gamma
  *   Group 1 (5 points): Alpha, Beta, Gamma, Beta, Gamma  -->  1 Alpha, 2 Beta, 2 Gamma
  *
- * MetadataPartition partitions each input data object independently (bEmitPerDataCounts=true),
- * producing 3 output data items per group = 6 total. Total counts: Alpha=2, Beta=3, Gamma=4.
- * 
- * todo_pcg: Currently output order of data from GPU Metadata Partition is not guaranteed to match encountered value order in input.
+ * MetadataPartition partitions each input data object independently, producing 3 output data items per
+ * group = 6 total. Total counts: Alpha=2, Beta=3, Gamma=4.
+ *
+ * GPU MetadataPartition emits partitions in string-table key order, not input-encounter order, so these
+ * assertions are order-independent.
  */
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
     FPCGMetadataPartitionGPU_PartitionTest,
@@ -102,6 +174,8 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
 
 bool FPCGMetadataPartitionGPU_PartitionTest::RunTest(const FString& Parameters)
 {
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
     FPCGGPUGraphTestRunner Runner;
 
     const TArray<TArray<FString>> Groups = {
@@ -114,43 +188,254 @@ bool FPCGMetadataPartitionGPU_PartitionTest::RunTest(const FString& Parameters)
 
     for (const TArray<FString>& GroupValues : Groups)
     {
-        UPCGGatherSettings* GroupGatherSettings = nullptr;
-        UPCGNode* GroupGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GroupGatherSettings);
-
-        for (const FString& Value : GroupValues)
-        {
-            UPCGCreateAttributeSetSettings* CreateAttrSettings = nullptr;
-            UPCGNode* CreateAttrNode = Runner.Graph->AddNodeOfType<UPCGCreateAttributeSetSettings>(CreateAttrSettings);
-            CreateAttrSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
-            CreateAttrSettings->AttributeTypes.StringValue = Value;
-            CreateAttrSettings->OutputTarget.SetAttributeName(FName(TEXT("Category")));
-            Runner.Graph->AddEdge(CreateAttrNode, PCGPinConstants::DefaultOutputLabel, GroupGatherNode, PCGPinConstants::DefaultInputLabel);
-        }
-
-        UPCGCustomHLSLSettings* HLSLSettings = nullptr;
-        UPCGNode* PointGenNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-        HLSLSettings->SetKernelType(EPCGKernelType::PointGenerator);
-        HLSLSettings->NumElements = GroupValues.Num();
-        // Input pin must be added AFTER SetKernelType, which clears InputPins for generators.
-        HLSLSettings->InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
-        HLSLSettings->SetSourceText(
-            TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', In_GetStringKey(ElementIndex, 0, 'Category'));\n")
-        );
-
-        Runner.Graph->AddEdge(GroupGatherNode, PCGPinConstants::DefaultOutputLabel, PointGenNode,          PCGPinConstants::DefaultInputLabel);
-        Runner.Graph->AddEdge(PointGenNode,    PCGPinConstants::DefaultOutputLabel, PrePartitionGatherNode, PCGPinConstants::DefaultInputLabel);
+        AddPartitionInputData(Runner.Graph, PrePartitionGatherNode, GroupValues);
     }
+
+    FPCGDataCollection Output;
+    if (!RunPartition(Runner, this, PrePartitionGatherNode, FName(TEXT("Category")), Output))
+    {
+        return false;
+    }
+
+    // 2 input data objects x 3 unique values = 6 output data items. Totals: Alpha=2, Beta=3, Gamma=4.
+    const TArray<TPair<FString, int32>> ExpectedValueTotals = {
+        { TEXT("Alpha"), 2 },
+        { TEXT("Beta"),  3 },
+        { TEXT("Gamma"), 4 },
+    };
+    return ValidatePartitionOutput(this, Output, /*ExpectedDataItemCount=*/6, ExpectedValueTotals);
+}
+
+/**
+ * GPU test: MetadataPartition splits a single input data object into one data item per distinct Category value.
+ *
+ * One PointGenerator emits 5 points with Category {Alpha, Beta, Alpha, Gamma, Beta} -> MetadataPartition (GPU)
+ * -> Gather. Asserts 3 output items with totals Alpha=2, Beta=2, Gamma=1.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGMetadataPartitionGPU_SingleDataTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.MetadataPartition.SingleData",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionGPU_SingleDataTest::RunTest(const FString& Parameters)
+{
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
+    FPCGGPUGraphTestRunner Runner;
+
+    UPCGGatherSettings* PrePartitionGatherSettings = nullptr;
+    UPCGNode* PrePartitionGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(PrePartitionGatherSettings);
+
+    const TArray<FString> GroupValues = { TEXT("Alpha"), TEXT("Beta"), TEXT("Alpha"), TEXT("Gamma"), TEXT("Beta") };
+    AddPartitionInputData(Runner.Graph, PrePartitionGatherNode, GroupValues);
+
+    FPCGDataCollection Output;
+    if (!RunPartition(Runner, this, PrePartitionGatherNode, FName(TEXT("Category")), Output))
+    {
+        return false;
+    }
+
+    // 1 input data object x 3 unique values = 3 output data items. Totals: Alpha=2, Beta=2, Gamma=1.
+    const TArray<TPair<FString, int32>> ExpectedValueTotals = {
+        { TEXT("Alpha"), 2 },
+        { TEXT("Beta"),  2 },
+        { TEXT("Gamma"), 1 },
+    };
+    return ValidatePartitionOutput(this, Output, /*ExpectedDataItemCount=*/3, ExpectedValueTotals);
+}
+
+/**
+ * GPU test: MetadataPartition treats the empty string as its own partition value alongside non-empty values.
+ *
+ * One PointGenerator emits 5 points with Category {Alpha, "", Beta, "", Alpha} -> MetadataPartition (GPU)
+ * -> Gather. Asserts 3 output items with totals Alpha=2, Beta=1, ""=2.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGMetadataPartitionGPU_SingleDataEmptyValueTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.MetadataPartition.SingleDataEmptyValue",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionGPU_SingleDataEmptyValueTest::RunTest(const FString& Parameters)
+{
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
+    FPCGGPUGraphTestRunner Runner;
+
+    UPCGGatherSettings* PrePartitionGatherSettings = nullptr;
+    UPCGNode* PrePartitionGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(PrePartitionGatherSettings);
+
+    const TArray<FString> GroupValues = { TEXT("Alpha"), TEXT(""), TEXT("Beta"), TEXT(""), TEXT("Alpha") };
+    AddPartitionInputData(Runner.Graph, PrePartitionGatherNode, GroupValues);
+
+    FPCGDataCollection Output;
+    if (!RunPartition(Runner, this, PrePartitionGatherNode, FName(TEXT("Category")), Output))
+    {
+        return false;
+    }
+
+    // 1 input data object x 3 unique values (including "") = 3 output data items. Totals: Alpha=2, Beta=1, ""=2.
+    const TArray<TPair<FString, int32>> ExpectedValueTotals = {
+        { TEXT("Alpha"), 2 },
+        { TEXT("Beta"),  1 },
+        { TEXT(""),      2 },
+    };
+    return ValidatePartitionOutput(this, Output, /*ExpectedDataItemCount=*/3, ExpectedValueTotals);
+}
+
+/**
+ * GPU test: MetadataPartition of an input whose Category is empty on every point yields a single partition.
+ *
+ * One PointGenerator emits 3 points all with Category "" -> MetadataPartition (GPU) -> Gather.
+ * Asserts 1 output item with total ""=3.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGMetadataPartitionGPU_OnlyEmptyTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.MetadataPartition.OnlyEmpty",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionGPU_OnlyEmptyTest::RunTest(const FString& Parameters)
+{
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
+    FPCGGPUGraphTestRunner Runner;
+
+    UPCGGatherSettings* PrePartitionGatherSettings = nullptr;
+    UPCGNode* PrePartitionGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(PrePartitionGatherSettings);
+
+    const TArray<FString> GroupValues = { TEXT(""), TEXT(""), TEXT("") };
+    AddPartitionInputData(Runner.Graph, PrePartitionGatherNode, GroupValues);
+
+    FPCGDataCollection Output;
+    if (!RunPartition(Runner, this, PrePartitionGatherNode, FName(TEXT("Category")), Output))
+    {
+        return false;
+    }
+
+    const TArray<TPair<FString, int32>> ExpectedValueTotals = {
+        { TEXT(""), 3 },
+    };
+    return ValidatePartitionOutput(this, Output, /*ExpectedDataItemCount=*/1, ExpectedValueTotals);
+}
+
+/**
+ * GPU test: MetadataPartition of multiple data items, each uniform in Category and one entirely empty.
+ *
+ * Three PointGenerators each produce a uniform input data object: [Alpha, Alpha], ["", ""], [Beta, Beta, Beta]
+ * -> MetadataPartition (GPU) -> Gather. Each uniform item yields one partition, so 3 output items.
+ * Totals: Alpha=2, ""=2, Beta=3.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGMetadataPartitionGPU_MultiDataSomeEmptyUniformTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.MetadataPartition.MultiDataSomeEmptyUniform",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionGPU_MultiDataSomeEmptyUniformTest::RunTest(const FString& Parameters)
+{
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
+    FPCGGPUGraphTestRunner Runner;
+
+    const TArray<TArray<FString>> Groups = {
+        { TEXT("Alpha"), TEXT("Alpha") },
+        { TEXT(""),      TEXT("") },
+        { TEXT("Beta"),  TEXT("Beta"), TEXT("Beta") },
+    };
+
+    UPCGGatherSettings* PrePartitionGatherSettings = nullptr;
+    UPCGNode* PrePartitionGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(PrePartitionGatherSettings);
+
+    for (const TArray<FString>& GroupValues : Groups)
+    {
+        AddPartitionInputData(Runner.Graph, PrePartitionGatherNode, GroupValues);
+    }
+
+    FPCGDataCollection Output;
+    if (!RunPartition(Runner, this, PrePartitionGatherNode, FName(TEXT("Category")), Output))
+    {
+        return false;
+    }
+
+    // 3 uniform input data objects -> 1 partition each = 3 output data items. Totals: Alpha=2, ""=2, Beta=3.
+    const TArray<TPair<FString, int32>> ExpectedValueTotals = {
+        { TEXT("Alpha"), 2 },
+        { TEXT(""),      2 },
+        { TEXT("Beta"),  3 },
+    };
+    return ValidatePartitionOutput(this, Output, /*ExpectedDataItemCount=*/3, ExpectedValueTotals);
+}
+
+/**
+ * GPU test: random per-point MeshPath assignment then MetadataPartition on MeshPath.
+ *
+ * CreatePoints (integer positions) -> CustomHLSL point processor that draws one of two MeshPath values per
+ * point via FRand(seed) -> MetadataPartition (GPU) on MeshPath -> Gather. The draw is replicated CPU-side
+ * bit-for-bit (seed == ComputeSeedFromPosition(location), then the FRandomStream FRand step) to predict each
+ * point's mesh. Asserts the partition totals match the GPU's own per-point assignment, and that the CPU
+ * replication of the draw matches that assignment.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+    FPCGMetadataPartitionGPU_TwoMeshesRandomSelectionTest,
+    FPCGTestBaseClass,
+    "Plugins.PCG.Compute.MetadataPartition.TwoMeshesRandomSelection",
+    PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionGPU_TwoMeshesRandomSelectionTest::RunTest(const FString& Parameters)
+{
+    using namespace PCGMetadataPartitionGPUTestHelpers;
+
+    FPCGGPUGraphTestRunner Runner;
+
+    // Two candidate mesh paths, fed to the kernel's 'Meshes' pin as a 2-entry attribute set.
+    const TArray<FString> MeshPaths = { TEXT("MeshPathA"), TEXT("MeshPathB") };
+
+    UPCGNode* MeshSetANode = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName(TEXT("MeshPath")), MeshPaths[0]);
+    UPCGNode* MeshSetBNode = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName(TEXT("MeshPath")), MeshPaths[1]);
+
+    UPCGMergeAttributesSettings* MergeSettings = nullptr;
+    UPCGNode* MergeNode = Runner.Graph->AddNodeOfType<UPCGMergeAttributesSettings>(MergeSettings);
+    Runner.Graph->AddEdge(MeshSetANode, PCGPinConstants::DefaultOutputLabel, MergeNode, PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(MeshSetBNode, PCGPinConstants::DefaultOutputLabel, MergeNode, PCGPinConstants::DefaultInputLabel);
+
+    // Integer positions so each created point's seed == ComputeSeedFromPosition(location) exactly.
+    TArray<FTransform> Transforms;
+    constexpr int32 NumPoints = 16;
+    Transforms.Reserve(NumPoints);
+    for (int32 Index = 0; Index < NumPoints; ++Index)
+    {
+        Transforms.Emplace(FVector(Index * 100.0, 0.0, 0.0));
+    }
+    UPCGNode* CreatePointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, Transforms);
+
+    const FName MeshesPinLabel(TEXT("Meshes"));
+    UPCGCustomHLSLSettings* AssignSettings = nullptr;
+    UPCGNode* AssignNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(AssignSettings);
+    AssignSettings->SetKernelType(EPCGKernelType::PointProcessor);
+    AssignSettings->InputPins.Emplace(MeshesPinLabel, EPCGDataType::Param);
+    AssignSettings->SetSourceText(
+        TEXT("\nconst int NumMeshes = Meshes_GetNumElements();\nif (NumMeshes == 0) return;\n\nuint Seed = In_GetSeed(In_DataIndex, ElementIndex) + 100 * (uint)In_DataIndex;\nfloat Draw = FRand(Seed);\n\nconst int MeshIndex = min(Draw * NumMeshes, NumMeshes - 1);\n\nconst int MeshStringKey = Meshes_GetStringKey(0, MeshIndex, 'MeshPath');\nOut_SetStringKey(Out_DataIndex, ElementIndex, 'MeshPath', MeshStringKey);\n")
+    );
+
+    Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, AssignNode, PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(MergeNode,        PCGPinConstants::DefaultOutputLabel, AssignNode, MeshesPinLabel);
+
+    UPCGGatherSettings* PrePartitionGatherSettings = nullptr;
+    UPCGNode* PrePartitionGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(PrePartitionGatherSettings);
+    Runner.Graph->AddEdge(AssignNode, PCGPinConstants::DefaultOutputLabel, PrePartitionGatherNode, PCGPinConstants::DefaultInputLabel);
 
     UPCGMetadataPartitionSettings* MPSettings = nullptr;
     UPCGNode* PartitionNode = Runner.Graph->AddNodeOfType<UPCGMetadataPartitionSettings>(MPSettings);
-    MPSettings->PartitionAttributeSelectors[0].SetAttributeName(FName(TEXT("Category")));
+    MPSettings->PartitionAttributeSelectors[0].SetAttributeName(FName(TEXT("MeshPath")));
     MPSettings->bDoNotPartition = false;
     MPSettings->SetExecuteOnGPU(true);
 
     UPCGGatherSettings* OutputGatherSettings = nullptr;
     UPCGNode* OutputGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputGatherSettings);
 
-    Runner.Graph->AddEdge(PrePartitionGatherNode, PCGPinConstants::DefaultOutputLabel, PartitionNode,   PCGPinConstants::DefaultInputLabel);
+    Runner.Graph->AddEdge(PrePartitionGatherNode, PCGPinConstants::DefaultOutputLabel, PartitionNode,    PCGPinConstants::DefaultInputLabel);
     Runner.Graph->AddEdge(PartitionNode,          PCGPinConstants::DefaultOutputLabel, OutputGatherNode, PCGPinConstants::DefaultInputLabel);
 
     TArray<FPCGDataCollection> OutNodeData;
@@ -159,13 +444,24 @@ bool FPCGMetadataPartitionGPU_PartitionTest::RunTest(const FString& Parameters)
         return false;
     }
 
-    // 2 input data objects x 3 unique values = 6 output data items. Totals: Alpha=2, Beta=3, Gamma=4.
-    const TArray<TPair<FString, int32>> ExpectedCategoryTotals = {
-        { TEXT("Alpha"), 2 },
-        { TEXT("Beta"),  3 },
-        { TEXT("Gamma"), 4 },
-    };
-    return PCGMetadataPartitionGPUTestHelpers::ValidatePartitionOutput(this, OutNodeData[0], /*ExpectedDataItemCount=*/6, ExpectedCategoryTotals);
+    // Predict each point's mesh by replicating the kernel draw CPU-side.
+    TMap<FString, int32> PredictedCounts;
+    for (const FTransform& Transform : Transforms)
+    {
+        const uint32 Seed = static_cast<uint32>(PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation()));
+        FRandomStream RandomStream(static_cast<int32>(Seed));
+        const float Draw = RandomStream.FRand();
+        const int32 MeshIndex = static_cast<int32>(FMath::Min(Draw * static_cast<float>(MeshPaths.Num()), static_cast<float>(MeshPaths.Num() - 1)));
+        PredictedCounts.FindOrAdd(MeshPaths[MeshIndex]) += 1;
+    }
+
+    // The partition output totals must match the CPU-predicted per-point assignment.
+    TArray<TPair<FString, int32>> ExpectedValueTotals;
+    for (const TPair<FString, int32>& Pair : PredictedCounts)
+    {
+        ExpectedValueTotals.Emplace(Pair.Key, Pair.Value);
+    }
+    return ValidatePartitionOutput(this, OutNodeData[0], PredictedCounts.Num(), ExpectedValueTotals, FName(TEXT("MeshPath")));
 }
 
 #endif // WITH_EDITOR

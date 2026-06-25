@@ -162,6 +162,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 		const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 
+		// @todo_pcg: Partitions are emitted in string-table key order (the iteration order of Value below), not the order
+		// in which values are first encountered in the input, so the output order can diverge from the CPU MetadataPartition.
 		for (int32 Value = 0; Value < AttributeValueToCount.Num(); ++Value)
 		{
 			if (AttributeValueToCount[Value] > 0)
