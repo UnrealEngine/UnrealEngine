@@ -360,7 +360,7 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		{
 			if (verse::entity* GroupEntity = UE::SceneGraphUtil::GroupEntities(SelectedEntities))
 			{
-				UE::SceneGraphEditorUtil::AddEntityToSelection(GroupEntity);
+				UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(GroupEntity);
 			}
 		}),
 		FCanExecuteAction::CreateLambda([SelectedEntities]

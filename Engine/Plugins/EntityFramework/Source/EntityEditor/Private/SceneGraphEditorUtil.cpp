@@ -20,6 +20,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h" // FTypedElementUObjectColumn
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -500,7 +501,7 @@ void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<cons
 					{
 						if (verse::entity* PrefabInstanceEntity = UE::SceneGraphUtil::CreatePrefabFromEntities(Entities, PrefabAsset))
 						{
-							UE::SceneGraphEditorUtil::AddEntityToSelection(PrefabInstanceEntity);
+							UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(PrefabInstanceEntity);
 
 							// Open the editor for the new blueprint
 							if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -774,33 +775,50 @@ bool UE::SceneGraphEditorUtil::DeleteEntities_UIAction(TArrayView<TNotNull<verse
 	return true;
 }
 
-void UE::SceneGraphEditorUtil::AddEntityToSelection(TNotNull<const verse::entity*> Entity)
+void UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(TNotNull<const verse::entity*> Entity)
 {
-	if (UWorld* World = Entity->GetWorld())
+	if (!Entity->GetWorld())
 	{
-		TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-		{
-			if (AEntityProxyActor* Proxy = LevelEntity->GetEntityProxyFromEntity(Entity))
-			{
-				GEditor->SelectActor(Proxy, true, true);
-			}
-		}
+		return;
+	}
+
+	ULevelEditorSubsystem* LevelEditorSubsystem = ensure(GEditor) ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+	UTypedElementSelectionSet* SelectionSet = ensure(LevelEditorSubsystem) ? LevelEditorSubsystem->GetSelectionSet() : nullptr;
+	if (!SelectionSet)
+	{
+		return;
+	}
+
+	if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::GetEntitySelectionElement(Entity))
+	{
+		SelectionSet->SelectElement(Handle, FTypedElementSelectionOptions());
 	}
 }
 
-void UE::SceneGraphEditorUtil::RemoveEntityFromSelection(TNotNull<const verse::entity*> Entity)
+void UE::SceneGraphEditorUtil::RemoveEntityFromLevelEditorSelection(TNotNull<const verse::entity*> Entity, bool bDeselectChildren)
 {
-	if (UWorld* World = Entity->GetWorld())
+	if (!Entity->GetWorld())
 	{
-		TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(Entity);
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-		{
-			if (AEntityProxyActor* Proxy = LevelEntity->GetEntityProxyFromEntity(Entity))
-			{
-				GEditor->SelectActor(Proxy, false, true);
-			}
-		}
+		return;
+	}
+
+	ULevelEditorSubsystem* LevelEditorSubsystem = ensure(GEditor) ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+	UTypedElementSelectionSet* SelectionSet = ensure(LevelEditorSubsystem) ? LevelEditorSubsystem->GetSelectionSet() : nullptr;
+	if (!SelectionSet)
+	{
+		return;
+	}
+
+	if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::GetEntitySelectionElement(Entity))
+	{
+		const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+			.SetAllowHidden(true)
+			.SetAllowGroups(false)
+			.SetWarnIfLocked(false)
+			.SetChildElementInclusionMethod(bDeselectChildren ? 
+				ETypedElementChildInclusionMethod::Recursive : ETypedElementChildInclusionMethod::None);
+
+		SelectionSet->DeselectElement(Handle, SelectionOptions);
 	}
 }
 

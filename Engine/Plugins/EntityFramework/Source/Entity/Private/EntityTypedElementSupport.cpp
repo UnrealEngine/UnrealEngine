@@ -69,7 +69,7 @@ namespace EntityTypedElementSupportLocals
 		return TypedElement;
 	}
 
-	TFunction<FTypedElementHandle(verse::entity*)> ProxySelectionElementGetter;
+	TFunction<FTypedElementHandle(const verse::entity*)> ProxySelectionElementGetter;
 }
 
 void UE::EntityTypedElementSupport::CleanUpTypedElementStore()
@@ -240,7 +240,7 @@ verse::component* UE::EntityTypedElementSupport::GetComponent(const FTypedElemen
 }
 
 
-FTypedElementHandle UE::EntityTypedElementSupport::GetEntitySelectionElement(verse::entity* SelectionEntity)
+FTypedElementHandle UE::EntityTypedElementSupport::GetEntitySelectionElement(const verse::entity* SelectionEntity)
 {
 	// The handling for this requires knowledge of proxy actors if they are still used,
 	//  so it is registered when setting up the EntityLevel module.
@@ -254,7 +254,7 @@ FTypedElementHandle UE::EntityTypedElementSupport::GetEntitySelectionElement(ver
 	return AcquireTypedElementHandle(SelectionEntity, /*bAllowCreate*/ true);
 }
 
-void UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter(TFunction<FTypedElementHandle(verse::entity*)> GetterIn)
+void UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter(TFunction<FTypedElementHandle(const verse::entity*)> GetterIn)
 {
 	EntityTypedElementSupportLocals::ProxySelectionElementGetter = GetterIn;
 }

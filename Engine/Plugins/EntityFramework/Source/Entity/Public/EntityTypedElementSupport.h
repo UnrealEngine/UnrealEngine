@@ -98,7 +98,7 @@ namespace UE::EntityTypedElementSupport
 	 *  function when clicked to give the appropriate selection handle for that entity in its
 	 *  IForwardsSelectionToTypedElement::GetSelectionElement implementation.
 	 */
-	ENTITY_API FTypedElementHandle GetEntitySelectionElement(verse::entity* SelectionEntity);
+	ENTITY_API FTypedElementHandle GetEntitySelectionElement(const verse::entity* SelectionEntity);
 
 	namespace Private
 	{
@@ -106,7 +106,7 @@ namespace UE::EntityTypedElementSupport
 		 * This is necessary to allow GetEntitySelectionElement to be in this module without depending
 		 *  on the module that holds AEntityProxyActor.
 		 */
-		ENTITY_API void RegisterEntitySelectionElementGetter(TFunction<FTypedElementHandle(verse::entity*)> SelectionElementGetter);
+		ENTITY_API void RegisterEntitySelectionElementGetter(TFunction<FTypedElementHandle(const verse::entity*)> SelectionElementGetter);
 		
 		ENTITY_API void ReplaceEntityElementHandles(const TMap<UObject*, UObject*>& ReplacementObjects);
 	}

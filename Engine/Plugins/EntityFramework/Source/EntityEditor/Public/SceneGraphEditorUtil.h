@@ -231,10 +231,10 @@ namespace UE::SceneGraphEditorUtil
 	// and instances, etc.
 
 	// Select the entity in the level editor
-	ENTITYEDITOR_API void AddEntityToSelection(TNotNull<const verse::entity*> Entity);
+	ENTITYEDITOR_API void AddEntityToLevelEditorSelection(TNotNull<const verse::entity*> Entity);
 
 	// Deselect the entity in the level editor
-	ENTITYEDITOR_API void RemoveEntityFromSelection(TNotNull<const verse::entity*> Entity);
+	ENTITYEDITOR_API void RemoveEntityFromLevelEditorSelection(TNotNull<const verse::entity*> Entity, bool bDeselectChildren);
 
 	/**
 	 * Creates a IAssetReferenceFilter for the given entity that can be used to determine if the entity should be allowed to reference another entity or component.

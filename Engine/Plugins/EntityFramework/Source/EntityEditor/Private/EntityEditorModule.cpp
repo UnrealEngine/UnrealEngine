@@ -1328,7 +1328,7 @@ void FEntityEditorModule::NotifyEntityExportFailure(FText InExportOperationName)
 
 		if (bHasParentInSelection && !bHasExportableParentInSelection)
 		{
-			UE::SceneGraphEditorUtil::RemoveEntityFromSelection(Entity);
+			UE::SceneGraphEditorUtil::RemoveEntityFromLevelEditorSelection(Entity, /*bDeselectChildren*/ false);
 		}
 	}
 	

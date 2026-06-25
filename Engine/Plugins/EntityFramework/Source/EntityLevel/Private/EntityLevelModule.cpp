@@ -28,7 +28,7 @@ void FEntityLevelModule::StartupModule()
 	// Several components need to be able to forward selection to an owning AEntityProxyActor (if
 	//  that is still used) while being unable to rely on the EntityLevel module. Hence this
 	//  registration.
-	UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter([](verse::entity* SelectionEntity)
+	UE::EntityTypedElementSupport::Private::RegisterEntitySelectionElementGetter([](const verse::entity* SelectionEntity)
 	{
 		if (!SelectionEntity)
 		{
