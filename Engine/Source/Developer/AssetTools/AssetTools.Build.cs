@@ -12,7 +12,6 @@ public class AssetTools : ModuleRules
 				"CoreUObject",
 				"SlateCore",
 				"EditorFramework",
-				"UnrealEd",
 			}
 		);
 
@@ -20,12 +19,12 @@ public class AssetTools : ModuleRules
 			new string[] {
 				"AssetDefinition",
 				"Merge",
-				"UnrealEd",
 			}
 		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"UnrealEd",
 				"AssetDefinition",
 				"Engine",
                 "InputCore",
