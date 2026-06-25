@@ -12,13 +12,13 @@ FCmdLineProcessor UnitFactory(TArray<const TCHAR*>);
 // Data for each test
 FString WorkingDirectory = TEXT("spec/working/dir");
 #if UE_BUILD_DEBUG && PLATFORM_MAC
-const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE  -UseNSURLSession");
+const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE -NODEBUGOUTPUT  -UseNSURLSession");
 #elif UE_BUILD_DEBUG
-const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE");
+const TCHAR* ExpectedEngineFlags = TEXT("-bForceSmokeTests -usehyperthreading -unattended -NOCONSOLE -NODEBUGOUTPUT");
 #elif PLATFORM_MAC
-const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE  -UseNSURLSession");
+const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE -NODEBUGOUTPUT  -UseNSURLSession");
 #else
-const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE");
+const TCHAR* ExpectedEngineFlags = TEXT("-usehyperthreading -unattended -NOCONSOLE -NODEBUGOUTPUT");
 #endif
 FString ArgToUse;
 FString TestData;
