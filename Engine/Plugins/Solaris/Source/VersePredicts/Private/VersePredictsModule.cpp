@@ -2033,9 +2033,15 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	{
 		FVersePredictsID HeaderCellID = HeaderCellIDFrom(ObjectCellID);
 		RepContext.ClientPostReplicationThunks->Add(
-			[HeaderCellID, Obj, this]
+			[HeaderCellID, WeakObj = MakeWeakObjectPtr(Obj), this]
 			{
-				check(IsValid(Obj));
+				UObject* Obj = WeakObj.Get();
+				if (Obj == nullptr)
+				{
+					PREDICTS_LOG(Verbose, Node.NodeID,
+						TEXT("ClientSetObjectID skipped: target was freed before deferred thunk ran"));
+					return;
+				}
 
 				FPredictsCell* HeaderCell = Node.Cells.Find(HeaderCellID);
 				if (!HeaderCell)
