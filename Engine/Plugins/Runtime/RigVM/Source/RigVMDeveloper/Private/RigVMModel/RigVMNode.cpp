@@ -13,6 +13,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Algo/Count.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMDeveloperModule.h"
 #include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 
@@ -44,6 +45,16 @@ URigVMNode::~URigVMNode()
 void URigVMNode::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
+	
+	// A corrupt or partially-imported asset (e.g. a legacy ControlRig whose nodes
+	// collide on class/path during load) can leave null entries in the pin arrays.
+	// Many post-load and edit-time loops iterate GetPins() and dereference each pin
+	// unconditionally, so restore the "pins are non-null after load" invariant in one
+	// place here rather than guarding every call site. 
+	const int32 NumNullPins = Pins.Remove(nullptr) + OrphanedPins.Remove(nullptr);
+	UE_CLOG(NumNullPins > 0, LogRigVMDeveloper, Warning,
+		TEXT("RigVMNode '%s' in asset '%s': removed %d null pin(s) after load; the asset is likely corrupt."),
+		*GetNodePath(true), *GetPackage()->GetPathName(), NumNullPins);
 
 	for (const FString& TraitRootPinName : TraitRootPinNames)
 	{
