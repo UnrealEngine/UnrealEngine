@@ -542,7 +542,7 @@ public:
 	FInstallerThread()
 	{
 		CurrentThreadPriority = EThreadPriority(CVars::InstallerThreadPriorityIndex);
-		Thread.Reset(FRunnableThread::Create(this, TEXT("IoService.Installer"), 0, CurrentThreadPriority));
+		Thread.Reset(FRunnableThread::Create(this, TEXT("IoService.Installer"), 64 * 1024, CurrentThreadPriority));
 	}
 
 	~FInstallerThread()
