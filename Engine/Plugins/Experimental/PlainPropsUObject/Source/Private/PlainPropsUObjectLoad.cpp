@@ -319,7 +319,7 @@ void FBatchLoader::LoadEnumMeta(UEnum* Enum, int32 ObjectIndex)
 	}
 	UE::DeclareEnum(EnumId, Enum);
 
-	UE_LOGFMT(LogPlainPropsUObject, Log, "{Action} dynamic enum {EnumId}", bRedeclaring ? "Re-declaring" : "Declaring", GUE.Debug.Print(EnumId));
+	UE_LOGFMT(LogPlainPropsUObject, Verbose, "{Action} dynamic enum {EnumId}", bRedeclaring ? "Re-declaring" : "Declaring", GUE.Debug.Print(EnumId));
 }
 
 void FBatchLoader::LoadStructMeta(UStruct* Struct, int32 ObjectIndex)
@@ -338,7 +338,7 @@ void FBatchLoader::LoadStructMeta(UStruct* Struct, int32 ObjectIndex)
 	BindStructOnly(BindId, Struct);
 	BindStructDefaultInstance(Struct);
 
-	UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} loaded dynamic struct {BindId}", bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(BindId));
+	UE_LOGFMT(LogPlainPropsUObject, Verbose, " {Action} loaded dynamic struct {BindId}", bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(BindId));
 
 	LoadDefaultInstance(Struct, ObjectIndex);
 }

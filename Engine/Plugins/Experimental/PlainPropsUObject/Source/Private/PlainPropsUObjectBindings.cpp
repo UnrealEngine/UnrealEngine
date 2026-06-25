@@ -1311,7 +1311,7 @@ void DropEnum(FEnumId Id, const UEnum* Enum)
 	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Enum));
 	if (GUE.Customs.FindStruct(MetaId))
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
 		GUE.Customs.DropStruct(MetaId);
 	}
 }
@@ -4874,7 +4874,7 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 	}
 	if (GUE.Schemas.FindStruct(Id))
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
 
@@ -4889,14 +4889,14 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexMetaType(Struct));
 	if (GUE.Customs.FindStruct(MetaId))
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
 		GUE.Customs.DropStruct(MetaId);
 	}
 
 	FBindId DefaultInstanceId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructDefaultInstance(Struct));
 	if (GUE.Customs.FindStruct(DefaultInstanceId))
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping default instance schema {DefaultInstanceId}", GUE.Debug.Print(DefaultInstanceId));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Dropping default instance schema {DefaultInstanceId}", GUE.Debug.Print(DefaultInstanceId));
 		GUE.Customs.DropStruct(DefaultInstanceId);
 	}
 }
@@ -5170,7 +5170,7 @@ void FPlainPropsBindingCapture::OnNewBlueprintTypes(UObject* Object)
 	{
 		DropStruct(Id, Struct);
 	}
-	UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} compiled blueprint class {BindId}",
+	UE_LOGFMT(LogPlainPropsUObject, Verbose, " {Action} compiled blueprint class {BindId}",
 			bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id));
 
 	BindStruct(Id, Struct);

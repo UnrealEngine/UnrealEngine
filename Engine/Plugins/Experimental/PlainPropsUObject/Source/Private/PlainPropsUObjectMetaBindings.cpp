@@ -1386,7 +1386,7 @@ public:
 
 	void DeclareAndBind(FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Binding meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
 		FSchemaVisitor Visitor(Struct);
 
 		// Get the declared super
@@ -1524,7 +1524,7 @@ public:
 
 	void DeclareAndBind(FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds)
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Log, " Binding enum meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
+		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Binding enum meta schema {MetaId} from disk", GUE.Debug.Print(Owner));
 
 		// The enum owner schema carries no members of its own, only a declared super.
 		FOptionalStructSchemaHandle SuperHandle = FSchemaVisitor(Enum).GetDeclSuper();
