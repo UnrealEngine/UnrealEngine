@@ -366,7 +366,8 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	bDisplayUseSelected = InArgs._DisplayUseSelected;
 	bDisplayTransient = InArgs._DisplayTransient;
 	NewAssetFactoriesOverride = InArgs._NewAssetFactories;
-
+	OnOpenAssetEditorOverride = InArgs._OnOpenAssetEditorOverride;
+	
 	// Override this as we stole the value to use as OnIsEnabled for the inner widgets
 	SetEnabled(true);
 
@@ -1673,6 +1674,12 @@ void SPropertyEditorAsset::OnOpenAssetEditor()
 			{
 				return;
 			}
+		}
+		
+		if (OnOpenAssetEditorOverride.IsBound())
+		{
+			OnOpenAssetEditorOverride.Execute(ObjectToEdit);
+			return;
 		}
 
 		GetPropertyEditorHooks().OpenEditorForAssetWithFallback.ExecuteIfBound(ObjectToEdit);

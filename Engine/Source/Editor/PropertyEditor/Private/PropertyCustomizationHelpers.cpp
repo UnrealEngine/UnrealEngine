@@ -1060,6 +1060,7 @@ void SObjectPropertyEntryBox::Construct( const FArguments& InArgs )
 				.DisplayCompactSize(InArgs._DisplayCompactSize)
 				.OnShouldFilterActor(InArgs._OnShouldFilterActor)
 				.bOnlyRecognizeOnDragEnter(InArgs._bOnlyRecognizeOnDragEnter)
+				.OnOpenAssetEditorOverride(InArgs._OnOpenAssetEditorOverride)
 				.CustomContentSlot()
 				[
 					InArgs._CustomContentSlot.Widget

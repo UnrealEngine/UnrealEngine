@@ -101,7 +101,8 @@ public:
 		SLATE_ARGUMENT(TOptional<FDetailWidgetRow*>, InWidgetRow)
 		/** When this is true, the drop target will only get recognized when entering while drag & dropping. */
 		SLATE_ATTRIBUTE(bool, bOnlyRecognizeOnDragEnter)
-
+		SLATE_EVENT(FOnAssetSelected, OnOpenAssetEditorOverride)
+		
 	SLATE_END_ARGS()
 
 	static bool Supports( const TSharedRef<FPropertyEditor>& InPropertyEditor );
@@ -489,4 +490,7 @@ private:
 
 	/*Whether to show transient objects in the picker. */
 	bool bDisplayTransient;
+	
+	/** Optional override invoked instead of opening the standalone asset editor */
+	FOnAssetSelected OnOpenAssetEditorOverride;
 };
