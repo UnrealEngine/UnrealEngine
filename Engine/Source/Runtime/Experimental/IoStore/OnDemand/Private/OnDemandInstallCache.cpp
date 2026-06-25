@@ -69,10 +69,6 @@
 #define UE_ONDEMANDINSTALLCACHE_USE_MODTIME (1)
 #endif
 
-#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-#include "Tasks/Pipe.h"
-#endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-
 #ifndef UE_IAD_DEBUG_CONSOLE_CMDS
 #define UE_IAD_DEBUG_CONSOLE_CMDS (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
 #endif
@@ -2817,7 +2813,7 @@ private:
 		uint64						MaxCacheSize{ 0 };
 		uint32						EagerDefragBlockCount{ 0 };
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-		UE::Tasks::FPipe			ExclusivePipe{ UE_SOURCE_LOCATION };
+		FMutex						CurrentBlockWriteMutex;
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	};
 
@@ -3651,13 +3647,17 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	if (bIsLocationInCurrentBlock)
 	{
 		// The current block may have open writes which may cause async reads to fail
-		// on some platforms. Schedule the reads to happen on the same pipe as writes
-		CacheState.ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &CacheState, Request, CasLoc]
+		// on some platforms. Schedule the reads to happen on a background task that will
+		// wait for the open writes to complete and prevent future writes
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &CacheState, Request, CasLoc]
 		{
 			FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
 			EIoErrorCode Status = EIoErrorCode::FileOpenFailed;
 
 			const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
+
+			// wait for FlushPendingChunksImpl to write this block
+			TUniqueLock<FMutex> Lock(CacheState.CurrentBlockWriteMutex);
 
 			TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(CasLoc.BlockId);
 			if (FileOpenResult.HasValue())
@@ -5695,33 +5695,6 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 		return MakeValue();
 	}
 
-#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-
-	UE::Tasks::TTask<FResult> Task = CacheState.ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &CacheState, &Chunks, UtcAccessTicks]
-	{
-		int32 FlushedChunkCount = 0;
-		FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, FlushedChunkCount);
-
-		TUniqueLock Lock(Chunks.SharedMutex);
-		if (!Result.HasError())
-		{
-			Chunks.Reset();
-		}
-		else
-		{
-			Chunks.Dequeue(FlushedChunkCount);
-		}
-
-		return Result;
-
-	}, UE::Tasks::ETaskPriority::BackgroundHigh);
-
-	Task.Wait();
-
-	return Task.GetResult();
-
-#else
-
 	int32 FlushedChunkCount = 0;
 	FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, FlushedChunkCount);
 
@@ -5736,8 +5709,6 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 	}
 	
 	return Result;
-
-#endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 }
 
 FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int32& OutFlushedChunkCount)
@@ -5808,6 +5779,11 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			CacheState.CurrentBlock = CurrentBlockId;
 			Transaction.BlockCreated(CurrentBlockId, Now);
 		}
+
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+		// signal to ResolveFromCas that we are writing a block
+		TDynamicUniqueLock<FMutex> WriteLock(CacheState.CurrentBlockWriteMutex);
+#endif
 
 		TResult<FUniqueFileHandle> OpenWriteResult = CacheState.Cas.OpenWrite(CurrentBlockId, bAppendToBlock);
 		if (OpenWriteResult.HasError())
@@ -5946,6 +5922,12 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			// Any failure to journal after this will only affect the app on the next run.
 			OutFlushedChunkCount += ChunkAddrs.Num();
 		}
+
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+		// we have written the block - close the file now so ResolveFromCas can read it
+		CasFileHandle.Reset();
+		WriteLock.Unlock();
+#endif
 
 		uint64 JrnlBytesWritten	= 0;
 		uint32 JrnlOps			= 0;
