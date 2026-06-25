@@ -12,6 +12,8 @@ namespace Jupiter.Controllers
 	{
 		public Task<ActionResult?> HasAccessToScopeAsync(ClaimsPrincipal user, HttpRequest request, AccessScope scope, JupiterAclAction[] aclActions);
 
+		public Task<ActionResult?> HasAccessForGlobalOperationsAsync(ClaimsPrincipal user, JupiterAclAction[] aclActions);
+
 		public bool IsPublicPort(HttpContext context);
 		IActionResult? EnsureSingleRangeRequest(HttpContext context);
 	}

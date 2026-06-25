@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -9,6 +11,7 @@ using Jupiter.Common;
 namespace Jupiter.DataStore;
 
 [JsonConverter(typeof(KeyspaceIdJsonConverter))]
+[TypeConverter(typeof(KeyspaceIdTypeConverter))]
 public readonly struct KeyspaceId : IEquatable<KeyspaceId>
 {
 	/// <summary>
@@ -81,4 +84,16 @@ internal sealed class KeyspaceIdJsonConverter : JsonConverter<KeyspaceId>
 
 	/// <inheritdoc/>
 	public override void Write(Utf8JsonWriter writer, KeyspaceId value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
+}
+
+/// <summary>
+/// Type converter for KeyspaceId, used to bind from route/query string values
+/// </summary>
+internal sealed class KeyspaceIdTypeConverter : TypeConverter
+{
+	/// <inheritdoc/>
+	public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(string);
+
+	/// <inheritdoc/>
+	public override object ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) => KeyspaceId.FromStoragePool((string)value);
 }

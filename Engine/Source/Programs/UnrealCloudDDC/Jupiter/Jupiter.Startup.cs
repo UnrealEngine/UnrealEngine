@@ -137,6 +137,9 @@ namespace Jupiter
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 
+			// with local (in-process) events the publisher and source resolve to this same instance so events published
+			// by this instance are delivered to its own subscribers
+			services.AddSingleton<LocalCloudEventPublisher>();
 			services.AddSingleton<ICloudEventSource>(CloudEventSourceFactory);
 			services.AddSingleton<ICloudEventPublisher>(CloudEventPublisherFactory);
 
@@ -248,8 +251,8 @@ namespace Jupiter
 			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
 			switch (settings.EventImplementation)
 			{
-				case UnrealCloudDDCSettings.EventImplementations.Disabled:
-					return ActivatorUtilities.CreateInstance<NullCloudEventPublisher>(provider);
+				case UnrealCloudDDCSettings.EventImplementations.Local:
+					return provider.GetRequiredService<LocalCloudEventPublisher>();
 				case UnrealCloudDDCSettings.EventImplementations.Redis:
 					return ActivatorUtilities.CreateInstance<RedisCloudEventPublisher>(provider);
 				default:
@@ -262,8 +265,8 @@ namespace Jupiter
 			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
 			switch (settings.EventImplementation)
 			{
-				case UnrealCloudDDCSettings.EventImplementations.Disabled:
-					return ActivatorUtilities.CreateInstance<NullCloudEventSource>(provider);
+				case UnrealCloudDDCSettings.EventImplementations.Local:
+					return provider.GetRequiredService<LocalCloudEventPublisher>();
 				case UnrealCloudDDCSettings.EventImplementations.Redis:
 					return ActivatorUtilities.CreateInstance<RedisCloudEventSource>(provider);
 				default:

@@ -81,7 +81,10 @@ namespace Jupiter
 
 		public enum EventImplementations
 		{
-			Disabled,
+			/// <summary>
+			/// Dispatch events to subscribers within this single instance only (in-process), without an external broker.
+			/// </summary>
+			Local,
 			Redis
 		}
 
@@ -134,7 +137,7 @@ namespace Jupiter
 		public BuildStoreImplementations BuildStoreImplementation { get; set; } = BuildStoreImplementations.Memory;
 		public ServiceDiscoveryImplementations ServiceDiscoveryImplementation { get; set; } = ServiceDiscoveryImplementations.Static;
 
-		public EventImplementations EventImplementation { get; set; } = EventImplementations.Disabled;
+		public EventImplementations EventImplementation { get; set; } = EventImplementations.Local;
 
 		public DataStoreImplementations DataStoreImplementation { get; set; } = DataStoreImplementations.Filesystem;
 

@@ -87,12 +87,20 @@ namespace Jupiter
 		/// The number of records returned in a single response (page) if available, this needs to be bumped as you increase `MaxParallelReplications`
 		/// </summary>
 		public int PageSize { get; set; } = 1000;
+
+		/// <summary>
+		/// For the DataStore replicator only: restricts which data store table types are replicated.
+		/// Leave null or empty to replicate all table types.
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Used by serialization")]
+		public string[]? DataStoreTableTypes { get; set; } = null;
 	}
 
 	public enum ReplicatorVersion
 	{
 		Refs,
-		Blobs
+		Blobs,
+		DataStore
 	}
 
 	public class ServiceCredentialSettings

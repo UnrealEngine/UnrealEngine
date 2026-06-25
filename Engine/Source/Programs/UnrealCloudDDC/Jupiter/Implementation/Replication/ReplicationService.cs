@@ -73,6 +73,8 @@ namespace Jupiter.Implementation
 					return ActivatorUtilities.CreateInstance<RefsReplicator>(provider, replicatorSettings, clusterSettings);
 				case ReplicatorVersion.Blobs:
 					return ActivatorUtilities.CreateInstance<BlobsReplicator>(provider, replicatorSettings, clusterSettings);
+				case ReplicatorVersion.DataStore:
+					return ActivatorUtilities.CreateInstance<DataStoreReplicator>(provider, replicatorSettings, clusterSettings);
 				default:
 					throw new NotImplementedException($"Unknown replicator version: {replicatorSettings.Version}");
 			}

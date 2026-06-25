@@ -17,13 +17,28 @@ public sealed class CloudEventMessageChannelAttribute(string channelName) : Attr
 }
 
 /// <summary>
-/// A null implementation of cloud event publishing that does nothing
+/// A cloud event publisher that dispatches events to subscribers within this single instance only (in-process),
+/// without an external broker like Redis. It acts as both the publisher and the source so that components in this
+/// instance (such as the data store table log service) react to events this instance produces. Used when no
+/// distributed event system is configured.
 /// </summary>
-public class NullCloudEventPublisher : ICloudEventPublisher
+public class LocalCloudEventPublisher : ICloudEventPublisher, ICloudEventSource
 {
+	public event Action<DataStoreNewSegmentMessage>? OnNewDataStoreSegment;
+	public event Action<DataStoreNewSegmentIdMessage>? OnNewDataStoreSegmentId;
+
 	public Task PublishMessageAsync<T>(T message)
 	{
-		// does nothing
+		switch (message)
+		{
+			case DataStoreNewSegmentMessage newSegment:
+				OnNewDataStoreSegment?.Invoke(newSegment);
+				break;
+			case DataStoreNewSegmentIdMessage newSegmentId:
+				OnNewDataStoreSegmentId?.Invoke(newSegmentId);
+				break;
+		}
+
 		return Task.CompletedTask;
 	}
 }

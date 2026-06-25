@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json.Serialization;
@@ -10,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Serialization;
 using Jupiter.Common;
+using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.TransactionLog;
 using Microsoft.AspNetCore.Authorization;
@@ -28,13 +30,15 @@ namespace Jupiter.Controllers
 		private readonly IServiceProvider _provider;
 		private readonly IRequestHelper _requestHelper;
 		private readonly IReplicationLog _replicationLog;
+		private readonly IDataStoreObjectStore _dataStoreObjectStore;
 		private readonly IOptionsMonitor<SnapshotSettings> _snapshotSettings;
 
-		public ReplicationLogController(IServiceProvider provider, IRequestHelper requestHelper, IReplicationLog replicationLog, IOptionsMonitor<SnapshotSettings> snapshotSettings)
+		public ReplicationLogController(IServiceProvider provider, IRequestHelper requestHelper, IReplicationLog replicationLog, IDataStoreObjectStore dataStoreObjectStore, IOptionsMonitor<SnapshotSettings> snapshotSettings)
 		{
 			_provider = provider;
 			_requestHelper = requestHelper;
 			_replicationLog = replicationLog;
+			_dataStoreObjectStore = dataStoreObjectStore;
 			_snapshotSettings = snapshotSettings;
 		}
 
@@ -208,6 +212,117 @@ namespace Jupiter.Controllers
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
+
+		/// <summary>
+		/// List all data store log segments currently present in this region's object store for a given table type.
+		/// Used by the DataStore replicator in another region to discover which segments to fetch.
+		/// </summary>
+		/// <param name="type">The data store table type (Ref, Blob or Cid)</param>
+		/// <param name="since">Optional unix time (seconds, UTC) - only return segments newer than this, based on the segment id timestamp</param>
+		/// <param name="cancellationToken"></param>
+		[HttpGet("datastore/{type}/segments")]
+		[ProducesDefaultResponseType]
+		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
+		public async Task<IActionResult> GetDataStoreSegmentsAsync(
+			[Required] TableType type,
+			[FromQuery] long? since,
+			CancellationToken cancellationToken
+		)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			List<DataStoreSegmentReplicationLogEvent> events = new List<DataStoreSegmentReplicationLogEvent>();
+
+			await foreach ((KeyspaceId keyspace, string prefix) in _dataStoreObjectStore.EnumeratePrefixesAsync(type, cancellationToken))
+			{
+				string remotePathBase = $"Objects/{type}/{keyspace}/{prefix}/";
+				await foreach (DataStoreFile file in _dataStoreObjectStore.EnumerateFilesAsync(keyspace, remotePathBase, cancellationToken))
+				{
+					string fileName = file.Path;
+					if (!fileName.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase))
+					{
+						continue;
+					}
+
+					string segmentText = fileName.Substring(0, fileName.Length - ".bulk".Length);
+					if (!DataStoreSegmentId.TryParse(segmentText, out DataStoreSegmentId segmentId))
+					{
+						continue;
+					}
+
+					if (since.HasValue && segmentId.AsTimeOffset().ToUnixTimeSeconds() < since.Value)
+					{
+						continue;
+					}
+
+					events.Add(new DataStoreSegmentReplicationLogEvent(keyspace, type, prefix, segmentId, file.Size));
+				}
+			}
+
+			return Ok(new DataStoreSegmentReplicationLogEvents(events));
+		}
+
+		/// <summary>
+		/// Download the raw bytes of a single data store log segment from this region's object store.
+		/// Used by the DataStore replicator in another region to fetch a segment it is missing.
+		/// </summary>
+		[HttpGet("datastore/{type}/{keyspace}/{prefix}/{segmentId}")]
+		[ProducesDefaultResponseType]
+		[ProducesResponseType(type: typeof(ProblemDetails), 404)]
+		public async Task<IActionResult> GetDataStoreSegmentAsync(
+			[Required] TableType type,
+			[Required] KeyspaceId keyspace,
+			[Required] string prefix,
+			[Required] DataStoreSegmentId segmentId,
+			CancellationToken cancellationToken
+		)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			string remotePath = $"Objects/{type}/{keyspace}/{prefix}/{segmentId}.bulk";
+			FileInfo tempFile = new FileInfo(Path.Combine(Path.GetTempPath(), $"datastore-segment-{Guid.NewGuid()}.bulk"));
+
+			try
+			{
+				bool found = await _dataStoreObjectStore.GetFileAsync(keyspace, remotePath, tempFile, cancellationToken);
+				if (!found)
+				{
+					if (tempFile.Exists)
+					{
+						tempFile.Delete();
+					}
+
+					return NotFound(new ProblemDetails
+					{
+						Title = $"Data store segment {segmentId} was not found for {type} {keyspace} {prefix}",
+						Type = ProblemTypes.NoDataFound,
+					});
+				}
+
+				// File method disposes the stream after use
+#pragma warning disable CA2000
+				FileStream stream = new FileStream(tempFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+#pragma warning restore CA2000
+				return File(stream, "application/octet-stream");
+			}
+			catch (Exception)
+			{
+				// delete on close will not delete it if there is an exception so in this case we delete it manually
+				if (tempFile.Exists)
+				{
+					tempFile.Delete();
+				}
+				throw;
+			}
+		}
 	}
 
 	public class SnapshotCreatedResponse
@@ -275,5 +390,47 @@ namespace Jupiter.Controllers
 
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by serialization")]
 		public List<BlobReplicationLogEvent> Events { get; set; }
+	}
+
+	public class DataStoreSegmentReplicationLogEvent
+	{
+		public DataStoreSegmentReplicationLogEvent()
+		{
+			Keyspace = default;
+			Prefix = "";
+		}
+
+		[JsonConstructor]
+		public DataStoreSegmentReplicationLogEvent(KeyspaceId keyspace, TableType type, string prefix, DataStoreSegmentId segmentId, long size)
+		{
+			Keyspace = keyspace;
+			Type = type;
+			Prefix = prefix;
+			SegmentId = segmentId;
+			Size = size;
+		}
+
+		public KeyspaceId Keyspace { get; set; }
+		public TableType Type { get; set; }
+		public string Prefix { get; set; }
+		public DataStoreSegmentId SegmentId { get; set; }
+		public long Size { get; set; }
+	}
+
+	public class DataStoreSegmentReplicationLogEvents
+	{
+		public DataStoreSegmentReplicationLogEvents()
+		{
+			Events = new List<DataStoreSegmentReplicationLogEvent>();
+		}
+
+		[JsonConstructor]
+		public DataStoreSegmentReplicationLogEvents(List<DataStoreSegmentReplicationLogEvent> events)
+		{
+			Events = events;
+		}
+
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by serialization")]
+		public List<DataStoreSegmentReplicationLogEvent> Events { get; set; }
 	}
 }
