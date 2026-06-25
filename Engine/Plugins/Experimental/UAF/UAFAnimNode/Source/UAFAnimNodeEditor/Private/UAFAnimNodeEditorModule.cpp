@@ -4,6 +4,7 @@
 
 #include "Features/IModularFeatures.h"
 #include "IAnimNextEditorModule.h"
+#include "IDetailsView.h"
 #include "IWorkspaceEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "Modules/ModuleManager.h"
@@ -66,6 +67,7 @@ void FModule::StartupModule()
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimTree::StaticClass()->GetClassPathName());
 	
+	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 	// UAFAnimTree document editing setup
 	{
 		Workspace::FObjectDocumentArgs DocumentArgs;
@@ -119,10 +121,21 @@ void FModule::StartupModule()
 			});
 
 		UAFAnimTreeAssetPath = UUAFAnimTree::StaticClass()->GetClassPathName();
-		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 		WorkspaceEditorModule.RegisterObjectDocumentType(UAFAnimTreeAssetPath, DocumentArgs);
 	}
 	
+	// Register UAFAnimNodeDescEx details customization with the Workspace
+	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda(
+		[](const TWeakPtr<Workspace::IWorkspaceEditor>& InWeakWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
+		{
+			if (InDetailsView.IsValid())
+			{
+				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(FUAFAnimNodeDescEx::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWeakWorkspaceEditor]
+					{
+						return FUAFAnimNodeDescExDetails::MakeInstance(InWeakWorkspaceEditor);
+					}));
+			}
+		});
 	
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
