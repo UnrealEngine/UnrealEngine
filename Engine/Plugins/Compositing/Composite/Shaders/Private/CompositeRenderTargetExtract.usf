@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ScreenPass.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
+
+// Source encoding values, matching CompositeCoreMerge.usf (and EEncoding: Linear=0, Gamma=1, sRGB=2).
+#define ESourceEncoding_None  0
+#define ESourceEncoding_Gamma 1
+#define ESourceEncoding_sRGB  2
+
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+FScreenTransform SvPositionToInputTextureUV;
+uint bInvertAlpha;
+uint SourceEncoding;
+float2 DisplayGamma; // (gamma, 1/gamma)
+
+// Decode the source color to linear, matching CompositeCoreMerge.usf's Decode().
+float3 DecodeToLinear(float3 InColor, uint InEncoding)
+{
+    BRANCH
+    if (InEncoding == ESourceEncoding_Gamma)
+    {
+        // Clamp the base non-negative: pow(x, fractional) is NaN for x < 0 in HLSL, and a
+        // gamma-tagged float source can carry slightly-negative channels.
+        return pow(max(InColor, 0.0), DisplayGamma.x);
+    }
+    else if (InEncoding == ESourceEncoding_sRGB)
+    {
+        return sRGBToLinear(InColor);
+    }
+    return InColor;
+}
+
+void MainPS(
+    float4 SvPosition : SV_POSITION,
+    out float4 OutColor : SV_Target0
+    )
+{
+    // Map this output (render target) pixel back to the source texture UV, rescaling
+    // when the render target resolution differs from the source.
+    float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+    float4 Color = Input_Texture.Sample(Input_Sampler, InputUV);
+
+    // Decode RGB to linear using the source encoding. A no-op for Linear sources, or when
+    // the pass is configured to preserve the source encoding (SourceEncoding forced to None).
+    Color.rgb = DecodeToLinear(Color.rgb, SourceEncoding);
+
+    // Normalize alpha to straight opacity so the render target is directly usable downstream:
+    // scene-color buffers store inverted alpha, so un-invert when the source carries that convention.
+    Color.a = bInvertAlpha ? (1.0 - Color.a) : Color.a;
+
+    OutColor = Color;
+}
