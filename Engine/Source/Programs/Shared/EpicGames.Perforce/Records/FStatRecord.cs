@@ -70,6 +70,12 @@ namespace EpicGames.Perforce
 		public int Revision { get; set; }
 
 		/// <summary>
+		/// Revision the file is open at (the revision opened against), if opened in your workspace
+		/// </summary>
+		[PerforceTag("workRev", Optional = true)]
+		public int WorkRevision { get; set; }
+
+		/// <summary>
 		/// Head revision number, if in depot
 		/// </summary>
 		[PerforceTag("headRev", Optional = true)]

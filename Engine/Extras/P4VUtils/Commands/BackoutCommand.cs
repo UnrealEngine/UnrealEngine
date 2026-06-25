@@ -136,13 +136,6 @@ namespace P4VUtils.Commands
 			Regex VersionFileRegex = new Regex(@"(/|Object|Custom)Versions?\.(h|inl)", RegexOptions.Compiled);
 			foreach (DescribeFileRecord DescFileRec in DescribeRec.Files)
 			{
-				// is this an edit/add/delete operation?
-				if (!P4ActionGroups.EditActions.Contains(DescFileRec.Action))
-				{
-					Logger.LogError("In CL {Change},\nthe action for the file listed below isn't considered an 'edit',\ntherefore in isn't safe to back it out.\n\n{FileName}", Change, DescFileRec.DepotFile);
-					Result.Errors.Add($"In CL {Change},\nthe action for the file listed below isn't considered an 'edit', therefore in isn't safe to back it out.\n\n{DescFileRec.DepotFile}");
-				}
-
 				// is it an versioning file?
 				if (VersionFileRegex.IsMatch(DescFileRec.DepotFile))
 				{
@@ -209,13 +202,16 @@ namespace P4VUtils.Commands
 				Logger.LogError("'{Argument}' is not a numbered changelist", Args[1]);
 				return 1;
 			}
+
+			// ClientName is an optional positional argument; skip flag arguments (e.g. -PromptToSubmit, -Debug).
 			string? ClientName = null;
-			if (Args.Length > 2)
+			if (Args.Length > 2 && !Args[2].StartsWith("-", StringComparison.Ordinal))
 			{
 				ClientName = Args[2];
 			}
 
 			bool Debug = Args.Any(x => x.Equals("-Debug", StringComparison.OrdinalIgnoreCase));
+			bool PromptToSubmit = Args.Any(x => x.Equals("-PromptToSubmit", StringComparison.OrdinalIgnoreCase));
 
 			using PerforceConnection Perforce = new PerforceConnection(null, null, ClientName, Logger);
 
@@ -261,46 +257,36 @@ namespace P4VUtils.Commands
 
 			DescribeRecord ExistingChangeRecord = await Perforce.DescribeAsync(Change, CancellationToken.None);
 
-			// P4V undo checks for files opened before executing 'undo'
-			List<OpenedRecord> OpenedRecords = await Perforce.OpenedAsync(OpenedOptions.AllWorkspaces | OpenedOptions.ShortOutput, ExistingChangeRecord.Files.Select(x => x.DepotFile).ToArray(), CancellationToken.None).ToListAsync();
-			if (OpenedRecords.Count > 0)
-			{
-				HashSet<string> UniqueDepotFiles = (OpenedRecords.Where(x => !String.IsNullOrEmpty(x.DepotFile)).Select(x => x.DepotFile!)).ToHashSet();
-				string FileListString = string.Join("\r\n", UniqueDepotFiles);
-
-				Logger.LogInformation("\r\nSome files are checked out on another workspace, please confirm that you wish to continue.\r\n");
-				Logger.LogInformation("{FileList}", FileListString);
-
-				string FileListTruncated = FileListString;
-				if (FileListString.Length > MAX_ERROR_LENGTH)
-				{
-					FileListTruncated = FileListTruncated.Substring(0, MAX_ERROR_LENGTH);
-					FileListTruncated += "(...)";
-				}
-
-				// prompt
-				UserInterface.Button result = UserInterface.ShowDialog(
-					"The following files are checked out on another workspace:\r\n" +
-					"\r\n" +
-					FileListTruncated +
-					"\r\n\r\n" +
-					"Do you want to proceed with the backout operation?\r\n" +
-					"\r\n",
-					"Warning",
-					UserInterface.YesNo, UserInterface.Button.Yes, Logger);
-
-				if (result == UserInterface.Button.No)
-				{
-					Logger.LogInformation("\r\nOperation canceled.");
-					return 2;
-				}
-				else
-				{
-					Logger.LogInformation("\r\nProceeding with backout operation.");
-				}
-			}
-
 			InfoRecord Info = await Perforce.GetInfoAsync(InfoOptions.None, CancellationToken.None);
+
+			// P4V undo checks for files opened before executing 'undo'.
+			// Note: ShortOutput is intentionally omitted so the file Type and User are populated 
+			// We need those to detect exclusive locks held in other workspaces
+			List<OpenedRecord> OpenedRecords = await Perforce.OpenedAsync(OpenedOptions.AllWorkspaces, ExistingChangeRecord.Files.Select(x => x.DepotFile).ToArray(), CancellationToken.None).ToListAsync();
+
+			// Files exclusively locked (+l filetype) outside the current workspace will block the backout
+			List<OpenedRecord> ExclusiveLocks = OpenedRecords
+				.Where(x => x.Type.Contains("+l", StringComparison.InvariantCultureIgnoreCase))
+				.Where(x => !String.Equals(x.Client, Info.ClientName, StringComparison.OrdinalIgnoreCase))
+				.ToList();
+
+			if (ExclusiveLocks.Count > 0)
+			{
+				string LockList = string.Join("\r\n", ExclusiveLocks.Select(x => $"{x.DepotFile} (locked by {x.User}@{x.Client})"));
+
+				Logger.LogError("\r\nThe following files are exclusively locked in another workspace and will block the backout:\r\n");
+				Logger.LogError("{LockList}", LockList);
+				Logger.LogError("\r\nYou will need to unlock these files and then re-run the backout.");
+
+				UserInterface.ShowSimpleDialog(
+							$"Found files that are exclusively locked and will block the backout.\r\n" +
+							"\r\n" +
+							"You will need to unlock these files and then re-run the backout, see the log window for the list of locked files.",
+							"Locked Files",
+							Logger);
+
+				return 1;
+			}
 
 			// Create a new CL
 			ChangeRecord NewChangeRecord = new ChangeRecord();
@@ -321,7 +307,7 @@ namespace P4VUtils.Commands
 			// if the original CL and the new CL differ in file count then an error occurs, abort and clean up
 			if (RefreshNewRecord.Files.Count != ExistingChangeRecord.Files.Count)
 			{
-				Logger.LogError("Undo on CL {Change} failed (probably due to an exclusive check out)", Change);
+				Logger.LogError("Undo on CL {Change} failed", Change);
 				foreach (PerforceResponse Response in UndoResponses)
 				{
 					Logger.LogError("  {Response}", Response.ToString());
@@ -330,7 +316,7 @@ namespace P4VUtils.Commands
 				// revert files in the new CL
 				List<OpenedRecord> NewCLOpenedRecords = await Perforce.OpenedAsync(OpenedOptions.None, NewChangeRecord.Number, null, null, -1, FileSpecList.Any, CancellationToken.None).ToListAsync();
 
-				if (OpenedRecords.Count > 0)
+				if (NewCLOpenedRecords.Count > 0)
 				{
 					Logger.LogError("  Reverting");
 					await Perforce.RevertAsync(NewChangeRecord.Number, null, RevertOptions.DeleteAddedFiles, NewCLOpenedRecords.Select(x => x.ClientFile!).ToArray(), CancellationToken.None);
@@ -355,6 +341,75 @@ namespace P4VUtils.Commands
 
 			await PostBackoutOperation(Perforce, NewChangeRecord, Logger);
 
+			if (ValidationResult.Errors.Count == 0)
+			{
+				if (PromptToSubmit)
+				{
+					// Pre-check whether any files in the backout CL are opened below head (workRev < headRev). That means a
+					// newer revision was submitted since the backed-out change, so the file must be resolved before submit.
+					// We use workRev (the revision the file is opened at), not haveRev: re-adds of files this change had
+					// deleted/moved report haveRev below head but submit cleanly, so haveRev would give false positives.
+					List<FStatRecord> OutOfDateFiles = (await Perforce.FStatAsync(-1, NewChangeRecord.Number, null, null, -1, FStatOptions.OnlyOpenInWorkspace, FileSpecList.Any, CancellationToken.None).ToListAsync())
+						.Where(x => x.WorkRevision < x.HeadRevision).ToList();
+					if (OutOfDateFiles.Count > 0)
+					{
+						string FileList = string.Join("\r\n", OutOfDateFiles.Select(x => $"  {x.DepotFile} (open #{x.WorkRevision}, head #{x.HeadRevision})"));
+
+						Logger.LogInformation("\r\nBackout CL contains files that need resolving before submitting:");
+						Logger.LogInformation("{FileList}", FileList);
+						Logger.LogInformation("\r\nSync these files, resolve, and submit CL {Change} through p4v when ready.", NewChangeRecord.Number);
+
+						UserInterface.ShowSimpleDialog(
+							$"Backout changelist {NewChangeRecord.Number} was created, but contains files that need resolving.\r\n" +
+							"\r\n" +
+							"Sync and resolve any out of date files in the changelist, you can then submit through p4v when ready.\r\n",
+							"Backout files needs resolving",
+							Logger);
+
+						return 0;
+					}
+
+					UserInterface.Button SubmitResult = UserInterface.ShowDialog(
+						"Backout changelist safely created\r\n" +
+						"\r\n" +
+						"Do you wish to submit the backout now?\r\n",
+						"Backout changelist created",
+						UserInterface.YesNo, UserInterface.Button.No, Logger);
+
+					if (SubmitResult == UserInterface.Button.Yes)
+					{
+						Logger.LogInformation("Submitting backout CL {Change}...", NewChangeRecord.Number);
+
+						PerforceResponse<SubmitRecord> SubmitResponse = await Perforce.TrySubmitAsync(NewChangeRecord.Number, SubmitOptions.None, CancellationToken.None);
+						if (SubmitResponse.Succeeded)
+						{
+							Logger.LogInformation("Backout CL {Change} submitted", NewChangeRecord.Number);
+						}
+						else
+						{
+							// Out-of-date files are caught by the pre-check above, but the submit can still fail for other reasons
+							// (e.g. a trigger, or a newer revision landing in the meantime). Surface the error and leave the CL pending.
+							Logger.LogError("Backout CL {Change} could not be submitted:", NewChangeRecord.Number);
+							Logger.LogError("  {Error}", SubmitResponse.Error?.ToString() ?? "Unknown error");
+							Logger.LogInformation("The backout CL has been created and left pending. Please review the error above and submit through p4v when ready.");
+						}
+					}
+					else
+					{
+						Logger.LogInformation("Backout CL {Change} was not submitted. You can submit it through p4v when ready.", NewChangeRecord.Number);
+					}
+				}
+				else
+				{
+					Logger.LogInformation("You can submit CL {Change} through p4v when ready.", NewChangeRecord.Number);
+				}
+			}
+			else
+			{
+				Logger.LogInformation("Please review over any errors in the log and seek guidance if you are unsure");
+				Logger.LogInformation("You can submit CL {Change} through p4v when ready", NewChangeRecord.Number);
+			}
+
 			return 0;
 		}
 
@@ -365,7 +420,7 @@ namespace P4VUtils.Commands
 	{
 		public override string Description => "P4 Admin sanctioned method of backing out a CL";
 
-		public override CustomToolInfo CustomTool => new CustomToolInfo("Safe Backout tool", "%S $c") { ShowConsole = true };
+		public override CustomToolInfo CustomTool => new CustomToolInfo("Safe Backout tool", "%S $c -PromptToSubmit") { ShowConsole = true };
 
 		public override async Task<BackoutValidationResult> ExtraValidation(PerforceConnection Perforce, int Change, ILogger Logger)
 		{
