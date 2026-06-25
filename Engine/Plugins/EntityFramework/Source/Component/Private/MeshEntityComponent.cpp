@@ -859,7 +859,7 @@ namespace verse {
 
 	FTransform mesh_component::GetTransform() const
 	{
-		return TransformComponent.IsValid() ? TransformComponent->GetGlobalFTransformDirect() : FTransform();
+		return TransformComponent.IsValid() ? (IsInGameThread() ? TransformComponent->GetGlobalFTransform() : TransformComponent->GetGlobalFTransformDirect()) : FTransform();
 	}
 
 	void mesh_component::OnVisualPropertyChanged() 
