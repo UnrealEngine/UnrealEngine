@@ -64,7 +64,9 @@ private:
 namespace LumenScene
 {
 	float GetCardMaxDistance(const FViewInfo& View);
-	float GetCardTexelDensity(float SurfaceCacheResolution);
+	float GetCardTexelDensityScale(float SurfaceCacheResolutionScale);
+	float GetClipSphereCullingRadius();
+	float GetClipSphereCullingGuardBandSize();
 	float GetFarFieldCardTexelDensity();
 	float GetFarFieldCardMaxDistance();
 	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
