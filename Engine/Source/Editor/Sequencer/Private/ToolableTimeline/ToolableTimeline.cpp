@@ -46,26 +46,6 @@ static const TSet<TWeakViewModelPtr<FChannelModel>>& GetEmptyChannelModelSet()
 	return EmptyChannelModels;
 }
 
-/** Groups the timeline's currently selected keys by their owning channel model, mirroring the
- *  enumeration used by Internal_DeleteSelectedKeys so the key-edit operations share one source. */
-static TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> BuildSelectedKeysByChannel(const FToolableTimeline& InTimeline)
-{
-	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel;
-
-	for (const FSequencerSelectedKey& SelectedKey : InTimeline.GetKeySelection().GetSelectedKeys())
-	{
-		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
-		if (!ChannelModel.IsValid())
-		{
-			continue;
-		}
-
-		KeysByChannel.FindOrAdd(ChannelModel).Add(SelectedKey.KeyHandle);
-	}
-
-	return KeysByChannel;
-}
-
 static void AddChannelModelToKeyIfKeyable(const FToolableTimeline& InTimeline
 	, const TViewModelPtr<FChannelModel>& InChannelModel
 	, TSet<TViewModelPtr<FChannelModel>>& InOutVisitedChannelModels
@@ -1261,20 +1241,22 @@ void FToolableTimeline::SetKeyTime()
 		return;
 	}
 
-	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
-	if (KeysByChannel.IsEmpty())
+	const FSelectedKeysByChannel KeysByChannel(GetKeySelection().GetSelectedKeys().Array());
+	if (KeysByChannel.SelectedChannels.IsEmpty())
 	{
 		return;
 	}
 
-	// Seed the popup with the first selected key's time.
+	// Seed the popup with the first selected key's time. Use IKeyArea (offset-aware) so the default matches
+	// the displayed time - committing it unchanged is then a no-op, consistent with the offset-aware apply.
 	FFrameNumber CurrentKeyTime(0);
-	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+	for (const FSequencerSelectedKey& SelectedKey : GetKeySelection().GetSelectedKeys())
 	{
-		const TSharedPtr<IKeyArea> KeyArea = Pair.Key.IsValid() ? Pair.Key->GetKeyArea() : nullptr;
-		if (KeyArea.IsValid() && Pair.Value.Num() > 0)
+		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
+		if (KeyArea.IsValid())
 		{
-			CurrentKeyTime = KeyArea->GetKeyTime(Pair.Value[0]);
+			CurrentKeyTime = KeyArea->GetKeyTime(SelectedKey.KeyHandle);
 			break;
 		}
 	}
@@ -1286,7 +1268,7 @@ void FToolableTimeline::SetKeyTime()
 
 	const TWeakPtr<FToolableTimeline> WeakTimeline = SharedThis(this);
 
-	auto OnTimeCommitted = [WeakTimeline, KeysByChannel, NumericTypeInterface](const FText& InText, ETextCommit::Type InCommitType)
+	auto OnTimeCommitted = [WeakTimeline, NumericTypeInterface](const FText& InText, ETextCommit::Type InCommitType)
 	{
 		FSlateApplication::Get().DismissAllMenus();
 
@@ -1320,38 +1302,10 @@ void FToolableTimeline::SetKeyTime()
 
 		FScopedTransaction Transaction(LOCTEXT("SetKeyTime_Transaction", "Set Key Time"));
 
-		TSet<UMovieSceneSection*> ModifiedSections;
-		bool bAnythingChanged = false;
-
-		for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
-		{
-			const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
-			UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
-			const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
-			if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
-			{
-				continue;
-			}
-
-			if (!ModifiedSections.Contains(Section))
-			{
-				if (!Section->TryModify())
-				{
-					continue;
-				}
-				ModifiedSections.Add(Section);
-			}
-
-			for (const FKeyHandle KeyHandle : Pair.Value)
-			{
-				KeyArea->SetKeyTime(KeyHandle, NewFrame);
-				bAnythingChanged = true;
-			}
-
-			Section->ExpandToFrame(NewFrame);
-		}
-
-		if (bAnythingChanged)
+		// Rebuild from the live selection at commit time rather than capturing the grouping (its
+		// FSelectedChannelInfo holds raw section/channel pointers that could go stale while the popup is open).
+		const FSelectedKeysByChannel CommitKeysByChannel(Timeline->GetKeySelection().GetSelectedKeys().Array());
+		if (KeyHelperUtils::SetKeyTimes(CommitKeysByChannel, NewFrame))
 		{
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			Timeline->GetTimeSliderController()->InvalidateKeyRendererCache();
@@ -1398,48 +1352,16 @@ void FToolableTimeline::Rekey()
 		return;
 	}
 
-	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
-	if (KeysByChannel.IsEmpty())
+	const FSelectedKeysByChannel KeysByChannel(GetKeySelection().GetSelectedKeys().Array());
+	if (KeysByChannel.SelectedChannels.IsEmpty())
 	{
 		return;
 	}
 
-	const FFrameNumber CurrentTime = Sequencer->GetLocalTime().Time.FrameNumber;
-
 	FScopedTransaction Transaction(LOCTEXT("Rekey_Transaction", "Rekey"));
 
-	TSet<UMovieSceneSection*> ModifiedSections;
-	bool bAnythingChanged = false;
-
-	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
-	{
-		const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
-		UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
-		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
-		if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
-		{
-			continue;
-		}
-
-		if (!ModifiedSections.Contains(Section))
-		{
-			if (!Section->TryModify())
-			{
-				continue;
-			}
-			ModifiedSections.Add(Section);
-		}
-
-		for (const FKeyHandle KeyHandle : Pair.Value)
-		{
-			KeyArea->SetKeyTime(KeyHandle, CurrentTime);
-			bAnythingChanged = true;
-		}
-
-		Section->ExpandToFrame(CurrentTime);
-	}
-
-	if (bAnythingChanged)
+	const FFrameNumber CurrentTime = Sequencer->GetLocalTime().Time.FrameNumber;
+	if (KeyHelperUtils::SetKeyTimes(KeysByChannel, CurrentTime))
 	{
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		TimeSliderController->InvalidateKeyRendererCache();
@@ -1472,8 +1394,8 @@ void FToolableTimeline::SnapToFrame()
 		return;
 	}
 
-	const TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel = BuildSelectedKeysByChannel(*this);
-	if (KeysByChannel.IsEmpty())
+	const FSelectedKeysByChannel KeysByChannel(GetKeySelection().GetSelectedKeys().Array());
+	if (KeysByChannel.SelectedChannels.IsEmpty())
 	{
 		return;
 	}
@@ -1484,41 +1406,7 @@ void FToolableTimeline::SnapToFrame()
 
 	FScopedTransaction Transaction(LOCTEXT("SnapToFrame_Transaction", "Snap Selected Keys to Frame"));
 
-	TSet<UMovieSceneSection*> ModifiedSections;
-	bool bAnythingChanged = false;
-
-	for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
-	{
-		const TSharedPtr<FChannelModel>& ChannelModel = Pair.Key;
-		UMovieSceneSection* const Section = ChannelModel.IsValid() ? ChannelModel->GetSection() : nullptr;
-		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.IsValid() ? ChannelModel->GetKeyArea() : nullptr;
-		if (!Section || Section->IsReadOnly() || !KeyArea.IsValid())
-		{
-			continue;
-		}
-
-		if (!ModifiedSections.Contains(Section))
-		{
-			if (!Section->TryModify())
-			{
-				continue;
-			}
-			ModifiedSections.Add(Section);
-		}
-
-		for (const FKeyHandle KeyHandle : Pair.Value)
-		{
-			// Round the key to the nearest display-rate frame, then back to tick resolution.
-			const FFrameNumber KeyTime = KeyArea->GetKeyTime(KeyHandle);
-			const FFrameNumber PlayFrame = FFrameRate::TransformTime(KeyTime, TickResolution, DisplayRate).RoundToFrame();
-			const FFrameNumber SnappedTime = FFrameRate::TransformTime(PlayFrame, DisplayRate, TickResolution).RoundToFrame();
-
-			KeyArea->SetKeyTime(KeyHandle, SnappedTime);
-			bAnythingChanged = true;
-		}
-	}
-
-	if (bAnythingChanged)
+	if (KeyHelperUtils::SnapKeyTimes(KeysByChannel, TickResolution, DisplayRate))
 	{
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		TimeSliderController->InvalidateKeyRendererCache();

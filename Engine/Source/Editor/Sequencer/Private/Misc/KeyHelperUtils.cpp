@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "KeyHelperUtils.h"
+#include "Channels/MovieSceneChannelEditorData.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
@@ -707,6 +708,97 @@ bool TransformSectionSelection(ISequencer& InSequencer
 			? EMovieSceneDataChangeType::MovieSceneStructureItemsChanged
 			: EMovieSceneDataChangeType::TrackValueChanged;
 		InSequencer.NotifyMovieSceneDataChanged(DataChangeType);
+	}
+
+	return bAnythingChanged;
+}
+
+bool SetKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameNumber InNewTime)
+{
+	bool bAnythingChanged = false;
+	TSet<UMovieSceneSection*> ModifiedSections;
+	TArray<FFrameNumber> NewTimes;
+
+	for (const FSelectedChannelInfo& ChannelInfo : InKeysByChannel.SelectedChannels)
+	{
+		FMovieSceneChannel* const Channel = ChannelInfo.Channel.Get();
+		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
+		if (!Channel || !Section || Section->IsReadOnly() || ChannelInfo.KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		// Key times are stored relative to the section's key offset, so apply it the way
+		// IKeyArea::SetKeyTimes does (the section range is still expanded to the un-offset time).
+		const FMovieSceneChannelMetaData* const MetaData = ChannelInfo.Channel.GetMetaData();
+		const FFrameNumber KeyOffset = MetaData ? MetaData->GetOffsetTime(Section) : FFrameNumber(0);
+
+		NewTimes.Reset(ChannelInfo.KeyHandles.Num());
+		NewTimes.Init(InNewTime - KeyOffset, ChannelInfo.KeyHandles.Num());
+		Channel->SetKeyTimes(ChannelInfo.KeyHandles, NewTimes);
+
+		Section->ExpandToFrame(InNewTime);
+
+		bAnythingChanged = true;
+	}
+
+	return bAnythingChanged;
+}
+
+bool SnapKeyTimes(const FSelectedKeysByChannel& InKeysByChannel, const FFrameRate& InTickResolution, const FFrameRate& InDisplayRate)
+{
+	bool bAnythingChanged = false;
+	TSet<UMovieSceneSection*> ModifiedSections;
+	TArray<FFrameNumber> KeyTimes;
+
+	for (const FSelectedChannelInfo& ChannelInfo : InKeysByChannel.SelectedChannels)
+	{
+		FMovieSceneChannel* const Channel = ChannelInfo.Channel.Get();
+		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
+		if (!Channel || !Section || Section->IsReadOnly() || ChannelInfo.KeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!ModifiedSections.Contains(Section))
+		{
+			if (!Section->TryModify())
+			{
+				continue;
+			}
+			ModifiedSections.Add(Section);
+		}
+
+		// Key times are stored relative to the section's key offset; snap in the displayed (offset-applied)
+		// time and store back relative to the offset, matching IKeyArea::Get/SetKeyTimes.
+		const FMovieSceneChannelMetaData* const MetaData = ChannelInfo.Channel.GetMetaData();
+		const FFrameNumber KeyOffset = MetaData ? MetaData->GetOffsetTime(Section) : FFrameNumber(0);
+
+		KeyTimes.Reset(ChannelInfo.KeyHandles.Num());
+		KeyTimes.SetNum(ChannelInfo.KeyHandles.Num());
+		Channel->GetKeyTimes(ChannelInfo.KeyHandles, KeyTimes);
+
+		for (FFrameNumber& Time : KeyTimes)
+		{
+			// Round to the nearest display-rate frame, then back to tick resolution.
+			const FFrameNumber DisplayTime = Time + KeyOffset;
+			const FFrameNumber PlayFrame = FFrameRate::TransformTime(DisplayTime, InTickResolution, InDisplayRate).RoundToFrame();
+			const FFrameNumber SnappedTime = FFrameRate::TransformTime(PlayFrame, InDisplayRate, InTickResolution).RoundToFrame();
+			Time = SnappedTime - KeyOffset;
+		}
+
+		Channel->SetKeyTimes(ChannelInfo.KeyHandles, KeyTimes);
+
+		bAnythingChanged = true;
 	}
 
 	return bAnythingChanged;
