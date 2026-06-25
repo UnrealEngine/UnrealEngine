@@ -412,6 +412,10 @@ nginx:
     timeoutSeconds: 5
     successThreshold: 1
     failureThreshold: 30
+
+## Sidecar (dotnet-monitor) configuration
+env:
+
 ## Dashboard configuration
 ##
 dashboard:
