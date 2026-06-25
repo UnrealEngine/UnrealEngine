@@ -96,7 +96,7 @@ namespace EntityPrefabEditorModeLocals
 		{
 			SelectionSet->ForEachSelectedObject<AEntityProxyActor>([&SelectedEntity](AEntityProxyActor* Proxy)
 			{
-				SelectedEntity = Proxy ? Proxy->GetEntity() : nullptr;
+				SelectedEntity = Proxy ? ToRawPtr(Proxy->GetEntity()) : nullptr;
 				return !SelectedEntity; // continue if not found
 			});
 		}
@@ -563,17 +563,17 @@ bool UEntityPrefabEditorMode::IsOperationSupportedForCurrentAsset(EAssetOperatio
 
 verse::entity* UEntityPrefabEditorMode::GetCurrentInstance() const
 {
-	return !Entries.IsEmpty() ? Entries.Last().Instance : nullptr;
+	return !Entries.IsEmpty() ? ToRawPtr(Entries.Last().Instance) : nullptr;
 }
 
 verse::entity* UEntityPrefabEditorMode::GetCurrentArchetype() const
 {
-	return !Entries.IsEmpty()? Entries.Last().Archetype : nullptr;
+	return !Entries.IsEmpty()? ToRawPtr(Entries.Last().Archetype) : nullptr;
 }
 
 UEntityPrefab* UEntityPrefabEditorMode::GetCurrentPrefab() const
 {
-	return !Entries.IsEmpty() ? Entries.Last().Prefab : nullptr;
+	return !Entries.IsEmpty() ? ToRawPtr(Entries.Last().Prefab) : nullptr;
 }
 
 TOptional<UEntityPrefabEditorMode::FSearchResult> UEntityPrefabEditorMode::FindEditablePrefab(TNotNull<verse::entity*> Entity) const
