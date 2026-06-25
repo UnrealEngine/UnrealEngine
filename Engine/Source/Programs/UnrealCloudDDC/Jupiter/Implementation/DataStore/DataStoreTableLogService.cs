@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using Jupiter.Common;
 using Jupiter.Implementation;
 using Microsoft.Extensions.DependencyInjection;
@@ -152,7 +153,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 			ConcurrentDictionary<KeyspaceId, HashSet<string>> processedPrefixes = new ConcurrentDictionary<KeyspaceId, HashSet<string>>();
 
-			int countOfPrefixesProcessed = 0;
+			int countOfRemotePrefixes = 0;
+			int countOfLocalPrefixes = 0;
 
 			void PrintProgress(int count)
 			{
@@ -164,75 +166,97 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 			// fetch prefixes from the object store
 			// only hydrate the blob and cid tables as these always needs to be available for performance reasons, refs can be dynamically hydrated
-			bool shouldHydrate = type == TableType.Blob || type == TableType.Cid;
+			bool shouldHydrate = ShouldTypeHydrate(type);
 
-			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token), new ParallelOptions {CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks}, async (listing, innertoken) =>
+			bool ShouldTypeHydrate(TableType tableType)
 			{
-				KeyspaceId keyspaceId = listing.Keyspace;
-				string prefix = listing.Prefix;
-
-				HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
-				lock (prefixes)
+				switch (tableType)
 				{
-					prefixes.Add(prefix);
+					case TableType.Blob:
+					case TableType.Cid:
+						return true;
+					case TableType.Ref:
+						return false;
+					default:
+						throw new ArgumentOutOfRangeException(nameof(tableType), tableType, null);
 				}
+			}
 
-				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
-				// the segment listing for the prefix was already fetched in bulk above so the prefix reconciles without making its own object store call
-				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-				_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-				await log.ReconcileLogEntriesAsync(listing.Files, cancellationToken: innertoken);
-
-				if (shouldHydrate)
+			{
+				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
+				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token).PrefetchAsync(token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (listing, innertoken) =>
 				{
-					//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-					await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
-				}
+					KeyspaceId keyspaceId = listing.Keyspace;
+					string prefix = listing.Prefix;
 
-				//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
-				int i = Interlocked.Increment(ref countOfPrefixesProcessed);
-				PrintProgress(i);
-			});
-
-			// verify consistency on any prefix that only exists locally
-			await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), token,
-				async (tuple, innertoken) =>
-				{
-					KeyspaceId keyspaceId = tuple.Item1;
-					string prefix = tuple.Item2;
-
-					bool prefixProcessed = false;
-					if (processedPrefixes.TryGetValue(keyspaceId, out HashSet<string>? prefixes))
+					HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
+					lock (prefixes)
 					{
-						if (prefixes.TryGetValue(prefix, out _))
-						{
-							prefixProcessed = true;
-						}
+						prefixes.Add(prefix);
 					}
 
-					if (!prefixProcessed)
-					{
-						// this prefix only exists locally
-						IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
-						//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-						await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
+					// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
+					// the segment listing for the prefix was already fetched in bulk above so the prefix reconciles without making its own object store call
+					IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
+					_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+					await log.ReconcileLogEntriesAsync(listing.Files, cancellationToken: innertoken);
 
+					if (shouldHydrate)
+					{
 						//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-						if (shouldHydrate)
-						{
-							await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
-						}
-
-						//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+						await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
 					}
 
-					int i = Interlocked.Increment(ref countOfPrefixesProcessed);
+					//_logger.LogInformation("Finished processing log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
+					int i = Interlocked.Increment(ref countOfRemotePrefixes);
 					PrintProgress(i);
-				}
-			);
+				});
 
+				span.SetAttribute("countOfPrefixes", countOfRemotePrefixes);
+			}
+
+			{
+				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
+				// verify consistency on any prefix that only exists locally
+				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), token,
+					async (tuple, innertoken) =>
+					{
+						KeyspaceId keyspaceId = tuple.Item1;
+						string prefix = tuple.Item2;
+
+						bool prefixProcessed = false;
+						if (processedPrefixes.TryGetValue(keyspaceId, out HashSet<string>? prefixes))
+						{
+							if (prefixes.TryGetValue(prefix, out _))
+							{
+								prefixProcessed = true;
+							}
+						}
+
+						if (!prefixProcessed)
+						{
+							// this prefix only exists locally
+							IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
+							//_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+							await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
+
+							//_logger.LogInformation("Hydrating log entries in {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+							if (shouldHydrate)
+							{
+								await HydratePrefixAsync(type, keyspaceId, prefix, innertoken);
+							}
+
+							//_logger.LogInformation("Finished processing log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
+						}
+
+						int i = Interlocked.Increment(ref countOfLocalPrefixes);
+						PrintProgress(i);
+					}
+				);
+				span.SetAttribute("countOfPrefixes", countOfLocalPrefixes);
+			}
+			
 			_logger.LogInformation("Done reconciling table type \"{TableType}\"", type);
-
 		}
 		//)
 		;
