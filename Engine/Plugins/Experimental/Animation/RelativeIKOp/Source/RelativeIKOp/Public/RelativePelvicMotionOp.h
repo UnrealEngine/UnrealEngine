@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RelativeConstraintTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
-#include "Eigen/Dense"
 
 // TODO: Move all of the interdependencies into helper files/class for both ops!!
 #include "RelativeIKOp.h"
@@ -23,6 +23,60 @@ class UAnimSequence;
 class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
+
+// Debug info for individual body pair contributions
+struct FDebugRelativeTargetPairSpace
+{
+	FVector PairRangeStart;
+	FVector PairRangeEnd;
+
+	double TargetAlpha;
+	FDoubleInterval FeasibleRange;
+};
+
+// Debug draw info for goal (with individual pair goal targets)
+struct FDebugDrawTargetGoal
+{
+	FVector Goal;
+	TArray<FVector> PairTargets;
+};
+
+// Used to hold all debug draw info for convenience
+struct FDebugRelativePelvicDrawInfo
+{
+	// Source/target vert pair info
+	TArray<FDebugDrawBodyPair> SourcePairVerts;
+	TArray<FDebugDrawBodyPair> TargetPairVerts;
+
+	// Body info
+	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
+	TArray<FDebugDrawBodyInfo> TargetBodyInfo;
+
+	// Body transform vecs
+	TArray<FDebugBodyTfmInfo> SourceTfmInfo;
+	TArray<FDebugBodyTfmInfo> TargetTfmInfo;
+
+	// Debug info for retarget pairs
+	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
+	// Final goal points with contributions
+	TArray<FDebugDrawTargetGoal> TargetGoals;
+
+	TArray<FName> TargetDomainBones;
+};
+
+
+struct FRelativeIKFrameBoneConstraint
+{
+	// NOTE: For general planar constraint types (would have to make fully-coupled matrix)
+	double Weight;
+	double FeasibilityWeight;
+	FVector WeightVec;
+	FVector Radial;
+	FVector Offset;
+	bool bAmplifyCloseWeight;
+	double SourceDist;
+};
+
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvic Motion Settings"))
 struct FIKRetargetPelvicMotionOpSettings : public FIKRetargetOpSettingsBase
@@ -192,13 +246,13 @@ private:
 		const TArray<FTransform>& TargetPose,
 		int32 PairOffset,
 		TConstArrayView<FVector3f> FramePointView,
-		FDebugRelativeIKDrawInfo& DebugInfo,
+		FDebugRelativePelvicDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
 	void ApplyAverageBodyPairTargets(
 		TArray<FTransform>& OutTargetPose,
 		FIKRetargetProcessor& InProcessor,
-		FDebugRelativeIKDrawInfo& DebugInfo,
+		FDebugRelativePelvicDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 		
 	void UpdateTargetPelvisBone(
@@ -212,7 +266,7 @@ private:
 		FVector& OutTargetOffset,
 		const TArray<int32>& EffectIndices,
 		const FVector& BoneLoc,
-		FDebugRelativeIKDrawInfo& DebugInfo,
+		FDebugRelativePelvicDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 
 	FName ApplyBodyMap(FName BodyName) const;
@@ -253,11 +307,11 @@ private:
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
-	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
+	void UpdateDebugInfo(double SourceScale, const TArray<FTransform>& SourcePose, const TArray<FTransform>& TargetPose, const FDebugRelativePelvicDrawInfo& LocalDebugInfo);
 	void ResetDebugInfo();
 
 	// Collection of all debug structures
-	FDebugRelativeIKDrawInfo DebugDrawInfo;
+	FDebugRelativePelvicDrawInfo DebugDrawInfo;
 	
 	static UE_API FCriticalSection DebugDataMutex;
 #endif

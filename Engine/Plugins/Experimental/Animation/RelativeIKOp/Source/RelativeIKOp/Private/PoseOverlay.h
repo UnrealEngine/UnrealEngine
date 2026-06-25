@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Containers/SortedMap.h"
+#include "Math/Transform.h"
+
+// Simple overlay class for copy-on-write of Pose TArray<FTransform>
+class FPoseOverlay
+{
+public:
+	FPoseOverlay();
+
+	// Initialize a pose overly from component-space skeleton transforms array (pose)
+	void Reset(const TArray<FTransform>& InPose);
+
+	// Return transform for bone index
+	const FTransform& operator[](int32 Index) const;
+
+	// Return the (writeable) overlay transform for the given bone index
+	FTransform& OverlayTransform(int32 Index);
+
+	// Return base pose without overlays
+	const TArray<FTransform>& GetBasePose() const;
+
+	// Check if index exists in base/overlay pose
+	bool IsValidIndex(int32 Index) const;
+
+private:
+	const TArray<FTransform>* Pose;
+	TSortedMap<int32, FTransform> PoseUpdate;
+};

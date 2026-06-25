@@ -128,7 +128,7 @@ void FIKRetargetPelvicMotionOp::Run(
 	}
 	
 	// TODO: Figure out how to move these out of processing functions?
-	FDebugRelativeIKDrawInfo LocalDebugInfo;
+	FDebugRelativePelvicDrawInfo LocalDebugInfo;
 	TArray<FDebugRelativeTargetPairSpace> LocalTargetPairSpaces;
 
 	// int32 NumMeshPairs = (CachedNotifyInfo) ? CachedNotifyInfo->bBodyPairsIsParentDominates.Num() : 0;
@@ -230,7 +230,7 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 	const TArray<FTransform>& TargetPose,
 	int32 PairOffset,
 	TConstArrayView<FVector3f> FramePointView,
-	FDebugRelativeIKDrawInfo& DebugInfo,
+	FDebugRelativePelvicDrawInfo& DebugInfo,
 	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
 {
 	int32 PairCount = CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num();
@@ -587,7 +587,7 @@ const FTransform& FIKRetargetPelvicMotionOp::GetParentTransform(const FRetargetS
 void FIKRetargetPelvicMotionOp::ApplyAverageBodyPairTargets(
 	TArray<FTransform>& OutTargetPose,
 	FIKRetargetProcessor& InProcessor,
-	FDebugRelativeIKDrawInfo& DebugInfo,
+	FDebugRelativePelvicDrawInfo& DebugInfo,
 	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
 {
 	int32 FindEffectIdx = CacheSourceEffectBones.Find(SourcePelvicBone);
@@ -650,7 +650,7 @@ FVector FIKRetargetPelvicMotionOp::ComputeTargetWeightedOffset(
 	FVector& OutTargetOffset,
 	const TArray<int32>& EffectIndices,
 	const FVector& BoneLoc,
-	FDebugRelativeIKDrawInfo& DebugInfo,
+	FDebugRelativePelvicDrawInfo& DebugInfo,
 	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
 {
 	FVector TotalWeight = FVector::ZeroVector;
@@ -752,6 +752,7 @@ void FIKRetargetPelvicMotionOp::ComputeSourceBodyTransform(FRelativeBodyTransfor
 		OutTransform,
 		OffsetTransformsForSourceBones(SourceBoneName),
 		GlobalTfm,
+		FQuat::Identity,
 		SourceScale);
 }
 
@@ -1466,7 +1467,7 @@ void FIKRetargetPelvicMotionOp::UpdateDebugInfo(
 	double SourceScale,
 	const TArray<FTransform>& SourcePose,
 	const TArray<FTransform>& TargetPose,
-	const FDebugRelativeIKDrawInfo& LocalDebugInfo)
+	const FDebugRelativePelvicDrawInfo& LocalDebugInfo)
 {
 	if (!Settings.bDebugDraw)
 	{

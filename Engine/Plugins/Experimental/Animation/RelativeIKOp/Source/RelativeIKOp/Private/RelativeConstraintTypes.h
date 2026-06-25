@@ -1,0 +1,267 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Math/Transform.h"
+#include "Misc/CoreMiscDefines.h"
+
+#include "RelativeConstraintTypes.generated.h"
+
+// Forward type declarations
+class FPoseOverlay;
+class FRelativeNodeTargetContainer;
+struct FNodeTargetFrameData;
+struct FNodeTargetDeltaData;
+struct FRelativeBodyFrameData;
+struct FRelativeBodyGraphData;
+
+UENUM(BlueprintType)
+enum class EDistanceWeightMode : uint8
+{
+	// Constant   UMETA(DisplayName = "Constant"),
+	Linear     UMETA(DisplayName = "Linear"),
+	Quadratic  UMETA(DisplayName = "Quadratic"),
+	Cubic      UMETA(DisplayName = "Cubic"),
+	Quartic    UMETA(DisplayName = "Quartic"),
+	// Quintic    UMETA(DisplayName = "Quintic")
+};
+
+// Settings for computing pair constraints from source distance info
+struct FRelativeConstraintComputeParams
+{
+	// Collect extra debug data for dbg display (only checked/used in WITH_EDITOR)
+	bool bWriteDebugData = false;
+	
+	// Ignore source scale (in op stack) when computing distance weights for
+	bool bIgnoreSourceScale = true;
+	
+	// Falloff speed (power) of stepdown in distance->weight mapping
+	EDistanceWeightMode DistanceMode = EDistanceWeightMode::Quadratic;
+	// Maximum distance threshold (d > thresh => weight = 0)
+	double DistanceThreshold = 70.0;
+	// Half-point proportion relative to distance threshold (d = thresh*half => weight = 0.5)
+	double DistHalfPointLambda = 0.15;
+	
+	// Maximum distance from floor to start weighting by floor constraints
+	double FloorThreshold = 50.0;
+	// Multiplier on floor constraint weight
+	double FloorConstraintAmplifier = 10.0;
+	
+	// Feasibility length bias (+ bias towards original chain setup, - allow more chain stretching)
+	double FeasibilityLengthBias = 0.0;
+	
+	// Interpolation alpha for spring constraint (should always be 0.5 for now)
+	double RetargetSpringAlpha = 0.5;
+};
+
+// template <typename T>
+// struct CheckDistEnumMatch
+// {
+// 	static const constexpr bool Value = static_cast<int8>(T::Linear) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Linear)
+// 		&& static_cast<int8>(T::Quadratic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Quadratic)
+// 		&& static_cast<int8>(T::Cubic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Cubic)
+// 		&& static_cast<int8>(T::Quartic) == static_cast<int8>(FRelativeConstraintComputeParams::EDistWeightMode::Quartic);
+// };
+
+// Settings for amplifying some weights to keep e.g. hands on props
+struct FRelativeConstraintAmplifyParams
+{
+	// Source distance threshold we consider "close" to start amplifying 
+	double AmplifyCloseThreshold = 5.0;
+	// Source distance below which max amplification will happen
+	double AmplifyCloseDistance = 3.0;
+	// Max amplification multiplier
+	double AmplifyScale = 6.0;
+};
+
+// Solver tuning, generally pulled from op settings
+struct FRelativeConstraintSolverParams
+{
+	// Weighting parameters:
+	// Blend Weight scaling (used to "normalize" across multiple pairs weighting) before saturation
+	double BlendWeightScaleFactor = 1.0;
+	
+	// Regularization (stability) parameters:
+	// Standard regularization per-target
+	double BaseRegularization = 0.001;
+	// Regularization for attach targets (props)
+	double AttachRegularization = 0.001;
+	
+	// Attach scale solve parameters:
+	// Per-frame scale change limit ratio (LearningRate * Scale) 
+	double AttachScaleLearningRate = 0.001;
+	// Max (total) distance +/- from base pin-bone scale factor [BaseAttachScale - BaseAttachScale * AttachScaleMaxRange, BaseAttachScale + BaseAttachScale * AttachScaleMaxRange]
+	double AttachScaleMaxRange = 0.25;
+	// Scale solver regularization
+	double AttachScaleRegularization = 500.0;
+	
+	// Attach bone motion damping parameters:
+	// Per-frame attach bone base+adaptive motion limit relative to source velocity: MotionRate * (1 + SourceVel)
+	double AttachDampingMotionRate = 0.1;
+	// Per-frame attach bone base+adaptive limit from accumulated delta: DampingRange * (1 + AccumDelta)
+	double AttachDampingRange = 0.25;
+};
+
+// Solver/Constraint builder context (ref graph/frame data needed for most computations)
+struct FRelativeConstraintsContext
+{
+	// Global pose of source bones
+	const TArray<FTransform>& SourcePose;
+	// Global (mutable) pose of target bones 
+	FPoseOverlay& TargetPose;
+	
+	// Constraint pair graph info
+	FRelativeBodyGraphData& GraphData;
+	// Per-frame pair verts (baked or computed)
+	FRelativeBodyFrameData& BodyData;
+	
+	// Per-frame (or statict) Node target container
+	FRelativeNodeTargetContainer& TargetContainer;
+	// Per-frame (or static) Node source->target info
+	TArray<FNodeTargetFrameData>& NodeData;
+	// Per-frame Node delta data (history)
+	TArray<FNodeTargetDeltaData>& DeltaData;
+};
+
+
+// TODO: Make generalized weight setup in attribute graph (vector) 
+// NOTE: For generalized planar constraint types (would have to make fully-coupled matrix)
+
+// Per-edge/node constraints to be applied to targets in solver
+struct FSolverNodeConstraint
+{
+	// Weight of constraint
+	double Weight = 0.0;
+	// Constraint feasibility alpha from a -> b on [0,1]
+	// TODO: Feasibility not currently used as part of solve (need to compute bidirectional and apply in matrix)
+	double Feasibility = 0.5;
+	// Projection of weight onto dimensions (e.g. planar constraints)
+	FVector WeightVec = FVector::ZeroVector;
+	// Radial vector from body origin to edge (in direction of constraint) 
+	FVector Radial = FVector::ZeroVector;
+	// Constraint desired offset
+	FVector Offset = FVector::ZeroVector;
+	
+	// Should amplify relative weight (force close contacts)
+	bool bAmplifyCloseWeight = false;
+	// Source distance (for use in determining amplification)
+	double SourceDist = -1.0;
+	
+#if WITH_EDITOR
+	// Store debug/diganostic info w/ edges when in editor
+	
+	// Pair space data (source/target relationship)
+	// Base weight (before amplification, etc.)
+	double DbgBaseWeight = 0.0;
+	// Bone-space source vert position
+	FVector DbgSourcePosA_A = FVector::ZeroVector;
+	// Bone-space target vert position
+	FVector DbgTargetPosA_A = FVector::ZeroVector;
+	// Bone-space (opposite) target vert position
+	FVector DbgTargetPosB_A = FVector::ZeroVector;
+	
+	// Feasibility data (target length feasibility) 
+	// Full-range offset vector (if feasibility = 1)
+	FVector DbgOffsetVec = FVector::ZeroVector;
+	// Feasible alpha for this direction
+	double DbgFeasibilityAlpha = 1.0;
+	// Feasible range (alpha should be clamped here)
+	FDoubleInterval DbgFeasibleRange = {0.0,1.0};
+#endif //WITH_EDITOR
+};
+
+// Per-target solve results
+struct FRelativeConstraintSolveResult
+{
+	// Per-dim blend weighting [0,1]
+	FVector BlendWeight = FVector::ZeroVector;
+	// Position update vector
+	FVector PositionDelta = FVector::ZeroVector;
+	// Scale (additive) update
+	double ScaleDelta = 0.0;
+};
+
+// Resolved node data, source/target skel mesh info for constraint building
+struct FNodeTargetFrameData
+{
+	// Source skeleton index of node
+	int32 SourceSkelIndex = INDEX_NONE;
+	// Target skeleton index of node
+	int32 TargetSkelIndex = INDEX_NONE;
+	
+	// Target offset transform (e.g. body/ellipsoid) for node in target
+	FTransform TargetOffsetTfm = FTransform::Identity;
+	// Source->Target ref transform delta
+	FQuat TargetDeltaRot = FQuat::Identity;
+	
+	// Start skel index for target chain
+	int32 ChainStartBoneIndex = INDEX_NONE;
+	// Length start->effector of chain
+	double ChainLength = 0.0;
+	
+	// Base scale (setting) for attach bones
+	double BaseAttachScale = 1.0;
+};
+
+// Holds per-node (mostly target) data we keep around between frames
+struct FNodeTargetDeltaData
+{
+	// Previous frame source location for velocity computations
+	FVector PrevSourceLocation = FVector::ZeroVector;
+	
+	// Integrated delta over position (for maintaining global deltas and damping)
+	FVector AccumDeltaPos = FVector::ZeroVector;
+	// Integrated delta over attach scales (accumulated scale diff from base)
+	double AccumDeltaScale = 0.0;
+};
+
+// Container for relative body target references and graph effect indices
+// NOTE: This is heavily coupled to the relative constraints static graph structure
+class FRelativeNodeTargetContainer
+{
+public:	
+	// Clear all container data (reset per-frame)
+	void Reset(int32 NumNodes);
+
+	// Number of targets in container
+	int32 NumTargets() const;
+
+	// Add target by node index
+	void AddTarget(int32 NodeIdx, FName BoneName, int32 GoalIdx);
+	// Add effect edge-node index for target
+	void AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx);
+	
+	// Find target index from node idx
+	int32 FindTargetIndex(int32 NodeIdx) const;
+	// Find target w/ specified bone
+	int32 FindTargetByBone(FName BoneName) const;
+	
+	// Get NodeIdx from target idx
+	int32 GetNodeIndex(int32 TargetIdx) const;
+	// Get bone name from target
+	FName GetBoneName(int32 TargetIdx) const;
+	// TODO: More generalized (virtual) goal/bone setup 
+	// Get IKGoal index (into IKGoal container) INDEX_NONE => bone target
+	int32 GetGoalIndex(int32 TargetIdx) const;
+	
+	// Target effect indices
+	TConstArrayView<int32> GetEffectIndices(int32 TargetIdx) const;
+
+private:
+	// Internal struct holding target info
+	// NOTE: Target effect arrays separated out in case we want to CSR encode
+	struct FConstraintTargetData
+	{
+		// Graph node corresponding to this target
+		int32 NodeIdx = INDEX_NONE;
+		// Bone corresponding to this target
+		FName BoneName = NAME_None;
+		// IKGoal (in local IKGoals container) index the target affects INDEX_NONE if attach bone 
+		int32 GoalIdx = INDEX_NONE;
+	};
+	
+	// Targets
+	TArray<FConstraintTargetData> Targets;
+	// TODO: Potentially use sparse index for keeping accessors close together (profile to check if build-time costs more than access)
+	// Effect indices for all targets
+	TArray<TArray<int32>> TargetEdgeNodeEffectIndices;
+};

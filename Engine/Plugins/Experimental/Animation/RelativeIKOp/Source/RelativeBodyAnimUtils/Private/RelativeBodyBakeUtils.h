@@ -90,7 +90,7 @@ struct FBakeData
 {
 	// TODO: Write directly to anim attrib (frame 0, static)
 	// Static pair graph graph data
-	FRelativeIKGraphInfo AttributeGraph;
+	FRelativeBodyGraphData AttributeGraph;
 	// Bake-only side data, parallel to Graph.Nodes (1:1, same indexing).
 	TArray<FBakeNodeMeshSource> BakeMeshData;
 	// Indexed table of pose sources. AnimSources[0] is the character anim seq
@@ -106,7 +106,7 @@ struct FBakeData
 // data) and the volatile output (samples) have distinct lifetimes.
 struct FBakeSampleData
 {
-	TArray<FRelativeIKFrameData> PairSamples;
+	TArray<FRelativeBodyFrameData> PairSamples;
 	TArray<float> SampleTimes;
 };
 

@@ -75,16 +75,16 @@ int32 AddBakeEdge(
 	FBakeData& BakeData,
 	int32 NodeA,
 	int32 NodeB,
-	ERelativeIKNodeConstraintType ConstraintType,
+	ERelativeBodyNodeConstraintType ConstraintType,
 	FVector3f PlaneNormal = FVector3f::ZeroVector)
 {
 	checkf(NodeA >= 0 && NodeA <= 127 && NodeB >= 0 && NodeB <= 127,
 		TEXT("AddBakeEdge: NodeIndex is int8; NodeA=%d NodeB=%d out of [0,127]"), NodeA, NodeB);
 
-	FRelativeIKGraphInfo& Graph = BakeData.AttributeGraph;
+	FRelativeBodyGraphData& Graph = BakeData.AttributeGraph;
 	const int32 EdgeIdx = Graph.Edges.Num();
 
-	FRelativeIKPairInfo& Edge = Graph.Edges.AddDefaulted_GetRef();
+	FRelativeBodyPairData& Edge = Graph.Edges.AddDefaulted_GetRef();
 	Edge.ConstraintType = ConstraintType;
 	Edge.PlaneNormal = PlaneNormal;
 
@@ -415,7 +415,7 @@ void BuildBodyNodesAndPairs(
 				OutNodeB = NodeA;
 			}
 
-			AddBakeEdge(OutBakeData, OutNodeA, OutNodeB, ERelativeIKNodeConstraintType::Full);
+			AddBakeEdge(OutBakeData, OutNodeA, OutNodeB, ERelativeBodyNodeConstraintType::Full);
 		}
 	}
 
@@ -436,7 +436,7 @@ FContactResult SampleTriTri(
 		false
 	};
 	
-	const FRelativeIKGraphInfo& GraphData = Data.AttributeGraph;
+	const FRelativeBodyGraphData& GraphData = Data.AttributeGraph;
 	
 	const int32 NodeA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 	const int32 NodeB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
@@ -516,7 +516,7 @@ FContactResult SampleTriPlane(
 		false
 	};
 	
-	const FRelativeIKGraphInfo& GraphData = Data.AttributeGraph;
+	const FRelativeBodyGraphData& GraphData = Data.AttributeGraph;
 	
 	const int32 NodeA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 	const int32 NodeP = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
@@ -566,24 +566,24 @@ FContactResult SampleTriPlane(
 }
 
 static void ProcessSampleEdges(
-	FRelativeIKFrameData& OutFrameData,
+	FRelativeBodyFrameData& OutFrameData,
 	const FBakeData& BakeData,
 	TArray<FMeshTreeHelper>& NodeTrees,
 	const TArray<FTransform>& NodeTfms,
 	const TArray<FTransform>& NodeBoneTfms,
 	double ContactThreshold)
 {
-	const FRelativeIKGraphInfo& GraphData = BakeData.AttributeGraph;
+	const FRelativeBodyGraphData& GraphData = BakeData.AttributeGraph;
 	
 	const int32 TotalEdges = GraphData.Edges.Num();
 	OutFrameData.LocalPairPts.SetNumZeroed(2*TotalEdges);
 
 	for (int32 EdgeIdx = 0; EdgeIdx < TotalEdges; ++EdgeIdx)
 	{
-		const FRelativeIKPairInfo& EdgeInfo = GraphData.Edges[EdgeIdx];
+		const FRelativeBodyPairData& EdgeInfo = GraphData.Edges[EdgeIdx];
 
 		FContactResult Contact;
-		if (EdgeInfo.ConstraintType == ERelativeIKNodeConstraintType::Normal)
+		if (EdgeInfo.ConstraintType == ERelativeBodyNodeConstraintType::Normal)
 		{
 			Contact = SampleTriPlane(BakeData, NodeTrees, NodeTfms, EdgeIdx);
 		}
@@ -686,7 +686,7 @@ void AppendPropToBakeData(
 	// Emit prop-body edges (one edge per pre-existing body node)
 	for (int32 BodyNodeIdx = 0; BodyNodeIdx < NumBodyNodes; ++BodyNodeIdx)
 	{
-		AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeIKNodeConstraintType::Full);
+		AddBakeEdge(OutBakeData, PropGraphIdx, BodyNodeIdx, ERelativeBodyNodeConstraintType::Full);
 	}
 }
 
@@ -767,7 +767,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 			continue;
 		}
 		
-		AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeIKNodeConstraintType::Normal, FVector3f::UpVector);
+		AddBakeEdge(OutBakeData,GraphNodeIdx,FloorNodeIdx, ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector);
 	}
 }
 
@@ -797,7 +797,7 @@ void FRelativeBodyBakeUtils::WriteBodyNotify(
 	const int32 PairPtCount = 2 * SampleCount * EdgeCount;
 
 	// Offset transforms for body nodes only (AnimSourceIdx == 0 = char, with geometry).
-	const FRelativeIKGraphInfo& GraphData = BakeData.AttributeGraph;
+	const FRelativeBodyGraphData& GraphData = BakeData.AttributeGraph;
 	for (int32 NodeIdx = 0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		const FBakeNodeMeshSource& MeshSource = BakeData.BakeMeshData[NodeIdx];
@@ -806,7 +806,7 @@ void FRelativeBodyBakeUtils::WriteBodyNotify(
 			continue;
 		}
 
-		const FRelativeIKNodeInfo& Node = GraphData.Nodes[NodeIdx];
+		const FRelativeBodyNodeData& Node = GraphData.Nodes[NodeIdx];
 		Notify->OffsetTransformsForBones.Emplace(Node.BoneName, Node.LocalOffsetTfm);
 	}
 
@@ -828,7 +828,7 @@ void FRelativeBodyBakeUtils::WriteBodyNotify(
 	for (int32 SampleIdx = 0; SampleIdx < SampleCount; ++SampleIdx)
 	{
 		Notify->BodyPairsSampleTime[SampleIdx] = SampleData.SampleTimes[SampleIdx];
-		const FRelativeIKFrameData& FrameData = SampleData.PairSamples[SampleIdx];
+		const FRelativeBodyFrameData& FrameData = SampleData.PairSamples[SampleIdx];
 		for (int32 PairIdx=0; PairIdx < 2*EdgeCount; ++PairIdx)
 		{
 			const int32 NotifyPairIdx = 2 * SampleIdx * EdgeCount + PairIdx;
@@ -842,7 +842,7 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 	const FBakeData& BakeData,
 	const FBakeSampleData& SampleData)
 {
-	const FRelativeIKGraphInfo& GraphData = BakeData.AttributeGraph;
+	const FRelativeBodyGraphData& GraphData = BakeData.AttributeGraph;
 	
 	const int32 SampleNum = SampleData.PairSamples.Num();
 	const int32 TotalEdges = GraphData.Edges.Num();
@@ -853,7 +853,7 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 	// Offset transforms for ALL nodes in graph order. TMap dedups by bone name so shared
 	// attach bones (and the single "Floor" entry shared across props) collapse to one slot;
 	// insertion order is preserved in the serialized TMap.
-	for (const FRelativeIKNodeInfo& Node : GraphData.Nodes)
+	for (const FRelativeBodyNodeData& Node : GraphData.Nodes)
 	{
 		Notify->OffsetTransformsForBones.Emplace(Node.BoneName, Node.LocalOffsetTfm);
 	}
@@ -877,7 +877,7 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 	{
 		Notify->PropsPairsSampleTime[SampleIdx] = SampleData.SampleTimes[SampleIdx];
 		
-		const FRelativeIKFrameData& FrameData = SampleData.PairSamples[SampleIdx];
+		const FRelativeBodyFrameData& FrameData = SampleData.PairSamples[SampleIdx];
 		int32 PropPairCount = FrameData.LocalPairPts.Num() - 2*PropEdgeBase;
 		for (int32 PairIdx = 0; PairIdx < PropPairCount; ++PairIdx)
 		{
@@ -1088,7 +1088,7 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 			}
 		}
 
-		FRelativeIKFrameData& FrameData = OutSampleData.PairSamples[SampleIdx];
+		FRelativeBodyFrameData& FrameData = OutSampleData.PairSamples[SampleIdx];
 		ProcessSampleEdges(
 			FrameData,
 			BakeData,

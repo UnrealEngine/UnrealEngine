@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "PoseOverlay.h"
 #include "RelativeBodyAnimAttributes.h"
 #include "RelativeBodyPhysicsHelpers.h"
 #include "RelativeBodyTransform.h"
+#include "RelativeConstraintsDebugHelpers.h"
+#include "RelativeConstraintTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Eigen/Dense"
@@ -25,34 +28,6 @@ class UAnimSequence;
 class UPhysicsAsset;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
-
-UENUM(BlueprintType)
-enum class EDistanceWeightMode : uint8
-{
-	// Constant   UMETA(DisplayName = "Constant"),
-	Linear     UMETA(DisplayName = "Linear"),
-	Quadratic  UMETA(DisplayName = "Quadratic"),
-	Cubic      UMETA(DisplayName = "Cubic"),
-	Quartic    UMETA(DisplayName = "Quartic"),
-	// Quintic    UMETA(DisplayName = "Quintic")
-};
-
-// Debug info for individual body pair contributions
-struct FDebugRelativeTargetPairSpace
-{
-	FVector PairRangeStart;
-	FVector PairRangeEnd;
-
-	double TargetAlpha;
-	FDoubleInterval FeasibleRange;
-};
-
-// Debug draw info for goal (with individual pair goal targets)
-struct FDebugDrawTargetGoal
-{
-	FVector Goal;
-	TArray<FVector> PairTargets;
-};
 
 // Debug draw info for source or target pair
 struct FDebugDrawBodyPair
@@ -90,12 +65,13 @@ struct FDebugBodyTfmInfo
 	FVector TfmZ;
 };
 
+// TODO: Get this into WITH_EDITOR block once dependencies removed
 // Used to hold all debug draw info for convenience
 struct FDebugRelativeIKDrawInfo
 {
 	// Source/target vert pair info
-	TArray<FDebugDrawBodyPair> SourcePairVerts;
-	TArray<FDebugDrawBodyPair> TargetPairVerts;
+	TArray<FDebugConstraintVerts> SourcePairVerts;
+	TArray<FDebugConstraintVerts> TargetPairVerts;
 
 	// Body info
 	TArray<FDebugDrawBodyInfo> SourceBodyInfo;
@@ -106,9 +82,9 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FDebugBodyTfmInfo> TargetTfmInfo;
 
 	// Debug info for retarget pairs
-	TArray<FDebugRelativeTargetPairSpace> PairRetargetInfo;
-	// Final goal points with contributions
-	TArray<FDebugDrawTargetGoal> TargetGoals;
+	TArray<FDebugConstraintSpace> PairRetargetInfo;
+	// Final goal (or post-solve) points with contributions
+	TArray<FDebugTargetSolveResult> TargetGoals;
 
 	TArray<FName> TargetDomainBones;
 };
@@ -152,18 +128,6 @@ struct FPinBoneSettings
 	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
 };
 
-struct FRelativeIKFrameBoneConstraint
-{
-	// NOTE: For general planar constraint types (would have to make fully-coupled matrix)
-	double Weight;
-	double FeasibilityWeight;
-	FVector WeightVec;
-	FVector Radial;
-	FVector Offset;
-	bool bAmplifyCloseWeight;
-	double SourceDist;
-};
-
 // Temporary structure for using old-notify data to create/update
 struct FRelativeIKCacheNotifyData
 {
@@ -205,126 +169,6 @@ struct FRelativeIKCacheNotifyData
 	float PropSampleRate;
 };
 
-// Simple overlay class for copy-on-write of Pose TArray<FTransform>
-class FPoseOverlay
-{
-public:
-	FPoseOverlay() : Pose(nullptr) {};
-	
-	void Reset(const TArray<FTransform>& InPose)
-	{
-		Pose = &InPose;
-		PoseUpdate.Reset();
-	}
-	
-	const FTransform& operator[](int32 Index) const
-		{
-			const FTransform* Tfm = PoseUpdate.Find(Index);
-			if (!Tfm)
-			{
-				return (*Pose)[Index];
-			}
-			return *Tfm;
-		};
-	
-	// Return the (writeable) overlay transform for the given bone index
-	FTransform& OverlayTransform(int32 Index)
-	{
-		FTransform* Tfm = PoseUpdate.Find(Index);
-		if (!Tfm)
-		{
-			Tfm = &PoseUpdate.Add(Index, (*Pose)[Index]);
-		}
-		return *Tfm;
-	}
-	
-	const TArray<FTransform>& GetBasePose() const
-	{
-		return *Pose;
-	}
-	
-	bool IsValidIndex(int32 Index) const
-	{
-		return Pose->IsValidIndex(Index);
-	}
-	
-private:
-	
-	const TArray<FTransform>* Pose;
-	// TODO: Profile to check if hash map or linear TArray options are better
-	TSortedMap<int32, FTransform> PoseUpdate;
-};
-
-
-// Container for relative ik target pointers and graph effect indices
-// NOTE: This is heavily coupled to the graph structure of relik bake data
-struct FRelativeIKTargetContainer
-{
-	// TODO: Probably replace this with something else later
-	enum ETargetType
-	{
-		IKGoal,
-		PinBone,
-		Pelvis,
-	};
-	
-	struct FTargetApplyInfo
-	{
-		FIKRigGoal* IKGoal = nullptr;
-	};
-	
-	// Clear all container data (reset per-frame)
-	void Reset(int32 NumNodes);
-
-	// Number of targets in container
-	int32 NumTargets() const {return Targets.Num();};
-
-	// Add target by node index, requires add in monotonic order of nodes (sorted)
-	void AddTarget(int32 NodeIdx, FName BoneName, FIKRigGoal* IKGoalIndex);
-	// Add effect edge-node index for target
-	void AddTargetEffectEdgeNode(int32 TargetIdx, int32 EdgeNodeIdx);
-
-	// Find target index from node idx
-	int32 FindTargetIndex(int32 NodeIdx) const;
-	// Find target w/ specified bone
-	int32 FindTargetByBone(FName BoneName) const;
-	// Get NodeIdx from target idx
-	int32 GetNodeIndex(int32 TargetIdx) const;
-	// Target effect indices
-	TArrayView<const int32> GetEffectIndices(int32 TargetIdx) const;
-
-
-	// Target types (potentially replace with virt ptrs)
-	TArray<FTargetApplyInfo> Targets;
-	// Node index for each target (added sorted, see FIKRetargetRelativeIKOp::SetupTargetContainer)
-	TArray<int32> TargetNodeIndices;
-	// Node bone name for each target
-	TArray<FName> TargetNodeBones;
-	// TODO: Potentially use sparse index for keeping accessors close together (profile to check if build-time costs more than access)
-	// Effect indices for all targets
-	TArray<TArray<int32>> TargetEdgeNodeEffectIndices;
-};
-
-struct FRelativeIKNodeRuntimeData
-{
-	int32 SourceSkelIndex = INDEX_NONE;
-	int32 TargetSkelIndex = INDEX_NONE;
-	FTransform TargetOffsetTfm = FTransform::Identity;
-	FQuat TargetDeltaRot = FQuat::Identity;
-	int32 ChainStartBoneIndex = INDEX_NONE;
-	double ChainLength = 0.0;
-	double FixedAttachScale = 1.0;
-};
-
-// Holds per-node (primarily target) data we plan to keep around between frames
-struct FRelativeIKNodeDeltaData
-{
-	// TODO: Should we use target vs source loc?
-	FVector PrevSourceLocation = FVector::ZeroVector;
-	double PrevAttachScale = 1.0;
-	FVector PrevPropDeltaPos = FVector::ZeroVector;
-};
-
 struct FRelativeIKPinBoneData
 {
 	EPinBoneTranslationMode TranslationMode;
@@ -345,13 +189,6 @@ struct FRelativeIKPinBoneData
 	
 	// TODO: Ideally remove this and have data baked in if necessary
 	TObjectPtr<UPhysicsAsset> PropPhysicsAsset;
-};
-
-struct FRelativeIKSolveResult
-{
-	FVector PositionDelta = FVector::ZeroVector;
-	FVector BlendWeight = FVector::ZeroVector;
-	double ScaleDelta = 0.0;
 };
 
 
@@ -596,9 +433,6 @@ private:
 		const TArray<FTransform>& InSourceGlobalPose,
 		FPoseOverlay& OutPoseOverlay);
 	
-	// Setup target pins (IK goals) to blended location from input data
-	void PreupdateTargetOverlayTransforms(FPoseOverlay& OutPoseOverlay);
-	
 	// Compute Transform for pinned bone from settings and source transform
 	FTransform ComputePinBoneTransform(
 		const FRelativeIKPinBoneData& PinData,
@@ -610,34 +444,20 @@ private:
 	static const FTransform& GetParentTransform(const FRetargetSkeleton& Skeleton, const int32 BoneIndex, const TArray<FTransform>& InPose);
 	
 	// Setup runtime data for relik pairs
-	void SetupNodeRuntimeData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	void SetupNodeFrameData(FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
 	// Setup relik target data
 	void SetupRelativeIKTargets(FIKRetargetProcessor& Processor);
 	// Possibly reset node delta data
 	void SetupNodeDeltaData(const TArray<FTransform>& SourcePose);
 	// Update chain info for nodes that can be targets
 	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
+
 	
-	// Compute Frame constraints from pair info and current skeleton pose
-	void ComputeFramePairConstraints(
-		double SourceScale,
-		const TArray<FTransform>& SourcePose,
-		const FPoseOverlay& PoseOverlay,
-		FDebugRelativeIKDrawInfo& DebugInfo);
+	// Apply solve deltas to target pose overlay
+	void ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TArray<FRelativeConstraintSolveResult>& SolveDeltas, const TArray<FIKRigGoal>& IKGoals);
 	
-	// Increase target-target weight on bones that are very close together
-	void AmplifyImportanceWeights();
-	
-	// Solve coupled weight matrix (possibly with attach scaling)
-	void SolveCoupledPairConstraints(TArray<FRelativeIKSolveResult>& SolveDeltas, const TArray<FVector>& InVelocity, const double DeltaTime, bool bApplyDamping);
-	
-	// Build the block-diagonal (uncoupled dim blocks)
-	void BuildBlockDiagonalDeltas(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, TArray<double>& TargetWeights, const TArray<int32>& ScaleTargets);
-	
-	// Build scale-rows (fully coupled)
-	void BuildCoupledScaling(Eigen::MatrixXd& Weights, Eigen::MatrixXd& Offsets, const TArray<int32>& ScaleTargets);
-	
-	void ApplyDeltas(FPoseOverlay& OutPoseOverlay, const TArray<FRelativeIKSolveResult>& SolveDeltas);
+	// Update delta-data with current frame solver info
+	void UpdateNodeDeltaData(const TArray<FTransform>& SourcePose, const TArray<FRelativeConstraintSolveResult>& SolveDeltas);
 	
 	// Apply single/multibody pushout (pose overlay in/out)
 	void IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, FDebugRelativeIKDrawInfo& DebugInfo);
@@ -651,21 +471,9 @@ private:
 	void ResetCacheNotifyData();
 	void LoadAttribsFromNotifyData();
 
-	// Source/target body-transform builders. Source path delegates to UE::RelativeBody;
-	// target path composes with NodeRuntimeData[NodeIdx].TargetDeltaRot (retarget-specific).
-	void ComputeSourceBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm, double SourceScale) const;
-	void ComputeTargetBodyTransform(FRelativeBodyTransform& OutTransform, int32 NodeIdx, const FTransform& GlobalTfm) const;
-
-
-	void ComputeNodeFeasibilityRange(FDoubleInterval& OutFeasibleRange, const FPoseOverlay& OutPoseOverlay, int32 NodeIdx, const FVector& TargetOffsetVec);
-
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
-	static bool CalcLineSphereIntersect(FDoubleInterval& OutRange, const FVector& Center, double Radius, const FVector& StartPoint, const FVector& EndPoint);
-
 	// Physics body / shape query helpers live in UE::RelativeBody — see RelativeBodyPhysicsHelpers.h.
-
-	static double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance, double DistThreshold, double DistHalfPointLambda = 0.5);
 
 #if WITH_EDITOR
 public:
@@ -681,14 +489,17 @@ public:
 	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
 
 private:
-	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
-	void DebugDrawGoalContributions(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawTargetGoal>& GoalInfoLis) const;
-	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
 	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const;
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
-	void UpdateDebugInfo(double SourceScale, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& OutPoseOverlay, const FDebugRelativeIKDrawInfo& LocalDebugInfo);
+	void UpdateDebugInfo(
+		double SourceScale,
+		const FIKRetargetProcessor& Processor,
+		const TArray<FTransform>& SourcePose,
+		const FPoseOverlay& OutPoseOverlay,
+		const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+		const TArray<FDebugConstraintSpace>& PairSpaces);
 	void ResetDebugInfo();
 
 	// Collection of all debug structures
@@ -713,8 +524,8 @@ private:
 	TArray<FRelativeIKPinBoneData> PinBoneData;
 	
 	// Baked anim attribute graph/frame data
-	FRelativeIKGraphInfo AttributeGraphData;
-	FRelativeIKFrameData AttributeFrameData;
+	FRelativeBodyGraphData AttributeGraphData;
+	FRelativeBodyFrameData AttributeFrameData;
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
@@ -725,13 +536,13 @@ private:
 	// UID for tracking if anim graph attribs are reset
 	uint32 GraphUID = 0;
 	// Per-frame Target (ik goal/pin bone) data
-	FRelativeIKTargetContainer RelativeIKTargetContainer;
+	FRelativeNodeTargetContainer NodeTargetContainer;
 	// Multi-frame (delta) target data
-	TArray<FRelativeIKNodeDeltaData> NodeDeltaData;
+	TArray<FNodeTargetDeltaData> NodeDeltaData;
 	// Per-frame graph node data (computed at top of ::Run)
-	TArray<FRelativeIKNodeRuntimeData> NodeRuntimeData;
+	TArray<FNodeTargetFrameData> NodeFrameData;
 	// Per-frame bone constraints
-	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
+	TArray<FSolverNodeConstraint> FrameBoneConstraints;
 	
 	// TEMP: Old cache data structure for computing new frame data
 	FRelativeIKCacheNotifyData CacheNotifyData;

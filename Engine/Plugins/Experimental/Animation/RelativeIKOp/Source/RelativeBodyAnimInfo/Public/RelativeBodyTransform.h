@@ -16,9 +16,10 @@ struct FRelativeBodyTransform
 // Build an FRelativeBodyTransform from a static LocalOffsetTfm and the current bone world transform.
 RELATIVEBODYANIMINFO_API void ComputeBodyTransform(
 	FRelativeBodyTransform& OutTransform,
-	const FTransform& LocalOffsetTfm,
+	const FTransform& BodyOffsetTfm,
 	const FTransform& BoneWorldTfm,
-	double SourceScale = 1.0);
+	const FQuat ApplyDeltaRot = FQuat::Identity,
+	const double ApplyScale = 1.0);
 
 // Apply body transform to point (local to world)
 RELATIVEBODYANIMINFO_API FVector ApplyBodyTransform(const FRelativeBodyTransform& Transform, const FVector& LocalPos);

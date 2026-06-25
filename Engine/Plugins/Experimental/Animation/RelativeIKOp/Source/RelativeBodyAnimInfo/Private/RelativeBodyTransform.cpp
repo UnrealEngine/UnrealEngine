@@ -4,17 +4,18 @@
 
 void ComputeBodyTransform(
 	FRelativeBodyTransform& OutTransform,
-	const FTransform& LocalOffsetTfm,
+	const FTransform& BodyOffsetTfm,
 	const FTransform& BoneWorldTfm,
-	double SourceScale)
+	const FQuat ApplyDeltaRot,
+	const double ApplyScale)
 {
-	const FQuat BodyRot = LocalOffsetTfm.GetRotation();
-	const FVector BodyTrans = LocalOffsetTfm.GetTranslation() * SourceScale;
-	const FVector BodyScale = LocalOffsetTfm.GetScale3D() * SourceScale;
+	const FQuat BodyRot = BodyOffsetTfm.GetRotation();
+	const FVector BodyTrans = BodyOffsetTfm.GetTranslation();
+	const FVector BodyScale = BodyOffsetTfm.GetScale3D();
 
-	OutTransform.BoneToBody = FTransform(BodyRot.Inverse());
-	OutTransform.BodyScale = BodyScale;
-	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans) * BoneWorldTfm;
+	OutTransform.BoneToBody = FTransform(BodyRot.Inverse() * ApplyDeltaRot);
+	OutTransform.BodyScale = BodyScale * ApplyScale;
+	OutTransform.BodyToGlobal = FTransform(BodyRot, BodyTrans * ApplyScale) * BoneWorldTfm;
 }
 
 FVector ApplyBodyTransform(const FRelativeBodyTransform& Transform, const FVector& LocalPos)

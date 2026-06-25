@@ -11,7 +11,7 @@
 // Constraint type for pair constraints
 // TODO: Probably need to store more info in order to capture non-floor constraints that aren't Full
 UENUM(BlueprintType)
-enum class ERelativeIKNodeConstraintType : uint8
+enum class ERelativeBodyNodeConstraintType : uint8
 {
 	Full = 0,
 	Normal = 1,
@@ -22,7 +22,7 @@ enum class ERelativeIKNodeConstraintType : uint8
 // Graph node, a single body or prop (vert per-edge/framedata) at a single bone
 // NOTE: Multiple edges can reference a node
 USTRUCT(BlueprintType)
-struct FRelativeIKNodeInfo
+struct FRelativeBodyNodeData
 {
 	GENERATED_BODY()
 
@@ -46,7 +46,7 @@ struct FRelativeIKNodeInfo
 // Represents one endpoint of an edge: the node this end of the edge attaches to.
 // Two FRelativeIKEdgeNodeInfo entries per edge (EdgeNodeIdx = 2*EdgeIdx + [0,1])
 USTRUCT(BlueprintType)
-struct FRelativeIKEdgeNodeInfo
+struct FRelativeBodyEdgeNodeData
 {
 	GENERATED_BODY()
 
@@ -56,7 +56,7 @@ struct FRelativeIKEdgeNodeInfo
 };
 
 USTRUCT(BlueprintType)
-struct FRelativeIKPairInfo
+struct FRelativeBodyPairData
 {
 	GENERATED_BODY()
 
@@ -68,14 +68,14 @@ struct FRelativeIKPairInfo
 	// Constraint type of this pair, constraint type is always on the fixed node (currently 2*EdgeIdx + 1)
 	// TODO: Can/should we allow interacting constraints (e.g. movable planar constraints, etc.)
 	UPROPERTY()
-	ERelativeIKNodeConstraintType ConstraintType = ERelativeIKNodeConstraintType::Full;
+	ERelativeBodyNodeConstraintType ConstraintType = ERelativeBodyNodeConstraintType::Full;
 	// Plane normal for planar constraints (currently fixed) in local bone/body space
 	UPROPERTY()
 	FVector3f PlaneNormal = FVector3f::ZeroVector;
 };
 
 USTRUCT(BlueprintType)
-struct FRelativeIKGraphInfo
+struct FRelativeBodyGraphData
 {
 	GENERATED_BODY()
 
@@ -86,18 +86,18 @@ struct FRelativeIKGraphInfo
 
 	// Per node info (one per-goal/bone etc.)
 	UPROPERTY()
-	TArray<FRelativeIKNodeInfo> Nodes;
+	TArray<FRelativeBodyNodeData> Nodes;
 	// Per edge info, defines constraint pairs (EdgeIdx = EdgeNodeIdx / 2)
 	UPROPERTY()
-	TArray<FRelativeIKPairInfo> Edges;
+	TArray<FRelativeBodyPairData> Edges;
 	// Per edge-node info (2 per-edge, EdgeNodeIdx = 2*EdgeIdx + [0 or 1])
 	// TODO: Currently just ties back to node info, can simplify to int if don't need more data
 	UPROPERTY()
-	TArray<FRelativeIKEdgeNodeInfo> EdgeNodes;
+	TArray<FRelativeBodyEdgeNodeData> EdgeNodes;
 };
 
 USTRUCT(BlueprintType)
-struct FRelativeIKFrameData
+struct FRelativeBodyFrameData
 {
 	GENERATED_BODY()
 
