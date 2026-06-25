@@ -509,15 +509,17 @@ namespace UnrealBuildTool
 			string IntermediateDirectory = (ProjectFile == null || LinkEnvironment.OutputFilePaths.All(x => x.IsUnderDirectory(Unreal.EngineDirectory)) || bIsEngineDylib ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Build/Mac";
 			string DylibFilename = Path.GetFileName(DylibPath);
 
-			string AppName = String.Empty;
-			int firstDash = DylibFilename.IndexOf('-', StringComparison.Ordinal);
+			string AppName = Path.GetFileNameWithoutExtension(DylibFilename);
+			int firstDash = AppName.IndexOf('-', StringComparison.Ordinal);
 			if (firstDash != -1)
 			{
-				AppName = DylibFilename.Substring(0, firstDash);
+				AppName = AppName.Substring(0, firstDash);
 			}
-			if (DylibFilename.StartsWith("lib", StringComparison.Ordinal))
+
+			const string LibPrefix = "lib";
+			if (AppName.StartsWith(LibPrefix, StringComparison.Ordinal))
 			{
-				AppName = Path.GetFileNameWithoutExtension(DylibFilename).Substring(3);
+				AppName = AppName.Substring(LibPrefix.Length);
 			}
 			return FileItem.GetItemByPath(Path.Combine(IntermediateDirectory, LinkEnvironment.Architecture.ToString(), AppName, LinkEnvironment.Configuration.ToString(), "Stubs", DylibFilename));
 		}
