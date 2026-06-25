@@ -875,6 +875,9 @@ void LogElementOutput(const IPCGElement& InElement, const FPCGContext& InContext
 
 	FString Label = BuildElementLabel(InElement, InContext);
 
+	// Logged collection: the context output by default, or a stamped local copy (see below). Held as a pointer so there is a single LogData call at the end.
+	const FPCGDataCollection* OutputToLog = &InContext.OutputData;
+
 #if !UE_BUILD_SHIPPING
 	// A collapsed compute graph element runs many kernels under one anonymous element; BuildElementLabel can only name the wrapping subgraph (e.g. the loop subregion),
 	// which is the same for every split compute graph and so useless for navigation. Tag the header with the compute graph index (CG<n>) to match the GPU shader/profile
@@ -885,9 +888,35 @@ void LogElementOutput(const IPCGElement& InElement, const FPCGContext& InContext
 		const FString IndexSuffix = (ComputeGraphIndex != INDEX_NONE) ? FString::Printf(TEXT(" CG%d"), ComputeGraphIndex) : FString();
 		Label = FString::Printf(TEXT("Compute Graph%s"), *IndexSuffix);
 	}
+
+	// Compute graph elements execute collections of nodes, so discover from the stack if needed.
+	const UPCGNode* OriginatingNode = InContext.Node;
+	if (!OriginatingNode)
+	{
+		if (const FPCGStack* Stack = InContext.GetStack())
+		{
+			OriginatingNode = Stack->GetNodeForCurrentFrame();
+		}
+	}
+
+	// Copy so we can stamp without mutating the const context output.
+	FPCGDataCollection StampedOutput;
+	if (OriginatingNode)
+	{
+		StampedOutput = InContext.OutputData;
+		for (FPCGTaggedData& TaggedData : StampedOutput.TaggedData)
+		{
+			if (!TaggedData.OriginatingNode.Get())
+			{
+				TaggedData.OriginatingNode = OriginatingNode;
+			}
+		}
+
+		OutputToLog = &StampedOutput;
+	}
 #endif
 
-	LogData(InContext.OutputData, *Label, MakeDescriptionParamsFromCVars());
+	LogData(*OutputToLog, *Label, MakeDescriptionParamsFromCVars());
 }
 
 // Resolves the producing kernel for a set of producer settings, using the compute graph's kernel list (KernelToNode equivalent). Null if not found.
