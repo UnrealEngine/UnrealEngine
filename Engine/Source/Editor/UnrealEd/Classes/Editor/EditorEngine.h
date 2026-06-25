@@ -302,12 +302,21 @@ struct FPreviewPlatformInfo
 	
 	/** Returns the Friendly Name of the Preview*/
 	FText GetFriendlyName() const { return PreviewShaderPlatformFriendlyName; }
-	
+
+	/** Returns the names of the preview device profile's enabled matched fragments (empty if there are none). */
+	const TArray<FString>& GetDeviceProfileFragments() const { return PreviewDeviceProfileFragments; }
+
+	/** Caches the preview device profile's matched fragment names (computed when the preview platform is set). */
+	void SetDeviceProfileFragments(const TArray<FString>& InFragments) { PreviewDeviceProfileFragments = InFragments; }
+
 	/** Returns the Shader Platform of the Preview*/
 	UNREALED_API EShaderPlatform GetShaderPlatform() const;
 private:
 	/**Cache Preview ShaderPlatform Name*/
 	FText PreviewShaderPlatformFriendlyName;
+
+	/** Cached names of the preview device profile's enabled matched fragments. */
+	TArray<FString> PreviewDeviceProfileFragments;
 	
 	/** Constrained Aspect Ratio of the preview platform */
 	float ConstrainedAspectRatio;

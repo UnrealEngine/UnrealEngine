@@ -150,8 +150,9 @@ public:
 	* Applies the requested device profile's cvars onto the currently active DP.
 	* It does not change the actual DP. 
 	* Use RestorePreviewDeviceProfile to revert.
+	* @param OutSelectedFragments  When non-null, receives the device profile's matched fragments gathered during this call.
 	*/
-	ENGINE_API void SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag=NAME_None);
+	ENGINE_API void SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag=NAME_None, TArray<FSelectedFragmentProperties>* OutSelectedFragments=nullptr);
 
 	/**
 	* Revert the preview state.
@@ -302,8 +303,11 @@ public:
 		// host config, so the auto path can wrongly pick GConfig.
 		FConfigCacheIni* ConfigSystem = nullptr;
 
-		FGatherCVarsContext(const FString* InDeviceProfileName, EDeviceProfileMode InMode, FConfigCacheIni* InConfigSystem = nullptr)
-			: DeviceProfileName(InDeviceProfileName), Mode(InMode), ConfigSystem(InConfigSystem) {}
+		// Optional output: when non-null, receives the matched fragments computed during this gather.
+		TArray<FSelectedFragmentProperties>* OutSelectedFragments = nullptr;
+
+		FGatherCVarsContext(const FString* InDeviceProfileName, EDeviceProfileMode InMode, FConfigCacheIni* InConfigSystem = nullptr, TArray<FSelectedFragmentProperties>* InOutSelectedFragments = nullptr)
+			: DeviceProfileName(InDeviceProfileName), Mode(InMode), ConfigSystem(InConfigSystem), OutSelectedFragments(InOutSelectedFragments) {}
 
 		const FString& GetDeviceProfileName() const { check(DeviceProfileName != nullptr); return *DeviceProfileName; }
 	};

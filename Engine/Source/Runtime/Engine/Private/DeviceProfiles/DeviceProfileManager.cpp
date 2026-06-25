@@ -454,6 +454,12 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGath
 		FragmentsSelected = PlatformFragmentsSelected;
 	}
 
+	// Hand the matched fragments back when requested (e.g. the editor preview overlay) so the caller need not re-run the match.
+	if (Context.OutSelectedFragments != nullptr)
+	{
+		*Context.OutSelectedFragments = FragmentsSelected;
+	}
+
 
 	// directly look in the .ini instead of using FindDeviceProfile - not all of the parent DPs may be in existence, but we still need to go up the chain
 	// this will cache the DP names we know about
@@ -1398,7 +1404,7 @@ void UDeviceProfileManager::SaveProfiles(bool bSaveToDefaults)
 }
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag)
+void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag, TArray<FSelectedFragmentProperties>* OutSelectedFragments)
 {
 	if (PreviewModeTag == NAME_None)
 	{
@@ -1435,7 +1441,7 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 
 	// Gathering the cvars the device profile inherits and contains. Use the previewed platform's config
 	const FString DeviceProfileName = DeviceProfile->GetName();
-	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValues, FConfigCacheIni::ForPlatform(FName(*DeviceProfile->DeviceType)) });
+	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValues, FConfigCacheIni::ForPlatform(FName(*DeviceProfile->DeviceType)), OutSelectedFragments });
 	for (TPair<FName, FString>& Pair : DeviceProfileCVars)
 	{
 		FString CVarKey = Pair.Key.ToString();

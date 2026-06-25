@@ -6895,11 +6895,25 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 				UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
 			}
 
+			// Reset the cached fragment list; it is repopulated below only while a preview profile is active.
+			PreviewPlatform.SetDeviceProfileFragments({});
+
 			if (PreviewPlatform.bPreviewShaderPlatformActive && PreviewPlatform.DeviceProfileName != NAME_None)
 			{
 				if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
 				{
-					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
+					TArray<FSelectedFragmentProperties> MatchedFragments;
+					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP, NAME_None, &MatchedFragments);
+
+					TArray<FString> EnabledFragmentNames;
+					for (const FSelectedFragmentProperties& Fragment : MatchedFragments)
+					{
+						if (Fragment.bEnabled)
+						{
+							EnabledFragmentNames.Add(Fragment.Fragment);
+						}
+					}
+					PreviewPlatform.SetDeviceProfileFragments(EnabledFragmentNames);
 				}
 			}
 #endif
@@ -7071,8 +7085,6 @@ bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString
 				{
 					FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
 
-					FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" DeviceProfile: ") + DeviceProfileName);
-
 					UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, false);
 					if (DeviceProfile)
 					{
@@ -7084,7 +7096,7 @@ bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString
 							DeviceProfile->GetFName(),
 							bPreviewShaderPlatformActive,
 							PreviewShaderPlatformName,
-							FText::FromName(FriendlyDeviceProfilePreviewName),
+							FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform),
 							ConstrainedAspectRatio,
 							DPSelectorModule->GetSafeZones());
 

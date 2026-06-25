@@ -146,6 +146,12 @@ private:
 	UNREALED_API FText GetCurrentFeatureLevelPreviewText(bool bDrawOnlyLabel) const;
 	UNREALED_API FText GetCurrentShaderPlatformPreviewText(bool bDrawOnlyLabel) const;
 
+	/** Called to get the "Device Profile: <name>" text for the preview, shown on its own line under the platform */
+	UNREALED_API FText GetCurrentDeviceProfilePreviewText() const;
+
+	/** Called to get the newline-separated list of the preview device profile's fragments, for the expandable fragments widget */
+	UNREALED_API FText GetCurrentShaderPlatformFragmentsText() const;
+
 	/** Helper function that, for some FeatureLevel argument, will retrieve the required shader platform */
 	UNREALED_API EShaderPlatform GetShaderPlatformHelper(const ERHIFeatureLevel::Type InFeatureLevel) const;
 
@@ -154,6 +160,12 @@ protected:
 	UE_DEPRECATED(5.7, "GetCurrentFeatureLevelPreviewTextVisibility is deprecated, please use GetCurrentShaderPlatformPreviewTextVisibility")
 	UNREALED_API EVisibility GetCurrentFeatureLevelPreviewTextVisibility() const;
 	UNREALED_API EVisibility GetCurrentShaderPlatformPreviewTextVisibility() const;
+
+	/** @return The visibility of the preview device profile line (visible whenever a platform preview is active, shows "Unavailable" when there's no device profile) */
+	UNREALED_API EVisibility GetCurrentDeviceProfilePreviewTextVisibility() const;
+
+	/** @return The visibility of the expandable preview device profile fragments list (visible only when the preview has fragments) */
+	UNREALED_API EVisibility GetShaderPlatformFragmentsVisibility() const;
 
 	/** @return true if realtime can be toggled (it cannot be toggled directly if there is an override in place) */
 	UNREALED_API bool CanToggleRealtime() const;

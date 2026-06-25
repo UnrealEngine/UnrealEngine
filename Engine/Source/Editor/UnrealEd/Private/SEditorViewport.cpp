@@ -26,6 +26,7 @@
 #include "GPUSkinCache.h"
 #include "Widgets/Colors/SComplexGradient.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Modules/ModuleManager.h"
 #include "IPreviewProfileController.h"
 #include "ISettingsModule.h"
@@ -1535,23 +1536,55 @@ TSharedRef<SWidget> SEditorViewport::BuildFeatureLevelWidget() const
 
 TSharedRef<SWidget> SEditorViewport::BuildShaderPlatformWidget() const
 {
-	TSharedRef<SWidget> BoxWidget = SNew(SHorizontalBox)
+	TSharedRef<SWidget> BoxWidget = SNew(SVerticalBox)
 		.Visibility(this, &SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 1.0f, 2.0f, 1.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, true)
+				.ShadowOffset(FVector2D(1, 1))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 1.0f, 2.0f, 1.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, false)
+				.ShadowOffset(FVector2D(1, 1))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
 		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
 		[
 			SNew(STextBlock)
-			.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, true)
+			.Visibility(this, &SEditorViewport::GetCurrentDeviceProfilePreviewTextVisibility)
+			.Text(this, &SEditorViewport::GetCurrentDeviceProfilePreviewText)
 			.ShadowOffset(FVector2D(1, 1))
 		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(4.0f, 1.0f, 2.0f, 1.0f)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(2.0f, 1.0f, 2.0f, 1.0f)
 		[
-			SNew(STextBlock)
-			.Text(this, &SEditorViewport::GetCurrentShaderPlatformPreviewText, false)
-			.ShadowOffset(FVector2D(1, 1))
+			SNew(SExpandableArea)
+			.Visibility(this, &SEditorViewport::GetShaderPlatformFragmentsVisibility)
+			.InitiallyCollapsed(false)
+			.AreaTitle(LOCTEXT("ShaderPlatformFragmentsHeader", "Fragments list"))
+			.BodyContent()
+			[
+				SNew(STextBlock)
+				.Text(this, &SEditorViewport::GetCurrentShaderPlatformFragmentsText)
+				.ShadowOffset(FVector2D(1, 1))
+			]
 		];
 
 	return BoxWidget;
@@ -1575,6 +1608,20 @@ EVisibility SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility() con
 	}
 }
 
+EVisibility SEditorViewport::GetCurrentDeviceProfilePreviewTextVisibility() const
+{
+	// Visible whenever a platform preview is active; the text shows "Unavailable" when there's no device profile.
+	const bool bPreviewActive = GEditor && GEditor->IsPreviewPlatformActive();
+	return bPreviewActive ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+}
+
+EVisibility SEditorViewport::GetShaderPlatformFragmentsVisibility() const
+{
+	// Visible (and hit-testable, so the header arrow is clickable) only when the preview profile has fragments.
+	const bool bHasFragments = GEditor && GEditor->IsPreviewPlatformActive() && GEditor->PreviewPlatform.GetDeviceProfileFragments().Num() > 0;
+	return bHasFragments ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 // Deprecated in 5.7
 FText SEditorViewport::GetCurrentFeatureLevelPreviewText(bool bDrawOnlyLabel) const
 {
@@ -1596,6 +1643,34 @@ FText SEditorViewport::GetCurrentShaderPlatformPreviewText(bool bDrawOnlyLabel) 
 	}
 
 	return LabelName;
+}
+
+FText SEditorViewport::GetCurrentDeviceProfilePreviewText() const
+{
+	// Sourced from the preview's device profile directly, so it shows for every preview platform - not just Preview-via-Json.
+	const FName DeviceProfileName = GEditor ? GEditor->PreviewPlatform.DeviceProfileName : NAME_None;
+	if (DeviceProfileName == NAME_None)
+	{
+		return LOCTEXT("PreviewDeviceProfileUnavailable", "Device Profile: Unavailable");
+	}
+	return FText::Format(LOCTEXT("PreviewDeviceProfile", "Device Profile: {0}"), FText::FromName(DeviceProfileName));
+}
+
+FText SEditorViewport::GetCurrentShaderPlatformFragmentsText() const
+{
+	if (!GEditor)
+	{
+		return FText::GetEmpty();
+	}
+
+	const TArray<FString>& Fragments = GEditor->PreviewPlatform.GetDeviceProfileFragments();
+	if (Fragments.Num() == 0)
+	{
+		return FText::GetEmpty();
+	}
+
+	// One fragment per line so the expandable body lists them vertically.
+	return FText::FromString(FString::Join(Fragments, TEXT("\n")));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
