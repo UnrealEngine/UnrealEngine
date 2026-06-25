@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Core
+#include "Templates/SharedPointer.h"
+
+// PropertyEditor
+#include "IPropertyTypeCustomization.h"
+
+class FDetailWidgetRow;
+class IDetailChildrenBuilder;
+class IPropertyHandle;
+
+/**
+ * Type customization for FCharacterMaterialEditUVMapping.
+ *
+ * Replaces the ParameterU / ParameterV (FName) rows with combo boxes listing only the scalar parameters
+ * exposed by the materials of this entry's TargetMaterialSlots (resolved via the owning config set's
+ * ReferenceMeshes). All other members render with their default rows.
+ *
+ * A plain struct can't express this with meta=(GetOptions=...) because that resolves against the owning
+ * UObject (the grouping object) with no knowledge of the array element being edited. A type customization has
+ * the property handle, so it can read the element's TargetMaterialSlots and list those materials' scalar
+ * parameters.
+ */
+class FCharacterMaterialEditUVMappingCustomization : public IPropertyTypeCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+
+	//~Begin IPropertyTypeCustomization interface
+	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	//~End IPropertyTypeCustomization interface
+};

@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditUVMappings.h"
+
+#include "Materials/MaterialInstanceDynamic.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditUVMappings)
+
+void UCharacterMaterialEditUVMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
+{
+	// Each entry reads its U/V properties once and writes them onto every targeted slot's MID.
+	// ColorPickerTexture is UI-only and intentionally not written.
+	for (const FCharacterMaterialEditUVMapping& Mapping : Mappings)
+	{
+		float UValue = 0.0f;
+		const bool bHasU = InContext.TryReadScalar(Mapping.PropertyU, UValue);
+
+		float VValue = 0.0f;
+		const bool bHasV = InContext.TryReadScalar(Mapping.PropertyV, VValue);
+
+		if (!bHasU && !bHasV)
+		{
+			continue;
+		}
+
+		for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
+		{
+			UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot);
+			if (!IsValid(Material))
+			{
+				continue;
+			}
+
+			if (bHasU)
+			{
+				Material->SetScalarParameterValue(Mapping.ParameterU, UValue);
+			}
+			if (bHasV)
+			{
+				Material->SetScalarParameterValue(Mapping.ParameterV, VValue);
+			}
+		}
+	}
+}

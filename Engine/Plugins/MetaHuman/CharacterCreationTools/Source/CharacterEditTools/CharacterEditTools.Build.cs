@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class CharacterEditTools : ModuleRules
+{
+	public CharacterEditTools(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"DeveloperSettings",
+			"CharacterEditState",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"SlateCore",
+			"Projects",
+		});
+	}
+}

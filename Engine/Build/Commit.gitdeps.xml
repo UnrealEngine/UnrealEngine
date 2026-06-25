@@ -97109,6 +97109,7 @@
     <File Name="Engine/Plugins/Messaging/MessagingDebugger/Content/icon_visible_16x.png" Hash="2ee56dd39a93ff7f09e5533d5c472d2d2ad77192" />
     <File Name="Engine/Plugins/Messaging/MessagingDebugger/Resources/Icon128.png" Hash="d2cb44111904feceb9341a126a9d3b650c82fe18" />
     <File Name="Engine/Plugins/Messaging/UdpMessaging/Resources/Icon128.png" Hash="93a789250479444cf2ad830a3a68adab239ca7fc" />
+    <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/DepthGenerator/depth_generator_example.py" Hash="78362e4f4cf139822a4fa57a5ac09b5968bb374a" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Exporter/M_ImagePlaneMaterial.uasset" Hash="c0a3b262bd496733bd4c6da392c66887accb7fe1" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/GenericTracker/Chin.uasset" Hash="5153d642df58e2fb2fee5b6846ff3bd7d1a1513b" />
