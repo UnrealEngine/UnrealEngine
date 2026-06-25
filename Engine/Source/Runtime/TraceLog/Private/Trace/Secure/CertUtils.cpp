@@ -136,8 +136,11 @@ bool GenerateCertificate(EVP_PKEY* PrivateKey, X509* x509, const FCertificateOpt
 		return false;
 	}
 
-	// This certificate is valid from now until the specified duration. By default, the certificate will only last 1 hs
-	X509_gmtime_adj(X509_get_notBefore(x509), 0);
+	// This certificate is valid from now until the specified duration. By default, the certificate will only last 1 hs.
+	// Backdate notBefore by a tolerance window so clock skew between the host that mints the certificate and the host
+	// that verifies it does not cause a spurious X509_V_ERR_CERT_NOT_YET_VALID failure during TLS verification.
+	constexpr long ClockSkewToleranceSeconds = 300;
+	X509_gmtime_adj(X509_get_notBefore(x509), -ClockSkewToleranceSeconds);
 	X509_gmtime_adj(X509_get_notAfter(x509), InCertOptions.DurationInSeconds);
 
 	// Set the public key for our certificate.
