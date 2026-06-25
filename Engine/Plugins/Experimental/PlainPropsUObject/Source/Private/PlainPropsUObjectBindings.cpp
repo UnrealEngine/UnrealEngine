@@ -4805,6 +4805,7 @@ bool BindStructOnly(FBindId Id, const UStruct* Struct)
 
 	if (GUE.Customs.FindStruct(Id))
 	{
+		GUE.DynamicIds.AddStruct(Struct, Id);
 		return false;
 	}
 
