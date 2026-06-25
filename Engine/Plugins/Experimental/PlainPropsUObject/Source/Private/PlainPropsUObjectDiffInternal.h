@@ -97,6 +97,7 @@ FDiffObjectContext CreateDefaultDiffObjectContext(
 	const UObject* RootA,
 	const UObject* RootB,
 	const FDiffObjectFilter& Filter,
+	const TMap<UScriptStruct*, FDiffStructFunction>& DiffStructFunctions,
 	int32 InstanceNumberA = NAME_NO_NUMBER,
 	int32 InstanceNumberB = NAME_NO_NUMBER);
 

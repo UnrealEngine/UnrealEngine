@@ -13,5 +13,6 @@ namespace PlainProps::UE
 	void CustomBindAnimationTypes(EBindMode Mode);
 	void CustomBindNiagaraTypes(EBindMode Mode);
 	void CustomBindBlueprintTypes(EBindMode Mode);
+	void CustomBindStateTreeTypes(EBindMode Mode);
 
 } // namespace PlainProps::UE

@@ -20,6 +20,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
 #include "UObject/UObjectIterator.h"
+#include "StateTreeInstanceData.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -34,47 +35,75 @@ namespace PlainProps::UE
 PLAINPROPSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
 PLAINPROPSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
 
+struct FDiffObjectContext;
+
 } // namespace PlainProps::UE
+
+static bool DiffStateTreeInstanceData(const void* A, const void* B, const FStructProperty*, PlainProps::UE::FDiffObjectContext& Ctx)
+{
+	if (A == B)
+	{
+		return false;
+	}
+
+	if (!A || !B)
+	{
+		return true;
+	}
+
+	return PlainProps::UE::DiffStructs(
+		&static_cast<const FStateTreeInstanceData*>(A)->GetStorage(),
+		&static_cast<const FStateTreeInstanceData*>(B)->GetStorage(),
+		FStateTreeInstanceStorage::StaticStruct(), Ctx);
+}
 
 // Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
 // that currently relies on IsIdentical property comparisons of loaded objects.
 // This will be replaced with a more robust and scalable approach that also captures custom bound data.
-static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
+static const PlainProps::UE::FLinkerDiffSettings& GetLinkerDiffSettings()
 {
-	.BypassNativeIdenticalStructs
+	static PlainProps::UE::FLinkerDiffSettings Settings
 	{
-		"FontData",							// Native FFontData::operator== with object pointers
-		"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
-		"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
-	},
-	.IgnoreStructs
-	{
-		// Runtime struct ignore diff list
-		"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
+		.BypassNativeIdenticalStructs
+		{
+			"FontData",							// Native FFontData::operator== with object pointers
+			"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
+			"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
+		},
+		.IgnoreStructs
+		{
+			// Runtime struct ignore diff list
+			"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
 
-		// Missing struct bindings
-		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
-		"Spline",							// FSpline in Engine,
-											// requires GeometryCore binding for TMultiSpline
-		"UniversalObjectLocator",			// FUniversalObjectLocator in Engine,
-											// requires Engine binding for FUniversalObjectLocatorFragment
-	},
-	.IgnorePropertiesForStructs
-	{
-		TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
-		TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
-		TPair<FName, FName>("ChangeId",							"NiagaraGraph"						),
-		TPair<FName, FName>("LastBuiltTraversalDataChangeId",	"NiagaraGraph"						),
-		TPair<FName, FName>("LayerUsageDebugColor",				"LandscapeLayerInfoObject"			),
-		TPair<FName, FName>("UniqueId",							"NiagaraParameterDefinitionsBase"	),
-		TPair<FName, FName>("Version",							"NiagaraDataChannelVariable"		),
-	},
-	.IgnorePropertiesForBases
-	{
-		{"GraphGuid",	"EdGraph"},
-		{"NodeGuid",	"EdGraphNode"},
-	},
-};
+			// Missing struct bindings
+			"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
+			"Spline",							// FSpline in Engine,
+												// requires GeometryCore binding for TMultiSpline
+			"UniversalObjectLocator",			// FUniversalObjectLocator in Engine,
+												// requires Engine binding for FUniversalObjectLocatorFragment
+		},
+		.IgnorePropertiesForStructs
+		{
+			TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
+			TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
+			TPair<FName, FName>("ChangeId",							"NiagaraGraph"						),
+			TPair<FName, FName>("LastBuiltTraversalDataChangeId",	"NiagaraGraph"						),
+			TPair<FName, FName>("LayerUsageDebugColor",				"LandscapeLayerInfoObject"			),
+			TPair<FName, FName>("UniqueId",							"NiagaraParameterDefinitionsBase"	),
+			TPair<FName, FName>("Version",							"NiagaraDataChannelVariable"		),
+		},
+		.IgnorePropertiesForBases
+		{
+			{"GraphGuid",	"EdGraph"},
+			{"NodeGuid",	"EdGraphNode"},
+		},
+		.DiffFunctions
+		{
+			{ FStateTreeInstanceData::StaticStruct(), &DiffStateTreeInstanceData },
+		}
+	};
+	return Settings;
+}
 
 static void FlushAsyncOperations(const TCHAR* Context)
 {
@@ -436,7 +465,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	{
 		FLinkerRoundtrip Roundtrip;
 		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options));
-		Result = Roundtrip.LoadAndDiff(LinkerDiffFilter, DropPackages);
+		Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
 	}
 	else
 	{

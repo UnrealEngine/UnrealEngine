@@ -14,6 +14,7 @@ void BindAllTypes(EBindMode Mode, EBatchType BatchType)
 	CustomBindEngineTypes(Mode);
 	CustomBindAnimationTypes(Mode);
 	CustomBindNiagaraTypes(Mode);
+	CustomBindStateTreeTypes(Mode);
 	CustomBindTestTypes(Mode);
 }
 

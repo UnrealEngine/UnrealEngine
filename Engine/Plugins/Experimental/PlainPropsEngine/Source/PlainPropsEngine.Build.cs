@@ -20,7 +20,8 @@ public class PlainPropsEngine : ModuleRules
 				"Niagara",
 				"PlainProps",
 				"PlainPropsUObject",
-				"SandboxFile"
+				"SandboxFile",
+				"StateTreeModule"
 		});
 
 		if (Target.bBuildEditor == true)

@@ -1009,7 +1009,7 @@ public:
 
 	// Roundtrip api
 	FString Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions);
-	int32 LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc);
+	int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
 	void SavePlainProps(FLinkerSave& LinkerSave);
@@ -1632,7 +1632,7 @@ class FLinkerSandbox
 {
 public:
 	FString Save(TConstArrayView<UObject*>, ERoundtrip) { return {}; }
-	int32 LoadAndDiff(const FLinkerDiffFilter&, FDropPackagesFunc) { return 0; }
+	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
 #endif // PP_WITH_ENGINE_HOOKS
 
@@ -1768,26 +1768,6 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 			{
 				continue;
 			}
-			// todo: re-enable StateTree once we have UPropertyBag support
-			// Failed to compile 'StateTree /ShooterExplorer/AI/StateTrees/Trees/L_STT_FollowPlayer.L_STT_FollowPlayer', errors follow.
-			// StateTreeEditor State 'Movement': Task 'STT Go To': Resolving path in Parameter 'Global/Parameters': Malformed path '<Stop Distance>'.
-			bool bExclude = false;
-			static FName StateTree("StateTreeEditorData");
-			ForEachObjectWithPackage(Package, [&bExclude](UObject* Object)
-			{
-				UClass* Class = Object->GetClass();
-				if (Class->GetFName() == StateTree)
-				{
-					bExclude = true;
-					return false;
-				}
-				return true;
-			});
-			NumExcludedPackages += bExclude;
-			if (bExclude)
-			{
-				continue;
-			}
 			SavedPackages.Add(Package);
 			PinPackage(Package);
 		}
@@ -1847,7 +1827,7 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 	return SandboxDir;
 }
 
-int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc)
+int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {
 	int32 RoundtripResult = 0;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_LoadAndDiff);
@@ -1936,11 +1916,11 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPack
 
 			FDiffObjectFilter Filter = 
 			{
-				DiffFilter.BypassNativeIdenticalStructs,
-				DiffFilter.IgnoreStructs,
-				DiffFilter.IgnorePropertiesForStructs,
-				DiffFilter.IgnorePropertiesForBases,
-				DiffFilter.IgnoreCastFlags,
+				DiffSettings.BypassNativeIdenticalStructs,
+				DiffSettings.IgnoreStructs,
+				DiffSettings.IgnorePropertiesForStructs,
+				DiffSettings.IgnorePropertiesForBases,
+				DiffSettings.IgnoreCastFlags,
 			};
 
 			std::atomic<uint32> NumDiffs = 0;
@@ -1951,9 +1931,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPack
 			constexpr int32 MaxConcurrentBatches = 16;
 			const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
 			ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
-				[this, &NumDiffs, &NumIgnored, &BaselinePackages, &PlainPropsPackages, &Filter](int32 I)
+				[this, &NumDiffs, &NumIgnored, &BaselinePackages, &PlainPropsPackages, &Filter, &DiffSettings](int32 I)
 			{
-				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], PlainPropsPackages[I], Filter, FLinkerSandbox::BaseNumber, FLinkerSandbox::PPNumber);
+				FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], PlainPropsPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::PPNumber);
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
 					DiffObjects(Ctx);
@@ -2066,9 +2046,9 @@ FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, ERoundtrip Opt
 {
 	return Impl->Save(Objects, Options);
 }
-int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc)
+int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {
-	return Impl->LoadAndDiff(DiffFilter, DropPackagesFunc);
+	return Impl->LoadAndDiff(DiffSettings, DropPackagesFunc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

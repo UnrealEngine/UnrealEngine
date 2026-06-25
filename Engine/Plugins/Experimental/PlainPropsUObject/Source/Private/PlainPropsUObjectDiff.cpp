@@ -263,13 +263,11 @@ bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, 
 
 	if (!A || !B)
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
 	if (DiffConstStructView(FConstStructView(*A), FConstStructView(*B), Ctx))
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 	
@@ -285,13 +283,11 @@ bool DiffInstancedStructContainer(const FInstancedStructContainer* A, const FIns
 
 	if (!A || !B)
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
 	if (A->Num() != B->Num())
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -316,13 +312,11 @@ bool DiffInstancedPropertyBag(const FInstancedPropertyBag* A, const FInstancedPr
 
 	if (!A || !B)
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
 	if (DiffConstStructView(A->GetValue(), B->GetValue(), Ctx))
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -338,7 +332,6 @@ bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, con
 
 	if (!A || !B)
 	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 		return true;
 	}
 
@@ -356,10 +349,6 @@ bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, con
 	else
 	{
 		bDiff = *A != *B;
-	}
-	if (bDiff)
-	{
-		AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
 	}
 	return bDiff;
 }
@@ -401,7 +390,7 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 	return false;
 }
 
-TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions()
+TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions(const TMap<UScriptStruct*, FDiffStructFunction>& DiffStructFunctions)
 {
 	TMap<UScriptStruct*, FDiffStructFunction> Mapping;
 	auto AddFunction = [&Mapping]<typename T>(bool(*TypedDiffStructFunction)(const T*, const T*, const FStructProperty*, FDiffObjectContext&))
@@ -416,12 +405,14 @@ TMap<UScriptStruct*, FDiffStructFunction> CreateCustomDiffStructFunctions()
 	AddFunction(&DiffInstancedStructs);
 	AddFunction(&DiffInstancedStructContainer);
 	AddFunction(&DiffInstancedPropertyBag);
+	Mapping.Append(DiffStructFunctions);
+	
 	return Mapping;
 }
 
-FDiffObjectContext CreateDefaultDiffObjectContext(const UObject* RootA, const UObject* RootB, const FDiffObjectFilter& Filter, int32 InstanceNumberA, int32 InstanceNumberB)
+FDiffObjectContext CreateDefaultDiffObjectContext(const UObject* RootA, const UObject* RootB, const FDiffObjectFilter& Filter, const TMap<UScriptStruct*, FDiffStructFunction>& DiffStructFunctions, int32 InstanceNumberA, int32 InstanceNumberB)
 {
-	return FDiffObjectContext { RootA, RootB, Filter, CreateCustomDiffStructFunctions(), InstanceNumberA, InstanceNumberB };
+	return FDiffObjectContext { RootA, RootB, Filter, CreateCustomDiffStructFunctions(DiffStructFunctions), InstanceNumberA, InstanceNumberB };
 }
 
 bool DiffStructProperties(const void* A, const void* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
@@ -429,7 +420,13 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 	const UScriptStruct* ScriptStruct = Property->Struct;
 	if (const FDiffStructFunction* DiffStructFunction = Ctx.DiffStructFunctions.Find(ScriptStruct))
 	{
-		return (*DiffStructFunction)(A, B, Property, Ctx);
+		if ((*DiffStructFunction)(A, B, Property, Ctx))
+		{
+			AddDiff({ EDiffObjectNodeType::Property, A, B, Property }, Ctx);
+			return true;
+		}
+
+		return false;
 	}
 
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);

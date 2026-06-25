@@ -40,7 +40,9 @@ enum class EResave : uint8
 };
 ENUM_CLASS_FLAGS(EResave);
 
-struct FLinkerDiffFilter
+using FDiffStructFunction = TFunction<bool(const void*, const void*, const FStructProperty*, struct FDiffObjectContext&)>;
+
+struct FLinkerDiffSettings
 {
 	// Structs for which to bypass the native identical function
 	TSet<FName> BypassNativeIdenticalStructs;
@@ -52,6 +54,8 @@ struct FLinkerDiffFilter
 	TMap<FName, FName> IgnorePropertiesForBases;
 	// Cast flags for properties for which to ignore any diffs
 	uint64 IgnoreCastFlags = 0;
+	// Extra diff functions for custom bound types
+	TMap<UScriptStruct*, FDiffStructFunction> DiffFunctions;
 };
 
 using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
@@ -60,6 +64,10 @@ PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchTy
 PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 
+struct FDiffObjectContext;
+
+PLAINPROPSUOBJECT_API bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjectContext& Ctx);
+
 class FLinkerSandbox;
 class FLinkerRoundtrip
 {
@@ -67,7 +75,7 @@ public:
 	PLAINPROPSUOBJECT_API FLinkerRoundtrip();
 	PLAINPROPSUOBJECT_API ~FLinkerRoundtrip();
 	PLAINPROPSUOBJECT_API FString Save(TConstArrayView<UObject*> Objects, ERoundtrip Options);
-	PLAINPROPSUOBJECT_API int32 LoadAndDiff(const FLinkerDiffFilter& DiffFilter, FDropPackagesFunc DropPackagesFunc);
+	PLAINPROPSUOBJECT_API int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 private:
 	TUniquePtr<FLinkerSandbox> Impl;
