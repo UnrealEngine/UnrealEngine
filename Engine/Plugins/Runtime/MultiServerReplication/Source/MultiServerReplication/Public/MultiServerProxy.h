@@ -322,6 +322,10 @@ public:
 	virtual bool ShouldUpdateStats() const override;
 	virtual bool ShouldRegisterMetricsDatabaseListeners() const override;
 
+	virtual void TickDispatch(float DeltaTime) override;
+	virtual void PostTickDispatch() override;
+	virtual void TickFlush(float DeltaSeconds) override;
+
 private:
 
 	void OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId);
@@ -401,6 +405,9 @@ public:
 	virtual bool CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const override;
 	virtual void Shutdown() override;
 	virtual void FinishDestroy() override;
+
+	virtual void TickDispatch(float DeltaTime) override;
+	virtual void PostTickDispatch() override;
 	virtual void TickFlush(float DeltaSeconds) override;
 	
 	/** Get the next identifier for outgoing connections to game servers. */

@@ -19,6 +19,8 @@
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
+CSV_DEFINE_CATEGORY(MultiServerProxy, false); 
+
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);
 
 namespace UE::MultiServerProxy::Private
@@ -770,6 +772,24 @@ bool UProxyBackendNetDriver::ShouldRegisterMetricsDatabaseListeners() const
 	return false;
 }
 
+void UProxyBackendNetDriver::TickDispatch(float DeltaTime)
+{
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Backend_In);
+	Super::TickDispatch(DeltaTime);
+}
+
+void UProxyBackendNetDriver::PostTickDispatch()
+{
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Backend_In);
+	Super::PostTickDispatch();
+}
+
+void UProxyBackendNetDriver::TickFlush(float DeltaSeconds)
+{
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Backend_Out);
+	Super::TickFlush(DeltaSeconds);
+}
+
 void UProxyBackendNetDriver::OnIrisRootObjectPostInit(UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
 {
 	if (!GetReplicationSystem())
@@ -1431,13 +1451,28 @@ void UProxyNetDriver::PostGarbageCollect()
 	}
 }
 
+void UProxyNetDriver::TickDispatch(float DeltaTime)
+{
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Frontend_In);
+	Super::TickDispatch(DeltaTime);
+}
+
+void UProxyNetDriver::PostTickDispatch()
+{
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Frontend_In);
+	Super::PostTickDispatch();
+}
+
 void UProxyNetDriver::TickFlush(float DeltaSeconds)
 {
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Frontend_Out);
 	TArray<TWeakObjectPtr<APlayerController>> PlayerControllerNetConnectionsToRestore;
 
 	const bool bIris = (GetReplicationSystem() != nullptr);
 	if (bIris)
 	{
+		CSV_SCOPED_TIMING_STAT(MultiServerProxy, Frontend_Out_ProxySetActorOwners);
+
 		// Enumerating through all of the actors in the world is not efficient, but it's currently the most
 		// reliable way to ensure that all actor's owners are correctly set on the proxy.
 		// 
@@ -2143,6 +2178,8 @@ const FMultiServerProxyInternalConnectionRoute* UProxyNetDriver::GetRouteWithPla
 
 void UProxyNetDriver::PrepareStateForRelevancy()
 {
+	CSV_SCOPED_TIMING_STAT(MultiServerProxy, Frontend_Out_ProxyPrepareStateForRelevancy);
+
 	for (TPair<TObjectPtr<UNetConnection>, TObjectPtr<const APlayerController>>& ProxyConnectionToPlayerController : ProxyConnectionToPrimaryGameServerPlayerController)
 	{
 		const APlayerController* PrimaryPlayerController = ProxyConnectionToPlayerController.Value;
