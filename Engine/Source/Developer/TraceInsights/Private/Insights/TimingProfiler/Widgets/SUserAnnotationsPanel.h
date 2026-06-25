@@ -46,6 +46,9 @@ public:
 	/** Deletes all currently selected annotations. */
 	void DeleteSelectedAnnotations();
 
+	/** Restores the most recently deleted annotation(s) from the store's undo stack (panel "Undo Delete" menu or Ctrl+Z). */
+	void UndoLastDeletion();
+
 	/** Opens the edit dialog for the single selected annotation. */
 	void EditSelectedAnnotation();
 

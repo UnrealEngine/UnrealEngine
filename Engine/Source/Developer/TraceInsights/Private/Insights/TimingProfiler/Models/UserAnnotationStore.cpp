@@ -2,6 +2,7 @@
 
 #include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 
+#include "Containers/Set.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 
@@ -116,6 +117,7 @@ bool FUserAnnotationStore::SaveToMetadata()
 
 bool FUserAnnotationStore::AddAnnotation(const FUserAnnotation& Annotation)
 {
+	// Intentionally not delegating to AddAnnotations({Annotation}) — that would copy the annotation an extra time.
 	Annotations.Add(Annotation);
 	++ChangeNumber;
 
@@ -177,6 +179,127 @@ bool FUserAnnotationStore::RemoveAnnotation(const FGuid& Id)
 		}
 	}
 	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FUserAnnotationStore::AddAnnotations(const TArray<FUserAnnotation>& ToAdd)
+{
+	if (ToAdd.Num() == 0)
+	{
+		return true;
+	}
+
+	const int32 PrevNum = Annotations.Num();
+	Annotations.Append(ToAdd);
+	++ChangeNumber;
+
+	if (!SaveToMetadata())
+	{
+		Annotations.SetNum(PrevNum);
+		--ChangeNumber;
+		SyncSectionFromAnnotations();
+		return false;
+	}
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 FUserAnnotationStore::RemoveAnnotations(const TArray<FGuid>& Ids, TArray<FUserAnnotation>* OutRemoved)
+{
+	if (Ids.Num() == 0)
+	{
+		return 0;
+	}
+
+	const TSet<FGuid> IdSet(Ids);
+
+	// Snapshot for rollback, then rebuild the kept set and collect removed copies — a single save at the end.
+	TArray<FUserAnnotation> Previous = Annotations;
+	TArray<FUserAnnotation> Removed;
+	Annotations.Reset();
+	for (FUserAnnotation& Annotation : Previous)
+	{
+		if (IdSet.Contains(Annotation.Id))
+		{
+			Removed.Add(Annotation);
+		}
+		else
+		{
+			Annotations.Add(Annotation);
+		}
+	}
+
+	if (Removed.Num() == 0)
+	{
+		return 0;
+	}
+
+	++ChangeNumber;
+	if (!SaveToMetadata())
+	{
+		Annotations = MoveTemp(Previous);
+		--ChangeNumber;
+		SyncSectionFromAnnotations();
+		return 0;
+	}
+
+	const int32 NumRemoved = Removed.Num();
+	if (OutRemoved)
+	{
+		*OutRemoved = MoveTemp(Removed);
+	}
+	return NumRemoved;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FUserAnnotationStore::RecordDeletion(TArray<FUserAnnotation> DeletedBatch)
+{
+	if (DeletedBatch.Num() == 0)
+	{
+		return;
+	}
+
+	// Bound memory: drop the oldest batch once the cap is hit. Deletions are rare and each entry is small.
+	static constexpr int32 MaxUndoBatches = 50;
+	if (RecentlyDeleted.Num() >= MaxUndoBatches)
+	{
+		RecentlyDeleted.RemoveAt(0);
+	}
+	RecentlyDeleted.Add(MoveTemp(DeletedBatch));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 FUserAnnotationStore::UndoLastDeletion(int32* OutNumFailed)
+{
+	if (OutNumFailed)
+	{
+		*OutNumFailed = 0;
+	}
+	if (RecentlyDeleted.Num() == 0)
+	{
+		return 0;
+	}
+
+	// Peek, don't pop yet — a failed restore must leave the batch on the stack so undo can be retried.
+	const TArray<FUserAnnotation>& Batch = RecentlyDeleted.Last();
+
+	// Re-insert the whole batch with one save; the copies are the originals, so every field is restored.
+	if (AddAnnotations(Batch))
+	{
+		const int32 NumRestored = Batch.Num();
+		RecentlyDeleted.Pop();
+		return NumRestored;
+	}
+
+	if (OutNumFailed)
+	{
+		*OutNumFailed = Batch.Num();
+	}
+	return 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

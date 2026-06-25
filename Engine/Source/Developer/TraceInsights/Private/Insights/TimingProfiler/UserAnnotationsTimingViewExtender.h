@@ -98,6 +98,16 @@ public:
 	void ShowAnnotationDialog(TSharedPtr<FUserAnnotationStore> InStore,
 		const FAnnotationContext& Context, const FGuid* ExistingAnnotationId = nullptr);
 
+	/**
+	 * Confirms deletion of NumToDelete annotations before it happens. A single deletion can be
+	 * permanently silenced via a "don't ask again" checkbox (persisted); bulk deletions (>=2)
+	 * always prompt and ignore that preference. Returns true if the deletion should proceed.
+	 */
+	bool ConfirmAnnotationDeletion(int32 NumToDelete);
+
+	/** Shows a transient toast with an Undo button that restores the last recorded deletion from InWeakStore. */
+	static void ShowDeletionUndoToast(TWeakPtr<FUserAnnotationStore> InWeakStore, int32 NumDeleted);
+
 	/** Build a FAnnotationContext for a point annotation at the given time. */
 	static FAnnotationContext BuildPointContext(STimingView& TimingView, double Time);
 

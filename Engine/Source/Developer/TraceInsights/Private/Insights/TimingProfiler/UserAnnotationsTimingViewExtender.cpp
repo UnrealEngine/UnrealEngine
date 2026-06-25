@@ -2,7 +2,9 @@
 
 #include "UserAnnotationsTimingViewExtender.h"
 
+#include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -12,7 +14,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/StringBuilder.h"
+#include "Dialog/DialogCommands.h"
+#include "Dialog/SCustomDialog.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -548,7 +553,7 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 				bTrackVisible
 					? LOCTEXT("AddTimeAnnotation_Desc", "Add a text annotation at this time position")
 					: TrackHiddenReason,
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"),
 				FUIAction(
 					FExecuteAction::CreateLambda([this, SharedStore, PointCtx]()
 					{
@@ -578,7 +583,7 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 					: (bHasSelection
 						? LOCTEXT("AddRangeAnnotation_Desc", "Add a highlighted range annotation over the current selection")
 						: LOCTEXT("AddRangeAnnotation_NoSel", "Select a time range first to add a range annotation")),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"),
 				FUIAction(
 					FExecuteAction::CreateLambda([this, SharedStore, RangeCtx]()
 					{
@@ -611,7 +616,7 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 					: (bHoveredTimingEvent
 						? LOCTEXT("AddEventAnnotation_Desc", "Add an annotation anchored to this function call")
 						: LOCTEXT("AddEventAnnotation_NoEvent", "Hover over a timing event to annotate it")),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus"),
 				FUIAction(
 					FExecuteAction::CreateLambda([this, SharedStore, EventCtx]()
 					{
@@ -634,7 +639,7 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 			InMenuBuilder.AddMenuEntry(
 				LOCTEXT("EditAnnotation", "Edit Annotation..."),
 				LOCTEXT("EditAnnotation_Desc", "Edit the text of this annotation"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Edit"),
 				FUIAction(FExecuteAction::CreateLambda([this, SharedStore, AnnotationId]()
 				{
 					const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
@@ -646,6 +651,62 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 				}))
 			);
 
+			InMenuBuilder.AddMenuEntry(
+				LOCTEXT("CopyAnnotationText", "Copy Text"),
+				LOCTEXT("CopyAnnotationText_Desc", "Copy the annotation text to the clipboard"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
+				{
+					const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
+					if (Annotation)
+					{
+						FPlatformApplicationMisc::ClipboardCopy(*Annotation->Text);
+					}
+				}))
+			);
+
+			InMenuBuilder.AddMenuEntry(
+				LOCTEXT("CopyAnnotationDescription", "Copy Description"),
+				LOCTEXT("CopyAnnotationDescription_Desc", "Copy the annotation description to the clipboard"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(
+					FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
+					{
+						const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
+						if (Annotation)
+						{
+							FPlatformApplicationMisc::ClipboardCopy(*Annotation->Description);
+						}
+					}),
+					FCanExecuteAction::CreateLambda([SharedStore, AnnotationId]()
+					{
+						const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
+						return Annotation && !Annotation->Description.IsEmpty();
+					})
+				)
+			);
+
+			InMenuBuilder.AddMenuEntry(
+				LOCTEXT("CopyAnnotationAll", "Copy Text + Description"),
+				LOCTEXT("CopyAnnotationAll_Desc", "Copy both the annotation text and description to the clipboard"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+				FUIAction(FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
+				{
+					const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
+					if (Annotation)
+					{
+						FString Combined = Annotation->Text;
+						if (!Annotation->Description.IsEmpty())
+						{
+							Combined += TEXT("\n") + Annotation->Description;
+						}
+						FPlatformApplicationMisc::ClipboardCopy(*Combined);
+					}
+				}))
+			);
+
+			InMenuBuilder.AddMenuSeparator();
+
 			// Capture the session POINTER (not a reference) and re-validate against the
 			// PerSessionDataMap when the lambda fires. Slate menu actions can execute after
 			// the menu frame returns; if the trace closed in between, the &TimingView
@@ -655,14 +716,24 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 			InMenuBuilder.AddMenuEntry(
 				LOCTEXT("DeleteAnnotation", "Delete Annotation"),
 				LOCTEXT("DeleteAnnotation_Desc", "Remove this annotation"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Delete"),
 				FUIAction(FExecuteAction::CreateLambda([this, SharedStore, AnnotationId, SessionPtr]()
 				{
+					if (!ConfirmAnnotationDeletion(1))
+					{
+						return;
+					}
+
 					// Snapshot at execute time so a span edit between menu-open and click can't stale-coord the highlight.
 					double RemovedSelStart = 0.0;
 					double RemovedSelEnd = 0.0;
+					// Capture a full copy before removal so the deletion can be undone.
+					FUserAnnotation RemovedCopy;
+					bool bHaveCopy = false;
 					if (const FUserAnnotation* ToRemove = SharedStore->FindAnnotation(AnnotationId))
 					{
+						RemovedCopy = *ToRemove;
+						bHaveCopy = true;
 						if (ToRemove->HasEventAnchor())
 						{
 							RemovedSelStart = ToRemove->EventStartTime;
@@ -686,6 +757,15 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 						}
 						return;
 					}
+
+					// Record the deletion and offer a one-click undo for the just-removed annotation.
+					if (bHaveCopy)
+					{
+						TArray<FUserAnnotation> Batch;
+						Batch.Add(MoveTemp(RemovedCopy));
+						SharedStore->RecordDeletion(MoveTemp(Batch));
+					}
+					ShowDeletionUndoToast(SharedStore, 1);
 					// Clear the ruler highlight only if it matches the deleted annotation's span.
 					if (PerSessionDataMap.Contains(SessionPtr) && RemovedSelEnd > RemovedSelStart)
 					{
@@ -699,61 +779,43 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 					}
 				}))
 			);
-
-			InMenuBuilder.AddMenuEntry(
-				LOCTEXT("CopyAnnotationText", "Copy Text"),
-				LOCTEXT("CopyAnnotationText_Desc", "Copy the annotation text to the clipboard"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
-				{
-					const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
-					if (Annotation)
-					{
-						FPlatformApplicationMisc::ClipboardCopy(*Annotation->Text);
-					}
-				}))
-			);
-
-			InMenuBuilder.AddMenuEntry(
-				LOCTEXT("CopyAnnotationDescription", "Copy Description"),
-				LOCTEXT("CopyAnnotationDescription_Desc", "Copy the annotation description to the clipboard"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
-					{
-						const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
-						if (Annotation)
-						{
-							FPlatformApplicationMisc::ClipboardCopy(*Annotation->Description);
-						}
-					}),
-					FCanExecuteAction::CreateLambda([SharedStore, AnnotationId]()
-					{
-						const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
-						return Annotation && !Annotation->Description.IsEmpty();
-					})
-				)
-			);
-
-			InMenuBuilder.AddMenuEntry(
-				LOCTEXT("CopyAnnotationAll", "Copy Text + Description"),
-				LOCTEXT("CopyAnnotationAll_Desc", "Copy both the annotation text and description to the clipboard"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([SharedStore, AnnotationId]()
-				{
-					const FUserAnnotation* Annotation = SharedStore->FindAnnotation(AnnotationId);
-					if (Annotation)
-					{
-						FString Combined = Annotation->Text;
-						if (!Annotation->Description.IsEmpty())
-						{
-							Combined += TEXT("\n") + Annotation->Description;
-						}
-						FPlatformApplicationMisc::ClipboardCopy(*Combined);
-					}
-				}))
-			);
 		}
+
+		// Undo the last deletion — always available (greyed when the undo stack is empty), like the panel's entry.
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("CtxUndoDeleteAnnotation", "Undo Delete"),
+			LOCTEXT("CtxUndoDeleteAnnotation_Desc", "Restore the most recently deleted annotation(s)"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Undo"),
+			FUIAction(
+				FExecuteAction::CreateLambda([SharedStore]()
+				{
+					if (!SharedStore.IsValid())
+					{
+						return;
+					}
+					int32 NumFailed = 0;
+					SharedStore->UndoLastDeletion(&NumFailed);
+					if (NumFailed > 0)
+					{
+						FNotificationInfo Info(FText::Format(
+							LOCTEXT("CtxAnnotationUndoFailedFmt",
+								"Failed to restore {0} annotation(s)."),
+							FText::AsNumber(NumFailed)));
+						Info.ExpireDuration = 5.0f;
+						TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
+						if (Item.IsValid())
+						{
+							Item->SetCompletionState(SNotificationItem::CS_Fail);
+						}
+					}
+				}),
+				FCanExecuteAction::CreateLambda([SharedStore]()
+				{
+					return SharedStore.IsValid() && SharedStore->CanUndoDeletion();
+				})
+			)
+		);
+
 		// Visibility toggles (Annotations Track / Floating Callouts / Annotation Markers),
 		// shared with the Other Tracks filter menu via AddAnnotationVisibilityToggles.
 		AddAnnotationVisibilityToggles(InMenuBuilder, InSession, *Data);
@@ -935,9 +997,30 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	const int32 ErrorBannerExtraHeight = 28;
 	DialogHeight += ErrorBannerExtraHeight; // always reserve the inline-error line so the live message never shifts the layout
 	const int32 MaxDescriptionLength = 5000;
+	// Center on the Insights window like the delete dialog (AutoCenter alone picks the wrong monitor on multi-display).
+	const FVector2D EditDialogSize(600.0f, (float)DialogHeight);
+	EAutoCenter EditAutoCenter = EAutoCenter::PreferredWorkArea;
+	FVector2D EditScreenPos = FVector2D::ZeroVector;
+	{
+		TSharedPtr<SWindow> EditParent = FGlobalTabmanager::Get()->GetRootWindow();
+		if (!EditParent.IsValid())
+		{
+			EditParent = FSlateApplication::Get().GetActiveTopLevelWindow();
+		}
+		if (EditParent.IsValid())
+		{
+			const FVector2D PPos = EditParent->GetPositionInScreen();
+			const FVector2D PSize = EditParent->GetSizeInScreen();
+			EditScreenPos = PPos + (PSize - EditDialogSize) * 0.5f;
+			EditAutoCenter = EAutoCenter::None;
+		}
+	}
+
 	TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(DialogTitle)
-		.ClientSize(FVector2D(600, DialogHeight))
+		.ClientSize(EditDialogSize)
+		.AutoCenter(EditAutoCenter)
+		.ScreenPosition(EditScreenPos)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		.SizingRule(ESizingRule::FixedSize);
@@ -1414,6 +1497,173 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			}
 		});
 	FSlateApplication::Get().AddModalWindow(DialogWindow, FSlateApplication::Get().GetActiveTopLevelWindow());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FUserAnnotationsTimingViewExtender::ConfirmAnnotationDeletion(int32 NumToDelete)
+{
+	if (NumToDelete <= 0)
+	{
+		return false;
+	}
+
+	const bool bSingle = (NumToDelete == 1);
+	static const TCHAR* SuppressKey = TEXT("bSuppressSingleDeleteConfirm");
+
+	// A silenced single delete proceeds with no prompt; bulk deletes always prompt and ignore the preference.
+	if (bSingle && LoadAnnotationsBool(SuppressKey, false))
+	{
+		return true;
+	}
+
+	const FText Message = bSingle
+		? LOCTEXT("ConfirmDeleteAnnotationMsg", "Delete this annotation?")
+		: FText::Format(LOCTEXT("ConfirmDeleteAnnotationsMsgFmt", "Delete {0} annotations?"), FText::AsNumber(NumToDelete));
+
+	TSharedRef<bool> bDoNotAskAgain = MakeShared<bool>(false);
+
+	TSharedRef<SVerticalBox> DialogContent = SNew(SVerticalBox);
+	DialogContent->AddSlot()
+		.AutoHeight()
+		[
+			SNew(STextBlock).Text(Message)
+		];
+
+	if (bSingle)
+	{
+		DialogContent->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 12.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.OnCheckStateChanged_Lambda([bDoNotAskAgain](ECheckBoxState NewState)
+				{
+					*bDoNotAskAgain = (NewState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(STextBlock).Text(LOCTEXT("DontAskAgainSingleDelete", "Don't ask me again for single deletions"))
+				]
+			];
+	}
+
+	// Register FDialogCommands on first use — SCustomDialog's Esc/Enter wiring null-derefs in standalone Insights otherwise.
+	if (!FDialogCommands::IsRegistered())
+	{
+		FDialogCommands::Register();
+	}
+
+	// AutoCenter targets a monitor work area (wrong monitor on multi-display); position over the Insights window instead.
+	const FVector2D DialogSize = bSingle ? FVector2D(380.0f, 130.0f) : FVector2D(340.0f, 104.0f);
+	SWindow::FArguments WindowArgs;
+	TSharedPtr<SWindow> ParentWindow = FGlobalTabmanager::Get()->GetRootWindow();
+	if (!ParentWindow.IsValid())
+	{
+		ParentWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
+	}
+	if (ParentWindow.IsValid())
+	{
+		const FVector2D ParentPos = ParentWindow->GetPositionInScreen();
+		const FVector2D ParentSize = ParentWindow->GetSizeInScreen();
+		WindowArgs.AutoCenter(EAutoCenter::None).ScreenPosition(ParentPos + (ParentSize - DialogSize) * 0.5f);
+	}
+	else
+	{
+		WindowArgs.AutoCenter(EAutoCenter::PreferredWorkArea);
+	}
+
+	// SCustomDialog (ToolWidgets) gives the standard UE look: left icon, primary button, Esc/Enter hotkeys.
+	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(bSingle
+			? LOCTEXT("ConfirmDeleteAnnotationTitle", "Delete Annotation")
+			: LOCTEXT("ConfirmDeleteAnnotationsTitle", "Delete Annotations"))
+		.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
+		.IconDesiredSizeOverride(FVector2D(24.0f, 24.0f))
+		.WindowArguments(WindowArgs)
+		.ClientSize(DialogSize)
+		.Content()
+		[
+			DialogContent
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("ConfirmDelete", "Delete"))
+				.SetPrimary(true)
+				.SetButtonRole(SCustomDialog::EButtonRole::Confirm),
+			SCustomDialog::FButton(LOCTEXT("ConfirmCancel", "Cancel"))
+				.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+				.SetFocus()
+		});
+
+	// ShowModal returns the pressed button index (0 == Delete); Cancel / window-close return non-zero.
+	const bool bConfirmed = (Dialog->ShowModal() == 0);
+
+	// Persist suppression only on an actual confirm, and only for the single-delete case.
+	if (bConfirmed && bSingle && *bDoNotAskAgain)
+	{
+		SaveAnnotationsBool(SuppressKey, true);
+	}
+	return bConfirmed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FUserAnnotationsTimingViewExtender::ShowDeletionUndoToast(TWeakPtr<FUserAnnotationStore> InWeakStore, int32 NumDeleted)
+{
+	if (NumDeleted <= 0)
+	{
+		return;
+	}
+
+	// Defer one tick: starting the toast on the delete's hitch frame (first-time init / modal close) would instantly burn its delta-accumulated lifetime.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InWeakStore, NumDeleted](float) -> bool
+	{
+		FNotificationInfo Info(FText::Format(
+			LOCTEXT("AnnotationsDeletedFmt", "{0} annotation(s) deleted"),
+			FText::AsNumber(NumDeleted)));
+		Info.ExpireDuration = 10.0f;
+		Info.FadeOutDuration = 0.5f;
+		Info.bUseSuccessFailIcons = false;
+
+		// Weak handle (not strong) so the Undo button can dismiss its own toast without forming a leak cycle.
+		TSharedRef<TWeakPtr<SNotificationItem>> NotificationRef = MakeShared<TWeakPtr<SNotificationItem>>();
+
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("AnnotationUndoDelete", "Undo"),
+			LOCTEXT("AnnotationUndoDelete_Tooltip", "Restore the deleted annotation(s)"),
+			FSimpleDelegate::CreateLambda([InWeakStore, NotificationRef]()
+			{
+				if (TSharedPtr<FUserAnnotationStore> Store = InWeakStore.Pin())
+				{
+					int32 NumFailed = 0;
+					Store->UndoLastDeletion(&NumFailed);
+					if (NumFailed > 0)
+					{
+						// Surface the restore failure to the user.
+						FNotificationInfo FailInfo(FText::Format(
+							LOCTEXT("AnnotationUndoFailedFmt",
+								"Failed to restore {0} annotation(s)."),
+							FText::AsNumber(NumFailed)));
+						FailInfo.ExpireDuration = 5.0f;
+						TSharedPtr<SNotificationItem> FailItem = FSlateNotificationManager::Get().AddNotification(FailInfo);
+						if (FailItem.IsValid())
+						{
+							FailItem->SetCompletionState(SNotificationItem::CS_Fail);
+						}
+					}
+				}
+				// Dismiss the Undo toast regardless of store validity.
+				if (TSharedPtr<SNotificationItem> Item = NotificationRef->Pin())
+				{
+					Item->SetExpireDuration(0.0f);
+					Item->ExpireAndFadeout();
+				}
+			}),
+			// Visible in CS_None — the toast's default state; without this the button defaults to CS_Pending-only and never shows.
+			SNotificationItem::CS_None));
+
+		*NotificationRef = FSlateNotificationManager::Get().AddNotification(Info);
+		return false; // one-shot
+	}), 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -1231,6 +1231,21 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::DeleteSelectedAnnotations))
 			);
 		}
+
+		// Durable, toast-independent undo of the last deletion (Ctrl+Z does the same); shown regardless of selection.
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("UndoDeleteAnnotation", "Undo Delete"),
+			LOCTEXT("UndoDeleteAnnotation_Desc", "Restore the most recently deleted annotation(s)"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Undo"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::UndoLastDeletion),
+				FCanExecuteAction::CreateLambda([WeakStore]()
+				{
+					TSharedPtr<FUserAnnotationStore> PinnedStore = WeakStore.Pin();
+					return PinnedStore.IsValid() && PinnedStore->CanUndoDeletion();
+				})
+			)
+		);
 	}
 	MenuBuilder.EndSection();
 
@@ -1398,6 +1413,13 @@ FReply SUserAnnotationsPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 		return FReply::Handled();
 	}
 
+	// Panel-scoped undo — only fires while the annotations panel has focus, so it can't affect the timing view.
+	if (InKeyEvent.GetKey() == EKeys::Z && InKeyEvent.IsControlDown())
+	{
+		UndoLastDeletion();
+		return FReply::Handled();
+	}
+
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
@@ -1422,36 +1444,31 @@ void SUserAnnotationsPanel::DeleteSelectedAnnotations()
 		return;
 	}
 
-	// Snapshot spans before delete so we only clear the ruler highlight if it matches one
-	// of the deleted annotations (not an unrelated selection the user made).
+	// Confirm before deleting — a single delete is suppressable ("don't ask again"), bulk (2+) always prompts.
+	{
+		FTraceInsightsModule& Module = static_cast<FTraceInsightsModule&>(
+			FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights"));
+		if (!Module.GetUserAnnotationsExtender().ConfirmAnnotationDeletion(SelectedItems.Num()))
+		{
+			return;
+		}
+	}
+
+	// Delete the whole selection with a single save (avoids O(N^2) per-item sidecar rewrites that
+	// stall the UI on large selections), capturing copies of what was removed so it can be undone.
 	TArray<FGuid> IdsToRemove;
-	TArray<TPair<double, double>> SpansRemoved;
 	IdsToRemove.Reserve(SelectedItems.Num());
-	SpansRemoved.Reserve(SelectedItems.Num());
 	for (const TSharedPtr<FUserAnnotation>& Item : SelectedItems)
 	{
 		if (Item.IsValid())
 		{
 			IdsToRemove.Add(Item->Id);
-			if (Item->HasEventAnchor())
-			{
-				SpansRemoved.Emplace(Item->EventStartTime, Item->EventEndTime);
-			}
-			else if (Item->IsRange())
-			{
-				SpansRemoved.Emplace(Item->Time, Item->EndTime);
-			}
 		}
 	}
 
-	int32 NumFailed = 0;
-	for (const FGuid& Id : IdsToRemove)
-	{
-		if (!Store->RemoveAnnotation(Id))
-		{
-			++NumFailed;
-		}
-	}
+	TArray<FUserAnnotation> DeletedBatch;
+	const int32 NumRemoved = Store->RemoveAnnotations(IdsToRemove, &DeletedBatch);
+	const int32 NumFailed = IdsToRemove.Num() - NumRemoved;
 
 	// Surface the failure explicitly — the banner at the top is a passive hint, but the
 	// user just attempted an action and needs immediate feedback when it silently fails
@@ -1468,6 +1485,29 @@ void SUserAnnotationsPanel::DeleteSelectedAnnotations()
 		{
 			Item->SetCompletionState(SNotificationItem::CS_Fail);
 		}
+	}
+
+	// Snapshot spans of the removed annotations so we only clear the ruler highlight if it
+	// matches one of them (not an unrelated selection the user made).
+	TArray<TPair<double, double>> SpansRemoved;
+	SpansRemoved.Reserve(DeletedBatch.Num());
+	for (const FUserAnnotation& Removed : DeletedBatch)
+	{
+		if (Removed.HasEventAnchor())
+		{
+			SpansRemoved.Emplace(Removed.EventStartTime, Removed.EventEndTime);
+		}
+		else if (Removed.IsRange())
+		{
+			SpansRemoved.Emplace(Removed.Time, Removed.EndTime);
+		}
+	}
+
+	// Record the deletion and offer a one-click undo for everything actually removed.
+	if (NumRemoved > 0)
+	{
+		Store->RecordDeletion(MoveTemp(DeletedBatch));
+		FUserAnnotationsTimingViewExtender::ShowDeletionUndoToast(WeakAnnotationStore, NumRemoved);
 	}
 
 	// Clear the ruler highlight only if it matches a deleted annotation's span.
@@ -1495,6 +1535,34 @@ void SUserAnnotationsPanel::DeleteSelectedAnnotations()
 				TimingView->SelectTimeInterval(0.0, 0.0);
 				break;
 			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SUserAnnotationsPanel::UndoLastDeletion()
+{
+	TSharedPtr<FUserAnnotationStore> Store = WeakAnnotationStore.Pin();
+	if (!Store.IsValid())
+	{
+		return;
+	}
+
+	int32 NumFailed = 0;
+	Store->UndoLastDeletion(&NumFailed);
+	if (NumFailed > 0)
+	{
+		// Same failure feedback as the toast's Undo button.
+		FNotificationInfo Info(FText::Format(
+			LOCTEXT("AnnotationUndoFailedFmt",
+				"Failed to restore {0} annotation(s)."),
+			FText::AsNumber(NumFailed)));
+		Info.ExpireDuration = 5.0f;
+		TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Item.IsValid())
+		{
+			Item->SetCompletionState(SNotificationItem::CS_Fail);
 		}
 	}
 }

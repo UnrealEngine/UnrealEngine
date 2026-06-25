@@ -32,6 +32,18 @@ public:
 	bool RemoveAnnotation(const FGuid& Id);
 	const FUserAnnotation* FindAnnotation(const FGuid& Id) const;
 
+	/** Appends all annotations and saves once. Returns false (and reverts) if the save fails. */
+	bool AddAnnotations(const TArray<FUserAnnotation>& ToAdd);
+	/** Removes all matching annotations with a single save. Returns the count removed; fills OutRemoved with copies (for undo). */
+	int32 RemoveAnnotations(const TArray<FGuid>& Ids, TArray<FUserAnnotation>* OutRemoved = nullptr);
+
+	/** Records one user delete action (1 entry for a single delete, N for a bulk delete) so one undo restores it whole. */
+	void RecordDeletion(TArray<FUserAnnotation> DeletedBatch);
+	/** Returns true if there is at least one recorded deletion that can be undone. */
+	bool CanUndoDeletion() const { return RecentlyDeleted.Num() > 0; }
+	/** Re-adds the most recent deletion batch via AddAnnotations. Returns count restored; sets OutNumFailed if the re-add failed (read-only sidecar). */
+	int32 UndoLastDeletion(int32* OutNumFailed = nullptr);
+
 	void EnumerateAnnotations(double StartTime, double EndTime, TFunctionRef<void(const FUserAnnotation&)> Callback) const;
 
 	const TArray<FUserAnnotation>& GetAllAnnotations() const { return Annotations; }
@@ -51,6 +63,9 @@ private:
 	TArray<FUserAnnotation> Annotations;
 	uint64 ChangeNumber = 0;
 	bool bAnnotationsVisible = true;
+
+	/** Stack of deleted-annotation batches for undo (newest last). Capped, session-scoped, not persisted. */
+	TArray<TArray<FUserAnnotation>> RecentlyDeleted;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
