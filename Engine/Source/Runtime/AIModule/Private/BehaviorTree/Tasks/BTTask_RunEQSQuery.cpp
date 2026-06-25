@@ -50,6 +50,12 @@ EBTNodeResult::Type UBTTask_RunEQSQuery::ExecuteTask(UBehaviorTreeComponent& Own
 	if (QueryOwner && EQSRequest.IsValid())
 	{
 		const UBlackboardComponent* BlackboardComponent = OwnerComp.GetBlackboardComponent();
+		if (BlackboardComponent == nullptr)
+		{
+			UE_VLOG(QueryOwner, LogBehaviorTree, Warning, TEXT("Unable to run EQS query: %s has no blackboard component to store the result into."), *GetNameSafe(OwnerComp.GetOwner()));
+			return EBTNodeResult::Failed;
+		}
+
 		FBTEnvQueryTaskMemory* MyMemory = CastInstanceNodeMemory<FBTEnvQueryTaskMemory>(NodeMemory);
 
 		MyMemory->RequestID = EQSRequest.Execute(*QueryOwner, BlackboardComponent, QueryFinishedDelegate);
@@ -134,10 +140,11 @@ void UBTTask_RunEQSQuery::OnQueryFinished(TSharedPtr<FEnvQueryResult> Result)
 	bool bSuccess = Result->IsSuccessful() && (Result->Items.Num() >= 1);
 	if (bSuccess)
 	{
+		// The blackboard component can be torn down while the async query is in flight, so re-check before storing.
 		UBlackboardComponent* MyBlackboard = MyComp->GetBlackboardComponent();
 		UEnvQueryItemType* ItemTypeCDO = Result->ItemType->GetDefaultObject<UEnvQueryItemType>();
 
-		bSuccess = ItemTypeCDO->StoreInBlackboard(BlackboardKey, MyBlackboard, Result->RawData.GetData() + Result->Items[0].DataOffset);		
+		bSuccess = MyBlackboard && ItemTypeCDO->StoreInBlackboard(BlackboardKey, MyBlackboard, Result->RawData.GetData() + Result->Items[0].DataOffset);		
 		if (!bSuccess)
 		{
 			UE_VLOG(MyOwner, LogBehaviorTree, Warning, TEXT("Failed to store query result! item:%s key:%s"),
@@ -147,9 +154,10 @@ void UBTTask_RunEQSQuery::OnQueryFinished(TSharedPtr<FEnvQueryResult> Result)
 	}
 	else if (bUpdateBBOnFail)
 	{
-		UBlackboardComponent* MyBlackboard = MyComp->GetBlackboardComponent();
-		check(MyBlackboard);
-		MyBlackboard->ClearValue(BlackboardKey.GetSelectedKeyID());
+		if (UBlackboardComponent* MyBlackboard = MyComp->GetBlackboardComponent())
+		{
+			MyBlackboard->ClearValue(BlackboardKey.GetSelectedKeyID());
+		}
 	}
 
 	FAIMessage::Send(MyComp, FAIMessage(UBrainComponent::AIMessage_QueryFinished, this, Result->QueryID, bSuccess));
