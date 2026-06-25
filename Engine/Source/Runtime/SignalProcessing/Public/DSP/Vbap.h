@@ -35,7 +35,10 @@ namespace Audio
 		};
 		struct FOutputParams
 		{
-			static constexpr int32 MaxResults = 3;
+			// Pair-wise panners (FVBap2D) only ever fill 2-3 entries, but global-support panners
+			// (FSpcap2D) emit a result per active speaker, so size the inline buffer to the speaker
+			// worst case to keep ComputeGains heap-allocation-free.
+			static constexpr int32 MaxResults = 16;
 			TArray<FPanResult, TInlineAllocator<MaxResults>> Results;
 			void Reset() { Results.Empty(); }
 		};
