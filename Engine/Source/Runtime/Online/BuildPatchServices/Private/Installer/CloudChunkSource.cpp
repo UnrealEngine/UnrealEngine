@@ -892,7 +892,7 @@ namespace BuildPatchServices
 						}
 
 						CurrentBestCloudDir = MinAtIndex;
-						UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed download, updating CDN selection to: %ls", *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
+						UE_LOGF(LogCloudChunkSource, Display, "CDN %ls failed download, updating CDN selection to: %ls", *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
 						CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[TaskInfo.CloudDirUsed]);
 					}
 
@@ -1258,7 +1258,7 @@ namespace BuildPatchServices
 				CurrentBestCloudDir = MinAtIndex;
 				CurrentBestCloudDir = MinAtIndex;
 				const TCHAR* Reason = Read->bDecompressionSuccess ? TEXT("download") : TEXT("decompress");
-				UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed %ls, updating CDN selection to: %ls", 
+				UE_LOGF(LogCloudChunkSource, Display, "CDN %ls failed %ls, updating CDN selection to: %ls", 
 					*Configuration.CloudRoots[Read->CloudDirUsed],
 					Reason,
 					*Configuration.CloudRoots[MinAtIndex]);
@@ -1280,6 +1280,7 @@ namespace BuildPatchServices
 			if (Configuration.MaxRetryCount >= 0 && Read->RetryNum >= Configuration.MaxRetryCount)
 			{
 				// Fail the request.
+				UE_LOGF(LogCloudChunkSource, Error, "Giving up on chunk %ls after %d retries: %ls", *WriteToString<40>(Read->DataId), Read->RetryNum, *Read->UrlUsed);
 				Read->CompleteFn.Execute(Read->DataId, false, true, Read->UserPtr);
 				delete Read;
 			}
@@ -1543,12 +1544,12 @@ namespace BuildPatchServices
 					// during the verification task;
 					FChunkHeader Header;
 					FUniqueBuffer CompressedBuffer;
-					bool Result = ChunkDataSerialization->ValidateAndRead(ReaderThunk, Read->Destination, Header, CompressedBuffer);
+					const bool Result = ChunkDataSerialization->ValidateAndRead(ReaderThunk, Read->Destination, Header, CompressedBuffer);
 
 					if (!Result)
 					{
 						// The header or chunk data was bad.
-						UE_LOGF(LogCloudChunkSource, Error, "Failed to ValidateAndRead chunk %ls, download size %d", *WriteToString<64>(Read->DataId), DownloadedData.Num());
+						UE_LOGF(LogCloudChunkSource, Display, "Failed to ValidateAndRead chunk %ls, download size %d", *WriteToString<64>(Read->DataId), DownloadedData.Num());
 						bDownloadSuccess = false;
 					}
 					else
@@ -1581,7 +1582,7 @@ namespace BuildPatchServices
 				{
 					CloudChunkSourceStat->OnDownloadFailed(Read->DataId, Read->UrlUsed);
 					CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[Read->CloudDirUsed]);
-					UE_LOGF(LogCloudChunkSource, Error, "FAILED: %ls", *Read->UrlUsed);
+					UE_LOGF(LogCloudChunkSource, Display, "Failed to download: %ls", *Read->UrlUsed);
 				}
 
 				// Handle failed (note this also launches a retry on a bad serialization, not just download.
