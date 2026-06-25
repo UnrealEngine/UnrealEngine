@@ -117,6 +117,7 @@ class UMeshEntityComponentImpl_Skinned : public UMeshEntityComponentImpl, public
 #endif
 	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
 	virtual bool HasSocket(FName InSocketName) const override;
+	virtual bool AreSocketTransformsFixed() const override { return false; }
 
 	// UE::UAF::ISystemOutputAdapter interface
 	virtual UE::UAF::ISystemOutputAdapter::FInputData GetInputData() const override;

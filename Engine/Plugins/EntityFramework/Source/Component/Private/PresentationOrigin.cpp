@@ -102,6 +102,19 @@ void presentation_origin::GetTransform(FVTransform& OutTransform) const
 {
 	OutTransform = FVTransform{};
 
+	// 1. If the socket value is fixed/deterministic (i.e., resolved without rendering data)
+	if (UMeshEntityComponentImpl* Impl = ResolveMeshImpl(); Impl && Impl->AreSocketTransformsFixed())
+	{
+		FTransform SocketWorld;
+		if (Impl->GetSocketTransform(FName(*GetSocketNameNative()), SocketWorld, /*bWorldSpace=*/true))
+		{
+			OutTransform = VerseSpatialMath::CreateFromFTransform(SocketWorld);
+			return;
+		}
+	}
+
+	// 2. If the socket value can't be resolved without rendering data, returns the source mesh's transform 
+	// This is what the Server uses, client uses the render transform override
 	verse::entity* MeshEntityPtr = GetMeshEntity();
 	if (!MeshEntityPtr)
 	{

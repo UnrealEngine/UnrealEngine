@@ -13,6 +13,7 @@
 #include "NaniteSceneProxy.h"
 #include "StaticMeshComponentHelper.h"
 #include "StaticMeshResources.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Assets/AssetTypes.h"
 #include "VerseVM/VVMNames.h"
 #include "StaticMeshComponentLODInfo.h"
@@ -330,6 +331,31 @@ UBodySetup* UMeshEntityComponentImpl_Static::GetBodySetup() const
 	}
 
 	return nullptr;
+}
+
+bool UMeshEntityComponentImpl_Static::GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const
+{
+	const UStaticMesh* StaticMesh = GetStaticMesh();
+	if (!StaticMesh)
+	{
+		return false;
+	}
+
+	const UStaticMeshSocket* Socket = StaticMesh->FindSocket(InSocketName);
+	if (!Socket)
+	{
+		return false;
+	}
+
+	const FTransform SocketLocal(Socket->RelativeRotation, Socket->RelativeLocation, Socket->RelativeScale);
+	OutTransform = bWorldSpace ? SocketLocal * GetTransform() : SocketLocal;
+	return true;
+}
+
+bool UMeshEntityComponentImpl_Static::HasSocket(FName InSocketName) const
+{
+	const UStaticMesh* StaticMesh = GetStaticMesh();
+	return StaticMesh != nullptr && StaticMesh->FindSocket(InSocketName) != nullptr;
 }
 
 bool UMeshEntityComponentImpl_Static::IsDisallowNanite() const

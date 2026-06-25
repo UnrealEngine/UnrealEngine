@@ -59,6 +59,9 @@ public:
 
 	/** Existence-only check for a socket or bone. */
 	virtual bool HasSocket(FName InSocketName) const { return false; }
+
+	/** Return true if the socket's value is fixed/does not change over time. */
+	virtual bool AreSocketTransformsFixed() const { return true; }
 };
 
 #undef UE_API
