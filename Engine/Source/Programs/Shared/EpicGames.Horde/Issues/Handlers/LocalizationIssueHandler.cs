@@ -16,12 +16,14 @@ namespace EpicGames.Horde.Issues.Handlers
 		private class LocalizationData
 		{
 			public string _file = "";
+			public bool _fileFromObjectPath = false; // True when _file was derived from an Unreal asset object path (so the on-disk extension - .uasset vs .umap - is ambiguous).
 			public int _line = -1;
 			public string _location = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
 			public string _localizationNamespace = "";
 			public string _localizationKey = "";
 
 			public string _conflictFile = "";
+			public bool _conflictFileFromObjectPath = false; // See _fileFromObjectPath.
 			public int _conflictLine = -1;
 			public string _conflictLocation = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
 			public string _conflictLocalizationNamespace = "";
@@ -101,17 +103,40 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (data.HasFile())
 			{
-				keys.AddSourceFile(data._file, IssueKeyType.File);
+				AddFileKeys(keys, data._file, data._fileFromObjectPath);
 			}
 
 			if (data.HasConflictFile())
 			{
-				keys.AddSourceFile(data._conflictFile, IssueKeyType.File);
+				AddFileKeys(keys, data._conflictFile, data._conflictFileFromObjectPath);
 			}
 
 			if (data.HasLocalizationKey())
 			{
 				keys.Add(new IssueKey(data.GetNamespaceKeyString(), IssueKeyType.None));
+			}
+		}
+
+		/// <summary>
+		/// Adds the File issue key(s) for a single localization file. 
+		/// 
+		/// Edgecase covered: An Unreal asset object path only tells us the package name, not whether the on-disk asset 
+		/// is a .uasset or a .umap (a level can also host localized text), so for those we add both candidates. 
+		/// Horde matches a suspect changelist file by basename including extension, so the candidate that does 
+		/// not exist simply never matches anything.
+		/// </summary>
+		/// <param name="keys">Set of keys</param>
+		/// <param name="file">The resolved on-disk filename (with extension)</param>
+		/// <param name="fromAssetObjectPath">True if <paramref name="file"/> was derived from an asset object path</param>
+		private static void AddFileKeys(HashSet<IssueKey> keys, string file, bool fromAssetObjectPath)
+		{
+			keys.AddSourceFile(file, IssueKeyType.File);
+
+			const string UAssetExtension = ".uasset";
+			const string UMapExtension = ".umap";
+			if (fromAssetObjectPath && file.EndsWith(UAssetExtension, System.StringComparison.OrdinalIgnoreCase))
+			{
+				keys.AddSourceFile(file.Substring(0, file.Length - UAssetExtension.Length) + UMapExtension, IssueKeyType.File);
 			}
 		}
 
@@ -177,70 +202,110 @@ namespace EpicGames.Horde.Issues.Handlers
 				}
 			}
 
-			ConvertLocationToFile(data);
-			RemoveFilesExtension(data);
+			// The 'file'/'conflictFile' properties are already concrete on-disk filenames (with their
+			// extension) emitted by the localization commandlets, so we keep them verbatim. Only fall back
+			// to parsing 'location'/'conflictLocation' when no explicit file was provided.
+			if (System.String.IsNullOrEmpty(data._file))
+			{
+				data._file = ConvertLocationToFileName(data._location, out data._fileFromObjectPath);
+			}
+			if (System.String.IsNullOrEmpty(data._conflictFile))
+			{
+				data._conflictFile = ConvertLocationToFileName(data._conflictLocation, out data._conflictFileFromObjectPath);
+			}
 
 			return data;
 		}
 
 		/// <summary>
-		/// Location data in LocalizationData may contain file information. We can try to parse it.
+		/// Set of file extensions that identify a 'location' as a concrete source/loc file path rather than
+		/// an Unreal asset object path. Matched against the basename's final extension (case-insensitive).
 		/// </summary>
-		/// <param name="data">The localization data</param>
-		private static void ConvertLocationToFile(LocalizationData data)
+		private static readonly HashSet<string> s_fileExtensions = new(System.StringComparer.OrdinalIgnoreCase)
 		{
-			try
-			{
-				if (!System.String.IsNullOrEmpty(data._location))
-				{
-					// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
-					int startExtensionIndex = data._location.IndexOf('.', System.StringComparison.Ordinal);
-					if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._file))
-					{
-						data._file = data._location.Substring(0, startExtensionIndex);
-					}
-				}
-				if (!System.String.IsNullOrEmpty(data._conflictLocation))
-				{
-					// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
-					int startExtensionIndex = data._conflictLocation.IndexOf('.', System.StringComparison.Ordinal);
-					if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._conflictFile))
-					{
-						data._conflictFile = data._conflictLocation.Substring(0, startExtensionIndex);
-					}
-				}
-			}
-			catch
-			{
-				data._file = "";
-				data._conflictFile = "";
-			}
-		}
+			// Source
+			"c", "cc", "cxx", "cpp", "inl", "m", "mm", "rc", "h", "hpp", "hxx", "usf", "ush", "ini", "cs", "verse",
+			// Localization data
+			"manifest", "archive", "po", "locres", "locmeta", "csv", "json",
+			// Content
+			"uasset", "umap",
+		};
 
 		/// <summary>
-		/// LocalizationData file paths may contain extensions, remove them
+		/// A localization 'location'/'conflictLocation' is one of:
+		///   - a source/loc file path, optionally suffixed with a line number, e.g. "Plugins/Foo/Bar.cpp(50)"
+		///   - an Unreal asset object path, e.g. "/Plugin/Path/Asset.Asset.SubObject.Messages(0).Message"
+		/// Convert it to the concrete on-disk filename (keeping the extension) that Perforce will report for
+		/// the changelist that introduced it, so Horde's suspect matching (which compares file basenames
+		/// *including* their extension) can find the author. Returns an empty string if nothing usable.
 		/// </summary>
-		/// <param name="data">The localization data</param>
-		private static void RemoveFilesExtension(LocalizationData data)
+		/// <param name="location">The raw location string</param>
+		/// <param name="isAssetObjectPath">Set to true when the location resolved as an Unreal asset object path (so the on-disk extension is ambiguous)</param>
+		private static string ConvertLocationToFileName(string location, out bool isAssetObjectPath)
 		{
-			if (!System.String.IsNullOrEmpty(data._file))
+			isAssetObjectPath = false;
+
+			if (System.String.IsNullOrEmpty(location))
 			{
-				// If the File path contains a '.', we assume it is a format: "/Path/To/Filename.extension" where the filename can be retrieved
-				int startExtensionIndex = data._file.IndexOf('.', System.StringComparison.Ordinal);
-				if (startExtensionIndex > 0)
+				return "";
+			}
+
+			string trimmed = location;
+
+			// Strip a trailing "(line)" suffix only. Asset object paths embed parenthesized array indices
+			// mid-string (e.g. "Messages(0).Message"), so we must not touch anything but the very end.
+			if (trimmed[trimmed.Length - 1] == ')')
+			{
+				int openParen = trimmed.LastIndexOf('(');
+				if (openParen >= 0 && openParen + 1 < trimmed.Length - 1)
 				{
-					data._file = data._file.Substring(0, startExtensionIndex);
+					bool allDigits = true;
+					for (int i = openParen + 1; i < trimmed.Length - 1; ++i)
+					{
+						if (!System.Char.IsDigit(trimmed[i]))
+						{
+							allDigits = false;
+							break;
+						}
+					}
+					if (allDigits)
+					{
+						trimmed = trimmed.Substring(0, openParen);
+					}
 				}
 			}
-			if (!System.String.IsNullOrEmpty(data._conflictFile))
+
+			if (trimmed.Length == 0)
 			{
-				// If the ConflictFile contains a '.', we assume it is a format: "/Path/To/Filename.extension" where the filename can be retrieved
-				int startExtensionIndex = data._conflictFile.IndexOf('.', System.StringComparison.Ordinal);
-				if (startExtensionIndex > 0)
-				{
-					data._conflictFile = data._conflictFile.Substring(0, startExtensionIndex);
-				}
+				return "";
 			}
+
+			// Isolate the basename so that dots in directory names don't confuse extension detection.
+			int lastSeparator = trimmed.LastIndexOfAny(['/', '\\']);
+			string directory = lastSeparator >= 0 ? trimmed.Substring(0, lastSeparator + 1) : "";
+			string baseName = lastSeparator >= 0 ? trimmed.Substring(lastSeparator + 1) : trimmed;
+
+			int firstDot = baseName.IndexOf('.', System.StringComparison.Ordinal);
+			if (firstDot <= 0)
+			{
+				// No '.' to reason about - return as-is (could be an extension-less file).
+				return trimmed;
+			}
+
+			int lastDot = baseName.LastIndexOf('.');
+			string extension = baseName.Substring(lastDot + 1);
+			if (s_fileExtensions.Contains(extension))
+			{
+				// Looks like a real "Name.ext" file path - keep it (with extension).
+				return trimmed;
+			}
+
+			// Otherwise treat it as an Unreal asset object path "/Mount/Path/Package.Object.Sub...".
+			// The on-disk asset is "<Package>.uasset" (or .umap for a level), where <Package> is the basename
+			// up to the first dot. We report this so the caller can also consider the .umap candidate.
+			isAssetObjectPath = true;
+			string packageName = baseName.Substring(0, firstDot);
+			return directory + packageName + ".uasset";
 		}
 
 		/// <inheritdoc/>

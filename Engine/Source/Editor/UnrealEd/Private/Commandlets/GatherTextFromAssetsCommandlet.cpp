@@ -1508,9 +1508,22 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(const TMap<
 					if (PackagePendingGather.PackageLocCacheState != EPackageLocCacheState::Cached ||
 						!PackagePendingGather.GatherableTextDataArray.IsEmpty())
 					{
+						// Resolve each package's real on-disk filename so the structured-log fields carry the correct
+						// extension (.umap for a level, not just .uasset).
+						auto ResolvePackageFilename = [](const FString& InLongPackageName) -> FString
+						{
+							FString PackageFilename;
+							if (FPackageName::FindPackageFileWithoutExtension(FPackageName::LongPackageNameToFilename(InLongPackageName), PackageFilename))
+							{
+								return PackageFilename;
+							}
+							// Not found on disk (e.g. an in-memory-only package) - fall back to assuming a regular asset, as before.
+							return FPackageName::LongPackageNameToFilename(InLongPackageName, FPackageName::GetAssetPackageExtension());
+						};
+
 						UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset both of these to avoid conflicts (one will probably deterministically keep the ID and the other one should actually reset). In the Content Browser, Right-Click the assets -> Asset Localization -> Reset Localization ID.",
-							("file", *FPackageName::LongPackageNameToFilename(*PackageNameStr, TEXT(".uasset"))),
-							("conflictFile", *FPackageName::LongPackageNameToFilename(ExistingLongPackageName->ToString(), TEXT(".uasset"))),
+							("file", *ResolvePackageFilename(PackagePendingGather.PackageName.ToString())),
+							("conflictFile", *ResolvePackageFilename(ExistingLongPackageName->ToString())),
 							("locKey", *PackagePendingGather.PackageLocalizationId),
 							("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier));
 					}

@@ -64,8 +64,8 @@ namespace HordeServer.Tests.Issues
 			// 3) Formatted for the test by transforming any " into \"
 			string[] jsonStructuredLogs =
 			{
-				"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Warning\",\"message\":\"LogGatherTextFromAssetsCommandlet: Warning: Package '/Path/To/File1' and '/DifferentPathTo/File2' have the same localization ID (ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"format\":\"{_channel}: {_severity}: Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogGatherTextFromAssetsCommandlet\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":304,\"file\":\"/Path/To/File1\",\"conflictFile\":\"/DifferentPathTo/File2\",\"locKey\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF\"} }",
-				"{ \"time\":\"2025-01-01T01:20:30.991Z\",\"level\":\"Warning\",\"message\":\"LogGatherTextFromAssetsCommandlet: Warning: Package '/Path/To/File3' and '/DifferentPathTo/File4' have the same localization ID (ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEG). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogGatherTextFromAssetsCommandlet\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":304,\"file\":\"/Path/To/File3\",\"conflictFile\":\"/DifferentPathTo/File4\",\"locKey\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEG\"},\"format\":\"{_channel}: {_severity}: Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\"}",
+				"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Warning\",\"message\":\"LogGatherTextFromAssetsCommandlet: Warning: Package '/Path/To/File1.uasset' and '/DifferentPathTo/File2.uasset' have the same localization ID (ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"format\":\"{_channel}: {_severity}: Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogGatherTextFromAssetsCommandlet\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":304,\"file\":\"/Path/To/File1.uasset\",\"conflictFile\":\"/DifferentPathTo/File2.uasset\",\"locKey\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF\"} }",
+				"{ \"time\":\"2025-01-01T01:20:30.991Z\",\"level\":\"Warning\",\"message\":\"LogGatherTextFromAssetsCommandlet: Warning: Package '/Path/To/File3.umap' and '/DifferentPathTo/File4.umap' have the same localization ID (ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEG). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogGatherTextFromAssetsCommandlet\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":304,\"file\":\"/Path/To/File3.umap\",\"conflictFile\":\"/DifferentPathTo/File4.umap\",\"locKey\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEG\"},\"format\":\"{_channel}: {_severity}: Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.\"}",
 				"{ \"time\":\"2025-01-01T01:20:30.992Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Text conflict from LOCTEXT macro for namespace 'NamespaceX' and key 'KeyY'. First entry is Plugins/Path/To/File5.cpp(50):'Text from line 50'. Conflicting entry is Plugins/Path/To/File5.cpp(51):'Text from line 51'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"from\":\" from LOCTEXT\",\"locNamespace\":\"NamespaceX\",\"locKey\":\"KeyY\",\"locKeyMetaData\":\"\",\"location\":\"Plugins/Path/To/File5.cpp(50)\",\"text\":\"Text from line 50\",\"textMetaData\":\"\",\"conflictLocation\":\"Plugins/Path/To/File5.cpp(51)\",\"conflictText\":\"Text from line 51\",\"conflictTextMetaData\":\"\",\"id\":304},\"format\":\"{_channel}: {_severity}: Text conflict{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. First entry is {location}:'{text}'{textMetaData}. Conflicting entry is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.\"}",
 				"{ \"time\":\"2025-01-01T01:20:30.993Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Text conflict for namespace 'NamespaceA' and key 'KeyA'. Main manifest entry is 'Text from manifest'. Conflict from manifest dependency is Path/To/ManifestFile.manifest(10):'Conflict manifest text'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"locNamespace\":\"NamespaceA\",\"locKey\":\"KeyA\",\"locKeyMetaData\":\"\",\"location\":\"\",\"text\":\"Text from manifest\",\"textMetaData\":\"\",\"conflictLocation\":\"Path/To/ManifestFile.manifest(10)\",\"conflictText\":\"Conflict manifest text\",\"conflictTextMetaData\":\"\",\"id\":304},\"format\":\"{_channel}: {_severity}: Text conflict for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. Main manifest entry is '{text}'{textMetaData}. Conflict from manifest dependency is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.\"}",
 				"{ \"time\":\"2025-01-01T01:20:30.994Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Text conflict from LOCTEXT macro for namespace 'NamespaceX' and key 'KeyY'. First entry is Plugins/Path/To/Asset.SubComponent.Whatever.Else:'Text from asset component'. Conflicting entry is Plugins/Path/To/File5.cpp(51):'Text from line 51'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"from\":\" from LOCTEXT\",\"locNamespace\":\"NamespaceX\",\"locKey\":\"KeyY\",\"locKeyMetaData\":\"\",\"location\":\"Plugins/Path/To/Asset.Subcomponent.Whatever.Else\",\"text\":\"Text from asset component\",\"textMetaData\":\"\",\"conflictLocation\":\"Plugins/Path/To/File5.cpp(51)\",\"conflictText\":\"Text from line 51\",\"conflictTextMetaData\":\"\",\"id\":304},\"format\":\"{_channel}: {_severity}: Text conflict{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. First entry is {location}:'{text}'{textMetaData}. Conflicting entry is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.\"}",
@@ -83,8 +83,8 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues.Count == 9);
 
 			Assert.IsTrue(groupedIssues[0].Keys.Count == 3);
-			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("File1", IssueKeyType.File)));
-			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("File2", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("File1.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("File2.uasset", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey(",ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[0].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[0].Events.Count == 1);
@@ -95,8 +95,8 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[0].Type == "Localization");
 
 			Assert.IsTrue(groupedIssues[1].Keys.Count == 3);
-			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("File3", IssueKeyType.File)));
-			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("File4", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("File3.umap", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("File4.umap", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey(",ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEG", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[1].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[1].Events.Count == 1);
@@ -107,7 +107,7 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[1].Type == "Localization");
 
 			Assert.IsTrue(groupedIssues[2].Keys.Count == 2);
-			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("File5", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("File5.cpp", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("NamespaceX,KeyY", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[2].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[2].Events.Count == 1);
@@ -118,7 +118,7 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[2].Type == "Localization");
 
 			Assert.IsTrue(groupedIssues[3].Keys.Count == 2);
-			Assert.IsTrue(groupedIssues[3].Keys.Contains(new IssueKey("ManifestFile", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[3].Keys.Contains(new IssueKey("ManifestFile.manifest", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[3].Keys.Contains(new IssueKey("NamespaceA,KeyA", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[3].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[3].Events.Count == 1);
@@ -128,9 +128,10 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[3].SummaryTemplate == "{Meta:Node}: Localization {Severity} in {Meta:Stream}");
 			Assert.IsTrue(groupedIssues[3].Type == "Localization");
 
-			Assert.IsTrue(groupedIssues[4].Keys.Count == 3);
-			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("Asset", IssueKeyType.File)));
-			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("File5", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[4].Keys.Count == 4);
+			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("Asset.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("Asset.umap", IssueKeyType.File))); // asset object path -> .uasset/.umap ambiguous, both added
+			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("File5.cpp", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[4].Keys.Contains(new IssueKey("NamespaceX,KeyY", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[4].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[4].Events.Count == 1);
@@ -141,7 +142,7 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[4].Type == "Localization");
 
 			Assert.IsTrue(groupedIssues[5].Keys.Count == 2);
-			Assert.IsTrue(groupedIssues[5].Keys.Contains(new IssueKey("LocTargetX", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[5].Keys.Contains(new IssueKey("LocTargetX.archive", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[5].Keys.Contains(new IssueKey("NamespaceB,KeyB", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[5].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[5].Events.Count == 1);
@@ -152,7 +153,7 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[5].Type == "Localization");
 
 			Assert.IsTrue(groupedIssues[6].Keys.Count == 2);
-			Assert.IsTrue(groupedIssues[6].Keys.Contains(new IssueKey("File6", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[6].Keys.Contains(new IssueKey("File6.cpp", IssueKeyType.File)));
 			Assert.IsTrue(groupedIssues[6].Keys.Contains(new IssueKey("NamespaceC,KeyC", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[6].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[6].Events.Count == 1);
@@ -175,9 +176,11 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[7].SummaryTemplate == "{Meta:Node}: Localization {Severity} in {Meta:Stream}");
 			Assert.IsTrue(groupedIssues[7].Type == "Localization");
 
-			Assert.IsTrue(groupedIssues[8].Keys.Count == 3);
-			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("AssetName", IssueKeyType.File)));
-			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("CopiedAsset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[8].Keys.Count == 5);
+			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("AssetName.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("AssetName.umap", IssueKeyType.File))); // asset object path -> .uasset/.umap ambiguous, both added
+			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("CopiedAsset.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey("CopiedAsset.umap", IssueKeyType.File))); // asset object path -> .uasset/.umap ambiguous, both added
 			Assert.IsTrue(groupedIssues[8].Keys.Contains(new IssueKey(",ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEH", IssueKeyType.None)));
 			Assert.IsTrue(groupedIssues[8].ChangeFilter == "...");
 			Assert.IsTrue(groupedIssues[8].Events.Count == 1);
@@ -186,6 +189,67 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[8].Metadata.Count == 2);
 			Assert.IsTrue(groupedIssues[8].SummaryTemplate == "{Meta:Node}: Localization {Severity} in {Meta:Stream}");
 			Assert.IsTrue(groupedIssues[8].Type == "Localization");
+		}
+
+		// Mirrors HordeServer.Build IssueService.GetChangeScoreAsync: a changelist file makes its author a
+		// suspect when the file's basename (kept WITH its extension) is present in the issue's File keys (case-insensitive).
+		static bool WouldMatchSuspectFile(IssueEventGroup issue, string depotFile)
+		{
+			HashSet<string> suspectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (IssueKey key in issue.Keys)
+			{
+				if (key.Type == IssueKeyType.File)
+				{
+					suspectFiles.Add(key.Name);
+				}
+			}
+			string fileName = depotFile.Substring(depotFile.LastIndexOf('/') + 1);
+			return suspectFiles.Contains(fileName);
+		}
+
+		[TestMethod]
+		public void LocalizationIssueHandler_KeysMatchPerforceFileNames()
+		{
+			// Realistic structured logs (obfuscated). Each must yield a File key whose basename (including
+			// its extension) matches the basename Perforce reports for the changelist that introduced it
+			string[] jsonStructuredLogs =
+			{
+				"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Text conflict from LOCTEXT macro for namespace 'NS' and key 'KEY'. First entry is GameName/Plugins/GameFeatures/Foo/Source/Foo/Private/FooWidget.cpp(120):'A'. Conflicting entry is GameName/Plugins/GameFeatures/Foo/Source/Foo/Private/FooWidget.cpp(121):'B'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"from\":\" from LOCTEXT\",\"locNamespace\":\"NS\",\"locKey\":\"KEY\",\"locKeyMetaData\":\"\",\"location\":\"GameName/Plugins/GameFeatures/Foo/Source/Foo/Private/FooWidget.cpp(120)\",\"text\":\"A\",\"textMetaData\":\"\",\"conflictLocation\":\"GameName/Plugins/GameFeatures/Foo/Source/Foo/Private/FooWidget.cpp(121)\",\"conflictText\":\"B\",\"conflictTextMetaData\":\"\",\"id\":304},\"format\":\"{_channel}: {_severity}: Text conflict{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. First entry is {location}:'{text}'{textMetaData}. Conflicting entry is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.\"}",
+				"{ \"time\":\"2025-01-01T01:20:30.991Z\",\"level\":\"Warning\",\"message\":\"LogGatherTextFromAssetsCommandlet: Warning: Package '../../../GameName/Plugins/GameFeatures/Bar/Content/Items/ItemDef.uasset' and '../../../GameName/Plugins/GameFeatures/Baz/Content/Items/ItemDefCopy.uasset' have the same localization ID (ABC123).\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogGatherTextFromAssetsCommandlet\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":304,\"file\":\"../../../GameName/Plugins/GameFeatures/Bar/Content/Items/ItemDef.uasset\",\"conflictFile\":\"../../../GameName/Plugins/GameFeatures/Baz/Content/Items/ItemDefCopy.uasset\",\"locKey\":\"ABC123\"},\"format\":\"{_channel}: {_severity}: Package '{file}' and '{conflictFile}' have the same localization ID ({locKey}).\"}",
+				"{ \"time\":\"2025-01-01T01:20:30.992Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Text conflict for namespace '' and key 'XYZ'. First entry is /Game/Items/MyAsset.MyAsset.Sub.Message.ContextualMessages(0).ContextualMessages.Messages(0).Messages.Message:'A'. Conflicting entry is /Game/Items/OtherAsset.OtherAsset.Sub.Message.ContextualMessages(0).ContextualMessages.Messages(0).Messages.Message:'B'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"from\":\"\",\"locNamespace\":\"\",\"locKey\":\"XYZ\",\"locKeyMetaData\":\"\",\"location\":\"/Game/Items/MyAsset.MyAsset.Sub.Message.ContextualMessages(0).ContextualMessages.Messages(0).Messages.Message\",\"text\":\"A\",\"textMetaData\":\"\",\"conflictLocation\":\"/Game/Items/OtherAsset.OtherAsset.Sub.Message.ContextualMessages(0).ContextualMessages.Messages(0).Messages.Message\",\"conflictText\":\"B\",\"conflictTextMetaData\":\"\",\"id\":304},\"format\":\"{_channel}: {_severity}: Text conflict{from} for namespace '{locNamespace}' and key '{locKey}'{locKeyMetaData}. First entry is {location}:'{text}'{textMetaData}. Conflicting entry is {conflictLocation}:'{conflictText}'{conflictTextMetaData}.\"}",
+				"{ \"time\":\"2025-01-01T01:20:30.993Z\",\"level\":\"Warning\",\"message\":\"LogLocTextHelper: Warning: Broken Rich Text Tag detected in a translation. Translation File:'D:/Workspace/Main/GameName/Plugins/Loc/Content/Localization/Game/fr/Game.archive' Namespace And Key:'NSA,KEYA'.\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogLocTextHelper\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"locNamespace\":\"NSA\",\"locKey\":\"KEYA\",\"conflictFile\":\"D:/Workspace/Main/GameName/Plugins/Loc/Content/Localization/Game/fr/Game.archive\",\"conflictText\":\"x\",\"id\":304},\"format\":\"{_channel}: {_severity}: Broken Rich Text Tag detected in a translation. Translation File:'{conflictFile}' Namespace And Key:'{locNamespace},{locKey}'.\"}",
+			};
+
+			IssueHandlerContext context = new IssueHandlerContext(new StreamId("Release-XX.XX"), new TemplateId(), "Localize ProjectX", new Dictionary<string, string>(), new Dictionary<string, string>());
+			LocalizationIssueHandler localizationIssueHandler = new LocalizationIssueHandler(context);
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(localizationIssueHandler, jsonStructuredLogs);
+
+			Assert.AreEqual(4, groupedIssues.Count);
+
+			// 1) Source LOCTEXT conflict: extension kept, "(120)"/"(121)" line numbers stripped.
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("FooWidget.cpp", IssueKeyType.File)));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[0], "//Workspace/Main/GameName/Plugins/GameFeatures/Foo/Source/Foo/Private/FooWidget.cpp"));
+
+			// 2) Asset duplicate loc ID: both .uasset filenames kept verbatim.
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("ItemDef.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("ItemDefCopy.uasset", IssueKeyType.File)));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[1], "//Workspace/Main/GameName/Plugins/GameFeatures/Bar/Content/Items/ItemDef.uasset"));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[1], "//Workspace/Main/GameName/Plugins/GameFeatures/Baz/Content/Items/ItemDefCopy.uasset"));
+
+			// 3) Asset object path: mid-string "(0)" indices preserved, resolves to "<Package>.uasset", and the
+			//    .umap candidate is also added so a level that hosts the conflicting text is matched too.
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("MyAsset.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("MyAsset.umap", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("OtherAsset.uasset", IssueKeyType.File)));
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("OtherAsset.umap", IssueKeyType.File)));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[2], "//Workspace/Main/GameName/Plugins/Foo/Content/Items/MyAsset.uasset"));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[2], "//Workspace/Main/GameName/Plugins/Foo/Content/Items/OtherAsset.uasset"));
+			// A level (.umap) that introduced the same text conflict is matched via the .umap candidate key.
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[2], "//Workspace/Main/GameName/Plugins/Foo/Content/Maps/MyAsset.umap"));
+
+			// 4) Translation archive: .archive extension kept so the loc-import changelist is matched.
+			Assert.IsTrue(groupedIssues[3].Keys.Contains(new IssueKey("Game.archive", IssueKeyType.File)));
+			Assert.IsTrue(WouldMatchSuspectFile(groupedIssues[3], "//Workspace/Main/GameName/Plugins/Loc/Content/Localization/Game/fr/Game.archive"));
 		}
 
 		[TestMethod]
