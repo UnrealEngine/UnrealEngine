@@ -183,7 +183,7 @@ protected:
 	FStateTreeInstanceData InstanceData;
 
 	/** If true, the StateTree logic is started on begin play. Otherwise, StartLogic() needs to be called. */
-	UPROPERTY(EditAnywhere, Category = AI)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AI, meta=(ExposeOnSpawn=true))
 	bool bStartLogicAutomatically = true;
 	
 	/** if set, execution has started and has not stopped yet. */
