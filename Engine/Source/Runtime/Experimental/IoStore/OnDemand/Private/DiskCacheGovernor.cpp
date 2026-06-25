@@ -7,7 +7,9 @@
 #include "IO/IoStoreOnDemand.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Statistics.h"
 #include "Modules/ModuleManager.h"
 #include "PlatformWriteMonitorModule.h"
@@ -25,6 +27,15 @@ TUniquePtr<IDiskCacheGovernor> IDiskCacheGovernor::MakeDiskCacheGovernor()
 {
 	bool bUsePlatformWriteMonitor = false;
 	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Enabled"), bUsePlatformWriteMonitor, GEngineIni);
+
+#if !UE_BUILD_SHIPPING
+	// force the platform governor on when using the mock platform write monitor
+	if (!bUsePlatformWriteMonitor)
+	{
+		int32 Unused = 0;
+		bUsePlatformWriteMonitor = FParse::Param(FCommandLine::Get(), TEXT("MockWriteMonitor")) || FParse::Value(FCommandLine::Get(), TEXT("MockWriteMonitor="), Unused);
+	}
+#endif
 
 	if (bUsePlatformWriteMonitor)
 	{

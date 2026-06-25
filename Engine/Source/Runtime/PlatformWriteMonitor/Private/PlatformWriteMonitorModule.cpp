@@ -6,6 +6,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -37,6 +39,15 @@ static FAutoConsoleVariableRef CVarPlatformWriteMonitorCollectStats(
 	TEXT("Enables automatic collection of CSV and performance stats for disk write monitoring."));
 
 
+#if !UE_BUILD_SHIPPING
+namespace MockWriteMonitor
+{
+	extern int32 GMockProfile;
+	extern IPlatformWriteMonitorProvider* CreateMockProvider();
+}
+#endif // !UE_BUILD_SHIPPING
+
+
 class FPlatformWriteMonitorModule : public IPlatformWriteMonitorModule
 {
 public:
@@ -45,6 +56,17 @@ public:
 		EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FPlatformWriteMonitorModule::OnEndFrame);
 #if !UE_BUILD_SHIPPING
 		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FPlatformWriteMonitorModule::OnGetOnScreenMessages);
+
+		// initialise debug mock provider if requested
+		int32 ProfileOverride = -1;
+		if (FParse::Value(FCommandLine::Get(), TEXT("MockWriteMonitor="), ProfileOverride))
+		{
+			MockWriteMonitor::GMockProfile = ProfileOverride;
+		}
+		if (ProfileOverride >= 0 || FParse::Param(FCommandLine::Get(), TEXT("MockWriteMonitor")))
+		{
+			MockProvider.Reset(MockWriteMonitor::CreateMockProvider());
+		}
 #endif // !UE_BUILD_SHIPPING
 	}
 
@@ -54,11 +76,19 @@ public:
 
 #if !UE_BUILD_SHIPPING
 		FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenMessagesHandle);
+
+		MockProvider.Reset();
 #endif // !UE_BUILD_SHIPPING
 	}
 
 	virtual IPlatformWriteMonitorProvider* GetProvider() const override
 	{
+#if !UE_BUILD_SHIPPING
+		if (MockProvider.IsValid())
+		{
+			return MockProvider.Get();
+		}
+#endif
 		if (IModularFeatures::Get().IsModularFeatureAvailable(IPlatformWriteMonitorProvider::GetModularFeatureName()))
 		{
 			return &IModularFeatures::Get().GetModularFeature<IPlatformWriteMonitorProvider>(IPlatformWriteMonitorProvider::GetModularFeatureName());
@@ -165,6 +195,7 @@ private:
 	FThreadSafeBool bTestRunning{false};
 	bool            bShowInfoLines{false};
 	bool            bShowSubscriberLines{false};
+	TUniquePtr<IPlatformWriteMonitorProvider> MockProvider;
 #endif // !UE_BUILD_SHIPPING
 };
 
