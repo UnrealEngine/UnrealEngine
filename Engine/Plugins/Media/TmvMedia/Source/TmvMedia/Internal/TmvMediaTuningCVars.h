@@ -22,7 +22,7 @@ namespace UE::TmvMedia
 	// None and the rest of the pipeline is bit-identical to baseline.
 	// ---------------------------------------------------------------------
 
-	/** True when r.TmvMedia.SparseOutputMip is on. Master switch for sparse output residency. */
+	/** True when r.TmvMedia.SparseOutputMip is on. Primary switch for sparse output residency. */
 	TMVMEDIA_API bool IsSparseOutputMipEnabled();
 
 	/**
