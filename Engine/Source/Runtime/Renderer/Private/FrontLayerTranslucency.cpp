@@ -125,7 +125,8 @@ class FFrontLayerTranslucencyClearGBufferPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
+		return DoesPlatformSupportLumenGI(Parameters.Platform)
+			|| ShouldCompileMegaLightsShaders(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
