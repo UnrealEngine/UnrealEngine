@@ -76,6 +76,19 @@ private:
 
 public:
 	/**
+	 * Computes the display name of a node from its struct view.
+	 * For Blueprint wrapper nodes with no explicit name, returns the Blueprint class display name.
+	 * For all other nodes with no explicit name, returns the node struct display name.
+	 * @param NodeView            View of the node struct (should derive from FStateTreeNodeBase; returns FName() if it does not).
+	 * @param InstanceObjectClass UClass of the instance object. Required for Blueprint wrapper nodes
+	 *                            (FStateTreeBlueprintTaskWrapper and similar) to produce a meaningful name —
+	 *                            if nullptr, wrapper nodes silently fall back to the internal struct display name
+	 *                            (e.g. "State Tree Blueprint Task Wrapper") instead of the Blueprint class name.
+	 * @return The computed name, or FName() if NodeView is invalid.
+	 */
+	UE_API static FName GetNodeName(FConstStructView NodeView, const UClass* InstanceObjectClass);
+
+	/**
 	 * This is used to name nodes for runtime, as well as for error reporting.
 	 * If the node has a specified name, used that, or else of return the display name of the node.
 	 * @return name of the node.

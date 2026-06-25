@@ -198,37 +198,38 @@ void FStateTreeEditorNode::SetNodeName(FName NewName)
 	}
 }
 
+FName FStateTreeEditorNode::GetNodeName(FConstStructView NodeView, const UClass* InstanceObjectClass)
+{
+	const FStateTreeNodeBase* NodeBase = NodeView.GetPtr<FStateTreeNodeBase>();
+	if (!NodeBase)
+	{
+		return FName();
+	}
+
+	if (!NodeBase->Name.IsNone())
+	{
+		return NodeBase->Name;
+	}
+
+	const UScriptStruct* NodeType = NodeView.GetScriptStruct();
+	// Explicit instance object (editor context): use its class for known blueprint wrapper types.
+	if (InstanceObjectClass
+		&& (NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintTaskWrapper>::Get())
+			|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintEvaluatorWrapper>::Get())
+			|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConditionWrapper>::Get())
+			|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConsiderationWrapper>::Get())))
+	{
+		return FName(InstanceObjectClass->GetDisplayNameText().ToString());
+	}
+
+	return FName(NodeType->GetDisplayNameText().ToString());
+}
+
 FName FStateTreeEditorNode::GetName() const
 {
 	if (!CachedNodeName.IsSet())
 	{
-		auto MakeName = [this]() -> FName
-			{
-				const UScriptStruct* NodeType = Node.GetScriptStruct();
-				if (!NodeType)
-				{
-					return FName();
-				}
-
-				if (const FStateTreeNodeBase* NodePtr = Node.GetPtr<FStateTreeNodeBase>())
-				{
-					if (NodePtr->Name.IsNone())
-					{
-						if (InstanceObject &&
-							(NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintTaskWrapper>::Get())
-								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintEvaluatorWrapper>::Get())
-								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConditionWrapper>::Get())
-								|| NodeType->IsChildOf(TBaseStructure<FStateTreeBlueprintConsiderationWrapper>::Get())))
-						{
-							return FName(InstanceObject->GetClass()->GetDisplayNameText().ToString());
-						}
-						return FName(NodeType->GetDisplayNameText().ToString());
-					}
-					return NodePtr->Name;
-				}
-				return FName();
-			};
-		CachedNodeName = MakeName();
+		CachedNodeName = GetNodeName(Node, InstanceObject ? InstanceObject->GetClass() : nullptr);
 	}
 	return CachedNodeName.GetValue();
 }
