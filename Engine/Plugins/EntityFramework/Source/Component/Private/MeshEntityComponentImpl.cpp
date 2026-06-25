@@ -131,10 +131,11 @@ void UMeshEntityComponentImpl::FinishDestroy()
 void UMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 {
 	UWorldExecutionSubsystem* ExecutionSubSystem = UWorld::GetSubsystem<UWorldExecutionSubsystem>(GetWorldChecked());
-	check(ExecutionSubSystem);
-
-	UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
-	RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterObject(this, &UMeshEntityComponentImpl::UpdateRenderProxy, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
+	if (ensure(ExecutionSubSystem))
+	{
+		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
+		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterObject(this, &UMeshEntityComponentImpl::UpdateRenderProxy, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
+	}
 }
 
 void UMeshEntityComponentImpl::AddToWorld()
