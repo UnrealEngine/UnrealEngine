@@ -2,6 +2,8 @@
 
 #pragma once
 
+// IWYU pragma: private, include "Tasks/Task.h"
+
 #include "Async/EventCount.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/Fundamental/Task.h"
