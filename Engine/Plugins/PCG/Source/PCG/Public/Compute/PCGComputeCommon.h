@@ -162,6 +162,9 @@ namespace PCGComputeHelpers
 	/** Returns a format usable for a compute kernel's writable (UAV) texture output. If InFormat is not a legal typed-UAV-store format on the current platform (e.g. R8/RG8 on OpenGL ES 3.1), promotes to RGBA8 so the image store works. Returns InFormat unchanged where it is already storable (D3D12, Vulkan, etc.). */
 	PCG_API EPixelFormat GetUAVCompatibleOutputFormat(EPixelFormat InFormat);
 
+	/** Returns a render target format safe to draw into on the current platform. */
+	PCG_API ETextureRenderTargetFormat GetCompatibleRenderTargetFormat(ETextureRenderTargetFormat InFormat);
+
 #if WITH_EDITOR
 	/**
 	 * Processes a .ush template by expanding two directive forms:

@@ -386,9 +386,23 @@ namespace PCGComputeHelpers
 			return InFormat;
 		}
 
-		// Some platforms (notably OpenGL ES 3.1 / Adreno) do not support image store to single- or two-channel 8-bit formats (R8/RG8), so promote those to RGBA8 which is a supported format on all platforms.
+		// Some platforms (notably OpenGL ES 3.1) do not support image store to single- or two-channel 8-bit formats (R8/RG8), so promote those to RGBA8 which is a supported format on all platforms.
 		UE_LOGF(LogPCG, Verbose, "GetUAVCompatibleOutputFormat: promoting %ls -> PF_B8G8R8A8 (not a typed-UAV-store format on this platform).", GetPixelFormatString(InFormat));
 		return PF_B8G8R8A8;
+	}
+
+	ETextureRenderTargetFormat GetCompatibleRenderTargetFormat(ETextureRenderTargetFormat InFormat)
+	{
+		// On OpenGL-ES, we have a bug where drawing geometry to a R8/RG8 render target is failing, but it is not clear why, nor how to detect from the RHI capabilities.
+		// Only those formats are affected, so leave anything else alone - we can't assume an arbitrary UAV-promotion target is drawable. For R8/RG8 the promotion
+		// is to RGBA8, which is drawable everywhere, so defer to GetUAVCompatibleOutputFormat and use whatever it returns.
+		if ((InFormat != RTF_R8 && InFormat != RTF_RG8) || RHIGetInterfaceType() != ERHIInterfaceType::OpenGL)
+		{
+			return InFormat;
+		}
+
+		const EPixelFormat PixelFormat = GetPixelFormatFromRenderTargetFormat(InFormat);
+		return static_cast<ETextureRenderTargetFormat>(GetPCGRenderTargetFormatFromPixelFormat(GetUAVCompatibleOutputFormat(PixelFormat)));
 	}
 
 	EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat)

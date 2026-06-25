@@ -6,6 +6,7 @@
 #include "PCGDilate.h"
 #include "PCGModule.h"
 #include "PCGUnwrapMesh.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Data/PCGRenderTargetData.h"
 #include "Utils/PCGLogErrors.h"
@@ -250,7 +251,7 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 	if (!Context->RenderTarget)
 	{
 		UTextureRenderTarget2D* RenderTarget = FPCGContext::NewObject_AnyThread<UTextureRenderTarget2D>(Context);
-		RenderTarget->RenderTargetFormat = Settings->BakeParams.Format.GetValue();
+		RenderTarget->RenderTargetFormat = PCGComputeHelpers::GetCompatibleRenderTargetFormat(Settings->BakeParams.Format.GetValue());
 		RenderTarget->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		RenderTarget->bAutoGenerateMips = false;
 		RenderTarget->bCanCreateUAV = false;
