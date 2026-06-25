@@ -11,6 +11,7 @@
 #include "IO/IoStatus.h"
 #include "Misc/AES.h"
 #include "Templates/FunctionFwd.h"
+#include "UObject/NameTypes.h"
 
 struct FIoStoreTocChunkInfo;
 class FIoStoreReader;
@@ -145,7 +146,8 @@ FIoStatus UploadContainer(
 	const TSet<FIoHash>& ExistingChunks,
 	FUploadChunkCallback&& Upload,
 	UE::IoStore::Serialization::FOnDemandTocWriter& OutWriter,
-	const FChunkValidationSettings& ValidationSettings = FChunkValidationSettings());
+	const FChunkValidationSettings& ValidationSettings = FChunkValidationSettings(),
+	FName TargetCompressionFormat = NAME_None);
 
 } // namespace UE::IoStore::Tool::Upload
 

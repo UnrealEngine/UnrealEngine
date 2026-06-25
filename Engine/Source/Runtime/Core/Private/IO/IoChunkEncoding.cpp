@@ -70,6 +70,12 @@ bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView 
 
 bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView RawData, FIoBuffer& OutHeader, FIoBuffer& OutEncodedBlocks)
 {
+	TArray<uint32> UnusedBlockSizes;
+	return Encode(Params, RawData, OutHeader, OutEncodedBlocks, UnusedBlockSizes);
+}
+
+bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView RawData, FIoBuffer& OutHeader, FIoBuffer& OutEncodedBlocks, TArray<uint32>& OutBlockSizes)
+{
 	const uint32 BlockSize = Params.BlockSize;
 
 	check(IsAligned(BlockSize, FAES::AESBlockSize));
@@ -180,6 +186,7 @@ bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView 
 	OutEncodedBlocks = FIoBuffer(TotalEncodedSize);
 	FMutableMemoryView EncodedBlocks = OutEncodedBlocks.GetMutableView();
 
+	OutBlockSizes.SetNum(int32(BlockCount));
 	for (int32 BlockIndex = 0; BlockIndex < BlockCount; BlockIndex++)
 	{
 		FBlock& Block = Blocks[BlockIndex];
@@ -190,6 +197,7 @@ bool FIoChunkEncoding::Encode(const FIoChunkEncodingParams& Params, FMemoryView 
 
 		const uint32 AlignedBlockSize = Align(Block.Size, FAES::AESBlockSize);
 		BlockSizes[BlockIndex] = AlignedBlockSize;
+		OutBlockSizes[BlockIndex] = Block.Size;
 		EncodedBlocks.CopyFrom(Block.Buffer.GetView().Left(AlignedBlockSize));
 		EncodedBlocks += AlignedBlockSize;
 	}

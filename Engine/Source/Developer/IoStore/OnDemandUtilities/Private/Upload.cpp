@@ -15,6 +15,7 @@
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/KeyChainUtilities.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -498,6 +499,134 @@ static bool ShouldValidateChunk(
 	return RawChunkSize < ValidationSettings.MaxRawChunkSize;
 }
 
+static FIoStatus ReEncodeChunk(
+	FIoStoreReader& Reader,
+	const FIoStoreTocChunkInfo& ChunkInfo,
+	FName TargetCompressionFormat,
+	const FEncryptionKeys& EncryptionKeys,
+	uint64 RawChunkSize,
+	const FChunkValidationSettings& ValidationSettings,
+	const FString& ContainerName,
+	FIoBuffer& DecodedBuffer,
+	FIoBuffer& EncodedChunkToAdd,
+	TArray<uint32>& BlockSizes,
+	TArray<FIoBlockHash>& BlockHashes,
+	FName& ContainerCompressionFormat)
+{
+	// Assumption here is that this path is only excercised when a 
+	// given chunk is not compressed and requires to be compressed
+	// to the `TargetCompressionFormat` passed down.
+
+	TIoStatusOr<FIoBuffer> RawChunk = Reader.Read(ChunkInfo.Id, FIoReadOptions());
+	if (!RawChunk.IsOk())
+	{
+		return FIoStatus(
+			EIoErrorCode::CompressionError,
+			FString::Printf(TEXT("Failed to read chunk, Container='%s', ChunkId='%s'"),
+				*ContainerName, *LexToString(ChunkInfo.Id)));
+	}
+
+	const auto SetEncryptionKey = [&Reader, &EncryptionKeys](auto& Params)
+	{
+		if (EnumHasAnyFlags(Reader.GetContainerFlags(), EIoContainerFlags::Encrypted))
+		{
+			const FAES::FAESKey* EncryptionKey = EncryptionKeys.Find(Reader.GetEncryptionKeyGuid());
+			if (EncryptionKey == nullptr)
+			{
+				return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encryption key not found"));
+			}
+
+			Params.EncryptionKey = FMemoryView(EncryptionKey->Key, EncryptionKey->KeySize);
+		}
+
+		return FIoStatus(EIoErrorCode::Ok);
+	};
+
+	FIoChunkEncodingParams Params;
+	Params.BlockSize = Reader.GetCompressionBlockSize();
+	Params.CompressionFormat = TargetCompressionFormat;
+
+	if (FIoStatus Status = SetEncryptionKey(Params); !Status.IsOk())
+	{
+		return Status;
+	}
+
+	FIoBuffer ReEncodedChunk;
+	FIoBuffer OutHeader;
+	TArray<uint32> ReEncodedBlockSizes;
+	if (!FIoChunkEncoding::Encode(Params, RawChunk.ValueOrDie().GetView(), OutHeader, ReEncodedChunk, ReEncodedBlockSizes))
+	{
+		return FIoStatus(
+			EIoErrorCode::CompressionError,
+			FString::Printf(TEXT("Failed to re-encode chunk, Container='%s', ChunkId='%s'"),
+				*ContainerName, *LexToString(ChunkInfo.Id)));
+	}
+
+	EncodedChunkToAdd = MoveTemp(ReEncodedChunk);
+
+	// Re-encode can grow a chunk
+	if (EncodedChunkToAdd.GetSize() > MAX_uint32)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter,
+			WriteToString<512>(*ChunkInfo.FileName, TEXT(": Re-encoded chunk size should not exceed MAX_uint32")));
+	}
+
+	BlockSizes.Reset(ReEncodedBlockSizes.Num());
+	BlockHashes.Reset(ReEncodedBlockSizes.Num());
+
+	FMemoryView EncodedBlockView = EncodedChunkToAdd.GetView();
+	for (const uint32 EncodedBlockSize : ReEncodedBlockSizes)
+	{
+		const uint64 AlignedBlockSize = Align(EncodedBlockSize, FAES::AESBlockSize);
+		const FMemoryView Block = EncodedBlockView.Left(AlignedBlockSize);
+		EncodedBlockView += AlignedBlockSize;
+
+		BlockSizes.Add(EncodedBlockSize);
+		BlockHashes.Add(FIoChunkEncoding::HashBlock(Block));
+	}
+	check(EncodedBlockView.GetSize() == 0);
+
+	if (ShouldValidateChunk(ValidationSettings, TargetCompressionFormat, RawChunkSize))
+	{
+		FIoChunkDecodingParams VerifyParams;
+		VerifyParams.CompressionFormat = TargetCompressionFormat;
+		VerifyParams.TotalRawSize      = RawChunkSize;
+		VerifyParams.EncodedBlockSize  = BlockSizes;
+		VerifyParams.BlockHash         = BlockHashes;
+
+		if (FIoStatus Status = SetEncryptionKey(VerifyParams); !Status.IsOk())
+		{
+			return Status;
+		}
+
+		if (DecodedBuffer.GetSize() < RawChunkSize)
+		{
+			DecodedBuffer = FIoBuffer(FMath::RoundUpToPowerOfTwo64(RawChunkSize));
+		}
+
+		FMutableMemoryView Dest = DecodedBuffer.GetMutableView().Left(RawChunkSize);
+		if (!FIoChunkEncoding::Decode(VerifyParams, EncodedChunkToAdd.GetView(), Dest, EIoDecodeFlags::None))
+		{
+			return FIoStatus(EIoErrorCode::CompressionError,
+				FString::Printf(TEXT("Re-encoded chunk failed to decode, Container='%s', ChunkId='%s'"),
+					*ContainerName, *LexToString(ChunkInfo.Id)));
+		}
+	}
+
+	if (ContainerCompressionFormat.IsNone())
+	{
+		ContainerCompressionFormat = TargetCompressionFormat;
+	}
+	else if (ContainerCompressionFormat != TargetCompressionFormat)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter,
+			FString::Printf(TEXT("Re-encode target format '%s' conflicts with container format '%s', Container='%s'"),
+				*TargetCompressionFormat.ToString(), *ContainerCompressionFormat.ToString(), *ContainerName));
+	}
+
+	return FIoStatus::Ok;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 FIoStatus UploadContainer(
 	FContainerData& Container,
@@ -507,7 +636,8 @@ FIoStatus UploadContainer(
 	const TSet<FIoHash>& ExistingChunks,
 	FUploadChunkCallback&& Upload,
 	UE::IoStore::Serialization::FOnDemandTocWriter& OutWriter,
-	const FChunkValidationSettings& ValidationSettings)
+	const FChunkValidationSettings& ValidationSettings,
+	FName TargetCompressionFormat) 
 {
 	using namespace UE::IoStore::Serialization;
 
@@ -672,6 +802,29 @@ FIoStatus UploadContainer(
 			}
 		}
 
+		// Re-encode only when current chunk has no compression format
+		// and a target compression format is specified. 
+		const bool bReEncode = !TargetCompressionFormat.IsNone()
+			&& CompressionFormat.IsNone()
+			&& RawChunkSize > 0
+			&& ChunkInfo.ChunkType != EIoChunkType::ContainerHeader; // Header chunk should not be compressed. 
+
+		// Copy through if re-encode is not needed.
+		FIoBuffer EncodedChunkToAdd = ReadResult.IoBuffer;
+
+		if (bReEncode)
+		{
+			if (FIoStatus Status = ReEncodeChunk(
+					Reader, ChunkInfo, TargetCompressionFormat, EncryptionKeys,
+					RawChunkSize, ValidationSettings, Container.Name, DecodedBuffer,
+					EncodedChunkToAdd, BlockSizes, BlockHashes, ContainerCompressionFormat); !Status.IsOk())
+			{
+				return Status;
+			}
+
+			EncodedChunkSize = EncodedChunkToAdd.GetSize();
+		}
+
 		// Check if the chunk fits in the current partition. If the partition size is zero
 		// there will be a one to one mapping beteween partitions and chunks and that is supported.
 		if (PartitionSize > 0 && (PartitionSize + EncodedChunkSize >= MaxPartitionSize))
@@ -692,7 +845,7 @@ FIoStatus UploadContainer(
 		PartitionSize = OutWriter.AddChunk(
 			Partition,
 			ChunkInfo.Id,
-			ReadResult.IoBuffer,
+			MoveTemp(EncodedChunkToAdd),
 			BlockSizes,
 			BlockHashes,
 			RawChunkSize);
@@ -739,6 +892,7 @@ struct FUploadParams
 	FString CredentialsFileKeyName;
 	FString BuildVersion;
 	FString TargetPlatform;
+	FString CompressionFormat;
 	FString HostGroupName;
 	FString GlobalContainerPath;
 	FString TagSetFile;
@@ -797,6 +951,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.CredentialsFileKeyName	= Context.Get<FStringView>(TEXT("-CredentialsFileKeyName"),	Ret.CredentialsFileKeyName);
 	Ret.BuildVersion			= Context.Get<FStringView>(TEXT("-BuildVersion"),			Ret.BuildVersion);
 	Ret.TargetPlatform			= Context.Get<FStringView>(TEXT("-TargetPlatform"),			Ret.TargetPlatform);
+	Ret.CompressionFormat		= Context.Get<FStringView>(TEXT("-CompressionFormat"),		Ret.CompressionFormat);
 	Ret.HostGroupName			= Context.Get<FStringView>(TEXT("-HostGroupName"),			Ret.HostGroupName);
 	Ret.GlobalContainerPath		= Context.Get<FStringView>(TEXT("-GlobalContainerPath"),	Ret.GlobalContainerPath);
 	Ret.TagSetFile				= Context.Get<FStringView>(TEXT("-TagSetFile"),				Ret.TagSetFile);
@@ -851,6 +1006,21 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 		if (bPerContainerTocsConfigValue)
 		{
 			Ret.bPerContainerTocs = true;
+		}
+	}
+
+	// If it was not overriden in commandline, use the config value by default.
+	if(Ret.CompressionFormat.IsEmpty())
+	{
+		FConfigFile PlatformEngineIni;
+		FConfigContext ConfigContext = FConfigContext::ReadIntoLocalFile(PlatformEngineIni, Ret.TargetPlatform);
+		ConfigContext.Load(TEXT("Engine"));
+
+		FString Format;
+		PlatformEngineIni.GetString(TEXT("Ias"), TEXT("CompressionFormatOverride"), Format);
+		if (!Format.IsEmpty())
+		{
+			Ret.CompressionFormat = Format;
 		}
 	}
 
@@ -1077,7 +1247,8 @@ static FIoStatus UploadContainerFiles(
 			ExistingChunks,
 			MoveTemp(Upload),
 			Writer,
-			ValidationSettings); !Status.IsOk())
+			ValidationSettings,
+			*UploadParams.CompressionFormat); !Status.IsOk())
 		{
 			return Status;
 		}
@@ -1306,6 +1477,7 @@ static FCommand UploadCommand(
 		TArgument<int32>(TEXT("-MaxTocDownloadCount"),			TEXT("Maximum number of TOC file(s) to download")),
 		TArgument<int32>(TEXT("-MaxPartitionSize"),				TEXT("Max partition size in bytes.")),
 		TArgument<bool>(TEXT("-ValidateChunks"),				TEXT("Runs additional validation on chunks after they are read from the container and before they are written out")),
+		TArgument<FStringView>(TEXT("-CompressionFormat"),		TEXT("Re-encode chunks to this compression format. Only applies if it is not compressed.")),
 		S3Arguments,
 	}
 );
