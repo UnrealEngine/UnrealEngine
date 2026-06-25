@@ -3470,6 +3470,12 @@ namespace HordeServer.Notifications.Sinks
 				Uri issueUrl = GetIssueUrl(issue, span.FirstFailure);
 				string message = $"{mention} this root cause analysis requires your attention - Issue <{issueUrl}|{issue.Id}> - Select ...More > Modify Issue and choose a category to complete the root cause analysis.";
 				await _slackClient.PostMessageToThreadAsync(state.MessageId, message, cancellationToken);
+
+				// Invite the mentioned user to the channel so they receive the RCA notification
+				if (_environment.IsProduction() && workflow.AllowMentions && workflow.AutoInviteUsers)
+				{
+					await InviteUsersAsync(state.Channel, new[] { ownerId.Value }, workflow.InviteRestrictedUsers, cancellationToken);
+				}
 			}
 
 			return GetNextEscalationTime(issue, issue.ResolvedAt.Value, utcNow, workflow.EscalateRootCauseAnalysisTimes, notificationName);
