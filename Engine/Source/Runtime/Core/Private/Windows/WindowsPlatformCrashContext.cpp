@@ -7,6 +7,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/PlatformMallocCrash.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformProcess.h"
@@ -1572,6 +1573,9 @@ private:
 	/** Handles the crash */
 	FORCENOINLINE void HandleCrashInternal()
 	{
+		// Prevents crash handler allocations being caught as untracked memory during LLM UMR report.
+		LLM_UMR_SCOPED_SUPPRESS_REPORT();
+
 		// Stop the heartbeat thread so that it doesn't interfere with crashreporting
 		if (FThreadHeartBeat* HB = FThreadHeartBeat::GetNoInit())
 		{

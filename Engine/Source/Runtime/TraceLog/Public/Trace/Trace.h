@@ -187,6 +187,14 @@ typedef void*		AllocFunc(SIZE_T Size, uint32 Alignment);
  */
 typedef void		FreeFunc(void* Ptr, SIZE_T Size);
 
+/**
+ * Callbacks to bookend pre/post memory allocation
+ * @param Size Size being allocated
+ * @param Alignment Alignment of memory
+ */
+typedef void		AllocBookendPreFunc(SIZE_T Size, uint32 Alignment);
+typedef void		AllocBookendPostFunc(void *Ptr, SIZE_T Size, uint32 Alignment);
+
 /**  
  * The callback provides information about a channel and a user provided pointer.
  * @param Name Name of channel
@@ -265,6 +273,13 @@ struct FSendFlags
  * @param Free Callback for free
  */
 UE_TRACE_API void	SetMemoryHooks(AllocFunc Alloc, FreeFunc Free) UE_TRACE_IMPL();
+
+/**
+ * Callbacks to handle processing before and after allocation calls.
+ * @param PreAlloc Callback prior to allocation
+ * @param PostAlloc Callback post allocation
+ */
+UE_TRACE_API void	SetMemoryAllocBookends(AllocBookendPreFunc PreAlloc, AllocBookendPostFunc PostAlloc) UE_TRACE_IMPL();
 
 /**
  * Set optional callback to use for critical messages. See \ref OnMessageFunc for details.

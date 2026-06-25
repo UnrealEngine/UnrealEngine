@@ -7,6 +7,7 @@
 #include "GenericPlatform/GenericPlatformMemoryPoolStats.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/MallocAnsi.h"
 #include "HAL/MallocBinned.h"
 #include "HAL/MallocBinned2.h"
@@ -521,6 +522,7 @@ void* FWindowsPlatformMemory::BinnedAllocFromOS( SIZE_T Size )
 			TEXT("Single allocation exceeded large allocation threshold"));
 	}
 #endif
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING();
 	void* Ptr = VirtualAlloc( NULL, Size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE );
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
 	return Ptr;
@@ -528,6 +530,7 @@ void* FWindowsPlatformMemory::BinnedAllocFromOS( SIZE_T Size )
 
 void FWindowsPlatformMemory::BinnedFreeToOS( void* Ptr, SIZE_T Size )
 {
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING();
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
 
 	CA_SUPPRESS(6001)
@@ -763,7 +766,13 @@ void* LLMAlloc(size_t Size)
 	size_t AlignedSize = Align(Size, LLMPageSize);
 
 	off_t DirectMem = 0;
-	void* Addr = VirtualAlloc(NULL, Size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	void* Addr = nullptr;
+	{
+		// Prevent UMR at platform level to avoid deadlock/recursion
+		LLM_UMR_SCOPED_SUPPRESS_REPORT();
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING();
+		Addr = VirtualAlloc(NULL, Size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	}
 
 	check(Addr);
 
@@ -774,7 +783,11 @@ void* LLMAlloc(size_t Size)
 
 void LLMFree(void* Addr, size_t Size)
 {
-	VirtualFree(Addr, 0, MEM_RELEASE);
+	{
+		// Prevent UMR at platform level to avoid deadlock/recursion
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING();
+		VirtualFree(Addr, 0, MEM_RELEASE);
+	}
 
 	size_t AlignedSize = Align(Size, LLMPageSize);
 	LLMMallocTotal -= static_cast<int64>(AlignedSize);
@@ -800,7 +813,12 @@ FVirtualAllocPageStatus& GetVirtualAllocPageStatus()
 
 LPVOID __stdcall MiMallocVirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect)
 {
-	LPVOID Result = VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+	LPVOID Result = nullptr;
+	{
+		// Prevent UMR at platform level to avoid deadlock/recursion
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING();
+		Result = VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+	}
 	if (Result && FLowLevelMemTracker::IsEnabled())
 	{
 		if (flAllocationType & MEM_RESERVE)
@@ -834,6 +852,8 @@ BOOL __stdcall MiMallocVirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFree
 		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 		FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Platform, DeltaSize);
 	}
+
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING();
 	return VirtualFree(lpAddress, dwSize, dwFreeType);
 }
 
@@ -843,7 +863,10 @@ VirtualAlloc2Func GOSVirtualAlloc2 = nullptr;
 PVOID __stdcall MiMallocVirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection,
 	void* ExtendedParameters, ULONG ParameterCount)
 {
+	LLM_UMR(const bool bOriginalBypassState = UE::LLM::UMR::IsBypassTrackingEnabledOnThread());
+	LLM_UMR(UE::LLM::UMR::BypassTrackingOnThread(true)); // Bypass to avoid deadlock
 	PVOID Result = GOSVirtualAlloc2(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	LLM_UMR(UE::LLM::UMR::BypassTrackingOnThread(bOriginalBypassState));
 	if (Result && FLowLevelMemTracker::IsEnabled())
 	{
 		if (AllocationType & MEM_RESERVE)
@@ -886,7 +909,10 @@ NtAllocateVirtualMemoryExFunc GOSNtAllocateVirtualMemoryEx = nullptr;
 NTSTATUS __stdcall MiMallocNtAllocateVirtualMemoryEx(HANDLE Process, PVOID* BaseAddress, SIZE_T* Size, ULONG AllocationType,
 	ULONG PageProtection, PVOID ExtendedParameters, ULONG ParameterCount)
 {
+	LLM_UMR(const bool bOriginalBypassState = UE::LLM::UMR::IsBypassTrackingEnabledOnThread());
+	LLM_UMR(UE::LLM::UMR::BypassTrackingOnThread(true)); // Bypass to avoid deadlock
 	NTSTATUS Result = GOSNtAllocateVirtualMemoryEx(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	LLM_UMR(UE::LLM::UMR::BypassTrackingOnThread(bOriginalBypassState));
 	if (*BaseAddress && FLowLevelMemTracker::IsEnabled())
 	{
 		if (AllocationType & MEM_RESERVE)

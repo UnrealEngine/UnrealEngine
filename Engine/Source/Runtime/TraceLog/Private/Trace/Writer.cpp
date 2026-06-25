@@ -260,11 +260,21 @@ OnScopeEndFunc* FProfilerScope::OnScopeEnd = nullptr;
 void*			(*AllocHook)(SIZE_T, uint32);			// = nullptr
 void			(*FreeHook)(void*, SIZE_T);				// = nullptr
 
+void			(*PreAllocCallback)(SIZE_T, uint32);		// = nullptr
+void			(*PostAllocCallback)(void*, SIZE_T, uint32);// = nullptr
+
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_MemorySetHooks(decltype(AllocHook) Alloc, decltype(FreeHook) Free)
 {
 	AllocHook = Alloc;
 	FreeHook = Free;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_MemorySetAllocBookends(decltype(PreAllocCallback) PreAlloc, decltype(PostAllocCallback) PostAlloc)
+{
+	PreAllocCallback = PreAlloc;
+	PostAllocCallback = PostAlloc;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -291,6 +301,11 @@ void* Writer_MemoryAllocate(SIZE_T Size, uint32 Alignment)
 	Base = NextBase;
 #else // TRACE_PRIVATE_STOMP
 
+	if (PreAllocCallback != nullptr)
+	{
+		PreAllocCallback(Size, Alignment);
+	}
+
 	if (AllocHook != nullptr)
 	{
 		Ret = AllocHook(Size, Alignment);
@@ -308,6 +323,11 @@ void* Writer_MemoryAllocate(SIZE_T Size, uint32 Alignment)
 #else
 		Ret = aligned_alloc(Alignment, Size);
 #endif
+	}
+
+	if (PostAllocCallback != nullptr)
+	{
+		PostAllocCallback(Ret, Size, Alignment);
 	}
 #endif // TRACE_PRIVATE_STOMP
 

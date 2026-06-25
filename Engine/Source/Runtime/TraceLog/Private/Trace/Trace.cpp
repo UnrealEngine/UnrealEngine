@@ -2,6 +2,7 @@
 
 #include "Trace/Trace.inl" // should be Config.h :(
 #include "Trace/Detail/Atomic.h"
+#include "Trace/Trace.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
@@ -52,6 +53,7 @@ namespace Private
 void	Message_SetCallback(OnMessageFunc* Callback);
 void	Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void	Writer_MemorySetHooks(AllocFunc, FreeFunc);
+void	Writer_MemorySetAllocBookends(AllocBookendPreFunc, AllocBookendPostFunc);
 void	Writer_Initialize(const FInitializeDesc&);
 void	Writer_WorkerCreate();
 void	Writer_UnsetBlockPoolLimit();
@@ -128,6 +130,12 @@ static uint32 ToAnsiCheap(ANSICHAR (&Dest)[DestSize], const SRC_TYPE* Src)
 void SetMemoryHooks(AllocFunc Alloc, FreeFunc Free)
 {
 	Private::Writer_MemorySetHooks(Alloc, Free);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void SetMemoryAllocBookends(AllocBookendPreFunc PreAlloc, AllocBookendPostFunc PostAlloc)
+{
+	Private::Writer_MemorySetAllocBookends(PreAlloc, PostAlloc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

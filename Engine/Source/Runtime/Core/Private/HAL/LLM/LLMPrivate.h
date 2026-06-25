@@ -642,6 +642,13 @@ public:
 	void BootstrapInitializeInner();
 	void FinishInitializeInner();
 
+	/** Indicates if command line parameter is set to enable LLM. Optionally sets values of CSV/Trace parameters if passed. */
+	static bool DoesCommandLineEnableLLM(const TCHAR* InCmdLine, bool* bOutCsvWriterEnabled = nullptr, bool* bOutTraceWriterEnabled = nullptr);
+
+	static bool DoesCommandLineEnableUntrackedMemoryReport(const TCHAR* InCmdLine, uint64* OutOptionalSize = nullptr);
+
+	static inline uint64 GetUntrackedMemoryFilterSizeInBytes() { return UntrackedMemoryFilterSizeInBytes; };
+
 	// Functions for use by types within LLMPrivate
 	/** Accessor for the singleton FLLMGlobals for LLM code that does not already have a reference to it. */
 	static FLLMGlobals& GetInner();
@@ -751,6 +758,7 @@ private:
 	uint64 DynamicProgramSize;
 	int64 MemoryUsageCurrentOverhead;
 	int64 MemoryUsagePlatformTotalUntracked;
+	static uint64 UntrackedMemoryFilterSizeInBytes;
 
 	bool ActiveSets[(int32)ELLMTagSet::Max];
 

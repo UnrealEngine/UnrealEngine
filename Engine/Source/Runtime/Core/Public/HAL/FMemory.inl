@@ -5,6 +5,7 @@
 #endif
 
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "AutoRTFM.h"
 
 struct FMemory;
@@ -25,6 +26,7 @@ FORCEINLINE void* FMemory_MallocInline(SIZE_T Count, uint32 Alignment)
 
 	UE_AUTORTFM_OPEN_NO_VALIDATION
 	{
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // AutoRTFM not supported in UMR, but suppressed here for completeness due to Memory LLM tracked below.
 		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
 			Ptr = FMemory::MallocExternal(Count, Alignment);
@@ -106,6 +108,7 @@ FORCEINLINE void* FMemory_ReallocInline(void* Original, SIZE_T Count, uint32 Ali
 	// optional tracking -- a realloc with an Original pointer of null is equivalent
 	// to malloc() so there's nothing to free
 	LLM_REALLOC_SCOPE(Original);
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 	LLM_IF_ENABLED(if (Original != nullptr) FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Original, ELLMAllocType::FMalloc));
 
 	void* Ptr;
@@ -149,6 +152,7 @@ FORCEINLINE void FMemory_FreeInline(void* Original)
 	UE_AUTORTFM_ONCOMMIT(=)
 	{
 		// optional tracking of every allocation
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Original, ELLMAllocType::FMalloc));
 
 		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
@@ -207,6 +211,7 @@ FORCEINLINE void* FMemory_MallocZeroedInline(SIZE_T Count, uint32 Alignment)
 	// calling free.
 	UE_AUTORTFM_OPEN_NO_VALIDATION
 	{
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 		if (UNLIKELY(!FMEMORY_INLINE_GMalloc))
 		{
 			Ptr = FMemory::MallocZeroedExternal(Count, Alignment);

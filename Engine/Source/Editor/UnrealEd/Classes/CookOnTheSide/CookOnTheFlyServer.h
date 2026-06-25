@@ -621,6 +621,7 @@ private:
 	void PumpPollables(UE::Cook::FTickStackData& StackData, bool bIsIdle);
 	void PollFlushRenderingCommands();
 	TRefCountPtr<FPollable> CreatePollableLLM();
+	TRefCountPtr<FPollable> CreatePollableLLM_UMR();
 	TRefCountPtr<FPollable> CreatePollableTriggerGC();
 	void PollGarbageCollection(UE::Cook::FTickStackData& StackData);
 	void PollQueuedCancel(UE::Cook::FTickStackData& StackData);

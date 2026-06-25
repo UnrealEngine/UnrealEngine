@@ -84,6 +84,7 @@
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/MemoryMisc.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
@@ -2357,6 +2358,22 @@ TRefCountPtr<UCookOnTheFlyServer::FPollable> UCookOnTheFlyServer::CreatePollable
 	return TRefCountPtr<FPollable>();
 }
 
+TRefCountPtr<UCookOnTheFlyServer::FPollable> UCookOnTheFlyServer::CreatePollableLLM_UMR()
+{
+#if defined(LLM_UMR_ENABLED) && LLM_UMR_MEMORY_CHECKS_ENABLED
+	LLM_UMR(
+		if (UE::LLM::UMR::IsUMREnabled())
+		{
+			float PeriodSeconds = 0.25f;
+			FParse::Value(FCommandLine::Get(), TEXT("-CookLLMUMRPeriod="), PeriodSeconds);
+			return TRefCountPtr<FPollable>(new FPollable(TEXT("LLM_UMR"), PeriodSeconds, PeriodSeconds,
+				[](UE::Cook::FTickStackData&) { UE::LLM::UMR::FlushErrorReports(); }));
+		}
+	)
+#endif
+	return nullptr;
+}
+
 TRefCountPtr<UCookOnTheFlyServer::FPollable> UCookOnTheFlyServer::CreatePollableTriggerGC()
 {
 	bool bTestCook = IsCookFlagSet(ECookInitializationFlags::TestCook);
@@ -2466,6 +2483,10 @@ void UCookOnTheFlyServer::InitializePollables()
 		}));
 		Pollables.Emplace(new FPollable(TEXT("FlushRenderingCommands"), 60.f, 5.f, [this](FTickStackData&) { PollFlushRenderingCommands(); }));
 		if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM())
+		{
+			Pollables.Emplace(MoveTemp(Pollable));
+		}
+		if (TRefCountPtr<FPollable> Pollable = CreatePollableLLM_UMR())
 		{
 			Pollables.Emplace(MoveTemp(Pollable));
 		}

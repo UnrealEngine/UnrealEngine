@@ -14,8 +14,8 @@
 #include "HAL/LLM/AllocationGroup.h"
 #include "HAL/LLM/LLMPrivate.h"
 #include "HAL/LowLevelMemStats.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/ThreadHeartBeat.h"
-#include "HAL/PlatformMemory.h" // for page allocation association.
 #include "MemPro/MemProProfiler.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
@@ -30,6 +30,7 @@
 #include "Misc/StringBuilder.h"
 #include "Misc/VarArgs.h"
 #include "Templates/Atomic.h"
+#include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
@@ -1464,6 +1465,28 @@ extern const ANSICHAR* LLMGetTagNameANSI(ELLMTag Tag)
 	}
 }
 
+LLM_UMR(static bool thread_local bOriginalTraceBypassTrackingState = false);
+
+void OnTracePreAlloc_Callback(SIZE_T Size, uint32 Alignment)
+{
+	// Prevents memory tracking & reporting because callstack reporting during UMR uses the writer to log output.
+	// This can cause a deadlock due to memory allocation during LLM tracking.
+	LLM_UMR(
+		bOriginalTraceBypassTrackingState = UE::LLM::UMR::IsBypassTrackingEnabledOnThread();
+		UE::LLM::UMR::BypassTrackingOnThread(true);
+		UE::LLM::UMR::IncrementKnownAllocation();
+	)
+}
+
+void OnTracePostAlloc_Callback(void* Ptr, SIZE_T Size, uint32 Alignment)
+{
+	// Re-enables memory tracking & reporting.
+	LLM_UMR(
+		UE::LLM::UMR::DecrementKnownAllocation();
+		UE::LLM::UMR::BypassTrackingOnThread(bOriginalTraceBypassTrackingState);
+	)
+}
+
 FLowLevelMemTracker& FLowLevelMemTracker::Construct()
 {
 	static UE::LLMPrivate::FLLMGlobals Tracker;
@@ -1864,6 +1887,8 @@ void FLowLevelMemTracker::PublishDataSingleFrame()
 
 namespace UE::LLMPrivate
 {
+
+uint64 FLLMGlobals::UntrackedMemoryFilterSizeInBytes = 0ull;
 
 FLLMGlobals::FLLMGlobals()
 	: TagDatas(nullptr)
@@ -2345,31 +2370,73 @@ void FLLMGlobals::SetDynamicProgramSizeInner(uint64 InDynamicProgramSize)
 	GetTracker(ELLMTracker::Default)->TrackMemory(LLMTagDeclaration_ProgramSizeDynamic.GetUniqueName(), ELLMTagSet::None, DynamicProgramSizeDiff, ELLMAllocType::System);
 }
 
+bool FLLMGlobals::DoesCommandLineEnableLLM(const TCHAR* InCmdLine, bool *bOutCsvWriterEnabled /* = nullptr*/, bool* bOutTraceWriterEnabled /* = nullptr*/)
+{
+#if LLM_AUTO_ENABLE
+	// LLM is always on, regardless of command line
+	bool bShouldEnable = true;
+#elif LLM_COMMANDLINE_ENABLES_FUNCTIONALITY
+	// if we require commandline to enable it, then we are disabled if it's not there
+	bool bShouldEnable = FParse::Param(InCmdLine, TEXT("LLM")) == true;
+#else
+	// if we allow commandline to disable us, then we are disabled if it's there
+	bool bShouldEnable = FParse::Param(InCmdLine, TEXT("NOLLM")) == false;
+#endif
+
+	const bool bLocalCsvWriterEnabled = FParse::Param(InCmdLine, TEXT("LLMCSV"));
+	const bool bLocalTraceWriterEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(MemTagChannel);
+
+	// automatically enable LLM if either csv or trace output is active
+	if (bLocalCsvWriterEnabled || bLocalTraceWriterEnabled)
+	{
+		bShouldEnable = true;
+	}
+
+	if (bOutCsvWriterEnabled)
+	{
+		*bOutCsvWriterEnabled = bLocalCsvWriterEnabled;
+	}
+
+	if (bOutTraceWriterEnabled)
+	{
+		*bOutTraceWriterEnabled = bLocalTraceWriterEnabled;
+	}
+
+	return bShouldEnable;
+}
+
+bool FLLMGlobals::DoesCommandLineEnableUntrackedMemoryReport(const TCHAR* InCmdLine, uint64 *OutOptionalSize)
+{
+	uint64 FilterSizeInBytes = 0ull;
+	if (FParse::Value(InCmdLine, TEXT("LLMUntrackedMemoryReport="), FilterSizeInBytes))
+	{
+		if (OutOptionalSize)
+		{
+			*OutOptionalSize = FilterSizeInBytes;
+		}
+
+		return true;
+	}
+
+	if (OutOptionalSize)
+	{
+		*OutOptionalSize = 0ull;
+	}
+	
+	return false;
+}
+
 void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 {
 	CSV_METADATA(TEXT("LLM"), TEXT("0"));
 
-#if LLM_AUTO_ENABLE
-	// LLM is always on, regardless of command line
-	bool bShouldDisable = false;
-#elif LLM_COMMANDLINE_ENABLES_FUNCTIONALITY
-	// if we require commandline to enable it, then we are disabled if it's not there
-	bool bShouldDisable = FParse::Param(CmdLine, TEXT("LLM")) == false;
-#else
-	// if we allow commandline to disable us, then we are disabled if it's there
-	bool bShouldDisable = FParse::Param(CmdLine, TEXT("NOLLM")) == true;
-#endif
+	bool bLocalCsvWriterEnabled = false;
+	bool bLocalTraceWriterEnabled = false;
+	const bool bShouldDisable = !DoesCommandLineEnableLLM(CmdLine, &bLocalCsvWriterEnabled, &bLocalTraceWriterEnabled);
 
-	bool bLocalCsvWriterEnabled = FParse::Param(CmdLine, TEXT("LLMCSV"));
-	bool bLocalTraceWriterEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(MemTagChannel);
-	// automatically enable LLM if only csv or trace output is active
-	if (bLocalCsvWriterEnabled || bLocalTraceWriterEnabled)
+	if (bLocalTraceWriterEnabled)
 	{
-		if (bLocalTraceWriterEnabled)
-		{
-			UE_LOGF(LogInit, Log, "LLM enabled due to UE_TRACE MemTagChannel being enabled");
-		}
-		bShouldDisable = false;
+		UE_LOGF(LogInit, Log, "LLM enabled due to UE_TRACE MemTagChannel being enabled");
 	}
 
 	bAutoPublish = FParse::Param(CmdLine, TEXT("LLMDISABLEAUTOPUBLISH")) == false;
@@ -2536,6 +2603,14 @@ void FLLMGlobals::ProcessCommandLineInner(const TCHAR* CmdLine)
 			FGameThreadHitchHeartBeat::Get().Stop();
 		});
 	}
+
+	LLM_UMR(
+		const bool bUMREnabled = DoesCommandLineEnableUntrackedMemoryReport(CmdLine, &UntrackedMemoryFilterSizeInBytes);
+		if (bUMREnabled && UntrackedMemoryFilterSizeInBytes > 0)
+		{
+			UE::Trace::SetMemoryAllocBookends(OnTracePreAlloc_Callback, OnTracePostAlloc_Callback);
+		}
+	)
 }
 
 void FLLMGlobals::OnActiveSetsInitialized(const FTagData* DefaultTags[static_cast<uint8>(ELLMTagSet::Max)])

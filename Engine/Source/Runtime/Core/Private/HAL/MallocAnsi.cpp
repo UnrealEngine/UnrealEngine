@@ -8,6 +8,7 @@
 
 #include "AutoRTFM.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "ProfilingDebugging/MemoryTrace.h"
@@ -45,6 +46,7 @@ static SIZE_T AnsiGetAllocationSize(void* Original)
 void* AnsiMalloc(SIZE_T Size, uint32 Alignment)
 {
 	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 
 	void* Result = AnsiMallocInternal(Size, Alignment);
 
@@ -59,6 +61,7 @@ void* AnsiMalloc(SIZE_T Size, uint32 Alignment)
 void* AnsiRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
 	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 	LLM_REALLOC_SCOPE(Ptr);
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
@@ -76,6 +79,8 @@ void* AnsiRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 void AnsiFree(void* Ptr)
 {
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
+
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
 	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
@@ -253,6 +258,7 @@ void* FMallocAnsi::TryMalloc(SIZE_T Size, uint32 Alignment)
 	void* Result;
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 
 		Result = AnsiMallocInternal(Size, Alignment);
 
@@ -294,6 +300,7 @@ void* FMallocAnsi::TryRealloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 		// We need to report reallocs to LLM's platform tracker, but not to LLM's default tracker; FMemory.inl (or any other
 		// caller of FMallocAnsi) is responsible for reporting to the default tracker.
 		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));
 		MemoryTrace_ReallocFree(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
 
@@ -320,6 +327,8 @@ void* FMallocAnsi::Realloc( void* Ptr, SIZE_T NewSize, uint32 Alignment )
 
 void FMallocAnsi::Free( void* Ptr )
 {
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // Memory LLM tracked below
+
 	// We need to report frees to LLM's platform tracker, but not to LLM's default tracker; FMemory.inl (or any other
 	// caller of FMallocAnsi) is responsible for reporting to the default tracker.
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr));

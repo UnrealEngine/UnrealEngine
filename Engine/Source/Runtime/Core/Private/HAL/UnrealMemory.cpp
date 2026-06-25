@@ -16,6 +16,8 @@
 -----------------------------------------------------------------------------*/
 
 #include "ProfilingDebugging/MemoryTrace.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/MallocThreadSafeProxy.h"
 #include "HAL/MallocVerify.h"
 #include "HAL/MallocLeakDetectionProxy.h"
@@ -490,6 +492,33 @@ void FScopedMallocTimer::Spew()
 }
 
 #endif
+
+void* FMemory::SystemMalloc(SIZE_T Size)
+{
+	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
+
+	void* Ptr = nullptr;
+	{
+		// Prevent any potential double tracking during malloc call (not expected to be trampolined/reported)
+		LLM_UMR_SCOPED_SUPPRESS_TRACKING();
+		Ptr = ::malloc(Size);
+	}
+
+	LLM_UMR(UE::LLM::UMR::FLLMScopedUMRAlloc::TrackLLM(Size, Ptr));
+	MemoryTrace_Alloc(uint64(Ptr), Size, 0, EMemoryTraceRootHeap::SystemMemory);
+
+	return Ptr;
+}
+
+void FMemory::SystemFree(void* Ptr)
+{
+	// Prevent possible double untracking during free (not expected to be trampolined/reported)
+	LLM_UMR(UE::LLM::UMR::FLLMScopedUMRAlloc::UntrackLLM(Ptr));
+	MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
+
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING();
+	::free(Ptr);
+}
 
 void* FMemory::MallocExternal(SIZE_T Count, uint32 Alignment)
 {

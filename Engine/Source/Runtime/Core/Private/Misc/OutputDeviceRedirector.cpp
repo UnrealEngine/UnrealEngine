@@ -7,6 +7,7 @@
 #include "Containers/BitArray.h"
 #include "Containers/MpscQueue.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
+#include "HAL/LowLevelMemTrackerUMR.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
@@ -664,6 +665,9 @@ bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 
 				inline void operator()(const FOutputDeviceLine& Line)
 				{
+					// Emplace can allocate memory during platform log output. Bypass UMR to avoid potential recursive deadlock.
+					LLM_UMR_SCOPED_SUPPRESS_REPORT();
+					LLM_UMR_SCOPED_SUPPRESS_TRACKING();
 					State.BacklogLines.Emplace(Line.Data, Line.Category, Line.Verbosity, Line.Time);
 				}
 
@@ -671,6 +675,10 @@ bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 				{
 					TStringBuilder<512> Text;
 					Record.FormatMessageTo(Text);
+
+					// Emplace can allocate memory during platform log output. Bypass UMR to avoid potential recursive deadlock.
+					LLM_UMR_SCOPED_SUPPRESS_REPORT();
+					LLM_UMR_SCOPED_SUPPRESS_TRACKING();
 					State.BacklogLines.Emplace(*Text, Record.GetCategory(), Record.GetVerbosity(), FPlatformTime::Seconds() - GStartTime);
 				}
 			};
@@ -699,6 +707,8 @@ void FOutputDeviceRedirectorState::AddToBacklog(
 	{
 		return;
 	}
+	LLM_UMR_SCOPED_SUPPRESS_REPORT(); // ignore report to prevent deadlock
+	LLM_UMR_SCOPED_SUPPRESS_TRACKING(); // bypass to prevent deadlock
 	FWriteScopeLock ScopeLock(BacklogLock);
 	BacklogLines.Emplace(Data, Category, Verbosity, Time);
 }

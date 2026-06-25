@@ -6,7 +6,6 @@
 #include "GenericPlatform/GenericPlatformMemory.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMemory.h"
-#include "ProfilingDebugging/MemoryTrace.h"
 
 #include <type_traits>
 
@@ -191,18 +190,9 @@ struct FMemory
 	//
 	// C style memory allocation stubs that fall back to C runtime
 	//
-	UE_ALLOCATION_FUNCTION(1) static inline void* SystemMalloc(SIZE_T Size)
-	{
-		void* Ptr = ::malloc(Size);
-		MemoryTrace_Alloc(uint64(Ptr), Size, 0, EMemoryTraceRootHeap::SystemMemory);
-		return Ptr;
-	}
+	UE_ALLOCATION_FUNCTION(1) static CORE_API void* SystemMalloc(SIZE_T Size);
 
-	static inline void SystemFree(void* Ptr)
-	{
-		MemoryTrace_Free(uint64(Ptr), EMemoryTraceRootHeap::SystemMemory);
-		::free(Ptr);
-	}
+	static CORE_API void SystemFree(void* Ptr);
 
 	//
 	// C style memory allocation stubs.
