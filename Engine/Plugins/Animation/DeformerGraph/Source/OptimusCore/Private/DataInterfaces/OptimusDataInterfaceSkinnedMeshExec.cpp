@@ -63,7 +63,7 @@ TCHAR const* UDEPRECATED_OptimusSkinnedMeshExecDataInterface::GetShaderVirtualPa
 
 void UDEPRECATED_OptimusSkinnedMeshExecDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UDEPRECATED_OptimusSkinnedMeshExecDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const

@@ -133,7 +133,7 @@ TCHAR const* UOptimusSkinWeightsAsVertexMaskDataInterface::TemplateFilePath = TE
 
 void UOptimusSkinWeightsAsVertexMaskDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	return GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	return GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 TCHAR const* UOptimusSkinWeightsAsVertexMaskDataInterface::GetShaderVirtualPath() const
