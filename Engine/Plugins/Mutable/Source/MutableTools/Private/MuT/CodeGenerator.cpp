@@ -1320,6 +1320,18 @@ namespace UE::Mutable::Private
 				
 				Ptr<ASTOpLODNew> LODOp = new ASTOpLODNew();
 
+				struct FSurfaceOpsKey
+				{
+					uint32 SurfaceId = 0;
+					Ptr<ASTOp> MeshOp;
+					Ptr<ASTOp> FinalCondition;
+
+					bool operator==(const FSurfaceOpsKey& Other) const = default;
+				};
+
+				TArray<FSurfaceOpsKey> GeneratedOps;
+				GeneratedOps.Reserve(SurfaceTasks.Num());
+
 				for (int32 SelectedSurfaceIndex=0; SelectedSurfaceIndex < SurfaceTasks.Num(); ++SelectedSurfaceIndex)
 				{
 					FSurfaceTask& SurfaceTask = SurfaceTasks[SelectedSurfaceIndex];
@@ -1333,7 +1345,15 @@ namespace UE::Mutable::Private
 					}
 					
 					const uint32 SurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
-					
+
+					FSurfaceOpsKey SurfaceOpsKey(SurfaceId, SurfaceData.ResultMeshOp, SurfaceData.FinalCondition);
+					if (GeneratedOps.Find(SurfaceOpsKey) != INDEX_NONE)
+					{
+						continue;
+					}
+
+					GeneratedOps.Add(SurfaceOpsKey);
+
 					Ptr<ASTOp> MaterialOp = SurfaceGenerationResult.MaterialOp;
 					
 					if (SurfaceData.FinalCondition)
