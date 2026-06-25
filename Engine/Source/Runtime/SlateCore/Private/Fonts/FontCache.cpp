@@ -255,7 +255,8 @@ FShapedGlyphSequence::FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToR
 			}
 #endif // WITH_FREETYPE
 			
-			if (!CurrentGlyph.HasValidGlyph() || !CurrentGlyph.bIsVisible)
+			//TODO: Comment out this test to safely workaround FORT-1122332. Reenable that when submitting the real fix.
+//			if (!CurrentGlyph.HasValidGlyph() || !CurrentGlyph.bIsVisible)
 			{
 				continue;
 			}
