@@ -99,6 +99,10 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(FText::FromString(TEXT("Request Integration")))
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+				.ToolTipText_Lambda([this]
+					{
+						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Not all Integration fields are valid. Check the log for details."));
+					})
 				.IsEnabled_Lambda([this]
 					{
 						return ModelInterface->GetState() != ESubmitToolAppState::Finished && bAreFieldsValid && !ModelInterface->IsBlockingOperationRunning() && ModelInterface->HasSubmitToolTag() && ModelInterface->IsIntegrationRequired();
