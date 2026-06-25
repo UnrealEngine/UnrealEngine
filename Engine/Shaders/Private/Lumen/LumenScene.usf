@@ -59,7 +59,7 @@ float4 WorldCameraOrigins[MAX_LUMEN_VIEWS];
 uint NumCameraOrigins;
 
 float CardMaxDistanceSq;
-float CardTexelDensity;
+float CardTexelDensityScale;
 float FarFieldCardMaxDistanceSq;
 float FarFieldCardTexelDensity;
 float MinCardResolution;
@@ -88,7 +88,7 @@ void LumenSceneUpdateCS(
 			}
 
 			float PrimitiveGroupMaxCardExtent = max3(PrimitiveGroup.WorldSpaceBoundingBoxExtent.x, PrimitiveGroup.WorldSpaceBoundingBoxExtent.y, PrimitiveGroup.WorldSpaceBoundingBoxExtent.z);
-			float PrimitiveGroupMaxCardResolution = (CardTexelDensity * PrimitiveGroupMaxCardExtent) / sqrt(max(DistanceSquared, 1.0f)) + 0.01f;
+			float PrimitiveGroupMaxCardResolution = (CardTexelDensityScale * PrimitiveGroupMaxCardExtent) / sqrt(max(DistanceSquared, 1.0f)) + 0.01f;
 			float PrimitiveGroupMaxCardDistanceSq = CardMaxDistanceSq;
 
 			// Far field cards have constant resolution over entire range

@@ -402,6 +402,94 @@ bool LumenScene::HasPrimitiveNaniteMeshBatches(const FPrimitiveSceneProxy* Proxy
 			|| (Proxy->IsLandscapeNaniteProxy() && Proxy->GetSourceLandscapeComponentIds().Num() > 0));
 }
 
+class FLumenCardClipSphereCulling
+{
+public:
+	FLumenCardClipSphereCulling(float TexelDensityScale)
+		: Radius(LumenScene::GetClipSphereCullingRadius())
+		, GuardBandSize(LumenScene::GetClipSphereCullingGuardBandSize())
+		, BaseTexelDensity(0.0f)
+		, InvRadius(0.0f)
+		, InvInnerRadius(0.0f)
+		, InvOuterRadius(0.0f)
+	{
+		if (IsEnabled())
+		{
+			// Compute base texel density as the density at half of the first clip sphere
+			BaseTexelDensity = FMath::Min(TexelDensityScale / (0.5f * Radius), GLumenSceneCardMaxTexelDensity);
+			InvRadius = 1.0f / Radius;
+			InvInnerRadius = 1.0f / (Radius - GuardBandSize);
+			InvOuterRadius = 1.0f / (Radius + 2.0f * GuardBandSize);
+		}
+	}
+
+	bool IsEnabled() const
+	{
+		return Radius > 0.0f;
+	}
+
+	float GetGuardBandSize() const
+	{
+		return GuardBandSize;
+	}
+
+	float ComputeDesiredResolution(float ViewDistance, float CardExtent) const
+	{
+		return ComputeDesiredResolution(ViewDistance, CardExtent, EClipType::Normal);
+	}
+
+	float ComputeMinDesiredResolution(float ViewDistance, float CardExtent) const
+	{
+		return ComputeDesiredResolution(ViewDistance, CardExtent, EClipType::Inner);
+	}
+
+	float ComputeMaxDesiredResolution(float ViewDistance, float CardExtent) const
+	{
+		return ComputeDesiredResolution(ViewDistance, CardExtent, EClipType::Outer);
+	}
+
+private:
+	enum class EClipType
+	{
+		Normal,
+		Inner,
+		Outer
+	};
+
+	float GetInvClipRadius(EClipType Type) const
+	{
+		switch (Type)
+		{
+		case EClipType::Inner:
+			return InvInnerRadius;
+		case EClipType::Outer:
+			return InvOuterRadius;
+		case EClipType::Normal:
+		default:
+			return InvRadius;
+		}
+	}
+
+	float ComputeClipLevel(float Distance, EClipType Type) const
+	{
+		return FMath::Log2(FMath::Max(Distance * GetInvClipRadius(Type), 1.0f));
+	}
+
+	float ComputeDesiredResolution(float ViewDistance, float CardExtent, EClipType Type) const
+	{
+		const float Level = ComputeClipLevel(ViewDistance, Type);
+		const float TexelDensity = FMath::Exp2(-FMath::CeilToFloat(Level)) * BaseTexelDensity;
+		return TexelDensity * CardExtent;
+	}
+
+	float Radius;
+	float GuardBandSize;
+	float BaseTexelDensity;
+	float InvRadius;
+	float InvInnerRadius;
+	float InvOuterRadius;
+};
+
 struct FMeshCardsAdd
 {
 	int32 PrimitiveGroupIndex;
@@ -451,7 +539,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, TexelDensityScale(LumenScene::GetCardTexelDensityScale(InSurfaceCacheResolution))
+		, ClipSphereCulling(TexelDensityScale)
 		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance())
@@ -508,7 +597,7 @@ public:
 					}
 					else
 					{
-						MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
+						MaxCardResolution = ComputeCardMaxResolution(CullingInfo, FMath::Sqrt(DistanceSquared), MaxCardExtent);
 					}
 
 					if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (CullingInfo.bEmissiveLightSource ? 1.0f : MinCardResolution) && (CullingInfo.bOpaqueOrMasked || bAddTranslucentToCache))
@@ -541,12 +630,20 @@ public:
 	float MaxDistanceFromCameraSq;
 	float TexelDensityScale;
 
+	const FLumenCardClipSphereCulling ClipSphereCulling;
 	const int32 MinCardResolution;
 	const int32 MaxMeshCardsRemoves;
 	const float FarFieldCardMaxDistanceSq;
 	const float FarFieldCardTexelDensity;
 
 	const bool bAddTranslucentToCache;
+
+private:
+	float ComputeCardMaxResolution(const FLumenPrimitiveGroupCullingInfo& CullingInfo, float ViewDistance, float MaxCardExtent) const
+	{
+		const float GuardBand = ClipSphereCulling.IsEnabled() && CullingInfo.bVisible ? ClipSphereCulling.GetGuardBandSize() : 0.0f;
+		return (TexelDensityScale * MaxCardExtent) / FMath::Max(ViewDistance - GuardBand, 1.0f) + 0.01f;
+	}
 };
 
 // Loop over selected instances and output FMeshCards adds and removes
@@ -574,7 +671,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, TexelDensityScale(LumenScene::GetCardTexelDensityScale(InSurfaceCacheResolution))
+		, ClipSphereCulling(TexelDensityScale)
 		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance()* LumenScene::GetFarFieldCardMaxDistance())
@@ -626,7 +724,7 @@ public:
 			else
 			{
 				CardMaxDistanceSq = MaxDistanceFromCameraSq;
-				MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
+				MaxCardResolution = ComputeCardMaxResolution(CullingInfo, FMath::Sqrt(DistanceSquared), MaxCardExtent);
 			}
 
 			if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (CullingInfo.bEmissiveLightSource ? 1.0f : MinCardResolution) && (CullingInfo.bOpaqueOrMasked || bAddTranslucentToCache))
@@ -668,12 +766,20 @@ public:
 	float MaxDistanceFromCameraSq;
 	float TexelDensityScale;
 
+	const FLumenCardClipSphereCulling ClipSphereCulling;
 	const int32 MinCardResolution;
 	const int32 MaxMeshCardsRemoves;
 	const float FarFieldCardMaxDistanceSq;
 	const float FarFieldCardTexelDensity;
 
 	const bool bAddTranslucentToCache;
+
+private:
+	float ComputeCardMaxResolution(const FLumenPrimitiveGroupCullingInfo& CullingInfo, float ViewDistance, float MaxCardExtent) const
+	{
+		const float GuardBand = ClipSphereCulling.IsEnabled() && CullingInfo.bVisible ? ClipSphereCulling.GetGuardBandSize() : 0.0f;
+		return (TexelDensityScale * MaxCardExtent) / FMath::Max(ViewDistance - GuardBand, 1.0f) + 0.01f;
+	}
 };
 
 struct FSurfaceCacheRemove
@@ -707,8 +813,8 @@ public:
 		, FirstMeshCardsIndex(InFirstMeshCardsIndex)
 		, NumMeshCardsPerPacket(InNumMeshCardsPerPacket)
 		, MaxDistanceFromCamera(InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
-		, MaxTexelDensity(GLumenSceneCardMaxTexelDensity)
+		, TexelDensityScale(LumenScene::GetCardTexelDensityScale(InSurfaceCacheResolution))
+		, ClipSphereCulling(TexelDensityScale)
 		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, FarFieldCardMaxDistance(LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
@@ -770,7 +876,7 @@ public:
 					else
 					{
 						CardMaxDistance = MaxDistanceFromCamera;
-						MaxProjectedSize = FMath::Min(TexelDensityScale * MaxExtent * MeshCardsInstance.ResolutionScale / ViewerDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+						MaxProjectedSize = ComputeCardDesiredResolution(LumenCardCullingInfo, ViewerDistance, MaxExtent, MeshCardsInstance.ResolutionScale);
 					}
 
 					if (GLumenSceneCardFixedDebugResolution > 0)
@@ -830,11 +936,34 @@ public:
 	int32 NumMeshCardsPerPacket;
 	float MaxDistanceFromCamera;
 	float TexelDensityScale;
-	float MaxTexelDensity;
 
+	const FLumenCardClipSphereCulling ClipSphereCulling;
 	const int32 MinCardResolution;
 	const float FarFieldCardMaxDistance;
 	const float FarFieldCardTexelDensity;
+
+private:
+	float ComputeCardDesiredResolution(const FLumenCardCullingInfo& Card, float ViewDistance, float MaxExtent, float ResolutionScale) const
+	{
+		if (ClipSphereCulling.IsEnabled())
+		{
+			if (Card.bVisible)
+			{
+				const float MinResolution = ClipSphereCulling.ComputeMinDesiredResolution(ViewDistance, MaxExtent * ResolutionScale);
+				const float MaxResolution = ClipSphereCulling.ComputeMaxDesiredResolution(ViewDistance, MaxExtent * ResolutionScale);
+				const float CurrentResolution = float(1u << Card.DesiredLockedResLevelOnLastAlloc);
+				return FMath::Clamp(CurrentResolution, MinResolution, MaxResolution);
+			}
+			else
+			{
+				return ClipSphereCulling.ComputeDesiredResolution(ViewDistance, MaxExtent * ResolutionScale);
+			}
+		}
+		else
+		{
+			return FMath::Min(TexelDensityScale * MaxExtent * ResolutionScale / ViewDistance, GLumenSceneCardMaxTexelDensity * MaxExtent);
+		}
+	}
 };
 
 /**

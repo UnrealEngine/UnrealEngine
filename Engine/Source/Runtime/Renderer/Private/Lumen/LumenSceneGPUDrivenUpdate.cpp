@@ -21,6 +21,24 @@ static TAutoConsoleVariable<float> CVarLumenSceneCardTexelDensityScale(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenSceneCardClipSphereCullingRadius(
+	TEXT("r.LumenScene.SurfaceCache.CardClipSphereCulling.Radius"),
+	0.0f,
+	TEXT("Radius of the clip sphere at level zero. If greater than zero, Lumen cards will be culled using clip spheres.\n")
+	TEXT("Unlike the method that scales card resolutions continuously, texel density is constant within each clip sphere.\n")
+	TEXT("Cards will have more stable resolutions but blurrier when close to the camera compared to continuous scaling.\n")
+	TEXT("A larger radius keeps card resolutions stable over longer distances but also make them blurrier overall."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenSceneCardClipSphereCullingGuardBandFraction(
+	TEXT("r.LumenScene.SurfaceCache.CardClipSphereCulling.GuardBandFraction"),
+	0.02f,
+	TEXT("Fraction of the clip sphere diameter used as the guard band size.\n")
+	TEXT("Guard bands are used to prevent back and forth res changes when repeatedly crossing a clip sphere boundary."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenSceneFarFieldTexelDensity(
 	TEXT("r.LumenScene.SurfaceCache.FarField.CardTexelDensity"),
 	0.001f,
@@ -83,9 +101,19 @@ float LumenScene::GetCardMaxDistance(const FViewInfo& View)
 	return MaxCardDistanceFromCamera + CVarLumenSceneCardCaptureMargin.GetValueOnRenderThread();
 }
 
-float LumenScene::GetCardTexelDensity(float SurfaceCacheResolution)
+float LumenScene::GetCardTexelDensityScale(float SurfaceCacheResolutionScale)
 {
-	return CVarLumenSceneCardTexelDensityScale.GetValueOnRenderThread() * SurfaceCacheResolution * (GLumenFastCameraMode ? .2f : 1.0f);
+	return CVarLumenSceneCardTexelDensityScale.GetValueOnRenderThread() * SurfaceCacheResolutionScale * (GLumenFastCameraMode ? .2f : 1.0f);
+}
+
+float LumenScene::GetClipSphereCullingRadius()
+{
+	return CVarLumenSceneCardClipSphereCullingRadius.GetValueOnRenderThread();
+}
+
+float LumenScene::GetClipSphereCullingGuardBandSize()
+{
+	return GetClipSphereCullingRadius() * FMath::Clamp(2.0f * CVarLumenSceneCardClipSphereCullingGuardBandFraction.GetValueOnRenderThread(), 0.0f, 1.0f);
 }
 
 float LumenScene::GetFarFieldCardTexelDensity()
@@ -226,7 +254,7 @@ class FLumenSceneUpdateCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxSceneAddOps)
 		SHADER_PARAMETER(uint32, MaxSceneRemoveOps)
 		SHADER_PARAMETER(float, CardMaxDistanceSq)
-		SHADER_PARAMETER(float, CardTexelDensity)
+		SHADER_PARAMETER(float, CardTexelDensityScale)
 		SHADER_PARAMETER(float, FarFieldCardMaxDistanceSq)
 		SHADER_PARAMETER(float, FarFieldCardTexelDensity)
 		SHADER_PARAMETER(float, MinCardResolution)
@@ -366,7 +394,7 @@ void LumenScene::GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene,
 		PassParameters->MaxSceneAddOps = LumenSceneData.SceneReadback.GetMaxAddOps();
 		PassParameters->MaxSceneRemoveOps = LumenSceneData.SceneReadback.GetMaxRemoveOps();
 		PassParameters->CardMaxDistanceSq = CardMaxDistance * CardMaxDistance;
-		PassParameters->CardTexelDensity = LumenScene::GetCardTexelDensity(LumenSceneData.SurfaceCacheResolution);
+		PassParameters->CardTexelDensityScale = LumenScene::GetCardTexelDensityScale(LumenSceneData.SurfaceCacheResolution);
 		PassParameters->FarFieldCardMaxDistanceSq = LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance();
 		PassParameters->FarFieldCardTexelDensity = LumenScene::GetFarFieldCardTexelDensity();
 		PassParameters->MinCardResolution = LumenScene::GetCardMinResolution(bHasOrthographicView, LumenSceneDetail, LumenSceneData.SurfaceCacheResolution);
