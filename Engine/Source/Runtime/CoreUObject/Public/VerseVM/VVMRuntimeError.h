@@ -71,10 +71,7 @@ UE_API void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic,
 } // namespace Verse
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseUnwindRuntimeErrorHandler, const Verse::ERuntimeDiagnostic, const FText&);
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&, const FString& /* RuntimeErrorText */);
-
-// Given a diagnostic and a message, returns fully-formatted runtime error text (diagnostic + message + callstack).
-DECLARE_DELEGATE_RetVal_TwoParams(FString, FVerseRuntimeErrorTextProvider, const Verse::ERuntimeDiagnostic, const FText&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseRuntimeReportHandler, const Verse::ERuntimeDiagnostic, const FText&);
 
 class FVerseRuntimeErrorDelegates
 {
@@ -84,7 +81,6 @@ public:
 #endif
 
 	static UE_API FVerseRuntimeReportHandler OnVerseRuntimeError;
-	static UE_API FVerseRuntimeErrorTextProvider RuntimeErrorTextProvider;
 };
 
 class FVerseRuntimeWarningDelegates

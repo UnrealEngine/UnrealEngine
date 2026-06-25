@@ -342,7 +342,7 @@ public:
 		const TArray<TPair<FString, FString>>& AdditionalRuntimeSections,
 		const TArray<TPair<FString, FString>>& AdditionalGameDataProperties,
 		const TArray<TPair<FString, FString>>& AdditionalGameDataSections,
-		const FString& RuntimeErrorText) const = 0;
+		const Verse::EDebugCallstackOptions CallstackOptions) const = 0;
 
 	/**
 	 * Adds a plugin to the deny list so it is excluded from verse compilation

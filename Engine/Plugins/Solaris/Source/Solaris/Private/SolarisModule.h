@@ -213,7 +213,7 @@ private:
 		const TArray<TPair<FString, FString>>& AdditionalRuntimeSections,
 		const TArray<TPair<FString, FString>>& AdditionalGameDataProperties,
 		const TArray<TPair<FString, FString>>& AdditionalGameDataSections,
-		const FString& RuntimeErrorText) const override;
+		const Verse::EDebugCallstackOptions CallstackOptions) const override;
 
 	AUTORTFM_DISABLE virtual void AllowDebugging(bool bAllow) override;
 	virtual bool IsDebuggingAllowed() const override;
@@ -299,16 +299,13 @@ private:
 	// This is subscribed to `OnVerseRuntimeError` and just prints the runtime error itself to the log.
 	// Clients who specifically want to report Verse runtime errors should subscribe to `OnVerseRuntimeError` and call
 	// `ReportVerseRuntimeErrorToCrashReporter` within their callback instead.
-	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
+	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message);
 	FDelegateHandle VerseRuntimeErrorDelegateHandle;
 
 	// This is subscribed to `OnVerseRuntimeWarning` and just prints the runtime warning itself to the log.
 	// Clients who specifically want to report Verse runtime warnings should subscribe to `OnVerseRuntimeWarning`.
-	static void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
+	static void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message);
 	FDelegateHandle VerseRuntimeWarningDelegateHandle;
-
-	// Produces the fully-formatted runtime error text (diagnostic + message + callstack) for a runtime diagnostic.
-	static FString GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message);
 
 	struct FVersePackages
 	{

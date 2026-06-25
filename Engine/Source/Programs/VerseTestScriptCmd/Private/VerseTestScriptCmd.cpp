@@ -186,14 +186,8 @@ struct SState
     // Whether to expect a runtime error in the currently executing code.
     bool bExpectRuntimeError{false};
 
-    // The last runtime error diagnostic that occurred, if any. Does not persist across asserts.
+    // The last runtime error diagnostic that occurred, if any.
     ::TOptional<SRuntimeErrorInfo> LastRuntimeError;
-
-    // The formatted runtime error text delivered with the last runtime error. Persists across asserts.
-    FString LastRuntimeErrorText;
-
-    // The formatted text delivered with the last runtime warning (for the warning-path test). Persists across asserts.
-    FString LastRuntimeWarningText;
 
     // The loaded source project
     ::TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject;
@@ -536,10 +530,9 @@ void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, co
     }
 }
 
-void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message, const FString& RuntimeErrorText)
+void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& Message)
 {
     GState.LastRuntimeError = SRuntimeErrorInfo{Diagnostic, Message.ToString()};
-    GState.LastRuntimeErrorText = RuntimeErrorText;
 
     const ::TArray<::TPair<FString, FString>> AdditionalGameDataProperties = {
         {Verse::GenericCrashContextProjectIdTag, TEXT("d7a5c656-4d78-3a59-3eab-87909b03cf46")}, // dummy ID
@@ -559,17 +552,11 @@ void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const F
         {},
         AdditionalGameDataProperties,
         AdditionalGameDataSections,
-        RuntimeErrorText);
+        Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths);
     if (!bSuccess)
     {
         AlwaysLog(uLang::ELogVerbosity::Error, "Failed to send Verse runtime error report!");
     }
-}
-
-void HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic /*Diagnostic*/, const FText& /*Message*/, const FString& RuntimeErrorText)
-{
-    // Retain the warning text (captured at the raise site) so a follow-up assert can verify it.
-    GState.LastRuntimeWarningText = RuntimeErrorText;
 }
 
 AUTORTFM_OPEN
@@ -6137,8 +6124,6 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         FDelegateHandle VerseRuntimeErrorDelegateHandle =
             FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(uLang::HandleVerseRuntimeError);
-        FDelegateHandle VerseRuntimeWarningDelegateHandle =
-            FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.AddStatic(uLang::HandleVerseRuntimeWarning);
 
         GState.bUpdateLocalizationReferenceFiles = CmdLine._Switches.Contains("-update-localization-reference-files");
 
@@ -6384,7 +6369,6 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
             }
 
             FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
-            FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Remove(VerseRuntimeWarningDelegateHandle);
 
             if (VerseProfileEventDelegateHandle.IsValid())
             {
@@ -6511,9 +6495,8 @@ bool TestPrintScriptCallstack()
 
         ::PrintScriptCallstack();
 
-        // clang-format off
-
 #if WITH_VERSE_VM
+        // clang-format off
         /*
         Verse VM Call Stack:
             [native] (/Verse.org/Tests/VerseTestScriptCmd:)TestPrintScriptCallstack
@@ -6534,100 +6517,10 @@ bool TestPrintScriptCallstack()
 #else
         static_assert(!"UE_ENABLE_PRINT_SCRIPT_CALLSTACK should imply at least one of WITH_VERSE_VM or DO_BLUEPRINT_GUARD.");
 #endif // DO_BLUEPRINT_GUARD
-
-        // clang-format on
     });
 #endif // !UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 
     return bTestSucceeds;
-}
-
-TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
-{
-    const FString& ErrorText = GState.LastRuntimeErrorText;
-
-    // clang-format off
-
-    /*
-    ---------- Verse VM ----------
-
-    ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
-
-    Truncated callstack follows:
-	    (/Verse.org/Verse:)Err(:[]char)	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(10,1, 11,2))
-
-    ---------- BPVM ----------
-
-    ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
-
-    Truncated callstack follows:
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: <repo>/Sandbox/SolarisTestbed/Plugins/SolarisTests/Tests/RuntimeErrorCallstack.versetest(7,8, 8,9))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
-    */
-
-    bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')"));
-    bIsValid &= ErrorText.Contains(TEXT("Truncated callstack follows:"));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest"));
-#if WITH_VERSE_VM
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/Verse:)Err(:[]char)"));
-    bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests/_TestScript:)assert0"));
-#else
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0"));
-#endif
-
-    // clang-format on
-
-    return bIsValid ? TOptional{EVerseTrue::Value} : NullOpt;
-}
-
-// Silently raises a runtime warning; returns true if the warning text contained a valid callstack.
-bool TestRuntimeWarningCallstack()
-{
-    FCaptureWarningContext WarningContext;
-    RAISE_VERSE_RUNTIME_WARNING_FORMAT(::Verse::ERuntimeDiagnostic::WarningRequested, TEXT("Runtime warning for callstack test"));
-
-    // clang-format off
-
-    /*
-    ---------- Verse VM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-	    (/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack	(Source: Unknown source location.)
-	    (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,1, 8,2))
-	    (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(10,1, 11,2))
-
-    ---------- BPVM, with AutoRTFM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	<repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,32, 8,33))
-        (/Verse.org/VerseTests/_TestScript:)assert0	(Source: <repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(9,1, 10,2))
-
-    ---------- BPVM, without AutoRTFM ----------
-
-    WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)
-
-    Truncated callstack follows:
-        (/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack	<repo>/Engine/Source/Programs/VerseTestScriptCmd/Tests/RuntimeWarningCallstack.versetest(7,32, 8,33))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
-    */
-
-    bool bIsValid = WarningContext.HasWarningSubstring(TEXT("WarningRequested: A runtime warning was explicitly raised from user code. (Runtime warning for callstack test)"));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("Truncated callstack follows:"));
-#if WITH_VERSE_VM
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/Tests/VerseTestScriptCmd:)TestRuntimeWarningCallstack"));
-#endif
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("(/Verse.org/VerseTests:)TestRuntimeWarningHasValidCallstack"));
-    bIsValid &= WarningContext.HasWarningSubstring(TEXT("TestScript:)assert0"));
-
-    // clang-format on
-
-    return bIsValid;
 }
 
 EVerseFalse DebugUnreachable()
@@ -6752,5 +6645,7 @@ double GetCVarUObjectProbability()
 #endif
 }
 
-} // namespace VerseTestScriptCmd
-} // namespace verse
+}
+}
+
+// no-op change

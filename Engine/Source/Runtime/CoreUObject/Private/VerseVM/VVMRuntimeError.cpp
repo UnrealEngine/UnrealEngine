@@ -44,14 +44,6 @@ FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, const FText& Mes
 	return FString(Result);
 }
 
-// Captures the fully-formatted Verse runtime error text (diagnostic + message + callstack).
-static FString CaptureRuntimeErrorText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
-{
-	return FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.IsBound()
-			 ? FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Execute(Diagnostic, MessageText)
-			 : FString();
-}
-
 #if WITH_VERSE_VM
 void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
@@ -61,10 +53,6 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 	{
 		PLATFORM_BREAK();
 	}
-
-	// Capture the formatted runtime error text now, while the Verse stack is still intact. The abort below unwinds it,
-	// so by the time we broadcast it can no longer be re-acquired by subscribers.
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
 
 	FRunningContext RunningContext(FRunningContextPromise{});
 	if (Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
@@ -86,7 +74,7 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
 		// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
 		// run during level load, thus failing things like cooks, or even opening the project.
-		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
+		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText);
 		verse::FContentScopeGuard::GetActiveScope()->Terminate();
 	}
 }
@@ -101,7 +89,7 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 	});
 }
 #else
-static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& RuntimeErrorText)
+static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
 	// This method is only to be called in the open, so let's make sure that is the case!
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
@@ -114,7 +102,7 @@ static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagn
 		// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
 		// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
 		// run during level load, thus failing things like cooks, or even opening the project.
-		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
+		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText);
 		verse::FContentScopeGuard::GetActiveScope()->Terminate();
 	}
 
@@ -134,21 +122,17 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 
 	if (AutoRTFM::IsTransactional())
 	{
-		// Capture the runtime error text before the cascading abort unwinds the stack.
-		FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
-
 		// We use a cascading abort here because when a runtime error occurs, script execution is entirely halted.
 		// Runtime errors are unrecoverable.
-		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([Diagnostic, Str = MessageText.BuildSourceString(), RuntimeErrorText = MoveTemp(RuntimeErrorText)] {
+		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([Diagnostic, Str = MessageText.BuildSourceString()] {
 			FText MessageTextCopy = FText::FromString(Str);
-			DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageTextCopy, RuntimeErrorText);
+			DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageTextCopy);
 		});
 		AutoRTFM::CascadingAbortTransaction();
 	}
 	else
 	{
-		const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
-		DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageText, RuntimeErrorText);
+		DoRaiseVerseRuntimeErrorInOpen(Diagnostic, MessageText);
 	}
 }
 #endif
@@ -156,8 +140,7 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 void RaiseVerseRuntimeWarning(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
 	// The warning does not stop execution, so no transactional code is needed
-	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText);
-	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
+	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Broadcast(Diagnostic, MessageText);
 }
 
 } // namespace Verse
@@ -168,4 +151,3 @@ FVerseUnwindRuntimeErrorHandler FVerseRuntimeErrorDelegates::OnUnwindRuntimeErro
 
 FVerseRuntimeReportHandler FVerseRuntimeErrorDelegates::OnVerseRuntimeError;
 FVerseRuntimeReportHandler FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning;
-FVerseRuntimeErrorTextProvider FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider;
