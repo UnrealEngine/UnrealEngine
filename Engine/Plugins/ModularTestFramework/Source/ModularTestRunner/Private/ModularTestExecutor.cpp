@@ -26,6 +26,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IAutomationControllerModule.h"
 #include "IAutomationControllerManager.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/AsyncTaskNotification.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -35,6 +36,21 @@
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestExecutor"
+
+namespace
+{
+	// Structured-results schema; fields are an additive contract - bump on any rename or removal.
+	constexpr int32 MTFResultsSchemaVersion = 1;
+
+	void LogModularTestResult(const FString& TestName, const TCHAR* Outcome, double DurationSeconds)
+	{
+		UE_LOGFMT(LogModularTest, Display, "MTF test result: {Test} {Outcome} in {DurationSeconds}s",
+			("SchemaVersion", MTFResultsSchemaVersion),
+			("Test", TestName),
+			("Outcome", Outcome),
+			("DurationSeconds", DurationSeconds));
+	}
+}
 
 void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFunction<bool()> IsComplete, float Timeout, TFunction<void()> OnTimeout)
 {
@@ -1133,6 +1149,9 @@ void FModularTestExecutor::FinishAndReport()
 
 	if (bSkipped)
 	{
+		UModularTest* SkipTest = CurrentTest.Get();
+		const FString SkipTestName = SkipTest ? SkipTest->GetDisplayName().ToString() : FString(TEXT("<unknown>"));
+
 		// Lazy setup-failure path: rewrite each suite error as a named Fail entry. If a SuiteSetup entry already reported it, fall through to skip so NumFailed isn't double-counted.
 		UModularTestSuite* Suite = CurrentSuite.Get();
 		if (bSuiteSetupFailed && !bSetupFailureReportedViaLifecycleTest && Suite)
@@ -1154,6 +1173,7 @@ void FModularTestExecutor::FinishAndReport()
 			{
 				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
 			}
+			LogModularTestResult(SkipTestName, TEXT("fail"), Info.Duration);
 			EmitEndAndReport(MoveTemp(Info));
 			return;
 		}
@@ -1162,6 +1182,7 @@ void FModularTestExecutor::FinishAndReport()
 		Info.bSuccessful = true;
 		const FString SkipMessage = CurrentSkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *CurrentSkipReason);
 		Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, SkipMessage), 0, false);
+		LogModularTestResult(SkipTestName, TEXT("skip"), Info.Duration);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
 	}
@@ -1203,12 +1224,15 @@ void FModularTestExecutor::FinishAndReport()
 		Info.bSuccessful = !bHasUnexpected && bMetExpected;
 	}
 
+	const TCHAR* Outcome = TEXT("pass");
+
 	// Counter bump. XFAIL/XPASS emit a log line (FAutomation doesn't know XFAIL semantics);
 	// plain pass/fail are silent here because FAutomation already emits "Test Completed. Result={...}".
 	if (bIsXFail && bHadErrors)
 	{
 		UE_LOGF(LogModularTest, Display, "PASS: %ls (XFAIL)", *TestName);
 		++NumXFail;
+		Outcome = TEXT("xfail");
 	}
 	else if (bIsXFail && !bHadErrors)
 	{
@@ -1216,10 +1240,12 @@ void FModularTestExecutor::FinishAndReport()
 		UE_LOGF(LogModularTest, Error, "%ls", *XPassMessage);
 		Info.AddEvent(FAutomationEvent(EAutomationEventType::Error, XPassMessage), 0, false);
 		++NumXPass;
+		Outcome = TEXT("xpass");
 	}
 	else if (bHasUnexpected || !bMetExpected)
 	{
 		++NumFailed;
+		Outcome = TEXT("fail");
 	}
 	else
 	{
@@ -1239,6 +1265,7 @@ void FModularTestExecutor::FinishAndReport()
 		}
 	}
 
+	LogModularTestResult(TestName, Outcome, Info.Duration);
 	EmitEndAndReport(MoveTemp(Info));
 }
 
@@ -1450,9 +1477,26 @@ void FModularTestExecutor::HandleOnTestsComplete()
 		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed (%.1fs)",
 		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, SummaryElapsedSeconds);
 
+	// Structured mirror of the aggregate summary for machine consumers.
+	UE_LOGFMT(LogModularTest, Display,
+		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed in {ElapsedSeconds}s",
+		("SchemaVersion", MTFResultsSchemaVersion),
+		("Total", SummaryNumTotal),
+		("Passed", NumPassed),
+		("Failed", NumFailed),
+		("Skipped", NumSkipped),
+		("XFail", NumXFail),
+		("XPass", NumXPass),
+		("SuiteTeardownFailed", NumSuiteTeardownFailed),
+		("ElapsedSeconds", SummaryElapsedSeconds));
+
 	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
 	{
 		UE_LOGF(LogModularTest, Display, "[ModularTestSummary] %d skipped due to unsatisfied prerequisite '%ls'", PrereqSkip.Value, *PrereqSkip.Key);
+		UE_LOGFMT(LogModularTest, Display, "MTF run summary prereq-skip: {Count} skipped due to unsatisfied prerequisite {Prerequisite}",
+			("SchemaVersion", MTFResultsSchemaVersion),
+			("Count", PrereqSkip.Value),
+			("Prerequisite", PrereqSkip.Key));
 	}
 
 	if (RunNotification.IsValid())
