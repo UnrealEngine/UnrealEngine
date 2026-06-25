@@ -23,6 +23,11 @@ public interface IDataStoreTableLog
 	Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken);
 
 	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Reconcile this prefix against an already known set of remote files
+	/// </summary>
+	public Task ReconcileLogEntriesAsync(IReadOnlyList<DataStoreFile> knownRemoteFiles, bool allowUploads = true, CancellationToken cancellationToken = default);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
 	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken);
 
@@ -161,10 +166,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			// only hydrate the blob and cid tables as these always needs to be available for performance reasons, refs can be dynamically hydrated
 			bool shouldHydrate = type == TableType.Blob || type == TableType.Cid;
 
-			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions {CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks}, async (tuple, innertoken) =>
+			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token), new ParallelOptions {CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks}, async (listing, innertoken) =>
 			{
-				KeyspaceId keyspaceId = tuple.keyspace;
-				string prefix = tuple.prefix;
+				KeyspaceId keyspaceId = listing.Keyspace;
+				string prefix = listing.Prefix;
 
 				HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
 				lock (prefixes)
@@ -173,9 +178,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				}
 
 				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
+				// the segment listing for the prefix was already fetched in bulk above so the prefix reconciles without making its own object store call
 				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
 				_logger.LogInformation("Reconciling log entries for {Type} {Keyspace} {Prefix}", type, keyspaceId, prefix);
-				await log.ReconcileLogEntriesAsync(cancellationToken: innertoken);
+				await log.ReconcileLogEntriesAsync(listing.Files, cancellationToken: innertoken);
 
 				if (shouldHydrate)
 				{

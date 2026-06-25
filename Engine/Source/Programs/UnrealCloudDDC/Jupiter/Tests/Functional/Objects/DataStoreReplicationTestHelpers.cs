@@ -94,6 +94,47 @@ namespace Jupiter.FunctionalTests.Replication
 			await Task.CompletedTask;
 		}
 
+		public async IAsyncEnumerable<DataStorePrefixListing> EnumeratePrefixesWithFilesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			string marker = $"Objects/{typeName}/";
+			// the backing store is unordered so accumulate every prefix's files before yielding (each prefix exactly once)
+			Dictionary<(string keyspace, string prefix), List<DataStoreFile>> grouped = new Dictionary<(string, string), List<DataStoreFile>>();
+			foreach (KeyValuePair<string, byte[]> pair in _files)
+			{
+				string key = pair.Key;
+				int idx = key.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+				if (idx < 0)
+				{
+					continue;
+				}
+
+				// remainder is {keyspace}/{prefix}/{file}
+				string remainder = key.Substring(idx + marker.Length);
+				string[] parts = remainder.Split('/');
+				if (parts.Length < 3)
+				{
+					continue;
+				}
+
+				string fileName = key.Substring(key.LastIndexOf('/') + 1);
+				(string, string) groupKey = (parts[0], parts[1]);
+				if (!grouped.TryGetValue(groupKey, out List<DataStoreFile>? files))
+				{
+					files = new List<DataStoreFile>();
+					grouped[groupKey] = files;
+				}
+
+				files.Add(new DataStoreFile(fileName, pair.Value.LongLength, DateTime.UtcNow));
+			}
+
+			foreach (KeyValuePair<(string keyspace, string prefix), List<DataStoreFile>> group in grouped)
+			{
+				yield return new DataStorePrefixListing(new KeyspaceId(group.Key.keyspace), group.Key.prefix, group.Value);
+			}
+
+			await Task.CompletedTask;
+		}
+
 		public Task DeleteFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken)
 		{
 			foreach (string key in _files.Keys.Where(k => k.StartsWith(remotePath, StringComparison.OrdinalIgnoreCase)).ToList())

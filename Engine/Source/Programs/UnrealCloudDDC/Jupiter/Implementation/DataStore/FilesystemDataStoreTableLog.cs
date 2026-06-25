@@ -240,12 +240,34 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 	}
 
-	public async Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
+	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
+	{
+		// the remote files are unknown so list them from the object store (one listing for this prefix)
+		return ReconcileLogEntriesInternalAsync(remoteFiles: null, allowUploads, cancellationToken);
+	}
+
+	public Task ReconcileLogEntriesAsync(IReadOnlyList<DataStoreFile> knownRemoteFiles, bool allowUploads = true, CancellationToken cancellationToken = default)
+	{
+		// the caller already enumerated this prefix's files in bulk so we can skip the per-prefix object store listing
+		return ReconcileLogEntriesInternalAsync(knownRemoteFiles, allowUploads, cancellationToken);
+	}
+
+	private async Task ReconcileLogEntriesInternalAsync(IReadOnlyList<DataStoreFile>? remoteFiles, bool allowUploads, CancellationToken cancellationToken)
 	{
 		Dictionary<string, long> knownRemoteFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
+		if (remoteFiles != null)
 		{
-			knownRemoteFiles.Add(file.Path, file.Size);
+			foreach (DataStoreFile file in remoteFiles)
+			{
+				knownRemoteFiles[file.Path] = file.Size;
+			}
+		}
+		else
+		{
+			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
+			{
+				knownRemoteFiles[file.Path] = file.Size;
+			}
 		}
 
 		List<FileInfo> filesToUpload = new List<FileInfo>();

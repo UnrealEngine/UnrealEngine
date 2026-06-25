@@ -362,27 +362,9 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			bool bucketsFound = false;
-			List<KeyValuePair<string, string>> bucketsPerStoragePool = new List<KeyValuePair<string, string>>();
-
-			foreach (KeyValuePair<string, Dictionary<string, string>> siteBucket in _settings.SiteBucketsPerStoragePool)
+			foreach (KeyValuePair<string, string> keyspaceAndBucket in GetBucketsPerStoragePoolForCurrentSite())
 			{
-				string keyspace = siteBucket.Key;
-				if (siteBucket.Value.TryGetValue(_jupiterSettings.CurrentSite, out string? bucket))
-				{
-					bucketsPerStoragePool.Add(new KeyValuePair<string, string>(keyspace, bucket));
-					bucketsFound = true;
-				}
-			}
-
-			if (!bucketsFound)
-			{
-				throw new Exception($"Site buckets per storage pool not configured for site {_jupiterSettings.CurrentSite}");
-			}
-
-			foreach (KeyValuePair<string, string> keyspaceAndBucket in bucketsPerStoragePool)
-			{
-				string keyspace = keyspaceAndBucket.Key;
+				string storagePool = keyspaceAndBucket.Key;
 				string bucketName = keyspaceAndBucket.Value;
 
 				ListObjectsV2Request request = new ListObjectsV2Request
@@ -409,8 +391,8 @@ namespace Jupiter.Implementation
 
 						throw;
 					}
-					
-					// iterate the common prefixes to find which directories existed
+
+					// iterate the objects to find which prefixes (directories) existed
 					foreach (S3Object? s3Object in response.S3Objects)
 					{
 						string[] components = s3Object.Key.Split('/');
@@ -422,37 +404,7 @@ namespace Jupiter.Implementation
 						string foundKeyspace = components[2];
 						string prefix = components[3];
 
-						// if the keyspace matches the storage pool 
-						bool keyspaceIsConfiguredStoragePool = string.Equals(foundKeyspace, keyspace, StringComparison.OrdinalIgnoreCase);
-						bool keyspaceWasNamespace = false;
-
-						if (!keyspaceIsConfiguredStoragePool)
-						{
-							// the keyspace was not a storage pool so we attempt to check if it could be a namespace
-							try
-							{
-								// try using the keyspace as a namespace to see if this namespace is configured to use the storage pool we are currently processing
-								NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(new NamespaceId(foundKeyspace));
-
-								string expectedStoragePoolName = string.IsNullOrEmpty(policy.StoragePool) ? NamespacePolicy.DefaultStoragePoolName : policy.StoragePool;
-								if (string.Equals(expectedStoragePoolName, keyspace, StringComparison.OrdinalIgnoreCase))
-								{
-									keyspaceWasNamespace = true;
-								}
-							}
-							catch (ArgumentException)
-							{
-								// invalid format for a namespace, must be something else
-								keyspaceWasNamespace = false;
-							}
-							catch (NamespaceNotFoundException)
-							{
-								// this was not a namespace that was configured for us to use, we ignore it as its likely something else
-								keyspaceWasNamespace = false;
-							}
-						}
-
-						if (!keyspaceWasNamespace && !keyspaceIsConfiguredStoragePool)
+						if (!IsKeyspaceValidForStoragePool(foundKeyspace, storagePool))
 						{
 							// this is not a valid keyspace for this storage pool
 							continue;
@@ -474,6 +426,151 @@ namespace Jupiter.Implementation
 
 					request.ContinuationToken = response.NextContinuationToken;
 				} while (response.IsTruncated);
+			}
+		}
+
+		public async IAsyncEnumerable<DataStorePrefixListing> EnumeratePrefixesWithFilesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			foreach (KeyValuePair<string, string> keyspaceAndBucket in GetBucketsPerStoragePoolForCurrentSite())
+			{
+				string storagePool = keyspaceAndBucket.Key;
+				string bucketName = keyspaceAndBucket.Value;
+
+				ListObjectsV2Request request = new ListObjectsV2Request
+				{
+					BucketName = bucketName,
+					Prefix = $"Objects/{typeName.ToString()}/",
+				};
+
+				// resolving whether a keyspace belongs to this storage pool can hit the namespace policy resolver, so cache
+				// the decision per keyspace to avoid repeating it for every object
+				Dictionary<string, bool> keyspaceValidity = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+				// S3 returns keys in lexicographical order so every object sharing the same <keyspace>/<prefix> is
+				// contiguous in the listing. We accumulate the files of the prefix we are currently scanning and emit it as
+				// soon as a key for a different prefix appears (and once more for the final prefix of each bucket).
+				string? currentKeyspace = null;
+				string? currentPrefix = null;
+				List<DataStoreFile> currentFiles = new List<DataStoreFile>();
+
+				ListObjectsV2Response response;
+				do
+				{
+					try
+					{
+						response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					}
+					catch (AmazonS3Exception e)
+					{
+						// bucket not found means its empty
+						if (e.ErrorCode == "NoSuchBucket")
+						{
+							break;
+						}
+
+						throw;
+					}
+
+					foreach (S3Object? s3Object in response.S3Objects)
+					{
+						string[] components = s3Object.Key.Split('/');
+						// we expect 5 components, Objects/<type>/<keyspace>/<prefix>/<object>
+						if (components.Length <= 4)
+						{
+							continue;
+						}
+						string foundKeyspace = components[2];
+						string prefix = components[3];
+
+						if (!keyspaceValidity.TryGetValue(foundKeyspace, out bool isValid))
+						{
+							isValid = IsKeyspaceValidForStoragePool(foundKeyspace, storagePool);
+							keyspaceValidity[foundKeyspace] = isValid;
+						}
+
+						if (!isValid)
+						{
+							// this is not a valid keyspace for this storage pool
+							continue;
+						}
+
+						// a change of keyspace/prefix means we have seen every file of the previous prefix and can emit it
+						if (currentPrefix != null && (!string.Equals(foundKeyspace, currentKeyspace, StringComparison.Ordinal) || !string.Equals(prefix, currentPrefix, StringComparison.Ordinal)))
+						{
+							yield return new DataStorePrefixListing(new KeyspaceId(currentKeyspace!), currentPrefix, currentFiles);
+							currentFiles = new List<DataStoreFile>();
+						}
+
+						currentKeyspace = foundKeyspace;
+						currentPrefix = prefix;
+						currentFiles.Add(new DataStoreFile(Path.GetFileName(s3Object.Key), s3Object.Size, s3Object.LastModified.ToUniversalTime()));
+					}
+
+					request.ContinuationToken = response.NextContinuationToken;
+				} while (response.IsTruncated);
+
+				// emit the final prefix accumulated for this bucket
+				if (currentPrefix != null)
+				{
+					yield return new DataStorePrefixListing(new KeyspaceId(currentKeyspace!), currentPrefix, currentFiles);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Resolves the (storage pool -&gt; bucket) pairs configured for the current site. Throws if none are configured.
+		/// </summary>
+		private IEnumerable<KeyValuePair<string, string>> GetBucketsPerStoragePoolForCurrentSite()
+		{
+			List<KeyValuePair<string, string>> bucketsPerStoragePool = new List<KeyValuePair<string, string>>();
+
+			foreach (KeyValuePair<string, Dictionary<string, string>> siteBucket in _settings.SiteBucketsPerStoragePool)
+			{
+				string storagePool = siteBucket.Key;
+				if (siteBucket.Value.TryGetValue(_jupiterSettings.CurrentSite, out string? bucket))
+				{
+					bucketsPerStoragePool.Add(new KeyValuePair<string, string>(storagePool, bucket));
+				}
+			}
+
+			if (bucketsPerStoragePool.Count == 0)
+			{
+				throw new Exception($"Site buckets per storage pool not configured for site {_jupiterSettings.CurrentSite}");
+			}
+
+			return bucketsPerStoragePool;
+		}
+
+		/// <summary>
+		/// Determines whether a keyspace found on the object store should be reconciled against the given storage pool,
+		/// either because it is the storage pool itself or because it is a namespace configured to use it.
+		/// </summary>
+		private bool IsKeyspaceValidForStoragePool(string foundKeyspace, string storagePool)
+		{
+			// if the keyspace matches the storage pool
+			if (string.Equals(foundKeyspace, storagePool, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+
+			// the keyspace was not a storage pool so we attempt to check if it could be a namespace
+			try
+			{
+				// try using the keyspace as a namespace to see if this namespace is configured to use the storage pool we are currently processing
+				NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(new NamespaceId(foundKeyspace));
+
+				string expectedStoragePoolName = string.IsNullOrEmpty(policy.StoragePool) ? NamespacePolicy.DefaultStoragePoolName : policy.StoragePool;
+				return string.Equals(expectedStoragePoolName, storagePool, StringComparison.OrdinalIgnoreCase);
+			}
+			catch (ArgumentException)
+			{
+				// invalid format for a namespace, must be something else
+				return false;
+			}
+			catch (NamespaceNotFoundException)
+			{
+				// this was not a namespace that was configured for us to use, we ignore it as its likely something else
+				return false;
 			}
 		}
 
