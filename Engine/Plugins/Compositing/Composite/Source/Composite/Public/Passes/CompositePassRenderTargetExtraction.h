@@ -4,7 +4,7 @@
 
 #include "CompositePassBase.h"
 
-#include "CompositePassRenderTargetExtract.generated.h"
+#include "CompositePassRenderTargetExtraction.generated.h"
 
 #define UE_API COMPOSITE_API
 
@@ -27,7 +27,7 @@ namespace UE::Composite::Private
 	 * 1/gamma), used for the gamma-decode path. InputSampler may be nullptr (bilinear).
 	 * Returns Output.
 	 */
-	UE_API FScreenPassTexture AddRenderTargetExtractPass(
+	UE_API FScreenPassTexture AddRenderTargetExtractionPass(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const FScreenPassTexture& Input,
@@ -46,17 +46,17 @@ namespace UE::Composite::Private
  * render-graph (RDG) textures, which alias memory and are more efficient. This pass instead
  * writes into a persistent render target asset, so each one adds memory and rendering cost.
  */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Render Target Extract"))
-class UCompositePassRenderTargetExtract : public UCompositePassBase
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Render Target Extraction"))
+class UCompositePassRenderTargetExtraction : public UCompositePassBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
-	UE_API UCompositePassRenderTargetExtract(const FObjectInitializer& ObjectInitializer);
+	UE_API UCompositePassRenderTargetExtraction(const FObjectInitializer& ObjectInitializer);
 
 	/** Destructor */
-	UE_API ~UCompositePassRenderTargetExtract();
+	UE_API ~UCompositePassRenderTargetExtraction();
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
@@ -81,10 +81,10 @@ namespace UE::Composite::Private
 	using namespace CompositeCore;
 
 	/** Render-thread proxy: extracts the input into the captured render target, then forwards the input unchanged. */
-	class FRenderTargetExtractPassProxy : public FCompositeCorePassProxy
+	class FRenderTargetExtractionPassProxy : public FCompositeCorePassProxy
 	{
 	public:
-		IMPLEMENT_COMPOSITE_PASS(FRenderTargetExtractPassProxy);
+		IMPLEMENT_COMPOSITE_PASS(FRenderTargetExtractionPassProxy);
 
 		using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
@@ -97,10 +97,10 @@ namespace UE::Composite::Private
 		/** Weak handle used only for the optional game-thread resize. */
 		TWeakObjectPtr<UTextureRenderTarget2D> WeakRenderTarget;
 
-		/** Mirror of UCompositePassRenderTargetExtract::bMatchSourceResolution. */
+		/** Mirror of UCompositePassRenderTargetExtraction::bMatchSourceResolution. */
 		bool bMatchSourceResolution = false;
 
-		/** Mirror of UCompositePassRenderTargetExtract::bConvertToLinear. */
+		/** Mirror of UCompositePassRenderTargetExtraction::bConvertToLinear. */
 		bool bConvertToLinear = true;
 	};
 }

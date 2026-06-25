@@ -5,7 +5,7 @@
 #include "RHI.h"
 #include "ScreenPass.h"
 
-#include "Passes/CompositePassRenderTargetExtract.h"
+#include "Passes/CompositePassRenderTargetExtraction.h"
 #include "Tests/CompositeTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -49,10 +49,10 @@ namespace RTExtract  // unique name prevents symbol collision in unity builds
 	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeRenderTargetExtractPassTest, "Composite.UnitTests.RenderTargetExtractPass",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeRenderTargetExtractionPassTest, "Composite.UnitTests.RenderTargetExtractionPass",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
-bool FCompositeRenderTargetExtractPassTest::RunTest(const FString& Parameter)
+bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 {
 	using namespace UE::CompositeCore;
 	using namespace RTExtract;
@@ -108,7 +108,7 @@ bool FCompositeRenderTargetExtractPassTest::RunTest(const FString& Parameter)
 				const FIntRect OutputRect(FIntPoint::ZeroValue, S.OutputSize);
 				FScreenPassRenderTarget Output(FScreenPassTexture(OutputTexture, OutputRect), ERenderTargetLoadAction::ENoAction);
 
-				UE::Composite::Private::AddRenderTargetExtractPass(
+				UE::Composite::Private::AddRenderTargetExtractionPass(
 					GraphBuilder, View, Input, TStaticSamplerState<SF_Bilinear>::GetRHI(),
 					S.bInvertAlpha, S.SourceEncoding, FVector2f(2.2f, 1.0f / 2.2f), Output);
 
