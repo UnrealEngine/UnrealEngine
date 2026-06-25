@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewTimeline.h"
-#include "Framework/Docking/SDockingTabStack.h"
 #include "ISequencer.h"
 #include "Sequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerSimpleViewSettings.h"
 #include "Misc/KeyHelperUtils.h"
-#include "MVVM/Selection/Selection.h"
 #include "SimpleView/Menus/ToolableTimelineMenuExtension.h"
+#include "SimpleView/SequencerSimpleViewExtender.h"
 #include "SimpleView/SimpleViewCommands.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 #include "Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
 #include "Tools/Factories/SimpleViewRetimeToolFactory.h"
 #include "Widgets/SSequencerSimpleView.h"

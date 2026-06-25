@@ -2,12 +2,10 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "ISequencerWidgetsModule.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/TrackAreaViewModel.h"
-#include "MVVM/Views/KeyRenderer.h"
-#include "SimpleView/SequencerSimpleViewExtender.h"
-#include "SimpleView/SimpleViewTabAutosizeHelper.h"
 #include "TimeSliderArgs.h"
 #include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
 #include "ToolableTimeline/ToolableTimelineChannelFilter.h"
@@ -51,7 +49,7 @@ class SToolableTimeline;
 /**
  * Main class for a toolable timeline used to create the Sequencer simple view
  */
-class FToolableTimeline : public TSharedFromThis<FToolableTimeline>
+class FToolableTimeline : public FEditorUndoClient, public TSharedFromThis<FToolableTimeline>
 {
 protected:
 	struct FPrivateToken
@@ -87,7 +85,7 @@ public:
 	}
 
 	explicit FToolableTimeline(const FPrivateToken& InToken);
-	virtual ~FToolableTimeline();
+	virtual ~FToolableTimeline() override;
 
 	virtual void Initialize();
 	virtual void Shutdown();
@@ -96,6 +94,11 @@ public:
 	virtual void UnbindCommands();
 
 	virtual TSharedRef<SWidget> GenerateWidget();
+
+	//~ Begin FEditorUndoClient
+	virtual void PostUndo(const bool bInSuccess) override;
+	virtual void PostRedo(const bool bInSuccess) override;
+	//~ End FEditorUndoClient
 
 	/**
 	 * Searches for a suitable tool factory that matches the specified identifier.

@@ -5,6 +5,7 @@
 #include "CurveEditor.h"
 #include "Components/SceneComponent.h"
 #include "CurveEditorCommands.h"
+#include "Editor.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -457,10 +458,23 @@ void FToolableTimeline::Initialize()
 	TimelineSettingsChangedDelegateHandle = TimelineSettings->OnSettingChanged().AddSP(this, &FToolableTimeline::HandleTimelineSettingsChanged);
 
 	KeySelection.Initialize();
+
+	// Sequencer skips the MovieSceneDataChanged broadcast on undo/redo when CVar Sequencer.EvaluateOnUndo is off
+	// (the default), so the Simple View's cached channel/key renderer data would otherwise stay stale after an
+	// undo. Register directly for undo to refresh our caches independently of that CVar.
+	if (GEditor)
+	{
+		GEditor->RegisterForUndo(this);
+	}
 }
 
 void FToolableTimeline::Shutdown()
 {
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
+
 	KeySelection.Shutdown();
 
 	if (TimelineSettingsChangedDelegateHandle.IsValid())
@@ -804,6 +818,19 @@ TSharedRef<SWidget> FToolableTimeline::GenerateWidget()
 TSharedPtr<SToolableTimeline> FToolableTimeline::GetWidget() const
 {
 	return TimelineWidget;
+}
+
+void FToolableTimeline::PostUndo(const bool bInSuccess)
+{
+	// Undo/redo can revert key times, add/remove keys, or change the track structure without Sequencer
+	// re-broadcasting a data change (@see CVar Sequencer.EvaluateOnUndo).
+	// Rebuild the channel cache and key renderer so the timeline reflects the restored MovieScene state.
+	RequestRecacheChannels();
+}
+
+void FToolableTimeline::PostRedo(const bool bInSuccess)
+{
+	PostUndo(bInSuccess);
 }
 
 void FToolableTimeline::HandleMovieSceneDataChanged(const EMovieSceneDataChangeType InChangeType)
