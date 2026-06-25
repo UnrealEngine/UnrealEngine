@@ -807,6 +807,9 @@ UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*=
 	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
+	checkf(!Stub->bExternalCluster, TEXT("Trying to resolve a reference to %s. Resolving references to objects from external clusters is currently unsupported"),
+		*Stub->Id.ToString(ERemoteIdToStringVerbosity::Id));
+
 	// This is a slightly faster version of IsRemote(FRemoteObjectId) because we already know a Stub exists and we are going to re-use the Object pointer
 	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
 

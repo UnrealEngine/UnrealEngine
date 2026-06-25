@@ -188,6 +188,9 @@ struct FRemoteObjectData
 		return PathNames[PathNameIndex].ToString(Tables);
 	}
 
+	void GlobalizePathNames();
+	void LocalizePathNames();
+
 	// Support for iterating over serialized object ids:
 	// 
 	// FRemoteObjectData Data;

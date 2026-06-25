@@ -17,7 +17,8 @@
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM.h"
 #include "Templates/Atomic.h"
-
+#include "Misc/App.h"
+#include "Misc/PackageName.h"
 
 bool FRemoteObjectData::Compare(const FRemoteObjectData& InOtherData) const
 {
@@ -59,6 +60,89 @@ bool FRemoteObjectData::Compare(const FRemoteObjectData& InOtherData) const
 		}
 	}
 	return true;
+}
+
+namespace UE::RemoteObject::Transfer::Private
+{
+	/**
+	 * Project content is mounted under "/Game/" on every server regardless of which project is running, so a "/Game/"
+	 * package root carries no information about where the content came from. When serializing a path name for migration,
+	 * rewrite a "/Game/" root to the current project name so the receiving server can tell project content apart from
+	 * content that originated in a different project. Other roots (e.g. "/Engine/", "/Script/" or a plugin) are left
+	 * untouched because they are already unambiguous across servers. @see LocalizePackageRoot.
+	 */
+	FName GlobalizePackageRoot(FName InPackageName, const FString& InProjectMountPoint)
+	{		
+		FString PackageName(InPackageName.ToString());
+		if (PackageName.StartsWith(TEXT("/Game/")))
+		{
+			FStringView RelativePath;
+			FStringView PackageRoot = FPackageName::SplitPackageNameRoot(FStringView(PackageName), &RelativePath, FPackageName::EPathFormatFlags::MountPointSlashes);
+			TStringBuilder<128> GlobalizedPath;
+			GlobalizedPath << InProjectMountPoint;
+			GlobalizedPath << RelativePath;
+			return FName(GlobalizedPath);
+		}
+		return InPackageName;
+	}
+
+	/**
+	 * Inverse of GlobalizePackageRoot, applied on the receiving server. A package root matching the current
+	 * project name is restored to the local "/Game/" mount point so the package resolves against this server's content.
+	 * Any other root must correspond to a mount point that actually exists on this server (a plugin, "/Engine/",
+	 * "/Script/", etc.); if it does not, the content originated from a different project and we assert.
+	 */
+	FName LocalizePackageRoot(FName InPackageName, const FString& InProjectMountPoint)
+	{
+		FString PackageName(InPackageName.ToString());
+		if (PackageName.StartsWith(InProjectMountPoint))
+		{
+			FStringView RelativePath;
+			FStringView PackageRoot = FPackageName::SplitPackageNameRoot(FStringView(PackageName), &RelativePath, FPackageName::EPathFormatFlags::MountPointSlashes);
+			TStringBuilder<128> LocalizedPath;
+			LocalizedPath << TEXT("/Game/");
+			LocalizedPath << RelativePath;
+			return FName(LocalizedPath);
+		}
+		return InPackageName;
+	}
+
+	FString CreateProjectMountPoint()
+	{
+		return FString::Printf(TEXT("/%s/"), FApp::GetProjectName());
+	}
+}
+
+void FRemoteObjectData::GlobalizePathNames()
+{
+	using namespace UE::RemoteObject::Transfer::Private;
+
+	const FString ProjectMountPoint(CreateProjectMountPoint());
+
+	for (const FPackedRemoteObjectPathName& PathName : PathNames)
+	{
+		FRemoteObjectTables::FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
+		if (PackageNameIndex != FRemoteObjectTables::InvalidIndex)
+		{
+			Tables.SetName(PackageNameIndex, GlobalizePackageRoot(Tables.GetName(PackageNameIndex), ProjectMountPoint));
+		}
+	}
+}
+
+void FRemoteObjectData::LocalizePathNames()
+{
+	using namespace UE::RemoteObject::Transfer::Private;
+
+	const FString ProjectMountPoint(CreateProjectMountPoint());
+
+	for (const FPackedRemoteObjectPathName& PathName : PathNames)
+	{
+		FRemoteObjectTables::FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
+		if (PackageNameIndex != FRemoteObjectTables::InvalidIndex)
+		{
+			Tables.SetName(PackageNameIndex, LocalizePackageRoot(Tables.GetName(PackageNameIndex), ProjectMountPoint));
+		}
+	}
 }
 
 extern bool GAllowGetObjectsReturnUnreachableObjects;
@@ -966,6 +1050,8 @@ public:
 			bFoundRequest ? TEXT("yes") : TEXT("no"),
 			*MigrationContext.OwnerServerId.ToString(),
 			(MigrationContext.GetObjectMigrationRecvType(MigrationContext.ObjectId) == EObjectMigrationRecvType::AssignedOwnership) ? TEXT("yes") : TEXT("no"));
+
+		ObjectData.LocalizePathNames();
 
 #if UE_AUTORTFM
 		if (FRemoteObjectId::RemoteObjectSupportCompiledIn && GTransactionalMigration)

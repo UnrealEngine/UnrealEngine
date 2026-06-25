@@ -84,6 +84,12 @@ public:
 		return FName();
 	}
 
+	UE_REWRITE void SetName(FNameIndexType NameIndex, const FName& InName)
+	{
+		checkf(NameIndex != InvalidIndex, TEXT("Cannot set a name at an invalid index"));
+		Names[NameIndex] = InName;
+	}
+
 	UE_REWRITE FNameIndexType AddName(const FName& InName)
 	{
 		checkf(!InName.IsNone(), TEXT("\"None\" name should not be in the remote object tables"));
@@ -139,6 +145,31 @@ struct FPackedRemoteObjectPathName
 	UE_REWRITE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
 	{
 		return InTables.GetRemoteObjectId(RemoteIds[InSegmentIndex]);
+	}
+
+	UE_REWRITE FNameIndexType GetPackageNameIndex() const
+	{
+		if (Names.Num())
+		{
+			return Names.Last();
+		}
+		return FRemoteObjectTables::InvalidIndex;
+	}
+
+	UE_REWRITE FName GetPackageName(const FRemoteObjectTables& InTables) const
+	{
+		if (Names.Num())
+		{
+			// Path names are stored from the innermost object name to the outermost (package)
+			return GetSegmentName(Names.Num() - 1, InTables);
+		}
+		return FName();
+	}
+
+	UE_REWRITE void Reset()
+	{
+		RemoteIds.Reset();
+		Names.Reset();
 	}
 
 	COREUOBJECT_API UObject* Resolve(const FRemoteObjectTables& InTables) const;

@@ -60,6 +60,7 @@ namespace UE::RemoteObject::Handle
 		FRemoteObjectClass Class;
 		TRefCountPtr<FTransactionalMigrationData> MigratedData;
 		bool bWasGarbage = false;
+		bool bExternalCluster = false;
 
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;

@@ -20,6 +20,7 @@
 #include "Templates/Casts.h"
 #include "Async/Async.h"
 #include "UObject/ObjectHandlePrivate.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
@@ -836,16 +837,49 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 
 class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
 {
-	TArray<UObject*> ResolvedPathNameObjects;
+	TArray<TObjectPtr<UObject>> ResolvedPathNameObjects;
 	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
 
-	void ResolvePathNames(const FRemoteObjectData& InObjectData, TArray<UObject*>& OutResolvedObjects)
+	void ResolvePathNames(FRemoteObjectData& InObjectData, TArray<TObjectPtr<UObject>>& OutResolvedObjects)
 	{
+		using namespace UE::RemoteObject::Handle;
+
 		OutResolvedObjects.Reset(InObjectData.PathNames.Num());
 		for (const FPackedRemoteObjectPathName& PathName : InObjectData.PathNames)
 		{
-			UObject* Object = PathName.Resolve(InObjectData.Tables);
-			OutResolvedObjects.Add(Object);
+			FString PackageName(PathName.GetPackageName(InObjectData.Tables).ToString());
+			FStringView RelativePath;
+			FStringView PackageRoot = FPackageName::SplitPackageNameRoot(FStringView(PackageName), &RelativePath, FPackageName::EPathFormatFlags::MountPointSlashes);
+
+			if (FPackageName::MountPointExists(PackageRoot))
+			{
+				UObject* Object = PathName.Resolve(InObjectData.Tables);
+				OutResolvedObjects.Add(Object);
+			}
+			else
+			{
+				using namespace UE::RemoteObject::Private;
+
+				// The mount point isn't present locally, so this reference points at an object on a foreign cluster.
+				// Note that at the moment the assumption is that a server id from a foreign cluster does NOT overlap
+				// with any of the server ids from the cluster this server belongs to.
+				// The stub for this reference will be created with the object id of the innermost object from the pathname.
+				const FRemoteObjectId ObjectId = PathName.GetSegmentId(0, InObjectData.Tables);
+				// At this point we do not have any means of verifying if the server id of this reference belongs to an external cluster
+				// so at least sanity check if the server id does not overlap with the local server id.
+				checkf(!ObjectId.IsLocal(), TEXT("Received a reference to an object %s whose outermost package mount point is not present on this server but the object id %s is local"),
+					*PathName.ToString(InObjectData.Tables), *ObjectId.ToString(ERemoteIdToStringVerbosity::Id));
+				// Add a stub and mark it as belonging to an external cluster
+				FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(ObjectId);
+				Stub->bExternalCluster = true;
+				Stub->Name = PathName.GetSegmentName(0, InObjectData.Tables);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				// Finally construct a TObjectPtr<> pointing to the remote stub
+				FObjectHandle Handle(Stub);
+				OutResolvedObjects.Add(TObjectPtr<UObject>(FObjectPtr(Handle)));
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+			}
 		}
 	}
 
@@ -860,17 +894,19 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		*this << IdIndex;
 
 		FRemoteObjectId ObjId = ObjectData.GetRemoteObjectId(IdIndex);
-		// Objects that can't be migrated are referenced by path name (see WriteObjectReference); resolve to the local copy instead of migrating.
+		// Objects that can't be migrated are referenced by path name (see WriteObjectReference); It's still possible there's a remote reference in the ResolvedPathNameObjects lists if it came from a different cluster
 		if (!ObjId.CanBeMigrated())
 		{
 			FNameIndexType PathNameIndex = TNumericLimits<FNameIndexType>::Max(); // deliberatly setting to the max value to assert if something goes wrong
 			*this << PathNameIndex;
 
-			// Try to resolve path name immediately as we expect the object to exist in memory.
-			UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
+			TObjectPtr<UObject> Obj = ResolvedPathNameObjects[PathNameIndex];
 			if (Obj)
 			{
-				MarkAsRemoteReference(Obj);
+				if (Obj.GetResidence() != EResidence::Remote)
+				{
+					MarkAsRemoteReference(Obj);
+				}
 				NewValue = FObjectPtr(Obj);
 			}
 			else
@@ -1325,6 +1361,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
 
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
+		ObjectData.GlobalizePathNames();
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
 
@@ -1377,7 +1414,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	FRemoteObjectId RequestedObjectId;
 	int32 HeaderOffset = 0;
 	TArray<FRemoteObjectHeader> ObjectHeaders;
-	TArray<UObject*> ResolvedPathNameObjects;
+	TArray<TObjectPtr<UObject>> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
 
 	{

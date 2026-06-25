@@ -6,6 +6,7 @@
 #include "Templates/TypeHash.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Misc/UEOps.h"
 #include "UObject/ObjectMacros.h"
 
 class UObjectBase;
@@ -96,22 +97,16 @@ struct FRemoteServerId
 		return (int32)GlobalizeId(Id) - (int32)GlobalizeId(Other.Id);
 	}
 
-	bool operator == (FRemoteServerId Other) const
+	UE_REWRITE bool UEOpEquals(const FRemoteServerId& Other) const
 	{
+		// Don't compare against the Reserved bit
 		return Compare(Other) == 0;
 	}
-	bool operator != (FRemoteServerId Other) const
-	{
-		return Compare(Other) != 0;
-	}
-	bool operator < (FRemoteServerId Other) const
+	UE_REWRITE bool UEOpLessThan(const FRemoteServerId& Other) const
 	{
 		return Compare(Other) < 0;
 	}
-	bool operator <= (FRemoteServerId Other) const
-	{
-		return Compare(Other) <= 0;
-	}
+
 	bool IsAsset() const
 	{
 		return (Id == (uint32)ERemoteServerIdConstants::Asset);
@@ -299,37 +294,21 @@ public:
 
 	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);
 
-	UE_FORCEINLINE_HINT uint32 GetTypeHash() const
+	UE_REWRITE uint32 GetTypeHash() const
 	{
 		return ::GetTypeHash(GetLocalized().Id);
 	}
 
-	UE_FORCEINLINE_HINT bool operator==(const FRemoteObjectId& Other) const
+	UE_REWRITE bool UEOpEquals(const FRemoteObjectId& Other) const
 	{
 		// Don't compare against the Reserved bit
 		return Compare(Other) == 0;
 	}
-	UE_FORCEINLINE_HINT bool operator!=(const FRemoteObjectId& Other) const
-	{
-		// Don't compare against the Reserved bit
-		return Compare(Other) != 0;
-	}
-	UE_FORCEINLINE_HINT bool operator<(const FRemoteObjectId& Other) const
+	UE_REWRITE bool UEOpLessThan(const FRemoteObjectId& Other) const
 	{
 		return Compare(Other) < 0;
 	}
-	UE_FORCEINLINE_HINT bool operator<=(const FRemoteObjectId& Other) const
-	{
-		return Compare(Other) <= 0;
-	}
-	UE_FORCEINLINE_HINT bool operator>(const FRemoteObjectId& Other) const
-	{
-		return Compare(Other) > 0;
-	}
-	UE_FORCEINLINE_HINT bool operator>=(const FRemoteObjectId& Other) const
-	{
-		return Compare(Other) >= 0;
-	}
+
 	UE_FORCEINLINE_HINT bool IsValid() const
 	{
 		return *this != FRemoteObjectId();
