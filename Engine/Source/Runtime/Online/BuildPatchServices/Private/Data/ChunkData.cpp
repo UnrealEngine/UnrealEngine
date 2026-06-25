@@ -591,7 +591,7 @@ namespace BuildPatchServices
 				(!EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::RollingPoly64) && !EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::Sha1)) || // Must have a valid hash
 				(InDestinationBuffer.GetSize() > OutHeader.DataSizeUncompressed)) // Unexpected buffer size.
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Failed to validate chunk. Header reported Guid=%ls HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu",
+				UE_LOGF(LogBuildPatchServices, Display, "Failed to validate chunk. Header reported Guid=%ls HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu",
 					*WriteToString<64>(OutHeader.Guid),
 					EnumToUnderlyingType(OutHeader.HashType),
 					EnumToUnderlyingType(OutHeader.StoredAs),
@@ -622,7 +622,7 @@ namespace BuildPatchServices
 
 			if (InArchive.IsError())
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Archive error while deserializing chunk %ls, ReadSize = %llu", *WriteToString<64>(OutHeader.Guid), ReadSize);
+				UE_LOGF(LogBuildPatchServices, Display, "Archive error while deserializing chunk %ls, ReadSize = %llu", *WriteToString<64>(OutHeader.Guid), ReadSize);
 				return false;
 			}
 			return true;
@@ -648,7 +648,7 @@ namespace BuildPatchServices
 
 				if (EncryptionSecretKey == nullptr)
 				{
-					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls EncryptionSecretKey is empty.", *InHeader.Guid.ToString());
+					UE_LOGF(LogChunkData, Display, "Decryption failed for chunk: %ls EncryptionSecretKey is empty.", *InHeader.Guid.ToString());
 					return false;
 				}
 
@@ -667,7 +667,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *InHeader.Guid.ToString(), *InHeader.EncryptionSecretId.ToString());
+					UE_LOGF(LogChunkData, Display, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *InHeader.Guid.ToString(), *InHeader.EncryptionSecretId.ToString());
 					return false;
 				}
 			}
@@ -848,19 +848,19 @@ namespace BuildPatchServices
 
 			if (!HeaderPeek.Guid.IsValid())
 			{
-				UE_LOG(LogChunkData, Error, TEXT("Load failed: corrupt header (invalid Guid)."));
+				UE_LOG(LogChunkData, Display, TEXT("Load failed: corrupt header (invalid Guid)."));
 				OutLoadResult = EChunkLoadResult::CorruptHeader;
 				return nullptr;
 			}
 			if (HeaderPeek.HashType == EChunkHashFlags::None)
 			{
-				UE_LOG(LogChunkData, Error, TEXT("Load failed: missing hash info for chunk %s."), *HeaderPeek.Guid.ToString());
+				UE_LOG(LogChunkData, Display, TEXT("Load failed: missing hash info for chunk %s."), *HeaderPeek.Guid.ToString());
 				OutLoadResult = EChunkLoadResult::MissingHashInfo;
 				return nullptr;
 			}
 			if ((HeaderPeek.HeaderSize + HeaderPeek.DataSizeCompressed) > AvailableSize)
 			{
-				UE_LOG(LogChunkData, Error, TEXT("Load failed: incorrect file size for chunk %s. Expected %lld, available %lld."),
+				UE_LOG(LogChunkData, Display, TEXT("Load failed: incorrect file size for chunk %s. Expected %lld, available %lld."),
 					*HeaderPeek.Guid.ToString(), (int64)(HeaderPeek.HeaderSize + HeaderPeek.DataSizeCompressed), AvailableSize);
 				OutLoadResult = EChunkLoadResult::IncorrectFileSize;
 				return nullptr;
@@ -869,7 +869,7 @@ namespace BuildPatchServices
 			constexpr EChunkStorageFlags AllSupportedStorage = EChunkStorageFlags::RawData | EChunkStorageFlags::Compressed | EChunkStorageFlags::Encrypted;
 			if ((HeaderPeek.StoredAs & AllSupportedStorage) != HeaderPeek.StoredAs)
 			{
-				UE_LOG(LogChunkData, Error, TEXT("Load failed: unsupported storage flags 0x%02X for chunk %s."), (uint8)HeaderPeek.StoredAs, *HeaderPeek.Guid.ToString());
+				UE_LOG(LogChunkData, Display, TEXT("Load failed: unsupported storage flags 0x%02X for chunk %s."), (uint8)HeaderPeek.StoredAs, *HeaderPeek.Guid.ToString());
 				OutLoadResult = EChunkLoadResult::UnsupportedStorage;
 				return nullptr;
 			}

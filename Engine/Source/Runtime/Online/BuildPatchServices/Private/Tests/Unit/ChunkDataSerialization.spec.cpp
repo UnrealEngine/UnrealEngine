@@ -308,7 +308,6 @@ void FChunkDataSerializationSpec::Define()
 				const bool bValidateResult = NoKeySerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
 				TEST_TRUE(bValidateResult); // Read succeeds, data is just encrypted bytes
 
-				AddExpectedError(TEXT("Decryption failed for chunk"), EAutomationExpectedErrorFlags::Contains);
 				const bool bDecompressResult = NoKeySerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
 				TEST_FALSE(bDecompressResult); // Decryption should fail - no key
 			});
@@ -324,7 +323,6 @@ void FChunkDataSerializationSpec::Define()
 				FMemoryReader Reader(SavedChunk);
 				FValidateReadContext Ctx(TestDataSize);
 
-				AddExpectedError(TEXT("Failed to validate chunk"), EAutomationExpectedErrorFlags::Contains);
 				const bool bValidateResult = RawSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
 				TEST_FALSE(bValidateResult);
 			});
