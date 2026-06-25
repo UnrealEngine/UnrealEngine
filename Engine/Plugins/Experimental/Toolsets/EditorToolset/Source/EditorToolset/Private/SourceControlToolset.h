@@ -146,4 +146,16 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
 	static UToolCallAsyncResultString* CreateChangelist(
 		const TArray<FString>& AssetPaths, const FString& Description);
+
+	/**
+	 * Returns the content paths of all assets you currently have open in source control
+	 * (checked out, marked for add, or marked for delete).
+	 *
+	 * Non-content files (source, config, etc.) and anything that doesn't map to a mounted
+	 * content root are omitted. Files marked for delete are still listed.
+	 *
+	 * @return Content paths of the opened assets.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	static TArray<FString> GetCheckedOutAssets();
 };

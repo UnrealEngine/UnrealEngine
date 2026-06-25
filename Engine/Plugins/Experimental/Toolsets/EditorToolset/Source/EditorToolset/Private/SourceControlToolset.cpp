@@ -458,3 +458,49 @@ UToolCallAsyncResultString* USourceControlToolset::CreateChangelist(
 
 	return AsyncResult;
 }
+
+TArray<FString> USourceControlToolset::GetCheckedOutAssets()
+{
+	TArray<FString> Result;
+
+	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+	if (!SourceControlModule.IsEnabled())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Source control is not enabled"));
+		return Result;
+	}
+	ISourceControlProvider& Provider = SourceControlModule.GetProvider();
+
+	// Refresh the opened-file set so the cached states match the server before we read them.
+	// If the refresh fails, the cache is indistinguishable from an up-to-date one and would be
+	// treated as authoritative, so fail rather than report a possibly-stale set.
+	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp =
+		ISourceControlOperation::Create<FUpdateStatus>();
+	UpdateOp->SetGetOpenedOnly(true);
+	if (Provider.Execute(UpdateOp, EConcurrency::Synchronous) != ECommandResult::Succeeded)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Failed to refresh source control status"));
+		return Result;
+	}
+
+	const TArray<FSourceControlStateRef> OpenedFiles = Provider.GetCachedStateByPredicate(
+		[](const FSourceControlStateRef& State)
+		{
+			return State->IsCheckedOut() || State->IsAdded() || State->IsDeleted() || State->CanCheckIn();
+		});
+
+	Result.Reserve(OpenedFiles.Num());
+	for (const FSourceControlStateRef& State : OpenedFiles)
+	{
+		// Keep only files that map to a mounted content root; this drops source,
+		// config and other non-package files that share the workspace.
+		FString PackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(State->GetFilename(), PackageName))
+		{
+			Result.Add(MoveTemp(PackageName));
+		}
+	}
+	return Result;
+}
