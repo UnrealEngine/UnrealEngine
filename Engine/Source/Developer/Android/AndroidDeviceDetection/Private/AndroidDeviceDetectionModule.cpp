@@ -633,6 +633,7 @@ private:
 						ExecuteAdbCommand(*HardwareCommand, &RoSOCModelIn);
 						const TCHAR* Ptr = *RoSOCModelIn;
 						FParse::Line(&Ptr, RoSOCModelOut);
+						NewDeviceInfo.SocModel = RoSOCModelOut;
 						if (!RoSOCModelOut.IsEmpty())
 						{
 							NewDeviceInfo.Hardware = RoSOCModelOut;
@@ -1106,6 +1107,7 @@ public:
 			DeviceSpecs.AndroidProperties.GPUFamily = DeviceInfo->GPUFamilyString;
 			DeviceSpecs.AndroidProperties.VulkanVersion = DeviceInfo->VulkanVersion;
 			DeviceSpecs.AndroidProperties.Hardware = DeviceInfo->Hardware;
+			DeviceSpecs.AndroidProperties.SocModel = DeviceInfo->SocModel;
 			DeviceSpecs.AndroidProperties.DeviceBuildNumber = DeviceInfo->BuildNumber;
 			// this is used in the same way as PlatformMemoryBucket..
 			// to establish the nearest GB Android has a different rounding algo (hence 384 used here). See GenericPlatformMemory::GetMemorySizeBucket.

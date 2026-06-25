@@ -206,7 +206,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			else if (Command.Equals(TEXT("clear")))
 			{
 				// clear:(a[,b,...])
-				TArray<FStringView> Sets = ConfigRulesUtil::ParseSegments(ConfigRulesUtil::RemoveSurrounds(Line, TEXT("("), TEXT(")")), TEXT(","), TEXT("(\""), TEXT(")\""));
+				TArray<FStringView> Sets = ConfigRulesUtil::ParseSegments(ConfigRulesUtil::RemoveSurrounds(line, TEXT("("), TEXT(")")), TEXT(","), TEXT("(\""), TEXT(")\""));
 				for (FStringView Key : Sets)
 				{
 					ConfigRuleVars.Remove(FString(ConfigRulesUtil::RemoveSurrounds(Key, TEXT("\""), TEXT("\""))));

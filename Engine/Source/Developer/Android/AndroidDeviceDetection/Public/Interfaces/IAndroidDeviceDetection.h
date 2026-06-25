@@ -74,6 +74,9 @@ struct FAndroidDeviceInfo
 	// device Hardware field. (or hardware.chipset for qcom)
 	FString Hardware;
 
+	// device ro.soc.model system property (may be empty);
+	FString SocModel;
+
 	// device's total mem (as reported from /proc/meminfo)
 	uint32 TotalPhysicalKB = 0;
 

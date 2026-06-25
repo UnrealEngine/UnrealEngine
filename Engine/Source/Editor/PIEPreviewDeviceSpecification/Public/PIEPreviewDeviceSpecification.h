@@ -11,7 +11,7 @@
 // If you modify the logic or structure of the FPIEPreviewDeviceSpecifications
 // Please bump the version for the platform affected and add backwards compatibility to the MakeOutdatedDeviceSpecCompatible function of the platform's Preview Device Profile Selector.
 #define IOS_DEVICE_PROPERTIES_VERSION 1
-#define ANDROID_DEVICE_PROPERTIES_VERSION 1
+#define ANDROID_DEVICE_PROPERTIES_VERSION 2
 
 UENUM()
 enum class EPIEPreviewDeviceType : uint8
@@ -104,6 +104,8 @@ public:
 	FString Hardware;
 	UPROPERTY()
 	FString Chipset;
+	UPROPERTY()
+	FString SocModel;
 	UPROPERTY()
 	FString TotalPhysicalGB;
 	UPROPERTY()

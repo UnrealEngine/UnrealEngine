@@ -184,6 +184,7 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(TEXT("SRC_HMDSystemName"), TEXT(""));
 		OutDeviceParameters.Add(TEXT("SRC_SM5Available"), AndroidProperties.SM5Available ? "true" : "false");
 		OutDeviceParameters.Add(TEXT("SRC_VKQuality"), TEXT(""));
+		OutDeviceParameters.Add(TEXT("ro.soc.model"), AndroidProperties.SocModel);
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX), FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionX));
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY), FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionY));
 		OutDeviceParameters.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft), FString::Printf(TEXT("%f"), DeviceSpecs.InsetsLeft));
@@ -263,8 +264,8 @@ const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
 		UE_LOGF(LogAndroidDPSelector, Log, "  %ls: %ls", *MapIt.Key, *MapIt.Value);
 	}
 
-	// Use override from ConfigRules if set
-	const FString* ConfigProfile = FAndroidDeviceProfileSelector::GetSelectorProperties().Find(TEXT("Profile"));
+	// Use override from ConfigRules if set. The preview stores config-rule vars under "SRC_ConfigRuleVar[<name>]"
+	const FString* ConfigProfile = FAndroidDeviceProfileSelector::GetSelectorProperties().Find(TEXT("SRC_ConfigRuleVar[Profile]"));
 	if (ConfigProfile != nullptr)
 	{
 		ProfileName = *ConfigProfile;
