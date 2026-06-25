@@ -1,4 +1,6 @@
-﻿#include "ModularTestRunnerMenu.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestRunnerMenu.h"
 
 #if WITH_MODULAR_TEST_RUNNER
 
