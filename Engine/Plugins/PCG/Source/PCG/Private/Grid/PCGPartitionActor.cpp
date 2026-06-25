@@ -622,6 +622,22 @@ void APCGPartitionActor::RemapGraphInstance(const UPCGComponent* OldOriginalComp
 #endif
 }
 
+void APCGPartitionActor::RemapLocalComponent(UPCGComponent* OldLocalComponent, UPCGComponent* NewLocalComponent)
+{
+	check(OldLocalComponent && NewLocalComponent);
+
+	// LocalToOriginal is keyed by the local component, so a reinstanced local leaves a stale key.
+	// Repoint it to the new local and rebuild the derived OriginalToLocal map.
+	TSoftObjectPtr<UPCGComponent> OriginalComponent;
+	if (!LocalToOriginal.RemoveAndCopyValue(OldLocalComponent, OriginalComponent))
+	{
+		return;
+	}
+
+	LocalToOriginal.Emplace(NewLocalComponent, OriginalComponent);
+	RebuildOriginalToLocal();
+}
+
 bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 {
 	UPCGComponent* LocalComponent = GetLocalComponent(OriginalComponent);
