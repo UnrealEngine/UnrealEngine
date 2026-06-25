@@ -4,6 +4,7 @@
 
 #include "Editor/Persona/Private/AnimViewportShowCommands.h"
 #include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
+#include "Engine/SkeletalMesh.h"
 #include "ISkeletalMeshEditor.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ModelingToolsManagerActions.h"
