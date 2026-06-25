@@ -887,7 +887,11 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 			FInstancedStruct InstancedStruct = CustomInstance->GetExternalTypeParameterSelectedOption(ParamName);
 
 			const UScriptStruct* ScriptStruct = InstancedStruct.GetScriptStruct();
-				
+			if (!ScriptStruct)
+			{
+				return SNew(STextBlock).Text(LOCTEXT("InstancedStructNoWidgetPreview", "No Widget Preview"));
+			}
+
 			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(ScriptStruct);
 
 			ScriptStruct->CopyScriptStruct(StructOnScope->GetStructMemory(), InstancedStruct.GetMemory());
@@ -901,8 +905,15 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 
 			FStructureDetailsViewArgs StructureDetailsViewArgs;
 			StructureDetailsViewArgs.bShowObjects = false;
-			
+
 			TSharedRef<IStructureDetailsView> Detailsview = PropertyEditorModule.CreateStructureDetailView(DetailViewArgs, StructureDetailsViewArgs, StructOnScope);
+
+			if (const IDetailsView* DetailsView = Detailsview->GetDetailsView();
+				DetailsView && DetailsView->CountRows() == 0)
+			{
+				return SNew(STextBlock).Text(LOCTEXT("InstancedStructNoWidgetPreview", "No Widget Preview"));
+			}
+
 			Detailsview->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FCustomizableInstanceDetails::OnExternalTypeParameterChanged, StructOnScope, ParamName, -1);
 
 			return Detailsview->GetWidget().ToSharedRef();
