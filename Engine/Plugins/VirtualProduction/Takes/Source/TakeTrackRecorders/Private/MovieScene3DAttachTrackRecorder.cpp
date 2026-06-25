@@ -8,11 +8,28 @@
 #include "LevelSequence.h"
 #include "TakeTrackRecordersUtils.h"
 #include "ActorSequenceInformation.h"
+#include "Components/SceneComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
+namespace UE::Private::AttachTrackRecorder
+{
+
+/** From a component, get the attached actor parent. Also discovers the SocketName and ComponentName if attached. */
+AActor* GetAttachmentActor(USceneComponent* InComponent, FName& SocketName, FName& ComponentName)
+{
+	if (USceneComponent* AttachedToComponent = UE::TakeTrackRecordersUtils::Private::GetAttachment(InComponent, SocketName, ComponentName))
+	{
+		return AttachedToComponent->GetOwner();
+	}
+	return nullptr;
+}
+
+} // namespace UE::Private::AttachTrackRecorder
+
 bool FMovieScene3DAttachTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
+	// The attach track recorder can handle actors or scene components, but factory creation is restricted to actors to comply with sequence usage of attachments.
 	return InObjectToRecord->IsA<AActor>();
 }
 
@@ -45,8 +62,9 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
-	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
-	if (ActorToRecord)
+	USceneComponent* SceneComp = GetRecordRootComponent();
+
+	if (SceneComp)
 	{
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		FFrameNumber CurrentFrame = CurrentTime.ConvertTo(TickResolution).FloorToFrame();
@@ -59,11 +77,11 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 		// get attachment and check if the actor we are attached to is being recorded
 		FName SocketName;
 		FName ComponentName;
-		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::Private::AttachTrackRecorder::GetAttachmentActor(SceneComp, SocketName, ComponentName);
 
 		// We need a target Guid for the parent. If the parent is being recorded, this needs to be the recording binding guid.
 		// If it is not being recorded but it already exists within the sequence, then we need to get that guid.
-		// If neither of the above is true, we can't record an attachment as the attachment relies on their being a binding.
+		// If neither of the above is true, we can't record an attachment as the attachment relies on there being a binding.
 		bool bIsControlledBySequence = false;
 		const bool bTargetActorChanged = AttachedToActor == nullptr || AttachedToActor != ActorAttachedTo.Get();
 		if (bTargetActorChanged)
@@ -130,26 +148,28 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 
 void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 {
-	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
-	if (ActorToRecord)
+	USceneComponent* SceneComp = GetRecordRootComponent();
+	if (SceneComp)
 	{
 		FName SocketName;
 		FName ComponentName;
-		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::Private::AttachTrackRecorder::GetAttachmentActor(SceneComp, SocketName, ComponentName);
 		//note this actor may no longer exist BUT we need to do this in finalize since the compilation only happens there.
 		//fix would be to have a way to get the sequence id differently then doing the compilation above
 		//or have another way to do cleanup
 		if (MovieSceneSection.IsValid() && AttachedToActor)
 		{
 			if (!Guid.IsValid())
-			{				
+			{
 			#if WITH_EDITOR
-				const FString ActorId = ActorToRecord->GetActorLabel();
+				const FString ObjectId = SceneComp->GetOwner() != nullptr ? SceneComp->GetOwner()->GetActorLabel() : SceneComp->GetName();
+				const FString ParentId = AttachedToActor->GetActorLabel();
 			#else // WITH_EDITOR
-				const FString ActorId = ActorToRecord->GetName();
+				const FString ObjectId = SceneComp->GetName();
+				const FString ParentId = AttachedToActor->GetName();
 			#endif // WITH_EDITOR
 
-				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ActorId, *ActorId, *ActorId);
+				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ObjectId, *ParentId, *ParentId);
 			}
 
 			FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
@@ -163,3 +183,17 @@ void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 	}
 }
 
+USceneComponent* UMovieScene3DAttachTrackRecorder::GetRecordRootComponent() const
+{
+	USceneComponent* SceneComp = nullptr;
+	if (AActor* Actor = Cast<AActor>(ObjectToRecord.Get()))
+	{
+		SceneComp = Actor->GetRootComponent();
+	}
+	else
+	{
+		SceneComp = Cast<USceneComponent>(ObjectToRecord.Get());
+	}
+
+	return SceneComp;
+}

@@ -15,6 +15,7 @@
 
 class UMovieScene3DAttachTrack;
 class UMovieScene3DAttachSection;
+class USceneComponent;
 
 class FMovieScene3DAttachTrackRecorderFactory : public IMovieSceneTrackRecorderFactory
 {
@@ -28,7 +29,7 @@ public:
 	virtual bool CanRecordProperty(class UObject* InObjectToRecord, class FProperty* InPropertyToRecord) const override { return false; }
 	virtual UMovieSceneTrackRecorder* CreateTrackRecorderForProperty(UObject* InObjectToRecord, const FName& InPropertyToRecord) const override { return nullptr; }
 
-	virtual bool CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const override;
+	UE_API virtual bool CanCreateTrackRecorderForHost(const IMovieSceneTrackRecorderHost* Host, UObject* ObjectToRecord) const override;
 
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("MovieScene3DAttachTrackRecorderFactory", "DisplayName", "Attach Track"); }
 };
@@ -44,6 +45,9 @@ protected:
 	// ~UMovieSceneTrackRecorder Interface
 
 private:
+	/** Resolve the root component of the object to record. */
+	USceneComponent* GetRecordRootComponent() const;
+
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieScene3DAttachSection> MovieSceneSection;
 	/** Guid in that section.. todo if more than one section put in arrays*/

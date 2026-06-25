@@ -9,23 +9,27 @@
 namespace UE::TakeTrackRecordersUtils::Private
 {
 
-AActor* GetAttachment(AActor* InActor, FName& SocketName, FName& ComponentName)
+USceneComponent* GetAttachment(USceneComponent* InComponent, FName& SocketName, FName& ComponentName)
 {
-	AActor* AttachedActor = nullptr;
+	USceneComponent* AttachedComponent = nullptr;
 	SocketName = NAME_None;
 	ComponentName = NAME_None;
-	if (InActor)
+	if (InComponent && InComponent->GetAttachParent() != nullptr)
 	{
-		USceneComponent* RootComponent = InActor->GetRootComponent();
-		if (RootComponent && RootComponent->GetAttachParent() != nullptr)
-		{
-			AttachedActor = RootComponent->GetAttachParent()->GetOwner();
-			SocketName = RootComponent->GetAttachSocketName();
-			ComponentName = RootComponent->GetAttachParent()->GetFName();
-		}
+		AttachedComponent = InComponent->GetAttachParent();
+		SocketName = InComponent->GetAttachSocketName();
+		ComponentName = InComponent->GetAttachParent()->GetFName();
 	}
+	return AttachedComponent;
+}
 
-	return AttachedActor;
+AActor* GetAttachment(AActor* InActor, FName& SocketName, FName& ComponentName)
+{
+	if (USceneComponent* AttachedComponent = GetAttachment(InActor ? InActor->GetRootComponent() : nullptr, SocketName, ComponentName))
+	{
+		return AttachedComponent->GetOwner();
+	}
+	return nullptr;
 }
 
 } // namespace UE::TakeTrackRecordersUtils::Private
