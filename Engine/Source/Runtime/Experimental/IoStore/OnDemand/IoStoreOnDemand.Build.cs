@@ -6,6 +6,7 @@ public class IoStoreOnDemand : ModuleRules
 {
 	public IoStoreOnDemand(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.Add("PlatformWriteMonitor");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Analytics",
@@ -16,7 +17,6 @@ public class IoStoreOnDemand : ModuleRules
 				"IoStoreHttpClient",
 				"IoStoreOnDemandCore",
 				"Json",
-				"PlatformWriteMonitor",
 				"TraceLog"
 			}
 		);

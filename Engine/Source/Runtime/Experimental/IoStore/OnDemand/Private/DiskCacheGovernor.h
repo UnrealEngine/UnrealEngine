@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Misc/CoreMiscDefines.h"
-#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
+#include "PlatformWriteMonitorModule.h"
 #include <atomic>
 
 namespace UE::IoStore
@@ -103,6 +103,7 @@ class FPlatformWriteMonitorGovernor : public IDiskCacheGovernor
 {
 public:
 	FPlatformWriteMonitorGovernor();
+	~FPlatformWriteMonitorGovernor();
 	UE_NONCOPYABLE(FPlatformWriteMonitorGovernor);
 
 	void	ConfigureStreamingCache(const FConfig& InConfig) override;
@@ -113,18 +114,7 @@ public:
 	int32	EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand) override;
 
 private:
-	struct FSystemState
-	{
-		const char* Name; // used for debug logging
-		uint32	CurrentDemand     = 0;
-		double	WriteRate         = 0.0; // bytes/s
-		double	OpsRate           = 0.0; // ops/min
-		int64	NextAllowedCycles = 0;
-		uint32	OpsPerWrite;
-		uint32	OpsPerFlush;
-		uint32	MinDemandWriteThreshold             = 0; // only used on ops-limited platforms
-		int64	NextLowDemandCycles   = 0; // pacing for the low-demand suppression path (see TryBeginWrite)
-	};
+	IPlatformWriteMonitorModule::EWriteUrgency ToUrgency(uint32 DemandPercent) const;
 
 	// op costs per write cycle derived from JournaledCache.cpp and OnDemandInstallCache.cpp
 	static const uint32 IasOpsPerWrite = 1; // WriteFile to .bin
@@ -132,19 +122,16 @@ private:
 	static const uint32 IadOpsPerWrite = 6; // CreateFile + WriteFile + FlushFile (CAS) + WriteFile x2 + FlushFile (journal)
 	static const uint32 IadOpsPerFlush = 0; // each write triggers a flush anyway - we never request one - so it's factored into the write cost instead
 
-	static int32	GetMaxWaitCycles();
-	static int32	GetMinWaitCycles();
-	static double	GetCappedDeltaTime();
-
-	void	RecomputeRates();
-	int32	TryBeginWrite(FSystemState& State, bool bWillFlush, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = MAX_int32);
-	int32	EndWrite(FSystemState& State);
-
-	mutable FCriticalSection	StatesLock;
-	FSystemState			    IasState;
-	FSystemState			    IadState;
+	IPlatformWriteMonitorModule::FSubscriberHandle IasHandle = IPlatformWriteMonitorModule::InvalidSubscriberHandle;
+	IPlatformWriteMonitorModule::FSubscriberHandle IadHandle = IPlatformWriteMonitorModule::InvalidSubscriberHandle;
 	uint32					    IasOpCount = 0;
 	uint32					    IasMaxWritesBeforeFlush = 1;
+	uint64						IasAdvisedBytesPerSec = MAX_uint64;
+	uint64						IadAdvisedBytesPerSec = MAX_uint64;
+	uint32                      IasDemandPercent = 0;
+	uint32						IadDemandPercent = 0;
+	uint32						IasLastAllowedBytes = 0;
+	uint32						IadLastAllowedBytes = 0;
 
 	FDemand	Demand;
 	float IadBias = 0.2f;	// 0-1 bias for IAD vs IAS

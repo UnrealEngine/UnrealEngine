@@ -5,6 +5,7 @@
 #include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Misc/App.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -25,6 +26,9 @@ CSV_DEFINE_STAT(PlatformWriteMonitor, BytesWrittenMiB);
 CSV_DEFINE_STAT(PlatformWriteMonitor, BudgetRemainingMiB);
 CSV_DEFINE_STAT(PlatformWriteMonitor, OpsCount);
 CSV_DEFINE_STAT(PlatformWriteMonitor, OpsRemaining);
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlatformWriteMonitor, Log, All);
+
 
 bool GPlatformWriteMonitorCollectStats = true;
 static FAutoConsoleVariableRef CVarPlatformWriteMonitorCollectStats(
@@ -67,9 +71,17 @@ public:
 		return CachedStats;
 	}
 
+	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) override;
+	virtual void UnregisterWriteSubscriber(FSubscriberHandle& Handle) override;
+	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) override;
+	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = 1) override;
+	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 ActualOps = 1) override;
+
 private:
 	void OnEndFrame()
 	{
+		bRatesDirty = true;
+
 		if (IPlatformWriteMonitorProvider* Provider = GetProvider())
 		{
 			CachedStats = Provider->GetLatestWriteInfo();
@@ -106,9 +118,44 @@ private:
 	FDelegateHandle EndFrameHandle;
 	FPlatformWriteInfo CachedStats;
 
+
+	// ...write throttling support...
+
+	class FWriteSubscriberState
+	{
+	public:
+		const TCHAR*                                   Name                = nullptr;
+		IPlatformWriteMonitorModule::FSubscriberConfig Config;
+		IPlatformWriteMonitorModule::EWriteUrgency     Urgency             = IPlatformWriteMonitorModule::EWriteUrgency::Normal;
+		double                                         WriteRate           = 0.0; // bytes/s; 0 = unconstrained
+		double                                         OpsRate             = 0.0; // ops/min; 0 = unconstrained
+		int64                                          NextAllowedCycles   = 0;
+		int64                                          NextLowDemandCycles = 0;
+		uint32                                         LastWrittenBytes    = 0;
+		uint32                                         IdleOpsSaveCount    = 0;
+		const TCHAR*                                   DelayReasonMsg      = nullptr;
+	};
+
+	FCriticalSection SubscribersLock;
+	TMap<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>> Subscribers;
+	int32 NextSubscriberId = 0;
+	bool bRatesDirty = true;
+
+	void RecomputeRates();
+	double ComputeWriteIntervalSeconds(const FWriteSubscriberState* State, uint32 Ops, uint32 Bytes) const;
+	static double GetUrgencyWeight(EWriteUrgency Urgency);
+	static const TCHAR* LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency);
+	static double GetCappedDeltaTime();
+	static uint32 GetMaxWaitMs();
+	static uint32 GetMinWaitMs();
+
+
+	// ... debugging support ...
+
 #if !UE_BUILD_SHIPPING
 public:
 	void ToggleInfoDisplay();
+	void ToggleSubscriberDisplay();
 	void StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite);
 
 private:
@@ -117,6 +164,7 @@ private:
 	FDelegateHandle OnScreenMessagesHandle;
 	FThreadSafeBool bTestRunning{false};
 	bool            bShowInfoLines{false};
+	bool            bShowSubscriberLines{false};
 #endif // !UE_BUILD_SHIPPING
 };
 
@@ -126,6 +174,354 @@ private:
 
 
 
+
+IPlatformWriteMonitorModule::FSubscriberHandle FPlatformWriteMonitorModule::RegisterWriteSubscriber(
+	const TCHAR* Name,
+	const FSubscriberConfig& Config)
+{
+	TSharedPtr<FWriteSubscriberState> State = MakeShared<FWriteSubscriberState>();
+	State->Name   = Name;
+	State->Config = Config;
+
+	FScopeLock Lock(&SubscribersLock);
+	const int32 Handle = ++NextSubscriberId;
+	Subscribers.Add(Handle, MoveTemp(State));
+	bRatesDirty = true;
+
+	UE_LOGF(LogPlatformWriteMonitor, Log, "RegisterWriteSubscriber: %ls (WriteBias=%.2f)", Name, Config.WriteBias);
+	return Handle;
+}
+
+
+void FPlatformWriteMonitorModule::UnregisterWriteSubscriber(FSubscriberHandle& Handle)
+{
+	FScopeLock Lock(&SubscribersLock);
+	if (Subscribers.Remove(Handle) > 0)
+	{
+		bRatesDirty = true;
+	}
+	Handle = InvalidSubscriberHandle;
+}
+
+
+void FPlatformWriteMonitorModule::UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency)
+{
+	FScopeLock Lock(&SubscribersLock);
+	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
+	if (!StatePtr)
+	{
+		return;
+	}
+	FWriteSubscriberState* State = StatePtr->Get();
+	if (State->Urgency != Urgency)
+	{
+		State->Urgency = Urgency;
+		bRatesDirty = true;
+		if (Urgency != EWriteUrgency::Idle)
+		{
+			State->IdleOpsSaveCount = 0;
+		}
+	}
+}
+
+
+double FPlatformWriteMonitorModule::GetUrgencyWeight(EWriteUrgency Urgency)
+{
+	switch (Urgency)
+	{
+		case EWriteUrgency::Idle:  return 0.1;
+		case EWriteUrgency::Burst: return 1.0;
+		default:                   return 0.5;  // Normal
+	}
+}
+
+
+const TCHAR* FPlatformWriteMonitorModule::LexToString(IPlatformWriteMonitorModule::EWriteUrgency Urgency)
+{
+	switch (Urgency)
+	{
+		case IPlatformWriteMonitorModule::EWriteUrgency::Idle:  return TEXT("Idle");
+		case IPlatformWriteMonitorModule::EWriteUrgency::Burst: return TEXT("Burst");
+		default:                                                return TEXT("Normal");
+	}
+}
+
+
+double FPlatformWriteMonitorModule::ComputeWriteIntervalSeconds(const FWriteSubscriberState* State, uint32 Ops, uint32 Bytes) const
+{
+	// Interval between writes: takes Max of the ops-rate and byte-rate intervals so both limits are honored on platforms where both apply.
+	double WriteIntervalSeconds = GetCappedDeltaTime();
+	if (CachedStats.OpsLimit > 0 && State->OpsRate > 0.0 && Ops > 0)
+	{
+		WriteIntervalSeconds = FMath::Max(WriteIntervalSeconds, (60.0 / State->OpsRate) * double(Ops));
+	}
+	if (State->WriteRate > 0.0 && Bytes > 0 && Bytes != MAX_uint32)
+	{
+		WriteIntervalSeconds = FMath::Max(WriteIntervalSeconds, double(Bytes) / State->WriteRate);
+	}
+	return WriteIntervalSeconds;
+}
+
+
+double FPlatformWriteMonitorModule::GetCappedDeltaTime()
+{
+	return FMath::Min(FApp::GetDeltaTime(), 1.0 / 15.0); // max delta 15fps to avoid large ticks
+}
+
+
+uint32 FPlatformWriteMonitorModule::GetMaxWaitMs()
+{
+	// @todo: need to add some sort of 'cool-off' time in FPlatformWriteInfo as it is likely to be platform-specific
+	return 5000u;
+}
+
+
+uint32 FPlatformWriteMonitorModule::GetMinWaitMs()
+{
+	return 1u;
+}
+
+
+void FPlatformWriteMonitorModule::RecomputeRates()
+{
+	if (!bRatesDirty)
+	{
+		return;
+	}
+	bRatesDirty = false;
+
+	const FPlatformWriteInfo& Info = CachedStats;
+
+	// early out if there is no budget info from platform or no subscribers need to write
+	if (Info.AdvisedWriteRate == 0 || Info.AdvisedWriteRate == MAX_uint64 || Subscribers.IsEmpty())
+	{
+		for (TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+		{
+			FWriteSubscriberState* Subscriber = Pair.Value.Get();
+			Subscriber->WriteRate = double(MAX_int32);
+			Subscriber->OpsRate   = double(Info.AdvisedOpsRate);
+		}
+		return;
+	}
+
+	// on ops-limited platforms, Idle subscribers yield their entire share to busier subscribers
+	const bool bOpsLimited = Info.OpsLimit > 0;
+
+	// compute weighted total
+	double WeightedTotal = 0.0;
+	for (const TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+	{
+		const FWriteSubscriberState* Subscriber = Pair.Value.Get();
+		const bool bYielding = bOpsLimited && Subscriber->Urgency == IPlatformWriteMonitorModule::EWriteUrgency::Idle;
+		WeightedTotal += Subscriber->Config.WriteBias * (bYielding ? 0.0 : GetUrgencyWeight(Subscriber->Urgency));
+	}
+
+	if (WeightedTotal == 0.0)
+	{
+		for (TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+		{
+			FWriteSubscriberState* Subscriber = Pair.Value.Get();
+			Subscriber->WriteRate = double(MAX_int32);
+			Subscriber->OpsRate   = double(Info.AdvisedOpsRate);
+		}
+		return;
+	}
+
+	for (TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+	{
+		FWriteSubscriberState* Subscriber = Pair.Value.Get();
+		const bool bYielding = bOpsLimited && Subscriber->Urgency == IPlatformWriteMonitorModule::EWriteUrgency::Idle;
+		const double Fraction = (Subscriber->Config.WriteBias * (bYielding ? 0.0 : GetUrgencyWeight(Subscriber->Urgency))) / WeightedTotal;
+
+		Subscriber->WriteRate = double(Info.AdvisedWriteRate) * Fraction;
+		// ops floor: each subscriber retains at least its WriteBias share of ops even when outcompeted
+		Subscriber->OpsRate   = double(Info.AdvisedOpsRate) * FMath::Max(Subscriber->Config.WriteBias, Fraction);
+
+		// burst: subscriber is eligible for MaxWriteRate headroom above AdvisedWriteRate
+		if (Subscriber->Urgency == IPlatformWriteMonitorModule::EWriteUrgency::Burst
+			&& Info.MaxWriteRate > Info.AdvisedWriteRate
+			&& Info.MaxWriteRate != MAX_uint64)
+		{
+			Subscriber->WriteRate += double(Info.MaxWriteRate - Info.AdvisedWriteRate) * Fraction;
+		}
+	}
+}
+
+
+IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps)
+{
+	FWritePermission Result;
+	Result.AllowedBytes       = 0u;
+	Result.AdvisedBytesPerSec = MAX_uint64;
+	Result.AdvisedOpsPerMin   = 0u;
+	Result.DeferMs            = 0u;
+
+	FScopeLock Lock(&SubscribersLock);
+	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
+	if (!StatePtr)
+	{
+		UE_LOGF(LogPlatformWriteMonitor, Warning, "TryBeginWrite called with invalid subscriber handle");
+		return Result;
+	}
+	FWriteSubscriberState* State = StatePtr->Get();
+
+	RecomputeRates();
+
+	const FPlatformWriteInfo& Info = CachedStats;
+	const bool bByteLimited        = Info.ByteLimit > 0;
+	const bool bOpsLimited         = Info.OpsLimit > 0;
+
+	// narrow the advised rates now that we have live subscriber state
+	if (bByteLimited && State->WriteRate > 0.0 && State->WriteRate < double(MAX_uint64))
+	{
+		Result.AdvisedBytesPerSec = uint64(State->WriteRate);
+	}
+	if (bOpsLimited && State->OpsRate > 0.0)
+	{
+		Result.AdvisedOpsPerMin = State->OpsRate;
+	}
+
+	static const double MiB = 1024.0 * 1024.0;
+	UE_LOGF(LogPlatformWriteMonitor, VeryVerbose, "TryBeginWrite (%ls). Urgency=%ls  Rate=%.3fMiB/s  BytesRemaining=%.2fMiB  OpsRemaining=%u  MinBytes=%u", State->Name, LexToString(State->Urgency), State->WriteRate / MiB, double(Info.BytesRemaining) / MiB, Info.OpsRemaining, MinBytes);
+
+	// unconstrained: no active provider
+	if (!bByteLimited && !bOpsLimited)
+	{
+		Result.AllowedBytes = MaxBytes;
+		return Result;
+	}
+
+	// if we hit the limits then retry later (panic mode)
+	if ((bByteLimited && Info.BytesRemaining == 0) || (bOpsLimited && Info.OpsRemaining == 0))
+	{
+		State->DelayReasonMsg = TEXT("panic! platform limit hit");
+		Result.DeferMs = GetMaxWaitMs();
+		return Result;
+	}
+
+	// hard ops gate: don't grant if this write alone would overdraw the remaining budget
+	if (bOpsLimited && EstimatedOps > 0 && EstimatedOps > Info.OpsRemaining)
+	{
+		State->DelayReasonMsg = TEXT("insufficient ops remaining");
+		Result.DeferMs = GetMaxWaitMs();
+		return Result;
+	}
+
+	// honor the write interval computed during the previous update
+	const int64 Cycles = FPlatformTime::Cycles64();
+	if (Cycles < State->NextAllowedCycles)
+	{
+		const int64 RemainingCycles = State->NextAllowedCycles - Cycles;
+		const double WaitSeconds    = double(RemainingCycles) * FPlatformTime::GetSecondsPerCycle64();
+		Result.DeferMs = uint32(FMath::Min(WaitSeconds * 1000.0, double(MAX_uint32)));
+		return Result;
+	}
+
+	// on non-ops-limited platforms, suppress non-urgent writes to avoid a trickle of tiny writes - but allow a periodic write to flush any accumulated data
+	if (!bOpsLimited && MinBytes == 0 && State->Urgency == EWriteUrgency::Idle)
+	{
+		if (Cycles < State->NextLowDemandCycles)
+		{
+			const int64 RemainingCycles = State->NextLowDemandCycles - Cycles;
+			const double WaitSeconds    = double(RemainingCycles) * FPlatformTime::GetSecondsPerCycle64();
+			State->DelayReasonMsg = TEXT("low urgency, no trickle writes");
+			Result.DeferMs = uint32(FMath::Clamp(WaitSeconds * 1000.0, double(GetMinWaitMs()), double(GetMaxWaitMs()))); // @todo: could allow trickle writes if they've waited long enough and we're got ops to spare
+			return Result;
+		}
+		State->NextLowDemandCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(GetMaxWaitMs() / 1000.0));
+	}
+
+	// on ops-limited platforms, hold writes until demand crosses the minimum threshold so we don't burn precious ops on tiny writes that can be batched later;
+	// after a short escalating backoff, force through so callers don't loop indefinitely when no busier demand materializes
+	if (bOpsLimited && State->Urgency == EWriteUrgency::Idle)
+	{
+		static constexpr uint32 IdleOpsBreakoutThreshold = 5;
+		if (State->IdleOpsSaveCount < IdleOpsBreakoutThreshold)
+		{
+			State->IdleOpsSaveCount++;
+			State->DelayReasonMsg = TEXT("saving ops for busier demand");
+			Result.DeferMs = GetMinWaitMs() * State->IdleOpsSaveCount;
+			return Result;
+		}
+		State->IdleOpsSaveCount = 0; // we've held them long enough
+	}
+
+	// set the time between writes to respect the ops rate if we have one, otherwise derive it from the write limits (favoring fewer, larger writes)
+	const double WriteIntervalSeconds = ComputeWriteIntervalSeconds(State, EstimatedOps, MaxBytes);
+
+	// determine how much we can write in the interval so we respect the write rate and limit
+	uint32 WriteAllowance = MaxBytes;
+	if (State->WriteRate > 0.0 && WriteIntervalSeconds > 0.0)
+	{
+		WriteAllowance = FMath::Min(WriteAllowance, uint32(State->WriteRate * WriteIntervalSeconds));
+	}
+	if (bByteLimited)
+	{
+		WriteAllowance = FMath::Min(WriteAllowance, uint32(FMath::Min(Info.BytesRemaining, uint64(MAX_uint32))));
+	}
+
+	// early out if there's nothing to write
+	if (WriteAllowance == 0)
+	{
+		State->DelayReasonMsg = TEXT("rate yields zero this interval");
+		Result.DeferMs = GetMinWaitMs();
+		return Result;
+	}
+
+	// if our computed allowance is too small, wait until we will be able to offer more
+	if (MinBytes > 0 && WriteAllowance < MinBytes)
+	{
+		State->DelayReasonMsg = TEXT("below caller min write size");
+		Result.DeferMs = (State->WriteRate > 0.0)
+			? uint32(FMath::Min(double(MinBytes) / State->WriteRate * 1000.0, double(MAX_uint32)))
+			: GetMinWaitMs();
+		return Result;
+	}
+
+	State->NextAllowedCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(WriteIntervalSeconds));
+	State->DelayReasonMsg   = TEXT("honoring write rate");
+
+	UE_LOGF(LogPlatformWriteMonitor, Verbose, "TryBeginWrite (%ls). %.2f MiB pending, allowance is %.4f MiB, next write in %.3fs", State->Name, double(MaxBytes) / MiB, double(WriteAllowance) / MiB, WriteIntervalSeconds);
+
+	Result.AllowedBytes = WriteAllowance;
+	return Result;
+}
+
+
+uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 ActualOps)
+{
+	FScopeLock Lock(&SubscribersLock);
+	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
+	if (!StatePtr)
+	{
+		UE_LOGF(LogPlatformWriteMonitor, Warning, "EndWrite called with invalid subscriber handle");
+		return 0;
+	}
+	FWriteSubscriberState* State = StatePtr->Get();
+
+	State->LastWrittenBytes = ActualBytesWritten;
+
+	const double ActualIntervalSeconds = ComputeWriteIntervalSeconds(State, ActualOps, ActualBytesWritten);
+	const uint32 ActualIntervalMs      = uint32(FMath::Min(ActualIntervalSeconds * 1000.0, double(MAX_uint32)));
+
+	const int64 Cycles = FPlatformTime::Cycles64();
+
+	// correct the gate if actuals consumed more time than the estimate set in TryBeginWrite
+	if (ActualIntervalSeconds > 0.0)
+	{
+		const int64 ActualIntervalCycles = int64(FPlatformTime::SecondsToCycles64(ActualIntervalSeconds));
+		State->NextAllowedCycles = FMath::Max(State->NextAllowedCycles, Cycles + ActualIntervalCycles);
+	}
+
+	uint32 RemainingMs = 0;
+	if (State->NextAllowedCycles > Cycles)
+	{
+		const int64 RemainingCycles = State->NextAllowedCycles - Cycles;
+		RemainingMs = uint32(FMath::Min(double(RemainingCycles) * FPlatformTime::GetSecondsPerCycle64() * 1000.0, double(MAX_uint32)));
+	}
+
+	return FMath::Max(ActualIntervalMs, RemainingMs);
+}
 
 
 
@@ -140,6 +536,19 @@ static FAutoConsoleCommand CmdDebugShow(
 		if (Module)
 		{
 			Module->ToggleInfoDisplay();
+		}
+	})
+);
+
+static FAutoConsoleCommand CmdDebugShowSubscribers(
+	TEXT("PlatformWrite.DebugShowSubscribers"),
+	TEXT("Toggle on-screen per-subscriber write budget stats."),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
+		if (Module)
+		{
+			Module->ToggleSubscriberDisplay();
 		}
 	})
 );
@@ -237,6 +646,11 @@ static FAutoConsoleCommand CmdDebugAdvisedTest(
 void FPlatformWriteMonitorModule::ToggleInfoDisplay()
 {
 	bShowInfoLines = !bShowInfoLines;
+}
+
+void FPlatformWriteMonitorModule::ToggleSubscriberDisplay()
+{
+	bShowSubscriberLines = !bShowSubscriberLines;
 }
 
 
@@ -374,6 +788,57 @@ void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverit
 		if (bTestRunning)
 		{
 			OutMessages.Add(ESeverity::Warning, FText::FromString(TEXT("Platform write: debug test running...")));
+		}
+	}
+
+	if (bShowSubscriberLines)
+	{
+		static const double MiB = 1024.0 * 1024.0;
+		const int64 NowCycles   = FPlatformTime::Cycles64();
+
+		FScopeLock ScopeLock(&SubscribersLock);
+		for (const TPair<FSubscriberHandle, TSharedPtr<FWriteSubscriberState>>& Pair : Subscribers)
+		{
+			const FWriteSubscriberState* Subscriber = Pair.Value.Get();
+
+			const float LastMiB             = Subscriber->LastWrittenBytes / float(MiB);
+			const double NextAllowedSeconds = (Subscriber->NextAllowedCycles > NowCycles) ? double(Subscriber->NextAllowedCycles - NowCycles) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
+
+			FString RateStr;
+			if (Subscriber->WriteRate >= double(MAX_int32))
+			{
+				RateStr = TEXT("unlimited");
+			}
+			else
+			{
+				RateStr = FString::Printf(TEXT("%.3f MiB/s"), Subscriber->WriteRate / MiB);
+			}
+
+			FString OpsStr;
+			if (Subscriber->OpsRate > 0.0)
+			{
+				OpsStr = FString::Printf(TEXT("  ops=%.0f/min"), Subscriber->OpsRate);
+			}
+
+			FString WaitStr;
+			if (NextAllowedSeconds > 0.0)
+			{
+				if (Subscriber->DelayReasonMsg != nullptr)
+				{
+					WaitStr = FString::Printf(TEXT("  waiting %.3fs (%s)"), NextAllowedSeconds, Subscriber->DelayReasonMsg);
+				}
+				else
+				{
+					WaitStr = FString::Printf(TEXT("  waiting %.3fs"), NextAllowedSeconds);
+				}
+			}
+			else
+			{
+				WaitStr = TEXT("  ready");
+			}
+
+
+			OutMessages.Add(ESeverity::Info, FText::FromString(FString::Printf(TEXT("%s write throttler: %s  lastwrite=%.4f MiB  rate=%s%s%s"), Subscriber->Name, LexToString(Subscriber->Urgency), LastMiB, *RateStr, *OpsStr, *WaitStr)));
 		}
 	}
 }

@@ -27,4 +27,45 @@ public:
 
 	// Returns the most recent write data
 	virtual const FPlatformWriteInfo& GetLatestWriteInfo() const = 0;
+
+
+	// ...write throttling support...
+
+	enum class EWriteUrgency : uint8
+	{
+		Idle,   // low demand; smaller writes may not get permission
+		Normal, // generally writes at recommended rate
+		Burst,  // used when a write is critical (i.e. buffer is nearly full)... eligible for a short duration of additional write rate
+	};
+
+	struct FSubscriberConfig
+	{
+		float WriteBias = 0.5f; // fractional 0-1 share of platform write budget (normalized) 
+	};
+
+	struct FWritePermission
+	{
+		uint32 AllowedBytes       = 0;          // when this is 0, write is denied and the caller should wait DeferMs
+		uint32 DeferMs            = 0;          // suggested retry delay when denied
+		uint64 AdvisedBytesPerSec = MAX_uint64; // subscriber's allocated rate; MAX_uint64 = unconstrained (if the caller wishes to manage writes themselves)
+		uint32 AdvisedOpsPerMin   = 0;          // subscriber's allocated ops rate; 0 = unconstrained (if the caller wishes to manage writes themselves)
+	};
+
+	using FSubscriberHandle = int32;
+	static constexpr FSubscriberHandle InvalidSubscriberHandle = INDEX_NONE;
+
+	// Register a subscriber; returns a handle. Name is for logging only.
+	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) = 0;
+
+	// Unregister and clear Handle. No-op if Handle is InvalidSubscriberHandle.
+	virtual void UnregisterWriteSubscriber(FSubscriberHandle& Handle) = 0;
+
+	// Set urgency for this subscriber. No-op if unchanged.
+	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) = 0;
+
+	// Request permission to write MinBytes..MaxBytes. EstimatedOps includes any flush ops that will follow.
+	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = 1) = 0;
+
+	// Notify write completion. Returns suggested delay ms before next write.
+	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 ActualOps = 1) = 0;
 };
