@@ -1045,9 +1045,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
-	if (TryRejectInstallRequest(Request))
+	if (ShouldReject(Request))
 	{
-		return;
+		Request.Result = MakeError(UE::IoStore::OnDemand::InstallPressureRejectedError());
+		return CompleteInstallRequest(Request);
 	}
 
 	if (InstallRequest.Args.ContentHandle.IsValid() == false)
@@ -2178,7 +2179,7 @@ void FOnDemandContentInstaller::UpdateInstallerPressure()
 	}
 }
 
-bool FOnDemandContentInstaller::TryRejectInstallRequest(FRequest& Request)
+bool FOnDemandContentInstaller::ShouldReject(FRequest& Request)
 {
 	if (CVars::bInstallerPressureEnableReject == false)
 	{
@@ -2199,8 +2200,6 @@ bool FOnDemandContentInstaller::TryRejectInstallRequest(FRequest& Request)
 
 	if (Request.Priority < MinPriority)
 	{
-		Request.Result = MakeError(UE::IoStore::OnDemand::InstallPressureRejectedError());
-		CompleteInstallRequest(Request);
 		return true;
 	}
 	return false;

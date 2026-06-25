@@ -295,7 +295,7 @@ private:
 	void							CompleteFlushLastAccessRequest(FRequest& Request);
 	void							Shutdown();
 	void							UpdateInstallerPressure();
-	bool							TryRejectInstallRequest(FRequest& Request);
+	bool							ShouldReject(FRequest& Request);
 
 	FOnDemandIoStore&				IoStore;
 	TUniquePtr<FInstallerThread>	InstallerThread;
