@@ -29,8 +29,8 @@ services:
     - "9042:9042"
   unreal_cloud_ddc:
     build:
-      context: "../../../"
-      dockerfile: Programs/UnrealCloudDDC/dockerfile
+      context: "../../../../../"
+      dockerfile: Engine/Source/Programs/UnrealCloudDDC/dockerfile
     ports:
     - "8080:8080" 
     networks:
