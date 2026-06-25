@@ -12,3 +12,6 @@ set_property(TARGET ScudoMemoryTrace PROPERTY CXX_STANDARD 20)
 
 set_target_properties(ScudoMemoryTrace PROPERTIES COMPILE_FLAGS "-fno-exceptions -fno-rtti -fno-unwind-tables -g -O3")
 set_target_properties(ScudoMemoryTrace PROPERTIES LINK_FLAGS_RELEASE "-s")
+
+# Enable support for non-4k virtual page sizes
+target_link_options(ScudoMemoryTrace PRIVATE -z max-page-size=16384)
