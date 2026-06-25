@@ -32,7 +32,7 @@ namespace UnrealGameSync
 
 	static class DeleteFilesTask
 	{
-		public static async Task<DeleteFilesResult> RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<DirectoryInfo> directoriesToDelete, ILogger logger, CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
+		public static async Task<DeleteFilesResult> RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, IReadOnlyList<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete, ILogger logger, CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
 		{
 			// Sync failures (rare, and a different shape) are collected here; file/folder delete failures are collected as
 			// (path, reason) pairs so they can be grouped by reason in the final message.
@@ -43,8 +43,9 @@ namespace UnrealGameSync
 			int deletedFolders = 0;
 
 			// The total counts are known up front, so report a determinate 0-1 fraction across all three stages. Updates are
-			// throttled to roughly 100 reports so a large delete doesn't flood the UI thread with marshalled callbacks.
-			int totalWork = filesToSync.Count + filesToDelete.Count + directoriesToDelete.Count;
+			// throttled to roughly 100 reports so a large delete doesn't flood the UI thread with marshalled callbacks. Each
+			// directory-to-delete is removed recursively, so weight it by the files/folders it contains.
+			int totalWork = filesToSync.Count + filesToDelete.Count + directoriesToDelete.Sum(d => d.FileCount + d.FolderCount);
 			int doneWork = 0;
 			int reportEvery = Math.Max(1, totalWork / 100);
 
@@ -101,46 +102,76 @@ namespace UnrealGameSync
 				}
 			}
 
-			// Throttle by this stage's own count (~100 updates) rather than the global cadence, so the count visibly advances
-			// even when this stage is only a small fraction of the total work.
-			int fileReportEvery = Math.Max(1, filesToDelete.Count / 100);
-			for (int idx = 0; idx < filesToDelete.Count; idx++)
+			// Delete the files in parallel - they're independent I/O, so on an SSD this is much faster than one-at-a-time for
+			// large file counts. Throttle progress reports to ~100 (by this stage's own count) so it advances visibly without
+			// flooding the UI thread. The shared counters are updated with Interlocked, and failures collected under a lock.
+			if (filesToDelete.Count > 0)
 			{
-				ReportProgress($"Deleting files ({idx + 1:N0} of {filesToDelete.Count:N0})...", idx == 0 || idx == filesToDelete.Count - 1 || (idx % fileReportEvery) == 0);
-
-				FileInfo fileToDelete = filesToDelete[idx];
-				try
+				int fileReportEvery = Math.Max(1, filesToDelete.Count / 100);
+				int processed = 0;
+				object failuresLock = new object();
+				ParallelOptions parallelOptions = new ParallelOptions
 				{
-					fileToDelete.IsReadOnly = false;
-					fileToDelete.Delete();
-					deletedFiles++;
-				}
-				catch (Exception ex)
-				{
-					logger.LogWarning(ex, "Unable to delete {File}", fileToDelete.FullName);
-					deleteFailures.Add((fileToDelete.FullName, DescribeReason(fileToDelete.FullName, ex)));
-				}
+					CancellationToken = cancellationToken,
+					MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount),
+				};
 
-				doneWork++;
+				Parallel.ForEach(filesToDelete, parallelOptions, fileToDelete =>
+				{
+					try
+					{
+						fileToDelete.IsReadOnly = false;
+						fileToDelete.Delete();
+						Interlocked.Increment(ref deletedFiles);
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning(ex, "Unable to delete {File}", fileToDelete.FullName);
+						lock (failuresLock)
+						{
+							deleteFailures.Add((fileToDelete.FullName, DescribeReason(fileToDelete.FullName, ex)));
+						}
+					}
+
+					Interlocked.Increment(ref doneWork);
+					int done = Interlocked.Increment(ref processed);
+					if (progress != null && (done == 1 || done == filesToDelete.Count || (done % fileReportEvery) == 0))
+					{
+						double? fraction = (totalWork > 0) ? Math.Min(1.0, (double)doneWork / totalWork) : (double?)null;
+						progress.Report(new ProgressUpdate($"Deleting files ({done:N0} of {filesToDelete.Count:N0})...", fraction));
+					}
+				});
 			}
 			int dirReportEvery = Math.Max(1, directoriesToDelete.Count / 100);
 			for (int idx = 0; idx < directoriesToDelete.Count; idx++)
 			{
 				ReportProgress($"Removing folders ({idx + 1:N0} of {directoriesToDelete.Count:N0})...", idx == 0 || idx == directoriesToDelete.Count - 1 || (idx % dirReportEvery) == 0);
 
-				DirectoryInfo directoryToDelete = directoriesToDelete[idx];
+				(DirectoryInfo directory, int fileCount, int folderCount) = directoriesToDelete[idx];
 				try
 				{
-					directoryToDelete.Delete(true);
-					deletedFolders++;
+					// Remove the whole folder in one recursive call rather than deleting 
+					// each file individually if we know we need to wipe the whole folder
+					try
+					{
+						directory.Delete(true);
+					}
+					catch (UnauthorizedAccessException)
+					{
+						// Only pay the expense of clearing the read-only flag if necessary
+						ClearReadOnlyAttributes(directory);
+						directory.Delete(true);
+					}
+					deletedFiles += fileCount;
+					deletedFolders += folderCount;
 				}
 				catch (Exception ex)
 				{
-					logger.LogWarning(ex, "Unable to delete {Directory}", directoryToDelete.FullName);
-					deleteFailures.Add((directoryToDelete.FullName, DescribeReason(directoryToDelete.FullName, ex)));
+					logger.LogWarning(ex, "Unable to delete {Directory}", directory.FullName);
+					deleteFailures.Add((directory.FullName, DescribeReason(directory.FullName, ex)));
 				}
 
-				doneWork++;
+				doneWork += fileCount + folderCount;
 			}
 
 			// Group the failed paths by their (de-duplicated) reason, so each reason is shown once as a heading with the
@@ -172,6 +203,17 @@ namespace UnrealGameSync
 			}
 
 			return new DeleteFilesResult(deletedFiles, deletedFolders, (message.Length > 0) ? message.ToString() : null);
+		}
+
+		static void ClearReadOnlyAttributes(DirectoryInfo directory)
+		{
+			foreach (FileInfo file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+			{
+				if ((file.Attributes & FileAttributes.ReadOnly) != 0)
+				{
+					file.Attributes &= ~FileAttributes.ReadOnly;
+				}
+			}
 		}
 
 		// Turns an exception into a concise reason for grouping/display, with the path stripped out - IO error messages quote

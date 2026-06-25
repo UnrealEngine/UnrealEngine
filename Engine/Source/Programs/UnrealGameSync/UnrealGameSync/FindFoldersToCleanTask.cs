@@ -277,8 +277,7 @@ namespace UnrealGameSync
 			PerforceHaveFolder rootHaveFolder = new PerforceHaveFolder();
 			foreach (string syncPath in _syncPaths)
 			{
-				List<FStatRecord> fileRecords = await perforceClient.FStatAsync($"{syncPath}#have", cancellationToken).ToListAsync(cancellationToken);
-				foreach (FStatRecord fileRecord in fileRecords)
+				await foreach (FStatRecord fileRecord in perforceClient.FStatAsync(-1, -1, null, "clientFile,headType,type", -1, FStatOptions.None, $"{syncPath}#have", cancellationToken))
 				{
 					if (fileRecord.ClientFile == null || !fileRecord.ClientFile.StartsWith(localRootPrefix, StringComparison.InvariantCultureIgnoreCase))
 					{

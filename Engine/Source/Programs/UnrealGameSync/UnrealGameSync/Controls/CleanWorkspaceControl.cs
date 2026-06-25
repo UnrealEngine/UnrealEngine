@@ -895,7 +895,7 @@ namespace UnrealGameSync
 
 			List<FileInfo> filesToSync = new List<FileInfo>();
 			List<FileInfo> filesToDelete = new List<FileInfo>();
-			List<DirectoryInfo> directoriesToDelete = new List<DirectoryInfo>();
+			List<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete = new List<(DirectoryInfo, int, int)>();
 
 			DeleteFilesResult result;
 			string? unexpectedError = null;
@@ -998,7 +998,7 @@ namespace UnrealGameSync
 		}
 
 		// Walks TreeNodeData (not the live TreeView), so it is safe to call from a background thread.
-		private static void FindSelection(TreeNodeData nodeData, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<DirectoryInfo> directoriesToDelete)
+		private static void FindSelection(TreeNodeData nodeData, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete)
 		{
 			if (nodeData._file != null)
 			{
@@ -1013,22 +1013,43 @@ namespace UnrealGameSync
 						filesToSync.Add(nodeData._file);
 					}
 				}
+				return;
 			}
-			else
+
+			// If the whole folder is being removed, delete it in one recursive call rather than enumerating and deleting each
+			// file individually (much faster for large folders). Don't recurse into it - the recursive delete handles
+			// its contents - but record the files/folders it contains so the success summary stays accurate.
+			if (nodeData._folder != null && nodeData._folder._emptyAfterClean && nodeData._numSelectedFiles == nodeData._numFiles)
 			{
-				if (nodeData._children != null)
+				(int fileCount, int folderCount) = CountContents(nodeData._folder);
+				directoriesToDelete.Add((nodeData._folder._directory, fileCount, folderCount));
+				return;
+			}
+
+			// Otherwise recurse into the partially-selected folder.
+			if (nodeData._children != null)
+			{
+				foreach (TreeNode childNode in nodeData._children)
 				{
-					foreach (TreeNode childNode in nodeData._children)
-					{
-						TreeNodeData childNodeData = childNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
-						FindSelection(childNodeData, filesToSync, filesToDelete, directoriesToDelete);
-					}
-				}
-				if (nodeData._folder != null && nodeData._folder._emptyAfterClean && nodeData._numSelectedFiles == nodeData._numFiles)
-				{
-					directoriesToDelete.Add(nodeData._folder._directory);
+					TreeNodeData childNodeData = childNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
+					FindSelection(childNodeData, filesToSync, filesToDelete, directoriesToDelete);
 				}
 			}
+		}
+
+		// Counts the files to delete and folders (including the folder itself) under a folder being removed wholesale, so the
+		// recursive delete can credit accurate counts to the success summary.
+		private static (int FileCount, int FolderCount) CountContents(FolderToClean folder)
+		{
+			int fileCount = folder._filesToDelete.Count;
+			int folderCount = 1;
+			foreach (FolderToClean subFolder in folder._nameToSubFolder.Values)
+			{
+				(int subFiles, int subFolders) = CountContents(subFolder);
+				fileCount += subFiles;
+				folderCount += subFolders;
+			}
+			return (fileCount, folderCount);
 		}
 
 		private void SelectAllBtn_Click(object sender, EventArgs e)
