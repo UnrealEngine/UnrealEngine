@@ -127,7 +127,7 @@ public class ICU : ModuleRules
 			string LibraryPath;
 			if (ICUVersion == ICU78VersionString)
 			{
-				if (Target.WindowsPlatform.Compiler.IsClang())
+				if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
 				{
 					LibraryPath = Path.Combine(ICULibPath, "Clang");
 				}
