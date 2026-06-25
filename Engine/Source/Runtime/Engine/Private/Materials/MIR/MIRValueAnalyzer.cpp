@@ -780,7 +780,11 @@ static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* V
 	return true;
 }
 
-static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value) 
+// Walks Value's operands and, for each uniform operand on the fringe of the uniform subgraph (a uniform consumed
+// by a non-uniform Value), materializes it for the GPU as PreshaderOut.  Also keeps each uniform operand's used
+// component mask up to date.  May re-run when an aggregate composite acquires new live operands, but this function
+// only re-ORs masks and re-marks already-marked operands, both no-ops if previously done.
+static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Value)
 {
 	MIR::FSubscript* ValueAsSubscript = Value->As<MIR::FSubscript>();
 	for (MIR::FValue* Use : Value->GetUses())
@@ -804,6 +808,8 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 		// offset zero is a dead aggregate slot (e.g. an unused MaterialAttributes component) pruned upstream.
 		// Composites are the exception, as their emission is deferred. This skip runs after the mask update
 		// above so a uniform reached only through a pruned slot still records its used components.
+		// NOTE: for HasPerComponentUses values (aggregate composites) this continue can be transiently hit for
+		// a seemingly pruned operand that becomes live on a later iteration.
 		if (Use->Analysis_PreshaderOffset == 0 && !Use->IsA(MIR::VK_Composite))
 		{
 			continue;
@@ -820,6 +826,11 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 			}
 		}
 	}
+}
+
+static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value)
+{
+	MarkPreshaderOutFringe(Preshader, Value);
 
 	// Every preshader candidate (uniform non-constant value) is evaluated on the CPU-side preshader and
 	// receives the Preshader flag. Values on the fringe also get PreshaderOut additively (set earlier
@@ -1109,6 +1120,11 @@ void FValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage)
 	}
 
 	#undef EXPAND_CASE
+}
+
+void FValueAnalyzer::MarkLivePreshaderFringe(MIR::FValue* Value)
+{
+	MarkPreshaderOutFringe(Preshader, Value);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////

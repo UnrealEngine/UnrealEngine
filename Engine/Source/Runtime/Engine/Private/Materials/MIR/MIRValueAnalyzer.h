@@ -52,6 +52,12 @@ struct FValueAnalyzer
 	// Performs stage-specific analysis on the given value, if the value kind requires some.
 	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
 
+	// Re-runs the preshader "fringe" marking (the operand walk in AnalyzeForPreshader that materializes uniform
+	// operands of non-uniform values as PreshaderOut).  The module builder calls this on each iteration that adds
+	// new live components to an aggregate or other value types with HasPerComponentUses.  Idempotent (harmless to
+	// call multiple times on the same Value).
+	void MarkLivePreshaderFringe(MIR::FValue* Value);
+
 	// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
 	// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
 	// consumer demotes still-unconstrained operands to Half, a Full consumer promotes them.  Acts as a no-op

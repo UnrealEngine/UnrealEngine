@@ -1656,6 +1656,13 @@ struct MIR::Internal::FModuleBuilderImpl
 		{
 			ValueAnalyzer.Analyze(TopValue);
 		}
+		else if (TopValue->HasPerComponentUses())
+		{
+			// Need to re-run preshader fringe analysis logic when an aggregate (or any value with HasPerComponentUses) accrues new
+			// live operands, as the Analyze call above only runs the first time the aggregate is encountered, and PreshaderOut
+			// markup will have been skipped for values that appeared to have been pruned at the time of the initial Analyze call.
+			ValueAnalyzer.MarkLivePreshaderFringe(TopValue);
+		}
 
 		// If value hasn't been analyzed in this stage yet, do so.
 		if (!TopValue->HasFlags(StageFlag))
