@@ -878,10 +878,12 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	Primitives.SelectionCDF = PrimitiveSelectionCDF;
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
 
+#if !NO_LOGGING
 	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
 	{
 		UE_LOGF(LogPCG, Verbose, "Spawning %u instance(s) of '%ls'.", PrimitiveInfo.Descriptor.NumInstances, *PrimitiveInfo.Descriptor.StaticMesh.ToString());
 	}
+#endif
 
 	// Useful for debugging instance counts.
 	//UE_LOGF(LogPCG, Log, "Input points %d, total instance count %d (+ %.2f%%)", TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
