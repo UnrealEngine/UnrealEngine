@@ -85,6 +85,10 @@ namespace Jupiter
 			/// Dispatch events to subscribers within this single instance only (in-process), without an external broker.
 			/// </summary>
 			Local,
+
+			/// <summary>
+			/// Dispatch events via Redis pubsub
+			/// </summary>
 			Redis
 		}
 

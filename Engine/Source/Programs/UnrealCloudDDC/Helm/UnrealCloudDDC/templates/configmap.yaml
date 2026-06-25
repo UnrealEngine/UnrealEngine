@@ -32,7 +32,7 @@ UnrealCloudDDC:
   BlobIndexImplementation :  {{ default "Scylla" $config.BlobIndexImplementation }}
   BuildStoreImplementation :  {{ default "Scylla" $config.BuildStoreImplementation }}
 
-  EventImplementation: {{ default "Disabled" $config.EventImplementation }}
+  EventImplementation: {{ default "Local" $config.EventImplementation }}
   DataStoreImplementation: {{ default "Filesystem" $config.DataStoreImplementation }}
 
 {{- if hasKey $config "EnableOnDemandReplication" }}
