@@ -82,4 +82,9 @@ public static class HordeEnvVars
 			return Int32.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int result) ? result : null;
 		}
 	}
+
+	/// <summary>
+	/// Whether the current job is a preflight. True when <see cref="PreflightChange"/> is set.
+	/// </summary>
+	public static bool IsPreflight => PreflightChange.HasValue;
 }
