@@ -141,7 +141,7 @@ TCHAR const* UOptimusGroomStrandsWriteDataInterface::GetShaderVirtualPath() cons
 
 void UOptimusGroomStrandsWriteDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UOptimusGroomStrandsWriteDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const

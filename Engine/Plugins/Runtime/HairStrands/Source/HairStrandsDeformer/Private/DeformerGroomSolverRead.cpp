@@ -256,7 +256,7 @@ TCHAR const* UOptimusGroomSolverReadDataInterface::GetShaderVirtualPath() const
 
 void UOptimusGroomSolverReadDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UOptimusGroomSolverReadDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const

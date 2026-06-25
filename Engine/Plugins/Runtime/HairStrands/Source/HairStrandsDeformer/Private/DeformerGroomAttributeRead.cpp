@@ -240,7 +240,7 @@ TCHAR const* UOptimusGroomAttributeReadDataInterface::GetShaderVirtualPath() con
 
 void UOptimusGroomAttributeReadDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UOptimusGroomAttributeReadDataInterface::GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const
