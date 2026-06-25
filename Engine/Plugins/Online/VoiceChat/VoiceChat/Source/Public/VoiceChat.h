@@ -68,10 +68,16 @@ struct FVoiceChatCallStats
 	double LatencyMaxMeasuredSeconds;
 	/** Average measured network latency in seconds. Zero if no measurements made */
 	double LatencyAverageMeasuredSeconds;
-	/** Total number of packets, both received and lost */
+	/** Total inbound packets, both received and lost */
 	int PacketsNumTotal;
-	/** Total number of lost packets */
+	/** Inbound packets lost */
 	int PacketsNumLost;
+	/** Average jitter-buffer delay in seconds (inbound). Zero if no measurements made */
+	double JitterBufferDelayAverageSeconds = 0.0;
+	/** Total outbound packets sent; denominator for outgoing loss. Zero if no measurement */
+	int OutgoingPacketsNumSent = 0;
+	/** Outbound packets reported lost by the remote. Zero if no measurement */
+	int OutgoingPacketsNumLost = 0;
 };
 
 struct FVoiceChatDeviceInfo
