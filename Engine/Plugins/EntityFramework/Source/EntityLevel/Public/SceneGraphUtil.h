@@ -270,11 +270,6 @@ namespace UE::SceneGraphUtil
 	ENTITYLEVEL_API bool PrefabIsReferencedBy(TNotNull<const UClass*> SearchFor, TNotNull<const UClass*> SearchIn);
 
 	/**
-	 * Instantiate a prefab
-	 */
-	ENTITYLEVEL_API verse::entity* CreateEntity(UEntityPrefab* Prefab, const FString& Name, const FTransform& Transform, bool bTransient = false);
-
-	/**
 	 * Set this entity to have its owned entities saved in external files.
 	 * 
 	 * @param Entity								The entity that will have its owned entities storage strategy changed.

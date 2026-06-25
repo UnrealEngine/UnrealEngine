@@ -746,49 +746,6 @@ UEntityPrefab* UE::SceneGraphUtil::CreateEmptyPrefab(FStringView ClassName, cons
 	return CreatePrefabOfType(verse::entity::StaticClass(), ClassName, PackagePath);
 }
 
-verse::entity* UE::SceneGraphUtil::CreateEntity(UEntityPrefab* Prefab, const FString& Name, const FTransform& Transform, bool bTransient)
-{
-#if WITH_EDITOR
-	if (!Prefab)
-	{
-		UE_LOGF(LogEntityLevel, Error, "NULL Prefab passed toSpawnEntityFromPrefab");
-		return nullptr;
-	}
-
-	UActorFactory* EntityFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(Prefab);
-	if (!EntityFactory)
-	{
-		UE_LOGF(LogEntityLevel, Error, "No EntityFactory found for asset '%ls'", *Prefab->GetName());
-		return nullptr;
-	}
-
-	FText ErrorText;
-	if (!EntityFactory->CanCreateActorFrom(FAssetData(Prefab), ErrorText))
-	{
-		UE_LOGF(LogEntityLevel, Error, "Can't create actor from prefab asset '%ls' by the factory: '%ls'", *Prefab->GetName(), *ErrorText.ToString());
-		return nullptr;
-	}
-
-	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
-	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
-
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.ObjectFlags = RF_Transactional;
-	if (bTransient)
-	{
-		SpawnParams.ObjectFlags |= RF_Transient;
-	}
-	SpawnParams.Name = FName(Name);
-
-	AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(EntityFactory->CreateActor(Prefab, World->GetCurrentLevel(), Transform, SpawnParams));
-
-	return Proxy ? Cast<verse::entity>(Proxy->Entity) : nullptr;
-#else
-	ensureMsgf(false,TEXT("NYI"));
-	return nullptr;
-#endif // WITH_EDITOR
-}
-
 bool UE::SceneGraphUtil::CanRenameEntity(TNotNull<const verse::entity*> Entity)
 {
 	// Disallow renaming of CDOs.
