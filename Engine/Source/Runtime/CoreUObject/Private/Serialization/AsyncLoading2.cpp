@@ -619,7 +619,7 @@ static FAutoConsoleVariableRef CVarGStallDetectorIdleLoops(
 );
 
 #if ALT2_DUMP_STATE_ON_HANG
-static bool GLoaderDumpThreadStacksOnHang = false; // !UE_BUILD_SHIPPING;
+static bool GLoaderDumpThreadStacksOnHang = !UE_BUILD_SHIPPING;
 static FAutoConsoleVariableRef CVarGLoaderDumpThreadStacksOnHang(
 	TEXT("s.LoaderDumpThreadStacksOnHang"),
 	GLoaderDumpThreadStacksOnHang,
@@ -6553,13 +6553,6 @@ void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentSta
 
 	FAsyncLoadingThreadState2Scope WorkerStateScope(LocalThreadState);
 
-#if ALT2_DUMP_STATE_ON_HANG
-	// Publish this thread as the one currently doing parallel work on this package, for the hang dumper.
-	// The phase graph guarantees at most one in-flight parallel node per package, so this slot has a single writer.
-	Package->ParallelExecutingThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
-	ON_SCOPE_EXIT { Package->ParallelExecutingThreadId.store(0, std::memory_order_relaxed); };
-#endif
-
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	// Firing a node can come from anywhere, needs to remove any current visibility filter
 	// A proper visibility filter is expected to be setup properly in each different nodes
@@ -6570,6 +6563,9 @@ void FEventLoadNode2::ParallelLoadingWork(FAsyncLoadingThreadState2* InParentSta
 	ThreadContext.AsyncPackage = Package;
 
 	EEventLoadNodeExecutionResult Result = Execute(LocalThreadState);
+	
+	// Use-after-free territory. Do not touch Package after the execute function since it's last ref could have been released.
+
 	check(Result == EEventLoadNodeExecutionResult::Complete);
 
 	ThreadContext.AsyncPackage = nullptr;
@@ -6638,6 +6634,12 @@ EEventLoadNodeExecutionResult FEventLoadNode2::Execute(FAsyncLoadingThreadState2
 	if (ThreadState.bIsWorkerThread)
 	{
 		Package->AddRef();
+
+#if ALT2_DUMP_STATE_ON_HANG
+		// Publish this thread as the one currently doing parallel work on this package, for the hang dumper.
+		// The phase graph guarantees at most one in-flight parallel node per package, so this slot has a single writer.
+		Package->ParallelExecutingThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+#endif
 	}
 
 	check(BarrierCount.load(std::memory_order_relaxed) == 0);
@@ -6654,6 +6656,9 @@ EEventLoadNodeExecutionResult FEventLoadNode2::Execute(FAsyncLoadingThreadState2
 
 	if (ThreadState.bIsWorkerThread)
 	{
+#if ALT2_DUMP_STATE_ON_HANG
+		Package->ParallelExecutingThreadId.store(0, std::memory_order_relaxed);
+#endif
 		Package->Release();
 	}
 	return Result;
