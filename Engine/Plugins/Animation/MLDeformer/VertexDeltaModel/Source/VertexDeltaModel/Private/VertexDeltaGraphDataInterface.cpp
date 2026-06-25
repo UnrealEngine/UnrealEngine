@@ -71,7 +71,7 @@ TCHAR const* UVertexDeltaGraphDataInterface::GetShaderVirtualPath() const
 
 void UVertexDeltaGraphDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UVertexDeltaGraphDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
