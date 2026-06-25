@@ -225,6 +225,16 @@ void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
 
 				Obj->ClearFlags(RF_Transient);
 			}, EGetObjectsFlags::IncludeNestedObjects);
+
+		// Externalize the actor (it won't have been done yet since it was marked RF_Transient until this point)
+		AActor* const SpawnedActor = GeneratedResources.SpawnedActor.Get();
+		if (const ULevel* const Level = SpawnedActor->GetLevel())
+		{
+			if (Level->ShouldCreateNewExternalActors() && SpawnedActor->SupportsExternalPackaging() && !SpawnedActor->IsPackageExternal())
+			{
+				SpawnedActor->SetPackageExternal(true, true);
+			}
+		}
 	}
 	
 	if (GeneratedResources.GeneratedPCGComponent.IsValid())
