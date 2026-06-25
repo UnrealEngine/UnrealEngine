@@ -9,6 +9,7 @@
 #include "DSP/ReferenceDelayEstimator.h"
 #include "DSP/SlidingWindow.h"
 
+#include "Math/VectorRegister.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace
@@ -109,10 +110,10 @@ FReferenceEchoCanceller::FReferenceEchoCanceller(const FSettings& InSettings)
 
 	if (InSettings.bEnableResidualSuppression)
 	{
-		DetCrossReal.SetNumZeroed(NumBins);
-		DetCrossImag.SetNumZeroed(NumBins);
-		DetMicPower.SetNumZeroed(NumBins);
-		DetRefPower.SetNumZeroed(NumBins);
+		DetectorCrossReal.SetNumZeroed(NumBins);
+		DetectorCrossImag.SetNumZeroed(NumBins);
+		DetectorMicPower.SetNumZeroed(NumBins);
+		DetectorRefPower.SetNumZeroed(NumBins);
 		DetectorG2.SetNumZeroed(NumBins);
 		LeakageRho.SetNumZeroed(NumBins);
 		ResidPowerSmoothed.SetNumZeroed(NumBins);
@@ -251,10 +252,10 @@ void FReferenceEchoCanceller::Reset()
 	Audio::ArraySetToConstantInplace(RefPowerSmoothed, 0.f);
 	if (Settings.bEnableResidualSuppression)
 	{
-		Audio::ArraySetToConstantInplace(DetCrossReal, 0.f);
-		Audio::ArraySetToConstantInplace(DetCrossImag, 0.f);
-		Audio::ArraySetToConstantInplace(DetMicPower, 0.f);
-		Audio::ArraySetToConstantInplace(DetRefPower, 0.f);
+		Audio::ArraySetToConstantInplace(DetectorCrossReal, 0.f);
+		Audio::ArraySetToConstantInplace(DetectorCrossImag, 0.f);
+		Audio::ArraySetToConstantInplace(DetectorMicPower, 0.f);
+		Audio::ArraySetToConstantInplace(DetectorRefPower, 0.f);
 		Audio::ArraySetToConstantInplace(DetectorG2, 0.f);
 		Audio::ArraySetToConstantInplace(LeakageRho, 0.f);
 		Audio::ArraySetToConstantInplace(ResidPowerSmoothed, 0.f);
@@ -289,6 +290,61 @@ float FReferenceEchoCanceller::GetDelayConfidence() const
 	return DelayEstimator.IsValid() ? DelayEstimator->GetConfidence() : 0.f;
 }
 
+void FReferenceEchoCanceller::ApplyResidualSuppression()
+{
+	++BlocksSinceActive;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_RES);
+	float* RESTRICT ResSpec = MicSpectrum.GetData();       // now holds the linear residual e(k)
+	const float* RESTRICT ResRefSpec = RefSpectrum.GetData();
+	float* RESTRICT Pref = RefPowerForRes.GetData();
+	float* RESTRICT Pres = ResidPowerSmoothed.GetData();
+	float* RESTRICT Rho  = LeakageRho.GetData();
+	float* RESTRICT Gsm  = GainSmoothed.GetData();
+	const float* RESTRICT G2 = DetectorG2.GetData();
+	const float* RESTRICT Gam = GammaCurve.GetData();
+	const float* RESTRICT Bet = BetaCurve.GetData();
+	const float PowerAlpha = ResPowerAlpha;
+	const float RhoAlpha = LeakageAlpha;
+	const float GainSmoothAlpha = GainAlpha;
+	const float LearnCoh = Settings.LeakageLearnCoherence;
+
+	// Relative epsilon from mean reference power this block (scale-correct).
+	const int32 NB = FFT->NumOutputFloats() / 2;
+	float MeanRefP = 0.f;
+	for (int32 k = 0; k < NB; ++k)
+	{
+		const float Rr = ResRefSpec[2 * k];
+		const float Ri = ResRefSpec[2 * k + 1];
+		MeanRefP += Rr * Rr + Ri * Ri;
+	}
+	const float EpsR = 1e-6f * (MeanRefP / FMath::Max(1, NB)) + 1e-20f;
+
+	for (int32 k = 0; k < NB; ++k)
+	{
+		const float Er = ResSpec[2 * k];
+		const float Ei = ResSpec[2 * k + 1];
+		const float Rr = ResRefSpec[2 * k];
+		const float Ri = ResRefSpec[2 * k + 1];
+		const float ResidP = Er * Er + Ei * Ei;
+		const float RefP = Rr * Rr + Ri * Ri;
+		Pref[k] += PowerAlpha * (RefP - Pref[k]);
+		Pres[k] += PowerAlpha * (ResidP - Pres[k]);
+
+		// Learn rho ONLY on confidently echo-dominated bins; never warm-up-forced.
+		if (G2[k] > LearnCoh)
+		{
+			const float InstRho = ResidP / (Pref[k] + EpsR);
+			Rho[k] += RhoAlpha * (InstRho - Rho[k]);
+		}
+
+		const float Pecho = Rho[k] * Pref[k];
+		const float G = FMath::Max(Bet[k], 1.f - Gam[k] * Pecho / (Pres[k] + EpsR));
+		Gsm[k] += GainSmoothAlpha * (G - Gsm[k]);   // temporal smoothing (anti-musical-noise)
+		ResSpec[2 * k] = Er * Gsm[k];
+		ResSpec[2 * k + 1] = Ei * Gsm[k];
+	}
+}
+
 void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicBlock, Audio::FAlignedFloatBuffer& InRefBlock)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock);
@@ -306,10 +362,8 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 		FFT->ForwardRealToComplex(InRefBlock.GetData(), RefSpectrum.GetData());
 	}
 
-	// --- Per-bin complex Wiener cancellation (operates on MicSpectrum in place) ---
-	// Ĥ(k) = <Mic·conj(Ref)> / (<|Ref|^2> + eps); cleaned(k) = Mic(k) - Ĥ(k)·Ref(k).
-	// Complex subtraction preserves the mic phase, so an uncorrelated near-end voice
-	// (no matching reference) is left intact. Skipped while auto-align is still acquiring.
+	// Cancel the echo, then optionally suppress the residual, in the frequency domain. Skipped
+	// while auto-align is still acquiring, so the block reconstructs the mic delayed but unaltered.
 	if (bCancellationActive)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_Cancellation);
@@ -326,11 +380,11 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 		float* RESTRICT Srr = RefPowerSmoothed.GetData();
 
 		// Hoist detector buffer pointers (only non-null / indexed when bEnableResidualSuppression).
-		float* RESTRICT DetCR  = Settings.bEnableResidualSuppression ? DetCrossReal.GetData()  : nullptr;
-		float* RESTRICT DetCI  = Settings.bEnableResidualSuppression ? DetCrossImag.GetData()  : nullptr;
-		float* RESTRICT DetMP  = Settings.bEnableResidualSuppression ? DetMicPower.GetData()   : nullptr;
-		float* RESTRICT DetRP  = Settings.bEnableResidualSuppression ? DetRefPower.GetData()   : nullptr;
-		float* RESTRICT DetG2  = Settings.bEnableResidualSuppression ? DetectorG2.GetData()    : nullptr;
+		float* RESTRICT DetectorCrossR  = Settings.bEnableResidualSuppression ? DetectorCrossReal.GetData()  : nullptr;
+		float* RESTRICT DetectorCrossI  = Settings.bEnableResidualSuppression ? DetectorCrossImag.GetData()  : nullptr;
+		float* RESTRICT DetectorMicP  = Settings.bEnableResidualSuppression ? DetectorMicPower.GetData()   : nullptr;
+		float* RESTRICT DetectorRefP  = Settings.bEnableResidualSuppression ? DetectorRefPower.GetData()   : nullptr;
+		float* RESTRICT DetectorG2Out  = Settings.bEnableResidualSuppression ? DetectorG2.GetData()    : nullptr;
 
 		for (int32 k = 0; k < NumBins; ++k)
 		{
@@ -351,14 +405,15 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 			float Gate = 1.f;
 			if (Settings.bEnableResidualSuppression)
 			{
-				const float DetAlpha = DetectorAlpha;
-				DetCR[k] += DetAlpha * (CrossR - DetCR[k]);
-				DetCI[k] += DetAlpha * (CrossI - DetCI[k]);
-				DetMP[k] += DetAlpha * ((Mr * Mr + Mi * Mi) - DetMP[k]);
-				DetRP[k] += DetAlpha * (RefP - DetRP[k]);
-				const float G2 = (DetCR[k] * DetCR[k] + DetCI[k] * DetCI[k])
-				                 / (DetMP[k] * DetRP[k] + 1e-20f);
-				DetG2[k] = G2;
+				DetectorCrossR[k] += DetectorAlpha * (CrossR - DetectorCrossR[k]);
+				DetectorCrossI[k] += DetectorAlpha * (CrossI - DetectorCrossI[k]);
+				DetectorMicP[k] += DetectorAlpha * ((Mr * Mr + Mi * Mi) - DetectorMicP[k]);
+				DetectorRefP[k] += DetectorAlpha * (RefP - DetectorRefP[k]);
+				// Coherence is bounded to [0,1], but the independent PSD smoothers and epsilon floor can
+				// push it over; clamp so it can't inflate the gate or the RES rho learn-gate.
+				const float G2 = FMath::Min(1.f, (DetectorCrossR[k] * DetectorCrossR[k] + DetectorCrossI[k] * DetectorCrossI[k])
+				                 / (DetectorMicP[k] * DetectorRefP[k] + 1e-20f));
+				DetectorG2Out[k] = G2;
 				Gate = (BlocksSinceActive >= GateWarmupBlocks) ? FMath::Max(G2, Settings.GateFloor) : 1.f;
 			}
 
@@ -390,57 +445,7 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 
 		if (Settings.bEnableResidualSuppression)
 		{
-			++BlocksSinceActive;
-			TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessOneBlock_RES);
-			float* RESTRICT ResSpec = MicSpectrum.GetData();       // now holds the linear residual e(k)
-			const float* RESTRICT ResRefSpec = RefSpectrum.GetData();
-			float* RESTRICT Pref = RefPowerForRes.GetData();
-			float* RESTRICT Pres = ResidPowerSmoothed.GetData();
-			float* RESTRICT Rho  = LeakageRho.GetData();
-			float* RESTRICT Gsm  = GainSmoothed.GetData();
-			const float* RESTRICT G2 = DetectorG2.GetData();
-			const float* RESTRICT Gam = GammaCurve.GetData();
-			const float* RESTRICT Bet = BetaCurve.GetData();
-			const float PowerAlpha = ResPowerAlpha;
-			const float RhoAlpha = LeakageAlpha;
-			const float GainSmoothAlpha = GainAlpha;
-			const float LearnCoh = Settings.LeakageLearnCoherence;
-
-			// Relative epsilon from mean reference power this block (scale-correct).
-			const int32 NB = FFT->NumOutputFloats() / 2;
-			float MeanRefP = 0.f;
-			for (int32 k = 0; k < NB; ++k)
-			{
-				const float Rr = ResRefSpec[2 * k];
-				const float Ri = ResRefSpec[2 * k + 1];
-				MeanRefP += Rr * Rr + Ri * Ri;
-			}
-			const float EpsR = 1e-6f * (MeanRefP / FMath::Max(1, NB)) + 1e-20f;
-
-			for (int32 k = 0; k < NB; ++k)
-			{
-				const float Er = ResSpec[2 * k];
-				const float Ei = ResSpec[2 * k + 1];
-				const float Rr = ResRefSpec[2 * k];
-				const float Ri = ResRefSpec[2 * k + 1];
-				const float ResidP = Er * Er + Ei * Ei;
-				const float RefP = Rr * Rr + Ri * Ri;
-				Pref[k] += PowerAlpha * (RefP - Pref[k]);
-				Pres[k] += PowerAlpha * (ResidP - Pres[k]);
-
-				// Learn rho ONLY on confidently echo-dominated bins; never warm-up-forced.
-				if (G2[k] > LearnCoh)
-				{
-					const float InstRho = ResidP / (Pref[k] + EpsR);
-					Rho[k] += RhoAlpha * (InstRho - Rho[k]);
-				}
-
-				const float Pecho = Rho[k] * Pref[k];
-				const float G = FMath::Max(Bet[k], 1.f - Gam[k] * Pecho / (Pres[k] + EpsR));
-				Gsm[k] += GainSmoothAlpha * (G - Gsm[k]);   // temporal smoothing (anti-musical-noise)
-				ResSpec[2 * k] = Er * Gsm[k];
-				ResSpec[2 * k + 1] = Ei * Gsm[k];
-			}
+			ApplyResidualSuppression();
 		}
 	}
 
@@ -468,6 +473,10 @@ void FReferenceEchoCanceller::ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicB
 void FReferenceEchoCanceller::ProcessAudio(const float* InMic, const float* InReference, float* OutClean, int32 InNumSamples)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FReferenceEchoCanceller::ProcessAudio);
+
+	// Flush denormals to zero for the call: the one-pole smoothers and OLA tail produce
+	// sub-normals as signals decay, which silently tank perf on the audio thread without FTZ.
+	FScopedFTZFloatMode FTZ;
 
 	// Auto-align: feed the estimator the raw (pre-delay) mic + reference. On the lock
 	// transition, align the reference to the measured delay once and engage cancellation for

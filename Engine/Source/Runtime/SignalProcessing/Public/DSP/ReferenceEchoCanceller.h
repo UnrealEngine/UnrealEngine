@@ -134,6 +134,10 @@ private:
 	// skipped, so the block reconstructs as an identity-delayed copy of the mic.
 	void ProcessOneBlock(Audio::FAlignedFloatBuffer& InMicBlock, Audio::FAlignedFloatBuffer& InRefBlock);
 
+	// Voice-guarded residual-echo suppression over the post-cancellation residual in MicSpectrum
+	// (in place). Called by ProcessOneBlock when Settings.bEnableResidualSuppression.
+	void ApplyResidualSuppression();
+
 	// Seeds the warm-up state (ctor + Reset): FFTSize-HopSize leading zeros into both
 	// sliding buffers, and HopSize-1 leading zeros into the output FIFO.
 	void PrimeWarmupState();
@@ -183,7 +187,7 @@ private:
 	Audio::FAlignedFloatBuffer RefPowerSmoothed;
 
 	// RES state (all sized NumBins; active only when Settings.bEnableResidualSuppression)
-	Audio::FAlignedFloatBuffer DetCrossReal, DetCrossImag, DetMicPower, DetRefPower; // detector cross/auto PSDs
+	Audio::FAlignedFloatBuffer DetectorCrossReal, DetectorCrossImag, DetectorMicPower, DetectorRefPower; // detector cross/auto PSDs
 	Audio::FAlignedFloatBuffer DetectorG2;  // per-bin coherence gamma^2 from the detector (scratch, read by RES)
 	Audio::FAlignedFloatBuffer LeakageRho;          // residual-echo / reference power ratio
 	Audio::FAlignedFloatBuffer ResidPowerSmoothed;  // smoothed |residual|^2
