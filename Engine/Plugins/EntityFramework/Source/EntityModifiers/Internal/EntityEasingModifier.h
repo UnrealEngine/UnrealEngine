@@ -69,16 +69,16 @@ struct FEntityEasingModifierClientData
 	FEntitySampledEasingModifierNative SampledEaseOut;
 
 	UPROPERTY()
-	double SampledEaseInDuration;
+	double SampledEaseInDuration = 0.0;
 
 	UPROPERTY()
-	double SampledEaseInOffset;
+	double SampledEaseInOffset = 0.0;
 
 	UPROPERTY()
-	double SampledEaseOutDuration;
+	double SampledEaseOutDuration = 0.0;
 
 	UPROPERTY()
-	double SampledEaseOutOffset;
+	double SampledEaseOutOffset = 0.0;
 };
 
 UCLASS(Abstract)
