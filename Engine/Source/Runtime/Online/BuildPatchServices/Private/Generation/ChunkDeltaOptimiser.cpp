@@ -337,7 +337,10 @@ namespace DeltaFactories
 			, MemoryChunkStoreStat(new DeltaStats::FNoMemoryChunkStoreStat())
 			, InstallerError(FInstallerErrorFactory::Create())
 		{
-			CloudSourceSharedContext->PreallocateThreads(1);
+			// ChunkDeltaOptimise creates 2 factories (CloudChunkSourceFactoryA, CloudChunkSourceFactoryB),
+			// each producing 2 FCloudChunkSource instances, each needing up to 2 concurrent threads
+			// on its own SharedContext.
+			CloudSourceSharedContext->PreallocateThreads(2);
 
 			CloudSourceConfig.bBeginDownloadsOnFirstGet = false;
 			CloudSourceConfig.MaxRetryCount = 30;
