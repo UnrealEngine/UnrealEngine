@@ -219,8 +219,9 @@ namespace Gauntlet
 
 			try
 			{
-				RequestListener.Prefixes.Add(String.Format("http://{0}/", GetListenAddressAndPort()));
-				Log.Info("Base URL is: " + String.Format("http://{0}/", GetListenAddressAndPort()));
+				string ListenUrl = String.Format("http://{0}/", GetListenAddressAndPort());
+				RequestListener.Prefixes.Add(ListenUrl);
+				Log.Info("Base URL is: " + ListenUrl);
 				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
 				RequestListener.Start();
 			}
@@ -229,15 +230,30 @@ namespace Gauntlet
 				Log.Warning("Not able to open listener on external port unless running as admin. Error Message:" + ex.Message);
 				return;
 			}
+
 			Console.WriteLine(String.Format("Listening on port {0}...", GauntletRPCListenPort));
 
 			// We always want to be listening for requests on this thread until we kill the loop.
 			while (!bHasReceivedTerminationCall && RequestListener.IsListening)
 			{
-				IAsyncResult ListenerContext = RequestListener.BeginGetContext(new AsyncCallback(ReceiveListenRequest), RequestListener);
-				ListenerContext.AsyncWaitHandle.WaitOne();
+				try
+				{
+					IAsyncResult ListenerContext = RequestListener.BeginGetContext(new AsyncCallback(ReceiveListenRequest), RequestListener);
+					ListenerContext.AsyncWaitHandle.WaitOne();
+				}
+				catch (Exception ex)
+				{
+					if (bHasReceivedTerminationCall)
+					{
+						break;
+					}
+					ThreadPool.GetAvailableThreads(out int AvailableWorkerThreads, out int AvailableIoThreads);
+					Log.Warning($"RPC relay accept error (IsListening={RequestListener.IsListening}, availableWorkerThreads={AvailableWorkerThreads}, availableIoThreads={AvailableIoThreads}); continuing to listen. Error: {ex.Message}");
+					Thread.Sleep(50);
+				}
 			}
 
+			Log.Info($"RPC relay accept loop exited (terminationRequested={bHasReceivedTerminationCall}, IsListening={RequestListener != null && RequestListener.IsListening}).");
 		}
 
 
@@ -283,7 +299,21 @@ namespace Gauntlet
 			{
 				return;
 			}
-			HttpListenerContext ListenerContext = RequestListener.EndGetContext(ListenResult);
+			HttpListenerContext ListenerContext;
+			try
+			{
+				ListenerContext = RequestListener.EndGetContext(ListenResult);
+			}
+			catch (Exception ex)
+			{
+				// Surface accept-completion failures (listener aborted/faulted) rather than throwing silently on the
+				// threadpool thread; the loop in ListenLoopThread keeps the relay alive.
+				if (!bHasReceivedTerminationCall)
+				{
+					Log.Warning($"RPC relay accept completion failed (IsListening={RequestListener != null && RequestListener.IsListening}). Error: {ex.Message}");
+				}
+				return;
+			}
 			HttpListenerRequest ListenerRequest = ListenerContext.Request;
 
 
