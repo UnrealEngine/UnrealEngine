@@ -3467,6 +3467,17 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		break;
 	}
 
+	case UE::Mutable::Private::EOpType::IM_CONFORM:
+	{
+		UE::Mutable::Private::FOperation::ImageConformArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageConformArgs>(MutableOperation);
+		OpName += FString::Printf(TEXT(" format: %s or %s - size: %dx%d - lods: %d"), 
+				StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.ConformDescriptor.m_format)]).Get(),
+				StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.ConformDescriptor.FormatIfAlpha)]).Get(),
+				(int32)Args.ConformDescriptor.m_size.X, (int32)Args.ConformDescriptor.m_size.Y,
+				(int32)Args.ConformDescriptor.m_lods); 
+		break;
+	}
+
 	case UE::Mutable::Private::EOpType::IM_MIPMAP:
 	{
 		UE::Mutable::Private::FOperation::ImageMipmapArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageMipmapArgs>(MutableOperation);
