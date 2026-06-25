@@ -12,6 +12,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// GoogleTest-style "fatal" variants: record the failure (just like TEST_*) and then return from the enclosing test function
+// so the remainder of the test is skipped. Use when continuing past the check is unsafe (null pointer, uninitialised buffer, etc.).
+#define ASSERT_TRUE(expression) \
+	do { if (!TEST_TRUE(expression)) { return; } } while (0)
+
+#define ASSERT_NOT_NULL(expression) \
+	do { if (!TEST_NOT_NULL(expression)) { return; } } while (0)
+
 BEGIN_DEFINE_SPEC(FChunkDataSerializationSpec, "BuildPatchServices.Unit", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	// Dependencies
 	TUniquePtr<BuildPatchServices::FFakeFileSystem> FakeFileSystem;
@@ -87,6 +95,8 @@ BEGIN_DEFINE_SPEC(FChunkDataSerializationSpec, "BuildPatchServices.Unit", EAutom
 			: DestBuffer(FUniqueBuffer::Alloc(DestSize))
 			, DestView(DestBuffer.GetView())
 		{
+			// Sentinel-fill so a missed/no-op copy into the destination is detectable.
+			FMemory::Memset(DestBuffer.GetData(), 0xCD, DestSize);
 		}
 	};
 
@@ -98,6 +108,11 @@ BEGIN_DEFINE_SPEC(FChunkDataSerializationSpec, "BuildPatchServices.Unit", EAutom
 			return false;
 		}
 		return FMemory::Memcmp(Buffer, OriginalData.GetData(), Size) == 0;
+	}
+
+	bool VerifyData(FMemoryView Buffer) const
+	{
+		return VerifyData((const uint8*)Buffer.GetData(), (uint32)Buffer.GetSize());
 	}
 END_DEFINE_SPEC(FChunkDataSerializationSpec)
 
@@ -163,10 +178,7 @@ void FChunkDataSerializationSpec::Define()
 				FValidateReadContext Ctx(TestDataSize);
 
 				const bool bValidateResult = RawSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
-				if (!TEST_TRUE(bValidateResult))
-				{
-					return;
-				}
+				ASSERT_TRUE(bValidateResult);
 				TEST_TRUE(Ctx.Header.Guid.IsValid());
 				TEST_EQUAL(Ctx.Header.Guid, TestChunkGuid);
 				// Raw data should have been read directly into destination, no compressed buffer
@@ -174,7 +186,7 @@ void FChunkDataSerializationSpec::Define()
 
 				const bool bDecompressResult = RawSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
 				TEST_TRUE(bDecompressResult);
-				TEST_TRUE(VerifyData((const uint8*)Ctx.DestBuffer.GetData(), TestDataSize));
+				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
 
@@ -187,17 +199,14 @@ void FChunkDataSerializationSpec::Define()
 				FValidateReadContext Ctx(TestDataSize);
 
 				const bool bValidateResult = RawSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
-				if (!TEST_TRUE(bValidateResult))
-				{
-					return;
-				}
+				ASSERT_TRUE(bValidateResult);
 				TEST_TRUE(Ctx.Header.Guid.IsValid());
 				TEST_TRUE(EnumHasAnyFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Compressed));
 				TEST_TRUE(Ctx.CompressedBuffer.GetSize() > 0);
 
 				const bool bDecompressResult = RawSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
 				TEST_TRUE(bDecompressResult);
-				TEST_TRUE(VerifyData((const uint8*)Ctx.DestBuffer.GetData(), TestDataSize));
+				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
 
@@ -210,15 +219,12 @@ void FChunkDataSerializationSpec::Define()
 				FValidateReadContext Ctx(TestDataSize);
 
 				const bool bValidateResult = ReadSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
-				if (!TEST_TRUE(bValidateResult))
-				{
-					return;
-				}
+				ASSERT_TRUE(bValidateResult);
 				TEST_TRUE(EnumHasAllFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Encrypted));
 
 				const bool bDecompressResult = ReadSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
 				TEST_TRUE(bDecompressResult);
-				TEST_TRUE(VerifyData((const uint8*)Ctx.DestBuffer.GetData(), TestDataSize));
+				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
 
@@ -231,39 +237,82 @@ void FChunkDataSerializationSpec::Define()
 				FValidateReadContext Ctx(TestDataSize);
 
 				const bool bValidateResult = ReadSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
-				if (!TEST_TRUE(bValidateResult))
-				{
-					return;
-				}
+				ASSERT_TRUE(bValidateResult);
 
 				const bool bDecompressResult = ReadSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
 				TEST_TRUE(bDecompressResult);
-				TEST_TRUE(VerifyData((const uint8*)Ctx.DestBuffer.GetData(), TestDataSize));
+				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
 
-		Describe("with undersized destination buffer", [this]()
+		Describe("with sub-chunk (undersized) destination buffer", [this]()
 		{
-			It("should still pass hash check but destination content is invalid", [this]()
+			// Production issues reads smaller than DataSizeUncompressed when a chunkinfo describes
+			// only a sub-window of the chunk. The destination must end up containing the first
+			// SubChunkSize bytes of the original chunk data. See DISTRO-13495 / FORT-1095729.
+			const uint32 SubChunkSize = TestDataSize / 2;
+
+			It("raw uncompressed: should populate destination with the first SubChunkSize bytes", [this, SubChunkSize]()
 			{
-				// In production, the destination is always full chunk size. A smaller buffer is
-				// a dead code path - hash passes (checked against CompressedBuffer) but the
-				// destination gets uninitialized data. See DISTRO-11455.
 				const TArray<uint8> SavedChunk = SaveChunkUncompressed(RawSerializer.Get());
 				FMemoryReader Reader(SavedChunk);
-				const uint32 SubChunkSize = TestDataSize / 2;
 				FValidateReadContext Ctx(SubChunkSize);
 
 				const bool bValidateResult = RawSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
-				if (!TEST_TRUE(bValidateResult))
-				{
-					return;
-				}
-				TEST_TRUE(Ctx.CompressedBuffer.GetSize() > 0);
+				ASSERT_TRUE(bValidateResult);
+				// Raw + sub-chunk routes the full chunk through CompressedBuffer.
+				TEST_EQUAL(Ctx.Header.StoredAs, EChunkStorageFlags::RawData);
+				TEST_EQUAL(Ctx.CompressedBuffer.GetSize(), (uint64)TestDataSize);
 
 				const bool bDecompressResult = RawSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
-				// TODO: [DISTRO-11455] DecompressAndDecryptValidatedRead should return false for a smaller buffer.
 				TEST_TRUE(bDecompressResult);
+				TEST_TRUE(VerifyData(Ctx.DestView));
+			});
+
+			It("compressed: should populate destination with the first SubChunkSize bytes", [this, SubChunkSize]()
+			{
+				const TArray<uint8> SavedChunk = SaveChunk(RawSerializer.Get());
+				FMemoryReader Reader(SavedChunk);
+				FValidateReadContext Ctx(SubChunkSize);
+
+				const bool bValidateResult = RawSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
+				ASSERT_TRUE(bValidateResult);
+				TEST_TRUE(EnumHasAnyFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Compressed));
+
+				const bool bDecompressResult = RawSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
+				TEST_TRUE(bDecompressResult);
+				TEST_TRUE(VerifyData(Ctx.DestView));
+			});
+
+			It("encrypted only: should populate destination with the first SubChunkSize bytes", [this, SubChunkSize]()
+			{
+				const TArray<uint8> SavedChunk = SaveChunkUncompressed(EncryptedSerializer.Get());
+				FMemoryReader Reader(SavedChunk);
+				FValidateReadContext Ctx(SubChunkSize);
+
+				const bool bValidateResult = ReadSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
+				ASSERT_TRUE(bValidateResult);
+				TEST_TRUE(EnumHasAllFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Encrypted));
+				TEST_FALSE(EnumHasAnyFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Compressed));
+
+				const bool bDecompressResult = ReadSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
+				TEST_TRUE(bDecompressResult);
+				TEST_TRUE(VerifyData(Ctx.DestView));
+			});
+
+			It("compressed + encrypted: should populate destination with the first SubChunkSize bytes", [this, SubChunkSize]()
+			{
+				const TArray<uint8> SavedChunk = SaveChunk(EncryptedSerializer.Get());
+				FMemoryReader Reader(SavedChunk);
+				FValidateReadContext Ctx(SubChunkSize);
+
+				const bool bValidateResult = ReadSerializer->ValidateAndRead(Reader, Ctx.DestView, Ctx.Header, Ctx.CompressedBuffer);
+				ASSERT_TRUE(bValidateResult);
+				TEST_TRUE(EnumHasAllFlags(Ctx.Header.StoredAs, EChunkStorageFlags::Compressed | EChunkStorageFlags::Encrypted));
+
+				const bool bDecompressResult = ReadSerializer->DecompressAndDecryptValidatedRead(Ctx.Header, Ctx.DestView, Ctx.CompressedBuffer);
+				TEST_TRUE(bDecompressResult);
+				TEST_TRUE(VerifyData(Ctx.DestView));
 			});
 		});
 
@@ -341,10 +390,7 @@ void FChunkDataSerializationSpec::Define()
 			EChunkLoadResult LoadResult;
 			TUniquePtr<IChunkDataAccess> Loaded(RawSerializer->LoadFromMemory(SavedChunk, LoadResult));
 			TEST_EQUAL(LoadResult, EChunkLoadResult::Success);
-			if (!TEST_NOT_NULL(Loaded.Get()))
-			{
-				return;
-			}
+			ASSERT_NOT_NULL(Loaded.Get());
 
 			const uint8* Data;
 			const FChunkHeader* Header;
@@ -361,10 +407,7 @@ void FChunkDataSerializationSpec::Define()
 			EChunkLoadResult LoadResult;
 			TUniquePtr<IChunkDataAccess> Loaded(RawSerializer->LoadFromMemory(SavedChunk, LoadResult));
 			TEST_EQUAL(LoadResult, EChunkLoadResult::Success);
-			if (!TEST_NOT_NULL(Loaded.Get()))
-			{
-				return;
-			}
+			ASSERT_NOT_NULL(Loaded.Get());
 
 			const uint8* Data;
 			const FChunkHeader* Header;
@@ -404,10 +447,7 @@ void FChunkDataSerializationSpec::Define()
 			EChunkLoadResult LoadResult;
 			TUniquePtr<IChunkDataAccess> Loaded(NoKeySerializer->LoadFromMemory(SavedChunk, LoadResult));
 			TEST_EQUAL(LoadResult, EChunkLoadResult::MissingSecretKey);
-			if (!TEST_NOT_NULL(Loaded.Get()))
-			{
-				return;
-			}
+			ASSERT_NOT_NULL(Loaded.Get());
 
 			// The returned data should preserve the encrypted chunk for later decryption.
 			const uint8* Data;
@@ -430,10 +470,7 @@ void FChunkDataSerializationSpec::Define()
 			EChunkLoadResult LoadResult;
 			TUniquePtr<IChunkDataAccess> Loaded(RawSerializer->LoadFromArchive(Reader, LoadResult));
 			TEST_EQUAL(LoadResult, EChunkLoadResult::Success);
-			if (!TEST_NOT_NULL(Loaded.Get()))
-			{
-				return;
-			}
+			ASSERT_NOT_NULL(Loaded.Get());
 
 			const uint8* Data;
 			const FChunkHeader* Header;
@@ -472,10 +509,7 @@ void FChunkDataSerializationSpec::Define()
 			EChunkLoadResult LoadResult;
 			TUniquePtr<IChunkDataAccess> Loaded(RawSerializer->LoadFromFile(TestFilename, LoadResult));
 			TEST_EQUAL(LoadResult, EChunkLoadResult::Success);
-			if (!TEST_NOT_NULL(Loaded.Get()))
-			{
-				return;
-			}
+			ASSERT_NOT_NULL(Loaded.Get());
 
 			const uint8* Data;
 			const FChunkHeader* Header;
