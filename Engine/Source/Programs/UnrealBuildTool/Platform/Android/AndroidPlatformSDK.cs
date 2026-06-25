@@ -5,11 +5,6 @@ using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
-///////////////////////////////////////////////////////////////////
-// If you are looking for supported version numbers, look in the
-// AndroidPlatformSDK.Versions.cs file next to this file
-///////////////////////////////////////////////////////////////////
-
 namespace UnrealBuildTool
 {
 	partial class AndroidPlatformSDK : UEBuildPlatformSDK

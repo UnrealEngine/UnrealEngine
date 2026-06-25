@@ -8,12 +8,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using UnrealBuildBase;
 
-///////////////////////////////////////////////////////////////////
-// If you are looking for supported version numbers, look in the
-// ApplePlatformSDK.Versions.cs file next to this file, and
-// als IOS/IOSPlatformSDK.Versions.cs
-///////////////////////////////////////////////////////////////////
-
 namespace UnrealBuildTool
 {
 	internal partial class ApplePlatformSDK : UEBuildPlatformSDK
@@ -49,6 +43,44 @@ namespace UnrealBuildTool
 		public static float GetPlatformSDKVersionFloat(string AppleOSName)
 		{
 			return Single.Parse(GetPlatformSDKVersion(AppleOSName) ?? "0.0", System.Globalization.CultureInfo.InvariantCulture);
+		}
+
+		/// <summary>
+		/// Get the default deployment target version for the given target type. This will be put into the .plist file for runtime check
+		/// Will be in the format A.B.C
+		/// </summary>
+		/// <param name="Type"></param>
+		/// <returns></returns>
+		public string GetDeploymentTargetVersion(TargetType Type)
+		{
+			string? DeploymentTarget = null;
+			if (Type == TargetType.Editor || Type == TargetType.Program)
+			{
+				DeploymentTarget = GetVersionFromConfig("EditorDeploymentTarget");
+			}
+
+			DeploymentTarget ??= GetRequiredVersionFromConfig("DeploymentTarget");
+
+			return DeploymentTarget;
+		}
+
+		/// <summary>
+		/// Get the default build target version for the given target type. This will be passed to clang when compiling/linking
+		/// Will be in the format AA.BB
+		/// </summary>
+		/// <param name="Type"></param>
+		/// <returns></returns>
+		public string GetBuildTargetVersion(TargetType Type)
+		{
+			string? DeploymentTarget = null;
+			if (Type == TargetType.Editor || Type == TargetType.Program)
+			{
+				DeploymentTarget = GetVersionFromConfig("EditorBuildTarget");
+			}
+
+			DeploymentTarget ??= GetRequiredVersionFromConfig("BuildTarget");
+
+			return DeploymentTarget;
 		}
 
 		// 8 bits per component, with high getting extra from high 32

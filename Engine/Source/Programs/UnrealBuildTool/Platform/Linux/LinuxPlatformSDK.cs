@@ -5,11 +5,6 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
-///////////////////////////////////////////////////////////////////
-// If you are looking for supported version numbers, look in the
-// LinuxPlatformSDK.Versions.cs file next to this file
-///////////////////////////////////////////////////////////////////
-
 namespace UnrealBuildTool
 {
 	partial class LinuxPlatformSDK : UEBuildPlatformSDK
