@@ -204,6 +204,10 @@ void CoordinateSystemConverter::convertJointDeltas(DNA& dna,
         newInputIndices.assign(originalInputIndices.begin(), originalInputIndices.end());
 
         const tdm::fmat3 changeOfBasis = tdm::change_of_basis<float>(srcCoordinateSystem, dstCoordinateSystem);
+        tdm::fmat3 scaleChangeOfBasis = changeOfBasis;
+        scaleChangeOfBasis.apply([](tdm::fvec3& row, tdm::dim_t /*unused*/) {
+            row.apply([](float& value, tdm::dim_t /*unused*/) { value = std::fabs(value); });
+        });
         for (std::size_t col = {}; col < colCount; ++col) {
             std::size_t newRowIndex = {};
             for (std::size_t row = {}; row < rowCount && newRowIndex < newOutputIndices.size();) {
@@ -231,7 +235,7 @@ void CoordinateSystemConverter::convertJointDeltas(DNA& dna,
                                                                      srcRotationSigns,
                                                                      dstRotationSequence,
                                                                      dstRotationSigns);
-                const tdm::fvec3 dstScale = tdm::convert_scale(srcScale, changeOfBasis);
+                const tdm::fvec3 dstScale = srcScale * scaleChangeOfBasis;
 
                 newValues[(newRowIndex + 0) * colCount + col] = dstTranslation[0];
                 newValues[(newRowIndex + 1) * colCount + col] = dstTranslation[1];
