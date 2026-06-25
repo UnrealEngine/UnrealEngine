@@ -847,6 +847,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bBodyTrackingChanged)
 		{
+			if (VisualizationObject)
+			{
+				// Visualization object is not transferable between body tracking and no body tracking
+				VisualizationObject = nullptr;
+
+				OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				VisualizationMesh = nullptr;
+
+				OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+
 			EMetaHumanBodyTrackerMode Mode = bBodyTracking ? EMetaHumanBodyTrackerMode::Offline : EMetaHumanBodyTrackerMode::None;
 			
 			SetFaceTrackingModels();
