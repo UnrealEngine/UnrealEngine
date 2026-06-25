@@ -108,10 +108,10 @@ RWStructuredBuffer<PVLightDetectionData> LightDetectionData;
 // ---------------------------------------------------------------------------
 float InvariantDot3(float3 A, float3 B)
 {
-	precise float Px  = INVARIANT_MUL(A.x, B.x);
-	precise float Py  = INVARIANT_MUL(A.y, B.y);
-	precise float Pz  = INVARIANT_MUL(A.z, B.z);
-	precise float Sxy = INVARIANT_ADD(Px, Py);
+	float Px  = INVARIANT_MUL(A.x, B.x);
+	float Py  = INVARIANT_MUL(A.y, B.y);
+	float Pz  = INVARIANT_MUL(A.z, B.z);
+	float Sxy = INVARIANT_ADD(Px, Py);
 	return INVARIANT_ADD(Sxy, Pz);
 }
 
@@ -140,9 +140,9 @@ float3 InvariantCross3(float3 A, float3 B)
 // collider vertices into world space before the ray-triangle test.
 float3 InvariantTransformPosition(float3 P, float4x4 M)
 {
-	precise float X = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].x), INVARIANT_MUL(P.y, M[1].x)), INVARIANT_MUL(P.z, M[2].x)), M[3].x);
-	precise float Y = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].y), INVARIANT_MUL(P.y, M[1].y)), INVARIANT_MUL(P.z, M[2].y)), M[3].y);
-	precise float Z = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].z), INVARIANT_MUL(P.y, M[1].z)), INVARIANT_MUL(P.z, M[2].z)), M[3].z);
+	float X = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].x), INVARIANT_MUL(P.y, M[1].x)), INVARIANT_MUL(P.z, M[2].x)), M[3].x);
+	float Y = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].y), INVARIANT_MUL(P.y, M[1].y)), INVARIANT_MUL(P.z, M[2].y)), M[3].y);
+	float Z = INVARIANT_ADD(INVARIANT_ADD(INVARIANT_ADD(INVARIANT_MUL(P.x, M[0].z), INVARIANT_MUL(P.y, M[1].z)), INVARIANT_MUL(P.z, M[2].z)), M[3].z);
 	return float3(X, Y, Z);
 }
 
@@ -173,9 +173,9 @@ float PVStableSqrt(float X)
 	{
 		return 0.0f;
 	}
-	precise float Sh       = sqrt(X);                       // 1-ULP seed (vendor-specific)
-	precise float Residual = INVARIANT_FMA(-Sh, Sh, X);     // X - Sh*Sh, exact via fused FMA
-	precise float Sl       = INVARIANT_DIV(Residual, INVARIANT_MUL(2.0f, Sh));
+	float Sh       = INVARIANT(sqrt(X));            // 1-ULP seed (vendor-specific)
+	float Residual = INVARIANT_FMA(-Sh, Sh, X);     // X - Sh*Sh, exact via fused FMA
+	float Sl       = INVARIANT_DIV(Residual, INVARIANT_MUL(2.0f, Sh));
 	return INVARIANT_ADD(Sh, Sl);
 }
 
@@ -185,12 +185,12 @@ float PVStableSqrt(float X)
 // than propagating NaN (NaN comparisons are themselves a divergence risk).
 float3 InvariantNormalize(float3 V)
 {
-	precise float LenSq = InvariantDot3(V, V);
+	float LenSq = InvariantDot3(V, V);
 	if (LenSq < EPSILON * EPSILON)
 	{
 		return float3(0, 0, 0);
 	}
-	precise float InvLen = INVARIANT_DIV(1.0f, PVStableSqrt(LenSq));
+	float InvLen = INVARIANT_DIV(1.0f, PVStableSqrt(LenSq));
 	return float3(INVARIANT_MUL(V.x, InvLen), INVARIANT_MUL(V.y, InvLen), INVARIANT_MUL(V.z, InvLen));
 }
 
@@ -198,7 +198,7 @@ float3 InvariantNormalize(float3 V)
 // ray, so a ULP here flips which triangle/cylinder the next bounce hits.
 float3 InvariantReflect(float3 I, float3 N)
 {
-	precise float TwoDot = INVARIANT_MUL(2.0f, InvariantDot3(I, N));
+	float TwoDot = INVARIANT_MUL(2.0f, InvariantDot3(I, N));
 	return float3(
 		INVARIANT_SUB(I.x, INVARIANT_MUL(TwoDot, N.x)),
 		INVARIANT_SUB(I.y, INVARIANT_MUL(TwoDot, N.y)),
@@ -514,7 +514,7 @@ void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uin
 			if (LightValue < 0.85)
 			{
 				LightValue = clamp(LightValue, 0.1, 1.0);
-				precise float LerpT = INVARIANT_DIV(INVARIANT_SUB(LightValue, 0.1), (0.85 - 0.1));
+				float LerpT = INVARIANT_DIV(INVARIANT_SUB(LightValue, 0.1), (0.85 - 0.1));
 				LightValue = INVARIANT_ADD(0.1, INVARIANT_MUL(LerpT, (1.0 - 0.1)));
 			}
 			else

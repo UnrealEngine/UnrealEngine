@@ -38,28 +38,28 @@ float PVStableSqrt(float X)
 	{
 		return 0.0f;
 	}
-	precise float Sh       = sqrt(X);
-	precise float Residual = INVARIANT_FMA(-Sh, Sh, X);
-	precise float Sl       = INVARIANT_DIV(Residual, INVARIANT_MUL(2.0f, Sh));
+	float Sh       = INVARIANT(sqrt(X));
+	float Residual = INVARIANT_FMA(-Sh, Sh, X);
+	float Sl       = INVARIANT_DIV(Residual, INVARIANT_MUL(2.0f, Sh));
 	return INVARIANT_ADD(Sh, Sl);
 }
 
 float PVLenSq(float3 V)
 {
-	precise float Px = INVARIANT_MUL(V.x, V.x);
-	precise float Py = INVARIANT_MUL(V.y, V.y);
-	precise float Pz = INVARIANT_MUL(V.z, V.z);
+	float Px = INVARIANT_MUL(V.x, V.x);
+	float Py = INVARIANT_MUL(V.y, V.y);
+	float Pz = INVARIANT_MUL(V.z, V.z);
 	return INVARIANT_ADD(INVARIANT_ADD(Px, Py), Pz);
 }
 
 float3 InvariantNormalize(float3 V)
 {
-	precise float LenSq = PVLenSq(V);
+	float LenSq = PVLenSq(V);
 	if (LenSq < PV_EPSILON * PV_EPSILON)
 	{
 		return float3(0, 0, 0);
 	}
-	precise float InvLen = INVARIANT_DIV(1.0f, PVStableSqrt(LenSq));
+	float InvLen = INVARIANT_DIV(1.0f, PVStableSqrt(LenSq));
 	return float3(INVARIANT_MUL(V.x, InvLen), INVARIANT_MUL(V.y, InvLen), INVARIANT_MUL(V.z, InvLen));
 }
 
