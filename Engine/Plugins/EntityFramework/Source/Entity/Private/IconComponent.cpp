@@ -153,7 +153,7 @@ void icon_component::SetIconNative(texture* NewIcon)
 		}
 #endif //WITH_EDITOR
 
-		IconPrivate = NewIcon;
+		IconPrivate.Set(NewIcon, this);
 		HasChangedFields.Set(true, this);
 		OnFieldsChangedCallback.ExecuteIfBound(this);
 		
