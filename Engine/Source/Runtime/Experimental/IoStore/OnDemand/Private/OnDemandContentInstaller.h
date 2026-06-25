@@ -262,6 +262,8 @@ public:
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
 	void							GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages);
+	EOnDemandInstallPressure		GetInstallPressure() const;
+	FOnDemandInstallPressureChanged& GetOnInstallPressureChangedDelegate();
 
 private:
 	bool							CanExecuteRequest(FRequest& Request) const;
@@ -292,6 +294,8 @@ private:
 	void							CompleteVerifyRequest(FRequest& Request);
 	void							CompleteFlushLastAccessRequest(FRequest& Request);
 	void							Shutdown();
+	void							UpdateInstallerPressure();
+	bool							TryRejectInstallRequest(FRequest& Request);
 
 	FOnDemandIoStore&				IoStore;
 	TUniquePtr<FInstallerThread>	InstallerThread;
@@ -306,6 +310,8 @@ private:
 	TMultiMap<FOnDemandChunkHash, FChunkDownloadRequest> PendingChunkDownloads;
 
 	std::atomic_bool				bShuttingDown{false};
+	std::atomic<EOnDemandInstallPressure> InstallPressure{EOnDemandInstallPressure::Normal};
+	FOnDemandInstallPressureChanged	OnInstallPressureChangedDelegate;
 };
 
 } // namespace UE::IoStore

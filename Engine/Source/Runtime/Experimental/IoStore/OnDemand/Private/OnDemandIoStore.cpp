@@ -1771,6 +1771,16 @@ void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallReques
 	Installer->UpdateInstallRequestPriority(InstallRequest, NewPriority);
 }
 
+EOnDemandInstallPressure FOnDemandIoStore::GetInstallPressure() const
+{
+	return Installer->GetInstallPressure();
+}
+
+FOnDemandInstallPressureChanged& FOnDemandIoStore::GetOnInstallPressureChangedDelegate()
+{
+	return Installer->GetOnInstallPressureChangedDelegate();
+}
+
 FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const
 {
 	FOnDemandCacheUsage CacheUsage;

@@ -37,6 +37,20 @@ const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType)
 	static_assert(EOnDemandInstallCasType::Count == 2); // Does not include 'None'
 }
 
+const TCHAR* LexToString(UE::IoStore::EOnDemandInstallPressure Pressure)
+{
+	using namespace UE::IoStore;
+
+	switch (Pressure)
+	{
+	case EOnDemandInstallPressure::Normal:	return TEXT("Normal");
+	case EOnDemandInstallPressure::Elevated:return TEXT("Elevated");
+	case EOnDemandInstallPressure::Critical:return TEXT("Critical");
+	}
+
+	return TEXT("Unknown");
+}
+
 void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String)
 {
 	using namespace UE::IoStore;

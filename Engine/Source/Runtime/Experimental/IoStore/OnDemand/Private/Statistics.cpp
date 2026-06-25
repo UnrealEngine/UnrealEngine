@@ -806,6 +806,7 @@ struct FInstallerCounters
 	std::atomic_uint64_t	CacheHitTotalPct{0};
 };
 FInstallerCounters InstallerCounters;
+static std::atomic<EOnDemandInstallPressure> GInstallPressure{EOnDemandInstallPressure::Normal};
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FInstallerAnalytics
@@ -1420,6 +1421,19 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 		HttpStats(TEXT("IAD"), EHttpRequestType::Installed);
 	}
 
+	// Install pressure (only shown when not Normal)
+	{
+		const EOnDemandInstallPressure Pressure = GInstallPressure.load(std::memory_order_relaxed);
+		if (Pressure == EOnDemandInstallPressure::Elevated)
+		{
+			AddInfo(FString::Printf(TEXT("IAD Install Pressure: %s"), LexToString(Pressure)));
+		}
+		else if (Pressure == EOnDemandInstallPressure::Critical)
+		{
+			AddError(FString::Printf(TEXT("IAD Install Pressure: %s"), LexToString(Pressure)));
+		}
+	}
+
 	// Streaming cache
 	{
 		TStringBuilder<256> CachingText;
@@ -2012,6 +2026,12 @@ void FOnDemandIoBackendStats::OnCSVProfileEndRequested()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void FOnDemandContentInstallerStats::OnInstallPressureChanged(EOnDemandInstallPressure NewPressure)
+{
+	GInstallPressure.store(NewPressure, std::memory_order_relaxed);
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("[IoStore] InstallPressure -> %s"), LexToString(NewPressure));
+}
+
 void FOnDemandContentInstallerStats::OnRequestEnqueued()
 {
 	InstallerCounters.InflightCount.Increment();

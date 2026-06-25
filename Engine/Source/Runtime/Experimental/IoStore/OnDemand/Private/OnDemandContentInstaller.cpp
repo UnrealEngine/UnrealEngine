@@ -116,6 +116,41 @@ namespace UE::IoStore
 			InstallerThreadPriorityIndex,
 			TEXT("Thread priority of the IoStore installer thread, as an EThreadPriority int value. Switchable at runtime.")
 			);
+
+		static int32 InstallerPressureElevatedThreshold = 5000;
+		static FAutoConsoleVariableRef CVar_InstallerPressureElevatedThreshold(
+			TEXT("iostore.InstallerPressure.ElevatedThreshold"),
+			InstallerPressureElevatedThreshold,
+			TEXT("Number of pending chunk downloads that triggers Elevated install pressure. Set to -1 to disable.")
+			);
+
+		static int32 InstallerPressureCriticalThreshold = 15000;
+		static FAutoConsoleVariableRef CVar_InstallerPressureCriticalThreshold(
+			TEXT("iostore.InstallerPressure.CriticalThreshold"),
+			InstallerPressureCriticalThreshold,
+			TEXT("Number of pending chunk downloads that triggers Critical install pressure. Set to -1 to disable.")
+			);
+
+		static bool bInstallerPressureEnableReject = false;
+		static FAutoConsoleVariableRef CVar_InstallerPressureEnableReject(
+			TEXT("iostore.InstallerPressure.EnableReject"),
+			bInstallerPressureEnableReject,
+			TEXT("When enabled, install requests below the minimum priority threshold are rejected under elevated or critical pressure.")
+			);
+
+		static int32 InstallerPressureElevatedMinPriority = -100;
+		static FAutoConsoleVariableRef CVar_InstallerPressureElevatedMinPriority(
+			TEXT("iostore.InstallerPressure.ElevatedMinPriority"),
+			InstallerPressureElevatedMinPriority,
+			TEXT("Install requests with Priority < this value are rejected when pressure is Elevated.")
+			);
+
+		static int32 InstallerPressureCriticalMinPriority = 0;
+		static FAutoConsoleVariableRef CVar_InstallerPressureCriticalMinPriority(
+			TEXT("iostore.InstallerPressure.CriticalMinPriority"),
+			InstallerPressureCriticalMinPriority,
+			TEXT("Install requests with Priority < this value are rejected when pressure is Critical.")
+			);
 	}
 
 namespace Private
@@ -1010,6 +1045,11 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
+	if (TryRejectInstallRequest(Request))
+	{
+		return;
+	}
+
 	if (InstallRequest.Args.ContentHandle.IsValid() == false)
 	{
 		Request.Result = MakeError(UE::Core::ArgumentError(TEXT("ContentHandle"), TEXT("Invalid content handle")));
@@ -1348,6 +1388,8 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	Batch.Issue();
 
+	UpdateInstallerPressure();
+
 	InstallRequest.bHttpRequestsIssued = true;
 
 	IoStore.InstallCache->EagerDefrag(*InstallRequest.CacheHandle);
@@ -1603,6 +1645,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 	// Delete from pending downloads
 	It.RemoveCurrent();
+
+	UpdateInstallerPressure();
 }
 
 void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
@@ -2096,6 +2140,70 @@ void FOnDemandContentInstaller::CompleteFlushLastAccessRequest(FRequest& Request
 	}
 
 	OnCompleted(MoveTemp(FlushResult));
+}
+
+EOnDemandInstallPressure FOnDemandContentInstaller::GetInstallPressure() const
+{
+	return InstallPressure.load(std::memory_order_relaxed);
+}
+
+FOnDemandInstallPressureChanged& FOnDemandContentInstaller::GetOnInstallPressureChangedDelegate()
+{
+	return OnInstallPressureChangedDelegate;
+}
+
+void FOnDemandContentInstaller::UpdateInstallerPressure()
+{
+	const int32 PendingCount = PendingChunkDownloads.Num();
+
+	EOnDemandInstallPressure NewPressure = EOnDemandInstallPressure::Normal;
+	if (PendingCount >= CVars::InstallerPressureCriticalThreshold && CVars::InstallerPressureCriticalThreshold >= 0)
+	{
+		NewPressure = EOnDemandInstallPressure::Critical;
+	}
+	else if (PendingCount >= CVars::InstallerPressureElevatedThreshold && CVars::InstallerPressureElevatedThreshold >= 0)
+	{
+		NewPressure = EOnDemandInstallPressure::Elevated;
+	}
+
+	const EOnDemandInstallPressure OldPressure = InstallPressure.exchange(NewPressure, std::memory_order_relaxed);
+
+	if (OldPressure != NewPressure)
+	{
+		FOnDemandContentInstallerStats::OnInstallPressureChanged(NewPressure);
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, NewPressure]()
+		{
+			OnInstallPressureChangedDelegate.Broadcast(NewPressure);
+		});
+	}
+}
+
+bool FOnDemandContentInstaller::TryRejectInstallRequest(FRequest& Request)
+{
+	if (CVars::bInstallerPressureEnableReject == false)
+	{
+		return false;
+	}
+
+	const EOnDemandInstallPressure Pressure = InstallPressure.load(std::memory_order_relaxed);
+
+	int32 MinPriority = INT32_MIN;
+	if (Pressure == EOnDemandInstallPressure::Critical)
+	{
+		MinPriority = CVars::InstallerPressureCriticalMinPriority;
+	}
+	else if (Pressure == EOnDemandInstallPressure::Elevated)
+	{
+		MinPriority = CVars::InstallerPressureElevatedMinPriority;
+	}
+
+	if (Request.Priority < MinPriority)
+	{
+		Request.Result = MakeError(UE::IoStore::OnDemand::InstallPressureRejectedError());
+		CompleteInstallRequest(Request);
+		return true;
+	}
+	return false;
 }
 
 void FOnDemandContentInstaller::Shutdown()

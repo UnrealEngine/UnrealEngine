@@ -7,6 +7,7 @@
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
 #include "Containers/StaticArray.h"
+#include "Delegates/Delegate.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "IO/OnDemandHostGroup.h"
 #include "IO/OnDemandToc.h"
@@ -656,6 +657,16 @@ enum class EOnDemandStreamingOptions : uint8
 };
 ENUM_CLASS_FLAGS(EOnDemandStreamingOptions);
 
+/** Describes the current pressure level for on-demand install requests. */
+enum class EOnDemandInstallPressure : uint8
+{
+	Normal,
+	Elevated,
+	Critical,
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDemandInstallPressureChanged, EOnDemandInstallPressure);
+
 /** Severity of a single IAX on-screen statistics line. */
 enum class EIaxStatLineType : uint8
 {
@@ -782,6 +793,10 @@ public:
 	virtual void SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ctx) { }
 	/** Whether development mode is enabled or not. */
 	virtual bool IsDevelopmentModeEnabled() const { return false; }
+	/** Returns the current install pressure level. Thread-safe. */
+	virtual EOnDemandInstallPressure GetInstallPressure() const = 0;
+	/** Returns the delegate broadcast when the install pressure level changes. */
+	virtual FOnDemandInstallPressureChanged& GetOnInstallPressureChangedDelegate() = 0;
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */
@@ -819,6 +834,7 @@ UE_API IOnDemandIoStore& GetOnDemandIoStore();
 } // namespace UE::IoStore
 
 UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType);
+UE_API const TCHAR* LexToString(UE::IoStore::EOnDemandInstallPressure Pressure);
 UE_API void LexFromString(UE::IoStore::EOnDemandInstallCasType& CacheType, FStringView String);
 ENUM_RANGE_BY_COUNT(UE::IoStore::EOnDemandInstallCasType, UE::IoStore::EOnDemandInstallCasType::Count);
 

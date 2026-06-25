@@ -22,6 +22,7 @@ UE_DEFINE_ERROR(UE::IoStore::OnDemand, DownloadRequired);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragHashMismatchError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError_TooMuchInUse);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError_OverQuota);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallPressureRejectedError);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Global-scope SerializeForLog overloads. Placed here so ADL on each argument

@@ -198,6 +198,9 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 18,  InstallCacheDefragError_Ove
 	(int64, MaxCacheSize),
 	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
 
+UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 19, InstallPressureRejectedError,
+	"Install request rejected due to installer pressure");
+
 // Pushable form of FInstallCacheErrorState. Use this when the cache layer
 // wants to annotate an error that originated at a lower level (e.g. a
 // MakeCasError result bubbling up from a defrag read) rather than mint a new
