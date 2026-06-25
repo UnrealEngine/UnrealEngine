@@ -89,7 +89,7 @@ void UK2Node_GetSubsystem::AllocateDefaultPins()
 	}
 
 	// Result pin
-	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (CustomClass ? (UClass*)CustomClass : USubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
+	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (IsValid(CustomClass) ? (UClass*)CustomClass : USubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
 
 	Super::AllocateDefaultPins();
 }
@@ -287,7 +287,7 @@ void UK2Node_GetSubsystem::GetMenuActions(FBlueprintActionDatabaseRegistrar& Act
 			UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(ActionKey);
 			check(Spawner);
 
-			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeCallback, Iter);
+			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateWeakLambda(Iter, CustomizeCallback, Iter);
 			ActionRegistrar.AddBlueprintAction(ActionKey, Spawner);
 		}
 	}
@@ -397,7 +397,7 @@ void UK2Node_GetSubsystemFromPC::AllocateDefaultPins()
 	}
 
 	// Result pin
-	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (CustomClass ? (UClass*)CustomClass : ULocalPlayerSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
+	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (IsValid(CustomClass) ? (UClass*)CustomClass : ULocalPlayerSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
 
 	// Skip the UK2Node_GetSubsystem implementation
 	UK2Node::AllocateDefaultPins();
@@ -499,7 +499,7 @@ void UK2Node_GetSubsystemFromPC::GetMenuActions(FBlueprintActionDatabaseRegistra
 			UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(ActionKey);
 			check(Spawner);
 
-			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeCallback, Iter);
+			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateWeakLambda(Iter, CustomizeCallback, Iter);
 			ActionRegistrar.AddBlueprintAction(ActionKey, Spawner);
 		}
 	}
@@ -544,7 +544,7 @@ void UK2Node_GetEngineSubsystem::AllocateDefaultPins()
 	}
 
 	// Result pin
-	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (CustomClass ? (UClass*)CustomClass : UEngineSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
+	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (IsValid(CustomClass) ? (UClass*)CustomClass : UEngineSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
 
 	// Skip the UK2Node_GetSubsystem implementation
 	UK2Node::AllocateDefaultPins();
@@ -637,7 +637,7 @@ void UK2Node_GetEngineSubsystem::GetMenuActions(FBlueprintActionDatabaseRegistra
 			UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(ActionKey);
 			check(Spawner);
 
-			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeCallback, Iter);
+			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateWeakLambda(Iter, CustomizeCallback, Iter);
 			ActionRegistrar.AddBlueprintAction(ActionKey, Spawner);
 		}
 	}
@@ -671,7 +671,7 @@ void UK2Node_GetEditorSubsystem::AllocateDefaultPins()
 	}
 
 	// Result pin
-	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (CustomClass ? (UClass*)CustomClass : UEditorSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
+	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, (IsValid(CustomClass) ? (UClass*)CustomClass : UEditorSubsystem::StaticClass()), UEdGraphSchema_K2::PN_ReturnValue);
 
 	// Skip the UK2Node_GetSubsystem implementation
 	UK2Node::AllocateDefaultPins();
@@ -764,7 +764,7 @@ void UK2Node_GetEditorSubsystem::GetMenuActions(FBlueprintActionDatabaseRegistra
 			UBlueprintNodeSpawner* Spawner = UBlueprintNodeSpawner::Create(ActionKey);
 			check(Spawner);
 
-			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(CustomizeCallback, Iter);
+			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateWeakLambda(Iter, CustomizeCallback, Iter);
 			ActionRegistrar.AddBlueprintAction(ActionKey, Spawner);
 		}
 	}
