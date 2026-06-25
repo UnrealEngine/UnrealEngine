@@ -78,14 +78,33 @@ private:
 	TMap<FBodyIndex, FBodyData> BodyDataMap;
 };
 
+class FMeshPartValidatorOrigin : public IMeshPartValidator
+{
+public:
+	UE_API explicit FMeshPartValidatorOrigin(const UMeshPartAssetUserData* UserData);
+
+	virtual ~FMeshPartValidatorOrigin() = default;
+
+private:
+	// Begin IMeshPartValidator interface
+	UE_API virtual void AddPart(const struct FMeshPartAssetAssociation& Part) override;
+	UE_API virtual bool DoPartsOverlapAssociations(FName PartA, FName PartB) const override;
+	UE_API virtual bool IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage = nullptr) const override;
+	virtual FName GetValidatorName() const override { return FName("Origin Validator"); }
+	// End IMeshPartValidator interface
+
+	// Socket names per part.
+	TMap<FName, TSet<FName>> StoredParts;
+};
+
 // Gathers all association-domain validators to check that an asset is valid in terms of mesh parts
 class FMeshPartValidatorCumulative // Intentionally not IMeshPartValidator
 {
 public:
 	UE_API explicit FMeshPartValidatorCumulative(const UMeshPartAssetUserData* UserData);
 
-	// Non-copyable and non-movable: Validators holds a pointer into this object's own ValidatorPhysics
-	// member, so a memberwise copy/move would leave that pointer aimed at the source object's storage
+	// Non-copyable and non-movable: Validators holds a pointer into this object's own ValidatorPhysics and ValidatorOrigin
+	// members, so a memberwise copy/move would leave that pointer aimed at the source object's storage
 	// (dangling once the source is destroyed or moved-from).
 	FMeshPartValidatorCumulative(const FMeshPartValidatorCumulative&) = delete;
 	FMeshPartValidatorCumulative& operator=(const FMeshPartValidatorCumulative&) = delete;
@@ -111,6 +130,7 @@ public:
 private:
 	TArray<IMeshPartValidator*> Validators;
 	FMeshPartValidatorPhysics ValidatorPhysics;
+	FMeshPartValidatorOrigin ValidatorOrigin;
 
 	// Interface data per part
 	TMap<FName, TSet<FName>> PartInterfaces;

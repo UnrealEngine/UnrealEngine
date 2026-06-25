@@ -46,9 +46,12 @@ namespace verse
 		TVal<TNonNullPtr<verse::has_collision_impl>> HasCollisionImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_dynamics_impl>> HasDynamicsImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TNonNullPtr<verse::has_ue_physics_properties_impl>> HasUEPhysicsPropertiesImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TVal<TNonNullPtr<verse::has_origin_impl>> HasOriginImpl{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 
 		// Internal
 		TUniquePtr<verse::FMeshPartPhysicsAssociation> PhysicsAssociation;
+
+		FName OriginSocketName;
 
 	protected:
 

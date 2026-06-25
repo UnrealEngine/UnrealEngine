@@ -229,6 +229,9 @@ namespace MeshReflection
 						const uLang::CUTF8String MeshPartClassName = uLang::CUTF8String("%s_%s", *Input.GeneratedClassName, *FULangConversionUtils::FStringToULangStr(MeshPartPreMangleClassName));
 						uLang::CUTF8String MeshPartInterfaces = "";
 						bool bFoundOriginInterface = false;
+						// has_origin.GetOrigin returns a presentation_origin, which is @available 4200, so any generated
+						// mesh_part subclass implementing has_origin (and its property) must be gated to 4200 as well.
+						bool bRequires4200 = false;
 						for (const FName& Interface : MeshPart.InterfaceNames)
 						{
 							MeshPartInterfaces += uLang::CUTF8String(", ") + FULangConversionUtils::FNameToULangStr(Interface);
@@ -237,8 +240,14 @@ namespace MeshReflection
 								bFoundOriginInterface = true;
 								AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
 							}
+							else if (Interface == FName(TEXT("has_origin")))
+							{
+								bRequires4200 = true;
+								AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
+							}
 						}
-						const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := 4100} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartClassName, *MeshPartInterfaces); 
+						const uLang::CUTF8String MeshPartAvailableVersion = bRequires4200 ? uLang::CUTF8String("4200") : uLang::CUTF8String("4100");
+						const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := %s} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartAvailableVersion, *MeshPartClassName, *MeshPartInterfaces); 
 						Output.PreFixes.Add(VirtualClass);
 
 						FString MeshPartStringName = MeshPart.Name.ToString();
@@ -256,7 +265,7 @@ namespace MeshReflection
 						NewProp.bIsReplicated = false;
 						NewProp.bIsExperimental = true; 
 						NewProp.bIsAvailable = true; 
-						NewProp.Available = uLang::CUTF8String("4100"); 
+						NewProp.Available = MeshPartAvailableVersion; 
 
 						Output.ParametersFound.Emplace(NewProp);
 					}

@@ -5,6 +5,7 @@
 #include "HasCollisionInterface.h"
 #include "HasDynamicsInterface.h"
 #include "HasUEPhysicsProperties.h"
+#include "HasOriginInterface.h"
 #include "MeshEntityComponent.h"
 #include "SceneGraphNetAPI.h"
 #include "Assets/MeshPartAssetUserData.h"
@@ -36,6 +37,13 @@ namespace verse
 				if (AssetAssociation.Name == Name)
 				{
 					PhysicsAssociation = MakeUnique<FMeshPartPhysicsAssociation>(AssetAssociation.PhysicsBodyAssociations, AssetAssociation.PhysicsShapeAssociations);
+
+					// 1:1 socket per part (for has_origin). Stored here so has_origin_impl can resolve it without re-reading asset data.
+					if (AssetAssociation.SocketAssociations.Num() > 0)
+					{
+						OriginSocketName = AssetAssociation.SocketAssociations[0].SocketName;
+					}
+
 					break;
 				}
 			}
@@ -61,6 +69,10 @@ namespace verse
 		if (GetClass()->ImplementsInterface(verse::has_ue_physics_properties::StaticClass()))
 		{
 			HasUEPhysicsPropertiesImpl.Get()->OnInitializedInternal(this);
+		}
+		if (GetClass()->ImplementsInterface(verse::has_origin::StaticClass()))
+		{
+			HasOriginImpl.Get()->OnInitializedInternal(this);
 		}
 	}
 
@@ -177,6 +189,11 @@ namespace verse
 		if (GetClass()->ImplementsInterface(verse::has_ue_physics_properties::StaticClass()))
 		{
 			Builder << "-> has_ue_physics_properties\n";
+		}
+
+		if (GetClass()->ImplementsInterface(verse::has_origin::StaticClass()))
+		{
+			Builder << "-> has_origin\n";
 		}
 
 		return diagnostic::New(FStringToVerseString(Builder.ToString()));

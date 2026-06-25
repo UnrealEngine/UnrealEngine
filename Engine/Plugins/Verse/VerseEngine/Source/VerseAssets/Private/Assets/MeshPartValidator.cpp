@@ -228,12 +228,58 @@ bool FMeshPartValidatorPhysics::SpeculativeAddShapeToAll(const FBodyIndex BodyIn
 	return true;
 }
 
+FMeshPartValidatorOrigin::FMeshPartValidatorOrigin(const UMeshPartAssetUserData* UserData)
+{
+	check(UserData);
+	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
+	{
+		AddPart(Association);
+	}
+}
+
+void FMeshPartValidatorOrigin::AddPart(const FMeshPartAssetAssociation& Part)
+{
+	TSet<FName>& Sockets = StoredParts.FindOrAdd(Part.Name);
+	for (const FMeshPartAssetSocketAssociation& SocketAssoc : Part.SocketAssociations)
+	{
+		Sockets.Add(SocketAssoc.SocketName);
+	}
+}
+
+bool FMeshPartValidatorOrigin::DoPartsOverlapAssociations(const FName PartA, const FName PartB) const
+{
+	const TSet<FName>* A = StoredParts.Find(PartA);
+	const TSet<FName>* B = StoredParts.Find(PartB);
+	if (!A || !B)
+	{
+		return false;
+	}
+	return !A->Intersect(*B).IsEmpty();
+}
+
+bool FMeshPartValidatorOrigin::IsValid(FName PartName, const TSet<FName>& InterfaceNames, FText* ErrorMessage) const
+{
+	// 1:1: a part may follow at most one socket.
+	const TSet<FName>* Sockets = StoredParts.Find(PartName);
+	if (Sockets && Sockets->Num() > 1)
+	{
+		if (ErrorMessage)
+		{
+			*ErrorMessage = LOCTEXT("MultipleSocketsError", "A mesh part can be associated with at most one socket (has_origin is 1:1)");
+		}
+		return false;
+	}
+	return true;
+}
+
 FMeshPartValidatorCumulative::FMeshPartValidatorCumulative(const UMeshPartAssetUserData* UserData)
 	: ValidatorPhysics(UserData)
+	, ValidatorOrigin(UserData)
 {
 	check(UserData);
 
 	Validators.Add(&ValidatorPhysics);
+	Validators.Add(&ValidatorOrigin);
 
 	for (const FMeshPartAssetAssociation& Association : UserData->MeshPartAssetAssociations)
 	{
