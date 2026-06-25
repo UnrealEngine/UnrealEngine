@@ -2,6 +2,11 @@
 
 #include "PlatformIoDispatcher.h"
 
+#ifndef PLATFORM_IMPLEMENTS_IO
+#define PLATFORM_IMPLEMENTS_IO 0
+#endif
+
+// Remove the guard once all platforms has platform I/O dispatcher header
 #if PLATFORM_IMPLEMENTS_IO
 #include "HAL/PreprocessorHelpers.h"
 #include COMPILED_PLATFORM_HEADER_WITH_PREFIX(IO, PlatformIoDispatcher.h)
