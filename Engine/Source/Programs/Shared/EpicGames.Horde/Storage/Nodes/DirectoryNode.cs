@@ -93,6 +93,42 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <returns>True if the entry exists</returns>
 		public bool Contains(string name) => TryGetFileEntry(name, out _) || TryGetDirectoryEntry(name, out _);
 
+		// Characters that always indicate a name spans more than one path component: separators on either platform,
+		// plus the drive / alternate-data-stream separator. Checked explicitly so they are rejected regardless of
+		// the host OS (Path.GetInvalidFileNameChars only includes '\\' and ':' on Windows).
+		static readonly char[] s_pathComponentSeparators = ['/', '\\', ':'];
+
+		/// <summary>
+		/// Validates that a name deserialized from a blob is a single, safe path component.
+		/// </summary>
+		/// <remarks>
+		/// Entry names in a directory node are always a single path component; subdirectories are represented as
+		/// nested directory nodes rather than slash-joined names. A name containing a path separator, a drive or
+		/// stream separator, a rooted path, or a '.' / '..' segment is therefore malformed, and is rejected here so
+		/// that it cannot be used to build a filesystem path outside the target directory during extraction or sync.
+		/// Names with a trailing dot or space are also rejected: Windows silently strips those characters, so such a
+		/// name would alias a sibling entry and could clobber a file already written within the target directory.
+		/// The check is structural and case-independent, so it never rejects an ordinary leaf name (including
+		/// dotfiles, multiple extensions, or names that merely contain the substring "..").
+		/// </remarks>
+		/// <param name="name">Entry name read from the blob</param>
+		/// <exception cref="InvalidDataException">Thrown if the name is not a valid path component</exception>
+		internal static void ValidateEntryName(string name)
+		{
+			if (name.Length == 0
+				|| name == "."
+				|| name == ".."
+				|| name.IndexOfAny(s_pathComponentSeparators) >= 0
+				|| Path.IsPathRooted(name)
+				|| name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+				|| name[^1] == '.'
+				|| name[^1] == ' '
+				|| !String.Equals(Path.GetFileName(name), name, StringComparison.Ordinal))
+			{
+				throw new InvalidDataException($"Directory node entry name '{name}' is not a valid path component");
+			}
+		}
+
 		#region File operations
 
 		/// <summary>
@@ -378,6 +414,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 
 				string name = reader.ReadString();
+				DirectoryNode.ValidateEntryName(name);
 				FileEntryFlags flags = (FileEntryFlags)reader.ReadUnsignedVarInt();
 				long length = (long)reader.ReadUnsignedVarInt();
 				IoHash streamHash = reader.ReadIoHash();
@@ -404,6 +441,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				IHashedBlobRef<DirectoryNode> directoryHandle = reader.ReadBlobRef<DirectoryNode>();
 				long length = (long)reader.ReadUnsignedVarInt();
 				string name = reader.ReadString();
+				DirectoryNode.ValidateEntryName(name);
 
 				directoryNode.AddDirectory(new DirectoryEntry(name, length, directoryHandle));
 			}

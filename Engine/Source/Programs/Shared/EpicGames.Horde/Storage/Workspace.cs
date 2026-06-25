@@ -1156,7 +1156,7 @@ namespace EpicGames.Horde.Storage
 
 			// Materialize the state and remove all the temporary files
 			_logger.LogInformation("Updating workspace...");
-			CreateDirectories(_rootDir, dirToSync);
+			CreateDirectories(_rootDir, dirToSync, _rootDir);
 			await MaterializeFilesAsync(dirToSync, layer, options, stats, cancellationToken);
 			RemoveIntermediates(_rootDirState);
 			UpdateMetadata(dirToSync, _rootDirState, layer);
@@ -1440,15 +1440,20 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		static void CreateDirectories(DirectoryReference dirRef, DirectoryToSync dirToSync)
+		static void CreateDirectories(DirectoryReference dirRef, DirectoryToSync dirToSync, DirectoryReference rootDir)
 		{
 			// TODO: only if pending add
 			foreach ((string name, DirectoryToSync subDirToSync) in dirToSync.Directories)
 			{
 				DirectoryReference subDirRef = DirectoryReference.Combine(dirRef, name);
+				// Containment backstop: confirm the resolved directory path stays under the workspace root.
+				if (!subDirRef.IsUnderDirectory(rootDir))
+				{
+					throw new InvalidDataException($"Directory node entry '{name}' would write outside the workspace root");
+				}
 				DirectoryReference.CreateDirectory(subDirRef);
 
-				CreateDirectories(subDirRef, subDirToSync);
+				CreateDirectories(subDirRef, subDirToSync, rootDir);
 			}
 		}
 
@@ -1600,6 +1605,11 @@ namespace EpicGames.Horde.Storage
 		{
 			foreach ((string subDirName, DirectoryToSync subDirToSync) in dirToSync.Directories)
 			{
+				// Containment backstop: confirm the resolved directory path stays under the workspace root.
+				if (!DirectoryReference.Combine(_rootDir, $"{path}{subDirName}").IsUnderDirectory(_rootDir))
+				{
+					throw new InvalidDataException($"Directory node entry '{path}{subDirName}' would write outside the workspace root");
+				}
 				DirectoryState subDirState = dirState.FindOrAddDirectory(subDirName, layer);
 				await FindChunkActionsAsync($"{path}{subDirName}/", subDirToSync, subDirState, layer, copyRequests, readRequests, stats, cancellationToken);
 			}
@@ -1608,7 +1618,13 @@ namespace EpicGames.Horde.Storage
 			{
 				if (!fileToSync.Complete)
 				{
-					FileInfo fileInfo = FileReference.Combine(_rootDir, $"{path}{fileName}").ToFileInfo();
+					// Containment backstop: confirm the resolved file path stays under the workspace root.
+					FileReference fileRef = FileReference.Combine(_rootDir, $"{path}{fileName}");
+					if (!fileRef.IsUnderDirectory(_rootDir))
+					{
+						throw new InvalidDataException($"Directory node entry '{path}{fileName}' would write outside the workspace root");
+					}
+					FileInfo fileInfo = fileRef.ToFileInfo();
 					OutputFile outputFile = new(path, fileInfo, fileToSync.Entry);
 					fileToSync.OutputFile = outputFile;
 
