@@ -515,7 +515,7 @@ namespace UnrealBuildTool
 			{
 				AppName = DylibFilename.Substring(0, firstDash);
 			}
-			else if (DylibFilename.StartsWith("lib", StringComparison.Ordinal)) // This is expected to exist. if there is no dash involved this is the target lib itself and name is part of the name
+			if (DylibFilename.StartsWith("lib", StringComparison.Ordinal))
 			{
 				AppName = Path.GetFileNameWithoutExtension(DylibFilename).Substring(3);
 			}
