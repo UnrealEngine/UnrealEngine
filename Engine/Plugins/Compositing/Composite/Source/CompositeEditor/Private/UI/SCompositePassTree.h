@@ -46,6 +46,9 @@ public:
 	/** Gets the display name used for displaying the group in the tree view for a specified pass group */
 	virtual FText GetGroupDisplayName(int32 InGroupIndex) = 0;
 
+	/** Gets the tooltip used for displaying the group in the tree view for a specified pass group */
+	virtual FText GetGroupToolTip(int32 InGroupIndex) = 0;
+
 	struct FGroupFilterConfig { FString FilterName; FText DisplayName; FText ToolTip; };
 	/** Gets the filter config used to display filtering pills in the tree view for a specified pass group */
 	virtual FGroupFilterConfig GetGroupFilterConfig(int32 InGroupIndex) = 0;
@@ -113,6 +116,9 @@ private:
 
 		/** If this item is a group item, gets the display name to use for the item */
 		FText GetGroupDisplayName() const;
+
+		/** If this item is a group item, gets the tooltip to use for the item */
+		FText GetGroupToolTip() const;
 	};
 	using FPassTreeItemPtr = TSharedPtr<FPassTreeItem>;
 	

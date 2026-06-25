@@ -37,6 +37,7 @@ public:
 	virtual FString GetGroupFilterString(int32 InGroupIndex) override;
 	virtual const FSlateBrush* GetGroupIcon(int32 InGroupIndex) override;
 	virtual FText GetGroupDisplayName(int32 InGroupIndex) override;
+	virtual FText GetGroupToolTip(int32 InGroupIndex) override;
 	virtual FGroupFilterConfig GetGroupFilterConfig(int32 InGroupIndex) override;
 
 	virtual int32 GetDefaultGroupForNewPass(const UClass* InPassClass) const override;

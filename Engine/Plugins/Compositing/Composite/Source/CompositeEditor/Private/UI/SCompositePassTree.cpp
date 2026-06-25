@@ -827,14 +827,22 @@ private:
 		return TreeItem->GetGroupDisplayName();
 	}
 
-	/** Gets the row item's tooltip, drawn from the pass class's documentation. */
+	/** Gets the row item's tooltip: a pass row draws from its class documentation, a group row from its pass-list property documentation. */
 	FText GetItemToolTip() const
 	{
-		if (TreeItem.IsValid() && TreeItem->HasValidOwner() && TreeItem->HasValidPassIndex())
+		if (TreeItem.IsValid() && TreeItem->HasValidOwner())
 		{
-			if (const UCompositePassBase* Pass = TreeItem->GetPass())
+			if (TreeItem->HasValidPassIndex())
 			{
-				return Pass->GetClass()->GetToolTipText();
+				if (const UCompositePassBase* Pass = TreeItem->GetPass())
+				{
+					return Pass->GetClass()->GetToolTipText();
+				}
+			}
+			else
+			{
+				// Group header row, so return the tooltip for the group.
+				return TreeItem->GetGroupToolTip();
 			}
 		}
 
@@ -1049,6 +1057,16 @@ FText SCompositePassTree::FPassTreeItem::GetGroupDisplayName() const
 	}
 
 	return Owner->GetGroupDisplayName(GroupIndex);
+}
+
+FText SCompositePassTree::FPassTreeItem::GetGroupToolTip() const
+{
+	if (!Owner.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	return Owner->GetGroupToolTip(GroupIndex);
 }
 
 void SCompositePassTree::Construct(const FArguments& InArgs, const TSharedPtr<ICompositePassListOwner>& InPassListOwner)
