@@ -2,7 +2,7 @@
 @echo off
 
 rem unzip the openxr sdk release into:
-rem Engine\Source\ThirdParty\OpenXR\loader\BuildForUE\OpenXR-SDK-release-1.1.57\OpenXR-SDK-release-1.1.57
+rem Engine\Source\ThirdParty\OpenXR\loader\BuildForUE\OpenXR-SDK-release-1.1.60\OpenXR-SDK-release-1.1.60
 rem update the version string below if necessary.
 rem The sdk may have issues with xlib dependencies that it tries to pull in even though we are only building the loader 
 rem claude can fix those easily.
@@ -34,7 +34,10 @@ rem -  elseif(PRESENTATION_BACKEND MATCHES "xcb")
 rem +  elseif(PRESENTATION_BACKEND MATCHES "xcb" AND BUILD_WITH_XCB_HEADERS)
 rem        add_definitions(-DXR_USE_PLATFORM_XCB)
 
-set VERSION=1.1.57
+rem Capture an ESC character so we can emit ANSI color codes
+for /f %%a in ('echo prompt $E ^| cmd') do set "ESC=%%a"
+
+set VERSION=1.1.60
 
 set ENGINE_ROOT=%~dp0..\..\..\..\..\..
 set THIRDPARTY_ROOT=%ENGINE_ROOT%\Source\ThirdParty
@@ -44,11 +47,22 @@ set TARGET_LIB_SOURCE_PATH=%LOADER_ROOT%\BuildForUE\OpenXR-SDK-release-%VERSION%
 rem Common CMake arguments, we only want to build the loader
 set CMAKE_COMMON_ARGUMENTS=-DBUILD_TESTS=OFF -DBUILD_CONFORMANCE_TESTS=OFF -DBUILD_WITH_XLIB_HEADERS=OFF -DBUILD_WITH_XCB_HEADERS=OFF -DBUILD_WITH_WAYLAND_HEADERS=OFF -DDYNAMIC_LOADER=ON
 
-rem I did not test the x86-64 build
 rem x86_64-unknown-linux-gnu builds
-rem call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=x86_64-unknown-linux-gnu -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Debug -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || exit /b
-rem call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=x86_64-unknown-linux-gnu -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Release -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || exit /b
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=x86_64-unknown-linux-gnu -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Debug -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || goto :error
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=x86_64-unknown-linux-gnu -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Release -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || goto :error
 
 rem aarch64-unknown-linux-gnueabi builds
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=aarch64-unknown-linux-gnueabi -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Debug -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || exit /b
-call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=aarch64-unknown-linux-gnueabi -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Release -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || exit /b
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=aarch64-unknown-linux-gnueabi -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Debug -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || goto :error
+call "%ENGINE_ROOT%\Build\BatchFiles\RunUAT.bat" BuildCMakeLib -TargetPlatform=Unix -TargetArchitecture=aarch64-unknown-linux-gnueabi -TargetLib=openxr_loader -TargetLibVersion=%VERSION% -TargetConfigs=Release -TargetLibSourcePath=%TARGET_LIB_SOURCE_PATH% -LibOutputPath=lib -CMakeGenerator=Makefile -MakeTarget=openxr_loader -CMakeAdditionalArguments="%CMAKE_COMMON_ARGUMENTS%" -SkipCreateChangelist || goto :error
+
+echo.
+echo %ESC%[92mAll openxr_loader Linux builds completed.%ESC%[0m
+pause
+exit /b 0
+
+:error
+set ERR=%errorlevel%
+echo.
+echo *** openxr_loader Linux build FAILED with errorlevel %ERR% ***
+pause
+exit /b %ERR%
