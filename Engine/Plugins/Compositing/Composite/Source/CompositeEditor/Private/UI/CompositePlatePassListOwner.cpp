@@ -93,6 +93,17 @@ FText FCompositePlatePassListOwner::GetGroupDisplayName(int32 InGroupIndex)
 	return PassTypeLabels[InGroupIndex];
 }
 
+FText FCompositePlatePassListOwner::GetGroupToolTip(int32 InGroupIndex)
+{
+	// Surface the documentation comment authored on the underlying pass-list property (MediaPasses / LayerPasses).
+	if (const FProperty* PassListProperty = GetPassListProperty((EPassType)InGroupIndex))
+	{
+		return PassListProperty->GetToolTipText();
+	}
+
+	return FText::GetEmpty();
+}
+
 ICompositePassListOwner::FGroupFilterConfig FCompositePlatePassListOwner::GetGroupFilterConfig(int32 InGroupIndex)
 {
 	static TArray<FGroupFilterConfig> PassTypeFilterConfigs =

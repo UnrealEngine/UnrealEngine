@@ -28,6 +28,7 @@ public:
 	virtual FString GetGroupFilterString(int32 InGroupIndex) override { return TEXT(""); }
 	virtual const FSlateBrush* GetGroupIcon(int32 InGroupIndex) override { return nullptr; }
 	virtual FText GetGroupDisplayName(int32 InGroupIndex) override { return FText::GetEmpty(); }
+	virtual FText GetGroupToolTip(int32 InGroupIndex) override { return FText::GetEmpty(); }
 	virtual FGroupFilterConfig GetGroupFilterConfig(int32 InGroupIndex) override { return FGroupFilterConfig(); }
 	virtual int32 GetDefaultGroupForNewPass(const UClass* InPassClass) const override { return INDEX_NONE; }
 
