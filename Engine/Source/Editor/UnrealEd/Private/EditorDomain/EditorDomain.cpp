@@ -260,6 +260,18 @@ bool FEditorDomain::TryFindOrAddPackageSource(FScopeLock& ScopeLock, bool& bOutR
 		return true;
 	}
 
+	// CalculatePackageDigest loads class schemas and runs game-thread-only code. It cannot be run on a worker thread.
+	if (!IsInGameThread())
+	{
+		bOutReenteredLock = false;
+		OutSource.SafeRelease();
+		if (OutErrorDigest)
+		{
+			*OutErrorDigest = FPackageDigest(FPackageDigest::EStatus::NotYetRequested);
+		}
+		return false;
+	}
+
 	// CalculatepackageDigest calls arbitrary code because of class loads and can reenter EditorDomain functions
 	// We have to drop the lock around our call to it
 	FPackageDigest PackageDigest;

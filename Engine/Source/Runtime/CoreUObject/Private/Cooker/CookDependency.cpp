@@ -35,7 +35,6 @@ namespace UE::Cook::Dependency::Private
 
 /**
  * Return the map from Name to function created by UE_COOK_DEPENDENCY_FUNCTION macros.
- * Initialized when first called and afterwards immutable
  */
 const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions();
 
@@ -1052,8 +1051,9 @@ FCookDependencyFunctionRegistration* List = nullptr;
 bool bGCookDependencyFunctionsInitialized = false;
 TMap<FName, FCookDependencyFunction> GCookDependencyFunctions;
 
-const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions()
+void CookInitialize()
 {
+	check(IsInGameThread());
 	if (!bGCookDependencyFunctionsInitialized)
 	{
 		GCookDependencyFunctions.Empty();
@@ -1069,6 +1069,12 @@ const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions()
 		}
 		bGCookDependencyFunctionsInitialized = true;
 	}
+}
+
+const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions()
+{
+	checkf(bGCookDependencyFunctionsInitialized,
+		TEXT("GetCookDependencyFunctions called without having called CookInitialize or after a function was removed from the registry."));
 	return GCookDependencyFunctions;
 }
 
@@ -1076,9 +1082,16 @@ void FCookDependencyFunctionRegistration::Construct()
 {
 	using namespace UE::Cook::Dependency::Private;
 
+	if (bGCookDependencyFunctionsInitialized)
+	{
+		ensureAlwaysMsgf(false,
+			TEXT("UE_COOK_DEPENDENCY_FUNCTION name '%s' is being registered after initialization of the function dependency list internals."),
+			*GetFName().ToString());
+		return;
+	}
+
 	Next = UE::Cook::Dependency::Private::List;
 	UE::Cook::Dependency::Private::List = this;
-	bGCookDependencyFunctionsInitialized = false;
 }
 
 FCookDependencyFunctionRegistration::~FCookDependencyFunctionRegistration()

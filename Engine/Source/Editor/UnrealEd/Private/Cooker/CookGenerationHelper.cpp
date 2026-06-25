@@ -2049,6 +2049,11 @@ const FAssetPackageData* FGenerationHelper::GetAssetPackageDataAnyPlatform(FName
 
 UE::EditorDomain::FPackageDigest FGenerationHelper::GetPackageDigest(FName PackageName, const ITargetPlatform* TargetPlatform)
 {
+	// CalculatePackageDigest below loads class schemas and runs game-thread-only code.
+	if (!IsInGameThread())
+	{
+		return UE::EditorDomain::FPackageDigest();
+	}
 	const FAssetPackageData* AssetPackageData = GetAssetPackageData(PackageName, TargetPlatform);
 	if (!AssetPackageData)
 	{

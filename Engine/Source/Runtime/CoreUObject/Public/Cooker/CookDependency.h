@@ -361,6 +361,11 @@ struct FCookDependencyFunctionRegistration
 	FCookDependencyFunctionRegistration* Next;
 };
 
+/**
+ * Required one time call from the GameThread after module loading to initialize internal state.
+ */
+UE_INTERNAL COREUOBJECT_API void CookInitialize();
+
 } // namespace UE::Cook::Dependency::Private
 
 /**

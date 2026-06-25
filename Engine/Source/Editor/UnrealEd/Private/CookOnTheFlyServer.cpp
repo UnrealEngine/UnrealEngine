@@ -26,6 +26,7 @@
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
+#include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
@@ -1523,6 +1524,11 @@ void UCookOnTheFlyServer::RunCookList(ECookListOptions CookListOptions)
 			bShowInstigators ? TEXT(", Instigator: ") : TEXT(""),
 			bShowInstigators ? *PackageData->GetInstigator(EReachability::Runtime).ToString() : TEXT(""));
 	}
+
+	// -CookList stops early and never reaches CookByTheBookFinishedInternal, which is where the incremental
+	// modified-package diagnostics are normally written. Flush them here so a -CookList run produces the
+	// diagnostic file (which packages an incremental cook would recook, and why) without performing the cook.
+	WriteIncrementallyModifiedDiagnostics();
 }
 
 uint32 UCookOnTheFlyServer::TickCookOnTheFly(const float TimeSlice, ECookTickFlags TickFlags)
@@ -6322,6 +6328,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 void UCookOnTheFlyServer::InitializeAtFirstSession()
 {
 	UE::EditorDomain::UtilsCookInitialize();
+	UE::Cook::Dependency::Private::CookInitialize();
 }
 
 void UCookOnTheFlyServer::LoadInitializeConfigSettings(const FString& InOutputDirectoryOverride)
@@ -9546,6 +9553,26 @@ void UCookOnTheFlyServer::CookByTheBookFinished()
 	UE_LOGF(LogCook, Display, "Done!");
 }
 
+void UCookOnTheFlyServer::WriteIncrementallyModifiedDiagnostics()
+{
+	if (PlatformManager->GetSessionPlatforms().IsEmpty() || !IncrementallyModifiedDiagnostics)
+	{
+		return;
+	}
+
+	const ITargetPlatform* TargetPlatform = PlatformManager->GetSessionPlatforms()[0];
+	FString DiagnosticsDir;
+	if (GIsBuildMachine)
+	{
+		DiagnosticsDir = FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs"), TargetPlatform->PlatformName());
+	}
+	else
+	{
+		DiagnosticsDir = GetCookMetadataOutputFolderInternal(TargetPlatform);
+	}
+	IncrementallyModifiedDiagnostics->WriteFinal(DiagnosticsDir);
+}
+
 void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 {
 	UE_LOGF(LogCookStatus, Display, "FinishedInternal: Start");
@@ -9952,20 +9979,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
-	if (!PlatformManager->GetSessionPlatforms().IsEmpty() && IncrementallyModifiedDiagnostics)
-	{
-		const ITargetPlatform* TargetPlatform = PlatformManager->GetSessionPlatforms()[0];
-		FString DiagnosticsDir;
-		if (GIsBuildMachine)
-		{
-			DiagnosticsDir = FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs"), TargetPlatform->PlatformName());
-		}
-		else
-		{
-			DiagnosticsDir = GetCookMetadataOutputFolderInternal(TargetPlatform);
-		}
-		IncrementallyModifiedDiagnostics->WriteFinal(DiagnosticsDir);
-	}
+	WriteIncrementallyModifiedDiagnostics();
 
 	UE_LOGF(LogCookStatus, Display, "Shutting down shader library cooker & shader compilers");
 	ShutdownShaderLibraryCookerAndCompilers(LibraryName);

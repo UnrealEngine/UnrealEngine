@@ -18,6 +18,8 @@
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -95,18 +97,37 @@ struct FBPDependencyCacheEntry
 class FBPDependencyCache
 {
 public:
-	static FBPDependencyCacheEntry* LookupCache(const UClass* Class);
-	static FBPDependencyCacheEntry* LookupCache(const UScriptStruct* Struct);
-	static FBPDependencyCacheEntry* LookupCache(FName PackageName);
+	static bool TryGetCachedHash(const UClass* Class, FString& OutHash);
+	static bool TryGetCachedHash(const UScriptStruct* Struct, FString& OutHash);
+	static bool TryGetCachedHash(FName PackageName, FString& OutHash);
+
+	static FString StoreHash(const UClass* Class, FString Hash, FUtf8String Source = {});
+	static FString StoreHash(const UScriptStruct* Struct, FString Hash, FUtf8String Source = {});
+	static FString StoreHash(FName PackageName, FString Hash, FUtf8String Source = {});
+
+	// Serializes the hash COMPUTATION (the UE::JsonObjectGraph::Stringify in HashNativeClass/HashNativeStruct).
+	// Stringify is not safe to run on multiple threads at once: it serializes UObject graphs, and
+	// FText::SerializeText temporarily toggles a serialized FText's ETextFlag bits during save, so two threads
+	// stringifying class/struct CDOs that reference common FText state race on those flags (confirmed by the
+	// Windows race detector). Cache reads stay fully concurrent under CacheLock; callers take ComputeLock only on
+	// a miss, re-check the cache, and single-flight the actual Stringify. Lock order is always ComputeLock then
+	// CacheLock, never the reverse.
+	static FCriticalSection ComputeLock;
+
 private:
+	static FRWLock CacheLock;
+
 	static FBPDependencyCache& GetCache();
 	static TUniquePtr<FBPDependencyCache> GBPDependencyCache;
+
+	template <typename KeyType>
+	static bool TryGetHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString& OutHash);
+	template <typename KeyType>
+	static FString StoreHash(TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString&& Hash, FUtf8String&& Source);
 
 	TMap<const UClass*, FBPDependencyCacheEntry> ClassToHash;
 	TMap<const UScriptStruct*, FBPDependencyCacheEntry> StructToHash;
 	TMap<FName, FBPDependencyCacheEntry> PackageToHash;
-	// when disabled we clear and return the scratch entry so that callers can always populate the cache..
-	FBPDependencyCacheEntry ScratchEntry; 
 	bool bCacheDisabled = false;
 };
 
@@ -413,10 +434,17 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::HashNativeStruct);
-	FBPDependencyCacheEntry* CachedValue = FBPDependencyCache::LookupCache(Struct);
-	if(CachedValue->Hash.Len() > 0)
+	// Read-locked fast path: concurrent cache hits never block each other.
+	FString CachedHash;
+	if (FBPDependencyCache::TryGetCachedHash(Struct, CachedHash))
 	{
-		return *CachedValue->Hash;
+		return CachedHash;
+	}
+
+	FScopeLock ComputeScope(&FBPDependencyCache::ComputeLock);
+	if (FBPDependencyCache::TryGetCachedHash(Struct, CachedHash))
+	{
+		return CachedHash;
 	}
 
 	check(Struct->StructFlags & STRUCT_Native);
@@ -455,13 +483,9 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 
 	FBlake3 Hash;
 	Hash.Update(StringifiedStruct.GetCharArray().GetData(), StringifiedStruct.GetCharArray().Num());
-	CachedValue->Hash = LexToString(Hash.Finalize());
-	
-#if UE_STORE_DEPENDENCY_SNAPSHOT
-	CachedValue->Source = StringifiedStruct;
-#endif
+	FString Result = LexToString(Hash.Finalize());
 
-	return CachedValue->Hash;
+	return FBPDependencyCache::StoreHash(Struct, MoveTemp(Result), MoveTemp(StringifiedStruct));
 }
 
 static FString UE::Private::HashNativeClass( const UClass* NativeClass)
@@ -475,13 +499,19 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::HashNativeClass);
-	FBPDependencyCacheEntry* CachedValue = FBPDependencyCache::LookupCache(NativeClass);
-	if(CachedValue->Hash.Len() > 0)
+	FString CachedHash;
+	if (FBPDependencyCache::TryGetCachedHash(NativeClass, CachedHash))
 	{
-		return CachedValue->Hash;
+		return CachedHash;
 	}
 
-	// We're using UE::JsonObjectGraph because it is robust compared to ExportText and 
+	FScopeLock ComputeScope(&FBPDependencyCache::ComputeLock);
+	if (FBPDependencyCache::TryGetCachedHash(NativeClass, CachedHash))
+	{
+		return CachedHash;
+	}
+
+	// We're using UE::JsonObjectGraph because it is robust compared to ExportText and
 	// the other core level facilities. Exporting a class to text using ExportText has
 	// always produced an empty object, which is not meaningful. JsonObjectGraph::Stringify
 	// will provide identity for the UClass:
@@ -513,22 +543,19 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 
 	FBlake3 Hash;
 	Hash.Update(StringifiedClass.GetCharArray().GetData(), StringifiedClass.GetCharArray().Num());
-	CachedValue->Hash = LexToString(Hash.Finalize());
+	FString Result = LexToString(Hash.Finalize());
 
-#if UE_STORE_DEPENDENCY_SNAPSHOT
-	CachedValue->Source = StringifiedClass;
-#endif
-
-	return CachedValue->Hash;
+	return FBPDependencyCache::StoreHash(NativeClass, MoveTemp(Result), MoveTemp(StringifiedClass));
 }
 
 static FString UE::Private::HashPackageFile(FName PackageName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::HashPackage);
-	FBPDependencyCacheEntry* CachedValue = FBPDependencyCache::LookupCache(PackageName);
-	if(CachedValue->Hash.Len() > 0)
+	// See HashNativeStruct: read-locked fast path, then compute + publish on a miss.
+	FString CachedHash;
+	if (FBPDependencyCache::TryGetCachedHash(PackageName, CachedHash))
 	{
-		return CachedValue->Hash;
+		return CachedHash;
 	}
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
@@ -538,65 +565,116 @@ static FString UE::Private::HashPackageFile(FName PackageName)
 		return FString();
 	}
 	FIoHash PackageHash = PackageData->GetPackageSavedHash();
-	CachedValue->Hash = LexToString(PackageHash);
-	
+	FString Result = LexToString(PackageHash);
+
+	return FBPDependencyCache::StoreHash(PackageName, MoveTemp(Result), FUtf8String("File hashed on disk"));
+}
+
+template <typename KeyType>
+bool UE::Private::FBPDependencyCache::TryGetHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString& OutHash)
+{
+	// Take CacheLock shared (the caller must not already hold it). Copy the hash out while we still hold the lock
+	// so the returned string is independent of the entry (a later StoreHash on another thread may rehash the map).
+	FReadScopeLock ReadLock(CacheLock);
+	if (const FBPDependencyCacheEntry* Entry = Map.Find(Key))
+	{
+		if (Entry->Hash.Len() > 0)
+		{
+			OutHash = Entry->Hash;
+			return true;
+		}
+	}
+	return false;
+}
+
+template <typename KeyType>
+FString UE::Private::FBPDependencyCache::StoreHash(TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString&& Hash, FUtf8String&& Source)
+{
+	// Re-check under the exclusive lock: another thread may have published this key between our read-lock miss
+	// and now. The hashes are deterministic, so when that happens we keep the existing value and drop ours.
+	FWriteScopeLock WriteLock(CacheLock);
+	FBPDependencyCacheEntry& Entry = Map.FindOrAdd(Key);
+	if (Entry.Hash.Len() == 0)
+	{
+		Entry.Hash = MoveTemp(Hash);
 #if UE_STORE_DEPENDENCY_SNAPSHOT
-	CachedValue->Source = "File hashed on disk";
+		Entry.Source = MoveTemp(Source);
 #endif
-
-	return CachedValue->Hash;
+	}
+#if !UE_STORE_DEPENDENCY_SNAPSHOT
+	(void)Source;
+#endif
+	return Entry.Hash;
 }
 
-UE::Private::FBPDependencyCacheEntry* UE::Private::FBPDependencyCache::LookupCache(const UClass* Class)
+bool UE::Private::FBPDependencyCache::TryGetCachedHash(const UClass* Class, FString& OutHash)
 {
 	FBPDependencyCache& Cache = GetCache();
-	if(Cache.bCacheDisabled)
-	{
-		Cache.ScratchEntry = {};
-		return &Cache.ScratchEntry;
-	}
-	FBPDependencyCacheEntry& Value = Cache.ClassToHash.FindOrAdd(Class);
-	return &Value;
+	// Caching disabled (non-cook editor): always report a miss so callers recompute, which surfaces unstable
+	// native constructors.
+	return !Cache.bCacheDisabled && TryGetHash(Cache.ClassToHash, Class, OutHash);
 }
 
-UE::Private::FBPDependencyCacheEntry* UE::Private::FBPDependencyCache::LookupCache(const UScriptStruct* Struct)
+bool UE::Private::FBPDependencyCache::TryGetCachedHash(const UScriptStruct* Struct, FString& OutHash)
 {
 	FBPDependencyCache& Cache = GetCache();
-	if(Cache.bCacheDisabled)
-	{
-		Cache.ScratchEntry = {};
-		return &Cache.ScratchEntry;
-	}
-	FBPDependencyCacheEntry& Value = Cache.StructToHash.FindOrAdd(Struct);
-	return &Value;
+	return !Cache.bCacheDisabled && TryGetHash(Cache.StructToHash, Struct, OutHash);
 }
 
-UE::Private::FBPDependencyCacheEntry* UE::Private::FBPDependencyCache::LookupCache(FName PackageName)
+bool UE::Private::FBPDependencyCache::TryGetCachedHash(FName PackageName, FString& OutHash)
 {
 	FBPDependencyCache& Cache = GetCache();
-	if(Cache.bCacheDisabled)
+	return !Cache.bCacheDisabled && TryGetHash(Cache.PackageToHash, PackageName, OutHash);
+}
+
+FString UE::Private::FBPDependencyCache::StoreHash(const UClass* Class, FString Hash, FUtf8String Source)
+{
+	FBPDependencyCache& Cache = GetCache();
+	if (Cache.bCacheDisabled)
 	{
-		Cache.ScratchEntry = {};
-		return &Cache.ScratchEntry;
+		return Hash; // disabled: never store, just hand back the freshly computed value
 	}
-	FBPDependencyCacheEntry& Value = Cache.PackageToHash.FindOrAdd(PackageName);
-	return &Value;
+	return StoreHash(Cache.ClassToHash, Class, MoveTemp(Hash), MoveTemp(Source));
+}
+
+FString UE::Private::FBPDependencyCache::StoreHash(const UScriptStruct* Struct, FString Hash, FUtf8String Source)
+{
+	FBPDependencyCache& Cache = GetCache();
+	if (Cache.bCacheDisabled)
+	{
+		return Hash;
+	}
+	return StoreHash(Cache.StructToHash, Struct, MoveTemp(Hash), MoveTemp(Source));
+}
+
+FString UE::Private::FBPDependencyCache::StoreHash(FName PackageName, FString Hash, FUtf8String Source)
+{
+	FBPDependencyCache& Cache = GetCache();
+	if (Cache.bCacheDisabled)
+	{
+		return Hash;
+	}
+	return StoreHash(Cache.PackageToHash, PackageName, MoveTemp(Hash), MoveTemp(Source));
 }
 
 TUniquePtr<UE::Private::FBPDependencyCache> UE::Private::FBPDependencyCache::GBPDependencyCache;
+FRWLock UE::Private::FBPDependencyCache::CacheLock;
+FCriticalSection UE::Private::FBPDependencyCache::ComputeLock;
 UE::Private::FBPDependencyCache& UE::Private::FBPDependencyCache::GetCache()
 {
-	if(!GBPDependencyCache)
+	static bool bInitialized = []()
 	{
 		GBPDependencyCache = MakeUnique<FBPDependencyCache>();
-		// increase testability - avoid caching native dependencies when not running 
+		// increase testability - avoid caching native dependencies when not running
 		// the cook commandlet. This allows us to find e.g. unstable native
 		// constructors:
 		if(!IsRunningCookCommandlet())
 		{
 			GBPDependencyCache->bCacheDisabled = true;
 		}
-	}
+		return true;
+	}();
+	(void)bInitialized;
 	return *GBPDependencyCache;
 }
 

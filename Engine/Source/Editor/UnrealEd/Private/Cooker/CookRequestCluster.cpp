@@ -9,6 +9,7 @@
 #include "Algo/Unique.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -24,6 +25,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Level.h"
@@ -35,6 +37,7 @@
 #include "Misc/ReverseIterate.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "Sanitizer/RaceDetector.h"
 #include "String/Find.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
@@ -42,6 +45,17 @@
 
 namespace UE::Cook
 {
+
+// Controls for parallel incremental-cook key computation in FGraphSearch::TickExploration.
+// See FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel.
+static bool GCookIncrementalKeyParallel = false;
+static FAutoConsoleVariableRef CVarCookIncrementalKeyParallel(
+	TEXT("cook.IncrementalKeyParallel"),
+	GCookIncrementalKeyParallel,
+	TEXT("If true, incremental-cook dependency keys for each wave of ready vertices are ")
+	TEXT("computed in parallel before the serial exploration loop consumes them. If false (default), they are ")
+	TEXT("computed lazily on the scheduler thread."),
+	ECVF_Default);
 
 FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability ExploreReachability)
 	: GraphSearch(*this)
@@ -1021,6 +1035,166 @@ void FRequestCluster::FGraphSearch::WaitForAsyncQueue(double WaitTimeSeconds)
 	AsyncResultsReadyEvent->Wait(WaitTime);
 }
 
+void FRequestCluster::FGraphSearch::ComputeIncrementalKeysParallel(TConstArrayView<FVertexData*> ReadyVertices)
+{
+	// The expensive part of dependency evaluation is computing each (package,platform) incremental
+	// key (FPackageArtifacts::HasKeyMatch -> FBuildDependencySet::TryCalculateCurrentKey). That work
+	// is read-mostly: it reads threadsafe global state (AssetRegistry, EditorDomain, CoreRedirects,
+	// config) plus the vertex's own fetched CookAttachments, and writes only the memoized CurrentKey
+	// on that vertex's own per-platform FPackageArtifacts. Distinct (vertex,platform) pairs therefore
+	// write disjoint memory, so the keys can be computed concurrently.
+	// 
+	// This runs on the scheduler thread before the serial Explore loop consumes the vertices. It only
+	// populates the memoized keys; it makes no decisions and mutates no shared graph state, so the
+	// subsequent serial decisions - and their ordering - are unchanged. The serial Explore simply
+	// finds CurrentKey already computed. Gating (which vertices/platforms have valid fetched
+	// attachments, and resolving each package's FGenerationHelper) is done here serially on the
+	// scheduler thread; only the pure key computation runs in parallel.
+
+	if (!GCookIncrementalKeyParallel)
+	{
+		return;
+	}
+	// Only incremental cooks compute incremental keys; otherwise HasKeyMatch is never called and there
+	// is nothing to precompute.
+	if (!Cluster.IsIncrementalCook())
+	{
+		return;
+	}
+
+	constexpr int32 CookIncrementalKeyParallelMinWork = 32;
+	if (ReadyVertices.Num() < CookIncrementalKeyParallelMinWork)
+	{
+		// Too little work to be worth the task overhead; let the serial Explore loop compute lazily.
+		return;
+	}
+
+	// One unit of key-computation work. Artifacts points at a single vertex's per-platform FPackageArtifacts;
+	// the computation reads threadsafe global state plus that artifacts' own fetched data and writes only its
+	// memoized CurrentKey. Distinct items reference distinct artifacts, so they never touch shared memory.
+	struct FKeyWorkItem
+	{
+		FPackageArtifacts* Artifacts = nullptr;
+		const ITargetPlatform* TargetPlatform = nullptr;
+		FGenerationHelper* GenerationHelper = nullptr;
+	};
+
+	// Gather phase (serial, scheduler thread): build the work list. Everything that must run on the
+	// scheduler thread happens here - resolving each package's FGenerationHelper and reading the fetched
+	// per-platform state. The parallel body below only calls HasKeyMatch on already-resolved inputs.
+	TArray<FKeyWorkItem> WorkItems;
+	WorkItems.Reserve(ReadyVertices.Num());
+	// Hold strong references to the resolved FGenerationHelpers for the duration of the parallel pass;
+	// the work items store raw pointers into these.
+	TArray<TRefCountPtr<FGenerationHelper>> GenerationHelperKeepAlive;
+	// A vertex can be kicked (and therefore appear in this wave) more than once. Compute each vertex's
+	// keys at most once per wave so that two threads never write the same FPackageArtifacts::CurrentKey.
+	TSet<FVertexData*> SeenVertices;
+	SeenVertices.Reserve(ReadyVertices.Num());
+
+	const int32 LocalNumFetchPlatforms = Cluster.GetNumFetchPlatforms();
+	for (FVertexData* Vertex : ReadyVertices)
+	{
+		bool bAlreadySeen = false;
+		SeenVertices.Add(Vertex, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			continue;
+		}
+		FPackageData* PackageData = Vertex->GetPackageData();
+		if (!PackageData)
+		{
+			continue;
+		}
+
+		// Resolve the GenerationHelper exactly as TryCalculateIncrementallyUnmodified does on the
+		// scheduler thread, so the key we precompute matches the one the serial path would compute.
+		TRefCountPtr<FGenerationHelper> GenerationHelper;
+		if (!PackageData->IsGenerated())
+		{
+			GenerationHelper = PackageData->GetGenerationHelper();
+		}
+		else
+		{
+			GenerationHelper = Vertex->IsOwnedByCluster() ? PackageData->GetOrFindParentGenerationHelper()
+				: PackageData->GetOrFindParentGenerationHelperNoCache();
+		}
+		FGenerationHelper* GenerationHelperRaw = GenerationHelper.GetReference();
+		if (GenerationHelperRaw)
+		{
+			GenerationHelperKeepAlive.Add(MoveTemp(GenerationHelper));
+		}
+
+		TArrayView<FQueryPlatformData> PlatformDataArray = Vertex->GetPlatformData();
+		for (int32 PlatformIndex = FirstSessionPlatformIndex; PlatformIndex < LocalNumFetchPlatforms; ++PlatformIndex)
+		{
+			FQueryPlatformData& QueryPlatformData = PlatformDataArray[PlatformIndex];
+			// The fetched CookAttachments are not readable until the fetch has completed.
+			if (!QueryPlatformData.bSchedulerThreadFetchCompleted)
+			{
+				continue;
+			}
+			FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
+			// HasKeyMatch is a no-op for invalid artifacts; skip them rather than enqueue empty work.
+			if (!Artifacts.IsValid())
+			{
+				continue;
+			}
+			const ITargetPlatform* TargetPlatform = FetchPlatforms[PlatformIndex].Platform;
+
+			// Pre-warm the game-thread-bound inputs of this key on the scheduler thread, in deterministic wave
+			// order, so the parallel HasKeyMatch below finds them cached and can compute the whole key
+			// (redirects, config, etc.) off-thread instead of deferring the entire key back to serial. Package
+			// digests and native-class digests are produced via FindObject/class-schema loads that are only safe
+			// on the game thread (see the off-game-thread guards in FEditorDomain / GetClassDigestInternal); once
+			// cached here they are concurrency-safe reads. Computing them in this fixed order also makes the
+			// otherwise order-dependent class hashing deterministic.
+			if (FBuildDependencySet* SaveSet = Artifacts.FindBuildDependencySet(BuildResult::NAME_Save))
+			{
+				for (const FCookDependency& Dependency : SaveSet->GetDependencies())
+				{
+					switch (Dependency.GetType())
+					{
+					case ECookDependency::Package:
+						if (FEditorDomain* EditorDomain = FEditorDomain::Get())
+						{
+							EditorDomain->GetPackageDigest(Dependency.GetPackageName());
+						}
+						break;
+					case ECookDependency::NativeClass:
+						UE::EditorDomain::TryGetClassDigest(FTopLevelAssetPath(Dependency.GetClassPath()));
+						break;
+					default:
+						break;
+					}
+				}
+			}
+
+			WorkItems.Add(FKeyWorkItem{ &Artifacts, TargetPlatform, GenerationHelperRaw });
+		}
+	}
+
+	if (WorkItems.Num() < CookIncrementalKeyParallelMinWork)
+	{
+		// Too little work to be worth the task overhead; let the serial Explore loop compute lazily.
+		return;
+	}
+
+	// Compute phase (parallel). HasKeyMatch memoizes CurrentKey on each item's own FPackageArtifacts and
+	// reads only threadsafe global cook state (AssetRegistry, EditorDomain, CoreRedirects, config) plus
+	// that artifacts' fetched data, so the items are race-free with respect to each other.
+#if USING_INSTRUMENTATION
+	// In an instrumented build, validate the thread-safety of this parallel region with the race detector.
+	UE::Sanitizer::RaceDetector::FRaceDetectorScope RaceDetectorScope;
+#endif
+	ParallelFor(TEXT("CookComputeIncrementalKeys"), WorkItems.Num(), 1,
+		[&WorkItems](int32 Index)
+		{
+			const FKeyWorkItem& Item = WorkItems[Index];
+			Item.Artifacts->HasKeyMatch(Item.TargetPlatform, Item.GenerationHelper);
+		});
+}
+
 void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 {
 	bool bHadActivity = false;
@@ -1031,33 +1205,61 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 	// the queue again until all of its UnreadyDependencies for that platform are cleared, therefore we only delay it once per platform.
 	// An upper bound is therefore 2 * NumPlatforms * NumVertices.
 	int64 RunawayLoopUpperBound = 2 * Cluster.ClusterPackages.Num() * (FetchPlatforms.Num() - 1);
+	// Drain AsyncQueueResults until empty, in three phases per drain pass:
+	//   Gather  - snapshot the currently-available ready vertices into a local list.
+	//   Compute - precompute their incremental-cook keys in parallel (memoizes per-vertex CurrentKey).
+	//   Decide  - consume the snapshot serially via Explore.
+	// Explore can KickVertex (enqueue back into AsyncQueueResults); the outer loop re-drains those in
+	// this same TickExploration call, preserving the original drain-until-empty behavior. The runaway
+	// counter accumulates across passes so the total number of Explore calls is bounded as before.
 	for (;;)
 	{
-		TOptional<FVertexData*> FrontVertex = AsyncQueueResults.Dequeue();
-		if (!FrontVertex.IsSet())
+		// Gather phase.
+		ReadyVerticesScratch.Reset();
+		for (;;)
+		{
+			TOptional<FVertexData*> FrontVertex = AsyncQueueResults.Dequeue();
+			if (!FrontVertex.IsSet())
+			{
+				break;
+			}
+			FVertexData* Vertex = *FrontVertex;
+			for (FQueryPlatformData& PlatformData : GetPlatformDataArray(*Vertex))
+			{
+				if (!PlatformData.bSchedulerThreadFetchCompleted)
+				{
+					PlatformData.bSchedulerThreadFetchCompleted =
+						PlatformData.GetAsyncQueryStatus() >= EAsyncQueryStatus::Complete;
+					// Note that AsyncQueryStatus might change immediately after we read it, so we might have set
+					// FetchCompleted=false but now AsyncQueryStatus is complete. In that case, whatever async thread
+					// changed the AsyncQueryStatus will also kick the vertex again and we will detect the new value when
+					// we reach the new value of the vertexdata later in AsyncQueueResults
+				}
+			}
+			ReadyVerticesScratch.Add(Vertex);
+		}
+
+		if (ReadyVerticesScratch.IsEmpty())
 		{
 			break;
 		}
-		FVertexData* Vertex = *FrontVertex;
-		for (FQueryPlatformData& PlatformData : GetPlatformDataArray(*Vertex))
+
+		// Compute phase: precompute the incremental keys for this wave in parallel. Only memoizes the
+		// per-vertex CurrentKey; makes no decisions and mutates no shared graph state, so the serial
+		// Decide phase below behaves identically to the original code (it just finds the key already
+		// computed). No-op when disabled by CVar or when the wave is too small to be worth it.
+		ComputeIncrementalKeysParallel(ReadyVerticesScratch);
+
+		// Decide phase: consume the gathered vertices serially.
+		for (FVertexData* Vertex : ReadyVerticesScratch)
 		{
-			if (!PlatformData.bSchedulerThreadFetchCompleted)
+			ExploreEdgesContext.Explore(*Vertex);
+			bHadActivity = true;
+
+			if (RunawayLoopCount++ > RunawayLoopUpperBound)
 			{
-				PlatformData.bSchedulerThreadFetchCompleted =
-					PlatformData.GetAsyncQueryStatus() >= EAsyncQueryStatus::Complete;
-				// Note that AsyncQueryStatus might change immediately after we read it, so we might have set
-				// FetchCompleted=false but now AsyncQueryStatus is complete. In that case, whatever async thread
-				// changed the AsyncQueryStatus will also kick the vertex again and we will detect the new value when
-				// we reach the new value of the vertexdata later in AsyncQueueResults
+				UE_LOGF(LogCook, Fatal, "Infinite loop detected in FRequestCluster::TickExploration's AsyncQueueResults.");
 			}
-		}
-
-		ExploreEdgesContext.Explore(*Vertex);
-		bHadActivity = true;
-
-		if (RunawayLoopCount++ > RunawayLoopUpperBound)
-		{
-			UE_LOGF(LogCook, Fatal, "Infinite loop detected in FRequestCluster::TickExploration's AsyncQueueResults.");
 		}
 	}
 

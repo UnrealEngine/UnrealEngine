@@ -443,6 +443,9 @@ private:
 		/** Queue a vertex for visiting and dependency traversal */
 		void AddToVisitVertexQueue(FVertexData& Vertex);
 
+		/** Compute the incremental-cook keys for a batch of fetched-and-ready vertices in parallel. */
+		void ComputeIncrementalKeysParallel(TConstArrayView<FVertexData*> ReadyVertices);
+
 		// Functions that must be called only within the Lock
 		/** Allocate memory for a new batch; returned batch is not yet constructed. */
 		FQueryVertexBatch* AllocateBatch();
@@ -470,6 +473,8 @@ private:
 		/** A set of stack and scratch variables used when calculating and exploring the edges of a vertex. */
 		FExploreEdgesContext ExploreEdgesContext;
 		TMap<FPackageData*, TArray<FPackageData*>> GraphEdges;
+		/** Reusable scratch list of vertices drained from AsyncQueueResults during one TickExploration drain pass. */
+		TArray<FVertexData*> ReadyVerticesScratch;
 		TSet<FVertexData*> VisitVertexQueue;
 		TSet<FVertexData*> PendingTransitiveBuildDependencyVertices;
 		/** Vertices queued for async processing that are not yet numerous enough to fill a batch. */
