@@ -1045,7 +1045,7 @@ FString UComputeGraph::BuildKernelSource(
 	HashState.Finalize().AppendString(OutHashKey);
 
 	// Add the our boilerplate wrapper to the final hash key.
-	GetShaderFileHash(TEXT("/Plugin/ComputeFramework/Private/ComputeKernel.usf"), EShaderPlatform::SP_PCD3D_SM5).AppendString(OutHashKey);
+	GetShaderFileHashPlatformInvariant(TEXT("/Plugin/ComputeFramework/Private/ComputeKernel.usf")).AppendString(OutHashKey);
 
 	return HLSL;
 }

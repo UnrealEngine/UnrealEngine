@@ -35,7 +35,7 @@ const TCHAR* UComputeDataInterfaceDispatch::GetShaderVirtualPath() const
 
 void UComputeDataInterfaceDispatch::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UComputeDataInterfaceDispatch::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
