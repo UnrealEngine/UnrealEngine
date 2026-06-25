@@ -116,7 +116,7 @@ TCHAR const* UPCGInstanceDataInterface::GetShaderVirtualPath() const
 
 void UPCGInstanceDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UPCGInstanceDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const

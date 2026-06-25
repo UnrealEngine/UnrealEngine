@@ -145,7 +145,7 @@ TCHAR const* UPCGTexture2DArrayDataInterface::GetShaderVirtualPath() const
 
 void UPCGTexture2DArrayDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UPCGTexture2DArrayDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const

@@ -76,9 +76,9 @@ TCHAR const* UPCGVirtualTextureDataInterface::GetShaderVirtualPath() const
 
 void UPCGVirtualTextureDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
-	GetShaderFileHash(TEXT("/Engine/Private/VirtualTextureCommon.ush"), EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
-	GetShaderFileHash(TEXT("/Plugin/PCG/Private/PCGVirtualTextureCommon.ush"), EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TEXT("/Engine/Private/VirtualTextureCommon.ush")).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TEXT("/Plugin/PCG/Private/PCGVirtualTextureCommon.ush")).AppendString(InOutKey);
 }
 
 void UPCGVirtualTextureDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
