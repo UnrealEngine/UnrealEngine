@@ -40,7 +40,8 @@ public class EpicWebHelperTarget : TargetRules
 		// Currently this app is not linking against the engine, so we'll compile out references from Core to the rest of the engine
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
-		bBuildWithEditorOnlyData = true;
+		bCompileICU = false;
+		bBuildWithEditorOnlyData = false;
 
 		// Force all shader formats to be built and included.
 		//bForceBuildShaderFormats = true;
