@@ -405,25 +405,6 @@ namespace UE
 						}
 					}
 				}
-
-				if (!UnrealNode->IsA(UInterchangeBoneNode::StaticClass()))
-				{
-					//Set the node default transform
-					FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform();
-					FTransform GlobalTransform = GetConvertedTransform(Node, GlobalFbxMatrix);
-					if (FbxNode* ParentNode = Node->GetParent())
-					{
-						FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
-						FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
-						FTransform LocalTransform = GetConvertedTransform(Node, LocalFbxMatrix);
-						UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
-					}
-					else
-					{
-						//No parent, set the same matrix as the global
-						UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
-					}
-				}
 				
 				auto AddAnimationTrackNode = [&](EInterchangePropertyTracks PropertyTrack, const FString& CurveNodeName, const FString& PayloadKey, EInterchangeAnimationPayLoadType PayloadType)
 				{
@@ -739,6 +720,25 @@ namespace UE
 				else
 				{
 					UInterchangeSceneNode* SceneNode = CreateUnrealSceneNodeInternal<UInterchangeSceneNode>(NodeContainer, NodeName, NodeUniqueID, ParentNodeUid);
+
+					//Set transform:
+					{
+						//Set the node default transform
+						FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform();
+						FTransform GlobalTransform = GetConvertedTransform(Node, GlobalFbxMatrix);
+						if (FbxNode* ParentNode = Node->GetParent())
+						{
+							FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
+							FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
+							FTransform LocalTransform = GetConvertedTransform(Node, LocalFbxMatrix);
+							SceneNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
+						}
+						else
+						{
+							//No parent, set the same matrix as the global
+							SceneNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
+						}
+					}
 
 					SceneNode->SetCustomActorVisibility(Node->GetVisibility());
 
