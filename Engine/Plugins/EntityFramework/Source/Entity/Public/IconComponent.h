@@ -35,7 +35,7 @@ namespace verse
 		UE_API virtual void OnUninitializingInternal() override;
 
 	private:
-		UE_API void OnIconChanged();
+		UE_API void SetIcon(Eaccessor, TNonNullPtr<texture> InIcon);
 
 		bool ShouldReplicateIconData(texture* IconTexture) const;
 

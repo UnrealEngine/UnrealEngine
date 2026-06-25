@@ -123,14 +123,6 @@ void icon_component::SetIconNative(texture* NewIcon)
 {
 	if (NewIcon)
 	{
-		// If this is a CDO, we should *probably* avoid calling into Verse to set this property value.
-		if (HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
-		{
-			IconPrivate = NewIcon;
-			HasChangedFields.Set(true, this);
-			return;
-		}
-
 		entity* Owner = GetEntity();
 		if (!Owner)
 		{
@@ -161,11 +153,17 @@ void icon_component::SetIconNative(texture* NewIcon)
 		}
 #endif //WITH_EDITOR
 
-		// This will trigger a change notification.
-		UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), SceneGraphHelpers::GetContentScopeOwnerForEntity(Owner));
-		SetIcon(verse::FExecutionContext::GetActiveContext(), Eaccessor{}, NewIcon);
-
+		IconPrivate = NewIcon;
 		HasChangedFields.Set(true, this);
+		OnFieldsChangedCallback.ExecuteIfBound(this);
+		
+		// If this is a CDO, we should *probably* avoid calling notifying Verse.
+		if (!HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+		{
+			// This will trigger a change notification.
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), SceneGraphHelpers::GetContentScopeOwnerForEntity(Owner));
+			OnIconChanged(verse::FExecutionContext::GetActiveContext());
+		}
 
 #if WITH_EDITOR
 		if (Owner && SceneGraphHelpers::IsInEditorWorld(Owner))
@@ -238,9 +236,10 @@ void icon_component::OnUninitializingInternal()
 	OnInitializationChangedCallback.ExecuteIfBound(this, false /* bIsInitializing */);
 }
 
-void icon_component::OnIconChanged()
+void icon_component::SetIcon(Eaccessor, TNonNullPtr<texture> InIcon)
 {
-	HasChangedFields.Set(true, this);
-
-	OnFieldsChangedCallback.ExecuteIfBound(this);
+	if (InIcon.IsInitialized())
+	{
+		SetIconNative(InIcon.Get());
+	}
 }
