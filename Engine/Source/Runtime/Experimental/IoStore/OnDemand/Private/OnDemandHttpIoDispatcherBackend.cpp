@@ -171,6 +171,7 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 	const int32 HttpRetryCount = 2;
 
 	FIoHttpBatch Batch = FHttpIoDispatcher::NewBatch();
+	int RequestCount = 0;
 	while (FIoRequestImpl* Request = Requests.PopHead())
 	{
 		FOnDemandChunkInfo ChunkInfo = IoStore.GetStreamingChunkInfo(Request->ChunkId);
@@ -243,7 +244,11 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				// Callbacks are always triggered from the task pool
 				CompleteRequest(*ResolvedRequest, MoveTemp(HttpResponse));
 			});
+
+		RequestCount++;
 	}
+
+	FOnDemandIoBackendStats::Get()->OnResolveRequest(EHttpRequestType::Streaming, RequestCount);
 
 	Batch.Issue();
 }
@@ -386,6 +391,8 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 	const uint64 DurationMs = ResolvedRequest.StartTimeCycles > 0
 		? uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - ResolvedRequest.StartTimeCycles))
 		: 0;
+
+	FOnDemandIoBackendStats::Get()->OnCompleteRequest(EHttpRequestType::Streaming, DurationMs);
 
 	if (bDecoded)
 	{

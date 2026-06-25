@@ -40,6 +40,7 @@
 #include "Tasks/Task.h"
 #include "Templates/Projection.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "OnDemandHttpIoDispatcher.h"
 
 #if !UE_BUILD_SHIPPING
 #include "IO/OnDemandDevelopmentExtension.h"
@@ -3230,13 +3231,20 @@ void FOnDemandInstallCache::Shutdown()
 
 void FOnDemandInstallCache::ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved)
 {
+	uint32 ResolvedRequestCount = 0;
 	while (FIoRequestImpl* Request = Requests.PopHead())
 	{
 		if (Resolve(Request) == false)
 		{
 			OutUnresolved.AddTail(Request);
 		}
+		else
+		{
+			ResolvedRequestCount++;
+		}
 	}
+
+	FOnDemandIoBackendStats::Get()->OnResolveRequest(UE::IoStore::EHttpRequestType::Installed, ResolvedRequestCount);
 }
 
 FIoRequestImpl* FOnDemandInstallCache::GetCompletedIoRequests()
@@ -5997,6 +6005,16 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to decode chunk, ChunkId='%ls'", *LexToString(Request->ChunkId));
 				Status = EIoErrorCode::CompressionError;
 			}
+		}
+	}
+
+	if (Status == EIoErrorCode::Ok)
+	{
+		const uint64 RequestStartTime = Request->GetStartTime();
+		if (RequestStartTime > 0)
+		{
+			const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - RequestStartTime);
+			FOnDemandIoBackendStats::Get()->OnCompleteRequest(EHttpRequestType::Installed, DurationMs);
 		}
 	}
 

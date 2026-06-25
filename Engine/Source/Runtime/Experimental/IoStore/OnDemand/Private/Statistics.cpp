@@ -359,6 +359,112 @@ static FDeltaTracking GCsvDeltaTracking;
 #define CSV_TRACK_DELTA(Value) GCsvDeltaTracking.Get(TEXTVIEW(#Value), Value)
 #define CSV_TRACK_COUNTER_DELTA_INT(Counter) int32(CSV_TRACK_COUNTER_DELTA(Counter))
 
+
+class FRollingTimeAverage
+{
+public:
+	FRollingTimeAverage(double InWindowSpanSeconds = 5.0, double InBucketWidthSeconds = 0.050)
+		: WindowSpanSeconds(InWindowSpanSeconds)
+		, BucketWidthSeconds(InBucketWidthSeconds)
+		, LastSampleTime(FPlatformTime::Seconds())
+		, NumBuckets(FMath::Max(1, FMath::CeilToInt32(InWindowSpanSeconds / InBucketWidthSeconds)))
+	{
+		Buckets.SetNumZeroed(NumBuckets);
+	}
+
+	void Submit(uint64 Duration)
+	{
+		TUniqueLock Lock(BucketCS);
+		Advance();
+		Buckets[HeadSlot].Duration += Duration;
+		Buckets[HeadSlot].Count++;
+		TotalDuration += Duration;
+		TotalCount++;
+	}
+
+	double GetAverage()
+	{
+		TUniqueLock Lock(BucketCS);
+		Advance();
+
+		const double Average = TotalCount > 0 ? (double)TotalDuration / (double)TotalCount : 0.0;
+		MaxAverage = FMath::Max(MaxAverage, Average);
+		MinAverage = FMath::Min(MinAverage, Average);
+
+		return Average;
+	}
+
+	double GetMaxAverage() const
+	{
+		return MaxAverage;
+	}
+
+	double GetMinAverage() const
+	{
+		return MinAverage;
+	}
+
+private:
+	struct FBucket
+	{
+		uint64 Duration = 0;
+		uint64 Count = 0;
+	};
+
+	void Advance()
+	{
+		const double Now = FPlatformTime::Seconds();
+		const double Delta = Now - LastSampleTime;
+		LastSampleTime = Now;
+		
+		if (Delta <= 0.0)
+		{
+			return;
+		}
+
+		TimeAccumulator += Delta;
+		if (TimeAccumulator < BucketWidthSeconds)
+		{
+			return;
+		}
+
+		const int64 Steps = static_cast<int64>(TimeAccumulator / BucketWidthSeconds);
+		TimeAccumulator -= (double)Steps * BucketWidthSeconds;
+
+		if (Steps >= NumBuckets)
+		{
+			FMemory::Memzero(Buckets.GetData(), Buckets.Num() * sizeof(FBucket));
+			TotalDuration = 0;
+			TotalCount = 0;
+		}
+		else
+		{
+			for (int I = 0; I < Steps; ++I)
+			{
+				HeadSlot = (HeadSlot + 1) % NumBuckets;
+				TotalDuration -= Buckets[HeadSlot].Duration;
+				TotalCount -= Buckets[HeadSlot].Count;
+				Buckets[HeadSlot] = FBucket{};
+			}
+		}
+	}
+
+private:
+	double WindowSpanSeconds = 0.0;
+	double BucketWidthSeconds = 0.0;
+	double StartTime = 0.0;
+	double MaxAverage = 0.0;
+	double MinAverage = DBL_MAX;
+	double LastSampleTime = 0.0;
+	double TimeAccumulator = 0.0;
+	int32 NumBuckets = 0;
+	int32 HeadSlot = 0;
+	TArray<FBucket> Buckets;
+	uint64 TotalDuration = 0;
+	uint64 TotalCount = 0;
+	FMutex BucketCS;
+};
+
 class FDiskWriteRate
 {
 public:
@@ -435,6 +541,13 @@ private:
 	FMutex BucketCS;
 } static GWriteRate;
 
+FRollingTimeAverage GStreamingRollingAverage30s = { 30.0, 0.05 };
+FRollingTimeAverage GInstallRollingAverage30s = { 30.0, 0.05 };
+FRollingTimeAverage GInstallerRollingAverage30s = { 30.0, 0.05 };
+FRollingTimeAverage GStreamingCacheUnfulfilledRequests30s = { 30.0, 0.05 };
+FRollingTimeAverage GInstallCacheUnfulfilledRequests30s = { 30.0, 0.05 };
+FRollingTimeAverage GInstallerUnfulfilledRequests30s = { 30.0, 0.05 };
+
 ////////////////////////////////////////////////////////////////////////////////
 // TRACE STATS
 
@@ -508,6 +621,13 @@ FCounterAtomicInt		GCacheReadMemory(TEXT("Iax/StreamingCache/ReadMemoryBytes"), 
 FCounterAtomicInt		GCacheReadDisk(TEXT("Iax/StreamingCache/ReadDiskBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Iax/StreamingCache/PutRejectBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicFloat		GCacheWriteRate(TEXT("Iax/DiskWriteMegabytesPerSecond"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GCacheTotalResolveCount(TEXT("Iax/StreamingCache/TotalResolveCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GCacheTotalCompleteCount(TEXT("Iax/StreamingCache/TotalCompleteCount"), TraceCounterDisplayHint_None);
+
+FCounterAtomicFloat		GCacheInstallDurationAverage30s(TEXT("Iax/InstallCache/DurationAverage30s"), TraceCounterDisplayHint_None);
+FCounterAtomicFloat		GCacheStreamingDurationAverage30s(TEXT("Iax/StreamingCache/DurationAverage30s"), TraceCounterDisplayHint_None);
+FCounterAtomicFloat		GInstallerDurationAverage30s(TEXT("Iax/Installer/DurationAverage30s"), TraceCounterDisplayHint_None);
+FCounterAtomicFloat		StreamingUnfulfilledCount30s(TEXT("Iax/StreamingCache/Unfulfilled30s"), TraceCounterDisplayHint_None);
 // general stats
 double					GAnalyticsStartTiming = 0.0;
 // http stats
@@ -525,6 +645,10 @@ UE_IAX_COUNTER(HttpInflightCount, FCounterInt);
 UE_IAX_MEMORY_COUNTER(HttpDownloadedBytes, FCounterInt);
 UE_IAX_COUNTER(HttpDurationMs, FCounterInt);
 UE_IAX_COUNTER(HttpBandwidthMbps, FCounterFloat);
+UE_IAX_COUNTER(TotalResolveCount, FCounterAtomicInt);
+UE_IAX_COUNTER(TotalRequestedCount, FCounterAtomicInt);
+UE_IAX_COUNTER(TotalCompleteCount, FCounterAtomicInt);
+
 double GHttpDurationMsAvg[(uint8)EHttpRequestType::NUM_SOURCES] = { 0.0 };
 int32 GHttpDurationMsMax[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 int64 GHttpDurationMsSum[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
@@ -586,14 +710,14 @@ CSV_DEFINE_CATEGORY(Iad, true);
 CSV_DEFINE_CATEGORY(Iax, true);
 
 CSV_DEFINE_STAT(Iax, HttpGetCount);
-CSV_DEFINE_STAT(Iax, HttpGetMiB);
+CSV_DEFINE_STAT(Iax, HttpGetBytes);
 CSV_DEFINE_STAT(Iax, HttpRetryCount);
 CSV_DEFINE_STAT(Iax, HttpErrorCount);
 CSV_DEFINE_STAT(Iax, HttpDurationAvgMs);
 
 CSV_DEFINE_STAT(Iax, InstallerInstallCount);
 CSV_DEFINE_STAT(Iax, InstallerInflightCount);
-CSV_DEFINE_STAT(Iax, InstallerDownloadedMiB);
+CSV_DEFINE_STAT(Iax, InstallerDownloadedBytes);
 CSV_DEFINE_STAT(Iax, InstallerDurationAvgMs);
 CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 
@@ -601,23 +725,43 @@ CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCachePurgeCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDefragCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteKB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteBytes) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadKB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadBytes) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheEvictedKB)
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheEvictedKB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheCompletionRatio) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheInMemoryBytes)
 
 ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CAS_STATS_FOR_CSV)
 #undef DEFINE_CAS_STATS_FOR_CSV
 
+CSV_DEFINE_STAT(Iax, StreamingCachePendingBytes);
 CSV_DEFINE_STAT(Iax, StreamingCacheWriteCount);
-CSV_DEFINE_STAT(Iax, StreamingCacheWriteKB);
+CSV_DEFINE_STAT(Iax, StreamingCacheWriteBytes);
 CSV_DEFINE_STAT(Iax, StreamingCacheDecodeErrorCount);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadDiskKB);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadMemoryKB);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadKB);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadDiskBytes);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadMemoryBytes);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadBytes);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadCount);
 
 CSV_DEFINE_STAT(Iax, DiskWriteRateMBps);
+
+CSV_DEFINE_STAT(Iax, StreamingTotalLoadCount);
+CSV_DEFINE_STAT(Iax, StreamingTotalRequestedCount);
+CSV_DEFINE_STAT(Iax, StreamingCompletedCount);
+CSV_DEFINE_STAT(Iax, StreamingCompletionRatio);
+
+CSV_DEFINE_STAT(Iax, StreamingUnfulfilledCountWorst30s);
+CSV_DEFINE_STAT(Iax, InstallUnfulfilledCountWorst30s);
+CSV_DEFINE_STAT(Iax, StreamingCompletionTimeAvg30s);
+CSV_DEFINE_STAT(Iax, StreamingCompletionTimeWorst30s);
+
+CSV_DEFINE_STAT(Iax, InstallAverageCompletionTimeWorst30s);
+CSV_DEFINE_STAT(Iax, InstallerCompletionTimeAvg30s);
+CSV_DEFINE_STAT(Iax, InstallerCompletionTimeWorst30s);
+CSV_DEFINE_STAT(Iax, InstallerUnfulfilledCountAvg30s);
+CSV_DEFINE_STAT(Iax, InstallerUnfulfilledCountWorst30s);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FHttpCounters
@@ -829,7 +973,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 	EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
 	{
-		GCacheWriteRate.Set(GWriteRate.GetMegabytesPerSecond());
+		UpdatePerFrameStats();
 		UpdateCSVValues();
 		PrintPeriodicLogging();
 	});
@@ -877,32 +1021,51 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
 	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(InstallAverageCompletionTimeWorst30s, GCacheInstallDurationAverage30s.Get(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(InstallUnfulfilledCountWorst30s, GInstallCacheUnfulfilledRequests30s.GetAverage(), ECsvCustomStatOp::Set);
 
 	// Streaming cache stats
 	{
+		constexpr uint8 RequestType = (uint8)EHttpRequestType::Streaming;
+		const int64 RequestCompletedCount = GTotalCompleteCount[RequestType].Get();
+		const int64 RequestedCount = GTotalResolveCount[RequestType].Get();
+		const double StreamingCacheCompletionRatio = RequestedCount != 0 ? (double)RequestCompletedCount / (double)RequestedCount : 0.0;
+
 		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteCount, CSV_TRACK_COUNTER_DELTA_INT(GCacheWriteCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheWrittenBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteBytes, CSV_TRACK_COUNTER_DELTA_INT(GCacheWrittenBytes), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(StreamingCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(GCacheDecodeErrorCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadBytes)), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMemoryKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadMemory)), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadDiskKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadDisk)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadBytes, CSV_TRACK_COUNTER_DELTA_INT(GCacheReadBytes), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMemoryBytes, CSV_TRACK_COUNTER_DELTA_INT(GCacheReadMemory), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadDiskBytes, CSV_TRACK_COUNTER_DELTA_INT(GCacheReadDisk), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCompletionRatio, StreamingCacheCompletionRatio, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCompletionTimeAvg30s, GCacheStreamingDurationAverage30s.Get(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCompletionTimeWorst30s, GStreamingRollingAverage30s.GetMaxAverage(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingUnfulfilledCountWorst30s, GStreamingCacheUnfulfilledRequests30s.GetAverage(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCachePendingBytes, (int32)GCachePendingBytes.Get(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingTotalRequestedCount, (int32)GTotalRequestedCount[RequestType].Get(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingTotalLoadCount, (int32)RequestedCount, ECsvCustomStatOp::Set);
 	}
 
 	// Install cache stats
 	{
+		constexpr uint8 RequestType = (uint8)EHttpRequestType::Installed;
 		#define DEFINE_CUSTOM_CAS_STATS_FOR_CSV(InCasType) \
 			{ \
 				FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(EOnDemandInstallCasType::InCasType); \
+				const int64 RequestedCount = GTotalResolveCount[RequestType].Get(); \
+				const double InstallCacheCompletionRatio = RequestedCount != 0 ? (double)GTotalCompleteCount[RequestType].Get() / (double)GTotalResolveCount[RequestType].Get() : 0.0; \
 				if (InstallCacheCounters.CasType == EOnDemandInstallCasType::InCasType) /* If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General*/ \
 				{ \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.PurgeCount), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.DefragCount), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.FlushCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.FlushedBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.FlushedBytes), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadDecodeErrorCount), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.ReadBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadBytes), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadCount), ECsvCustomStatOp::Set) \
 					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheEvictedKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.EvictedBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheCompletionRatio, InstallCacheCompletionRatio, ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheInMemoryBytes, (int32)InstallCacheCounters.InMemoryBytes.Get(), ECsvCustomStatOp::Set) \
 				} \
 			}
 
@@ -919,19 +1082,44 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 		const double CacheHitAvgPct		= InstallCount > 0 ? double(CacheHitTotalPct) / double(InstallCount) : 0;
 		CSV_CUSTOM_STAT_DEFINED(InstallerInstallCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InstallCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerInflightCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InflightCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedMiB, BytesToMB(CSV_TRACK_COUNTER_DELTA(InstallerCounters.DownloadedBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedBytes, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.DownloadedBytes), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, GCsvDeltaTracking.Get(TEXTVIEW("InstallerDurationAvgMs"), DurationAvgMs), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerAvgCacheHitPct, int32(FMath::RoundToInt64(CacheHitAvgPct)), ECsvCustomStatOp::Set);
+
+		CSV_CUSTOM_STAT_DEFINED(InstallerCompletionTimeAvg30s, GInstallerDurationAverage30s.Get(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerCompletionTimeWorst30s, GInstallerRollingAverage30s.GetMaxAverage(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerUnfulfilledCountAvg30s, GInstallerUnfulfilledRequests30s.GetAverage(), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerUnfulfilledCountWorst30s, GInstallerUnfulfilledRequests30s.GetMaxAverage(), ECsvCustomStatOp::Set);
 	}
 
 	// HTTP stats
 	{
 		CSV_CUSTOM_STAT_DEFINED(HttpGetCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpGetMiB, BytesToMB(CSV_TRACK_COUNTER_DELTA(HttpCounters.GetBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(HttpRetryCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.RetryCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(HttpErrorCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.ErrorCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.DurationAvgMs), ECsvCustomStatOp::Set);
 	}
+}
+
+void FOnDemandIoBackendStats::UpdatePerFrameStats()
+{
+	GCacheWriteRate.Set(GWriteRate.GetMegabytesPerSecond());
+
+	GCacheInstallDurationAverage30s.Set(GInstallRollingAverage30s.GetAverage());
+	GCacheStreamingDurationAverage30s.Set(GStreamingRollingAverage30s.GetAverage());
+	GInstallerDurationAverage30s.Set(GInstallerRollingAverage30s.GetAverage());
+
+	auto ResolveDelta = [](uint8 Idx) -> int64
+	{
+		return GTotalResolveCount[Idx].Get() - GTotalCompleteCount[Idx].Get();
+	};
+
+	int64 StreamingResolvedDelta = ResolveDelta((uint8)EHttpRequestType::Streaming);
+	int64 InstallResolvedDelta = ResolveDelta((uint8)EHttpRequestType::Installed);
+	GStreamingCacheUnfulfilledRequests30s.Submit(StreamingResolvedDelta);
+	GInstallCacheUnfulfilledRequests30s.Submit(InstallResolvedDelta);
+	GInstallerUnfulfilledRequests30s.Submit(InstallerCounters.InflightCount.Get());
 }
 
 void FOnDemandIoBackendStats::PrintPeriodicLogging()
@@ -1676,6 +1864,28 @@ void FOnDemandIoBackendStats::OnCacheSuspended(double Seconds)
 	GCacheSuspendedSeconds.Set(Seconds);
 }
 
+void FOnDemandIoBackendStats::OnResolveRequest(EHttpRequestType Type, uint32 RequestCount)
+{
+	GCacheTotalResolveCount.Add(RequestCount);
+	GTotalResolveCount[(uint32)Type].Add(RequestCount);
+}
+
+void FOnDemandIoBackendStats::OnCompleteRequest(EHttpRequestType Type, uint64 DurationMs)
+{
+	//const double Seconds = (double)DurationMs * 1e-3;
+
+	if (Type == EHttpRequestType::Installed)
+	{
+		GInstallRollingAverage30s.Submit(DurationMs);
+	}
+	else
+	{
+		GStreamingRollingAverage30s.Submit(DurationMs);
+	}
+
+	GTotalCompleteCount[(uint8)Type].Increment();
+}
+
 void FOnDemandIoBackendStats::OnHttpConnected()
 {
 	GHttpConnectCount.Increment();
@@ -1690,6 +1900,7 @@ void FOnDemandIoBackendStats::OnHttpEnqueued(EHttpRequestType Type, uint64 Range
 {
 	GHttpPendingCount[(uint8)Type].Increment();
 	GHttpPendingBytes[(uint8)Type].Add(RangeSize);
+	GTotalRequestedCount[(uint8)Type].Increment();
 }
 
 void FOnDemandIoBackendStats::OnHttpDequeued(EHttpRequestType Type, uint64 RangeSize, bool bWasCanceled)
@@ -1823,16 +2034,19 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 	}
 
 	{
+		const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(DurationCycles);
 		InstallerCounters.InstallCount.Increment();
 		const int64 CurrentInstallCount = InstallerCounters.InstallCount.Get();
 		InstallerCounters.DownloadedBytes.Add(DownloadedBytes);
-		InstallerCounters.DurationTotalMs.fetch_add(uint64(FPlatformTime::ToMilliseconds64(DurationCycles)));
+		InstallerCounters.DurationTotalMs.fetch_add(DurationMs);
 		InstallerCounters.DurationAvgMs.Set(
 			int64(double(InstallerCounters.DurationTotalMs) / double(CurrentInstallCount)));
 		const int64 CacheHitPct = FMath::RoundToInt64(100.0 * CacheHitRatio);
 		const int64 TotalCacheHitPct = CacheHitPct + InstallerCounters.CacheHitTotalPct.fetch_add(CacheHitPct);
 		const double AvgCacheHitPec = double(TotalCacheHitPct) / double(CurrentInstallCount);
 		InstallerCounters.CacheHitAvgPct.Set(FMath::Clamp(FMath::RoundToInt64(AvgCacheHitPec), 0, 100));
+
+		GInstallerRollingAverage30s.Submit(DurationMs);
 	}
 
 	{

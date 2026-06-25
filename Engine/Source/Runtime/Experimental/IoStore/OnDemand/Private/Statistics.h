@@ -92,6 +92,9 @@ public:
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 	void OnCacheSuspended(double Seconds) IAS_STATISTICS_IMPL()
 
+	void OnResolveRequest(EHttpRequestType Type, uint32 RequestCount = 1) IAS_STATISTICS_IMPL()
+	void OnCompleteRequest(EHttpRequestType Type, uint64 DurationMs) IAS_STATISTICS_IMPL()
+
 	// Per hostgroup
 	void OnHttpConnected() IAS_STATISTICS_IMPL()
 	void OnHttpDisconnected() IAS_STATISTICS_IMPL()
@@ -117,6 +120,7 @@ private:
 
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
+	void UpdatePerFrameStats();
 
 	void ResetOnScreenStatistics();
 
