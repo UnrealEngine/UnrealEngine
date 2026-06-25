@@ -31,6 +31,7 @@
 	<Option Name="PrecedingZenCommand" DefaultValue="" Description="Perform a Zen command before any cook operation."/>
 	<Option Name="DDCVerifySpawnJobTemplate" DefaultValue="" Description="Name of a template to spawn as a separate verification job."/>
 	<Option Name="DDCVerifySpawnJobName" DefaultValue="" Description="Name of spawned verification job."/>
+	<Option Name="PreflightChange" DefaultValue="" Description="Preflight CL number if this is a preflight, empty otherwise. Forwarded to the spawned verification job so it runs against the same preflight."/>
 
 	<Property Name="DDCVerifyArgs" Value="-DDC-Verify"/>
 	<Property Name="DDCVerifyArgs" Value="$(DDCVerifyArgs)=$(DDCVerifyCustomBucketRates)" If="'$(DDCVerifyCustomBucketRates)' != ''"/>
@@ -73,12 +74,25 @@
 			</Node>
 			<Property Name="DDCVerifyRequires" Value="$(DDCVerifyRequires);DDC Priming Cook"/>
 
+			<Property Name="DDCVerifySpawnJobArgs" Value="-set:AgentType=$(AgentType) -set:ProjectFile=$(ProjectFile) -set:ProjectPath=$(ProjectPath) -set:ProjectName=$(ProjectName) -set:EditorTarget=$(EditorTarget) -set:DDCGraph=$(DDCGraph) -set:TargetPlatform=$(TargetPlatform) -set:WithUBA=$(WithUBA) -set:DDCVerifyDefaultRate=$(DDCVerifyDefaultRate) -set:DDCVerifyCustomBucketRates=$(DDCVerifyCustomBucketRates) -set:DDCVerifyArtifactStoragePath=$(DDCVerifyArtifactStoragePath) -set:WithPrimingCook=false"/>
 			<Node Name="Spawn DDC Verify Job" Requires="DDC Priming Cook">
+				<!-- Forward the instigating job's preflight change so the spawned verification job runs against the same preflight.
+				     PreflightChange is parsed as an integer, so it is only passed when this job actually has a preflight; the
+				     non-preflight case omits the attribute entirely. -->
 				<SpawnJob TemplateId="$(DDCVerifySpawnJobTemplate)"
 					Name="$(DDCVerifySpawnJobName)"
 					Change="$(Change)"
 					Stream="$(Branch)"
-					Arguments="-set:AgentType=$(AgentType) -set:ProjectFile=$(ProjectFile) -set:ProjectPath=$(ProjectPath) -set:ProjectName=$(ProjectName) -set:EditorTarget=$(EditorTarget) -set:DDCGraph=$(DDCGraph) -set:TargetPlatform=$(TargetPlatform) -set:WithUBA=$(WithUBA) -set:DDCVerifyDefaultRate=$(DDCVerifyDefaultRate) -set:DDCVerifyCustomBucketRates=$(DDCVerifyCustomBucketRates) -set:DDCVerifyArtifactStoragePath=$(DDCVerifyArtifactStoragePath) -set:WithPrimingCook=false"
+					PreflightChange="$(PreflightChange)"
+					Arguments="$(DDCVerifySpawnJobArgs)"
+					If="'$(PreflightChange)' != ''"
+				/>
+				<SpawnJob TemplateId="$(DDCVerifySpawnJobTemplate)"
+					Name="$(DDCVerifySpawnJobName)"
+					Change="$(Change)"
+					Stream="$(Branch)"
+					Arguments="$(DDCVerifySpawnJobArgs)"
+					If="'$(PreflightChange)' == ''"
 				/>
 			</Node>
 		</Do>
