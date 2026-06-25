@@ -139,9 +139,8 @@ namespace UE::MeshPartition::Utils
 			, AsyncInitTask(Tasks::Launch(TEXT("TAsyncInitData::AsyncInit"),
 										[Data = MoveTemp(InData), AsyncData = AsyncData, AsyncInitFunc = MoveTemp(AsyncInitFunc)]() mutable
 										{
-											TUniqueFunction<OutputT(const InputT&)> AsyncInitFuncWrapper = MoveTemp(AsyncInitFunc);
 											TRACE_CPUPROFILER_EVENT_SCOPE(TAsyncTransform::Init);
-											*AsyncData = AsyncInitFuncWrapper(*Data);
+											*AsyncData = AsyncInitFunc(*Data);
 										}, Prerequisite))
 		{
 		}
@@ -152,9 +151,8 @@ namespace UE::MeshPartition::Utils
 			, AsyncInitTask(Tasks::Launch(TEXT("TAsyncInitData::AsyncInit"),
 										[Data = MoveTemp(InData), AsyncData = AsyncData, AsyncInitFunc = MoveTemp(AsyncInitFunc)]() mutable
 										{
-											TUniqueFunction<OutputT(InputT)> AsyncInitFuncWrapper = MoveTemp(AsyncInitFunc);
 											TRACE_CPUPROFILER_EVENT_SCOPE(TAsyncTransform::Init);
-											*AsyncData = AsyncInitFuncWrapper(MoveTemp(Data));
+											*AsyncData = AsyncInitFunc(MoveTemp(Data));
 										}, Prerequisite))
 		{
 		}
