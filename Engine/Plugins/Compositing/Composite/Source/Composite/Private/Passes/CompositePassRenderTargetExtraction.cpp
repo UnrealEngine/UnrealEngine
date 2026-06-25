@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Passes/CompositePassRenderTargetExtract.h"
+#include "Passes/CompositePassRenderTargetExtraction.h"
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -12,12 +12,12 @@
 #include "ScreenPass.h"
 #include "TextureResource.h"
 
-DECLARE_GPU_STAT_NAMED(FCompositeRenderTargetExtract, TEXT("Composite.RenderTargetExtract"));
+DECLARE_GPU_STAT_NAMED(FCompositeRenderTargetExtraction, TEXT("Composite.RenderTargetExtraction"));
 
-class FCompositeRenderTargetExtractShader : public FGlobalShader
+class FCompositeRenderTargetExtractionShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositeRenderTargetExtractShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeRenderTargetExtractShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositeRenderTargetExtractionShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositeRenderTargetExtractionShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -28,11 +28,11 @@ class FCompositeRenderTargetExtractShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeRenderTargetExtractShader, "/Plugin/Composite/Private/CompositeRenderTargetExtract.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositeRenderTargetExtractionShader, "/Plugin/Composite/Private/CompositeRenderTargetExtraction.usf", "MainPS", SF_Pixel);
 
 namespace UE::Composite::Private
 {
-	FScreenPassTexture AddRenderTargetExtractPass(
+	FScreenPassTexture AddRenderTargetExtractionPass(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const FScreenPassTexture& Input,
@@ -42,11 +42,11 @@ namespace UE::Composite::Private
 		FVector2f DisplayGamma,
 		const FScreenPassRenderTarget& Output)
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeRenderTargetExtract, "Composite.RenderTargetExtract");
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeRenderTargetExtraction, "Composite.RenderTargetExtraction");
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 
-		FCompositeRenderTargetExtractShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeRenderTargetExtractShader::FParameters>();
+		FCompositeRenderTargetExtractionShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeRenderTargetExtractionShader::FParameters>();
 		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler ? InputSampler : TStaticSamplerState<SF_Bilinear>::GetRHI());
 		Parameters->SvPositionToInputTextureUV =
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
@@ -56,11 +56,11 @@ namespace UE::Composite::Private
 		Parameters->DisplayGamma = DisplayGamma;
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-		TShaderMapRef<FCompositeRenderTargetExtractShader> PixelShader(GlobalShaderMap);
+		TShaderMapRef<FCompositeRenderTargetExtractionShader> PixelShader(GlobalShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			GlobalShaderMap,
-			RDG_EVENT_NAME("Composite.RenderTargetExtract (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
+			RDG_EVENT_NAME("Composite.RenderTargetExtraction (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 			PixelShader,
 			Parameters,
 			Output.ViewRect);
@@ -68,7 +68,7 @@ namespace UE::Composite::Private
 		return Output;
 	}
 
-	FPassTexture FRenderTargetExtractPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
+	FPassTexture FRenderTargetExtractionPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 	{
 		check(ValidateInputs(Inputs));
 
@@ -89,7 +89,7 @@ namespace UE::Composite::Private
 			{
 				const FIntPoint TargetExtent = TargetResource->GetSizeXY();
 
-				TRefCountPtr<IPooledRenderTarget> PooledRT = CreateRenderTarget(TargetRHI, TEXT("CompositeRenderTargetExtract"));
+				TRefCountPtr<IPooledRenderTarget> PooledRT = CreateRenderTarget(TargetRHI, TEXT("CompositeRenderTargetExtraction"));
 				FRDGTextureRef TargetTexture = GraphBuilder.RegisterExternalTexture(PooledRT);
 
 				const FIntRect TargetRect(FIntPoint::ZeroValue, TargetExtent);
@@ -106,7 +106,7 @@ namespace UE::Composite::Private
 				}
 				const FVector2f DisplayGamma(Gamma, (Gamma > 0.0f) ? (1.0f / Gamma) : 0.0f);
 
-				AddRenderTargetExtractPass(GraphBuilder, InView, Input, Metadata.GetSamplerState(), Metadata.bInvertedAlpha, SourceEncoding, DisplayGamma, ExtractOutput);
+				AddRenderTargetExtractionPass(GraphBuilder, InView, Input, Metadata.GetSamplerState(), Metadata.bInvertedAlpha, SourceEncoding, DisplayGamma, ExtractOutput);
 
 				// Optional: converge the asset's resolution to the source on a later game-thread tick.
 				if (bMatchSourceResolution)
@@ -140,19 +140,19 @@ namespace UE::Composite::Private
 	}
 }
 
-UCompositePassRenderTargetExtract::UCompositePassRenderTargetExtract(const FObjectInitializer& ObjectInitializer)
+UCompositePassRenderTargetExtraction::UCompositePassRenderTargetExtraction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
 
-UCompositePassRenderTargetExtract::~UCompositePassRenderTargetExtract() = default;
+UCompositePassRenderTargetExtraction::~UCompositePassRenderTargetExtraction() = default;
 
-bool UCompositePassRenderTargetExtract::GetIsActive() const
+bool UCompositePassRenderTargetExtraction::GetIsActive() const
 {
 	return GetIsEnabled() && IsValid(RenderTarget);
 }
 
-FCompositeCorePassProxy* UCompositePassRenderTargetExtract::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositePassRenderTargetExtraction::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 	using namespace UE::CompositeCore;
@@ -169,7 +169,7 @@ FCompositeCorePassProxy* UCompositePassRenderTargetExtract::GetProxy(const UE::C
 		return nullptr;
 	}
 
-	FRenderTargetExtractPassProxy* Proxy = InFrameAllocator.Create<FRenderTargetExtractPassProxy>(FPassInputDeclArray{ InputDecl });
+	FRenderTargetExtractionPassProxy* Proxy = InFrameAllocator.Create<FRenderTargetExtractionPassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->TargetResource = Resource;
 	Proxy->WeakRenderTarget = RenderTarget;
 	Proxy->bMatchSourceResolution = bMatchSourceResolution;
