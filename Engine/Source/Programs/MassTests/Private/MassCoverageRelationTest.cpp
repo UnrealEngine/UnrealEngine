@@ -60,7 +60,7 @@ struct FMassLLTRelationCoverageFixture : FMassLLTEntityFixture
 	}
 };
 
-TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass.Coverage.Relation.RoleEntities", "[Mass][Coverage][Relation]")
+TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass::Coverage::Relation::RoleEntities", "[Mass][Coverage][Relation]")
 {
 	REQUIRE(EntityManager);
 
@@ -88,7 +88,7 @@ TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass.Coverage.Relation.RoleEn
 	CHECK(Objects[0] == ObjectEntity);
 }
 
-TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass.Coverage.Relation.MultiType", "[Mass][Coverage][Relation]")
+TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass::Coverage::Relation::MultiType", "[Mass][Coverage][Relation]")
 {
 	REQUIRE(EntityManager);
 
@@ -115,7 +115,7 @@ TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass.Coverage.Relation.MultiT
 	CHECK(ObjectsB[0] == EntityC);
 }
 
-TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass.Coverage.Relation.DataAccess", "[Mass][Coverage][Relation]")
+TEST_CASE_METHOD(FMassLLTRelationCoverageFixture, "Mass::Coverage::Relation::DataAccess", "[Mass][Coverage][Relation]")
 {
 	REQUIRE(EntityManager);
 

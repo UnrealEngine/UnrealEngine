@@ -13,7 +13,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Observer.BatchElementNotification", "[Mass][Coverage][Observer]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Observer::BatchElementNotification", "[Mass][Coverage][Observer]")
 {
 	REQUIRE(EntityManager);
 
@@ -43,7 +43,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Observer.BatchElementNoti
 	CHECK(ObservedEntityCount == NumEntities);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Observer.FlushOrdering", "[Mass][Coverage][Observer]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Observer::FlushOrdering", "[Mass][Coverage][Observer]")
 {
 	REQUIRE(EntityManager);
 

@@ -14,7 +14,7 @@ namespace UE::Mass::LLT
 {
 
 #if WITH_MASSENTITY_DEBUG
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.EntityCompaction", "[Mass][Coverage][Manager][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::EntityCompaction", "[Mass][Coverage][Manager][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -62,7 +62,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.EntityCompaction"
 }
 #endif // WITH_MASSENTITY_DEBUG
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.SwapTagsForEntity", "[Mass][Coverage][Manager]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::SwapTagsForEntity", "[Mass][Coverage][Manager]")
 {
 	REQUIRE(EntityManager);
 
@@ -90,7 +90,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.SwapTagsForEntity
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.ArchetypeTraversal", "[Mass][Coverage][Manager]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::ArchetypeTraversal", "[Mass][Coverage][Manager]")
 {
 	REQUIRE(EntityManager);
 
@@ -117,7 +117,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.ArchetypeTraversa
 	CHECK(bHasInt);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.BatchAddElements", "[Mass][Coverage][Manager]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::BatchAddElements", "[Mass][Coverage][Manager]")
 {
 	REQUIRE(EntityManager);
 
@@ -141,7 +141,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.BatchAddElements"
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Manager.BatchRemoveElements", "[Mass][Coverage][Manager]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::BatchRemoveElements", "[Mass][Coverage][Manager]")
 {
 	REQUIRE(EntityManager);
 

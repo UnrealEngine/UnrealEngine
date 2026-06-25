@@ -3,7 +3,12 @@
 #include "MassEntityLLTFixture.h"
 #include "MassArchetypeData.h"
 #include "MassArchetypeTypes.h"
+#include "MassObserverNotificationTypes.h"
+#include "StructUtils/StructUtilsTypes.h"
 #include "Algo/RandomShuffle.h"
+
+#include "TestHarness.h"
+#include "TestMacros/Assertions.h"
 
 
 UE_DISABLE_OPTIMIZATION_SHIP
@@ -302,9 +307,17 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::SharedFragments::Hash", "[Mass][SharedF
 	ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Int>(TestIntValue));
 	ValuestNonConstIntFloat.Add(FSharedStruct::Make<FTestSharedFragment_Float>(TestFloatValue));
 
-	// Note: Calling CalculateHash() on unsorted collection intentionally triggers ensure(bSorted),
-	// which is fatal in LLT. The original test verified it returns 0 via MASS_SCOPED_ENSURE_TEST.
-	// Skipping the unsorted hash check here.
+	// Hashing an unsorted collection is expected to trigger an ensure (the containers must be sorted)
+	// and return 0. Use a parameterless FEnsureScope to absorb the ensure: the message-matching overload
+	// requires the exact full ensure string, and the behavioural CHECK below is what actually verifies the
+	// contract (CalculateHash returns 0 on an unsorted collection regardless of whether the one-shot ensure
+	// is still live this run).
+	{
+		FEnsureScope EnsureScope;
+		const uint32 EmptyHash = ValuestNonConstIntFloat.CalculateHash();
+		INFO("Expecting unsorted collection hashing to result in 0");
+		CHECK(EmptyHash == 0u);
+	}
 
 	ValuestNonConstIntFloat.Sort();
 	const uint32 ValidHash = ValuestNonConstIntFloat.CalculateHash();
@@ -586,6 +599,11 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::ConstSharedFragments::Add
 	INFO("Initially the entity is not expected to have the shared fragment");
 	CHECK(EntitySharedFragment == nullptr);
 
+	// Note: the automation original also asserts that adding an UNregistered const shared struct fails.
+	// That path is a `testableCheckfReturn` (MassEntityManager.cpp AddConstSharedFragmentToEntity) which
+	// crashes outside the automation framework (TestsInProgress==0 -> real checkf, no recovery), so it is
+	// not reproduced here. The registered add + change-value sub-scenarios below port cleanly.
+
 	{
 		const FConstSharedStruct& RegisteredSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
 		const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, RegisteredSharedFragmentInstance);
@@ -600,6 +618,19 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::ConstSharedFragments::Add
 	CHECK(EntitySharedFragment->Value == TestIntValue);
 	INFO("The entity's new archetype is not the same as the original one");
 	CHECK(EntityManager->GetArchetypeForEntity(EntityHandle) != FloatsArchetype);
+
+	// At this point the entity already has a shared fragment of this type; adding the same type with a
+	// different value is expected to fail with an ensure.
+	{
+		constexpr int32 DifferentTestIntValue = TestIntValue + 1;
+		const FTestConstSharedFragment_Int DifferentFragmentInstance(DifferentTestIntValue);
+		const FConstSharedStruct DifferentConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(DifferentFragmentInstance);
+
+		FEnsureScope EnsureScope("Changing shared fragment value of entities is not supported");
+		const bool bSuccessfullyAddedConstSharedFragment = EntityManager->AddConstSharedFragmentToEntity(EntityHandle, DifferentConstSharedFragmentInstance);
+		INFO("Adding existing const shared fragment type should fail");
+		CHECK_FALSE(bSuccessfullyAddedConstSharedFragment);
+	}
 }
 
 TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::AddToEntity", "[Mass][SharedFragments]")
@@ -623,6 +654,19 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::AddToEnt
 	REQUIRE(EntitySharedFragment != nullptr);
 	INFO("The shared fragment is expected to store the configured value");
 	CHECK(EntitySharedFragment->Value == TestIntValue);
+
+	// At this point the entity already has a shared fragment of this type; adding the same type with a
+	// different value is expected to fail with an ensure.
+	{
+		constexpr int32 DifferentTestIntValue = TestIntValue + 1;
+		const FTestSharedFragment_Int DifferentFragmentInstance(DifferentTestIntValue);
+		const FSharedStruct DifferentSharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(DifferentFragmentInstance);
+
+		FEnsureScope EnsureScope("Changing shared fragment value of entities is not supported");
+		const bool bSuccessfullyAddedSharedFragment = EntityManager->AddSharedFragmentToEntity(EntityHandle, DifferentSharedFragmentInstance);
+		INFO("Adding existing shared fragment type should fail");
+		CHECK_FALSE(bSuccessfullyAddedSharedFragment);
+	}
 }
 
 TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::ConstSharedFragments::RemoveFromEntity", "[Mass][SharedFragments]")
@@ -735,6 +779,143 @@ TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::BatchAdd
 		REQUIRE(SharedFragmentInstance != nullptr);
 		INFO("The shared fragment's value needs to match expectations");
 		CHECK(SharedFragmentInstance->Value == TestIntValue);
+	}
+}
+
+// Tests that an entity's shared fragment values are preserved (not dropped) when
+// RemoveFragmentListFromEntity triggers an archetype change.
+TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::RemoveFragmentList::PreservesSharedFragmentValues", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	constexpr int32 TestIntValue = 42;
+	const FTestSharedFragment_Int FragmentInstance(TestIntValue);
+	const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
+
+	// Start with an entity that has a float fragment (FloatsArchetype)
+	const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+	// Add a shared fragment - entity now lives in a new archetype: {float, SharedInt}
+	INFO("Adding shared fragment should succeed");
+	CHECK(EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+	const FTestSharedFragment_Int* EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+	INFO("Entity should have the shared fragment before the remove");
+	REQUIRE(EntitySharedFragment != nullptr);
+	INFO("Shared fragment should hold the configured value");
+	CHECK(EntitySharedFragment->Value == TestIntValue);
+
+	// Remove the regular float fragment via RemoveFragmentListFromEntity - triggers an archetype change to {SharedInt}
+	const UScriptStruct* FragmentsToRemove[] = { FTestFragment_Float::StaticStruct() };
+	EntityManager->RemoveFragmentListFromEntity(EntityHandle, MakeArrayView(FragmentsToRemove));
+
+	// Shared fragment must survive the archetype move
+	EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+	INFO("Entity should still have the shared fragment after removing the regular fragment");
+	REQUIRE(EntitySharedFragment != nullptr);
+	INFO("Shared fragment value should be unchanged after the archetype move");
+	CHECK(EntitySharedFragment->Value == TestIntValue);
+}
+
+// Tests the typed template overload RemoveConstSharedFragmentFromEntity<T>().
+TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::ConstSharedFragments::RemoveFromEntity::Typed", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	constexpr int32 TestIntValue = 77;
+	const FTestConstSharedFragment_Int FragmentInstance(TestIntValue);
+	const FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+
+	const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+	INFO("Adding const shared fragment should succeed");
+	CHECK(EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+	const FTestConstSharedFragment_Int* EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+	INFO("Entity should have the const shared fragment");
+	REQUIRE(EntitySharedFragment != nullptr);
+	INFO("Const shared fragment should hold the configured value");
+	CHECK(EntitySharedFragment->Value == TestIntValue);
+
+	// Use the typed template overload (the new API being tested)
+	INFO("Typed RemoveConstSharedFragmentFromEntity<T>() should succeed");
+	CHECK(EntityManager->RemoveConstSharedFragmentFromEntity<FTestConstSharedFragment_Int>(EntityHandle));
+
+	EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+	INFO("Entity should no longer have the const shared fragment after typed removal");
+	CHECK(EntitySharedFragment == nullptr);
+
+	INFO("Entity's archetype should be back to the initial one");
+	CHECK(EntityManager->GetArchetypeForEntity(EntityHandle) == FloatsArchetype);
+}
+
+TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::BatchSetAttempt", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	constexpr int32 TestIntValue = 1023;
+	constexpr int32 OtherTestIntValue = TestIntValue + 1;
+
+	const int32 EntitiesPerChunk = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype).GetNumEntitiesPerChunk();
+	const int32 EntitiesToCreateNum = FMath::FloorToInt(static_cast<float>(EntitiesPerChunk) * 2.2f);
+
+	TArray<FMassEntityHandle> CreatedEntityHandles;
+	FMassArchetypeSharedFragmentValues SharedIntValues;
+	FConstSharedStruct ConstSharedFragment = FConstSharedStruct::Make<FTestConstSharedFragment_Int>(TestIntValue);
+	SharedIntValues.Add(ConstSharedFragment);
+
+	TSharedRef<UE::Mass::ObserverManager::FCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, SharedIntValues, EntitiesToCreateNum, CreatedEntityHandles);
+	const FMassArchetypeHandle ResultingArchetype = CreationContext->GetEntityCollections(*EntityManager.Get())[0].GetArchetype();
+
+	FMassArchetypeEntityCollection EntityCollection(ResultingArchetype, CreatedEntityHandles, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
+
+	// Attempting to set shared fragment values without an archetype change is a no-op, guarded by a
+	// `testableEnsureMsgf`. FEnsureScope absorbs the ensure so it neither crashes nor breaks an attached
+	// debugger. We verify the no-op behaviourally (value unchanged) rather than asserting the ensure count:
+	// ensureMsgf is one-shot per callsite, so a count assertion would be order-dependent under Catch2's
+	// randomized test execution.
+	{
+		FEnsureScope EnsureScope;
+		EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
+	}
+	{
+		FMassArchetypeSharedFragmentValues DifferentSharedIntValues;
+		FConstSharedStruct OtherConstSharedFragment = FConstSharedStruct::Make<FTestConstSharedFragment_Int>(OtherTestIntValue);
+		DifferentSharedIntValues.Add(OtherConstSharedFragment);
+
+		FEnsureScope EnsureScope;
+		EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), DifferentSharedIntValues);
+	}
+
+	const FTestConstSharedFragment_Int* StoredValue = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(CreatedEntityHandles[0]);
+	INFO("The rejected set operations must leave the original shared fragment value unchanged");
+	REQUIRE(StoredValue != nullptr);
+	CHECK(StoredValue->Value == TestIntValue);
+}
+
+// DISABLED in LLT: BatchAddSharedFragmentsForEntities guards archetype-less entities with a
+// `testableCheckfReturn` (MassEntityManager.cpp) that runs a real checkf with no recovery branch when
+// TestsInProgress==0, crashing the call. FEnsureScope cannot absorb a check. Stays in the automation suite.
+DISABLED_TEST_CASE_METHOD(FMassLLTSharedFragmentFixture, "Mass::SharedFragments::BatchAddToEmpty", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	constexpr int32 NumToReserve = 32;
+
+	FMassArchetypeSharedFragmentValues SharedIntValues;
+	FSharedStruct SharedFragment = FSharedStruct::Make<FTestSharedFragment_Int>();
+	SharedIntValues.Add(SharedFragment);
+
+	TArray<FMassEntityHandle> ReservedEntityHandles;
+	EntityManager->BatchReserveEntities(NumToReserve, ReservedEntityHandles);
+
+	FMassArchetypeEntityCollection EntityCollection(FMassArchetypeHandle(), ReservedEntityHandles, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
+	// Attempting to add the values before the entities are created is not a valid operation.
+	{
+		FEnsureScope EnsureScope("Adding shared fragments to archetype-less entities is not supported");
+		EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&EntityCollection, 1), SharedIntValues);
+		INFO("Adding shared fragments to archetype-less entities should ensure");
+		CHECK(EnsureScope.GetCount() > 0);
 	}
 }
 
@@ -923,6 +1104,94 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SharedFragments::GetOrCreate::Con
 	CHECK(SharedFragment1 != SharedFragment3);
 	INFO("Value in shared struct should be the same as the argument provided to GetOrCreateConstSharedFragment");
 	CHECK(SharedFragment3.Get<const FTestConstSharedFragment_Int>().Value == ConstIntValueTwo);
+}
+
+// Repro for UE-371947: GetStructInstanceCrc32 must factor an FInstancedStruct payload into the hash so that
+// const shared fragments differing only in that payload do not alias to the same storage.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SharedFragments::GetOrCreate::ConstWithInstancedStruct", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	FTestConstSharedFragment_Instanced FragmentA;
+	FragmentA.Instance.InitializeAs<FTestFragment_Int>(11);
+
+	FTestConstSharedFragment_Instanced FragmentB;
+	FragmentB.Instance.InitializeAs<FTestFragment_Int>(11);
+
+	FTestConstSharedFragment_Instanced FragmentC;
+	FragmentC.Instance.InitializeAs<FTestFragment_Int>(22);
+
+	// Sanity check: the CRC helper used internally by GetOrCreateConstSharedFragment must
+	// distinguish payloads that differ only in their FInstancedStruct member.
+	const uint32 HashA = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentA));
+	const uint32 HashC = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentC));
+	INFO("CRC hash must differ when the FInstancedStruct payload differs");
+	CHECK(HashA != HashC);
+
+	const FConstSharedStruct SharedFragmentA = EntityManager->GetOrCreateConstSharedFragment(FragmentA);
+	const FConstSharedStruct SharedFragmentB = EntityManager->GetOrCreateConstSharedFragment(FragmentB);
+	const FConstSharedStruct SharedFragmentC = EntityManager->GetOrCreateConstSharedFragment(FragmentC);
+
+	INFO("Fragments with identical FInstancedStruct payloads should share storage");
+	CHECK(SharedFragmentA == SharedFragmentB);
+	INFO("Fragments with different FInstancedStruct payloads must NOT share storage");
+	CHECK(SharedFragmentA != SharedFragmentC);
+
+	// And the retrieved values must match what was put in (they get aliased on the bug).
+	const FTestConstSharedFragment_Instanced& StoredA = SharedFragmentA.Get<const FTestConstSharedFragment_Instanced>();
+	const FTestConstSharedFragment_Instanced& StoredC = SharedFragmentC.Get<const FTestConstSharedFragment_Instanced>();
+	INFO("Stored fragment A should retain its FInstancedStruct payload");
+	REQUIRE(StoredA.Instance.GetPtr<const FTestFragment_Int>() != nullptr);
+	INFO("Stored fragment C should retain its FInstancedStruct payload");
+	REQUIRE(StoredC.Instance.GetPtr<const FTestFragment_Int>() != nullptr);
+	INFO("Stored fragment A should preserve the original int value");
+	CHECK(StoredA.Instance.Get<const FTestFragment_Int>().Value == 11);
+	INFO("Stored fragment C should preserve the original int value");
+	CHECK(StoredC.Instance.Get<const FTestFragment_Int>().Value == 22);
+}
+
+// Licensee-reported reproducer: GetOrCreateSharedFragment on a (non-const) shared fragment whose only
+// UPROPERTY is a TInstancedStruct<> must not crash in the CRC/serialize path, and must alias / distinguish
+// correctly across initialized vs uninitialized payloads.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::SharedFragments::GetOrCreate::WithTypedInstancedStruct", "[Mass][SharedFragments]")
+{
+	REQUIRE(EntityManager);
+
+	// Match the licensee's reproducer: empty payload, default-initialized via InitializeAs.
+	FTestSharedFragment_TypedInstanced TestFragment;
+	TestFragment.Struct.InitializeAs<FTestStruct_Empty>();
+
+	// 1. CRC computation must not crash and must succeed for the empty-payload case.
+	const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragment));
+
+	// 2. GetOrCreateSharedFragment (non-const overload, with-instance form) must not crash.
+	const FSharedStruct SharedFragment = EntityManager->GetOrCreateSharedFragment(TestFragment);
+	INFO("GetOrCreateSharedFragment must return a valid FSharedStruct for a fragment with a TInstancedStruct<> member");
+	CHECK(SharedFragment.IsValid());
+
+	// 3. A second call with an identically-initialized fragment must alias to the same storage.
+	FTestSharedFragment_TypedInstanced TestFragment2;
+	TestFragment2.Struct.InitializeAs<FTestStruct_Empty>();
+	const uint32 Hash2 = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragment2));
+	INFO("Identical TInstancedStruct payloads must produce the same CRC");
+	CHECK(Hash == Hash2);
+
+	const FSharedStruct SharedFragment2 = EntityManager->GetOrCreateSharedFragment(TestFragment2);
+	INFO("Identical fragments must share storage");
+	CHECK(SharedFragment == SharedFragment2);
+
+	// 4. A fragment with an *uninitialized* TInstancedStruct must also work and must not alias to the
+	//    initialized one (different payload type => different hash).
+	FTestSharedFragment_TypedInstanced TestFragmentEmpty;
+	const uint32 HashEmpty = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragmentEmpty));
+	INFO("Uninitialized TInstancedStruct must hash differently than an initialized one");
+	CHECK(Hash != HashEmpty);
+
+	const FSharedStruct SharedFragmentEmpty = EntityManager->GetOrCreateSharedFragment(TestFragmentEmpty);
+	INFO("GetOrCreateSharedFragment must succeed for an uninitialized TInstancedStruct member");
+	CHECK(SharedFragmentEmpty.IsValid());
+	INFO("Fragments with different TInstancedStruct state must not share storage");
+	CHECK(SharedFragment != SharedFragmentEmpty);
 }
 
 } // namespace UE::Mass::LLT

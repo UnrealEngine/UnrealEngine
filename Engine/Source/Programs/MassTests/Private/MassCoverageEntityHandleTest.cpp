@@ -30,7 +30,7 @@ namespace UE::Mass::LLT
 //   * operator< compares Index only - not a strict total order; pin the
 //     contract so it doesn't drift silently.
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.DefaultIsZero", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::DefaultIsZero", "[Mass][Coverage][EntityHandle]")
 {
 	const FMassEntityHandle Handle;
 	INFO("Default Index is 0");
@@ -45,7 +45,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.DefaultIsZero", "[
 	CHECK(Handle.AsNumber() == uint64(0));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.IsSetRequiresBothNonZero", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::IsSetRequiresBothNonZero", "[Mass][Coverage][EntityHandle]")
 {
 	// Surprising-but-intentional: IsSet returns true ONLY when *both*
 	// Index and SerialNumber are non-zero. Pinning that contract.
@@ -73,7 +73,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.IsSetRequiresBothN
 	CHECK(FMassEntityHandle(1, 1).IsValid());
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.ResetClearsBothFields", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::ResetClearsBothFields", "[Mass][Coverage][EntityHandle]")
 {
 	FMassEntityHandle Handle(123, 456);
 	INFO("Pre-reset handle is set");
@@ -91,7 +91,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.ResetClearsBothFie
 	CHECK(Handle.AsNumber() == uint64(0));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.AsNumberBitLayout", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::AsNumberBitLayout", "[Mass][Coverage][EntityHandle]")
 {
 	// Pin the bit-layout contract: low 32 = Index, high 32 = SerialNumber.
 	INFO("Index in low 32");
@@ -102,7 +102,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.AsNumberBitLayout"
 	CHECK(FMassEntityHandle(0x01234567, 0x76543210).AsNumber() == uint64(0x7654'3210'0123'4567ULL));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.AsNumberNegativeIndexNoLeak", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::AsNumberNegativeIndexNoLeak", "[Mass][Coverage][EntityHandle]")
 {
 	// Regression for the sign-extension trap.
 	INFO("Index=-1 lives only in low 32");
@@ -115,7 +115,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.AsNumberNegativeIn
 	CHECK(FMassEntityHandle(0, std::numeric_limits<int32>::min()).AsNumber() == uint64(0x8000'0000'0000'0000ULL));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.FromNumberInverseOfAsNumber", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::FromNumberInverseOfAsNumber", "[Mass][Coverage][EntityHandle]")
 {
 	// Round-trip every interesting boundary across both fields.
 	const int32 Probes[] = {
@@ -146,7 +146,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.FromNumberInverseO
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.FromNumberOfZeroEqualsDefault", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::FromNumberOfZeroEqualsDefault", "[Mass][Coverage][EntityHandle]")
 {
 	const FMassEntityHandle FromZero = FMassEntityHandle::FromNumber(0);
 	const FMassEntityHandle Default;
@@ -156,7 +156,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.FromNumberOfZeroEq
 	CHECK_FALSE(FromZero.IsSet());
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.EqualityAndInequality", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::EqualityAndInequality", "[Mass][Coverage][EntityHandle]")
 {
 	const FMassEntityHandle A(1, 2);
 	const FMassEntityHandle B(1, 2);
@@ -177,7 +177,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.EqualityAndInequal
 	CHECK_FALSE(A == D);
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.OperatorLessThanCompareIndexOnly", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::OperatorLessThanCompareIndexOnly", "[Mass][Coverage][EntityHandle]")
 {
 	// Surprising-but-intentional: operator< only inspects Index.
 	const FMassEntityHandle Same1(5, 100);
@@ -201,7 +201,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.OperatorLessThanCo
 	CHECK_FALSE(Higher < Lower);
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.TypeHashPreservedAcrossRoundTrip", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::TypeHashPreservedAcrossRoundTrip", "[Mass][Coverage][EntityHandle]")
 {
 	const FMassEntityHandle Handles[] = {
 		FMassEntityHandle()
@@ -219,7 +219,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.TypeHashPreservedA
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.TwoHandlesSameValueHaveSameHash", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::TwoHandlesSameValueHaveSameHash", "[Mass][Coverage][EntityHandle]")
 {
 	const FMassEntityHandle A(7, 13);
 	const FMassEntityHandle B(7, 13);
@@ -229,7 +229,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.TwoHandlesSameValu
 	CHECK(GetTypeHash(A) == GetTypeHash(B));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.Coverage.EntityHandle.SizeAndAlignment", "[Mass][Coverage][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::Coverage::EntityHandle::SizeAndAlignment", "[Mass][Coverage][EntityHandle]")
 {
 	// The header has static_asserts for these - these runtime checks
 	// give a navigable failure if anyone breaks the contract.

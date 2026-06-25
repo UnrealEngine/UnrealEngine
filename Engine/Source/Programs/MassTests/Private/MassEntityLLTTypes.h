@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "MassEntityTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Mass/EntityHandle.h"
+#include "StructUtils/InstancedStruct.h"
 #include "MassEntityLLTTypes.generated.h"
 
 //-----------------------------------------------------------------------------
@@ -71,6 +74,70 @@ struct FTestFragment_Array : public FMassFragment
 
 template<>
 struct TMassFragmentTraits<FTestFragment_Array> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+/**
+ * Fragment instrumented to count copy- and move-constructions / assignments.
+ * Copy ctor/assign bump CopyCount; move ctor/assign bump MoveCount. Intended
+ * for tests that need to verify no layer silently copies or moves fragment
+ * instances -- e.g. breakpoint evaluation pipelines.
+ */
+USTRUCT()
+struct FTestFragment_CopyProbe : public FMassFragment
+{
+	GENERATED_BODY()
+
+	static std::atomic<int32> CopyCount;
+	static std::atomic<int32> MoveCount;
+
+	FTestFragment_CopyProbe() = default;
+
+	FTestFragment_CopyProbe(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	FTestFragment_CopyProbe& operator=(const FTestFragment_CopyProbe&)
+	{
+		CopyCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	FTestFragment_CopyProbe& operator=(FTestFragment_CopyProbe&&) noexcept
+	{
+		MoveCount.fetch_add(1, std::memory_order_relaxed);
+		return *this;
+	}
+
+	static void ResetCounts()
+	{
+		CopyCount.store(0, std::memory_order_relaxed);
+		MoveCount.store(0, std::memory_order_relaxed);
+	}
+
+	static int32 GetCopyCount()
+	{
+		return CopyCount.load(std::memory_order_relaxed);
+	}
+
+	static int32 GetMoveCount()
+	{
+		return MoveCount.load(std::memory_order_relaxed);
+	}
+};
+
+template<>
+struct TMassFragmentTraits<FTestFragment_CopyProbe> final
 {
 	enum
 	{
@@ -201,6 +268,37 @@ struct FTestConstSharedFragment_Float : public FMassConstSharedFragment
 	float Value = 0.f;
 
 	FTestConstSharedFragment_Float(const float InValue = 0) : Value(InValue) {}
+};
+
+/** Const shared fragment that wraps an FInstancedStruct member - used to repro UE-371947 where
+ *  GetStructInstanceCrc32 fails to factor the FInstancedStruct payload into the resulting hash. */
+USTRUCT()
+struct FTestConstSharedFragment_Instanced : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStruct Instance;
+};
+
+/** Empty payload struct used by FTestSharedFragment_TypedInstanced below. Mirrors the licensee
+ *  reproducer (an empty USTRUCT used as the BaseStructT of a TInstancedStruct<>). */
+USTRUCT()
+struct FTestStruct_Empty
+{
+	GENERATED_BODY()
+};
+
+/** (Non-const) shared fragment wrapping a TInstancedStruct<> member. Used to reproduce a
+ *  licensee-reported crash in StructuredArchive.cpp triggered by GetOrCreateSharedFragment when the
+ *  shared fragment contains a TInstancedStruct<> property whose payload type has been initialized. */
+USTRUCT()
+struct FTestSharedFragment_TypedInstanced : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TInstancedStruct<FTestStruct_Empty> Struct;
 };
 
 //-----------------------------------------------------------------------------

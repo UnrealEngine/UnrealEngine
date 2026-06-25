@@ -11,7 +11,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.SharedFragmentValues.Replace", "[Mass][Coverage][SharedFragmentValues]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::Replace", "[Mass][Coverage][SharedFragmentValues]")
 {
 	REQUIRE(EntityManager);
 
@@ -38,7 +38,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.SharedFragmentValues.Repl
 	CHECK(ReplacedData->Value == 42);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.SharedFragmentValues.DoesMatchComposition", "[Mass][Coverage][SharedFragmentValues]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::DoesMatchComposition", "[Mass][Coverage][SharedFragmentValues]")
 {
 	FMassArchetypeSharedFragmentValues SharedValues;
 	const FSharedStruct SharedInt = FSharedStruct::Make<FTestSharedFragment_Int>(1);
@@ -63,7 +63,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.SharedFragmentValues.Does
 	CHECK_FALSE(SharedValues.DoesMatchComposition(PartialDesc));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.SharedFragmentValues.CreateCombined", "[Mass][Coverage][SharedFragmentValues]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::CreateCombined", "[Mass][Coverage][SharedFragmentValues]")
 {
 	// Create original shared values with one shared fragment
 	FMassArchetypeSharedFragmentValues Original;

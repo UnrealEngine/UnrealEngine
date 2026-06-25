@@ -19,7 +19,7 @@ namespace UE::Mass::LLT
 // FMassFragmentRequirements - Fragment Requirements Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -51,7 +51,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.Any", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::Any", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -70,7 +70,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -89,7 +89,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -112,7 +112,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.NonTemplate", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::NonTemplate", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -132,7 +132,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRequirement.Multiple", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Fragment::AddRequirement::Multiple", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -159,7 +159,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Fragment.AddRe
 // FMassFragmentRequirements - Tag Requirements Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -178,7 +178,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.Any", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::Any", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -197,7 +197,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -216,7 +216,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -235,7 +235,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.NonTemplate", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::NonTemplate", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -248,7 +248,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirements.Batch", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirements::Batch", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -276,7 +276,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.ClearTagRequirements", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::ClearTagRequirements", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -313,7 +313,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.ClearTagRe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequirement.Multiple", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Tag::AddTagRequirement::Multiple", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -341,7 +341,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Tag.AddTagRequ
 // to verify that the functions automatically detect and route sparse elements correctly
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequirement.SparseFragment.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddRequirement::SparseFragment::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -368,7 +368,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequirement.SparseFragment.Any", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddRequirement::SparseFragment::Any", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -386,7 +386,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequirement.SparseFragment.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddRequirement::SparseFragment::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -404,7 +404,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequirement.SparseFragment.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddRequirement::SparseFragment::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -420,7 +420,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagRequirement.SparseTag.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddTagRequirement::SparseTag::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -440,7 +440,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagR
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagRequirement.SparseTag.Any", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddTagRequirement::SparseTag::Any", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -456,7 +456,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagR
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagRequirement.SparseTag.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddTagRequirement::SparseTag::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -472,7 +472,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagR
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagRequirement.SparseTag.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddTagRequirement::SparseTag::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -488,7 +488,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagR
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequirement.SparseFragment.NonTemplate", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddRequirement::SparseFragment::NonTemplate", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -504,7 +504,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddRequ
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagRequirement.SparseTag.NonTemplate", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::AddTagRequirement::SparseTag::NonTemplate", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -520,7 +520,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.AddTagR
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.UnifiedAPI.Mixed", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::UnifiedAPI::Mixed", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -558,7 +558,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.Unified
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.UnifiedAPI.MixedRegularAndSparse", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Sparse::UnifiedAPI::MixedRegularAndSparse", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -623,7 +623,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Sparse.Unified
 // FMassFragmentRequirements - State and Validation Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.IsEmpty", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::IsEmpty", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -640,7 +640,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.IsEmpty"
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasPositiveRequirements", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::HasPositiveRequirements", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -659,7 +659,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasPosit
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasNegativeRequirements", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::HasNegativeRequirements", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -677,7 +677,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasNegat
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasOptionalRequirements", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::HasOptionalRequirements", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -695,7 +695,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasOptio
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasSparseRequirements", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::HasSparseRequirements", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -713,7 +713,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.HasSpars
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.Reset", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::State::Reset", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -744,7 +744,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.State.Reset", 
 // FMassFragmentRequirements - Archetype Matching Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.AllFragments", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Match::AllFragments", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -763,7 +763,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.AllFragm
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.AnyFragments", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Match::AnyFragments", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -786,7 +786,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.AnyFragm
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.NoneFragments", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Match::NoneFragments", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -805,7 +805,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.NoneFrag
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.Tags", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Match::Tags", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -827,12 +827,41 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Match.Tags", "
 	CHECK_FALSE(Requirements.DoesArchetypeMatchRequirements(IntsArchetype));
 }
 
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Match::AnyFragmentsAndTags", "[Mass][Stress][Requirements][Debug]")
+{
+	REQUIRE(EntityManager);
+
+	// Query has FTestFragment_Int and FTestTag_A both as Any.
+	// An archetype should match if it has either one, not necessarily both.
+	FMassFragmentRequirements Requirements(EntityManager);
+	Requirements.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
+	Requirements.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::Any);
+	Requirements.CheckValidity();
+
+	FMassArchetypeCompositionDescriptor FragmentOnlyComposition;
+	FragmentOnlyComposition.Add<FTestFragment_Int>();
+	FMassArchetypeHandle FragmentOnlyArchetype = EntityManager->CreateArchetype(FragmentOnlyComposition);
+
+	FMassArchetypeCompositionDescriptor TagOnlyComposition;
+	TagOnlyComposition.Add<FTestTag_A>();
+	FMassArchetypeHandle TagOnlyArchetype = EntityManager->CreateArchetype(TagOnlyComposition);
+
+	INFO("Archetype with matching fragment but no matching tags should match");
+	CHECK(Requirements.DoesArchetypeMatchRequirements(FragmentOnlyArchetype));
+
+	INFO("Archetype with matching tag but no matching fragments should match");
+	CHECK(Requirements.DoesArchetypeMatchRequirements(TagOnlyArchetype));
+
+	INFO("Archetype with neither matching fragment nor tag should not match");
+	CHECK_FALSE(Requirements.DoesArchetypeMatchRequirements(FloatsArchetype));
+}
+
 
 //----------------------------------------------------------------------//
 // FMassFragmentRequirements - AddElementRequirement Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Element.AddElementRequirement.Fragment", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Element::AddElementRequirement::Fragment", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -847,7 +876,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Element.AddEle
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Element.AddElementRequirement.Tag", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Element::AddElementRequirement::Tag", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -866,7 +895,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Element.AddEle
 // FMassFragmentRequirements - Chunk Fragment Requirements Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.AddChunkRequirement.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ChunkFragment::AddChunkRequirement::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -884,7 +913,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.AddChunkRequirement.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ChunkFragment::AddChunkRequirement::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -898,7 +927,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.AddChunkRequirement.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ChunkFragment::AddChunkRequirement::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -920,7 +949,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ChunkFragment.
 // FMassFragmentRequirements - Shared Fragment Requirements Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment.AddSharedRequirement.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::SharedFragment::AddSharedRequirement::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -938,7 +967,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment.AddSharedRequirement.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::SharedFragment::AddSharedRequirement::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -952,7 +981,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment.AddSharedRequirement.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::SharedFragment::AddSharedRequirement::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -966,7 +995,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.SharedFragment
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFragment.AddConstSharedRequirement.All", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ConstSharedFragment::AddConstSharedRequirement::All", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -987,7 +1016,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFra
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFragment.AddConstSharedRequirement.Optional", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ConstSharedFragment::AddConstSharedRequirement::Optional", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -1001,7 +1030,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFra
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFragment.AddConstSharedRequirement.None", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::ConstSharedFragment::AddConstSharedRequirement::None", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -1019,7 +1048,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.ConstSharedFra
 // FMassFragmentRequirements - Comprehensive Mixed Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Mixed.Comprehensive", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Mixed::Comprehensive", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -1068,7 +1097,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Mixed.Comprehe
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Requirements.Mixed.Chaining", "[Mass][Stress][Requirements][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Requirements::Mixed::Chaining", "[Mass][Stress][Requirements][Debug]")
 {
 	REQUIRE(EntityManager);
 

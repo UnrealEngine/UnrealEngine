@@ -14,7 +14,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Archetype.VersionedHandleInvalidation", "[Mass][Coverage][Archetype]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Archetype::VersionedHandleInvalidation", "[Mass][Coverage][Archetype]")
 {
 	REQUIRE(EntityManager);
 
@@ -36,7 +36,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Archetype.VersionedHandle
 	CHECK_FALSE(VersionedHandle.IsUpToDate());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Archetype.SharedFragmentPerChunkStorage", "[Mass][Coverage][Archetype]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Archetype::SharedFragmentPerChunkStorage", "[Mass][Coverage][Archetype]")
 {
 	REQUIRE(EntityManager);
 

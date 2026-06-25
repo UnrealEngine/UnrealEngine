@@ -12,7 +12,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TypeErasedFragmentAccess", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::TypeErasedFragmentAccess", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -38,7 +38,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TypeErasedFrag
 	CHECK(ErasedPtr->Value == TypedRef.Value);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TypeErasedSharedAccess", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::TypeErasedSharedAccess", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 

@@ -11,7 +11,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Composition.Difference", "[Mass][Coverage][Composition]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Composition::Difference", "[Mass][Coverage][Composition]")
 {
 	// A = {FragFloat, FragInt, TagA}
 	FMassArchetypeCompositionDescriptor A;
@@ -51,7 +51,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Composition.Difference", 
 	CHECK(BMinusA.CountStoredTypes() == 2);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Composition.HasAll", "[Mass][Coverage][Composition]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Composition::HasAll", "[Mass][Coverage][Composition]")
 {
 	FMassArchetypeCompositionDescriptor Full;
 	Full.Add<FTestFragment_Float>();
@@ -77,7 +77,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Composition.HasAll", "[Ma
 	CHECK(Full.HasAll(Empty));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Composition.CountStoredTypes", "[Mass][Coverage][Composition]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Composition::CountStoredTypes", "[Mass][Coverage][Composition]")
 {
 	FMassArchetypeCompositionDescriptor Desc;
 	INFO("Empty composition has 0 types");

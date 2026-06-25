@@ -18,11 +18,11 @@ namespace UE::Mass::LLT
 // @todo SubsystemAccessChecked requires a live UWorld for UWorldSubsystem instances.
 // LLT creates FMassEntityManager with GetTransientPackageAsObject() (not a UWorld),
 // so FMassSubsystemAccess::FetchSubsystemInstance will hit check(World) and crash.
-DISABLED_TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ExecutionContext.SubsystemAccessChecked", "[Mass][Coverage][ExecutionContext]")
+DISABLED_TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ExecutionContext::SubsystemAccessChecked", "[Mass][Coverage][ExecutionContext]")
 {
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ExecutionContext.AuxData", "[Mass][Coverage][ExecutionContext]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ExecutionContext::AuxData", "[Mass][Coverage][ExecutionContext]")
 {
 	REQUIRE(EntityManager);
 
@@ -67,7 +67,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ExecutionContext.AuxData"
 	CHECK(ObservedType == FTestTag_A::StaticStruct());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ExecutionContext.MidExecutionFlush", "[Mass][Coverage][ExecutionContext]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ExecutionContext::MidExecutionFlush", "[Mass][Coverage][ExecutionContext]")
 {
 	REQUIRE(EntityManager);
 

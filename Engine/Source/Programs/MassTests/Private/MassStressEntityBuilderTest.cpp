@@ -19,7 +19,7 @@ namespace UE::Mass::LLT
 // Sparse Elements Tests
 //-----------------------------------------------------------------------------
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddSparseFrag_Templated", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddSparseFrag_Templated", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -43,7 +43,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseData->Value == 100);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddSparseTag_Templated", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddSparseTag_Templated", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -62,7 +62,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(bHasTag);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddSparse_Mixed", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddSparse_Mixed", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -110,7 +110,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestTag_SparseB::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddSparse_InstancedStruct", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddSparse_InstancedStruct", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -133,7 +133,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseView.GetPtr<FTestFragment_SparseInt>()->Value == 200);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddSparse_UScriptStruct", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddSparse_UScriptStruct", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -153,7 +153,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseView.GetPtr<FTestFragment_SparseInt>()->Value == 0);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AddGetRef_Sparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AddGetRef_Sparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -174,7 +174,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseView.GetPtr<FTestFragment_SparseInt>()->Value == 500);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.GetOrCreate_Sparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::GetOrCreate_Sparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -199,7 +199,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseView.GetPtr<FTestFragment_SparseInt>()->Value == 999);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.Find_Sparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::Find_Sparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -220,7 +220,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(NotFound == nullptr);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.MultipleSparseFragments", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::MultipleSparseFragments", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -247,7 +247,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(SparseFloatView.GetPtr<FTestFragment_SparseFloat>()->Value == 222.0f);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.MultipleSparseTags", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::MultipleSparseTags", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -267,7 +267,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestTag_SparseB::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.CopyDataFromEntity_WithSparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::CopyDataFromEntity_WithSparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -305,7 +305,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(CopiedEntity, FTestTag_SparseA::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.AppendDataFromEntity_WithSparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::AppendDataFromEntity_WithSparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -347,7 +347,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(ResultEntity, FTestTag_SparseA::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.Make_WithSparseFragments", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::Make_WithSparseFragments", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -389,7 +389,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestTag_SparseA::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.CommitAndReprepare_WithSparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::CommitAndReprepare_WithSparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -427,7 +427,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(Sparse2.GetPtr<FTestFragment_SparseInt>()->Value == 222);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.DeferredCommit_WithSparse", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::DeferredCommit_WithSparse", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 
@@ -455,7 +455,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElement
 	CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestTag_SparseA::StaticStruct()));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.EntityBuilder.SparseElements.SparseOnly_NoRegularFragments", "[Mass][Stress][EntityBuilder]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::EntityBuilder::SparseElements::SparseOnly_NoRegularFragments", "[Mass][Stress][EntityBuilder]")
 {
 	REQUIRE(EntityManager);
 

@@ -11,7 +11,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Serialization.EntityHandleRoundTrip", "[Mass][Coverage][Serialization]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Serialization::EntityHandleRoundTrip", "[Mass][Coverage][Serialization]")
 {
 	REQUIRE(EntityManager);
 

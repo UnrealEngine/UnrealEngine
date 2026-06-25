@@ -33,7 +33,7 @@ namespace
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.AsNumber_BitLayout", "[Mass][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::EntityHandle::AsNumber_BitLayout", "[Mass][EntityHandle]")
 {
 	// Distinct, non-zero halves so any drop or swap of Index/SerialNumber
 	// produces a different uint64.
@@ -48,7 +48,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.AsNumber_BitLayout", "[Mass
 	CHECK(Number == MakeExpectedNumber(static_cast<int32>(0xCAFEBABE), static_cast<int32>(0xDEADBEEF)));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.FromNumber_BitLayout", "[Mass][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::EntityHandle::FromNumber_BitLayout", "[Mass][EntityHandle]")
 {
 	const uint64 Packed = MakeExpectedNumber(0x12345678, static_cast<int32>(0xFEDCBA98));
 	const FMassEntityHandle Handle = FMassEntityHandle::FromNumber(Packed);
@@ -59,7 +59,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.FromNumber_BitLayout", "[Ma
 	CHECK(Handle.SerialNumber == static_cast<int32>(0xFEDCBA98));
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.RoundTrip", "[Mass][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::EntityHandle::RoundTrip", "[Mass][EntityHandle]")
 {
 	// Multiple representative values: zero halves, all-ones, sign-bit set, asymmetric.
 	const FMassEntityHandle Cases[] =
@@ -89,7 +89,7 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.RoundTrip", "[Mass][EntityH
 	}
 }
 
-TEST_CASE_METHOD(FMassLLTFixture, "Mass.EntityHandle.AsNumber_PreservesSerialNumber", "[Mass][EntityHandle]")
+TEST_CASE_METHOD(FMassLLTFixture, "Mass::EntityHandle::AsNumber_PreservesSerialNumber", "[Mass][EntityHandle]")
 {
 	// Targeted regression: if the SerialNumber half is silently dropped, AsNumber()
 	// returns just static_cast<uint32>(Index) for these inputs. Any non-zero high

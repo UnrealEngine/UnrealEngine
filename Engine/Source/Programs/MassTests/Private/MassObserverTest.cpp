@@ -12,6 +12,7 @@
 #include "MassObserverManager.h"
 #include "MassObserverNotificationTypes.h"
 #include "MassEntityLinkFragments.h"
+#include "MassEntityUtils.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -1637,6 +1638,74 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::LinkedEntity::RemoveObs
 	EntityManager->FlushCommands();
 	INFO("Observer chunk should be skipped when linked entity is destroyed");
 	CHECK_FALSE(bObserverExecuted);
+}
+
+//----------------------------------------------------------------------//
+// Shared fragment observer notification tests
+//----------------------------------------------------------------------//
+
+// Verifies that BatchAddSharedFragmentsForEntities fires the AddElement observer for the shared fragment type.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::SharedFragment::BatchAddFiresObserver", "[Mass][Observer]")
+{
+	TArray<FMassEntityHandle> AffectedEntities;
+	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
+	ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+	ObserverProcessor->EntityQuery.AddSharedRequirement<FTestSharedFragment_Int>(EMassFragmentAccess::ReadOnly);
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
+	{
+		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+	};
+
+	FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+	ObserverManager.AddObserverInstance(FTestSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 5, Entities);
+
+	FTestSharedFragment_Int FragmentInstance;
+	FragmentInstance.Value = 42;
+	const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
+	FMassArchetypeSharedFragmentValues SharedValues;
+	SharedValues.Add(SharedFragmentInstance);
+
+	TArray<FMassArchetypeEntityCollection> EntityCollections;
+	UE::Mass::Utils::CreateEntityCollections(*EntityManager, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates, EntityCollections);
+	EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedValues);
+
+	INFO("Observer should fire for all entities that received the shared fragment");
+	CHECK(AffectedEntities.Num() == Entities.Num());
+}
+
+// Verifies that BatchAddSharedFragmentsForEntities fires the AddElement observer for a const shared fragment type.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::SharedFragment::BatchAddConstSharedFiresObserver", "[Mass][Observer]")
+{
+	TArray<FMassEntityHandle> AffectedEntities;
+	UMassLLTProcessorBase* ObserverProcessor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
+	ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+	ObserverProcessor->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+	ObserverProcessor->ForEachEntityChunkExecutionFunction = [&AffectedEntities](FMassExecutionContext& Context)
+	{
+		AffectedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+	};
+
+	FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+	ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, 5, Entities);
+
+	FTestConstSharedFragment_Int FragmentInstance;
+	FragmentInstance.Value = 99;
+	const FConstSharedStruct ConstSharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+	FMassArchetypeSharedFragmentValues SharedValues;
+	SharedValues.Add(ConstSharedFragmentInstance);
+
+	TArray<FMassArchetypeEntityCollection> EntityCollections;
+	UE::Mass::Utils::CreateEntityCollections(*EntityManager, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates, EntityCollections);
+	EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedValues);
+
+	INFO("Observer should fire for all entities that received the const shared fragment");
+	CHECK(AffectedEntities.Num() == Entities.Num());
 }
 
 } // namespace UE::Mass::LLT

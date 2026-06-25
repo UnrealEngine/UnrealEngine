@@ -14,7 +14,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ProcessorConfig.DynamicMarking", "[Mass][Coverage][ProcessorConfig]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ProcessorConfig::DynamicMarking", "[Mass][Coverage][ProcessorConfig]")
 {
 	REQUIRE(EntityManager);
 
@@ -43,7 +43,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ProcessorConfig.DynamicMa
 	CHECK(ExecutionCount == 1);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.ProcessorConfig.QueryBasedPruning", "[Mass][Coverage][ProcessorConfig]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ProcessorConfig::QueryBasedPruning", "[Mass][Coverage][ProcessorConfig]")
 {
 	REQUIRE(EntityManager);
 

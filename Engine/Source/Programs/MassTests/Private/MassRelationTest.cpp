@@ -727,6 +727,147 @@ TEST_CASE_METHOD(FMassLLTSymmetricCleanupFixture, "Mass::Relation::SymmetricClea
 	CHECK(ObjectEntities.Num() == 0);
 }
 
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::HasRelationSubjectsAndObjects", "[Mass][Relation]")
+{
+	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(OriginalArchetype, 3, Entities);
+
+	const FMassEntityHandle ChildA = Entities[0];
+	const FMassEntityHandle ChildB = Entities[1];
+	const FMassEntityHandle Parent = Entities[2];
+
+	// Before any relations: nothing should exist
+	INFO("Parent has no subjects before relations");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, Parent));
+	INFO("ChildA has no objects before relations");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, ChildA));
+	INFO("ChildA has no subjects before relations");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, ChildA));
+
+	// Create ChildA -> Parent
+	RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, ChildA, Parent);
+	EntityManager->FlushCommands();
+
+	INFO("Parent has subjects after first relation");
+	CHECK(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, Parent));
+	INFO("ChildA has objects after first relation");
+	CHECK(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, ChildA));
+	INFO("ChildA has no subjects (it is a leaf)");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, ChildA));
+	INFO("Parent has no objects (it is a root)");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, Parent));
+
+	// Create ChildB -> Parent (second child)
+	RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, ChildB, Parent);
+	EntityManager->FlushCommands();
+
+	INFO("Parent still has subjects after second relation");
+	CHECK(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, Parent));
+	INFO("ChildB has objects after relation");
+	CHECK(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, ChildB));
+
+	// Destroy ChildA -> Parent
+	RelationshipManagerPtr->DestroyRelationInstance(RelationTypeHandle, ChildA, Parent);
+	EntityManager->FlushCommands();
+
+	INFO("Parent still has subjects (ChildB remains)");
+	CHECK(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, Parent));
+	INFO("ChildA has no objects after relation destroyed");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, ChildA));
+
+	// Destroy ChildB -> Parent
+	RelationshipManagerPtr->DestroyRelationInstance(RelationTypeHandle, ChildB, Parent);
+	EntityManager->FlushCommands();
+
+	INFO("Parent has no subjects after all relations destroyed");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationSubjects(RelationTypeHandle, Parent));
+	INFO("ChildB has no objects after relation destroyed");
+	CHECK_FALSE(RelationshipManagerPtr->HasRelationObjects(RelationTypeHandle, ChildB));
+}
+
+TEST_CASE_METHOD(FMassLLTRelationFixture, "Mass::Relation::ForEachRelationSubjectAndObject", "[Mass][Relation]")
+{
+	const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(OriginalArchetype, 4, Entities);
+
+	const FMassEntityHandle ChildA = Entities[0];
+	const FMassEntityHandle ChildB = Entities[1];
+	const FMassEntityHandle ChildC = Entities[2];
+	const FMassEntityHandle Parent = Entities[3];
+
+	RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, ChildA, Parent);
+	RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, ChildB, Parent);
+	RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, ChildC, Parent);
+	EntityManager->FlushCommands();
+
+	// ForEachRelationSubject: enumerate children of Parent
+	{
+		TArray<FMassEntityHandle> CollectedSubjects;
+		RelationshipManagerPtr->ForEachRelationSubject(RelationTypeHandle, Parent,
+			[&CollectedSubjects](FMassEntityHandle Entity)
+			{
+				CollectedSubjects.Add(Entity);
+			});
+
+		TArray<FMassEntityHandle> ExpectedSubjects = RelationshipManagerPtr->GetRelationSubjects(RelationTypeHandle, Parent);
+		INFO("ForEachRelationSubject count matches GetRelationSubjects");
+		CHECK(CollectedSubjects.Num() == ExpectedSubjects.Num());
+
+		// Verify same set of entities (order may differ)
+		for (const FMassEntityHandle& Expected : ExpectedSubjects)
+		{
+			INFO("ForEachRelationSubject contains expected entity");
+			CHECK(CollectedSubjects.Contains(Expected));
+		}
+	}
+
+	// ForEachRelationObject: enumerate parents of ChildA
+	{
+		TArray<FMassEntityHandle> CollectedObjects;
+		RelationshipManagerPtr->ForEachRelationObject(RelationTypeHandle, ChildA,
+			[&CollectedObjects](FMassEntityHandle Entity)
+			{
+				CollectedObjects.Add(Entity);
+			});
+
+		TArray<FMassEntityHandle> ExpectedObjects = RelationshipManagerPtr->GetRelationObjects(RelationTypeHandle, ChildA);
+		INFO("ForEachRelationObject count matches GetRelationObjects");
+		CHECK(CollectedObjects.Num() == ExpectedObjects.Num());
+
+		for (const FMassEntityHandle& Expected : ExpectedObjects)
+		{
+			INFO("ForEachRelationObject contains expected entity");
+			CHECK(CollectedObjects.Contains(Expected));
+		}
+	}
+
+	// ForEach on entity with no relations: callback should not fire
+	{
+		int32 CallCount = 0;
+		RelationshipManagerPtr->ForEachRelationSubject(RelationTypeHandle, ChildA,
+			[&CallCount](FMassEntityHandle)
+			{
+				++CallCount;
+			});
+		INFO("ForEachRelationSubject on leaf fires zero callbacks");
+		CHECK(CallCount == 0);
+	}
+	{
+		int32 CallCount = 0;
+		RelationshipManagerPtr->ForEachRelationObject(RelationTypeHandle, Parent,
+			[&CallCount](FMassEntityHandle)
+			{
+				++CallCount;
+			});
+		INFO("ForEachRelationObject on root fires zero callbacks");
+		CHECK(CallCount == 0);
+	}
+}
+
 } // namespace UE::Mass::LLT
 
 UE_ENABLE_OPTIMIZATION_SHIP

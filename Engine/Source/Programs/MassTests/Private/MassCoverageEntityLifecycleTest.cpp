@@ -48,7 +48,7 @@ namespace UE::Mass::LLT
 
 // State-matrix tests
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.DefaultHandleStates", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::DefaultHandleStates", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -61,7 +61,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.DefaultHandleSt
 	// handle - they assert via CheckIfEntityIsValid().
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.ReservedNotBuilt", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::ReservedNotBuilt", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -77,7 +77,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.ReservedNotBuil
 	EntityManager->ReleaseReservedEntity(Reserved);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.BuiltViaCreateEntity", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::BuiltViaCreateEntity", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -92,7 +92,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.BuiltViaCreateE
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.BuiltViaReserveAndBuild", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::BuiltViaReserveAndBuild", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -108,7 +108,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.BuiltViaReserve
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.DestroyInvalidatesHandle", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::DestroyInvalidatesHandle", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -126,7 +126,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.DestroyInvalida
 	// so we don't lean on it).
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.ReleaseReservedInvalidatesHandle", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::ReleaseReservedInvalidatesHandle", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -140,7 +140,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.ReleaseReserved
 	CHECK_FALSE(EntityManager->IsEntityValid(Reserved));
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.InvalidHandleSafePredicates", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::InvalidHandleSafePredicates", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -179,7 +179,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.InvalidHandleSa
 
 // Recycling: destroy + recreate must NOT make stale handles look valid
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.RecyclingDoesNotRevalidateStaleHandle", "[Mass][Coverage][Lifecycle]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Lifecycle::RecyclingDoesNotRevalidateStaleHandle", "[Mass][Coverage][Lifecycle]")
 {
 	REQUIRE(EntityManager);
 
@@ -228,7 +228,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Lifecycle.RecyclingDoesNo
 
 // FMassEntityView edge cases
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.DefaultConstructedIsUnset", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::DefaultConstructedIsUnset", "[Mass][Coverage][EntityView]")
 {
 	const FMassEntityView View;
 	INFO("Default-constructed view is not set");
@@ -239,7 +239,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.DefaultConstru
 	CHECK(View.GetEntity() == FMassEntityHandle());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnDefaultHandle", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::TryMakeViewOnDefaultHandle", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -249,7 +249,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnD
 	CHECK_FALSE(View.IsSet());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnDestroyedEntity", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::TryMakeViewOnDestroyedEntity", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -261,7 +261,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnD
 	CHECK_FALSE(View.IsSet());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnValidEntity", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::TryMakeViewOnValidEntity", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -276,7 +276,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.TryMakeViewOnV
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.HasFragmentNegativesAndPositives", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::HasFragmentNegativesAndPositives", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -301,7 +301,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.HasFragmentNeg
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.HasTagNegative", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::HasTagNegative", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -317,7 +317,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.HasTagNegative
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.OperatorEqualsOnSameEntity", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::OperatorEqualsOnSameEntity", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 
@@ -334,7 +334,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.OperatorEquals
 	EntityManager->DestroyEntity(Entity);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.EntityView.OperatorEqualsOnDifferentEntities", "[Mass][Coverage][EntityView]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::EntityView::OperatorEqualsOnDifferentEntities", "[Mass][Coverage][EntityView]")
 {
 	REQUIRE(EntityManager);
 

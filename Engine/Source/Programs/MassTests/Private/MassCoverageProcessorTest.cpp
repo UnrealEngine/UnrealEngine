@@ -14,7 +14,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.InitialState", "[Mass][Coverage][Processor]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Processor::InitialState", "[Mass][Coverage][Processor]")
 {
 	REQUIRE(EntityManager);
 
@@ -23,7 +23,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.InitialState", 
 	CHECK(Processor->IsActive());
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.ActiveInactive", "[Mass][Coverage][Processor]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Processor::ActiveInactive", "[Mass][Coverage][Processor]")
 {
 	REQUIRE(EntityManager);
 
@@ -63,7 +63,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.ActiveInactive"
 	CHECK(ExecutionCount == 1);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.OneShot", "[Mass][Coverage][Processor]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Processor::OneShot", "[Mass][Coverage][Processor]")
 {
 	REQUIRE(EntityManager);
 
@@ -101,7 +101,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.OneShot", "[Mas
 	CHECK(ExecutionCount == 1);
 }
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Coverage.Processor.OneShotReactivation", "[Mass][Coverage][Processor]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Processor::OneShotReactivation", "[Mass][Coverage][Processor]")
 {
 	REQUIRE(EntityManager);
 

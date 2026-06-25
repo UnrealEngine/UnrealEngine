@@ -21,7 +21,7 @@ namespace UE::Mass::LLT
 // Sparse Element Command Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.AddSparseFragment", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::AddSparseFragment", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -58,7 +58,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Add
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.AddSparseTag", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::AddSparseTag", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -88,7 +88,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Add
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.RemoveSparseFragment", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::RemoveSparseFragment", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -131,7 +131,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Rem
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.RemoveSparseTag", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::RemoveSparseTag", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -163,7 +163,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Rem
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.BatchAddSparseFragments", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::BatchAddSparseFragments", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -192,7 +192,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Bat
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.BatchRemoveSparseFragments", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::BatchRemoveSparseFragments", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -223,7 +223,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Bat
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.MixedSparseAndRegular", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::MixedSparseAndRegular", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -258,7 +258,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Mix
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.DataPreservation", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::DataPreservation", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -295,7 +295,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Dat
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.DuplicateAddHandling", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::DuplicateAddHandling", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -323,7 +323,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Dup
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.RemoveNonExistent", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::RemoveNonExistent", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -351,7 +351,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Rem
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.MultipleTypes", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::MultipleTypes", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -389,7 +389,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Mul
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.AcrossArchetypes", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::AcrossArchetypes", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -428,7 +428,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Acr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.WithEntityDestruction", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::WithEntityDestruction", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -478,7 +478,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Wit
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.PartialBatch", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::SparseElements::PartialBatch", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -514,7 +514,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.SparseElements.Par
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroy.WithSparseElements", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::BatchDestroy::WithSparseElements", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -559,7 +559,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroy.WithS
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroy.PartialDestruction", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::BatchDestroy::PartialDestruction", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -614,7 +614,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroy.Parti
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroyChunks.WithSparseElements", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::BatchDestroyChunks::WithSparseElements", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -665,7 +665,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroyChunks
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroyChunks.PartialChunks", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::BatchDestroyChunks::PartialChunks", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 
@@ -729,7 +729,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroyChunks
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.Commands.BatchDestroy.MixedSparseTypes", "[Mass][Stress][Commands][Debug]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::Commands::BatchDestroy::MixedSparseTypes", "[Mass][Stress][Commands][Debug]")
 {
 	REQUIRE(EntityManager);
 

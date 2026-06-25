@@ -21,7 +21,7 @@ namespace UE::Mass::LLT
 // FMassArchetypeData::SetSharedFragmentsData Tests
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.Basic", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::Basic", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -68,7 +68,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.MultipleEntitiesDifferentChunks", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::MultipleEntitiesDifferentChunks", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -124,7 +124,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.PreservesFragmentData", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::PreservesFragmentData", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -169,7 +169,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.MultipleSharedFragments", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::MultipleSharedFragments", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -221,7 +221,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.PartialUpdate", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::PartialUpdate", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -262,7 +262,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.MoveToExistingChunk", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::MoveToExistingChunk", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -311,7 +311,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.WithSparseElements", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::WithSparseElements", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -371,7 +371,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.ChunkBoundary", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::ChunkBoundary", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -440,7 +440,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 // FMassArchetypeData::SetSharedFragmentsData Tests - Const Shared Fragments
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.Basic", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::Basic", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -487,7 +487,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.MultipleEntitiesDifferentChunks", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::MultipleEntitiesDifferentChunks", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -542,7 +542,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.PreservesFragmentData", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::PreservesFragmentData", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -587,7 +587,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.MultipleConstSharedFragments", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::MultipleConstSharedFragments", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -639,7 +639,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.PartialUpdate", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::PartialUpdate", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -680,7 +680,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.MoveToExistingChunk", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::MoveToExistingChunk", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -728,7 +728,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.WithSparseElements", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::WithSparseElements", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -788,7 +788,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSharedFragmentsData.ChunkBoundary", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetConstSharedFragmentsData::ChunkBoundary", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -857,7 +857,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetConstSha
 // FMassArchetypeData::SetSharedFragmentsData Tests - Mixed Shared/Const
 //----------------------------------------------------------------------//
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.MixedSharedAndConst", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::MixedSharedAndConst", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
@@ -929,7 +929,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFr
 }
 
 
-TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass.Stress.SharedFragments.SetSharedFragmentsData.MixedPreservesOtherType", "[Mass][Stress][SharedFragments]")
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Stress::SharedFragments::SetSharedFragmentsData::MixedPreservesOtherType", "[Mass][Stress][SharedFragments]")
 {
 	REQUIRE(EntityManager);
 
