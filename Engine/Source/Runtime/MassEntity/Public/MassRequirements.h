@@ -4,10 +4,11 @@
 
 #include "MassEntityTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "Mass/ElementAccessTypes.h"
+#include "Mass/ErrorReporting.h"
 #include "MassEntityLinkFragments.h"
 #include "MassArchetypeTypes.h"
 #include "Templates/SubclassOf.h"
-#include "MassRequirements.generated.h"
 
 struct FMassDebugger;
 struct FMassArchetypeHandle;
@@ -15,77 +16,9 @@ struct FMassExecutionRequirements;
 struct FMassRequirementAccessDetector;
 class USubsystem;
 
-namespace UE::Mass::ErrorReporting
-{
-extern FOutputDevice& GetOutputDevice();
-
-/**
- * Helper struct that can be used to set up a threadsafe global output device
- * so nested calls can use UE::Mass::ErrorReporting::GetOutputDevice() to report
- * error messages.
- */
-struct FScopedOutputDevice
-{
-	explicit FScopedOutputDevice(FOutputDevice& OutputDevice);
-	~FScopedOutputDevice();
-
-private:
-	FOutputDevice* ActiveOutputDevice = nullptr;
-};
-
-} // namespace UE::Mass::ErrorReporting
-
-UENUM()
-enum class EMassFragmentAccess : uint8
-{
-	/** no binding required */
-	None,
-
-	/** We want to read the data from the fragment */
-	ReadOnly,
-
-	/** We want to read and write the data for the fragment */
-	ReadWrite,
-
-	MAX
-};
-
-UENUM()
-enum class EMassFragmentPresence : uint8
-{
-	/** All the required fragments must be present */
-	All,
-
-	/** One of the required fragments must be present */
-	Any,
-
-	/** None of the required fragments can be present */
-	None,
-
-	/** If fragment is present we'll use it */
-	Optional,
-
-	MAX
-};
-
-
-struct FMassFragmentRequirementDescription
-{
-	FMassFragmentRequirementDescription() = default;
-	FMassFragmentRequirementDescription(const UScriptStruct* InStruct, const EMassFragmentAccess InAccessMode, const EMassFragmentPresence InPresence);
-
-	bool RequiresBinding() const;
-	bool IsOptional() const;
-
-	/** these functions are used for sorting. See FScriptStructSortOperator */
-	int32 GetStructureSize() const;
-
-	FName GetFName() const;
-
-	const UScriptStruct* StructType = nullptr;
-	EMassFragmentAccess AccessMode = EMassFragmentAccess::None;
-	EMassFragmentPresence Presence = EMassFragmentPresence::Optional;
-};
+// EMassFragmentAccess, EMassFragmentPresence and FMassFragmentRequirementDescription now live in MassCore's
+// "Mass/ElementAccessTypes.h"; the UE::Mass::ErrorReporting helpers in "Mass/ErrorReporting.h". Both are
+// included above.
 
 /**
  *  FMassSubsystemRequirements is a structure that declares runtime subsystem access type given calculations require.
@@ -980,34 +913,6 @@ private:
 //-----------------------------------------------------------------------------
 // INLINE
 //-----------------------------------------------------------------------------
-inline FMassFragmentRequirementDescription::FMassFragmentRequirementDescription(const UScriptStruct* InStruct, const EMassFragmentAccess InAccessMode, const EMassFragmentPresence InPresence)
-	: StructType(InStruct)
-	, AccessMode(InAccessMode)
-	, Presence(InPresence)
-{
-	check(InStruct);
-}
-
-inline bool FMassFragmentRequirementDescription::RequiresBinding() const
-{
-	return (AccessMode != EMassFragmentAccess::None);
-}
-
-inline bool FMassFragmentRequirementDescription::IsOptional() const
-{
-	return (Presence == EMassFragmentPresence::Optional || Presence == EMassFragmentPresence::Any);
-}
-
-inline int32 FMassFragmentRequirementDescription::GetStructureSize() const
-{
-	return StructType->GetStructureSize();
-}
-
-inline FName FMassFragmentRequirementDescription::GetFName() const
-{
-	return StructType->GetFName();
-}
-
 inline const FMassExternalSubsystemBitSet& FMassSubsystemRequirements::GetRequiredConstSubsystems() const
 {
 	return RequiredConstSubsystems;
