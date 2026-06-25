@@ -86,6 +86,9 @@ FScopedEditorWorld::~FScopedEditorWorld()
 		// Destroy world
 		World->DestroyWorld(false /*bBroadcastWorldDestroyedEvent*/);
 
+		// Explicitly clear physics scene in case it tries to recreate it later
+		World->ReleasePhysicsScene();
+
 		// Unroot world
 		World->RemoveFromRoot();
 
