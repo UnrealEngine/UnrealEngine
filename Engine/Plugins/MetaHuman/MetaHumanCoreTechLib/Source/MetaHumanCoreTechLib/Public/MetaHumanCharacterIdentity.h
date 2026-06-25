@@ -84,6 +84,14 @@ public:
 
 	UE_API bool Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
+	/**
+	 * Reader-based overload of the above: takes the combined head/body DNA as an in-memory reader instead of a
+	 * filesystem path, for callers that already hold a loaded DNA (e.g. a UDNA asset via GetDNAReader()->Unwrap())
+	 * rather than a loose .dna file. The path-based overload delegates here after loading the file. The combined
+	 * reader may be null (matches the path-based behavior when the combined geometry is absent).
+	 */
+	UE_API bool Init(const FString& InMHCDataPath, dna::Reader* InCombinedHeadBodyDNAReader, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
+
 	class FState;
 
 	UE_API TSharedPtr<FState> CreateState() const;

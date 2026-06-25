@@ -107,13 +107,7 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 {
 
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
-	Impl = MakePimpl<FImpl>();
-
-	// define which conversion is needed to render properly in UE
-	Impl->InputDatabaseOrient = InDNAAssetOrient;
-
-	Impl->InternalDnaReader = InDNAReader;
-
+	// Load the combined head/body DNA from the loose .dna file, then delegate to the reader-based overload.
 	TArray<uint8> DNADataAsBuffer;
 	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *InCombinedHeadBodyDNAPath))
 	{
@@ -123,8 +117,27 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::Geometry);
 
+	// CombinedDnaReader is kept alive for the duration of the delegated call (which consumes the raw reader
+	// synchronously when creating the MHC API), matching the original lifetime.
+	return Init(InMHCDataPath, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr, InDNAReader, InDNAAssetOrient);
+#else
+	UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "MHC API only works with EditorOnly Data");
+	return false;
+#endif
+}
+
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, dna::Reader* InCombinedHeadBodyDNAReader, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
+{
+#if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
+	Impl = MakePimpl<FImpl>();
+
+	// define which conversion is needed to render properly in UE
+	Impl->InputDatabaseOrient = InDNAAssetOrient;
+
+	Impl->InternalDnaReader = InDNAReader;
+
 	int MaxThreads = -1;
-	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(InDNAReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
+	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(InDNAReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, InCombinedHeadBodyDNAReader);
 	if (!Impl->MHCAPI)
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to initialize MHC API");
