@@ -650,7 +650,7 @@ namespace RayTracing
 			// Add scene, view and nanite ray tracing as global/static uniform buffers
 			TArray<FShaderParametersMetadata*> StaticUniformBuffers;
 			StaticUniformBuffers.Add(FindUniformBufferStructByName(TEXT("Scene")));
-			StaticUniformBuffers.Add(FindUniformBufferStructByName(TEXT("View")));
+			StaticUniformBuffers.Add(FindUniformBufferStructByName(TEXT("VUB")));
 			StaticUniformBuffers.Add(FindUniformBufferStructByName(TEXT("NaniteRayTracing")));
 			StaticUniformBuffers.Add(FindUniformBufferStructByName(TEXT("LumenHardwareRayTracingUniformBuffer")));
 

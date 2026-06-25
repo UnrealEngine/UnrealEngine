@@ -1117,14 +1117,14 @@ FNiagaraShader::FNiagaraShader(const FNiagaraShaderType::CompiledShaderInitializ
 	: FShader(Initializer)
 {
 	// Cache off requirements for later queries
-	bNeedsViewUniformBuffer = Initializer.ParameterMap.ContainsParameterAllocation(TEXT("View"));
+	bNeedsViewUniformBuffer = Initializer.ParameterMap.ContainsParameterAllocation(TEXT("VUB"));
 
 	// Legacy bindings
 	ExternalConstantBufferParam[0].Bind(Initializer.ParameterMap, TEXT("FNiagaraExternalParameters"));
 	ExternalConstantBufferParam[1].Bind(Initializer.ParameterMap, TEXT("PREV_FNiagaraExternalParameters"));
 
 	// We can only use validation for missing parameter bindings if we don't use the external constant buffer and
-	// all DataInterfaces use the new parameter bindings.  Otherwise we can't bind in a single pass.
+	// all DataInterfaces use the new parameter bindings. Otherwise we can't bind in a single pass.
 	const FNiagaraShaderType::FParameters* InitializerParameters = static_cast<const FNiagaraShaderType::FParameters*>(Initializer.Parameters);
 	INiagaraShaderModule* ShaderModule = INiagaraShaderModule::Get();
 	bool bShouldBindEverything = true;
