@@ -341,7 +341,7 @@ int32 Query(const TCHAR* Tokens, const TCHAR* Options)
 	FQueryReplayReader Reader(Params.Filter);
 	if (!Params.Replays.IsEmpty())
 	{
-		UE_LOGFMT(LogDerivedDataTool, Display, "Loading {ReplayCount} cache replay(s)...", Params.Replays.Num());
+		UE_LOGFMT(LogDerivedDataTool, Display, "Loading {ReplayCount:L} cache replay(s)...", Params.Replays.Num());
 		for (const FString& Replay : Params.Replays)
 		{
 			if (!ReadReplayFromFile(Reader, *Replay))
@@ -350,7 +350,7 @@ int32 Query(const TCHAR* Tokens, const TCHAR* Options)
 				return 1;
 			}
 		}
-		UE_LOGFMT(LogDerivedDataTool, Display, "Found {RecordCount} records and {ValueCount} values to query.",
+		UE_LOGFMT(LogDerivedDataTool, Display, "Found {RecordCount:L} records and {ValueCount:L} values to query.",
 			Reader.RecordKeys.Num(), Reader.ValueKeys.Num());
 	}
 
@@ -478,12 +478,12 @@ int32 Query(const TCHAR* Tokens, const TCHAR* Options)
 
 	if (const int32 ReplayTotal = ReplayRecordRequests.Num() + ReplayValueRequests.Num())
 	{
-		UE_LOGFMT(LogDerivedDataTool, Display, "Queried {Total} keys from replays with {Hits} cache hits.",
+		UE_LOGFMT(LogDerivedDataTool, Display, "Queried {Total:L} keys from replays with {Hits:L} cache hits.",
 			ReplayTotal, ReplayHits.load(std::memory_order_relaxed));
 	}
 	if (const int32 KeyTotal = KeyResponses.Num())
 	{
-		UE_LOGFMT(LogDerivedDataTool, Display, "Queried {Total} keys from the command line with {Hits} cache hits.", KeyTotal, KeyHits);
+		UE_LOGFMT(LogDerivedDataTool, Display, "Queried {Total:L} keys from the command line with {Hits:L} cache hits.", KeyTotal, KeyHits);
 	}
 
 	return 0;

@@ -1120,22 +1120,22 @@ static void DisplayLoadSummary(const FCopyLoadSummary& Summary, FAnsiStringView 
 {
 	const int32 RecordVariantCount = Summary.RecordCount - Summary.RecordKeyCount;
 	UE_CLOGFMT(Summary.RecordKeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Loaded {RecordKeyCount} record keys containing {ValueInRecordCount} values, from {TotalRecordCount} record requests.",
+		"{BucketPrefix}Loaded {RecordKeyCount:L} record keys containing {ValueInRecordCount:L} values, from {TotalRecordCount:L} record requests.",
 		BucketPrefix, Summary.RecordKeyCount, Summary.ValueInRecordCount, Summary.TotalRecordCount);
 	UE_CLOGFMT(RecordVariantCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Found {RecordVariantCount} records that have the same keys with different values.",
+		"{BucketPrefix}Found {RecordVariantCount:L} records that have the same keys with different values.",
 		BucketPrefix, RecordVariantCount);
 
 	const int32 ValueVariantCount = Summary.ValueCount - Summary.ValueKeyCount;
 	UE_CLOGFMT(Summary.ValueKeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Loaded {ValueKeys} value keys, from {TotalValueCount} value requests.",
+		"{BucketPrefix}Loaded {ValueKeys:L} value keys, from {TotalValueCount:L} value requests.",
 		BucketPrefix, Summary.ValueKeyCount, Summary.TotalValueCount);
 	UE_CLOGFMT(ValueVariantCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Found {ValueVariantCount} values that have the same keys with different values.",
+		"{BucketPrefix}Found {ValueVariantCount:L} values that have the same keys with different values.",
 		BucketPrefix, ValueVariantCount);
 
 	UE_LOGFMT(LogDerivedDataTool, Display,
-		"{BucketPrefix}Referenced values total {TotalRawSize} bytes uncompressed.",
+		"{BucketPrefix}Referenced values total {TotalRawSize:L} bytes uncompressed.",
 		BucketPrefix, Summary.TotalRawSize);
 }
 
@@ -1170,12 +1170,12 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 	{
 		if (!ReadReplayFromFile(Reader, *Params.Replays[Index]))
 		{
-			UE_LOGF(LogDerivedDataTool, Error, "Failed to read cache replay from '%ls'.", *Params.Replays[Index]);
+			UE_LOGFMT(LogDerivedDataTool, Error, "Failed to read cache replay from '{ReplayPath}'.", Params.Replays[Index]);
 			bOk.store(false, std::memory_order_relaxed);
 		}
 	});
 	const double EndTime = FPlatformTime::Seconds();
-	UE_LOGF(LogDerivedDataTool, Display, "Loaded %d cache replay(s) in %.3fs.", Params.Replays.Num(), EndTime - StartTime);
+	UE_LOGFMT(LogDerivedDataTool, Display, "Loaded {ReplayCount:L} cache replay(s) in {Duration:.3f}s.", Params.Replays.Num(), EndTime - StartTime);
 	DisplayLoadSummary(Context);
 	return bOk.load(std::memory_order_relaxed);
 }
@@ -1184,7 +1184,7 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 
 [[nodiscard]] static bool CreateCopySource(FCopyContext& Context)
 {
-	UE_LOGF(LogDerivedDataTool, Display, "Creating source cache...");
+	UE_LOGFMT(LogDerivedDataTool, Display, "Creating source cache...");
 	if (ICache* Cache = CreateCache(Context.Params.SourceNameOrConfig))
 	{
 		Context.Source.Reset(Cache);
@@ -1192,7 +1192,7 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 	}
 	else
 	{
-		UE_LOGF(LogDerivedDataTool, Error, "Failed to create target cache from graph config '%ls'.", *Context.Params.SourceNameOrConfig);
+		UE_LOGFMT(LogDerivedDataTool, Error, "Failed to create target cache from graph config '{Config}'.", Context.Params.SourceNameOrConfig);
 		return false;
 	}
 }
@@ -1209,7 +1209,7 @@ static void DisplayLoadSummary(const FCopyContext& Context)
 		}
 		else
 		{
-			UE_LOGF(LogDerivedDataTool, Error, "Failed to create target cache from graph config '%ls'.", *Config);
+			UE_LOGFMT(LogDerivedDataTool, Error, "Failed to create target cache from graph config '{Config}'.", Config);
 		}
 	}
 	return Context.Targets.Num() == Context.Params.TargetConfigs.Num();
@@ -1742,18 +1742,18 @@ static void DisplayScanSummary(const FCopySummaryByKeyType& Summary, FAnsiString
 {
 	const int32 TotalRecordKeyCount = Summary.Record.Present.KeyCount + Summary.Record.Differs.KeyCount + Summary.Record.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Found {KeyCount} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Found {KeyCount} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Found {KeyCount} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Found {KeyCount} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
 
 	UE_CLOGFMT(BucketPrefix.IsEmpty() &&
@@ -1871,24 +1871,24 @@ static void DisplayGetSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 {
 	const int32 TotalRecordKeyCount = Summary.Record.Present.KeyCount + Summary.Record.Differs.KeyCount + Summary.Record.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Record.Present.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Fetched {KeyCount} record keys, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Fetched {KeyCount:L} record keys, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Present.KeyCount, Summary.Record.Present.TotalRawSize, Summary.Record.Present.ValueCount);
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Error,
-		"{BucketPrefix}Found {KeyCount} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Error,
-		"{BucketPrefix}Found {KeyCount} record keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Found {KeyCount:L} record keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Present.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Fetched {KeyCount} value keys, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Fetched {KeyCount:L} value keys, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Present.KeyCount, Summary.Value.Present.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Error,
-		"{BucketPrefix}Found {KeyCount} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Error,
-		"{BucketPrefix}Found {KeyCount} value keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Found {KeyCount:L} value keys ({KeyPct}%) that are missing in the source, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
 }
 
@@ -1927,24 +1927,24 @@ static void DisplayPutSummary(const FCopySummaryByKeyType& Summary, FAnsiStringV
 {
 	const int32 TotalRecordKeyCount = Summary.Record.Present.KeyCount + Summary.Record.Differs.KeyCount + Summary.Record.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Record.Present.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Stored {KeyCount} record keys, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Stored {KeyCount:L} record keys, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Present.KeyCount, Summary.Record.Present.TotalRawSize, Summary.Record.Present.ValueCount);
 	UE_CLOGFMT(Summary.Record.Differs.KeyCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Failed to store {KeyCount} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Failed to store {KeyCount:L} record keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Differs.KeyCount, 100 * Summary.Record.Differs.KeyCount / TotalRecordKeyCount, Summary.Record.Differs.TotalRawSize, Summary.Record.Differs.ValueCount);
 	UE_CLOGFMT(Summary.Record.Missing.KeyCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Failed to store {KeyCount} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize} bytes in {ValueCount} values.",
+		"{BucketPrefix}Failed to store {KeyCount:L} record keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes in {ValueCount:L} values.",
 		BucketPrefix, Summary.Record.Missing.KeyCount, 100 * Summary.Record.Missing.KeyCount / TotalRecordKeyCount, Summary.Record.Missing.TotalRawSize, Summary.Record.Missing.ValueCount);
 
 	const int32 TotalValueKeyCount = Summary.Value.Present.KeyCount + Summary.Value.Differs.KeyCount + Summary.Value.Missing.KeyCount;
 	UE_CLOGFMT(Summary.Value.Present.KeyCount > 0, LogDerivedDataTool, Display,
-		"{BucketPrefix}Stored {KeyCount} value keys, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Stored {KeyCount:L} value keys, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Present.KeyCount, Summary.Value.Present.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Differs.KeyCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Failed to store {KeyCount} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Failed to store {KeyCount:L} value keys ({KeyPct}%) that differ from the replays, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Differs.KeyCount, 100 * Summary.Value.Differs.KeyCount / TotalValueKeyCount, Summary.Value.Differs.TotalRawSize);
 	UE_CLOGFMT(Summary.Value.Missing.KeyCount > 0, LogDerivedDataTool, Warning,
-		"{BucketPrefix}Failed to store {KeyCount} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize} bytes.",
+		"{BucketPrefix}Failed to store {KeyCount:L} value keys ({KeyPct}%) that are missing in the target, referencing {TotalRawSize:L} bytes.",
 		BucketPrefix, Summary.Value.Missing.KeyCount, 100 * Summary.Value.Missing.KeyCount / TotalValueKeyCount, Summary.Value.Missing.TotalRawSize);
 }
 
@@ -2016,7 +2016,7 @@ int32 Copy(const TCHAR* Tokens, const TCHAR* Options)
 	}
 
 	Context.MemoryLimit.MaxUsedMemory = uint64(Context.Params.ValueMemoryMB) * 1'048'576;
-	UE_LOGFMT(LogDerivedDataTool, Display, "Limiting memory for copied values to {ValueMemoryMB} MiB.", Context.Params.ValueMemoryMB);
+	UE_LOGFMT(LogDerivedDataTool, Display, "Limiting memory for copied values to {ValueMemoryMB:L} MiB.", Context.Params.ValueMemoryMB);
 
 	ConfigureApis(Context);
 

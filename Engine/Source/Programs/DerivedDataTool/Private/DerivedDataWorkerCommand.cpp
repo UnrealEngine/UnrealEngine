@@ -102,27 +102,27 @@ struct FDisplaySize
 
 	friend void SerializeForLog(FCbWriter& Writer, const FDisplaySize& DisplaySize)
 	{
-		TUtf8StringBuilder<64> Text;
+		Writer.BeginObject();
+		Writer.AddInteger("Size", DisplaySize.Size);
 		if (DisplaySize.Size < uint64(10) * 1024)
 		{
-			Text << (DisplaySize.Size) << " B";
+			Writer.AddString("$format", "{Size:L} B");
 		}
 		else if (DisplaySize.Size < uint64(10) * 1024 * 1024)
 		{
-			Text << (DisplaySize.Size / 1024) << " KiB";
+			Writer.AddInteger("KiB", DisplaySize.Size / 1024);
+			Writer.AddString("$format", "{KiB:L} KiB");
 		}
 		else if (DisplaySize.Size < uint64(10) * 1024 * 1024 * 1024)
 		{
-			Text << (DisplaySize.Size / 1024 / 1024) << " MiB";
+			Writer.AddInteger("MiB", DisplaySize.Size / 1024 / 1024);
+			Writer.AddString("$format", "{MiB:L} MiB");
 		}
 		else
 		{
-			Text << (DisplaySize.Size / 1024 / 1024 / 1024) << " GiB";
+			Writer.AddInteger("GiB", DisplaySize.Size / 1024 / 1024 / 1024);
+			Writer.AddString("$format", "{GiB:L} GiB");
 		}
-
-		Writer.BeginObject();
-		Writer.AddInteger("Size", DisplaySize.Size);
-		Writer.AddString("$text", Text);
 		Writer.EndObject();
 	}
 };
@@ -160,7 +160,7 @@ void DisplayWorker(const FBuildWorker& Worker, bool bListFiles)
 	UE_LOGFMT(LogDerivedDataTool, Display, "Build Worker Key: {WorkerKey}", Worker.GetKey().Hash);
 	UE_LOGFMT(LogDerivedDataTool, Display, "Build System Version: {BuildSystemVersion}", Worker.GetBuildSystemVersion());
 	UE_LOGFMT(LogDerivedDataTool, Display,
-		"Build Worker Summary: {FileCount} files, {RawSize} uncompressed, {CompressedSize} compressed",
+		"Build Worker Summary: {FileCount:L} files, {RawSize} uncompressed, {CompressedSize} compressed",
 		TotalFiles, DisplaySize(TotalRawSize), DisplaySize(TotalCompressedSize));
 	UE_LOGFMT(LogDerivedDataTool, Display, "");
 
