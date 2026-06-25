@@ -5,7 +5,9 @@
 #include "MTFPluginMount.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Containers/VersePath.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestLog.h"
@@ -46,6 +48,31 @@ private:
 
 namespace LocalModularTestResolver
 {
+
+static TAutoConsoleVariable<bool> CVarDeferCompletion(
+	TEXT("ModularTest.LocalResolver.DeferCompletion"),
+	false,
+	TEXT("When true, the local test resolver defers its OnComplete callback by one frame. Use to exercise the async resolver code paths without a real remote resolver."),
+	ECVF_Default);
+
+template <typename ResultType>
+static void DeliverOrDefer(TArray<ResultType> Results, TFunction<void(TArray<ResultType>)> OnComplete)
+{
+	if (CVarDeferCompletion.GetValueOnGameThread())
+	{
+		FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda(
+				[OnComplete = MoveTemp(OnComplete), Results = MoveTemp(Results)](float) mutable -> bool
+				{
+					OnComplete(MoveTemp(Results));
+					return false;
+				}));
+	}
+	else
+	{
+		OnComplete(MoveTemp(Results));
+	}
+}
 
 static TMap<UE::Core::FVersePath, FString> BuildPluginVersePathToNameMap()
 {
@@ -215,11 +242,12 @@ static TOptional<FModularTestResolvedConfigResult> TrySelfReferentialFallback(
 
 } // namespace LocalModularTestResolver
 
-TArray<FModularTestResolvedPluginResult> FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve)
+void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete)
 {
 	if (PluginsToResolve.IsEmpty())
 	{
-		return {};
+		LocalModularTestResolver::DeliverOrDefer<FModularTestResolvedPluginResult>({}, MoveTemp(OnComplete));
+		return;
 	}
 
 	IPluginManager& PM = IPluginManager::Get();
@@ -268,14 +296,15 @@ TArray<FModularTestResolvedPluginResult> FLocalModularTestResolver::ResolvePlugi
 		Results.Add({ PluginToResolve, MakeValue(MakeShared<FLocalModularTestResolvedPluginHandle>(MoveTemp(ResolvedPluginName))) });
 	}
 
-	return Results;
+	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
 }
 
-TArray<FModularTestResolvedConfigResult> FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve)
+void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete)
 {
 	if (PluginsToResolve.IsEmpty())
 	{
-		return {};
+		LocalModularTestResolver::DeliverOrDefer<FModularTestResolvedConfigResult>({}, MoveTemp(OnComplete));
+		return;
 	}
 
 	FModularTestConfigRegistry& Registry = FModularTestConfigRegistry::Get();
@@ -317,7 +346,7 @@ TArray<FModularTestResolvedConfigResult> FLocalModularTestResolver::ResolvePlugi
 		}
 	}
 
-	return Results;
+	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER

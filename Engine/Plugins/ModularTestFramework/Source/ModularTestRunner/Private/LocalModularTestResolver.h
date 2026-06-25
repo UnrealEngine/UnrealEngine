@@ -11,8 +11,8 @@ class FLocalModularTestResolver : public IModularTestResolver
 {
 public:
 	virtual int32 GetPriority() const override { return 0; }
-	virtual TArray<FModularTestResolvedPluginResult> ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) override;
-	virtual TArray<FModularTestResolvedConfigResult> ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) override;
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) override;
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) override;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

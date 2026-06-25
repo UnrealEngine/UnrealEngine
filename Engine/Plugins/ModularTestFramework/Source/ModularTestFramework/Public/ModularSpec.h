@@ -49,6 +49,11 @@ protected:
 	// Declare a runnable test case under the enclosing Describe.
 	MODULARTESTFRAMEWORK_API void It(const FString& Name, TFunction<void()> Body);
 
+	// Declare an async test case. Body receives a Done callback; call Done() when async work
+	// completes. AfterEach hooks run inside Done rather than immediately after Body returns, so
+	// they observe the final async state.
+	MODULARTESTFRAMEWORK_API void LatentIt(const FString& Name, TFunction<void(TFunction<void()> Done)> Body);
+
 	// Per-It setup hook; runs before each It in this Describe and any nested Describes. Stack short-circuits on first fatal failure.
 	MODULARTESTFRAMEWORK_API void BeforeEach(TFunction<void()> Body);
 
@@ -71,12 +76,15 @@ private:
 	void PopDescription();
 	FString GetDescription() const;
 
+	MODULARTESTFRAMEWORK_API virtual bool IsTestComplete_Implementation() override;
+
 	FString TestIdToExecute;
 	TArray<FString> Description;
 	TArray<TFunction<void()>> BeforeEachStack;
 	TArray<TFunction<void()>> AfterEachStack;
 	TArray<FString>* DiscoveredPathsOut = nullptr;
 	bool bIsDiscoveryMode = false;
+	bool bLatentTestComplete = true;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UModularTestSuite> BoundSuite;

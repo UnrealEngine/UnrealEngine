@@ -1911,47 +1911,62 @@ void USelfTest_TestConfig_Spec::Define()
 			FModularTestConfigRegistry::Get().Invalidate();
 		});
 
-		It(TEXT("resolves by parent plugin name"), [this]()
+		LatentIt(TEXT("resolves by parent plugin name"), [this](TFunction<void()> Done)
 		{
 			FModularTestRunParams Params;
 			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework")));
 
-			TMap<FString, FModularTestConfig> Result = FModularTestRunner::DiscoverTestCompanions(Params);
-			TEST_ASSERT_TRUE(TEXT("Discovered the parent"), Result.Contains(TEXT("ModularTestFramework")));
+			// Enable the deferred local resolver to test the async path
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFramework"));
-			if (Config)
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FString, FModularTestConfig> Result) mutable
 			{
-				TEST_ASSERT_TRUE(TEXT("At least one entry"), Config->Entries.Num() > 0);
-				if (Config->Entries.Num() > 0)
+				DeferCompletionOverride.Reset();
+
+				TEST_ASSERT_TRUE(TEXT("Discovered the parent"), Result.Contains(TEXT("ModularTestFramework")));
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFramework"));
+				if (Config)
 				{
-					TEST_ASSERT_EQUAL_STRING(TEXT("Entry TestPlugin"), Config->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+					TEST_ASSERT_TRUE(TEXT("At least one entry"), Config->Entries.Num() > 0);
+					if (Config->Entries.Num() > 0)
+					{
+						TEST_ASSERT_EQUAL_STRING(TEXT("Entry TestPlugin"), Config->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+					}
 				}
-			}
+				Done();
+			});
 		});
 
-		It(TEXT("companion-name target resolves through parent and filters to matching entries"), [this]()
+		LatentIt(TEXT("companion-name target resolves through parent and filters to matching entries"), [this](TFunction<void()> Done)
 		{
 			FModularTestRunParams Params;
 			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")));
 
-			TMap<FString, FModularTestConfig> Result = FModularTestRunner::DiscoverTestCompanions(Params);
+			// Enable the deferred local resolver to test the async path
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			// Owning parent is not pinned: a shared companion can have several parents, and which one wins depends on what is loaded.
-			TEST_ASSERT_FALSE(TEXT("Not keyed by the companion name"), Result.Contains(TEXT("ModularTestFrameworkTests")));
-			TEST_ASSERT_EQUAL_INT(TEXT("Resolves to exactly one owning parent"), Result.Num(), 1);
-
-			for (const TPair<FString, FModularTestConfig>& Pair : Result)
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FString, FModularTestConfig> Result) mutable
 			{
-				const FModularTestConfig* OwnerConfig = FModularTestConfigRegistry::Get().FindByParentPlugin(Pair.Key);
-				TEST_ASSERT_TRUE(TEXT("Resolved key is a real parent plugin"), OwnerConfig != nullptr);
+				DeferCompletionOverride.Reset();
 
-				TEST_ASSERT_TRUE(TEXT("Resolved config has at least one entry"), Pair.Value.Entries.Num() > 0);
-				for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+				// Owning parent is not pinned: a shared companion can have several parents, and which one wins depends on what is loaded.
+				TEST_ASSERT_FALSE(TEXT("Not keyed by the companion name"), Result.Contains(TEXT("ModularTestFrameworkTests")));
+				TEST_ASSERT_EQUAL_INT(TEXT("Resolves to exactly one owning parent"), Result.Num(), 1);
+
+				for (const TPair<FString, FModularTestConfig>& Pair : Result)
 				{
-					TEST_ASSERT_EQUAL_STRING(TEXT("Filtered to the targeted companion"), Entry.TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+					const FModularTestConfig* OwnerConfig = FModularTestConfigRegistry::Get().FindByParentPlugin(Pair.Key);
+					TEST_ASSERT_TRUE(TEXT("Resolved key is a real parent plugin"), OwnerConfig != nullptr);
+
+					TEST_ASSERT_TRUE(TEXT("Resolved config has at least one entry"), Pair.Value.Entries.Num() > 0);
+					for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+					{
+						TEST_ASSERT_EQUAL_STRING(TEXT("Filtered to the targeted companion"), Entry.TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+					}
 				}
-			}
+				Done();
+			});
 		});
 
 		It(TEXT("RunAll sorts depended-on plugins before their dependents"), [this]()
@@ -1968,52 +1983,66 @@ void USelfTest_TestConfig_Spec::Define()
 			}
 		});
 
-		It(TEXT("ExpandWithDependencies merges dep TestConfig into the seed Configs map"), [this]()
+		LatentIt(TEXT("ExpandWithDependencies merges dep TestConfig into the seed Configs map"), [this](TFunction<void()> Done)
 		{
-			TArray<FString> PluginNames = { TEXT("ModularTestGFP") };
-			TMultiMap<FString, FString> PluginToTestCompanion;
-			PluginToTestCompanion.Add(TEXT("ModularTestGFP"), TEXT("ModularTestGFPTests"));
+			// Heap-allocate the in-out state so it survives past the body lambda's return
+			// when the resolver is async (e.g. ModularTest.LocalResolver.DeferCompletion enabled).
+			struct FExpandState
+			{
+				TArray<FString> PluginNames = { TEXT("ModularTestGFP") };
+				TMultiMap<FString, FString> PluginToTestCompanion;
+				TMap<FString, FModularTestConfig> Configs;
+				FModularTestResolvedNameCache ResolvedNameCache;
+			};
+			TSharedRef<FExpandState> S = MakeShared<FExpandState>();
+			S->PluginToTestCompanion.Add(TEXT("ModularTestGFP"), TEXT("ModularTestGFPTests"));
 
 			FModularTestConfig SeedEntry;
 			FModularTestConfigEntry SeedConfigEntry;
 			SeedConfigEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestGFPTests"));
 			SeedEntry.Entries.Add(MoveTemp(SeedConfigEntry));
+			S->Configs.Add(TEXT("ModularTestGFP"), MoveTemp(SeedEntry));
 
-			TMap<FString, FModularTestConfig> Configs;
-			Configs.Add(TEXT("ModularTestGFP"), MoveTemp(SeedEntry));
+			// Enable the deferred local resolver to test the async path
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			FModularTestResolvedNameCache ResolvedNameCache;
-			FModularTestRunner::ExpandWithDependencies(PluginNames, PluginToTestCompanion, ResolvedNameCache, Configs);
-
-			TEST_ASSERT_TRUE(TEXT("Seed entry preserved in same map"), Configs.Contains(TEXT("ModularTestGFP")));
-			TEST_ASSERT_TRUE(TEXT("ModularTestFramework dep config merged"), Configs.Contains(TEXT("ModularTestFramework")));
-
-			const FModularTestConfig* DepConfig = Configs.Find(TEXT("ModularTestFramework"));
-			if (DepConfig)
-			{
-				TEST_ASSERT_TRUE(TEXT("Dep config has entries"), DepConfig->Entries.Num() > 0);
-				if (DepConfig->Entries.Num() > 0)
+			FModularTestRunner::ExpandWithDependencies(S->PluginNames, S->PluginToTestCompanion, S->ResolvedNameCache, S->Configs, nullptr,
+				[this, Done, S, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)]() mutable
 				{
-					TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin matches"), DepConfig->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
-					TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), ResolvedNameCache.ResolvePluginName(DepConfig->Entries[0].TestPlugin), TEXT("ModularTestFrameworkTests"));
-				}
-			}
+					DeferCompletionOverride.Reset();
 
-			TEST_ASSERT_FALSE(TEXT("Transitive dep without TestConfig (ControlFlows) is NOT merged"), Configs.Contains(TEXT("ControlFlows")));
+					TEST_ASSERT_TRUE(TEXT("Seed entry preserved in same map"), S->Configs.Contains(TEXT("ModularTestGFP")));
+					TEST_ASSERT_TRUE(TEXT("ModularTestFramework dep config merged"), S->Configs.Contains(TEXT("ModularTestFramework")));
 
-			TArray<FString> FrameworkCompanions;
-			PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), FrameworkCompanions);
-			TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion gained ModularTestFramework entry"), FrameworkCompanions.Num() > 0);
-			if (FrameworkCompanions.Num() > 0)
-			{
-				TEST_ASSERT_EQUAL_STRING(TEXT("PluginToTestCompanion maps ModularTestFramework to ModularTestFrameworkTests"), FrameworkCompanions[0], TEXT("ModularTestFrameworkTests"));
-			}
+					const FModularTestConfig* DepConfig = S->Configs.Find(TEXT("ModularTestFramework"));
+					if (DepConfig)
+					{
+						TEST_ASSERT_TRUE(TEXT("Dep config has entries"), DepConfig->Entries.Num() > 0);
+						if (DepConfig->Entries.Num() > 0)
+						{
+							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin matches"), DepConfig->Entries[0].TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+							TEST_ASSERT_EQUAL_STRING(TEXT("Dep entry TestPlugin resolves"), S->ResolvedNameCache.ResolvePluginName(DepConfig->Entries[0].TestPlugin), TEXT("ModularTestFrameworkTests"));
+						}
+					}
 
-			TArray<FString> SeedCompanions;
-			PluginToTestCompanion.MultiFind(TEXT("ModularTestGFP"), SeedCompanions);
-			TEST_ASSERT_EQUAL_INT(TEXT("Seed PluginToTestCompanion entry preserved (no duplicate)"), SeedCompanions.Num(), 1);
+					TEST_ASSERT_FALSE(TEXT("Transitive dep without TestConfig (ControlFlows) is NOT merged"), S->Configs.Contains(TEXT("ControlFlows")));
 
-			TEST_ASSERT_TRUE(TEXT("PluginNames expanded to include dep"), PluginNames.Contains(TEXT("ModularTestFramework")));
+					TArray<FString> FrameworkCompanions;
+					S->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), FrameworkCompanions);
+					TEST_ASSERT_TRUE(TEXT("PluginToTestCompanion gained ModularTestFramework entry"), FrameworkCompanions.Num() > 0);
+					if (FrameworkCompanions.Num() > 0)
+					{
+						TEST_ASSERT_EQUAL_STRING(TEXT("PluginToTestCompanion maps ModularTestFramework to ModularTestFrameworkTests"), FrameworkCompanions[0], TEXT("ModularTestFrameworkTests"));
+					}
+
+					TArray<FString> SeedCompanions;
+					S->PluginToTestCompanion.MultiFind(TEXT("ModularTestGFP"), SeedCompanions);
+					TEST_ASSERT_EQUAL_INT(TEXT("Seed PluginToTestCompanion entry preserved (no duplicate)"), SeedCompanions.Num(), 1);
+
+					TEST_ASSERT_TRUE(TEXT("PluginNames expanded to include dep"), S->PluginNames.Contains(TEXT("ModularTestFramework")));
+
+					Done();
+				});
 		});
 
 		It(TEXT("registered tests carry their source TestCompanion"), [this]()

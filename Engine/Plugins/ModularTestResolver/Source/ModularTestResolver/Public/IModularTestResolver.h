@@ -83,22 +83,26 @@ public:
 	 *
 	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
 	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
+	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
+	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
-	 * @return One handle/error per-resolved input; unhandled inputs are omitted.
+	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
 	 */
-	virtual TArray<FModularTestResolvedPluginResult> ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) = 0;
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) = 0;
 
 	/**
 	 * Resolve inputs (Verse paths or plugin names) to their test configurations.
 	 *
 	 * Each returned handle identifies the parent plugin whose TestConfig covers the input.
 	 * Inputs that cannot be handled by this resolver should be omitted from the result array so that lower-priority resolvers get a chance to handle them.
+	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
+	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
 	 *
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
-	 * @return One handle/error per-resolved input; unhandled inputs are omitted.
+	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
 	 */
-	virtual TArray<FModularTestResolvedConfigResult> ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve) = 0;
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) = 0;
 };
 
 #undef UE_API

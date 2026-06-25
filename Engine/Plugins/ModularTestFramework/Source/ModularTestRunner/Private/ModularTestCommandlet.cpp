@@ -67,7 +67,7 @@ int32 UModularTestCommandlet::Main(const FString& Params)
 	// inbox, so load the worker up-front and tick it here or the controller's FindWorkers never completes.
 	IAutomationWorkerModule& AutomationWorker = FModuleManager::LoadModuleChecked<IAutomationWorkerModule>("AutomationWorker");
 
-	FModularTestRunner::RunTests(RunParams);
+	FModularTestRunner::RunTests(MoveTemp(RunParams));
 
 	double LastTime = FPlatformTime::Seconds();
 	while (!IsEngineExitRequested())

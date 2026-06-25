@@ -102,18 +102,27 @@ struct FModularTestRunParams
  */
 struct FModularTestRunner
 {
-	MODULARTESTRUNNER_API static TArray<FString> DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies);
+	/**
+	 * Discover tests and call OnComplete with the sorted resolved plugin list. May span multiple frames
+	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
+	 * InOutTestConfigs and InOutResolvedNameCache must remain valid until OnComplete fires.
+	 */
+	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
-	/** Discovers, registers with FAutomationTestFramework, and dispatches via
-	 *  GEngine->Exec("Automation RunTests <filter>"). Returns immediately; callers poll
-	 *  IsRunning() for completion. Unattended/commandlet exit-on-complete is handled by
-	 *  FModularTestExecutor::HandleOnTestsComplete. */
-	MODULARTESTRUNNER_API static void RunTests(const FModularTestRunParams& Params);
+	/**
+	 * Discovers, registers with FAutomationTestFramework, and dispatches via GEngine->Exec("Automation RunTests <filter>").
+	 * Returns immediately; callers poll IsDiscovering() || IsRunning() for completion. 
+	 * Unattended/commandlet exit-on-complete is handled by FModularTestExecutor::HandleOnTestsComplete.
+	 */
+	MODULARTESTRUNNER_API static void RunTests(FModularTestRunParams Params);
 
-	/** Discover tests and register them with FAutomationTestFramework without dispatching.
-	 *  Used for UI/Session-Frontend browsing. RunTests() calls this internally.
-	 *  Returns resolved test-companion plugin list; empty on failure. */
-	MODULARTESTRUNNER_API static TArray<FString> RegisterWithAutomation(const FModularTestRunParams& Params);
+	/**
+	 * Discover tests and register them with FAutomationTestFramework without dispatching.
+	 * Used for UI/Session-Frontend browsing. RunTests() calls this internally.
+	 * OnComplete fires on the game thread with the resolved test-companion plugin list (empty on failure).
+	 * May span multiple frames if a registered IModularTestResolver is asynchronous.
+	 */
+	MODULARTESTRUNNER_API static void RegisterWithAutomation(FModularTestRunParams Params, TFunction<void(TArray<FString>)> OnComplete = {});
 
 	MODULARTESTRUNNER_API static void CancelTests();
 
@@ -130,12 +139,21 @@ struct FModularTestRunner
 	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */
 	MODULARTESTRUNNER_API static bool IsRunning();
 
-	MODULARTESTRUNNER_API static TMap<FString, FModularTestConfig> DiscoverTestCompanions(const FModularTestRunParams& Params);
+	/** Returns true while a RegisterWithAutomation call is in progress but not yet complete. */
+	MODULARTESTRUNNER_API static bool IsDiscovering();
+
+	/**
+	 * Discover test companion configs and call OnComplete with the results. May span multiple frames
+	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
+	 */
+	MODULARTESTRUNNER_API static void DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete);
 
 	MODULARTESTRUNNER_API static void SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
 
 	// Callers must pre-populate InOutPluginToTestCompanion with seed plugin -> companion entries; ExpandWithDependencies only adds transitive-dep entries.
-	MODULARTESTRUNNER_API static void ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
+	// OnComplete fires on the game thread after all transitive dependency companions are loaded and discovered.
+	// All ref parameters must remain valid until OnComplete fires.
+	MODULARTESTRUNNER_API static void ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	// Depth-first pre-order walk over the TestConfig-references graph rooted at SeedPlugins.
 	// Each TestConfig entry's TestPlugin is looked up in Configs to recurse before assigning a priority to the entry itself.
@@ -143,7 +161,7 @@ struct FModularTestRunner
 	MODULARTESTRUNNER_API static void AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority);
 
 private:
-	static TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache);
+	static void LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled = {});
 	static void RunDeferredDiscovery(const TMultiMap<FString, FString>& PluginToTestCompanion);
 
 	static TArray<IModularTestDiscoveryProvider*> GetDiscoveryProviders();

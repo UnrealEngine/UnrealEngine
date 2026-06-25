@@ -149,7 +149,7 @@ static FAutoConsoleCommand GModularTestRunCmd(
 		const FParsedRunOptions Options = ParseRunParams(Params, Args);
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/Params.PluginNames.IsEmpty());
 		Params.bExitOnEmpty = true;
-		FModularTestRunner::RunTests(Params);
+		FModularTestRunner::RunTests(MoveTemp(Params));
 	}));
 
 // Console: ModularTest.RunAll [-flags]
@@ -163,7 +163,7 @@ static FAutoConsoleCommand GModularTestRunAllCmd(
 		Params.PluginNames.Reset();
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
 		Params.bExitOnEmpty = true;
-		FModularTestRunner::RunTests(Params);
+		FModularTestRunner::RunTests(MoveTemp(Params));
 	}));
 
 static FAutoConsoleCommand GModularTestMountCmd(
@@ -174,7 +174,7 @@ static FAutoConsoleCommand GModularTestMountCmd(
 		FModularTestRunParams Params;
 		const FParsedRunOptions Options = ParseRunParams(Params, Args);
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/false);
-		FModularTestRunner::RegisterWithAutomation(Params);
+		FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 	}));
 
 static FAutoConsoleCommand GModularTestMountAllCmd(
@@ -186,7 +186,7 @@ static FAutoConsoleCommand GModularTestMountAllCmd(
 		const FParsedRunOptions Options = ParseRunParams(Params, Args);
 		Params.PluginNames.Reset();
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
-		FModularTestRunner::RegisterWithAutomation(Params);
+		FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 	}));
 
 static FAutoConsoleCommand GModularTestListLoadedTestsCmd(
@@ -259,7 +259,7 @@ static void BootstrapFromCommandLine()
 			ApplyFilterAndRunMode(Params, Options, bIsRunAll);
 			Params.bExitOnEmpty = true;
 
-			FModularTestRunner::RunTests(Params);
+			FModularTestRunner::RunTests(MoveTemp(Params));
 		}
 	}
 	else
@@ -274,14 +274,14 @@ static void BootstrapFromCommandLine()
 			Algo::Transform(PluginNames, Params.PluginNames, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
 			const FParsedRunOptions Options = ParseSharedOptionsFromCmdline(Cmdline, Params);
 			ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/false);
-			FModularTestRunner::RegisterWithAutomation(Params);
+			FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 		}
 		else if (FParse::Param(Cmdline, TEXT("ModularTest.MountAll")))
 		{
 			FModularTestRunParams Params;
 			const FParsedRunOptions Options = ParseSharedOptionsFromCmdline(Cmdline, Params);
 			ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
-			FModularTestRunner::RegisterWithAutomation(Params);
+			FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 		}
 	}
 

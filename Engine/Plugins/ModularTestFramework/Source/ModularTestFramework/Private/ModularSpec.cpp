@@ -51,6 +51,11 @@ void UModularSpec::Describe(const FString& Desc, TFunction<void()> InnerFn)
 	PopDescription();
 }
 
+bool UModularSpec::IsTestComplete_Implementation()
+{
+	return bLatentTestComplete;
+}
+
 void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 {
 	PushDescription(Name);
@@ -61,6 +66,8 @@ void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 	}
 	else if (GetDescription() == TestIdToExecute)
 	{
+		ensureAlwaysMsgf(bLatentTestComplete, TEXT("bLatentTestComplete was false when test '%s' started!"), *Name);
+
 		bool bSetupOk = true;
 		for (int32 Index = 0; Index < BeforeEachStack.Num(); ++Index)
 		{
@@ -80,6 +87,64 @@ void UModularSpec::It(const FString& Name, TFunction<void()> Body)
 		for (int32 Index = AfterEachStack.Num() - 1; Index >= 0; --Index)
 		{
 			AfterEachStack[Index]();
+		}
+	}
+
+	PopDescription();
+}
+
+void UModularSpec::LatentIt(const FString& Name, TFunction<void(TFunction<void()>)> Body)
+{
+	PushDescription(Name);
+
+	if (bIsDiscoveryMode)
+	{
+		DiscoveredPathsOut->Add(GetDescription());
+	}
+	else if (GetDescription() == TestIdToExecute)
+	{
+		ensureAlwaysMsgf(bLatentTestComplete, TEXT("bLatentTestComplete was false when test '%s' started!"), *Name);
+
+		bool bSetupOk = true;
+		for (int32 Index = 0; Index < BeforeEachStack.Num(); ++Index)
+		{
+			BeforeEachStack[Index]();
+			if (HasFatalFailure())
+			{
+				bSetupOk = false;
+				break;
+			}
+		}
+
+		if (bSetupOk)
+		{
+			bLatentTestComplete = false;
+			Body([WeakThis = TWeakObjectPtr<UModularSpec>(this), bDoneFired = MakeShared<bool>(false), LatentAfterEachStack = AfterEachStack]()
+			{
+				if (*bDoneFired)
+				{
+					ensureAlwaysMsgf(false, TEXT("LatentIt Done() called more than once -- ignoring duplicate call."));
+					return;
+				}
+				*bDoneFired = true;
+
+				if (UModularSpec* Spec = WeakThis.Get();
+					ensureAlways(Spec))
+				{
+					for (int32 Index = LatentAfterEachStack.Num() - 1; Index >= 0; --Index)
+					{
+						LatentAfterEachStack[Index]();
+					}
+					Spec->bLatentTestComplete = true;
+				}
+			});
+		}
+		else
+		{
+			for (int32 Index = AfterEachStack.Num() - 1; Index >= 0; --Index)
+			{
+				AfterEachStack[Index]();
+			}
 		}
 	}
 
@@ -131,6 +196,7 @@ void UModularSpec::RunPath(const FString& Path)
 	Description.Reset();
 	BeforeEachStack.Reset();
 	AfterEachStack.Reset();
+	bLatentTestComplete = true;
 
 	Define();
 

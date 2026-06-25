@@ -146,7 +146,7 @@ static bool IsAutomationDispatchBusy()
 		return true;
 	}
 
-	if (FModularTestRunner::IsRunning())
+	if (FModularTestRunner::IsDiscovering() || FModularTestRunner::IsRunning())
 	{
 		return true;
 	}
