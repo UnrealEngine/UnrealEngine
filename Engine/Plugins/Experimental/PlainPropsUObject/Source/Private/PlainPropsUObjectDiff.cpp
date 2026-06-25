@@ -2,6 +2,7 @@
 
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsInternalPrivateMemberPtr.h"
+#include "PlainPropsRoundtripTest.h"
 #include "PlainPropsSaveOverridableInternal.h"
 #include "UObject/Class.h"
 #include "UObject/FastReferenceCollector.h"
@@ -184,7 +185,6 @@ static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, 
 
 ///////////////////////////////////////////////////////////////////////////////
 
-bool DiffStructs(   const void* A, const void* B, const UStruct*   Struct,   FDiffObjectContext& Ctx);
 bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx);
 
 bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
