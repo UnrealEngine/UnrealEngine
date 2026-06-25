@@ -1043,7 +1043,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					bool bGotOptimizedDelta = InstallerAction.TryGetSharedInstallManifest() != OptimisedDeltaResult.GetValue();
+					const bool bGotOptimizedDelta = InstallerAction.TryGetSharedInstallManifest() != OptimisedDeltaResult.GetValue();
 					UE_LOG(LogBuildPatchServices, Display, TEXT("InstallAction %d %s"), InstallActionIndex, bGotOptimizedDelta ? TEXT("HAS optimized delta") : TEXT("DOES NOT HAVE optimized delta"));
 					InstallerAction.SetDeltaManifest(OptimisedDeltaResult.GetValue().ToSharedRef());
 				}
@@ -1057,7 +1057,7 @@ namespace BuildPatchServices
 				bInstallerInitSuccess = false;
 				break;
 			}
-			InstallActionIndex++;
+			++InstallActionIndex;
 		}
 
 		// We can now build out any systems that need late construction but can survive between retries.
