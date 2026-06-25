@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 				DirectoryReference RootDirectory = Unreal.RootDirectory;
 
 				// We also add the Verse test scripts to the resulting .code-workspace and .vproject files.
-				string VerseTestsDirectoryPath = RootDirectory + "/Engine/Programs/VerseTestScriptCmd/Tests";
+				string VerseTestsDirectoryPath = RootDirectory + "/Engine/Source/Programs/VerseTestScriptCmd/Tests";
 				if (Directory.Exists(VerseTestsDirectoryPath))
 				{
 					VersePackageInfo VerseTestsPackage = new("Verse tests", null, VerseScope.InternalAPI, null, new DirectoryReference(VerseTestsDirectoryPath), null)
