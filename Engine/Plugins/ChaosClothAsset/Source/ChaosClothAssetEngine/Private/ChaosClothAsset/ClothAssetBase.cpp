@@ -805,7 +805,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	InOutKeySuffix += FString::FromInt(MaxGPUSkinBones);
 
 	// Mesh builder module settings
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(InOutKeySuffix, EMeshBuilderDDCKeyFlags::Skeletal);
+	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(InOutKeySuffix, true);
 
 	// Unlimited bone influences mode
 	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
