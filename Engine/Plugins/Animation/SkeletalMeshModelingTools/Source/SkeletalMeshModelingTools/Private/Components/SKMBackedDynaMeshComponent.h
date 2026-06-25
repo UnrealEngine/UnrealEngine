@@ -123,6 +123,9 @@ public:
 
 	// Lazily rebuilds when base geometry changes; pointer is invalidated by such edits.
 	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
+
+	// Returns true if the bone is weighted
+	bool IsBoneWeighted(FName BoneName);
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}
@@ -159,6 +162,19 @@ protected:
 	void MarkDirtyDirect();
 	void MarkBaseGeometryDirtyDirect();
 
+	struct FWeightedBonesTracker
+	{
+		bool IsBoneWeighted(FName BoneName) const;
+		bool IsUpToDate(int32 InChangeCount) const;
+		void Rebuild(int32 InChangeCount, const FDynamicMesh3& Mesh, const FReferenceSkeleton& RefSkeleton);
+		void Reset();
+
+	private:
+		// Derived from the mesh; rebuilt when BuiltAtChangeCount no longer matches Trackers.ChangeCount
+		TSet<FName> WeightedBones;
+		int32 BuiltAtChangeCount = -1;
+	};
+
 	struct FTrackers
 	{
 		TSharedPtr<FDynamicMesh3> InitialAssetMesh;
@@ -171,6 +187,7 @@ protected:
 		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
 		FSkeletonChangeTracker SkeletonChangeTracker;
 		FMorphTargetChangeTracker MorphTargetChangeTracker;
+		FWeightedBonesTracker WeightedBonesTracker;
 	};
 
 	FTrackers Trackers;
@@ -250,6 +267,9 @@ protected:
 	TPimplPtr<UE::Geometry::FGroupTopology> CachedGroupTopology;
 	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
 	void UpdateGroupTopologyIfNeeded();
+
+	// Rebuilds the weighted-bones tracker when the change count has moved since the last build.
+	void UpdateWeightedBonesIfNeeded();
 };
 
 #undef UE_API

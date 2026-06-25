@@ -90,6 +90,46 @@ private:
 	/** Holds the last known sparse item infos */
 	STreeView<TSharedPtr<FBoneElement>>::TSparseItemMap CachedSparseItemInfos;
 };
+
+/** Sorts keys lexically while respecting numeric terms, e.g. bone_1 is sorted in front of bone_02 */
+struct FBoneSortKey
+{
+	explicit FBoneSortKey(const FName InBoneName)
+	{
+		SortString = InBoneName.ToString();
+		SortLength = SortString.Len();
+
+		int32 Index = SortLength - 1;
+		for (int32 PlaceValue = 1; Index >= 0 && FChar::IsDigit(SortString[Index]); --Index, PlaceValue *= 10)
+		{
+			SortNumber += static_cast<int32>(SortString[Index] - TEXT('0')) * PlaceValue;
+		}
+		SortString.LeftInline(Index + 1, EAllowShrinking::No);
+	}
+
+	bool operator<(const FBoneSortKey& Other) const
+	{
+		// Alphabetical by name prefix.
+		if (const int32 PrefixComparison = SortString.Compare(Other.SortString))
+		{
+			return PrefixComparison < 0;
+		}
+
+		// Then by the numeric suffix.
+		if (SortNumber != Other.SortNumber)
+		{
+			return SortNumber < Other.SortNumber;
+		}
+
+		// Then by length so leading zeros order consistently
+		return (SortNumber == 0) ? SortLength < Other.SortLength : SortLength > Other.SortLength;
+	}
+
+private:
+	FString SortString;
+	int32 SortNumber = 0;
+	int32 SortLength = 0;
+};
 }
 
 FBoneElement::FBoneElement(const FName& InBoneName, TWeakObjectPtr<USkeletonModifier> InModifier)
@@ -117,6 +157,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 	WeakTreeElement = InArgs._TreeElement;
 	WeakModifier = InArgs._WeakModifier;
 	OnBoneElementNameCommitted = InArgs._Delegates.OnBoneElementNameCommitted;
+	OnGetBoneIsWeighted = InArgs._Delegates.OnGetBoneIsWeighted;
 
 	const TSharedPtr<FBoneElement> TreeElement = WeakTreeElement.Pin();
 
@@ -135,7 +176,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 		[
 			SNew(SImage)
 			.Image(Brush)
-			.ColorAndOpacity_Static(&SBoneItem::GetTextColor, InArgs._IsSelected)
+			.ColorAndOpacity(this, &SBoneItem::GetTextColor, InArgs._IsSelected)
 		]
 	];
 
@@ -148,7 +189,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 		.Text(this, &SBoneItem::GetName)
 		// .Font(TextFont)
 	    .IsReadOnly(InArgs._IsReadOnly)
-		.ColorAndOpacity_Static(&SBoneItem::GetTextColor, InArgs._IsSelected)
+		.ColorAndOpacity(this, &SBoneItem::GetTextColor, InArgs._IsSelected)
 		.MaximumLength(NAME_SIZE-1)
 		.OnVerifyTextChanged(this, &SBoneItem::OnVerifyNameChanged)
 		.OnTextCommitted(this, &SBoneItem::OnTextCommitted)
@@ -175,15 +216,26 @@ void SBoneItem::Construct(const FArguments& InArgs)
 	}
 }
 
-FSlateColor SBoneItem::GetTextColor(FIsSelected InIsSelected)
+FSlateColor SBoneItem::GetTextColor(FIsSelected InIsSelected) const
 {
 	const bool bIsSelected = InIsSelected.IsBound() ? InIsSelected.Execute() : false;
 	if (bIsSelected)
 	{
 		return FAppStyle::Get().GetSlateColor("Colors.ForegroundInverted");
 	}
-	
-	return FSlateColor::UseForeground();
+
+	return IsBoneWeighted() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
+}
+
+bool SBoneItem::IsBoneWeighted() const
+{
+	if (!OnGetBoneIsWeighted.IsBound())
+	{
+		return true;
+	}
+
+	const TSharedPtr<FBoneElement> Element = WeakTreeElement.Pin();
+	return Element.IsValid() ? OnGetBoneIsWeighted.Execute(Element->BoneName) : true;
 }
 
 void SBoneItem::HandleOnRenameRequested(const ReferenceSkeletonTreeLocals::EBoneRenameType InRenameType)
@@ -1009,6 +1061,12 @@ void SReferenceSkeletonTree::OnFilterTextChanged(const FText& SearchText)
 	RefreshTreeView();
 }
 
+bool SReferenceSkeletonTree::CompareBoneNamesLexically(FName BoneNameA, FName BoneNameB)
+{
+	using ReferenceSkeletonTreeLocals::FBoneSortKey;
+	return FBoneSortKey(BoneNameA) < FBoneSortKey(BoneNameB);
+}
+
 void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 {
 	if (!Modifier.IsValid())
@@ -1130,6 +1188,17 @@ void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 			// has no parent, store a root element
 			RootElements.Add(Element);
 		}
+	}
+
+	const auto ByBoneName = [](const TSharedPtr<FBoneElement>& A, const TSharedPtr<FBoneElement>& B)
+	{
+		return CompareBoneNamesLexically(A->BoneName, B->BoneName);
+	};
+
+	RootElements.Sort(ByBoneName);
+	for (const TSharedPtr<FBoneElement>& Element : AllElements)
+	{
+		Element->Children.Sort(ByBoneName);
 	}
 
 	// expand all elements upon the initial construction of the tree

@@ -3727,6 +3727,12 @@ BoneIndex USkinWeightsPaintTool::GetBoneIndexFromName(const FName BoneName) cons
 	return Found ? *Found : INDEX_NONE;
 }
 
+bool USkinWeightsPaintTool::IsBoneWeighted(const FName BoneName) const
+{
+	const BoneIndex Index = GetBoneIndexFromName(BoneName);
+	return Weights.IsBoneWeighted.IsValidIndex(Index) && Weights.IsBoneWeighted[Index];
+}
+
 bool USkinWeightsPaintTool::HasSelectedBone() const
 {
 	return !SelectedBoneIndices.IsEmpty();
@@ -4912,6 +4918,7 @@ TSharedPtr<SWidget> USkinWeightsPaintTool::GetCustomSkeletonTreeWidget(TSharedPt
 	
 	FRefSkeletonTreeDelegates Delegates;
 	Delegates.OnGetRowWidget.BindUObject(this,&USkinWeightsPaintTool::OnGetLockWidget);
+	Delegates.OnGetBoneIsWeighted.BindUObject(this, &USkinWeightsPaintTool::IsBoneWeighted);
 	Delegates.OnExtendCommandList.BindLambda([this]( TSharedPtr<FUICommandList> InOutCommandList)
 		{
 			FSkinWeightsPaintToolCommands Commands = FSkinWeightsPaintToolCommands::Get();

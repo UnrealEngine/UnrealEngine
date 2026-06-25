@@ -7,7 +7,7 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoSubsystem.h"
-#include "SkeletalMeshEditorUtils.h"
+#include "SkeletalMeshEditorContextObject.h"
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"

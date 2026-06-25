@@ -35,6 +35,7 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "SPrimaryButton.h"
 #include "SkeletonModifier.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Editor/EditorWidgets/Public/SEnumCombo.h"
@@ -696,12 +697,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 	AssetLODMode->SetSelectedItem(AssetLODModes[0]);
 
 	// Create a Skeleton Tree for dynamic mesh skeleton
+	FRefSkeletonTreeDelegates SkeletonTreeDelegates;
+	SkeletonTreeDelegates.OnGetBoneIsWeighted.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::IsBoneWeightedAtEditedLOD);
+
 	SAssignNew(DynamicMeshSkeletonWidget, SBorder)
 	.Padding(4.f)
 	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 	[
 		SAssignNew(DynamicMeshSkeletonTree, SReferenceSkeletonTree)
 			.Modifier(EditorMode->GetSkeletonReader())
+			.Delegates(SkeletonTreeDelegates)
 	];
 
 
