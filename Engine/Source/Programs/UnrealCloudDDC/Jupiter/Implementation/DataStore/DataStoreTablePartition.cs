@@ -59,8 +59,18 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	}
 }
 
-public readonly struct DataStorePartitionValue
+public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionValue>
 {
+	public static bool operator ==(DataStorePartitionValue left, DataStorePartitionValue right)
+	{
+		return left.Equals(right);
+	}
+
+	public static bool operator !=(DataStorePartitionValue left, DataStorePartitionValue right)
+	{
+		return !left.Equals(right);
+	}
+
 	private static readonly ByteArrayComparer s_comparer = new ByteArrayComparer();
 
 	private readonly byte[] _value;
@@ -187,6 +197,21 @@ public readonly struct DataStorePartitionValue
 
 	public DateTime CreationTime { get; init; }
 	public bool IsFinalized { get; init; }
+
+	public bool Equals(DataStorePartitionValue other)
+	{
+		return _value.Equals(other._value) && _sortKey.Equals(other._sortKey) && Equals(_rows, other._rows);
+	}
+
+	public override bool Equals(object? obj)
+	{
+		return obj is DataStorePartitionValue other && Equals(other);
+	}
+
+	public override int GetHashCode()
+	{
+		return HashCode.Combine(_value, _sortKey, _rows);
+	}
 }
 
 public interface IDataStoreTableObject<TObjectType>
@@ -212,7 +237,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
 	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
 	private int _inFlightOperations;
+#pragma warning disable CA1000 // static field is okay here, its usage does not matter on the generic type
 	private static UpDownCounter<long>? s_partitionSizeCounter;
+#pragma warning restore CA1000
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
 

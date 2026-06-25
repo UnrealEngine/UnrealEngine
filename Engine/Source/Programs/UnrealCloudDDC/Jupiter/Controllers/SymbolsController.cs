@@ -152,23 +152,25 @@ namespace Jupiter.Controllers
 								{
 									(BlobContents contents, string mimeType, BlobId? _) = await _blobStore.GetCompressedObjectAsync(ns, contentId, HttpContext.RequestServices, cancellationToken: HttpContext.RequestAborted);
 									
-									Stream streamToCopy;
-
 									switch (mimeType)
 									{
 										case CustomMediaTypeNames.UnrealCompressedBuffer:
-											CompressedBufferUtils bufferUtils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
-											(IBufferedPayload decompressedPayload, IoHash _) = await bufferUtils.DecompressContentAsync(contents.Stream, (ulong)contents.Length, cancellationToken: HttpContext.RequestAborted);
-											streamToCopy = decompressedPayload.GetStream();
-											break;
+											{
+												CompressedBufferUtils bufferUtils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
+												(IBufferedPayload, IoHash) decompressedPayload = await bufferUtils.DecompressContentAsync(contents.Stream, (ulong)contents.Length, cancellationToken: HttpContext.RequestAborted);
+												using IBufferedPayload b = decompressedPayload.Item1;
+												await using Stream streamToCopy = b.GetStream();
+												await streamToCopy.CopyToAsync(Response.Body, BufferSize, HttpContext.RequestAborted);
+												break;
+											}
 										case MediaTypeNames.Application.Octet:
-											streamToCopy = contents.Stream;
-											break;
+											{
+												await contents.Stream.CopyToAsync(Response.Body, BufferSize, HttpContext.RequestAborted);
+												break;
+											}
 										default:
 											throw new NotImplementedException($"Unknown chunk mime type {mimeType}");
 									}
-									
-									await streamToCopy.CopyToAsync(Response.Body, BufferSize, HttpContext.RequestAborted);
 								}
 								catch (BlobNotFoundException)
 								{

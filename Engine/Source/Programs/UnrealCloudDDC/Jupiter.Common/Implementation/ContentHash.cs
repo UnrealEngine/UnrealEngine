@@ -17,7 +17,7 @@ namespace Jupiter.Implementation
 	[CbConverter(typeof(ContentHashCbConverter))]
 	public class ContentHash : IEquatable<ContentHash>, IEquatable<byte[]>
 	{
-		protected ByteArrayComparer Comparer { get; } = new ByteArrayComparer();
+		protected static ByteArrayComparer Comparer { get; } = new ByteArrayComparer();
 		protected byte[] Identifier { get; init; }
 		public const int HashLength = 20;
 
