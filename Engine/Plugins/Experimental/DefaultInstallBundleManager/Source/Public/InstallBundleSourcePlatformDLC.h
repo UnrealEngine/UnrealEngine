@@ -69,6 +69,8 @@ private:
 
 	DEFAULTINSTALLBUNDLEMANAGER_API bool Tick(float dt);
 
+	void CompleteCancelledRequest(const FDLCContentRequestRef& Request);
+
 	// IInstallBundleSource Interface
 public:
 	DEFAULTINSTALLBUNDLEMANAGER_API virtual FInstallBundleSourceInitInfo Init(

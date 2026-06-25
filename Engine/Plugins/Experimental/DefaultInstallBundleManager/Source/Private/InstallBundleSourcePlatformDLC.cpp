@@ -6,6 +6,7 @@
 
 #include "InstallBundleManagerUtil.h"
 #include "InstallBundleManagerInterface.h"
+#include "InstallBundleManagerError.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -14,10 +15,29 @@
 #include "Containers/Ticker.h"
 #include "IPlatformFilePak.h"
 #include "Stats/Stats.h"
+#include "HAL/IConsoleManager.h"
 
 #define LOG_SOURCE_DLC(Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN(Verbosity, TEXT("InstallBundleSourcePlatformDLC: ") Format, ##__VA_ARGS__)
 
 #define LOG_SOURCE_DLC_OVERRIDE(VerbosityOverride, Verbosity, Format, ...) LOG_INSTALL_BUNDLE_MAN_OVERRIDE(VerbosityOverride, Verbosity, TEXT("InstallBundleSourcePlatformDLC: ") Format, ##__VA_ARGS__)
+
+namespace InstallBundleSourcePlatformDLCCVars
+{
+	// IPlatformDLC doesn't support canceling downloads that are in progress (some platforms don't support it at all).
+	// The original implementation processed such cancellation requests after the download has finished, but it may be
+	// minutes after the request has been issues. Some high-level systems like the island downloader may become blocked
+	// because of that leading to unexpected UI issues.
+	// The option to complete cancellation requests almost immediately (from the next Tick) works around that.
+	static bool bCompleteCancelImmediately = false;
+	static FAutoConsoleVariableRef CVarCompleteCancelImmediately(
+		TEXT("InstallBundleManager.PlatformDLC.CompleteCancelImmediately"),
+		bCompleteCancelImmediately,
+		TEXT("When true, a cancelled platform DLC bundle requests are completed almost immediately from Tick ")
+		TEXT("instead of waiting for the platform download to finish (OnDLCNotification). Ensures that high-level")
+		TEXT("user code is not blocked waiting for the pending cancellations."),
+		ECVF_Default);
+}
+
 
 FInstallBundleSourcePlatformDLC::FInstallBundleSourcePlatformDLC(TSharedPtr<IPlatformDLC> InPlatformDLC)
 	: PlatformDLC(InPlatformDLC)
@@ -52,6 +72,22 @@ bool FInstallBundleSourcePlatformDLC::Tick(float dt)
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, FInstallBundleSourcePlatformDLC_Tick);
 
 	InstallBundleUtil::FinishInstallBundleAsyncIOTasks(GeneralAsyncTasks);
+
+	if (InstallBundleSourcePlatformDLCCVars::bCompleteCancelImmediately)
+	{
+		// Snapshot first: CompleteCallback might re-enter the bundle manager and mutate ContentRequests.
+		TArray<FDLCContentRequestRef> CancelledRequests =
+			ContentRequests.FilterByPredicate([](const FDLCContentRequestRef Request) { return Request->bInProgress && Request->bCancelled; });
+
+		// Process the matches re-checking the condition just in case.
+		for (const FDLCContentRequestRef& Request : CancelledRequests)
+		{
+			if (Request->bInProgress && Request->bCancelled)
+			{
+				CompleteCancelledRequest(Request);
+			}
+		}
+	}
 
 	// remove finished requests
 	ContentReleaseRequests.RemoveAll([](const FDLCContentReleaseRequestRef& Request) { return !Request->bInProgress; });
@@ -333,7 +369,13 @@ void FInstallBundleSourcePlatformDLC::GetContentState(TArrayView<const FName> Bu
 
 				State.ContentSize.DownloadSize += RemainingDownloadSize;
 				State.ContentSize.CurrentSizeOnDiskOtherDirs += CurrentDownloadSize;
-				State.ContentSize.SpaceRequiredForInstallOtherDirs += RemainingDownloadSize;
+				
+				// Workaround (to be removed)!
+				// This code is correct, but some user code uses this value incorrectly which leads to doubling of the remaining data to download displayed UI.
+				// We need to restore the code below and confirm with owners of the system that uses this data, but it's too close to the release
+				// date to risk introducing regressions.
+				// Ironically, we have another bundle source implementation that does the same thing for the same reason.
+				State.ContentSize.SpaceRequiredForInstallOtherDirs += 0/*RemainingDownloadSize*/;
 			}
 			BundleToRemaingDownloadSize.Add(BundleName, RemainingDownloadSize);
 		}
@@ -573,6 +615,18 @@ TOptional<FInstallBundleSourceProgress> FInstallBundleSourcePlatformDLC::GetBund
 	return Status;
 }
 
+void FInstallBundleSourcePlatformDLC::CompleteCancelledRequest(const FDLCContentRequestRef& Request)
+{
+	LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s cancelled"), *Request->BundleName.ToString());
+
+	FInstallBundleSourceUpdateContentResultInfo ResultInfo;
+	ResultInfo.BundleName = Request->BundleName;
+	ResultInfo.Result = EInstallBundleResult::UserCancelledError;
+
+	Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
+	Request->bInProgress = false;
+}
+
 void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatformDLC::ENotification Notification, bool bSuccess)
 {
 	// see if this DLC was being installed by any active requests
@@ -592,14 +646,7 @@ void FInstallBundleSourcePlatformDLC::OnDLCNotification(FName DLCName, IPlatform
 
 			if (Request->bCancelled)
 			{
-				LOG_SOURCE_DLC_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Bundle %s cancelled"), *Request->BundleName.ToString());
-
-				FInstallBundleSourceUpdateContentResultInfo ResultInfo;
-				ResultInfo.BundleName = Request->BundleName;
-				ResultInfo.Result = EInstallBundleResult::UserCancelledError;
-
-				Request->CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
-				Request->bInProgress = false;
+				CompleteCancelledRequest(Request);
 			}
 			else
 			{
