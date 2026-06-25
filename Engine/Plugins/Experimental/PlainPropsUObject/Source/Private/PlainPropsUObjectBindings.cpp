@@ -1283,9 +1283,10 @@ static bool EndsWithDelimitedSuffix(FName EnumName, FName ValueName)
 static bool DenyMaxValue(FName Enum)
 {
 	static const FName AllowsMax[] = {
-		"ESlateBrushMirrorType", 
+		"ESlateBrushMirrorType",
 		"EFortFeedbackAddressee",
-		"ECameraFocusMethod" };
+		"ECameraFocusMethod",
+		"EEdGraphPinDirection" };
 	return !Algo::Find(AllowsMax, Enum);
 }
 
