@@ -144,7 +144,11 @@ void FGestureRecognizer::HandleGesture(UPlayerInput* PlayerInput, FKey Gesture, 
 		const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
 		
 		const EInputEvent GestureEvent = (bStarted ? IE_Pressed : bEnded ? IE_Released : IE_Repeat);
-		PlayerInput->InputGesture(DefaultDevice, Gesture, GestureEvent, *Value, CurrentTimestamp);
+
+		// Report 0 on release; otherwise the last value sticks in KeyState.RawValue (never refreshed for
+		// gesture keys) and Enhanced Input keeps the action triggering forever (UE-384607).
+		const float GestureValue = bEnded ? 0.0f : *Value;
+		PlayerInput->InputGesture(DefaultDevice, Gesture, GestureEvent, GestureValue, CurrentTimestamp);
 
 		// remove it if the gesture is complete
 		if (bEnded)

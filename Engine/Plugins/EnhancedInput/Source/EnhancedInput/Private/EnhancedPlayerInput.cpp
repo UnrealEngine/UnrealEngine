@@ -814,9 +814,11 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		// - Boolean actions: derive value from bDown so magnitude reflects press state (0 or 1).
 		// - Axis1D/2D/3D actions: zero the value once the touch is no longer held; while held the
 		//   screen position is the intended value.
+		// Gesture keys (Pinch/Rotate/etc.) have the same hazard: their RawValue is never refreshed
+		// per-frame, so a stale non-zero value keeps an analog key actuated forever (UE-384607).
 		if (UE::Input::bCorrectTouchBoolActionKeys &&
 			KeyState &&
-			Mapping.Key.IsTouch())
+			(Mapping.Key.IsTouch() || Mapping.Key.IsGesture()))
 		{
 			if (Mapping.Action->ValueType == EInputActionValueType::Boolean)
 			{
