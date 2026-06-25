@@ -1957,6 +1957,24 @@ void entity::Uninitialize()
 	checkf(NotificationState == EEntityNotificationState::EndedSimulation || NotificationState == EEntityNotificationState::RemovedFromScene || NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::Uninitializing, EEntityNotificationState::Uninitialized);
 
+#if WITH_EDITOR
+	{
+		using namespace UE::Editor::DataStorage;
+ 
+		ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (DataStorageInterface != nullptr && DataStorageCompatibility != nullptr)
+		{
+			// Rows stay registered after Uninitialize(), so request a sync to drop stale world data. This mirrors the sync requested in Initialize()
+			RowHandle ExistingRow = DataStorageCompatibility->FindRowWithCompatibleObject(this);
+			if (DataStorageInterface->IsRowAvailable(ExistingRow))
+			{
+				DataStorageInterface->AddColumn<FTypedElementSyncFromWorldTag>(ExistingRow);
+			}
+		}
+	}
+#endif // WITH_EDITOR
+	
 	FEntitySerializedDataAccess::ForEachOwnedEntity(this, [](entity* Entity)
 	{
 		Entity->Uninitialize();
