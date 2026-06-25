@@ -21,10 +21,14 @@ double RationalSmoothStepdown(double Distance, double DistThreshold, double Dist
 	
 	double r1 = ax;
 	double r2 = iax;
-	for (int i = 1; i < P; ++i)
+	
+	if constexpr (P > 1) 
 	{
-		r1 *= ax;
-		r2 *= iax;
+		for (int i = 1; i < P; ++i)
+		{
+			r1 *= ax;
+			r2 *= iax;
+		}
 	}
 	return (r2) / (r1 + r2);
 }
