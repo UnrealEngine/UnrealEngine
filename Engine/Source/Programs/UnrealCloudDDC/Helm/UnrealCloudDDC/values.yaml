@@ -414,7 +414,8 @@ nginx:
     failureThreshold: 30
 
 ## Sidecar (dotnet-monitor) configuration
-env:
+sidecar:
+  env:
 
 ## Dashboard configuration
 ##
