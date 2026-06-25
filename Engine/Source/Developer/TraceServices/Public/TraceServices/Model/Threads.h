@@ -13,9 +13,10 @@ namespace TraceServices
 
 struct FThreadInfo
 {
-	uint32 Id;
-	const TCHAR* Name;
-	const TCHAR* GroupName;
+	uint32 Id = 0;
+	EThreadPriority Priority = TPri_Normal;
+	const TCHAR* Name = nullptr;
+	const TCHAR* GroupName = nullptr;
 };
 
 class IThreadProvider
@@ -26,6 +27,8 @@ public:
 	virtual uint64 GetModCount() const = 0;
 	virtual void EnumerateThreads(TFunctionRef<void(const FThreadInfo&)> Callback) const = 0;
 	virtual const TCHAR* GetThreadName(uint32 ThreadId) const = 0;
+	virtual const TCHAR* GetThreadGroup(uint32 ThreadId) const { return nullptr; }
+	virtual EThreadPriority GetThreadPriority(uint32 ThreadId) const { return TPri_Normal; }
 };
 
 /*
@@ -45,6 +48,10 @@ public:
 	* @param Priority	The system priority level of the thread, if available.
 	*/
 	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) = 0;
+
+	virtual void SetThreadName(uint32 Id, const TCHAR* Name) {}
+	virtual void SetThreadGroup(uint32 Id, const TCHAR* GroupName) {}
+	virtual void SetThreadPriority(uint32 Id, EThreadPriority Priority) {}
 
 	/*
 	* Gets the read provider.
