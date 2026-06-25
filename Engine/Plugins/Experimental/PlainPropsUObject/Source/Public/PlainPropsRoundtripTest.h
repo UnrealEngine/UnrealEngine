@@ -61,7 +61,7 @@ struct FLinkerDiffSettings
 using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
 
 PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType);
-PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options);
+PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, TConstArrayView<FName> SkipPackages = {});
 PLAINPROPSUOBJECT_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 
 struct FDiffObjectContext;
@@ -74,7 +74,7 @@ class FLinkerRoundtrip
 public:
 	PLAINPROPSUOBJECT_API FLinkerRoundtrip();
 	PLAINPROPSUOBJECT_API ~FLinkerRoundtrip();
-	PLAINPROPSUOBJECT_API FString Save(TConstArrayView<UObject*> Objects, ERoundtrip Options);
+	PLAINPROPSUOBJECT_API FString Save(TConstArrayView<UObject*> Objects, ERoundtrip Options, TConstArrayView<FName> SkipPackages = {});
 	PLAINPROPSUOBJECT_API int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 private:

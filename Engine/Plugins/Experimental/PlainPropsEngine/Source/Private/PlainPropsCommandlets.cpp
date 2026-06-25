@@ -245,6 +245,39 @@ static TArray<UObject*> LoadObjects(FStringView Params)
 	return Objects;
 }
 
+static TArray<FName> ParseSkipAssets(FStringView Params)
+{
+	TArray<FName> SkipPackages;
+
+	if (int32 Index = Params.Find(TEXT("-skipassets=")); Index == INDEX_NONE)
+	{
+		return SkipPackages;
+	}
+	else
+	{
+		Params.RightChopInline(Index + 12);
+	}
+
+	const TCHAR* It = Params.GetData();
+	FStringView ListString(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
+
+	while (!ListString.IsEmpty())
+	{
+		int32 CommaIdx;
+		const bool bHasMore = ListString.FindChar(',', CommaIdx);
+		FStringView PackageStr = bHasMore ? ListString.Left(CommaIdx) : ListString;
+		ListString.RightChopInline(bHasMore ? CommaIdx + 1 : ListString.Len());
+
+		if (!PackageStr.IsEmpty())
+		{
+			SkipPackages.AddUnique(FName(PackageStr));
+		}
+	}
+
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Skipping {Num} packages...", SkipPackages.Num());
+	return SkipPackages;
+}
+
 static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE)
 {
 	if (NewNumber == INDEX_NONE)
@@ -427,6 +460,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	EBindMode Mode = GetBindModeFromCommandLine();
 
 	TArray<UObject*> Objects = LoadObjects(Params);
+	TArray<FName> SkipPackages = ParseSkipAssets(Params);
 
 	InitWorlds();
 	SchemaBindAllTypes(Mode, BatchType);
@@ -464,7 +498,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	if (BatchType == EBatchType::Linker)
 	{
 		FLinkerRoundtrip Roundtrip;
-		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options));
+		FScopedSandboxFile Sandbox(Roundtrip.Save(Objects, Options, SkipPackages));
 		Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
 	}
 	else
@@ -513,10 +547,11 @@ int32 UResavePlainPropsCommandlet::Main(const FString& Params)
 	InitWorlds();
 
 	TArray<UObject*> Objects = LoadObjects(Params);
+	TArray<FName> SkipPackages = ParseSkipAssets(Params);
 
 	EBindMode Mode = GetBindModeFromCommandLine();
 	EBatchType BatchType = GetBatchTypeFromCommandLine();
 	SchemaBindAllTypes(Mode, BatchType);
 
-	return RoundtripSavePackages(MoveTemp(Objects), Options);
+	return RoundtripSavePackages(MoveTemp(Objects), Options, SkipPackages);
 }

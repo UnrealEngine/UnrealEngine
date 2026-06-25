@@ -1008,7 +1008,7 @@ public:
 	{}
 
 	// Roundtrip api
-	FString Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions);
+	FString Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions, TConstArrayView<FName> SkipPackages = {});
 	int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
@@ -1631,7 +1631,7 @@ struct FScopedLoadHooks : public FScopeEmptyBase
 class FLinkerSandbox
 {
 public:
-	FString Save(TConstArrayView<UObject*>, ERoundtrip) { return {}; }
+	FString Save(TConstArrayView<UObject*>, ERoundtrip, TConstArrayView<FName>) { return {}; }
 	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
 #endif // PP_WITH_ENGINE_HOOKS
@@ -1732,10 +1732,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 }
 
 #if PP_WITH_ENGINE_HOOKS
-FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions)
+FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOptions, TConstArrayView<FName> SkipPackages)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
 	SaveOptions = InOptions;
+
+	const TSet<FName> SkipPackageSet(SkipPackages);
 
 	IFileManager::Get().DeleteDirectory(*SandboxDir, /*RequireExists*/ false, /*Tree*/ true);
 
@@ -1768,6 +1770,15 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 			{
 				continue;
 			}
+
+			// Packages explicitly excluded via -skipassets= (e.g. packages with corrupt data that crash during schema building).
+			bool bExclude = SkipPackageSet.Contains(Package->GetFName());
+			NumExcludedPackages += bExclude;
+			if (bExclude)
+			{
+				continue;
+			}
+
 			SavedPackages.Add(Package);
 			PinPackage(Package);
 		}
@@ -2042,9 +2053,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 FLinkerRoundtrip::FLinkerRoundtrip() : Impl(MakeUnique<FLinkerSandbox>()) {}
 FLinkerRoundtrip::~FLinkerRoundtrip() = default;
-FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, ERoundtrip Options)
+FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, ERoundtrip Options, TConstArrayView<FName> SkipPackages)
 {
-	return Impl->Save(Objects, Options);
+	return Impl->Save(Objects, Options, SkipPackages);
 }
 int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {
@@ -2143,8 +2154,10 @@ static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filenam
 	return SavePackageResult.IsSuccessful();
 }
 
-int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
+int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options, TConstArrayView<FName> SkipPackages)
 {
+	const TSet<FName> SkipPackageSet(SkipPackages);
+
 	TArray<UObject*> GatheredObjects;
 
 	if (Objects.IsEmpty())
@@ -2179,6 +2192,10 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 	for (UObject* PackageAsObject : AllPackages)
 	{
 		UPackage* Package = Cast<UPackage>(PackageAsObject);
+		if (SkipPackageSet.Contains(Package->GetFName()))
+		{
+			continue;
+		}
 		if (Package->HasAnyFlags(RF_HasExternalPackage|RF_WasLoaded))
 		{
 			Packages.Add(Package);
