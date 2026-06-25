@@ -321,7 +321,7 @@ namespace UE::Mutable::Private
 		ThisData.StateCondition = CurrentStateCondition.Last();
 		ThisData.PositiveTags = CurrentPositiveTags;
 		ThisData.NegativeTags = CurrentNegativeTags;
-		const int32 SurfaceIndex = Surfaces.Add(ThisData);
+		const int32 SurfaceIndex = Surfaces.AddUnique(ThisData);
 
 		if (ensure(SkeletalMeshes.Num() && CurrentLOD >= 0))
 		{
