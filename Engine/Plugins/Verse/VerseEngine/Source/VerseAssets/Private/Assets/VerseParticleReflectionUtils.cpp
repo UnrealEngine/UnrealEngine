@@ -630,11 +630,6 @@ void FVerseParticleReflectionUtils::WriteCodeForVariables(uLang::CUTF8StringBuil
 	WriteCodeForVariablesInternal(StringBuilder, Output.UsingPaths, Output.DependencyPackages, Indent, VerseVariables, nullptr);
 }
 
-void FVerseParticleReflectionUtils::WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const
-{
-	WriteCodeForVariablesInternal(StringBuilder, UsingPaths, DependencyPackages, Indent, VerseVariables, nullptr);
-}
-
 void FVerseParticleReflectionUtils::WriteCodeForInterfaceVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedRef<const FVersePackageInfo>& InterfacePackage) const
 {
 	WriteCodeForVariablesInternal(StringBuilder, Output.UsingPaths, Output.DependencyPackages, Indent, VerseVariables, InterfacePackage);

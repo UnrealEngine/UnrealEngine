@@ -101,6 +101,9 @@ namespace IPropertyReflection
 		uLang::CUTF8String SetterCall;
 
 		FOptionalSubstringReflection OptionalSubstrings;
+
+		bool bIsArray = false;				// Element/field accessors are generated for array conversions
+		bool bSetterTakesNotifyArg = false;	// Setter native takes a trailing notify bool (particle-style), vs the 2-arg material setter
 	};
 
 	struct FTypeRemap
@@ -141,6 +144,10 @@ namespace IPropertyReflection
 		TOptional<uLang::CUTF8String>			SourcePropertyName;		// Optional: Mapping from Verse Field Name <-> Source Property Name
 		TOptional<FVerseInterfaceReference>		InterfaceReference;		// Optional: Reference to an interface
 		uLang::CUTF8String						Value;
+		uLang::CUTF8String						SetterCall;				// Optional: explicit native setter; when set, getter/setter accessors are generated using it (instead of a type-matched conversion)
+		FOptionalSubstringReflection			FieldInfo;				// Optional: element field names/type/default for vector/color (element-field accessors)
+		bool									bIsArray = false;
+		bool									bSetterTakesNotifyArg = false;
 		uLang::CUTF8String						Category;				// Category to use if bIsEditable
 		uLang::CUTF8String						Available;				// Available version to use if Available, eg: 4100
 		Verse::AssetReflection::EAccessLevel	AccessLevel = Verse::AssetReflection::EAccessLevel::Public;

@@ -51,6 +51,9 @@ public:
 		const uLang::CUTF8String& GetVerseType() const { return VariableConversion->VerseType; }
 		const uLang::CUTF8String& GetVerseSetterNativeFunction() const { return VariableConversion->SetterNativeFunction; }
 		bool IsArray() const { return VariableConversion->bIsArray; }
+		const uLang::CUTF8String& GetFieldType() const { return VariableConversion->FieldType; }
+		const TArray<uLang::CUTF8String>& GetFieldMemberNames() const { return VariableConversion->FieldMemberNames; }
+		const uLang::CUTF8String& GetFieldDefaultValue() const { return VariableConversion->FieldDefaultValue; }
 
 		// Adds this variable's Verse using-path / dependency-package (if any) to the given sets.
 		void AppendDependencies(TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages) const
@@ -104,7 +107,6 @@ private:
 	void WriteCodeForVariablesInternal(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedPtr<const FVersePackageInfo>& InterfacePackage) const;
 public:
 	void WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const;
-	void WriteCodeForVariables(uLang::CUTF8StringBuilder& StringBuilder, TSet<uLang::CUTF8String>& UsingPaths, TSet<uLang::CUTF8String>& DependencyPackages, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables) const;
 	void WriteCodeForInterfaceVariables(uLang::CUTF8StringBuilder& StringBuilder, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, Verse::FIndent Indent, TConstArrayView<FConvertedVariable> VerseVariables, const TSharedRef<const FVersePackageInfo>& InterfacePackage) const;
 	uLang::CUTF8String WriteFunctionArgumentsForVariables(TConstArrayView<FConvertedVariable> Variables) const;
 

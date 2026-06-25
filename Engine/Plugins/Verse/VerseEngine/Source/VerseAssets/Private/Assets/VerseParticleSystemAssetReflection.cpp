@@ -183,8 +183,6 @@ namespace verse::ParticleReflection
 	{
 		const uLang::CUTF8String AssetName = FULangConversionUtils::FNameToULangStr(Input.AssetData->AssetName);
 
-		TArray<FVerseParticleReflectionUtils::FConvertedVariable> ArrayVariables;
-
 		FNiagaraUserRedirectionParameterStore& UserParameterStore = NiagaraSystem->GetExposedParameters();
 		for (FNiagaraVariableBase ExposedVariable : UserParameterStore.ReadParameterVariables())
 		{
@@ -207,14 +205,6 @@ namespace verse::ParticleReflection
 				continue;
 			}
 
-			// Arrays carry their own element/field accessors, which the shared field path can't emit;
-			// collect them and write a class-body block below.
-			if (VerseVariable->IsArray())
-			{
-				ArrayVariables.Emplace(VerseVariable.GetValue());
-				continue;
-			}
-
 			FVerseProperty& VerseProperty = Output.ParametersFound.AddDefaulted_GetRef();
 			VerseProperty.Type        = VerseVariable->GetVerseType();
 			VerseProperty.Name        = VerseVariable->GetVerseName();
@@ -222,17 +212,15 @@ namespace verse::ParticleReflection
 			VerseProperty.Category    = VerseVariable->GetVerseCategory();
 			VerseProperty.bIsEditable = true;
 
-			VerseVariable->AppendDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
-		}
+			if (VerseVariable->IsArray())
+			{
+				VerseProperty.bIsArray              = true;
+				VerseProperty.SetterCall            = VerseVariable->GetVerseSetterNativeFunction();
+				VerseProperty.bSetterTakesNotifyArg = true;
+				VerseProperty.FieldInfo             = FOptionalSubstringReflection(VerseVariable->GetFieldMemberNames(), VerseVariable->GetFieldType(), VerseVariable->GetFieldDefaultValue());
+			}
 
-		if (ArrayVariables.Num() > 0)
-		{
-			uLang::CUTF8StringBuilder ArrayBuilder;
-			VerseParticleReflectionUtils->WriteCodeForVariables(ArrayBuilder, Output.ParametersUsingPaths, Output.ParametersDependencyPackages, Input.Indent[1], ArrayVariables);
-			Output.ClassBodyBlocks.Add(ArrayBuilder.MoveToString());
-			// @editable arrays need the simulation deps; do NOT set bRequiresGetterSetterDependencies,
-			// which would emit bUsesGetSetters<override> (particle_system_component has no such member).
-			Output.bRequiresSimulationDependencies = true;
+			VerseVariable->AppendDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
 		}
 	}
 
