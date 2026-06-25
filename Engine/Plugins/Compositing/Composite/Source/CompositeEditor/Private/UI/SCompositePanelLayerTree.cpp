@@ -1234,14 +1234,11 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 
 SCompositePanelLayerTree::~SCompositePanelLayerTree()
 {
-	// Reset the visualization scalar in the world we last wrote to (each editor world owns its own MPC instance).
-	if (UMaterialParameterCollection* MPC = CachedVisualizationMPC.Get())
-	{
-		if (UWorld* LastWorld = CachedVisualizationWorld.Get())
-		{
-			UKismetMaterialLibrary::SetScalarParameterValue(LastWorld, MPC, CompositePanelLayerTree::MeshVisualizationParameterName, 0.0f);
-		}
-	}
+	// Intentionally leave the MeshVisualization MPC scalar at the value resolved from the persisted mode.
+	// Forcing it to 0 here would desync the on-screen grid from the saved MeshVisualizationMode: the grid would
+	// look off after the panel/editor closes while the setting still says Enabled, then "reactivate itself" on the
+	// next launch when Tick re-reads the persisted mode. The final Tick already wrote the correct scalar for the
+	// current mode, so the displayed state stays consistent with what is persisted.
 
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
