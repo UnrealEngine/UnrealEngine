@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading;
@@ -9,18 +10,20 @@ using Jupiter.Common.Implementation;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using OpenTelemetry;
-using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.Tests.Unit
 {
-	// LiveBytes is process-wide static state. ClassLevel parallelization (see AssemblyInfo.cs) would let other test
-	// classes mutate it concurrently, so this class opts out of parallel execution to keep the counter assertions stable.
+	// The metric tests observe a process-wide Meter named "UnrealCloudDDC" via a MeterListener. ClassLevel
+	// parallelization (see AssemblyInfo.cs) would let other test classes emit measurements our listener picks up, so
+	// this class opts out of parallel execution to keep the counter assertions stable.
 	[DoNotParallelize]
 	[TestClass]
 	public class MemoryBufferedPayloadTests
 	{
+		private const string MeterName = "UnrealCloudDDC";
+		private const string MetricName = "jupiter.payload.memory_buffer.bytes";
+
 		private static readonly Tracer s_tracer = TracerProvider.Default.GetTracer("TestTracer");
 
 		private static byte[] MakeBytes(int length)
@@ -39,7 +42,7 @@ namespace Jupiter.Tests.Unit
 			byte[] bytes = MakeBytes(4096);
 			using MemoryStream source = new MemoryStream(bytes);
 
-			using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, source, bytes.Length, CancellationToken.None);
+			using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, source, bytes.Length, null, CancellationToken.None);
 
 			Assert.AreEqual(bytes.Length, payload.Length);
 			await using Stream s = payload.GetStream();
@@ -54,7 +57,7 @@ namespace Jupiter.Tests.Unit
 			byte[] bytes = MakeBytes(1000);
 			using MemoryStream source = new MemoryStream(bytes);
 
-			using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, source, bytes.Length, CancellationToken.None);
+			using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, source, bytes.Length, null, CancellationToken.None);
 
 			await using (Stream s1 = payload.GetStream())
 			{
@@ -71,41 +74,12 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task LiveBytesTracksPooledLifetimeAsync()
-		{
-			byte[] bytes = MakeBytes(2048);
-			long before = MemoryBufferedPayload.LiveBytes;
-
-			MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, new MemoryStream(bytes), bytes.Length, CancellationToken.None);
-			Assert.AreEqual(before + bytes.Length, MemoryBufferedPayload.LiveBytes);
-
-			payload.Dispose();
-			Assert.AreEqual(before, MemoryBufferedPayload.LiveBytes);
-		}
-
-		[TestMethod]
-		public async Task DoubleDisposeIsSafeAsync()
-		{
-			byte[] bytes = MakeBytes(512);
-			long before = MemoryBufferedPayload.LiveBytes;
-
-			MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, new MemoryStream(bytes), bytes.Length, CancellationToken.None);
-			payload.Dispose();
-			// disposing again must not double-return the buffer to the pool nor double-decrement the counter
-			payload.Dispose();
-
-			Assert.AreEqual(before, MemoryBufferedPayload.LiveBytes);
-		}
-
-		[TestMethod]
-		public async Task ExternalBufferConstructorIsNotPooledAsync()
+		public async Task ExternalBufferConstructorRoundTripsAsync()
 		{
 			byte[] bytes = MakeBytes(777);
-			long before = MemoryBufferedPayload.LiveBytes;
 
+			// caller-owned arrays use the non-pooled constructor and are not counted by the metric
 			using MemoryBufferedPayload payload = new MemoryBufferedPayload(bytes);
-			// caller-owned arrays are not counted as memory-buffer allocations
-			Assert.AreEqual(before, MemoryBufferedPayload.LiveBytes);
 			Assert.AreEqual(bytes.Length, payload.Length);
 
 			await using Stream s = payload.GetStream();
@@ -113,81 +87,74 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task ShortStreamThrowsAndReleasesBufferAsync()
+		public async Task UpDownCounterTracksBufferedBytesViaFactoryAsync()
 		{
+			using MemoryBufferCounterProbe probe = new MemoryBufferCounterProbe();
+			using Meter meter = new Meter(MeterName);
+
+			IOptionsMonitor<BufferedPayloadOptions> options = Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == new BufferedPayloadOptions());
+			// constructing the factory with the meter registers the jupiter.payload.memory_buffer.bytes UpDownCounter
+			BufferedPayloadFactory factory = new BufferedPayloadFactory(options, s_tracer, meter);
+
+			byte[] bytes = MakeBytes(64 * 1024);
+
+			MemoryBufferedPayload payload = (MemoryBufferedPayload)await factory.CreateFromStreamAsync(new MemoryStream(bytes), bytes.Length, "metric-smoke", CancellationToken.None);
+			// buffering records +length on the UpDownCounter
+			Assert.AreEqual(bytes.Length, probe.Net);
+
+			payload.Dispose();
+			// disposing records the matching -length, returning the running total to zero
+			Assert.AreEqual(0, probe.Net);
+
+			// disposing again must not record a second -length (nor double-return the buffer to the pool)
+			payload.Dispose();
+			Assert.AreEqual(0, probe.Net);
+		}
+
+		[TestMethod]
+		public async Task FailedReadDoesNotRecordAsync()
+		{
+			using MemoryBufferCounterProbe probe = new MemoryBufferCounterProbe();
+			using Meter meter = new Meter(MeterName);
+			UpDownCounter<long> counter = meter.CreateUpDownCounter<long>(MetricName, "Byte");
+
 			byte[] bytes = MakeBytes(8);
-			long before = MemoryBufferedPayload.LiveBytes;
 
 			// declared length is larger than the stream actually contains
 			await Assert.ThrowsExactlyAsync<EndOfStreamException>(async () =>
 			{
-				using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, new MemoryStream(bytes), bytes.Length + 16, CancellationToken.None);
+				using MemoryBufferedPayload payload = await MemoryBufferedPayload.CreateAsync(s_tracer, new MemoryStream(bytes), bytes.Length + 16, counter, CancellationToken.None);
 			});
 
-			// the rented buffer is returned on the failure path and the counter is never incremented for a failed read
-			Assert.AreEqual(before, MemoryBufferedPayload.LiveBytes);
+			// the counter is only incremented after a successful read, so a failed read records nothing
+			Assert.AreEqual(0, probe.Net);
 		}
 
-		[TestMethod]
-		public async Task MetricIsExportedViaConsoleExporterAsync()
+		/// <summary>Captures the net sum of all measurements recorded to the memory-buffer UpDownCounter.</summary>
+		private sealed class MemoryBufferCounterProbe : IDisposable
 		{
-			// proof file written by a real OTEL metric exporter (independent of how the test host forwards stdout)
-			string outPath = Path.Combine(Path.GetTempPath(), "jupiter-metric-smoke.txt");
-			await File.WriteAllTextAsync(outPath, "# jupiter.payload.memory_buffer.bytes export trace\n");
+			private readonly MeterListener _listener;
+			private long _net;
 
-			// mirror the service's metrics pipeline: a Meter named "UnrealCloudDDC" exported on demand. We add the OTEL
-			// console exporter (same as the service when OTEL_USE_CONSOLE_EXPORTER=true) plus a file exporter we can read.
-			using FileMetricExporter metricsExporter = new FileMetricExporter(outPath);
-			using PeriodicExportingMetricReader reader = new PeriodicExportingMetricReader(metricsExporter);
-			using Meter meter = new Meter("UnrealCloudDDC");
-			using MeterProvider meterProvider = Sdk.CreateMeterProviderBuilder()
-				.AddMeter("UnrealCloudDDC")
-				.AddConsoleExporter()
-				.AddReader(reader)
-				.Build()!;
-
-			IOptionsMonitor<BufferedPayloadOptions> options = Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == new BufferedPayloadOptions());
-			// constructing the factory with the meter registers the jupiter.payload.memory_buffer.bytes observable gauge
-			BufferedPayloadFactory factory = new BufferedPayloadFactory(options, s_tracer, meter);
-
-			byte[] bytes = MakeBytes(64 * 1024);
-			long before = MemoryBufferedPayload.LiveBytes;
-
-			using (IBufferedPayload payload = await factory.CreateFromStreamAsync(new MemoryStream(bytes), bytes.Length, "metric-smoke", CancellationToken.None))
+			public MemoryBufferCounterProbe()
 			{
-				Assert.AreEqual(before + bytes.Length, MemoryBufferedPayload.LiveBytes);
-				await File.AppendAllTextAsync(outPath, $"[buffered] LiveBytes={MemoryBufferedPayload.LiveBytes} (expect gauge == {bytes.Length})\n");
-				meterProvider.ForceFlush();
-			}
-
-			Assert.AreEqual(before, MemoryBufferedPayload.LiveBytes);
-			await File.AppendAllTextAsync(outPath, $"[disposed] LiveBytes={MemoryBufferedPayload.LiveBytes} (expect gauge == 0)\n");
-			meterProvider.ForceFlush();
-		}
-
-		/// <summary>Minimal OTEL metric exporter that appends each exported metric point to a file.</summary>
-		private sealed class FileMetricExporter : BaseExporter<Metric>
-		{
-			private readonly string _path;
-
-			public FileMetricExporter(string path)
-			{
-				_path = path;
-			}
-
-			public override ExportResult Export(in Batch<Metric> batch)
-			{
-				System.Text.StringBuilder sb = new System.Text.StringBuilder();
-				foreach (Metric metric in batch)
+				_listener = new MeterListener
 				{
-					foreach (ref readonly MetricPoint point in metric.GetMetricPoints())
+					InstrumentPublished = (instrument, listener) =>
 					{
-						sb.Append("  exported ").Append(metric.Name).Append(" (").Append(metric.Unit).Append(") = ").Append(point.GetGaugeLastValueLong()).Append('\n');
+						if (instrument.Meter.Name == MeterName && instrument.Name == MetricName)
+						{
+							listener.EnableMeasurementEvents(instrument);
+						}
 					}
-				}
-				File.AppendAllText(_path, sb.ToString());
-				return ExportResult.Success;
+				};
+				_listener.SetMeasurementEventCallback<long>((instrument, measurement, tags, state) => Interlocked.Add(ref _net, measurement));
+				_listener.Start();
 			}
+
+			public long Net => Interlocked.Read(ref _net);
+
+			public void Dispose() => _listener.Dispose();
 		}
 	}
 }

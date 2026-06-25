@@ -25,16 +25,10 @@ namespace Jupiter.Common.Implementation
 	/// </summary>
 	public sealed class MemoryBufferedPayload : IBufferedPayload
 	{
-		/// <summary>
-		/// Total number of bytes currently held alive by pooled in-memory payload buffers.
-		/// </summary>
-		private static long s_liveBytes;
-
-		public static long LiveBytes => Interlocked.Read(ref s_liveBytes);
-
 		private readonly byte[] _buffer;
 		private readonly long _length;
 		private readonly bool _pooled;
+		private readonly UpDownCounter<long>? _memoryBufferedBytes;
 		private bool _disposed;
 
 		/// <summary>
@@ -47,14 +41,17 @@ namespace Jupiter.Common.Implementation
 			_pooled = false;
 		}
 
-		private MemoryBufferedPayload(byte[] pooledBuffer, long length)
+		private MemoryBufferedPayload(byte[] pooledBuffer, long length, UpDownCounter<long>? memoryBufferedBytes)
 		{
 			_buffer = pooledBuffer;
 			_length = length;
 			_pooled = true;
+			_memoryBufferedBytes = memoryBufferedBytes;
+			// record the increase in buffered memory; the matching decrease is recorded on dispose
+			_memoryBufferedBytes?.Add(length);
 		}
 
-		public static async Task<MemoryBufferedPayload> CreateAsync(Tracer tracer, Stream s, long contentLength, CancellationToken cancellationToken)
+		public static async Task<MemoryBufferedPayload> CreateAsync(Tracer tracer, Stream s, long contentLength, UpDownCounter<long>? memoryBufferedBytes, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = tracer.StartActiveSpan("payload.buffer")
 				.SetAttribute("operation.name", "payload.buffer")
@@ -79,8 +76,7 @@ namespace Jupiter.Common.Implementation
 				throw;
 			}
 
-			Interlocked.Add(ref s_liveBytes, contentLength);
-			return new MemoryBufferedPayload(buffer, contentLength);
+			return new MemoryBufferedPayload(buffer, contentLength, memoryBufferedBytes);
 		}
 
 		public void Dispose()
@@ -93,7 +89,7 @@ namespace Jupiter.Common.Implementation
 
 			if (_pooled)
 			{
-				Interlocked.Add(ref s_liveBytes, -_length);
+				_memoryBufferedBytes?.Add(-_length);
 				ArrayPool<byte>.Shared.Return(_buffer);
 			}
 		}
@@ -229,17 +225,17 @@ namespace Jupiter.Common.Implementation
 	{
 		private readonly IOptionsMonitor<BufferedPayloadOptions> _options;
 		private readonly Tracer _tracer;
+		private readonly UpDownCounter<long>? _memoryBufferedBytes;
 
 		public BufferedPayloadFactory(IOptionsMonitor<BufferedPayloadOptions> options, Tracer tracer, Meter? meter = null)
 		{
 			_options = options;
 			_tracer = tracer;
 
-			// reports the number of bytes currently buffered in memory across all live MemoryBufferedPayload instances
-			meter?.CreateObservableGauge<long>(
+			// tracks the number of bytes currently buffered in memory across all live MemoryBufferedPayload instances
+			_memoryBufferedBytes = meter?.CreateUpDownCounter<long>(
 				"jupiter.payload.memory_buffer.bytes",
-				() => MemoryBufferedPayload.LiveBytes,
-				unit: "By",
+				unit: "Byte",
 				description: "Total bytes currently held in in-memory buffered payloads");
 
 			Directory.CreateDirectory(options.CurrentValue.FilesystemTempPayloadRoot);
@@ -265,7 +261,7 @@ namespace Jupiter.Common.Implementation
 				// the pooled buffer is rented with an int length, so the memory path is only valid up to int.MaxValue
 				if (contentLength < _options.CurrentValue.MemoryBufferSize && contentLength <= int.MaxValue)
 				{
-					return await MemoryBufferedPayload.CreateAsync(_tracer, s, contentLength, cancellationToken);
+					return await MemoryBufferedPayload.CreateAsync(_tracer, s, contentLength, _memoryBufferedBytes, cancellationToken);
 				}
 			}
 			catch (OutOfMemoryException)
