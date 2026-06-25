@@ -102,7 +102,7 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 			AtlasResolution,
 			Params.OutputFormat,
 			FClearValueBinding::None,
-			ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::NoTiling);
+			ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource);
 		FRDGTextureRef TargetRDG = GraphBuilder.CreateTexture(TargetDesc, TEXT("PCGTextureReadback.Target"));
 
 		// Each slice draws into its own sub-rect of this single 2D atlas surface, so clear the whole target up front and load-preserve per slice.
