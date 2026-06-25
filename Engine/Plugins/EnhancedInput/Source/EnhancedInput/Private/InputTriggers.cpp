@@ -323,8 +323,6 @@ ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhanc
 		bAwaitingRepeatTap = false;
 	}
 	
-	UE_LOGF(LogEnhancedInput, Verbose, "Repeated Tap InputState:  %d / %d taps :: %ls", NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat, *UE::Input::LexToString(State));
-	
 	return State;
 }
 
