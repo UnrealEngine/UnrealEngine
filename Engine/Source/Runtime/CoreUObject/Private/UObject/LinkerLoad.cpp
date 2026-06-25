@@ -4848,6 +4848,11 @@ void FLinkerLoad::TryCreateImportedPackage(FObjectImport& Import)
 	}
 	
 	FName ObjectName = InstancingContext.RemapPackage(Import.ObjectName);
+	if(ObjectName == NAME_None)
+	{
+		return; // CreatePackage does not support creating the None package, but some assets do import it
+	}
+
 	UPackage* Pkg = CreatePackage(*ObjectName.ToString());
 	Pkg->SetPackageFlags(PKG_InMemoryOnly); // tag as in memory so we don't check for a corresponding FLinker
 	Import.XObject = Pkg;
@@ -5062,7 +5067,6 @@ void FLinkerLoad::TryCreateImportedClassesForImports()
 		if( ImportedClasses.Contains(ImportPath) )
 		{
 			ClassToImportIndex.Add(ImportPath, ImportIndex);
-			check(!AllClassesWithClassTypes.Contains(ImportPath)); // duplicate import map?
 			FSoftObjectPath ImportClassPath(
 				FTopLevelAssetPath(Import.ClassPackage, Import.ClassName)
 			);

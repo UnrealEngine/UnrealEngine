@@ -874,7 +874,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 			PreloadChildren(Ar);
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA && !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			ConvertUFieldsToFFields();
 #endif // WITH_EDITORONLY_DATA
 		}

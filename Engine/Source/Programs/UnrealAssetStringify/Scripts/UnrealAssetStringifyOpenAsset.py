@@ -20,6 +20,20 @@ def run_unreal_asset_stringify(asset_path):
     try:
         result = subprocess.run(cmd, capture_output=True, text=True)
         json_output = result.stdout.strip()
+
+        # If an error is reported read stderr:
+        if result.returncode != 0:
+            stderr_output = result.stderr.strip()
+            error_report = (
+                f"Error: UnrealAssetStringify exited with code {result.returncode}.\n"
+                f"Command: {' '.join(cmd)}\n\n"
+                f"--- stderr ---\n"
+                f"{stderr_output if stderr_output else '(no stderr output)'}\n"
+            )
+            if json_output:
+                json_output = f"{error_report}\n--- stdout ---\n{json_output}\n"
+            else:
+                json_output = error_report
     except FileNotFoundError:
         json_output = f"Error: UnrealAssetStringify not found at {asset_path} - do you want to remove your file association?"
 

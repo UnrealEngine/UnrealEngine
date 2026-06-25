@@ -6,6 +6,7 @@ public class UnrealAssetStringify : ModuleRules
 {
 	public UnrealAssetStringify(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bTreatAsEngineModule = true;
 		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

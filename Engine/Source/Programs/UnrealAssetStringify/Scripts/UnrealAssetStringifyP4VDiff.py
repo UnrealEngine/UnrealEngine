@@ -49,8 +49,24 @@ UNREAL_STRINGIFY = get_unreal_stringify_path()
 P4MERGE = "p4merge"
 
 def write_src_as_json_to_dst(exe: Path, src: Path, dst: Path) -> None:
-    with open(dst, "wb") as out:
-        proc = subprocess.run([str(exe), str(src)], stdout=out, stderr=out)
+    proc = subprocess.run([str(exe), str(src)], capture_output=True)
+
+    # if an error is reported output stderror followed by stdout, otherwise just stdout (the json):
+    if proc.returncode != 0:
+        stderr_output = proc.stderr.decode("utf-8", errors="replace").strip()
+        stdout_output = proc.stdout.decode("utf-8", errors="replace").strip()
+        error_report = (
+            f"Error: UnrealAssetStringify exited with code {proc.returncode}.\n"
+            f"Command: {exe} {src}\n\n"
+            f"--- stderr ---\n"
+            f"{stderr_output if stderr_output else '(no stderr output)'}\n"
+        )
+        if stdout_output:
+            error_report += f"\n--- stdout ---\n{stdout_output}\n"
+        dst.write_text(error_report, encoding="utf-8")
+    else:
+        with open(dst, "wb") as out:
+            out.write(proc.stdout)
 
 def main(argv: list[str]) -> int:
     if len(argv) < 3:

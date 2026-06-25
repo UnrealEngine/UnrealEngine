@@ -81,6 +81,9 @@ public:
 	// Reclaim space - TODO: Hook up to GC.
 	void ShrinkMaps();
 
+	// Drop AssociatedData and InstanceDataObjectToOwner, which are not currently GC safe
+	COREUOBJECT_API void PurgeAllAssociations();
+
 	// Future version for reworked InstanceDataObjects - track InstanceDataObject rather than bag (directly):
 
 	/**

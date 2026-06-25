@@ -985,6 +985,17 @@ void FPropertyBagRepository::ShrinkMaps()
 	InstanceDataObjectToOwner.Compact();
 }
 
+void FPropertyBagRepository::PurgeAllAssociations()
+{
+	FPropertyBagRepositoryLock LockRepo(this);
+	// FPropertyBagAssociationData::Destroy() only nulls the (already-collected) IDO
+	// pointer; it does not delete anything. Emptying the maps simply forgets the
+	// stale lookups so the next load rebuilds its own associations -- mirroring how
+	// PurgeInstanceDataObjectTypeCaches() drops the type-side memoization.
+	AssociatedData.Empty();
+	InstanceDataObjectToOwner.Empty();
+}
+
 bool FPropertyBagRepository::IsPropertyBagPlaceholderType(const UStruct* Type)
 {
 	if (!Type)
@@ -1102,10 +1113,12 @@ UStruct* FPropertyBagRepository::CreatePropertyBagPlaceholderType(UObject* Outer
 		PlaceholderTypeAsVerseClass->SolClassFlags |= VCLASS_FinalSuper | VCLASS_Castable | VCLASS_Concrete;
 	}
 	
+#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	// Set the DisplayName for the newly created placeholder type.
 	// Setting it here at type creation allows for consistent use by editor widgets that call GetDisplayNameText().
 	PlaceholderType->SetMetaData(TEXT("DisplayName"),
 		*FString::Printf(TEXT("(Unresolved) %s"), *PlaceholderType->GetName()));
+#endif
 
 	// Use the property bag repository for now to register property bag placeholder types for query purposes.
 	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
