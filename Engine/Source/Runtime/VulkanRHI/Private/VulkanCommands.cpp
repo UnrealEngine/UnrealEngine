@@ -671,7 +671,16 @@ static void ApplyUniformBlockOffsetToState(FVulkanCommonPipelineDescriptorState*
 	{
 		if (Entry.SRV == InSRV)
 		{
-			State->SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, InDynamicOffset);
+			if (State->GetDescriptorType(Entry.Stage, Entry.BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+			{
+				State->SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, InDynamicOffset);
+			}
+			else
+			{
+				// Static fallback (see SetUniformBlock): the binding has no dynamic offset slot, so re-bind it
+				// to fold the new offset into the descriptor instead of writing into the dynamic offset array.
+				State->SetUniformBlock(Entry.Stage, Entry.BindingIndex, ResourceCast(InSRV), InDynamicOffset);
+			}
 		}
 	}
 }

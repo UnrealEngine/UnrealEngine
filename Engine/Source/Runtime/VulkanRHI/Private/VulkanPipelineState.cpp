@@ -866,5 +866,14 @@ void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, 
 	uint32 HandleId = VulkanBuffer->GetCurrentAllocation().HandleId;
 	VkDeviceSize Offset = VulkanBuffer->GetOffset() + SRV->GetDesc().Buffer.SRV.OffsetInBytes;
 
-	SetDynamicUniformBuffer(DescriptorSet, BindingIndex, BufferHandle, HandleId, Offset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
+	if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+	{
+		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, BufferHandle, HandleId, Offset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
+	}
+	else
+	{
+		// maxDescriptorSetUniformBuffersDynamic was exhausted, so FinalizeBindings created this binding as a
+		// static uniform buffer. There is no dynamic offset to set, so bake the per-draw offset into the descriptor.
+		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, BufferHandle, HandleId, Offset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+	}
 }
