@@ -557,7 +557,11 @@ void FCmdLineProcessor::AddDesiredEngineFlags()
 
 	EngineFlags.Add(TEXT("-usehyperthreading"));
 	EngineFlags.Add(TEXT("-unattended"));
+	// Suppress UE's default platform output devices so only BPT's own output writes to user-visible streams.
+	//   -NOCONSOLE     prevents GLogConsole — needed on Linux (FLinuxConsoleOutputDevice writes to stdout).
+	//   -NODEBUGOUTPUT prevents FOutputDeviceDebug — needed on Mac (routes via NSLog as "[UE] LogXxx:" lines).
 	EngineFlags.Add(TEXT("-NOCONSOLE"));
+	EngineFlags.Add(TEXT("-NODEBUGOUTPUT"));
 
 #if PLATFORM_MAC
 	EngineFlags.Add(TEXT(" -UseNSURLSession"));
