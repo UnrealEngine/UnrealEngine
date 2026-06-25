@@ -147,7 +147,7 @@ TArray<FCharacterLightingEnvironmentEntry> SCharacterLightingEnvironmentToolWidg
 	TArray<FCharacterLightingEnvironmentEntry> Entries;
 
 	const UCharacterLightingEnvironmentConfig* Set = LightingEnvironment.IsValid() ? LightingEnvironment->GetEnvironmentSet() : nullptr;
-	if (!IsValid(Set))
+	if (!Set || !IsValid(Set))
 	{
 		return Entries;
 	}
