@@ -9,6 +9,11 @@ FName UNiagaraToolsetsSettings::GetCategoryName() const
 	return TEXT("Plugins");
 }
 
+FName UNiagaraToolsetsSettings::GetSectionName() const
+{
+	return TEXT("NiagaraToolsetsSettings");
+}
+
 FText UNiagaraToolsetsSettings::GetSectionText() const
 {
 	return NSLOCTEXT("NiagaraToolsetsPlugin", "NiagaraToolsetsSection", "Niagara Toolsets");

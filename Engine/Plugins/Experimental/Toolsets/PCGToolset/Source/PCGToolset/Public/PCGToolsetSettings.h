@@ -6,16 +6,18 @@
 #include "Engine/DeveloperSettings.h"
 #include "PCGToolsetSettings.generated.h"
 
+#define UE_API PCGTOOLSET_API
+
 /**
  * Settings for the PCGToolset plugin
  */
 UCLASS(Config=Editor, DefaultConfig, meta=(DisplayName="PCG Toolset"))
-class PCGTOOLSET_API UPCGToolsetSettings : public UDeveloperSettings
+class UPCGToolsetSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGToolsetSettings();
+	UE_API UPCGToolsetSettings();
 
 	/**
 	 * Directories to search for subgraph primitives that will be exposed to the AI.
@@ -39,9 +41,12 @@ public:
 	TArray<FDirectoryPath> InstantGraphDirectories;
 
 	// UDeveloperSettings interface
-	virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetCategoryName() const override;
+	UE_API virtual FName GetSectionName() const override;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FText GetSectionDescription() const override;
 #endif
 };
+
+#undef UE_API
