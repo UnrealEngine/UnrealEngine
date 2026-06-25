@@ -5,6 +5,7 @@
 #include "ComponentSourceInterfaces.h"
 #include "Customizations/GizmoPerStateValueCustomization.h"
 #include "Customizations/TransformGizmoEditorSettingsCustomization.h"
+#include "EditorGizmos/EditorTRSGizmoCommands.h"
 #include "EditorGizmos/GizmoRotationUtil.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Engine/Engine.h"
@@ -300,6 +301,8 @@ void FEditorInteractiveToolsFrameworkModule::ExecuteShowGizmoTree(const TArray<F
 
 void FEditorInteractiveToolsFrameworkModule::StartupModule()
 {
+	FEditorTRSGizmoCommands::Register();
+
 	FEditorInteractiveToolsFrameworkGlobals::RegisteredStaticMeshTargetFactoryKey
 		= AddComponentTargetFactory( TUniquePtr<FComponentTargetFactory>{new FStaticMeshComponentTargetFactory{} } );
 
@@ -346,6 +349,8 @@ void FEditorInteractiveToolsFrameworkModule::ShutdownModule()
 	{
 		UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Remove(TRSGizmoChangeDelegate);
 	}
+
+	FEditorTRSGizmoCommands::Unregister();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -30,6 +30,7 @@
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class FEditorViewportClient;
+class FUICommandInfo;
 class ULocalViewportClickDragBehavior;
 class IGizmoAxisSource;
 class IGizmoStateTarget;
@@ -58,6 +59,7 @@ class UGizmoElementSphere;
 class UGizmoElementTorus;
 class UGizmoElementWidget;
 class UInteractiveGizmoManager;
+class UKeyInputBehavior;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMultiButtonClickOrDragBehavior;
@@ -100,6 +102,9 @@ class UEditorTRSGizmo
 	friend class UTransformGizmoDebug;
 
 public:
+
+	// UObject overrides
+	UE_API virtual void BeginDestroy() override;
 
 	// UInteractiveGizmo overrides
 	virtual void Setup() override;
@@ -230,6 +235,17 @@ public:
 		Horizontal,
 		Vertical,
 		Secondary // A modifier can be used to enter a secondary nudging mode
+	};
+
+	enum class ENudgeAction : uint8
+	{
+		None,
+		Left,
+		Right,
+		Up,
+		Down,
+		Forward,
+		Backward
 	};
 
 protected:
@@ -728,12 +744,18 @@ private:
 
 #pragma endregion Scale
 
-	void NudgeSelection(const FKey& InCurrentNudgeKey);
+	void NudgeSelection(ENudgeAction InNudgeAction);
 
 	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> GetTranslationNudge() const;
 	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FQuat> GetRotationNudge() const;
 	UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> GetScaleNudge() const;
-	ENudgeDirection GetNudgeDirection(const FKey& InCurrentNudgeKey) const;
+	ENudgeDirection GetNudgeDirection(ENudgeAction InNudgeAction) const;
+
+	static ENudgeAction ResolveNudgeActionFromKey(const FKey& InKeyID, bool bInAltDown, bool bInCtrlDown, bool bInShiftDown);
+	static TArray<FKey> GetNudgeKeysFromCommands();
+
+	void OnNudgeChordChanged(const FUICommandInfo& InCommandInfo);
+	void RefreshNudgeKeyInputBehavior();
 
 protected:
 
@@ -991,30 +1013,38 @@ private:
 
 	struct FGizmoNudgeData
 	{
-		/** List of currently pressed nudge keys */
-		TArray<FKey> PressedKeys;
+		/** List of currently pressed nudge actions */
+		TArray<ENudgeAction> PressedActions;
+
+		/** Maps pressed FKey to the ENudgeAction resolved at press time.
+		 *  This ensures release always removes the correct action regardless of modifier state changes. */
+		TMap<FKey, ENudgeAction> KeyToActionMap;
 
 		/** Elapsed time since last nudge */
 		float TimeSinceLastNudge = 0.0f;
 
-		FKey GetCurrentKey() const
+		ENudgeAction GetCurrentAction() const
 		{
-			if (PressedKeys.IsEmpty())
+			if (PressedActions.IsEmpty())
 			{
-				return EKeys::AnyKey;
+				return ENudgeAction::None;
 			}
 
-			return PressedKeys.Top();
+			return PressedActions.Top();
 		}
 
 		void Reset()
 		{
-			PressedKeys.Empty();
+			PressedActions.Empty();
+			KeyToActionMap.Empty();
 			TimeSinceLastNudge = 0.0f;
 		}
 	};
 
 	FGizmoNudgeData NudgeData;
+
+	TWeakObjectPtr<UKeyInputBehavior> NudgeKeyInputBehaviorWeak;
+	FDelegateHandle OnNudgeChordChangedDelegateHandle;
 	
 	struct FModeAxisOverride
 	{
