@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "AudioMixer.h"
+#include "AudioTrace.h"
 #include "HAL/RunnableThread.h"
 #include "AudioMixerBuffer.h"
 #include "Async/Async.h"
@@ -61,6 +62,11 @@ public:
 			FScopeDecodeTimer Timer(&DecodeResult.CPUDuration);
 #endif // if ENABLE_AUDIO_DEBUG
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Decode);
+
+			// Per-asset render scope: the scope duration is the actual CPU time spent decoding this source's audio,
+			// visible per-asset in the Unreal Insights timing view.
+			AUDIO_TRACE_CPUPROFILER_EVENT_SCOPE_ASSET(TEXT("Audio::SourceDecode "), DecodeTaskData.WaveName);
+
 			int32 NumChannels = DecodeTaskData.NumChannels;
 			int32 ByteSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
 

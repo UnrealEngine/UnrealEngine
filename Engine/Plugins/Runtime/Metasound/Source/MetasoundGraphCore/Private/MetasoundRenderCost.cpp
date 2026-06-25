@@ -52,6 +52,28 @@ namespace Metasound
 		return Cost;
 	};
 
+	int32 FGraphRenderCost::GetNodeCount() const
+	{
+		return NodeCosts.Num();
+	}
+
+	float FGraphRenderCost::ComputeRenderCostForRange(int32 InStartIndex, int32 InEndIndex) const
+	{
+		// Callers capture [Start, End) as before/after GetNodeCount() deltas, so an inverted range signals a
+		// broken capture. Catch it in dev builds; the clamp below still degrades gracefully in the field.
+		ensureMsgf(InStartIndex <= InEndIndex, TEXT("ComputeRenderCostForRange: inverted range [%d, %d)"), InStartIndex, InEndIndex);
+
+		const int32 ClampedStart = FMath::Clamp(InStartIndex, 0, NodeCosts.Num());
+		const int32 ClampedEnd = FMath::Clamp(InEndIndex, ClampedStart, NodeCosts.Num());
+
+		float Cost = 0.f;
+		for (int32 Index = ClampedStart; Index < ClampedEnd; ++Index)
+		{
+			Cost += NodeCosts[Index];
+		}
+		return Cost;
+	}
+
 #if UE_METASOUNDRENDERCOST_TRACK_NODE_HIERARCHY
 	void FGraphRenderCost::AddNodeHierarchy(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv)
 	{

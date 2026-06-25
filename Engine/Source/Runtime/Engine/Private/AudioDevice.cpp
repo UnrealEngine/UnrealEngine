@@ -18,6 +18,8 @@
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/PackageName.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundGroups.h"
@@ -38,6 +40,13 @@
 #else
 #include "UObject/Package.h"
 #endif // WITH_EDITOR
+
+// "Audio" CSV category is defined in the AudioMixerCore module (AUDIOMIXERCORE_API).
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
+
+// Unreal Insights counter for the render-cost budget the voice limiter consumes. Emitted directly on the
+// counters trace channel so it shows up in a plain Insights trace, independent of any CSV capture session.
+TRACE_DECLARE_FLOAT_COUNTER(AudioRelativeRenderCostConsumed, TEXT("Audio/RelativeRenderCost/Consumed"));
 
 static int32 AudioChannelCountCVar = 0;
 FAutoConsoleVariableRef CVarSetAudioChannelCount(
@@ -4263,13 +4272,14 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 		if (EnableRelativeRenderCostVoiceLimitCVar)
 		{
 			// Find the first active index based on the relative render cost estimate of the wave instances
-			float RemainingRenderCost = (float)GetMaxChannels();
+			const float MaxRenderCost = (float)GetMaxChannels();
+			float RemainingRenderCost = MaxRenderCost;
 
 			FirstActiveIndex = WaveInstances.Num();
 			for (const FWaveInstance* WaveInstance : ReverseIterate(WaveInstances))
 			{
 				RemainingRenderCost -= WaveInstance->GetRelativeRenderCost();
-				// Do not increment index if we've gone past our max render cost. 
+				// Do not increment index if we've gone past our max render cost.
 				if (RemainingRenderCost >= 0.f)
 				{
 					FirstActiveIndex--;
@@ -4279,6 +4289,22 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 					break;
 				}
 			}
+
+#if CSV_PROFILER_STATS || COUNTERSTRACE_ENABLED
+			// Expose the render-cost budget the voice limiter spends so it can be tracked alongside NumActiveSources,
+			// both as a CSV perf-capture stat and as an Unreal Insights counter . RemainingRenderCost is clamped because 
+			// it overshoots negative on the wave instance that breaks the budget. 
+			//
+			// Skip debug query-only passes so the value is sampled once per real update.
+			if (GetType != ESortedActiveWaveGetType::QueryOnly)
+			{
+				const float ConsumedRenderCost = MaxRenderCost - FMath::Max(RemainingRenderCost, 0.0f);
+				CSV_CUSTOM_STAT(Audio, AudioSourceRenderBudgetConsumed, ConsumedRenderCost, ECsvCustomStatOp::Set);
+				// SET_ALWAYS (not SET): emit every update even when the value is unchanged, so the counter reads as a
+				// continuous series in Unreal Insights instead of a single sample during steady-state playback.
+				TRACE_COUNTER_SET_ALWAYS(AudioRelativeRenderCostConsumed, ConsumedRenderCost);
+			}
+#endif // CSV_PROFILER_STATS || COUNTERSTRACE_ENABLED
 		}
 		else
 		{

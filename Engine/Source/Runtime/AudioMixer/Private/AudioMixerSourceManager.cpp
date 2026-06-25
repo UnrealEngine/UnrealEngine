@@ -219,6 +219,31 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 // Global count for _all_ queued commands (across all devices).
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AudioMixerSourceManager_TotalQdCmds, TEXT("AudioSourceManager Qd Cmds"));
 
+
+#if ENABLE_AUDIO_DEBUG
+
+static int32 RenderCostValidationEnabledCvar = 0;
+FAutoConsoleVariableRef CVarRenderCostValidationEnabled(
+	TEXT("au.RenderCostValidation.Enabled"),
+	RenderCostValidationEnabledCvar,
+	TEXT("Emit Unreal Insights trace for the aggregate (source-render-cpu-utilization) / (source-relative-render-cost) across all sources.\n")
+	TEXT("0: Disabled (default), 1: Enabled"),
+	ECVF_Default);
+
+static int32 RenderCostValidationPerSourceEnabledCvar = 0;
+FAutoConsoleVariableRef CVarRenderCostValidationPerSourceEnabled(
+	TEXT("au.RenderCostValidation.PerSourceEnabled"),
+	RenderCostValidationPerSourceEnabledCvar,
+	TEXT("Emit a per-source render-cost-validation log line (asset, SourceId, RRC, measured, cput-utilization / RRC) for offender ranking.\n")
+	TEXT("0: Disabled (default), 1: Enabled"),
+	ECVF_Default);
+
+// Counter for determining consistency of RRC cost vs actual source render time.
+TRACE_DECLARE_FLOAT_COUNTER(AudioRenderCostMeasuredPerRRCUnit, TEXT("Audio/RenderCost/CPUUtilizationPerRRCUnit"));
+
+#endif // ENABLE_AUDIO_DEBUG
+
+
 // Define profiling for source manager. 
 DEFINE_STAT(STAT_AudioMixerHRTF);
 DEFINE_STAT(STAT_AudioMixerSourceBuffers);
@@ -1023,6 +1048,15 @@ namespace Audio
 		// Free the mixer source buffer data
 		if (SourceInfo.MixerSourceBuffer.IsValid())
 		{
+#if ENABLE_AUDIO_DEBUG
+			// Per-source RRC-validation summary — one line over the source's whole lifetime. The buffer owns
+			// the accumulation + averaging; we just gate (render-thread, once per source, legacy sources).
+			if (RenderCostValidationPerSourceEnabledCvar != 0 && SourceId < NumLegacySources)
+			{
+				SourceInfo.MixerSourceBuffer->EmitRenderCostSummary(SourceId);
+			}
+#endif // ENABLE_AUDIO_DEBUG
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 			InstanceIdToPlayOrderMap.Remove(SourceInfo.MixerSourceBuffer->GetInstanceID());
 			ActiveBusPatchWriters.Remove(SourceInfo.PlayOrder);
@@ -3916,6 +3950,47 @@ namespace Audio
 		return SourceInfos[SourceId].AudioBusId != INDEX_NONE;
 	}
 
+
+#if ENABLE_AUDIO_DEBUG
+	void FMixerSourceManager::EmitRenderCostValidation()
+	{
+		const bool bEnableAggregateRenderCostValidation = RenderCostValidationEnabledCvar != 0;
+		if (!bEnableAggregateRenderCostValidation)
+		{
+			return;
+		}
+
+		double TotalMeasuredUtilization = 0.0;
+		float TotalRelativeRenderCost = 0.0f;
+
+		for (int32 SourceId = 0; SourceId < NumTotalSources; ++SourceId)
+		{
+			const FSourceInfo& SourceInfo = SourceInfos[SourceId];
+			if (!SourceInfo.bIsBusy || !SourceInfo.bIsPlaying || SourceInfo.bIsPaused || SourceInfo.bIsPausedForQuantization)
+			{
+				continue;
+			}
+
+			// CPUCoreUtilization / RelativeRenderCost are only tracked for legacy sources; generator sources
+			// (SourceId >= NumLegacySources) are not represented in those arrays.
+			if (SourceId >= NumLegacySources)
+			{
+				continue;
+			}
+
+			const double MeasuredUtilization = GameThreadInfo.CPUCoreUtilization[SourceId];
+			const float RelativeRenderCost = GameThreadInfo.RelativeRenderCost[SourceId];
+
+			TotalMeasuredUtilization += MeasuredUtilization;
+			TotalRelativeRenderCost += RelativeRenderCost;
+		}
+
+		const float CostPerRRCUnit = TotalRelativeRenderCost > UE_SMALL_NUMBER ? (float)(TotalMeasuredUtilization / TotalRelativeRenderCost) : 0.0f;
+		TRACE_COUNTER_SET_ALWAYS(AudioRenderCostMeasuredPerRRCUnit, CostPerRRCUnit);
+	}
+#endif // ENABLE_AUDIO_DEBUG
+
+
 	void FMixerSourceManager::ComputeNextBlockOfSamples()
 	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
@@ -3985,7 +4060,12 @@ namespace Audio
 			AUDIO_MIXER_CHECK(SourceDataOverridePlugin.IsValid());
 			LLM_SCOPE(ELLMTag::AudioMixerPlugins);
 			SourceDataOverridePlugin->OnAllSourcesProcessed();
-		}		
+		}
+
+
+#if ENABLE_AUDIO_DEBUG
+		EmitRenderCostValidation();
+#endif // ENABLE_AUDIO_DEBUG
 	}
 
 	void FMixerSourceManager::UpdateSourceState()

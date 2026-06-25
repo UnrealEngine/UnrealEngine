@@ -50,9 +50,18 @@ namespace Metasound
 
 		/** Adds all the individual node render costs and returns the result. */
 		UE_API float ComputeGraphRenderCost() const;
-		
+
+		/** Number of nodes currently registered. The value returned by AddNode is an index into this range,
+		 * so capturing GetNodeCount() before and after building an operator yields the index range that
+		 * operator added. */
+		UE_API int32 GetNodeCount() const;
+
+		/** Sums the individual node render costs over the half-open index range [InStartIndex, InEndIndex). */
+		UE_API float ComputeRenderCostForRange(int32 InStartIndex, int32 InEndIndex) const;
+
 	private:
 		UE_API void SetNodeRenderCost(int32 InNodeIndex, float InRenderCost);
+
 
 		TArray<float> NodeCosts;
 		UE_API void AddNodeHierarchy(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv);

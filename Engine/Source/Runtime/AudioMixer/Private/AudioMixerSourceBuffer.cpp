@@ -2,10 +2,17 @@
 
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerSourceDecode.h"
+#include "AudioTrace.h"
 #include "ContentStreaming.h"
 #include "AudioDecompress.h"
 #include "Misc/ScopeTryLock.h"
 #include "DSP/FloatArrayMath.h"
+
+#if ENABLE_AUDIO_DEBUG
+// Per-source relative-render-cost validation summary, emitted once per source lifetime at Display. The
+// au.RenderCostValidation.PerSourceEnabled gate is checked by the FMixerSourceManager caller.
+DEFINE_LOG_CATEGORY_STATIC(LogAudioRenderCost, Log, All);
+#endif // ENABLE_AUDIO_DEBUG
 
 namespace Audio
 {
@@ -300,6 +307,11 @@ namespace Audio
 		FScopeDecodeTimer Timer(&ProceduralResult.CPUDuration);
 #endif // if ENABLE_AUDIO_DEBUG
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Procedural);
+
+		// Per-asset render scope: the scope duration is the actual CPU time spent generating this source's audio,
+		// visible per-asset in the Unreal Insights timing view.
+		AUDIO_TRACE_CPUPROFILER_EVENT_SCOPE_ASSET(TEXT("Audio::SourceGenerate "), WaveName);
+
 		if (ProceduralTaskData.SoundGenerator.IsValid())
 		{
 			// Generators are responsible to zero memory in case they can't generate the requested amount of samples
@@ -354,7 +366,7 @@ namespace Audio
 
 #if ENABLE_AUDIO_DEBUG
 		double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
-		UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+		UpdateCPUMetrics(TaskResult.CPUDuration, AudioDuration, TaskResult.RelativeRenderCost);
 #endif // ENABLE_AUDIO_DEBUG
 
 		// Set the render cost encountered during the last render
@@ -501,6 +513,9 @@ namespace Audio
 		NewTaskData.NumFramesToDecode = MONO_PCM_BUFFER_SAMPLES;
 		NewTaskData.NumPrecacheFrames = NumPrecacheFrames;
 		NewTaskData.bForceSyncDecode = bForceSyncDecode;
+#if AUDIO_CPUPROFILERTRACE_ENABLED
+		NewTaskData.WaveName = WaveName;
+#endif // AUDIO_CPUPROFILERTRACE_ENABLED
 
 		AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
 		FScopeLock Lock(&DecodeTaskCritSec);
@@ -560,7 +575,7 @@ namespace Audio
 				SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten, EAllowShrinking::No);
 #if ENABLE_AUDIO_DEBUG
 				double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
-				UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+				UpdateCPUMetrics(TaskResult.CPUDuration, AudioDuration, GetRelativeRenderCost());
 #endif // ENABLE_AUDIO_DEBUG
 			}
 
@@ -714,9 +729,14 @@ namespace Audio
 		return CPUCoreUtilization.load(std::memory_order_relaxed);
 	}
 
-	void FMixerSourceBuffer::UpdateCPUCoreUtilization(double InCPUTime, double InAudioTime)
+	void FMixerSourceBuffer::UpdateCPUMetrics(double InCPUTime, double InAudioTime, float InRenderCost)
 	{
-		constexpr double AnalysisTime = 1.0;
+		LifetimeCPUSeconds += InCPUTime;
+		LifetimeAudioSeconds += InAudioTime;
+		LifetimeRenderCost += InRenderCost;
+		++LifetimeRenderBlocks;
+
+		constexpr double AnalysisTime = 0.1; // 100ms
 
 		if (InAudioTime > 0.0)
 		{
@@ -735,6 +755,24 @@ namespace Audio
 			}
 			CPUCoreUtilization.store(NewUtilization, std::memory_order_relaxed);
 		}
+	}
+
+	void FMixerSourceBuffer::EmitRenderCostSummary(int32 InSourceId) const
+	{
+		// One line over the source's whole lifetime: raw per-block CPU/audio time and reported render cost
+		// were accumulated in UpdateCPUMetrics.
+		if (LifetimeRenderBlocks <= 0)
+		{
+			return;
+		}
+
+		const double AvgUtil = LifetimeAudioSeconds > 0.0 ? LifetimeCPUSeconds / LifetimeAudioSeconds : 0.0;
+		const double AvgRRC = LifetimeRenderCost / (double)LifetimeRenderBlocks;
+		UE_LOG(LogAudioRenderCost, Display,
+			TEXT("Asset=%s SourceId=%d AvgUtil=%.6f AvgRRC=%.4f UtilPerRRCUnit=%s Blocks=%lld"),
+			*WaveName.ToString(), InSourceId, AvgUtil, AvgRRC,
+			AvgRRC > UE_SMALL_NUMBER ? *FString::Printf(TEXT("%.6f"), AvgUtil / AvgRRC) : TEXT("undefined"),
+			LifetimeRenderBlocks);
 	}
 #endif // ENABLE_AUDIO_DEBUG
 

@@ -132,10 +132,18 @@ namespace Audio
 
 #if ENABLE_AUDIO_DEBUG
 		double GetCPUCoreUtilization() const;
+
+		// Emits this source's RRC-validation summary — one line over its whole lifetime. The raw per-block
+		// CPU/audio time and reported render cost are accumulated in UpdateCPUMetrics and averaged here
+		// Called once at source release by the manager.
+		void EmitRenderCostSummary(int32 InSourceId) const;
 #endif // ENABLE_AUDIO_DEBUG
 
 		// Returns the runtime render cost
 		float GetRelativeRenderCost() const;
+
+		// Name of the sound wave / asset backing this source
+		FName GetWaveName() const { return WaveName; }
 
 		// Note: can be called either directly on the rendering thread or from a background decode task.
 		void DoProceduralRendering(const FProceduralAudioTaskData& ProceduralTaskData, FProceduralAudioTaskResults& ProceduralResult);
@@ -176,7 +184,13 @@ namespace Audio
 #if ENABLE_AUDIO_DEBUG
 		int32 SampleRate = 0;
 		std::atomic<double> CPUCoreUtilization = 0.0;
-		void UpdateCPUCoreUtilization(double InCPUTime, double InAudioTime);
+		void UpdateCPUMetrics(double InCPUTime, double InAudioTime, float InRenderCost);
+
+		// Lifetime sums for the RRC-validation summary, accumulated raw per block.
+		double LifetimeCPUSeconds = 0.0;
+		double LifetimeAudioSeconds = 0.0;
+		double LifetimeRenderCost = 0.0;
+		int64 LifetimeRenderBlocks = 0;
 #endif // ENABLE_AUDIO_DEBUG
 
 		std::atomic<float> RelativeRenderCost = 1.0f;

@@ -395,6 +395,13 @@ namespace Audio
 		void GenerateSourceAudio(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
 
 		void ComputeSourceBuffer(const bool bGenerateBuses, const int32 SourceId);
+
+		// Emits the render-cost validation signals (measured render cost vs relative render cost) once per
+		// render block. 
+#if ENABLE_AUDIO_DEBUG
+		void EmitRenderCostValidation();
+#endif // ENABLE_AUDIO_DEBUG
+
 		void ComputePostSourceEffectBuffer(const bool bGenerateBuses, const int32 SourceId);
 		void ComputeOutputBuffers(const bool bGenerateBuses, const int32 SourceId);
 

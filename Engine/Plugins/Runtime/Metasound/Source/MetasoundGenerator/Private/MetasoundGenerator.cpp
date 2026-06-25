@@ -674,7 +674,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 FMetasoundGenerator::OnGenerateAudio(float* OutAudio, int32 NumSamplesRemaining)
 	{
 		METASOUND_LLM_SCOPE;
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MetasoundGenerator::OnGenerateAudio %s"), *AssetPath.GetAssetName().ToString()));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetasoundGenerator::OnGenerateAudio);
 		CSV_SCOPED_TIMING_STAT(Audio_Metasound, OnGenerateAudio);
 
 		ensureMsgf(NumSamplesRemaining >= NumSamplesPerExecute, TEXT("The internal buffer passed to the metasound generator must be at least as big as the metasound block size"));

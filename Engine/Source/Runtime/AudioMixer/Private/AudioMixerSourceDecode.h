@@ -6,6 +6,7 @@
 #include "Containers/Queue.h"
 #include "AudioDecompress.h"
 #include "AudioMixerBuffer.h"
+#include "AudioTrace.h"
 
 class USoundWave;
 
@@ -43,6 +44,12 @@ namespace Audio
 		// Force this decoding operation to occur synchronously,
 		// regardless of the value of au.ForceSyncAudioDecodes. (used by time synth)
 		bool bForceSyncDecode;
+
+#if AUDIO_CPUPROFILERTRACE_ENABLED
+		// Name of the sound wave being decoded, used to name the per-asset render trace scope.
+		// Only carried when the audio render trace is compiled in.
+		FName WaveName;
+#endif // AUDIO_CPUPROFILERTRACE_ENABLED
 
 		FDecodeAudioTaskData()
 			: AudioData(nullptr)

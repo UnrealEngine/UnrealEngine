@@ -585,12 +585,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::CreateOperators::CreateOperator, bVerboseTraceEvents);
 
-					TUniquePtr<FProfilingOperator> ProfilingOperatorPtr = MakeUnique<FProfilingOperator>(Factory->CreateOperator(CreateParams, InOutContext.Results), Node);
+					// Capture the FGraphRenderCost index range this operator contributes (the indices added
+					// between before/after building it) so the profiling operator can read its declared cost
+					// live during Execute and pair it with the measured time. 
+#if UE_METASOUND_DEBUG_ENABLED
+					const int32 RenderCostStartIndex = InOutContext.GraphRenderCost ? InOutContext.GraphRenderCost->GetNodeCount() : INDEX_NONE;
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+
+					TUniquePtr<IOperator> WrappedOperator = Factory->CreateOperator(CreateParams, InOutContext.Results);
+					TUniquePtr<FProfilingOperator> ProfilingOperatorPtr = MakeUnique<FProfilingOperator>(MoveTemp(WrappedOperator), Node, InOutContext.Settings);
 					check(ProfilingOperatorPtr);
+					
 #if UE_METASOUND_DEBUG_ENABLED
 					ProfilingOperatorPtr->SetAssetMetaData(METASOUND_DEBUG_ACTIVE_ASSET_SCOPE);
+					if (InOutContext.GraphRenderCost)
+					{
+						const int32 RenderCostEndIndex = InOutContext.GraphRenderCost->GetNodeCount();
+						ProfilingOperatorPtr->SetRenderCostRange(InOutContext.GraphRenderCost->AsShared(), RenderCostStartIndex, RenderCostEndIndex);
+					}
 #endif // #if UE_METASOUND_DEBUG_ENABLED
-					
+
 					OperatorInfo.Operator = MoveTemp(ProfilingOperatorPtr);
 				}
 				else

@@ -2,9 +2,10 @@
 
 #include "MetasoundProfilingOperator.h"
 
-#include "MetasoundTrace.h"
 #include "HAL/IConsoleManager.h"
-
+#include "HAL/PlatformTime.h"
+#include "MetasoundRenderCost.h"
+#include "MetasoundTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetasoundProfiling, Log, All);
@@ -20,6 +21,18 @@ namespace Metasound
 			TEXT("Enable profiling of all MetaSound graphs. NOTE: If the node filter is set it will still apply (see au.Metasound.AddProfileNode)\n")
 			TEXT("0: Disabled (default), !0: Enabled"),
 			ECVF_Default);
+
+#if UE_METASOUND_DEBUG_ENABLED
+		int32 RelativeRenderCostEnabled = 0;
+		FAutoConsoleVariableRef CVarMetaSoundProfilingRelativeRenderCost(
+			TEXT("au.Metasound.Profiling.RelativeRenderCost"),
+			RelativeRenderCostEnabled,
+			TEXT("Log each profiled node's declared relative render cost, measured Execute time, and the ")
+			TEXT("ms-per-render-cost-unit ratio (at Display, so no log-verbosity change is needed).\n")
+			TEXT("Requires au.MetaSound.ProfileAllGraphs (and honors the node filter) to create the wrapper.\n")
+			TEXT("0: Disabled (default), !0: Enabled"),
+			ECVF_Default);
+#endif // UE_METASOUND_DEBUG_ENABLED
 
 		TArray<FString> ProfilingNodeFilter;
 
@@ -90,18 +103,71 @@ namespace Metasound
 	{
 		AssetMetaData = InAssetMetaData;
 	}
+
+	void FProfilingOperator::SetRenderCostRange(TWeakPtr<FGraphRenderCost> InGraphRenderCost, int32 InStartIndex, int32 InEndIndex)
+	{
+		RenderCostGraph = MoveTemp(InGraphRenderCost);
+		RenderCostStartIndex = InStartIndex;
+		RenderCostEndIndex = InEndIndex;
+	}
+
+	void FProfilingOperator::FlushRenderCostLog()
+	{
+		// Emit-if-nonzero: nothing accumulated since the last flush just returns.
+		if (AccumBlocks <= 0)
+		{
+			return;
+		}
+
+		const double AvgUtil = AccumAudioSeconds > 0.0 ? AccumExecuteSeconds / AccumAudioSeconds : 0.0;
+		const double AvgDeclared = AccumRenderCost / (double)AccumBlocks;
+		if (AvgDeclared > UE_SMALL_NUMBER)
+		{
+			UE_LOG(LogMetasoundProfiling, Display, TEXT("Function=%s AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=%.6f Blocks=%lld"),
+				*InsightsExecuteEventName, AvgUtil, AvgDeclared, AvgUtil / AvgDeclared, AccumBlocks);
+		}
+		else
+		{
+			UE_LOG(LogMetasoundProfiling, Display, TEXT("Function=%s AvgUtil=%.6f AvgDeclared=%.4f UtilPerRRCUnit=undefined Blocks=%lld"),
+				*InsightsExecuteEventName, AvgUtil, AvgDeclared, AccumBlocks);
+		}
+
+		AccumExecuteSeconds = 0.0;
+		AccumAudioSeconds = 0.0;
+		AccumRenderCost = 0.0;
+		AccumBlocks = 0;
+	}
 #endif // #if UE_METASOUND_DEBUG_ENABLED
+
+	FProfilingOperator::~FProfilingOperator()
+	{
+#if UE_METASOUND_DEBUG_ENABLED
+		FlushRenderCostLog();
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+	}
 
 	void FProfilingOperator::StaticReset(IOperator* InOperator, const IOperator::FResetParams& InParams)
 	{
 		FProfilingOperator* DerivedOperator = static_cast<FProfilingOperator*>(InOperator);
-		check(nullptr != DerivedOperator && DerivedOperator->ResetFunction);
+		check(nullptr != DerivedOperator);
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_FAST(DerivedOperator->InsightsResetEventSpecId, *DerivedOperator->InsightsResetEventName);
-		DerivedOperator->ResetFunction(DerivedOperator->Operator.Get(), InParams);
+
+#if UE_METASOUND_DEBUG_ENABLED
+		// The operator cache calls Reset at both the start and end of a use; flush the just-finished use
+		// (no-op at start-of-use). 
+		DerivedOperator->FlushRenderCostLog();
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+
+		// The inner operator may have no Reset function (GetResetFunction wraps unconditionally now).
+		if (DerivedOperator->ResetFunction)
+		{
+			DerivedOperator->ResetFunction(DerivedOperator->Operator.Get(), InParams);
+		}
 	}
 
 	void FProfilingOperator::StaticExecute(IOperator* InOperator)
 	{
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FProfilingOperator::Execute);
 		FProfilingOperator* DerivedOperator = static_cast<FProfilingOperator*>(InOperator);
 		check(nullptr != DerivedOperator && DerivedOperator->ExecuteFunction); 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_FAST(DerivedOperator->InsightsExecuteEventSpecId, *DerivedOperator->InsightsExecuteEventName);
@@ -109,8 +175,33 @@ namespace Metasound
 #if UE_METASOUND_DEBUG_ENABLED
 		const ThreadLocalDebug::FAssetMetaData& AssetMetaData = DerivedOperator->AssetMetaData;
 		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetMetaData.ClassName, AssetMetaData.AssetName, AssetMetaData.AssetPath);
+
+		// When au.Metasound.Profiling.RelativeRenderCost is set, accumulate this node's Execute time and its
+		// per-block declared cost over the operator's lifetime; the summary is emitted once at end-of-life
+		// (StaticReset / dtor).
+		if (Profiling::RelativeRenderCostEnabled != 0)
+		{
+			double ExecuteSeconds = 0.0;
+			{
+				const uint64 StartCycles = FPlatformTime::Cycles64();
+				DerivedOperator->ExecuteFunction(DerivedOperator->Operator.Get());
+				ExecuteSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+			}
+
+			float DeclaredCost = 0.f;
+			if (const TSharedPtr<FGraphRenderCost> PinnedRenderCostGraph = DerivedOperator->RenderCostGraph.Pin())
+			{
+				DeclaredCost = PinnedRenderCostGraph->ComputeRenderCostForRange(DerivedOperator->RenderCostStartIndex, DerivedOperator->RenderCostEndIndex);
+			}
+
+			DerivedOperator->AccumExecuteSeconds += ExecuteSeconds;
+			DerivedOperator->AccumAudioSeconds += DerivedOperator->BlockAudioSeconds;
+			DerivedOperator->AccumRenderCost += DeclaredCost;
+			++DerivedOperator->AccumBlocks;
+			return;
+		}
 #endif // #if UE_METASOUND_DEBUG_ENABLED
-		
+
 		DerivedOperator->ExecuteFunction(DerivedOperator->Operator.Get());
 	}
 
