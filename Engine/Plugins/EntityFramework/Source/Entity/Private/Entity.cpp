@@ -2314,7 +2314,10 @@ void entity::EditorDestroy()
 	// Uses TObjectIterator so cross-package references are also cleared.
 	// Modify() is called on each referencing object before any field is modified so that
 	// the undo buffer captures the pre-destruction state.
-	UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+	///////////////////////////////////////////////////////////////////////////
+	// This solution does not scale see UE-384755, commenting out for now the fix for UE-281983
+	//UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+	///////////////////////////////////////////////////////////////////////////
 
 	if (!bShouldDirtyMapPackage && !bMapPackageWasDirty)
 	{
@@ -4650,7 +4653,10 @@ bool UE::SceneGraphAPI::DestroyComponent(TNotNull<verse::entity*> Entity, TNotNu
 	{
 		TArray<UObject*> ObjectsToDestroy;
 		FComponentEditorAccess::NotifyEditorDestroy(ComponentToDestroy, ObjectsToDestroy);
-		UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+		///////////////////////////////////////////////////////////////////////////
+		// This solution does not scale see UE-384755, commenting out for now the fix for UE-281983
+		//UE::Entity::Private::FArchiveClearDestroyedEntityRefs ClearRefs(ObjectsToDestroy);
+		///////////////////////////////////////////////////////////////////////////
 	}
 #endif // WITH_EDITOR
 
