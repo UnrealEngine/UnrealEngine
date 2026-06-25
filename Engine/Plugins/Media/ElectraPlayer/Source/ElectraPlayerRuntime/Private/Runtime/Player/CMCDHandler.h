@@ -126,7 +126,7 @@ public:
 	bool IsEnabled();
 
 	/**
-	 *
+	 * Called periodically, preferably once per gameloop, to handle reporting intervals.
 	 */
 	void PeriodicHandle();
 
@@ -400,6 +400,8 @@ private:
 			return !!(EnabledRequestTypes & (1 << (int32)InType));
 		}
 
+		void Handle(FCMCDHandler* InHandler, double InNow, bool bInIsFinal);
+
 		struct FVars
 		{
 			// Event mode
@@ -624,6 +626,8 @@ private:
 		Playlist
 	};
 	bool InitializeInternal(EInitFrom InInitFrom, const FString& InConfiguration);
+
+	void HandleInternal(bool bFinalReport);
 
 	void ApplyManifestOrPlaylist(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);
 	void ApplyGeneric(FReqHeaders& OutHeaders, const FReportElement& InParams, const FRequestObjectInfo& InObjectInfo);

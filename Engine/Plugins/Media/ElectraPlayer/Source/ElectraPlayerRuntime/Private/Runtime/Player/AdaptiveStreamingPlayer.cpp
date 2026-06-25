@@ -4794,11 +4794,12 @@ void FAdaptiveStreamingPlayer::InternalClose()
 		DrmManager.Reset();
 	}
 
+	// Reset the CMCD handler first so it can still access the ABR method for the final report.
+	RemoveMetricsReceiver(CMCDHandler.Get());
+	CMCDHandler.Reset();
 	RemoveMetricsReceiver(StreamSelector.Get());
 	StreamSelector.Reset();
 	ContentSteeringHandler.Reset();
-	RemoveMetricsReceiver(CMCDHandler.Get());
-	CMCDHandler.Reset();
 
 	HttpManager.Reset();
 	EntityCache.Reset();

@@ -43,6 +43,7 @@ FCMCDHandler::FCMCDHandler(IPlayerSessionServices* InPlayerSessionServices)
 
 FCMCDHandler::~FCMCDHandler()
 {
+	double Now = FPlatformTime::Seconds();
 	ReportElementsLock.Lock();
 	for(auto& Req : ReportElements)
 	{
@@ -50,6 +51,8 @@ FCMCDHandler::~FCMCDHandler()
 		{
 			continue;
 		}
+		// Force one last periodic event for the report elements that have periodic events enabled.
+		Req->Handle(this, Now, true);
 		// Event targets are now orphaned, meaning they are no longer
 		// handled periodically.
 		Req->Vars.EventData->SetOrphaned();
@@ -69,47 +72,21 @@ bool FCMCDHandler::IsEnabled()
 
 void FCMCDHandler::PeriodicHandle()
 {
+	HandleInternal(false);
+}
+
+void FCMCDHandler::HandleInternal(bool bFinalReport)
+{
 	if (!IsEnabled())
 	{
 		return;
 	}
-
 	double Now = FPlatformTime::Seconds();
 
 	ReportElementsLock.Lock();
 	for(auto& Req : ReportElements)
 	{
-		if (Req->Type != FReportElement::EType::Event)
-		{
-			continue;
-		}
-		// If there was a fatal error during reporting we set this element to be undefined
-		// so it will be ignored in all further requests.
-		if (Req->Vars.EventData->IsDisabled())
-		{
-			Req->Type = FReportElement::EType::Undefined;
-			continue;
-		}
-		int32 NumEventsPending = Req->Vars.EventData->GetNumEventLines();
-		// Number of pending events exceeds batch size?
-		bool bSendNow = NumEventsPending >= Req->Vars.EventData->BatchSize;
-		// Check if there is a reporting interval
-		if (Req->Vars.EventData->ReportInterval > 0.0 && Now >= Req->Vars.EventData->LastHandlingTime + Req->Vars.EventData->ReportInterval)
-		{
-			// Generate a periodic `t` event, if enabled.
-			if (FCMCDHandler::BuildEvent(*Req, EEvents::k_t, -1, nullptr))
-			{
-				++NumEventsPending;
-			}
-
-			// Even if we have no events to send right now we update the last sending time to stay in the update rhythm.
-			Req->Vars.EventData->LastHandlingTime = Now;
-			bSendNow |= NumEventsPending != 0;
-		}
-		if ((bSendNow && !Req->Vars.EventData->IsSendInProgress()) || (Req->Vars.EventData->RetryAtTime > 0.0 && Now >= Req->Vars.EventData->RetryAtTime))
-		{
-			Req->Vars.EventData->SendReport();
-		}
+		Req->Handle(this, Now, bFinalReport);
 	}
 	ReportElementsLock.Unlock();
 }
@@ -350,7 +327,7 @@ bool FCMCDHandler::InitializeInternal(EInitFrom InInitFrom, const FString& InCon
 				}
 				if (JInterval.IsValid())
 				{
-					re->Vars.EventData->ReportInterval = FMath::Clamp((int32) JInterval->AsNumber(), 0, 600);
+					re->Vars.EventData->ReportInterval = FMath::Clamp((int32)(JInterval->AsNumber() * 10.0) / 10.0, 0.0, 600.0);
 				}
 			}
 
@@ -783,8 +760,10 @@ void FCMCDHandler::Add_common(FReqHeaders& OutHeaders, const FReportElement& InP
 {
 	// cid, pr, sf, sid, st, su, v
 	Add_cid(OutHeaders, InParams);
-	double pr = PlayerSessionServices->GetPlayerARBControl()->ABRGetPlaySpeed().GetAsSeconds();
-	Add_pr(OutHeaders, InParams, pr);
+	if (PlayerSessionServices->GetPlayerARBControl())
+	{
+		Add_pr(OutHeaders, InParams, PlayerSessionServices->GetPlayerARBControl()->ABRGetPlaySpeed().GetAsSeconds());
+	}
 	Add_sf(OutHeaders, InParams);
 	Add_sid(OutHeaders, InParams);
 	Add_st(OutHeaders, InParams);
@@ -823,28 +802,31 @@ void FCMCDHandler::Add_BufferLevel(FReqHeaders& OutHeaders, EObjectType InObject
 	// Get the current buffer level.
 	if (InObject == EObjectType::VideoOnly || InObject == EObjectType::AudioOnly || InObject == EObjectType::MuxedAudioAndVideo)
 	{
-		int32 blV = -1;
-		int32 blA = -1;
-		if (InObject == EObjectType::VideoOnly || InObject == EObjectType::MuxedAudioAndVideo || InParams.Type == FReportElement::EType::Event)
+		if (PlayerSessionServices->GetPlayerARBControl())
 		{
-			IPlayerABRLiveControl::FABRBufferStats BufferStatsV;
-			PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsV, Electra::EStreamType::Video);
-			blV = (((int32)BufferStatsV.PlayableContentDuration.GetAsMilliseconds() + 50) / 100) * 100;
+			int32 blV = -1;
+			int32 blA = -1;
+			if (InObject == EObjectType::VideoOnly || InObject == EObjectType::MuxedAudioAndVideo || InParams.Type == FReportElement::EType::Event)
+			{
+				IPlayerABRLiveControl::FABRBufferStats BufferStatsV;
+				PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsV, Electra::EStreamType::Video);
+				blV = (((int32)BufferStatsV.PlayableContentDuration.GetAsMilliseconds() + 50) / 100) * 100;
+			}
+			if (InObject == EObjectType::AudioOnly || InObject == EObjectType::MuxedAudioAndVideo || InParams.Type == FReportElement::EType::Event)
+			{
+				IPlayerABRLiveControl::FABRBufferStats BufferStatsA;
+				PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsA, Electra::EStreamType::Audio);
+				blA = (((int32)BufferStatsA.PlayableContentDuration.GetAsMilliseconds() + 50) / 100) * 100;
+			}
+			/*
+			if (InObject == EObjectType::CaptionOrSubtitle || InObject == EObjectType::TimedTextTrack)
+			{
+				IPlayerABRLiveControl::FABRBufferStats BufferStatsS;
+				PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsS, Electra::EStreamType::Subtitle);
+			}
+			*/
+			Add_bl(OutHeaders, InObject, InParams, blV, blA);
 		}
-		if (InObject == EObjectType::AudioOnly || InObject == EObjectType::MuxedAudioAndVideo || InParams.Type == FReportElement::EType::Event)
-		{
-			IPlayerABRLiveControl::FABRBufferStats BufferStatsA;
-			PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsA, Electra::EStreamType::Audio);
-			blA = (((int32)BufferStatsA.PlayableContentDuration.GetAsMilliseconds() + 50) / 100) * 100;
-		}
-		/*
-		if (InObject == EObjectType::CaptionOrSubtitle || InObject == EObjectType::TimedTextTrack)
-		{
-			IPlayerABRLiveControl::FABRBufferStats BufferStatsS;
-			PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(BufferStatsS, Electra::EStreamType::Subtitle);
-		}
-		*/
-		Add_bl(OutHeaders, InObject, InParams, blV, blA);
 	}
 }
 
@@ -878,8 +860,11 @@ void FCMCDHandler::ApplyMediaSegment(FReqHeaders& OutHeaders, EObjectType InObje
 	Add_BufferLevel(OutHeaders, InObject, InParams);
 	Add_d(OutHeaders, InParams, InObjectInfo);
 	// Do not add `dl` for now. We do not want a CDN to use this to throttle delivery.
-	int32 mtp = (int32)(((PlayerSessionServices->GetStreamSelector()->GetAverageBandwidth() + 50000) / 100000) * 100);
-	Add_mtp(OutHeaders, InParams, mtp);
+	if (PlayerSessionServices->GetStreamSelector())
+	{
+		int32 mtp = (int32)(((PlayerSessionServices->GetStreamSelector()->GetAverageBandwidth() + 50000) / 100000) * 100);
+		Add_mtp(OutHeaders, InParams, mtp);
+	}
 	Add_nornrr(OutHeaders, InRequestHost, InParams, InObjectInfo);
 	// Do not add `rtp` for now. We do not want a CDN to use this to throttle delivery.
 	Add_br(OutHeaders, InParams, InObjectInfo);
@@ -1288,7 +1273,7 @@ void FCMCDHandler::Add_ltc(FReqHeaders& OutHeaders, const FReportElement& InPara
 	{
 		return;
 	}
-	int64 LatencyMillis = PlayerSessionServices->GetPlayerARBControl()->ABRGetLatency().GetAsMilliseconds(-1);
+	int64 LatencyMillis = PlayerSessionServices->GetPlayerARBControl() ? PlayerSessionServices->GetPlayerARBControl()->ABRGetLatency().GetAsMilliseconds(-1) : 0;
 	if (LatencyMillis > 0)
 	{
 		OutHeaders.Request.Emplace(FString::Printf(TEXT("ltc=%lld"), (long long int)LatencyMillis));
@@ -1315,8 +1300,8 @@ void FCMCDHandler::Add_pb(FReqHeaders& OutHeaders, const FReportElement& InParam
 	{
 		return;
 	}
-	int32 brV = Vars.CurrentRenderBitrateVideo;
-	int32 brA = Vars.CurrentRenderBitrateAudio;
+	int32 brV = Vars.CurrentRenderBitrateVideo / 1000;
+	int32 brA = Vars.CurrentRenderBitrateAudio / 1000;
 	if (brV > 0 && brA > 0)
 	{
 		OutHeaders.Request.Emplace(FString::Printf(TEXT("pb=(%d;v %d;a)"), brV, brA));
@@ -1337,7 +1322,7 @@ void FCMCDHandler::Add_pt(FReqHeaders& OutHeaders, const FReportElement& InParam
 	{
 		return;
 	}
-	int64 PlayPosMillis = PlayerSessionServices->GetPlayerARBControl()->ABRGetPlayPosition().GetAsMilliseconds(-1);
+	int64 PlayPosMillis = PlayerSessionServices->GetPlayerARBControl() ? PlayerSessionServices->GetPlayerARBControl()->ABRGetPlayPosition().GetAsMilliseconds(-1) : -1;
 	if (PlayPosMillis >= 0)
 	{
 		OutHeaders.Status.Emplace(FString::Printf(TEXT("pt=%lld"), (long long int)PlayPosMillis));
@@ -1645,8 +1630,11 @@ bool FCMCDHandler::BuildEvent(FReportElement& InOutReq, EEvents InEvent, int64 I
 	}
 
 	// mtp
-	const int32 mtp = (int32)(((PlayerSessionServices->GetStreamSelector()->GetAverageBandwidth() + 50000) / 100000) * 100);
-	Add_mtp(hdrs, InOutReq, mtp);
+	if (PlayerSessionServices->GetStreamSelector())
+	{
+		const int32 mtp = (int32)(((PlayerSessionServices->GetStreamSelector()->GetAverageBandwidth() + 50000) / 100000) * 100);
+		Add_mtp(hdrs, InOutReq, mtp);
+	}
 
 	// For response received: ot, rc, ttfb, ttfbb, ttlb, url
 	if (InRR)
@@ -1857,6 +1845,10 @@ void FCMCDHandler::ReportTracksChanged() { }
 void FCMCDHandler::ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& InPlaylistDownloadStats) { }
 void FCMCDHandler::ReportBufferingStart(Metrics::EBufferingReason InBufferingReason)
 {
+	if (!PlayerSessionServices->GetPlayerARBControl())
+	{
+		return;
+	}
 	IPlayerABRLiveControl::FABRBufferStats bsV, bsA;
 	PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(bsV, Electra::EStreamType::Video);
 	PlayerSessionServices->GetPlayerARBControl()->ABRGetStreamBufferStats(bsA, Electra::EStreamType::Audio);
@@ -2050,6 +2042,41 @@ void FCMCDHandler::BuildErrorEvent(const FString& InMsg)
 }
 
 
+
+void FCMCDHandler::FReportElement::Handle(FCMCDHandler* InHandler, double InNow, bool bInIsFinal)
+{
+	if (Type != FReportElement::EType::Event || !Vars.EventData.IsValid())
+	{
+		return;
+	}
+	// If there was a fatal error during reporting we set this element to be undefined
+	// so it will be ignored in all further requests.
+	if (Vars.EventData->IsDisabled())
+	{
+		Type = FReportElement::EType::Undefined;
+		return;
+	}
+	int32 NumEventsPending = Vars.EventData->GetNumEventLines();
+	// Number of pending events exceeds batch size?
+	bool bSendNow = NumEventsPending >= Vars.EventData->BatchSize;
+	// Check if there is a reporting interval
+	if (Vars.EventData->ReportInterval > 0.0 && (bInIsFinal || InNow >= Vars.EventData->LastHandlingTime + Vars.EventData->ReportInterval))
+	{
+		// Generate a periodic `t` event, if enabled.
+		if (InHandler->BuildEvent(*this, EEvents::k_t, -1, nullptr))
+		{
+			++NumEventsPending;
+		}
+
+		// Even if we have no events to send right now we update the last sending time to stay in the update rhythm.
+		Vars.EventData->LastHandlingTime = InNow;
+		bSendNow |= NumEventsPending != 0;
+	}
+	if ((bSendNow && !Vars.EventData->IsSendInProgress()) || (Vars.EventData->RetryAtTime > 0.0 && InNow >= Vars.EventData->RetryAtTime))
+	{
+		Vars.EventData->SendReport();
+	}
+}
 
 void FCMCDHandler::FReportElement::FVars::FEventData::SendReport()
 {
