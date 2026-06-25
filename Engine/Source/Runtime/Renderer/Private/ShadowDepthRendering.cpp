@@ -2752,7 +2752,7 @@ FMeshPassProcessor* CreateOnePassPointLightShadowDepthPassProcessor(ERHIFeatureL
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 
-	if (GShadowOnePassPointLightUseCachedMDCs && DoesRuntimeSupportOnePassPointLightShadows(ShaderPlatform))
+	if (GShadowOnePassPointLightUseCachedMDCs && DoesRuntimeSupportOnePassPointLightShadows(ShaderPlatform) && FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform))
 	{
 		return new FShadowDepthPassMeshProcessor(
 			Scene,
