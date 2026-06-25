@@ -459,6 +459,14 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 			};
 		}
 
+		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+		{
+			if (bLocalOriginIsInstance && Stage == MIR::Stage_Pixel)
+			{
+				Context.Module->AddIntegerEnvironmentDefine(TEXT("NEEDS_INSTANCE_WORLD_TO_LOCAL_PS"), 1);
+			}
+		}
+
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
 			switch (Printer.Differential)
