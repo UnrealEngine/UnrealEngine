@@ -3,9 +3,7 @@
 #include "LocalizationChunkDataGenerator.h"
 
 #include "Containers/Map.h"
-#include "IPlatformFileSandboxWrapper.h"
 #include "Interfaces/IPluginManager.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "Internationalization/InternationalizationManifest.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextLocalizationResource.h"
@@ -64,17 +62,9 @@ FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InC
 	}
 }
 
-void FLocalizationChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, FSandboxPlatformFile* InSandboxFile, TArray<FString>& OutChunkFilenames)
+void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const FString& LocalizationContentRoot, const FString& LocalizationMetadataRoot, TArray<FString>& OutChunkFilenames)
 {
-	const FString InPlatformName = TargetPlatform->PlatformName();
-	const FString LocalizationContentRoot = (InSandboxFile->GetSandboxDirectory() / InSandboxFile->GetGameSandboxDirectoryName() / TEXT("Content") / TEXT("Localization")).Replace(TEXT("[Platform]"), *InPlatformName);
-	const FString LocalizationMetadataRoot = (InSandboxFile->GetSandboxDirectory() / InSandboxFile->GetGameSandboxDirectoryName() / TEXT("Metadata") / TEXT("Localization")).Replace(TEXT("[Platform]"), *InPlatformName);
-	GenerateChunkDataFilesForPaths(InChunkId, InPackagesInChunk, TargetPlatform, LocalizationContentRoot, LocalizationMetadataRoot, OutChunkFilenames);
-}
-
-void FLocalizationChunkDataGenerator::GenerateChunkDataFilesForPaths(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, const FString& LocalizationContentRoot, const FString& LocalizationMetadataRoot, TArray<FString>& OutChunkFilenames)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLocalizationChunkDataGenerator::GenerateChunkDataFiles);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLocalizationChunkDataGenerator::GenerateChunkData);
 
 	// The primary chunk doesn't gain a suffix to make it unique, as it is replacing the offline localization data that is usually staged verbatim
 	const bool bIsPrimaryChunk = InChunkId == 0;

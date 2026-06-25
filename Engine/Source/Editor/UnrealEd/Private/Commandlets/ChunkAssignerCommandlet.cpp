@@ -447,7 +447,7 @@ static int32 UpdateAssetRegistry(
 	return 0;
 }
 
-static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITargetPlatform* TargetPlatform, const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
+static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const TMap<FString, TArray<FName>>& ChunkPackages, const TMap<FString, int32>& NamedChunkNameToId)
 {
 	GetMutableDefault<UProjectPackagingSettings>()->ReloadConfig();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
@@ -512,7 +512,7 @@ static int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const ITa
 		}
 		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
-		Generator.GenerateChunkDataFilesForPaths(ChunkId, PackageSet, TargetPlatform, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
+		Generator.GenerateChunkData(ChunkId, PackageSet, LocalizationContentRoot, LocalizationMetadataRoot, OutFiles);
 	}
 
 	UE_LOGF(LogUnrealChunkAssigner, Display, "GenerateLocalizationByChunk complete: %d chunks processed", ChunkPackages.Num());
@@ -640,7 +640,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("GenerateLocalization")))
 	{
-		if (int32 Ret = GenerateLocalizationByChunk(CookDir, TargetPlatform, ChunkPackages, NamedChunkNameToId))
+		if (int32 Ret = GenerateLocalizationByChunk(CookDir, ChunkPackages, NamedChunkNameToId))
 		{
 			return Ret;
 		}

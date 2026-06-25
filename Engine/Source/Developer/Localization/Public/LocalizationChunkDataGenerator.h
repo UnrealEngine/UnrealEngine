@@ -2,10 +2,8 @@
 
 #pragma once
 
-#include "Commandlets/IChunkDataGenerator.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
-#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 
@@ -13,22 +11,17 @@ enum class EGenerateLocResFlags : uint8;
 
 class FLocTextHelper;
 class FName;
-class FSandboxPlatformFile;
-class ITargetPlatform;
 
 /**
  * Implementation for splitting localization data into chunks when creating streaming install manifests.
  */
-class FLocalizationChunkDataGenerator : public IChunkDataGenerator
+class FLocalizationChunkDataGenerator
 {
 public:
-	FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FString> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook);
-	virtual ~FLocalizationChunkDataGenerator() = default;
+	LOCALIZATION_API FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FString> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook);
 
-	//~ IChunkDataGenerator
-	virtual void GenerateChunkDataFiles(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, FSandboxPlatformFile* InSandboxFile, TArray<FString>& OutChunkFilenames) override;
-
-	void GenerateChunkDataFilesForPaths(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const ITargetPlatform* TargetPlatform, const FString& InLocalizationContentRoot, const FString& InLocalizationMetadataRoot, TArray<FString>& OutChunkFilenames);
+	/** Produce the chunked LocRes/LocMeta files for a single chunk into the given staging localization roots. */
+	LOCALIZATION_API void GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, const FString& InLocalizationContentRoot, const FString& InLocalizationMetadataRoot, TArray<FString>& OutChunkFilenames);
 
 private:
 	/** Update CachedLocalizationTargetData if needed */

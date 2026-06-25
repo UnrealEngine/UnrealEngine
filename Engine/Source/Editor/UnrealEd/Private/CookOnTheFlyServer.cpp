@@ -106,7 +106,7 @@
 #include "Internationalization/PackageLocalizationManager.h"
 #include "IPAddress.h"
 #include "LayeredCookArtifactReader.h"
-#include "LocalizationChunkDataGenerator.h"
+#include "CookLocalizationChunkDataGenerator.h"
 #include "LockFile.h"
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
@@ -13152,8 +13152,8 @@ void UCookOnTheFlyServer::RegisterLocalizationChunkDataGenerator()
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
 		FAssetRegistryGenerator& RegistryGenerator = *(PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator);
-		TSharedRef<FLocalizationChunkDataGenerator> LocalizationGenerator =
-			MakeShared<FLocalizationChunkDataGenerator>(RegistryGenerator.GetPakchunkIndex(PackagingSettings->LocalizationTargetCatchAllChunkId),
+		TSharedRef<FCookLocalizationChunkDataGenerator> LocalizationGenerator =
+			MakeShared<FCookLocalizationChunkDataGenerator>(RegistryGenerator.GetPakchunkIndex(PackagingSettings->LocalizationTargetCatchAllChunkId),
 				LocalizationTargetsToChunk, CookByTheBookOptions->AllCulturesToCook);
 		RegistryGenerator.RegisterChunkDataGenerator(MoveTemp(LocalizationGenerator));
 	}
