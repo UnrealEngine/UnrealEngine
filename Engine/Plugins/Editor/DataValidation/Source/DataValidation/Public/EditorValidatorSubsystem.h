@@ -250,6 +250,10 @@ struct FValidateAssetsSettings
 	UPROPERTY(EditAnywhere, BlueprintReadwrite, Category = "Validation")
 	bool bValidateReferencersOfDeletedAssets = true;
 
+	/** If true, suppresses the progress window during validation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
+	bool bSilent = false;
+
 	/**
 	 * Minimum severity of validation messages to make the message log visible after validation. 
 	 * Defaults to warning, can be disabled by emptying the optional.
@@ -261,9 +265,6 @@ struct FValidateAssetsSettings
 
 	/** Title of message log page to use for warnings/errors/etc */
 	FText MessageLogPageTitle;
-
-	/** Show progress window */
-	bool bSilent = false;
 };
 
 /**
