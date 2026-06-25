@@ -174,6 +174,7 @@ FEditorModeTools::FEditorModeTools()
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FEditorModeTools::OnWorldCleanup);
+	FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModeTools::ShutdownInteractiveTools);
 }
 
 FEditorModeTools::~FEditorModeTools()
@@ -186,27 +187,7 @@ FEditorModeTools::~FEditorModeTools()
 	ExitAllModesPendingDeactivate();
 	RecycledScriptableModes.Empty();
 
-	// We may be destroyed after the UObject system has already shutdown,
-	// which would mean that this instances will be garbage
-	if (UObjectInitialized())
-	{
-		/**
-		 * Tear down child ITCs before the parent. The child contexts hold raw
-		 * back-pointers to this FEditorModeTools (set in OnChildEdModeActivated);
-		 * leaving them alive past our destruction left observers (TEDS rows in
-		 * particular) holding a still-IsValid UObject whose internals reference
-		 * freed memory, crashing later consumers on virtual dispatch.
-		 */
-		DeinitializeModelessToolsContext();
-		DeinitializeVisualizer();
-
-		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
-		InteractiveToolsContext->Deactivate();
-		InteractiveToolsContext->ShutdownContext();
-		InteractiveToolsContext = nullptr;
-		WeakGizmoStateTarget = nullptr;
-		WeakGizmoContext = nullptr;
-	}
+	ShutdownInteractiveTools();
 }
 
 void FEditorModeTools::LoadConfig(void)
@@ -845,6 +826,25 @@ void FEditorModeTools::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool 
 	}
 }
 
+void FEditorModeTools::ShutdownInteractiveTools()
+{
+	if (!UObjectInitialized() || !IsValid(InteractiveToolsContext))
+	{
+		// Only shut down once, and only if the UObject system is valid
+		return;
+	}
+
+	DeinitializeModelessToolsContext();
+	DeinitializeVisualizer();
+
+	UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
+	InteractiveToolsContext->Deactivate();
+	InteractiveToolsContext->ShutdownContext();
+	InteractiveToolsContext = nullptr;
+	WeakGizmoStateTarget = nullptr;
+	WeakGizmoContext = nullptr;
+}
+
 void FEditorModeTools::OnViewportListChanged()
 {
 	bool bFoundHovered = false;
@@ -891,6 +891,7 @@ void FEditorModeTools::RemoveAllDelegateHandlers()
 	}
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	FEditorDelegates::OnEditorPreExit.RemoveAll(this);
 
 	if (CVarEnableModelessTools.GetValueOnAnyThread() && HasToolkitHost())
 	{
