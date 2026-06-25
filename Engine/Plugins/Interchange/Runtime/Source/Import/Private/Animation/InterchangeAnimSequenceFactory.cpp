@@ -538,7 +538,10 @@ namespace UE::Interchange::Private
 
 					if (!bIsSkeletonTransformSet)
 					{
+						//SkeletonFactoryNode stores SkeletonTransform offset-free, so apply the GlobalOffsetTransform explicitly here
+						//to match the RootJointParent path above (which bakes the offset in via GetCustomGlobalTransform).
 						SkeletonFactoryNode->GetCustomSkeletonTransform(SkeletonTransform);
+						SkeletonTransform = SkeletonTransform * GlobalOffsetTransform;
 						SkeletonTransform3f = FTransform3f(SkeletonTransform);
 					}
 				}

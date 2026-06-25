@@ -144,14 +144,14 @@ public:
 		return SkeletalMeshFactoryNodeUids.AddItem(InDependency);
 	}
 
-	/** Gets the Skeleton Transform that is applied when BakeMesh==true.. */
+	/** Gets the Skeleton Transform that is applied when BakeMesh==true. GlobalOffsetTransform is not included. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
 	bool GetCustomSkeletonTransform(FTransform& AttributeValue) const
 	{
 		IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletonTransform, FTransform);
 	}
 
-	/** Sets the Skeleton Transform that is applied when BakeMesh==true. */
+	/** Sets the Skeleton Transform that is applied when BakeMesh==true. GlobalOffsetTransform is not included. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
 	bool SetCustomSkeletonTransform(const FTransform& AttributeValue)
 	{
