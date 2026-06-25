@@ -9,6 +9,7 @@ namespace TraceServices
 {
 
 class IAnalysisSession;
+class IDefinitionProvider;
 class IEditableTimingProfilerProvider;
 class IEditableThreadProvider;
 
@@ -51,21 +52,26 @@ private:
 
 public:
 	FCsvProfilerMinTraceAnalyzer(IAnalysisSession& Session, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
+	virtual ~FCsvProfilerMinTraceAnalyzer();
+
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
+	bool TryReadString(const UE::Trace::IAnalyzer::FEventData& EventData, const ANSICHAR* FieldName, const TCHAR*& OutString) const;
 	uint32 GetOrAddTimerId(const FString& Name);
 	const TCHAR* GetTimerName(uint32 TimerId) const;
 	FThread& GetOrAddThread(uint32 ThreadId);
 	void BeginScope(FThread& Thread, double BeginScopeTime, uint32 BeginScopeTimerId);
 	void EndScope(FThread& Thread, double EndScopeTime, uint32 EndScopeTimerId);
+	void CloseOpenScopes(double Time);
 
 private:
 	IAnalysisSession& Session;
 	IEditableTimingProfilerProvider& EditableTimingProfilerProvider;
 	IEditableThreadProvider& EditableThreadProvider;
+	const IDefinitionProvider* DefinitionProvider = nullptr;
 
 	TMap<int32, const TCHAR*> CategoriesMap; // category index --> persistent category name
 	TMap<FString, uint32> TimerNameToIdMap; // timer name --> timer id
