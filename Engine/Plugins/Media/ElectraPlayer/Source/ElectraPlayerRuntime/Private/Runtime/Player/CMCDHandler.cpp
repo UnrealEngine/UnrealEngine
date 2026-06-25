@@ -1444,11 +1444,14 @@ void FCMCDHandler::Add_dfa(FReqHeaders& OutHeaders, EObjectType InObject, const 
 	{
 		return;
 	}
-	if (InObject == EObjectType::VideoOnly || InObject == EObjectType::MuxedAudioAndVideo)
+	if (InObject == EObjectType::VideoOnly || InObject == EObjectType::MuxedAudioAndVideo || InObject == EObjectType::Other)
 	{
 		if (Vars.NumDroppedVideoFrames)
 		{
-			OutHeaders.Request.Emplace(FString::Printf(TEXT("dfa=(%llu;v)"), (long long unsigned) Vars.NumDroppedVideoFrames));
+			// CTA-5004-B states that the value is just an integer and not an inner list, which means that this will only
+			// include dropped video frames, not audio frames.
+			// OutHeaders.Request.Emplace(FString::Printf(TEXT("dfa=(%llu;v)"), (long long unsigned) Vars.NumDroppedVideoFrames));
+			OutHeaders.Request.Emplace(FString::Printf(TEXT("dfa=%llu"), (long long unsigned) Vars.NumDroppedVideoFrames));
 		}
 	}
 }
@@ -1617,10 +1620,7 @@ bool FCMCDHandler::BuildEvent(FReportElement& InOutReq, EEvents InEvent, int64 I
 	Add_bsa(hdrs, InOutReq);
 	Add_bsd(hdrs, InOutReq);
 	Add_bsda(hdrs, InOutReq);
-	if (InRR && InRR->BitrateCode == TCHAR('v'))
-	{
-		Add_dfa(hdrs, EObjectType::MuxedAudioAndVideo, InOutReq);
-	}
+	Add_dfa(hdrs, EObjectType::MuxedAudioAndVideo, InOutReq);
 	Add_lb(hdrs, InOutReq, FRequestObjectInfo());
 	Add_tb(hdrs, InOutReq, FRequestObjectInfo());
 	Add_tbl(hdrs, EObjectType::MuxedAudioAndVideo, InOutReq);
