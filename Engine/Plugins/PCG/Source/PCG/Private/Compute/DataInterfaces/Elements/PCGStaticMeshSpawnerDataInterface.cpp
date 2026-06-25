@@ -434,7 +434,6 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (!PrimitiveInfo.Descriptor.StaticMesh.IsNull())
 			{
-				UE_LOGF(LogPCG, Verbose, "Request '%ls' to load.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
 				PathsToLoad.Add(PrimitiveInfo.Descriptor.StaticMesh.ToSoftObjectPath());
 			}
 		}
@@ -878,6 +877,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	Primitives.SelectorAttributeId = SelectorAttributeId;
 	Primitives.SelectionCDF = PrimitiveSelectionCDF;
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
+
+	for (const FPCGPrimitiveInfo& PrimitiveInfo : PrimitiveInfos)
+	{
+		UE_LOGF(LogPCG, Verbose, "Spawning %u instance(s) of '%ls'.", PrimitiveInfo.Descriptor.NumInstances, *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+	}
 
 	// Useful for debugging instance counts.
 	//UE_LOGF(LogPCG, Log, "Input points %d, total instance count %d (+ %.2f%%)", TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
