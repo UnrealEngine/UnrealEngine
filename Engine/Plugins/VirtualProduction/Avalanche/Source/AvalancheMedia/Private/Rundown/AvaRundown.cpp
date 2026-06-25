@@ -23,6 +23,7 @@
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EngineAnalytics.h"
 #endif
 
@@ -71,7 +72,7 @@ UAvaRundown::UAvaRundown()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		FEditorDelegates::PrePIEEnded.AddUObject(this, &UAvaRundown::NotifyPIEEnded);
+		UE::Editor::PIE::OnPreEnd.AddUObject(this, &UAvaRundown::NotifyPIEEnded);
 #endif
 	}
 }
@@ -153,7 +154,7 @@ void UAvaRundown::BeginDestroy()
 	Super::BeginDestroy();
 
 #if WITH_EDITOR
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 #endif
 }
 

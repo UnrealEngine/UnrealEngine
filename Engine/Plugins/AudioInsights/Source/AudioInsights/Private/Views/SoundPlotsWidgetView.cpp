@@ -12,6 +12,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #else
 #include "AudioInsightsComponent.h"
 #include "AudioInsightsTimingViewExtender.h"
@@ -79,10 +80,10 @@ namespace UE::Audio::Insights
 		AudioInsightsModule.GetTimingViewExtender().OnTimeControlMethodReset.AddSP(this, &FSoundPlotsWidgetView::OnTimeControlMethodReset);
 
 #if WITH_EDITOR
-		FEditorDelegates::PostPIEStarted.AddSP(this, &FSoundPlotsWidgetView::OnPIEStarted);
-		FEditorDelegates::EndPIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEStopped);
-		FEditorDelegates::PausePIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEPaused);
-		FEditorDelegates::ResumePIE.AddSP(this, &FSoundPlotsWidgetView::OnPIEResumed);
+		UE::Editor::PIE::OnPostStarted.AddSP(this, &FSoundPlotsWidgetView::OnPIEStarted);
+		UE::Editor::PIE::OnEnd.AddSP(this, &FSoundPlotsWidgetView::OnPIEStopped);
+		UE::Editor::PIE::OnPause.AddSP(this, &FSoundPlotsWidgetView::OnPIEPaused);
+		UE::Editor::PIE::OnResume.AddSP(this, &FSoundPlotsWidgetView::OnPIEResumed);
 
 		FTraceAuxiliary::OnTraceStopped.AddSP(this, &FSoundPlotsWidgetView::OnTraceStopped);
 #else

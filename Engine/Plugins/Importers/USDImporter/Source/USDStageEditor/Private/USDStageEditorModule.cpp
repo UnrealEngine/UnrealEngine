@@ -14,6 +14,7 @@
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/UsdPrim.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/TransBuffer.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EngineUtils.h"
@@ -513,7 +514,7 @@ public:
 		);
 
 		// Prompt to save modified USD layers when saving the world
-		PreSaveWorldEditorDelegateHandle = FEditorDelegates::PreSaveWorldWithContext.AddLambda(
+		PreSaveWorldEditorDelegateHandle = UE::Editor::World::OnPreSave.AddLambda(
 			[](UWorld* World, FObjectPreSaveContext InContext)
 			{
 				// Detect if we should actually do anything (check for autosaves, cooking, etc.)
@@ -550,7 +551,7 @@ public:
 	{
 		AUsdStageActor::OnOpenStageEditorClicked.Remove(OpenStageEditorClickedHandle);
 
-		FEditorDelegates::PreSaveWorldWithContext.Remove(PreSaveWorldEditorDelegateHandle);
+		UE::Editor::World::OnPreSave.Remove(PreSaveWorldEditorDelegateHandle);
 
 		AUsdStageActor::OnActorLoaded.Remove(StageActorLoadedHandle);
 

@@ -70,6 +70,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Framework/Docking/LayoutService.h"
 #include "PropertyEditorModule.h"
 #endif
@@ -762,7 +763,7 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 	];
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.AddSP(this, &SWidgetReflector::HandleEndPIE);
+	UE::Editor::PIE::OnEnd.AddSP(this, &SWidgetReflector::HandleEndPIE);
 	FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &SWidgetReflector::HandleObjectTransacted);
 #endif //WITH_EDITOR
 }
@@ -770,7 +771,7 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 SWidgetReflector::~SWidgetReflector()
 {
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 #endif //WITH_EDITOR
 }

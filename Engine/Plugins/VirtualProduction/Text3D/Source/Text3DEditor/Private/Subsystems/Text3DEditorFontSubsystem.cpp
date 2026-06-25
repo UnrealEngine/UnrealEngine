@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AutomatedAssetImportData.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
 #include "Factories/FontFileImportFactory.h"
@@ -200,7 +201,7 @@ void UText3DEditorFontSubsystem::Initialize(FSubsystemCollectionBase& InCollecti
 		AssetRegistryModule.Get().OnInMemoryAssetDeleted().AddUObject(this, &UText3DEditorFontSubsystem::OnAssetDeleted);
 	}
 
-	FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UText3DEditorFontSubsystem::OnSaveImportedFonts);
+	UE::Editor::World::OnPreSave.AddUObject(this, &UText3DEditorFontSubsystem::OnSaveImportedFonts);
 
 	UText3DComponent::OnResolveFontByNameDelegate.BindUObject(this, &UText3DEditorFontSubsystem::ResolveFontByName);
 }
@@ -218,7 +219,7 @@ void UText3DEditorFontSubsystem::Deinitialize()
 		AssetRegistryModule->Get().OnInMemoryAssetDeleted().RemoveAll(this);
 	}
 
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	
 	UText3DComponent::OnResolveFontByNameDelegate.Unbind();
 }

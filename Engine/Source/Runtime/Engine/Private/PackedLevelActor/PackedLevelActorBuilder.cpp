@@ -24,6 +24,7 @@
 #include "Engine/LevelStreaming.h"
 #include "FileHelpers.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "AssetToolsModule.h"
 #include "Factories/BlueprintFactory.h"
@@ -99,7 +100,7 @@ UBlueprint* FPackedLevelActorBuilder::CreatePackedLevelActorBlueprint(TSoftObjec
 	BlueprintFactory->ParentClass = APackedLevelActor::StaticClass();
 	BlueprintFactory->bSkipClassPicker = true;
 
-	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(BlueprintFactory);
+	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(BlueprintFactory);
 	if (BlueprintFactory->ConfigureProperties())
 	{
 		FString PackageDir = FPaths::GetPath(InBlueprintAsset.GetLongPackageName());

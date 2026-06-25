@@ -24,6 +24,7 @@
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Engine/Blueprint.h"
@@ -448,7 +449,7 @@ void FEdModeFoliage::Enter()
 
 	// register for any objects replaced
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FEdModeFoliage::OnObjectsReplaced);
-	FEditorDelegates::EndPIE.AddRaw(this, &FEdModeFoliage::OnEndPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FEdModeFoliage::OnEndPIE);
 
 
 	// Clear any selection in case the instanced foliage actor is selected
@@ -567,7 +568,7 @@ void FEdModeFoliage::Exit()
 		IFA->ExitEditMode();
 	}
 
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 		
 	FoliageMeshList.Empty();
 

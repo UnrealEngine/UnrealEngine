@@ -9,6 +9,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "IAssetTypeActions.h"
 #include "PropertyEditorModule.h"
@@ -205,19 +206,19 @@ protected:
 	/** Register Editor delegates. */
 	void RegisterEditorDelegates()
 	{
-		FEditorDelegates::BeginPIE.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorBeginPIE);
-		FEditorDelegates::EndPIE.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorEndPIE);
-		FEditorDelegates::PausePIE.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorPausePIE);
-		FEditorDelegates::ResumePIE.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorResumePIE);
+		UE::Editor::PIE::OnBegin.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorBeginPIE);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorEndPIE);
+		UE::Editor::PIE::OnPause.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorPausePIE);
+		UE::Editor::PIE::OnResume.AddRaw(this, &FMediaPlayerEditorModule::HandleEditorResumePIE);
 	}
 
 	/** Unregister Editor delegates. */
 	void UnregisterEditorDelegates()
 	{
-		FEditorDelegates::BeginPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
-		FEditorDelegates::PausePIE.RemoveAll(this);
-		FEditorDelegates::ResumePIE.RemoveAll(this);
+		UE::Editor::PIE::OnBegin.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
+		UE::Editor::PIE::OnPause.RemoveAll(this);
+		UE::Editor::PIE::OnResume.RemoveAll(this);
 	}
 
 protected:

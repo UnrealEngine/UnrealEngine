@@ -13,6 +13,7 @@
 #include "Engine/LevelStreaming.h"
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 
 void UDisplayClusterEditorEngine::Init(IEngineLoop* InEngineLoop)
@@ -38,8 +39,8 @@ void UDisplayClusterEditorEngine::Init(IEngineLoop* InEngineLoop)
 	UE_LOGF(LogDisplayClusterEditorEngine, Log, "DisplayCluster module has been initialized");
 
 	// Subscribe to PIE events
-	BeginPIEDelegate = FEditorDelegates::BeginPIE.AddUObject(this, &UDisplayClusterEditorEngine::OnBeginPIE);
-	EndPIEDelegate   = FEditorDelegates::EndPIE.AddUObject(this, &UDisplayClusterEditorEngine::OnEndPIE);
+	BeginPIEDelegate = UE::Editor::PIE::OnBegin.AddUObject(this, &UDisplayClusterEditorEngine::OnBeginPIE);
+	EndPIEDelegate   = UE::Editor::PIE::OnEnd.AddUObject(this, &UDisplayClusterEditorEngine::OnEndPIE);
 
 	return Super::Init(InEngineLoop);
 }

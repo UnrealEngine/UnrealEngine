@@ -12,6 +12,7 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor.h"
 #include "HAL/FileManager.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -228,13 +229,13 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	GEditor->RequestPlaySession(Params);
 
 	// Listen for PIE startup since there's no current way to pass a delegate through the request.
-	FEditorDelegates::PostPIEStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
+	UE::Editor::PIE::OnPostStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
 }
 
 void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 {
 	// Immediately un-bind our delegate so that we don't catch all PIE startup requests in the future.
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 
 	// Hack to find out the PIE world since it is not provided by the delegate.
 	UWorld* ExecutingWorld = nullptr;
@@ -278,7 +279,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 		OnPipelineErrored(nullptr, true, FailureReason);
 
 		// Route through OnPIEEnded so fixed timestep/log gathering/editor state are restored.
-		FEditorDelegates::EndPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
 		GEditor->RequestEndPlayMap();
 		return;
 	}
@@ -346,7 +347,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	}
 	
 	// Listen for PIE shutdown in case the user hits escape to close it. 
-	FEditorDelegates::EndPIE.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
 }
 
 void UMoviePipelinePIEExecutor::OnTick()
@@ -506,7 +507,7 @@ bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
 
 void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 {
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	CachedOutputDataParams = FMoviePipelineOutputData();
 

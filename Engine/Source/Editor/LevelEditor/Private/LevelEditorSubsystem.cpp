@@ -4,6 +4,7 @@
 #include "EditorActorFolders.h"
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorScriptingHelpers.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
@@ -47,7 +48,7 @@ void ULevelEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ULevelEditorSubsystem::OnLevelAddedOrRemoved);
 	FWorldDelegates::OnCurrentLevelChanged.AddUObject(this, &ULevelEditorSubsystem::OnCurrentLevelChanged);
 
-	FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &ULevelEditorSubsystem::HandleOnPreSaveWorldWithContext);
+	UE::Editor::World::OnPreSave.AddUObject(this, &ULevelEditorSubsystem::HandleOnPreSaveWorldWithContext);
 	FEditorDelegates::PostSaveWorldWithContext.AddUObject(this, &ULevelEditorSubsystem::HandleOnPostSaveWorldWithContext);
 
 	FEditorDelegates::OnEditorCameraMoved.AddUObject(this, &ULevelEditorSubsystem::HandleOnEditorCameraMoved);
@@ -68,7 +69,7 @@ void ULevelEditorSubsystem::Deinitialize()
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 
 	FEditorDelegates::OnEditorCameraMoved.RemoveAll(this);

@@ -8,6 +8,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ISettingsModule.h"
 #else
 #include "Engine/World.h"
@@ -65,7 +66,7 @@ void FNetworkPredictionModule::StartupModule()
 	});
 
 #if WITH_EDITOR
-	PieHandle = FEditorDelegates::PreBeginPIE.AddLambda([](const bool bBegan)
+	PieHandle = UE::Editor::PIE::OnPreBegin.AddLambda([](const bool bBegan)
 	{
 		UE_NP_TRACE_PIE_START();
 	});
@@ -98,7 +99,7 @@ void FNetworkPredictionModule::ShutdownModule()
 	}
 
 #if WITH_EDITOR
-	FEditorDelegates::PreBeginPIE.Remove(PieHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(PieHandle);
 
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{

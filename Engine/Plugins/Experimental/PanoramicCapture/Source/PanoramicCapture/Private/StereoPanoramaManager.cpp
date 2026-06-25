@@ -7,6 +7,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "LogStereoPanorama"
@@ -105,7 +106,7 @@ void FStereoPanoramaManager::PanoramicScreenshot(const int32 InStartFrame, const
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::EndPIE.AddRaw(this, &FStereoPanoramaManager::EndPIE);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FStereoPanoramaManager::EndPIE);
 	}
 #endif
 
@@ -131,7 +132,7 @@ void FStereoPanoramaManager::Cleanup()
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
-			FEditorDelegates::EndPIE.RemoveAll(this);
+			UE::Editor::PIE::OnEnd.RemoveAll(this);
 		}
 #endif
 		// Stop Tick at the time of cleanup.

@@ -10,6 +10,7 @@
 #include "Debugger/SDebugCategoryButton.h"
 #include "Debugger/SDebugWidgetUtils.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "Framework/Application/SlateApplication.h"
@@ -49,8 +50,8 @@ const FName SGameplayCamerasDebugger::ToolbarName(TEXT("GameplayCamerasDebugger.
 FGameplayCamerasDebuggerContext::FGameplayCamerasDebuggerContext()
 {
 	FEditorDelegates::MapChange.AddRaw(this, &FGameplayCamerasDebuggerContext::OnMapChange);
-	FEditorDelegates::BeginPIE.AddRaw(this, &FGameplayCamerasDebuggerContext::OnPieEvent);
-	FEditorDelegates::EndPIE.AddRaw(this, &FGameplayCamerasDebuggerContext::OnPieEvent);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FGameplayCamerasDebuggerContext::OnPieEvent);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FGameplayCamerasDebuggerContext::OnPieEvent);
 
 	if (GEngine)
 	{
@@ -62,8 +63,8 @@ FGameplayCamerasDebuggerContext::FGameplayCamerasDebuggerContext()
 FGameplayCamerasDebuggerContext::~FGameplayCamerasDebuggerContext()
 {
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	if (GEngine)
 	{

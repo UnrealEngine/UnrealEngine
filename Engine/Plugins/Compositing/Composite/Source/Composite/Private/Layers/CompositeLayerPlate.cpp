@@ -26,6 +26,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -193,7 +194,7 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Hook into pre/post save.
-		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UCompositeLayerPlate::OnPreSaveWorld);
+		UE::Editor::World::OnPreSave.AddUObject(this, &UCompositeLayerPlate::OnPreSaveWorld);
 		FEditorDelegates::PostSaveWorldWithContext.AddUObject(this, &UCompositeLayerPlate::OnPostSaveWorld);
 	}
 #endif // WITH_EDITOR
@@ -315,7 +316,7 @@ void UCompositeLayerPlate::BeginDestroy()
 	// Only remove delegates on final destruction to preserve them for undo operations.
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+		UE::Editor::World::OnPreSave.RemoveAll(this);
 		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	}
 #endif // WITH_EDITOR

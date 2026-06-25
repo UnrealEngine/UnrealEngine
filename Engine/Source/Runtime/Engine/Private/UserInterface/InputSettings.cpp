@@ -16,6 +16,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #if PLATFORM_WINDOWS
@@ -227,11 +228,11 @@ void UInputSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, AxisConfig) || MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, SpeechMappings))
 	{
 		ForceRebuildKeymaps();
-		FEditorDelegates::OnActionAxisMappingsChanged.Broadcast();
+		UE::Editor::Input::OnActionAxisMappingsChanged.Broadcast();
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, bEnableGestureRecognizer))
 	{
-		FEditorDelegates::OnEnableGestureRecognizerChanged.Broadcast();
+		UE::Editor::Input::OnEnableGestureRecognizerChanged.Broadcast();
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputSettings, bEnableMotionControls))
 	{

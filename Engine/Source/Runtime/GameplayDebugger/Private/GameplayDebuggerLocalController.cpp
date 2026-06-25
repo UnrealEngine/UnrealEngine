@@ -34,6 +34,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif // WITH_EDITOR
 
 #if WITH_GAMEPLAY_DEBUGGER
@@ -88,8 +89,8 @@ void UGameplayDebuggerLocalController::Initialize(AGameplayDebuggerCategoryRepli
 		if (Replicator.IsEditorWorldReplicator())
 		{
 			// bind to PIE start and end notifies to hide before pie and re-enable if need be when pie's done
-			FEditorDelegates::BeginPIE.AddUObject(this, &UGameplayDebuggerLocalController::OnBeginPIE);
-			FEditorDelegates::EndPIE.AddUObject(this, &UGameplayDebuggerLocalController::OnEndPIE);
+			UE::Editor::PIE::OnBegin.AddUObject(this, &UGameplayDebuggerLocalController::OnBeginPIE);
+			UE::Editor::PIE::OnEnd.AddUObject(this, &UGameplayDebuggerLocalController::OnEndPIE);
 		}
 	}
 #endif

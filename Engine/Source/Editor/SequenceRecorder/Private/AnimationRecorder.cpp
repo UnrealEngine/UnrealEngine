@@ -11,6 +11,7 @@
 #include "UObject/SavePackage.h"
 #include "Misc/PackageName.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimCompress.h"
@@ -1377,7 +1378,7 @@ bool FAnimationRecorderManager::RecordAnimation(USkeletalMeshComponent* Componen
 			UWorld const* const World = Component->GetWorld();
 			if (World && World->IsPlayInEditor())
 			{
-				FEditorDelegates::EndPIE.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
+				UE::Editor::PIE::OnEnd.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
 			}
 	#endif
 
@@ -1404,7 +1405,7 @@ bool FAnimationRecorderManager::RecordAnimation(USkeletalMeshComponent* Componen
 			UWorld const* const World = Component->GetWorld();
 			if (World && World->IsPlayInEditor())
 			{
-				FEditorDelegates::EndPIE.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
+				UE::Editor::PIE::OnEnd.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
 			}
 	#endif
 
@@ -1431,7 +1432,7 @@ bool FAnimationRecorderManager::RecordAnimation(USkeletalMeshComponent* Componen
 		UWorld const* const World = Component->GetWorld();
 		if (World && World->IsPlayInEditor())
 		{
-			FEditorDelegates::EndPIE.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
+			UE::Editor::PIE::OnEnd.AddRaw(this, &FAnimationRecorderManager::HandleEndPIE);
 		}
 #endif
 
@@ -1446,7 +1447,7 @@ void FAnimationRecorderManager::HandleEndPIE(bool bSimulating)
 	StopRecordingAllAnimations();
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 }
 

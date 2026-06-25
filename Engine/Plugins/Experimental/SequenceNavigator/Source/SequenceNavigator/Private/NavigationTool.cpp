@@ -5,6 +5,7 @@
 #include "BlueprintEditorSettings.h"
 #include "Components/ActorComponent.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "Filters/Filters/NavigationToolBuiltInFilter.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -1141,7 +1142,7 @@ void FNavigationTool::BindEvents()
 
 	// Listen to object replacement changes
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FNavigationTool::OnObjectsReplaced);
-	FEditorDelegates::OnEditorActorReplaced.AddSP(this, &FNavigationTool::OnActorReplaced);
+	UE::Editor::Actors::OnReplaced.AddSP(this, &FNavigationTool::OnActorReplaced);
 }
 
 void FNavigationTool::UnbindEvents()
@@ -1167,7 +1168,7 @@ void FNavigationTool::UnbindEvents()
 	}
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	UE::Editor::Actors::OnReplaced.RemoveAll(this);
 }
 
 void FNavigationTool::AddItem(const FNavigationToolViewModelPtr& InItem)

@@ -16,6 +16,7 @@
 #include "DaySequenceEditorToolkit.h"
 #include "DaySequenceTrackEditor.h"
 #include "DaySequenceModifierComponent.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdTypes.h"
 #include "MovieSceneSequenceEditor_DaySequence.h"
 #include "IDaySequenceModule.h"
@@ -168,17 +169,17 @@ void FDaySequenceEditorModule::StartupModule()
 
 	OnEditorCameraMovedHandle = FEditorDelegates::OnEditorCameraMoved.AddRaw(this, &FDaySequenceEditorModule::OnEditorCameraMoved);
 
-	OnBeginPIEHandle = FEditorDelegates::BeginPIE.AddLambda([](bool bIsSimulating)
+	OnBeginPIEHandle = UE::Editor::PIE::OnBegin.AddLambda([](bool bIsSimulating)
 	{
 		UDaySequenceModifierComponent::SetIsSimulating(bIsSimulating);
 	});
 	
-	OnEndPIEHandle = FEditorDelegates::EndPIE.AddLambda([](bool)
+	OnEndPIEHandle = UE::Editor::PIE::OnEnd.AddLambda([](bool)
 	{
 		UDaySequenceModifierComponent::SetIsSimulating(false);
 	});
 
-	OnSwitchPIEAndSIEHandle = FEditorDelegates::OnSwitchBeginPIEAndSIE.AddLambda([](bool bIsSimulating)
+	OnSwitchPIEAndSIEHandle = UE::Editor::PIE::OnSwitchPIEandSIE.AddLambda([](bool bIsSimulating)
 	{
 		UDaySequenceModifierComponent::SetIsSimulating(bIsSimulating);
 	});
@@ -301,11 +302,11 @@ void FDaySequenceEditorModule::ShutdownModule()
 
 	FEditorDelegates::OnEditorCameraMoved.Remove(OnEditorCameraMovedHandle);
 
-	FEditorDelegates::BeginPIE.Remove(OnBeginPIEHandle);
-	
-	FEditorDelegates::EndPIE.Remove(OnEndPIEHandle);
+	UE::Editor::PIE::OnBegin.Remove(OnBeginPIEHandle);
 
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.Remove(OnSwitchPIEAndSIEHandle);
+	UE::Editor::PIE::OnEnd.Remove(OnEndPIEHandle);
+
+	UE::Editor::PIE::OnSwitchPIEandSIE.Remove(OnSwitchPIEAndSIEHandle);
 
 	ADaySequenceActor::OnSubSectionRemovedEvent.Remove(OnSubSectionRemovedHandle);
 

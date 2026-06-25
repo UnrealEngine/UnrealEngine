@@ -15,6 +15,7 @@
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -118,7 +119,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 	// Guarded against re-registration in case BuildUI is ever called more than once with a valid schema (e.g. a future reload path).
 	if (!OnAssetsPreDeleteHandle.IsValid())
 	{
-		OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddSP(this, &SCineAssemblySchemaWindow::OnAssetsPreDelete);
+		OnAssetsPreDeleteHandle = UE::Editor::Assets::OnAssetsPreDelete.AddSP(this, &SCineAssemblySchemaWindow::OnAssetsPreDelete);
 	}
 
 	// Check the UI config settings to determine whether or not to display engine/plugin content by default in this window
@@ -183,7 +184,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
 {
-	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	UE::Editor::Assets::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
 
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{

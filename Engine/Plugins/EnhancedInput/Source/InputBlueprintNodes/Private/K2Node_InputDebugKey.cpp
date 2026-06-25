@@ -15,6 +15,7 @@
 #include "Styling/AppStyle.h"
 #include "GameFramework/InputSettings.h"
 #include "Editor.h"								// for FEditorDelegates::OnEnableGestureRecognizerChanged
+#include "Editor/EditorEngineDelegates.h"
 #include "Blueprint/UserWidget.h"
 #include "BlueprintNodeTemplateCache.h"
 
@@ -427,7 +428,7 @@ void UK2Node_InputDebugKey::GetMenuActions(FBlueprintActionDatabaseRegistrar& Ac
 		if (bRegisterOnce)
 		{
 			bRegisterOnce = false;
-			FEditorDelegates::OnEnableGestureRecognizerChanged.AddStatic(RefreshClassActions);
+			UE::Editor::Input::OnEnableGestureRecognizerChanged.AddStatic(RefreshClassActions);
 		}
 		
 		for (const FKey& Key : AllKeys)

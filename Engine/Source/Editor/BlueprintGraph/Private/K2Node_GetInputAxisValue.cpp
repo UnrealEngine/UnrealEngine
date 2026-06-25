@@ -12,6 +12,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorCategoryUtils.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DynamicBlueprintBinding.h"
@@ -151,7 +152,7 @@ void UK2Node_GetInputAxisValue::GetMenuActions(FBlueprintActionDatabaseRegistrar
 		if(bRegisterOnce)
 		{
 			bRegisterOnce = false;
-			FEditorDelegates::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
+			UE::Editor::Input::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
 		}
 
 		for (const FName& AxisName : AxisNames)

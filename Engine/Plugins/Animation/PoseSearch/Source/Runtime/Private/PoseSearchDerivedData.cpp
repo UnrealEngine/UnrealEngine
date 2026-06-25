@@ -12,6 +12,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
 #if ENABLE_ANIM_DEBUG
@@ -2381,7 +2382,7 @@ FAsyncPoseSearchDatabasesManagement::FAsyncPoseSearchDatabasesManagement()
 	OnPackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnPackageReloaded);
 	OnPreObjectPropertyChangedHandle = FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnPreObjectPropertyChanged);
 	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnObjectPropertyChanged);
-	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete);
+	OnAssetsPreDeleteHandle = UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete);
 
 	FCoreDelegates::OnPreExit.AddRaw(this, &FAsyncPoseSearchDatabasesManagement::Shutdown);
 }
@@ -2614,7 +2615,7 @@ void FAsyncPoseSearchDatabasesManagement::Shutdown()
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 	OnObjectPropertyChangedHandle.Reset();
 
-	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	UE::Editor::Assets::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
 	OnAssetsPreDeleteHandle.Reset();
 }
 

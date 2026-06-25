@@ -37,6 +37,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -474,11 +475,11 @@ public:
 	{
 		check(InChaosModule);
 		// Add editor pause/step handles
-		FEditorDelegates::BeginPIE.AddRaw(this, &FPhysScene_ChaosPauseHandler::ResumeSolvers);
-		FEditorDelegates::EndPIE.AddRaw(this, &FPhysScene_ChaosPauseHandler::PauseSolvers);
-		FEditorDelegates::PausePIE.AddRaw(this, &FPhysScene_ChaosPauseHandler::PauseSolvers);
-		FEditorDelegates::ResumePIE.AddRaw(this, &FPhysScene_ChaosPauseHandler::ResumeSolvers);
-		FEditorDelegates::SingleStepPIE.AddRaw(this, &FPhysScene_ChaosPauseHandler::SingleStepSolvers);
+		UE::Editor::PIE::OnBegin.AddRaw(this, &FPhysScene_ChaosPauseHandler::ResumeSolvers);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FPhysScene_ChaosPauseHandler::PauseSolvers);
+		UE::Editor::PIE::OnPause.AddRaw(this, &FPhysScene_ChaosPauseHandler::PauseSolvers);
+		UE::Editor::PIE::OnResume.AddRaw(this, &FPhysScene_ChaosPauseHandler::ResumeSolvers);
+		UE::Editor::PIE::OnSingleStep.AddRaw(this, &FPhysScene_ChaosPauseHandler::SingleStepSolvers);
 	}
 
 	~FPhysScene_ChaosPauseHandler()

@@ -9,6 +9,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TaskSyncManager)
@@ -974,7 +975,7 @@ FTaskSyncManager::FTaskSyncManager()
 	}
 	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FTaskSyncManager::OnPostWorldInitialization);
 #if WITH_EDITOR	
-	FEditorDelegates::EndPIE.AddRaw(this, &FTaskSyncManager::EndPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FTaskSyncManager::EndPIE);
 #endif
 }
 
@@ -986,7 +987,7 @@ FTaskSyncManager::~FTaskSyncManager()
 	}
 	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
 #if WITH_EDITOR	
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 }
 

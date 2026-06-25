@@ -5,6 +5,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 FPropertyWatchManager* FPropertyWatchManager::InternalInstance = nullptr;
@@ -108,7 +109,7 @@ void FPropertyWatchManager::Initialize()
 	InternalInstance = new FPropertyWatchManager;
 
 #if WITH_EDITOR
-	FEditorDelegates::BeginPIE.AddLambda([](const bool bIsSimulating)
+	UE::Editor::PIE::OnBegin.AddLambda([](const bool bIsSimulating)
 	{
 		if (InternalInstance)
 		{

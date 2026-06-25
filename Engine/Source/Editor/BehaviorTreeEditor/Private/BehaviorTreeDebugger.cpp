@@ -16,6 +16,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Selection.h"
 #include "EngineGlobals.h"
 #include "EngineUtils.h"
@@ -42,9 +43,9 @@ FBehaviorTreeDebugger::FBehaviorTreeDebugger()
 	CurrentTimestamp = 0.;
 	RewindDebuggerTimestamp = 0.;
 
-	FEditorDelegates::BeginPIE.AddRaw(this, &FBehaviorTreeDebugger::OnBeginPIE);
-	FEditorDelegates::EndPIE.AddRaw(this, &FBehaviorTreeDebugger::OnEndPIE);
-	FEditorDelegates::PausePIE.AddRaw(this, &FBehaviorTreeDebugger::OnPausePIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FBehaviorTreeDebugger::OnBeginPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FBehaviorTreeDebugger::OnEndPIE);
+	UE::Editor::PIE::OnPause.AddRaw(this, &FBehaviorTreeDebugger::OnPausePIE);
 
 #if USE_BEHAVIORTREE_DEBUGGER
 	UBehaviorTreeComponent::ActiveDebuggerCounter++;
@@ -53,9 +54,9 @@ FBehaviorTreeDebugger::FBehaviorTreeDebugger()
 
 FBehaviorTreeDebugger::~FBehaviorTreeDebugger()
 {
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::PausePIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPause.RemoveAll(this);
 	USelection::SelectObjectEvent.RemoveAll(this);
 	FBehaviorTreeDelegates::OnTreeStarted.RemoveAll(this);
 	FBehaviorTreeDelegates::OnDebugLocked.RemoveAll(this);

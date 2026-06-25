@@ -19,6 +19,7 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Selection.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequencePlaybackContext"
@@ -167,11 +168,11 @@ FLevelSequencePlaybackContext::FLevelSequencePlaybackContext(ULevelSequence* InL
 	: LevelSequence(InLevelSequence)
 {
 	FEditorDelegates::MapChange.AddRaw(this, &FLevelSequencePlaybackContext::OnMapChange);
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::BeginPIE.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::PrePIEEnded.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::EndPIE.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPreBegin.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPreEnd.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FLevelSequencePlaybackContext::OnPieEvent);
 
 	if (GEngine)
 	{
@@ -183,11 +184,11 @@ FLevelSequencePlaybackContext::FLevelSequencePlaybackContext(ULevelSequence* InL
 FLevelSequencePlaybackContext::~FLevelSequencePlaybackContext()
 {
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	if (GEngine)
 	{

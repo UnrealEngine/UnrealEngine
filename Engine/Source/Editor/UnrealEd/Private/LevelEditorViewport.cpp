@@ -2381,7 +2381,7 @@ FLevelEditorViewportClient::FLevelEditorViewportClient(const TSharedPtr<SLevelVi
 	FEditorSupportDelegates::CleanseEditor.AddRaw(this, &FLevelEditorViewportClient::OnEditorCleanse);
 
 	// Register for editor PIE event that allows you to clean up states that might block PIE
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FLevelEditorViewportClient::OnPreBeginPIE);
+	UE::Editor::PIE::OnPreBegin.AddRaw(this, &FLevelEditorViewportClient::OnPreBeginPIE);
 
 	// Add a delegate so we get informed when an actor has moved.
 	GEngine->OnActorMoved().AddRaw(this, &FLevelEditorViewportClient::OnActorMoved);
@@ -2428,7 +2428,7 @@ FLevelEditorViewportClient::~FLevelEditorViewportClient()
 
 	// Unregister for all global callbacks to this object
 	FEditorSupportDelegates::CleanseEditor.RemoveAll(this);
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
 
 	FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").OnMapChanged().RemoveAll(this);
 

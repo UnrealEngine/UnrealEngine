@@ -7,6 +7,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorLevelUtils.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelUtils.h"
@@ -52,14 +53,14 @@ void ULevelInstanceEditorObject::EnterEdit(UWorld* InEditWorld)
 	EditWorld = InEditWorld;
 	EditorLevelUtils::OnMoveActorsToLevelEvent.AddUObject(this, &ULevelInstanceEditorObject::OnMoveActorsToLevel);
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &ULevelInstanceEditorObject::OnObjectPreSave);
-	FEditorDelegates::OnPackageDeleted.AddUObject(this, &ULevelInstanceEditorObject::OnPackageDeleted);
+	UE::Editor::Assets::OnPackageDeleted.AddUObject(this, &ULevelInstanceEditorObject::OnPackageDeleted);
 }
 
 void ULevelInstanceEditorObject::ExitEdit()
 {
 	EditorLevelUtils::OnMoveActorsToLevelEvent.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
-	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
 
 	EditWorld = nullptr;
 	bMovedActors = false;

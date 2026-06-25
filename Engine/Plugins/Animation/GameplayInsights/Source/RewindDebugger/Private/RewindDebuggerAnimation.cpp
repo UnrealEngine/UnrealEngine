@@ -5,6 +5,7 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Common/ProviderLock.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/PoseWatch.h"
 #include "IAnimationProvider.h"
 #include "IGameplayProvider.h"
@@ -57,18 +58,18 @@ void FRewindDebuggerAnimation::Clear(IRewindDebugger* RewindDebugger)
 
 void FRewindDebuggerAnimation::Initialize()
 {
-	FEditorDelegates::ResumePIE.AddRaw(this, &FRewindDebuggerAnimation::OnPIEResumed);
-	FEditorDelegates::EndPIE.AddRaw(this, &FRewindDebuggerAnimation::OnPIEStopped);
-	FEditorDelegates::SingleStepPIE.AddRaw(this, &FRewindDebuggerAnimation::OnPIESingleStepped);
+	UE::Editor::PIE::OnResume.AddRaw(this, &FRewindDebuggerAnimation::OnPIEResumed);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FRewindDebuggerAnimation::OnPIEStopped);
+	UE::Editor::PIE::OnSingleStep.AddRaw(this, &FRewindDebuggerAnimation::OnPIESingleStepped);
 
 	Instance = this;
 }
 
 void FRewindDebuggerAnimation::Shutdown()
 {
-	FEditorDelegates::ResumePIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::SingleStepPIE.RemoveAll(this);
+	UE::Editor::PIE::OnResume.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnSingleStep.RemoveAll(this);
 
 	Instance = nullptr;
 }

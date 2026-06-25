@@ -11,6 +11,7 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorCategoryUtils.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DynamicBlueprintBinding.h"
@@ -217,7 +218,7 @@ void UK2Node_InputAxisEvent::GetMenuActions(FBlueprintActionDatabaseRegistrar& A
 		if(bRegisterOnce)
 		{
 			bRegisterOnce = false;
-			FEditorDelegates::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
+			UE::Editor::Input::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
 		}
 
 		const UInputSettings* Settings = GetDefault<UInputSettings>();

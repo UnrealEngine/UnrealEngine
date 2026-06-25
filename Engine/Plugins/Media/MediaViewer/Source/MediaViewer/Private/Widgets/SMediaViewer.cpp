@@ -8,6 +8,7 @@
 #include "CanvasTypes.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -109,15 +110,15 @@ SMediaViewer::SMediaViewer()
 	, bInvalidated(true)
 {
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &SMediaViewer::OnWorldCleanUp);
-	FEditorDelegates::OnPackageDeleted.AddRaw(this, &SMediaViewer::OnPackageDeleted);
-	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &SMediaViewer::OnAssetsDeleted);
+	UE::Editor::Assets::OnPackageDeleted.AddRaw(this, &SMediaViewer::OnPackageDeleted);
+	UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &SMediaViewer::OnAssetsDeleted);
 }
 
 SMediaViewer::~SMediaViewer()
 {
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
-	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 }
 
 void SMediaViewer::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)

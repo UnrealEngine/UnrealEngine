@@ -157,6 +157,7 @@
 
 #include "AssetCompilingManager.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "FileHelpers.h"
 #include "FileMediaSource.h"
 #include "ILevelSequenceModule.h"
@@ -1154,7 +1155,7 @@ void FNiagaraEditorModule::OnPreExit()
 
 	UDeviceProfileManager::Get().OnManagerUpdated().Remove(DeviceProfileManagerUpdatedHandle);
 
-	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	UE::Editor::Assets::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
 
 	if (GEditor)
 	{
@@ -1267,7 +1268,7 @@ void FNiagaraEditorModule::StartupModule()
 	DeviceProfileManagerUpdatedHandle = UDeviceProfileManager::Get().OnManagerUpdated().AddRaw(this, &FNiagaraEditorModule::OnDeviceProfileManagerUpdated);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FNiagaraEditorModule::OnPreExit);
 
-	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FNiagaraEditorModule::OnAssetsPreDelete);
+	OnAssetsPreDeleteHandle = UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FNiagaraEditorModule::OnAssetsPreDelete);
 
 	OnModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FNiagaraEditorModule::OnModulesChanged);
 	

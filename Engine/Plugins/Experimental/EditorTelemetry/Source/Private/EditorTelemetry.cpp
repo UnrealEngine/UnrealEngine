@@ -13,6 +13,7 @@
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/AssetManager.h"
 #include "Experimental/ZenServerInterface.h"
@@ -646,7 +647,7 @@ void FEditorTelemetry::StartSession()
 			});
 
 		// Install PIE Mode callbacks
-		FEditorDelegates::StartPIE.AddLambda([this](bool)
+		UE::Editor::PIE::OnStart.AddLambda([this](bool)
 			{
 				// PIE mode has been started. The user has pressed the Start PIE button.
 				// Finish the Editor span
@@ -666,13 +667,13 @@ void FEditorTelemetry::StartSession()
 				PIEStartupSpan->AddAttributes(Attributes);
 			});
 
-		FEditorDelegates::PreBeginPIE.AddLambda([this](bool)
+		UE::Editor::PIE::OnPreBegin.AddLambda([this](bool)
 			{
 				PIEPreBeginSpan = FStudioTelemetry::Get().StartSpan(PIESessionCount == 0 ? PIEPreBeginSpanName : FName(*FString::Printf(TEXT("%s.Iterate"), *PIEPreBeginSpanName.ToString())), PIESpan);
 				PIEPreBeginSpan->AddAttributes(PIESpan->GetAttributes());
 			});
 
-		FEditorDelegates::BeginPIE.AddLambda([this](bool)
+		UE::Editor::PIE::OnBegin.AddLambda([this](bool)
 			{
 				FStudioTelemetry::Get().EndSpan(PIEPreBeginSpan);
 			});
@@ -738,7 +739,7 @@ void FEditorTelemetry::StartSession()
 				}
 			});
 
-		FEditorDelegates::EndPIE.AddLambda([this](bool)
+		UE::Editor::PIE::OnEnd.AddLambda([this](bool)
 			{
 				if (PIESpan.IsValid())
 				{
@@ -749,7 +750,7 @@ void FEditorTelemetry::StartSession()
 				}
 			});
 
-		FEditorDelegates::ShutdownPIE.AddLambda([this](bool)
+		UE::Editor::PIE::OnShutdown.AddLambda([this](bool)
 			{
 				if (PIESpan.IsValid())
 				{

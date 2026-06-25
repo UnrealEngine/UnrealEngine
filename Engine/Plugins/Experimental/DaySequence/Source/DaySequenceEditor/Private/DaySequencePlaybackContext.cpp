@@ -12,6 +12,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieSceneCaptureDialogModule.h"
@@ -166,11 +167,11 @@ FDaySequencePlaybackContext::FDaySequencePlaybackContext(UDaySequence* InDaySequ
 	: DaySequence(InDaySequence)
 {
 	FEditorDelegates::MapChange.AddRaw(this, &FDaySequencePlaybackContext::OnMapChange);
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::BeginPIE.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::PrePIEEnded.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
-	FEditorDelegates::EndPIE.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPreBegin.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnPreEnd.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FDaySequencePlaybackContext::OnPieEvent);
 
 	if (GEngine)
 	{
@@ -182,11 +183,11 @@ FDaySequencePlaybackContext::FDaySequencePlaybackContext(UDaySequence* InDaySequ
 FDaySequencePlaybackContext::~FDaySequencePlaybackContext()
 {
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	if (GEngine)
 	{

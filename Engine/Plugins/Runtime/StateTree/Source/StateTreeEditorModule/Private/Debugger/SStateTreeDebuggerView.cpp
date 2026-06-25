@@ -5,6 +5,7 @@
 #include "SStateTreeDebuggerView.h"
 #include "Debugger/SStateTreeFrameEventsView.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IGameplayProvider.h"
@@ -52,11 +53,11 @@ SStateTreeDebuggerView::~SStateTreeDebuggerView()
 
 	Debugger->ClearSelection();
 
-	FEditorDelegates::BeginPIE.Remove(BeginPIEHandle);
-	FEditorDelegates::PausePIE.Remove(PausePIEHandle);
-	FEditorDelegates::ResumePIE.Remove(ResumePIEHandle);
-	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
-	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+	UE::Editor::PIE::OnBegin.Remove(BeginPIEHandle);
+	UE::Editor::PIE::OnPause.Remove(PausePIEHandle);
+	UE::Editor::PIE::OnResume.Remove(ResumePIEHandle);
+	UE::Editor::PIE::OnSingleStep.Remove(SingleStepPIEHandle);
+	UE::Editor::PIE::OnShutdown.Remove(ShutdownPIEHandle);
 }
 
 void SStateTreeDebuggerView::StartRecording()
@@ -232,12 +233,12 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs
 		Debugger->PauseSessionAnalysis();
 	}
 
-	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
-	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
-	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
-	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
+	BeginPIEHandle = UE::Editor::PIE::OnBegin.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
+	PausePIEHandle = UE::Editor::PIE::OnPause.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
+	ResumePIEHandle = UE::Editor::PIE::OnResume.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
+	SingleStepPIEHandle = UE::Editor::PIE::OnSingleStep.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
+	ShutdownPIEHandle = UE::Editor::PIE::OnShutdown.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
 
 	if (GetDefault<UStateTreeEditorSettings>()->bEnableLegacyDebuggerWindow)
 	{

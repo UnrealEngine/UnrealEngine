@@ -40,6 +40,7 @@
 #include "LevelEditorViewport.h"
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "LevelEditor.h"
 #include "LevelViewportActions.h"
 #include "LevelEditorActions.h"
@@ -362,8 +363,8 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 	GEngine->OnLevelActorDeleted().AddRaw( this, &SLevelViewport::OnLevelActorsRemoved );
 	GEngine->OnEditorClose().AddRaw( this, &SLevelViewport::OnEditorClose );
 
-	FEditorDelegates::PostPIEStarted.AddSP(this, &SLevelViewport::TransitionToPIE);
-	FEditorDelegates::PrePIEEnded.AddSP(this, &SLevelViewport::TransitionFromPIE);
+	UE::Editor::PIE::OnPostStarted.AddSP(this, &SLevelViewport::TransitionToPIE);
+	UE::Editor::PIE::OnPreEnd.AddSP(this, &SLevelViewport::TransitionFromPIE);
 
 	bIsInViewportMenuShowing = false;
 	bIsInViewportMenuInitialized = false;

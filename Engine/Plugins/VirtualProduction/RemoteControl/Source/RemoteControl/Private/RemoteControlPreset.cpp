@@ -37,6 +37,7 @@
 #if WITH_EDITOR
 #include "AnalyticsEventAttribute.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EngineAnalytics.h"
 #include "Engine/Blueprint.h"
 #include "RemoteControlSettings.h"
@@ -2482,8 +2483,8 @@ void URemoteControlPreset::RegisterDelegates()
 		GEngine->OnLevelActorDeleted().AddUObject(this, &URemoteControlPreset::OnActorDeleted);
 	}
 
-	FEditorDelegates::PostPIEStarted.AddUObject(this, &URemoteControlPreset::OnPieEvent);
-	FEditorDelegates::EndPIE.AddUObject(this, &URemoteControlPreset::OnPieEvent);
+	UE::Editor::PIE::OnPostStarted.AddUObject(this, &URemoteControlPreset::OnPieEvent);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &URemoteControlPreset::OnPieEvent);
 
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &URemoteControlPreset::OnReplaceObjects);
 
@@ -2521,8 +2522,8 @@ void URemoteControlPreset::UnregisterDelegates()
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 
 	if (GEngine)
 	{

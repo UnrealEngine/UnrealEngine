@@ -13,6 +13,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor/TransBuffer.h"
 #include "Engine/Engine.h"
@@ -165,7 +166,7 @@ FUnsavedAssetsTracker::FUnsavedAssetsTracker()
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FUnsavedAssetsTracker::OnPostGarbageCollect);
 
 	// Register to get notified when something gets deleted
-	FEditorDelegates::OnPackageDeleted.AddRaw(this, &FUnsavedAssetsTracker::OnPackageDeleted);
+	UE::Editor::Assets::OnPackageDeleted.AddRaw(this, &FUnsavedAssetsTracker::OnPackageDeleted);
 	if (GEngine)
 	{
 		GEngine->OnLevelActorDeleted().AddRaw(this, &FUnsavedAssetsTracker::OnActorDeleted);
@@ -197,7 +198,7 @@ FUnsavedAssetsTracker::~FUnsavedAssetsTracker()
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 	UPackage::PackageMarkedDirtyEvent.RemoveAll(this);
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
-	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 
 	if (GEngine)

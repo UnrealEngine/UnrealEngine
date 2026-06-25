@@ -5,6 +5,7 @@
 #include "AnimPreviewInstance.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EngineUtils.h"
 #include "PersonaPreviewSceneDescription.h"
 #include "IPersonaToolkit.h"
@@ -124,15 +125,15 @@ void SSkeletalMeshDebugSelectionWidget::Construct(const FArguments& InArgs)
 	FWorldDelegates::OnPostWorldRename.AddSPLambda(this, [this](UWorld* World) { Refresh(); } );
 	
 	FWorldDelegates::OnPIEReady.AddSPLambda(this, [this](UGameInstance*) { Refresh(); });
-	FEditorDelegates::PostPIEStarted.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
-	FEditorDelegates::PausePIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
-	FEditorDelegates::ResumePIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
-	FEditorDelegates::SingleStepPIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
-	FEditorDelegates::EndPIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
-	FEditorDelegates::CancelPIE.AddSPLambda(this, [this]() { Refresh(); });
+	UE::Editor::PIE::OnPostStarted.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnPause.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnResume.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnSingleStep.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnEnd.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnCancel.AddSPLambda(this, [this]() { Refresh(); });
 	FEditorDelegates::OnNewActorsPlaced.AddSPLambda(this, [this](UObject*, const TArray<AActor*>&) { Refresh(); });
 	FEditorDelegates::OnDeleteActorsBegin.AddSPLambda(this, [this]() { Refresh(); });
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
+	UE::Editor::PIE::OnSwitchPIEandSIE.AddSPLambda(this, [this](bool bSimulating) { Refresh(); });
 	
 	USelection::SelectObjectEvent.AddSPLambda(this, [this](UObject* NewSelection) { Refresh(); });
 	USelection::SelectionChangedEvent.AddSPLambda(this, [this](UObject* NewSelection) { Refresh(); });

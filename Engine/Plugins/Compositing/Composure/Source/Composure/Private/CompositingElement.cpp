@@ -16,7 +16,8 @@
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
-#include "Editor.h" // for FEditorDelegates::PostPIEStarted
+#include "Editor.h"
+#include "Editor/EditorEngineDelegates.h" // for UE::Editor::PIE::OnPostStarted
 #include "EditorSupport/ICompositingEditor.h"
 #endif 
 
@@ -225,7 +226,7 @@ ACompositingElement::ACompositingElement(const FObjectInitializer& ObjectInitial
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		FEditorDelegates::PostPIEStarted.AddUObject(this, &ACompositingElement::OnPIEStarted);
+		UE::Editor::PIE::OnPostStarted.AddUObject(this, &ACompositingElement::OnPIEStarted);
 	}
 
 	DefaultInputType = UMediaTextureCompositingInput::StaticClass();//UMediaBundleCompositingInput::StaticClass();
@@ -852,7 +853,7 @@ void ACompositingElement::BeginDestroy()
 	FrameReset();
 
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 #endif
 }
 

@@ -220,8 +220,8 @@ class FLyraEditorModule : public FDefaultGameModuleImpl
 				ToolMenusHandle = UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(&RegisterGameEditorMenus));
 			}
 
-			FEditorDelegates::BeginPIE.AddRaw(this, &ThisClass::OnBeginPIE);
-			FEditorDelegates::EndPIE.AddRaw(this, &ThisClass::OnEndPIE);
+			UE::Editor::PIE::OnBegin.AddRaw(this, &ThisClass::OnBeginPIE);
+			UE::Editor::PIE::OnEnd.AddRaw(this, &ThisClass::OnEndPIE);
 		}
 
 		// Register the Context Effects Library asset type actions.
@@ -256,8 +256,8 @@ class FLyraEditorModule : public FDefaultGameModuleImpl
 			}
 		}
 
-		FEditorDelegates::BeginPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnBegin.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 		// Undo UToolMenus
 		if (UObjectInitialized() && ToolMenusHandle.IsValid())

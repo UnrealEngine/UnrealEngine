@@ -7,6 +7,7 @@
 #include "DaySequenceSubsystem.h"
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Blueprint.h"
 #include "IDetailsView.h"
 #include "ISequencer.h"
@@ -371,7 +372,7 @@ void FDaySequenceActorPreview::Register()
 {
 	FDaySequenceEditorToolkit::OnToolkitPostMapChanged().AddRaw(this, &FDaySequenceActorPreview::OnDaySequenceToolkitPostMapChanged);
 	FEditorDelegates::MapChange.AddRaw(this, &FDaySequenceActorPreview::OnMapChanged);
-	FEditorDelegates::BeginPIE.AddRaw(this, &FDaySequenceActorPreview::OnBeginPIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FDaySequenceActorPreview::OnBeginPIE);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FDaySequenceActorPreview::Deregister);
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FDaySequenceActorPreview::OnWorldCleanup);
 }
@@ -380,7 +381,7 @@ void FDaySequenceActorPreview::Deregister()
 {
 	FDaySequenceEditorToolkit::OnToolkitPostMapChanged().RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 
 	if (GEditor)

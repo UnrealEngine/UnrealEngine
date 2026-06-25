@@ -265,19 +265,19 @@ UEditorWorldExtensionCollection::UEditorWorldExtensionCollection() :
 {
 	if( !IsTemplate() )
 	{
-		FEditorDelegates::PostPIEStarted.AddUObject( this, &UEditorWorldExtensionCollection::PostPIEStarted );
-		FEditorDelegates::PrePIEEnded.AddUObject( this, &UEditorWorldExtensionCollection::OnPreEndPIE );
-		FEditorDelegates::EndPIE.AddUObject( this, &UEditorWorldExtensionCollection::OnEndPIE );
-		FEditorDelegates::OnSwitchBeginPIEAndSIE.AddUObject(this, &UEditorWorldExtensionCollection::SwitchPIEAndSIE);
+		UE::Editor::PIE::OnPostStarted.AddUObject( this, &UEditorWorldExtensionCollection::PostPIEStarted );
+		UE::Editor::PIE::OnPreEnd.AddUObject( this, &UEditorWorldExtensionCollection::OnPreEndPIE );
+		UE::Editor::PIE::OnEnd.AddUObject( this, &UEditorWorldExtensionCollection::OnEndPIE );
+		UE::Editor::PIE::OnSwitchPIEandSIE.AddUObject(this, &UEditorWorldExtensionCollection::SwitchPIEAndSIE);
 	}
 }
 
 UEditorWorldExtensionCollection::~UEditorWorldExtensionCollection()
 {
-	FEditorDelegates::PostPIEStarted.RemoveAll( this );
-	FEditorDelegates::PrePIEEnded.RemoveAll( this );
-	FEditorDelegates::EndPIE.RemoveAll( this );
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.RemoveAll( this );
+	UE::Editor::PIE::OnPostStarted.RemoveAll( this );
+	UE::Editor::PIE::OnPreEnd.RemoveAll( this );
+	UE::Editor::PIE::OnEnd.RemoveAll( this );
+	UE::Editor::PIE::OnSwitchPIEandSIE.RemoveAll( this );
 
 	for (const FEditorExtensionTuple& Extension : EditorExtensions)
 	{

@@ -105,6 +105,7 @@
 #include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
@@ -682,7 +683,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	OnInMemoryAssetDeletedHandle = AssetRegistry.OnInMemoryAssetDeleted().AddRaw(this, &FAnimNextEditorModule::HandleInMemoryAssetDeleted);
-	OnAssetsPreDeleteHandle = FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FAnimNextEditorModule::HandleAssetsPreDelete);
+	OnAssetsPreDeleteHandle = UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FAnimNextEditorModule::HandleAssetsPreDelete);
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -780,7 +781,7 @@ void FAnimNextEditorModule::ShutdownModule()
 	}
 	OnInMemoryAssetDeletedHandle.Reset();
 
-	FEditorDelegates::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
+	UE::Editor::Assets::OnAssetsPreDelete.Remove(OnAssetsPreDeleteHandle);
 	OnAssetsPreDeleteHandle.Reset();
 	PreDeleteUDSVariableSnapshot.Reset();
 }

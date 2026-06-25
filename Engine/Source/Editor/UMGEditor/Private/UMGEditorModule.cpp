@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -85,8 +86,8 @@ public:
 
 		// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
-		FEditorDelegates::StartPIE.AddRaw(this, &FUMGEditorModule::OnStartPIE);
-		FEditorDelegates::EndPIE.AddRaw(this, &FUMGEditorModule::OnEndPIE);
+		UE::Editor::PIE::OnStart.AddRaw(this, &FUMGEditorModule::OnStartPIE);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FUMGEditorModule::OnEndPIE);
 
 		if (GIsEditor)
 		{
@@ -160,8 +161,8 @@ public:
 	virtual void ShutdownModule() override
 	{
 		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
-		FEditorDelegates::StartPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnStart.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 		FModuleManager::Get().OnModulesChanged().Remove(ModuleChangedHandle);
 

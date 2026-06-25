@@ -6,6 +6,7 @@
 #include "Common/ProviderLock.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/Application/SlateApplication.h"
@@ -92,13 +93,13 @@ FRewindDebugger::FRewindDebugger()
 
 	RecordingDuration.Set(0);
 
-	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FRewindDebugger::OnPIEStarted);
-	PausePIEHandle = FEditorDelegates::PausePIE.AddRaw(this, &FRewindDebugger::OnPIEPaused);
-	ResumePIEHandle = FEditorDelegates::ResumePIE.AddRaw(this, &FRewindDebugger::OnPIEResumed);
-	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddRaw(this, &FRewindDebugger::OnPIESingleStepped);
+	PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddRaw(this, &FRewindDebugger::OnPIEStarted);
+	PausePIEHandle = UE::Editor::PIE::OnPause.AddRaw(this, &FRewindDebugger::OnPIEPaused);
+	ResumePIEHandle = UE::Editor::PIE::OnResume.AddRaw(this, &FRewindDebugger::OnPIEResumed);
+	SingleStepPIEHandle = UE::Editor::PIE::OnSingleStep.AddRaw(this, &FRewindDebugger::OnPIESingleStepped);
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddRaw(this, &FRewindDebugger::OnPIEStopped);
-	SIESwitchHandle = FEditorDelegates::OnSwitchBeginPIEAndSIE.AddRaw(this, &FRewindDebugger::OnSIESwitch);
+	ShutdownPIEHandle = UE::Editor::PIE::OnShutdown.AddRaw(this, &FRewindDebugger::OnPIEStopped);
+	SIESwitchHandle = UE::Editor::PIE::OnSwitchPIEandSIE.AddRaw(this, &FRewindDebugger::OnSIESwitch);
 
 	RootObjectName.OnPropertyChanged = RootObjectName.OnPropertyChanged.CreateLambda([this](FString Target)
 		{
@@ -155,12 +156,12 @@ FRewindDebugger::FRewindDebugger()
 
 FRewindDebugger::~FRewindDebugger()
 {
-	FEditorDelegates::PreBeginPIE.Remove(PreBeginPIEHandle);
-	FEditorDelegates::PausePIE.Remove(PausePIEHandle);
-	FEditorDelegates::ResumePIE.Remove(ResumePIEHandle);
-	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
-	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.Remove(SIESwitchHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
+	UE::Editor::PIE::OnPause.Remove(PausePIEHandle);
+	UE::Editor::PIE::OnResume.Remove(ResumePIEHandle);
+	UE::Editor::PIE::OnSingleStep.Remove(SingleStepPIEHandle);
+	UE::Editor::PIE::OnShutdown.Remove(ShutdownPIEHandle);
+	UE::Editor::PIE::OnSwitchPIEandSIE.Remove(SIESwitchHandle);
 
 	FTSTicker::RemoveTicker(TickerHandle);
 

@@ -21,6 +21,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "PackageTools.h"
 #include "Selection.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -132,7 +133,7 @@ void FAvaPlaybackUtils::PurgePackages(const TArray<UPackage*>& InExistingPackage
 	}
 	
 	// Broadcast the eminent objects destruction (ex. tell BlueprintActionDatabase to release its reference(s) on Blueprint(s) right now)
-	FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
+	UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
 
 	// Mark objects as purgeable.
 	for (UObject* Object : ObjectsToPurge)

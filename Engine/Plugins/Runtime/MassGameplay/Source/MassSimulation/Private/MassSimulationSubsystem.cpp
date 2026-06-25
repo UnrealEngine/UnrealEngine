@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassSimulationSubsystem)
@@ -110,8 +111,8 @@ void UMassSimulationSubsystem::PostInitialize()
 		// in editor worlds we need to rebuild the pipeline at this point since OnWorldBeginPlay won't be called
 		RebuildTickPipeline();
 
-		PieBeginEventHandle = FEditorDelegates::BeginPIE.AddUObject(this, &UMassSimulationSubsystem::OnPieBegin);
-		PieEndedEventHandle = FEditorDelegates::PrePIEEnded.AddUObject(this, &UMassSimulationSubsystem::OnPieEnded);
+		PieBeginEventHandle = UE::Editor::PIE::OnBegin.AddUObject(this, &UMassSimulationSubsystem::OnPieBegin);
+		PieEndedEventHandle = UE::Editor::PIE::OnPreEnd.AddUObject(this, &UMassSimulationSubsystem::OnPieEnded);
 
 		UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
 		check(Settings);
@@ -309,12 +310,12 @@ void UMassSimulationSubsystem::ReleaseEventHandles()
 #if WITH_EDITOR
 	if (PieBeginEventHandle.IsValid())
 	{
-		FEditorDelegates::BeginPIE.Remove(PieBeginEventHandle);
+		UE::Editor::PIE::OnBegin.Remove(PieBeginEventHandle);
 		PieBeginEventHandle.Reset();
 	}
 	if (PieEndedEventHandle.IsValid())
 	{
-		FEditorDelegates::PrePIEEnded.Remove(PieEndedEventHandle);
+		UE::Editor::PIE::OnPreEnd.Remove(PieEndedEventHandle);
 		PieEndedEventHandle.Reset();
 	}
 	if (MassEntitySettingsChangeHandle.IsValid())

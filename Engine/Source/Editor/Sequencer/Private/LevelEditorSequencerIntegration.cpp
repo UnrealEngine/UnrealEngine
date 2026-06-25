@@ -53,6 +53,7 @@
 #include "UnrealEdMisc.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorSupportDelegates.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "ToolMenus.h"
 
@@ -229,8 +230,8 @@ void FLevelEditorSequencerIntegration::Initialize(const FLevelEditorSequencerInt
 
 	// Register for saving the level so that the state of the scene can be restored before saving and updated after saving.
 	{
-		FDelegateHandle Handle = FEditorDelegates::PreSaveWorldWithContext.AddRaw(this, &FLevelEditorSequencerIntegration::OnPreSaveWorld);
-		AcquiredResources.Add([=]{ FEditorDelegates::PreSaveWorldWithContext.Remove(Handle); });
+		FDelegateHandle Handle = UE::Editor::World::OnPreSave.AddRaw(this, &FLevelEditorSequencerIntegration::OnPreSaveWorld);
+		AcquiredResources.Add([=]{ UE::Editor::World::OnPreSave.Remove(Handle); });
 	}
 	{
 		FDelegateHandle Handle = FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &FLevelEditorSequencerIntegration::OnPostSaveWorld);
@@ -253,12 +254,12 @@ void FLevelEditorSequencerIntegration::Initialize(const FLevelEditorSequencerInt
 		AcquiredResources.Add([=] { FEditorDelegates::OnPostAssetValidation.Remove(Handle); });
 	}
 	{
-		FDelegateHandle Handle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FLevelEditorSequencerIntegration::OnPreBeginPIE);
-		AcquiredResources.Add([=]{ FEditorDelegates::PreBeginPIE.Remove(Handle); });
+		FDelegateHandle Handle = UE::Editor::PIE::OnPreBegin.AddRaw(this, &FLevelEditorSequencerIntegration::OnPreBeginPIE);
+		AcquiredResources.Add([=]{ UE::Editor::PIE::OnPreBegin.Remove(Handle); });
 	}
 	{
-		FDelegateHandle Handle = FEditorDelegates::EndPIE.AddRaw(this, &FLevelEditorSequencerIntegration::OnEndPIE);
-		AcquiredResources.Add([=]{ FEditorDelegates::EndPIE.Remove(Handle); });
+		FDelegateHandle Handle = UE::Editor::PIE::OnEnd.AddRaw(this, &FLevelEditorSequencerIntegration::OnEndPIE);
+		AcquiredResources.Add([=]{ UE::Editor::PIE::OnEnd.Remove(Handle); });
 	}
 	{
 		FDelegateHandle Handle = FGameDelegates::Get().GetEndPlayMapDelegate().AddRaw(this, &FLevelEditorSequencerIntegration::OnEndPlayMap);

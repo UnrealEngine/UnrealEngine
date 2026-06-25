@@ -7,6 +7,7 @@
 #include "Engine/GameViewportClient.h"
 #include "UtilsCore.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "VideoProducerBackBufferComposited.h"
 #include "VideoProducerPIEViewport.h"
 #include "VideoProducerLevelEditor.h"
@@ -210,8 +211,8 @@ namespace UE::EditorPixelStreaming2
 		});
 
 #if WITH_EDITOR
-		FEditorDelegates::PostPIEStarted.AddRaw(this, &FPixelStreaming2EditorModule::OnBeginPIE);
-		FEditorDelegates::EndPIE.AddRaw(this, &FPixelStreaming2EditorModule::OnEndPIE);
+		UE::Editor::PIE::OnPostStarted.AddRaw(this, &FPixelStreaming2EditorModule::OnBeginPIE);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FPixelStreaming2EditorModule::OnEndPIE);
 #endif
 	}
 

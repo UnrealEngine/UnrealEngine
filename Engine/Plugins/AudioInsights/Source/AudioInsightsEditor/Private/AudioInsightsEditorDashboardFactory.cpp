@@ -13,6 +13,7 @@
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/World.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/LayoutService.h"
@@ -360,13 +361,13 @@ namespace UE::Audio::Insights
 
 		if (OnPIEStartedHandle.IsValid())
 		{
-			FEditorDelegates::PostPIEStarted.Remove(OnPIEStartedHandle);
+			UE::Editor::PIE::OnPostStarted.Remove(OnPIEStartedHandle);
 			OnPIEStartedHandle.Reset();
 		}
 
 		if (OnPIEStoppedHandle.IsValid())
 		{
-			FEditorDelegates::EndPIE.Remove(OnPIEStoppedHandle);
+			UE::Editor::PIE::OnEnd.Remove(OnPIEStoppedHandle);
 			OnPIEStoppedHandle.Reset();
 		}
 
@@ -1485,12 +1486,12 @@ namespace UE::Audio::Insights
 
 		if (!OnPIEStartedHandle.IsValid())
 		{
-			OnPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddSP(this, &FEditorDashboardFactory::OnPIEStarted);
+			OnPIEStartedHandle = UE::Editor::PIE::OnPostStarted.AddSP(this, &FEditorDashboardFactory::OnPIEStarted);
 		}
 
 		if (!OnPIEStoppedHandle.IsValid())
 		{
-			OnPIEStoppedHandle = FEditorDelegates::EndPIE.AddSP(this, &FEditorDashboardFactory::OnPIEStopped);
+			OnPIEStoppedHandle = UE::Editor::PIE::OnEnd.AddSP(this, &FEditorDashboardFactory::OnPIEStopped);
 		}
 
 		if (!OnOnlyTraceAudioChannelsPropertyChangedHandle.IsValid())

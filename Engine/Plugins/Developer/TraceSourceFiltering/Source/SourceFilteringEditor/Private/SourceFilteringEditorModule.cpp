@@ -22,6 +22,7 @@
 
 #include "Engine/Blueprint.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 IMPLEMENT_MODULE(FSourceFilteringEditorModule, SourceFilteringEditor);
 
@@ -66,7 +67,7 @@ void FSourceFilteringEditorModule::StartupModule()
 #if WITH_EDITOR
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	AssetRegistryModule.Get().OnInMemoryAssetDeleted().AddRaw(this, &FSourceFilteringEditorModule::HandleAssetDeleted);
-	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FSourceFilteringEditorModule::OnAssetsPendingDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FSourceFilteringEditorModule::OnAssetsPendingDelete);
 #endif // WITH_EDITOR
 }
 

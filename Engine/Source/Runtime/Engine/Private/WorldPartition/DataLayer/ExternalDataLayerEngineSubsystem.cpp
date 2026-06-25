@@ -8,6 +8,7 @@
 #include "Algo/Find.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #endif
@@ -72,7 +73,7 @@ void UExternalDataLayerEngineSubsystem::Initialize(FSubsystemCollectionBase& Col
 	Super::Initialize(Collection);
 	LevelExternalActorsPathsProviderDelegateHandle = ULevel::RegisterLevelExternalActorsPathsProvider(ULevel::FLevelExternalActorsPathsProviderDelegate::CreateUObject(this, &UExternalDataLayerEngineSubsystem::OnGetLevelExternalActorsPaths));
 	LevelMountPointResolverDelegateHandle = ULevel::RegisterLevelMountPointResolver(ULevel::FLevelMountPointResolverDelegate::CreateUObject(this, &UExternalDataLayerEngineSubsystem::OnResolveLevelMountPoint));
-	FEditorDelegates::OnAssetsPreDelete.AddUObject(this, &UExternalDataLayerEngineSubsystem::OnAssetsPreDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &UExternalDataLayerEngineSubsystem::OnAssetsPreDelete);
 }
 
 void UExternalDataLayerEngineSubsystem::Deinitialize()
@@ -80,7 +81,7 @@ void UExternalDataLayerEngineSubsystem::Deinitialize()
 	Super::Deinitialize();
 	ULevel::UnregisterLevelExternalActorsPathsProvider(LevelExternalActorsPathsProviderDelegateHandle);
 	ULevel::UnregisterLevelMountPointResolver(LevelMountPointResolverDelegateHandle);
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 }
 
 void UExternalDataLayerEngineSubsystem::OnAssetsPreDelete(const TArray<UObject*>& Objects)

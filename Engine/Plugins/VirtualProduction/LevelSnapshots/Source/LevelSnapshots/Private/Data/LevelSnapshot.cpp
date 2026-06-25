@@ -25,6 +25,7 @@
 #include "UObject/Package.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "Logging/MessageLog.h"
@@ -412,7 +413,7 @@ void ULevelSnapshot::EnsureWorldInitialised()
 		// Decision: Now (= 5.4.2), the below events are the only known cases where our snapshot is deleted... hence we do not use PreGarbageCollectConditionalBeginDestroy due to lack of querying API.
 		// For future reference: If the PreGarbageCollectConditionalBeginDestroy API ever returns the list of objects to be destroyed, then you should
 		// replace OnAssetsPreDelete and OnPreDestructiveAssetActionWithArgs with PreGarbageCollectConditionalBeginDestroy.
-		FEditorDelegates::OnAssetsPreDelete.AddWeakLambda(this, [this](const TArray<UObject*>& ObjectsAboutToDelete)
+		UE::Editor::Assets::OnAssetsPreDelete.AddWeakLambda(this, [this](const TArray<UObject*>& ObjectsAboutToDelete)
 		{
 			const bool bHasInitializedWorld = RootSnapshotWorld != nullptr;
 			if (bHasInitializedWorld && ObjectsAboutToDelete.Contains(this))
@@ -486,7 +487,7 @@ void ULevelSnapshot::DestroyWorld()
 			Handle.Reset();
 		}
 #if WITH_EDITOR
-		FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+		UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.RemoveAll(this);
 #endif
 		

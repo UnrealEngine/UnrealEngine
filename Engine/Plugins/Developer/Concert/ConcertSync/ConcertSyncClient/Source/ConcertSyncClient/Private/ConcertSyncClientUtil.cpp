@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConcertSyncClientUtil.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ConcertSyncArchives.h"
 #include "ConcertClientObjectFactory.h"
 #include "ConcertTransactionEvents.h"
@@ -770,7 +771,7 @@ void PurgePackages(TArrayView<const FName> InPackageNames)
 	}
 
 	// Broadcast the eminent objects destruction (ex. tell BlueprintActionDatabase to release its reference(s) on Blueprint(s) right now)
-	FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
+	UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
 
 	// Mark objects as purgeable.
 	for (UObject* Object : ObjectsToPurge)

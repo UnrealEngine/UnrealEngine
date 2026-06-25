@@ -232,7 +232,7 @@ void UEditorEngine::EndPlayMap()
 
 	TGuardValue<bool> GuardIsEndingPlay(bIsEndingPlay, true);
 
-	FEditorDelegates::PrePIEEnded.Broadcast( bIsSimulatingInEditor );
+	UE::Editor::PIE::OnPreEnd.Broadcast( bIsSimulatingInEditor );
 
 	// Restore optionally minimized windows.
 	// We always restore no matter what the setting is since it could be toggled during PIE.
@@ -303,7 +303,7 @@ void UEditorEngine::EndPlayMap()
 	GetSelectedComponents()->DeselectAll();
 
 	// let the editor and the world know
-	FEditorDelegates::EndPIE.Broadcast(bIsSimulatingInEditor);
+	UE::Editor::PIE::OnEnd.Broadcast(bIsSimulatingInEditor);
 	FWorldDelegates::OnPIEEnded.Broadcast(PlayWorld->GetGameInstance());
 
 	// clean up any previous Play From Here sessions
@@ -708,7 +708,7 @@ void UEditorEngine::EndPlayMap()
 	}
 	GEditor->GetSelectedActors()->EndBatchSelectOperation(true);
 	
-	FEditorDelegates::ShutdownPIE.Broadcast(bIsSimulatingInEditor);
+	UE::Editor::PIE::OnShutdown.Broadcast(bIsSimulatingInEditor);
 }
 
 void UEditorEngine::CleanupPIEOnlineSessions(TArray<FName> OnlineIdentifiers)
@@ -1017,7 +1017,7 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 
 void UEditorEngine::CancelRequestPlaySession()
 {
-	FEditorDelegates::CancelPIE.Broadcast();
+	UE::Editor::PIE::OnCancel.Broadcast();
 	PlaySessionRequest.Reset();
 	PlayInEditorSessionInfo.Reset();
 }
@@ -1077,17 +1077,17 @@ bool UEditorEngine::SetPIEWorldsPaused(bool Paused)
 
 void UEditorEngine::PlaySessionPaused()
 {
-	FEditorDelegates::PausePIE.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnPause.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 }
 
 void UEditorEngine::PlaySessionResumed()
 {
-	FEditorDelegates::ResumePIE.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnResume.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 }
 
 void UEditorEngine::PlaySessionSingleStepped()
 {
-	FEditorDelegates::SingleStepPIE.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnSingleStep.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 }
 
 bool UEditorEngine::ProcessDebuggerCommands(const FKey InKey, const FModifierKeysState ModifierKeyState, EInputEvent EventType )
@@ -1191,7 +1191,7 @@ void UEditorEngine::StartQueuedPlaySessionRequestImpl()
 		return;
 	}
 
-	FEditorDelegates::StartPIE.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnStart.Broadcast(PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 
 	// We'll branch primarily based on the Session Destination, because it affects which settings we apply and how.
 	switch (PlaySessionRequest->SessionDestination)
@@ -2052,7 +2052,7 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 		return;
 	}
 
-	FEditorDelegates::OnPreSwitchBeginPIEAndSIE.Broadcast(bIsSimulatingInEditor);
+	UE::Editor::PIE::OnPreSwitchPIEandSIE.Broadcast(bIsSimulatingInEditor);
 
 	if( FEngineAnalytics::IsAvailable() && !bNewSession )
 	{
@@ -2173,7 +2173,7 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 		}
 	}
 
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.Broadcast( bIsSimulatingInEditor );
+	UE::Editor::PIE::OnSwitchPIEandSIE.Broadcast( bIsSimulatingInEditor );
 }
 
 int32 UEditorEngine::OnSwitchWorldForSlatePieWindow(int32 WorldID, int32 WorldPIEInstance)
@@ -2585,7 +2585,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	check(InRequestParams.SessionDestination == EPlaySessionDestinationType::InProcess);
 
 	// Broadcast PreBeginPIE before checks that might block PIE below (BeginPIE is broadcast below after the checks)
-	FEditorDelegates::PreBeginPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnPreBegin.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 	const double PIEStartTime = FPlatformTime::Seconds();;
 	const FScopedBusyCursor BusyCursor;
 
@@ -2645,7 +2645,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 
 	// Broadcast BeginPIE after checks that might block PIE above (PreBeginPIE is broadcast above before the checks)
 	// ToDo: Shouldn't this move below the early-out for Error'd Blueprints?
-	FEditorDelegates::BeginPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnBegin.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 
 	UWorld* InWorld = GetEditorWorldContext().World();
 
@@ -2673,7 +2673,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		{
 			FMessageLog("BlueprintLog").Open(EMessageSeverity::Warning);
 
-			FEditorDelegates::EndPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+			UE::Editor::PIE::OnEnd.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 			FNavigationSystem::OnPIEEnd(*InWorld);
 			CancelRequestPlaySession();
 			return;
@@ -2696,7 +2696,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		const bool bContinuePIE = AssetCompiler->HandleOutOfDateAssets(InRequestParams, AssetsWithErrors);
 		if (!bContinuePIE && !GIsDemoMode)
 		{
-			FEditorDelegates::EndPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+			UE::Editor::PIE::OnEnd.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 			FNavigationSystem::OnPIEEnd(*InWorld);
 			CancelRequestPlaySession();
 			return;
@@ -2992,7 +2992,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FEditorDelegates::PostPIEStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnPostStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
 }
 
 /** Creates an GameInstance with the given settings. A window is created if this isn't a server. */
@@ -3020,7 +3020,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 	if (!InitializeResult.IsSuccess())
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, InitializeResult.FailureReason);
-		FEditorDelegates::EndPIE.Broadcast(InPIEParameters.bSimulateInEditor);
+		UE::Editor::PIE::OnEnd.Broadcast(InPIEParameters.bSimulateInEditor);
 		FNavigationSystem::OnPIEEnd(*EditorWorld);
 
 		GameInstance->RemoveFromRoot();

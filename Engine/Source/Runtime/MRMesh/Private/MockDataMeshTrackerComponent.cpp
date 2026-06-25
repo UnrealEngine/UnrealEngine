@@ -6,6 +6,7 @@
 #include "GameFramework/WorldSettings.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 #include "MRMeshComponent.h"
 
@@ -269,7 +270,7 @@ UMockDataMeshTrackerComponent::UMockDataMeshTrackerComponent(const FObjectInitia
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::PrePIEEnded.AddUObject(this, &UMockDataMeshTrackerComponent::PrePIEEnded);
+		UE::Editor::PIE::OnPreEnd.AddUObject(this, &UMockDataMeshTrackerComponent::PrePIEEnded);
 	}
 #endif
 }
@@ -640,7 +641,7 @@ void UMockDataMeshTrackerComponent::FinishDestroy()
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::PrePIEEnded.RemoveAll(this);
+		UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 	}
 #endif
 	Impl->Destroy();

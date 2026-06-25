@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 // Reference: https://docs.ndi.video/all/developing-with-ndi/advanced-sdk/ndi-sdk-review/video-formats/frame-synchronization
@@ -137,10 +138,10 @@ bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, 
 		});
 
 		// We handle this in the 'Play In Editor' versions as well.
-		FEditorDelegates::PrePIEEnded.AddSPLambda(this, [This=this](const bool)
+		UE::Editor::PIE::OnPreEnd.AddSPLambda(this, [This=this](const bool)
 		{
 			This->Shutdown();
-			FEditorDelegates::PrePIEEnded.RemoveAll(This);
+			UE::Editor::PIE::OnPreEnd.RemoveAll(This);
 		});
 #endif
 	}

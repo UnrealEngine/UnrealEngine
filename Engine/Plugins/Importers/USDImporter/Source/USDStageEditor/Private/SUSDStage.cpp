@@ -27,6 +27,7 @@
 #include "ActorTreeItem.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "Engine/World.h"
 #include "EngineAnalytics.h"
@@ -259,8 +260,8 @@ void SUsdStage::Construct(const FArguments& InArgs)
 
 	OnViewportSelectionChangedHandle = USelection::SelectionChangedEvent.AddSP(SharedThis(this), &SUsdStage::OnViewportSelectionChanged);
 
-	PostPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddSP(SharedThis(this), &SUsdStage::OnPostPIEStarted);
-	EndPIEHandle = FEditorDelegates::EndPIE.AddSP(SharedThis(this), &SUsdStage::OnEndPIE);
+	PostPIEStartedHandle = UE::Editor::PIE::OnPostStarted.AddSP(SharedThis(this), &SUsdStage::OnPostPIEStarted);
+	EndPIEHandle = UE::Editor::PIE::OnEnd.AddSP(SharedThis(this), &SUsdStage::OnEndPIE);
 
 	IUsdStageModule& UsdStageModule = FModuleManager::Get().LoadModuleChecked<IUsdStageModule>("UsdStage");
 	ViewModel.UsdStageActor = UsdStageModule.FindUsdStageActor(IUsdClassesModule::GetCurrentWorld());
@@ -588,8 +589,8 @@ SUsdStage::~SUsdStage()
 {
 	FSlateApplication::Get().OnPreTick().RemoveAll(this);
 
-	FEditorDelegates::PostPIEStarted.Remove(PostPIEStartedHandle);
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+	UE::Editor::PIE::OnPostStarted.Remove(PostPIEStartedHandle);
+	UE::Editor::PIE::OnEnd.Remove(EndPIEHandle);
 
 	GEditor->OnEditorClose().Remove(OnEditorCloseHandle);
 

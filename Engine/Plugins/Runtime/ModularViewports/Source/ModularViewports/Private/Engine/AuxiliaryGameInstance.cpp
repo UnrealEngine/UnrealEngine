@@ -13,6 +13,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogAuxiliaryGame, Log, All);
@@ -104,7 +105,7 @@ FAuxiliaryGameInstance::FAuxiliaryGameInstance(UGameInstance& InGameInstance)
 #if WITH_EDITOR
 	if (GEditor)
 	{
-		EndPIEHandle = FEditorDelegates::EndPIE.AddLambda([this](const bool /*bIsSimulating*/)
+		EndPIEHandle = UE::Editor::PIE::OnEnd.AddLambda([this](const bool /*bIsSimulating*/)
 		{
 			Teardown();
 		});
@@ -141,7 +142,7 @@ FAuxiliaryGameInstance::~FAuxiliaryGameInstance()
 #if WITH_EDITOR
 	if (EndPIEHandle.IsValid() && GEditor)
 	{
-		FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+		UE::Editor::PIE::OnEnd.Remove(EndPIEHandle);
 	}
 	EndPIEHandle.Reset();
 #endif

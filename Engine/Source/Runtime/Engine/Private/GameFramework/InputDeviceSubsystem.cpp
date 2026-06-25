@@ -13,6 +13,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"		// For PIE delegates
+#include "Editor/EditorEngineDelegates.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -217,10 +218,10 @@ void UInputDeviceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FInputDeviceRegistry::OnInputDeviceDescriptorChanged().AddUObject(this, &UInputDeviceSubsystem::HandleInputDeviceDescriptorChanged);
 
 #if WITH_EDITOR
-	FEditorDelegates::PreBeginPIE.AddUObject(this, &UInputDeviceSubsystem::OnPrePIEStarted);
-	FEditorDelegates::PausePIE.AddUObject(this, &UInputDeviceSubsystem::OnPIEPaused);
-	FEditorDelegates::ResumePIE.AddUObject(this, &UInputDeviceSubsystem::OnPIEResumed);
-	FEditorDelegates::EndPIE.AddUObject(this, &UInputDeviceSubsystem::OnPIEStopped);
+	UE::Editor::PIE::OnPreBegin.AddUObject(this, &UInputDeviceSubsystem::OnPrePIEStarted);
+	UE::Editor::PIE::OnPause.AddUObject(this, &UInputDeviceSubsystem::OnPIEPaused);
+	UE::Editor::PIE::OnResume.AddUObject(this, &UInputDeviceSubsystem::OnPIEResumed);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UInputDeviceSubsystem::OnPIEStopped);
 #endif	// WITH_EDITOR
 }
 

@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Utils.h"
 #include "UnrealEdGlobals.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Selection.h"
 #include "EditorModeManager.h"
 #include "Toolkits/ToolkitManager.h"
@@ -73,7 +74,7 @@ void IMeshPaintEdMode::Enter()
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &IMeshPaintEdMode::OnObjectsReplaced);
 
 	// Hook into pre/post world save, so that the original collision volumes can be temporarily reinstated
-	FEditorDelegates::PreSaveWorldWithContext.AddSP(this, &IMeshPaintEdMode::OnPreSaveWorld);
+	UE::Editor::World::OnPreSave.AddSP(this, &IMeshPaintEdMode::OnPreSaveWorld);
 	FEditorDelegates::PostSaveWorldWithContext.AddSP(this, &IMeshPaintEdMode::OnPostSaveWorld);
 
 	// Catch assets if they are about to be (re)imported
@@ -141,7 +142,7 @@ void IMeshPaintEdMode::Exit()
 	AssetRegistryModule.Get().OnAssetRemoved().RemoveAll(this);
 	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	USelection::SelectionChangedEvent.Remove(SelectionChangedHandle);

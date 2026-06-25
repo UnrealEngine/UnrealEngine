@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetTools.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Factories/Factory.h"
 #include "Factories/BlueprintFactory.h"
 #include "MaterialShared.h"
@@ -1853,7 +1854,7 @@ bool UAssetToolsImpl::CreateAssetAsync(const FString& AssetName, const FString& 
 	UPackage* Pkg = CreatePackage(*PackageName);
 	EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
 
-	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(Factory);
 
 	TStrongObjectPtr<UPackage> DontGCPackage(Pkg);
 
@@ -2020,7 +2021,7 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const 
 			bool bCreateAsset = true;
 			if (bCallConfigureProperties)
 			{
-				FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+				UE::Editor::Assets::OnConfigureNewAsset.Broadcast(Factory);
 				bCreateAsset = Factory->ConfigureProperties();
 			}
 
@@ -2110,7 +2111,7 @@ bool UAssetToolsImpl::CreateAssetWithDialogAsync(const FString& AssetName, const
 		return false;
 	}
 
-	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(Factory);
 
 	return Factory->ConfigurePropertiesAsync(
 		FOnFactoryConfigurePropertiesAsyncComplete::CreateUObject(this, &UAssetToolsImpl::CreateAssetWithDialogAsync_OnComplete,

@@ -3,7 +3,8 @@
 
 #pragma once
 
-#include "BinkMediaPlayer.h" 
+#include "BinkMediaPlayer.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "EditorUndoClient.h"
 #include "EditorReimportHandler.h"
@@ -24,7 +25,7 @@ struct FBinkMediaPlayerEditorToolkit : public FAssetEditorToolkit, public FEdito
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 
 		GEditor->UnregisterForUndo(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 	}
 
 	void Initialize( UBinkMediaPlayer* InMediaPlayer, const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost );

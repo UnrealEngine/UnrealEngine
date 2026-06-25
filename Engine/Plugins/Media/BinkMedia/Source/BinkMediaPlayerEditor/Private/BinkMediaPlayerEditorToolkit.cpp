@@ -26,7 +26,7 @@ void FBinkMediaPlayerEditorToolkit::Initialize( UBinkMediaPlayer* InMediaPlayer,
 	MediaPlayer->SetFlags(RF_Transactional);
 	GEditor->RegisterForUndo(this);
 
-	FEditorDelegates::EndPIE.AddRaw(this, &FBinkMediaPlayerEditorToolkit::HandleEditorEndPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FBinkMediaPlayerEditorToolkit::HandleEditorEndPIE);
 
 	const FBinkMediaPlayerEditorCommands& Commands = FBinkMediaPlayerEditorCommands::Get();
 

@@ -3,6 +3,7 @@
 #include "VideoInputTab/SMediaFrameworkVideoInput.h"
 
 #include "DetailsViewArgs.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
@@ -210,7 +211,7 @@ SMediaFrameworkVideoInput::~SMediaFrameworkVideoInput()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 	Stop();
 }
 
@@ -219,7 +220,7 @@ void SMediaFrameworkVideoInput::Construct(const FArguments& InArgs)
 {
 	bIsPlaying = false;
 
-	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &SMediaFrameworkVideoInput::OnAssetsPreDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &SMediaFrameworkVideoInput::OnAssetsPreDelete);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddRaw(this, &SMediaFrameworkVideoInput::OnObjectPreEditChange);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SMediaFrameworkVideoInput::OnObjectPostEditChange);
 

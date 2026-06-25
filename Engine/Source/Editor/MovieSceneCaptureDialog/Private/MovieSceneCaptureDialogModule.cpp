@@ -43,6 +43,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Images/SThrobber.h"
@@ -436,7 +437,7 @@ void FInEditorCapture::Start()
 	CaptureObject->OnCaptureFinished().AddRaw(this, &FInEditorCapture::OnLevelSequenceFinished);
 
 	UGameViewportClient::OnViewportCreated().AddRaw(this, &FInEditorCapture::OnPIEViewportStarted);
-	FEditorDelegates::EndPIE.AddRaw(this, &FInEditorCapture::OnEndPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FInEditorCapture::OnEndPIE);
 		
 	FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
 	if (AudioDevice)
@@ -563,7 +564,7 @@ void FInEditorCapture::OnPIEViewportStarted()
 
 void FInEditorCapture::Shutdown()
 {
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	UGameViewportClient::OnViewportCreated().RemoveAll(this);
 	CaptureObject->OnCaptureFinished().RemoveAll(this);
 

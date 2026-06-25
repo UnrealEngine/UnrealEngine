@@ -26,6 +26,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 namespace
@@ -525,7 +526,7 @@ void FOnlineIdentityGDK::HookGDKEvents()
 	AppInitComplete = FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FOnlineIdentityGDK::OnEngineInitComplete);
 
 #if WITH_EDITOR
-	PostPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddRaw(this, &FOnlineIdentityGDK::OnPostPIEStarted);
+	PostPIEStartedHandle = UE::Editor::PIE::OnPostStarted.AddRaw(this, &FOnlineIdentityGDK::OnPostPIEStarted);
 #endif
 
 	InputDeviceConnectionChanged = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(this, &FOnlineIdentityGDK::OnInputDeviceConnectionChange);
@@ -539,7 +540,7 @@ void FOnlineIdentityGDK::UnhookGDKEvents()
 {
 	FCoreDelegates::OnFEngineLoopInitComplete.Remove(AppInitComplete);
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.Remove(PostPIEStartedHandle);
+	UE::Editor::PIE::OnPostStarted.Remove(PostPIEStartedHandle);
 #endif
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(InputDeviceConnectionChanged);
 	IPlatformInputDeviceMapper::Get().GetOnInputDevicePairingChange().Remove(InputDevicePairingChanged);

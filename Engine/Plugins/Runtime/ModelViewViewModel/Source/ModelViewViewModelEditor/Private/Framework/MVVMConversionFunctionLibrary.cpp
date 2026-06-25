@@ -14,6 +14,7 @@
 #include "Editor.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -99,7 +100,7 @@ FCollection::FCollection()
 	AssetRegistry.OnAssetRemoved().AddRaw(this, &FCollection::HandleAssetRemoved);
 	AssetRegistry.OnAssetRenamed().AddRaw(this, &FCollection::HandleAssetRenamed);
 
-	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FCollection::HandleObjectPendingDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FCollection::HandleObjectPendingDelete);
 	FKismetEditorUtilities::OnBlueprintUnloaded.AddRaw(this, &FCollection::HandleBlueprintUnloaded);
 
 	FModuleManager::Get().OnModulesChanged().AddRaw(this, &FCollection::HandleModulesChanged);
@@ -122,7 +123,7 @@ FCollection::~FCollection()
 		}
 	}
 
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 	FKismetEditorUtilities::OnBlueprintUnloaded.RemoveAll(this);
 
 	FModuleManager::Get().OnModulesChanged().RemoveAll(this);

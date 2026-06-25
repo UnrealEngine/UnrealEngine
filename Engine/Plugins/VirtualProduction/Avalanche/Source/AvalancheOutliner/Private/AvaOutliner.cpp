@@ -13,6 +13,7 @@
 #include "Components/ActorComponent.h"
 #include "Data/AvaOutlinerSaveState.h"
 #include "Data/AvaOutlinerVersion.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "EditorModeManager.h"
 #include "Engine/Level.h"
@@ -67,7 +68,7 @@ FAvaOutliner::FAvaOutliner(IAvaOutlinerProvider& InOutlinerProvider)
 
 	//Listen to Object Replacement Changes
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FAvaOutliner::OnObjectsReplaced);
-	FEditorDelegates::OnEditorActorReplaced.AddRaw(this, &FAvaOutliner::OnActorReplaced);
+	UE::Editor::Actors::OnReplaced.AddRaw(this, &FAvaOutliner::OnActorReplaced);
 }
 
 FAvaOutliner::~FAvaOutliner()
@@ -86,7 +87,7 @@ FAvaOutliner::~FAvaOutliner()
 	}
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	UE::Editor::Actors::OnReplaced.RemoveAll(this);
 
 	UnbindWorldDelegates();
 }

@@ -7,6 +7,7 @@
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserItemPath.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GetOrEnumerateSink.h"
@@ -179,8 +180,8 @@ void UContentBrowserDataSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 
 	DefaultHideFolderIfEmptyFilter = MakeShared<ContentBrowserDataSubsystem::FDefaultHideFolderIfEmptyFilter>();
 
-	FEditorDelegates::BeginPIE.AddUObject(this, &UContentBrowserDataSubsystem::OnBeginPIE);
-	FEditorDelegates::EndPIE.AddUObject(this, &UContentBrowserDataSubsystem::OnEndPIE);
+	UE::Editor::PIE::OnBegin.AddUObject(this, &UContentBrowserDataSubsystem::OnBeginPIE);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UContentBrowserDataSubsystem::OnEndPIE);
 
 	FPackageName::OnContentPathMounted().AddUObject(this, &UContentBrowserDataSubsystem::OnContentPathMounted);
 
@@ -204,8 +205,8 @@ void UContentBrowserDataSubsystem::Deinitialize()
 	ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
 	ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
 
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 

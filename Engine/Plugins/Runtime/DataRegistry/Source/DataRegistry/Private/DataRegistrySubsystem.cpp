@@ -15,6 +15,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #else
 #include "AssetRegistry/AssetData.h"
 #include "Engine/Engine.h"
@@ -1045,8 +1046,8 @@ void UDataRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::PreBeginPIE.AddUObject(this, &UDataRegistrySubsystem::PreBeginPIE);
-		FEditorDelegates::EndPIE.AddUObject(this, &UDataRegistrySubsystem::EndPIE);
+		UE::Editor::PIE::OnPreBegin.AddUObject(this, &UDataRegistrySubsystem::PreBeginPIE);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UDataRegistrySubsystem::EndPIE);
 	}
 	
 #endif

@@ -46,7 +46,7 @@ void UTedsActorFolderFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider
 	if (TedsFoldersCvar && TedsFoldersCvar->GetBool())
 	{
 		FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UTedsActorFolderFactory::PostWorldInitialized);
-		FEditorDelegates::EndPIE.AddUObject( this, &UTedsActorFolderFactory::OnEndPIE );
+		UE::Editor::PIE::OnEnd.AddUObject( this, &UTedsActorFolderFactory::OnEndPIE );
 	}
 }
 
@@ -94,7 +94,7 @@ void UTedsActorFolderFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider
 	if (TedsFoldersCvar && TedsFoldersCvar->GetBool())
 	{
 		FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 	}
 	
 	Super::PreShutdown(InDataStorage);

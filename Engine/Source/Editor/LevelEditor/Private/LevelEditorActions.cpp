@@ -68,6 +68,7 @@
 #include "Engine/LevelScriptBlueprint.h"
 #include "LightingBuildOptions.h"
 #include "EditorSupportDelegates.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "SLevelEditor.h"
 #include "SLevelViewport.h"
 #include "EditorBuildUtils.h"
@@ -2969,7 +2970,7 @@ void FLevelEditorActionCallbacks::CreateBlankBlueprintClass()
 {
 	// Use the BlueprintFactory to allow the user to pick a parent class for the new Blueprint class
 	UBlueprintFactory* NewFactory = Cast<UBlueprintFactory>(NewObject<UFactory>(GetTransientPackage(), UBlueprintFactory::StaticClass()));
-	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(NewFactory);
+	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(NewFactory);
 	if ( NewFactory->ConfigureProperties() )
 	{
 		UClass* SelectedClass = NewFactory->ParentClass;

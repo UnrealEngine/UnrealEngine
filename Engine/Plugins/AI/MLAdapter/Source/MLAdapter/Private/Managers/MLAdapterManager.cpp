@@ -16,6 +16,7 @@
 #include <string>
 #if WITH_EDITORONLY_DATA
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #endif // WITH_EDITORONLY_DATA
 
@@ -348,8 +349,8 @@ void UMLAdapterManager::BindToDelegates()
 	OnGameModeMatchStateSetHandle = FGameModeEvents::OnGameModeMatchStateSetEvent().AddUObject(this, &UMLAdapterManager::OnGameModeMatchStateSet);
 
 #if WITH_EDITORONLY_DATA
-	BeginPIEHandle = FEditorDelegates::BeginPIE.AddUObject(this, &UMLAdapterManager::OnBeginPIE);
-	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMLAdapterManager::OnEndPIE);
+	BeginPIEHandle = UE::Editor::PIE::OnBegin.AddUObject(this, &UMLAdapterManager::OnBeginPIE);
+	EndPIEHandle = UE::Editor::PIE::OnEnd.AddUObject(this, &UMLAdapterManager::OnEndPIE);
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -362,8 +363,8 @@ void UMLAdapterManager::CleanUpDelegates()
 	FGameModeEvents::OnGameModeMatchStateSetEvent().Remove(OnGameModeMatchStateSetHandle);
 
 #if WITH_EDITORONLY_DATA
-	FEditorDelegates::BeginPIE.Remove(BeginPIEHandle);
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+	UE::Editor::PIE::OnBegin.Remove(BeginPIEHandle);
+	UE::Editor::PIE::OnEnd.Remove(EndPIEHandle);
 #endif // WITH_EDITORONLY_DATA
 }
 

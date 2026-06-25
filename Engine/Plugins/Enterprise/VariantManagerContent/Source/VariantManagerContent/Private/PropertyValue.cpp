@@ -2,6 +2,7 @@
 
 #include "PropertyValue.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "UObject/EnumProperty.h"
 #include "VariantManagerContentLog.h"
 #include "VariantManagerObjectVersion.h"
@@ -297,7 +298,7 @@ UPropertyValue::UPropertyValue(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::EndPIE.AddUObject(this, &UPropertyValue::OnPIEEnded);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UPropertyValue::OnPIEEnded);
 	}
 #endif
 }
@@ -326,7 +327,7 @@ void UPropertyValue::BeginDestroy()
 	Super::BeginDestroy();
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 }
 

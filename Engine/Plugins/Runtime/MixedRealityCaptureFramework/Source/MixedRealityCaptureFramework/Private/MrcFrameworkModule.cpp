@@ -9,7 +9,8 @@
 #include "MotionDelayBuffer.h" // for SetEnabled()
 
 #if WITH_EDITOR
-#include "Editor.h" // for FEditorDelegates::PostPIEStarted
+#include "Editor.h" // for UE::Editor::PIE::OnPostStarted
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 class FMrcFrameworkModule : public IMrcFrameworkModule
@@ -54,7 +55,7 @@ void FMrcFrameworkModule::StartupModule()
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FMrcFrameworkModule::OnWorldCreated);
 
 #if WITH_EDITOR
-		FEditorDelegates::PostPIEStarted.AddRaw(this, &FMrcFrameworkModule::OnPieWorldCreated);
+		UE::Editor::PIE::OnPostStarted.AddRaw(this, &FMrcFrameworkModule::OnPieWorldCreated);
 #endif
 	}
 
@@ -64,7 +65,7 @@ void FMrcFrameworkModule::StartupModule()
 void FMrcFrameworkModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 #endif
 
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);

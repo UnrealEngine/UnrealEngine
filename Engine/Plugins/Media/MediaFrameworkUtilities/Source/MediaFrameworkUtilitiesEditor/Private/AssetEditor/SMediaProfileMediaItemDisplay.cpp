@@ -18,6 +18,7 @@
 #include "Slate/SceneViewport.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -642,8 +643,8 @@ public:
 			PinnedMediaProfile->GetPlaybackManager()->ReleaseManagedViewportFromIndex(MediaOutputIndex, this);
 		}
 		
-		FEditorDelegates::PrePIEEnded.RemoveAll(this);
-		FEditorDelegates::PostPIEStarted.RemoveAll(this);
+		UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 	}
 	
 	void Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile, const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
@@ -658,8 +659,8 @@ public:
 			ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(ManagedViewport);
 		}
 
-		FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
-		FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
+		UE::Editor::PIE::OnPostStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
+		UE::Editor::PIE::OnPreEnd.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
 		
 		SMediaCaptureImageBase::FArguments BaseArgs;
 		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);

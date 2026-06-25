@@ -5,6 +5,7 @@
 #include "BlueprintActionDatabase.h"
 #include "BlueprintCompilationManager.h"
 #include "EdGraphNode_Comment.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
 #include "EulerTransform.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
@@ -86,8 +87,8 @@ void FRigVMEditorBase::UnbindEditor()
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(PropertyChangedHandle);
 	}
 	
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::CancelPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnCancel.RemoveAll(this);
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestedOpen().RemoveAll(this);
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().RemoveAll(this);
 
@@ -195,8 +196,8 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 
 	CreateEditorToolbar();
 
-	FEditorDelegates::EndPIE.AddRaw(this, &FRigVMEditorBase::OnPIEStopped);
-	FEditorDelegates::CancelPIE.AddRaw(this, &FRigVMEditorBase::OnPIEStopped, false);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FRigVMEditorBase::OnPIEStopped);
+	UE::Editor::PIE::OnCancel.AddRaw(this, &FRigVMEditorBase::OnPIEStopped, false);
 
 	// Build up a list of objects being edited in this asset editor
 	TArray<UObject*> ObjectsBeingEdited;

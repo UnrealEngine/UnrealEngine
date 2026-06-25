@@ -14,6 +14,7 @@
 #include "Engine/Light.h"
 #include "Engine/StaticMeshActor.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "LevelEditorViewport.h"
 #include "EditorModeManager.h"
 #include "EditorDirectories.h"
@@ -77,7 +78,7 @@ FWorldTileCollectionModel::~FWorldTileCollectionModel()
 	GEditor->UnregisterForUndo(this);
 	FCoreDelegates::PreWorldOriginOffset.RemoveAll(this);
 	FCoreDelegates::PostWorldOriginOffset.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
 }
@@ -92,7 +93,7 @@ void FWorldTileCollectionModel::Initialize(UWorld* InWorld)
 	GEditor->RegisterForUndo(this);
 	FCoreDelegates::PreWorldOriginOffset.AddSP(this, &FWorldTileCollectionModel::PreWorldOriginOffset);
 	FCoreDelegates::PostWorldOriginOffset.AddSP(this, &FWorldTileCollectionModel::PostWorldOriginOffset);
-	FEditorDelegates::PreSaveWorldWithContext.AddSP(this, &FWorldTileCollectionModel::OnPreSaveWorld);
+	UE::Editor::World::OnPreSave.AddSP(this, &FWorldTileCollectionModel::OnPreSaveWorld);
 	FEditorDelegates::PostSaveWorldWithContext.AddSP(this, &FWorldTileCollectionModel::OnPostSaveWorld);
 	FEditorDelegates::NewCurrentLevel.AddSP(this, &FWorldTileCollectionModel::OnNewCurrentLevel);
 	BindCommands();

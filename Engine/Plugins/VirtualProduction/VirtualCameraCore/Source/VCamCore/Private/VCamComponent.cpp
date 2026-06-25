@@ -32,6 +32,7 @@
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "LevelEditor.h"
 #include "SLevelViewport.h"
 
@@ -1339,17 +1340,17 @@ void UVCamComponent::SetupVCamSystemsIfNeeded()
 		}
 
 		// Both of them should either be valid or invalid
-		if (!FEditorDelegates::BeginPIE.IsBoundToObject(this))
+		if (!UE::Editor::PIE::OnBegin.IsBoundToObject(this))
 		{
-			FEditorDelegates::BeginPIE.AddUObject(this, &UVCamComponent::OnBeginPIE);
+			UE::Editor::PIE::OnBegin.AddUObject(this, &UVCamComponent::OnBeginPIE);
 		}
-		if (!FEditorDelegates::EndPIE.IsBoundToObject(this))
+		if (!UE::Editor::PIE::OnEnd.IsBoundToObject(this))
 		{
-			FEditorDelegates::EndPIE.AddUObject(this, &UVCamComponent::OnEndPIE);
+			UE::Editor::PIE::OnEnd.AddUObject(this, &UVCamComponent::OnEndPIE);
 		}
-		if (!FEditorDelegates::PreSaveWorldWithContext.IsBoundToObject(this))
+		if (!UE::Editor::World::OnPreSave.IsBoundToObject(this))
 		{
-			FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UVCamComponent::OnPreSaveWorld);
+			UE::Editor::World::OnPreSave.AddUObject(this, &UVCamComponent::OnPreSaveWorld);
 		}
 		if (!FEditorDelegates::PostSaveWorldWithContext.IsBoundToObject(this))
 		{
@@ -1381,9 +1382,9 @@ void UVCamComponent::CleanupRegisteredDelegates()
 		LevelEditorModule->OnMapChanged().RemoveAll(this);
 	}
 
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 
 	MultiUserShutdown();

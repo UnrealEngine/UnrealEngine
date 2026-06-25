@@ -85,6 +85,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
@@ -328,7 +329,7 @@ void FCustomizableObjectEditorModule::StartupModule()
 
 void FCustomizableObjectEditorModule::ShutdownModule()
 {
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
 	
 	if( FModuleManager::Get().IsModuleLoaded( "PropertyEditor" ) )
 	{

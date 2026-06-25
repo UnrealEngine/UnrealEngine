@@ -50,6 +50,7 @@ public class SlateReflector : ModuleRules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"Engine",
 					"PropertyEditor",
 					"UnrealEd",
 					"UMG",

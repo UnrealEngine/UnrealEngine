@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/AutomationEditorCommon.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "UObject/UnrealType.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -1199,14 +1200,14 @@ FStartPIEForAutomationCommand::FStartPIEForAutomationCommand(FRequestPlaySession
 	, bPIEFailed(false)
 	, bSessionRequested(false)
 {
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FStartPIEForAutomationCommand::OnPostPIEStarted);
-	FEditorDelegates::EndPIE.AddRaw(this, &FStartPIEForAutomationCommand::OnEndPIE);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FStartPIEForAutomationCommand::OnPostPIEStarted);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FStartPIEForAutomationCommand::OnEndPIE);
 }
 
 FStartPIEForAutomationCommand::~FStartPIEForAutomationCommand()
 {
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	// Balance the AddToRoot() called in AutomationLoadMap. The destructor always runs regardless
 	// of whether Update() was ever called, so this covers test abort and framework teardown paths.
 	// The null check guards against the unlikely case where EditorPlaySettings was never set.

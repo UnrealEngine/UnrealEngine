@@ -10,6 +10,7 @@
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraShakeAsset.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "GameplayCamerasSettings.h"
 #include "IGameplayCamerasEditorModule.h"
 #include "IGameplayCamerasLiveEditListener.h"
@@ -67,12 +68,12 @@ void RemoveListenerImpl(
 FGameplayCamerasLiveEditManager::FGameplayCamerasLiveEditManager()
 {
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FGameplayCamerasLiveEditManager::OnPostGarbageCollection);
-	FEditorDelegates::BeginPIE.AddRaw(this, &FGameplayCamerasLiveEditManager::OnBeginPIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FGameplayCamerasLiveEditManager::OnBeginPIE);
 }
 
 FGameplayCamerasLiveEditManager::~FGameplayCamerasLiveEditManager()
 {
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 }
 

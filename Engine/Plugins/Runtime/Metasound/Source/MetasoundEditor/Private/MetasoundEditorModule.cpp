@@ -20,6 +20,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphUtilities.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Docking/TabManager.h"
@@ -782,7 +783,7 @@ namespace Metasound::Editor
 				});
 			}
 
-			FEditorDelegates::PreBeginPIE.AddWeakLambda(EditorSettings, [this](const bool /* bSimulating */)
+			UE::Editor::PIE::OnPreBegin.AddWeakLambda(EditorSettings, [this](const bool /* bSimulating */)
 			{
 				using namespace Metasound::Frontend;
 
@@ -800,7 +801,7 @@ namespace Metasound::Editor
 					IMetaSoundAssetManager::GetChecked().ReregisterLoadedAssets();
 				}
 			});
-			FEditorDelegates::EndPIE.AddWeakLambda(EditorSettings, [](const bool /* bSimulating */)
+			UE::Editor::PIE::OnEnd.AddWeakLambda(EditorSettings, [](const bool /* bSimulating */)
 			{
 
 				if (const UMetasoundEditorSettings* EdSettings = GetDefault<UMetasoundEditorSettings>())

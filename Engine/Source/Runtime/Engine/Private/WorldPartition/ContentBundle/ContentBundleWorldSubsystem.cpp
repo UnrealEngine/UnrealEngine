@@ -15,6 +15,7 @@
 #if WITH_EDITOR
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MapErrors.h"
 #else
@@ -262,12 +263,12 @@ void UContentBundleManager::OnWorldPartitionUninitialized(UWorldPartition* InWor
 
 void UContentBundleDuplicateForPIEHelper::Initialize()
 {
-	FEditorDelegates::EndPIE.AddUObject(this, &UContentBundleDuplicateForPIEHelper::OnPIEEnded);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UContentBundleDuplicateForPIEHelper::OnPIEEnded);
 }
 
 void UContentBundleDuplicateForPIEHelper::Deinitialize()
 {
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	Clear();
 }

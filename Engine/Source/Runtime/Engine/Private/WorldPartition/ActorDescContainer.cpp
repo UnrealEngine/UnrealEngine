@@ -6,6 +6,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Algo/Transform.h"
 #include "Engine/Level.h"
 #include "ExternalPackageHelper.h"
@@ -685,8 +686,8 @@ void UActorDescContainer::RegisterEditorDelegates()
 
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UActorDescContainer::OnObjectPreSave);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UActorDescContainer::OnObjectsReplaced);
-	FEditorDelegates::OnPackageDeleted.AddUObject(this, &UActorDescContainer::OnPackageDeleted);
-	FEditorDelegates::OnEditorActorReplaced.AddUObject(this, &UActorDescContainer::OnEditorActorReplaced);
+	UE::Editor::Assets::OnPackageDeleted.AddUObject(this, &UActorDescContainer::OnPackageDeleted);
+	UE::Editor::Actors::OnReplaced.AddUObject(this, &UActorDescContainer::OnEditorActorReplaced);
 
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
 	ClassDescRegistry.OnClassDescriptorUpdated().AddUObject(this, &UActorDescContainer::OnClassDescriptorUpdated);
@@ -700,10 +701,10 @@ void UActorDescContainer::UnregisterEditorDelegates()
 
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
+	UE::Editor::Actors::OnReplaced.RemoveAll(this);
 
-	FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
 
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
 	ClassDescRegistry.OnClassDescriptorUpdated().RemoveAll(this);

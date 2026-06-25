@@ -26,6 +26,7 @@
 #include "AssetToolsModule.h"
 #include "Editor/ActorLabelUtilities.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ISourceControlModule.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Settings/EditorExperimentalSettings.h"
@@ -430,7 +431,7 @@ void FUnrealEdMisc::OnInit()
 	FEditorDelegates::DisplayLoadErrors.AddRaw(this, &FUnrealEdMisc::CB_DisplayLoadErrors);
 	FEditorDelegates::MapChange.AddRaw(this, &FUnrealEdMisc::CB_MapChange);
 	FEditorDelegates::RefreshEditor.AddRaw(this, &FUnrealEdMisc::CB_RefreshEditor);
-	FEditorDelegates::PreSaveWorldWithContext.AddRaw(this, &FUnrealEdMisc::PreSaveWorld);
+	UE::Editor::World::OnPreSave.AddRaw(this, &FUnrealEdMisc::PreSaveWorld);
 	FEditorSupportDelegates::RedrawAllViewports.AddRaw(this, &FUnrealEdMisc::CB_RedrawAllViewports);
 	GEngine->OnLevelActorAdded().AddRaw( this, &FUnrealEdMisc::CB_LevelActorsAdded );
 
@@ -1350,7 +1351,7 @@ void FUnrealEdMisc::OnExit()
 	FEditorDelegates::DisplayLoadErrors.RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::RefreshEditor.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FEditorSupportDelegates::RedrawAllViewports.RemoveAll(this);
 	GEngine->OnLevelActorAdded().RemoveAll(this);
 

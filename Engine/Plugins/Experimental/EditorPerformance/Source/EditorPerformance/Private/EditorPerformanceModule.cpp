@@ -15,6 +15,7 @@
 
 #include "KPIValue.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ToolMenus.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -390,7 +391,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 			}
 		});
 
-	FEditorDelegates::StartPIE.AddLambda([this](bool)
+	UE::Editor::PIE::OnStart.AddLambda([this](bool)
 		{
 			PIEStartTime = FDateTime::UtcNow();
 			EditorState = EEditorState::PIE_Startup;
@@ -416,13 +417,13 @@ void FEditorPerformanceModule::InitializeKPIs()
 			IsFirstTimeToPIE = false;
 		});
 
-	FEditorDelegates::EndPIE.AddLambda([this](bool)
+	UE::Editor::PIE::OnEnd.AddLambda([this](bool)
 		{
 			PIEEndTime = FDateTime::UtcNow();
 			EditorState = EEditorState::PIE_Shutdown;
 		});
 
-	FEditorDelegates::ShutdownPIE.AddLambda([this](bool)
+	UE::Editor::PIE::OnShutdown.AddLambda([this](bool)
 		{
 			const float PIEShutdownTime = float((FDateTime::UtcNow() - PIEEndTime).GetTotalSeconds());
 			KPIRegistry.SetKPIValue(PIEShutdownKPI, PIEShutdownTime);

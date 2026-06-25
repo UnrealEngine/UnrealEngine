@@ -20,6 +20,7 @@
 #include "Slate/SceneViewport.h"
 
 #if WITH_EDITOR
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAssetViewport.h"
@@ -816,8 +817,8 @@ TSharedPtr<FViewportClient> UMediaProfilePlaybackManager::GetOrCreateManagedView
 #if WITH_EDITOR
 	if (ManagedOutputViewports.IsEmpty())
 	{
-		FEditorDelegates::PostPIEStarted.AddUObject(this, &UMediaProfilePlaybackManager::OnPostPIEStarted);
-		FEditorDelegates::PrePIEEnded.AddUObject(this, &UMediaProfilePlaybackManager::OnPrePIEEnded);
+		UE::Editor::PIE::OnPostStarted.AddUObject(this, &UMediaProfilePlaybackManager::OnPostPIEStarted);
+		UE::Editor::PIE::OnPreEnd.AddUObject(this, &UMediaProfilePlaybackManager::OnPrePIEEnded);
 	}
 #endif
 	
@@ -876,8 +877,8 @@ void UMediaProfilePlaybackManager::ReleaseManagedViewportFromIndex(int32 InMedia
 #if WITH_EDITOR
 			if (ManagedOutputViewports.IsEmpty())
 			{
-				FEditorDelegates::PostPIEStarted.RemoveAll(this);
-				FEditorDelegates::PrePIEEnded.RemoveAll(this);
+				UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+				UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 			}
 #endif
 		}
@@ -1782,9 +1783,9 @@ void UMediaProfilePlaybackManager::Cleanup()
 	MediaTextureCaptures.Empty();
 
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+
 	if (GEditor)
 	{
 		GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
@@ -1812,8 +1813,8 @@ void UMediaProfilePlaybackManager::CleanUpCaptureResources(UMediaOutput* InMedia
 #if WITH_EDITOR
 	if (ManagedOutputViewports.IsEmpty())
 	{
-		FEditorDelegates::PostPIEStarted.RemoveAll(this);
-		FEditorDelegates::PrePIEEnded.RemoveAll(this);
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+		UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 	}
 
 	if (ActiveOutputViewports.IsEmpty())

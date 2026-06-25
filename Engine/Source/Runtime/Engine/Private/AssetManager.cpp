@@ -45,6 +45,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Misc/ChunkDependencyInfo.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Settings/ProjectPackagingSettings.h"
@@ -790,8 +791,8 @@ void UAssetManager::PostInitProperties()
 			AssetRegistry.OnAssetRemoved().AddUObject(this, &UAssetManager::OnAssetRemoved);
 		}
 
-		FEditorDelegates::PreBeginPIE.AddUObject(this, &UAssetManager::PreBeginPIE);
-		FEditorDelegates::EndPIE.AddUObject(this, &UAssetManager::EndPIE);
+		UE::Editor::PIE::OnPreBegin.AddUObject(this, &UAssetManager::PreBeginPIE);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UAssetManager::EndPIE);
 		FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UAssetManager::OnObjectPreSave);
 
 		// In editor builds guess the type/name if allowed

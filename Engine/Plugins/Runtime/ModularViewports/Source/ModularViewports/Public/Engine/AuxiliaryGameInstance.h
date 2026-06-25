@@ -48,7 +48,7 @@ namespace UE::Engine
 		/**
 		 * Tear down the World, Game Instance, and World Context that this object owns.
 		 * 
-		 * Idempotent — a second call returns immediately.  Callable from either the destructor or the FEditorDelegates::EndPIE handler.
+		 * Idempotent — a second call returns immediately.  Callable from either the destructor or the UE::Editor::PIE::OnEnd handler.
 		 */
 		void Teardown();
 	public:

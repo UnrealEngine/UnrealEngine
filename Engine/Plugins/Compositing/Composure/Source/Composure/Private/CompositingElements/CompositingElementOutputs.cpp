@@ -79,6 +79,7 @@ void UColorConverterOutputPass::InternalReset()
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif //WITH_EDITOR
 
 namespace CompositingMediaCaptureOutputUtil
@@ -103,16 +104,16 @@ namespace CompositingMediaCaptureOutputUtil
 
 		~FMediaCapturePIEEventHandler()
 		{
-			FEditorDelegates::PreBeginPIE.RemoveAll(this);
-			FEditorDelegates::EndPIE.RemoveAll(this);
+			UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+			UE::Editor::PIE::OnEnd.RemoveAll(this);
 		}
 
 	private:
 
 		FMediaCapturePIEEventHandler()
 		{
-			FEditorDelegates::PreBeginPIE.AddRaw(this, &FMediaCapturePIEEventHandler::OnPreBeginPIE);
-			FEditorDelegates::EndPIE.AddRaw(this, &FMediaCapturePIEEventHandler::OnPIEEnded);
+			UE::Editor::PIE::OnPreBegin.AddRaw(this, &FMediaCapturePIEEventHandler::OnPreBeginPIE);
+			UE::Editor::PIE::OnEnd.AddRaw(this, &FMediaCapturePIEEventHandler::OnPIEEnded);
 		}
 
 		void OnPreBeginPIE(const bool bIsSimulatingInEditor)

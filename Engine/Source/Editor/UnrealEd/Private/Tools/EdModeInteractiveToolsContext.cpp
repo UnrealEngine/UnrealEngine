@@ -1502,11 +1502,11 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 {
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn);
 
-	BeginPIEDelegateHandle = FEditorDelegates::BeginPIE.AddLambda([this](bool bSimulating)
+	BeginPIEDelegateHandle = UE::Editor::PIE::OnBegin.AddLambda([this](bool bSimulating)
 	{
 		TerminateActiveToolsOnPIEStart();
 	});
-	PreSaveWorldDelegateHandle = FEditorDelegates::PreSaveWorldWithContext.AddLambda([this](UWorld* World, FObjectPreSaveContext ObjectSaveContext)
+	PreSaveWorldDelegateHandle = UE::Editor::World::OnPreSave.AddLambda([this](UWorld* World, FObjectPreSaveContext ObjectSaveContext)
 	{
 		TerminateActiveToolsOnSaveWorld();
 	});
@@ -1568,8 +1568,8 @@ void UModeManagerInteractiveToolsContext::Shutdown()
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
 		LevelEditor->OnMapChanged().Remove(WorldTearDownDelegateHandle);
-		FEditorDelegates::BeginPIE.Remove(BeginPIEDelegateHandle);
-		FEditorDelegates::PreSaveWorldWithContext.Remove(PreSaveWorldDelegateHandle);
+		UE::Editor::PIE::OnBegin.Remove(BeginPIEDelegateHandle);
+		UE::Editor::World::OnPreSave.Remove(PreSaveWorldDelegateHandle);
 		GEditor->OnViewportClientListChanged().Remove(ViewportClientListChangedHandle);
 	}
 

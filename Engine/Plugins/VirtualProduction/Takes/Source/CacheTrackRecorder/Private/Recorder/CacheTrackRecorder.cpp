@@ -24,6 +24,7 @@
 
 // UnrealEd includes
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "UObject/GCObjectScopeGuard.h"
 
@@ -492,12 +493,12 @@ void UCacheTrackRecorder::DiscoverSourceWorld()
 	// If recording via PIE, be sure to stop recording cleanly when PIE ends
 	if ( bPlayInGame )
 	{
-		FEditorDelegates::EndPIE.AddUObject(this, &UCacheTrackRecorder::HandlePIE);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UCacheTrackRecorder::HandlePIE);
 	}
 	// If not recording via PIE, be sure to stop recording if PIE Starts
 	if ( !bPlayInGame )
 	{
-		FEditorDelegates::BeginPIE.AddUObject(this, &UCacheTrackRecorder::HandlePIE);//reuse same function
+		UE::Editor::PIE::OnBegin.AddUObject(this, &UCacheTrackRecorder::HandlePIE);//reuse same function
 	}
 }
 
@@ -877,8 +878,8 @@ void UCacheTrackRecorder::StopInternal(const bool bCancelled)
 
 	TGuardValue<bool> ReentrantGuard(bStoppedRecording, true);
 
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 	
 	const bool bDidEverStartRecording = State == ECacheTrackRecorderState::Started;
 	const bool bRecordingFinished = !bCancelled && bDidEverStartRecording;

@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogCommonConversationGraph);
@@ -21,7 +22,7 @@ void FCommonConversationGraphModule::StartupModule()
 	UPackage::PreSavePackageWithContextEvent.AddRaw(this, &FCommonConversationGraphModule::HandlePreSavePackage);
 
 #if WITH_EDITOR
-	FEditorDelegates::BeginPIE.AddRaw(this, &FCommonConversationGraphModule::HandleBeginPIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FCommonConversationGraphModule::HandleBeginPIE);
 #endif
 
 	TArray<FCoreRedirect> Redirects;
@@ -37,7 +38,7 @@ void FCommonConversationGraphModule::ShutdownModule()
 	UPackage::PreSavePackageWithContextEvent.RemoveAll(this);
 
 #if WITH_EDITOR
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 #endif
 }
 

@@ -10,6 +10,7 @@
 #if WITH_EDITOR
 #include "Containers/Ticker.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #if WITH_GRDK
@@ -31,8 +32,8 @@ public:
 #if WITH_GRDK && WITH_EDITOR
 		// editor requires the GDK to be intitialized on startup
 		EnsureInitialized();
-		FEditorDelegates::PreBeginPIE.AddRaw(this, &FMSGamingRuntimeModule::OnBeginPIE);
-		FEditorDelegates::EndPIE.AddRaw(this, &FMSGamingRuntimeModule::OnEndPIE);
+		UE::Editor::PIE::OnPreBegin.AddRaw(this, &FMSGamingRuntimeModule::OnBeginPIE);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &FMSGamingRuntimeModule::OnEndPIE);
 #elif WITH_GRDK
 		// outside of the editor it can be deferred until the first use
 		bool bLazyInitialize = true;
@@ -55,8 +56,8 @@ public:
 		bIsAvailable = false;
 
 #if WITH_GRDK && WITH_EDITOR
-		FEditorDelegates::PreBeginPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 	}
 

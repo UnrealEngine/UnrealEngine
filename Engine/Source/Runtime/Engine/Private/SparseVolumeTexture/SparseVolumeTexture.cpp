@@ -41,6 +41,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTexture)
@@ -1775,14 +1776,14 @@ void UStreamableSparseVolumeTexture::RegisterEditorDelegates()
 	if (ShouldRegisterDelegates())
 	{
 		UnregisterEditorDelegates();
-		FEditorDelegates::OnAddExtraObjectsToDelete.AddUObject(this, &UStreamableSparseVolumeTexture::OnAddExtraObjectsToDelete);
+		UE::Editor::Assets::OnAddExtraObjectsToDelete.AddUObject(this, &UStreamableSparseVolumeTexture::OnAddExtraObjectsToDelete);
 	}
 }
 void UStreamableSparseVolumeTexture::UnregisterEditorDelegates()
 {
 	if (ShouldRegisterDelegates())
 	{
-		FEditorDelegates::OnAddExtraObjectsToDelete.RemoveAll(this);
+		UE::Editor::Assets::OnAddExtraObjectsToDelete.RemoveAll(this);
 	}
 }
 #endif // WITH_EDITOR

@@ -8,6 +8,7 @@
 #include "UObject/Package.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 class ULevel;
 
@@ -28,14 +29,14 @@ public:
 	{
 		UPackage::PackageDirtyStateChangedEvent.AddRaw(this, &TExternalDirtyActorsTracker::OnPackageDirtyStateChanged);
 		FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &TExternalDirtyActorsTracker::OnObjectsReplaced);
-		FEditorDelegates::OnEditorActorReplaced.AddRaw(this, &TExternalDirtyActorsTracker::OnEditorActorReplaced);
+		UE::Editor::Actors::OnReplaced.AddRaw(this, &TExternalDirtyActorsTracker::OnEditorActorReplaced);
 	}
 
 	~TExternalDirtyActorsTracker()
 	{
 		UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 		FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-		FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+		UE::Editor::Actors::OnReplaced.RemoveAll(this);
 	}
 
 	const MapType& GetDirtyActors() const { return DirtyActors; }

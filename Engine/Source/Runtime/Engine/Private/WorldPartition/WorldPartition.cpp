@@ -63,6 +63,7 @@
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationMapCheckErrorHandler.h"
 #include "Modules/ModuleManager.h"
 #include "GameDelegates.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "WorldPartition/WorldPartitionRuntimeCellTransformerISM.h"
 #else
@@ -1123,9 +1124,9 @@ void UWorldPartition::RegisterDelegates()
 	{
 		if (IsMainWorldPartition())
 		{
-			FEditorDelegates::PreBeginPIE.AddUObject(this, &UWorldPartition::OnPreBeginPIE);
-			FEditorDelegates::PrePIEEnded.AddUObject(this, &UWorldPartition::OnPrePIEEnded);
-			FEditorDelegates::CancelPIE.AddUObject(this, &UWorldPartition::OnCancelPIE);
+			UE::Editor::PIE::OnPreBegin.AddUObject(this, &UWorldPartition::OnPreBeginPIE);
+			UE::Editor::PIE::OnPreEnd.AddUObject(this, &UWorldPartition::OnPrePIEEnded);
+			UE::Editor::PIE::OnCancel.AddUObject(this, &UWorldPartition::OnCancelPIE);
 			FGameDelegates::Get().GetEndPlayMapDelegate().AddUObject(this, &UWorldPartition::ShutdownEditorGameWorld);
 			GEditor->OnLevelActorDeleted().AddUObject(this, &UWorldPartition::OnLevelActorDeleted);
 			GEditor->OnPostBugItGoCalled().AddUObject(this, &UWorldPartition::OnPostBugItGoCalled);
@@ -1168,9 +1169,9 @@ void UWorldPartition::UnregisterDelegates()
 		if (IsMainWorldPartition())
 		{
 			FWorldDelegates::OnPostWorldRename.RemoveAll(this);
-			FEditorDelegates::PreBeginPIE.RemoveAll(this);
-			FEditorDelegates::PrePIEEnded.RemoveAll(this);
-			FEditorDelegates::CancelPIE.RemoveAll(this);
+			UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+			UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+			UE::Editor::PIE::OnCancel.RemoveAll(this);
 			FGameDelegates::Get().GetEndPlayMapDelegate().RemoveAll(this);
 
 			GEditor->OnLevelActorDeleted().RemoveAll(this);

@@ -10,6 +10,7 @@
 #include "Commands/RemoteControlCommands.h"
 #include "Controller/SRCControllerPanel.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorFontGlyphs.h"
 #include "Engine/Selection.h"
@@ -1388,8 +1389,8 @@ void SRemoteControlPanel::RegisterEvents()
 	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &SRemoteControlPanel::OnObjectReplaced);
 
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddSP(this, &SRemoteControlPanel::PostLoadMapWithWorld);
-	FEditorDelegates::PostPIEStarted.AddSP(this, &SRemoteControlPanel::PostPIEStarted);
-	FEditorDelegates::EndPIE.AddSP(this, &SRemoteControlPanel::OnEndPIE);
+	UE::Editor::PIE::OnPostStarted.AddSP(this, &SRemoteControlPanel::PostPIEStarted);
+	UE::Editor::PIE::OnEnd.AddSP(this, &SRemoteControlPanel::OnEndPIE);
 }
 
 void SRemoteControlPanel::UnregisterEvents()
@@ -1417,8 +1418,8 @@ void SRemoteControlPanel::UnregisterEvents()
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 }
 
 void SRemoteControlPanel::Refresh()

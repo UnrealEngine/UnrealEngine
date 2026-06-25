@@ -31,6 +31,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "AvaMask2DReadModifier"
@@ -387,7 +388,7 @@ void UAvaMask2DReadModifier::OnModifierEnabled(EActorModifierCoreEnableReason In
 
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UAvaMask2DReadModifier::OnMaterialCompiled);
-	FEditorDelegates::EndPIE.AddUObject(this, &UAvaMask2DReadModifier::OnPIEEnded);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UAvaMask2DReadModifier::OnPIEEnded);
 #endif
 }
 
@@ -397,7 +398,7 @@ void UAvaMask2DReadModifier::OnModifierDisabled(EActorModifierCoreDisableReason 
 
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 }
 

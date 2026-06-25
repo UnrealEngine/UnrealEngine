@@ -1227,7 +1227,7 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 
 	FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UEditorEngine::OnAssetPostCompile);
 	
-	WorldAddExtraDeletionObjectsHandle = FEditorDelegates::OnAddExtraObjectsToDelete.AddStatic(&UWorld::OnAddExtraObjectsToDelete);
+	WorldAddExtraDeletionObjectsHandle = UE::Editor::Assets::OnAddExtraObjectsToDelete.AddStatic(&UWorld::OnAddExtraObjectsToDelete);
 
 	OnTimecodeProviderChanged().AddUObject(this, &UEditorEngine::RegisterTimecodeProviderCompiledDelegate);
 	OnCustomTimeStepChanged().AddUObject(this, &UEditorEngine::RegisterCustomTimeStepCompiledDelegate);
@@ -1320,7 +1320,7 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 
 	IAssetRegistry::GetChecked().OnInMemoryAssetCreated().AddUObject(this, &UEditorEngine::OnAssetCreated);
 
-	FEditorDelegates::BeginPIE.AddLambda([](bool)
+	UE::Editor::PIE::OnBegin.AddLambda([](bool)
 	{
 		FTextLocalizationManager::Get().PushAutoEnableGameLocalizationPreview();
 		FTextLocalizationManager::Get().EnableGameLocalizationPreview();
@@ -1329,7 +1329,7 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 		GEngine->GetDynamicResolutionState()->ResetHistory();
 	});
 
-	FEditorDelegates::PrePIEEnded.AddLambda([this](bool)
+	UE::Editor::PIE::OnPreEnd.AddLambda([this](bool)
 	{
 		if (GetPIEWorldContext() != nullptr && GetPIEWorldContext()->World() != nullptr)
 		{
@@ -1337,7 +1337,7 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 		}
 	});
 
-	FEditorDelegates::EndPIE.AddLambda([](bool)
+	UE::Editor::PIE::OnEnd.AddLambda([](bool)
 	{
 		FTextLocalizationManager::Get().PopAutoEnableGameLocalizationPreview();
 		FTextLocalizationManager::Get().DisableGameLocalizationPreview();
@@ -1715,7 +1715,7 @@ void UEditorEngine::FinishDestroy()
 
 		FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
 
-		FEditorDelegates::OnAddExtraObjectsToDelete.Remove(WorldAddExtraDeletionObjectsHandle);
+		UE::Editor::Assets::OnAddExtraObjectsToDelete.Remove(WorldAddExtraDeletionObjectsHandle);
 
 		// Shut down transaction tracking system.
 		if( Trans )
@@ -4942,7 +4942,7 @@ void UEditorEngine::OnPreSaveWorld(UWorld* World, FObjectPreSaveContext ObjectSa
 	check(World->PersistentLevel);
 
 	// Pre save world event
-	FEditorDelegates::PreSaveWorldWithContext.Broadcast(World, ObjectSaveContext);
+	UE::Editor::World::OnPreSave.Broadcast(World, ObjectSaveContext);
 
 	// Update cull distance volumes (and associated primitives).
 	World->UpdateCullDistanceVolumes();

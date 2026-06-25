@@ -2,6 +2,7 @@
 
 #include "ConcertClientWorkspace.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "ConcertClientTransactionManager.h"
 #include "ConcertClientPackageManager.h"
 #include "ConcertClientLockManager.h"
@@ -565,9 +566,9 @@ void FConcertClientWorkspace::BindSession(const UE::ConcertSyncClient::FSessionB
 	}
 
 	// Register PIE/SIE Events
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FConcertClientWorkspace::HandlePostPIEStarted);
-	FEditorDelegates::OnSwitchBeginPIEAndSIE.AddRaw(this, &FConcertClientWorkspace::HandleSwitchBeginPIEAndSIE);
-	FEditorDelegates::EndPIE.AddRaw(this, &FConcertClientWorkspace::HandleEndPIE);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FConcertClientWorkspace::HandlePostPIEStarted);
+	UE::Editor::PIE::OnSwitchPIEandSIE.AddRaw(this, &FConcertClientWorkspace::HandleSwitchBeginPIEAndSIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FConcertClientWorkspace::HandleEndPIE);
 #endif
 
 	// Register OnEndFrame events
@@ -609,9 +610,9 @@ void FConcertClientWorkspace::UnbindSession()
 		PackageBridge->OnLocalPackageDiscarded().RemoveAll(this);
 
 		// Unregister PIE/SIE Events
-		FEditorDelegates::PostPIEStarted.RemoveAll(this);
-		FEditorDelegates::OnSwitchBeginPIEAndSIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+		UE::Editor::PIE::OnSwitchPIEandSIE.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 
 		// Unregister OnEndFrame events

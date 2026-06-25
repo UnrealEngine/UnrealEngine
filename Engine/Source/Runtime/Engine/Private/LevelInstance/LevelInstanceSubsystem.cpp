@@ -44,6 +44,7 @@
 #include "Misc/PackageName.h"
 #include "FileHelpers.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "EditorLevelUtils.h"
 #include "Modules/ModuleManager.h"
@@ -114,8 +115,8 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
 		EditorModule.OnTryExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnTryExitEditorMode);
 		
-		FEditorDelegates::OnAssetsPreDelete.AddUObject(this, &ULevelInstanceSubsystem::OnAssetsPreDelete);
-		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &ULevelInstanceSubsystem::OnPreSaveWorldWithContext);
+		UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &ULevelInstanceSubsystem::OnAssetsPreDelete);
+		UE::Editor::World::OnPreSave.AddUObject(this, &ULevelInstanceSubsystem::OnPreSaveWorldWithContext);
 		FWorldDelegates::OnPreWorldRename.AddUObject(this, &ULevelInstanceSubsystem::OnPreWorldRename);
 		FWorldDelegates::OnWorldCleanup.AddUObject(this, &ULevelInstanceSubsystem::OnWorldCleanup);
 	}
@@ -125,8 +126,8 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void ULevelInstanceSubsystem::Deinitialize()
 {
 #if WITH_EDITOR
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
 	FWorldDelegates::OnPreWorldRename.RemoveAll(this);
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 

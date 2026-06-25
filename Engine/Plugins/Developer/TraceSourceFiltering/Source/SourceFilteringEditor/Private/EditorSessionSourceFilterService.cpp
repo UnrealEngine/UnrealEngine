@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "IAssetTools.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Factories/BlueprintFactory.h"
@@ -52,7 +53,7 @@ FEditorSessionSourceFilterService::FEditorSessionSourceFilterService()
 	// Register delegate to catch engine-level trace filtering system changes 
 	FTraceWorldFiltering::OnFilterStateChanged().AddRaw(this, &FEditorSessionSourceFilterService::StateChanged);	
 	SetupWorldFilters();
-	FEditorDelegates::OnAssetsPreDelete.AddRaw(this, &FEditorSessionSourceFilterService::OnAssetsPendingDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddRaw(this, &FEditorSessionSourceFilterService::OnAssetsPendingDelete);
 }
 
 FEditorSessionSourceFilterService::~FEditorSessionSourceFilterService()
@@ -61,7 +62,7 @@ FEditorSessionSourceFilterService::~FEditorSessionSourceFilterService()
 	
 	FilterCollection->GetSourceFiltersUpdated().RemoveAll(this);
 	FTraceWorldFiltering::OnFilterStateChanged().RemoveAll(this);
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 }
 
 void FEditorSessionSourceFilterService::AddFilter(const FString& FilterClassName)

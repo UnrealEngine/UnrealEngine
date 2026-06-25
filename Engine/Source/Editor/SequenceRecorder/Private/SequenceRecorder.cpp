@@ -14,6 +14,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EngineGlobals.h"
 
 #include "LevelEditor.h"
@@ -826,7 +827,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 		// if recording via PIE, be sure to stop recording cleanly when PIE ends
 		if (ActorWorld && ActorWorld->IsPlayInEditor())
 		{
-			FEditorDelegates::EndPIE.AddRaw(this, &FSequenceRecorder::HandleEndPIE);
+			UE::Editor::PIE::OnEnd.AddRaw(this, &FSequenceRecorder::HandleEndPIE);
 		}
 #endif
 
@@ -900,7 +901,7 @@ void FSequenceRecorder::HandleEndPIE(bool bSimulating)
 	StopRecording();
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 }
 

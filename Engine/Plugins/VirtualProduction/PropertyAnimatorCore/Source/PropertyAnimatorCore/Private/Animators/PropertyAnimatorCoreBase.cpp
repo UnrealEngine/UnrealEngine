@@ -14,6 +14,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 UPropertyAnimatorCoreBase::FOnAnimatorUpdated UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate;
@@ -42,8 +43,8 @@ UPropertyAnimatorCoreBase::UPropertyAnimatorCoreBase()
 
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPropertyAnimatorCoreBase::OnObjectReplaced);
-		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreSaveWorld);
-		FEditorDelegates::PreBeginPIE.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreBeginPIE);
+		UE::Editor::World::OnPreSave.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreSaveWorld);
+		UE::Editor::PIE::OnPreBegin.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreBeginPIE);
 #endif
 	}
 }
@@ -142,8 +143,8 @@ void UPropertyAnimatorCoreBase::BeginDestroy()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	UE::Editor::World::OnPreSave.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
 #endif
 }
 

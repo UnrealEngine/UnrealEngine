@@ -23,6 +23,7 @@
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif//WITH_EDITOR
 
 #include "Tracks/MovieScene3DTransformTrack.h"
@@ -977,16 +978,16 @@ void UMovieSceneControlRigParameterTrack::DeclareConstructClasses(TArray<FTopLev
 #if WITH_EDITOR
 void UMovieSceneControlRigParameterTrack::BindPIEDelegates()
 {
-	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnPreBeginPIE);
-	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+	OnPreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnPreBeginPIE);
+	EndPIEHandle = UE::Editor::PIE::OnEnd.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
+	ShutdownPIEHandle = UE::Editor::PIE::OnShutdown.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
 }
 
 void UMovieSceneControlRigParameterTrack::UnbindPIEDelegates()
 {
-	FEditorDelegates::PreBeginPIE.Remove(OnPreBeginPIEHandle);
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
-	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(OnPreBeginPIEHandle);
+	UE::Editor::PIE::OnEnd.Remove(EndPIEHandle);
+	UE::Editor::PIE::OnShutdown.Remove(ShutdownPIEHandle);
 }
 
 void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackageContext& Context)

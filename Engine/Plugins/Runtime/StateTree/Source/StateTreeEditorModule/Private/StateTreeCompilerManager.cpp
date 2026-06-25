@@ -14,6 +14,7 @@
 #include "Algo/Copy.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "StructUtilsDelegates.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/GuardValueAccessors.h"
@@ -309,8 +310,8 @@ FCompilerManagerImpl::FCompilerManagerImpl()
 	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.BindRaw(this, &FCompilerManagerImpl::HandleStateTreeCooking);
 	ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FCompilerManagerImpl::HandleObjectsReinstanced);
 	UserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddRaw(this, &FCompilerManagerImpl::HandleUserDefinedStructReinstanced);
-	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FCompilerManagerImpl::HandlePreBeginPIE);
-	EndPIEHandle = FEditorDelegates::EndPIE.AddRaw(this, &FCompilerManagerImpl::HandleEndPIE);
+	PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddRaw(this, &FCompilerManagerImpl::HandlePreBeginPIE);
+	EndPIEHandle = UE::Editor::PIE::OnEnd.AddRaw(this, &FCompilerManagerImpl::HandleEndPIE);
 
 	// When running in standalone
 	if (IsRunningGame())
@@ -321,8 +322,8 @@ FCompilerManagerImpl::FCompilerManagerImpl()
 
 FCompilerManagerImpl::~FCompilerManagerImpl()
 {
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
-	FEditorDelegates::PreBeginPIE.Remove(PreBeginPIEHandle);
+	UE::Editor::PIE::OnEnd.Remove(EndPIEHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
 	UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(UserDefinedStructReinstancedHandle);
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
 	UE::StateTree::Delegates::Private::OnPreCookStateTreeAsset.Unbind();

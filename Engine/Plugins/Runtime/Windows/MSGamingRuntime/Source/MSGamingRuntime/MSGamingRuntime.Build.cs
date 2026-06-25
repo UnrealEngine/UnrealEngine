@@ -7,11 +7,12 @@ public class MSGamingRuntime : ModuleRules
 {
 	public MSGamingRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.AddAll( 
+		PrivateDependencyModuleNames.AddAll(
 			"GRDK",
 			"GDKRuntime",
 			"GDKSaveGameSystem",            // requires  [PlatformFeatures] SaveGameSystemModule=GDKSaveGameSystem   in your project's WindowsEngine.ini
-			"Core"
+			"Core",
+			"Engine"
 		);
 
 		if (Target.bCompileAgainstEditor)

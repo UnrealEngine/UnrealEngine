@@ -5,6 +5,7 @@
 #include "LevelInstanceEditorModeCommands.h"
 #include "LevelInstanceEditorSettings.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Selection.h"
 #include "EditorModes.h"
 #include "Engine/World.h"
@@ -237,7 +238,7 @@ void ULevelInstanceEditorMode::Enter()
 		InteractiveToolContext->InputRouter->RegisterSource(ModeBehaviorSource.GetInterface());
 	}
 
-	FEditorDelegates::PreBeginPIE.AddUObject(this, &ULevelInstanceEditorMode::OnPreBeginPIE);
+	UE::Editor::PIE::OnPreBegin.AddUObject(this, &ULevelInstanceEditorMode::OnPreBeginPIE);
 }
 
 void ULevelInstanceEditorMode::Exit()
@@ -254,7 +255,7 @@ void ULevelInstanceEditorMode::Exit()
 
 	bContextRestriction = true;
 
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
 }
 
 void ULevelInstanceEditorMode::CreateToolkit()

@@ -20,6 +20,7 @@
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/World.h"
 #include "Framework/Application/IMenu.h"
 #include "Framework/Application/MenuStack.h"
@@ -143,8 +144,8 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 
 	BounceCurve.AddCurve(0.0f, 1.0f);
 
-	FEditorDelegates::BeginPIE.AddRaw( this, &SGraphPanel::OnBeginPIE );
-	FEditorDelegates::EndPIE.AddRaw( this, &SGraphPanel::OnEndPIE );
+	UE::Editor::PIE::OnBegin.AddRaw( this, &SGraphPanel::OnBeginPIE );
+	UE::Editor::PIE::OnEnd.AddRaw( this, &SGraphPanel::OnEndPIE );
 
 	// Register for notifications
 	MyRegisteredGraphChangedDelegate = FOnGraphChanged::FDelegate::CreateSP(this, &SGraphPanel::OnGraphChanged);
@@ -172,8 +173,8 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 
 SGraphPanel::~SGraphPanel()
 {
-	FEditorDelegates::BeginPIE.RemoveAll( this );
-	FEditorDelegates::EndPIE.RemoveAll( this );
+	UE::Editor::PIE::OnBegin.RemoveAll( this );
+	UE::Editor::PIE::OnEnd.RemoveAll( this );
 
 	this->GraphObj->RemoveOnGraphChangedHandler(MyRegisteredGraphChangedDelegateHandle);
 }

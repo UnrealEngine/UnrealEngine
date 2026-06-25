@@ -16,6 +16,7 @@
 #include "Selection/UVToolSelectionAPI.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModelingObjectsCreationAPI.h"
 #include "EditorModes.h"
 #include "EditorViewportClient.h"
@@ -327,20 +328,20 @@ void UUVEditorMode::Enter()
 		SetSimulationWarning(true);
 	}
 
-	BeginPIEDelegateHandle = FEditorDelegates::PreBeginPIE.AddLambda([this](bool bSimulating)
+	BeginPIEDelegateHandle = UE::Editor::PIE::OnPreBegin.AddLambda([this](bool bSimulating)
 	{
 		bPIEModeActive = true;
         SetSimulationWarning(true);
 	});
 
-	EndPIEDelegateHandle = FEditorDelegates::EndPIE.AddLambda([this](bool bSimulating)
+	EndPIEDelegateHandle = UE::Editor::PIE::OnEnd.AddLambda([this](bool bSimulating)
 	{
 		bPIEModeActive = false;
 		ActivateDefaultTool();
 		SetSimulationWarning(false);
 	});
 
-	CancelPIEDelegateHandle = FEditorDelegates::CancelPIE.AddLambda([this]()
+	CancelPIEDelegateHandle = UE::Editor::PIE::OnCancel.AddLambda([this]()
 	{
 		bPIEModeActive = false;
 		ActivateDefaultTool();
@@ -1059,9 +1060,9 @@ void UUVEditorMode::Exit()
 		LivePreviewITC->OnDrawHUD.RemoveAll(this);
 	}
 
-	FEditorDelegates::PreBeginPIE.Remove(BeginPIEDelegateHandle);
-	FEditorDelegates::EndPIE.Remove(EndPIEDelegateHandle);
-	FEditorDelegates::CancelPIE.Remove(CancelPIEDelegateHandle);
+	UE::Editor::PIE::OnPreBegin.Remove(BeginPIEDelegateHandle);
+	UE::Editor::PIE::OnEnd.Remove(EndPIEDelegateHandle);
+	UE::Editor::PIE::OnCancel.Remove(CancelPIEDelegateHandle);
 	FEditorDelegates::PostSaveWorldWithContext.Remove(PostSaveWorldDelegateHandle);
 
 	Super::Exit();

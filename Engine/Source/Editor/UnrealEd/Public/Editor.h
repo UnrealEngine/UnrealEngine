@@ -11,6 +11,7 @@
 #include "Engine/Level.h"
 #include "AssetRegistry/AssetData.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/StaticMesh.h"
 
@@ -119,16 +120,12 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnEditorCameraMoved, const FVector&, const FRotator&, ELevelViewportType, int32 );
 	/** delegate type for dollying/zooming editor camera movement */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDollyPerspectiveCamera, const FVector&, int32 );
-	/** delegate type for pre save world events ( UWorld* World, FObjectPreSaveContext ObjectSaveContext ) */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreSaveWorldWithContext, class UWorld*, FObjectPreSaveContext);
 	/** delegate type for post save world events ( UWorld* World, FObjectPostSaveContext ObjectSaveContext ) */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostSaveWorldWithContext, class UWorld*, FObjectPostSaveContext);
 	/** delegate type for pre save external actors event, called by editor save codepaths and auto saves ( UWorld* World )*/
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreSaveExternalActors, class UWorld*);
 	/** delegate type for post save external actors event, called by editor save codepaths and auto saves ( UWorld* World )*/
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostSaveExternalActors, class UWorld*);
-	/** delegate for a PIE event (begin, end, pause/resume, etc) (Params: bool bIsSimulating) */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPIEEvent, const bool);
 	/** delegate for a standalone local play event (Params: uint32 processID) */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStandaloneLocalPlayEvent, const uint32);
 	/** delegate type for beginning or finishing configuration of the properties of a new asset */
@@ -149,8 +146,6 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNewActorsDropped, const TArray<UObject*>&, const TArray<AActor*>&);
 	/** delegate type for triggering when new actors are placed on to the viewport. Triggers before NewActorsDropped if placement is caused by a drop action */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNewActorsPlaced, UObject*, const TArray<AActor*>&);
-	/** delegate type for triggering when an actor is replaced by another one in the editor. Triggers once AActor::EditorReplacedActor is completed */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEditorActorReplaced, AActor*, AActor*);
 	/** delegate type for when attempting to apply an object to an actor */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnApplyObjectToActor, UObject*, AActor*);
 	/** delegate type for triggering when grid snapping has changed */
@@ -167,16 +162,9 @@ struct FEditorDelegates
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorModeIDTransitioned, const FEditorModeID& /*Mode*/);
 	/** delegate type to determine if a user requests can delete certain assets. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAssetsCanDelete, const TArray<UObject*>& /*InObjectToDelete*/, FCanDeleteAssetResult& /*OutCanDelete*/);
-	/** delegate type for when a user requests to delete certain package */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPackageDeleted, UPackage*);
 	/** delegate type for when a user requests to delete certain assets... It allows the addition of secondary assets that should also be deleted */
 	UE_DEPRECATED(5.5, "FOnAssetsAddExtraObjectsToDelete has been deprecated, please use FOnAddExtraObjectsToDelete instead")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetsAddExtraObjectsToDelete, TArray<UObject*>&);
-	/** delegate type for when a user requests to delete certain assets... It allows the addition of secondary assets that should also be deleted */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAddExtraObjectsToDelete, const TArray<UObject*>&, TSet<UObject*>&);
-	
-	/** delegate type for when a user requests to delete certain assets... DOES NOT mean the asset(s) will be deleted (the user could cancel) */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetsPreDelete, const TArray<UObject*>&);
 	/** delegate type for when a user requested force deleting objects. The objects(s) will be deleted (no possibility to cancel), so implementations should delete references */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreForceDeleteObjects, const TArray<UObject*>&);
 	/** delegate type for when one or more assets have been deleted */
@@ -270,40 +258,12 @@ struct FEditorDelegates
 	/** Called when an editor mode ID is being exited */
 	UE_DEPRECATED(5.0, "Use the asset editor's mode manager to scope mode exit notifications.")
 	static UNREALED_API FOnEditorModeIDTransitioned EditorModeIDExit;
-	/** Sent when a PIE session has been requested to Start */
-	static UNREALED_API FOnPIEEvent StartPIE;
-	/** Sent when a PIE session is beginning (before we decide if PIE can run - allows clients to avoid blocking PIE) */
-	static UNREALED_API FOnPIEEvent PreBeginPIE;
-	/** Sent when a PIE session is beginning (but hasn't actually started yet) */
-	static UNREALED_API FOnPIEEvent BeginPIE;
-	/** Sent when a PIE session has fully started and after BeginPlay() has been called */
-	static UNREALED_API FOnPIEEvent PostPIEStarted;
-	/** Sent when a PIE session is ending, before anything else happens */
-	static UNREALED_API FOnPIEEvent PrePIEEnded;
-	/** Sent when a PIE session is ending */
-	static UNREALED_API FOnPIEEvent EndPIE;
-	/** Sent when a PIE session has completely shutdown */
-	static UNREALED_API FOnPIEEvent ShutdownPIE;
-	/** Sent when a PIE session is paused */
-	static UNREALED_API FOnPIEEvent PausePIE;
-	/** Sent when a PIE session is resumed */
-	static UNREALED_API FOnPIEEvent ResumePIE;
-	/** Sent when a PIE session is single-stepped */
-	static UNREALED_API FOnPIEEvent SingleStepPIE;
-	/** Sent just before the user switches between from PIE to SIE, or vice-versa.  Passes in whether we are currently in SIE */
-	static UNREALED_API FOnPIEEvent OnPreSwitchBeginPIEAndSIE;
-	/** Sent after the user switches between from PIE to SIE, or vice-versa.  Passes in whether we are currently in SIE */
-	static UNREALED_API FOnPIEEvent OnSwitchBeginPIEAndSIE;
-	/** Sent when a PIE session is cancelled */
-	static UNREALED_API FSimpleMulticastDelegate CancelPIE;
 	/** Sent when PC local play session is starting */
 	static UNREALED_API FOnStandaloneLocalPlayEvent BeginStandaloneLocalPlay;
 	/** Within a property window, the currently selected item was changed.*/
 	static UNREALED_API FSimpleMulticastDelegate PropertySelectionChange;
 	/** Called after Landscape layer infomap update have completed */
 	static UNREALED_API FSimpleMulticastDelegate PostLandscapeLayerUpdated;
-	/** Called before SaveWorld is processed */
-	static UNREALED_API FOnPreSaveWorldWithContext PreSaveWorldWithContext;
 	/** Called after SaveWorld is processed */
 	static UNREALED_API FOnPostSaveWorldWithContext PostSaveWorldWithContext;
 	/** Called before any number of external actors will be saved */
@@ -316,8 +276,6 @@ struct FEditorDelegates
 	static UNREALED_API FSimpleMulticastDelegate OnPostAssetValidation;
 	/** Called when finishing picking a new blueprint class during construction */
 	static UNREALED_API FOnFinishPickingBlueprintClass OnFinishPickingBlueprintClass;
-	/** Called when beginning configuration of a new asset */
-	static UNREALED_API FOnNewAssetCreation OnConfigureNewAssetProperties;
 	/** Called when an asset is about to undergo a destructive action caused by the Editor UI (Delete, Move, Rename, Privatize, etc.) */
 	UE_DEPRECATED(5.8, "Use FOnPreDestructiveAssetActionWithArgs instead.")
 	static UNREALED_API FOnPreDestructiveAssetAction OnPreDestructiveAssetAction;
@@ -338,8 +296,6 @@ struct FEditorDelegates
 	static UNREALED_API FOnNewActorsDropped OnNewActorsDropped;
 	/** Called when new actors are placed in the viewport */
 	static UNREALED_API FOnNewActorsPlaced OnNewActorsPlaced;
-	/** Called when an actor is replaced in the editor (once AActor::EditorReplacedActor is completed). The first parameter is the old actor, the second is the new actor. */
-	static UNREALED_API FOnEditorActorReplaced OnEditorActorReplaced;
 	/** Called when grid snapping is changed */
 	static UNREALED_API FOnGridSnappingChanged OnGridSnappingChanged;
 	/** Called when a lighting build has started */
@@ -364,28 +320,19 @@ struct FEditorDelegates
 	static UNREALED_API FOnDollyPerspectiveCamera OnDollyPerspectiveCamera;
 	/** Called on editor shutdown after packages have been successfully saved */
 	static UNREALED_API FSimpleMulticastDelegate OnShutdownPostPackagesSaved;
-	/** Called when one or more packages have been deleted through save */
-	static UNREALED_API FOnPackageDeleted OnPackageDeleted;
 	/** Called when the user requests assets to be deleted to determine if the operation is available.  */
 	static UNREALED_API FOnAssetsCanDelete OnAssetsCanDelete;
 	/** Called when the user requests certain assets be deletedand  allows the addition of secondary assets that should also be deleted */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Delegate signature for OnAssetsAddExtraObjectsToDelete has been deprecated please use new version OnAddExtraObjectsToDelete")
 	static UNREALED_API FOnAssetsAddExtraObjectsToDelete OnAssetsAddExtraObjectsToDelete;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS	
-	static UNREALED_API FOnAddExtraObjectsToDelete OnAddExtraObjectsToDelete;	
-	/** Called when the user requests certain assets be deleted (DOES NOT imply that the asset will be deleted... the user could cancel) */
-	static UNREALED_API FOnAssetsPreDelete OnAssetsPreDelete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Called when one or more assets have been deleted */
 	static UNREALED_API FOnAssetsDeleted OnAssetsDeleted;
 	/** Called when a user starts dragging something out of content browser (can be multiple assets) */
 	static UNREALED_API FOnAssetDragStarted OnAssetDragStarted;
 	/** Called when the user requests objects to be force deleted.  There is no possibility to cancel once this callback is made */
     static UNREALED_API FOnPreForceDeleteObjects OnPreForceDeleteObjects;
-	/** Called when a user changes the UInputSettings::bEnableGestureRecognizer setting to refresh the available actions. */
-	static UNREALED_API FSimpleMulticastDelegate OnEnableGestureRecognizerChanged;
-	/** Called when Action or Axis mappings have been changed */
-	static UNREALED_API FSimpleMulticastDelegate OnActionAxisMappingsChanged;
 	/** Called from FEditorUtils::AddLevelToWorld after the level is added successfully to the world. */
 	static UNREALED_API FOnAddLevelToWorld OnAddLevelToWorld;
 	/** Sent before edit cut is handled */

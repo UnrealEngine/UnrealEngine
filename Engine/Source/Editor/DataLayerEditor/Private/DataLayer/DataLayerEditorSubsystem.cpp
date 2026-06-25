@@ -9,6 +9,7 @@
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorState/EditorStateSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -139,7 +140,7 @@ void FDataLayersBroadcast::Deinitialize()
 			FEditorDelegates::MapChange.RemoveAll(this);
 			FEditorDelegates::PostUndoRedo.RemoveAll(this);
 			FEditorDelegates::OnNewActorsPlaced.RemoveAll(this);
-			FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+			UE::Editor::Actors::OnReplaced.RemoveAll(this);
 			FWorldDelegates::OnCurrentLevelChanged.RemoveAll(this);
 			FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
 			FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
@@ -167,7 +168,7 @@ void FDataLayersBroadcast::Initialize()
 		FEditorDelegates::MapChange.AddRaw(this, &FDataLayersBroadcast::OnEditorMapChange);
 		FEditorDelegates::PostUndoRedo.AddRaw(this, &FDataLayersBroadcast::OnPostUndoRedo);
 		FEditorDelegates::OnNewActorsPlaced.AddRaw(this, &FDataLayersBroadcast::OnNewActorsPlaced);
-		FEditorDelegates::OnEditorActorReplaced.AddRaw(this, &FDataLayersBroadcast::OnEditorActorReplaced);
+		UE::Editor::Actors::OnReplaced.AddRaw(this, &FDataLayersBroadcast::OnEditorActorReplaced);
 		FWorldDelegates::OnCurrentLevelChanged.AddRaw(this, &FDataLayersBroadcast::OnCurrentLevelChanged);
 		FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FDataLayersBroadcast::OnPostWorldInitialization);
 		FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataLayersBroadcast::OnObjectPostEditChange);

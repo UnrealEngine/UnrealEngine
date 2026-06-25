@@ -36,6 +36,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ToolMenus.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
 
@@ -348,8 +349,8 @@ FMediaProfileEditor::~FMediaProfileEditor()
 	FEditorDelegates::OnAssetsDeleted.RemoveAll(this);
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 
 	CloseAllMediaSources();
 	CleanUpAndSaveUserSettings();

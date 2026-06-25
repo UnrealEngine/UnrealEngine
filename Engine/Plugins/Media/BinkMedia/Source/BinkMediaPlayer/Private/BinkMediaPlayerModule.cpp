@@ -109,6 +109,7 @@ FString BinkGetAndroidAPKPath()
 
 #if BINKPLUGIN_UE4_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ISettingsModule.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "BinkMediaPlayer.h"
@@ -177,8 +178,8 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 				GetMutableDefault<UBinkMoviePlayerSettings>()
 			);
 
-			FEditorDelegates::BeginPIE.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
-			FEditorDelegates::EndPIE.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
+			UE::Editor::PIE::OnBegin.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
+			UE::Editor::PIE::OnEnd.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
 		}
 #endif
 		GetMutableDefault<UBinkMoviePlayerSettings>()->LoadConfig();
@@ -196,8 +197,8 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		}
 		MovieStreamer.Reset();
 #if BINKPLUGIN_UE4_EDITOR
-		FEditorDelegates::BeginPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnBegin.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif
 	}
 

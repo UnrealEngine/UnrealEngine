@@ -16,6 +16,7 @@
 #include "Common/UAFBrowserTabSummoner.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Blueprint.h"
 #include "Factories/BlueprintFactory.h"
 #include "Filters/CustomClassFilterData.h"
@@ -879,7 +880,7 @@ void SUAFBrowser::CreateAssetWithNameDialog(UFactory* InFactory, const FText& As
 
 	// Allow the factory to configure its properties (e.g. Blueprint class picker) before we ask for a name.
 	// Matches the behavior of IAssetTools::CreateAssetWithDialog.
-	FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(Factory);
+	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(Factory);
 	if (!Factory->ConfigureProperties())
 	{
 		return;

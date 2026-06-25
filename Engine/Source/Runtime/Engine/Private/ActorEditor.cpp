@@ -22,6 +22,7 @@
 #if WITH_EDITOR
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ActorTransactionAnnotation.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "WorldPartition/DataLayer/IDataLayerEditorModule.h"
@@ -1641,7 +1642,7 @@ void AActor::EditorReplacedActor(AActor* OldActor)
 	}
 
 	// Broadcast that actor was replaced
-	FEditorDelegates::OnEditorActorReplaced.Broadcast(OldActor, this);
+	UE::Editor::Actors::OnReplaced.Broadcast(OldActor, this);
 }
 
 void AActor::CheckForDeprecated()

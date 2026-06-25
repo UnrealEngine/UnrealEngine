@@ -41,6 +41,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ObjectTools.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/EditorAssetSubsystem.h"
@@ -483,7 +484,7 @@ void FAvaRundownServer::SetupEditorDelegates()
 	AssetRegistryModule.Get().OnAssetAdded().AddSP(this, &FAvaRundownServer::OnAssetAdded);
 	AssetRegistryModule.Get().OnAssetRemoved().AddSP(this, &FAvaRundownServer::OnAssetRemoved);
 #if WITH_EDITOR
-	FEditorDelegates::OnAssetsPreDelete.AddSP(this, &FAvaRundownServer::OnAssetsPreDelete);
+	UE::Editor::Assets::OnAssetsPreDelete.AddSP(this, &FAvaRundownServer::OnAssetsPreDelete);
 #endif
 }
 
@@ -512,7 +513,7 @@ void FAvaRundownServer::RemoveEditorDelegates() const
 	AssetRegistryModule.Get().OnAssetAdded().RemoveAll(this);
 	AssetRegistryModule.Get().OnAssetRemoved().RemoveAll(this);
 #if WITH_EDITOR
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 #endif
 }
 

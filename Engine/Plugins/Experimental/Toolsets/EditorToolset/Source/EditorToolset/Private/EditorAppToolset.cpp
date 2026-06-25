@@ -17,6 +17,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorAssetLibrary.h"
 #include "EditorModeManager.h"
 #include "FolderTreeItem.h"
@@ -1341,8 +1342,8 @@ namespace
 
 			// Subscribe before kicking the play request to avoid missing the event.
 			Watcher->PIEStartedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-				FEditorDelegates::PostPIEStarted,
-				FEditorDelegates::PostPIEStarted.AddLambda(
+				UE::Editor::PIE::OnPostStarted,
+				UE::Editor::PIE::OnPostStarted.AddLambda(
 					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
 					{
 						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
@@ -1421,8 +1422,8 @@ namespace
 
 			// Subscribe before kicking the end request to avoid missing the event.
 			Watcher->ShutdownHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-				FEditorDelegates::ShutdownPIE,
-				FEditorDelegates::ShutdownPIE.AddLambda(
+				UE::Editor::PIE::OnShutdown,
+				UE::Editor::PIE::OnShutdown.AddLambda(
 					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
 					{
 						if (TSharedPtr<FPIEShutdownWatcher> Pinned = WeakWatcher.Pin())
@@ -1470,7 +1471,7 @@ namespace
 	};
 
 	// Shared setup for StartPIE. Assumes the caller has verified GEditor is valid
-	// and no session is active. The watcher subscribes to FEditorDelegates::PostPIEStarted,
+	// and no session is active. The watcher subscribes to UE::Editor::PIE::OnPostStarted,
 	// which fires for in-process PIE only, so out-of-process editor play modes
 	// are downgraded to in-viewport with a warning.
 	void StartPlaySession(TNotNull<UToolCallAsyncResultVoid*> Result, const FPIESessionOptions& Options)

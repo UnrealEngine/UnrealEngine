@@ -23,6 +23,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Misc/App.h"
 #else
 #include "Engine/Engine.h"
@@ -1282,7 +1283,7 @@ FVisualLogger::FVisualLogger()
 	});
 
 #if WITH_EDITOR
-	PIEStartedHandle = FEditorDelegates::StartPIE.AddLambda([this](bool bSimulating)
+	PIEStartedHandle = UE::Editor::PIE::OnStart.AddLambda([this](bool bSimulating)
 		{
 			// Don't reset if we're not going to PIE in the same process
 			if (TOptional<FRequestPlaySessionParams> PlaySessionRequest = GEditor->GetPlaySessionRequest())
@@ -1556,7 +1557,7 @@ void FVisualLogger::CleanupRedirects()
 void FVisualLogger::TearDown()
 {
 #if WITH_EDITOR
-	FEditorDelegates::StartPIE.Remove(PIEStartedHandle);
+	UE::Editor::PIE::OnStart.Remove(PIEStartedHandle);
 #endif
 
 	SetIsRecording(false);

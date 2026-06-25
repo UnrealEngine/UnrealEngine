@@ -18,6 +18,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #else
 #include "Engine/World.h"
@@ -45,7 +46,7 @@ ULiveLinkComponentController::ULiveLinkComponentController()
 	bTickInEditor = true;
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.AddUObject(this, &ULiveLinkComponentController::OnEndPIE);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &ULiveLinkComponentController::OnEndPIE);
 #endif //WITH_EDITOR
 }
 
@@ -53,7 +54,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ULiveLinkComponentController::~ULiveLinkComponentController()
 {
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 #endif //WITH_EDITOR
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

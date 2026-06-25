@@ -25,6 +25,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemGlobals)
@@ -90,7 +91,7 @@ void UAbilitySystemGlobals::InitGlobalData()
 	// Register in editor for PreBeginPlay so cleanup can occur when we start a PIE session
 	if (GIsEditor)
 	{
-		FEditorDelegates::PreBeginPIE.AddUObject(this, &UAbilitySystemGlobals::OnPreBeginPIE);
+		UE::Editor::PIE::OnPreBegin.AddUObject(this, &UAbilitySystemGlobals::OnPreBeginPIE);
 	}
 #endif
 }

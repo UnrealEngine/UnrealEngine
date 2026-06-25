@@ -83,6 +83,7 @@
 #include "Algo/TopologicalSort.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -229,8 +230,8 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	LevelEditor.OnMapChanged().AddRaw(this, &FPCGEditor::OnMapChanged);
 
 	// Hook to PIE start/end to keep callbacks up to date.
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FPCGEditor::OnPostPIEStarted);
-	FEditorDelegates::EndPIE.AddRaw(this, &FPCGEditor::OnEndPIE);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FPCGEditor::OnPostPIEStarted);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FPCGEditor::OnEndPIE);
 
 	// Networked PIE spawns additional instances after PostPIEStarted, so hook world init so we bind these as they come up.
 	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FPCGEditor::OnWorldInitialized);
@@ -3571,8 +3572,8 @@ void FPCGEditor::OnClose()
 	}
 
 	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	FAssetEditorToolkit::OnClose();
 

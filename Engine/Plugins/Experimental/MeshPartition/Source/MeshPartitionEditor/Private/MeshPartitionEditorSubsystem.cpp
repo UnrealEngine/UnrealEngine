@@ -5,6 +5,7 @@
 #include "Algo/Accumulate.h"
 #include "AsyncCompilationHelpers.h" // FAsyncCompilationNotification
 #include "Editor/EditorEngine.h" // UEditorEngine
+#include "Editor/EditorEngineDelegates.h"
 //#include "HAL/IConsoleManager.h"
 #include "MeshPartitionEditorModule.h" // LogMegaMeshEditor
 #include "Subsystems/UnrealEditorSubsystem.h" // UUnrealEditorSubsystem
@@ -114,10 +115,10 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 		MeshPartition::IMeshPartitionCompilerInterface::RegisterMegaMeshCompiler(this);
 		IModularFeatures::Get().RegisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
 
-		FEditorDelegates::StartPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnStartPIE);
-		FEditorDelegates::EndPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::EndPIE);
-		FEditorDelegates::ShutdownPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::ShutdownPIE);
-		FEditorDelegates::CancelPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::CancelPIE);
+		UE::Editor::PIE::OnStart.AddUObject(this, &UMeshPartitionEditorSubsystem::OnStartPIE);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UMeshPartitionEditorSubsystem::EndPIE);
+		UE::Editor::PIE::OnShutdown.AddUObject(this, &UMeshPartitionEditorSubsystem::ShutdownPIE);
+		UE::Editor::PIE::OnCancel.AddUObject(this, &UMeshPartitionEditorSubsystem::CancelPIE);
 
 #if WITH_EDITOR
 		UWorldPartition::OnPrepareEditorGameWorldForPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE);
@@ -134,12 +135,12 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 
 	if (bIsTickable)
 	{
-		FEditorDelegates::StartPIE.RemoveAll(this);
-		FEditorDelegates::PostPIEStarted.RemoveAll(this);
+		UE::Editor::PIE::OnStart.RemoveAll(this);
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 
-		FEditorDelegates::EndPIE.RemoveAll(this);
-		FEditorDelegates::ShutdownPIE.RemoveAll(this);
-		FEditorDelegates::CancelPIE.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
+		UE::Editor::PIE::OnShutdown.RemoveAll(this);
+		UE::Editor::PIE::OnCancel.RemoveAll(this);
 
 #if WITH_EDITOR
 		UWorldPartition::OnPrepareEditorGameWorldForPIE.RemoveAll(this);

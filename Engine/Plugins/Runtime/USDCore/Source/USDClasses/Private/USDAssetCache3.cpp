@@ -30,6 +30,7 @@
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/Transactor.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
@@ -325,7 +326,7 @@ namespace UE::USDAssetCache3::Private
 				return;
 			}
 
-			FEditorDelegates::OnAssetsPreDelete.Broadcast(DeletableAssetsArray);
+			UE::Editor::Assets::OnAssetsPreDelete.Broadcast(DeletableAssetsArray);
 		}
 #endif	  // WITH_EDITOR
 

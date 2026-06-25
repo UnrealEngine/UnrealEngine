@@ -81,6 +81,7 @@
 #include "BlueprintFunctionNodeSpawner.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/TransBuffer.h"
 #include "Editor/UnrealEdEngine.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -1008,8 +1009,8 @@ AUsdStageActor::AUsdStageActor()
 			}
 		}
 
-		FEditorDelegates::BeginPIE.AddUObject(this, &AUsdStageActor::OnBeginPIE);
-		FEditorDelegates::PostPIEStarted.AddUObject(this, &AUsdStageActor::OnPostPIEStarted);
+		UE::Editor::PIE::OnBegin.AddUObject(this, &AUsdStageActor::OnBeginPIE);
+		UE::Editor::PIE::OnPostStarted.AddUObject(this, &AUsdStageActor::OnPostPIEStarted);
 
 		FUsdDelegates::OnPostUsdImport.AddUObject(this, &AUsdStageActor::OnPostUsdImport);
 		FUsdDelegates::OnPreUsdImport.AddUObject(this, &AUsdStageActor::OnPreUsdImport);
@@ -4009,8 +4010,8 @@ void AUsdStageActor::BeginDestroy()
 #if WITH_EDITOR
 	if (!IsEngineExitRequested() && HasAuthorityOverStage())
 	{
-		FEditorDelegates::BeginPIE.RemoveAll(this);
-		FEditorDelegates::PostPIEStarted.RemoveAll(this);
+		UE::Editor::PIE::OnBegin.RemoveAll(this);
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 		FUsdDelegates::OnPostUsdImport.RemoveAll(this);
 		FUsdDelegates::OnPreUsdImport.RemoveAll(this);
 		if (UTransBuffer* TransBuffer = GUnrealEd ? Cast<UTransBuffer>(GUnrealEd->Trans) : nullptr)

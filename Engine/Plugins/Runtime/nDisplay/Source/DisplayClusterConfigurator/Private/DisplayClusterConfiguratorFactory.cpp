@@ -18,6 +18,7 @@
 #include "Components/DisplayClusterScreenComponent.h"
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -44,7 +45,7 @@ UDisplayClusterConfiguratorFactory::UDisplayClusterConfiguratorFactory()
 	// This is the only way for ConfigureProperties to tell if we are importing vs creating new.
 	{
 		bIsConfigureNewAssetRequest = false;
-		OnConfigureNewAssetRequestHandle = FEditorDelegates::OnConfigureNewAssetProperties.AddUObject(this, &UDisplayClusterConfiguratorFactory::OnConfigureNewAssetRequest);
+		OnConfigureNewAssetRequestHandle = UE::Editor::Assets::OnConfigureNewAsset.AddUObject(this, &UDisplayClusterConfiguratorFactory::OnConfigureNewAssetRequest);
 	}
 }
 
@@ -52,7 +53,7 @@ UDisplayClusterConfiguratorFactory::~UDisplayClusterConfiguratorFactory()
 {
 	if (OnConfigureNewAssetRequestHandle.IsValid())
 	{
-		FEditorDelegates::OnConfigureNewAssetProperties.Remove(OnConfigureNewAssetRequestHandle);
+		UE::Editor::Assets::OnConfigureNewAsset.Remove(OnConfigureNewAssetRequestHandle);
 	}
 }
 

@@ -12,6 +12,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "FileHelpers.h"
 #include "Selection.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -107,7 +108,7 @@ void PurgePackages(const TConstArrayView<FName>& InPackageNames)
 	}
 
 	// Broadcast the eminent objects destruction (ex. tell BlueprintActionDatabase to release its reference(s) on Blueprint(s) right now)
-	FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
+	UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ObjectsToPurge);
 
 	// Mark objects as purgeable.
 	for (UObject* Object : ObjectsToPurge)

@@ -4,18 +4,19 @@
 
 #include "DMXSubsystem.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 
 FDMXPIEManager::FDMXPIEManager()
 {
-	FEditorDelegates::BeginPIE.AddRaw(this, &FDMXPIEManager::OnBeginPIE);
-	FEditorDelegates::EndPIE.AddRaw(this, &FDMXPIEManager::OnEndPIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FDMXPIEManager::OnBeginPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FDMXPIEManager::OnEndPIE);
 }
 
 FDMXPIEManager::~FDMXPIEManager()
 {
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 }
 
 void FDMXPIEManager::OnBeginPIE(const bool bIsSimulating)

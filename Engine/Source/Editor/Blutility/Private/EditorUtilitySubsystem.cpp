@@ -8,6 +8,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorUtilityCommon.h"
 #include "EditorUtilityTask.h"
 #include "EditorUtilityToolMenu.h"
@@ -117,8 +118,8 @@ void UEditorUtilitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UEditorUtilitySubsystem::Tick), 0);
 
-	FEditorDelegates::BeginPIE.AddUObject(this, &UEditorUtilitySubsystem::HandleOnBeginPIE);
-	FEditorDelegates::EndPIE.AddUObject(this, &UEditorUtilitySubsystem::HandleOnEndPIE);
+	UE::Editor::PIE::OnBegin.AddUObject(this, &UEditorUtilitySubsystem::HandleOnBeginPIE);
+	UE::Editor::PIE::OnEnd.AddUObject(this, &UEditorUtilitySubsystem::HandleOnEndPIE);
 
 	FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditor.OnMapChanged().AddUObject(this, &UEditorUtilitySubsystem::OnMapChanged);
@@ -145,8 +146,8 @@ void UEditorUtilitySubsystem::Deinitialize()
 		IConsoleManager::Get().UnregisterConsoleObject(CancelAllTasksCommandObject);
 	}
 
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{

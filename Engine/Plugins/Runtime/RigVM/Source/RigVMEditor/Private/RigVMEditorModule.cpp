@@ -9,6 +9,7 @@
 #include "AssetToolsModule.h"
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/RigVMEditorCommands.h"
 #include "Editor/RigVMExecutionStackCommands.h"
 #include "Widgets/SRigVMEditorGraphExplorer.h"
@@ -216,7 +217,7 @@ void FRigVMEditorModule::StartupModuleCommon()
 	PropertiesToUnregisterOnShutdown.Add(FRigVMPythonSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMPythonLogDetails::MakeInstance));
 
-	AssetsPreDeleteDelegate = FEditorDelegates::OnAssetsPreDelete.AddStatic(&FRigVMEditorModule::HandleAssetsPreDelete);
+	AssetsPreDeleteDelegate = UE::Editor::Assets::OnAssetsPreDelete.AddStatic(&FRigVMEditorModule::HandleAssetsPreDelete);
 }
 
 void FRigVMEditorModule::ShutdownModule()
@@ -276,7 +277,7 @@ void FRigVMEditorModule::ShutdownModuleCommon()
 	// Unregister to fixup newly created BPs
 	FKismetEditorUtilities::UnregisterAutoBlueprintNodeCreation(this);
 	
-	FEditorDelegates::OnAssetsPreDelete.Remove(AssetsPreDeleteDelegate);
+	UE::Editor::Assets::OnAssetsPreDelete.Remove(AssetsPreDeleteDelegate);
 }
 
 void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)

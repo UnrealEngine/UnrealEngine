@@ -2,6 +2,7 @@
 
 #include "LevelVariantSets.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
 #include "VariantSet.h"
@@ -471,7 +472,7 @@ void ULevelVariantSets::SubscribeToEditorDelegates()
 	FEditorDelegates::MapChange.AddUObject(this, &ULevelVariantSets::OnMapChange);
 
 	// Invalidate CurrentWorld after PIE starts
-	FEditorDelegates::PostPIEStarted.AddUObject(this, &ULevelVariantSets::OnPieEvent);
+	UE::Editor::PIE::OnPostStarted.AddUObject(this, &ULevelVariantSets::OnPieEvent);
 
 	// This is used as if it was a PostPIEEnded event
 	EndPlayDelegateHandle = FGameDelegates::Get().GetEndPlayMapDelegate().AddUObject(this, &ULevelVariantSets::OnMapChange, (uint32)0);
@@ -480,7 +481,7 @@ void ULevelVariantSets::SubscribeToEditorDelegates()
 void ULevelVariantSets::UnsubscribeToEditorDelegates()
 {
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 	FGameDelegates::Get().GetEndPlayMapDelegate().Remove(EndPlayDelegateHandle);
 }
 

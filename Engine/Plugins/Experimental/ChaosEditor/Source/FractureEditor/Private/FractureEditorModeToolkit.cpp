@@ -4,6 +4,7 @@
 #include "FractureEditorModeToolkit.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
 
 #include "Engine/Selection.h"
@@ -409,7 +410,7 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditorModule.OnMapChanged().AddRaw(this, &FFractureEditorModeToolkit::HandleMapChanged);
 
-	BeginPIEDelegateHandle = FEditorDelegates::BeginPIE.AddLambda([this](bool bSimulating)
+	BeginPIEDelegateHandle = UE::Editor::PIE::OnBegin.AddLambda([this](bool bSimulating)
 	{
 		SetActiveTool(nullptr);
 	});
@@ -1866,7 +1867,7 @@ void FFractureEditorModeToolkit::Shutdown()
 {
 	ShutdownActiveTool();
 
-	FEditorDelegates::BeginPIE.Remove(BeginPIEDelegateHandle);
+	UE::Editor::PIE::OnBegin.Remove(BeginPIEDelegateHandle);
 }
 
 

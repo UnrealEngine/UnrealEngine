@@ -16,6 +16,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ISettingsModule.h"
 #endif
 
@@ -165,7 +166,7 @@ void FOutputLogModule::StartupModule()
 		);
 	}
 
-	FEditorDelegates::BeginPIE.AddRaw(this, &FOutputLogModule::ClearOnPIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FOutputLogModule::ClearOnPIE);
 #endif
 
 #if WITH_EDITOR || (IS_PROGRAM && WITH_UNREAL_DEVELOPER_TOOLS)
@@ -200,7 +201,7 @@ void FOutputLogModule::ShutdownModule()
 #endif
 
 #if WITH_EDITOR
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 #endif
 	FOutputLogStyle::Shutdown();
 	OutputLogHistory.Reset();

@@ -3,6 +3,7 @@
 #include "CaptureTab/SMediaFrameworkCapture.h"
 
 #include "DetailsViewArgs.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -169,9 +170,9 @@ SMediaFrameworkCapture::~SMediaFrameworkCapture()
 	FEditorDelegates::OnAssetsDeleted.RemoveAll(this);
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
 	EnabledCapture(false);
 	
 	for (const TWeakObjectPtr<UMediaOutput>& WeakMediaOutput : MediaOutputsWithDelegates)
@@ -197,9 +198,9 @@ void SMediaFrameworkCapture::Construct(const FArguments& InArgs)
 		bIsInPIESession = GEditor->PlayWorld != nullptr || GIsPlayInEditorWorld;
 	}
 
-	FEditorDelegates::PreBeginPIE.AddSP(this, &SMediaFrameworkCapture::OnPrePIE);
-	FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaFrameworkCapture::OnPostPIEStarted);
-	FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaFrameworkCapture::OnPrePIEEnded);
+	UE::Editor::PIE::OnPreBegin.AddSP(this, &SMediaFrameworkCapture::OnPrePIE);
+	UE::Editor::PIE::OnPostStarted.AddSP(this, &SMediaFrameworkCapture::OnPostPIEStarted);
+	UE::Editor::PIE::OnPreEnd.AddSP(this, &SMediaFrameworkCapture::OnPrePIEEnded);
 	FEditorDelegates::MapChange.AddSP(this, &SMediaFrameworkCapture::OnMapChange);
 	GEngine->OnLevelActorDeleted().AddSP(this, &SMediaFrameworkCapture::OnLevelActorsRemoved);
 	FEditorDelegates::OnAssetsDeleted.AddSP(this, &SMediaFrameworkCapture::OnAssetsDeleted);

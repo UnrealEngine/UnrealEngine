@@ -42,6 +42,7 @@
 
 // UnrealEd includes
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 
 // LevelEditor includes
 #include "IAssetViewport.h"
@@ -640,7 +641,7 @@ void UTakeRecorder::DiscoverSourceWorld()
 			}
 		}
 	#if WITH_EDITOR
-		FEditorDelegates::EndPIE.AddUObject(this, &UTakeRecorder::HandlePIE);
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UTakeRecorder::HandlePIE);
 	#endif // WITH_EDITOR
 	}
 
@@ -648,7 +649,7 @@ void UTakeRecorder::DiscoverSourceWorld()
 	// If not recording via PIE, be sure to stop recording if PIE Starts
 	if ( !bPlayInGame )
 	{
-		FEditorDelegates::BeginPIE.AddUObject(this, &UTakeRecorder::HandlePIE);//reuse same function
+		UE::Editor::PIE::OnBegin.AddUObject(this, &UTakeRecorder::HandlePIE);//reuse same function
 	}
 #endif // WITH_EDITOR
 }
@@ -1268,8 +1269,8 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 	ManifestSerializer.Close();
 
 #if WITH_EDITOR
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::BeginPIE.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
 #endif // WITH_EDITOR
 	
 	const bool bDidEverStartRecording = State == ETakeRecorderState::Started;

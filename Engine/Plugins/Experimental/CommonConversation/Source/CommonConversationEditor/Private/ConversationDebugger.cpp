@@ -10,6 +10,7 @@
 // #include "Conversation/BTAuxiliaryNode.h"
 //#include "ConversationGraphNode_CompositeDecorator.h"
 #include "ConversationEditor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
@@ -33,9 +34,9 @@ FConversationDebugger::FConversationDebugger()
 	SavedTimestamp = 0.0f;
 	CurrentTimestamp = 0.0f;
 
-	FEditorDelegates::BeginPIE.AddRaw(this, &FConversationDebugger::OnBeginPIE);
-	FEditorDelegates::EndPIE.AddRaw(this, &FConversationDebugger::OnEndPIE);
-	FEditorDelegates::PausePIE.AddRaw(this, &FConversationDebugger::OnPausePIE);
+	UE::Editor::PIE::OnBegin.AddRaw(this, &FConversationDebugger::OnBeginPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FConversationDebugger::OnEndPIE);
+	UE::Editor::PIE::OnPause.AddRaw(this, &FConversationDebugger::OnPausePIE);
 
 #if USE_CONVERSATION_DEBUGGER
 	UConversationComponent::ActiveDebuggerCounter++;
@@ -44,9 +45,9 @@ FConversationDebugger::FConversationDebugger()
 
 FConversationDebugger::~FConversationDebugger()
 {
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
-	FEditorDelegates::PausePIE.RemoveAll(this);
+	UE::Editor::PIE::OnBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPause.RemoveAll(this);
 	USelection::SelectObjectEvent.RemoveAll(this);
 // 	FConversationDelegates::OnTreeStarted.RemoveAll(this);
 // 	FConversationDelegates::OnDebugLocked.RemoveAll(this);

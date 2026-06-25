@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "IVREditorModule.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -107,8 +108,8 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	// Persist the session to disk.
 	GetStore()->Flush();
 
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FEditorAnalyticsSessionSummary::OnEnterPIE);
-	FEditorDelegates::EndPIE.AddRaw(this, &FEditorAnalyticsSessionSummary::OnExitPIE);
+	UE::Editor::PIE::OnPreBegin.AddRaw(this, &FEditorAnalyticsSessionSummary::OnEnterPIE);
+	UE::Editor::PIE::OnEnd.AddRaw(this, &FEditorAnalyticsSessionSummary::OnExitPIE);
 	FSlateApplication::Get().GetOnModalLoopTickEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::Tick);
 	FSlateApplication::Get().GetLastUserInteractionTimeUpdateEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::OnSlateUserInteraction);
 	UPackage::PackageDirtyStateChangedEvent.AddRaw(this, &FEditorAnalyticsSessionSummary::OnDirtyPackageStateChanged);
@@ -127,8 +128,8 @@ void FEditorAnalyticsSessionSummary::ShutdownInternal()
 		FEditorUsageAnalyticsSummary::Get().Shutdown();
 	}
 
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	FSlateApplication::Get().GetOnModalLoopTickEvent().RemoveAll(this);
 	FSlateApplication::Get().GetLastUserInteractionTimeUpdateEvent().RemoveAll(this);
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);

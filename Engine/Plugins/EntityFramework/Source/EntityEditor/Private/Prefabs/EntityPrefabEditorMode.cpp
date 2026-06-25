@@ -23,6 +23,7 @@
 #include "SceneGraphUtil.h"
 #include "TransformEntityComponent.h"
 #include "UnrealEdGlobals.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
@@ -418,8 +419,8 @@ void UEntityPrefabEditorMode::Enter()
 {
 	UEdMode::Enter();
 
-	FEditorDelegates::PreBeginPIE.AddUObject(this, &UEntityPrefabEditorMode::OnPreBeginPIE);
-	FEditorDelegates::OnAssetsPreDelete.AddUObject(this, &UEntityPrefabEditorMode::OnAssetsPreDelete);
+	UE::Editor::PIE::OnPreBegin.AddUObject(this, &UEntityPrefabEditorMode::OnPreBeginPIE);
+	UE::Editor::Assets::OnAssetsPreDelete.AddUObject(this, &UEntityPrefabEditorMode::OnAssetsPreDelete);
 	FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &UEntityPrefabEditorMode::OnPackageReload);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UEntityPrefabEditorMode::OnObjectsReplaced);
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UEntityPrefabEditorMode::OnObjectPreSave);
@@ -455,8 +456,8 @@ void UEntityPrefabEditorMode::Enter()
 
 void UEntityPrefabEditorMode::Exit()
 {
-	FEditorDelegates::PreBeginPIE.RemoveAll(this);
-	FEditorDelegates::OnAssetsPreDelete.RemoveAll(this);
+	UE::Editor::PIE::OnPreBegin.RemoveAll(this);
+	UE::Editor::Assets::OnAssetsPreDelete.RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);

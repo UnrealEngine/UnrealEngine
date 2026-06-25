@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorState/EditorStateSubsystem.h"
 #include "EditorState/WorldEditorState.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -112,7 +113,7 @@ void FWorldBookmarkModule::StartupModule()
 		PropertyModule.RegisterCustomPropertyTypeLayout(FWorldBookmarkCategory::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWorldBookmarkCategoryCustomization::MakeInstance));
 
 		// When deleting a world, also delete associated bookmarks
-		OnAddExtraObjectsToDeleteDelegateHandle = FEditorDelegates::OnAddExtraObjectsToDelete.AddRaw(this, &FWorldBookmarkModule::OnAddExtraObjectsToDelete);
+		OnAddExtraObjectsToDeleteDelegateHandle = UE::Editor::Assets::OnAddExtraObjectsToDelete.AddRaw(this, &FWorldBookmarkModule::OnAddExtraObjectsToDelete);
 
 		// Override the loading of the default startup map if the user specified a Home Bookmark
 		OnEditorLoadDefaultStartupMapHandle = FEditorDelegates::OnEditorLoadDefaultStartupMap.AddRaw(this, &FWorldBookmarkModule::OnEditorLoadDefaultStartupMap);
@@ -159,7 +160,7 @@ void FWorldBookmarkModule::ShutdownModule()
 		ClassesToUnregisterOnShutdown.Empty();
 		StructsToUnregisterOnShutdown.Empty();
 
-		FEditorDelegates::OnAddExtraObjectsToDelete.Remove(OnAddExtraObjectsToDeleteDelegateHandle);
+		UE::Editor::Assets::OnAddExtraObjectsToDelete.Remove(OnAddExtraObjectsToDeleteDelegateHandle);
 		FEditorDelegates::OnEditorLoadDefaultStartupMap.Remove(OnEditorLoadDefaultStartupMapHandle);
 	}
 }

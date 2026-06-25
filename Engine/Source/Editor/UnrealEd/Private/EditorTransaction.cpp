@@ -39,7 +39,7 @@ public:
 	~FTransactionPackageDirtyFenceCounter()
 	{
 		UPackage::PackageSavedWithContextEvent.RemoveAll(this);
-		FEditorDelegates::OnPackageDeleted.RemoveAll(this);
+		UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
 		FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 	}
 
@@ -47,7 +47,7 @@ private:
 	FTransactionPackageDirtyFenceCounter()
 	{
 		UPackage::PackageSavedWithContextEvent.AddRaw(this, &FTransactionPackageDirtyFenceCounter::OnPackageSaved);
-		FEditorDelegates::OnPackageDeleted.AddRaw(this, &FTransactionPackageDirtyFenceCounter::OnPackageDeleted);
+		UE::Editor::Assets::OnPackageDeleted.AddRaw(this, &FTransactionPackageDirtyFenceCounter::OnPackageDeleted);
 		FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &FTransactionPackageDirtyFenceCounter::OnPostGarbageCollect);
 	}
 

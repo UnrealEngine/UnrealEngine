@@ -2,6 +2,7 @@
 
 #include "SVariantManager.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "ConsoleVariables.h"
 #include "Components/StaticMeshComponent.h"
 #include "DisplayNodes/VariantManagerActorNode.h"
@@ -317,8 +318,8 @@ void SVariantManager::Construct(const FArguments& InArgs, TSharedRef<FVariantMan
 	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SVariantManager::OnObjectPropertyChanged);
 	OnPreObjectPropertyChangedHandle = FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddRaw(this, &SVariantManager::OnPreObjectPropertyChanged);
 
-	OnBeginPieHandle = FEditorDelegates::BeginPIE.AddRaw(this, &SVariantManager::OnPieEvent);
-	OnEndPieHandle = FEditorDelegates::EndPIE.AddRaw(this, &SVariantManager::OnPieEvent);
+	OnBeginPieHandle = UE::Editor::PIE::OnBegin.AddRaw(this, &SVariantManager::OnPieEvent);
+	OnEndPieHandle = UE::Editor::PIE::OnEnd.AddRaw(this, &SVariantManager::OnPieEvent);
 
 	OnEditorSelectionChangedHandle = USelection::SelectionChangedEvent.AddRaw(this, &SVariantManager::OnEditorSelectionChanged);
 
@@ -579,10 +580,10 @@ SVariantManager::~SVariantManager()
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.Remove(OnPreObjectPropertyChangedHandle);
 	OnPreObjectPropertyChangedHandle.Reset();
 
-	FEditorDelegates::BeginPIE.Remove(OnBeginPieHandle);
+	UE::Editor::PIE::OnBegin.Remove(OnBeginPieHandle);
 	OnBeginPieHandle.Reset();
 
-	FEditorDelegates::EndPIE.Remove(OnEndPieHandle);
+	UE::Editor::PIE::OnEnd.Remove(OnEndPieHandle);
 	OnEndPieHandle.Reset();
 
 	USelection::SelectionChangedEvent.Remove(OnEditorSelectionChangedHandle);

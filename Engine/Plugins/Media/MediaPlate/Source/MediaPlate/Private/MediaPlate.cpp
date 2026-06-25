@@ -18,6 +18,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "MediaPlateAssetUserData.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/ObjectSaveContext.h"
@@ -114,7 +115,7 @@ AMediaPlate::AMediaPlate(const FObjectInitializer& ObjectInitializer)
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Hook into pre/post save.
-		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &AMediaPlate::OnPreSaveWorld);
+		UE::Editor::World::OnPreSave.AddUObject(this, &AMediaPlate::OnPreSaveWorld);
 		FEditorDelegates::PostSaveWorldWithContext.AddUObject(this, &AMediaPlate::OnPostSaveWorld);
 	}
 #endif // WITH_EDITOR

@@ -9,6 +9,7 @@
 #include "E2E/MTFOpDispatcher.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -663,12 +664,12 @@ public:
 	{
 		if (PostStartedHandle.IsValid())
 		{
-			FEditorDelegates::PostPIEStarted.Remove(PostStartedHandle);
+			UE::Editor::PIE::OnPostStarted.Remove(PostStartedHandle);
 			PostStartedHandle.Reset();
 		}
 		if (CancelledHandle.IsValid())
 		{
-			FEditorDelegates::CancelPIE.Remove(CancelledHandle);
+			UE::Editor::PIE::OnCancel.Remove(CancelledHandle);
 			CancelledHandle.Reset();
 		}
 	}
@@ -1021,7 +1022,7 @@ public:
 	{
 		FMTFInProcessBackend* SelfPtr = this;
 		TSharedRef<FThreadSafeBool, ESPMode::ThreadSafe> AliveRef = Alive;
-		PostStartedHandle = FEditorDelegates::PostPIEStarted.AddLambda(
+		PostStartedHandle = UE::Editor::PIE::OnPostStarted.AddLambda(
 			[SelfPtr, AliveRef](const bool bSimulateInEditor)
 			{
 				if (!*AliveRef)
@@ -1030,7 +1031,7 @@ public:
 				}
 				SelfPtr->OnPostPIEStarted(bSimulateInEditor);
 			});
-		CancelledHandle = FEditorDelegates::CancelPIE.AddLambda(
+		CancelledHandle = UE::Editor::PIE::OnCancel.AddLambda(
 			[SelfPtr, AliveRef]()
 			{
 				if (!*AliveRef)

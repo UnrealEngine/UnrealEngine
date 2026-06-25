@@ -27,6 +27,7 @@
 #include "LandscapeEditLayer.h"
 
 #include "EditorSupportDelegates.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "ScopedTransaction.h"
 #include "LandscapeEdit.h"
 #include "LandscapeEditTypes.h"
@@ -455,7 +456,7 @@ void FEdModeLandscape::Enter()
 
 	OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddSP(this, &FEdModeLandscape::OnLevelActorRemoved);
 	OnLevelActorAddedDelegateHandle = GEngine->OnLevelActorAdded().AddSP(this, &FEdModeLandscape::OnLevelActorAdded);
-	PreSaveWorldHandle = FEditorDelegates::PreSaveWorldWithContext.AddSP(this, &FEdModeLandscape::OnPreSaveWorld);
+	PreSaveWorldHandle = UE::Editor::World::OnPreSave.AddSP(this, &FEdModeLandscape::OnPreSaveWorld);
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
 	{
@@ -701,7 +702,7 @@ void FEdModeLandscape::Exit()
 	{
 		FirstLevelEditor->GetEditorModeManager().OnIsEditingDisallowedChanged().Remove(OnIsEditingDisallowedChangedHandle);
 	}
-	FEditorDelegates::PreSaveWorldWithContext.Remove(PreSaveWorldHandle);
+	UE::Editor::World::OnPreSave.Remove(PreSaveWorldHandle);
 	GEngine->OnLevelActorDeleted().Remove(OnLevelActorDeletedDelegateHandle);
 	GEngine->OnLevelActorAdded().Remove(OnLevelActorAddedDelegateHandle);
 	

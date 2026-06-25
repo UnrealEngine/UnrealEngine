@@ -10,6 +10,7 @@ public class SourceFilteringEditor : ModuleRules
                 new string[] {
                     "Core",
                     "CoreUObject",
+                    "Engine",
                     "Slate",
                     "SlateCore",
                     "InputCore",
@@ -27,7 +28,6 @@ public class SourceFilteringEditor : ModuleRules
         {
             PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					 "Engine",
 					 "SourceFilteringTrace"
 				}
 			);

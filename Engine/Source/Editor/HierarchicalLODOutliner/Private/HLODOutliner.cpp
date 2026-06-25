@@ -8,6 +8,7 @@
 #include "DrawDebugHelpers.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/HLODProxy.h"
@@ -120,8 +121,8 @@ namespace HLODOutliner
 	SHLODOutliner::~SHLODOutliner()
 	{
 		DeregisterDelegates();
-		FEditorDelegates::BeginPIE.RemoveAll(this);
-		FEditorDelegates::EndPIE.RemoveAll(this);
+		UE::Editor::PIE::OnBegin.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 
 		DestroySelectionActors();
 		CurrentWorld = nullptr;
@@ -370,8 +371,8 @@ namespace HLODOutliner
 			RegisterDelegates();
 		}
 
-		FEditorDelegates::BeginPIE.AddRaw(this, &SHLODOutliner::OnBeginPieEvent);
-		FEditorDelegates::EndPIE.AddRaw(this, &SHLODOutliner::OnEndPieEvent);
+		UE::Editor::PIE::OnBegin.AddRaw(this, &SHLODOutliner::OnBeginPieEvent);
+		UE::Editor::PIE::OnEnd.AddRaw(this, &SHLODOutliner::OnEndPieEvent);
 	}
 
 	TSharedRef<SWidget> SHLODOutliner::MakeToolBar()

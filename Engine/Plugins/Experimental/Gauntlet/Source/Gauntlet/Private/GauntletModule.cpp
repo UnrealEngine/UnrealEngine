@@ -12,6 +12,7 @@
 #include "UnrealClient.h"
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 
@@ -135,7 +136,7 @@ void FGauntletModuleImpl::StartupModule()
 #if WITH_EDITOR
 	else
 	{
-		FEditorDelegates::PreBeginPIE.AddLambda([this](bool bIsSimulating){ this->PerformInitialization(); });
+		UE::Editor::PIE::OnPreBegin.AddLambda([this](bool bIsSimulating){ this->PerformInitialization(); });
 	}
 #endif
 }

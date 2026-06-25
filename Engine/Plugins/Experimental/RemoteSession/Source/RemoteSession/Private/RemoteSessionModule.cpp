@@ -20,6 +20,7 @@
 
 #if WITH_EDITOR
 	#include "Editor.h"
+	#include "Editor/EditorEngineDelegates.h"
 	#include "ISettingsModule.h"
 	#include "ISettingsSection.h"
 #else
@@ -76,8 +77,8 @@ void FRemoteSessionModule::StartupModule()
 		&& IsRunningCommandlet() == false)
 	{
 #if WITH_EDITOR
-		PostPieDelegate = FEditorDelegates::PostPIEStarted.AddRaw(this, &FRemoteSessionModule::OnPIEStarted);
-		EndPieDelegate = FEditorDelegates::EndPIE.AddRaw(this, &FRemoteSessionModule::OnPIEEnded);
+		PostPieDelegate = UE::Editor::PIE::OnPostStarted.AddRaw(this, &FRemoteSessionModule::OnPIEStarted);
+		EndPieDelegate = UE::Editor::PIE::OnEnd.AddRaw(this, &FRemoteSessionModule::OnPIEEnded);
 #endif
 		GameStartDelegate = FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FRemoteSessionModule::OnPostInit);
 		GameStartDelegate = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FRemoteSessionModule::OnPreExit);
@@ -92,12 +93,12 @@ void FRemoteSessionModule::ShutdownModule()
 #if WITH_EDITOR
 	if (PostPieDelegate.IsValid())
 	{
-		FEditorDelegates::PostPIEStarted.Remove(PostPieDelegate);
+		UE::Editor::PIE::OnPostStarted.Remove(PostPieDelegate);
 	}
 
 	if (EndPieDelegate.IsValid())
 	{
-		FEditorDelegates::EndPIE.Remove(EndPieDelegate);
+		UE::Editor::PIE::OnEnd.Remove(EndPieDelegate);
 	}
 
 	// unregister settings

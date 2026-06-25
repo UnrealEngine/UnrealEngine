@@ -21,6 +21,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogAvaMedia);
@@ -163,7 +164,7 @@ void FAvaMediaModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FAvaMediaModule::PostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FAvaMediaModule::EnginePreExit);
 #if WITH_EDITOR
-	FEditorDelegates::PrePIEEnded.AddRaw(this, &FAvaMediaModule::PrePIEEnded);
+	UE::Editor::PIE::OnPreEnd.AddRaw(this, &FAvaMediaModule::PrePIEEnded);
 #endif
 	
 	FString DummyServerName;
@@ -198,7 +199,7 @@ void FAvaMediaModule::ShutdownModule()
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 #if WITH_EDITOR
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
 #endif
 
 	if (IMediaIOCoreModule::IsAvailable())

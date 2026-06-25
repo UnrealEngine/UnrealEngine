@@ -1826,7 +1826,7 @@ namespace ObjectTools
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 
-		FEditorDelegates::OnAssetsPreDelete.Broadcast(ReplaceInfo.ReplaceableObjects);
+		UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ReplaceInfo.ReplaceableObjects);
 
 		TSet<FString> AlreadyMappedObjectPaths;
 
@@ -2603,7 +2603,7 @@ namespace ObjectTools
 		for (UPackage* PackageToDelete : PackagesToDelete)
 		{
 			FAssetRegistryModule::PackageDeleted(PackageToDelete);
-			FEditorDelegates::OnPackageDeleted.Broadcast(PackageToDelete);
+			UE::Editor::Assets::OnPackageDeleted.Broadcast(PackageToDelete);
 		}
 
 		// Unload the packages and collect garbage.
@@ -2861,7 +2861,7 @@ namespace ObjectTools
 	{
 		// Allows to inject extra assets to delete without modifying the engine source.
 		TSet<UObject*> SecondaryObjects;
-		FEditorDelegates::OnAddExtraObjectsToDelete.Broadcast(ObjectsToDelete, SecondaryObjects);
+		UE::Editor::Assets::OnAddExtraObjectsToDelete.Broadcast(ObjectsToDelete, SecondaryObjects);
 		for (UObject* Object : SecondaryObjects)
 		{
 			ObjectsToDelete.AddUnique(Object);
@@ -3164,7 +3164,7 @@ namespace ObjectTools
 
 			// let systems clean up any unnecessary references that they may have
 			// (so that they're not flagged in the dialog)
-			FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
+			UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
 
 			TSharedRef<FAssetDeleteModel> DeleteModel = MakeShared<FAssetDeleteModel>(ObjectsToDelete);
 
@@ -3997,7 +3997,7 @@ namespace ObjectTools
 			{
 				TArray<UObject*> ObjectsToPreDelete;
 				Algo::Transform(ObjectsToDelete, ObjectsToPreDelete, [](const TWeakObjectPtr<UObject>& ObjectWeakPtr) { return ObjectWeakPtr.Get(); });
-				FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPreDelete);
+				UE::Editor::Assets::OnAssetsPreDelete.Broadcast(ObjectsToPreDelete);
 			}
 
 			// Load the asset tools module to get access to the browser type maps

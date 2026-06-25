@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
@@ -270,16 +271,16 @@ void FMediaIOAudioCapture::SetAudioCapturedDelegate(const FOnAudioCaptured& InAu
 FMainMediaIOAudioCapture::FMainMediaIOAudioCapture()
 {	
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.AddRaw(this, &FMainMediaIOAudioCapture::OnPIEStarted);
-	FEditorDelegates::PrePIEEnded.AddRaw(this, &FMainMediaIOAudioCapture::OnPIEEnded);
+	UE::Editor::PIE::OnPostStarted.AddRaw(this, &FMainMediaIOAudioCapture::OnPIEStarted);
+	UE::Editor::PIE::OnPreEnd.AddRaw(this, &FMainMediaIOAudioCapture::OnPIEEnded);
 #endif
 }
 
 FMainMediaIOAudioCapture::~FMainMediaIOAudioCapture()
 {
 #if WITH_EDITOR
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
 #endif
 }
 

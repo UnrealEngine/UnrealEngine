@@ -21,6 +21,7 @@
 #include "Factories/Factory.h"
 #include "HAL/FileManager.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "IAssetTools.h"
 #include "ToolMenus.h"
 #include "Misc/Char.h"
@@ -3998,7 +3999,7 @@ void UContentBrowserAssetDataSource::OnNewAssetRequested(const FName InPath, TWe
 		
 		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, InPath.ToString());
 		
-		FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(NewFactory);
+		UE::Editor::Assets::OnConfigureNewAsset.Broadcast(NewFactory);
 		if (NewFactory->ConfigureProperties())
 		{
 			FEditorDelegates::OnNewAssetCreated.Broadcast(NewFactory);

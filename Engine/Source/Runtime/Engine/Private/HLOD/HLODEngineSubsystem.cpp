@@ -13,6 +13,7 @@
 #include "Engine/HLODProxy.h"
 #include "Engine/World.h"
 #include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "UnrealEngine.h"
 #include "HierarchicalLOD.h"
 #include "Misc/PathViews.h"
@@ -59,7 +60,7 @@ void UHLODEngineSubsystem::UnregisterRecreateLODActorsDelegates()
 {
 	FWorldDelegates::OnPostWorldInitialization.Remove(OnPostWorldInitializationDelegateHandle);
 	FWorldDelegates::LevelAddedToWorld.Remove(OnLevelAddedToWorldDelegateHandle);
-	FEditorDelegates::PreSaveWorldWithContext.Remove(OnPreSaveWorlDelegateHandle);
+	UE::Editor::World::OnPreSave.Remove(OnPreSaveWorlDelegateHandle);
 }
 
 void UHLODEngineSubsystem::RegisterRecreateLODActorsDelegates()
@@ -68,7 +69,7 @@ void UHLODEngineSubsystem::RegisterRecreateLODActorsDelegates()
 	{
 		OnPostWorldInitializationDelegateHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UHLODEngineSubsystem::RecreateLODActorsForWorld);
 		OnLevelAddedToWorldDelegateHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UHLODEngineSubsystem::RecreateLODActorsForLevel);
-		OnPreSaveWorlDelegateHandle = FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UHLODEngineSubsystem::OnPreSaveWorld);
+		OnPreSaveWorlDelegateHandle = UE::Editor::World::OnPreSave.AddUObject(this, &UHLODEngineSubsystem::OnPreSaveWorld);
 	}
 }
 
