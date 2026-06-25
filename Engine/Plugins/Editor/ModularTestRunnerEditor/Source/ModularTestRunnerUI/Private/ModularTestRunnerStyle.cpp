@@ -1,0 +1,64 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestRunnerStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Interfaces/IPluginManager.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
+
+TSharedPtr<FModularTestRunnerStyle> FModularTestRunnerStyle::StyleInstance = nullptr;
+
+void FModularTestRunnerStyle::Initialize()
+{
+	if (!StyleInstance.IsValid())
+	{
+		FSlateStyleRegistry::RegisterSlateStyle(Get());
+	}
+}
+
+void FModularTestRunnerStyle::Shutdown()
+{
+	if (StyleInstance.IsValid())
+	{
+		FSlateStyleRegistry::UnRegisterSlateStyle(Get());
+		StyleInstance.Reset();
+	}
+}
+
+FModularTestRunnerStyle::FModularTestRunnerStyle() : FSlateStyleSet("ModularTestRunnerStyle")
+{
+	Init();
+}
+
+void FModularTestRunnerStyle::Init()
+{
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModularTestRunnerEditor")); Plugin.IsValid())
+	{
+		SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
+
+		Set("ModularTestRunner.NotRun", new IMAGE_BRUSH_SVG(TEXT("Icons/not-run"), CoreStyleConstants::Icon16x16));
+		Set("ModularTestRunner.Section", FAppStyle::GetFontStyle("NormalFont"));
+		Set("ModularTestRunner.PluginSection", FAppStyle::GetFontStyle("BoldFont"));
+	}
+
+	if (const ISlateStyle* AutomationWindowStyle = FSlateStyleRegistry::FindSlateStyle("AutomationWindowStyle"))
+	{
+		Set("ModularTestRunner.RunTests", new FSlateBrush(*AutomationWindowStyle->GetBrush("AutomationWindow.RunTests")));
+		Set("ModularTestRunner.StopTests", new FSlateBrush(*AutomationWindowStyle->GetBrush("AutomationWindow.StopTests")));
+		Set("ModularTestRunner.RefreshTests", new FSlateBrush(*AutomationWindowStyle->GetBrush("AutomationWindow.RefreshTests")));
+		Set("ModularTestRunner.Success", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Success")));
+		Set("ModularTestRunner.Fail", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Fail")));
+		Set("ModularTestRunner.InProcess", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.InProcess")));
+		Set("ModularTestRunner.Skipped", new FSlateBrush(*AutomationWindowStyle->GetBrush("Automation.Skipped")));
+	}
+}
+
+const FModularTestRunnerStyle& FModularTestRunnerStyle::Get()
+{
+	if(!StyleInstance.IsValid())
+	{
+		StyleInstance = MakeShared<FModularTestRunnerStyle>();
+	}
+
+	return *StyleInstance;
+}

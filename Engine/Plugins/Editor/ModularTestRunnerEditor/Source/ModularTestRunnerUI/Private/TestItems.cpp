@@ -1,0 +1,251 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TestItems.h"
+
+#include "ModularTest.h"
+#include "ModularTestSuite.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+void ITestItemVisitor::VisitAll(const TArray<TSharedPtr<FTestItemBase>>& Items)
+{
+	for (const TSharedPtr<FTestItemBase>& Item : Items)
+	{
+		if (Item)
+		{
+			Item->Accept(*this);
+		}
+	}
+}
+
+void ITestItemVisitor::VisitRecursive(const TSharedPtr<FTestItemBase>& Item)
+{
+	if (Item)
+	{
+		Item->Accept(*this);
+		VisitRecursive(Item->GetChildren());
+	}
+}
+
+void ITestItemVisitor::VisitRecursive(const TArray<TSharedPtr<FTestItemBase>>& Items)
+{
+	for (const TSharedPtr<FTestItemBase>& Item : Items)
+	{
+		VisitRecursive(Item);
+	}
+}
+
+void FTestItemBase::AddMessageLog(const FTestLogMessage& Message)
+{
+	LogMessages.Add(MakeShared<FTestLogMessage>(Message));
+}
+
+void FTestItemBase::ClearMessageLog()
+{
+	LogMessages.Reset();
+}
+TArray<TSharedRef<FTestLogMessage>> FTestItemBase::GetMessageLogs() const
+{
+	return LogMessages;
+}
+
+void FTestItemBase::ClearResults()
+{
+	for (const TSharedPtr<FTestItemBase>& Child : Children)
+	{
+		if (Child)
+		{
+			Child->ClearResults();
+		}
+	}
+}
+
+bool FTestItemBase::IsValid() const
+{
+	if (Context == EMTFTestContext::None)
+	{
+		return true;
+	}
+
+	const EMTFTestContext ProcessContexts = UE::MTF::GetCurrentProcessContexts();
+	return UE::MTF::Matches(ProcessContexts, Context);
+}
+
+void FTestItemBase::AddChild(const TSharedPtr<FTestItemBase>& Child)
+{
+	Children.Add(Child);
+}
+
+void FTestItemBase::CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const
+{
+	for (const TSharedPtr<FTestItemBase>& Child : Children)
+	{
+		if (Child)
+		{
+			Child->CountCheckedRecursive(OutChecked, OutUnchecked);
+		}
+	}
+}
+
+ECheckBoxState FTestItemBase::GetCheckState()
+{
+	int32 NumChecked = 0, NumUnchecked = 0;
+	CountCheckedRecursive(NumChecked, NumUnchecked);
+	if (NumChecked == 0) { return ECheckBoxState::Unchecked; }
+	if (NumUnchecked == 0) { return ECheckBoxState::Checked; }
+	return ECheckBoxState::Undetermined;
+}
+
+EAutomationState FTestItemBase::GetStatus() const
+{
+	bool bAnyInProcess = false;
+	bool bAnyFail = false;
+	bool bAnySuccess = false;
+	bool bAnySkipped = false;
+
+	for (const TSharedPtr<FTestItemBase>& Child : Children)
+	{
+		if (Child)
+		{
+			switch (Child->GetStatus())
+			{
+			case EAutomationState::InProcess:
+				bAnyInProcess = true;
+				break;
+			case EAutomationState::Fail:
+				bAnyFail = true;
+				break;
+			case EAutomationState::Success:
+				bAnySuccess = true;
+				break;
+			case EAutomationState::Skipped:
+				bAnySkipped = true;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+	// Fail > InProcess > Success > Skipped > NotRun
+	if (bAnyFail) { return EAutomationState::Fail; }
+	if (bAnyInProcess) { return EAutomationState::InProcess; }
+	if (bAnySuccess) { return EAutomationState::Success; }
+	if (bAnySkipped) { return EAutomationState::Skipped; }
+
+	return EAutomationState::NotRun;
+}
+
+void FTestItemBase::SetChecked(bool bNewChecked)
+{
+	bChecked = bNewChecked && IsValid();
+}
+
+FPluginItem::FPluginItem(const FString& InPluginName)
+{
+	PluginName = InPluginName;
+	DisplayName = InPluginName;
+	Details = FPluginDetails { .PluginName = InPluginName };
+	bChecked = true;
+}
+
+void FPluginItem::Accept(ITestItemVisitor& Visitor)
+{
+	Visitor.Visit(SharedThis(this));
+}
+
+FName FPluginItem::GetPathKey() const
+{
+	return FName(PluginName);
+}
+
+FSuiteItem::FSuiteItem(const FString& InPluginName, const UModularTestSuite* InSuite)
+{
+	PluginName = InPluginName;
+	if (InSuite)
+	{
+		const FString SuiteName = InSuite->GetDisplayName().ToString();
+		DisplayName = SuiteName;
+		Details = FSuiteDetails { .PluginName = InPluginName, .SuiteName = SuiteName };
+		Context = InSuite->GetSupportedContexts();
+		Class = InSuite->GetClass();
+	}
+	bChecked = true;
+}
+
+void FSuiteItem::Accept(ITestItemVisitor& Visitor)
+{
+	Visitor.Visit(SharedThis(this));
+}
+
+FName FSuiteItem::GetPathKey() const
+{
+	return FName(PluginName + "/" + DisplayName);
+}
+
+EAutomationState FTestCaseItem::GetStatus() const
+{
+	return Status;
+}
+
+FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuite* InSuite, const UModularTest* InTest)
+{
+	PluginName = InPluginName;
+	
+	if (InTest)
+	{
+		const FString TestName = InTest->GetDisplayName().ToString();
+		DisplayName = TestName;
+		Class = InTest->GetClass();
+		SuiteName = InSuite->GetDisplayName().ToString();
+		Context = InTest->GetRequiredContext();
+		Details = FTestCaseDetails 
+		{ 
+			.PluginName = InPluginName, 
+			.SuiteName = InSuite->GetDisplayName().ToString(), 
+			.TestName = TestName, 
+			.Context = InSuite->GetSupportedContexts() & InTest->GetRequiredContext(),
+			.Tags = InTest->GetTags() 
+		};
+		bChecked = InTest->ShouldRunByDefault();
+	}
+}
+
+ECheckBoxState FTestCaseItem::GetCheckState()
+{
+	return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FTestCaseItem::SetStatus(EAutomationState NewStatus)
+{
+	Status = NewStatus;
+}
+
+void FTestCaseItem::ClearResults()
+{
+	Status = EAutomationState::NotRun;
+}
+
+void FTestCaseItem::Accept(ITestItemVisitor& Visitor)
+{
+	Visitor.Visit(SharedThis(this));
+}
+
+FName FTestCaseItem::GetPathKey() const
+{
+	return FName(PluginName + "/" + SuiteName + "/" + DisplayName);
+}
+
+void FTestCaseItem::CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const
+{
+	if (bChecked)
+	{
+		++OutChecked;
+	}
+	else
+	{
+		++OutUnchecked;
+	}
+}
+
+#endif // WITH_MODULAR_TEST_RUNNER
