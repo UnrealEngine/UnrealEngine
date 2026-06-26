@@ -336,6 +336,7 @@ UObject* UInterchangeSceneImportAsset::GetActorObjectMatchingSourceHierarchy(con
 					else
 					{
 						bHierarchyMatches = false;
+						break;
 					}
 				}
 			}
