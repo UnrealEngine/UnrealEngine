@@ -141,37 +141,34 @@ void presentation_origin::RegisterOriginChangedConnector() const
 		return;
 	}
 
-	// Ordered after the mesh entity's TransformChangedConnector so the prop's logical transform
-	// (GetTransform = mesh entity world transform) is refreshed whenever the entity moves, on BOTH
-	// server and client. RenderProxyUpdateConnector was the previous dependency but it never fires
-	// on dedicated servers (no rendering), leaving attached props at their initial position.
-	verse::entity* MeshEntityPtr = GetMeshEntity();
-	if (!MeshEntityPtr)
+	FExecutionManager* ExecManager = FExecutionManager::TryGet();
+	if (!ExecManager)
 	{
 		return;
 	}
 
-	verse::transform_component* MeshTC = MeshEntityPtr->GetComponentByType<verse::transform_component>();
-	if (!MeshTC)
-	{
-		return;
-	}
-
-	// Self-cycle guard: the origin's outer is the prop's transform_component (set by
-	// transform_component::SetOriginInternal via StaticDuplicateObject). Ensure we never
-	// depend on the prop's own TC update.
-	if (MeshTC == Cast<verse::transform_component>(GetOuter()))
-	{
-		return;
-	}
-
+	// Always register a VALID node, even if the referenced mesh entity isn't ready yet. The consuming
+	// transform_component adds this connector to its dependencies and FExecutionManager::ResolveDependencies
+	// asserts that every dependency has a non-null UpdateNode.
+	//
+	// Ordered after the mesh entity's TransformChangedConnector (when available) so the prop's logical
+	// transform (GetTransform = mesh entity world transform) is refreshed whenever the entity moves, on BOTH
+	// server and client. If the mesh entity isn't ready, we register without that dependency rather than bail.
 	FUpdateDependencies Deps;
-	Deps.RunAfter.Add(MeshTC->GetTransformChangedConnector());
-
-	if (FExecutionManager* ExecManager = FExecutionManager::TryGet())
+	if (verse::entity* MeshEntityPtr = GetMeshEntity())
 	{
-		OriginChangedConnector = ExecManager->RegisterSyncNode(TEXT("PresentationOriginChanged"), /*bSignalable=*/false, Deps);
+		if (verse::transform_component* MeshTC = MeshEntityPtr->GetComponentByType<verse::transform_component>())
+		{
+			// Self-cycle guard: the origin's outer is the prop's own transform_component (set by
+			// transform_component::SetOriginInternal via StaticDuplicateObject).
+			if (MeshTC != Cast<verse::transform_component>(GetOuter()))
+			{
+				Deps.RunAfter.Add(MeshTC->GetTransformChangedConnector());
+			}
+		}
 	}
+
+	OriginChangedConnector = ExecManager->RegisterSyncNode(TEXT("PresentationOriginChanged"), /*bSignalable=*/false, Deps);
 }
 
 void presentation_origin::UnregisterOriginChangedConnector() const

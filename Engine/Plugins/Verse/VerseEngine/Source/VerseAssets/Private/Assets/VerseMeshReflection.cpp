@@ -13,6 +13,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Assets/MeshPartValidator.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "Templates/Function.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "ULangUEUtils.h"
@@ -107,6 +108,89 @@ namespace MeshReflection
 		ParametersDependencyPackages.Add("EntityFramework/Entity");
 	}
 
+	void MeshInstancedReflection::EmitMeshPartProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+	{
+		if (!bInspectMeshesForVersePartReflection)
+		{
+			return;
+		}
+
+		// NOTE: the asset can't be const because GetAssetUserDataOfClass is non-const.
+		IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Input.AssetData->GetAsset());
+		const FString MeshName = Input.AssetData->AssetName.ToString();
+		if (AssetUserDataInterface == nullptr)
+		{
+			ensureMsgf(false, TEXT("Mesh %s was not able to load for verse mesh part reflection."), *MeshName);
+			return;
+		}
+
+		UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass()));
+		if (UserData == nullptr)
+		{
+			return;
+		}
+
+		// Validate the arrangement of mesh parts before producing the mesh part properties in the digest.
+		FText ErrorMessage;
+		if (!UserData->IsValid(&ErrorMessage))
+		{
+			const FString ErrorMessageString = ErrorMessage.ToString();
+			UE_LOGF(LogVerse, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessageString);
+			Output.DigestNotes.AppendFormat("\n%s<#> Mesh %s contains invalid mesh_parts. Validation error was: %s", *Input.Indent, *MeshName, *ErrorMessageString);
+			return;
+		}
+
+		for (const FMeshPartAssetAssociation& MeshPart : UserData->MeshPartAssetAssociations)
+		{
+			// Build up a prefix which defines the mesh_part class
+			FString MeshPartPreMangleClassName = MeshPart.Name.ToString().ToLower();
+			MeshPartPreMangleClassName.ReplaceCharInline(TEXT(' '), TEXT('_'));
+			const uLang::CUTF8String MeshPartClassName = uLang::CUTF8String("%s_%s", *Input.GeneratedClassName, *FULangConversionUtils::FStringToULangStr(MeshPartPreMangleClassName));
+
+			uLang::CUTF8String MeshPartInterfaces = "";
+			// has_origin.GetOrigin returns a presentation_origin (@available 4200), so any generated mesh_part subclass
+			// implementing has_origin (and its property) must be gated to 4200 as well.
+			bool bRequires4200 = false;
+			for (const FName& Interface : MeshPart.InterfaceNames)
+			{
+				MeshPartInterfaces += uLang::CUTF8String(", ") + FULangConversionUtils::FNameToULangStr(Interface);
+				if (Interface == FName(TEXT("origin")))
+				{
+					AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
+				}
+				else if (Interface == FName(TEXT("has_origin")))
+				{
+					bRequires4200 = true;
+					AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
+				}
+			}
+
+			const uLang::CUTF8String MeshPartAvailableVersion = bRequires4200 ? uLang::CUTF8String("4200") : uLang::CUTF8String("4100");
+			const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := %s} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartAvailableVersion, *MeshPartClassName, *MeshPartInterfaces);
+			Output.PreFixes.Add(VirtualClass);
+
+			FString MeshPartStringName = MeshPart.Name.ToString();
+			MeshPartStringName.ReplaceCharInline(TEXT('_'), TEXT(' '));
+			TStringBuilder<256> Builder;
+			UE::String::PascalCaseTo(MeshPartStringName, Builder);
+			MeshPartStringName = Builder;
+
+			// Add a property to the mesh which uses the new mesh_part type
+			FVerseProperty NewProp;
+			NewProp.Type            = uLang::CUTF8String("mesh_part");
+			NewProp.Name            = FULangConversionUtils::FStringToULangStr(MeshPartStringName);
+			NewProp.Value           = uLang::CUTF8String("%s{}", *MeshPartClassName);
+			NewProp.AccessLevel     = Verse::AssetReflection::EAccessLevel::Public;
+			NewProp.bIsVar          = false;
+			NewProp.bIsReplicated   = false;
+			NewProp.bIsExperimental = true;
+			NewProp.bIsAvailable    = true;
+			NewProp.Available       = MeshPartAvailableVersion;
+
+			Output.ParametersFound.Emplace(NewProp);
+		}
+	}
+
 	bool MeshInstancedReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::MeshReflection::InstancedReflection::ReflectInstancedAsset);
@@ -197,81 +281,7 @@ namespace MeshReflection
 			}
 		}
 
-		if (bInspectMeshesForVersePartReflection)
-		{
-			// NOTE: Mesh can't be const because `GetAssetUserDataOfClass` is not const
-			UStaticMesh* Mesh = Cast<UStaticMesh>(Input.AssetData->GetAsset());
-			const FString MeshName = Input.AssetData->AssetName.ToString();
-			if (Mesh == nullptr)
-			{
-				ensureMsgf(false, TEXT("Mesh %s was not able to load for verse reflection."), *MeshName);
-				return false;
-			}
-
-			if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(Mesh->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
-			{
-				// Validate the arrangement of mesh parts before proceding to produce the
-				// mesh part properties in the digest
-				FText ErrorMessage;
-				if (!UserData->IsValid(&ErrorMessage))
-				{
-					const FString ErrorMessageString = ErrorMessage.ToString();
-					UE_LOGF(LogVerse, Error, "Mesh %ls contains invalid mesh_parts. Validation error was: %ls", *MeshName, *ErrorMessageString);
-					Output.DigestNotes.AppendFormat("\n%s<#> Mesh %s contains invalid mesh_parts. Validation error was: %s", *Input.Indent, *MeshName, *ErrorMessageString);
-				}
-				else
-				{
-					for (const FMeshPartAssetAssociation& MeshPart : UserData->MeshPartAssetAssociations)
-					{
-						// Build up a prefix which defines the mesh_part class
-						FString MeshPartPreMangleClassName = MeshPart.Name.ToString().ToLower(); 
-						MeshPartPreMangleClassName.ReplaceCharInline(TEXT(' '), TEXT('_'));
-						const uLang::CUTF8String MeshPartClassName = uLang::CUTF8String("%s_%s", *Input.GeneratedClassName, *FULangConversionUtils::FStringToULangStr(MeshPartPreMangleClassName));
-						uLang::CUTF8String MeshPartInterfaces = "";
-						bool bFoundOriginInterface = false;
-						// has_origin.GetOrigin returns a presentation_origin, which is @available 4200, so any generated
-						// mesh_part subclass implementing has_origin (and its property) must be gated to 4200 as well.
-						bool bRequires4200 = false;
-						for (const FName& Interface : MeshPart.InterfaceNames)
-						{
-							MeshPartInterfaces += uLang::CUTF8String(", ") + FULangConversionUtils::FNameToULangStr(Interface);
-							if (Interface == FName(TEXT("origin")))
-							{
-								bFoundOriginInterface = true;
-								AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
-							}
-							else if (Interface == FName(TEXT("has_origin")))
-							{
-								bRequires4200 = true;
-								AddOriginDependencies(Output.ParametersUsingPaths, Output.ParametersDependencyPackages);
-							}
-						}
-						const uLang::CUTF8String MeshPartAvailableVersion = bRequires4200 ? uLang::CUTF8String("4200") : uLang::CUTF8String("4100");
-						const uLang::CUTF8String VirtualClass = uLang::CUTF8String("%s@experimental @available {MinUploadedAtFNVersion := %s} %s<epic_internal> := class<epic_internal>(mesh_part%s):", *Input.Indent, *MeshPartAvailableVersion, *MeshPartClassName, *MeshPartInterfaces); 
-						Output.PreFixes.Add(VirtualClass);
-
-						FString MeshPartStringName = MeshPart.Name.ToString();
-						MeshPartStringName.ReplaceCharInline(TEXT('_'), TEXT(' '));
-						TStringBuilder<256> Builder;
-						UE::String::PascalCaseTo(MeshPartStringName, Builder);
-						MeshPartStringName = Builder;
-						// Add a property to the mesh which uses the new mesh_part type
-						FVerseProperty NewProp;
-						NewProp.Type          = uLang::CUTF8String("mesh_part");
-						NewProp.Name          = FULangConversionUtils::FStringToULangStr(MeshPartStringName);
-						NewProp.Value         = uLang::CUTF8String("%s{}", *MeshPartClassName);
-						NewProp.AccessLevel   = Verse::AssetReflection::EAccessLevel::Public;
-						NewProp.bIsVar        = false;
-						NewProp.bIsReplicated = false;
-						NewProp.bIsExperimental = true; 
-						NewProp.bIsAvailable = true; 
-						NewProp.Available = MeshPartAvailableVersion; 
-
-						Output.ParametersFound.Emplace(NewProp);
-					}
-				}
-			}
-		}
+		EmitMeshPartProperties(Input, Output);
 
 		//We always want to create the mesh_component even if parameters are named badly/inaccessible so return true
 		Output.bRequiresSceneGraphDependencies = true;

@@ -30,15 +30,10 @@ namespace verse
 
 	private:
 
-		// Build ResolvedOrigin from the owning part's associated socket, if any.
-		UE_API void ResolveOrigin();
+		presentation_origin* ResolveOrigin() const;
 
 		UPROPERTY()
 		TObjectPtr<verse::mesh_part> Owner;
-
-		// Cached origin following the associated socket. Null when no socket is associated or it does not resolve.
-		UPROPERTY()
-		TObjectPtr<verse::presentation_origin> ResolvedOrigin;
 	};
 }
 

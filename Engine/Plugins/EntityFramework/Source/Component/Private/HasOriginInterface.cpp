@@ -21,28 +21,25 @@ namespace verse
 	void has_origin_impl::OnInitializedInternal(TNonNullPtr<mesh_part> InOwner)
 	{
 		Owner = InOwner;
-		ResolveOrigin();
 	}
 
-	void has_origin_impl::ResolveOrigin()
+	presentation_origin* has_origin_impl::ResolveOrigin() const
 	{
-		ResolvedOrigin = nullptr;
-
 		if (IsValid(Owner) == false)
 		{
-			return;
+			return nullptr;
 		}
 
 		const FName SocketName = Owner->OriginSocketName;
 		if (SocketName.IsNone())
 		{
-			return;
+			return nullptr;
 		}
 
 		mesh_component* MeshComp = Owner->GetOwner();
 		if (!MeshComp)
 		{
-			return;
+			return nullptr;
 		}
 
 		// Validate the socket actually exists on the mesh so GetOrigin() reports false for stale/removed sockets.
@@ -50,19 +47,19 @@ namespace verse
 		UMeshEntityComponentBaseImpl* Impl = Prim ? Cast<UMeshEntityComponentBaseImpl>(Prim->GetUObject()) : nullptr;
 		if (!Impl || !Impl->HasSocket(SocketName))
 		{
-			return;
+			return nullptr;
 		}
 
 		presentation_origin* Origin = NewObject<presentation_origin>(GetInstantiationOuter(), NAME_None, GetInstantiationFlags());
 		Origin->InitNative(FStringToVerseString(SocketName.ToString()), MeshComp->GetEntity());
-		ResolvedOrigin = Origin;
+		return Origin;
 	}
 
 	TOptional<TNonNullPtr<presentation_origin>> has_origin_impl::GetOriginImpl() const
 	{
-		if (IsValid(ResolvedOrigin))
+		if (presentation_origin* Origin = ResolveOrigin(); IsValid(Origin))
 		{
-			return TNonNullPtr<presentation_origin>(ResolvedOrigin.Get());
+			return TNonNullPtr<presentation_origin>(Origin);
 		}
 
 		return {};

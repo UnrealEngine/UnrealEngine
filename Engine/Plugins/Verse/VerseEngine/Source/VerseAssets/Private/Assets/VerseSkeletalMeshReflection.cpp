@@ -272,6 +272,9 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 		}
 	}
 
+	// Emit mesh_part subclasses + properties (shared with static mesh reflection)
+	EmitMeshPartProperties(Input, Output);
+
 	// The generated class inherits from has_skeletal_animation, which is @available{:=4100}.
 	// Mirror that constraint on the class itself; the property above inherits the constraint
 	// via the scope chain so it does not need its own annotation.

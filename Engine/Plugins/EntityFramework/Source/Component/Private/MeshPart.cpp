@@ -10,6 +10,7 @@
 #include "SceneGraphNetAPI.h"
 #include "Assets/MeshPartAssetUserData.h"
 #include "Engine/StaticMesh.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "VerseDiagnostic.h"
 #include "Misc/StringBuilder.h"
 #include "TransformEntityComponent.h"
@@ -121,9 +122,9 @@ namespace verse
 		{
 			if (UObject* AssetObject = Owner->GetUEAsset())
 			{
-				if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetObject))
+				if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(AssetObject))
 				{
-					if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(StaticMesh->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
+					if (UMeshPartAssetUserData* UserData = Cast<UMeshPartAssetUserData>(AssetUserDataInterface->GetAssetUserDataOfClass(UMeshPartAssetUserData::StaticClass())))
 					{
 						return UserData;
 					}
