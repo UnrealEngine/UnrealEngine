@@ -23,12 +23,12 @@ namespace UE::Mass::Utils
 	MASSCOMMON_API bool IsDeterministic();
 
 	/**
-	 * If IsDeterministic() returns true, then this function will return the value of ai.massrepresentation.OverrideRandomSeed in place of InSeed
+	 * If IsDeterministic() returns true, then this function will return the value of mass.RandomSeedOverride in place of InSeed
 	 */
 	MASSCOMMON_API int32 OverrideRandomSeedForTesting(int32 InSeed);
 
 	/**
-	 * If IsDeterministic() returns true, then this function will return the value of ai.massrepresentation.OverrideRandomSeed in place of FMath::Rand()
+	 * If IsDeterministic() returns true, then this function will return the value of mass.RandomSeedOverride in place of FMath::Rand()
 	 */
 	MASSCOMMON_API int32 GenerateRandomSeed();
 

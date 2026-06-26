@@ -43,7 +43,7 @@ public:
 	 * @see bUseCooldownForMRUSlots
 	 * @see MRUSlotsCooldown
 	 */
-	//~ Max values must stay in sync with FMRUSlots::MaxSlots
+	//~ Max values must stay in sync with FMRUSlots::MaxNumSlots
 	UPROPERTY(EditDefaultsOnly, Category = SmartObject, config, meta = (UIMin = "0", ClampMin = "0", UIMax = "4", ClampMax = "4", DisplayName = ""))
 	int32 MRUSlotsMaxCount = 0;
 
