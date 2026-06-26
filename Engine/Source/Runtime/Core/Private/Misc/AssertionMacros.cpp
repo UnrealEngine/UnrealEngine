@@ -147,20 +147,43 @@ FAutoConsoleVariableRef CVarEnsureBreakEnabled(
 	TEXT("Set to false to turn off the debugger catching ensures"),
 	ECVF_Default);
 
-int32 GEnsureResetState = 1;
+// Ensure serial number that is stamped onto each ensure when it is triggered.
+// Do not set directly - use ResetEnsureState() to guarantee that we cannot wrap to 0 which
+//     would cause all unexecuted ensures to appear as though they were already executed.
+std::atomic<uint8> GEnsureSerial = 1;
+void ResetEnsureState()
+{
+	uint8 Current = GEnsureSerial.load(std::memory_order_relaxed);
+	for(;;)
+	{
+		// Ensure that we do not ever assign 0 (which would cause all ensures to appear to have already triggered)
+		//     by wrapping at 255 first, then incrementing
+		const uint8 New = (Current%255)+1;
+		if (GEnsureSerial.compare_exchange_weak(Current, New, std::memory_order_relaxed))
+		{
+			break;
+		}
+	}
+}
 FAutoConsoleCommand CVarResetEnsureState(
 	TEXT("core.ResetEnsureState"),
 	TEXT("Reset all ensures so they will fire again"),
-	FConsoleCommandDelegate::CreateLambda([]()
-		{
-			// Increment and wrap to 0-255
-			GEnsureResetState = (uint8)(GEnsureResetState + 1);
-		}));
+	FConsoleCommandDelegate::CreateStatic(ResetEnsureState)
+	);
 
+int32 GUserEnsureState = 1;
 FAutoConsoleVariableRef CVarEnsureStateRef(
-    TEXT("core.EnsureState"),
-    GEnsureResetState,
-    TEXT("Set the underlying value/counter for ensure, its initial value is 1"));
+	TEXT("core.EnsureState"),
+	GUserEnsureState,
+	TEXT("Set the underlying value/counter for ensure, its initial value is 1. The value will be reinterpreted as unsigned and wrapped to 0-255. A value of 0 will cause all unexecuted ensures to appear to have already been executed."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable){
+		// We do allow the cvar to set this to 0 - this will have the effect of making all
+		//   ensures appear to have already triggered, but the assumption is that a user
+		//   invoking this cvar understands the implications.
+		const uint8 Unsigned = static_cast<uint8>(static_cast<uint32>(GUserEnsureState) % 256);
+		GEnsureSerial.store(Unsigned, std::memory_order_relaxed);
+	})
+);
 
 CORE_API void (*GPrintScriptCallStackFn)() = nullptr;
 
@@ -940,9 +963,10 @@ bool UE_COLD UE_DEBUG_SECTION VARARGS CheckVerifyImpl(const ANSICHAR* File, int3
 
 bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr)
 {
-	if (((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != GEnsureResetState) && FPlatformMisc::IsEnsureAllowed())
+	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
+	if (((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed())
 	{
-		if (bExecuted.exchange(static_cast<uint8>(GEnsureResetState), std::memory_order_release) == GEnsureResetState && !bAlways)
+		if (bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !bAlways)
 		{
 			return false;
 		}
@@ -958,13 +982,15 @@ bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlway
 // Check done separately so we don't evaluate the var args if we're not expecting to process the ensure
 bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted)
 {
-	return ((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != GEnsureResetState) && FPlatformMisc::IsEnsureAllowed();
+	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
+	return ((bAlways && GEnsureAlwaysEnabled) || bExecuted.load(std::memory_order_relaxed) != EnsureSerial) && FPlatformMisc::IsEnsureAllowed();
 }
 
 AUTORTFM_OPEN
 bool UE_COLD UE_DEBUG_SECTION EnsureFailedV(std::atomic<uint8>& bExecuted, const UE::Assert::Private::FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
 {
-	if (bExecuted.exchange(static_cast<uint8>(GEnsureResetState), std::memory_order_release) == GEnsureResetState && !(Ensure->bAlways && GEnsureAlwaysEnabled))
+	const uint8 EnsureSerial = GEnsureSerial.load(std::memory_order_relaxed);
+	if (bExecuted.exchange(EnsureSerial, std::memory_order_release) == EnsureSerial && !(Ensure->bAlways && GEnsureAlwaysEnabled))
 	{
 		return false;
 	}

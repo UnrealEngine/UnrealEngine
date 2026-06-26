@@ -473,6 +473,11 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 
 #endif	// DO_ENSURE && !USING_CODE_ANALYSIS
 
+/**
+ * Reset the state of all previously triggered ensures such that they are able to be emitted once more
+ */
+CORE_API void ResetEnsureState();
+
 namespace UEAsserts_Private
 {
 	// A junk function to allow us to use sizeof on a member variable which is potentially a bitfield
