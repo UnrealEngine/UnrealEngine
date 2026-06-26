@@ -83,3 +83,25 @@ struct FOrbitSettings
 	UPROPERTY(BlueprintReadWrite, Category = "SemanticSearch")
 	FOrbitAngleGrid AngleGrid;
 };
+
+/** Output settings shared by the render tools: a single square resolution plus optional
+ *  field-of-view and shadow toggle. Resolution applies to every render; FOV applies to
+ *  point-of-view renders (orbit uses a fixed framing FOV, thumbnails have none); the shadow
+ *  toggle applies to orbit + POV renders (thumbnails ignore it). */
+USTRUCT(BlueprintType)
+struct FRenderSettings
+{
+	GENERATED_BODY()
+
+	/** Output size in pixels (square). */
+	UPROPERTY(BlueprintReadWrite, Category = "SemanticSearch")
+	int32 Resolution = 512;
+
+	/** Horizontal field of view in degrees. */
+	UPROPERTY(BlueprintReadWrite, Category = "SemanticSearch")
+	float FOV = 60.f;
+
+	/** Disable dynamic shadows. */
+	UPROPERTY(BlueprintReadWrite, Category = "SemanticSearch")
+	bool bDisableShadows = true;
+};
