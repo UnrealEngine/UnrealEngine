@@ -1142,6 +1142,8 @@ void UPCGManagedISKMComponent::MarkAsUsed()
 		return;
 	}
 
+	CrcReuseCount = INDEX_NONE;
+
 	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
 		const bool bHasPreviousRootLocation = bHasRootLocation;
@@ -1174,6 +1176,8 @@ void UPCGManagedISKMComponent::MarkAsUsed()
 void UPCGManagedISKMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
+
+	CrcReuseCount = INDEX_NONE;
 
 	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{

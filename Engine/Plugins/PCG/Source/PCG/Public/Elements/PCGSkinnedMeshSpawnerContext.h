@@ -59,5 +59,15 @@ struct FPCGSkinnedMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadi
 	TArray<FSoftObjectPath> PointProviderValues;
 	TArray<int32> PointAnimationValues;
 
+	// struct use to maintain the used resources and if those resources have been merged with another spawner
+	struct FResourceReuseInfo
+	{
+		bool bMergedResources = false;
+		TSet<TWeakObjectPtr<UPCGManagedISKMComponent>> Resources;
+	};
+
+	// information about all the resources used by this spawner for this execution
+	FResourceReuseInfo UsedResources;
+
 	void ResetInputIterationData();
 };

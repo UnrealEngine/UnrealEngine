@@ -12,7 +12,6 @@
 class UPCGSkinnedMeshInstanceDataPackerBase;
 class UPCGSkinnedMeshSelector;
 class UPCGSpatialData;
-struct FPCGContext;
 struct FPCGSkinnedMeshInstanceList;
 struct FPCGSkinnedMeshPackedCustomData;
 struct FPCGSkinnedMeshSpawnerContext;

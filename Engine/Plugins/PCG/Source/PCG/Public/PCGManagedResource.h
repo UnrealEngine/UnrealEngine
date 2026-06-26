@@ -452,6 +452,9 @@ public:
 	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
 	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
 
+	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
+	int32 GetCrcReuseCount() const { return CrcReuseCount; }
+
 protected:
 	UPROPERTY()
 	bool bHasDescriptor = false;
@@ -467,6 +470,9 @@ protected:
 
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
+
+	UPROPERTY()
+	int32 CrcReuseCount = INDEX_NONE;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

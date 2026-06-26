@@ -155,31 +155,37 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		
 		if (Context->DependenciesCrc.IsValid() && ManagedResourcesContainerHelper.IsValid())
 		{
+			int32 CrcReuseCount = 0;
 			TArray<UPCGManagedISKMComponent*> MISKMCs;
-			ManagedResourcesContainerHelper.ForEachManagedResource([&MISKMCs, &Context, Settings](UPCGManagedResource* InResource)
+			ManagedResourcesContainerHelper.ForEachManagedResource([&MISKMCs, &Context, Settings, &CrcReuseCount](UPCGManagedResource* InResource)
 			{
 				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
 				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc)
+					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc && Resource->GetCrcReuseCount() != INDEX_NONE)
 					{
-						MISKMCs.Add(Resource);
+						if (ensure(CrcReuseCount == 0 || CrcReuseCount == Resource->GetCrcReuseCount()))
+						{
+							CrcReuseCount = Resource->GetCrcReuseCount();
+							MISKMCs.Add(Resource);
+						}
 					}
 				}
 			});
 
-			for (UPCGManagedISKMComponent* MISKMC : MISKMCs)
+			if (CrcReuseCount > 0 && CrcReuseCount == MISKMCs.Num())
 			{
-				if (!MISKMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+				for (UPCGManagedISKMComponent* MISKMC : MISKMCs)
 				{
-					// TODO: Revisit if the stack is added to the managed components at creation
-					PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalABMCSpawn", "Identical Instanced Skinned Mesh Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+					if (!MISKMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+					{
+						// TODO: Revisit if the stack is added to the managed components at creation
+						PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalABMCSpawn", "Identical Instanced Skinned Mesh Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+					}
+
+					MISKMC->MarkAsReused();
+					Context->UsedResources.Resources.Add(MISKMC);
 				}
 
-				MISKMC->MarkAsReused();
-			}
-
-			if (!MISKMCs.IsEmpty())
-			{
 				bSkippedDueToReuse = true;
 			}
 		}
@@ -395,6 +401,19 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 	const bool bFinishedExecution = Context->MeshInstancesData.IsEmpty();
 	if (bFinishedExecution)
 	{
+		{
+			// We finished executing, make sure to add information needed to compare against full reuse
+			const int32 CrcReuseCount = Context->UsedResources.bMergedResources ? INDEX_NONE : Context->UsedResources.Resources.Num();
+
+			for (TWeakObjectPtr<UPCGManagedISKMComponent> WeakManagedResource : Context->UsedResources.Resources)
+			{
+				if (UPCGManagedISKMComponent* ManagedResource = WeakManagedResource.Get())
+				{
+					ManagedResource->SetCrcReuseCount(CrcReuseCount);
+				}
+			}
+		}
+
 		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
 		{
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
@@ -495,7 +514,22 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpa
 	UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, Context->ExecutionSource.Get(), Params, Context);
 
 	check(MISKMC);
-	MISKMC->SetCrc(Context->DependenciesCrc);
+
+	// When spawning from different inputs, the dependencies crc will be the same on the same spawner but across multiple spawners it will change and needs
+	// to be updated to disable full reuse across multiple spawners.
+	if (MISKMC->GetCrc().IsValid() && MISKMC->GetCrc() != Context->DependenciesCrc)
+	{
+		FPCGCrc UpdatedCrc = MISKMC->GetCrc();
+		UpdatedCrc.Combine(Context->DependenciesCrc);
+		MISKMC->SetCrc(UpdatedCrc);
+		Context->UsedResources.bMergedResources = true;
+	}
+	else
+	{
+		MISKMC->SetCrc(Context->DependenciesCrc);
+	}
+
+	Context->UsedResources.Resources.Emplace(MISKMC);
 
 	// Keep track of all touched resources in the context, because if the execution is cancelled during the SMS execution
 	// we cannot easily guarantee that the state (esp. vs CRCs) is going to be entirely valid
