@@ -8,7 +8,6 @@
 #include "Concepts/NotCVRefTo.h"
 #include "Concepts/SharedStruct.h"
 #include "Concepts/StructView.h"
-#include "Misc/NotNull.h"
 #include "Misc/UEOps.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
@@ -153,10 +152,10 @@ public:
 	{
 	}
 
-	explicit TStructView(TNotNull<const UScriptStruct*> InScriptStruct, uint8* InStructMemory = nullptr)
+	explicit TStructView(const UScriptStruct* InScriptStruct, uint8* InStructMemory = nullptr)
 		: FStructView(InScriptStruct, InStructMemory)
 	{
-		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
+		checkf(!InScriptStruct || InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
 	}
 
 	template <UE::CDerivedFrom<BaseStructT> T>
@@ -341,10 +340,10 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 	{
 	}
 
-	explicit TConstStructView(TNotNull<const UScriptStruct*> InScriptStruct, const uint8* InStructMemory = nullptr)
+	explicit TConstStructView(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 		: FConstStructView(InScriptStruct, InStructMemory)
 	{
-		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
+		checkf(!InScriptStruct || InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
 	}
 
 	template <UE::CDerivedFrom<BaseStructT> T>
