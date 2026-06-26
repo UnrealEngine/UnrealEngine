@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewMoveFrameKeysTool.h"
-#include "Channels/MovieSceneChannel.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
 #include "MVVM/Selection/Selection.h"
@@ -14,7 +13,6 @@
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
-#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "TimelineMoveFrameKeysTool"
 
@@ -45,8 +43,17 @@ FText FSimpleViewMoveFrameKeysTool::GetDescription() const
 
 bool FSimpleViewMoveFrameKeysTool::CanMoveSelectedKeysAndMarks(const FMouseInputData& InMouseInput)
 {
-	bool bCanMoveSelectedKeys = !ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys()
-		|| InMouseInput.PointerEvent.IsControlDown();
+	const bool bUseControlModifierToMoveKeys = ToolableTimeline::Utils::ShouldUseControlModifierToMoveKeys();
+
+	// When direct LMB key dragging is enabled, Shift + LMB is reserved for range selection (a scrub-drag
+	// that selects keys across the swept time range) and must not move keys. In control-modifier mode this
+	// carve-out does not apply, so the existing Ctrl-based move gestures are preserved.
+	if (!bUseControlModifierToMoveKeys && InMouseInput.PointerEvent.IsShiftDown())
+	{
+		return false;
+	}
+
+	bool bCanMoveSelectedKeys = !bUseControlModifierToMoveKeys || InMouseInput.PointerEvent.IsControlDown();
 
 	if (!bCanMoveSelectedKeys)
 	{
@@ -85,7 +92,7 @@ bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMo
 	return CanMoveSelectedKeysAndMarks(InMouseInput)
 		&& !CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport)
 		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
-		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
+			|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
 }
 
 int32 FSimpleViewMoveFrameKeysTool::Paint(FMouseDrawInputData& MouseDrawInput) const
