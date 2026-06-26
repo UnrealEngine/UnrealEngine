@@ -980,7 +980,7 @@ UInterchangeTranslatorSettings* UInterchangeDatasmithTranslator::GetSettings() c
 
 	if (!CachedSettings)
 	{
-		if (SourceData && !LoadedExternalSource.IsValid())
+		if (!LoadedExternalSource.IsValid())
 		{
 			FString FilePath = FPaths::ConvertRelativePathToFull(SourceData->GetFilename());
 			FileName = FPaths::GetCleanFilename(FilePath);
