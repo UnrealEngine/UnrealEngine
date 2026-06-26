@@ -155,6 +155,8 @@ namespace UE::NNERuntimeLiteRT::Private
 				UE_LOGF(LogNNERuntimeLiteRT, Error, "RunSync: CreateFromHostMemory failed for %hs %d: %hs",
 					bIsInput ? "input" : "output", InIndex, Buffer.Error().Message().c_str());
 			}
+			// Clang SA false positive: Expected's move-ctor placement-news into its own union storage; the value moves out, nothing dangles.
+			UE_CLANG_SUPPRESS
 			return Buffer;
 		}
 
