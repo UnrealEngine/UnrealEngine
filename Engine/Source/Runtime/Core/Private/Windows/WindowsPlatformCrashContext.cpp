@@ -1306,8 +1306,8 @@ private:
 	FSharedCrashContext SharedContext;
 
 #if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
-	HANDLE CrashClientInitEvent;
-	HANDLE CrashClientInitThread;
+	HANDLE CrashClientInitEvent = nullptr;
+	HANDLE CrashClientInitThread = nullptr;
 #endif
 	
 
@@ -1426,7 +1426,6 @@ public:
 	FCrashReportingThread()
 		: ThreadId(0)
 		, Thread(nullptr)
-		, InputEvents{}
 		, CrashHandledEvent(nullptr)
 		, ExceptionInfo(nullptr)
 		, CrashingThreadId(0)
@@ -1434,11 +1433,6 @@ public:
 		, CrashMonitorWritePipe(nullptr)
 		, CrashMonitorReadPipe(nullptr)
 		, CrashMonitorPid(0)
-		, SharedContext{}
-#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
-		, CrashClientInitEvent(nullptr)
-		, CrashClientInitThread(nullptr)
-#endif
 	{
 		// Synchronization objects
 		for (HANDLE& InputEvent : InputEvents)
