@@ -52,6 +52,13 @@ static FAutoConsoleVariableRef CCvarImportPresetInternalOnly(
 	TEXT("Whether Interchange Presets are editable."),
 	ECVF_Default);
 
+static bool GImportPresetConvert = false;
+static FAutoConsoleVariableRef CCvarImportPresetConvert(
+	TEXT("Interchange.FeatureFlags.PresetAsset.Convert"),
+	GImportPresetConvert,
+	TEXT("Whether or not to convert old pipeline stacks into presets."),
+	ECVF_Default);
+
 namespace UE::Interchange::PresetAsset
 {
 	TSharedRef<IDetailCustomization> FImportPresetCustomization::MakeInstance()
@@ -680,6 +687,11 @@ namespace UE::Interchange::PresetAsset
 
 	void ConvertProjectStacksToPresets()
 	{
+		if (!GImportPresetConvert)
+		{
+			return;
+		}
+
 		const FString PresetFolder("/Interchange/Presets");
 
 		UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>();
