@@ -162,8 +162,10 @@ protected:
 
 	/** Whether using non-player actors as LOD Viewers is supported. */
 	UPROPERTY(EditDefaultsOnly, Category = "Mass|LOD", config)
-	uint8 bAllowNonPlayerViwerActors : 1 = true;
+	uint8 bAllowNonPlayerViewerActors : 1 = true;
 
+	UE_DEPRECATED(5.9, "Misspelled; use bAllowNonPlayerViewerActors instead.")
+	uint8 bAllowNonPlayerViwerActors : 1 = true;
 	/** 
 	 * If set to true will prefer to use Player-owned Pawn's location and rotation over Player's camera as the viewer's 
 	 * location and rotation.

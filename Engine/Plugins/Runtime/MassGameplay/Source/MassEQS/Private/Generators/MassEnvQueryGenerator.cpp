@@ -13,5 +13,5 @@ UMassEnvQueryGenerator::UMassEnvQueryGenerator(const FObjectInitializer& ObjectI
 
 void UMassEnvQueryGenerator::GenerateItems(FEnvQueryInstance& QueryInstance) const
 {
-	MassEQSRequestHandler.SendOrRecieveRequest(QueryInstance, *this);
+	MassEQSRequestHandler.SendOrReceiveRequest(QueryInstance, *this);
 }

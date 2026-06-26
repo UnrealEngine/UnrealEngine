@@ -12,8 +12,8 @@ EQS runs synchronously on the game thread and cannot address Mass entity data. T
 ## Usage Notes
 
 - Every async EQS node is one half of a pair: an `IMassEQSRequestInterface` node and a `UMassEnvQueryProcessorBase` subclass whose constructor sets `CorrespondingRequestClass` to that node's `UClass`. Requests are routed to processors by per-class queue; a node with no matching processor enqueues requests that never drain and cancel on timeout.
-- The handshake lives in `IMassEQSRequestInterface::FMassEQSRequestHandler::SendOrRecieveRequest`, called on each query-update tick: the first call pushes the request, later calls try to acquire results or cancel after `MaxRequestTime` (default 5s). EQS sees the node as still-running via `IsCurrentlyRunningAsync` until results land; the handler's destructor cancels any in-flight request.
-- Async requests are inert in a non-PIE editor world (`SendOrRecieveRequest` warns and no-ops under `WITH_EDITOR`); these nodes only do work while the game is simulating.
+- The handshake lives in `IMassEQSRequestInterface::FMassEQSRequestHandler::SendOrReceiveRequest`, called on each query-update tick: the first call pushes the request, later calls try to acquire results or cancel after `MaxRequestTime` (default 5s). EQS sees the node as still-running via `IsCurrentlyRunningAsync` until results land; the handler's destructor cancels any in-flight request.
+- Async requests are inert in a non-PIE editor world (`SendOrReceiveRequest` warns and no-ops under `WITH_EDITOR`); these nodes only do work while the game is simulating.
 - `UEnvQueryItemType_MassEntityHandle` carries a transform cached at generation time so it satisfies `UEnvQueryItemType_VectorBase`; downstream tests/scoring see that snapshot, not the entity's live position. Use `UMassEQSBlueprintLibrary::GetCurrentEntityPosition` when the live value is needed.
 - A test processor that filters items must set `ShouldAllowQueryBasedPruning` to false (as the tag-filter test does), or Mass may prune entities the EQS test still needs.
 

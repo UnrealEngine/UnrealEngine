@@ -90,7 +90,13 @@ public:
 		 * @param MassEQSRequestInterface - The Interface used to call this,
 		 * @return A unique ID that the QueryInstance can hold on to in order to later retrieve this request result.
 		 */
-		void SendOrRecieveRequest(FEnvQueryInstance& QueryInstance, const IMassEQSRequestInterface& MassEQSRequestInterface);
+		void SendOrReceiveRequest(FEnvQueryInstance& QueryInstance, const IMassEQSRequestInterface& MassEQSRequestInterface);
+
+		UE_DEPRECATED(5.9, "Misspelled; use SendOrReceiveRequest instead.")
+		void SendOrRecieveRequest(FEnvQueryInstance& QueryInstance, const IMassEQSRequestInterface& MassEQSRequestInterface)
+		{
+			SendOrReceiveRequest(QueryInstance, MassEQSRequestInterface);
+		}
 
 		/** Cancel request if currently ongoing. */
 		void CancelRequest() const;

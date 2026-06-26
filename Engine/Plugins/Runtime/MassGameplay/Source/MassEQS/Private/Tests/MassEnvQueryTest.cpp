@@ -12,5 +12,5 @@ UMassEnvQueryTest::UMassEnvQueryTest(const FObjectInitializer& ObjectInitializer
 
 void UMassEnvQueryTest::RunTest(FEnvQueryInstance& QueryInstance) const
 {
-	MassEQSRequestHandler.SendOrRecieveRequest(QueryInstance, *this);
+	MassEQSRequestHandler.SendOrReceiveRequest(QueryInstance, *this);
 }

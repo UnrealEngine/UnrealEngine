@@ -31,7 +31,7 @@ FString FMassEQSRequestHandle::ToString() const
 //-----------------------------------------------------------------------------
 // IMassEQSRequestInterface::FMassEQSRequestHandler
 //-----------------------------------------------------------------------------
-void IMassEQSRequestInterface::FMassEQSRequestHandler::SendOrRecieveRequest(FEnvQueryInstance& QueryInstance, const IMassEQSRequestInterface& MassEQSRequestInterface)
+void IMassEQSRequestInterface::FMassEQSRequestHandler::SendOrReceiveRequest(FEnvQueryInstance& QueryInstance, const IMassEQSRequestInterface& MassEQSRequestInterface)
 {
 #if WITH_EDITOR
 	if (QueryInstance.World->IsEditorWorld() && !QueryInstance.World->IsPlayInEditor())

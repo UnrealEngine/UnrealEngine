@@ -296,7 +296,7 @@ void UMassLODSubsystem::SynchronizeViewers()
 			}
 		}
 
-		if (bAllowNonPlayerViwerActors)
+		if (bAllowNonPlayerViewerActors)
 		{
 			for (int32 ActorViewerIndex = RegisteredActorViewers.Num() - 1; ActorViewerIndex >= 0; --ActorViewerIndex)
 			{
@@ -466,7 +466,7 @@ void UMassLODSubsystem::AddPlayerViewer(APlayerController& PlayerController)
 	{
 		// Add new viewer
 #if UE_ALLOW_DEBUG_REPLICATION_DUPLICATE_VIEWERS_PER_CONTROLLER
-		//for debugging / profiling purposes create DebugNumberViwersPerController
+		//for debugging / profiling purposes create DebugNumberViewersPerController
 		//in this case ViewerMap will only contain a hash to the most recent viewer handle created.
 		for (int Idx = 0; Idx < UE::MassLOD::DebugNumberViewersPerController; ++Idx)
 #endif //UE_ALLOW_DEBUG_REPLICATION_DUPLICATE_VIEWERS_PER_CONTROLLER
