@@ -25,6 +25,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "LevelInstance/LevelInstanceActor.h"
+#include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 
 namespace UE::MeshPartition::WorldPartitionHelpers
 {
@@ -150,6 +152,42 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		return Cells;
 	}
 
+	void PinOwningLevelInstanceContainers(UWorld* InWorld, const ULevel* InLoadedLevel, TSet<FWorldPartitionReference>& InOutActorRefs)
+	{
+		ULevelInstanceSubsystem* LevelInstanceSubsystem = InWorld->GetSubsystem<ULevelInstanceSubsystem>();
+
+		if (LevelInstanceSubsystem == nullptr)
+		{
+			return;
+		}
+
+		// Walk every Level Instance ancestor up to the top world. Pinning the outermost container keeps its
+		// level streamed, which keeps the next container loaded, and so on -- so nested LIs stay resident too.
+		ILevelInstanceInterface* OwningLevelInstance = LevelInstanceSubsystem->GetOwningLevelInstance(InLoadedLevel);
+
+		while (OwningLevelInstance != nullptr)
+		{
+			AActor* ContainerActor = Cast<AActor>(OwningLevelInstance);
+
+			if (ContainerActor == nullptr)
+			{
+				break;
+			}
+
+			if (UWorldPartition* ContainerWorldPartition = FWorldPartitionHelpers::GetWorldPartition(ContainerActor->GetLevel()))
+			{
+				const FWorldPartitionReference ContainerRef(ContainerWorldPartition, ContainerActor->GetActorGuid());
+				
+				if (ContainerRef.GetActor())
+				{
+					InOutActorRefs.Add(ContainerRef);
+				}
+			}
+
+			OwningLevelInstance = LevelInstanceSubsystem->GetOwningLevelInstance(ContainerActor->GetLevel());
+		}
+	}
+
 	bool EnsureLevelInstanceActorIsRegistered(AActor* Actor, UWorld* World)
 	{
 		if (ALevelInstance* LevelInstance = Cast<ALevelInstance>(Actor))
@@ -197,6 +235,10 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 
 					if (ULevel* LoadedLevel = LevelStreaming->GetLoadedLevel())
 					{
+						// Keep the owning Level Instance container(s) pinned so this level cannot be streamed
+						// out from under us by a concurrent task's GC while we still need its modifiers.
+						PinOwningLevelInstanceContainers(World, LoadedLevel, InOutActorRefs);
+
 						if (UWorldPartition* LoadedLevelWorldPartition = FWorldPartitionHelpers::GetWorldPartition(LoadedLevel))
 						{
 							// TODO [chris.tchou] : this loads ALL actors within the level instance.  If we wanted to handle the complexity, we could load just the actors we care about.
