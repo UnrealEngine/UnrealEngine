@@ -5280,12 +5280,20 @@ void FPakPlatformFile::RefreshPakChunkIndicies()
 	UE::TScopeLock ScopedLock(PakListCritical);
 	for (FPakListEntry& PakEntry : PakFiles)
 	{
-		PakEntry.PakFile->PakchunkIndex = GetPakchunkIndexFromPakFile(PakEntry.PakFile->PakFilename);
+		// The trailer-serialized index is authoritative; only resolve from the filename (which is what
+		// consults the name override) for paks written before the index was serialized.
+		if (PakEntry.PakFile->PakchunkIndex == INDEX_NONE)
+		{
+			PakEntry.PakFile->PakchunkIndex = GetPakchunkIndexFromPakFile(PakEntry.PakFile->PakFilename);
+		}
 	}
 
 	for (FPakListDeferredEntry& Entry : PendingEncryptedPakFiles)
 	{
-		Entry.PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
+		if (Entry.PakchunkIndex == INDEX_NONE)
+		{
+			Entry.PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
+		}
 	}
 }
 
@@ -6652,7 +6660,9 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 					UE_LOGF(LogPakFile, Log, "Successfully mounted deferred pak file '%ls'", *Entry.Filename);
 					NumMounted++;
 
-					int32 PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
+					// Prefer the index captured from the mounted pak (trailer-serialized); fall back to the
+					// filename/name resolution only when the pak carried no serialized index.
+					int32 PakchunkIndex = Entry.PakchunkIndex != INDEX_NONE ? Entry.PakchunkIndex : GetPakchunkIndexFromPakFile(Entry.Filename);
 					if (PakchunkIndex != INDEX_NONE)
 					{
 						ChunksToNotify.Add(PakchunkIndex);

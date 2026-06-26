@@ -1707,6 +1707,18 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 							{
 								continue;
 							}
+							// prevent duplicate shader library created in ondemand containers.
+							FString OnDemandNameToken = ContainerTarget->Name.ToString();
+							int32 PlatformSeparatorIndex = INDEX_NONE;
+							if (OnDemandNameToken.FindChar(TEXT('-'), PlatformSeparatorIndex))
+							{
+								OnDemandNameToken.LeftInline(PlatformSeparatorIndex);
+							}
+							if (OnDemandNameToken.EndsWith(TEXT("ondemand"), ESearchCase::IgnoreCase))
+							{
+								UE_LOGF(LogIoStore, Display, "Skipping shader library proxy for ondemand twin container '%ls' (shaders stay in its installed base container)", *ContainerTarget->Name.ToString());
+								continue;
+							}
 							if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
 							{
 								// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.

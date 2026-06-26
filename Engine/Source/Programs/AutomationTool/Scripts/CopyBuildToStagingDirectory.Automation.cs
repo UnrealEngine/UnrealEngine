@@ -343,7 +343,7 @@ namespace AutomationScripts
 			return CmdLine.ToString();
 		}
 
-		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption)
+		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption, int PakchunkIndex = -1)
 		{
 			StringBuilder CmdLine = new StringBuilder(MakePathSafeToUseWithCommandLine(OutputLocation.FullName));
 
@@ -356,6 +356,13 @@ namespace AutomationScripts
 			string UnrealPakResponseFileName = CombinePaths(ResponseFilesPath, "PakList_" + PakName + ".txt");
 			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, Compressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression, FileExtensionsToSkipEncryption);
 			CmdLine.AppendFormat(" -create={0}", CommandUtils.MakePathSafeToUseWithCommandLine(UnrealPakResponseFileName));
+
+			// Record the numeric chunk id in the pak trailer so the runtime reads it directly instead of re-deriving
+			// it from the filename (named chunks can't be parsed from the filename without the asset-manager override).
+			if (PakchunkIndex != -1)
+			{
+				CmdLine.AppendFormat(" -pakchunkindex={0}", PakchunkIndex);
+			}
 
 			if (!String.IsNullOrEmpty(PatchSourceContentPath))
 			{
@@ -3112,6 +3119,16 @@ namespace AutomationScripts
 		}
 
 		/// <summary>
+		/// Parses the numeric chunk id out of a "pakchunk&lt;N&gt;" name. Returns -1 (INDEX_NONE) when the name
+		/// isn't a plain numeric chunk - e.g. a named chunk, whose id comes from the chunk assignment instead.
+		/// </summary>
+		private static int ParsePakchunkIndexFromName(string ChunkName)
+		{
+			Match NameMatch = new Regex("^pakchunk(\\d+)", RegexOptions.IgnoreCase).Match(ChunkName);
+			return NameMatch.Success ? int.Parse(NameMatch.Groups[1].Value) : -1;
+		}
+
+		/// <summary>
 		/// Reads Default/BasePakFileRules.ini and returns all PakFileRules objects that apply for this deployment
 		/// </summary>
 		/// <param name="Params"></param>
@@ -3781,9 +3798,14 @@ namespace AutomationScripts
 		class CreatePakParams
 		{
 			/// <summary>
-			/// Path to the base output file for this pak file 
+			/// Path to the base output file for this pak file
 			/// </summary>
 			public string PakName;
+
+			/// <summary>
+			/// Numeric chunk id to record in the pak trailer (-pakchunkindex). -1 when this isn't a numbered chunk.
+			/// </summary>
+			public int PakchunkIndex;
 
 			/// <summary>
 			/// Map of files within the pak file to their source file on disk
@@ -3855,9 +3877,11 @@ namespace AutomationScripts
 				bool bStageLoose = false,
 				bool bAllowPerChunkCompression = false,
 				bool bFromOplog = false,
-				bool bIsEarlyPak = false)
+				bool bIsEarlyPak = false,
+				int PakchunkIndex = -1)
 			{
 				this.PakName = PakName;
+				this.PakchunkIndex = PakchunkIndex;
 				this.UnrealPakResponseFile = UnrealPakResponseFile;
 				this.bCompressed = bCompressed;
 				this.bRehydrateAssets = RehydrateAssets;
@@ -4733,7 +4757,8 @@ namespace AutomationScripts
 								PatchSourceContentPath,
 								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
 								FileExtensionsToSkipCompressionInPaks,
-								FileExtensionsToSkipEncryptionInPaks));
+								FileExtensionsToSkipEncryptionInPaks,
+								PakParams.PakchunkIndex));
 						}
 						LogNames.Add(OutputLocation.GetFileNameWithoutExtension());
 					}
@@ -5519,6 +5544,7 @@ namespace AutomationScripts
 			public ChunkDefinition(string InChunkName)
 			{
 				ChunkName = InChunkName;
+				PakchunkIndex = ParsePakchunkIndexFromName(InChunkName);
 				ResponseFile = new ConcurrentDictionary<string, string>();
 				Manifest = null;
 				bCompressed = false;
@@ -5532,6 +5558,10 @@ namespace AutomationScripts
 
 			// Name of pak file without extension, ie pakchunk0
 			public string ChunkName;
+
+			// Numeric chunk id written into the pak trailer (-pakchunkindex). Parsed from a "pakchunk<N>" name by
+			// default; for named chunks the oplog ChunkAssignment path overrides it with ContainerChunkId.
+			public int PakchunkIndex;
 
 			// List of files to include in this chunk
 			public ConcurrentDictionary<string, string> ResponseFile;
@@ -5680,6 +5710,7 @@ namespace AutomationScripts
 					var cd = new ChunkDefinition(ChunkName)
 					{
 						Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase),
+						PakchunkIndex = chunk.ContainerChunkId,
 						bFromOplog = true,
 						bOnDemand = chunk.IsOnDemand,
 						bCompressed = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, CompressedChunkWildcards),
@@ -6198,7 +6229,8 @@ namespace AutomationScripts
 					Chunk.bCompressed,
 					Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
 					Chunk.bFromOplog,
-					Chunk.bIsEarlyPak));
+					Chunk.bIsEarlyPak,
+					Chunk.PakchunkIndex));
 			}
 
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings);

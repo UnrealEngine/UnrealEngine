@@ -541,6 +541,7 @@ struct FPakCommandLineParameters
 		, bForceCompress(false)
 		, bFileRegions(false)
 		, bRequiresRehydration(false)
+		, PakchunkIndex(INDEX_NONE)
 	{
 	}
 
@@ -569,6 +570,8 @@ struct FPakCommandLineParameters
 	bool bFileRegions; // Enables the processing and output of cook file region metadata, used during packaging on some platforms.
 
 	bool bRequiresRehydration; // One or more files to be added to the pak file are virtualized and require rehydration.
+
+	int32 PakchunkIndex; // Chunk id to record in the pak trailer. INDEX_NONE means derive it from the output filename.
 };
 
 struct FPakInputPair
@@ -1295,6 +1298,9 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 	{
 		CmdLineParameters.GeneratePatch = FParse::Value(CmdLine, TEXT("-generatepatch="), CmdLineParameters.SourcePatchPakFilename);
 		FParse::Value(CmdLine, TEXT("-outputchangedfiles="), CmdLineParameters.ChangedFilesOutputFilename);
+
+		// Per-pak chunk id for the trailer. Required for named chunks, whose ids can't be parsed from the filename in this process.
+		FParse::Value(CmdLine, TEXT("-pakchunkindex="), CmdLineParameters.PakchunkIndex);
 
 		bool bCompress = FParse::Param(CmdLine, TEXT("compress"));
 		if ( bCompress )
@@ -2095,7 +2101,7 @@ class FPakWriterContext
 {
 public:
 	bool Initialize(const FPakCommandLineParameters& InCmdLineParameters);
-	bool AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain);
+	bool AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex);
 	bool Flush();
 
 private:
@@ -2290,7 +2296,7 @@ bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLinePar
 	return true;
 }
 
-bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain)
+bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAdd, const FKeyChain& InKeyChain, int32 InPakchunkIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddPakFile);
 	check(!bFlushed);
@@ -2331,6 +2337,10 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 
 	OutputPakFile->Info.bEncryptedIndex = (InKeyChain.GetPrincipalEncryptionKey() && CmdLineParameters.EncryptIndex);
 	OutputPakFile->Info.EncryptionKeyGuid = InKeyChain.GetPrincipalEncryptionKey() ? InKeyChain.GetPrincipalEncryptionKey()->Guid : FGuid();
+
+	OutputPakFile->Info.PakchunkIndex = (InPakchunkIndex != INDEX_NONE)
+		? InPakchunkIndex
+		: FPlatformMisc::GetPakchunkIndexFromPakFile(OutputPakFile->Filename);
 
 	if (CmdLineParameters.bPatchCompatibilityMode421)
 	{
@@ -3092,7 +3102,7 @@ bool CreatePakFile(const TCHAR* Filename, const TArray<FPakInputPair>& FilesToAd
 		return false;
 	}
 	
-	if (!PakWriterContext.AddPakFile(Filename, FilesToAdd, InKeyChain))
+	if (!PakWriterContext.AddPakFile(Filename, FilesToAdd, InKeyChain, CmdLineParameters.PakchunkIndex))
 	{
 		PakWriterContext.Flush();
 		return false;
@@ -6650,7 +6660,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 				RemoveIdenticalFiles(FilesToAdd, CmdLineParameters.SourcePatchDiffDirectory, SourceFileHashes, CmdLineParameters.SeekOptParams, CmdLineParameters.ChangedFilesOutputFilename);
 			}
 
-			if (!PakWriterContext.AddPakFile(*PakFilename, FilesToAdd, KeyChainForPakFile))
+			if (!PakWriterContext.AddPakFile(*PakFilename, FilesToAdd, KeyChainForPakFile, CmdLineParameters.PakchunkIndex))
 			{
 				bResult = false;
 				break;

@@ -174,6 +174,7 @@ struct FPakInfo
 		PakFile_Version_Fnv64BugFix = 11,
 		PakFile_Version_Utf8PakDirectory = 12,
 		PakFile_Version_SortedDirectoryIndex = 13, // FullDirectoryIndex stored as a flat FPakFlatDirectoryIndex.
+		PakFile_Version_PakchunkIndex = 14, // PakchunkIndex stored in the trailer so it doesn't have to be derived from the filename.
 
 
 		PakFile_Version_Last,
@@ -197,6 +198,8 @@ struct FPakInfo
 	FGuid EncryptionKeyGuid;
 	/** Compression methods used in this pak file (FNames, saved as FStrings) */
 	TArray<FName> CompressionMethods;
+	/** ID of the chunk this pak file is part of. INDEX_NONE if this isn't a pak chunk or was written before PakFile_Version_PakchunkIndex. */
+	int32 PakchunkIndex;
 
 	/**
 	 * Constructor.
@@ -207,6 +210,7 @@ struct FPakInfo
 		, IndexOffset(-1)
 		, IndexSize(0)
 		, bEncryptedIndex(0)
+		, PakchunkIndex(INDEX_NONE)
 	{
 		// we always put in a NAME_None entry as index 0, so that an uncompressed PakEntry will have CompressionMethodIndex of 0 and can early out easily
 		CompressionMethods.Add(NAME_None);
@@ -223,6 +227,7 @@ struct FPakInfo
 		if (InVersion >= PakFile_Version_EncryptionKeyGuid) Size += sizeof(EncryptionKeyGuid);
 		if (InVersion >= PakFile_Version_FNameBasedCompressionMethod) Size += CompressionMethodNameLen * MaxNumCompressionMethods;
 		if (InVersion >= PakFile_Version_FrozenIndex && InVersion < PakFile_Version_PathHashIndex) Size += sizeof(bool);
+		if (InVersion >= PakFile_Version_PakchunkIndex) Size += sizeof(PakchunkIndex);
 
 		return Size;
 	}
@@ -326,6 +331,13 @@ struct FPakInfo
 				}
 				Ar.Serialize(Methods, BufferSize);
 			}
+		}
+
+		// Written at the tail so the trailer for older versions remains byte-compatible. Paks authored before
+		// this version leave PakchunkIndex at INDEX_NONE, and the reader falls back to deriving it from the filename.
+		if (Version >= PakFile_Version_PakchunkIndex)
+		{
+			Ar << PakchunkIndex;
 		}
 	}
 
@@ -2704,8 +2716,9 @@ public:
 	//~ End IPlatformFile Interface
 
 	/**
-	 * Requests that all the known paks re-evaluate and set their PakchunkIndex value.
-	 * Used to allow the AssetManager inform the pak file system about potential name pak chunk overrides.
+	 * Re-evaluates the PakchunkIndex of any known pak that doesn't already have one from its serialized trailer.
+	 * Lets the AssetManager resolve named pak chunks (via the name override) for paks written before the index
+	 * was serialized; paks that carry a trailer index are left untouched.
 	 */
 	PAKFILE_API void RefreshPakChunkIndicies();
 
