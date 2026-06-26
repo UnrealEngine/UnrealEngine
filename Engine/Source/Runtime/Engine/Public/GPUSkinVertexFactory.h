@@ -218,7 +218,7 @@ public: // From FTickableObjectRenderThread
 	virtual TStatId GetStatId() const override;
 };
 
-enum GPUSkinBoneInfluenceType
+enum GPUSkinBoneInfluenceType : int
 {
 	DefaultBoneInfluence,	// up to 8 bones per vertex
 	UnlimitedBoneInfluence	// unlimited bones per vertex

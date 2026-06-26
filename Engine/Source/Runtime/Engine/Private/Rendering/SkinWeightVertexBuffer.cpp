@@ -3,6 +3,7 @@
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "EngineLogs.h"
 #include "EngineUtils.h"
+#include "GPUSkinVertexFactory.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RHIResourceReplace.h"

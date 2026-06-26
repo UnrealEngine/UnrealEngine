@@ -2,14 +2,15 @@
 
 #pragma once
 
+#include "BoneIndices.h"
 #include "RenderResource.h"
 #include "StaticMeshVertexData.h"
 #include "GPUSkinPublicDefs.h"
 #include "SkeletalMeshTypes.h"
-#include "GPUSkinVertexFactory.h"
 #include "UObject/AnimObjectVersion.h"
 
 class FStaticMeshVertexDataInterface;
+enum GPUSkinBoneInfluenceType : int;
 struct FSoftSkinVertex;
 
 typedef uint8 FBoneIndex8;

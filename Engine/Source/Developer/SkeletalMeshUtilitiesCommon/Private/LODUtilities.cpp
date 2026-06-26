@@ -23,6 +23,7 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GenericQuadTree.h"
+#include "GPUSkinVertexFactory.h"
 #include "IMeshReductionManagerModule.h"
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"

@@ -453,7 +453,6 @@
 #include "MeshBatch.h"
 #include "Animation/PreviewAssetAttachComponent.h"
 #include "BoneContainer.h"
-#include "LocalVertexFactory.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/TextureLightProfile.h"
 #include "SceneManagement.h"
