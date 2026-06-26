@@ -267,10 +267,24 @@ bool PCGToolsetLibrary::Graph::SetGraphInstanceParams(UPCGGraphInstance* GraphIn
 
 	EnablePropertyOverrides(GraphInstance, ParsedJson);
 
-	// Wrap as {"ParametersOverrides": {"Parameters": <parsed>}} so SetObjectProperties
-	// descends into the graph instance's parameter bag.
+	// Filter the JsonParams by only those that exist in the property bag.
+	// @todo_pcg: report the dropped keys back to the LLM so it can self correct.
+	TSharedPtr<FJsonObject> ExistingParams = MakeShared<FJsonObject>();
+	if (const FInstancedPropertyBag* Parameters = GraphInstance->GetMutableUserParametersStruct_Unsafe())
+	{
+		for (const auto& Pair : ParsedJson->Values)
+		{
+			const FName ParamName(*FString(Pair.Key).TrimStartAndEnd());
+			if (Parameters->FindPropertyDescByName(ParamName))
+			{
+				ExistingParams->SetField(Pair.Key, Pair.Value);
+			}
+		}
+	}
+
+	// Wrap as {"ParametersOverrides": {"Parameters": <parsed>}} so SetObjectProperties descends into the graph instance's parameter bag.
 	TSharedPtr<FJsonObject> Overrides = MakeShared<FJsonObject>();
-	Overrides->SetObjectField(TEXT("Parameters"), ParsedJson);
+	Overrides->SetObjectField(TEXT("Parameters"), ExistingParams);
 	TSharedPtr<FJsonObject> Wrapped = MakeShared<FJsonObject>();
 	Wrapped->SetObjectField(TEXT("ParametersOverrides"), Overrides);
 
