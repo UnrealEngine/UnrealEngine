@@ -6,7 +6,10 @@
 #include "EntityStreamingFwd.h"
 #include "Compiler/GraphCompiler.h"
 #include "Streaming/EntityInitializer.h"
+
+#if WITH_EDITOR
 #include "WorldCookPackageSplitter.h"
+#endif
 
 /**
  * IEntityStreamingCellInterface

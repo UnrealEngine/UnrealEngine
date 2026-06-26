@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WorldPartition/WorldPartitionCookPackageSplitter.h"
+#include "WorldPartitionCookPackageSplitter.h"
 
 #if WITH_EDITOR
 
@@ -29,7 +29,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	WorldPartition->BeginCook(CookContext);
 
 	bool bIsSuccess = CookContext.GatherPackagesToCook();
-	UE_CLOGF(!bIsSuccess, LogWorldPartition, Warning, "[Cook] Errors while gathering packages to took from generators for owner object %ls.", *GetFullNameSafe(World));
+	UE_CLOGF(!bIsSuccess, LogWorldPartition, Warning, "[Cook] Errors while gathering packages to cook from generators for owner object %ls.", *GetFullNameSafe(World));
 
 	UE_LOGF(LogWorldPartition, Display, "[Cook] Gathered %u packages to generate from %u Generators.", CookContext.NumPackageToGenerate(), CookContext.NumGenerators());
 
@@ -118,7 +118,12 @@ void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardow
 {
 	UE_LOGF(LogWorldPartition, Display, "[Cook] Debug(TearDown): OwnerWorld=%ls", *GetFullNameSafe(World));
 
-	// We were destructed without GetGenerateList being called; nothing to teardown
+	if (!World)
+	{
+		// We were destructed without GetGenerateList being called; nothing to teardown.
+		return;
+	}
+
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
 	UWorldPartition* WorldPartition = World->PersistentLevel->GetWorldPartition();
 	check(WorldPartition);

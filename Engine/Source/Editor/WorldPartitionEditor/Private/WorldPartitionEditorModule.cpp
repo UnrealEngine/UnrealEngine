@@ -77,6 +77,10 @@
 #include "EditorState/EditorStateSubsystem.h"
 #include "WorldPartition/WorldPartitionEditorState.h"
 
+#include "WorldCookPackageSplitter.h"
+#include "WorldPartitionCookPackageSplitter.h"
+#include "CoreGlobals.h"
+
 IMPLEMENT_MODULE( FWorldPartitionEditorModule, WorldPartitionEditor );
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
@@ -364,11 +368,39 @@ void FWorldPartitionEditorModule::StartupModule()
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().BindRaw(this, &FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed);
 
+	if (IsRunningCookCommandlet())
+	{
+		FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(
+			UWorldPartition::StaticClass(),
+			{
+				.ShouldSplit =
+					[](TNotNull<const UWorld*> World) -> bool
+        			{
+						return World->IsPartitionedWorld();
+					},
+				.MakeInstance =
+					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::ISubSplitter*
+        			{
+						return new FWorldPartitionCookPackageSplitter();
+					},
+				.ReleaseInstance =
+					[](TNotNull<const UWorld*> World, TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter)
+					{
+						delete NotNullGet(CookPackageSplitter);
+					}
+			});
+	}
+
 	bRequireExplicitHLODLayerPartitionAssignation = true;
 }
 
 void FWorldPartitionEditorModule::ShutdownModule()
 {
+	if (IsRunningCookCommandlet())
+	{
+		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(UWorldPartition::StaticClass());
+	}
+
 	FWorldPartitionClassDescRegistry().Get().Uninitialize();
 	FWorldPartitionClassDescRegistry().Get().TearDown();
 

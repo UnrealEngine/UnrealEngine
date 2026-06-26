@@ -6,7 +6,10 @@
 #include "Engine/EngineBaseTypes.h"
 #include "EntityStreamingFwd.h"
 #include "Streaming/EntityStreamingCellInstance.h"
+
+#if WITH_EDITOR
 #include "WorldCookPackageSplitter.h"
+#endif
 
 class UEntityStreamingAssetUserData;
 

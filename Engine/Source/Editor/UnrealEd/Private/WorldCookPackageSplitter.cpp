@@ -82,7 +82,11 @@ bool FWorldCookPackageSplitter::RequiresEmptyPackageBeforePopulate(const UPackag
 		{
 			TOptional<bool> SubResult = WorldCookPackageSplitter->RequiresEmptyPackageBeforePopulate(Package);
 			check(!SubResult.IsSet() || !Result.IsSet());
-			Result = SubResult;
+			// Only adopt a set sub-result; an unset SubResult must not clobber a value an earlier sub-splitter set.
+			if (SubResult.IsSet())
+			{
+				Result = SubResult;
+			}
 		});
 
 	if (Result.IsSet())

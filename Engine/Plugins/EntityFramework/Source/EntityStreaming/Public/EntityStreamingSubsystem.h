@@ -10,9 +10,12 @@
 #include "Streaming/EntityStreamingContainerInterface.h"
 #include "Streaming/StreamingWorldSubsystemInterface.h"
 #include "EntityContainerInterface.h"
-#include "WorldCookPackageSplitter.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectKey.h"
+
+#if WITH_EDITOR
+#include "WorldCookPackageSplitter.h"
+#endif
 
 #include "EntityStreamingSubsystem.generated.h"
 

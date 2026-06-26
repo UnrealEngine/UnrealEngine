@@ -9,7 +9,7 @@
 #include "Templates/Function.h"
 #endif
 
-#define UE_API ENGINE_API
+#define UE_API UNREALED_API
 
 #if WITH_EDITOR
 class FWorldCookPackageSplitter : public FGCObject, ICookPackageSplitter

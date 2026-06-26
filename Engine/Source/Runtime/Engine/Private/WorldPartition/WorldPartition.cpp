@@ -18,7 +18,6 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "WorldPartition/WorldPartitionSettings.h"
-#include "WorldPartition/WorldPartitionCookPackageSplitter.h"
 #include "GameFramework/WorldSettings.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -412,29 +411,6 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	bAllowShowingHLODsInEditor = true;
 	WorldPartitionStreamingPolicyClass = UWorldPartitionLevelStreamingPolicy::StaticClass();
-
-	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet())
-	{
-		FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(
-			GetClass(),
-			{
-				.ShouldSplit =
-					[](TNotNull<const UWorld*> World) -> bool
-        			{
-						return World->IsPartitionedWorld();
-					},
-				.MakeInstance =
-					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::ISubSplitter*
-        			{
-						return new FWorldPartitionCookPackageSplitter();
-					},
-				.ReleaseInstance = 
-					[](TNotNull<const UWorld*> World, TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter)
-					{
-						delete NotNullGet(CookPackageSplitter);
-					}
-			});
-	}
 #endif
 }
 
@@ -1816,13 +1792,6 @@ bool UWorldPartition::ResolveSubobject(const TCHAR* SubObjectPath, UObject*& Out
 void UWorldPartition::BeginDestroy()
 {
 	check(InitState == EWorldPartitionInitState::Uninitialized);
-
-#if WITH_EDITOR
-	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet())
-	{
-		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(GetClass());
-	}
-#endif
 
 	Super::BeginDestroy();
 }
