@@ -3140,8 +3140,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 	const bool bDepthTest,
 	const FVector& ForwardVector,
 	const bool bDrawOrientations,
-	const bool bDrawStartingAtOrigin,
-	const FVector& OriginOffset)
+	const FTransform& RangeOffset)
 {
 	const int32 FrameNum = TrajectoryLocations.Num();
 	if (FrameNum == 0) { return; }
@@ -3166,11 +3165,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 
 	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 	{
-		FVector CurrLocation = TrajectoryLocations[FrameIdx];
-		if (bDrawStartingAtOrigin)
-		{
-			CurrLocation = OriginOffset + ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(CurrLocation - TrajectoryLocations[0]);
-		}
+		const FVector CurrLocation = RangeOffset.TransformPosition(TrajectoryLocations[FrameIdx]);
 
 		const bool bFirstOrLastPoint = FrameIdx == 0 || FrameIdx == FrameNum - 1;
 
@@ -3187,11 +3182,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 		{
 			if (bFirstOrLastPoint || (FrameIdx % 3 == 0))
 			{
-				FVector CurrDirection = ((FQuat)TrajectoryRotations[FrameIdx]).GetNormalized().RotateVector(ForwardVector);
-				if (bDrawStartingAtOrigin)
-				{
-					CurrDirection = ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(CurrDirection);
-				}
+				const FVector CurrDirection = RangeOffset.TransformVector(((FQuat)TrajectoryRotations[FrameIdx]).GetNormalized().RotateVector(ForwardVector));
 
 				DrawDebugFlatArrow(
 					Drawer,
@@ -3205,11 +3196,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 
 		if (FrameIdx < FrameNum - 1)
 		{
-			FVector NextLocation = TrajectoryLocations[FrameIdx + 1];
-			if (bDrawStartingAtOrigin)
-			{
-				NextLocation = OriginOffset + ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(NextLocation - TrajectoryLocations[0]);
-			}
+			const FVector NextLocation = RangeOffset.TransformPosition(TrajectoryLocations[FrameIdx + 1]);
 
 			LineSegments.Add({ CurrLocation, NextLocation });
 		}

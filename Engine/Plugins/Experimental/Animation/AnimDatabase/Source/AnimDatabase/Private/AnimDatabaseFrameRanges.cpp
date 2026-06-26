@@ -632,6 +632,27 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyArrayVie
 	return FramesUnionFromArrayView(Frames);
 }
 
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndFrame(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 Frame)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndFrame: Database is nullptr.");
+		return FAnimDatabaseFrames();
+	}
+
+	if (SequenceIdx == INDEX_NONE || SequenceIdx < 0 || SequenceIdx >= Database->GetSequenceNum())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndFrame: Invalid Sequence Index.");
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = MakeEmptyFrames();
+	Out.FrameSet->AddEntry(SequenceIdx,
+		{ (int32)FMath::Clamp(Frame, 0, FMath::Max(Database->GetSequenceFrameNum(SequenceIdx), 1) - 1) });
+
+	return Out;
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(const UAnimDatabase* Database, const int32 SequenceIdx, const float Time)
 {
 	if (!Database)
@@ -640,19 +661,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(co
 		return FAnimDatabaseFrames();
 	}
 
-	if (SequenceIdx == INDEX_NONE || SequenceIdx < 0 || SequenceIdx >= Database->GetSequenceNum())
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndTime: Invalid Sequence Index.");
-		return FAnimDatabaseFrames();
-	}
-
-	FAnimDatabaseFrames Out = MakeEmptyFrames();
-	Out.FrameSet->AddEntry(SequenceIdx,
-		{ (int32)FMath::Clamp(
-			FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
-			0, FMath::Max(Database->GetSequenceFrameNum(SequenceIdx), 1) - 1) });
-
-	return Out;
+	return MakeFramesFromSequenceAndFrame(Database, SequenceIdx, FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()));
 }
 
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::FramesNone()
@@ -964,6 +973,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequences::MakeFra
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequences(Database, FrameRanges, AnimSequences);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequenceSubsequence::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequenceSubsequence(Database, FrameRanges, AnimSequence, StartTime, EndTime);
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_AnimNotify::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(Database, FrameRanges, AnimNotify);
@@ -987,6 +1001,11 @@ FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeStarts::MakeFrames_Imp
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeEnds::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesEnds(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeCenters::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesCenters(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges()
@@ -1380,21 +1399,18 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
 	const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
 
-	const bool bContainsUnmirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(UnmirroredSequenceIdx) != INDEX_NONE;
-	const bool bContainsMirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(MirroredSequenceIdx) != INDEX_NONE;
-
-	if (bContainsUnmirrored && bContainsMirrored)
+	if (UnmirroredSequenceIdx != INDEX_NONE && MirroredSequenceIdx != INDEX_NONE)
 	{
 		return FrameRangesUnionFromArrayView({
 			MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx),
 			MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx)
 			});
 	}
-	else if (bContainsUnmirrored)
+	else if (UnmirroredSequenceIdx != INDEX_NONE)
 	{
 		return MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx);
 	}
-	else if (bContainsMirrored)
+	else if (MirroredSequenceIdx != INDEX_NONE)
 	{
 		return MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx);
 	}
@@ -1422,6 +1438,62 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	return FrameRangesUnionFromArrayView(FrameRangesSet);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequenceSubsequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence, const float StartTime, const float EndTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!AnimSequence)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Could not make FrameRanges from Null AnimSequence.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (EndTime < StartTime)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: EndTime is before StartTime.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const float FrameRate = Database->GetFrameRate().AsDecimal();
+
+	const int32 RangeStart = FMath::RoundToInt(StartTime * FrameRate);
+	const int32 RangeEnd = FMath::RoundToInt(EndTime * FrameRate);
+	const int32 RangeLength = RangeEnd - RangeStart;
+
+	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
+	const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
+
+	if (UnmirroredSequenceIdx != INDEX_NONE && MirroredSequenceIdx != INDEX_NONE)
+	{
+		return FrameRangesUnionFromArrayView({
+			MakeFrameRangesFromSequenceRange(Database, UnmirroredSequenceIdx, RangeStart, RangeLength),
+			MakeFrameRangesFromSequenceRange(Database, MirroredSequenceIdx, RangeStart, RangeLength)
+			});
+	}
+	else if (UnmirroredSequenceIdx != INDEX_NONE)
+	{
+		return MakeFrameRangesFromSequenceRange(Database, UnmirroredSequenceIdx, RangeStart, RangeLength);
+	}
+	else if (MirroredSequenceIdx != INDEX_NONE)
+	{
+		return MakeFrameRangesFromSequenceRange(Database, MirroredSequenceIdx, RangeStart, RangeLength);
+	}
+	else
+	{
+		return MakeEmptyFrameRanges();
+	}
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceRange(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 RangeStart, const int32 RangeLength)
 {
 	if (!Database)
@@ -1443,15 +1515,21 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSeq
 	}
 
 	const int32 SequenceLength = Database->GetSequenceFrameNum(SequenceIdx);
-
-	if (RangeStart < 0 || RangeStart + RangeLength > SequenceLength)
+	if (SequenceLength < 1)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromSequenceRange: Invalid range for given sequence.");
-		return FAnimDatabaseFrameRanges();
+		return MakeEmptyFrameRanges();
+	}
+
+	const int32 ClampedRangeStart = FMath::Clamp(RangeStart, 0, SequenceLength - 1);
+	const int32 ClampedRangeEnd = FMath::Clamp(RangeStart + RangeLength, 1, SequenceLength);
+	const int32 ClampedRangeLength = ClampedRangeEnd - ClampedRangeStart;
+	if (ClampedRangeLength < 1)
+	{
+		return MakeEmptyFrameRanges();
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	Out.FrameRangeSet->AddEntry(SequenceIdx, { RangeStart }, { RangeLength });
+	Out.FrameRangeSet->AddEntry(SequenceIdx, { ClampedRangeStart }, { ClampedRangeLength });
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2052,6 +2130,122 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSyn
 	return MakeFrameRangesFromFrames(UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(Database, FrameRanges, SyncMarkerName));
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPose(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArray<FName>& BoneNames,
+	const TArray<FVector>& BoneLocations,
+	const TArray<FVector>& BoneLinearVelocities,
+	const float Threshold,
+	const float BlendTime,
+	const float LocationScale,
+	const float VelocityScale,
+	const float LocationWeight,
+	const float VelocityWeight)
+{
+	if (BoneNames.Num() != BoneLocations.Num() || BoneNames.Num() != BoneLinearVelocities.Num())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: BoneNames, BoneLocations and BoneLinearVelocities must all be the same size. Got {Names} names, {Locations} locations, {Velocities} velocities.", BoneNames.Num(), BoneLocations.Num(), BoneLinearVelocities.Num());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesMatchingPoseFromArrayViews(Database, FrameRanges, BoneNames, BoneLocations, BoneLinearVelocities, Threshold, BlendTime, LocationScale, VelocityScale, LocationWeight, VelocityWeight);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPoseFromArrayViews(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArrayView<const FName> BoneNames,
+	const TArrayView<const FVector> BoneLocations,
+	const TArrayView<const FVector> BoneLinearVelocities,
+	const float Threshold,
+	const float BlendTime,
+	const float LocationScale,
+	const float VelocityScale,
+	const float LocationWeight,
+	const float VelocityWeight)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (BoneNames.Num() != BoneLocations.Num() || BoneNames.Num() != BoneLinearVelocities.Num())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: BoneNames, BoneLocations and BoneLinearVelocities must all be the same size. Got {Names} names, {Locations} locations, {Velocities} velocities.", BoneNames.Num(), BoneLocations.Num(), BoneLinearVelocities.Num());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 BoneNum = BoneNames.Num();
+
+	if (BoneNum == 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "MakeFrameRangesMatchingPose: No bones provided.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// Extract the global (component-space) location and linear velocity of each bone across the frame ranges. Both the location and linear velocity
+	// attributes are requested for the same set of bone names, so entry i of each output array corresponds to BoneNames[i].
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LocationAttributes;
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LinearVelocityAttributes;
+	LocationAttributes.SetNum(BoneNum);
+	LinearVelocityAttributes.SetNum(BoneNum);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		LocationAttributes,
+		{},
+		{},
+		LinearVelocityAttributes,
+		{},
+		{},
+		Database,
+		FrameRanges,
+		BoneNames,
+		{},
+		{},
+		BoneNames,
+		{},
+		{});
+
+	// Transform the extracted attributes into the root-local frame so that they are in the same space as the provided target locations and velocities.
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelativeArrayView(
+		LocationAttributes,
+		LinearVelocityAttributes,
+		Database,
+		FrameRanges,
+		LocationAttributes,
+		LinearVelocityAttributes);
+
+	// Compute the per-bone inertialization matching distance between the extracted pose and the provided target pose.
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> MatchingDistanceAttributes;
+	MatchingDistanceAttributes.Reserve(BoneNum);
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		MatchingDistanceAttributes.Add(UAnimDatabaseFrameAttributeLibrary::FrameAttributeInertializationMatchingDistance(
+			LocationAttributes[BoneIdx],
+			LinearVelocityAttributes[BoneIdx],
+			BoneLocations[BoneIdx],
+			BoneLinearVelocities[BoneIdx],
+			BlendTime,
+			LocationScale,
+			VelocityScale,
+			LocationWeight,
+			VelocityWeight));
+	}
+
+	// Sum the per-bone distances and select the frames whose average matching distance is below the threshold.
+	const FAnimDatabaseFrameAttribute TotalMatchingDistance = UAnimDatabaseFrameAttributeLibrary::FrameAttributeSumFromArrayView(MatchingDistanceAttributes);
+	const FAnimDatabaseFrameAttribute MatchingFrames = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(TotalMatchingDistance, Threshold * BoneNum);
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(MatchingFrames);
+}
+
 FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(const FAnimDatabaseFrameRanges& FrameRanges)
 {
 	if (!FrameRanges.IsValid())
@@ -2076,6 +2270,20 @@ FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesEnds
 
 	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
 	UE::Learning::FrameRangeSet::MakeFrameSetFromRangeEnds(*Out.FrameSet, *FrameRanges.FrameRangeSet);
+	Out.FrameSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesCenters(const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesAtFrameRangesCenters: Invalid FrameRanges.");
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
+	UE::Learning::FrameRangeSet::MakeFrameSetFromRangeCenters(*Out.FrameSet, *FrameRanges.FrameRangeSet);
 	Out.FrameSet->Check();
 	return Out;
 }
@@ -3300,4 +3508,101 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Pad::MakeFrameRanges_I
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Interval::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(UAnimDatabaseFrameRangesLibrary::MakeFramesFromFrameRangesInterval(FrameRanges, Interval));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_MatchingPose::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!Sequence)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Sequence is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 SequenceIdx = Database->FindSequenceIndex(Sequence, false);
+	if (SequenceIdx == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Sequence '{Name}' is not present in the database.", Sequence->GetName());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// Build a single-frame set of frame ranges at the requested pose time, so that the target bone locations and velocities are evaluated using the
+	// same representation that is used when matching the candidate frames.
+	const FAnimDatabaseFrames TargetFrames = UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(Database, SequenceIdx, SequenceTime);
+	const FAnimDatabaseFrameRanges TargetFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(TargetFrames);
+
+	if (!TargetFrameRanges.IsValid() || UAnimDatabaseFrameRangesLibrary::FrameRangesTotalFrameNum(TargetFrameRanges) < 1)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Failed to sample a pose frame from Sequence '{Name}' at time {Time}.", Sequence->GetName(), SequenceTime);
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 BoneNum = BoneNames.Num();
+
+	// Evaluate the global location and linear velocity of each named bone at the sampled target frame, then transform them into the root-local frame
+	// so that the target pose is in the same space as the candidate frames matched by MakeFrameRangesMatchingPoseFromArrayViews.
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LocationAttributes;
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LinearVelocityAttributes;
+	LocationAttributes.SetNum(BoneNum);
+	LinearVelocityAttributes.SetNum(BoneNum);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		LocationAttributes,
+		{},
+		{},
+		LinearVelocityAttributes,
+		{},
+		{},
+		Database,
+		TargetFrameRanges,
+		BoneNames,
+		{},
+		{},
+		BoneNames,
+		{},
+		{});
+
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelativeArrayView(
+		LocationAttributes,
+		LinearVelocityAttributes,
+		Database,
+		TargetFrameRanges,
+		LocationAttributes,
+		LinearVelocityAttributes);
+
+	// Read the root-local target location and velocity for each bone from the single sampled frame.
+	TArray<FVector, TInlineAllocator<32>> BoneLocations;
+	TArray<FVector, TInlineAllocator<32>> BoneLinearVelocities;
+	BoneLocations.SetNumUninitialized(BoneNum);
+	BoneLinearVelocities.SetNumUninitialized(BoneNum);
+
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		if (!LocationAttributes[BoneIdx].IsValid() || !LinearVelocityAttributes[BoneIdx].IsValid())
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Failed to evaluate target pose for bone '{Name}'.", BoneNames[BoneIdx]);
+			return FAnimDatabaseFrameRanges();
+		}
+
+		BoneLocations[BoneIdx] = LocationAttributes[BoneIdx].GetAsLocationDouble(0);
+		BoneLinearVelocities[BoneIdx] = LinearVelocityAttributes[BoneIdx].GetAsVelocityDouble(0);
+	}
+
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPoseFromArrayViews(
+		Database,
+		FrameRanges,
+		BoneNames,
+		BoneLocations,
+		BoneLinearVelocities,
+		Threshold,
+		BlendTime,
+		LocationScale,
+		VelocityScale,
+		LocationWeight,
+		VelocityWeight);
 }

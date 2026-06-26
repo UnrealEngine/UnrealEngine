@@ -656,11 +656,25 @@ namespace UE::AnimDatabase
 
 		/** Makes the provided pose data loop seamlessly */
 		UE_API void MakeLooped(
-			const FPoseDataView& InOutPoseData, 
+			const FPoseDataView& InOutPoseData,
 			const FFrameRate FrameRate,
 			const float StartEndRatio,
 			const float BlendInTime,
 			const float BlendOutTime);
+
+		/**
+		 * Adds a decaying offset to the provided pose data so that it hits the given single-frame target pose at either the start or the end of the
+		 * range. When bBlendToEnd is true the offset is applied at the last frame and decays towards the start over BlendTime; when false the offset is
+		 * applied at the first frame and decays towards the end. The TargetLocalBoneData must contain the same number of bones as InOutPoseData, and both
+		 * the target local bone data and target root data must contain at least one frame (the first frame is used as the target).
+		 */
+		UE_API void BlendToPose(
+			const FPoseDataView& InOutPoseData,
+			const FPoseLocalBoneDataConstView& TargetLocalBoneData,
+			const FPoseRootDataConstView& TargetRootData,
+			const FFrameRate FrameRate,
+			const float BlendTime,
+			const bool bBlendToEnd);
 
 		/** Replaces the given bones in the data in the middle with an interpolation between the first and last frames */
 		UE_API void PatchInterpolate(const FPoseDataView& InOutPoseData, const FFrameRate FrameRate, const bool bApplyToRoot, const UE::Learning::FIndexSet Bones);

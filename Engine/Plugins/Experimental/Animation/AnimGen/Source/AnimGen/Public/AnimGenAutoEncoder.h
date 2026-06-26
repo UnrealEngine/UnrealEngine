@@ -180,11 +180,15 @@ public:
 public:
 
 	/** Re-orients all ranges so that they start at the scene origin rather than wherever they started in the source data */
-	UPROPERTY(EditAnywhere, Category = "Ranges")
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bRangesStartAtOrigin = true;
 
+	/** Re-orients all ranges so that they end at the scene origin rather than wherever they ended in the source data */
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesStartAtOrigin", HideEditConditionToggle))
+	bool bRangesEndAtOrigin = false;
+
 	/** Offset different ranges away from origin so they can be viewed together */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bOffsetRanges = true;
 
 	/** Spacing to use for offsetting ranges */
@@ -196,11 +200,11 @@ public:
 	bool bOffsetRangesInGrid = false;
 
 	/** Remove root translation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bDisableRootTranslation = false;
 
 	/** Remove root rotation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin && bDisableRootTranslation", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "(bRangesStartAtOrigin || bRangesEndAtOrigin) && bDisableRootTranslation", HideEditConditionToggle))
 	bool bDisableRootRotation = false;
 
 	/** If to draw the colored range identifier over the character to show which range in the query the animation is from */

@@ -1280,8 +1280,7 @@ public: // Complex Objects
 		const bool bDepthTest = true,
 		const FVector& ForwardVector = FVector::ForwardVector,
 		const bool bDrawOrientations = false,
-		const bool bDrawStartingAtOrigin = false,
-		const FVector& OriginOffset = FVector::ZeroVector);
+		const FTransform& RangeOffset = FTransform::Identity);
 
 	/** Draws a flat 2d motif representing mover position and rotation */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))

@@ -183,11 +183,15 @@ public:
 public:
 
 	/** Re-orients all ranges so that they start at the scene origin rather than wherever they started in the source data */
-	UPROPERTY(EditAnywhere, Category = "Ranges")
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bRangesStartAtOrigin = true;
 
+	/** Re-orients all ranges so that they end at the scene origin rather than wherever they ended in the source data */
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesStartAtOrigin", HideEditConditionToggle))
+	bool bRangesEndAtOrigin = false;
+
 	/** Offset different ranges away from origin so they can be viewed together */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bOffsetRanges = true;
 
 	/** Spacing to use for offsetting ranges */
@@ -203,11 +207,11 @@ public:
 	bool bAccumulateRootMotion = false;
 
 	/** Remove root translation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bDisableRootTranslation = false;
 
 	/** Remove root rotation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin && bDisableRootTranslation", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "(bRangesStartAtOrigin || bRangesEndAtOrigin) && bDisableRootTranslation", HideEditConditionToggle))
 	bool bDisableRootRotation = false;
 
 	/** If to draw the colored range identifier over the character to show which range in the query the animation is from */
@@ -877,6 +881,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
 	static UE_API void GetAnimSequenceAnimNotifyStateTimesAndDurations(TArray<float>& OutTimes, TArray<float>& OutDurations, const TSubclassOf<UAnimNotifyState>& Class, UAnimSequence* AnimSequence);
 
+	/** Creates a new AnimSequence using the given FPoseDataConstView */
+	static UE_API UAnimSequence* CreateAnimSequenceFromPoseData(
+		const FDirectoryPath& Path,
+		const FString& AssetName,
+		const UE::AnimDatabase::FPoseDataConstView& PoseData,
+		USkeleton* Skeleton,
+		const FFrameRate& FrameRate = FFrameRate(60, 1),
+		const bool bShouldTransact = false);
+
 	/** Sets the pose data on a sequence using the given FPoseDataConstView */
 	static UE_API void SetAnimSequencePoseData(
 		UAnimSequence* AnimSequence, 
@@ -945,6 +958,21 @@ public:
 	/** Exports the given frame ranges in the database as AnimSequences into the provided path */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
 	static UE_API void DatabaseExportAsAnimSequences(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const FString& AssetNameFormatString, const bool bExportMirrored, const bool bShouldTransact = false);
+
+	/**
+	 * Stitches the given frame ranges together into a single new AnimSequence which is the concatenation of all of the animation data of the input
+	 * ranges.
+	 *
+	 * The provided FrameRanges are stitched together in the order they appear in the array, and within each entry in the order the ranges appear in
+	 * the frame range set (i.e. by database entry, then by range within that entry).
+	 *
+	 * The root motion of each range is accumulated so that each range continues on from where the previous range ended, producing a continuous root
+	 * trajectory. The pose discontinuity (when bRemovePoseDiscontinuities is set) and the root motion discontinuity (when
+	 * bRemoveRootDiscontinuities is set) at each stitch are smoothed away using inertialization over the given BlendDuration.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
+	static UE_API void DatabaseStitchRanges(UAnimDatabase* Database, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const FDirectoryPath& Path, const FString& AssetName, const bool bRemoveRootDiscontinuities = true, const bool bRemovePoseDiscontinuities = true, const float BlendDuration = 0.25f, const bool bAddToDatabase = true, const bool bShouldTransact = false);
+	static UE_API void DatabaseStitchRangesFromArrayView(UAnimDatabase* Database, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const FDirectoryPath& Path, const FString& AssetName, const bool bRemoveRootDiscontinuities = true, const bool bRemovePoseDiscontinuities = true, const float BlendDuration = 0.25f, const bool bAddToDatabase = true, const bool bShouldTransact = false);
 
 	/** Exports the root motion of given frame ranges in the database as a JSON file */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
@@ -1071,6 +1099,14 @@ public:
 	/** Makes the given ranges looped in the database */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseMakeLooped(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float StartEndRatio, const float BlendInTime, const float BlendOutTime, const bool bShouldTransact = false);
+
+	/** Adds a decaying offset to the given ranges so that the end of each range hits the pose of TargetSequence at TargetSequenceTime, blended in over BlendTime */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseBlendToPose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* TargetSequence, const float TargetSequenceTime, const float BlendTime, const bool bShouldTransact = false);
+
+	/** Adds a decaying offset to the given ranges so that the start of each range hits the pose of TargetSequence at TargetSequenceTime, blended out over BlendTime */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseBlendFromPose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* TargetSequence, const float TargetSequenceTime, const float BlendTime, const bool bShouldTransact = false);
 
 	/** Patches the given ranges for the provided bones with a simple interpolation */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1500,6 +1536,58 @@ public:
 #endif
 };
 
+/** Function for stitching ranges together into a single AnimSequence  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Stitch Ranges Function"))
+class UAnimDatabaseFunction_StitchRanges : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/**
+	 * The frame ranges to stitch together, in order. Each entry produces a set of ranges which are concatenated together to form the stitched
+	 * sequence. The frame ranges passed in as input to the function are ignored in favor of these.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameRangesFunction>> FrameRanges;
+
+	/** Directory in which to create the stitched AnimSequence */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FDirectoryPath ExportDirectory;
+
+	/** Name of the stitched AnimSequence asset to create */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AssetName = TEXT("StitchedAnimation");
+
+	/** If to remove the root motion discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemoveRootDiscontinuities = true;
+
+	/** If to remove the pose discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemovePoseDiscontinuities = true;
+
+	/** Duration in seconds over which to blend out the discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0", EditCondition = "bRemoveRootDiscontinuities || bRemovePoseDiscontinuities", HideEditConditionToggle))
+	float BlendDuration = 0.25f;
+
+	/** Adds the new AnimSequence to the database if not included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bAddToDatabase = true;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Function for exporting root motion from the given animations  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Root Motion Function"))
 class UAnimDatabaseFunction_ExportRootMotion : public UAnimDatabaseFunction
@@ -1547,6 +1635,72 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
 	float BlendOutTime = 1.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for blending the end of ranges so that they hit a target pose taken from a given Anim Sequence at a given time */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Blend To Pose Function"))
+class UAnimDatabaseFunction_BlendToPose : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** The Anim Sequence containing the target pose. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the target pose. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float AnimSequenceTime = 0.0f;
+
+	/** The time in seconds over which the offset that hits the target pose is blended in towards the end of the range. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float BlendTime = 0.5f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for blending the start of ranges so that they hit a target pose taken from a given Anim Sequence at a given time */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Blend From Pose Function"))
+class UAnimDatabaseFunction_BlendFromPose : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** The Anim Sequence containing the target pose. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the target pose. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float AnimSequenceTime = 0.0f;
+
+	/** The time in seconds over which the offset that hits the target pose is blended out from the start of the range. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float BlendTime = 0.5f;
 
 #endif
 

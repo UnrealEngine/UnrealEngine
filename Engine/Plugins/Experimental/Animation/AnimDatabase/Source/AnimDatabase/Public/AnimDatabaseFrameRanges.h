@@ -151,9 +151,14 @@ public:
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyUnion(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<TSubclassOf<UAnimNotify>>& Notifies);
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifyArrayViewUnion(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const TSubclassOf<UAnimNotify>> Notifies);
 
+	/** Make a set of Frames consisting of a single frame from the given Sequence Index in the Database, at the given frame */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromSequenceAndFrame(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 Frame);
+
 	/** Make a set of Frames consisting of a single frame from the given Sequence Index in the Database, at the given time */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromSequenceAndTime(const UAnimDatabase* Database, const int32 SequenceIdx, const float Time);
+
 
 public:
 
@@ -323,6 +328,22 @@ public:
 	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frames at the center of the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Center Frames"))
+class UAnimDatabaseFramesFunction_FrameRangeCenters : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Entry specifying a frames function */
 USTRUCT(BlueprintType)
 struct FAnimDatabaseFramesEntry
@@ -461,6 +482,14 @@ public:
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequences(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<UAnimSequence*>& AnimSequences);
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequencesArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<UAnimSequence* const> AnimSequences);
 
+	/**
+	 * Make a set of FrameRanges for a sub-sequence within a given anim sequence in a database, specified by start and end time in seconds.
+	 * The times are clamped to the valid range of the sequence and EndTime is treated as exclusive. If StartTime and EndTime resolve to the
+	 * same frame the result will be empty.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequenceSubsequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence, const float StartTime, const float EndTime);
+
 	/** Make a set of FrameRanges for all sequences with a matching asset name in a set of frame ranges */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAssetName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& AssetName);
@@ -562,6 +591,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrames MakeFramesAtFrameRangesEnds(const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Make a set of Frames from the central frame of each range of a given FrameRanges set */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrames MakeFramesAtFrameRangesCenters(const FAnimDatabaseFrameRanges& FrameRanges);
+
 	/** Make a set of Frames from the given FrameRanges set sampling frames at a regular interval */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrames MakeFramesFromFrameRangesInterval(const FAnimDatabaseFrameRanges& FrameRanges, const int32 IntervalFrames = 10);
@@ -573,6 +606,42 @@ public:
 	/** Make a set of single frame FrameRanges from the given sync marker */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName);
+
+	/**
+	 * Make a set of FrameRanges containing all the frames whose pose is similar to the one described by the given bone locations and linear
+	 * velocities, to within the given threshold. The BoneLocations and BoneLinearVelocities should be provided in the root-local (component) space
+	 * and given in the same order as BoneNames, so all three arrays must be the same size.
+	 *
+	 * For each bone the root-local location and linear velocity are extracted from the database and compared to the provided target pose using an
+	 * inertialization-based matching distance. The per-bone distances are summed and a frame is considered a match when this total is less than
+	 * Threshold.
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 7, AutoCreateRefTerm = "BoneNames, BoneLocations, BoneLinearVelocities"))
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesMatchingPose(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FName>& BoneNames,
+		const TArray<FVector>& BoneLocations,
+		const TArray<FVector>& BoneLinearVelocities,
+		const float Threshold,
+		const float BlendTime = 0.2f,
+		const float LocationScale = 100.0f,
+		const float VelocityScale = 200.0f,
+		const float LocationWeight = 1.0f,
+		const float VelocityWeight = 1.0f);
+
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesMatchingPoseFromArrayViews(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FName> BoneNames,
+		const TArrayView<const FVector> BoneLocations,
+		const TArrayView<const FVector> BoneLinearVelocities,
+		const float Threshold,
+		const float BlendTime = 0.2f,
+		const float LocationScale = 100.0f,
+		const float VelocityScale = 200.0f,
+		const float LocationWeight = 1.0f,
+		const float VelocityWeight = 1.0f);
 
 
 public:
@@ -949,6 +1018,30 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<TObjectPtr<UAnimSequence>> AnimSequences;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds the frame ranges corresponding to a sub-sequence (specified by start and end time in seconds) of the given Anim Sequence */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence Subsequence Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AnimSequenceSubsequence : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> AnimSequence;
+
+	/** Start time of the sub-sequence in seconds */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Seconds"))
+	float StartTime = 0.0f;
+
+	/** End time of the sub-sequence in seconds (exclusive) */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", Units = "Seconds"))
+	float EndTime = 0.0f;
 
 public:
 
@@ -1400,6 +1493,59 @@ public:
 	/** Number of frames to pad the end of the frame ranges with */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
 	int32 PadEnd = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/**
+ * Finds all the frame ranges whose pose is similar, to within a threshold, to the pose of a given Anim Sequence at a given time. The target pose is
+ * sampled from Sequence at SequenceTime (which must be present in the database) for the given BoneNames, and matched against the input frame ranges
+ * using the same inertialization-based matching distance as MakeFrameRangesMatchingPose.
+ */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Matching Pose Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_MatchingPose : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** The Anim Sequence containing the pose to match. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the pose to match. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", ForceUnits = "s"))
+	float SequenceTime = 0.0f;
+
+	/** The names of the bones whose pose should be matched. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FName> BoneNames;
+
+	/** The maximum total matching distance for a frame to be considered a match. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float Threshold = 1.0f;
+
+	/** The inertialization blend time, in seconds, used by the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0", ForceUnits = "s"))
+	float BlendTime = 0.2f;
+
+	/** Scale applied to location offsets in the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float LocationScale = 100.0f;
+
+	/** Scale applied to velocity offsets in the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float VelocityScale = 200.0f;
+
+	/** Weight applied to the location component of the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float LocationWeight = 1.0f;
+
+	/** Weight applied to the velocity component of the matching distance. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Settings", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float VelocityWeight = 1.0f;
 
 public:
 

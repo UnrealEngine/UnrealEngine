@@ -2840,6 +2840,116 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributes(
 		RelativeTime);
 }
 
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNames(
+	TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutRotationFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutScaleFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutLinearVelocityFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutAngularVelocityFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutScalarVelocityFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArray<FName>& BoneLocationNames,
+	const TArray<FName>& BoneRotationNames,
+	const TArray<FName>& BoneScaleNames,
+	const TArray<FName>& BoneLinearVelocityNames,
+	const TArray<FName>& BoneAngularVelocityNames,
+	const TArray<FName>& BoneScalarVelocityNames,
+	const float RelativeTime)
+{
+	OutLocationFrameAttributes.SetNum(BoneLocationNames.Num());
+	OutRotationFrameAttributes.SetNum(BoneRotationNames.Num());
+	OutScaleFrameAttributes.SetNum(BoneScaleNames.Num());
+	OutLinearVelocityFrameAttributes.SetNum(BoneLinearVelocityNames.Num());
+	OutAngularVelocityFrameAttributes.SetNum(BoneAngularVelocityNames.Num());
+	OutScalarVelocityFrameAttributes.SetNum(BoneScalarVelocityNames.Num());
+
+	MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		OutLocationFrameAttributes,
+		OutRotationFrameAttributes,
+		OutScaleFrameAttributes,
+		OutLinearVelocityFrameAttributes,
+		OutAngularVelocityFrameAttributes,
+		OutScalarVelocityFrameAttributes,
+		Database,
+		FrameRanges,
+		BoneLocationNames,
+		BoneRotationNames,
+		BoneScaleNames,
+		BoneLinearVelocityNames,
+		BoneAngularVelocityNames,
+		BoneScalarVelocityNames,
+		RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNamesArrayView(
+	const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutRotationFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutScaleFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutLinearVelocityFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutAngularVelocityFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutScalarVelocityFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArrayView<const FName> BoneLocationNames,
+	const TArrayView<const FName> BoneRotationNames,
+	const TArrayView<const FName> BoneScaleNames,
+	const TArrayView<const FName> BoneLinearVelocityNames,
+	const TArrayView<const FName> BoneAngularVelocityNames,
+	const TArrayView<const FName> BoneScalarVelocityNames,
+	const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalFrameAttributesFromNamesArrayView: Database is nullptr.");
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLocationFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutRotationFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutScaleFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLinearVelocityFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutAngularVelocityFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutScalarVelocityFrameAttributes, FAnimDatabaseFrameAttribute());
+		return;
+	}
+
+	TArray<int32, TInlineAllocator<32>> BoneLocationIndices;
+	TArray<int32, TInlineAllocator<32>> BoneRotationIndices;
+	TArray<int32, TInlineAllocator<32>> BoneScaleIndices;
+	TArray<int32, TInlineAllocator<32>> BoneLinearVelocityIndices;
+	TArray<int32, TInlineAllocator<32>> BoneAngularVelocityIndices;
+	TArray<int32, TInlineAllocator<32>> BoneScalarVelocityIndices;
+
+	BoneLocationIndices.SetNumUninitialized(BoneLocationNames.Num());
+	BoneRotationIndices.SetNumUninitialized(BoneRotationNames.Num());
+	BoneScaleIndices.SetNumUninitialized(BoneScaleNames.Num());
+	BoneLinearVelocityIndices.SetNumUninitialized(BoneLinearVelocityNames.Num());
+	BoneAngularVelocityIndices.SetNumUninitialized(BoneAngularVelocityNames.Num());
+	BoneScalarVelocityIndices.SetNumUninitialized(BoneScalarVelocityNames.Num());
+
+	Database->FindBoneIndicesFromArrayViews(BoneLocationIndices, BoneLocationNames);
+	Database->FindBoneIndicesFromArrayViews(BoneRotationIndices, BoneRotationNames);
+	Database->FindBoneIndicesFromArrayViews(BoneScaleIndices, BoneScaleNames);
+	Database->FindBoneIndicesFromArrayViews(BoneLinearVelocityIndices, BoneLinearVelocityNames);
+	Database->FindBoneIndicesFromArrayViews(BoneAngularVelocityIndices, BoneAngularVelocityNames);
+	Database->FindBoneIndicesFromArrayViews(BoneScalarVelocityIndices, BoneScalarVelocityNames);
+
+	MakeBoneGlobalFrameAttributesFromArrayViews(
+		OutLocationFrameAttributes,
+		OutRotationFrameAttributes,
+		OutScaleFrameAttributes,
+		OutLinearVelocityFrameAttributes,
+		OutAngularVelocityFrameAttributes,
+		OutScalarVelocityFrameAttributes,
+		Database,
+		FrameRanges,
+		BoneLocationIndices,
+		BoneRotationIndices,
+		BoneScaleIndices,
+		BoneLinearVelocityIndices,
+		BoneAngularVelocityIndices,
+		BoneScalarVelocityIndices,
+		RelativeTime);
+}
+
 void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayViews(
 	const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes,
 	const TArrayView<FAnimDatabaseFrameAttribute> OutRotationFrameAttributes,
@@ -3186,7 +3296,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributes(
 	const TArray<int32>& BoneIndices,
 	const float RelativeTime)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributes);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributes);
 
 	OutTransformFrameAttributes.SetNum(BoneIndices.Num());
 
@@ -8315,6 +8425,56 @@ void UAnimDatabaseFrameAttributeLibrary::FrameAttributesSubtractAndUnrotateArray
 {
 	check(Out.Num() == FrameAttributes.Num());
 	ParallelFor(Out.Num(), [&](int32 Idx) { Out[Idx] = FrameAttributeUnrotate(Rotation, FrameAttributeSubtract(FrameAttributes[Idx], Subtraction)); });
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelative(
+	TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes,
+	TArray<FAnimDatabaseFrameAttribute>& OutLinearVelocityFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArray<FAnimDatabaseFrameAttribute>& LocationFrameAttributes,
+	const TArray<FAnimDatabaseFrameAttribute>& LinearVelocityFrameAttributes)
+{
+	OutLocationFrameAttributes.SetNum(LocationFrameAttributes.Num());
+	OutLinearVelocityFrameAttributes.SetNum(LinearVelocityFrameAttributes.Num());
+
+	FrameAttributesMakeRootRelativeArrayView(
+		OutLocationFrameAttributes,
+		OutLinearVelocityFrameAttributes,
+		Database,
+		FrameRanges,
+		LocationFrameAttributes,
+		LinearVelocityFrameAttributes);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelativeArrayView(
+	const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutLinearVelocityFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArrayView<const FAnimDatabaseFrameAttribute> LocationFrameAttributes,
+	const TArrayView<const FAnimDatabaseFrameAttribute> LinearVelocityFrameAttributes)
+{
+	check(OutLocationFrameAttributes.Num() == LocationFrameAttributes.Num());
+	check(OutLinearVelocityFrameAttributes.Num() == LinearVelocityFrameAttributes.Num());
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributesMakeRootRelative: Database is nullptr.");
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLocationFrameAttributes, FAnimDatabaseFrameAttribute());
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLinearVelocityFrameAttributes, FAnimDatabaseFrameAttribute());
+		return;
+	}
+
+	// Evaluate the character root location and rotation over the same frame ranges as the input attributes.
+	FAnimDatabaseFrameAttribute RootLocation;
+	FAnimDatabaseFrameAttribute RootRotation;
+	MakeRootLocationAndRotationFrameAttribute(RootLocation, RootRotation, Database, FrameRanges);
+
+	// Locations are made relative to the root by subtracting the root location and unrotating by the root rotation, while linear velocities are only
+	// unrotated into the root frame.
+	FrameAttributesSubtractAndUnrotateArrayView(OutLocationFrameAttributes, LocationFrameAttributes, RootLocation, RootRotation);
+	FrameAttributesUnrotateArrayView(OutLinearVelocityFrameAttributes, RootRotation, LinearVelocityFrameAttributes);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeRotateDirection(const FAnimDatabaseFrameAttribute& Rotation, const FVector Direction)
