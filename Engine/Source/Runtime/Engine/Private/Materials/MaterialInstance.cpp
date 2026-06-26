@@ -1234,6 +1234,13 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 	GetMaterialInheritanceChain(InstanceChain);
 
 	bool bResult = false;
+
+	// We always look through Base Material Values, even if overriden, as it contains metadata (like PrimitiveDataIndex)
+	if (EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
+	{
+		bResult = InstanceChain.GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, OutResult);
+	}
+
 	const bool bCheckInstanceOverrides = EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckInstanceOverrides);
 	FMemoryImageMaterialParameterInfo CurrentParameterInfo = ParameterInfo;
 	bool bHasValidParameter = true;
@@ -1263,12 +1270,6 @@ bool UMaterialInstance::GetParameterValue(EMaterialParameterType Type, const FMe
 
 		bHasValidParameter = CurrentParameterInfo.RemapLayerIndex(MakeArrayView(Instance->GetCachedInstanceData().ParentLayerIndexRemap), CurrentParameterInfo);
 		ParentIndex++;
-	}
-
-	// Look through the default values if we have not found an override
-	if (!bResult && EnumHasAnyFlags(Flags, EMaterialGetParameterValueFlags::CheckNonOverrides))
-	{
-		bResult = InstanceChain.GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, OutResult);
 	}
 
 	return bResult;
