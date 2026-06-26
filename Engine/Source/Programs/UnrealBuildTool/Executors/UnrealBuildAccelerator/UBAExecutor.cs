@@ -1037,6 +1037,17 @@ namespace UnrealBuildTool
 
 					case ProcessExecutionType.Cache:
 						{
+							if (VerifyOutputs)
+							{
+								List<FileItem> missingOutput = [.. action.ProducedItems.Where(x => !FileReference.Exists(x.Location))];
+								if (missingOutput.Count != 0)
+								{
+									logger.LogInformation("{Description} {StatusDescription}: Cache hit failed to write expected file(s) {MissingFiles}. This action will retry without cache", action.CommandDescription, action.StatusDescription, String.Join(", ", missingOutput.Select(x => x.Name)));
+									++localRetryActions;
+									return !ForceLocalNoDetour(action) && action.bCanExecuteInUBA ? ProcessFinishedResponse.RerunLocal : ProcessFinishedResponse.RerunNative;
+								}
+							}
+
 							++cacheHitActions;
 							additionalDescription = "[Cache]";
 							break;
