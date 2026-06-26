@@ -439,6 +439,15 @@ void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Col
 	}
 }
 
+void FPCGGraphExecutionInspection::VisitInspectionCache(TFunctionRef<void(const FPCGStack&, TSharedPtr<FPCGDataCollection>)> VisitFunc) const
+{
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
+	for (auto& Pair : InspectionCache)
+	{
+		VisitFunc(Pair.Key, Pair.Value);
+	}
+}
+
 #endif // WITH_EDITOR
 
 #endif // PCG_PROFILING_ENABLED

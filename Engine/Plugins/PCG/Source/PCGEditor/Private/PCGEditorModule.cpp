@@ -972,6 +972,19 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 					}
 				})),
 			NAME_None);
+
+			LoggingMenuBuilder.AddMenuEntry(
+			LOCTEXT("LogInspectionComponentState", "Log inspection cache entries per PCG component"),
+			LOCTEXT("LogInspectionComponentState_Tooltip", "Logs PCG inspection cache for every loaded actor"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([]() {
+					if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetInstance(GEditor->GetEditorWorldContext().World()))
+					{
+						PCGSubsystem->LogInspectionCachePerComponent();
+					}
+				})),
+			NAME_None);
 		}),
 		false,
 		FSlateIcon());

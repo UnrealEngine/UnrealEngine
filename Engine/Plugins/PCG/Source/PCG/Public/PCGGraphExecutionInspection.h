@@ -55,6 +55,9 @@ public:
 	/** Returns all executed node stacks associated to the given node. */
 	PCG_API TSet<FNodeExecutedNotificationData> GetExecutedNodeStacks(const UPCGNode* InNode) const;
 
+	/** Visits all entries in the inspection cache. Purposefully not exposed. */
+	void VisitInspectionCache(TFunctionRef<void(const FPCGStack&, TSharedPtr<FPCGDataCollection>)> VisitFunc) const;
+
 	/** Iterates executed node stacks.  Callback returns false to stop iteration. */
 	PCG_API void ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const;
 

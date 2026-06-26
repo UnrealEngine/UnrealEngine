@@ -560,6 +560,54 @@ AActor* UPCGSubsystem::GetOrCreateDebugActor()
 	return DebugActor.Get();
 }
 
+void UPCGSubsystem::LogInspectionCachePerComponent() const
+{
+	UPCGActorHelpers::ForEachActorInWorld(GetWorld(), AActor::StaticClass(), [](AActor* InActor)
+	{
+		if (!InActor || !IsValid(InActor))
+		{
+			return true;
+		}
+
+		TInlineComponentArray<UPCGComponent*, 1> PCGComponents;
+		InActor->GetComponents(PCGComponents);
+
+		for (UPCGComponent* PCGComponent : PCGComponents)
+		{
+			FPCGGraphExecutionInspection& Inspection = PCGComponent->GetExecutionState().GetInspection();
+
+			TArray<FString> OutEntries;
+			Inspection.VisitInspectionCache([&OutEntries](const FPCGStack& Stack, TSharedPtr<FPCGDataCollection> DataCollection)
+			{
+					FString StackPath;
+					Stack.CreateStackFramePath(StackPath);
+
+					uint64 CollectionCrc = 0;
+					if (DataCollection.IsValid() && DataCollection->TaggedData.Num() > 0)
+					{
+						DataCollection->ComputeCrcs(true);
+						CollectionCrc = 1;
+						for (const FPCGCrc& DataCrc : DataCollection->DataCrcs)
+						{
+							CollectionCrc = HashCombine(CollectionCrc, static_cast<uint64>(DataCrc.GetValue()));
+						}
+					}
+
+					OutEntries.Add(FString::Format(TEXT("{0} - collection crc {1}"), { StackPath, CollectionCrc }));
+			});
+
+			OutEntries.StableSort();
+
+			for (const FString& Entry : OutEntries)
+			{
+				UE_LOGF(LogPCG, Log, "%ls", *Entry);
+			}
+		}
+
+		return true;
+	});
+}
+
 void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 {
 	TArray<UPCGComponent*> DeactivatedComponents;

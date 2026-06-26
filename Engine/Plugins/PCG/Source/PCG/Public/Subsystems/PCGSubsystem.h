@@ -142,6 +142,7 @@ public:
 	PCG_API void DestroyAllPCGWorldActors();
 	PCG_API void DestroyCurrentPCGWorldActor();
 	PCG_API void LogAbnormalComponentStates(bool bGroupByState) const;
+	PCG_API void LogInspectionCachePerComponent() const;
 
 	PCG_API AActor* GetOrCreateDebugActor();
 #endif
