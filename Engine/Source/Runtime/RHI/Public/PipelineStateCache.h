@@ -35,6 +35,7 @@ enum class EPSOPrecachePriority : uint8
 	Medium,
 	High,
 	Highest,
+	Critical,
 	Num,
 	NotSet = Num,
 };

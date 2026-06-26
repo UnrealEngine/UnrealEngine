@@ -409,12 +409,12 @@ extern ENGINE_API void BoostPrecachedPSORequestsOnDraw(const class FPrimitiveSce
 /**
  * Precache graphics PSO and return true if PSO is fully precached
  */
-extern ENGINE_API bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO);
+extern ENGINE_API bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO, EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::Highest);
 
 /**
 * Precache compute PSO and return true if PSO is fully precached
  */
-extern ENGINE_API bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO);
+extern ENGINE_API bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO, EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::Highest);
 
 /**
  * Start the actual async PSO precache request from the given list of initializers - may call RequestPreloadShaders internally

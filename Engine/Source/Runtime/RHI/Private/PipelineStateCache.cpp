@@ -57,6 +57,8 @@ DECLARE_STATS_GROUP(TEXT("PSOPrecache InFlight"), STATGROUP_PSOPrecacheInFlight,
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Active Graphics PSO Precache Requests"), STAT_ActiveGraphicsPSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Active Compute PSO Precache Requests"), STAT_ActiveComputePSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
 
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Critical Priority Graphics PSO Precache Requests"), STAT_CriticalPriorityGraphicsPSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Critical Priority Compute PSO Precache Requests"), STAT_CriticalPriorityComputePSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Highest Priority Graphics PSO Precache Requests"), STAT_HighestPriorityGraphicsPSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Highest Priority Compute PSO Precache Requests"), STAT_HighestPriorityComputePSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("High Priority Graphics PSO Precache Requests"), STAT_HighPriorityGraphicsPSOPrecacheRequests, STATGROUP_PSOPrecacheInFlight);
@@ -492,6 +494,7 @@ static FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType GetPSOCompileT
 {
 	switch (PrecachePriority)
 	{
+	case EPSOPrecachePriority::Critical:
 	case EPSOPrecachePriority::Highest:
 		return FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::MaxPri;
 	case EPSOPrecachePriority::High:
@@ -507,6 +510,8 @@ static EQueuedWorkPriority GetQueuedWorkPriorityFromPSOPrecachePriority(EPSOPrec
 {
 	switch (PrecachePriority)
 	{
+		case EPSOPrecachePriority::Critical:
+			return EQueuedWorkPriority::Blocking;
 		case EPSOPrecachePriority::Highest:
 			return EQueuedWorkPriority::Highest;
 		case EPSOPrecachePriority::High:
@@ -524,6 +529,7 @@ static EPSOPrecachePriority GetPSOPrecachePriorityFromQueuePri(EQueuedWorkPriori
 	switch (QueuePri)
 	{
 		case EQueuedWorkPriority::Blocking:
+			return EPSOPrecachePriority::Critical;
 		case EQueuedWorkPriority::Highest:
 			return EPSOPrecachePriority::Highest;
 		case EQueuedWorkPriority::High:
@@ -931,11 +937,13 @@ private:
 		TCsvPersistentCustomStat<int>* MediumPriorityPrecacheInFlight		= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("MediumPriorityPrecacheInFlight"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 		TCsvPersistentCustomStat<int>* HighPriorityPrecacheInFlight			= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("HighPriorityPrecacheInFlight"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 		TCsvPersistentCustomStat<int>* HighestPriorityPrecacheInFlight		= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("HighestPriorityPrecacheInFlight"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
+		TCsvPersistentCustomStat<int>* CriticalPriorityPrecacheInFlight		= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("CriticalPriorityPrecacheInFlight"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 
 		TCsvPersistentCustomStat<int>* LowPriorityPSOPrecompileQueueLength	= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("LowPriorityPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 		TCsvPersistentCustomStat<int>* MediumPriorityPSOPrecompileQueueLength	= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("MediumPriorityPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 		TCsvPersistentCustomStat<int>* HighPriorityPSOPrecompileQueueLength	= FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("HighPriorityPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 		TCsvPersistentCustomStat<int>* HighestPriorityPSOPrecompileQueueLength = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("HighestPriorityPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
+		TCsvPersistentCustomStat<int>* CriticalPriorityPSOPrecompileQueueLength = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("CriticalPriorityPSOPrecompileQueueLength"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 	};
 
 	static FPersistentStats& GetPersistentStats()
@@ -1081,6 +1089,8 @@ private:
 				return StatType == EStatType::InFlight ? PersistentStats.HighPriorityPrecacheInFlight : PersistentStats.HighPriorityPSOPrecompileQueueLength;				
 			case EPSOPrecachePriority::Highest:
 				return StatType == EStatType::InFlight ? PersistentStats.HighestPriorityPrecacheInFlight : PersistentStats.HighestPriorityPSOPrecompileQueueLength;
+			case EPSOPrecachePriority::Critical:
+				return StatType == EStatType::InFlight ? PersistentStats.CriticalPriorityPrecacheInFlight : PersistentStats.CriticalPriorityPSOPrecompileQueueLength;
 			default:
 				checkNoEntry();
 				return nullptr;
@@ -2548,8 +2558,8 @@ protected:
 
 	void RescheduleTaskToNewPriority(EPSOPrecacheStateMask CurrentState, EPSOPrecachePriority NewPriority, EPSOPrecachePriority PrevPriority, TPipelineState* PipelineState)
 	{
-		check(PrevPriority != EPSOPrecachePriority::Highest);
-		check((int32)NewPriority > (int32)PrevPriority);
+		check(PrevPriority < EPSOPrecachePriority::Critical);
+		check(NewPriority > PrevPriority);
 
 		bool bCompleted = EnumHasAnyFlags(CurrentState, EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Cached);
 		UE_CLOGF(bCompleted, LogRHI, Error, "pso request has completed? prev %x, new %x", (uint32)PrevPriority, (uint32)NewPriority);
@@ -2770,7 +2780,7 @@ public:
 						// Boost priority to Highest for all incomplete tasks. The write lock is
 						// released between loop iterations, so new entries may have been added by
 						// concurrent precache requests -- always re-check and re-boost.
-						if (PrecacheTask.GetPrecachePriority() != EPSOPrecachePriority::Highest)
+						if (PrecacheTask.GetPrecachePriority() < EPSOPrecachePriority::Highest)
 						{
 							SetPrecachePriorityInternal(PrecacheTask, EPSOPrecachePriority::Highest);
 						}
@@ -3268,7 +3278,7 @@ protected:
 	volatile int32 ActiveCompileCount = 0;
 
 	// Number of open compiles per priority type
-	volatile int32 PerPriorityCompileCount[(int32)EPSOPrecachePriority::Num] = { 0, 0, 0, 0 };
+	volatile int32 PerPriorityCompileCount[(int32)EPSOPrecachePriority::Num] = { 0, 0, 0, 0, 0 };
 
 	// Finished Precached PSOs which can be garbage collected
 	TArray<uint64> PrecachedPSOsToCleanup;
@@ -3329,6 +3339,7 @@ public:
 	{
 		switch (PrecachePriority)
 		{
+			case EPSOPrecachePriority::Critical: return GET_STATFNAME(STAT_CriticalPriorityComputePSOPrecacheRequests);
 			case EPSOPrecachePriority::Highest: return GET_STATFNAME(STAT_HighestPriorityComputePSOPrecacheRequests);
 			case EPSOPrecachePriority::High:  	return GET_STATFNAME(STAT_HighPriorityComputePSOPrecacheRequests);
 			case EPSOPrecachePriority::Medium:  return GET_STATFNAME(STAT_MediumPriorityComputePSOPrecacheRequests);
@@ -3379,6 +3390,7 @@ public:
 	{
 		switch (PrecachePriority)
 		{
+			case EPSOPrecachePriority::Critical: return GET_STATFNAME(STAT_CriticalPriorityGraphicsPSOPrecacheRequests);
 			case EPSOPrecachePriority::Highest: return GET_STATFNAME(STAT_HighestPriorityGraphicsPSOPrecacheRequests);
 			case EPSOPrecachePriority::High:  	return GET_STATFNAME(STAT_HighPriorityGraphicsPSOPrecacheRequests);
 			case EPSOPrecachePriority::Medium:  return GET_STATFNAME(STAT_MediumPriorityGraphicsPSOPrecacheRequests);
@@ -3762,6 +3774,7 @@ public:
 				case EPSOPrecachePriority::Medium:   PSOPrecachePriorityScopeString = TEXT("Priority: Medium"); break;
 				case EPSOPrecachePriority::High:     PSOPrecachePriorityScopeString = TEXT("Priority: High"); break;
 				case EPSOPrecachePriority::Highest:  PSOPrecachePriorityScopeString = TEXT("Priority: Highest"); break;
+				case EPSOPrecachePriority::Critical: PSOPrecachePriorityScopeString = TEXT("Priority: Critical"); break;
 				default:  checkNoEntry();			 PSOPrecachePriorityScopeString = TEXT("Priority: Unknown"); break;
 			}
 		}

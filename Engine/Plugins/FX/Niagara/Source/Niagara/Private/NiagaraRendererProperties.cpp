@@ -37,7 +37,7 @@ static int GNiagaraPSOPrecacheReverseCulling = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheProjectedShadows(
 	TEXT("fx.Niagara.PSOPrecache.ReverseCulling"),
 	GNiagaraPSOPrecacheReverseCulling,
-	TEXT("Also Precache PSOs with with reverse culling set when not 2 sided. (default 1)"),
+	TEXT("Also Precache PSOs with with reverse culling set when not 2 sided. (default 0)"),
 	ECVF_Default
 );
 

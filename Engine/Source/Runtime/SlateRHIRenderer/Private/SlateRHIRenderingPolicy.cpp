@@ -1403,17 +1403,28 @@ void DrawSlateRenderBatch(
 			return;
 		}
 
-		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOTooLate && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOStillCompiling && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 		{
-			// Early out draw when slate material PSO is still compiling for Precache
-			State.GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(State.GraphicsPSOInit);
-			FGraphEventRef CompletionEvent;
-			FPSOPrecacheRequestID PSOPrecacheRequestID;
-			EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(State.GraphicsPSOInit, CompletionEvent, PSOPrecacheRequestID);
-			if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+			if (!UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 			{
-				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::Highest, PSOPrecacheRequestID);
-				return;
+				if (!PrecachePSO(State.GraphicsPSOInit, EPSOPrecachePriority::Critical))
+				{
+					return;
+				}
+			}
+			else
+			{
+				// Early out draw when slate material PSO is still compiling from material precache - only need to boost here because already requested
+				// (can be consolidated with above PrecachePSO but then boost to Critical can get lost)
+				State.GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(State.GraphicsPSOInit);
+				FGraphEventRef CompletionEvent;
+				FPSOPrecacheRequestID PSOPrecacheRequestID;
+				EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(State.GraphicsPSOInit, CompletionEvent, PSOPrecacheRequestID);
+				if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+				{
+					PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::Critical, PSOPrecacheRequestID);
+					return;
+				}
 			}
 		}
 

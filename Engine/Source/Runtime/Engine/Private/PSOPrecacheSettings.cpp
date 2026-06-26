@@ -177,10 +177,10 @@ static FAutoConsoleVariableRef CVarPSOPrecacheSlateMaterials(
 	TEXT("Precache all possible required PSOs for loaded Slate Materials (-1 use engine default)"),
 	ECVF_ReadOnly);
 
-static int32 GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate = -1;
-static FAutoConsoleVariableRef CVarPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate(
-	TEXT("r.PSOPrecache.SkipSlateMaterialDrawOnPSOTooLate"), 
-	GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, 
+static int32 GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling(
+	TEXT("r.PSOPrecache.SkipSlateMaterialDrawOnPSOStillCompiling"), 
+	GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling, 
 	TEXT("Skip draw of slate material batches when material based PSOs are still compiling and r.PSOPrecache.ProxyCreationStrategy != 0 (-1 use engine default)"),
 	ECVF_ReadOnly);
 
@@ -241,7 +241,7 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheWaterInfoDepthPass, bWaterInfoDepth);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheLandscapeGrassWeightPass, bLandscapeGrassWeight);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSlateMaterials, bSlateMaterials);
-	SET_CVAR_VALUE_BOOL(GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, bSkipSlateMaterialDrawOnPSOTooLate);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling, bSkipSlateMaterialDrawOnPSOStillCompiling);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, bKeepSlatePSOsInMemoryForActiveMaterials);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteProgrammableRasterRequired, bNaniteProgrammableRasterRequired);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteLumenCardRequired, bNaniteLumenCardRequired);

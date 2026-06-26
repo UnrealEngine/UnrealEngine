@@ -360,32 +360,32 @@ class FPSOPrecacheStateCache
 {
 public:
 
-	bool PrecachePSO(const FGraphicsPipelineStateInitializer& InInitializer)
+	bool PrecachePSO(const FGraphicsPipelineStateInitializer& InInitializer, EPSOPrecachePriority PSOPrecachePriority)
 	{	
 		uint64 StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(InInitializer);
 
-		auto StartPSOPrecache = [InInitializer, StatePrecachePSOHash]()
+		auto StartPSOPrecache = [InInitializer, StatePrecachePSOHash, PSOPrecachePriority]()
 		{
 			FGraphicsPipelineStateInitializer Initializer = InInitializer;
 			Initializer.StatePrecachePSOHash = StatePrecachePSOHash;
 			
 			FPSOPrecacheRequestParams PSORequestParams;
 			PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-			PSORequestParams.PrecachePriority = EPSOPrecachePriority::Highest;
+			PSORequestParams.PrecachePriority = PSOPrecachePriority;
 			return PipelineStateCache::PrecacheGraphicsPipelineState(Initializer, PSORequestParams);
 		};
 		return PrecachePSOInternal(StatePrecachePSOHash, StartPSOPrecache);			
 	}
 
-	bool PrecachePSO(const FComputePipelineStateInitializer& InInitializer)
+	bool PrecachePSO(const FComputePipelineStateInitializer& InInitializer, EPSOPrecachePriority PSOPrecachePriority)
 	{	
 		uint64 ComputePSOHash = GetTypeHash(InInitializer.ComputeShader->GetHash());
 		
-		auto StartPSOPrecache = [InInitializer]()
+		auto StartPSOPrecache = [InInitializer, PSOPrecachePriority]()
 		{			
 			FPSOPrecacheRequestParams PSORequestParams;
 			PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-			PSORequestParams.PrecachePriority = EPSOPrecachePriority::Highest;
+			PSORequestParams.PrecachePriority = PSOPrecachePriority;
 			return PipelineStateCache::PrecacheComputePipelineState(InInitializer, PSORequestParams);
 		};
 		return PrecachePSOInternal(ComputePSOHash, StartPSOPrecache);			
@@ -417,7 +417,7 @@ private:
 		// Not requested yet?
 		if (!ActiveRequestData.RequestData.RequestID.IsValid())
 		{
-			// Start the PSO precache request and boost to highest priority (multiple thread could in theory do this which is 'fine')
+			// Start the PSO precache request and boost to requested priority (multiple thread could in theory do this which is 'fine')
 			FPrecacheStateAndRequestData NewStateAndRequestData;
 			NewStateAndRequestData.RequestData = StartPrecacheFunction();
 			NewStateAndRequestData.bIsPrecached = !PipelineStateCache::IsPrecaching(NewStateAndRequestData.RequestData.RequestID);
@@ -475,19 +475,19 @@ FPSOPrecacheStateCache GPSOPrecacheStateCache;
 #endif // UE_WITH_PSO_PRECACHING
 
 
-bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO)
+bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO, EPSOPrecachePriority PSOPrecachePriority)
 {
 #if UE_WITH_PSO_PRECACHING
-	return GPSOPrecacheStateCache.PrecachePSO(GraphicsPSO);
+	return GPSOPrecacheStateCache.PrecachePSO(GraphicsPSO, PSOPrecachePriority);
 #else
 	return true;
 #endif
 }
 
-bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO)
+bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO, EPSOPrecachePriority PSOPrecachePriority)
 {
 #if UE_WITH_PSO_PRECACHING
-	return GPSOPrecacheStateCache.PrecachePSO(ComputePSO);
+	return GPSOPrecacheStateCache.PrecachePSO(ComputePSO, PSOPrecachePriority);
 #else
 	return true;
 #endif
