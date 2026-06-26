@@ -148,6 +148,11 @@ public:
 	{
 	}
 
+	explicit TStructView(TYPE_OF_NULLPTR)
+		: TStructView(BaseStructT::StaticStruct(), nullptr)
+	{
+	}
+
 	explicit TStructView(TNotNull<const UScriptStruct*> InScriptStruct, uint8* InStructMemory = nullptr)
 		: FStructView(InScriptStruct, InStructMemory)
 	{
@@ -328,6 +333,11 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 
 	explicit TConstStructView(const uint8* InStructMemory)
 		: FConstStructView(BaseStructT::StaticStruct(), InStructMemory)
+	{
+	}
+
+	explicit TConstStructView(TYPE_OF_NULLPTR)
+		: TConstStructView(BaseStructT::StaticStruct(), nullptr)
 	{
 	}
 
