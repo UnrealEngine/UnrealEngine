@@ -22,6 +22,12 @@ DebugStackTrace<public><native>()<computes>:[]string
 @doc("Verifies that PrintScriptCallstack() includes the VerseVM callstack.")
 TestPrintScriptCallstack<public><native>()<computes>:logic
 
+@doc("Verifies that the callstack captured for the most recent Verse runtime error is valid.")
+TestRuntimeErrorHasValidCallstack<public><native>()<computes><decides>:void
+
+@doc("Silently raises a runtime warning; returns true if the warning text contained a valid callstack.")
+TestRuntimeWarningCallstack<public><native>()<computes>:logic
+
 # Converts any value to a comparable value using some implementation-defined comparison behavior.
 ToComparable<public><native>(Any:any)<computes>:comparable
 

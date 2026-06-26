@@ -475,6 +475,7 @@ void FSolarisModule::StartupModule()
 	// Or that no Verse runtime error will happen when `VerseNative` is already unloaded.
 	VerseRuntimeErrorDelegateHandle = FVerseRuntimeErrorDelegates::OnVerseRuntimeError.AddStatic(FSolarisModule::HandleVerseRuntimeError);
 	VerseRuntimeWarningDelegateHandle = FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.AddStatic(FSolarisModule::HandleVerseRuntimeWarning);
+	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.BindStatic(&FSolarisModule::GetVerseRuntimeLog);
 
 	// Create runtime object
 	SolRuntime = MakeShared<FSolarisRuntime>();
@@ -567,6 +568,7 @@ void FSolarisModule::ShutdownModule()
 
 	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
 	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Remove(VerseRuntimeWarningDelegateHandle);
+	FVerseRuntimeErrorDelegates::RuntimeErrorTextProvider.Unbind();
 
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
@@ -1074,7 +1076,7 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 	const TArray<TPair<FString, FString>>& AdditionalRuntimeSections,
 	const TArray<TPair<FString, FString>>& AdditionalGameDataProperties,
 	const TArray<TPair<FString, FString>>& AdditionalGameDataSections,
-	const Verse::EDebugCallstackOptions CallstackOptions) const
+	const FString& RuntimeErrorText) const
 {
 	// NOTE: (yiliang.siew) If a debugger is attached, presume that a developer is currently debugging the server
 	// in a non-production environment and thus we don't want to spam analytics/Crash Reporter with spurious reports,
@@ -1112,29 +1114,21 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 	// be used in contexts where it may not be legal to store EGPI within. Edit this information with caution!
 	const FString GenericVerseRuntimeErrorString = FString::Printf(TEXT("%s"), ANSI_TO_TCHAR(Verse::GetRuntimeDiagnosticInfo(Diagnostic).Description));
 	const FString VerseRuntimeErrorString = Verse::AsFormattedString(Diagnostic, Message);
-	TOptional<FString> PortableCallstackHash;
-	FText DiagnosticText;
-	const bool bCallstackAvailable = SolarisModule.GetVerseRuntimeCallstackAsText(Diagnostic, Message, CallstackOptions, DiagnosticText) == ERetrieveVerseRuntimeCallstackResult::Success;
-	if (bCallstackAvailable)
-	{
-		PortableCallstackHash = SolarisModule.GetDebugCallstackHash(CallstackOptions);
-		if (!PortableCallstackHash.IsSet())
-		{
-			UE_LOGF(LogSolaris, Warning, "Could not generate a portable callstack hash for Verse runtime error!");
-		}
-	}
-	else
-	{
-		UE_LOGF(LogSolaris, Warning, "Could not recover the Verse debug callstack; Verse debug database information might not be available in this build.");
 
-		// As a fallback, generate a hash for the generic error message that can be used instead.
-		FSHA1 Sha;
-		FSHAHash Hash;
-		Sha.Update(reinterpret_cast<const uint8*>(*GenericVerseRuntimeErrorString), GenericVerseRuntimeErrorString.Len() * sizeof(GenericVerseRuntimeErrorString));
-		Sha.Final();
-		Sha.GetHash(Hash.Hash);
-		PortableCallstackHash = Hash.ToString();
+	const bool bRuntimeErrorTextAvailable = !RuntimeErrorText.IsEmpty();
+	if (!bRuntimeErrorTextAvailable)
+	{
+		UE_LOGF(LogSolaris, Warning, "Could not generate a portable callstack hash for Verse runtime error.");
 	}
+
+	// As a fallback, empty runtime-error text is hashed as if it were GenericVerseRuntimeErrorString.
+	const FString& HashSource = bRuntimeErrorTextAvailable ? RuntimeErrorText : GenericVerseRuntimeErrorString;
+	FSHA1 Sha;
+	FSHAHash Hash;
+	Sha.UpdateWithString(*HashSource, HashSource.Len());
+	Sha.Final();
+	Sha.GetHash(Hash.Hash);
+	const TOptional<FString> PortableCallstackHash = Hash.ToString();
 
 	// Crash Report client basically requires us to write the XML crash report to disk and then run the client executable, passing it as an argument.
 	// Unfortunate, but we follow the existing convention here.
@@ -1192,12 +1186,12 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 		// NOTE: (yiliang.siew) Verse callstacks are already portable since they are platform-independent.
 		FGenericCrashContext::BeginSection(ReportAsXmlString, FGenericCrashContext::CallStackTag);
 		{
-			FGenericCrashContext::AppendEscapedXMLString(ReportAsXmlString, DiagnosticText.ToString());
+			FGenericCrashContext::AppendEscapedXMLString(ReportAsXmlString, RuntimeErrorText);
 		}
 		FGenericCrashContext::EndSection(ReportAsXmlString, FGenericCrashContext::CallStackTag);
 		FGenericCrashContext::BeginSection(ReportAsXmlString, FGenericCrashContext::PortableCallStackTag);
 		{
-			FGenericCrashContext::AppendEscapedXMLString(ReportAsXmlString, DiagnosticText.ToString());
+			FGenericCrashContext::AppendEscapedXMLString(ReportAsXmlString, RuntimeErrorText);
 		}
 		FGenericCrashContext::EndSection(ReportAsXmlString, FGenericCrashContext::PortableCallStackTag);
 		// NOTE: (yiliang.siew) In this case, our portable callstack and normal callstack are one and the same, so we don't need to add it again.
@@ -3421,27 +3415,28 @@ bool FSolarisModule::IsExperimentalAllowed(bool bIsExperimentalPluginVersion, EV
 #endif
 }
 
-static FString GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message)
+FString FSolarisModule::GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message)
 {
 #if WITH_VERSE_COMPILER
 	// NOTE: (yiliang.siew) We truncate the callstack here just in case there is a stack overflow.
 	// TODO: (yiliang.siew) This should handle event signal-ed tasks with different callstacks. Need to check the different `FExecutionContextManager` and scope guard stuff.
 	FText DiagnosticText;
-	ISolarisModule::Get().GetVerseRuntimeCallstackAsText(DiagnosticCode, Message, Verse::EDebugCallstackOptions::TruncateStack, DiagnosticText);
+	ISolarisModule::Get().GetVerseRuntimeCallstackAsText(DiagnosticCode, Message, Verse::EDebugCallstackOptions::TruncateStack | Verse::EDebugCallstackOptions::UseRelativeSourcePaths, DiagnosticText);
 	return DiagnosticText.ToString();
 #else
 	return FString::Format(TEXT("{0}. This build does not have the Verse compiler runtime bundled with it, so no other information is available."), { *Message.ToString() });
 #endif // WITH_VERSE_COMPILER
 }
 
-void FSolarisModule::HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message)
+void FSolarisModule::HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic, const FText&, const FString& RuntimeErrorText)
 {
-	UE_LOGF(LogVerseRuntime, Error, "%ls", *GetVerseRuntimeLog(DiagnosticCode, Message));
+	// The runtime error text is captured and formatted at the raise site (before the abort unwinds the stack) and passed in here.
+	UE_LOGF(LogVerseRuntime, Error, "%ls", *RuntimeErrorText);
 }
 
-void FSolarisModule::HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message)
+void FSolarisModule::HandleVerseRuntimeWarning(const Verse::ERuntimeDiagnostic, const FText&, const FString& RuntimeErrorText)
 {
-	UE_LOGF(LogVerseRuntime, Warning, "%ls", *GetVerseRuntimeLog(DiagnosticCode, Message));
+	UE_LOGF(LogVerseRuntime, Warning, "%ls", *RuntimeErrorText);
 }
 
 #if WITH_VERSE_COMPILER
