@@ -11,13 +11,16 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraGPUInstanceCountManager.h"
 #include "NiagaraNaniteShaders.h"
-#include "NiagaraStaticMeshComponent.h"
 
 #include "Async/Async.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GPUSceneWriter.h"
+#include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NaniteSceneProxy.h"
 #include "PrimitiveSceneDesc.h"
+#include "PrimitiveSceneInfoData.h"
 #include "SceneInterface.h"
 
 #include "RHI.h"
@@ -34,6 +37,282 @@ namespace NiagaraRendererNaniteLocal
 		TEXT("If == 0, Niagara Nanite Renderers are disabled."),
 		ECVF_Default
 	);
+
+	class FNaniteSceneProxy : public Nanite::FSceneProxy
+	{
+	public:
+		FNaniteSceneProxy(Nanite::FMaterialAudit& InNaniteMaterials, const FInstancedStaticMeshSceneProxyDesc& InDesc)
+			: Nanite::FSceneProxy(InNaniteMaterials, InDesc)
+		{
+			bAlwaysHasVelocity = true;
+		}
+	};
+
+	class FMeshSceneProxy : public FInstancedStaticMeshSceneProxy
+	{
+	public:
+		FMeshSceneProxy(const FInstancedStaticMeshSceneProxyDesc& InDesc, ERHIFeatureLevel::Type InFeatureLevel)
+			: FInstancedStaticMeshSceneProxy(InDesc, InFeatureLevel)
+		{
+			bAlwaysHasVelocity = true;
+		}
+	};
+
+	class FNiagaraNaniteMeshPrimitive
+	{
+	public:
+		using FCpuInstanceUpdateFunction = TFunction<void(FInstanceSceneDataBuffers::FWriteView&)>;
+		using FGpuInstanceUpdateFunction = TFunction<void(FRDGBuilder&, const FGPUSceneWriteDelegateParams&)>;
+
+		FPrimitiveSceneProxy* GetSceneProxy() const { return PrimitiveSceneData.SceneProxy; }
+		UStaticMesh* GetStaticMesh() const { return StaticMesh; }
+
+		void SetStaticMesh(UStaticMesh* InStaticMesh)
+		{
+			if (StaticMesh != InStaticMesh)
+			{
+				StaticMesh = InStaticMesh;
+				RemoveFromScene();
+			}
+		}
+
+		void RemoveFromScene()
+		{
+			if (PrimitiveSceneData.SceneProxy && Scene)
+			{
+				Scene->RemovePrimitive(&SceneDesc);
+				PrimitiveSceneData.SceneProxy = nullptr;
+			}
+		}
+
+		void UpdateTransform()
+		{
+			if (PrimitiveSceneData.SceneProxy && Scene)
+			{
+				SceneDesc.RenderMatrix				= RenderMatrix;
+				SceneDesc.AttachmentRootPosition	= AttachmentRootPosition;
+				SceneDesc.Bounds					= Bounds;
+				SceneDesc.LocalBounds				= Bounds;
+				Scene->UpdatePrimitiveTransform(&SceneDesc);
+			}
+		}
+
+		void UpdateInstancesCPU(int32 NumRequiredInstances, FCpuInstanceUpdateFunction UpdateFunction)
+		{
+			check(bUseCpuOnlyUpdates);
+
+			NumInstances = NumRequiredInstances;
+			PendingCpuUpdateFunction = MoveTemp(UpdateFunction);
+
+			RecreateProxy();
+		}
+
+		void UpdateInstancesGPU(int32 NumRequiredInstances, FGpuInstanceUpdateFunction UpdateFunction)
+		{
+			check(!bUseCpuOnlyUpdates);
+
+			bool bRecreated = false;
+			if (GetSceneProxy() == nullptr || NumInstances < NumRequiredInstances)
+			{
+				NumInstances = NumRequiredInstances;
+				RecreateProxy();
+				bRecreated = true;
+			}
+			NumInstances = NumRequiredInstances;
+
+			if (GetSceneProxy() && Scene)
+			{
+				if (!bRecreated)
+				{
+					UpdateTransform();
+				}
+
+				Scene->UpdatePrimitiveInstancesFromCompute(
+					&SceneDesc,
+					FGPUSceneWriteDelegate::CreateLambda(
+						[UpdateFunction_RT = MoveTemp(UpdateFunction)](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& GpuSceneParams)
+						{
+							UpdateFunction_RT(GraphBuilder, GpuSceneParams);
+						}
+					)
+				);
+			}
+		}
+
+		static void Release(TUniquePtr<FNiagaraNaniteMeshPrimitive>&& InPrimitive)
+		{
+			check(IsInGameThread());
+			if (!InPrimitive)
+			{
+				return;
+			}
+
+			InPrimitive->RemoveFromScene();
+
+			FNiagaraNaniteMeshPrimitive* RawPrimitive = InPrimitive.Release();
+			ENQUEUE_RENDER_COMMAND(DeleteNiagaraNaniteMeshPrimitive)(
+				[RawPrimitive](FRHICommandListImmediate&)
+				{
+					delete RawPrimitive;
+				}
+			);
+		}
+
+		FSceneInterface*					Scene = nullptr;
+		UWorld*								World = nullptr;
+		TWeakObjectPtr<UObject>				OwnerForNaming;
+		UStaticMesh*						StaticMesh = nullptr;
+		TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+		FBoxSphereBounds					Bounds = FBoxSphereBounds(ForceInit);
+		FMatrix								RenderMatrix = FMatrix::Identity;
+		FVector								AttachmentRootPosition = FVector::ZeroVector;
+
+		bool								bCastShadow = true;
+		bool								bReceivesDecals = true;
+		bool								bRenderCustomDepth = false;
+		int32								CustomDepthStencilValue = 0;
+		ERendererStencilMask				CustomDepthStencilWriteMask = ERendererStencilMask::ERSM_Default;
+		int32								TranslucencySortPriority = 0;
+		float								TranslucencySortDistanceOffset = 0.0f;
+
+		bool								bUseCpuOnlyUpdates = false;
+		int32								NumInstances = 0;
+		int32								NumCustomDataFloats = 0;
+
+	private:
+		void RecreateProxy()
+		{
+			RemoveFromScene();
+			if (FPrimitiveSceneProxy* SceneProxy = CreateSceneProxy())
+			{
+				AddToScene(SceneProxy);
+			}
+		}
+
+		void AddToScene(FPrimitiveSceneProxy* SceneProxy)
+		{
+			PrimitiveSceneData.SceneProxy = SceneProxy;
+			SceneDesc.ProxyDesc						= nullptr;
+			SceneDesc.SceneProxy					= SceneProxy;
+			SceneDesc.PrimitiveSceneData			= &PrimitiveSceneData;
+			SceneDesc.PrimitiveComponentInterface	= nullptr;
+			SceneDesc.PrimitiveUObject				= OwnerForNaming.Get();
+			SceneDesc.bRecreateProxyOnUpdateTransform = false;
+			SceneDesc.Mobility						= EComponentMobility::Movable;
+			SceneDesc.RenderMatrix					= RenderMatrix;
+			SceneDesc.AttachmentRootPosition		= AttachmentRootPosition;
+			SceneDesc.Bounds						= Bounds;
+			SceneDesc.LocalBounds					= Bounds;
+
+			Scene->AddPrimitive(&SceneDesc);
+		}
+
+		FPrimitiveSceneProxy* CreateSceneProxy()
+		{
+			LLM_SCOPE(ELLMTag::InstancedMesh);
+
+			if (NumInstances <= 0 || StaticMesh == nullptr || StaticMesh->IsCompiling() || Scene == nullptr)
+			{
+				return nullptr;
+			}
+
+			FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
+			if (RenderData == nullptr || !RenderData->IsInitialized())
+			{
+				return nullptr;
+			}
+
+			FInstancedStaticMeshSceneProxyDesc Desc;
+			BuildSceneProxyDesc(Desc);
+
+			Nanite::FMaterialAudit NaniteMaterials{};
+			if (Desc.ShouldCreateNaniteProxy(&NaniteMaterials))
+			{
+				return ::new FNaniteSceneProxy(NaniteMaterials, Desc);
+			}
+
+			// Non-Nanite fallback requires valid LOD geometry.
+			const FStaticMeshLODResourcesArray& LODResources = RenderData->LODResources;
+			const int32 MinLODIdx = StaticMesh->GetMinLODIdx();
+			if (LODResources.Num() == 0 || LODResources[FMath::Clamp<int32>(MinLODIdx, 0, LODResources.Num() - 1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
+			{
+				return nullptr;
+			}
+
+			return ::new FMeshSceneProxy(Desc, Scene->GetFeatureLevel());
+		}
+
+		void BuildSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutDesc)
+		{
+			FInstanceSceneDataBuffers InstanceSceneDataBuffers(bUseCpuOnlyUpdates == false);
+			{
+				FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
+				FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
+
+				InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(RenderMatrix, AccessTag);
+
+				ProxyData.NumCustomDataFloats = NumCustomDataFloats;
+				ProxyData.InstanceLocalBounds.SetNum(1);
+				ProxyData.InstanceLocalBounds[0] = StaticMesh->GetBounds();
+
+				ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
+				ProxyData.Flags.bHasPerInstanceDynamicData = true;
+
+				if (bUseCpuOnlyUpdates)
+				{
+					if (PendingCpuUpdateFunction)
+					{
+						PendingCpuUpdateFunction(ProxyData);
+					}
+					else
+					{
+						ProxyData.InstanceToPrimitiveRelative.Empty();
+						ProxyData.PrevInstanceToPrimitiveRelative.Empty();
+					}
+				}
+				else
+				{
+					ProxyData.NumInstancesGPUOnly = NumInstances;
+				}
+
+				InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
+				InstanceSceneDataBuffers.ValidateData();
+			}
+
+			OutDesc.StaticMesh						= StaticMesh;
+			OutDesc.NaniteResources					= StaticMesh->GetRenderData()->GetNaniteResources();
+			OutDesc.BodySetup						= StaticMesh->GetBodySetup();
+			OutDesc.OverrideMaterials				= MakeArrayView(OverrideMaterials);
+			OutDesc.Scene							= Scene;
+			OutDesc.World							= World;
+			OutDesc.FeatureLevel					= Scene->GetFeatureLevel();
+			OutDesc.Owner							= OwnerForNaming.Get();
+			OutDesc.Component						= OwnerForNaming.Get();
+			OutDesc.ComponentId						= PrimitiveSceneData.PrimitiveSceneId;
+			OutDesc.CustomPrimitiveData				= &CustomPrimitiveData;
+			OutDesc.bIsVisible						= true;
+			OutDesc.CastShadow						= bCastShadow;
+			OutDesc.bReceivesDecals					= bReceivesDecals;
+			OutDesc.bRenderCustomDepth				= bRenderCustomDepth;
+			OutDesc.CustomDepthStencilValue			= CustomDepthStencilValue;
+			OutDesc.CustomDepthStencilWriteMask		= CustomDepthStencilWriteMask;
+			OutDesc.TranslucencySortPriority		= TranslucencySortPriority;
+			OutDesc.TranslucencySortDistanceOffset	= TranslucencySortDistanceOffset;
+			OutDesc.Mobility						= EComponentMobility::Movable;
+
+			OutDesc.bAffectDynamicIndirectLighting	= false;
+			OutDesc.bAffectDistanceFieldLighting	= false;
+
+			OutDesc.InstanceDataSceneProxy			= MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
+			OutDesc.bUseGpuLodSelection				= true;
+		}
+
+		FPrimitiveSceneInfoData			PrimitiveSceneData;
+		FPrimitiveSceneDesc				SceneDesc;
+		FCustomPrimitiveData			CustomPrimitiveData;
+		FCpuInstanceUpdateFunction		PendingCpuUpdateFunction;
+	};
 
 	struct FUpdateInstancesContext
 	{
@@ -267,7 +546,7 @@ FNiagaraRendererNanite::FNiagaraRendererNanite(ERHIFeatureLevel::Type FeatureLev
 
 FNiagaraRendererNanite::~FNiagaraRendererNanite()
 {
-	ReleaseComponents();
+	ReleasePrimitives();
 }
 
 void FNiagaraRendererNanite::Initialize(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* InEmitter, const FNiagaraSystemInstanceController& InController)
@@ -313,48 +592,40 @@ void FNiagaraRendererNanite::Initialize(const UNiagaraRendererProperties* InProp
 	}
 }
 
-void FNiagaraRendererNanite::ReleaseComponents()
+void FNiagaraRendererNanite::ReleasePrimitives()
 {
-	// Simple path we can destroy the components inline
+	using namespace NiagaraRendererNaniteLocal;
+
+	// Simple path we can destroy the primitive inline
 	if (IsInGameThread())
 	{
-		for (int32 iMesh = 0; iMesh < MeshDatas.Num(); ++iMesh)
+		for (FMeshData& MeshData : MeshDatas)
 		{
-			FMeshData& MeshData = MeshDatas[iMesh];
-			if (UNiagaraStaticMeshComponent* MeshComponent = MeshData.MeshComponent.Get())
-			{
-				MeshComponent->DestroyComponent();
-				MeshData.MeshComponent = nullptr;
-			}
+			FNiagaraNaniteMeshPrimitive::Release(MoveTemp(MeshData.Primitive));
 		}
 	}
-	// Run task to destroy the component
+	// Run task to destroy the primitive
 	else
 	{
-		TArray<TWeakObjectPtr<UNiagaraStaticMeshComponent>, TInlineAllocator<4>> ComponentsToDestroy;
-		ComponentsToDestroy.Reserve(MeshDatas.Num());
-		for (int32 iMesh = 0; iMesh < MeshDatas.Num(); ++iMesh)
+		TArray<TUniquePtr<FNiagaraNaniteMeshPrimitive>, TInlineAllocator<4>> PrimitivesToRelease;
+		PrimitivesToRelease.Reserve(MeshDatas.Num());
+		for (FMeshData& MeshData : MeshDatas)
 		{
-			FMeshData& MeshData = MeshDatas[iMesh];
-			if (UNiagaraStaticMeshComponent* MeshComponent = MeshData.MeshComponent.Get())
+			if (MeshData.Primitive)
 			{
-				ComponentsToDestroy.Add(MeshComponent);
-				MeshData.MeshComponent = nullptr;
+				PrimitivesToRelease.Add(MoveTemp(MeshData.Primitive));
 			}
 		}
 
-		if (ComponentsToDestroy.Num() > 0)
+		if (PrimitivesToRelease.Num() > 0)
 		{
 			AsyncTask(
 				ENamedThreads::GameThread,
-				[ComponentArray = MoveTemp(ComponentsToDestroy)]()
+				[PrimitiveArray = MoveTemp(PrimitivesToRelease)]() mutable
 				{
-					for (TWeakObjectPtr<USceneComponent> WeakComponent : ComponentArray)
+					for (TUniquePtr<FNiagaraNaniteMeshPrimitive>& Primitive : PrimitiveArray)
 					{
-						if (USceneComponent* Component = WeakComponent.Get())
-						{
-							Component->DestroyComponent();
-						}
+						FNiagaraNaniteMeshPrimitive::Release(MoveTemp(Primitive));
 					}
 				}
 			);
@@ -374,7 +645,7 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	USceneComponent* OwnerComponent = SystemInstance ? SystemInstance->GetAttachComponent() : nullptr;
 	if (DataToRender == nullptr || OwnerComponent == nullptr || !IsRendererEnabled(InProperties, Emitter))
 	{
-		ReleaseComponents();
+		ReleasePrimitives();
 		return;
 	}
 
@@ -382,7 +653,7 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	// Handle isolation when in the editor
 	if (Emitter->IsDisabledFromIsolation())
 	{
-		ReleaseComponents();
+		ReleasePrimitives();
 		return;
 	}
 #endif
@@ -393,7 +664,7 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	const int32 NumInstancesEstimate = (RendererProperties->SourceMode == ENiagaraRendererSourceDataMode::Particles) ? Emitter->GetNumParticles() : 1;
 	if (NumInstancesEstimate == 0)
 	{
-		ReleaseComponents();
+		ReleasePrimitives();
 		return;
 	}
 
@@ -453,14 +724,14 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	for (int32 iMesh=0; iMesh < MeshDatas.Num(); ++iMesh)
 	{
 		FMeshData& MeshData = MeshDatas[iMesh];
-		UNiagaraStaticMeshComponent* MeshComponent = MeshData.MeshComponent.Get();
+		FNiagaraNaniteMeshPrimitive* Primitive = MeshData.Primitive.Get();
 
 		// Check for none particle vis tag / mesh index
 		if ( (UpdateContext.DefaultRendererVis != RendererProperties->RendererVisibility) || (DefaultMeshIndex.Get(iMesh) != iMesh) )
 		{
-			if (MeshComponent)
+			if (Primitive)
 			{
-				MeshComponent->SetStaticMesh(nullptr);
+				Primitive->RemoveFromScene();
 			}
 			continue;
 		}
@@ -473,66 +744,67 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 		// Resolve the mesh
 		{
 			UStaticMesh* ResolvedMesh = RendererProperties->Meshes[iMesh].GetResolvedMesh(Emitter);
-			UStaticMesh* ExistingMesh = MeshComponent ? MeshComponent->GetStaticMesh().Get() : nullptr;
+			UStaticMesh* ExistingMesh = Primitive ? Primitive->GetStaticMesh() : nullptr;
 			if (ExistingMesh != ResolvedMesh)
 			{
-				// We can release this component
+				// We can release this primitive
 				if (ResolvedMesh == nullptr)
 				{
-					if (MeshComponent)
+					if (Primitive)
 					{
-						MeshComponent->SetStaticMesh(nullptr);
+						Primitive->SetStaticMesh(nullptr);
 					}
 					continue;
 				}
 
-				// Do we need to create a component?
-				if (MeshComponent == nullptr)
+				// Do we need to create a primitive?
+				if (Primitive == nullptr)
 				{
-					MeshComponent = NewObject<UNiagaraStaticMeshComponent>(OwnerComponent);
-					MeshComponent->SetFlags(RF_Transient);
-					MeshComponent->SetMobility(EComponentMobility::Movable);
-					MeshComponent->SetStaticMesh(ResolvedMesh);
-					MeshComponent->SetupAttachment(OwnerComponent);
-					MeshComponent->RegisterComponentWithWorld(OwnerComponent->GetWorld());
-					MeshComponent->bUseCpuOnlyUpdates = SimTarget == ENiagaraSimTarget::CPUSim || RendererProperties->SourceMode != ENiagaraRendererSourceDataMode::Particles;
-					MeshComponent->NumCustomDataFloats = RendererProperties->PerInstanceDataFloatComponents.Num();
+					MeshData.Primitive				= MakeUnique<FNiagaraNaniteMeshPrimitive>();
+					Primitive						= MeshData.Primitive.Get();
+					Primitive->World				= OwnerComponent->GetWorld();
+					Primitive->Scene				= OwnerComponent->GetWorld()->Scene;
+					Primitive->OwnerForNaming		= OwnerComponent;
+					Primitive->bUseCpuOnlyUpdates	= bUpdateInstancesOnCPU;
+					Primitive->NumCustomDataFloats	= RendererProperties->PerInstanceDataFloatComponents.Num();
+					Primitive->SetStaticMesh(ResolvedMesh);
 					if ( UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(OwnerComponent) )
 					{
-						MeshComponent->CastShadow						= PrimitiveComponent->CastShadow;
-						MeshComponent->bReceivesDecals					= PrimitiveComponent->bReceivesDecals;
-						MeshComponent->bRenderCustomDepth				= PrimitiveComponent->bRenderCustomDepth;
-						MeshComponent->CustomDepthStencilWriteMask		= PrimitiveComponent->CustomDepthStencilWriteMask;
-						MeshComponent->CustomDepthStencilValue			= PrimitiveComponent->CustomDepthStencilValue;
-						MeshComponent->TranslucencySortPriority			= PrimitiveComponent->TranslucencySortPriority;
-						MeshComponent->TranslucencySortDistanceOffset	= PrimitiveComponent->TranslucencySortDistanceOffset;
+						Primitive->bCastShadow						= PrimitiveComponent->CastShadow;
+						Primitive->bReceivesDecals					= PrimitiveComponent->bReceivesDecals;
+						Primitive->bRenderCustomDepth				= PrimitiveComponent->bRenderCustomDepth;
+						Primitive->CustomDepthStencilWriteMask		= PrimitiveComponent->CustomDepthStencilWriteMask;
+						Primitive->CustomDepthStencilValue			= PrimitiveComponent->CustomDepthStencilValue;
+						Primitive->TranslucencySortPriority			= PrimitiveComponent->TranslucencySortPriority;
+						Primitive->TranslucencySortDistanceOffset	= PrimitiveComponent->TranslucencySortDistanceOffset;
 					}
-					MeshComponent->Activate();
-					MeshComponent->AddTickPrerequisiteComponent(OwnerComponent);
 					for (int32 iMaterial = 0; iMaterial < MeshData.MaterialRemapTable.Num(); ++iMaterial)
 					{
 						const int32 RemapIndex = MeshData.MaterialRemapTable[iMaterial];
-						MeshComponent->SetMaterial(iMaterial, BaseMaterials_GT.IsValidIndex(RemapIndex) ? BaseMaterials_GT[RemapIndex] : nullptr);
+						Primitive->OverrideMaterials.Add(BaseMaterials_GT.IsValidIndex(RemapIndex) ? BaseMaterials_GT[RemapIndex] : nullptr);
 					}
-
-					MeshData.MeshComponent = MeshComponent;
 				}
 				else
 				{
-					MeshComponent->SetStaticMesh(ResolvedMesh);
+					Primitive->SetStaticMesh(ResolvedMesh);
 				}
 			}
 		}
 
 		// Anything to render with?
-		if ( MeshComponent == nullptr || MeshComponent->GetStaticMesh() == nullptr )
+		if ( Primitive == nullptr || Primitive->GetStaticMesh() == nullptr )
 		{
 			continue;
 		}
 
+		// Bounds and transform follow the owning Niagara component
+		Primitive->Bounds					= OwnerComponent->Bounds;
+		Primitive->RenderMatrix				= OwnerComponent->GetComponentTransform().ToMatrixWithScale();
+		Primitive->AttachmentRootPosition	= OwnerComponent->GetComponentTransform().GetTranslation();
+
 		if (bUpdateInstancesOnCPU)
 		{
-			MeshComponent->UpdateInstanceCPU(
+			Primitive->UpdateInstancesCPU(
 				UpdateContext.NumInstancesEstimate,
 				[UpdateContext](FInstanceSceneDataBuffers::FWriteView& ProxyData)
 				{
@@ -542,7 +814,7 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 		}
 		else
 		{
-			MeshComponent->UpdateInstanceGPU(
+			Primitive->UpdateInstancesGPU(
 				UpdateContext.NumInstancesEstimate,
 				[UpdateContext](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& GpuSceneParams)
 				{
@@ -553,9 +825,14 @@ void FNiagaraRendererNanite::PostSystemTick_GameThread(const UNiagaraRendererPro
 	}
 }
 
+void FNiagaraRendererNanite::DestroyRenderState_Concurrent()
+{
+	ReleasePrimitives();
+}
+
 void FNiagaraRendererNanite::OnSystemComplete_GameThread(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter)
 {
-	ReleaseComponents();
+	ReleasePrimitives();
 }
 
 int32 FNiagaraRendererNanite::GetMaxCustomFloats()

@@ -4,14 +4,15 @@
 
 #include "NiagaraRenderer.h"
 
-class UNiagaraStaticMeshComponent;
 class UStaticMesh;
+
+namespace NiagaraRendererNaniteLocal { class FNiagaraNaniteMeshPrimitive; }
 
 class FNiagaraRendererNanite : public FNiagaraRenderer
 {
 	struct FMeshData
 	{
-		TWeakObjectPtr<UNiagaraStaticMeshComponent>	MeshComponent;
+		TUniquePtr<NiagaraRendererNaniteLocal::FNiagaraNaniteMeshPrimitive>	Primitive;
 		FVector3f									Scale = FVector3f::OneVector;
 		FQuat4f										Rotation = FQuat4f::Identity;
 		//FVector3f									PivotOffset = FVector3f::ZeroVector;
@@ -24,9 +25,10 @@ public:
 
 	void Initialize(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* InEmitter, const FNiagaraSystemInstanceController& InController) override;
 
-	void ReleaseComponents();
+	void ReleasePrimitives();
 
 	// FNiagaraRenderer interface BEGIN
+	virtual void DestroyRenderState_Concurrent() override;
 	virtual void PostSystemTick_GameThread(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) override;
 	virtual void OnSystemComplete_GameThread(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) override;
 	// FNiagaraRenderer interface END
