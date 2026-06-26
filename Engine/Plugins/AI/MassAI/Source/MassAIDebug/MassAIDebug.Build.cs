@@ -42,7 +42,6 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
-				PrivateDependencyModuleNames.Add("UnrealEd");
 				PublicDependencyModuleNames.Add("MassEntityEditor");
 			}
 

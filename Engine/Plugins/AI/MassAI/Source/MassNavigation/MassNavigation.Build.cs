@@ -25,12 +25,6 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings"
 				}
 			);
-
-			if (Target.bCompileAgainstEditor)
-			{
-				PrivateDependencyModuleNames.Add("EditorFramework");
-				PrivateDependencyModuleNames.Add("UnrealEd");
-			}
 		}
 	}
 }

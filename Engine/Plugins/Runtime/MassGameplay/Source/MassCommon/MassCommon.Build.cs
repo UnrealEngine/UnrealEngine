@@ -21,11 +21,6 @@ namespace UnrealBuildTool.Rules
 					"MassEngine",
 				}
 			);
-
-			if (Target.bBuildEditor == true)
-			{
-				PrivateDependencyModuleNames.Add("UnrealEd");
-			}
 		}
 	}
 }

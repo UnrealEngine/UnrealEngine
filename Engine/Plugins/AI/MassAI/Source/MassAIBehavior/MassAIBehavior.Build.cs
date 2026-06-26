@@ -50,12 +50,6 @@ namespace UnrealBuildTool.Rules
 					"PropertyBindingUtils"
 				}
 			);
-
-			if (Target.bBuildEditor == true)
-			{
-				PrivateDependencyModuleNames.Add("EditorFramework");
-				PrivateDependencyModuleNames.Add("UnrealEd");
-			}
 		}
 	}
 }
