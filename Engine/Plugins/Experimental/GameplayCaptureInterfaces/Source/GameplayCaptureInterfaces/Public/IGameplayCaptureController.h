@@ -2,18 +2,22 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Features/IModularFeature.h"
 #include "Features/IModularFeatures.h"
 #include "UObject/NameTypes.h"
+#include "UObject/SoftObjectPtr.h"
 
 /** Fired when a gameplay-capture recording starts; carries the replay/take name. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameplayCaptureRecordingStarted, const FString& /* ReplayName */);
 
 /** Fired when a gameplay-capture recording stops. */
 DECLARE_MULTICAST_DELEGATE(FOnGameplayCaptureRecordingStopped);
+
+class AActor;
 
 /**
  * Modular feature: the control surface for driving gameplay capture, including start/stop recording, take naming, timing controls, etc.
@@ -97,4 +101,10 @@ public:
 
 	/** Delegate broadcast when a recording stops. */
 	virtual FOnGameplayCaptureRecordingStopped& OnRecordingStopped() = 0;
+
+	/** The user's removed classes plus any contributed live by record-class providers. Subtracted from the recorded set. */
+	virtual TSet<TSoftClassPtr<AActor>> GetExcludedClasses() const = 0;
+
+	/** The active record set of classes. */
+	virtual TSet<TSoftClassPtr<AActor>> GetActiveActorClassesToRecord() const = 0;
 };

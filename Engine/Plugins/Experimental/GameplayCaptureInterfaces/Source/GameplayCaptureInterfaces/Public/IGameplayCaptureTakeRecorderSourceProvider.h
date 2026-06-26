@@ -2,12 +2,37 @@
 
 #pragma once
 
-#include "Containers/Set.h"
 #include "Features/IModularFeature.h"
-#include "UObject/NameTypes.h"
+#include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/NameTypes.h"
 
 class UTakeRecorderSource;
+class UTakeRecorderSources;
+class UWorld;
+
+/** 
+ * Interface for Take Recorder Sources for use with the IGameplayCaptureTakeRecorderSourceProvider. 
+ * This allows minimal interaction with Take Recorder Sources.
+ */
+class IGameplayCaptureTakeRecorderSources
+{
+public:
+	virtual ~IGameplayCaptureTakeRecorderSources() = default;
+
+	/** Templated version of TryAddSource. */
+	template <typename TSource>
+	TSource* TryAddSource()
+	{
+		return Cast<TSource>(TryAddSource(TSource::StaticClass()));
+	}
+
+	/** Try to add a source of the given class. Can return null if the add fails or is rejected. */
+	virtual UTakeRecorderSource* TryAddSource(TSubclassOf<UTakeRecorderSource> SourceClass) = 0;
+
+	/** Get a const view onto the Take Recorder Sources object underlying this object. */
+	virtual const UTakeRecorderSources* GetTakeRecorderSources() const = 0;
+};
 
 /**
  * Modular feature: lets a game plugin contribute Take Recorder sources that the Gameplay Capture Tools
@@ -27,11 +52,6 @@ public:
 		return Name;
 	}
 
-	/** Alias for Take Recorder Source subclass. */
-	using FTakeRecorderSourceClass = TSubclassOf<UTakeRecorderSource>;
-	/** Alias for the set of take recorder source subclasses. */
-	using FTakeRecorderSourceClassSet = TSet<FTakeRecorderSourceClass>;
-
-	/** Append the take recorder classes to the provided set that this provider wants to be included in gameplay capture recordings. */
-	virtual void GetTakeRecorderSourceClasses(FTakeRecorderSourceClassSet& OutClasses) const = 0;
+	/** Add all desired sources from this provider. */
+	virtual void AddSources(IGameplayCaptureTakeRecorderSources& InSources, UWorld* InWorldContext) const = 0;
 };
