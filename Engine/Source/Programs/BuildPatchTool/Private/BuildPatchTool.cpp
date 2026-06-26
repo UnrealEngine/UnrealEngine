@@ -105,8 +105,9 @@ namespace WorkingDirectory
 class FBuildPatchOutputDevice : public FOutputDevice
 {
 public:
-	FBuildPatchOutputDevice()
+	FBuildPatchOutputDevice(bool bInDryRun = false)
 		: bIsInitialized(false)
+		, bDryRun(bInDryRun)
 	{}
 
 	void Initialize()
@@ -136,6 +137,18 @@ public:
 				// We've disabled the console logger to give us finer grained control over our log output.
 				// This message is something we want to print, so we should display without the log "clutter".
 				LogLine = V;
+				// Tag severity for the dry-run output contract consumed by BPTUI.
+				if (bDryRun)
+				{
+					if (Verbosity == ELogVerbosity::Error)
+					{
+						LogLine = FString(TEXT("[DRYRUN][ERROR] ")) + LogLine;
+					}
+					else if (Verbosity == ELogVerbosity::Warning)
+					{
+						LogLine = FString(TEXT("[DRYRUN][WARNING] ")) + LogLine;
+					}
+				}
 			}
 		}
 
@@ -148,6 +161,7 @@ public:
 
 private:
 	bool bIsInitialized;
+	bool bDryRun;
 	TArray<FString> ExcludedCategories;
 };
 
@@ -337,10 +351,11 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 
 	// Add log device for stdout
 	bool bStdOutSpecified = CmdLineProcessor.ContainsFlag(TEXT("-stdout"));
+	bool bDryRunSpecified = CmdLineProcessor.ContainsFlag(TEXT("-DryRun"));
 	FBuildPatchOutputDevice* BuildPatchOutputDevice = nullptr;
 	if (!bStdOutSpecified)
 	{
-		BuildPatchOutputDevice = new FBuildPatchOutputDevice();
+		BuildPatchOutputDevice = new FBuildPatchOutputDevice(bDryRunSpecified);
 		GLog->AddOutputDevice(BuildPatchOutputDevice);
 	}
 
