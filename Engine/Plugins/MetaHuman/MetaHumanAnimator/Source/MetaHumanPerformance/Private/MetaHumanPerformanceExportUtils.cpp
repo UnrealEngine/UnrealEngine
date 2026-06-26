@@ -109,6 +109,14 @@ namespace
 	static const FName HeadIKCurveSwitchName = TEXT("HeadControlSwitch");
 	static const FName MetaHumanFaceComponentName = TEXT("Face");
 	static const FName MetaHumanBodyComponentName = TEXT("Body");
+
+	TAutoConsoleVariable<bool> CVarExportFootContacts
+	{
+		TEXT("mh.BodyTracker.ExportFootContacts"),
+		false,
+		TEXT("Controls whether foot contact information is exported as animation curves"),
+		ECVF_Default
+	};
 }
 
 /** Utility function to delete an asset */
@@ -532,7 +540,7 @@ public:
 				{
 					MissingCurves.RemoveAll([](const FString& InMissingCurveName)
 					{
-						return InMissingCurveName.Contains(TEXT("CTRL_expressions_"));
+						return InMissingCurveName.Contains(TEXT("CTRL_expressions_")) || InMissingCurveName.StartsWith(TEXT("FootContact"));
 					});
 				}
 
@@ -2585,6 +2593,11 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 			for (const TPair<FString, float>& Sample : FrameAnimData.AnimationData)
 			{
+				if (!CVarExportFootContacts.GetValueOnAnyThread() && Sample.Key.StartsWith(TEXT("FootContact")))
+				{
+					continue;
+				}
+
 				FName SampleCurveName { Sample.Key };
 
 				const FAnimationCurveIdentifier CurveId { SampleCurveName, ERawCurveTrackTypes::RCT_Float };
