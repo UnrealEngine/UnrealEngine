@@ -3,6 +3,7 @@
 #include "SNiagaraSimCacheOverview.h"
 
 #include "SNiagaraSimCacheTreeView.h"
+#include "Widgets/Layout/SSeparator.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSimCacheOverview"
 
@@ -133,14 +134,8 @@ void SNiagaraSimCacheOverview::RebuildMainWidget()
 				.Resizable(false)
 				.SizeRule(SSplitter::SizeToContent)
 				[
-					// Header
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetNoBrush())
-					.Padding(5.0f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("ComponentTreeView", "Component Details"))
-					]
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
 				]
 				+SSplitter::Slot()
 				.Resizable(false)

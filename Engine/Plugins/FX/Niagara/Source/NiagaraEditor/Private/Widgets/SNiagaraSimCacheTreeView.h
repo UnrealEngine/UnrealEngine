@@ -8,33 +8,13 @@
 #include "Widgets/SNiagaraPinTypeSelector.h"
 #include "EdGraphSchema_Niagara.h"
 #include "SNiagaraSimCacheOverview.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 
 class SNiagaraSimCacheTreeView;
 class FNiagaraSimCacheViewModel;
 struct FNiagaraSimCacheTreeItem;
 struct FNiagaraSimCacheOverviewItem;
-
-///// Widget for controlling filters on the tree view
-class SNiagaraSimCacheTreeViewFilterWidget : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SNiagaraSimCacheTreeViewFilterWidget) {}
-	SLATE_END_ARGS()
-
-	
-	void Construct(const FArguments& InArgs, TWeakPtr<FNiagaraSimCacheTreeItem> InTreeItem, TWeakPtr<SNiagaraSimCacheTreeView> InTreeView);
-
-protected:
-	
-	FReply OnClearAllReleased();
-	FReply OnSelectAllReleased();
-
-private:
-	TWeakPtr<FNiagaraSimCacheTreeItem> WeakTreeItem;
-	TWeakPtr<SNiagaraSimCacheTreeView> WeakTreeView;
-
-};
 
 ///// Widget for managing visibility of a component in the tree view.
 class SSimCacheTreeViewVisibilityWidget : public SCompoundWidget
@@ -71,6 +51,11 @@ SLATE_END_ARGS()
 	void SelectAll();
 	bool ShouldShowComponentView() const;
 
+	/** Current search text, used by rows to highlight matching substrings inline. */
+	FText GetHighlightText() const { return SearchText; }
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 private:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedRef<FNiagaraSimCacheTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -78,9 +63,26 @@ private:
 
 	void OnBufferChanged();
 
+	// Find + navigate; does not hide non-matches.
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type CommitType);
+	void OnSearchButtonClicked(SSearchBox::SearchDirection Direction);
+	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+	void RefreshSearchResults();
+	void FocusSearchResult(int32 Index);
+	void GatherSearchMatches(const TSharedRef<FNiagaraSimCacheTreeItem>& Item, const FString& SearchString, TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& AncestorChain);
+
+	// State and handler for the "show/hide all attributes" checkbox.
+	ECheckBoxState GetSelectAllCheckedState() const;
+	void OnSelectAllCheckStateChanged(ECheckBoxState NewState);
+
 	TSharedPtr<STreeView<TSharedRef<FNiagaraSimCacheTreeItem>>> TreeView;
 
 	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> ActiveRootEntries;
+
+	FText SearchText;
+	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> SearchResults;
+	int32 FocusedSearchResultIndex = INDEX_NONE;
 
 	TSharedPtr<FNiagaraSimCacheViewModel> ViewModel;
 };
@@ -127,20 +129,10 @@ struct FNiagaraSimCacheTreeItem : FNiagaraSimCacheOverviewItem
 			[
 				SNew(STextBlock)
 				.Text(GetDisplayNameText())
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SNiagaraSimCacheTreeViewFilterWidget, SharedThis(this), Owner)
-				.Visibility_Lambda([this]()
+				.HighlightText_Lambda([this]() -> FText
 				{
-					if (TSharedPtr<SNiagaraSimCacheTreeView> TreeView = Owner.Pin())
-					{
-						return TreeView->ShouldShowComponentView() ? EVisibility::Visible : EVisibility::Collapsed;
-					}
-					return EVisibility::Collapsed;
+					const TSharedPtr<SNiagaraSimCacheTreeView> TreeView = Owner.Pin();
+					return TreeView.IsValid() ? TreeView->GetHighlightText() : FText();
 				})
 			];
 	}
@@ -233,6 +225,11 @@ struct FNiagaraSimCacheComponentTreeItem : FNiagaraSimCacheTreeItem
 			SNew(STextBlock)
 			.Text(GetDisplayNameText())
 			.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+			.HighlightText_Lambda([this]() -> FText
+			{
+				const TSharedPtr<SNiagaraSimCacheTreeView> TreeView = Owner.Pin();
+				return TreeView.IsValid() ? TreeView->GetHighlightText() : FText();
+			})
 		];
 
 		Contents->AddSlot()

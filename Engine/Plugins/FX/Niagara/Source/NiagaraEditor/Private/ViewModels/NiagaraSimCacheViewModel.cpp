@@ -950,11 +950,16 @@ void FNiagaraSimCacheViewModel::CopyActiveToClipboard() const
 	FString ClipboardString;
 	TConstArrayView<FComponentInfo> ComponentInfos = GetSelectedComponentInfos();
 
+	// Mirror the on-screen grid: only export the columns the component filter currently shows.
 	ClipboardString.Append(TEXT("Instance"));
-	for ( int iComponent=0; iComponent < ComponentInfos.Num(); ++iComponent)
+	for (const FComponentInfo& ComponentInfo : ComponentInfos)
 	{
+		if (!ComponentInfo.bIsFiltered)
+		{
+			continue;
+		}
 		ClipboardString.AppendChar(TEXT(','));
-		ComponentInfos[iComponent].Name.AppendString(ClipboardString);
+		ComponentInfo.Name.AppendString(ClipboardString);
 	}
 
 	for (int32 iInstance=0; iInstance < NumInstances; ++iInstance)
@@ -962,10 +967,14 @@ void FNiagaraSimCacheViewModel::CopyActiveToClipboard() const
 		ClipboardString.AppendChar(TEXT('\n'));
 		ClipboardString.AppendInt(iInstance);
 
-		for (int iComponent = 0; iComponent < ComponentInfos.Num(); ++iComponent)
+		for (const FComponentInfo& ComponentInfo : ComponentInfos)
 		{
+			if (!ComponentInfo.bIsFiltered)
+			{
+				continue;
+			}
 			ClipboardString.AppendChar(TEXT(','));
-			ClipboardString.Append(GetComponentText(ComponentInfos[iComponent].Name, iInstance).ToString());
+			ClipboardString.Append(GetComponentText(ComponentInfo.Name, iInstance).ToString());
 		}
 	}
 	FPlatformApplicationMisc::ClipboardCopy(*ClipboardString);

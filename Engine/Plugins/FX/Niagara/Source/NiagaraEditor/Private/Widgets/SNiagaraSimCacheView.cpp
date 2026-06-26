@@ -9,6 +9,7 @@
 
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -107,35 +108,77 @@ void SNiagaraSimCacheView::Construct(const FArguments& InArgs)
 	// Widget
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
+		SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda(
+			[this]
+			{
+				return SimCacheViewModel.IsValid() && SimCacheViewModel->IsCacheValid() ? 0 : 1;
+			}
+		)
+		+ SWidgetSwitcher::Slot()
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
 			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Horizontal)
-				.ExternalScrollbar(HorizontalScrollBar)
-				+ SScrollBox::Slot()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
 				[
-					// switcher for spreadsheet / data interfaces
-					SAssignNew(SwitchWidget, SWidgetSwitcher)
-					.WidgetIndex_Lambda(
-						[this]
-						{
-							switch (SimCacheViewModel->GetSelectionMode())
+					SNew(SScrollBox)
+					.Orientation(Orient_Horizontal)
+					.ExternalScrollbar(HorizontalScrollBar)
+					+ SScrollBox::Slot()
+					[
+						// switcher for spreadsheet / data interfaces
+						SAssignNew(SwitchWidget, SWidgetSwitcher)
+						.WidgetIndex_Lambda(
+							[this]
 							{
-								case FNiagaraSimCacheViewModel::ESelectionMode::SystemInstance:
-								case FNiagaraSimCacheViewModel::ESelectionMode::Emitter:			return 0;
-								default:															return 1;
+								switch (SimCacheViewModel->GetSelectionMode())
+								{
+									case FNiagaraSimCacheViewModel::ESelectionMode::SystemInstance:
+									case FNiagaraSimCacheViewModel::ESelectionMode::Emitter:			return 0;
+									default:															return 1;
+								}
 							}
-						}
-					)
+						)
+						+SWidgetSwitcher::Slot()
+						[
+							ListViewWidget.ToSharedRef()
+						]
+						+SWidgetSwitcher::Slot()
+						[
+							SNullWidget::NullWidget
+						]
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SWidgetSwitcher)
+						.WidgetIndex_Lambda(
+							[this]
+							{
+								switch (SimCacheViewModel->GetSelectionMode())
+								{
+									case FNiagaraSimCacheViewModel::ESelectionMode::SystemInstance:
+									case FNiagaraSimCacheViewModel::ESelectionMode::Emitter:			return 0;
+									case FNiagaraSimCacheViewModel::ESelectionMode::DataInterface:		return 1;
+									case FNiagaraSimCacheViewModel::ESelectionMode::DebugData:			return 2;
+									default:
+										checkNoEntry();
+										return 0;
+								}
+							}
+						)
 					+SWidgetSwitcher::Slot()
 					[
-						ListViewWidget.ToSharedRef()
+						VerticalScrollBar
+					]
+					+SWidgetSwitcher::Slot()
+					[
+						CustomDisplayScrollBar.ToSharedRef()
 					]
 					+SWidgetSwitcher::Slot()
 					[
@@ -143,43 +186,18 @@ void SNiagaraSimCacheView::Construct(const FArguments& InArgs)
 					]
 				]
 			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda(
-						[this]
-						{
-							switch (SimCacheViewModel->GetSelectionMode())
-							{
-								case FNiagaraSimCacheViewModel::ESelectionMode::SystemInstance:
-								case FNiagaraSimCacheViewModel::ESelectionMode::Emitter:			return 0;
-								case FNiagaraSimCacheViewModel::ESelectionMode::DataInterface:		return 1;
-								case FNiagaraSimCacheViewModel::ESelectionMode::DebugData:			return 2;
-								default:
-									checkNoEntry();
-									return 0;
-							}
-						}
-					)
-				+SWidgetSwitcher::Slot()
-				[
-					VerticalScrollBar
-				]
-				+SWidgetSwitcher::Slot()
-				[
-					CustomDisplayScrollBar.ToSharedRef()
-				]
-				+SWidgetSwitcher::Slot()
-				[
-					SNullWidget::NullWidget
-				]
+				HorizontalScrollBar
 			]
 		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
+		+ SWidgetSwitcher::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
 		[
-			HorizontalScrollBar
+			SNew(STextBlock)
+			.Text(LOCTEXT("EmptySpreadsheet", "Capture a frame to view attributes."))
 		]
 	];
 };
@@ -245,7 +263,7 @@ void SNiagaraSimCacheView::UpdateCustomDisplayWidget()
 			}
 			else
 			{
-				MissingCustomDisplayText = LOCTEXT("NoDebugData", "Data Data not found inside cache");
+				MissingCustomDisplayText = LOCTEXT("NoDebugData", "Debug Data not found inside cache");
 			}
 			break;
 		}

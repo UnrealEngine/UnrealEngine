@@ -11,6 +11,7 @@
 #include "UObject/UObjectIterator.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 
@@ -21,8 +22,9 @@ void SNiagaraDebugCaptureView::OnNumFramesChanged(int32 InNumFrames)
 	NumFrames = FMath::Max(1, InNumFrames);
 }
 
-void SNiagaraDebugCaptureView::CreateComponentSelectionMenuContent(FMenuBuilder& MenuBuilder) 
+void SNiagaraDebugCaptureView::RefreshComponentItems()
 {
+	ComponentItems.Reset();
 	for(TObjectIterator<UNiagaraComponent> NiagaraComponentIt; NiagaraComponentIt; ++NiagaraComponentIt)
 	{
 		UNiagaraComponent* NiagaraComponent = *NiagaraComponentIt;
@@ -53,18 +55,32 @@ void SNiagaraDebugCaptureView::CreateComponentSelectionMenuContent(FMenuBuilder&
 			continue;
 		}
 
-		FText ComponentName;
-		FText ComponentTooltip;
-		GetComponentNameAndTooltip(NiagaraComponent, ComponentName, ComponentTooltip);
+		ComponentItems.Emplace(NiagaraComponent);
+	}
 
-		MenuBuilder.AddMenuEntry(
-			ComponentName,
-			ComponentTooltip,
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([&, WeakNiagaraComponent=MakeWeakObjectPtr(NiagaraComponent)]()
-			{
-				WeakTargetComponent = WeakNiagaraComponent;
-			})));
+	if (ComponentComboBox.IsValid())
+	{
+		ComponentComboBox->RefreshOptions();
+		ComponentComboBox->SetSelectedItem(ResolveTargetComponent());
+	}
+}
+
+TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateComponentComboItem(TWeakObjectPtr<UNiagaraComponent> Item) const
+{
+	FText ComponentName;
+	FText ComponentTooltip;
+	GetComponentNameAndTooltip(Item.Get(), ComponentName, ComponentTooltip);
+
+	return SNew(STextBlock)
+		.Text(ComponentName)
+		.ToolTipText(ComponentTooltip);
+}
+
+void SNiagaraDebugCaptureView::OnComponentSelectionChanged(TWeakObjectPtr<UNiagaraComponent> NewSelection, ESelectInfo::Type SelectInfo)
+{
+	if (NewSelection.IsValid())
+	{
+		WeakTargetComponent = NewSelection;
 	}
 }
 
@@ -131,30 +147,8 @@ TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateCaptureMenuContent()
 		
 	}
 	MenuBuilder.EndSection();
-	MenuBuilder.BeginSection("TargetSelection", LOCTEXT("TargetSelectionMenu", "Component Selection"));
-	{
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("TargetSelection", "Target Component"),
-			LOCTEXT("TargetSelectionTooltip", "Select the Niagara Component of this system for capturing."),
-			FNewMenuDelegate::CreateRaw(this, &SNiagaraDebugCaptureView::CreateComponentSelectionMenuContent)
-		);
-	}
-	MenuBuilder.EndSection();
 
-	
 	return MenuBuilder.MakeWidget();
-}
-
-TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateFilterMenuContent()
-{
-	TSharedRef<SWidget> Content = SNew(SBox)
-	.MinDesiredHeight(400.0f)
-	.MinDesiredWidth(200.0f)
-	[
-		OverviewFilterWidget.ToSharedRef()
-	];
-	
-	return Content;
 }
 
 FText SNiagaraDebugCaptureView::GetCaptureLabel()
@@ -198,6 +192,31 @@ FSlateIcon SNiagaraDebugCaptureView::GetCaptureIcon()
 
 
 
+FText SNiagaraDebugCaptureView::GetTargetComponentLabel() const
+{
+	FText Name;
+	FText Tooltip;
+	GetComponentNameAndTooltip(ResolveTargetComponent(), Name, Tooltip);
+
+	// World/actor targets can be long, so elide for the toolbar and let the tooltip carry the full text.
+	constexpr int32 MaxLength = 28;
+	FString NameString = Name.ToString();
+	if (NameString.Len() > MaxLength)
+	{
+		NameString.RightChopInline(NameString.Len() - MaxLength, EAllowShrinking::No);
+		NameString.InsertAt(0, TEXT("..."));
+	}
+	return FText::FromString(NameString);
+}
+
+FText SNiagaraDebugCaptureView::GetTargetComponentTooltip() const
+{
+	FText Name;
+	FText Tooltip;
+	GetComponentNameAndTooltip(ResolveTargetComponent(), Name, Tooltip);
+	return FText::Format(LOCTEXT("TargetComponentTooltipFmt", "Capturing from: {0}"), Tooltip);
+}
+
 FName GetTempCacheName(const FString& SystemName)
 {
 	return FNiagaraEditorUtilities::GetUniqueObjectName<UNiagaraSimCache>(GetTransientPackage(), TEXT("TempCache_") + SystemName);
@@ -215,22 +234,26 @@ void SNiagaraDebugCaptureView::Construct(const FArguments& InArgs, const TShared
 	SimCacheViewModel.Get()->Initialize(CapturedCache);
 	CapturedCache->SetFlags(RF_Transient);
 
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bShowOptions = false;
+	// Track cache validity so the rail and its toggle enable/disable as captures come and go.
+	SimCacheViewModel->OnViewDataChanged().AddSP(this, &SNiagaraDebugCaptureView::OnViewDataChanged);
+	bLastBroadcastSelectionPanelVisible = IsSelectionPanelVisible();
 
-	SAssignNew(OverviewFilterWidget, SNiagaraSimCacheOverview)
-			.SimCacheViewModel(SimCacheViewModel);
-	
 	FSlimHorizontalToolBarBuilder DebugCaptureToolbarBuilder (MakeShareable(new FUICommandList), FMultiBoxCustomization::None);
 
-	DebugCaptureToolbarBuilder.BeginSection("Filter");
+	DebugCaptureToolbarBuilder.BeginSection("Selection");
 	{
-		DebugCaptureToolbarBuilder.AddComboButton(
-			FUIAction(),
-			FOnGetContent::CreateRaw(this, &SNiagaraDebugCaptureView::GenerateFilterMenuContent),
-			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(SimCacheViewModel.ToSharedRef(), &FNiagaraSimCacheViewModel::GetSelectedText)),
-			LOCTEXT("FilterCombo_Tooltip", "Change filter and selection"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(),"Icons.Filter")
+		DebugCaptureToolbarBuilder.AddToolBarButton(
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SNiagaraDebugCaptureView::ToggleSelectionPanel),
+				// Disabled until a capture exists; there is nothing to pick or filter beforehand.
+				FCanExecuteAction::CreateSP(this, &SNiagaraDebugCaptureView::HasFrameData),
+				FIsActionChecked::CreateSP(this, &SNiagaraDebugCaptureView::IsSelectionPanelVisible)
+			),
+			NAME_None,
+			LOCTEXT("ToggleSelectionPanel", "Buffers & Attributes"),
+			LOCTEXT("ToggleSelectionPanelTooltip", "Show or hide the buffers & attributes selection panel."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Filter"),
+			EUserInterfaceActionType::ToggleButton
 		);
 	}
 	DebugCaptureToolbarBuilder.EndSection();
@@ -297,11 +320,49 @@ void SNiagaraDebugCaptureView::Construct(const FArguments& InArgs, const TShared
 	}
 	DebugCaptureToolbarBuilder.EndSection();
 
+	RefreshComponentItems();
+
 	ChildSlot
 	[
-		DebugCaptureToolbarBuilder.MakeWidget()
+		SNew(SHorizontalBox)
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			DebugCaptureToolbarBuilder.MakeWidget()
+		]
+		// Filler pushes the target picker to the far right.
+		+SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			SNullWidget::NullWidget
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(6.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("TargetLabel", "Target"))
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+		[
+			SAssignNew(ComponentComboBox, SComboBox<TWeakObjectPtr<UNiagaraComponent>>)
+			.OptionsSource(&ComponentItems)
+			.OnGenerateWidget(this, &SNiagaraDebugCaptureView::GenerateComponentComboItem)
+			.OnSelectionChanged(this, &SNiagaraDebugCaptureView::OnComponentSelectionChanged)
+			.OnComboBoxOpening(this, &SNiagaraDebugCaptureView::RefreshComponentItems)
+			.ToolTipText(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraDebugCaptureView::GetTargetComponentTooltip)))
+			.InitiallySelectedItem(ResolveTargetComponent())
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraDebugCaptureView::GetTargetComponentLabel)))
+			]
+		]
 	];
-	
+
 }
 
 SNiagaraDebugCaptureView::SNiagaraDebugCaptureView()
@@ -316,6 +377,28 @@ SNiagaraDebugCaptureView::~SNiagaraDebugCaptureView()
 		CapturedCache->MarkAsGarbage();
 		CapturedCache.Reset();
 	}
+}
+
+void SNiagaraDebugCaptureView::ToggleSelectionPanel()
+{
+	bSelectionPanelVisible = !bSelectionPanelVisible;
+	RefreshSelectionPanelVisibility();
+}
+
+void SNiagaraDebugCaptureView::RefreshSelectionPanelVisibility()
+{
+	const bool bVisible = IsSelectionPanelVisible();
+	if (bVisible != bLastBroadcastSelectionPanelVisible)
+	{
+		bLastBroadcastSelectionPanelVisible = bVisible;
+		SelectionPanelVisibilityChangedDelegate.ExecuteIfBound(bVisible);
+	}
+}
+
+void SNiagaraDebugCaptureView::OnViewDataChanged(const bool bFullRefresh)
+{
+	// A capture (or its removal) flips cache validity, which changes effective rail visibility.
+	RefreshSelectionPanelVisibility();
 }
 
 void SNiagaraDebugCaptureView::OnCaptureSelected()
@@ -333,62 +416,111 @@ void SNiagaraDebugCaptureView::OnCaptureSelected()
 	}
 }
 
+UNiagaraComponent* SNiagaraDebugCaptureView::ResolveTargetComponent() const
+{
+	if (UNiagaraComponent* Target = WeakTargetComponent.Get())
+	{
+		return Target;
+	}
+
+	// The chosen target was destroyed (e.g. PIE ended), so fall back to the editor's preview component rather than silently no-op the capture.
+	return SystemViewModel.IsValid() ? SystemViewModel->GetPreviewComponent() : nullptr;
+}
+
+void SNiagaraDebugCaptureView::EnsureTargetActiveForCapture(UNiagaraComponent* TargetComponent)
+{
+	if (TargetComponent == nullptr || TargetComponent->IsActive())
+	{
+		return;
+	}
+
+	// The preview component is driven by the view model (Sequencer + DesiredAge), so restart it through ResetSystem to keep that coupling intact; an arbitrary component has no such coupling.
+	if (SystemViewModel.IsValid() && TargetComponent == SystemViewModel->GetPreviewComponent())
+	{
+		SystemViewModel->ResetSystem();
+	}
+	else
+	{
+		TargetComponent->Activate(true);
+	}
+}
+
 void SNiagaraDebugCaptureView::OnSingleFrameSelected()
 {
-	UNiagaraComponent* TargetComponent = WeakTargetComponent.Get();
-	if(!bIsCaptureActive && TargetComponent && CapturedCache.IsValid())
+	UNiagaraComponent* TargetComponent = ResolveTargetComponent();
+	if (bIsCaptureActive || TargetComponent == nullptr || !CapturedCache.IsValid())
 	{
-		TSharedPtr<ISequencer> Sequencer = SystemViewModel.Get()->GetSequencer();
-		Sequencer->OnPlay(false);
-
-		FQualifiedFrameTime StartTime = Sequencer->GetGlobalTime();
-		float CurrentAge = TargetComponent->GetDesiredAge();
-
-		UNiagaraSimCache* OutCache = CapturedCache.Get();
-
-		SimCacheCapture.CaptureCurrentFrameImmediate(CapturedCache.Get(), FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, OutCache, true, 0.01666f);
-
-		if(OutCache)
-		{
-			// 60fps
-			FFrameRate SystemFrameRate (60, 1);
-			FFrameTime NewTime = StartTime.ConvertTo(SystemFrameRate) + FQualifiedFrameTime(1, SystemFrameRate).Time;
-			
-			TargetComponent->SetDesiredAge(CurrentAge + 0.01666f);
-			
-			Sequencer->SetGlobalTime(ConvertFrameTime(NewTime, SystemFrameRate, StartTime.Rate));
-			
-			OnCaptureComplete(CapturedCache.Get());
-		}
+		return;
 	}
+
+	EnsureTargetActiveForCapture(TargetComponent);
+
+	// Only the editor preview component is driven by the Sequencer (in DesiredAge mode). An arbitrary level/PIE component is not, so we must not touch the Sequencer or its desired age for those.
+	const bool bIsPreviewComponent = SystemViewModel.IsValid() && TargetComponent == SystemViewModel->GetPreviewComponent();
+	TSharedPtr<ISequencer> Sequencer = bIsPreviewComponent ? SystemViewModel->GetSequencer() : nullptr;
+
+	FQualifiedFrameTime StartTime;
+	float CurrentAge = 0.0f;
+	if (Sequencer.IsValid())
+	{
+		Sequencer->OnPlay(false);
+		StartTime = Sequencer->GetGlobalTime();
+		CurrentAge = TargetComponent->GetDesiredAge();
+	}
+
+	UNiagaraSimCache* OutCache = CapturedCache.Get();
+	SimCacheCapture.CaptureCurrentFrameImmediate(CapturedCache.Get(), FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, OutCache, true, 0.01666f);
+
+	if (Sequencer.IsValid())
+	{
+		// Keep the editor timeline in sync with the frame we just advanced (60fps).
+		const FFrameRate SystemFrameRate(60, 1);
+		const FFrameTime NewTime = StartTime.ConvertTo(SystemFrameRate) + FQualifiedFrameTime(1, SystemFrameRate).Time;
+
+		TargetComponent->SetDesiredAge(CurrentAge + 0.01666f);
+		Sequencer->SetGlobalTime(ConvertFrameTime(NewTime, SystemFrameRate, StartTime.Rate));
+	}
+
+	OnCaptureComplete(CapturedCache.Get());
 }
 
 void SNiagaraDebugCaptureView::OnMultiFrameSelected()
 {
-	UNiagaraComponent* TargetComponent = WeakTargetComponent.Get();
-	if(!bIsCaptureActive && TargetComponent)
+	UNiagaraComponent* TargetComponent = ResolveTargetComponent();
+	if (bIsCaptureActive || TargetComponent == nullptr)
 	{
-		UNiagaraSimCache* MultiFrameCache = NewObject<UNiagaraSimCache>(GetTransientPackage(), GetTempCacheName(TargetComponent->GetFXSystemAsset()->GetName()));
-		MultiFrameCache->SetFlags(RF_Transient);
-		
-		FNiagaraSimCacheCaptureParameters CaptureParameters;
-		CaptureParameters.NumFrames = NumFrames;
-		CaptureParameters.bCaptureAllFramesImmediatly = true;
-		CaptureParameters.ImmediateCaptureDeltaTime = 0.01666f;
-		
-		bIsCaptureActive = true;
-
-		SimCacheCapture.OnCaptureComplete().AddSP(this, &SNiagaraDebugCaptureView::OnCaptureComplete);
-		
-		SimCacheCapture.CaptureNiagaraSimCache(MultiFrameCache, FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, CaptureParameters);
+		return;
 	}
+
+	EnsureTargetActiveForCapture(TargetComponent);
+
+	UNiagaraSimCache* MultiFrameCache = NewObject<UNiagaraSimCache>(GetTransientPackage(), GetTempCacheName(TargetComponent->GetFXSystemAsset()->GetName()));
+	MultiFrameCache->SetFlags(RF_Transient);
+
+	FNiagaraSimCacheCaptureParameters CaptureParameters;
+	CaptureParameters.NumFrames = NumFrames;
+	CaptureParameters.bCaptureAllFramesImmediatly = true;
+	CaptureParameters.ImmediateCaptureDeltaTime = 0.01666f;
+
+	bIsCaptureActive = true;
+
+	SimCacheCapture.OnCaptureComplete().AddSP(this, &SNiagaraDebugCaptureView::OnCaptureComplete);
+	SimCacheCapture.CaptureNiagaraSimCache(MultiFrameCache, FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, CaptureParameters);
 }
 
 void SNiagaraDebugCaptureView::OnCaptureComplete(UNiagaraSimCache* CapturedSimCache)
 {
 	bIsCaptureActive = false;
-	SystemViewModel.Get()->GetSequencer().Get()->Pause();
-				
+
+	// Only the preview component is sequencer-driven; pausing for an arbitrary level/PIE target would wrongly stop the editor preview.
+	if (SystemViewModel.IsValid() && ResolveTargetComponent() == SystemViewModel->GetPreviewComponent())
+	{
+		if (TSharedPtr<ISequencer> Sequencer = SystemViewModel->GetSequencer())
+		{
+			Sequencer->Pause();
+		}
+	}
+
 	SimCacheViewModel->RefreshSelection();
 
 	switch(FrameMode)

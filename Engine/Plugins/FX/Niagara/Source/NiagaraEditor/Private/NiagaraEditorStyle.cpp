@@ -813,7 +813,7 @@ void FNiagaraEditorStyle::InitSimCacheEditor()
 	const FSlateColor DefaultForeground = FAppStyle::GetSlateColor("DefaultForeground");
 	const FLinearColor SystemBackground = FLinearColor(0.05f, 0.05f, 0.05f);
 
-	Set("NiagaraEditor.SimCache.SystemItem", FTableRowStyle()
+	FTableRowStyle SystemItemStyle = FTableRowStyle()
 		.SetEvenRowBackgroundBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SystemBackground))
 		.SetEvenRowBackgroundHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive))
 		.SetOddRowBackgroundBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SystemBackground))
@@ -822,7 +822,8 @@ void FNiagaraEditorStyle::InitSimCacheEditor()
 		.SetActiveBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 		.SetActiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 		.SetInactiveBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive))
-		.SetInactiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive)));
+		.SetInactiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive));
+	Set("NiagaraEditor.SimCache.SystemItem", SystemItemStyle);
 
 	FTableRowStyle EmitterStyle = FTableRowStyle()
 		.SetEvenRowBackgroundBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SystemBackground))
@@ -836,7 +837,7 @@ void FNiagaraEditorStyle::InitSimCacheEditor()
 		.SetInactiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive));
 	Set("NiagaraEditor.SimCache.EmitterItem", EmitterStyle);
 
-	Set("NiagaraEditor.SimCache.ComponentItem", FTableRowStyle()
+	FTableRowStyle ComponentItemStyle = FTableRowStyle()
 		.SetEvenRowBackgroundBrush(FSlateNoResource())
 		.SetEvenRowBackgroundHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive))
 		.SetOddRowBackgroundBrush(FSlateNoResource())
@@ -845,13 +846,28 @@ void FNiagaraEditorStyle::InitSimCacheEditor()
 		.SetActiveBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 		.SetActiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor))
 		.SetInactiveBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive))
-		.SetInactiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive)));
+		.SetInactiveHoveredBrush(CORE_IMAGE_BRUSH("Common/Selection", Icon8x8, SelectionColor_Inactive));
+	Set("NiagaraEditor.SimCache.ComponentItem", ComponentItemStyle);
 
 	FTableRowStyle DataInterfaceStyle = EmitterStyle;
 	Set("NiagaraEditor.SimCache.DataInterfaceItem", DataInterfaceStyle);
 
 	FTableRowStyle DebugDataStyle = EmitterStyle;
 	Set("NiagaraEditor.SimCache.DebugData", DebugDataStyle);
+
+	// No-hover variants for the attribute tree: keep the selection highlight but drop the mouse-over highlight by matching the hovered brushes to the resting ones.
+	auto MakeNoHoverStyle = [](FTableRowStyle Style)
+	{
+		Style.SetEvenRowBackgroundHoveredBrush(Style.EvenRowBackgroundBrush);
+		Style.SetOddRowBackgroundHoveredBrush(Style.OddRowBackgroundBrush);
+		Style.SetInactiveHoveredBrush(Style.InactiveBrush);
+		return Style;
+	};
+	Set("NiagaraEditor.SimCache.SystemItem.NoHover", MakeNoHoverStyle(SystemItemStyle));
+	Set("NiagaraEditor.SimCache.EmitterItem.NoHover", MakeNoHoverStyle(EmitterStyle));
+	Set("NiagaraEditor.SimCache.ComponentItem.NoHover", MakeNoHoverStyle(ComponentItemStyle));
+	Set("NiagaraEditor.SimCache.DataInterfaceItem.NoHover", MakeNoHoverStyle(DataInterfaceStyle));
+	Set("NiagaraEditor.SimCache.DebugData.NoHover", MakeNoHoverStyle(DebugDataStyle));
 
 	const FLinearColor NormalColor(0.15f, 0.15f, 0.15f, 1);
 

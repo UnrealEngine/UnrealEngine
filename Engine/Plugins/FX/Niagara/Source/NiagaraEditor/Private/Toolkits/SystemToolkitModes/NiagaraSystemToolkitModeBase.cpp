@@ -30,6 +30,7 @@
 #include "Widgets/SDataHierarchyEditor.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Input/SButton.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "Widgets/SNiagaraSelectedObjectsDetails.h"
@@ -37,6 +38,7 @@
 #include "NiagaraObjectSelection.h"
 #include "NiagaraSimulationStageBase.h"
 #include "Widgets/SNiagaraDebugCaptureView.h"
+#include "Widgets/SNiagaraSimCacheOverview.h"
 #include "Widgets/SNiagaraSimCacheView.h"
 #include "Widgets/SNiagaraSimCacheViewTimeline.h"
 #include "Widgets/SNiagaraSimCacheViewTransportControls.h"
@@ -727,40 +729,93 @@ TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_DebugCacheSpreadshe
 {
 	check(Args.GetTabId().TabType == DebugCacheSpreadsheetTabID);
 
+	const TSharedRef<FNiagaraSimCacheViewModel> SimCacheViewModel = SystemToolkit.Pin()->GetSimCacheViewModel().ToSharedRef();
+
 	TSharedRef<SNiagaraSimCacheView> SimCacheSpreadsheetView =
 		SNew(SNiagaraSimCacheView)
-		.SimCacheViewModel(SystemToolkit.Pin()->GetSimCacheViewModel());
+		.SimCacheViewModel(SimCacheViewModel);
 
 	TSharedRef<SNiagaraDebugCaptureView> DebugCaptureView =
-		SNew(SNiagaraDebugCaptureView, SystemToolkit.Pin()->GetSystemViewModel().ToSharedRef(), SystemToolkit.Pin()->GetSimCacheViewModel().ToSharedRef());
+		SNew(SNiagaraDebugCaptureView, SystemToolkit.Pin()->GetSystemViewModel().ToSharedRef(), SimCacheViewModel);
 
-	const TSharedRef<SVerticalBox> Contents = SNew(SVerticalBox);
+	TSharedRef<SNiagaraSimCacheOverview> SelectionPanel =
+		SNew(SNiagaraSimCacheOverview)
+		.SimCacheViewModel(SimCacheViewModel);
 
-	Contents->AddSlot()
-		.FillHeight(1.0f)
+	const TWeakPtr<SNiagaraDebugCaptureView> WeakCaptureView = DebugCaptureView;
+
+	// Persist the user's dragged rail width so toggling the panel off and back on restores it.
+	SSplitter::FOnSlotResized OnRailResized = SSplitter::FOnSlotResized::CreateLambda(
+		[WeakCaptureView](float InFraction)
+		{
+			if (const TSharedPtr<SNiagaraDebugCaptureView> CaptureView = WeakCaptureView.Pin())
+			{
+				CaptureView->SetSelectionPanelWidthFraction(InFraction);
+			}
+		}
+	);
+
+	TSharedRef<SSplitter> SimCacheSplitter =
+		SNew(SSplitter)
+		.Orientation(Orient_Horizontal)
+		+SSplitter::Slot()
 		[
-			SNew(SVerticalBox)
-			+SVerticalBox::Slot()
-			[
-				SNew(SSplitter)
-				.Orientation(Orient_Vertical)
-				+SSplitter::Slot()
-				.SizeRule(SSplitter::SizeToContent)
-				[
-					DebugCaptureView
-				]
-				+SSplitter::Slot()
-				.Value(0.8f)
-				[
-					SimCacheSpreadsheetView
-				]
-			]
+			SimCacheSpreadsheetView
 		];
+
+	// Start with the rail present only when there is already frame data to interact with.
+	if (DebugCaptureView->IsSelectionPanelVisible())
+	{
+		SimCacheSplitter->AddSlot(0)
+			.Value(DebugCaptureView->GetSelectionPanelWidthFraction())
+			.OnSlotResized(OnRailResized)
+			[
+				SelectionPanel
+			];
+	}
+
+	// Toggling the toolbar button adds or removes the rail slot, so the spreadsheet reclaims the full width when it is hidden.
+	DebugCaptureView->OnSelectionPanelVisibilityChanged().BindLambda(
+		[WeakSplitter = TWeakPtr<SSplitter>(SimCacheSplitter), WeakCaptureView, SelectionPanel, OnRailResized](bool bVisible)
+		{
+			const TSharedPtr<SSplitter> Splitter = WeakSplitter.Pin();
+			const TSharedPtr<SNiagaraDebugCaptureView> CaptureView = WeakCaptureView.Pin();
+			if (!Splitter.IsValid() || !CaptureView.IsValid())
+			{
+				return;
+			}
+
+			const bool bRailPresent = Splitter->GetChildren()->Num() > 1;
+			if (bVisible && !bRailPresent)
+			{
+				Splitter->AddSlot(0)
+					.Value(CaptureView->GetSelectionPanelWidthFraction())
+					.OnSlotResized(OnRailResized)
+					[
+						SelectionPanel
+					];
+			}
+			else if (!bVisible && bRailPresent)
+			{
+				Splitter->RemoveAt(0);
+			}
+		}
+	);
 
 	TSharedRef<SDockTab> SpawnedTab =
 		SNew(SDockTab)
 		[
-			Contents
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				DebugCaptureView
+			]
+			+SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SimCacheSplitter
+			]
 		];
 
 	return SpawnedTab;
