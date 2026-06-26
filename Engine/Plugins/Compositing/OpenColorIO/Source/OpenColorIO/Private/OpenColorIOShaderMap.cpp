@@ -310,6 +310,9 @@ void FOpenColorIOShaderMap::LoadFromDerivedDataCache(const FOpenColorIOTransform
 				if (InOutShaderMap->Serialize(LoadCtx))
 				{
 					checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
+					// The friendly name is not part of the (content-addressed) serialized value; restore it
+					// live from the requesting color transform so debug/logging output stays populated after a DDC load.
+					InOutShaderMap->FriendlyName = InColorTransform->GetFriendlyName();
 					InOutShaderMap->Register(InPlatform);
 				}
 				else
@@ -386,9 +389,11 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 			// Setup the compilation environment.
 			InColorTransform->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
   
-			// Store the ColorTransform name for debugging purposes.
+			// Store the ColorTransform name for debugging purposes. This lives on the shader map (not the
+			// content-addressed shader map content) so that the owner-derived name never perturbs the
+			// deterministic DDC value.
+			FriendlyName = InColorTransform->GetFriendlyName();
 			FOpenColorIOShaderMapContent* NewContent = new FOpenColorIOShaderMapContent(InPlatform);
-			NewContent->FriendlyName = InColorTransform->GetFriendlyName();
 			NewContent->OpenColorIOCompilationOutput = InOpenColorIOCompilationOutput;
 			NewContent->ShaderMapId = InShaderMapId;
 			AssignContent(NewContent);
@@ -447,7 +452,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 			{
 				TArray<int32> CurrentShaderMapId;
 				CurrentShaderMapId.Add(CompilingId);
-				GOpenColorIOShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+				GOpenColorIOShaderCompilationManager.FinishCompilation(*FriendlyName, CurrentShaderMapId);
 			}
 		}
 	}
@@ -464,7 +469,7 @@ FShader* FOpenColorIOShaderMap::ProcessCompilationResultsForSingleJob(const TRef
 
 	const FOpenColorIOShaderType* OpenColorIOShaderType = CurrentJob->Key.ShaderType->GetOpenColorIOShaderType();
 	check(OpenColorIOShaderType);
-	Shader = OpenColorIOShaderType->FinishCompileShader(InShaderMapHash, *CurrentJob, GetContent()->FriendlyName);
+	Shader = OpenColorIOShaderType->FinishCompileShader(InShaderMapHash, *CurrentJob, FriendlyName);
 	bCompiledSuccessfully = CurrentJob->bSucceeded;
 
 	check(Shader && Shader->GetCodeSize() > 0);
