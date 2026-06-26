@@ -43,13 +43,15 @@ UE_INTERNAL struct FAssetHeaderPatcher
 		 * What the Verse class fold needs (see TryRemapVerseClassReference): content Verse classes share one
 		 * "/<Mount>/_Verse" package per plugin and encode the submodule in the object name, so they can't be remapped
 		 * through the file/package map; the subfolder is spliced into the object name as "<SubFolder>-<Name>" instead.
+		 * The legacy per-class shape ("/<Mount>/_Verse/<Name>") instead gets "<SubFolder>_" spliced into the package name.
 		 * Empty VerseSubmodulePrefix means no fold.
 		 */
 		struct FVerseClassRelocation
 		{
-			FString SrcMountPrefix;        // "/<SrcMountPoint>/"
-			FString DstMountPrefix;        // "/<DstMountPoint>/"
-			FString VerseSubmodulePrefix;  // "<SubFolder>-" ('/' in multi-segment subfolders replaced with '-')
+			FString SrcMountPrefix;              // "/<SrcMountPoint>/"
+			FString DstMountPrefix;              // "/<DstMountPoint>/"
+			FString VerseSubmodulePrefix;        // "<SubFolder>-" ('/' in multi-segment subfolders replaced with '-')
+			FString VerseSubmoduleLegacyPrefix;  // "<SubFolder>_" (for the legacy per-class package-name shape)
 		};
 
 		FContext() = default;

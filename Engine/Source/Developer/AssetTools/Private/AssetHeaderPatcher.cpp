@@ -737,6 +737,7 @@ FAssetHeaderPatcher::FContext::FVerseClassRelocation FAssetHeaderPatcher::FConte
 	Relocation.SrcMountPrefix = FString(TEXT("/")) + InSrcRoot + TEXT("/");
 	Relocation.DstMountPrefix = FString(TEXT("/")) + InDstRoot + TEXT("/");
 	Relocation.VerseSubmodulePrefix = FString::Join(SubFolderSegments, TEXT("-")) + TEXT("-");
+	Relocation.VerseSubmoduleLegacyPrefix = FString::Join(SubFolderSegments, TEXT("_")) + TEXT("_");
 	return Relocation;
 }
 
@@ -1065,7 +1066,9 @@ public:
 	// their relocation; everything else is left to those redirects. Handles:
 	//  - Content Verse classes ("_Verse" / "_Verse/Assets"): mount swap, subfolder folded into the object name
 	//    (see FoldVerseSubmodulePrefix).
-	//  - Other Verse-generated packages ("_Verse/..."): mount swap only.
+	//  - Legacy per-class packages ("_Verse/<Name>" / "_Verse/Assets/<Name>"): mount swap, subfolder spliced into
+	//    the package name as "<SubFolder>_<Name>".
+	//  - VNI packages ("_Verse/VNI/..."): mount swap only.
 	// Returns false for anything else.
 	bool TryRemapVerseClassReference(const FCoreRedirectObjectName& InSrc, FCoreRedirectObjectName& OutDst) const
 	{
@@ -1116,10 +1119,23 @@ public:
 			return true;
 		}
 
-		// Other Verse-generated packages (legacy per-class, VNI): mount swap only (relocation lives in object names).
 		if (Rest.StartsWith(TEXTVIEW("_Verse/")))
 		{
-			OutDst = FCoreRedirectObjectName(InSrc.ObjectName, InSrc.OuterName, FName(*(VerseClassRelocation.DstMountPrefix + FString(Rest))));
+			// VNI packages carry their relocation in object names, not the package path: mount swap only.
+			if (Rest == TEXTVIEW("_Verse/VNI") || Rest.StartsWith(TEXTVIEW("_Verse/VNI/")))
+			{
+				OutDst = FCoreRedirectObjectName(InSrc.ObjectName, InSrc.OuterName, FName(*(VerseClassRelocation.DstMountPrefix + FString(Rest))));
+				return true;
+			}
+
+			// Legacy per-class package: the destination registers the relocated class under
+			// "_Verse[/Assets]/<SubFolder>_<Name>", so splice that prefix into the package name. The object name
+			// (the base name those redirects key on) is left unchanged.
+			const FStringView Head = Rest.StartsWith(TEXTVIEW("_Verse/Assets/")) ? TEXTVIEW("_Verse/Assets/") : TEXTVIEW("_Verse/");
+			const FStringView Tail = Rest.RightChop(Head.Len());
+			const FName DstPackage(*(VerseClassRelocation.DstMountPrefix + FString(Head)
+				+ VerseClassRelocation.VerseSubmoduleLegacyPrefix + FString(Tail)));
+			OutDst = FCoreRedirectObjectName(InSrc.ObjectName, InSrc.OuterName, DstPackage);
 			return true;
 		}
 
@@ -5387,6 +5403,7 @@ TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatch
 
 		const FTestVerseClassContext Normalized(TEXT("\\Foo\\\\Bar/"));
 		CHECK_EQUALS(TEXT("Verse submodule prefix"), Normalized.GetVerseClassRelocation().VerseSubmodulePrefix, FString(TEXT("Foo-Bar-")));
+		CHECK_EQUALS(TEXT("Verse submodule legacy prefix"), Normalized.GetVerseClassRelocation().VerseSubmoduleLegacyPrefix, FString(TEXT("Foo_Bar_")));
 		CHECK_EQUALS(TEXT("Source mount prefix"), Normalized.GetVerseClassRelocation().SrcMountPrefix, FString(TEXT("/SrcMount/")));
 		CHECK_EQUALS(TEXT("Destination mount prefix"), Normalized.GetVerseClassRelocation().DstMountPrefix, FString(TEXT("/DstMount/")));
 
@@ -5401,6 +5418,7 @@ TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatch
 		VerseClassRelocation.SrcMountPrefix = TEXT("/SrcMount/");
 		VerseClassRelocation.DstMountPrefix = TEXT("/DstMount/");
 		VerseClassRelocation.VerseSubmodulePrefix = TEXT("Sub-");
+		VerseClassRelocation.VerseSubmoduleLegacyPrefix = TEXT("Sub_");
 
 		const FString DummySrcDstAsset = TEXT("/SrcMount/Dummy");
 		const TMap<FString, FString> EmptyStringMap;
@@ -5463,10 +5481,27 @@ TEST_CASE_NAMED(FAssetHeaderPatcherVerseClassTests, "AssetTools.AssetHeaderPatch
 			Ref(TEXT("Module-asset"), TEXT(""), TEXT("/SrcMount/_Verse/Assets")),
 			Ref(TEXT("Sub-Module-asset"), TEXT(""), TEXT("/DstMount/_Verse/Assets")));
 
-		// Other Verse-generated packages (legacy per-class, VNI): mount swap only
+		// Legacy per-class packages: mount swap plus "<SubFolder>_" spliced into the package name; the object name
+		// (the base name the destination's redirects key on) is unchanged.
 		CheckRemap(
 			Ref(TEXT("class"), TEXT(""), TEXT("/SrcMount/_Verse/Module_class")),
-			Ref(TEXT("class"), TEXT(""), TEXT("/DstMount/_Verse/Module_class")));
+			Ref(TEXT("class"), TEXT(""), TEXT("/DstMount/_Verse/Sub_Module_class")));
+		CheckRemap(
+			Ref(TEXT(""), TEXT(""), TEXT("/SrcMount/_Verse/Module_class")),
+			Ref(TEXT(""), TEXT(""), TEXT("/DstMount/_Verse/Sub_Module_class")));
+		CheckRemap(
+			Ref(TEXT("Default__class"), TEXT(""), TEXT("/SrcMount/_Verse/Module_class")),
+			Ref(TEXT("Default__class"), TEXT(""), TEXT("/DstMount/_Verse/Sub_Module_class")));
+		// Base names contain '_'; the splice only prepends the prefix, leaving them intact.
+		CheckRemap(
+			Ref(TEXT("camera_switch_mode_device"), TEXT(""), TEXT("/SrcMount/_Verse/camera_switch_mode_device")),
+			Ref(TEXT("camera_switch_mode_device"), TEXT(""), TEXT("/DstMount/_Verse/Sub_camera_switch_mode_device")));
+		// Asset per-class packages get the same splice under "_Verse/Assets/".
+		CheckRemap(
+			Ref(TEXT("asset"), TEXT(""), TEXT("/SrcMount/_Verse/Assets/Module_asset")),
+			Ref(TEXT("asset"), TEXT(""), TEXT("/DstMount/_Verse/Assets/Sub_Module_asset")));
+
+		// VNI packages still mount swap only.
 		CheckRemap(
 			Ref(TEXT(""), TEXT(""), TEXT("/SrcMount/_Verse/VNI/SomeModule")),
 			Ref(TEXT(""), TEXT(""), TEXT("/DstMount/_Verse/VNI/SomeModule")));
