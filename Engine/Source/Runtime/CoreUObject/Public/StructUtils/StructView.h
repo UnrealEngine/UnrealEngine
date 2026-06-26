@@ -2,10 +2,32 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/DerivedFrom.h"
+#include "Concepts/InstancedStruct.h"
+#include "Concepts/NotCVRefTo.h"
+#include "Concepts/SharedStruct.h"
+#include "Concepts/StructView.h"
+#include "Misc/NotNull.h"
+#include "Misc/UEOps.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils.h"
 #include <type_traits>
+
+namespace UE::CoreUObject::Private
+{
+	// This describes the types that can be passed through a raw StructViewType(T&) constructor.
+	// We reject struct view, shared struct and instanced struct types, because they're never going to be
+	// used as a parameter to a view, and accepting them in the (T&) constructor means they will clash with the
+	// constructors dedicated for those types.
+	template <typename T, typename BaseType>
+	concept CCompatibleStructViewType =
+		!UE::CStructView<T> &&
+		!UE::CSharedStruct<T> &&
+		!UE::CInstancedStruct<T> &&
+		UE::CDerivedFrom<T, BaseType>;
+}
 
 ///////////////////////////////////////////////////////////////// FStructView /////////////////////////////////////////////////////////////////
 
@@ -88,15 +110,9 @@ public:
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
 	template <typename OtherType>
-	bool operator==(const OtherType& Other) const
+	bool UEOpEquals(const OtherType& Other) const
 	{
 		return ((ScriptStruct == Other.GetScriptStruct()) && (StructMemory == Other.GetMemory()));
-	}
-
-	template <typename OtherType>
-	bool operator!=(const OtherType& Other) const
-	{
-		return !operator==(Other);
 	}
 
 protected:
@@ -120,53 +136,45 @@ public:
 
 	explicit TStructView() = default;
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CoreUObject::Private::CCompatibleStructViewType<BaseStructT> T>
+		requires (!UE::CConst<T>)
 	TStructView(T& InStruct)
 		: FStructView(T::StaticStruct(), reinterpret_cast<uint8*>(&InStruct))
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	explicit TStructView(uint8* InStructMemory = nullptr)
-		: FStructView(T::StaticStruct(), InStructMemory)
+	explicit TStructView(uint8* InStructMemory)
+		: FStructView(BaseStructT::StaticStruct(), InStructMemory)
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	explicit TStructView(const UScriptStruct* InScriptStruct, uint8* InStructMemory = nullptr)
+	explicit TStructView(TNotNull<const UScriptStruct*> InScriptStruct, uint8* InStructMemory = nullptr)
 		: FStructView(InScriptStruct, InStructMemory)
 	{
-		checkf(!InScriptStruct || InScriptStruct->IsChildOf(TBaseStructure<T>::Get()), TEXT("Struct type must be a child of T!"));
+		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TStructView(TInstancedStruct<T>& InstancedStruct)
 		: FStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMutableMemory())
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TStructView(const TSharedStruct<T>& SharedStruct)
 		: FStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
 	{
 	}
 
 	/** Returns mutable reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T = BaseStructT>
 	T& Get() const
 	{
 		return UE::StructUtils::GetStructRef<T>(ScriptStruct, StructMemory);
 	}
 
 	/** Returns mutable pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T = BaseStructT>
 	T* GetPtr() const
 	{
 		return UE::StructUtils::GetStructPtr<T, BaseStructT>(ScriptStruct, StructMemory);
@@ -179,19 +187,11 @@ public:
 		return GetPtr();
 	}
 
-	/** Comparison operators. Note: it does not compare the internal structure itself */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator==(const TStructView<T>& Other) const
+	/** Comparison operator. Note: it does not compare the internal structure itself */
+	template <UE::CDerivedFrom<BaseStructT> T>
+	bool UEOpEquals(const TStructView<T>& Other) const
 	{
 		return ((ScriptStruct == Other.GetScriptStruct()) && (StructMemory == Other.GetMemory()));
-	}
-
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator!=(const TStructView<T>& Other) const
-	{
-		return !operator==(Other);
 	}
 };
 
@@ -250,14 +250,14 @@ public:
 	}
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
-	template<typename T>
+	template <typename T>
 	constexpr const T& Get() const
 	{
 		return UE::StructUtils::GetStructRef<T>(ScriptStruct, StructMemory);
 	}
 
 	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T>
+	template <typename T>
 	constexpr const T* GetPtr() const
 	{
 		return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
@@ -290,15 +290,9 @@ public:
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
 	template <typename OtherType>
-	bool operator==(const OtherType& Other) const
+	bool UEOpEquals(const OtherType& Other) const
 	{
 		return ((ScriptStruct == Other.GetScriptStruct()) && (StructMemory == Other.GetMemory()));
-	}
-
-	template <typename OtherType>
-	bool operator!=(const OtherType& Other) const
-	{
-		return !operator==(Other);
 	}
 
 	void SetStructData(const UScriptStruct* InScriptStruct, const uint8* InStructMemory)
@@ -326,59 +320,56 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 {
 	explicit TConstStructView() = default;
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CoreUObject::Private::CCompatibleStructViewType<BaseStructT> T>
 	TConstStructView(const T& InStruct)
 		: FConstStructView(T::StaticStruct(), reinterpret_cast<const uint8*>(&InStruct))
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	explicit TConstStructView(const uint8* InStructMemory = nullptr)
-		: FConstStructView(T::StaticStruct(), InStructMemory)
+	explicit TConstStructView(const uint8* InStructMemory)
+		: FConstStructView(BaseStructT::StaticStruct(), InStructMemory)
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	explicit TConstStructView(TNotNull<const UScriptStruct*> InScriptStruct, const uint8* InStructMemory = nullptr)
+		: FConstStructView(InScriptStruct, InStructMemory)
+	{
+		checkf(InScriptStruct->IsChildOf(TBaseStructure<BaseStructT>::Get()), TEXT("Struct type must be a child of T!"));
+	}
+
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TConstStructView(const TInstancedStruct<T>& InstancedStruct)
 		: FConstStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory())
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TConstStructView(const TSharedStruct<T>& SharedStruct)
 		: FConstStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TConstStructView(const TConstSharedStruct<T>& SharedStruct)
 		: FConstStructView(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory())
 	{
 	}
 
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T>
 	TConstStructView(const TStructView<T> StructView)
 		: FConstStructView(StructView.GetScriptStruct(), StructView.GetMemory())
 	{
 	}
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T = BaseStructT>
 	constexpr const T& Get() const
 	{
 		return UE::StructUtils::GetStructRef<T>(ScriptStruct, StructMemory);
 	}
 
 	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
+	template <UE::CDerivedFrom<BaseStructT> T = BaseStructT>
 	constexpr const T* GetPtr() const
 	{
 		return UE::StructUtils::GetStructPtr<T, BaseStructT>(ScriptStruct, StructMemory);
@@ -392,17 +383,9 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 	}
 
 	/** Comparison operators. Note: it does not compare the internal structure itself */
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator==(const TConstStructView<T>& Other) const
+	template <UE::CDerivedFrom<BaseStructT> T>
+	bool UEOpEquals(const TConstStructView<T>& Other) const
 	{
 		return ((ScriptStruct == Other.GetScriptStruct()) && (StructMemory == Other.GetMemory()));
-	}
-
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	bool operator!=(const TConstStructView<T>& Other) const
-	{
-		return !operator==(Other);
 	}
 };

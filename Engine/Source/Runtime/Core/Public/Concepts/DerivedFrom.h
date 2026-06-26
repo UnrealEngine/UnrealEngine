@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Class.h"
 #include "Concepts/CompleteType.h"
+#include "Concepts/SameAs.h"
 #include <type_traits>
 
 namespace UE
@@ -14,8 +16,17 @@ namespace UE
 	 */
 	template <typename DerivedType, typename BaseType>
 	concept CDerivedFrom =
-		UE::CCompleteType<DerivedType> &&
-		UE::CCompleteType<BaseType> &&
-		std::is_base_of_v<BaseType, DerivedType> &&
-		std::is_convertible_v<const volatile DerivedType*, const volatile BaseType*>;
+		// Only classes can be derived from one another
+		UE::CClass<DerivedType> &&
+		UE::CClass<BaseType> &&
+		(
+			// Check if the types are the same unqualified type and are class types - if so, we can skip the completeness checks
+			UE::CSameAs<const volatile DerivedType, const volatile BaseType> ||
+			(
+				UE::CCompleteType<DerivedType> &&
+				UE::CCompleteType<BaseType> &&
+				std::is_base_of_v<BaseType, DerivedType> &&
+				std::is_convertible_v<const volatile DerivedType*, const volatile BaseType*>
+			)
+		);
 }
