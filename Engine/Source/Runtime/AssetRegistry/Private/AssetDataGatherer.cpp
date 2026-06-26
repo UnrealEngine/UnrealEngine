@@ -16,6 +16,7 @@
 #include "AssetRegistryPrivate.h"
 #include "Async/ParallelFor.h"
 #include "Containers/BinaryHeap.h"
+#include "CoreGlobals.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMutex.h"
@@ -4960,10 +4961,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	// Call Schedule to push any recently added uncached files to the read queue, and also give it a list of any new directory priorities we have
 	FileReadScheduler->Schedule(LocalPriorityDirectories);
 
-	if (bSynchronousTick)
+	if (bSynchronousTick && !IsAsyncLoading())
 	{
 		// If we are in a synchronous tick, wait and retract jobs so we can ensure forward 
 		// progress within the gatherer in the event all task threads are blocked waiting on the gatherer.
+		// Skip while async loading is in progress: a blocking inline read on the loader/flush path stalls FlushAsyncLoading and trips the loader stall watchdog.
 		FileReadScheduler->Wait(FTimespan::FromMilliseconds(100.0));
 	}
 
