@@ -104,10 +104,11 @@ void UBTService_RunEQS::OnQueryFinished(TSharedPtr<FEnvQueryResult> Result)
 	bool bSuccess = Result->IsSuccessful() && (Result->Items.Num() >= 1);
 	if (bSuccess)
 	{
+		// The blackboard component can be torn down while the async query is in flight, so re-check before storing.
 		UBlackboardComponent* MyBlackboard = BTComp->GetBlackboardComponent();
 		UEnvQueryItemType* ItemTypeCDO = Result->ItemType->GetDefaultObject<UEnvQueryItemType>();
 
-		bSuccess = ItemTypeCDO->StoreInBlackboard(BlackboardKey, MyBlackboard, Result->RawData.GetData() + Result->Items[0].DataOffset);
+		bSuccess = MyBlackboard && ItemTypeCDO->StoreInBlackboard(BlackboardKey, MyBlackboard, Result->RawData.GetData() + Result->Items[0].DataOffset);
 		if (!bSuccess)
 		{
 			UE_VLOG(MyOwner, LogBehaviorTree, Warning, TEXT("Failed to store query result! item:%s key:%s"),
@@ -117,9 +118,10 @@ void UBTService_RunEQS::OnQueryFinished(TSharedPtr<FEnvQueryResult> Result)
 	}
 	else if (bUpdateBBOnFail)
 	{
-		UBlackboardComponent* MyBlackboard = BTComp->GetBlackboardComponent();
-		check(MyBlackboard);
-		MyBlackboard->ClearValue(BlackboardKey.GetSelectedKeyID());
+		if (UBlackboardComponent* MyBlackboard = BTComp->GetBlackboardComponent())
+		{
+			MyBlackboard->ClearValue(BlackboardKey.GetSelectedKeyID());
+		}
 	}
 
 	MyMemory->RequestID = INDEX_NONE;

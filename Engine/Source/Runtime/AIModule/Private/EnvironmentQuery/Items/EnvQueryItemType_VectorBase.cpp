@@ -13,6 +13,12 @@ void UEnvQueryItemType_VectorBase::AddBlackboardFilters(FBlackboardKeySelector& 
 
 bool UEnvQueryItemType_VectorBase::StoreInBlackboard(FBlackboardKeySelector& KeySelector, UBlackboardComponent* Blackboard, const uint8* RawData) const
 {
+	// Callers can have no blackboard to store into (e.g. a behavior tree running without one); fail soft.
+	if (Blackboard == nullptr)
+	{
+		return false;
+	}
+
 	bool bStored = false;
 	if (KeySelector.SelectedKeyType == UBlackboardKeyType_Vector::StaticClass())
 	{
