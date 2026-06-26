@@ -421,7 +421,8 @@ void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const 
 		OutGlyphsToRender.Reserve(OutGlyphsToRender.Num() + InTextLen);
 		for (const FKerningOnlyTextSequenceEntry& KerningOnlyTextSequenceEntry : KerningOnlyTextSequence)
 		{
-			if (!KerningOnlyTextSequenceEntry.FaceAndMemory.IsValid() || KerningOnlyTextSequenceEntry.FaceAndMemory->IsFaceLoading())
+			// It is possible that the fallback fontface is also async loading and thus cannot be used
+			if (!KerningOnlyTextSequenceEntry.FaceAndMemory.IsValid() || !KerningOnlyTextSequenceEntry.FaceAndMemory->IsFaceValid())
 			{
 				continue;
 			}
@@ -714,7 +715,8 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 
 		for (const FHarfBuzzTextSequenceEntry& HarfBuzzTextSequenceEntry : HarfBuzzTextSequence)
 		{
-			if (!HarfBuzzTextSequenceEntry.FaceAndMemory.IsValid())
+			// It is possible that the fallback fontface is also async loading and thus cannot be used
+			if (!HarfBuzzTextSequenceEntry.FaceAndMemory.IsValid() || !HarfBuzzTextSequenceEntry.FaceAndMemory->IsFaceValid())
 			{
 				continue;
 			}
