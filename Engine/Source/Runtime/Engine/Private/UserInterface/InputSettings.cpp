@@ -97,6 +97,12 @@ void UInputSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+	// Seed the Input.EnableGestureRecognizer cvar (the runtime source of truth) from config at ProjectSetting priority, so a hotfix can override it.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableGestureRecognizer")))
+	{
+		CVar->Set((bool)bEnableGestureRecognizer, ECVF_SetByProjectSetting);
+	}
+
 	PopulateAxisConfigs();
 	AddInternationalConsoleKey();
 

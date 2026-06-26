@@ -45,15 +45,12 @@ namespace
 	// Touched only from the game thread (cvar sink + engine-init delegate), so no synchronization is needed.
 	bool GNativeGestureManagerInstalled = false;
 
-	// Match the native Android gesture detector to (bEnableGestureRecognizer && Input.EnableNativeGestureRecognition).
+	// Match the native Android gesture detector to (Input.EnableGestureRecognizer && Input.EnableNativeGestureRecognition).
 	void UpdateNativeGestureManager()
 	{
 		using namespace UE::Jni;
 
-		bool bEnableGestureRecognizer = false;
-		GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
-
-		const bool bDesired = bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		const bool bDesired = FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
 		if (bDesired == GNativeGestureManagerInstalled)
 		{
 			return;
@@ -279,9 +276,14 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 	if (!bRegisteredNativeGestureLifecycle)
 	{
 		bRegisteredNativeGestureLifecycle = true;
+		const FConsoleVariableDelegate GestureSink = FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureManager(); });
 		if (IConsoleVariable* CVarNativeGestures = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableNativeGestureRecognition")))
 		{
-			CVarNativeGestures->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureManager(); }));
+			CVarNativeGestures->SetOnChangedCallback(GestureSink);
+		}
+		if (IConsoleVariable* CVarGestureRecognizer = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableGestureRecognizer")))
+		{
+			CVarGestureRecognizer->SetOnChangedCallback(GestureSink);
 		}
 		FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(&UpdateNativeGestureManager);
 	}

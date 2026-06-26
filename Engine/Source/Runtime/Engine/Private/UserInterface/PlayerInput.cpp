@@ -2422,7 +2422,7 @@ void UPlayerInput::Tick(float DeltaTime)
 {
 	ConditionalInitAxisProperties();
 
-	if (GetDefault<UInputSettings>()->bEnableGestureRecognizer)
+	if (FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled())
 	{
 		// Skip the software gesture recognizer when native platform gesture recognizers are active.
 		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())

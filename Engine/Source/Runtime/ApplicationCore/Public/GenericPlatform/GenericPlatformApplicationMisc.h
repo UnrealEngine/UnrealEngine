@@ -409,6 +409,9 @@ struct FGenericPlatformApplicationMisc
 	/** Returns true when native platform gesture recognizers should be used instead of software gesture detection. */
 	static APPLICATIONCORE_API bool AreNativeGesturesEnabled();
 
+	/** Returns true when the gesture recognizer is enabled. Mirrors UInputSettings::bEnableGestureRecognizer so it can be hotfixed. */
+	static APPLICATIONCORE_API bool IsGestureRecognizerEnabled();
+
 protected:
 	static APPLICATIONCORE_API bool CachedPhysicalScreenData;
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy CachedPhysicalScreenAccuracy;
@@ -422,4 +425,5 @@ protected:
 
 private:
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableNativeGestureRecognition;
+	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableGestureRecognizer;
 };

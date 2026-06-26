@@ -66,9 +66,24 @@ TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGest
 	ECVF_Preview
 );
 
+// Mirrors UInputSettings::bEnableGestureRecognizer (seeded from that config at ProjectSetting priority by
+// UInputSettings) so the global gesture switch can be read here and toggled by hotfix at runtime.
+// It is not reliable to read this cvar before UInputSettings::PostInitProperties has been run, but it can be set before then.
+TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableGestureRecognizer(
+	TEXT("Input.EnableGestureRecognizer"),
+	false,
+	TEXT("Global enable for the gesture recognizer. Mirrors the UInputSettings bEnableGestureRecognizer config value."),
+	ECVF_Default
+);
+
 bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()
 {
 	return CVarEnableNativeGestureRecognition.GetValueOnAnyThread();
+}
+
+bool FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled()
+{
+	return CVarEnableGestureRecognizer.GetValueOnAnyThread();
 }
 
 void FGenericPlatformApplicationMisc::PreInit()

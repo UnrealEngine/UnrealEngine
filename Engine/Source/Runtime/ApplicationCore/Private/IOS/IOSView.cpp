@@ -42,13 +42,10 @@ MTL::Device* GMetalDevice = nullptr;
 #if !PLATFORM_TVOS
 namespace
 {
-	// Match the native iOS gesture recognizers to (bEnableGestureRecognizer && Input.EnableNativeGestureRecognition).
+	// Match the native iOS gesture recognizers to (Input.EnableGestureRecognizer && Input.EnableNativeGestureRecognition).
 	void UpdateNativeGestureRecognizers()
 	{
-		bool bEnableGestureRecognizer = false;
-		GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnableGestureRecognizer"), bEnableGestureRecognizer, GInputIni);
-
-		const bool bDesired = bEnableGestureRecognizer && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		const bool bDesired = FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
 		if (FIOSView* View = [IOSAppDelegate GetDelegate].IOSView)
 		{
 			[View SetGestureRecognizersEnabled:bDesired];
@@ -263,9 +260,14 @@ namespace
 	if (!bRegisteredNativeGestureLifecycle)
 	{
 		bRegisteredNativeGestureLifecycle = true;
+		const FConsoleVariableDelegate GestureSink = FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureRecognizers(); });
 		if (IConsoleVariable* CVarNativeGestures = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableNativeGestureRecognition")))
 		{
-			CVarNativeGestures->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateNativeGestureRecognizers(); }));
+			CVarNativeGestures->SetOnChangedCallback(GestureSink);
+		}
+		if (IConsoleVariable* CVarGestureRecognizer = IConsoleManager::Get().FindConsoleVariable(TEXT("Input.EnableGestureRecognizer")))
+		{
+			CVarGestureRecognizer->SetOnChangedCallback(GestureSink);
 		}
 		FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(&UpdateNativeGestureRecognizers);
 	}
@@ -1195,6 +1197,12 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     Pan.minimumNumberOfTouches = 1;
     Pan.maximumNumberOfTouches = 1;
     Pan.cancelsTouchesInView = NO;
+    // Stay a passive observer: never withhold/swallow touch events from the view.
+    // delaysTouchesEnded defaults to YES, which buffers a touch's Ended phase and then
+    // discards it if a recognizer recognizes mid-sequence (e.g. dpad held while tapping
+    // fire), so Slate never sees the release and the button stays stuck pressed.
+    Pan.delaysTouchesBegan = NO;
+    Pan.delaysTouchesEnded = NO;
     Pan.delegate = self;
     [self addGestureRecognizer:Pan];
     [GestureRecognizers addObject:Pan];
@@ -1203,6 +1211,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     // Pinch — two-finger scale
     UIPinchGestureRecognizer* Pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePinchGesture:)];
     Pinch.cancelsTouchesInView = NO;
+    Pinch.delaysTouchesBegan = NO;
+    Pinch.delaysTouchesEnded = NO;
     Pinch.delegate = self;
     [self addGestureRecognizer:Pinch];
     [GestureRecognizers addObject:Pinch];
@@ -1211,6 +1221,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     // Rotate — two-finger rotation
     UIRotationGestureRecognizer* Rotation = [[UIRotationGestureRecognizer alloc] initWithTarget:self action:@selector(HandleRotateGesture:)];
     Rotation.cancelsTouchesInView = NO;
+    Rotation.delaysTouchesBegan = NO;
+    Rotation.delaysTouchesEnded = NO;
     Rotation.delegate = self;
     [self addGestureRecognizer:Rotation];
     [GestureRecognizers addObject:Rotation];
@@ -1220,6 +1232,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     UITapGestureRecognizer* Tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(HandleTapGesture:)];
     Tap.numberOfTapsRequired = 1;
     Tap.cancelsTouchesInView = NO;
+    Tap.delaysTouchesBegan = NO;
+    Tap.delaysTouchesEnded = NO;
     Tap.delegate = self;
     [self addGestureRecognizer:Tap];
     [GestureRecognizers addObject:Tap];
@@ -1228,6 +1242,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
     // Long Press — continuous (Began → Changed → Ended)
     UILongPressGestureRecognizer* LongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(HandleLongPressGesture:)];
     LongPress.cancelsTouchesInView = NO;
+    LongPress.delaysTouchesBegan = NO;
+    LongPress.delaysTouchesEnded = NO;
     LongPress.delegate = self;
     [self addGestureRecognizer:LongPress];
     [GestureRecognizers addObject:LongPress];
