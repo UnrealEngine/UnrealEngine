@@ -16,20 +16,22 @@ bool FSceneGraphNetAPI::AddReplicatedSubObject(TNotNull<verse::entity*> InParent
 	entity* Entity = InParentEntity;
 	UObject* SubObject = InSubObject;
 
-	if (!Entity->IsInitialized())
-	{
-		ensureMsgf(false, TEXT("Cannot add replicated subobjects until the entity is initialized: %s. Cannot replicated subobject: %s"), *GetNameSafe(Entity), *GetNameSafe(SubObject));
-		return false;
-	}
-
 	replication_component* RepComp = Entity->GetComponentByType<replication_component>();
-	if (!RepComp)
+
+	if (RepComp == nullptr)
 	{
-		// If a replication component doesn't exist post-Initialized state, it means we are not in a networked world or this entity is not replicated.
-		return false;
+		// Try to find any world associated with this entity pointer
+		const UWorld* World = UE::Net::EntityReplicationUtil::GetAnyWorld(Entity);
+		
+		// We try not to create a replication_component in non-replicated worlds, but if we don't have access to the world, we still need to create one to make the API easier to use.
+		if (!World || UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
+		{
+			// Create a replication_comp because the user wants to replicate subobject in the future if he called this.
+			RepComp = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<replication_component>(Entity);
+		}
 	}
 
-	return FEntityNetAccess::AddSubObject(RepComp, Entity, SubObject, NetCondition);
+	return RepComp && FEntityNetAccess::AddSubObject(RepComp, Entity, SubObject, NetCondition);
 }
 
 void FSceneGraphNetAPI::RemoveReplicatedSubObject(TNotNull<verse::entity*> InParentEntity, TNotNull<UObject*> InSubObject)

@@ -244,6 +244,36 @@ bool IsClientWorld(UWorld* World)
 	return !IsServerWorld(World);
 }
 
+bool IsInReplicatedWorld(const UWorld* World)
+{
+	return World && (!GIsEditor || World->WorldType == EWorldType::PIE) && (World->GetNetMode() != NM_Standalone) && (World->IsPlayingReplay() == false);
+}
+
+UWorld* GetAnyWorld(verse::entity* Entity)
+{
+	UWorld* World = nullptr;
+
+	while (!World && Entity)
+	{
+		// If the entity has been added to a scene already, the world will be valid
+		// Otherwise try to see if it is already outer to a world.
+		World = Entity->GetWorld() ? Entity->GetWorld() : Entity->UObject::GetWorld();
+
+		if (!World)
+		{
+			if (UObject* Outer = Entity->GetOuter())
+			{
+				World = Outer->GetWorld();
+			}
+		}
+
+		// Search for a world on the parent 
+		Entity = Entity->GetParentNative();
+	}
+
+	return World;
+}
+
 bool CanBeReplicated(verse::entity* Entity)
 {
 	// We have to add a replication component here so it can test it's parent state via OnInitialized.

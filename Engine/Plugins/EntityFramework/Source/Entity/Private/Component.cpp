@@ -8,6 +8,7 @@
 #include "Entity.h"
 #include "EntityContentScopeGuard.h"
 #include "EntityRegistryBase.h"
+#include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionEngine.h"
@@ -49,11 +50,6 @@
 
 int32 CVar_EntityComponentPostLoadHack = 1;
 FAutoConsoleVariableRef CVarEntityComponentPostLoadHack(TEXT("EntityFramework.PostLoadHack"), CVar_EntityComponentPostLoadHack, TEXT(""));
-
-static bool IsInReplicatedWorld(const UWorld* World)
-{
-	return World && (!GIsEditor || World->WorldType == EWorldType::PIE) && (World->GetNetMode() != NM_Standalone) && (World->IsPlayingReplay() == false);
-}
 
 namespace verse 
 {
@@ -396,7 +392,7 @@ bool component::NotifyInitialized(TNotNull<entity*> InEntity)
 	TContentScopeGuard<verse::entity> ScopeGuard = TContentScopeGuard<verse::entity>(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Entity.Get().Get());
 
 	const UWorld* World = GetWorldOrOuterWorldInternal();
-	const bool bIsInReplicatedWorld = IsInReplicatedWorld(World);
+	const bool bIsInReplicatedWorld = UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World);
 
 	if (IsSupportedForNetworking() && !IsTemplate())
 	{
@@ -485,7 +481,7 @@ void component::NotifyUninitializing()
 	// If this is a replicated component, remove it from the replicated subobject list
 	if (!IsTemplate() && IsSupportedForNetworking())
 	{
-		if (IsInReplicatedWorld(World))
+		if (UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
 		{
 			if (replication_component* ReplicationComponent = Entity->GetComponentByType<replication_component>())
 			{
@@ -595,7 +591,7 @@ void component::NotifyBeginSimulation()
 	if (!IsTemplate() && IsSupportedForNetworking())
 	{
 		const UWorld* World = GetWorldOrOuterWorldInternal();
-		if (IsInReplicatedWorld(World))
+		if (UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
 		{
 			if (replication_component* RepComp = Entity->GetComponentByType<replication_component>())
 			{
@@ -678,7 +674,7 @@ void component::NotifyEndSimulation()
 	// If this is a replicated component, stop replicating it in the Iris replication system
 	if (!IsTemplate() && IsSupportedForNetworking())
 	{
-		if (IsInReplicatedWorld(World))
+		if (UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World))
 		{
 			if (replication_component* RepComp = Entity->GetComponentByType<replication_component>())
 			{

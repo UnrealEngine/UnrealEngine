@@ -37,6 +37,11 @@ namespace UE::Net::EntityReplicationUtil
 	ENTITY_API bool IsClientWorld(verse::entity* Entity);
 	ENTITY_API bool IsClientWorld(UWorld* World);
 
+	/** Returns false if the world is offline or a replay playback. Otherwise a world is always considered replicated. */
+	ENTITY_API bool IsInReplicatedWorld(const UWorld* World);
+
+	ENTITY_API UWorld* GetAnyWorld(verse::entity* Entity);
+
 	/**
 	 * Returns true if the entity can be part of the replication system.
 	 * Note that this value can change when the entity is AddedToScene due to inheriting it's parent do-not-replicate state
