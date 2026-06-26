@@ -50,7 +50,6 @@ void FVerseTagsEditorModule::OnPostEngineInit()
 {
 	// @note VerseTags plugin is in a different location in cooked vs uncooked builds
 	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/Verse/VerseTags/Source/VerseTagsEditor/ScriptTemplates")));
-	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Restricted/NotForLicensees/Plugins/Verse/VerseTags/Source/VerseTagsEditor/ScriptTemplates")));
 }
 
 void FVerseTagsEditorModule::StartupModule()

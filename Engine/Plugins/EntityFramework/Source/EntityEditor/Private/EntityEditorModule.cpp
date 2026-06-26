@@ -1153,9 +1153,7 @@ bool FEntityEditorModule::IsClassExemptFromInternalFilters(const UClass* InClass
 
 void FEntityEditorModule::OnPostEngineInit()
 {
-	// @note EntityFramework plugin is in a different location in cooked vs uncooked builds
 	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/EntityFramework/Source/Component/ScriptTemplates")));
-	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Restricted/NotForLicensees/Plugins/EntityFramework/Source/Component/ScriptTemplates")));
 
 	ForceDeleteObjectsHandle = FEditorDelegates::OnPreForceDeleteObjects.AddRaw(this, &FEntityEditorModule::OnPreForceDeleteObjects);
 	
