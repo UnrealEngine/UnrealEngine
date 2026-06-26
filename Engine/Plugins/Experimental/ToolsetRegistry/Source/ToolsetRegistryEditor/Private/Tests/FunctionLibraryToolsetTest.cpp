@@ -27,7 +27,7 @@
 #include "Tests/UntilFutureCommand.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-const FString FakeToolsetName(TEXT("ToolsetRegistry.FakeToolset"));
+const FString FakeToolsetName(TEXT("ToolsetRegistryEditor.FakeToolset"));
 const FString FakeToolsetInput(TEXT(R"({"inString":"hello"})"));
 const FString FakeToolName(TEXT("SimpleTool"));
 const FString ReturnValueName(TEXT("returnValue"));
@@ -86,7 +86,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-			TEXT("ToolsetRegistry.FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
+			TEXT("ToolsetRegistryEditor.FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
 			InputSchema, OutputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
@@ -104,7 +104,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 
 		FJsonDomBuilder::FObject ToolEntry;
 		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
-		ToolEntry.Set(TEXT("name"), TEXT("ToolsetRegistry.FakeToolset.SimpleNoReturnTool"));
+		ToolEntry.Set(TEXT("name"), TEXT("ToolsetRegistryEditor.FakeToolset.SimpleNoReturnTool"));
 		ToolEntry.Set(TEXT("inputSchema"), InputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
@@ -116,7 +116,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistryEditor.FakeToolsetWithDefaultParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with default parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -137,7 +137,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams.ToolWithDefaults"),
+		TEXT("ToolsetRegistryEditor.FakeToolsetWithDefaultParams.ToolWithDefaults"),
 		TEXT("Method with some params with default values."),
 		InputSchema, OutputSchema);
 
@@ -150,7 +150,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("ToolsetRegistry.FakeToolsetWithArrayParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistryEditor.FakeToolsetWithArrayParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TArray parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -171,7 +171,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("ToolsetRegistry.FakeToolsetWithArrayParams.ToolWithArrays"),
+		TEXT("ToolsetRegistryEditor.FakeToolsetWithArrayParams.ToolWithArrays"),
 		TEXT("Method with some params with TArray values."),
 		InputSchema, OutputSchema);
 
@@ -184,7 +184,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("ToolsetRegistry.FakeToolsetWithSetParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistryEditor.FakeToolsetWithSetParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TSet parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -205,7 +205,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("ToolsetRegistry.FakeToolsetWithSetParams.ToolWithSets"),
+		TEXT("ToolsetRegistryEditor.FakeToolsetWithSetParams.ToolWithSets"),
 		TEXT("Method with some params with TSet values."),
 		InputSchema, OutputSchema);
 
@@ -218,7 +218,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 {
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
-		FString(TEXT("ToolsetRegistry.FakeToolsetWithMapParams")), FString("1.0"),
+		FString(TEXT("ToolsetRegistryEditor.FakeToolsetWithMapParams")), FString("1.0"),
 		FString(TEXT("Fake Toolset that has method with TMap parameters.")));
 
 	FJsonDomBuilder::FObject InputSchema = MakeSchema();
@@ -239,7 +239,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
 	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("ToolsetRegistry.FakeToolsetWithMapParams.ToolWithMaps"),
+		TEXT("ToolsetRegistryEditor.FakeToolsetWithMapParams.ToolWithMaps"),
 		TEXT("Method with some params with TMap values."),
 		InputSchema, OutputSchema);
 
@@ -383,7 +383,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithDefaultParamsExpectedSchema();
 
@@ -404,7 +404,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithArrayParams::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithArrayParamsExpectedSchema();
 
@@ -425,7 +425,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithMapParams::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithMapParamsExpectedSchema();
 
@@ -446,7 +446,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithSetParams::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return true;
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithSetParamsExpectedSchema();
 
@@ -496,7 +496,7 @@ bool FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
 {
 	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
 	UToolsetRegistryExecuteTool(
-		*this, TEXT("ToolsetRegistry.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput,
+		*this, TEXT("ToolsetRegistryEditor.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput,
 		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
 		{
 			TestTrue(
@@ -517,7 +517,7 @@ bool FFunctionLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
 
 	UToolsetRegistryExecuteTool(
 		*this, FakeToolsetName, TEXT("SimpleToolInvalid"), FakeToolsetInput,
@@ -565,7 +565,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
 
 	UToolsetRegistryExecuteTool(
 		*this, FakeToolsetName, TEXT("SimpleNoReturnTool"), FakeToolsetInput,
@@ -596,11 +596,11 @@ bool FFunctionLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
 
 	UToolsetRegistryExecuteTool(
 		*this,
-		TEXT("ToolsetRegistry.FakeToolsetWithDefaultParams"),
+		TEXT("ToolsetRegistryEditor.FakeToolsetWithDefaultParams"),
 		TEXT("ToolWithDefaults"),
 		FakeToolsetInput,
 		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
@@ -630,7 +630,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid());
+	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) { return false; }
 
 	FString Input = TEXT(R"({"not_expected":"bad_value"})");
 
@@ -688,7 +688,10 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithError::RunTest(
 {
 	ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid());
+	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+	{
+		return false;
+	}
 
 	UToolsetRegistryExecuteTool(
 		*this,

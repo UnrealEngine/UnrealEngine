@@ -10,9 +10,10 @@
 
 #include "Animation/AnimNode_Root.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
-#include "ToolsetJsonTest.h"
+#include "Tests/ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 

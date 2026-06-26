@@ -19,6 +19,7 @@ public class EditorDataStorageToolset : ModuleRules
 			"Slate",
 			"SlateCore",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"TypedElementFramework",
 			"UMG",
 		});

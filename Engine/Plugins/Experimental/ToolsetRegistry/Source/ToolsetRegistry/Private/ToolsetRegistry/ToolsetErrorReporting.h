@@ -67,7 +67,7 @@ namespace UE::ToolsetRegistry::Internal
 
 	protected:
 		virtual FString RenderItem(const FString& Item) const override { return Item; }
-		virtual void SortItems(TArray<FString>& Items) const override;
+		TOOLSETREGISTRY_API virtual void SortItems(TArray<FString>& Items) const override;
 
 	private:
 		FString Target;
@@ -80,10 +80,10 @@ namespace UE::ToolsetRegistry::Internal
 	 * caller can show a single element's shape. Returns an invalid ptr if a safe temporary
 	 * cannot be constructed — callers must null-check.
 	 */
-	TSharedPtr<FJsonValue> BuildExemplarJson(const FProperty* Property);
+	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> BuildExemplarJson(const FProperty* Property);
 
 	/** Builds an example JSON object for every property of Struct (one level). */
-	TSharedPtr<FJsonValue> BuildStructExemplarJson(const UStruct* Struct);
+	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> BuildStructExemplarJson(const UStruct* Struct);
 
 	/**
 	 * Decides whether Object's Property may be set from script, honoring property flags, the
@@ -95,5 +95,5 @@ namespace UE::ToolsetRegistry::Internal
 	 * editable (no CanEditChange/EditCondition enforcement), matching the engine overload's null
 	 * handling.
 	 */
-	TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property);
+	TOOLSETREGISTRY_API TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property);
 }

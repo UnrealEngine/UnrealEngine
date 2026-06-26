@@ -9,10 +9,10 @@
 #include "Internationalization/Regex.h"
 #include "Kismet/KismetSystemLibrary.h"
 
+#include "ToolsetRegistry/ClassDiscovery.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolsetRegistrySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
 
@@ -32,7 +32,7 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillAllowedNames);
 
 	TMap<FString, FString> Summaries;
-	TArray<FSoftClassPath> DerivedClasses = UToolsetLibrary::GetDerivedClasses(UAgentSkill::StaticClass());
+	TArray<FSoftClassPath> DerivedClasses = UE::ToolsetRegistry::GetDerivedClasses(UAgentSkill::StaticClass());
 	for (const auto& DerivedClass : DerivedClasses)
 	{
 		UClass* AgentSkillClass = DerivedClass.TryLoadClass<UAgentSkill>();

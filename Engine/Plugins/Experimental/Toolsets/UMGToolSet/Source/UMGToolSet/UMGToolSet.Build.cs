@@ -15,6 +15,7 @@ public class UMGToolSet : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UMG",
 			}
 		);

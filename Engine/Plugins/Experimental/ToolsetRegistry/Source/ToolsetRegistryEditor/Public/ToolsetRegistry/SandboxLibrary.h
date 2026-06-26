@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Types/SandboxedFileChangeInfo.h"
 
-#define UE_API TOOLSETREGISTRY_API
+#define UE_API TOOLSETREGISTRYEDITOR_API
 
 namespace UE::ToolsetRegistry
 {

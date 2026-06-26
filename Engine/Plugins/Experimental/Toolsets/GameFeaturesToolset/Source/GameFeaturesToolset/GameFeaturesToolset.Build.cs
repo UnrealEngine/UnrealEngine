@@ -30,6 +30,7 @@ public class GameFeaturesToolset : ModuleRules
 				"Projects",
 				"SourceControl",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 			);

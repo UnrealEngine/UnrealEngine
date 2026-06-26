@@ -20,7 +20,7 @@ class FToolsetRegistryModule;
 namespace UE::ToolsetRegistry
 {
 
-	namespace Internal { struct FToolsetRegistryTestFactory; }
+	struct FToolsetRegistryTestFactory;
 
 	// Descriptor for a tool within a toolset.
 	struct FToolDescriptor
@@ -37,7 +37,7 @@ namespace UE::ToolsetRegistry
 	// directly through FToolsetRegistry::Get()-> UToolsetRegistrySubsystem exposes the same
 	// surface through FToolsetRegistrySingletonHandle for backwards compatibility with
 	// callers that already go via the subsystem. Tests that need isolated state use
-	// Internal::FToolsetRegistryTestFactory::CreateForTesting().
+	// FToolsetRegistryTestFactory::CreateForTesting().
 	class FToolsetRegistry {
 	public:
 		UE_API ~FToolsetRegistry();
@@ -139,7 +139,7 @@ namespace UE::ToolsetRegistry
 		// OnToolsetRegistryChanged. Called after any change to BlockedNames or AllowedNames.
 		void ApplyFiltersToAllToolsets();
 
-		friend struct Internal::FToolsetRegistryTestFactory;
+		friend struct FToolsetRegistryTestFactory;
 		friend class ::FToolsetRegistryModule;
 
 		// Block-list pattern strings.
@@ -194,15 +194,6 @@ namespace UE::ToolsetRegistry
 		bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->UnregisterConverter(JsonConverter); }
 		TSharedPtr<FToolsetJsonConverter> GetConverterForProperty(TNotNull<const FProperty*> Property) const { return FToolsetRegistry::Get()->GetConverterForProperty(Property); }
 	};
-
-	namespace Internal
-	{
-		// Factory for tests that need an isolated FToolsetRegistry. Do not use in non-test code
-		struct FToolsetRegistryTestFactory
-		{
-			UE_API static TSharedPtr<FToolsetRegistry> CreateForTesting();
-		};
-	}
 
 }
 

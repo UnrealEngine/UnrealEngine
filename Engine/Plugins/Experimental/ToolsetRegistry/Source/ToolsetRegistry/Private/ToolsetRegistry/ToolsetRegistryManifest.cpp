@@ -8,7 +8,6 @@
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetRegistryManifest)
 
@@ -23,11 +22,10 @@ namespace UE::ToolsetRegistry
 		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(OwningClass);
 		check(!ToolsetName.IsEmpty());
 
-		const auto SubsystemOrError = UToolsetRegistrySubsystem::Get();
-		check(SubsystemOrError.HasValue());
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		check(Registry);
 
-		const TSharedPtr<FToolset> Toolset =
-			SubsystemOrError.GetValue()->ToolsetRegistry.Find(ToolsetName);
+		const TSharedPtr<FToolset> Toolset = Registry->Find(ToolsetName);
 		check(Toolset);
 
 		// Subclasses of FToolset that dispatch UFunctions must override GetManifestEntry; the

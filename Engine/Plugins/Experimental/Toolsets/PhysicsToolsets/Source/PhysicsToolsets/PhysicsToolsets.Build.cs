@@ -25,6 +25,7 @@ public class PhysicsToolsets : ModuleRules
 				"Engine",
 				"PhysicsUtilities",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 		);

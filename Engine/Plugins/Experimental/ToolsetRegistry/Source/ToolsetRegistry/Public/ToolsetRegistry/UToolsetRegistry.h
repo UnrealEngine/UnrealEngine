@@ -18,8 +18,8 @@ class UToolsetRegistry : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	// Whether the toolset registry is available.
-	// For example, this will return false if the editor is not available.
+	// Whether the toolset registry is available. Returns false when the ToolsetRegistry
+	// module isn't loaded (e.g. very-early-boot or shutdown-late call sites).
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API bool IsAvailable();
 

@@ -23,6 +23,7 @@ public class MVVMToolset : ModuleRules
 			"ModelViewViewModelBlueprint",
 			"ModelViewViewModelEditor",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"UnrealEd",
 			"UMG",
 			"UMGEditor",

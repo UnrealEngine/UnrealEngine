@@ -20,6 +20,7 @@
 
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/AgentSkill.h"
+#include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 
@@ -31,8 +32,8 @@ BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AIAssistant.ToolsetRegistry.AgentSkillSpec",
 	FString SkillPath;
 	FString DefaultDescription = FString(TEXT("Testy test"));
 	FString DefaultInstructions = FString(TEXT("Do important testy things."));
-	UAgentSkill* AgentSkill;
-	UAgentSkill* PromptSkill;
+	UAgentSkill* AgentSkill = nullptr;
+	UAgentSkill* PromptSkill = nullptr;
 	TArray<FString> SavedAgentSkillBlockedNames;
 	TArray<FString> SavedAgentSkillAllowedNames;
 END_DEFINE_SPEC(FAgentSkillSpec)
@@ -50,17 +51,32 @@ void FAgentSkillSpec::Define()
 			MountPoint, FString(TEXT("Test")), DefaultDescription, Details);
 
 		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
+		if (!TestNotNull(TEXT("Loaded agent skill class"), AgentSkillClass))
+		{
+			return;
+		}
 		AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
+		if (!TestNotNull(TEXT("Cast agent skill"), AgentSkill))
+		{
+			return;
+		}
 
 		PromptSkill = Cast<UAgentSkill>(
 			UAgentSkillCustomPrompt::StaticClass()->GetDefaultObject());
+		if (!TestNotNull(TEXT("Loaded prompt skill"), PromptSkill))
+		{
+			return;
+		}
 		PromptSkill->Description = FString(TEXT("CustomPrompt:"));
 	});
 
 	AfterEach([this]()
 	{
-		PromptSkill->Description.Empty();
-		PromptSkill = nullptr;
+		if (PromptSkill)
+		{
+			PromptSkill->Description.Empty();
+			PromptSkill = nullptr;
+		}
 		AgentSkill = nullptr;
 		SkillPath.Empty();
 		GEngine->ForceGarbageCollection(true);
@@ -71,6 +87,7 @@ void FAgentSkillSpec::Define()
 
 	It("Can create skills", [this]()
 	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 		TestEqual(
 			"Created", AgentSkill->Description, DefaultDescription);
 		TestEqual(
@@ -100,6 +117,7 @@ void FAgentSkillSpec::Define()
 
 	It("Can update skills", [this]()
 	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 		FAgentSkillDetails Details;
 		Details.Instructions = FString(TEXT("Foo bar"));
 		UAgentSkillToolset::UpdateSkill(SkillPath, FString(TEXT("Bish bosh")), Details);
@@ -125,6 +143,7 @@ void FAgentSkillSpec::Define()
 
 	It("Won't update native (C++) skills", [this]()
 	{
+		if (!TestNotNull("Fixture initialized", PromptSkill)) { return; }
 		UClass* NativeSkillClass = UAgentSkillCustomPrompt::StaticClass();
 		TestTrue("Native skill class has CLASS_Native",
 			NativeSkillClass->HasAnyClassFlags(CLASS_Native));
@@ -149,6 +168,7 @@ void FAgentSkillSpec::Define()
 
 		UAgentSkill* TransientSkill =
 			Cast<UAgentSkill>(TransientSkillClass->GetDefaultObject());
+		if (!TestNotNull("Cast transient skill", TransientSkill)) { return; }
 		const FString OriginalDescription = TransientSkill->Description;
 		const FString OriginalInstructions = TransientSkill->Instructions;
 
@@ -163,6 +183,8 @@ void FAgentSkillSpec::Define()
 
 	It("List skill summaries", [this]()
 	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+		if (!TestNotNull("Fixture initialized", PromptSkill)) { return; }
 		TMap<FString, FString> Skills = UAgentSkillToolset::ListSkills();
 
 		// AgentSkill in a native class
@@ -187,6 +209,7 @@ void FAgentSkillSpec::Define()
 
 	It("Get skill details", [this]()
 	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 		FString ClassName = AgentSkill->GetClass()->GetPathName();
 		TMap<FString, FAgentSkillDetails> Summaries =
 			UAgentSkillToolset::GetSkills(TArray<FString>({ ClassName }));
@@ -233,6 +256,8 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillBlockedNames hides skills from ListSkills via simple substring", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+			if (!TestNotNull("Fixture initialized", PromptSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = { TEXT("/Automation/") };
 			Settings->AgentSkillAllowedNames = {};
@@ -245,6 +270,7 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillBlockedNames hides skills from GetSkills", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = { TEXT("Test") };
 			Settings->AgentSkillAllowedNames = {};
@@ -257,6 +283,7 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillBlockedNames supports regex patterns", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = { TEXT("/Test_C$/") };
 			Settings->AgentSkillAllowedNames = {};
@@ -267,6 +294,8 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillAllowedNames restricts ListSkills to matching skills", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+			if (!TestNotNull("Fixture initialized", PromptSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = {};
 			Settings->AgentSkillAllowedNames = { TEXT("/Automation/") };
@@ -280,6 +309,7 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillAllowedNames restricts GetSkills to matching skills", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = {};
 			Settings->AgentSkillAllowedNames = { TEXT("Nothing matches this") };
@@ -292,6 +322,7 @@ void FAgentSkillSpec::Define()
 
 		It("AgentSkillBlockedNames takes precedence over AgentSkillAllowedNames", [this]()
 		{
+			if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
 			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
 			Settings->AgentSkillBlockedNames = { TEXT("Test") };
 			Settings->AgentSkillAllowedNames = { TEXT("Test") };

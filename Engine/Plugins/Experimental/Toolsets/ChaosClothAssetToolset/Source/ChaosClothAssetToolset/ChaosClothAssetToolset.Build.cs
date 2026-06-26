@@ -22,6 +22,7 @@ public class ChaosClothAssetToolset : ModuleRules
 			"Engine",
 			"SkeletalMeshEditor",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"UnrealEd",                       // FScopedTransaction
 		});
 	}

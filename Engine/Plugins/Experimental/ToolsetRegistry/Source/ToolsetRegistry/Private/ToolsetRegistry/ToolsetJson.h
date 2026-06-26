@@ -21,14 +21,14 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param Property The FProperty to convert.
 	 * @return JSON schema that represents the FProperty.
 	 */
-	TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property);
+	TOOLSETREGISTRY_API TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property);
 	/*
 	 * Gets an FProperty on an instance to JSON data.
 	 * @param Property The FProperty to convert.
 	 * @param Value The object or struct to get the value from. 
 	 * @return JSON data that represents the value of the FProperty.
 	 */
-	TSharedPtr<FJsonValue> PropertyToJsonData(
+	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> PropertyToJsonData(
 		TNotNull<FProperty*> Property, TNotNull<const void*> Value);
 	/*
 	 * Set an FProperty on an instance from JSON data.
@@ -38,13 +38,13 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
 	 * @return True if the data was converted successfully.
 	 */
-	bool JsonDataToProperty(
+	TOOLSETREGISTRY_API bool JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
 		UObject* Outer = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
 
 	// Returns true if the ToolsetJson converter registry would handle this property,
 	// meaning callers must not bypass it by recursing field-by-field.
-	bool HasCustomImporter(TNotNull<const FProperty*> Property);
+	TOOLSETREGISTRY_API bool HasCustomImporter(TNotNull<const FProperty*> Property);
 
 	/*
 	 * Converts a UStruct to JSON schema.
@@ -52,7 +52,7 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param UserVisiblePropertiesOnly Whether to export all properties or only the ones that appear in editor.
 	 * @return JSON schema that represents the UStruct.
 	 */
-	TSharedPtr<FJsonObject> StructToJsonSchema(
+	TOOLSETREGISTRY_API TSharedPtr<FJsonObject> StructToJsonSchema(
 		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
 	/*
 	 * Converts a UStruct instance to JSON data.

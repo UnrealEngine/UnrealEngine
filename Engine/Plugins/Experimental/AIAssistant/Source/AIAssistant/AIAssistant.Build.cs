@@ -33,6 +33,7 @@ public class AIAssistant : ModuleRules
 			{
 				"Core",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 			}
 			);
 			

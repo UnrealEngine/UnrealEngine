@@ -24,6 +24,7 @@
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibraryImpl.h"
+#include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
@@ -66,6 +67,10 @@ FString UToolsetLibrary::ListStructProperties(
 	FString JsonProperties;
 	TSharedPtr<FJsonObject> ClassSchema =
 		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Struct, bUserVisiblePropertiesOnly);
+	if (!ClassSchema)
+	{
+		return JsonProperties;
+	}
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{

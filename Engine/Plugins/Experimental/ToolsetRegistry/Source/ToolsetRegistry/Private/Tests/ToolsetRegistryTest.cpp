@@ -9,6 +9,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistryTestFlags.h"
+#include "ToolsetRegistryTestFactory.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "FakeToolset.h"
@@ -140,7 +141,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestRegistrationSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Test whether a valid toolset handler is accepted.
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -159,7 +160,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestRegistrationDoubleRegistration::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 
@@ -181,7 +182,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestUnregistrationSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 
@@ -201,7 +202,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestUnregistrationUnregisteredToolset::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
 
 		// Test whether unregistration of an non-registered toolset handler is rejected.
@@ -223,7 +224,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestUnregistrationDoubleUnregistration::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(ValidToolsetHandler);
 		Registry->UnregisterToolset(ValidToolsetHandler);
@@ -244,7 +245,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetRegistryTestFindSuccess::RunTest(const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
 		Registry->RegisterToolset(Fake);
@@ -282,7 +283,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestFindNonexistentToolsetLogError::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(Fake);
 
@@ -303,7 +304,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestFindNonexistentToolsetReturnErrorMessage::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		Registry->RegisterToolset(Fake);
 
@@ -329,7 +330,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetRegistryTestForEachToolsetSuccess::RunTest(const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
 		Registry->RegisterToolset(Fake);
@@ -361,7 +362,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestExecuteToolSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Register a valid toolset handler.
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -394,7 +395,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestExecuteToolNonexistantTool::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Register a valid toolset handler.
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -425,7 +426,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestExecuteToolNonexistantToolset::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Register a valid toolset handler.
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -457,7 +458,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestExecuteToolBadToolnameFormat::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Register a valid toolset handler.
 		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
@@ -563,7 +564,7 @@ namespace UE::ToolsetRegistry
 					return;
 				}
 
-				TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 				TSharedPtr<FCPUThrottleProbeToolset> Probe = MakeShared<FCPUThrottleProbeToolset>();
 				Registry->RegisterToolset(Probe);
 
@@ -591,7 +592,7 @@ namespace UE::ToolsetRegistry
 					return;
 				}
 
-				TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 				Registry->RegisterToolset(Fake);
 
@@ -634,7 +635,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestGetToolsetJsonSchemasEmpty::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		// Test getting toolset JSON schemas when no toolsets are registered.
 		FString Schemas = Registry->GetToolsetJsonSchemas();
 		TestEqual(TEXT("GetToolsetJsonSchemas_Empty"), Schemas, TEXT("[]"));
@@ -648,7 +649,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestGetToolsetJsonSchemasSingleTool::RunTest(
 		const FString& UnusedParameters)
 	{
-		auto Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		auto Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		auto ToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
 		TestTrue(
 			TEXT("RegisterToolsetHandler_Valid"),
@@ -668,7 +669,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestGetToolsetJsonSchemasMultipleTools::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		// Register multiple valid toolset handlers.
 		auto ToolsetHandler1 = MakeShared<FFakeToolset>(TEXT("Fake"));
 		(void)TestTrue(
@@ -722,7 +723,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestConverterRegistrationSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Test whether a valid toolset converter is accepted.
 		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
@@ -741,7 +742,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestConverterUnregistrationSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
 		Registry->RegisterConverter(ValidConverter);
 
@@ -761,7 +762,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestConverterGetConverterSuccess::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Test whether converter lookup succeeds.
 		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
@@ -785,7 +786,7 @@ namespace UE::ToolsetRegistry
 	bool FToolsetRegistryTestConverterGetConverterFailure::RunTest(
 		const FString& UnusedParameters)
 	{
-		TSharedPtr<FToolsetRegistry> Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
 		// Test whether converter lookup fails.
 		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
@@ -834,7 +835,7 @@ namespace UE::ToolsetRegistry
 	{
 		BeforeEach([this]()
 		{
-			Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+			Registry = FToolsetRegistryTestFactory::CreateForTesting();
 			Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
 			Other = MakeShared<FFakeToolset>(TEXT("Other"));
 			Registry->RegisterToolset(Fake);
@@ -990,7 +991,7 @@ namespace UE::ToolsetRegistry
 	{
 		BeforeEach([this]()
 		{
-			Registry = Internal::FToolsetRegistryTestFactory::CreateForTesting();
+			Registry = FToolsetRegistryTestFactory::CreateForTesting();
 		});
 
 		AfterEach([this]()

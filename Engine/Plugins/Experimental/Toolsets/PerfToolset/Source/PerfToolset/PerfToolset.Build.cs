@@ -24,6 +24,7 @@ public class PerfToolset : ModuleRules
 				"RHI",
 				"RenderCore",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 			);

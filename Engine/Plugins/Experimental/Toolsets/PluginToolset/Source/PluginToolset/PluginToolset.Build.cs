@@ -28,6 +28,7 @@ public class PluginToolset : ModuleRules
 				"Projects",
 				"SourceControl",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 				// ... add private dependencies that you statically link with here ...	
 			}

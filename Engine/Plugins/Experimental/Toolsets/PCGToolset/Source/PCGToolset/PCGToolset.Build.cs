@@ -30,6 +30,7 @@ public class PCGToolset : ModuleRules
 				"DeveloperSettings",
 				"Engine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"PCG",
 				"Projects",
 				"EditorScriptingUtilities"

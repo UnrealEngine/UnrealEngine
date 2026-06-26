@@ -17,6 +17,7 @@ public class MCPClientToolset : ModuleRules
 			{
 				"Core",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 			});
 
 		PrivateDependencyModuleNames.AddRange(

@@ -5,14 +5,13 @@
 #include "CoreMinimal.h"
 #include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/Toolset.h"
-#include "ToolsetRegistry/ToolsetManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry::TestHelpers
@@ -30,7 +29,7 @@ namespace UE::ToolsetRegistry::TestHelpers
 
 	// Minimal FToolset that holds a baked manifest entry without requiring its backing class
 	// to be a UToolsetDefinition. Lets converter tests register an entry against the live
-	// subsystem so IsBakedParamNullable can resolve to it the same way it does for production
+	// singleton so IsBakedParamNullable can resolve to it the same way it does for production
 	// toolsets. ExecuteToolInternal is never invoked because tests call FObjectFunctionToolCall
 	// directly; if anyone routes through ExecuteTool by mistake it returns an error.
 	class FTestToolset : public FToolset
@@ -67,7 +66,7 @@ namespace UE::ToolsetRegistry::TestHelpers
 
 	// Helper to execute a tool call for parameter validation. Instantiates a tool call script
 	// exception handler to capture errors raised during parameter validation before invoking
-	// the function. Registers a synthetic FTestToolset with the subsystem for the duration of
+	// the function. Registers a synthetic FTestToolset with the registry for the duration of
 	// the call so IsBakedParamNullable (used by converters for null-validation) can resolve to
 	// the freshly-baked entry.
 	inline FJsonValueOrError ExecuteToolCallWithJson(
@@ -86,16 +85,14 @@ namespace UE::ToolsetRegistry::TestHelpers
 			BakeToolEntry(TestObject->GetClass(), Function->GetFName());
 
 		// Wrap the baked tool entry in a synthetic toolset and register it so converters can
-		// resolve baked param data via the standard subsystem-walk path during the call.
+		// resolve baked param data via the standard registry-walk path during the call.
 		FToolsetManifestEntry FullEntry;
 		FullEntry.Tools.Add(Function->GetFName(), ToolEntry);
 		TSharedPtr<FTestToolset> Synthetic =
 			MakeShared<FTestToolset>(TestObject->GetClass(), MoveTemp(FullEntry));
 
-		auto SubsystemOrError = UToolsetRegistrySubsystem::Get();
-		const bool bRegistered =
-			SubsystemOrError.HasValue() &&
-			SubsystemOrError.GetValue()->ToolsetRegistry.RegisterToolset(Synthetic);
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		const bool bRegistered = Registry != nullptr && Registry->RegisterToolset(Synthetic);
 
 		auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function, ToolEntry);
 		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler =
@@ -110,7 +107,7 @@ namespace UE::ToolsetRegistry::TestHelpers
 
 		if (bRegistered)
 		{
-			SubsystemOrError.GetValue()->ToolsetRegistry.UnregisterToolset(Synthetic);
+			Registry->UnregisterToolset(Synthetic);
 		}
 
 		return Result;

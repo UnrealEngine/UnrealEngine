@@ -18,7 +18,7 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
 #include "ToolsetRegistry/RunOnMainThread.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 
@@ -57,11 +57,6 @@ namespace UE::ToolsetRegistry
 			return Module->GetRegistry();
 		}
 		return nullptr;
-	}
-
-	TSharedPtr<FToolsetRegistry> Internal::FToolsetRegistryTestFactory::CreateForTesting()
-	{
-		return TSharedPtr<FToolsetRegistry>(new FToolsetRegistry());
 	}
 
 	TValueOrError<FToolDescriptor, FString> FToolDescriptor::FromString(

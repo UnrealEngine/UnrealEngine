@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"Niagara",
 					"NiagaraCore",
 					"ToolsetRegistry",
+					"ToolsetRegistryEditor",
 					"NiagaraBlueprintNodes",
 					"Kismet",
 					"BlueprintGraph",

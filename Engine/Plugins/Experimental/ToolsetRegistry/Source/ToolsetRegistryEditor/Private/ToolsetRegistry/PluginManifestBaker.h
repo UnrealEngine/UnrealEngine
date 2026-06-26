@@ -29,19 +29,6 @@ namespace UE::ToolsetRegistry
 	UToolsetRegistryManifest* BakeManifestForPlugin(
 		FName PluginName, UObject* Outer);
 
-	/// Bakes a single UToolsetDefinition subclass into an FToolsetManifestEntry by walking its
-	/// AICallable UFunctions and reading their metadata. Editor-only
-	///
-	/// Returns an empty entry (no Tools) if the class has no AICallable functions.
-	FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class);
-
-	/// Bakes a single UFunction into an FToolsetToolManifestEntry. Captures the per-function
-	/// JSON schema and the per-parameter atoms (description, default value, world-context
-	/// param name). Does NOT check AICallable; this exists so unit tests can construct
-	/// FObjectFunctionToolCall around any UFunction, including ones on non-UToolsetDefinition
-	/// fixtures.
-	FToolsetToolManifestEntry BakeEntryForToolFunction(UFunction* Function);
-
 	/// Bakes a manifest for the given plugin and saves it to a .uasset on disk.
 	///
 	/// Asset path is fixed by convention: /<PluginName>/Generated/ToolsetManifest. The plugin

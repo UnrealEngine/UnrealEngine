@@ -15,6 +15,7 @@ public class WidgetAnimationToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UMG",
 				"MovieScene",
 			}

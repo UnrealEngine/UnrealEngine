@@ -43,6 +43,7 @@ public class EditorToolset : ModuleRules
 				"SourceControl",
 				"StatusBar",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 			);

@@ -19,7 +19,7 @@
 
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/JsonConversion.h"
-#include "ToolsetRegistry/ToolsetManifestBaker.h"
+#include "ToolsetRegistry/PluginManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -28,7 +28,7 @@
 namespace
 {
 	const FName TestPluginName(TEXT("ToolsetRegistry"));
-	const FName TestToolsetKey(TEXT("ToolsetRegistry.ManifestBakerTestToolset"));
+	const FName TestToolsetKey(TEXT("ToolsetRegistryEditor.ManifestBakerTestToolset"));
 	const FString SavedManifestPackagePath(TEXT("/ToolsetRegistry/Generated/ToolsetManifest"));
 
 	// Removes the on-disk manifest asset and any orphaned package file. Idempotent so it can

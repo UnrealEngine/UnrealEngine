@@ -95,6 +95,7 @@ public class NiagaraEditor : ModuleRules
 				"DataHierarchyEditor",
 				"MediaAssets",
 				"UserAssetTagsEditor",
+				"ToolsetRegistryEditor",
             }
         );
 

@@ -3,22 +3,26 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "Async/Future.h"
-#include "Editor.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
-#include "ToolsetRegistry/ToolsetManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
+
+using UE::ToolsetRegistry::BakeEntryForToolsetClass;
+using UE::ToolsetRegistry::FFunctionLibraryToolset;
+using UE::ToolsetRegistry::FToolDescriptor;
+using UE::ToolsetRegistry::FToolset;
+using UE::ToolsetRegistry::FToolsetRegistry;
 
 bool UToolsetRegistry::IsAvailable()
 {
-	return UToolsetRegistrySubsystem::Get(TEXT("IsAvailable")).HasValue();
+	return FToolsetRegistry::Get() != nullptr;
 }
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
@@ -29,40 +33,33 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-	if (auto ToolsetRegistrySubsystem =
-			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
-		ToolsetRegistrySubsystem.HasValue())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		using UE::ToolsetRegistry::FFunctionLibraryToolset;
-		using UE::ToolsetRegistry::BakeEntryForToolsetClass;
+		UE_LOGF(LogToolsetRegistry, Error, "ToolsetRegistry unavailable");
+		return;
+	}
 
-		FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
-		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+	FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
+	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
 
-		if (Entry.Tools.IsEmpty())
-		{
-			UE_LOGF(LogToolsetRegistry, Warning,
-				   "Unable to register Toolset %ls: invalid tool list", *ToolsetName);
-			return;
-		}
+	if (Entry.Tools.IsEmpty())
+	{
+		UE_LOGF(LogToolsetRegistry, Warning,
+			"Unable to register Toolset %ls: invalid tool list", *ToolsetName);
+		return;
+	}
 
-		TSharedPtr<FFunctionLibraryToolset> Toolset =
-			MakeShared<FFunctionLibraryToolset>(MoveTemp(Entry));
+	TSharedPtr<FFunctionLibraryToolset> Toolset =
+		MakeShared<FFunctionLibraryToolset>(MoveTemp(Entry));
 
-		if (ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterToolset(Toolset))
-		{
-			UE_LOGF(LogToolsetRegistry, Display,
-				"Registering Toolset %ls", *ToolsetName);
-		}
-		else
-		{
-			UE_LOGF(LogToolsetRegistry, Warning,
-				"Unable to register Toolset %ls", *ToolsetName);
-		}
+	if (Registry->RegisterToolset(Toolset))
+	{
+		UE_LOGF(LogToolsetRegistry, Display, "Registering Toolset %ls", *ToolsetName);
 	}
 	else
 	{
-		UE_LOGF(LogToolsetRegistry, Error, "AIToolsetRegistrySubsystem unavailable");
+		UE_LOGF(LogToolsetRegistry, Warning, "Unable to register Toolset %ls", *ToolsetName);
 	}
 }
 
@@ -79,18 +76,17 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 		return;
 	}
 
-	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
-		ToolsetRegistrySubsystem.HasValue())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		FString ToolsetName =
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
-		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler =
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
-		if (Handler)
-		{
-			UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls", *ToolsetName);
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterToolset(Handler);
-		}
+		return;
+	}
+
+	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+	if (TSharedPtr<FToolset> Handler = Registry->Find(ToolsetName))
+	{
+		UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls", *ToolsetName);
+		Registry->UnregisterToolset(Handler);
 	}
 }
 
@@ -101,24 +97,24 @@ bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> 
 		return false;
 	}
 
-	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
-		ToolsetRegistrySubsystem.HasValue())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		FString ToolsetName =
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
-		return ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName) != nullptr;
+		return false;
 	}
-	return false;
+
+	const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+	return Registry->Find(ToolsetName) != nullptr;
 }
 
 bool UToolsetRegistry::IsToolsetRegistered(const FString& InToolsetName)
 {
-	if (auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
-		ToolsetRegistrySubsystem.HasValue())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		return ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(InToolsetName) != nullptr;
+		return false;
 	}
-	return false;
+	return Registry->Find(InToolsetName) != nullptr;
 }
 
 UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
@@ -127,18 +123,17 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 	TStrongObjectPtr<UToolCallAsyncResultString> AsyncResult =
 		TStrongObjectPtr(NewObject<UToolCallAsyncResultString>());
 
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("ExecuteTool"));
-	if (ToolsetRegistrySubsystem.HasError())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		AsyncResult->SetError(ToolsetRegistrySubsystem.StealError());
+		AsyncResult->SetError(TEXT("ToolsetRegistry unavailable"));
 		return AsyncResult.Get();
 	}
-	check(ToolsetRegistrySubsystem.HasValue());
-	UE::ToolsetRegistry::FToolDescriptor ToolDescriptor;
+
+	FToolDescriptor ToolDescriptor;
 	ToolDescriptor.ToolsetName = ToolsetName;
 	ToolDescriptor.ToolName = ToolName;
-	auto& ToolsetRegistry = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry;
-	ToolsetRegistry.ExecuteTool(ToolDescriptor, JsonInput).Next(
+	Registry->ExecuteTool(ToolDescriptor, JsonInput).Next(
 		[AsyncResult](TValueOrError<FString, FString>&& ToolResult) -> void
 		{
 			if (ToolResult.HasError())
@@ -161,19 +156,16 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		return FString();
 	}
 
-	const FToolsetManifestEntry Entry =
-		UE::ToolsetRegistry::BakeEntryForToolsetClass(InToolsetClass);
+	const FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
 	return Entry.JsonSchema;
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()
 {
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("GetAllToolsetJsonSchemas"));
-	FString SchemaString;
-	if (ToolsetRegistrySubsystem.HasValue())
+	FToolsetRegistry* Registry = FToolsetRegistry::Get();
+	if (!Registry)
 	{
-		SchemaString = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetToolsetJsonSchemas();
+		return FString();
 	}
-	return SchemaString;
+	return Registry->GetToolsetJsonSchemas();
 }
-

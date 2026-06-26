@@ -4,19 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "EditorSubsystem.h"
 #include "Engine/DeveloperSettings.h"
-#include "Templates/SharedPointer.h"
-#include "Templates/ValueOrError.h"
-#include "UObject/ObjectPtr.h"
 
-#include "ToolsetRegistry.h"
-
-#include "ToolsetRegistrySubsystem.generated.h"
-
-#define UE_API TOOLSETREGISTRY_API
-
-class FSubsystemCollectionBase;
+#include "ToolsetRegistrySettings.generated.h"
 
 UCLASS(config=EditorPerProjectUserSettings, defaultconfig, MinimalAPI, meta=(DisplayName="Toolset Registry"))
 class UToolsetRegistrySettings : public UDeveloperSettings
@@ -67,24 +57,3 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="SetObjectProperties Block List")
 	TArray<FString> SetObjectPropertiesBlockedProperties;
 };
-
-UCLASS(BlueprintType, MinimalAPI)
-class UToolsetRegistrySubsystem : public UEditorSubsystem
-{
-	GENERATED_BODY()
-
-public:
-	// Get the toolset registry subsystem.  Optionally log a warning if passed a non-empty string
-	// (the warning message will start with the passed-in string).
-	UE_API static TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> Get(
-		const FString& WarningMessage = FString());
-
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-
-	// The set of registered toolset handlers. Forwards each call to FToolsetRegistry::Get()
-	// Here for backwards compatible reasons. New code should just use the singleton directly
-	UE::ToolsetRegistry::FToolsetRegistrySingletonHandle ToolsetRegistry;
-};
-
-#undef UE_API

@@ -8,7 +8,7 @@
 
 #include "ToolsetLibrary.generated.h"
 
-#define UE_API TOOLSETREGISTRY_API
+#define UE_API TOOLSETREGISTRYEDITOR_API
 
 /// Selects whether SetObjectProperties performs container diff-and-recurse logic or
 /// emits a single ValueSet for the whole property. Named (rather than bool) so call

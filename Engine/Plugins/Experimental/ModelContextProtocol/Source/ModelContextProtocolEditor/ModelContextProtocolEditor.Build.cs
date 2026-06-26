@@ -38,7 +38,8 @@ public class ModelContextProtocolEditor : ModuleRules
 				"JsonUtilitiesEditor",
 				"KismetCompiler",
 				"SourceControl",
-				"ToolsetRegistry"
+				"ToolsetRegistry",
+				"ToolsetRegistryEditor"
 			});
 	}
 }

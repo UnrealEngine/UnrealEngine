@@ -16,6 +16,7 @@ public class DataflowAgent : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"DataflowCore",
 				"DataflowEngine",
 				"Projects",

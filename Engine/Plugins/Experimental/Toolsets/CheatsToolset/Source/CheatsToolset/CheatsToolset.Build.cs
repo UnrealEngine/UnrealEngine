@@ -16,6 +16,7 @@ public class CheatsToolset : ModuleRules
 			"Engine",
 			"Kismet",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 		});
 	}
 }

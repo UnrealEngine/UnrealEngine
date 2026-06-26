@@ -24,6 +24,7 @@ public class ConfigSettingsToolset : ModuleRules
 				"Settings",
 				"SourceControl",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 			}
 			);
 	}

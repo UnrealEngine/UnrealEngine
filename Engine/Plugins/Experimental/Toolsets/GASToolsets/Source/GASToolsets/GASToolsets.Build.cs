@@ -21,6 +21,7 @@ public class GASToolsets : ModuleRules
 			"Kismet",
 			"KismetCompiler",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"UnrealEd",
 		});
 	}

@@ -12,7 +12,7 @@ namespace UE::ToolsetRegistry { class FToolsetRegistry; }
 //
 // FToolsetRegistryModule
 //
-DECLARE_LOG_CATEGORY_EXTERN(LogToolsetRegistry, Log, Log);
+TOOLSETREGISTRY_API DECLARE_LOG_CATEGORY_EXTERN(LogToolsetRegistry, Log, Log);
 
 class FToolsetRegistryModule : public IModuleInterface
 {

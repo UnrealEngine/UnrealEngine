@@ -12,7 +12,7 @@
 #include "ToolsetJsonTest.generated.h"
 
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, MinimalAPI)
 class UToolsetJsonTestObject : public UObject
 {
 	GENERATED_BODY()
@@ -117,7 +117,7 @@ enum class EToolsetEditCondMode : uint8
 };
 
 /** Test UObject that records every PostEditChangeChainProperty call for inspection. */
-UCLASS()
+UCLASS(MinimalAPI)
 class UToolsetContainerTestObject : public UObject
 {
 	GENERATED_BODY()
@@ -198,7 +198,7 @@ public:
  * metadata in bool and enum forms. bGateEnabled drives both the EditCondition expressions and the
  * CanEditChange decision for GatedByCanEditChange.
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UToolsetEditCondTestObject : public UObject
 {
 	GENERATED_BODY()

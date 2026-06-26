@@ -15,6 +15,8 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
+#define UE_API TOOLSETREGISTRY_API
+
 namespace UE::ToolsetRegistry
 {
 	class FObjectFunctionToolCall;
@@ -26,7 +28,7 @@ namespace UE::ToolsetRegistry
 	{
 	public:
 
-		explicit FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry);
+		UE_API explicit FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry);
 
 		//~ Begin FToolset API
 		// Returns the name of the toolset
@@ -36,7 +38,7 @@ namespace UE::ToolsetRegistry
 		}
 
 		// Returns the version of the toolset
-		virtual FString GetToolsetVersion() const override;
+		UE_API virtual FString GetToolsetVersion() const override;
 		//~End FToolset API
 
 		// Returns the description of the toolset from the baked entry.
@@ -45,15 +47,15 @@ namespace UE::ToolsetRegistry
 			return Entry.Description;
 		}
 
-		TArray<FString> GetToolNames() const;
+		UE_API TArray<FString> GetToolNames() const;
 
 		// Get qualified name for toolset class.
-		static FString GetToolsetClassName(const UClass* InClass);
+		static UE_API FString GetToolsetClassName(const UClass* InClass);
 
 	protected:
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
-		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
+		UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 			const FString& ToolName, const FString& JsonInput) override;
 
 		// Returns the JSON schema for the toolset
@@ -84,6 +86,8 @@ namespace UE::ToolsetRegistry
 
 		// Build the Tools map from Entry.Tools, resolving each FName key to a UFunction* via
 		// the toolset class.
-		void GenerateToolCallObjects();
+		UE_API void GenerateToolCallObjects();
 	};
 }
+
+#undef UE_API

@@ -23,6 +23,7 @@ public class GameplayTagsToolset : ModuleRules
 			"GameplayTagsEditor",
 			"Kismet",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"UnrealEd",
 		});
 	}

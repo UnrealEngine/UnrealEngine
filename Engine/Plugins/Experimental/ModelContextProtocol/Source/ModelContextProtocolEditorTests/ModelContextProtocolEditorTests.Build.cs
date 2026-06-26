@@ -45,7 +45,8 @@ public class ModelContextProtocolEditorTests : ModuleRules
 					"SlateCore",
 					"AssetDefinition",
 					"Blutility",
-					"ToolsetRegistry"
+					"ToolsetRegistry",
+					"ToolsetRegistryEditor"
 				});
 		}
 	}

@@ -13,7 +13,7 @@
 
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 
 namespace
 {
@@ -67,10 +67,9 @@ bool CustomJsonSchema(
 		return true;
 	}
 
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonSchema"));
-	if (ToolsetRegistrySubsystem.HasValue())
+	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		auto Converter = Registry->GetConverterForProperty(Property);
 		if (Converter)
 		{
 			if (ParameterDefaultString.IsEmpty())
@@ -106,10 +105,9 @@ bool CustomImport(
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
 
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonImport"));
-	if (ToolsetRegistrySubsystem.HasValue())
+	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		auto Converter = Registry->GetConverterForProperty(Property);
 		if (Converter)
 		{
 			TArray<FJsonImportDiagnostic> ConverterDiagnostics;
@@ -150,10 +148,9 @@ TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 		return *Result ? (*Result)->GetValueAsJson() : nullptr;
 	}
 
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("CustomJsonExport"));
-	if (ToolsetRegistrySubsystem.HasValue())
+	if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 	{
-		auto Converter = ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property);
+		auto Converter = Registry->GetConverterForProperty(Property);
 		if (Converter)
 		{
 			return Converter->PropertyToJsonData(Property, Value);
@@ -166,9 +163,9 @@ TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value)
 bool HasCustomImporter(TNotNull<const FProperty*> Property)
 {
 	RequiredModules::EnsureLoaded();
-	auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get(TEXT("HasCustomImporter"));
-	return ToolsetRegistrySubsystem.HasValue() &&
-		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetConverterForProperty(Property) != nullptr;
+	UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+	return Registry != nullptr &&
+		Registry->GetConverterForProperty(Property) != nullptr;
 }
 
 TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property)
