@@ -52,7 +52,7 @@ const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInG
 FVector GetContextLocation(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 
 // Experimental, this feature might be removed without warning, not for production use
-const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread = true);
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread = true, bool bMandatory = true);
 // Experimental, this feature might be removed without warning, not for production use
 const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsInGameThread = true);
 

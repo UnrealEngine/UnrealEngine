@@ -41,8 +41,16 @@ const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsI
 		{
 			return SkeletalMeshComponent->GetComponentTransform();
 		}
+		return Actor->GetTransform();
+	}
 
-		return ActorComponent->GetOwner()->GetTransform();
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			return SkeletalMeshComponent->GetComponentTransform();
+		}
+		return Actor->GetTransform();
 	}
 
 	unimplemented();
@@ -71,12 +79,22 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext, bool bCheckIsInG
 			}
 		}
 	}
+	else if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				Skeleton = SkeletalMesh->GetSkeleton();
+			}
+		}
+	}
 
 	check(Skeleton)
 	return Skeleton;
 }
 	
-const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread)
+const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext, bool bCheckIsInGameThread, bool bMandatory)
 {
 	check(!bCheckIsInGameThread || IsInGameThread());
 
@@ -92,8 +110,12 @@ const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* Ani
 		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
 		SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
 	}
+	else if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
+	}
 
-	check(SkeletalMeshComponent);
+	check(!bMandatory || SkeletalMeshComponent);
 	return SkeletalMeshComponent;
 }
 
@@ -111,6 +133,18 @@ const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsI
 		const AActor* Actor = ActorComponent->GetOwner();
 		check(Actor);
 		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				return FBoneContainer(SkeletalMeshComponent->RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *SkeletalMesh->GetSkeleton());
+			}
+		}
+		return FBoneContainer();
+	}
+
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
 		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
 		{
 			if (USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
@@ -139,6 +173,11 @@ const AActor* GetContextOwningActor(const UObject* AnimContext, bool bCheckIsInG
 		return AnimNextComponent->GetOwner();
 	}
 	
+	if (const AActor* Actor = Cast<AActor>(AnimContext))
+	{
+		return Actor;
+	}
+
 	return nullptr;
 }
 
