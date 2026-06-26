@@ -43,6 +43,12 @@ public:
 	const AudioControlBusMixSectionData* GetSectionData(FObjectKey Key) const;
 	AudioControlBusMixSectionData* AddSectionData(FObjectKey Key, TObjectPtr<USoundControlBusMix> ControlBusMix, bool bIsActive);
 
+private:
+	// Removes active bus mixes from the modulation system
+	void ClearBusMixes();
+
+public:
+
 	/** Pre-animated state */
 	TSharedPtr<UE::MovieScene::FPreAnimatedAudioControlBusMixStorage> PreAnimatedStorage;
 

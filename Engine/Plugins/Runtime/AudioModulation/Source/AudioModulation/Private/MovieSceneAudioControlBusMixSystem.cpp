@@ -246,6 +246,29 @@ void UMovieSceneAudioControlBusMixSystem::OnLink()
 
 void UMovieSceneAudioControlBusMixSystem::OnUnlink()
 {
+	ClearBusMixes();
+}
+
+void UMovieSceneAudioControlBusMixSystem::ClearBusMixes()
+{
+	// Remove any control bus mixes that may remain on at the end of the sequence
+	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+	{
+		if (DeviceManager->GetAudioDeviceFromWorldContext(GetWorld()))
+		{
+			for (const TPair<FObjectKey, AudioControlBusMixSectionData>& BusMixPair : EvaluatedBusMixes)
+			{
+				// Only deactivate mixes this sequence activated. ControlBusMixActive records the mix's state when
+				// the section was first evaluated; if it was already active the mix pre-existed the sequence and
+				// should be left alone (matching the pre-animated DisableMixBus/EnableMixBus restore behaviour).
+				if (!BusMixPair.Value.ControlBusMixActive)
+				{
+					UAudioModulationStatics::DeactivateBusMix(GetWorld(), BusMixPair.Value.ControlBusMix.Get());
+				}
+			}
+		}
+	}
+
 	EvaluatedBusMixes.Empty();
 }
 
