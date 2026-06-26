@@ -37,6 +37,7 @@ public:
 	UE_API virtual APlayerController* GetOwningPlayer() const override;
 	// End of UWidget interface
 
+	bool IsTriggeringInputActionActive() const;
 	void SetTriggeringEnhancedInputAction(UInputAction* InInputAction);
 
 	FSimpleDelegate OnTouchLongPress;
@@ -65,7 +66,6 @@ private:
 
 	bool HandleTouchEnded();
 	bool HandleTouch();
-	bool IsTriggeringInputActionActive() const;
 	void HandleEnhancedInputTriggered(const FInputActionValue& Value);
 
 protected:

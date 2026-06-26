@@ -23,6 +23,7 @@
 #include "InputTriggers.h"
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
+#include "UIFLog.h"
 #include "UIFModule.h"
 #include "UIFWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -173,8 +174,13 @@ void UUIFrameworkButtonWidget::ExecuteTriggeredInput()
 						// Confirm that this input action is active before injecting it
 						if (PlayerInput->FindActionInstanceData(TriggeringInputAction.Get()))
 						{
+							UE_LOGF(LogUIFramework, Verbose, "UUIFrameworkButtonWidget: ExecuteTriggeredInput '%ls' Injected '%ls'", *GetName(), *TriggeringInputAction->GetName());
 							FInputActionValue RawValue = FInputActionValue(true);
 							CommonUI::InjectEnhancedInputForAction(LocalPlayer, TriggeringInputAction.Get(), RawValue);
+						}
+						else
+						{
+							UE_LOGF(LogUIFramework, Verbose, "UUIFrameworkButtonWidget: ExecuteTriggeredInput '%ls' No ActionData", *GetName());
 						}
 					}
 				}
@@ -422,6 +428,7 @@ void FUIFInputPreProcessor::StopTrackingTouch()
 
 bool UUIFrameworkButtonWidget::HandleTouch()
 {
+	UE_LOGF(LogUIFramework, Verbose, "UUIFrameworkButtonWidget: HandleTouch '%ls' HasIA=%d IAActive=%d", *GetName(), TriggeringInputAction != nullptr, IsTriggeringInputActionActive());
 	if (!TriggeringInputAction || !IsTriggeringInputActionActive())
 	{
 		return false;
@@ -518,6 +525,22 @@ void FUIFTouchInputPreProcessor::Tick(const float DeltaTime, FSlateApplication& 
 	}
 }
 
+static bool IsWidgetHitTestVisible(const TSharedPtr<SWidget>& InWidget)
+{
+	if (!InWidget.IsValid() || !InWidget->GetVisibility().IsHitTestVisible())
+	{
+		return false;
+	}
+	for (TSharedPtr<SWidget> Parent = InWidget->GetParentWidget(); Parent.IsValid(); Parent = Parent->GetParentWidget())
+	{
+		if (!Parent->GetVisibility().AreChildrenHitTestVisible())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FUIFTouchInputPreProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
 	// Observe-only: never consumes the event and never mutates the hit-test grid
@@ -533,10 +556,30 @@ bool FUIFTouchInputPreProcessor::HandleMouseButtonDownEvent(FSlateApplication& S
 	}
 
 	const int32 PointerIndex = MouseEvent.GetPointerIndex();
-	if (!TouchClaimedPointerIndices.Contains(PointerIndex) && PinnedTargetWidget->GetTickSpaceGeometry().IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+	const UWidget* OwnerWidget = OwningWidget.Get();
+	const FGeometry& TargetGeometry = PinnedTargetWidget->GetTickSpaceGeometry();
+	const FVector2f TouchPosition = MouseEvent.GetScreenSpacePosition();
+	const bool bUnderTarget = TargetGeometry.IsUnderLocation(TouchPosition);
+
+	UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: HandleMouseButtonDownEvent '%ls' Ptr=%d UnderTarget=%d TouchLocal=(%.0f,%.0f) Size=(%.0f,%.0f) Scale=%.2f",
+		OwnerWidget ? *OwnerWidget->GetName() : TEXT("none"), PointerIndex, bUnderTarget,
+		TargetGeometry.AbsoluteToLocal(TouchPosition).X, TargetGeometry.AbsoluteToLocal(TouchPosition).Y,
+		TargetGeometry.GetLocalSize().X, TargetGeometry.GetLocalSize().Y, TargetGeometry.Scale);
+
+	if (!TouchClaimedPointerIndices.Contains(PointerIndex) && bUnderTarget)
 	{
-		TouchClaimedPointerIndices.Add(PointerIndex);
-		SetTouchClaim(PointerIndex, true);
+		const UUIFrameworkButtonWidget* OwningButton = Cast<UUIFrameworkButtonWidget>(OwnerWidget);
+		const bool bInputActionActive = !OwningButton || OwningButton->IsTriggeringInputActionActive();
+		const bool bHitTestReachable = IsWidgetHitTestVisible(PinnedTargetWidget);
+		if (bHitTestReachable && bInputActionActive)
+		{
+			TouchClaimedPointerIndices.Add(PointerIndex);
+			SetTouchClaim(PointerIndex, true);
+		}
+		else
+		{
+			UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: HandleMouseButtonDownEvent '%ls' Declined Reachable=%d IAActive=%d", OwnerWidget ? *OwnerWidget->GetName() : TEXT("none"), bHitTestReachable, bInputActionActive);
+		}
 	}
 
 	return false;
@@ -594,6 +637,7 @@ void FUIFTouchInputPreProcessor::StopTrackingTouch()
 
 void FUIFTouchInputPreProcessor::SetTouchClaim(int32 PointerIndex, bool bClaimed) const
 {
+	UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: SetTouchClaim broadcast PointerIndex=%d Claimed=%d", PointerIndex, bClaimed);
 	FUIFrameworkModule::OnTouchClaimChanged().Broadcast(PointerIndex, bClaimed);
 }
 
@@ -624,6 +668,7 @@ bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateAp
 	// Do not even start the search if we don't click inside the widget
 	if (!ButtonGeometry.IsUnderLocation(TouchPosition))
 	{
+		UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: IsInputHittingWidget UnderTarget=0 Result=0");
 		return false;
 	}
 
@@ -635,6 +680,7 @@ bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateAp
 	// There is nothing on top so we do not need to do all the other stuff
 	if (TopWidgetPath.ContainsWidget(PinnedTargetWidget.Get()))
 	{
+		UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: IsInputHittingWidget UnderTarget=1 ButtonInTopPath=1 Result=1");
 		return true;
 	}
 
@@ -709,5 +755,6 @@ bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateAp
 		}
 	}
 
+	UE_LOGF(LogUIFramework, Verbose, "FUIFTouchInputPreProcessor: IsInputHittingWidget UnderTarget=1 ButtonInTopPath=0 OccludersRemoved=%d Result=%d", AllRemovedRoots.Num(), bButtonHit);
 	return bButtonHit;
 }
