@@ -5,7 +5,9 @@
 =============================================================================*/
 #include "Engine/Canvas.h"
 #include "CanvasBatchedElementRenderItem.h"
+#include "GlobalRenderResources.h"
 #include "Internationalization/IBreakIterator.h"
+#include "LocalVertexFactory.h"
 #include "SceneView.h"
 #include "UnrealEngine.h"
 #include "RenderingThread.h"

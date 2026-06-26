@@ -6,6 +6,7 @@
 
 #include "CanvasRender.h"
 #include "CanvasRendererItem.h"
+#include "LocalVertexFactory.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RHIStaticStates.h"
 #include "EngineModule.h"
@@ -13,6 +14,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 #include "SceneView.h"
+#include "StaticMeshResources.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
@@ -22,6 +24,16 @@ DECLARE_GPU_STAT_NAMED(CanvasDrawTiles, TEXT("CanvasDrawTiles"));
 
 static const uint32 CanvasTileVertexCount = 4;
 static const uint32 CanvasTileIndexCount = 6;
+
+class FCanvasTileRendererItem::FTileVertexFactory : public FLocalVertexFactory
+{
+public:
+	FTileVertexFactory(const FStaticMeshVertexBuffers* VertexBuffers, ERHIFeatureLevel::Type InFeatureLevel);
+	void InitResource(FRHICommandListBase& RHICmdList) override;
+
+private:
+	const FStaticMeshVertexBuffers* VertexBuffers;
+};
 
 FCanvasTileRendererItem::FTileVertexFactory::FTileVertexFactory(
 	const FStaticMeshVertexBuffers* InVertexBuffers,
@@ -42,6 +54,56 @@ void FCanvasTileRendererItem::FTileVertexFactory::InitResource(FRHICommandListBa
 
 	FLocalVertexFactory::InitResource(RHICmdList);
 }
+
+class FCanvasTileRendererItem::FRenderData
+{
+public:
+	FRenderData(
+		ERHIFeatureLevel::Type InFeatureLevel,
+		const FMaterialRenderProxy* InMaterialRenderProxy,
+		const FCanvas::FTransformEntry& InTransform);
+
+	~FRenderData();
+
+	void RenderTiles(
+		FCanvasRenderContext& RenderContext,
+		FMeshPassProcessorRenderState& DrawRenderState,
+		const FSceneView& View,
+		bool bIsHitTesting,
+		bool bUse128bitRT = false);
+
+	const FMaterialRenderProxy* const MaterialRenderProxy;
+	const FCanvas::FTransformEntry Transform;
+
+	int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
+	{
+		FTileInst NewTile = { X,Y,SizeX,SizeY,U,V,SizeU,SizeV,HitProxyId,InColor };
+		return Tiles.Add(NewTile);
+	};
+
+	uint32 GetNumVertices() const;
+	uint32 GetNumIndices() const;
+
+private:
+	FMeshBatch* AllocTileMeshBatch(FCanvasRenderContext& InRenderContext, FHitProxyId InHitProxyId);
+	void InitTileMesh(FRHICommandListBase& RHICmdList, const FSceneView& View);
+	void ReleaseTileMesh();
+
+	FRawIndexBuffer16or32 IndexBuffer;
+	FStaticMeshVertexBuffers StaticMeshVertexBuffers;
+	FTileVertexFactory VertexFactory;
+
+	struct FTileInst
+	{
+		float X, Y;
+		float SizeX, SizeY;
+		float U, V;
+		float SizeU, SizeV;
+		FHitProxyId HitProxyId;
+		FColor InColor;
+	};
+	TArray<FTileInst> Tiles;
+};
 
 FMeshBatch* FCanvasTileRendererItem::FRenderData::AllocTileMeshBatch(FCanvasRenderContext& InRenderContext, FHitProxyId InHitProxyId)
 {
@@ -210,6 +272,14 @@ void FCanvasTileRendererItem::FRenderData::RenderTiles(
 	GetRendererModule().DrawTileMesh(RenderContext, DrawRenderState, View, *CurrentMeshBatch, bIsHitTesting, CurrentMeshBatch->BatchHitProxyId, bUse128bitRT);
 }
 
+FCanvasTileRendererItem::FCanvasTileRendererItem(ERHIFeatureLevel::Type InFeatureLevel, const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform, bool bInFreezeTime)
+	// this data is deleted after rendering has completed
+	: Data(MakeShared<FRenderData>(InFeatureLevel, InMaterialRenderProxy, InTransform))
+	, bFreezeTime(bInFreezeTime)
+{}
+
+FCanvasTileRendererItem::~FCanvasTileRendererItem() = default;
+
 bool FCanvasTileRendererItem::Render_RenderThread(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FCanvas* Canvas)
 {
 	FGameTime Time;
@@ -252,6 +322,17 @@ bool FCanvasTileRendererItem::Render_RenderThread(FCanvasRenderContext& RenderCo
 
 	return true;
 }
+
+bool FCanvasTileRendererItem::IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform)
+{
+	return(Data->MaterialRenderProxy == InMaterialRenderProxy &&
+		Data->Transform.GetMatrixCRC() == InTransform.GetMatrixCRC());
+};
+
+int32 FCanvasTileRendererItem::AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
+{
+	return Data->AddTile(X, Y, SizeX, SizeY, U, V, SizeU, SizeV, HitProxyId, InColor);
+};
 
 bool FCanvasTileRendererItem::Render_GameThread(const FCanvas* Canvas, FCanvasRenderThreadScope& RenderScope)
 {

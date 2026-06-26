@@ -3,8 +3,6 @@
 #pragma once
 
 #include "CanvasTypes.h"
-#include "LocalVertexFactory.h"
-#include "StaticMeshResources.h"
 
 /**
 * Info needed to render a single FTileRenderer
@@ -18,11 +16,9 @@ public:
 	FCanvasTileRendererItem(ERHIFeatureLevel::Type InFeatureLevel,
 		const FMaterialRenderProxy* InMaterialRenderProxy = NULL,
 		const FCanvas::FTransformEntry& InTransform = FCanvas::FTransformEntry(FMatrix::Identity),
-		bool bInFreezeTime = false)
-		// this data is deleted after rendering has completed
-		: Data(MakeShared<FRenderData>(InFeatureLevel, InMaterialRenderProxy, InTransform))
-		, bFreezeTime(bInFreezeTime)
-	{}
+		bool bInFreezeTime = false);
+
+	virtual ~FCanvasTileRendererItem();
 
 	/**
 	* FCanvasTileRendererItem instance accessor
@@ -60,11 +56,7 @@ public:
 	* @param InTransform - the transform for the item being rendered
 	* @return true if the parameters match this render item
 	*/
-	bool IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform)
-	{
-		return(Data->MaterialRenderProxy == InMaterialRenderProxy &&
-			Data->Transform.GetMatrixCRC() == InTransform.GetMatrixCRC());
-	};
+	bool IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform);
 
 	/**
 	* Add a new tile to the render data. These tiles all use the same transform and material proxy
@@ -79,71 +71,11 @@ public:
 	* @param SizeV - tile V size
 	* @param return number of tiles added
 	*/
-	inline int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
-	{
-		return Data->AddTile(X, Y, SizeX, SizeY, U, V, SizeU, SizeV, HitProxyId, InColor);
-	};
+	int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor);
 
 private:
-	class FTileVertexFactory : public FLocalVertexFactory
-	{
-	public:
-		FTileVertexFactory(const FStaticMeshVertexBuffers* VertexBuffers, ERHIFeatureLevel::Type InFeatureLevel);
-		void InitResource(FRHICommandListBase& RHICmdList) override;
-
-	private:
-		const FStaticMeshVertexBuffers* VertexBuffers;
-	};
-
-	class FRenderData
-	{
-	public:
-		FRenderData(
-			ERHIFeatureLevel::Type InFeatureLevel,
-			const FMaterialRenderProxy* InMaterialRenderProxy,
-			const FCanvas::FTransformEntry& InTransform);
-
-		~FRenderData();
-
-		void RenderTiles(
-			FCanvasRenderContext& RenderContext,
-			FMeshPassProcessorRenderState& DrawRenderState,
-			const FSceneView& View,
-			bool bIsHitTesting,
-			bool bUse128bitRT = false);
-
-		const FMaterialRenderProxy* const MaterialRenderProxy;
-		const FCanvas::FTransformEntry Transform;
-
-		inline int32 AddTile(float X, float Y, float SizeX, float SizeY, float U, float V, float SizeU, float SizeV, FHitProxyId HitProxyId, FColor InColor)
-		{
-			FTileInst NewTile = { X,Y,SizeX,SizeY,U,V,SizeU,SizeV,HitProxyId,InColor };
-			return Tiles.Add(NewTile);
-		};
-
-		uint32 GetNumVertices() const;
-		uint32 GetNumIndices() const;
-
-	private:
-		FMeshBatch* AllocTileMeshBatch(FCanvasRenderContext& InRenderContext, FHitProxyId InHitProxyId);
-		void InitTileMesh(FRHICommandListBase& RHICmdList, const FSceneView& View);
-		void ReleaseTileMesh();
-
-		FRawIndexBuffer16or32 IndexBuffer;
-		FStaticMeshVertexBuffers StaticMeshVertexBuffers;
-		FTileVertexFactory VertexFactory;
-
-		struct FTileInst
-		{
-			float X, Y;
-			float SizeX, SizeY;
-			float U, V;
-			float SizeU, SizeV;
-			FHitProxyId HitProxyId;
-			FColor InColor;
-		};
-		TArray<FTileInst> Tiles;
-	};
+	class FTileVertexFactory;
+	class FRenderData;
 
 	/**
 	 * Render data which is allocated when a new FCanvasTileRendererItem is added for rendering.
@@ -166,11 +98,9 @@ public:
 	FCanvasTriangleRendererItem(ERHIFeatureLevel::Type InFeatureLevel,
 		const FMaterialRenderProxy* InMaterialRenderProxy = NULL,
 		const FCanvas::FTransformEntry& InTransform = FCanvas::FTransformEntry(FMatrix::Identity),
-		bool bInFreezeTime = false)
-		// this data is deleted after rendering has completed
-		: Data(MakeShared<FRenderData>(InFeatureLevel, InMaterialRenderProxy, InTransform))
-		, bFreezeTime(bInFreezeTime)
-	{}
+		bool bInFreezeTime = false);
+
+	virtual ~FCanvasTriangleRendererItem();
 
 	/**
 	 * FCanvasTriangleRendererItem instance accessor
@@ -208,110 +138,32 @@ public:
 	* @param InTransform - the transform for the item being rendered
 	* @return true if the parameters match this render item
 	*/
-	bool IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform)
-	{
-		return(Data->MaterialRenderProxy == InMaterialRenderProxy &&
-			Data->Transform.GetMatrixCRC() == InTransform.GetMatrixCRC());
-	};
+	bool IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform);
 
 	/**
 	* Add a new triangle to the render data. These triangles all use the same transform and material proxy
 	*
 	* @param return number of triangles added
 	*/
-	inline int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
-	{
-		return Data->AddTriangle(Tri, HitProxyId);
-	};
+	int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId);
 
 	/**
 	 * Reserves space in array for NumTriangles new triangles.
 	 *
 	 * @param NumTriangles Additional number of triangles to reserve space for.
 	 */
-	inline void AddReserveTriangles(int32 NumTriangles)
-	{
-		Data->AddReserveTriangles(NumTriangles);
-	}
+	void AddReserveTriangles(int32 NumTriangles);
 
 	/**
 	* Reserves space in array for at least NumTriangles total triangles.
 	*
 	* @param NumTriangles Additional number of triangles to reserve space for.
 	*/
-	inline void ReserveTriangles(int32 NumTriangles)
-	{
-		Data->ReserveTriangles(NumTriangles);
-	}
+	void ReserveTriangles(int32 NumTriangles);
 
 private:
-	class FTriangleVertexFactory : public FLocalVertexFactory
-	{
-	public:
-		FTriangleVertexFactory(const FStaticMeshVertexBuffers* VertexBuffers, ERHIFeatureLevel::Type InFeatureLevel);
-		void InitResource(FRHICommandListBase& RHICmdList) override;
-
-	private:
-		const FStaticMeshVertexBuffers* VertexBuffers;
-	};
-
-	class FRenderData
-	{
-	public:
-		FRenderData(ERHIFeatureLevel::Type InFeatureLevel,
-			const FMaterialRenderProxy* InMaterialRenderProxy,
-			const FCanvas::FTransformEntry& InTransform)
-			: MaterialRenderProxy(InMaterialRenderProxy)
-			, Transform(InTransform)
-			, VertexFactory(&StaticMeshVertexBuffers, InFeatureLevel)
-		{}
-
-		~FRenderData();
-
-		inline int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
-		{
-			FTriangleInst NewTri = { Tri, HitProxyId };
-			return Triangles.Add(NewTri);
-		};
-
-		inline void AddReserveTriangles(int32 NumTriangles)
-		{
-			Triangles.Reserve(Triangles.Num() + NumTriangles);
-		}
-
-		inline void ReserveTriangles(int32 NumTriangles)
-		{
-			Triangles.Reserve(NumTriangles);
-		}
-
-		void RenderTriangles(
-			FCanvasRenderContext& RenderContext,
-			FMeshPassProcessorRenderState& DrawRenderState,
-			const FSceneView& View,
-			bool bIsHitTesting);
-
-		const FMaterialRenderProxy* const MaterialRenderProxy;
-		const FCanvas::FTransformEntry Transform;
-
-		uint32 GetNumVertices() const;
-		uint32 GetNumIndices() const;
-
-	private:
-		FMeshBatch* AllocTriangleMeshBatch(FCanvasRenderContext& InRenderContext, FHitProxyId InHitProxyId);
-		void InitTriangleMesh(FRHICommandListBase& RHICmdList, const FSceneView& View);
-		void ReleaseTriangleMesh();
-
-		FRawIndexBuffer16or32 IndexBuffer;
-		FStaticMeshVertexBuffers StaticMeshVertexBuffers;
-		FTriangleVertexFactory VertexFactory;
-
-		struct FTriangleInst
-		{
-			FCanvasUVTri Tri;
-			FHitProxyId HitProxyId;
-		};
-		TArray<FTriangleInst> Triangles;
-	};
+	class FTriangleVertexFactory;
+	class FRenderData;
 
 	/**
 	 * Render data which is allocated when a new FCanvasTriangleRendererItem is added for rendering.

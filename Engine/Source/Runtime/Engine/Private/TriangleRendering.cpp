@@ -6,18 +6,30 @@
 
 #include "CanvasRendererItem.h"
 #include "CanvasRender.h"
+#include "LocalVertexFactory.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RHIStaticStates.h"
 #include "EngineModule.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
+#include "StaticMeshResources.h"
 #include "UnrealClient.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(CanvasDrawTriangles, TEXT("CanvasDrawTriangles"));
+
+class FCanvasTriangleRendererItem::FTriangleVertexFactory : public FLocalVertexFactory
+{
+public:
+	FTriangleVertexFactory(const FStaticMeshVertexBuffers* VertexBuffers, ERHIFeatureLevel::Type InFeatureLevel);
+	void InitResource(FRHICommandListBase& RHICmdList) override;
+
+private:
+	const FStaticMeshVertexBuffers* VertexBuffers;
+};
 
 FCanvasTriangleRendererItem::FTriangleVertexFactory::FTriangleVertexFactory(
 	const FStaticMeshVertexBuffers* InVertexBuffers,
@@ -38,6 +50,64 @@ void FCanvasTriangleRendererItem::FTriangleVertexFactory::InitResource(FRHIComma
 
 	FLocalVertexFactory::InitResource(RHICmdList);
 }
+
+class FCanvasTriangleRendererItem::FRenderData
+{
+public:
+	FRenderData(ERHIFeatureLevel::Type InFeatureLevel,
+		const FMaterialRenderProxy* InMaterialRenderProxy,
+		const FCanvas::FTransformEntry& InTransform)
+		: MaterialRenderProxy(InMaterialRenderProxy)
+		, Transform(InTransform)
+		, VertexFactory(&StaticMeshVertexBuffers, InFeatureLevel)
+	{}
+
+	~FRenderData();
+
+	int32 AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
+	{
+		FTriangleInst NewTri = { Tri, HitProxyId };
+		return Triangles.Add(NewTri);
+	};
+
+	void AddReserveTriangles(int32 NumTriangles)
+	{
+		Triangles.Reserve(Triangles.Num() + NumTriangles);
+	}
+
+	void ReserveTriangles(int32 NumTriangles)
+	{
+		Triangles.Reserve(NumTriangles);
+	}
+
+	void RenderTriangles(
+		FCanvasRenderContext& RenderContext,
+		FMeshPassProcessorRenderState& DrawRenderState,
+		const FSceneView& View,
+		bool bIsHitTesting);
+
+	const FMaterialRenderProxy* const MaterialRenderProxy;
+	const FCanvas::FTransformEntry Transform;
+
+	uint32 GetNumVertices() const;
+	uint32 GetNumIndices() const;
+
+private:
+	FMeshBatch* AllocTriangleMeshBatch(FCanvasRenderContext& InRenderContext, FHitProxyId InHitProxyId);
+	void InitTriangleMesh(FRHICommandListBase& RHICmdList, const FSceneView& View);
+	void ReleaseTriangleMesh();
+
+	FRawIndexBuffer16or32 IndexBuffer;
+	FStaticMeshVertexBuffers StaticMeshVertexBuffers;
+	FTriangleVertexFactory VertexFactory;
+
+	struct FTriangleInst
+	{
+		FCanvasUVTri Tri;
+		FHitProxyId HitProxyId;
+	};
+	TArray<FTriangleInst> Triangles;
+};
 
 FCanvasTriangleRendererItem::FRenderData::~FRenderData()
 {
@@ -229,6 +299,14 @@ bool FCanvasTriangleRendererItem::Render_RenderThread(FCanvasRenderContext& Rend
 	return true;
 }
 
+FCanvasTriangleRendererItem::FCanvasTriangleRendererItem(ERHIFeatureLevel::Type InFeatureLevel, const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform, bool bInFreezeTime)
+	// this data is deleted after rendering has completed
+	: Data(MakeShared<FRenderData>(InFeatureLevel, InMaterialRenderProxy, InTransform))
+	, bFreezeTime(bInFreezeTime)
+{}
+
+FCanvasTriangleRendererItem::~FCanvasTriangleRendererItem() = default;
+
 bool FCanvasTriangleRendererItem::Render_GameThread(const FCanvas* Canvas, FCanvasRenderThreadScope& RenderScope)
 {
 	FGameTime Time;
@@ -285,4 +363,25 @@ bool FCanvasTriangleRendererItem::Render_GameThread(const FCanvas* Canvas, FCanv
 	}
 
 	return true;
+}
+
+bool FCanvasTriangleRendererItem::IsMatch(const FMaterialRenderProxy* InMaterialRenderProxy, const FCanvas::FTransformEntry& InTransform)
+{
+	return(Data->MaterialRenderProxy == InMaterialRenderProxy &&
+		Data->Transform.GetMatrixCRC() == InTransform.GetMatrixCRC());
+};
+
+int32 FCanvasTriangleRendererItem::AddTriangle(const FCanvasUVTri& Tri, FHitProxyId HitProxyId)
+{
+	return Data->AddTriangle(Tri, HitProxyId);
+};
+
+void FCanvasTriangleRendererItem::AddReserveTriangles(int32 NumTriangles)
+{
+	Data->AddReserveTriangles(NumTriangles);
+}
+
+void FCanvasTriangleRendererItem::ReserveTriangles(int32 NumTriangles)
+{
+	Data->ReserveTriangles(NumTriangles);
 }
