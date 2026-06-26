@@ -1223,6 +1223,17 @@ FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMou
 
 	TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
 
+	// Move the scrub head to the click location immediately on mouse-down, rather than waiting for the
+	// first drag or the mouse-up. Mirrors the drag-update commit in OnMouseMoveImpl so a plain press
+	// jumps the playhead straight away.
+	const bool bMiddleMouseDown = InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+	const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(InMouseInput);
+	if (!LastCommittedScrubTime.IsSet() || LastCommittedScrubTime.GetValue() != ScrubTime)
+	{
+		CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
+		LastCommittedScrubTime = ScrubTime;
+	}
+
 	return FReply::Handled()
 		.CaptureMouse(InMouseInput.OwnerWidget)
 		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
