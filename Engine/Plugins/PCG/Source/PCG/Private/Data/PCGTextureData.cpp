@@ -299,7 +299,8 @@ const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGCo
 	// Early out for invalid data
 	if (!IsValid())
 	{
-		UE_LOGF(LogPCG, Error, "Texture data does not have valid sizes - will return empty data.");
+		UE_LOGF(LogPCG, Error, "Texture data does not have valid sizes - will return empty data. (Width=%d Height=%d bIsReadbackComplete=%d ColorData.Num=%d)",
+			Width, Height, (int32)bIsReadbackComplete, ColorData.Num());
 		return Data;
 	}
 
@@ -307,6 +308,13 @@ const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGCo
 	{
 		UE_LOGF(LogPCG, Error, "Texture data was not read back to CPU - will return empty data.");
 
+		return Data;
+	}
+
+	// Guard against a degenerate texel size that would make the divisions below produce inf/NaN or an overflowing point count.
+	if (!(TexelSize > UE_SMALL_NUMBER))
+	{
+		UE_LOGF(LogPCG, Warning, "Texture data has a degenerate texel size (%f) - will return empty data.", TexelSize);
 		return Data;
 	}
 
@@ -320,7 +328,8 @@ const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGCo
 
 	if (PointCount <= 0)
 	{
-		UE_LOGF(LogPCG, Warning, "Texture data has a texel size larger than its data - will return empty data");
+		UE_LOGF(LogPCG, Warning, "Texture data has a texel size larger than its data - will return empty data. (XSize=%f YSize=%f TexelSize=%f -> XCount=%d YCount=%d PointCount=%d; Scale=(%f, %f, %f))",
+			XSize, YSize, TexelSize, XCount, YCount, PointCount, Transform.GetScale3D().X, Transform.GetScale3D().Y, Transform.GetScale3D().Z);
 		return Data;
 	}
 

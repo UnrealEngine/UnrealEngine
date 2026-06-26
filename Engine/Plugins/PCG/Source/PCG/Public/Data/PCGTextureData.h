@@ -130,7 +130,7 @@ public:
 	EPCGTextureColorChannel ColorChannel = EPCGTextureColorChannel::Alpha;
 
 	/** The size of one texel in cm, used when calling ToPointData. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (UIMin = "1.0", ClampMin = "1.0"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (UIMin = "0.0001", ClampMin = "0.0001"))
 	float TexelSize = 50.0f;
 
 	/** Whether to tile the source or to stretch it to fit target area. */

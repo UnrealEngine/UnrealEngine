@@ -262,7 +262,13 @@ bool FPCGBakeMeshTerrainSectionMeshElement::ExecuteInternal(FPCGContext* InConte
 		Context->RenderTarget = RenderTarget;
 
 		Context->OutputRenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		Context->OutputRenderTargetData->Initialize(RenderTarget, FTransform::Identity, /*bInTakeOwnershipOfRenderTarget=*/true);
+		const FTransform OutputTransform = FTransform::Identity;
+		Context->OutputRenderTargetData->Initialize(RenderTarget, OutputTransform, /*bInTakeOwnershipOfRenderTarget=*/true);
+
+		// Size one texel to the data's world footprint (local surface [-1,1] -> 2 * Scale) so ToPointData yields one point per texel.
+		// TexelSize is a single scalar applied to both axes; derive it from the higher resolution so a non-square output oversamples the short axis rather than dropping real texels.
+		const int32 Resolution = FMath::Max3(1, Settings->BakeParams.Resolution.X, Settings->BakeParams.Resolution.Y);
+		Context->OutputRenderTargetData->TexelSize = (2.0f * OutputTransform.GetScale3D().X) / Resolution;
 	}
 
 	if (!Context->RenderTarget || !Context->OutputRenderTargetData)
