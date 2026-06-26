@@ -1023,7 +1023,12 @@ namespace uba
 		}
 		case WM_NCHITTEST:
 			if (m_parentHwnd)
+			{
+				LRESULT ht = DefWindowProc(hWnd, Msg, wParam, lParam);
+				if (ht == HTVSCROLL || ht == HTHSCROLL)
+					return ht;
 				return HTCLIENT;
+			}
 			break;
 		case WM_MOUSEMOVE:
 		{
