@@ -3,8 +3,13 @@
 #include "InterchangeEditorPipelinesModule.h"
 
 #include "AssetTypeCategories.h"
+#include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "InterchangeEditorPipelineDetails.h"
 #include "InterchangeEditorPipelineStyle.h"
+#include "InterchangeImportPresetAsset.h"
+#include "InterchangeImportPresetCustomizations.h"
+#include "InterchangeImportPresetUtilities.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialXPipeline.h"
 #include "InterchangeMaterialXPipelineCustomizations.h"
@@ -16,9 +21,19 @@
 #include "Nodes/InterchangeBaseNode.h"
 #include "PropertyEditorModule.h"
 
-
+#include "InterchangeImportPresetUtilities.h"
+#include "InterchangePipelineConfigurationGeneric.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeEditorPipelines"
+
+namespace UE::Interchange::Private
+{
+	static FName GetDenyListItemOwnerName()
+	{
+		static const FName DenyListItemOwner("InterchangeUE");
+		return DenyListItemOwner;
+	}
+}
 
 class FInterchangeEditorPipelinesModule : public IInterchangeEditorPipelinesModule
 {
@@ -27,15 +42,16 @@ public:
 		: InterchangeAssetCategory(EAssetTypeCategories::Misc)
 	{
 	}
+
 private:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	//Called when we start the module
+	// Called when we start the module
 	void AcquireResources();
 	
-	//Can be called multiple time
+	// Can be called multiple times
 	void ReleaseResources();
 
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
@@ -44,13 +60,17 @@ private:
 
 	EAssetTypeCategories::Type InterchangeAssetCategory;
 
-	TArray<FName> ClassesToUnregisterOnShutdown;
-
 	/** Pointer to the style set to use for the UI. */
 	TSharedPtr<ISlateStyle> InterchangeEditorPipelineStyle = nullptr;
 
 	TMultiMap<FName, FName> RegisteredPropertySections;
 	TArray<FName> PropertiesTypesToUnregisterOnShutdown;
+
+	TArray<FName> ClassesToUnregisterOnShutdown;
+
+	FDelegateHandle PreExitHandle;
+	FDelegateHandle OnPostEngineInitHandle;
+	FDelegateHandle OnScanEndedHandle;
 };
 
 IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
@@ -61,15 +81,34 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 }
 
 void FInterchangeEditorPipelinesModule::ShutdownModule()
-{}
+{
+	// Release resources in case the module is unloaded before OnPreExit fires, i.e. test tear-down or hot-reload
+	ReleaseResources();
+}
 
 void FInterchangeEditorPipelinesModule::AcquireResources()
 {
+	using namespace UE::Interchange::PresetAsset;
+
 	auto RegisterItems = [this]()
 	{
-		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
-
 		RegisterPropertySectionMappings();
+		if (OnPostEngineInitHandle.IsValid())
+		{
+			FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+		}
+
+		{
+			using namespace UE::Interchange;
+			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+			AssetTools.GetFolderPermissionList()->AddDenyListItem(
+				Private::GetDenyListItemOwnerName(),
+				*FPresetAssetUtilities::GetPresetCacheDir()
+			);
+		}
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		OnScanEndedHandle = AssetRegistryModule.Get().OnScanEnded().AddLambda([]() { ConvertProjectStacksToPresets(); });
 	};
 
 	if (GEngine)
@@ -78,11 +117,10 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 	}
 
 	ClassesToUnregisterOnShutdown.Reset();
-	// Register details customizations for animation controller nodes
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	ClassesToUnregisterOnShutdown.Add(UInterchangeBaseNode::StaticClass()->GetFName());
@@ -103,18 +141,20 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	ClassesToUnregisterOnShutdown.Add(UGLTFPipelineSettings::StaticClass()->GetFName());
 	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FInterchangeGLTFPipelineSettingsCustomization::MakeInstance));
 
+	ClassesToUnregisterOnShutdown.Add(UInterchangeImportPresetAsset::StaticClass()->GetFName());
+	PropertyEditorModule.RegisterCustomClassLayout(ClassesToUnregisterOnShutdown.Last(), FOnGetDetailCustomizationInstance::CreateStatic(&FImportPresetCustomization::MakeInstance));
+
 	if (!InterchangeEditorPipelineStyle.IsValid())
 	{
 		InterchangeEditorPipelineStyle = MakeShared<FInterchangeEditorPipelineStyle>();
 	}
 
-	// Register the InterchangeImportTestPlan asset
 	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
 	IAssetTools& AssetTools = AssetToolsModule.Get();
 
 	InterchangeAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Interchange")), NSLOCTEXT("InterchangeEditorPipelineModule", "InterchangeAssetCategoryCategoryName", "Interchange"));
 	
-	FCoreDelegates::OnPreExit.AddLambda([this]()
+	PreExitHandle = FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
 			//We must release the resources before the application start to unload modules
 			ReleaseResources();
@@ -123,6 +163,21 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 
 void FInterchangeEditorPipelinesModule::ReleaseResources()
 {
+	if (PreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnPreExit.Remove(PreExitHandle);
+	}
+	
+	if(FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
+	{
+		using namespace UE::Interchange;
+		IAssetTools& AssetTools = AssetToolsModule->Get();
+		AssetTools.GetFolderPermissionList()->RemoveDenyListItem(
+			Private::GetDenyListItemOwnerName(),
+			*FPresetAssetUtilities::GetPresetCacheDir()
+		);
+	}
+
 	FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
 	if (PropertyEditorModule)
 	{
@@ -226,4 +281,3 @@ void FInterchangeEditorPipelinesModule::UnregisterPropertySectionMappings()
 }
 
 #undef LOCTEXT_NAMESPACE
-

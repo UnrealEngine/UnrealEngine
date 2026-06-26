@@ -8,7 +8,7 @@
 
 #include "InterchangePipelineFactories.generated.h"
 
-class FInterchangePipelineBaseFilterViewer : public IClassViewerFilter
+class FInterchangePipelineClassViewerFilter : public IClassViewerFilter
 {
 public:
 	TSet<const UClass*> AllowedChildrenOfClasses;
@@ -22,7 +22,7 @@ public:
 		}
 		
 		return InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InClass) != EFilterReturn::Failed
-			&& InFilterFuncs->IfInChildOfClassesSet(DisallowedChildrenOfClasses, InClass) == EFilterReturn::Failed;
+			&& (DisallowedChildrenOfClasses.IsEmpty() || InFilterFuncs->IfInChildOfClassesSet(DisallowedChildrenOfClasses, InClass) == EFilterReturn::Failed);
 	}
 
 	virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
@@ -33,7 +33,7 @@ public:
 		}
 
 		return InFilterFuncs->IfInChildOfClassesSet(AllowedChildrenOfClasses, InUnloadedClassData) != EFilterReturn::Failed
-			&& InFilterFuncs->IfInChildOfClassesSet(DisallowedChildrenOfClasses, InUnloadedClassData) == EFilterReturn::Failed;
+			&& (DisallowedChildrenOfClasses.IsEmpty() || InFilterFuncs->IfInChildOfClassesSet(DisallowedChildrenOfClasses, InUnloadedClassData) == EFilterReturn::Failed);
 	}
 };
 
@@ -53,10 +53,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = InterchangeBlueprintPipelineBaseFactory)
 	TSubclassOf<class UInterchangePipelineBase> ParentClass;
 
-	//Begin UFactory Interface
+	// Begin UFactory Interface
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	//End UFactory Interface	
+	// End UFactory Interface	
 };
 
 UCLASS(hidecategories = Object, collapsecategories)
@@ -75,10 +75,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = InterchangeEditorBlueprintPipelineBaseFactory)
 	TSubclassOf<class UInterchangeEditorPipelineBase> ParentClass;
 
-	//Begin UFactory Interface
+	// Begin UFactory Interface
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	//End UFactory Interface	
+	// End UFactory Interface	
 };
 
 UCLASS(hidecategories = Object, collapsecategories)

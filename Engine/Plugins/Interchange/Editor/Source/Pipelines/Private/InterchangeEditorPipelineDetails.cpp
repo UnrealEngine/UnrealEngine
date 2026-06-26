@@ -107,11 +107,6 @@ void FInterchangePipelineBaseDetailsCustomization::AddSubCategory(IDetailLayoutB
 	}
 }
 
-TSharedRef<IDetailCustomization> FInterchangePipelineBaseDetailsCustomization::MakeInstance()
-{
-	return MakeShareable(new FInterchangePipelineBaseDetailsCustomization);
-}
-
 static TArray<TArray<FInterchangeConflictInfo>> ConflictInfosStack;
 void FInterchangePipelineBaseDetailsCustomization::SetConflictsInfo(TArray<FInterchangeConflictInfo>& ConflictInfos)
 {
@@ -126,6 +121,13 @@ static TMap<FString, FString> InterchangeAssetExtraInformation;
 void FInterchangePipelineBaseDetailsCustomization::SetExtraInformation(const TMap<FString, FString>& InExtraInformation)
 {
 	InterchangeAssetExtraInformation = InExtraInformation;
+}
+
+TSharedRef<IDetailCustomization> FInterchangePipelineBaseDetailsCustomization::MakeInstance()
+{
+	ConflictInfosStack.Reset();
+	InterchangeAssetExtraInformation.Reset();
+	return MakeShareable(new FInterchangePipelineBaseDetailsCustomization);
 }
 
 void FInterchangePipelineBaseDetailsCustomization::SetTextComboBoxWidget(IDetailPropertyRow& PropertyRow, const TSharedPtr<IPropertyHandle>& Handle, const TArray<FString>& PossibleValues)
@@ -212,29 +214,31 @@ void FInterchangePipelineBaseDetailsCustomization::SetTextComboBoxWidget(IDetail
 		}
 	}
 	
-	check(ComboBoxIndex != INDEX_NONE);
-	TWeakPtr<IPropertyHandle> HandlePtr = Handle;
+	if (ensure(InternalComboBoxData.StringSharedOptions.IsValidIndex(ComboBoxIndex)))
+	{
+		TWeakPtr<IPropertyHandle> HandlePtr = Handle;
 
-	const bool bShowChildren = true;
-	PropertyRow.CustomWidget(bShowChildren)
-		.NameContent()
-		.MinDesiredWidth(Row.NameWidget.MinWidth)
-		.MaxDesiredWidth(Row.NameWidget.MaxWidth)
-		.HAlign(HAlign_Fill)
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		.MinDesiredWidth(Row.ValueWidget.MinWidth)
-		.MaxDesiredWidth(Row.ValueWidget.MaxWidth)
-		.VAlign(VAlign_Center)
-		[
-			SNew(STextComboBox)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.OptionsSource(&InternalComboBoxData.StringSharedOptions)
-			.InitiallySelectedItem(InternalComboBoxData.StringSharedOptions[ComboBoxIndex])
-			.OnSelectionChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnTextComboBoxChanged, HandlePtr)
-		];
+		const bool bShowChildren = true;
+		PropertyRow.CustomWidget(bShowChildren)
+			.NameContent()
+			.MinDesiredWidth(Row.NameWidget.MinWidth)
+			.MaxDesiredWidth(Row.NameWidget.MaxWidth)
+			.HAlign(HAlign_Fill)
+			[
+				NameWidget.ToSharedRef()
+			]
+			.ValueContent()
+			.MinDesiredWidth(Row.ValueWidget.MinWidth)
+			.MaxDesiredWidth(Row.ValueWidget.MaxWidth)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextComboBox)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.OptionsSource(&InternalComboBoxData.StringSharedOptions)
+				.InitiallySelectedItem(InternalComboBoxData.StringSharedOptions[ComboBoxIndex])
+				.OnSelectionChanged(this, &FInterchangePipelineBaseDetailsCustomization::OnTextComboBoxChanged, HandlePtr)
+			];
+	}
 }
 
 void FInterchangePipelineBaseDetailsCustomization::OnTextComboBoxChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo, TWeakPtr<IPropertyHandle> HandlePtr)
@@ -408,7 +412,10 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 	TMap<FName, TArray<FName>> PropertiesPerCategorys;
 	InternalGetPipelineProperties(InterchangePipeline.Get(), AllCategoryNames, PropertiesPerCategorys);
 	
-	AddConflictSection();
+	if (!bAllowPropertyStatesEdition)
+	{
+		AddConflictSection();
+	}
 	
 	for (const TPair<FName, TArray<FName>>& CategoryAndProperties : PropertiesPerCategorys)
 	{
@@ -432,7 +439,7 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 			{
 				continue;
 			}
-			const FName PropertyName = PropertyPtr ? PropertyPtr->GetFName() : NAME_None;
+			const FName PropertyName = PropertyPtr->GetFName();
 			if (PropertyName == UInterchangePipelineBase::GetPropertiesStatesPropertyName())
 			{
 				CachedDetailBuilder->HideProperty(PropertyHandle);
@@ -446,7 +453,7 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 
 			//If the property UObject owner class is not the same type as the main pipeline class, it mean
 			//we deal with a sub pipeline and we must hide property that have the "StandAlonePipelineProperty" meta data
-			if(UClass* InterchangePipelinePropertyClass = Cast<UClass>(PropertyPtr->GetOwnerUObject()))
+			if (UClass* InterchangePipelinePropertyClass = Cast<UClass>(PropertyPtr->GetOwnerUObject()))
 			{
 				if (InterchangePipeline->GetClass() != InterchangePipelinePropertyClass && PropertyHandle->GetBoolMetaData(FName("StandAlonePipelineProperty")))
 				{
@@ -614,7 +621,7 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 						})
 					]
 					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
+					.AutoWidth()
 					.HAlign(HAlign_Left)
 					.Padding(3.0f, 1.0f)
 					[
@@ -833,7 +840,7 @@ void FInterchangePipelineBaseDetailsCustomization::CustomizeDetails(IDetailLayou
 		}
 	}
 
-	if (!bIsShowEssentials)
+	if (!bAllowPropertyStatesEdition && !bIsShowEssentials)
 	{
 		AddExtraInformationSection();
 	}
@@ -910,7 +917,10 @@ void FInterchangeBaseNodeDetailsCustomization::CustomizeDetails( IDetailLayoutBu
 	CachedDetailBuilder = &DetailBuilder;
 	TArray<TWeakObjectPtr<UObject>> EditingObjects;
 	DetailBuilder.GetObjectsBeingCustomized(EditingObjects);
-	check(EditingObjects.Num() == 1);
+	if (!ensure(EditingObjects.Num() == 1))
+	{
+		return;
+	}
 
 	InterchangeBaseNode = Cast<UInterchangeBaseNode>(EditingObjects[0].Get());
 
@@ -1185,7 +1195,7 @@ void FInterchangeBaseNodeDetailsCustomization::AddAttributeRow(UE::Interchange::
 void FInterchangeBaseNodeDetailsCustomization::BuildBoolValueContent(IDetailCategoryBuilder& AttributeCategory, UE::Interchange::FAttributeKey& AttributeKey)
 {
 	UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
-	check(AttributeType == UE::Interchange::EAttributeTypes::Bool);
+	ensure(AttributeType == UE::Interchange::EAttributeTypes::Bool);
 	UE::Interchange::FAttributeStorage::TAttributeHandle<bool> AttributeHandle = InterchangeBaseNode->GetAttributeHandle<bool>(AttributeKey);
 	if (!AttributeHandle.IsValid())
 	{
@@ -1293,21 +1303,21 @@ void FInterchangeBaseNodeDetailsCustomization::BuildStringValueContent(IDetailCa
 
 	const FText AttributeName = FText::FromString(InterchangeBaseNode->GetKeyDisplayName(AttributeKey));
 	FDetailWidgetRow& CustomRow = AttributeCategory.AddCustomRow(AttributeName)	
-    .NameContent()
+	.NameContent()
     [
-        CreateNameWidget(AttributeKey)
+		CreateNameWidget(AttributeKey)
     ]
-    .ValueContent()
-    [
-        SNew(SHorizontalBox)
-        + SHorizontalBox::Slot()
-        .AutoWidth()
+	.ValueContent()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-        [
-            SNew(STextBlock)
-            .Text_Lambda([this, AttributeKey]()->FText
-            {
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this, AttributeKey]()->FText
+			{
 				UE::Interchange::EAttributeTypes AttributeType = InterchangeBaseNode->GetAttributeType(AttributeKey);
 				FText ReturnText;
 				if (AttributeType == UE::Interchange::EAttributeTypes::String)
@@ -1340,10 +1350,10 @@ void FInterchangeBaseNodeDetailsCustomization::BuildStringValueContent(IDetailCa
 					}
 					ReturnText = FText::FromString(Value.ToString());
 				}
-                return ReturnText;
-            })
-            .Font(IDetailLayoutBuilder::GetDetailFont())
-        ]
+				return ReturnText;
+			})
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
     ];
 }
 template<typename TransformnType, typename VectorType, typename QuatType, typename NumericType>

@@ -24,15 +24,23 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"EngineAssetDefinitions",
 					"InputCore",
+					"InterchangeEditor",
 					"InterchangePipelines",
 					"InterchangeNodes",
 					"MainFrame",
 					"Projects",
 					"PropertyEditor",
+					"RenderCore",
+					"RHI",
 					"Slate",
 					"SlateCore",
 					"ToolWidgets",
-					"UnrealEd"
+					"UnrealEd",
+
+					// TODO: Remove
+					"InterchangeImport",
+					"InterchangeCommonParser",
+					"InterchangeFbxParser",
 				}
 			);
 		}
