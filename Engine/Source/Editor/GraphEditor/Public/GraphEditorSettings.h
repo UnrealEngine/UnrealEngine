@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "HAL/Platform.h"
+#include "InputCoreTypes.h"
 #include "Layout/Margin.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
@@ -53,6 +54,10 @@ public:
 	/** Switch between using the right and middle mouse button for panning (defaults to right) */
 	UPROPERTY(config, EditAnywhere, Category = GeneralStyle)
 	EGraphPanningMouseButton PanningMouseButton;
+
+	/** Hold this key and left-drag to pan the graph. Clear the key to disable (defaults to Space Bar). */
+	UPROPERTY(config, EditAnywhere, Category = GeneralStyle)
+	FKey PanningKey;
 
 	/** Whether to use high precision mouse movement for more accurate mouse movement without mouse ballistics (defaults to true) */
 	UPROPERTY(config, EditAnywhere, Category = GeneralStyle)

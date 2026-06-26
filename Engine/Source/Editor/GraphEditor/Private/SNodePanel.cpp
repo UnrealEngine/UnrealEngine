@@ -812,6 +812,10 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 	{
 		return PerformMousePan();
 	}
+	else if (bIsPanKeyPressed && bIsLeftMouseButtonEffecting)
+	{
+		return PerformMousePan();
+	}
 	else if ( bIsLeftMouseButtonEffecting )
 	{
 		// LEFT BUTTON is for selecting nodes and manipulating pins.
@@ -947,6 +951,26 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 			this->bIsPanning = true;
 			SetViewOffset(GetViewOffset() - CursorDelta / GetZoomAmount());
+
+			return ReplyState;
+		}
+		else if (bIsPanKeyPressed && bIsLeftMouseButtonDown)
+		{
+			FReply ReplyState = FReply::Handled();
+
+			if (!CursorDelta.IsZero())
+			{
+				bShowSoftwareCursor = true;
+			}
+
+			// Panning and mouse is outside of panel? Pasting should just go to the screen center.
+			PastePosition = PanelCoordToGraphCoord(0.5f * MyGeometry.GetLocalSize());
+
+			this->bIsPanning = true;
+			SetViewOffset(GetViewOffset() - CursorDelta / GetZoomAmount());
+
+			// Stop the zoom-to-fit in favor of user control
+			CancelZoomToFit();
 
 			return ReplyState;
 		}
@@ -1102,6 +1126,16 @@ FReply SNodePanel::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerE
 		
 		this->bIsPanning = false;
 	}
+	else if ( bIsLeftMouseButtonEffecting && (bIsPanKeyPressed || bIsPanning) )
+	{
+		// Finishing a panning-key (e.g. Space Bar) left-drag pan: just release, don't touch selection/marquee.
+		// (bIsPanning covers the case where the key was released before the mouse button.)
+		ReplyState = FReply::Handled().ReleaseMouseCapture();
+
+		bRemoveSoftwareCursor = true;
+
+		this->bIsPanning = false;
+	}
 	else if ( bIsLeftMouseButtonEffecting )
 	{
 		if (NodeUnderMousePtr.IsValid())
@@ -1216,9 +1250,18 @@ FReply SNodePanel::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent
 
 FCursorReply SNodePanel::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
 {
-	return bShowSoftwareCursor ? 
-		FCursorReply::Cursor( EMouseCursor::None ) :
-		FCursorReply::Cursor( EMouseCursor::Default );
+	if (bShowSoftwareCursor)
+	{
+		return FCursorReply::Cursor( EMouseCursor::None );
+	}
+
+	// Show a grab hand while the panning key is held (before/between drags) to advertise that left-drag pans.
+	if (bIsPanKeyPressed)
+	{
+		return FCursorReply::Cursor( EMouseCursor::GrabHand );
+	}
+
+	return FCursorReply::Cursor( EMouseCursor::Default );
 }
 
 FReply SNodePanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
@@ -1226,6 +1269,13 @@ FReply SNodePanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 	if( GetIsEditable())
 	{
 		LastKeyChordDetected = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
+	}
+
+	// Hold the configurable panning key (default Space Bar) to enable hold-key + left-drag panning.
+	const FKey PanningKey = GetDefault<UGraphEditorSettings>()->PanningKey;
+	if (PanningKey.IsValid() && InKeyEvent.GetKey() == PanningKey)
+	{
+		bIsPanKeyPressed = true;
 	}
 
 	return FReply::Unhandled();
@@ -1238,12 +1288,20 @@ FReply SNodePanel::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 		LastKeyChordDetected = FInputChord();
 	}
 
+	if (InKeyEvent.GetKey() == GetDefault<UGraphEditorSettings>()->PanningKey)
+	{
+		bIsPanKeyPressed = false;
+	}
+
 	return FReply::Unhandled();
 }
 
 void SNodePanel::OnFocusLost( const FFocusEvent& InFocusEvent )
 {
 	LastKeyChordDetected = FInputChord();
+
+	// We won't receive the key-up once focus is gone, so stop treating the panning key as held.
+	bIsPanKeyPressed = false;
 }
 
 FReply SNodePanel::OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& GestureEvent )

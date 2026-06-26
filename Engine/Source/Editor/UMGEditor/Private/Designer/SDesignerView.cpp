@@ -1428,7 +1428,7 @@ FVector2D SDesignerView::GetExtensionPosition(TSharedRef<FDesignerSurfaceElement
 
 		if ( GetWidgetGeometry(SelectedWidget, SelectedWidgetGeometry) && GetWidgetParentGeometry(SelectedWidget, SelectedWidgetParentGeometry) )
 		{
-			const FVector2D ParentPostion_DesignerSpace = FVector2D(SelectedWidgetParentGeometry.AbsolutePosition - GetDesignerGeometry().AbsolutePosition) / GetDesignerGeometry().Scale;
+			const FVector2D ParentPosition_DesignerSpace = FVector2D(SelectedWidgetParentGeometry.AbsolutePosition - GetDesignerGeometry().AbsolutePosition) / GetDesignerGeometry().Scale;
 			const FVector2D ParentSize = SelectedWidgetParentGeometry.Size * GetPreviewScale();
 
 			FVector2D FinalPosition(0, 0);
@@ -1700,6 +1700,12 @@ FReply SDesignerView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 {
 	SDesignSurface::OnMouseButtonDown(MyGeometry, MouseEvent);
 
+	// If the panning key (e.g. Space Bar) is held, left-drag pans the canvas instead of selecting/moving widgets.
+	if ( bIsPanKeyPressed && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
+	{
+		return FReply::Handled().PreventThrottling().SetUserFocus(AsShared(), EFocusCause::Mouse).CaptureMouse(AsShared());
+	}
+
 	//TODO UMG Undoable Selection
 
 	bool bFoundWidgetUnderCursor = false;
@@ -1774,7 +1780,11 @@ FReply SDesignerView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointe
 {
 	if ( HasMouseCapture() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
 	{
-		ResolvePendingSelectedWidgets();
+		// Don't change widget selection when finishing a panning-key left-drag pan.
+		if ( !bIsPanning )
+		{
+			ResolvePendingSelectedWidgets();
+		}
 
 		bMovingExistingWidget = false;
 
@@ -1909,6 +1919,9 @@ void SDesignerView::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FReply SDesignerView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	// Let the base surface track the panning key (e.g. Space Bar) for key+left-drag panning.
+	SDesignSurface::OnKeyDown(MyGeometry, InKeyEvent);
+
 	UWidget* SelectedWidget = GetSelectedWidget().GetPreview();
 
 	//If the selected widget is a canvas panel, we'd like to drop the widget right under the cursor
@@ -1962,7 +1975,8 @@ FReply SDesignerView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& In
 
 FReply SDesignerView::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	return FReply::Unhandled();
+	// Let the base surface clear the panning-key state.
+	return SDesignSurface::OnKeyUp(MyGeometry, InKeyEvent);
 }
 
 FReply SDesignerView::NudgeSelectedWidget(FVector2D Nudge)

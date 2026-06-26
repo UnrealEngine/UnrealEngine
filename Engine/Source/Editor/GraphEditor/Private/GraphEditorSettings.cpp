@@ -13,6 +13,7 @@
 UGraphEditorSettings::UGraphEditorSettings( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
 	, PanningMouseButton(EGraphPanningMouseButton::Right)
+	, PanningKey(EKeys::SpaceBar)
 	, bUseHighPrecisionMouseMovement(true)
 	, bUseInterpolationWithManualPanning(false)
 	, PaddingAbovePin(4.0f)

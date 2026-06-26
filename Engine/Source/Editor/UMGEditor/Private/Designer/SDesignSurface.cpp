@@ -3,6 +3,7 @@
 #include "Designer/SDesignSurface.h"
 #include "Rendering/DrawElements.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GraphEditorSettings.h"
 
 #if WITH_EDITOR
 	#include "Settings/EditorStyleSettings.h"
@@ -195,12 +196,42 @@ void SDesignSurface::Tick( const FGeometry& AllottedGeometry, const double InCur
 
 FCursorReply SDesignSurface::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	if ( bIsPanning )
+	if ( bIsPanning || bIsPanKeyPressed )
 	{
 		return FCursorReply::Cursor(EMouseCursor::GrabHand);
 	}
 
 	return SCompoundWidget::OnCursorQuery(MyGeometry, CursorEvent);
+}
+
+FReply SDesignSurface::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// Hold the configurable panning key (default Space Bar) to enable hold-key + left-drag panning.
+	const FKey PanningKey = GetDefault<UGraphEditorSettings>()->PanningKey;
+	if (PanningKey.IsValid() && InKeyEvent.GetKey() == PanningKey)
+	{
+		bIsPanKeyPressed = true;
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FReply SDesignSurface::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == GetDefault<UGraphEditorSettings>()->PanningKey)
+	{
+		bIsPanKeyPressed = false;
+	}
+
+	return SCompoundWidget::OnKeyUp(MyGeometry, InKeyEvent);
+}
+
+void SDesignSurface::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	// We won't receive the key-up once focus is gone, so stop treating the panning key as held.
+	bIsPanKeyPressed = false;
+
+	SCompoundWidget::OnFocusLost(InFocusEvent);
 }
 
 int32 SDesignSurface::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -227,7 +258,8 @@ FReply SDesignSurface::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoi
 {
 	SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
 
-	if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton )
+	const bool bPanKeyLeftDrag = bIsPanKeyPressed && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+	if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton || bPanKeyLeftDrag )
 	{
 		bIsPanning = false;
 
@@ -248,7 +280,11 @@ FReply SDesignSurface::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoint
 {
 	SCompoundWidget::OnMouseButtonUp(MyGeometry, MouseEvent);
 
-	if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton )
+	// End a pan-key left-drag pan on left-button release. The LeftMouseButton check keeps this scoped to
+	// left-button releases (RMB/MMB pans are ended by the checks below); the bIsPanning term covers the
+	// case where the pan key was released before the left button, so bIsPanKeyPressed is already false.
+	const bool bPanKeyLeftDrag = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && (bIsPanKeyPressed || bIsPanning);
+	if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton || bPanKeyLeftDrag )
 	{
 		bIsPanning = false;
 		bIsZooming = false;
@@ -292,7 +328,7 @@ FReply SDesignSurface::OnMouseMove(const FGeometry& MyGeometry, const FPointerEv
 
 			return ReplyState;
 		}
-		else if ( bIsRightMouseButtonDown || bIsMiddleMouseButtonDown )
+		else if ( bIsRightMouseButtonDown || bIsMiddleMouseButtonDown || (bIsPanKeyPressed && bIsLeftMouseButtonDown) )
 		{
 			FReply ReplyState = FReply::Handled();
 

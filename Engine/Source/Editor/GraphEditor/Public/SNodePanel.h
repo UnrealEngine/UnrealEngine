@@ -1148,6 +1148,9 @@ protected:
 	/** Are we panning the view at the moment? */
 	bool bIsPanning;
 
+	/** Is the configurable panning key (e.g. Space Bar) currently held? Enables hold-key + left-drag panning. */
+	bool bIsPanKeyPressed = false;
+
 	/** Are we zooming the view with trackpad at the moment? */
 	bool bIsZoomingWithTrackpad;
 
