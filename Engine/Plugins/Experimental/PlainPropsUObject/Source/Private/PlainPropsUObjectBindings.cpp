@@ -3471,11 +3471,14 @@ public:
 	{
 		if (const FBindId* CustomId = NormalBindings.Find(PairId))
 		{
-			return *CustomId;
+			if (GUE.Customs.FindStruct(*CustomId))
+			{
+				return *CustomId;
+			}
 		}
 
 		FBindId CustomId;
-		New(Property, Members, /* out */ &CustomId);
+		IItemRangeBinding* Leak = New(Property, Members, /* out */ &CustomId);
 		return NormalBindings.Emplace(PairId, CustomId);
 	}
 
@@ -4861,6 +4864,36 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
+//todo: improved solution to determine native 
+bool IsTypeNative(FType Type)
+{
+	FScopeId Scope = Type.Scope;
+	if (Scope != NoId)
+	{
+		while (!Scope.IsFlat())
+		{
+			Scope = GUE.Names.Resolve(Scope.AsNested()).Outer;
+		}
+		FSensitiveName Name = GUE.Names.ResolveName(Scope.AsFlat().Name);
+		if (!Name.ToName().GetPlainNameString().StartsWith("/Script"))
+		{
+			return false;
+		}
+	}
+	if (Type.Name.IsParametric())
+	{
+		FParametricTypeView View = GUE.Names.Resolve(Type.Name.AsParametric());
+		for (FType ParamType : View.GetParameters())
+		{
+			if (!IsTypeNative(ParamType))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void DropStruct(FBindId Id, const UStruct* Struct)
 {
 	// Todo: Drop Defaults, Drop non native inner ids
@@ -4873,9 +4906,32 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		}
 		// Todo: unbind DynamicId instead of id;
 	}
-	if (GUE.Schemas.FindStruct(Id))
+	if (const FStructDeclaration* Decl = GUE.Schemas.FindDeclaration(Id))
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
+		
+		// Drop non native custom inner ids
+		const FInnerId* Inner = Decl->GetInnerIds();
+		for (int32 Index = 0; Index < Decl->NumInnerIds; ++Index)
+		{
+			FBindId InnerId = Inner[Index].AsStructBindId();
+			if (GUE.Customs.FindStruct(InnerId))
+			{
+				FType Type = GUE.Names.Resolve(InnerId);
+				if (!IsTypeNative(Type))
+				{
+					if (GUE.Customs.FindStruct(InnerId))
+					{
+						GUE.Customs.DropStruct(InnerId);
+					}
+					if (GUE.Defaults.Find(InnerId))
+					{
+						GUE.Defaults.Drop(InnerId);
+					}
+				}
+			}
+		}
+
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
 
