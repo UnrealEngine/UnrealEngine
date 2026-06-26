@@ -26,12 +26,12 @@
 #include "Rendering/SlateRenderer.h"
 #endif
 
-void InitEditorThreadPools()
+void InitEditorThreadPools(bool bMultiThreaded)
 {
 	GLargeThreadPool = new FQueuedLowLevelThreadPool();
 
 	// GThreadPool will schedule on the LargeThreadPool but limit max concurrency to the given number.
-	GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, FPlatformMisc::NumberOfWorkerThreadsToSpawn());
+	GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, bMultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
 }
 
 void LoadEditorModules()

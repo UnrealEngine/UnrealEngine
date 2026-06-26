@@ -13,12 +13,6 @@ namespace UnrealBuildTool
 	public class TestTargetRules : TargetRules
 	{
 		/// <summary>
-		/// Configuration mapping to control build graph test metadata generation during project files generation.
-		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "LowLevelTestsSettings")]
-		public bool bUpdateBuildGraphPropertiesFile { get; set; }
-
-		/// <summary>
 		/// Keeps track if low level tests executable must build with the Editor.
 		/// </summary>
 		public static bool bTestsRequireEditor { get; set; }
@@ -26,7 +20,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the Engine.
 		/// </summary>
-		public static bool? bTestsRequireEngine { get; set; }
+		public static bool bTestsRequireEngine { get; set; }
 
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the ApplicationCore.
@@ -54,11 +48,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// If set to true, it will not compile against ApplicationCore even if "ApplicationCore" is in the dependency graph.
-		/// </summary>
-		public bool bNeverCompileAgainstApplicationCore { get; set; }
-
-		/// <summary>
 		/// Test target override for bCompileAgainstCoreUObject.
 		/// It is set to true if there is any reference to CoreUObject in the dependency graph.
 		/// </summary>
@@ -69,24 +58,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// If set to true, it will not compile against CoreUObject even if "CoreUObject" is in the dependency graph.
-		/// </summary>
-		public bool bNeverCompileAgainstCoreUObject { get; set; }
-
-		/// <summary>
 		/// Test target override for bCompileAgainstEngine.
 		/// It is set to true if there is any reference to Engine in the dependency graph.
 		/// </summary>
 		public override bool bCompileAgainstEngine
 		{
-			get => bCompileAgainstEditor || (bTestsRequireEngine ?? bCompileAgainstEnginePrivate);
-			set => bCompileAgainstEnginePrivate = value;
+			get => bTestsRequireEngine;
+			set => bTestsRequireEngine = value;
 		}
-
-		/// <summary>
-		/// If set to true, it will not compile against engine even if "Engine" is in the dependency graph.
-		/// </summary>
-		public bool bNeverCompileAgainstEngine { get; set; }
 
 		/// <summary>
 		/// Test target override for bCompileAgainstEditor.
@@ -97,11 +76,6 @@ namespace UnrealBuildTool
 			get => bTestsRequireEditor;
 			set => bTestsRequireEditor = value;
 		}
-
-		/// <summary>
-		/// If set to true, it will not compile against editor even if "UnrealEd" is in the dependency graph.
-		/// </summary>
-		public bool bNeverCompileAgainstEditor { get; set; }
 
 		/// <summary>
 		/// Whether to stub the platform file.
@@ -134,6 +108,23 @@ namespace UnrealBuildTool
 			}
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
+
+		/// <summary>
+		/// For implicit tests, don't use the common initialization code in TestSetup/ImplicitTests.cpp
+		/// Instead set this flag to true and provide it via PrepareTargetForTests on the target under test.
+		/// </summary>
+		public bool bWithOwnTestInitialization
+		{
+			get => bWithOwnTestInitializationPrivate;
+			set
+			{
+				bWithOwnTestInitializationPrivate = value;
+				GlobalDefinitions.Remove("UE_LLT_WITH_OWN_TEST_INITIALIZATION=0");
+				GlobalDefinitions.Remove("UE_LLT_WITH_OWN_TEST_INITIALIZATION=1");
+				GlobalDefinitions.Add($"UE_LLT_WITH_OWN_TEST_INITIALIZATION={Convert.ToInt32(bWithOwnTestInitializationPrivate)}");
+			}
+		}
+		private bool bWithOwnTestInitializationPrivate { get; set; }
 
 		/// <summary>
 		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
@@ -176,10 +167,6 @@ namespace UnrealBuildTool
 				{
 					SolutionDirectory = "Programs/LowLevelTests";
 				}
-
-				// Default to true for explicit targets to reduce compilation times.
-				// Selective module compilation will automatically detect if Engine is required based on Engine include files in tests.
-				bNeverCompileAgainstEngine = true;
 			}
 
 			if (target.Platform == UnrealTargetPlatform.Win64)
@@ -356,6 +343,10 @@ namespace UnrealBuildTool
 			if (!ExplicitTestsTarget && TestedTarget != null)
 			{
 				GlobalDefinitions.AddRange(TestedTarget.GlobalDefinitions);
+				if (TestedTarget.Type == TargetType.Editor)
+				{
+					GlobalDefinitions.Add("ALLOW_OTHER_PLATFORM_CONFIG=1");
+				}
 			}
 
 			GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
@@ -368,6 +359,7 @@ namespace UnrealBuildTool
 
 			// LLT Globals
 			GlobalDefinitions.Add("UE_LLT_WITH_MOCK_ENGINE_DEFAULTS=0");
+			GlobalDefinitions.Add("UE_LLT_WITH_OWN_TEST_INITIALIZATION=0");
 
 			// Platform specific setup
 			if (target.Platform == UnrealTargetPlatform.Android)

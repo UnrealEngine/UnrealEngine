@@ -6,7 +6,7 @@
 
 #include "UnrealEngine.h"
 
-void InitEditorThreadPools();
+void InitEditorThreadPools(bool bMultiThreaded);
 void InitDerivedDataCache();
 void InitEditor();
 

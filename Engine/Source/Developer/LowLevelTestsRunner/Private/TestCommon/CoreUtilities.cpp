@@ -62,24 +62,24 @@ void InitOutputDevices()
 #endif
 }
 
-void InitIOThreadPool(bool MultiThreaded, int32 StackSize)
+void InitIOThreadPool(bool bMultiThreaded, int32 StackSize)
 {
 	GIOThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInIOThreadPool = (MultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfIOWorkerThreadsToSpawn() : 1;
+	int32 NumThreadsInIOThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfIOWorkerThreadsToSpawn() : 1;
 	verify(GIOThreadPool->Create(NumThreadsInIOThreadPool, StackSize, TPri_AboveNormal, TEXT("IOThreadPool")));
 }
 
-void InitThreadPool(bool MultiThreaded, int32 StackSize)
+void InitThreadPool(bool bMultiThreaded, int32 StackSize)
 {
 	GThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInThreadPool = (MultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1;
+	int32 NumThreadsInThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1;
 	verify(GThreadPool->Create(NumThreadsInThreadPool, StackSize, TPri_SlightlyBelowNormal, TEXT("ThreadPool")));
 }
 
-void InitBackgroundPriorityThreadPool(bool MultiThreaded, int32 StackSize)
+void InitBackgroundPriorityThreadPool(bool bMultiThreaded, int32 StackSize)
 {
 	GBackgroundPriorityThreadPool = FQueuedThreadPool::Allocate();
-	int32 NumThreadsInBgPriorityThreadPool = (MultiThreaded && FPlatformProcess::SupportsMultithreading()) ? 2 : 1;
+	int32 NumThreadsInBgPriorityThreadPool = (bMultiThreaded && FPlatformProcess::SupportsMultithreading()) ? 2 : 1;
 	verify(GBackgroundPriorityThreadPool->Create(NumThreadsInBgPriorityThreadPool, StackSize, TPri_Lowest, TEXT("BackgroundThreadPool")));
 }
 
@@ -107,23 +107,36 @@ void CleanupBackgroundPriorityThreadPool()
 	}
 }
 
+#if WITH_EDITOR
+void CleanupLargeThreadPool()
+{
+	if (GLargeThreadPool != nullptr)
+	{
+		GLargeThreadPool->Destroy();
+	}
+}
+#endif
+
 void CleanupAllThreadPools()
 {
 	CleanupThreadPool();
 	CleanupIOThreadPool();
 	CleanupBackgroundPriorityThreadPool();
+#if WITH_EDITOR
+	CleanupLargeThreadPool();
+#endif
 }
 
-void InitAllThreadPools(bool MultiThreaded)
+void InitAllThreadPools(bool bMultiThreaded)
 {
-	InitIOThreadPool(MultiThreaded);
-	InitThreadPool(MultiThreaded);
-	InitBackgroundPriorityThreadPool(MultiThreaded);
+	InitIOThreadPool(bMultiThreaded);
+	InitThreadPool(bMultiThreaded);
+	InitBackgroundPriorityThreadPool(bMultiThreaded);
 }
 
-void InitTaskGraph(bool MultiThreaded, ENamedThreads::Type ThreadToAttach)
+void InitTaskGraph(bool bMultiThreaded, ENamedThreads::Type ThreadToAttach)
 {
-	FTaskGraphInterface::Startup(MultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
+	FTaskGraphInterface::Startup(bMultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
 	FTaskGraphInterface::Get().AttachToThread(ThreadToAttach);
 }
 
@@ -145,10 +158,10 @@ void CleanupTaskGraph()
 	FTaskGraphInterface::Shutdown();
 }
 
-void InitTaskGraphAndDependencies(bool MultiThreaded)
+void InitTaskGraphAndDependencies(bool bMultiThreaded)
 {
-	InitTaskGraph(MultiThreaded);
-	InitAllThreadPools(MultiThreaded);
+	InitTaskGraph(bMultiThreaded);
+	InitAllThreadPools(bMultiThreaded);
 }
 
 void CleanupTaskGraphAndDependencies()

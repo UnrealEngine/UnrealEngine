@@ -21,7 +21,9 @@ TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObje
 		// Move old object out of the way and force recreation
 		if (UClassDefaultObjectTest* Obj = (UClassDefaultObjectTest*)UClassDefaultObjectTest::StaticClass()->GetDefaultObject(false))
 		{
-			Obj->Rename(nullptr, GetTransientPackage());
+			Obj->ClearFlags(RF_Public | RF_Standalone);
+			Obj->SetFlags(RF_Transient);
+			Obj->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 		}
 		UClassDefaultObjectTest::StaticClass()->SetDefaultObject(nullptr);
 
@@ -81,7 +83,9 @@ TEST_CASE("UE::CoreUObject::GetDefaultObjectRace", "[CoreUObject][GetDefaultObje
 	// Move old object out of the way and force recreation
 	if (UClassDefaultObjectTest* Obj = (UClassDefaultObjectTest*)UClassDefaultObjectTest::StaticClass()->GetDefaultObject(false))
 	{
-		Obj->Rename(nullptr, GetTransientPackage());
+		Obj->ClearFlags(RF_Public | RF_Standalone);
+		Obj->SetFlags(RF_Transient);
+		Obj->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 	}
 	UClassDefaultObjectTest::StaticClass()->SetDefaultObject(nullptr);
 

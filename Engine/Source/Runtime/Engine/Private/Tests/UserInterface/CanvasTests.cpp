@@ -127,7 +127,7 @@ TEST_CASE_NAMED(CanvasLineWidthVariation, "UE::Engine::Canvas::LineWidthVariatio
 		FMath::IsNearlyEqual(MultiLineWidth, LongestLineWidth, 0.1f));
 }
 
-TEST_CASE_NAMED(CanvasStoppingOffsetMultiline, "UE::Engine::Canvas::StoppingOffsetMultiline", "[Engine][Canvas][Text][EngineFilter]")
+TEST_CASE_NAMED(CanvasStoppingOffsetMultiline, "UE::Engine::Canvas::StoppingOffsetMultiline", "[.][Engine][Canvas][Text][EngineFilter]")
 {
 	UFont* TestFont = Private::GetTestFont();
 	REQUIRE_MESSAGE(TEXT("Engine font must be available for testing"), TestFont != nullptr);

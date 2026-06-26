@@ -26,10 +26,10 @@ IMPLEMENT_FOREIGN_ENGINE_DIR()
 IMPLEMENT_TARGET_NAME_REGISTRATION()
 #endif
 
-#if !EXPLICIT_TESTS_TARGET
-bool GIsGameAgnosticExe = false;
-#endif
-
 // Debug visualizers and new operator overloads
 PER_MODULE_BOILERPLATE
+#endif
+
+#if WITH_EDITOR
+bool GIsGameAgnosticExe = false;
 #endif

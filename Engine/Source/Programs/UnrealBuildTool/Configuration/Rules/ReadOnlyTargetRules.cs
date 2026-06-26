@@ -684,6 +684,12 @@ namespace UnrealBuildTool
 		public bool ExplicitTestsTarget => Inner.ExplicitTestsTarget;
 
 		/// <summary>
+		/// Whether this is an implicit test target, created from an existing target.
+		/// Explicit targets derive from TestTargetRules, implicit targets are always wrapped in a TestTargetRules instance.
+		/// </summary>
+		public bool ImplicitTestsTarget => Inner.ImplicitTestsTarget;
+
+		/// <summary>
 		/// Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 		/// </summary>
 		public bool WithLowLevelTests => Inner.WithLowLevelTests;

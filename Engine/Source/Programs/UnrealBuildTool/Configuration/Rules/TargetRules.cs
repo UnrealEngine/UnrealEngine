@@ -640,9 +640,16 @@ namespace UnrealBuildTool
 		public bool ExplicitTestsTarget => GetType().IsSubclassOf(typeof(TestTargetRules));
 
 		/// <summary>
+		/// Whether this is an implicit test target, created from an existing target.
+		/// Explicit targets derive from TestTargetRules, implicit targets are always wrapped in a TestTargetRules instance.
+		/// </summary>
+		public bool ImplicitTestsTarget => GetType().Equals(typeof(TestTargetRules));
+
+		/// <summary>
 		/// Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 		/// </summary>
 		public bool WithLowLevelTests => (IsTestTarget && !ExplicitTestsTarget) || bWithLowLevelTestsOverride;
+
 		/// <summary>
 		/// Override the value of WithLowLevelTests by setting this to true in inherited classes.
 		/// </summary>

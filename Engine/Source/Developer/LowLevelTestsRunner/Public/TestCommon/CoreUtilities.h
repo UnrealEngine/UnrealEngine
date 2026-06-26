@@ -7,13 +7,13 @@
 
 void InitOutputDevices();
 
-void InitIOThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
+void InitIOThreadPool(bool bMultiThreaded = false, int32 StackSize = 128 * 1024);
 
-void InitThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
+void InitThreadPool(bool bMultiThreaded = false, int32 StackSize = 128 * 1024);
 
-void InitBackgroundPriorityThreadPool(bool MultiThreaded = false, int32 StackSize = 128 * 1024);
+void InitBackgroundPriorityThreadPool(bool bMultiThreaded = false, int32 StackSize = 128 * 1024);
 
-void InitAllThreadPools(bool MultiThreaded = false);
+void InitAllThreadPools(bool bMultiThreaded = false);
 
 void InitConfig();
 
@@ -25,13 +25,17 @@ void CleanupIOThreadPool();
 
 void CleanupBackgroundPriorityThreadPool();
 
+#if WITH_EDITOR
+void CleanupLargeThreadPool();
+#endif
+
 void CleanupAllThreadPools();
 
-void InitTaskGraph(bool MultiThreaded = false, ENamedThreads::Type ThreadToAttach = ENamedThreads::GameThread);
+void InitTaskGraph(bool bMultiThreaded = false, ENamedThreads::Type ThreadToAttach = ENamedThreads::GameThread);
 
 void CleanupTaskGraph();
 
-void InitTaskGraphAndDependencies(bool MultiThreaded = false);
+void InitTaskGraphAndDependencies(bool bMultiThreaded = false);
 
 void CleanupTaskGraphAndDependencies();
 

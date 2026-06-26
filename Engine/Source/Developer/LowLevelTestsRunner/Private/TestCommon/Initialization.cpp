@@ -18,11 +18,11 @@
 
 static IPlatformFile* DefaultPlatformFile;
 
-void InitAllThreadPoolsEx(bool MultiThreaded)
+void InitAllThreadPoolsEx(bool bMultiThreaded)
 {
-	InitAllThreadPools(MultiThreaded);
+	InitAllThreadPools(bMultiThreaded);
 #if WITH_EDITOR
-	InitEditorThreadPools();
+	InitEditorThreadPools(bMultiThreaded);
 #endif // WITH_EDITOR
 }
 
@@ -122,13 +122,13 @@ void InitAll(bool bAllowLogging, bool bMultithreaded)
 	SaveDefaultPlatformFile();
 	UsePlatformFileStubIfRequired();
 
-	PreInitPreStartup();
+	PreInitPreStartup(bMultithreaded);
 	PreInitPostStartup();
 
 	GIsRunning = true;
 }
 
-void PreInitPreStartup()
+void PreInitPreStartup(bool bMultithreaded)
 {
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
 
@@ -144,8 +144,8 @@ void PreInitPreStartup()
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::FileSystemReady);
 
-	InitTaskGraph();
-	InitAllThreadPoolsEx(true);
+	InitTaskGraph(bMultithreaded);
+	InitAllThreadPoolsEx(bMultithreaded);
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::TaskGraphSystemReady);
 

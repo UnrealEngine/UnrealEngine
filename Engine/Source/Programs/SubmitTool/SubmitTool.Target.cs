@@ -54,4 +54,9 @@ public class SubmitToolTarget : TargetRules
 		OptedInModulePlatforms = new UnrealTargetPlatform[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Mac,
 															  UnrealTargetPlatform.Linux, UnrealTargetPlatform.LinuxArm64 };
 	}
+
+	public override void PrepareTargetForTests(TestTargetRules TestTarget)
+	{
+		TestTarget.bWithOwnTestInitialization = true;
+	}
 }
