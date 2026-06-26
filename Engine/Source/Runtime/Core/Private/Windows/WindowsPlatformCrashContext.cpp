@@ -1306,8 +1306,8 @@ private:
 	FSharedCrashContext SharedContext;
 
 #if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
-	HANDLE CrashClientInitEvent = nullptr;
-	HANDLE CrashClientInitThread = nullptr;
+	HANDLE CrashClientInitEvent;
+	HANDLE CrashClientInitThread;
 #endif
 	
 
@@ -1426,6 +1426,7 @@ public:
 	FCrashReportingThread()
 		: ThreadId(0)
 		, Thread(nullptr)
+		, InputEvents{}
 		, CrashHandledEvent(nullptr)
 		, ExceptionInfo(nullptr)
 		, CrashingThreadId(0)
@@ -1433,6 +1434,11 @@ public:
 		, CrashMonitorWritePipe(nullptr)
 		, CrashMonitorReadPipe(nullptr)
 		, CrashMonitorPid(0)
+		, SharedContext{}
+#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+		, CrashClientInitEvent(nullptr)
+		, CrashClientInitThread(nullptr)
+#endif
 	{
 		// Synchronization objects
 		for (HANDLE& InputEvent : InputEvents)
@@ -1476,7 +1482,10 @@ public:
 					UE_LOG(LogWindows, Error, TEXT("CrashReportClient: Failed to create initialization thread, falling back to synchronous init"));
 
 					CrashClientHandle = LaunchCrashReportClient_AnyThread(&CrashMonitorWritePipe, &CrashMonitorReadPipe, &CrashMonitorPid);
-					SetEvent(CrashClientInitEvent);
+					if (CrashClientInitEvent)
+					{
+						SetEvent(CrashClientInitEvent);
+					}
 
 					if (CrashClientHandle.IsValid())
 					{
