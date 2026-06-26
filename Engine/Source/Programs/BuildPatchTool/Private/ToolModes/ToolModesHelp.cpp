@@ -26,10 +26,13 @@ namespace BuildPatchTool
 		TEXT("  -mode=Enumeration            Outputs the paths to referenced patch data given a single manifest."),
 		TEXT("  -mode=MergeManifests         Combines two manifest files to create a new one, primarily used to create hotfixes."),
 		TEXT("  -mode=PackageChunks          Packages data required for an installation into larger files which can be used as local sources for build patch installers."),
-		TEXT("  -mode=VerifyChunks           Allows you to verify the integrity of patch data. It will load chunk or chunkdb files to verify they are not corrupt.")
+		TEXT("  -mode=VerifyChunks           Allows you to verify the integrity of patch data. It will load chunk or chunkdb files to verify they are not corrupt."),
 	#if !UE_BUILD_SHIPPING && WITH_DEV_AUTOMATION_TESTS
 		TEXT("  -mode=AutomationTests        Runs automation testing."),
 	#endif // !UE_BUILD_SHIPPING && WITH_DEV_AUTOMATION_TESTS
+		TEXT(""),
+		TEXT("We value your feedback! Please share your thoughts or report bugs through our survey: https://epicgames.questionpro.com/BuildPatchTool")
+		TEXT(""),
 	};
 
 	DEFINE_NUM_OF_LINES(FBptBaseToolModeHelp);
