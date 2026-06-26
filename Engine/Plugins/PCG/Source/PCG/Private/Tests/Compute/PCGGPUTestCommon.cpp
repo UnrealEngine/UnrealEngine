@@ -16,6 +16,8 @@
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
 #include "RenderTargetPool.h"
+#include "AssetCompilingManager.h"
+#include "Components/ActorComponent.h"
 #include "Components/BoxComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "Containers/Ticker.h"
@@ -210,12 +212,15 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 		// Advances any now-unpaused tasks, may enqueue GPU compute work.
 		Executor->Execute();
 
-		// Manually dispatches any queued EndOfFrameUpdate compute work for the scene, since without a real render
-		// frame the engine never does this automatically.
-		if (TestWorld && TestWorld->Scene)
+		// Manually dispatch work for the scene, since without a real render frame the engine never does this automatically.
+		if (TestWorld)
 		{
-			// todo_pcg: Using this execution group is fine for now, but in the future this will be dictated by the requirements of the compute work.
-			ComputeFramework::FlushWork(TestWorld->Scene, ComputeTaskExecutionGroup::EndOfFrameUpdate);
+			TestWorld->SendAllEndOfFrameUpdates();
+
+			if (TestWorld->Scene)
+			{
+				UpdateAllPrimitiveSceneInfosForScenes({ TestWorld->Scene });
+			}
 		}
 
 		// Render thread executes the RDG, then calls ExecuteOnGameThread() which registers export callbacks as
