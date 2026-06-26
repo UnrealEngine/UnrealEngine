@@ -28,6 +28,11 @@ public class DataStoreSettings
 	/// Max number of parallel reconcile tasks to run, defaults to processor count. Set to -1 for no limit.
 	/// </summary>
 	public int MaxParallelReconcileTasks { get; set; } = Environment.ProcessorCount;
+
+	/// <summary>
+	/// Enable to use the new more compact in memory representation of partitions which uses much fewer objects
+	/// </summary>
+	public bool CompactPartitionsEnabled { get; set; } = false;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

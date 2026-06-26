@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -162,9 +163,11 @@ namespace Jupiter.Implementation.Blob
 			return new DataStorePartitionKey(blobId.HashData);
 		}
 
+		public const int SerializedLength = 20 + 8 + 8;
+
 		public static byte[] Serialize(DataStoreBlobRecord self)
 		{
-			byte[] payload = new byte[20 + 8 + 8];
+			byte[] payload = new byte[SerializedLength];
 			MemoryWriter writer = new MemoryWriter(payload);
 
 			writer.WriteFixedLengthBytes(self.ContentId.ToByteArray().AsSpan());
@@ -176,10 +179,14 @@ namespace Jupiter.Implementation.Blob
 
 		public static void Deserialize(byte[] payload, out DataStoreBlobRecord record)
 		{
-			MemoryReader reader = new MemoryReader(payload);
-			IoHash hash = new IoHash(reader.ReadFixedLengthBytes(20).Span);
-			ulong uncompressedSize = reader.ReadUInt64();
-			ulong compressedSize = reader.ReadUInt64();
+			Deserialize(payload.AsSpan(), out record);
+		}
+
+		public static void Deserialize(ReadOnlySpan<byte> payload, out DataStoreBlobRecord record)
+		{
+			IoHash hash = new IoHash(payload[..20]);
+			ulong uncompressedSize = BinaryPrimitives.ReadUInt64LittleEndian(payload.Slice(20, 8));
+			ulong compressedSize = BinaryPrimitives.ReadUInt64LittleEndian(payload.Slice(28, 8));
 
 			record = new DataStoreBlobRecord(hash, uncompressedSize, compressedSize);
 		}

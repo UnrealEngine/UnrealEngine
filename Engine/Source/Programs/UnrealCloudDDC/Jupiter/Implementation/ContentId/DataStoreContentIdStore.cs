@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -146,9 +147,11 @@ namespace Jupiter.Implementation
 			return new DataStorePartitionKey(StringUtils.ToHashFromHexString(cid.ToString()));
 		}
 
+		public const int SerializedLength = 20 + 4;
+
 		public static byte[] Serialize(DataStoreCidRecord self)
 		{
-			byte[] payload = new byte[20 + 4];
+			byte[] payload = new byte[SerializedLength];
 			MemoryWriter writer = new MemoryWriter(payload);
 
 			writer.WriteFixedLengthBytes(self.Blob.ToByteArray());
@@ -159,9 +162,13 @@ namespace Jupiter.Implementation
 
 		public static void Deserialize(byte[] payload, out DataStoreCidRecord record)
 		{
-			MemoryReader reader = new MemoryReader(payload);
-			BlobId hash = new BlobId(reader.ReadFixedLengthBytes(20).ToArray());
-			int weight = reader.ReadInt32();
+			Deserialize(payload.AsSpan(), out record);
+		}
+
+		public static void Deserialize(ReadOnlySpan<byte> payload, out DataStoreCidRecord record)
+		{
+			BlobId hash = new BlobId(payload[..20].ToArray());
+			int weight = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(20, 4));
 
 			record = new DataStoreCidRecord(hash) {Weight = weight};
 		}

@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
@@ -15,6 +16,7 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
 	private readonly Func<KeyspaceId, TObjectType, Task>? _onObjectWritten;
+	private readonly bool _compactPartitions;
 
 	private readonly ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>> _partitions = new ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>>();
 	private readonly IDataStoreTableLogService _tableLogService;
@@ -26,12 +28,15 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		_onObjectWritten = onObjectWritten;
 
 		_tableLogService = _provider.GetRequiredService<IDataStoreTableLogService>();
+		// Resolved once at construction: the compact-store choice is fixed for the table's lifetime, so the flag
+		// is reversible by config + restart (matching how the partition store is selected per record type).
+		_compactPartitions = _provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.CompactPartitionsEnabled;
 	}
 
 	public async Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _compactPartitions, _onObjectWritten));
 
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
@@ -64,7 +69,7 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 			throw new TaskCanceledException();
 		}
 
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _compactPartitions, _onObjectWritten));
 		return Task.FromResult(partition);
 	}
 
