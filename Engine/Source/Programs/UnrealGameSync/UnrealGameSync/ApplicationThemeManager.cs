@@ -241,14 +241,31 @@ namespace UnrealGameSync
 
 		public void ApplyThemeRecursively(Control control)
 		{
-			if ( _registeredControls.Contains(control) == false )
+			// Don't touch DataGridView's editing controls. Setting BorderStyle triggers
+			// RecreateHandle which races the grid's set_Text on .NET 10 (accessibility
+			// event walks the handle synchronously → Win32 1400). DataGridView themes
+			// its own editor via DefaultCellStyle in the `case DataGridView` arm below.
+			if (control is IDataGridViewEditingControl)
+			{
+				return;
+			}
+
+			bool isDataGridView = control is DataGridView;
+
+			if (!_registeredControls.Contains(control))
 			{
 				_registeredControls.Add(control);
 
 				control.HandleCreated += ControlHandleCreated;
-				control.ControlAdded += ControlAdded;
 				control.HandleDestroyed += ControlHandleDestroyed;
 				control.EnabledChanged += ControlEnabledChanged;
+
+				// DataGridView adds its editing panel/control mid-edit-init; theming them
+				// from ControlAdded races with that init (same hazard as above).
+				if (!isDataGridView)
+				{
+					control.ControlAdded += ControlAdded;
+				}
 
 				if (control is ToolStripDropDown menu)
 				{
@@ -265,7 +282,10 @@ namespace UnrealGameSync
 				DefaultApplyThemeToControl(control);
 			}
 
-			ApplyThemeRecursively(control.Controls);
+			if (!isDataGridView)
+			{
+				ApplyThemeRecursively(control.Controls);
+			}
 		}
 
 		public void ApplyThemeRecursively(Control.ControlCollection controls)
@@ -303,6 +323,12 @@ namespace UnrealGameSync
 
 		public void DefaultApplyThemeToControl(Control control)
 		{
+			// Defence-in-depth — this method is public; see ApplyThemeRecursively.
+			if (control is IDataGridViewEditingControl)
+			{
+				return;
+			}
+
 			control.BackColor = Theme.BackgroundColor;
 			control.ForeColor = Theme.ForegroundColor;
 			ApplyDarkMode(control);
@@ -381,7 +407,26 @@ namespace UnrealGameSync
 				case DataGridView dataGridView:
 					dataGridView.BackgroundColor = Theme.InputBackgroundColor;
 					dataGridView.DefaultCellStyle.BackColor = Theme.InputBackgroundColor;
+					dataGridView.DefaultCellStyle.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
 					dataGridView.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+					// Header/alt-row/grid overrides only in dark mode — they regress pre-
+					// existing grids under light themes that rely on the native VisualStyles
+					// header (SyncFilterControl, PresetsWindow, WorkspaceSyncFilterControl).
+					if (Theme.UseDarkMode)
+					{
+						dataGridView.ColumnHeadersDefaultCellStyle.BackColor = Theme.BackgroundColor;
+						dataGridView.ColumnHeadersDefaultCellStyle.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+						dataGridView.EnableHeadersVisualStyles = false; // required for ColumnHeadersDefaultCellStyle under VisualStyles
+						dataGridView.RowHeadersDefaultCellStyle.BackColor = Theme.BackgroundColor;
+						dataGridView.RowHeadersDefaultCellStyle.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+						dataGridView.AlternatingRowsDefaultCellStyle.BackColor = Theme.InputBackgroundColor;
+						dataGridView.AlternatingRowsDefaultCellStyle.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+						// DataGridView.GridColor rejects any non-opaque color (alpha < 255).
+						if (Theme.InputBorderColor.A == 255)
+						{
+							dataGridView.GridColor = Theme.InputBorderColor;
+						}
+					}
 					break;
 			}
 		}

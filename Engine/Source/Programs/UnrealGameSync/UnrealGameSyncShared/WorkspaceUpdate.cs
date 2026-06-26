@@ -111,6 +111,13 @@ namespace UnrealGameSync
 		public List<ConfigObject> UserBuildStepObjects { get; } = new List<ConfigObject>();
 		public HashSet<Guid> CustomBuildSteps { get; } = new HashSet<Guid>();
 		public Dictionary<string, string> AdditionalVariables { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+		// Files reported by p4 sync (added/updated/deleted). Deletes are included because
+		// Windows p4 sync clears RO before DeleteFile, leaving hardlink peers writable on
+		// NTFS — touch-peers needs deleted paths to find and re-RO those siblings.
+		// ConcurrentBag: parallel sync workers append.
+		public ConcurrentBag<string> SyncedFiles { get; } = new ConcurrentBag<string>();
+
 		public PerforceSyncOptions? PerforceSyncOptions { get; set; }
 		public List<HaveRecord> HaveFiles { get; } = new List<HaveRecord>(); // Cached when sync filter has changed
 		public List<SnapshotSettings> Snapshots {  get; } = new List<SnapshotSettings>();
@@ -698,473 +705,637 @@ namespace UnrealGameSync
 			int numFilesSynced = 0;
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 			{
-				using (TelemetryStopwatch syncTelemetryStopwatch = new TelemetryStopwatch("Workspace_Sync", project.TelemetryProjectIdentifier))
+				// finally re-runs user post-sync if the sync block exited early (clobber,
+				// p4 mid-transfer error, cancel) — touched files still need the RO-restore
+				// hook. The inline path sets userPostSyncRan = true to claim execution.
+				bool userPostSyncRan = false;
+				try
 				{
-					logger.LogInformation("Syncing to {Change} on {ServerAndPort} as {UserName}...", Context.ChangeNumber, perforceSettings.ServerAndPort, perforceSettings.UserName);
-
-					syncTelemetryStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
-
-					// Make sure we're logged in
-					PerforceResponse<LoginRecord> loginResponse = await perforce.TryGetLoginStateAsync(cancellationToken);
-					if (!loginResponse.Succeeded)
+					using (TelemetryStopwatch syncTelemetryStopwatch = new TelemetryStopwatch("Workspace_Sync", project.TelemetryProjectIdentifier))
 					{
-						return (WorkspaceUpdateResult.FailedToSyncLoginExpired, "User is not logged in.");
-					}
+						logger.LogInformation("Syncing to {Change} on {ServerAndPort} as {UserName}...", Context.ChangeNumber, perforceSettings.ServerAndPort, perforceSettings.UserName);
 
-					// Figure out which paths to sync
-					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter, Context.AdditionalPathsToSync, Context.BaseContentPaths);
-					List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
+						syncTelemetryStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
 
-					// Get the user's sync filter
-					FileFilter userFilter = new FileFilter(FileFilterType.Include);
-					userFilter.AddRules(Context.SyncFilter.Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith(";", StringComparison.Ordinal) && !x.StartsWith("#", StringComparison.Ordinal)));
-
-					// Check if the new sync filter matches the previous one. If not, we'll enumerate all files in the workspace and make sure there's nothing extra there.
-					string? nextSyncFilterHash = null;
-#pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
-					using (SHA1 sha = SHA1.Create())
-					{
-						StringBuilder combinedFilter = new StringBuilder();
-						foreach (string relativeSyncPath in relativeSyncPaths)
+						// Make sure we're logged in
+						PerforceResponse<LoginRecord> loginResponse = await perforce.TryGetLoginStateAsync(cancellationToken);
+						if (!loginResponse.Succeeded)
 						{
-							combinedFilter.AppendFormat("{0}\n", relativeSyncPath);
+							return (WorkspaceUpdateResult.FailedToSyncLoginExpired, "User is not logged in.");
 						}
-						if (Context.SyncFilter.Count > 0)
+
+						// Figure out which paths to sync
+						List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter, Context.AdditionalPathsToSync, Context.BaseContentPaths);
+						List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
+
+						// Get the user's sync filter
+						FileFilter userFilter = new FileFilter(FileFilterType.Include);
+						userFilter.AddRules(Context.SyncFilter.Select(x => x.Trim()).Where(x => x.Length > 0 && !x.StartsWith(";", StringComparison.Ordinal) && !x.StartsWith("#", StringComparison.Ordinal)));
+
+						// Check if the new sync filter matches the previous one. If not, we'll enumerate all files in the workspace and make sure there's nothing extra there.
+						string? nextSyncFilterHash = null;
+	#pragma warning disable CA5350 // Do Not Use Weak Cryptographic Algorithms
+						using (SHA1 sha = SHA1.Create())
 						{
-							combinedFilter.Append("--FROM--\n");
-							combinedFilter.Append(String.Join("\n", Context.SyncFilter));
-						}
-						nextSyncFilterHash = StringUtils.FormatHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(combinedFilter.ToString())));
-					}
-#pragma warning restore CA5350 // Do Not Use Weak Cryptographic Algorithms
-
-					// If the hash differs, enumerate everything in the workspace to find what needs to be removed
-					if (nextSyncFilterHash != state.CurrentSyncFilterHash || (Context.Options & WorkspaceUpdateOptions.Refilter) != 0)
-					{
-						// disable fast sync to make sure that all the files are considered
-						logger.LogInformation("Disabling fast sync as filters are being reconsidered.");
-						Context.Options &= ~WorkspaceUpdateOptions.FastSync;
-
-						using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilterChanged", project.TelemetryProjectIdentifier))
-						{
-							logger.LogInformation("Filter has changed ({PrevHash} -> {NextHash}); finding files in workspace that need to be removed.", (String.IsNullOrEmpty(state.CurrentSyncFilterHash)) ? "None" : state.CurrentSyncFilterHash, nextSyncFilterHash);
-
-							filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
-
-							// Find all the files that are in this workspace
-							List<HaveRecord> haveFiles = Context.HaveFiles;
-							if (haveFiles.Count == 0)
-							{
-								using (RecordCounter haveCounter = new RecordCounter(Progress, "Sync filter changed; checking workspace..."))
-								{
-									await foreach (PerforceResponse<HaveRecord> record in perforce.TryHaveAsync(FileSpecList.Any, cancellationToken))
-									{
-										if (record.Succeeded)
-										{
-											haveFiles.Add(record.Data);
-											haveCounter.Increment();
-										}
-										else
-										{
-											return (WorkspaceUpdateResult.FailedToSync, $"Unable to query files ({record}).");
-										}
-									}
-								}
-							}
-
-							// Build a filter for the current sync paths
-							FileFilter syncPathsFilter = new FileFilter(FileFilterType.Exclude);
+							StringBuilder combinedFilter = new StringBuilder();
 							foreach (string relativeSyncPath in relativeSyncPaths)
 							{
-								syncPathsFilter.Include(relativeSyncPath);
+								combinedFilter.AppendFormat("{0}\n", relativeSyncPath);
 							}
-
-							// Remove all the files that are not included by the filter
-							const int MaxLogFiles = 1000;
-							ConcurrentBag<string> removeDepotPathsBag = new ConcurrentBag<string>();
-							Parallel.ForEach(haveFiles, haveFile =>
+							if (Context.SyncFilter.Count > 0)
 							{
+								combinedFilter.Append("--FROM--\n");
+								combinedFilter.Append(String.Join("\n", Context.SyncFilter));
+							}
+							nextSyncFilterHash = StringUtils.FormatHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(combinedFilter.ToString())));
+						}
+	#pragma warning restore CA5350 // Do Not Use Weak Cryptographic Algorithms
+
+						// If the hash differs, enumerate everything in the workspace to find what needs to be removed
+						if (nextSyncFilterHash != state.CurrentSyncFilterHash || (Context.Options & WorkspaceUpdateOptions.Refilter) != 0)
+						{
+							// disable fast sync to make sure that all the files are considered
+							logger.LogInformation("Disabling fast sync as filters are being reconsidered.");
+							Context.Options &= ~WorkspaceUpdateOptions.FastSync;
+
+							using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilterChanged", project.TelemetryProjectIdentifier))
+							{
+								logger.LogInformation("Filter has changed ({PrevHash} -> {NextHash}); finding files in workspace that need to be removed.", (String.IsNullOrEmpty(state.CurrentSyncFilterHash)) ? "None" : state.CurrentSyncFilterHash, nextSyncFilterHash);
+
+								filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
+
+								// Find all the files that are in this workspace
+								List<HaveRecord> haveFiles = Context.HaveFiles;
+								if (haveFiles.Count == 0)
+								{
+									using (RecordCounter haveCounter = new RecordCounter(Progress, "Sync filter changed; checking workspace..."))
+									{
+										await foreach (PerforceResponse<HaveRecord> record in perforce.TryHaveAsync(FileSpecList.Any, cancellationToken))
+										{
+											if (record.Succeeded)
+											{
+												haveFiles.Add(record.Data);
+												haveCounter.Increment();
+											}
+											else
+											{
+												return (WorkspaceUpdateResult.FailedToSync, $"Unable to query files ({record}).");
+											}
+										}
+									}
+								}
+
+								// Build a filter for the current sync paths
+								FileFilter syncPathsFilter = new FileFilter(FileFilterType.Exclude);
+								foreach (string relativeSyncPath in relativeSyncPaths)
+								{
+									syncPathsFilter.Include(relativeSyncPath);
+								}
+
+								// Remove all the files that are not included by the filter
+								const int MaxLogFiles = 1000;
+								ConcurrentBag<string> removeDepotPathsBag = new ConcurrentBag<string>();
+								Parallel.ForEach(haveFiles, haveFile =>
+								{
+									try
+									{
+										FileReference fullPath = new FileReference(haveFile.Path);
+										if (MatchFilter(project, fullPath, syncPathsFilter) && !MatchFilter(project, fullPath, userFilter))
+										{
+											removeDepotPathsBag.Add(haveFile.DepotFile);
+										}
+									}
+									catch (PathTooLongException)
+									{
+										// We don't actually care about this when looking for files to remove. Perforce may think that it's synced the path, and silently failed. Just ignore it.
+									}
+								});
+								List<string> removeDepotPaths = removeDepotPathsBag.ToList();
+								for (int i=0; i<Math.Min(removeDepotPaths.Count, MaxLogFiles); i++)
+								{
+									logger.LogInformation("  {DepotFile}", removeDepotPaths[i]);
+								}
+								if (removeDepotPaths.Count > MaxLogFiles)
+								{
+									logger.LogInformation("  ...and {NumFiles} others.", removeDepotPaths.Count - MaxLogFiles);
+								}
+
+								// Check if there are any paths outside the regular sync paths
+								if (removeDepotPaths.Count > 0 && (Context.Options & WorkspaceUpdateOptions.RemoveFilteredFiles) == 0)
+								{
+									bool deleteListMatches = true;
+
+									Dictionary<string, bool> prevDeleteFiles = new Dictionary<string, bool>(Context.DeleteFiles, StringComparer.OrdinalIgnoreCase);
+
+									Context.DeleteFiles.Clear();
+									foreach (string removeDepotPath in removeDepotPaths)
+									{
+										bool delete;
+										if (!prevDeleteFiles.TryGetValue(removeDepotPath, out delete))
+										{
+											deleteListMatches = false;
+											delete = true;
+										}
+										Context.DeleteFiles[removeDepotPath] = delete;
+									}
+
+									if (!deleteListMatches)
+									{
+										return (WorkspaceUpdateResult.FilesToDelete, $"Cancelled after finding {Context.DeleteFiles.Count} files excluded by filter");
+									}
+
+									removeDepotPaths.RemoveAll(x => !Context.DeleteFiles[x]);
+								}
+
+								// Actually delete any files that we don't want
+								if (removeDepotPaths.Count > 0)
+								{
+									// Clear the current sync filter hash. If the sync is canceled, we'll be in an indeterminate state, and we should always clean next time round.
+									state = stateMgr.Modify(x => x.CurrentSyncFilterHash = "INVALID");
+
+									// Find all the depot paths that will be synced
+									HashSet<string> remainingDepotPathsToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+									remainingDepotPathsToRemove.UnionWith(removeDepotPaths);
+
+									// Build the list of revisions to sync
+									List<string> revisionsToRemove = new List<string>();
+									revisionsToRemove.AddRange(removeDepotPaths.Select(x => String.Format("{0}#0", x)));
+
+									(WorkspaceUpdateResult, string) removeResult = await SyncFileRevisions(perforce, "Removing files...", Context, revisionsToRemove, remainingDepotPathsToRemove, Progress, logger, cancellationToken);
+									if (removeResult.Item1 != WorkspaceUpdateResult.Success)
+									{
+										return removeResult;
+									}
+								}
+
+								// Update the sync filter hash. We've removed any files we need to at this point.
+								state = stateMgr.Modify(x => x.CurrentSyncFilterHash = nextSyncFilterHash);
+
+								times.Add(new Tuple<string, TimeSpan>("Sync Filters Changed", filterStopwatch.Stop("Success")));
+							}
+						}
+
+						// Create a filter for all the files we don't want
+						FileFilter filter = new FileFilter(userFilter);
+						filter.Exclude(BuildVersionFileName);
+						if (Context.Options.HasFlag(WorkspaceUpdateOptions.ContentOnly))
+						{
+							filter.Exclude("*.usf");
+							filter.Exclude("*.ush");
+						}
+
+						// Create a tree to store the sync path
+						bool canContainExcludedFiles = !Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync);
+						SyncTree syncTree = new SyncTree(false, canContainExcludedFiles);
+						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+						{
+							foreach (string relativeSyncPath in relativeSyncPaths)
+							{
+								const string wildcardSuffix = "/...";
+								if (relativeSyncPath.EndsWith(wildcardSuffix, StringComparison.Ordinal))
+								{
+									SyncTree leaf = syncTree;
+
+									string[] fragments = relativeSyncPath.Split('/');
+									for (int idx = 1; idx < fragments.Length - 1; idx++)
+									{
+										leaf = leaf.FindOrAddSubTree(fragments[idx]);
+									}
+
+									leaf.CanUseWildcard = true;
+								}
+							}
+						}
+
+						// Find all the server changes, and anything that's opened for edit locally. We need to sync files we have open to schedule a resolve.
+						SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch);
+						List<string> syncDepotPaths = new List<string>();
+						using (RecordCounter counter = new RecordCounter(Progress, "Filtering files..."))
+						{
+							using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilteringFiles", project.TelemetryProjectIdentifier))
+							{
+								filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
+
+								// Track the total new bytes that will be required on disk when syncing. Add an extra 100MB for padding.
+								long requiredFreeSpace = 100 * 1024 * 1024;
+
+								string syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
+
+								if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
+								{
+									int maxChangelistDistance = 500_000;
+									bool changelistDistanceInRange = Math.Abs(Context.ChangeNumber - state.CurrentChangeNumber) < maxChangelistDistance;
+									bool targetChangelistBiggerThanCurrent = (Context.ChangeNumber >= state.CurrentChangeNumber);
+
+									if (state.CurrentChangeNumber > 0 && changelistDistanceInRange && targetChangelistBiggerThanCurrent)
+									{
+										syncFilter = $"{state.CurrentChangeNumber},{Context.ChangeNumber}";
+										logger.LogInformation("Using Fast Sync between current changelist {CurrentChangelist} and target changelist {TargetChangelist}", state.CurrentChangeNumber, Context.ChangeNumber);
+									}
+									else
+									{
+										if (state.CurrentChangeNumber <= 0)
+										{
+											logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because there is no current change list to compare to.", state.CurrentChangeNumber, Context.ChangeNumber);
+										}
+										else if (!targetChangelistBiggerThanCurrent)
+										{
+											logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because workspace syncing backwards.", state.CurrentChangeNumber, Context.ChangeNumber);
+										}
+										else if (!changelistDistanceInRange)
+										{
+											logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because the distance between them is > {MaxDistance}K changelists.", state.CurrentChangeNumber, Context.ChangeNumber, maxChangelistDistance / 1000);
+										}
+									}
+								}
+
+								foreach (string syncPath in syncPaths)
+								{
+									async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry, RecordCounter counter)
+									{
+										List<SyncFile> syncFiles = new List<SyncFile>();
+										await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken))
+										{
+											if (!response.Succeeded)
+											{
+												// if there is a failure retry without fast sync
+												if (firstTry 
+												&& Context.Options.HasFlag(WorkspaceUpdateOptions.Sync)
+												&& Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
+												{
+													// change sync filter
+													syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
+													Context.Options &= ~WorkspaceUpdateOptions.FastSync;
+													syncTree.CanContainExcludedFiles = false;
+													logger.LogWarning("Couldn't enumerate changes matching with fast sync enabled: {SyncPath}. Disabling fast sync and retrying.", syncPath);
+
+													return await inlineGetSyncRecords(false, counter);
+												}
+
+												return (WorkspaceUpdateResult.FailedToSync, $"Couldn't enumerate changes matching {syncPath}.");
+											}
+											if (response.Info != null)
+											{
+												logger.LogInformation("Note: {Note}", response.Info.Data);
+												continue;
+											}
+
+											SyncRecord record = response.Data;
+
+											// Get the full local path
+											string relativePath;
+											try
+											{
+												FileReference syncFile = new FileReference(record.Path.ToString());
+												relativePath = PerforceUtils.GetClientRelativePath(project.LocalRootPath, syncFile);
+											}
+											catch (PathTooLongException)
+											{
+												logger.LogInformation("The local path for {Path} exceeds the maximum allowed by Windows. Re-sync your workspace to a directory with a shorter name, or delete the file from the server.", record.Path);
+												return (WorkspaceUpdateResult.FailedToSync, "File exceeds maximum path length allowed by Windows.");
+											}
+
+											// Create the sync record
+											long syncSize = (record.Action == SyncAction.Deleted) ? 0 : record.FileSize;
+											syncFiles.Add(new SyncFile(record.DepotFile.ToString(), relativePath, syncSize));
+											counter.Increment();
+										}
+										// Also sync the currently open files
+										await foreach (PerforceResponse<OpenedRecord> response in perforce.TryOpenedAsync(OpenedOptions.None, FileSpecList.Any, cancellationToken))
+										{
+											if (!response.Succeeded)
+											{
+												return (WorkspaceUpdateResult.FailedToSync, $"Couldn't enumerate changes matching {syncPath}.");
+											}
+
+											OpenedRecord record = response.Data;
+											if (!String.IsNullOrEmpty(record.DepotFile) && !String.IsNullOrEmpty(record.ClientFile))
+											{
+												if (record.Action != FileAction.Add && record.Action != FileAction.Branch && record.Action != FileAction.MoveAdd)
+												{
+													string relativePath = PerforceUtils.GetClientRelativePath(record.ClientFile);
+													syncFiles.Add(new SyncFile(record.DepotFile, relativePath, 0));
+												}
+											}
+										}
+
+										// Enumerate all the files to be synced. NOTE: depotPath is escaped, whereas clientPath is not.
+										List<string> syncRelativePaths = new();
+										foreach (SyncFile syncRecord in syncFiles)
+										{
+											if (filter.Matches(syncRecord.RelativePath))
+											{
+												syncTree.IncludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath), syncRecord.Size, logger);
+												syncDepotPaths.Add(syncRecord.DepotFile);
+												syncRelativePaths.Add(syncRecord.RelativePath);
+												requiredFreeSpace += syncRecord.Size;
+											}
+											else
+											{
+												syncTree.ExcludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath));
+											}
+										}
+
+										Parallel.ForEach(syncRelativePaths, syncRelativePath =>
+										{
+											// If the file exists the required free space can be reduced as those bytes will be replaced.
+											FileInfo localFileInfo = FileReference.Combine(project.LocalRootPath, syncRelativePath).ToFileInfo();
+											if (localFileInfo.Exists)
+											{
+												Interlocked.Add(ref requiredFreeSpace, -localFileInfo.Length);
+											}
+										});
+
+										// return success
+										return (WorkspaceUpdateResult.Success, String.Empty);
+									}
+
+									(WorkspaceUpdateResult, string) ret = await inlineGetSyncRecords(true, counter);
+									if (ret.Item1 != WorkspaceUpdateResult.Success)
+									{
+										return ret;
+									}
+								}
+
 								try
 								{
-									FileReference fullPath = new FileReference(haveFile.Path);
-									if (MatchFilter(project, fullPath, syncPathsFilter) && !MatchFilter(project, fullPath, userFilter))
+									DirectoryInfo localRootInfo = project.LocalRootPath.ToDirectoryInfo();
+									DriveInfo drive = new DriveInfo(localRootInfo.FullName);
+
+									if (drive.AvailableFreeSpace < requiredFreeSpace)
 									{
-										removeDepotPathsBag.Add(haveFile.DepotFile);
+										logger.LogInformation("Syncing requires {RequiredSpace} which exceeds the {AvailableSpace} available free space on {Drive}.", StringUtils.FormatBytesString(requiredFreeSpace), StringUtils.FormatBytesString(drive.AvailableFreeSpace), drive.Name);
+										return (WorkspaceUpdateResult.FailedToSync, "Not enough available free space.");
 									}
 								}
-								catch (PathTooLongException)
+								catch (SystemException)
 								{
-									// We don't actually care about this when looking for files to remove. Perforce may think that it's synced the path, and silently failed. Just ignore it.
+									logger.LogInformation("Unable to check available free space for {RootPath}.", project.LocalRootPath);
 								}
+
+								times.Add(new Tuple<string, TimeSpan>("Sync Filtering Files", filterStopwatch.Stop("Success")));
+							}
+						}
+
+						syncTree.GetOptimizedSyncCommands(project.ClientRootPath, Context.ChangeNumber, batchBuilder);
+
+						// Save the current changelist before clearing, so we can restore it if the sync
+						// transfers files successfully but fails in a post-sync step (e.g. files to resolve).
+						// This preserves the ability to use fast sync on retry instead of forcing a full sync.
+						int previousChangeNumber = state.CurrentChangeNumber;
+
+						// Clear the current sync changelist, in case we cancel
+						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+						{
+							state = stateMgr.Modify(x =>
+							{
+								x.CurrentChangeNumber = -1;
+								x.AdditionalChangeNumbers.Clear();
 							});
-							List<string> removeDepotPaths = removeDepotPathsBag.ToList();
-							for (int i=0; i<Math.Min(removeDepotPaths.Count, MaxLogFiles); i++)
-							{
-								logger.LogInformation("  {DepotFile}", removeDepotPaths[i]);
-							}
-							if (removeDepotPaths.Count > MaxLogFiles)
-							{
-								logger.LogInformation("  ...and {NumFiles} others.", removeDepotPaths.Count - MaxLogFiles);
-							}
+						}
 
-							// Check if there are any paths outside the regular sync paths
-							if (removeDepotPaths.Count > 0 && (Context.Options & WorkspaceUpdateOptions.RemoveFilteredFiles) == 0)
+						// Find all the depot paths that will be synced
+						HashSet<string> remainingDepotPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+						remainingDepotPaths.UnionWith(syncDepotPaths);
+
+						using (TelemetryStopwatch transferStopwatch = new TelemetryStopwatch("Workspace_Sync_TransferFiles", project.TelemetryProjectIdentifier))
+						{
+							transferStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName, IncludedFiles = syncTree.TotalIncludedFiles, ExcludedFiles = syncTree.TotalExcludedFiles, Size = syncTree.TotalSize, NumThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads });
+
+							(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, Progress, logger, cancellationToken);
+							if (syncResult.Item1 != WorkspaceUpdateResult.Success)
 							{
-								bool deleteListMatches = true;
-
-								Dictionary<string, bool> prevDeleteFiles = new Dictionary<string, bool>(Context.DeleteFiles, StringComparer.OrdinalIgnoreCase);
-
-								Context.DeleteFiles.Clear();
-								foreach (string removeDepotPath in removeDepotPaths)
+								// For retryable results (e.g. FilesToClobber), restore the previous changelist
+								// so fast sync remains usable on the next attempt instead of forcing a full sync.
+								if (syncResult.Item1 == WorkspaceUpdateResult.FilesToClobber
+									&& !Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange)
+									&& previousChangeNumber > 0)
 								{
-									bool delete;
-									if (!prevDeleteFiles.TryGetValue(removeDepotPath, out delete))
+									state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
+								}
+								transferStopwatch.AddData(new { SyncResult = syncResult.Item2.ToString(), CompletedFilesFiles = syncDepotPaths.Count - remainingDepotPaths.Count });
+								return syncResult;
+							}
+
+							TimeSpan stop = transferStopwatch.Stop("Ok");
+							transferStopwatch.AddData(new { TransferRate = syncTree.TotalSize / Math.Max(transferStopwatch.Elapsed.TotalSeconds, 0.0001f) });
+
+							times.Add(new Tuple<string, TimeSpan>("Sync Files Transfer", stop));
+						}
+
+						// File transfer succeeded. Restore the previous changelist so that if a post-sync
+						// step fails (e.g. files to resolve, version file update), fast sync remains usable
+						// on the next retry. The success path below will overwrite this with Context.ChangeNumber.
+						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange) && previousChangeNumber > 0)
+						{
+							state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
+						}
+
+						int versionChangeNumber = -1;
+						if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
+						{
+							// Read the new config file
+							Context.ProjectConfigFile = await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
+							Context.ProjectStreamFilter = await ReadProjectStreamFilter(perforce, Context.ProjectConfigFile, cancellationToken);
+
+							// Get the branch name
+							string? branchOrStreamName = await perforce.GetCurrentStreamAsync(cancellationToken);
+							if (branchOrStreamName != null)
+							{
+								// If it's a virtual stream, take the concrete parent stream instead
+								HashSet<string> versionStreams = new HashSet<string>(Context.ProjectConfigFile.GetValues("Perforce.VersionStreams", Array.Empty<string>()), StringComparer.OrdinalIgnoreCase);
+								while (!versionStreams.Contains(branchOrStreamName))
+								{
+									StreamRecord streamSpec = await perforce.GetStreamAsync(branchOrStreamName, false, cancellationToken);
+									if (streamSpec.Type != "virtual" || streamSpec.Parent == "none" || streamSpec.Parent == null)
 									{
-										deleteListMatches = false;
-										delete = true;
+										break;
 									}
-									Context.DeleteFiles[removeDepotPath] = delete;
-								}
-
-								if (!deleteListMatches)
-								{
-									return (WorkspaceUpdateResult.FilesToDelete, $"Cancelled after finding {Context.DeleteFiles.Count} files excluded by filter");
-								}
-
-								removeDepotPaths.RemoveAll(x => !Context.DeleteFiles[x]);
-							}
-
-							// Actually delete any files that we don't want
-							if (removeDepotPaths.Count > 0)
-							{
-								// Clear the current sync filter hash. If the sync is canceled, we'll be in an indeterminate state, and we should always clean next time round.
-								state = stateMgr.Modify(x => x.CurrentSyncFilterHash = "INVALID");
-
-								// Find all the depot paths that will be synced
-								HashSet<string> remainingDepotPathsToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-								remainingDepotPathsToRemove.UnionWith(removeDepotPaths);
-
-								// Build the list of revisions to sync
-								List<string> revisionsToRemove = new List<string>();
-								revisionsToRemove.AddRange(removeDepotPaths.Select(x => String.Format("{0}#0", x)));
-
-								(WorkspaceUpdateResult, string) removeResult = await SyncFileRevisions(perforce, "Removing files...", Context, revisionsToRemove, remainingDepotPathsToRemove, Progress, logger, cancellationToken);
-								if (removeResult.Item1 != WorkspaceUpdateResult.Success)
-								{
-									return removeResult;
+									branchOrStreamName = streamSpec.Parent;
 								}
 							}
-
-							// Update the sync filter hash. We've removed any files we need to at this point.
-							state = stateMgr.Modify(x => x.CurrentSyncFilterHash = nextSyncFilterHash);
-
-							times.Add(new Tuple<string, TimeSpan>("Sync Filters Changed", filterStopwatch.Stop("Success")));
-						}
-					}
-
-					// Create a filter for all the files we don't want
-					FileFilter filter = new FileFilter(userFilter);
-					filter.Exclude(BuildVersionFileName);
-					if (Context.Options.HasFlag(WorkspaceUpdateOptions.ContentOnly))
-					{
-						filter.Exclude("*.usf");
-						filter.Exclude("*.ush");
-					}
-
-					// Create a tree to store the sync path
-					bool canContainExcludedFiles = !Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync);
-					SyncTree syncTree = new SyncTree(false, canContainExcludedFiles);
-					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
-					{
-						foreach (string relativeSyncPath in relativeSyncPaths)
-						{
-							const string wildcardSuffix = "/...";
-							if (relativeSyncPath.EndsWith(wildcardSuffix, StringComparison.Ordinal))
+							else
 							{
-								SyncTree leaf = syncTree;
-
-								string[] fragments = relativeSyncPath.Split('/');
-								for (int idx = 1; idx < fragments.Length - 1; idx++)
+								// Otherwise use the depot path for GenerateProjectFiles.bat in the root of the workspace
+								List<WhereRecord> files = await perforce.WhereAsync(project.ClientRootPath + "/GenerateProjectFiles.bat", cancellationToken).Where(x => !x.Unmap).ToListAsync(cancellationToken);
+								if (files.Count != 1)
 								{
-									leaf = leaf.FindOrAddSubTree(fragments[idx]);
+									return (WorkspaceUpdateResult.FailedToSync, $"Couldn't determine branch name for {project.ClientFileName}.");
+								}
+								branchOrStreamName = PerforceUtils.GetClientOrDepotDirectoryName(files[0].DepotFile);
+							}
+
+							logger.LogInformation("");
+
+							// Update the version files only when a non uefn project is selected
+							if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) 
+							  || project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) && Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
+							{
+								// Get the last code change
+								int codeChangeNumber = Context.CodeChangeNumber ?? 0;
+								if (codeChangeNumber == 0)
+								{
+									using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
+									{
+										findingLastCodeChangeStopwatch.AddData(new
+										{
+											MachineName = System.Net.Dns.GetHostName(),
+											DomainName = Environment.UserDomainName,
+											ServerAndPort = perforce.Settings.ServerAndPort,
+											ClientName = perforce.Settings.ClientName,
+											UserName = perforce.Settings.UserName
+										});
+
+										logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
+
+										// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
+										// go head and use the last code change we found as the minimum change in our query
+										int? minChangeNumber = null;
+										if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
+										{
+											minChangeNumber = state.CurrentCodeChangeNumber;
+										}
+
+										string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
+										string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
+										try
+										{
+											await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+											{
+												if (details.ContainsCode)
+												{
+													codeChangeNumber = details.Number;
+													break;
+												}
+											}
+										}
+										catch (EpicGames.Perforce.PerforceException)
+										{
+											logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
+
+											await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+											{
+												if (details.ContainsCode)
+												{
+													codeChangeNumber = details.Number;
+													break;
+												}
+											}
+										}
+
+										if (codeChangeNumber == 0)
+										{
+											return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
+										}
+
+										logger.LogInformation("Using code CL {Number}", codeChangeNumber);
+										times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
+									}
 								}
 
-								leaf.CanUseWildcard = true;
-							}
-						}
-					}
-
-					// Find all the server changes, and anything that's opened for edit locally. We need to sync files we have open to schedule a resolve.
-					SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch);
-					List<string> syncDepotPaths = new List<string>();
-					using (RecordCounter counter = new RecordCounter(Progress, "Filtering files..."))
-					{
-						using (TelemetryStopwatch filterStopwatch = new TelemetryStopwatch("Workspace_Sync_FilteringFiles", project.TelemetryProjectIdentifier))
-						{
-							filterStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
-
-							// Track the total new bytes that will be required on disk when syncing. Add an extra 100MB for padding.
-							long requiredFreeSpace = 100 * 1024 * 1024;
-
-							string syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
-
-							if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
-							{
-								int maxChangelistDistance = 500_000;
-								bool changelistDistanceInRange = Math.Abs(Context.ChangeNumber - state.CurrentChangeNumber) < maxChangelistDistance;
-								bool targetChangelistBiggerThanCurrent = (Context.ChangeNumber >= state.CurrentChangeNumber);
-
-								if (state.CurrentChangeNumber > 0 && changelistDistanceInRange && targetChangelistBiggerThanCurrent)
+								// Set the version change
+								if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
 								{
-									syncFilter = $"{state.CurrentChangeNumber},{Context.ChangeNumber}";
-									logger.LogInformation("Using Fast Sync between current changelist {CurrentChangelist} and target changelist {TargetChangelist}", state.CurrentChangeNumber, Context.ChangeNumber);
+									versionChangeNumber = codeChangeNumber;
 								}
 								else
 								{
-									if (state.CurrentChangeNumber <= 0)
-									{
-										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because there is no current change list to compare to.", state.CurrentChangeNumber, Context.ChangeNumber);
-									}
-									else if (!targetChangelistBiggerThanCurrent)
-									{
-										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because workspace syncing backwards.", state.CurrentChangeNumber, Context.ChangeNumber);
-									}
-									else if (!changelistDistanceInRange)
-									{
-										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because the distance between them is > {MaxDistance}K changelists.", state.CurrentChangeNumber, Context.ChangeNumber, maxChangelistDistance / 1000);
-									}
+									versionChangeNumber = Context.ChangeNumber;
 								}
-							}
 
-							foreach (string syncPath in syncPaths)
-							{
-								async Task<(WorkspaceUpdateResult, string)> inlineGetSyncRecords(bool firstTry, RecordCounter counter)
+								if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
 								{
-									List<SyncFile> syncFiles = new List<SyncFile>();
-									await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.PreviewOnly, -1, 0, -1, -1, -1, -1, $"{syncPath}@{syncFilter}", cancellationToken))
+									bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
 									{
-										if (!response.Succeeded)
-										{
-											// if there is a failure retry without fast sync
-											if (firstTry 
-											&& Context.Options.HasFlag(WorkspaceUpdateOptions.Sync)
-											&& Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
-											{
-												// change sync filter
-												syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
-												Context.Options &= ~WorkspaceUpdateOptions.FastSync;
-												syncTree.CanContainExcludedFiles = false;
-												logger.LogWarning("Couldn't enumerate changes matching with fast sync enabled: {SyncPath}. Disabling fast sync and retrying.", syncPath);
-
-												return await inlineGetSyncRecords(false, counter);
-											}
-
-											return (WorkspaceUpdateResult.FailedToSync, $"Couldn't enumerate changes matching {syncPath}.");
-										}
-										if (response.Info != null)
-										{
-											logger.LogInformation("Note: {Note}", response.Info.Data);
-											continue;
-										}
-
-										SyncRecord record = response.Data;
-
-										// Get the full local path
-										string relativePath;
-										try
-										{
-											FileReference syncFile = new FileReference(record.Path.ToString());
-											relativePath = PerforceUtils.GetClientRelativePath(project.LocalRootPath, syncFile);
-										}
-										catch (PathTooLongException)
-										{
-											logger.LogInformation("The local path for {Path} exceeds the maximum allowed by Windows. Re-sync your workspace to a directory with a shorter name, or delete the file from the server.", record.Path);
-											return (WorkspaceUpdateResult.FailedToSync, "File exceeds maximum path length allowed by Windows.");
-										}
-
-										// Create the sync record
-										long syncSize = (record.Action == SyncAction.Deleted) ? 0 : record.FileSize;
-										syncFiles.Add(new SyncFile(record.DepotFile.ToString(), relativePath, syncSize));
-										counter.Increment();
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}.");
 									}
-									// Also sync the currently open files
-									await foreach (PerforceResponse<OpenedRecord> response in perforce.TryOpenedAsync(OpenedOptions.None, FileSpecList.Any, cancellationToken))
-									{
-										if (!response.Succeeded)
-										{
-											return (WorkspaceUpdateResult.FailedToSync, $"Couldn't enumerate changes matching {syncPath}.");
-										}
-
-										OpenedRecord record = response.Data;
-										if (!String.IsNullOrEmpty(record.DepotFile) && !String.IsNullOrEmpty(record.ClientFile))
-										{
-											if (record.Action != FileAction.Add && record.Action != FileAction.Branch && record.Action != FileAction.MoveAdd)
-											{
-												string relativePath = PerforceUtils.GetClientRelativePath(record.ClientFile);
-												syncFiles.Add(new SyncFile(record.DepotFile, relativePath, 0));
-											}
-										}
-									}
-
-									// Enumerate all the files to be synced. NOTE: depotPath is escaped, whereas clientPath is not.
-									List<string> syncRelativePaths = new();
-									foreach (SyncFile syncRecord in syncFiles)
-									{
-										if (filter.Matches(syncRecord.RelativePath))
-										{
-											syncTree.IncludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath), syncRecord.Size, logger);
-											syncDepotPaths.Add(syncRecord.DepotFile);
-											syncRelativePaths.Add(syncRecord.RelativePath);
-											requiredFreeSpace += syncRecord.Size;
-										}
-										else
-										{
-											syncTree.ExcludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath));
-										}
-									}
-
-									Parallel.ForEach(syncRelativePaths, syncRelativePath =>
-									{
-										// If the file exists the required free space can be reduced as those bytes will be replaced.
-										FileInfo localFileInfo = FileReference.Combine(project.LocalRootPath, syncRelativePath).ToFileInfo();
-										if (localFileInfo.Exists)
-										{
-											Interlocked.Add(ref requiredFreeSpace, -localFileInfo.Length);
-										}
-									});
-
-									// return success
-									return (WorkspaceUpdateResult.Success, String.Empty);
 								}
-
-								(WorkspaceUpdateResult, string) ret = await inlineGetSyncRecords(true, counter);
-								if (ret.Item1 != WorkspaceUpdateResult.Success)
+								else if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioning", false))
 								{
-									return ret;
+									bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
+									}
+
+									Dictionary<string, string> versionHeaderStrings = new Dictionary<string, string>();
+									versionHeaderStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
+									versionHeaderStrings["#define BUILT_FROM_CHANGELIST"] = " 0";
+									versionHeaderStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionHeaderStrings, Context.ChangeNumber, logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}.");
+									}
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}.");
+									}
 								}
-							}
-
-							try
-							{
-								DirectoryInfo localRootInfo = project.LocalRootPath.ToDirectoryInfo();
-								DriveInfo drive = new DriveInfo(localRootInfo.FullName);
-
-								if (drive.AvailableFreeSpace < requiredFreeSpace)
+								else
 								{
-									logger.LogInformation("Syncing requires {RequiredSpace} which exceeds the {AvailableSpace} available free space on {Drive}.", StringUtils.FormatBytesString(requiredFreeSpace), StringUtils.FormatBytesString(drive.AvailableFreeSpace), drive.Name);
-									return (WorkspaceUpdateResult.FailedToSync, "Not enough available free space.");
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
+									}
+
+									Dictionary<string, string> versionStrings = new Dictionary<string, string>();
+									versionStrings["#define ENGINE_VERSION"] = " " + versionChangeNumber.ToString();
+									versionStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
+									versionStrings["#define BUILT_FROM_CHANGELIST"] = " " + versionChangeNumber.ToString();
+									versionStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}");
+									}
+									if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
+									{
+										return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}");
+									}
 								}
 							}
-							catch (SystemException)
-							{
-								logger.LogInformation("Unable to check available free space for {RootPath}.", project.LocalRootPath);
-							}
-
-							times.Add(new Tuple<string, TimeSpan>("Sync Filtering Files", filterStopwatch.Stop("Success")));
-						}
-					}
-
-					syncTree.GetOptimizedSyncCommands(project.ClientRootPath, Context.ChangeNumber, batchBuilder);
-
-					// Save the current changelist before clearing, so we can restore it if the sync
-					// transfers files successfully but fails in a post-sync step (e.g. files to resolve).
-					// This preserves the ability to use fast sync on retry instead of forcing a full sync.
-					int previousChangeNumber = state.CurrentChangeNumber;
-
-					// Clear the current sync changelist, in case we cancel
-					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
-					{
-						state = stateMgr.Modify(x =>
-						{
-							x.CurrentChangeNumber = -1;
-							x.AdditionalChangeNumbers.Clear();
-						});
-					}
-
-					// Find all the depot paths that will be synced
-					HashSet<string> remainingDepotPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-					remainingDepotPaths.UnionWith(syncDepotPaths);
-
-					using (TelemetryStopwatch transferStopwatch = new TelemetryStopwatch("Workspace_Sync_TransferFiles", project.TelemetryProjectIdentifier))
-					{
-						transferStopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName, IncludedFiles = syncTree.TotalIncludedFiles, ExcludedFiles = syncTree.TotalExcludedFiles, Size = syncTree.TotalSize, NumThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads });
-
-						(WorkspaceUpdateResult, string) syncResult = await SyncFileRevisions(perforce, "Syncing files...", Context, batchBuilder.Batches, remainingDepotPaths, Progress, logger, cancellationToken);
-						if (syncResult.Item1 != WorkspaceUpdateResult.Success)
-						{
-							// For retryable results (e.g. FilesToClobber), restore the previous changelist
-							// so fast sync remains usable on the next attempt instead of forcing a full sync.
-							if (syncResult.Item1 == WorkspaceUpdateResult.FilesToClobber
-								&& !Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange)
-								&& previousChangeNumber > 0)
-							{
-								state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
-							}
-							transferStopwatch.AddData(new { SyncResult = syncResult.Item2.ToString(), CompletedFilesFiles = syncDepotPaths.Count - remainingDepotPaths.Count });
-							return syncResult;
 						}
 
-						TimeSpan stop = transferStopwatch.Stop("Ok");
-						transferStopwatch.AddData(new { TransferRate = syncTree.TotalSize / Math.Max(transferStopwatch.Elapsed.TotalSeconds, 0.0001f) });
-
-						times.Add(new Tuple<string, TimeSpan>("Sync Files Transfer", stop));
-					}
-
-					// File transfer succeeded. Restore the previous changelist so that if a post-sync
-					// step fails (e.g. files to resolve, version file update), fast sync remains usable
-					// on the next retry. The success path below will overwrite this with Context.ChangeNumber.
-					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange) && previousChangeNumber > 0)
-					{
-						state = stateMgr.Modify(x => x.CurrentChangeNumber = previousChangeNumber);
-					}
-
-					int versionChangeNumber = -1;
-					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
-					{
-						// Read the new config file
-						Context.ProjectConfigFile = await ReadProjectConfigFile(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>());
-						Context.ProjectStreamFilter = await ReadProjectStreamFilter(perforce, Context.ProjectConfigFile, cancellationToken);
-
-						// Get the branch name
-						string? branchOrStreamName = await perforce.GetCurrentStreamAsync(cancellationToken);
-						if (branchOrStreamName != null)
+						// Check if there are any files which need resolving
+						List<FStatRecord> unresolvedFiles = await FindUnresolvedFiles(perforce, syncPaths, cancellationToken);
+						if (unresolvedFiles.Count > 0 && Context.Options.HasFlag(WorkspaceUpdateOptions.AutoResolveChanges))
 						{
-							// If it's a virtual stream, take the concrete parent stream instead
-							HashSet<string> versionStreams = new HashSet<string>(Context.ProjectConfigFile.GetValues("Perforce.VersionStreams", Array.Empty<string>()), StringComparer.OrdinalIgnoreCase);
-							while (!versionStreams.Contains(branchOrStreamName))
+							foreach (FStatRecord unresolvedFile in unresolvedFiles)
 							{
-								StreamRecord streamSpec = await perforce.GetStreamAsync(branchOrStreamName, false, cancellationToken);
-								if (streamSpec.Type != "virtual" || streamSpec.Parent == "none" || streamSpec.Parent == null)
+								if (unresolvedFile.DepotFile != null)
 								{
-									break;
+									await perforce.ResolveAsync(-1, ResolveOptions.Automatic, unresolvedFile.DepotFile, cancellationToken);
 								}
-								branchOrStreamName = streamSpec.Parent;
+							}
+							unresolvedFiles = await FindUnresolvedFiles(perforce, syncPaths, cancellationToken);
+						}
+						// User post-sync must run even with unresolved files (RO-restore on the
+						// already-transferred files); defer the FilesToResolve return until after.
+						// Project Sync.Step entries stay gated on resolves below.
+						bool hasUnresolvedFiles = unresolvedFiles.Count > 0;
+						if (hasUnresolvedFiles)
+						{
+							logger.LogInformation("{NumFiles} files need resolving:", unresolvedFiles.Count);
+							foreach (FStatRecord unresolvedFile in unresolvedFiles)
+							{
+								logger.LogInformation("  {ClientFile}", unresolvedFile.ClientFile);
 							}
 						}
-						else
-						{
-							// Otherwise use the depot path for GenerateProjectFiles.bat in the root of the workspace
-							List<WhereRecord> files = await perforce.WhereAsync(project.ClientRootPath + "/GenerateProjectFiles.bat", cancellationToken).Where(x => !x.Unmap).ToListAsync(cancellationToken);
-							if (files.Count != 1)
-							{
-								return (WorkspaceUpdateResult.FailedToSync, $"Couldn't determine branch name for {project.ClientFileName}.");
-							}
-							branchOrStreamName = PerforceUtils.GetClientOrDepotDirectoryName(files[0].DepotFile);
-						}
 
-						logger.LogInformation("");
-
-						// Update the version files only when a non uefn project is selected
-						if (!project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) 
-						  || project.ClientFileName.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase) && Context.Options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent))
+						// Continue processing sync-only actions
+						if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
 						{
-							// Get the last code change
-							int codeChangeNumber = Context.CodeChangeNumber ?? 0;
-							if (codeChangeNumber == 0)
+							Context.ProjectConfigFile ??= await ConfigUtils.ReadProjectConfigFileAsync(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>(), cancellationToken);
+
+							string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null, project.ProjectIdentifier);
+							List<UserPostSyncStep>? userPostSyncSteps = Context.Usersettings?.Global?.PostSyncSteps;
+							bool hasUserSteps = userPostSyncSteps != null && userPostSyncSteps.Count > 0;
+
+							if (postSyncSteps != null || hasUserSteps)
 							{
-								using (TelemetryStopwatch findingLastCodeChangeStopwatch = new TelemetryStopwatch("Workspace_Sync_FindingLastCodeChange", project.TelemetryProjectIdentifier))
+								using (TelemetryStopwatch postSyncStopwatch = new TelemetryStopwatch("Workspace_Sync_PostSyncSteps", project.TelemetryProjectIdentifier))
 								{
-									findingLastCodeChangeStopwatch.AddData(new
+									postSyncStopwatch.AddData(new
 									{
 										MachineName = System.Net.Dns.GetHostName(),
 										DomainName = Environment.UserDomainName,
@@ -1173,242 +1344,146 @@ namespace UnrealGameSync
 										UserName = perforce.Settings.UserName
 									});
 
-									logger.LogInformation("Finding last code change for CL {Number}...", Context.ChangeNumber);
+									logger.LogInformation("");
+									logger.LogInformation("Executing post-sync steps...");
 
-									// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
-									// go head and use the last code change we found as the minimum change in our query
-									int? minChangeNumber = null;
-									if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
-									{
-										minChangeNumber = state.CurrentCodeChangeNumber;
-									}
+									Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(
+										project,
+										Context.ChangeNumber,
+										versionChangeNumber,
+										null,
+										Context.ProjectConfigFile,
+										perforceSettings);
 
-									string[] codeRules = Utility.GetCodeFilter(Context.ProjectConfigFile);
-									string[] uefnRules = Utility.GetUEFNFilter(Context.ProjectConfigFile);
-									try
+									using (PostSyncExtension postSyncExtension = new PostSyncExtension(logger, Context, perforce, project))
 									{
-										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, minChangeNumber, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
+										// stepText is the full text passed to ExpandAsync so it can detect
+										// which $(Var) references appear (some only materialize on demand).
+										async Task<(bool ok, string? err)> ExecuteAsync(string stepText, string fileNameRaw, string argumentsRaw)
 										{
-											if (details.ContainsCode)
+											Dictionary<string, string> expanded = await postSyncExtension.ExpandAsync(stepText, postSyncVariables, cancellationToken);
+
+											string toolFileName = Utility.ExpandVariables(fileNameRaw, expanded);
+											string toolArguments = Utility.ExpandVariables(argumentsRaw, expanded);
+
+											logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
+
+											if (!File.Exists(toolFileName))
 											{
-												codeChangeNumber = details.Number;
-												break;
+												return (false, $"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
 											}
-										}
-									}
-									catch (EpicGames.Perforce.PerforceException)
-									{
-										logger.LogInformation("Falling back to the slow way of finding last code change for CL {Number}...", Context.ChangeNumber);
 
-										await foreach (PerforceChangeDetails details in Utility.EnumerateChangeDetails(perforce, null, maxChangeNumber: Context.ChangeNumber, syncPaths, codeRules, uefnRules, cancellationToken))
-										{
-											if (details.ContainsCode)
+											int rc = await Utility.ExecuteProcessAsync(
+												toolFileName,
+												null,
+												toolArguments,
+												line => ProcessOutput(line, "post-sync> ", Progress, logger),
+												cancellationToken);
+											if (rc != 0)
 											{
-												codeChangeNumber = details.Number;
-												break;
+												return (false, $"Post-sync step terminated with exit code {rc}.");
 											}
+											return (true, null);
 										}
-									}
 
-									if (codeChangeNumber == 0)
-									{
-										return (WorkspaceUpdateResult.FailedToSync, $"Could not find any code changes before CL {Context.ChangeNumber}.");
-									}
-
-									logger.LogInformation("Using code CL {Number}", codeChangeNumber);
-									times.Add(new Tuple<string, TimeSpan>("Sync Finding Last Code Change", findingLastCodeChangeStopwatch.Stop("Success")));
-								}
-							}
-
-							// Set the version change
-							if (Context.ProjectConfigFile.GetValue("Options.VersionToLastCodeChange", true))
-							{
-								versionChangeNumber = codeChangeNumber;
-							}
-							else
-							{
-								versionChangeNumber = Context.ChangeNumber;
-							}
-
-							if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioningV2", false))
-							{
-								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}.");
-								}
-							}
-							else if (Context.ProjectConfigFile.GetValue("Options.UseFastModularVersioning", false))
-							{
-								bool isLicenseeVersion = await IsLicenseeVersion(perforce, project, cancellationToken);
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, Context.ChangeNumber, text => UpdateBuildVersion(text, Context.ChangeNumber, versionChangeNumber, branchOrStreamName, isLicenseeVersion), logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
-								}
-
-								Dictionary<string, string> versionHeaderStrings = new Dictionary<string, string>();
-								versionHeaderStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
-								versionHeaderStrings["#define BUILT_FROM_CHANGELIST"] = " 0";
-								versionHeaderStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionHeaderStrings, Context.ChangeNumber, logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}.");
-								}
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}.");
-								}
-							}
-							else
-							{
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + BuildVersionFileName, new Dictionary<string, string>(), Context.ChangeNumber, logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {BuildVersionFileName}");
-								}
-
-								Dictionary<string, string> versionStrings = new Dictionary<string, string>();
-								versionStrings["#define ENGINE_VERSION"] = " " + versionChangeNumber.ToString();
-								versionStrings["#define ENGINE_IS_PROMOTED_BUILD"] = " (0)";
-								versionStrings["#define BUILT_FROM_CHANGELIST"] = " " + versionChangeNumber.ToString();
-								versionStrings["#define BRANCH_NAME"] = " \"" + branchOrStreamName.Replace('/', '+') + "\"";
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + VersionHeaderFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {VersionHeaderFileName}");
-								}
-								if (!await UpdateVersionFile(perforce, project.ClientRootPath + ObjectVersionFileName, versionStrings, Context.ChangeNumber, logger, cancellationToken))
-								{
-									return (WorkspaceUpdateResult.FailedToSync, $"Failed to update {ObjectVersionFileName}");
-								}
-							}
-						}
-					}
-
-					// Check if there are any files which need resolving
-					List<FStatRecord> unresolvedFiles = await FindUnresolvedFiles(perforce, syncPaths, cancellationToken);
-					if (unresolvedFiles.Count > 0 && Context.Options.HasFlag(WorkspaceUpdateOptions.AutoResolveChanges))
-					{
-						foreach (FStatRecord unresolvedFile in unresolvedFiles)
-						{
-							if (unresolvedFile.DepotFile != null)
-							{
-								await perforce.ResolveAsync(-1, ResolveOptions.Automatic, unresolvedFile.DepotFile, cancellationToken);
-							}
-						}
-						unresolvedFiles = await FindUnresolvedFiles(perforce, syncPaths, cancellationToken);
-					}
-					if (unresolvedFiles.Count > 0)
-					{
-						logger.LogInformation("{NumFiles} files need resolving:", unresolvedFiles.Count);
-						foreach (FStatRecord unresolvedFile in unresolvedFiles)
-						{
-							logger.LogInformation("  {ClientFile}", unresolvedFile.ClientFile);
-						}
-						return (WorkspaceUpdateResult.FilesToResolve, "Files need resolving.");
-					}
-
-					// Continue processing sync-only actions
-					if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && !Context.Options.HasFlag(WorkspaceUpdateOptions.UpdateFilter))
-					{
-						Context.ProjectConfigFile ??= await ConfigUtils.ReadProjectConfigFileAsync(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>(), cancellationToken);
-
-						// Execute any project specific post-sync steps
-						string[]? postSyncSteps = Context.ProjectConfigFile.GetValues("Sync.Step", null, project.ProjectIdentifier);
-
-						if (postSyncSteps != null)
-						{
-							using (TelemetryStopwatch postSyncStopwatch = new TelemetryStopwatch("Workspace_Sync_PostSyncSteps", project.TelemetryProjectIdentifier))
-							{
-								postSyncStopwatch.AddData(new
-								{
-									MachineName = System.Net.Dns.GetHostName(),
-									DomainName = Environment.UserDomainName,
-									ServerAndPort = perforce.Settings.ServerAndPort,
-									ClientName = perforce.Settings.ClientName,
-									UserName = perforce.Settings.UserName
-								});
-
-								logger.LogInformation("");
-								logger.LogInformation("Executing post-sync steps...");
-
-								Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(
-									project, 
-									Context.ChangeNumber,
-									versionChangeNumber, 
-									null, 
-									Context.ProjectConfigFile, 
-									perforceSettings);
-
-								using (PostSyncExtension postSyncExtension = new PostSyncExtension(logger, Context, perforce, project))
-								{
-									try
-									{
-										foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
+										try
 										{
-											ConfigObject postSyncStepObject = new ConfigObject(postSyncStep);
-
-											Dictionary<string, string> expandedPostSyncVariables = await postSyncExtension.ExpandAsync(postSyncStep, postSyncVariables, cancellationToken);
-
-											string toolFileName = Utility.ExpandVariables(postSyncStepObject.GetValue("FileName", ""), expandedPostSyncVariables);
-											if (toolFileName != null)
+											// Project Sync.Step entries are checked-in build steps (UBT, project
+											// gen, etc.) that assume a clean tree; skip them when resolves are
+											// pending. User steps below still run — they target on-disk side
+											// effects of the file transfer that already happened.
+											if (postSyncSteps != null && !hasUnresolvedFiles)
 											{
-												string toolArguments =
-													Utility.ExpandVariables(postSyncStepObject.GetValue("Arguments", ""), expandedPostSyncVariables);
-
-												logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
-
-												if (!File.Exists(toolFileName))
+												foreach (string postSyncStep in postSyncSteps.Select(x => x.Trim()))
 												{
-													return (WorkspaceUpdateResult.FailedToSync,
-														$"Unable to find {toolFileName}. You may have an incomplete sync; try cleaning your workspace.");
+													ConfigObject obj = new ConfigObject(postSyncStep);
+													(bool ok, string? err) = await ExecuteAsync(postSyncStep, obj.GetValue("FileName", ""), obj.GetValue("Arguments", ""));
+													if (!ok)
+													{
+														return (WorkspaceUpdateResult.FailedToSync, err!);
+													}
 												}
+											}
 
-												int resultFromTool = await Utility.ExecuteProcessAsync(
-													toolFileName,
-													null,
-													toolArguments,
-													line => ProcessOutput(line, "post-sync> ", Progress, logger),
-													cancellationToken);
-												if (resultFromTool != 0)
+											if (hasUserSteps)
+											{
+												foreach (UserPostSyncStep userStep in userPostSyncSteps!)
 												{
-													return (WorkspaceUpdateResult.FailedToSync,
-														$"Post-sync step terminated with exit code {resultFromTool}.");
+													// Set userPostSyncRan in finally so a partial-execution throw still
+													// claims the step — otherwise the outer-finally cleanup re-runs it.
+													try
+													{
+														string stepText = userStep.FileName + " " + userStep.Arguments;
+														(bool ok, string? err) = await ExecuteAsync(stepText, userStep.FileName, userStep.Arguments);
+														if (!ok)
+														{
+															return (WorkspaceUpdateResult.FailedToSync, err!);
+														}
+													}
+													finally
+													{
+														userPostSyncRan = true;
+													}
 												}
 											}
 										}
+										catch (Exception e)
+										{
+											logger.LogError(e, "Exception raised in post-sync scripts");
+											return (WorkspaceUpdateResult.FailedToSync,
+															$"Post-sync step terminated with exception {e.Message}.");
+										}
 									}
-									catch (Exception e)
-									{
-										logger.LogError(e, "Exception raised in post-sync scripts");
-										return (WorkspaceUpdateResult.FailedToSync,
-														$"Post-sync step terminated with exception {e.Message}.");
-									}
-								}
 
-								times.Add(new Tuple<string, TimeSpan>("Sync Post Sync Steps", postSyncStopwatch.Stop("Success")));
+									string postSyncResult = hasUnresolvedFiles ? "FilesToResolve" : "Success";
+									times.Add(new Tuple<string, TimeSpan>("Sync Post Sync Steps", postSyncStopwatch.Stop(postSyncResult)));
+								}
 							}
 						}
+
+						if (hasUnresolvedFiles)
+						{
+							return (WorkspaceUpdateResult.FilesToResolve, "Files need resolving.");
+						}
+
+						// Update the current state
+						state = stateMgr.Modify(x =>
+						{
+							if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+							{
+								x.AdditionalChangeNumbers.Add(Context.ChangeNumber);
+							}
+							else
+							{
+								x.CurrentChangeNumber = Context.ChangeNumber;
+								x.CurrentCodeChangeNumber = versionChangeNumber;
+							}
+						});
+
+						// Update the timing info
+						times.Add(new Tuple<string, TimeSpan>("Sync Total", syncTelemetryStopwatch.Stop("Success")));
+
+						// Save the number of files synced
+						numFilesSynced = syncDepotPaths.Count;
+						logger.LogInformation("");
 					}
-
-					// Update the current state
-					state = stateMgr.Modify(x =>
+				}
+				finally
+				{
+					if (!userPostSyncRan && !Context.SyncedFiles.IsEmpty)
 					{
-						if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
+						try
 						{
-							x.AdditionalChangeNumbers.Add(Context.ChangeNumber);
+							await RunUserPostSyncCleanupAsync(perforce, project, perforceSettings, logger, cancellationToken);
 						}
-						else
+						catch (Exception ex)
 						{
-							x.CurrentChangeNumber = Context.ChangeNumber;
-							x.CurrentCodeChangeNumber = versionChangeNumber;
+							// Don't rethrow from finally (CA2219) — would mask any in-flight
+							// exception that triggered this finally. The original cancellationToken
+							// still propagates naturally to anything else that observes it.
+							logger.LogError(ex, "User post-sync cleanup failed");
 						}
-					});
-
-					// Update the timing info
-					times.Add(new Tuple<string, TimeSpan>("Sync Total", syncTelemetryStopwatch.Stop("Success")));
-
-					// Save the number of files synced
-					numFilesSynced = syncDepotPaths.Count;
-					logger.LogInformation("");
+					}
 				}
 			}
 
@@ -1862,6 +1937,76 @@ namespace UnrealGameSync
 			return (WorkspaceUpdateResult.Success, "Update succeeded");
 		}
 
+		// Best-effort fallback runner used from ExecuteAsync's outer-finally when the
+		// inline post-sync block never ran. Per-step failures log and continue; never
+		// surfaces a new failure mode to the sync result.
+		private async Task RunUserPostSyncCleanupAsync(IPerforceConnection perforce, ProjectInfo project, IPerforceSettings perforceSettings, ILogger logger, CancellationToken cancellationToken)
+		{
+			List<UserPostSyncStep>? userSteps = Context.Usersettings?.Global?.PostSyncSteps;
+			if (userSteps == null || userSteps.Count == 0)
+			{
+				return;
+			}
+
+			logger.LogInformation("");
+			logger.LogInformation("Running user post-sync (cleanup phase, {Count} files touched)...", Context.SyncedFiles.Count);
+
+			// ProjectConfigFile may not be loaded if sync failed before reaching the inline
+			// post-sync block; tolerate failure here — $(SyncedFileNames) does not need it.
+			if (Context.ProjectConfigFile == null)
+			{
+				try
+				{
+					Context.ProjectConfigFile = await ConfigUtils.ReadProjectConfigFileAsync(perforce, project, Context.ServiceProvider.GetRequiredService<ILogger<WorkspaceUpdate>>(), cancellationToken);
+				}
+				catch (Exception ex)
+				{
+					logger.LogWarning(ex, "Could not load project config for post-sync variable expansion; proceeding with limited variable set");
+				}
+			}
+
+			// versionChangeNumber unknown here; -1 matches the inline path's pre-header sentinel.
+			Dictionary<string, string> postSyncVariables = ConfigUtils.GetWorkspaceVariables(
+				project, Context.ChangeNumber, -1, null, Context.ProjectConfigFile, perforceSettings);
+
+			using PostSyncExtension postSyncExtension = new PostSyncExtension(logger, Context, perforce, project);
+			foreach (UserPostSyncStep userStep in userSteps)
+			{
+				try
+				{
+					string stepText = userStep.FileName + " " + userStep.Arguments;
+					Dictionary<string, string> expanded = await postSyncExtension.ExpandAsync(stepText, postSyncVariables, cancellationToken);
+					string toolFileName = Utility.ExpandVariables(userStep.FileName, expanded);
+					string toolArguments = Utility.ExpandVariables(userStep.Arguments, expanded);
+
+					logger.LogInformation("post-sync> Running {FileName} {Arguments}", toolFileName, toolArguments);
+
+					if (!File.Exists(toolFileName))
+					{
+						logger.LogError("Post-sync step skipped — {FileName} not found", toolFileName);
+						continue;
+					}
+
+					int rc = await Utility.ExecuteProcessAsync(
+						toolFileName, null, toolArguments,
+						line => ProcessOutput(line, "post-sync> ", Progress, logger),
+						cancellationToken);
+					if (rc != 0)
+					{
+						logger.LogError("Post-sync step exited with code {Code}", rc);
+					}
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
+				}
+				catch (Exception ex)
+				{
+					logger.LogError(ex, "Post-sync step {FileName} failed", userStep.FileName);
+				}
+			}
+		}
+
 		static void ProcessOutput(string line, string prefix, ProgressValue progress, ILogger logger)
 		{
 			string? parsedLine = ProgressTextReader.ParseLine(line, progress);
@@ -2072,6 +2217,8 @@ namespace UnrealGameSync
 
 			List<IPerforceConnection> childConnections = new List<IPerforceConnection>();
 			List<Task> childTasks = new List<Task>(numExtraThreads);
+			StreamWriter? syncRecordsWriter = null;
+			object syncRecordsLock = new object();
 			try
 			{
 				// Create the state object shared by all the worker threads
@@ -2083,8 +2230,83 @@ namespace UnrealGameSync
 				// Initialize Sync Progress
 				UpdateSyncState(prefix, state, progress);
 
-				// Delegate for updating the sync state after a file has been synced
-				Action<SyncRecord, ILogger> syncOutput = (record, localLog) => { UpdateSyncState(prefix, record, state, progress, localLog); };
+				// Append mode: a single WorkspaceUpdate can call SyncFileRevisions multiple
+				// times (filter-removal pass + main forward sync); keep both phases in the
+				// same StartTime-keyed file.
+				if (context.Usersettings?.Global?.LogSyncRecords == true)
+				{
+					try
+					{
+						DirectoryReference? rootDir = context.UserWorkspaceSettings?.RootDir;
+						if (rootDir != null)
+						{
+							DirectoryReference logDir = DirectoryReference.Combine(rootDir, ".ugs");
+							DirectoryReference.CreateDirectory(logDir);
+							// PID suffix: two concurrent WorkspaceUpdates starting the same second
+							// would otherwise share a file with no boundary marker.
+							string timestamp = context.StartTime.ToString("yyyyMMdd-HHmmss-fff");
+							int pid = Environment.ProcessId;
+							FileReference logFile = FileReference.Combine(logDir, $"sync-records-{timestamp}-p{pid}.log");
+							bool newFile = !FileReference.Exists(logFile);
+							// pendingWriter local until headers commit so a write failure can dispose
+							// the handle (CA2000) without leaving the outer writer half-initialised.
+							StreamWriter pendingWriter = new StreamWriter(logFile.FullName, append: true) { AutoFlush = true };
+							try
+							{
+								if (newFile)
+								{
+									await pendingWriter.WriteLineAsync($"# UGS sync record audit");
+									await pendingWriter.WriteLineAsync($"# StartTime (UTC): {context.StartTime:o}");
+									await pendingWriter.WriteLineAsync($"# ChangeNumber: {context.ChangeNumber}");
+									await pendingWriter.WriteLineAsync($"# Client: {context.UserWorkspaceSettings?.ClientName}");
+									await pendingWriter.WriteLineAsync($"# RootDir: {rootDir.FullName}");
+									await pendingWriter.WriteLineAsync($"# Columns: action\trev\tfileSize\tdepotFile\tclientPath");
+								}
+								await pendingWriter.WriteLineAsync($"# Phase: {prefix} (started {DateTime.UtcNow:o})");
+								syncRecordsWriter = pendingWriter;
+								pendingWriter = null!;
+							}
+							finally
+							{
+								if (pendingWriter != null)
+								{
+									await pendingWriter.DisposeAsync();
+								}
+							}
+						}
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning(ex, "Failed to open sync records debug log; continuing without per-record audit");
+						if (syncRecordsWriter != null)
+						{
+							await syncRecordsWriter.DisposeAsync();
+							syncRecordsWriter = null;
+						}
+					}
+				}
+
+				Action<SyncRecord, ILogger> syncOutput = (record, localLog) =>
+				{
+					if ((record.Action == SyncAction.Added || record.Action == SyncAction.Updated || record.Action == SyncAction.Deleted) && !record.Path.IsEmpty)
+					{
+						context.SyncedFiles.Add(record.Path.ToString());
+					}
+					// Worker threads call this concurrently; guard the writer with a lock.
+					// Swallow any audit-log failure — the sync itself must not fail on it.
+					if (syncRecordsWriter != null)
+					{
+						try
+						{
+							lock (syncRecordsLock)
+							{
+								syncRecordsWriter.WriteLine($"{record.Action}\t{record.Revision}\t{record.FileSize}\t{record.DepotFile}\t{record.Path}");
+							}
+						}
+						catch { }
+					}
+					UpdateSyncState(prefix, record, state, progress, localLog);
+				};
 
 				// Create all the child threads
 				for (int threadIdx = 0; threadIdx < numExtraThreads; threadIdx++)
@@ -2121,6 +2343,16 @@ namespace UnrealGameSync
 				foreach (IPerforceConnection childConnection in childConnections)
 				{
 					childConnection.Dispose();
+				}
+
+				if (syncRecordsWriter != null)
+				{
+					try
+					{
+						await syncRecordsWriter.WriteLineAsync($"# EndTime (UTC): {DateTime.UtcNow:o}");
+						await syncRecordsWriter.DisposeAsync();
+					}
+					catch { }
 				}
 			}
 		}

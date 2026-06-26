@@ -53,6 +53,19 @@ namespace UnrealGameSync
 		}
 	}
 
+	/// <summary>
+	/// Per-user post-sync tool (mirror of the project Sync.Step format). Unlike
+	/// project steps, these run even when the sync ends in FilesToResolve — they
+	/// target on-disk side effects of the file transfer itself. Supports
+	/// $(SyncedFileNames) which materializes a temp file listing the added/
+	/// updated/deleted client paths from this sync.
+	/// </summary>
+	public class UserPostSyncStep
+	{
+		public string FileName { get; set; } = "";
+		public string Arguments { get; set; } = "";
+	}
+
 	public class GlobalSettings
 	{
 		public string? LatestVersion { get; set; }
@@ -64,6 +77,9 @@ namespace UnrealGameSync
 		public bool AlwaysDeleteFiles { get; set; } = false;
 		public bool PreferSlnx { get; set; } = false;
 		public bool PreferSlnf { get; set; } = false;
+		public List<UserPostSyncStep> PostSyncSteps { get; init; } = new List<UserPostSyncStep>();
+
+		public bool LogSyncRecords { get; set; } = false;
 	}
 
 	public class GlobalSettingsFile

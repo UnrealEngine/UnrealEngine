@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -24,6 +25,7 @@ namespace UnrealGameSync
 		private readonly FileReference GlobalSettingsIniFile;
 		private readonly FileReference WorkspaceSettingsFile;
 		private readonly FileReference ProjectSettingsFile;
+		private FileReference? SyncedFileNamesFile;
 
 		private readonly List<FileReference> TempFiles = new List<FileReference>();
 
@@ -58,7 +60,7 @@ namespace UnrealGameSync
 		{
 			Dictionary<string, string> output = new Dictionary<string, string>(postSyncVariables);
 			
-			if (step.Contains("$(StreamPrefix)", StringComparison.Ordinal))
+			if (step.Contains("$(StreamPrefix)", StringComparison.OrdinalIgnoreCase))
 			{
 				if (!String.IsNullOrWhiteSpace(Project.StreamName))
 				{
@@ -74,29 +76,44 @@ namespace UnrealGameSync
 				}
 			}
 
-			if (step.Contains("$(ConfigFile)", StringComparison.Ordinal))
+			if (step.Contains("$(ConfigFile)", StringComparison.OrdinalIgnoreCase))
 			{
 				output.TryAdd("ConfigFile", ConfigTempFile.FullName);
 			}
 
-			if (step.Contains("$(GlobalJsonFile)", StringComparison.Ordinal))
+			if (step.Contains("$(GlobalJsonFile)", StringComparison.OrdinalIgnoreCase))
 			{
 				output.TryAdd("GlobalJsonFile", GlobalSettingsJsonFile.FullName);
 			}
 
-			if (step.Contains("$(GlobalIniFile)", StringComparison.Ordinal))
+			if (step.Contains("$(GlobalIniFile)", StringComparison.OrdinalIgnoreCase))
 			{
 				output.TryAdd("GlobalIniFile", GlobalSettingsIniFile.FullName);
 			}
 
-			if (step.Contains("$(WorkspaceSettings)", StringComparison.Ordinal))
+			if (step.Contains("$(WorkspaceSettings)", StringComparison.OrdinalIgnoreCase))
 			{
 				output.TryAdd("WorkspaceSettings", WorkspaceSettingsFile.FullName);
 			}
 
-			if (step.Contains("$(ProjectSettings)", StringComparison.Ordinal))
+			if (step.Contains("$(ProjectSettings)", StringComparison.OrdinalIgnoreCase))
 			{
 				output.TryAdd("ProjectSettings", ProjectSettingsFile.FullName);
+			}
+
+			if (step.Contains("$(SyncedFileNames)", StringComparison.OrdinalIgnoreCase))
+			{
+				if (SyncedFileNamesFile == null)
+				{
+					SyncedFileNamesFile = new FileReference(Path.GetTempFileName());
+					// Register before the await so Dispose still cleans up if the write
+					// throws or is cancelled. Sort: SyncedFiles is a ConcurrentBag whose
+					// enumeration order varies across runs.
+					TempFiles.Add(SyncedFileNamesFile);
+					IEnumerable<string> sortedPaths = Context.SyncedFiles.OrderBy(p => p, StringComparer.OrdinalIgnoreCase);
+					await File.WriteAllLinesAsync(SyncedFileNamesFile.FullName, sortedPaths, cancellationToken);
+				}
+				output.TryAdd("SyncedFileNames", SyncedFileNamesFile.FullName);
 			}
 
 			return output;
