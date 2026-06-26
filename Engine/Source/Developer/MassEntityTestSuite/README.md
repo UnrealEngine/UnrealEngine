@@ -1,0 +1,36 @@
+---
+name: MassEntityTestSuite
+purpose: 'Automation tests for the MassEntity/MassCore runtime, plus the shared test harness (fragments, fixtures, test processors) reused by every downstream Mass test module.'
+status: production
+---
+
+## Usage Notes
+
+- `Public/MassEntityTestTypes.h` is a reused surface, not a closed test bag. `MassGameplayTestSuite` and `MassIrisReplicationTestSuite` take a public dependency on this module for its fixtures (`FExecutionTestBase` -> `FEntityTestBase` -> `FProcessingPhasesTestBase`) and canonical element types (`FTestFragment_*`, `FTestTag_*`, `FTestSharedFragment_*`, `UMassTestProcessor_*`). Changing or removing a public type here can break those modules - treat it as public API.
+- Tests are UE Automation cases authored with `IMPLEMENT_AI_INSTANT_TEST` / latent variants (from the `AITestSuite` dependency), registered under `System.Mass.*`. They are not Catch2/LLT cases.
+- `FExecutionTestBase::SetUp()` selects the entity-manager storage init path on `WITH_MASS_CONCURRENT_RESERVE`; a fixture-level change must keep both storage configurations working.
+- Use `MASS_SCOPED_ENSURE_TEST(Text, Count)` to assert on expected ensures/checks inside a scope rather than letting them fail the run.
+- Much coverage is gated on `WITH_MASSENTITY_DEBUG` because it relies on `FMassEntityManager` debug introspection; those cases do not run where that macro is off.
+
+## Testing
+
+- Tests live in `Private/` (core MassEntity behavior), `Private/Coverage/` (focused per-API coverage), and `Private/StressTests/` (high-volume/scaling cases). Run them from the editor Automation window or `RunEngineTests -testfilter="System.Mass"`.
+- The standalone `Engine/Source/Programs/MassTests` Catch2/LLT program mirrors these cases for low-level-test runs. Author tests here as Automation first; the Catch2 peers are auto-converted, not hand-maintained.
+
+## Dependencies
+
+- `AITestSuite` is a public dependency because the test bases derive from its types and the harness is re-exported; it cannot be demoted to private without breaking consumers. `MassCore`/`MassEntity` are the systems under test.
+- `UnrealEd` is pulled in privately only under `bBuildEditor`; keep editor-only test scaffolding behind that guard so the harness stays usable in non-editor test targets (the `MassTests` program builds without `UnrealEd`).
+
+## Adding new code
+
+- Adding a reusable test type (fragment, tag, processor, fixture)? It goes in `Public/MassEntityTestTypes.h` so other Mass test modules can share it. A type used by exactly one test file belongs in that `.cpp`.
+- Writing a functional test of MassEntity/MassCore behavior? Add a `.cpp` under `Private/`; coverage-completeness cases under `Private/Coverage/`; scaling cases under `Private/StressTests/`.
+- Testing a non-trivially-copyable fragment? Specialize `TMassFragmentTraits<...>` with `AuthorAcceptsItsNotTriviallyCopyable = true`, matching the existing examples.
+- Does a public type need `MASSENTITYTESTSUITE_API`? Only if referenced across the module boundary (from another test module); out-of-line members called from other modules need the export or they fail to link.
+
+## See also
+
+- `../../Programs/MassTests` - standalone Catch2/LLT program that recompiles the auto-converted peers of these tests against MassEntity's `Internal/` headers.
+- `../../../Plugins/Runtime/MassGameplay/Source/MassGameplayTestSuite` - sibling test module consuming this harness for MassGameplay-layer tests.
+- `../../../Plugins/Experimental/MassIrisReplication/Source/MassIrisReplicationTestSuite` - sibling test module consuming this harness for Mass replication tests.
