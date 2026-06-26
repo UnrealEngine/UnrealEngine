@@ -328,6 +328,12 @@ private:
 	TSet<FName> PackagesContainingMaps;
 	/** Should the chunks be generated or only asset registry */
 	bool bGenerateChunks;
+	/**
+	 * When chunk generation is disabled (bGenerateNoChunks), still assign encrypted packages to their
+	 * encryption chunks so the per-chunk encrypted asset registry (AssetRegistry<Guid>.bin) is produced
+	 * and encryption key guids are injected. Set from the -ForceGenerateEncryptedAssetRegistry switch.
+	 */
+	bool bForceGenerateEncryptedAssetRegistry = false;
 	/** Highest chunk id, being used for geneating dependency tree */
 	int32 HighestChunkId;
 	/** Array of Maps with chunks<->packages assignments */

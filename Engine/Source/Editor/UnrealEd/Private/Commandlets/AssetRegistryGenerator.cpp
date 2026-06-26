@@ -954,8 +954,23 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 
 	if (!bGenerateChunks)
 	{
-		TargetChunks.AddUnique(0);
-		ExistingChunkIDs.AddUnique(0);
+		// Optionally honor encrypted-chunk assignments even when chunk generation is disabled, so the
+		// per-chunk encrypted asset registry (AssetRegistry<Guid>.bin) is still produced.
+		TArray<int32> EncryptedPackageChunkIDs;
+		if (bForceGenerateEncryptedAssetRegistry)
+		{
+			EncryptedPackageChunkIDs = UAssetManager::Get().GetEncryptedChunkIDsForPackage(PackageFName).Array();
+		}
+
+		if (EncryptedPackageChunkIDs.Num() != 0)
+		{
+			TargetChunks.Append(EncryptedPackageChunkIDs);
+		}
+		else
+		{
+			TargetChunks.AddUnique(0);
+			ExistingChunkIDs.AddUnique(0);
+		}
 	}
 	else
 	{
@@ -1890,6 +1905,9 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 	{
 		bGenerateChunks = ShouldPlatformGenerateStreamingInstallManifest(TargetPlatform);
 	}
+
+	// force encrypted asset registry to be generated even while cooking with noGenerateChunks
+	bForceGenerateEncryptedAssetRegistry = FParse::Param(FCommandLine::Get(), TEXT("ForceGenerateEncryptedAssetRegistry"));
 
 	// Development only packages should have been marked via UpdateAssetRegistryData with a negative size indicating why they were not cooked 
 	for (FName DevelopmentOnlyPackage : DevelopmentOnlyPackages)
