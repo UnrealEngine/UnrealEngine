@@ -12,6 +12,7 @@
 #include "IO/PackageId.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
@@ -140,6 +141,14 @@ TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> LoadContainerTocs(con
 	TArray<FOnDemandTocReader> Readers;
 	for (const FString& FilePath : FilePaths)
 	{
+		const bool bIncludeDot = true;
+		FStringView Extension = FPathViews::GetExtension(FilePath, bIncludeDot);
+		if (Extension != FOnDemandFileExt::Toc)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Incorrect file extension '%ls', excepted %ls", *FilePath, FOnDemandFileExt::Toc);
+			continue;
+		}
+
 		TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(FilePath);
 		if (MaybeReader.IsOk())
 		{
@@ -148,8 +157,7 @@ TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> LoadContainerTocs(con
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read on-demand TOC '%ls', reason: %ls",
-				*PathOrDir, *MaybeReader.Status().ToString());
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read on-demand TOC '%ls', reason: %ls", *PathOrDir, *MaybeReader.Status().ToString());
 		}
 	}
 
