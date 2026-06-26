@@ -7,11 +7,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
 public class BuildSettings : ModuleRules
 {
+	private static int FileSetWatchLogged;
+
 	public BuildSettings(ReadOnlyTargetRules Target) : base(Target)
 	{
 		CppCompileWarningSettings.DeterministicWarningLevel = WarningLevel.Off; // This module intentionally uses __DATE__ and __TIME__ macros
@@ -67,7 +70,32 @@ public class BuildSettings : ModuleRules
 			dict.Remove(FileSetWatchAttribute.ModuleGroup); // not a real group, remove
 
 			using ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, [], NullLogger.Instance);
-			HashSet<string> groups = [.. dict.Where(x => x.Value.Any(f => WorkingSet.Contains(f))).Select(x => x.Key)];
+
+			HashSet<string> groups = new();
+			List<(string Group, List<FileItem> Files)> modifiedByGroup = new();
+			foreach ((string Group, HashSet<FileItem> Files) in dict.OrderBy(x => x.Key))
+			{
+				List<FileItem> Modified = Files.Where(f => WorkingSet.Contains(f)).OrderBy(f => f.FullName).ToList();
+				if (Modified.Count > 0)
+				{
+					groups.Add(Group);
+					modifiedByGroup.Add((Group, Modified));
+				}
+			}
+
+			// Log once per UBT invocation (this ctor runs per target, in parallel).
+			if (modifiedByGroup.Count > 0 && Interlocked.CompareExchange(ref FileSetWatchLogged, 1, 0) == 0)
+			{
+				foreach ((string Group, List<FileItem> Modified) in modifiedByGroup)
+				{
+					Target.Logger.LogInformation("[FileSetWatch] group '{Group}': {Count} locally-modified file(s)", Group, Modified.Count);
+					foreach (FileItem File in Modified)
+					{
+						Target.Logger.LogInformation("[FileSetWatch]     {File}", File.FullName);
+					}
+				}
+			}
+
 			if (groups.Any())
 			{
 				PrivateDefinitions.Add($"UE_LOCAL_MODIFIED_FILE_SET_WATCH_GROUPS=\"{String.Join(';', groups.Order())}\"");
