@@ -6,15 +6,19 @@ if [[ "$1" == "" ]]; then
     exit 1
 fi
 
-# Sniff for the libcef_dll_wrapper.a lib in the CEF drop to confirm a valid location
-if [ ! -f "$1/Release/libcef_dll_wrapper.a" ]; then
-    echo "\"$1\" is not a valid CEF drop directory;"
-    exit 1
+CEF_DROP_SRC_DIR=$1
+
+# Check if we need to extract the cef_binary_ subdir or if it's already in $1
+if [ ! -f "$CEF_DROP_SRC_DIR/Release/libcef_dll_wrapper.a" ]; then
+    CEF_DROP_SRC_DIR=$(find "$1" -mindepth 1 -maxdepth 1 -type d -name "*linux64*" | sort | head -n1)
+    if [ ! -f "$CEF_DROP_SRC_DIR/Release/libcef_dll_wrapper.a" ]; then
+        echo "\"$1\" is not a valid CEF drop directory;"
+        exit 1
+    fi
 fi
 
 # this ensures there are no trailing slashes in the paths
 SCRIPT_DIR=`cd "$(dirname "${BASH_SOURCE[0]}")" > /dev/null && pwd`
-CEF_DROP_SRC_DIR=`cd "$1" > /dev/null && pwd`
 CEF_DROP_NAME=`basename "$CEF_DROP_SRC_DIR"`
 
 # CEF_DROP_NAME format is cef_binary_<version>_<platform>
