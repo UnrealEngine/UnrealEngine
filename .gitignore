@@ -76,6 +76,10 @@
 !*.tsx
 !*.command
 
+# Verse files
+!*.verse
+!*.versetest
+
 # Other configuration and markup files
 !*.ini
 !*.json
@@ -131,8 +135,8 @@
 *~
 
 # Exceptions
-/*.sln
-/*.slnx
+*.sln
+*.slnx
 /*.xcodeproj
 /Makefile
 /CMakeLists.txt
@@ -168,6 +172,10 @@
 
 # Add Horde dockerfiles
 !/Engine/Source/Programs/Horde/**/Dockerfile
+
+# Verse files
+!/Engine/Source/Programs/EpicClang/**/*
+/Engine/Source/Programs/EpicClang/ProfData/
 
 # Ignore NET binaries
 /Engine/Binaries/ThirdParty/DotNet/
