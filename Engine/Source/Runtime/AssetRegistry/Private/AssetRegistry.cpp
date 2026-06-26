@@ -1260,15 +1260,15 @@ void InitializeSerializationOptionsFromIni(
 
 	if (OutRules)
 	{
-		EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bUseAssetRegistryTagsWhitelistInsteadOfBlacklist"), Options.bUseAssetRegistryTagsAllowListInsteadOfDenyList);
+		EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bUseAssetRegistryTagsAllowListInsteadOfDenyList"), Options.bUseAssetRegistryTagsAllowListInsteadOfDenyList);
 		TArray<FString> FilterListItems;
 		if (Options.bUseAssetRegistryTagsAllowListInsteadOfDenyList)
 		{
-			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("CookedTagsWhitelist"), FilterListItems);
+			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("CookedTagsAllowList"), FilterListItems);
 		}
 		else
 		{
-			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("CookedTagsBlacklist"), FilterListItems);
+			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("CookedTagsDenyList"), FilterListItems);
 		}
 
 		const bool bKeepDevelopmentTags = bForDevelopment || FParse::Param(FCommandLine::Get(), TEXT("ARKeepDevTags"));
@@ -1427,8 +1427,8 @@ TMap<FName, Impl::FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& 
 				}
 				else if (FPackageName::IsShortPackageName(ClassName))
 				{
-					ClassPathName = UClass::TryConvertShortTypeNameToPathName<UClass>(ClassName, ELogVerbosity::Warning, TEXT("Parsing [AssetRegistry] CookedTagsWhitelist or CookedTagsBlacklist"));
-					UE_CLOGF(ClassPathName.IsNull(), LogAssetRegistry, Warning, "Failed to convert short class name \"%ls\" when parsing ini [AssetRegistry] CookedTagsWhitelist or CookedTagsBlacklist", *ClassName);
+					ClassPathName = UClass::TryConvertShortTypeNameToPathName<UClass>(ClassName, ELogVerbosity::Warning, TEXT("Parsing [AssetRegistry] CookedTagsAllowList or CookedTagsDenyList"));
+					UE_CLOGF(ClassPathName.IsNull(), LogAssetRegistry, Warning, "Failed to convert short class name \"%ls\" when parsing ini [AssetRegistry] CookedTagsAllowList or CookedTagsDenyList", *ClassName);
 				}
 				else
 				{

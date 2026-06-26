@@ -1920,8 +1920,8 @@ FAssetDataDiscovery::FAssetDataDiscovery()
 
 	if (FConfigFile* EngineIni = GConfig->FindConfigFile(GEngineIni))
 	{
-		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistPackagePathScanFilters"), LongPackageNamesDenyList);
-		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistContentSubPathScanFilters"), MountRelativePathsDenyList);
+		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("DenyListPackagePathScanFilters"), LongPackageNamesDenyList);
+		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("DenyListContentSubPathScanFilters"), MountRelativePathsDenyList);
 	}
 
 	PriorityDataUpdated->Trigger();

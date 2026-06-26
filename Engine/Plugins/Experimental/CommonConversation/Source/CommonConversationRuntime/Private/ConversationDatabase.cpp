@@ -82,7 +82,7 @@ EDataValidationResult UConversationDatabase::IsDataValid(FDataValidationContext&
 		if (CookedAssetTagsForConversations == nullptr || !CookedAssetTagsForConversations->Contains(GET_MEMBER_NAME_CHECKED(UConversationDatabase, EntryTags)))
 		{
 			Context.AddError(FText::Format(LOCTEXT("Missing_EntryTags", "Missing from DefaultEngine.ini, {0}"),
-				FText::FromString(TEXT("+CookedTagsWhitelist=(Class=ConversationDatabase,Tag=EntryTags)")))
+				FText::FromString(TEXT("+CookedTagsAllowList=(Class=ConversationDatabase,Tag=EntryTags)")))
 			);
 
 			Result = EDataValidationResult::Invalid;
@@ -90,7 +90,7 @@ EDataValidationResult UConversationDatabase::IsDataValid(FDataValidationContext&
 		if (CookedAssetTagsForConversations == nullptr || !CookedAssetTagsForConversations->Contains(GET_MEMBER_NAME_CHECKED(UConversationDatabase, ExitTags)))
 		{
 			Context.AddError(FText::Format(LOCTEXT("Missing_ExitTags", "Missing from DefaultEngine.ini, {0}"),
-				FText::FromString(TEXT("+CookedTagsWhitelist=(Class=ConversationDatabase,Tag=ExitTags)")))
+				FText::FromString(TEXT("+CookedTagsAllowList=(Class=ConversationDatabase,Tag=ExitTags)")))
 			);
 
 			Result = EDataValidationResult::Invalid;
@@ -98,7 +98,7 @@ EDataValidationResult UConversationDatabase::IsDataValid(FDataValidationContext&
 		if (CookedAssetTagsForConversations == nullptr || !CookedAssetTagsForConversations->Contains(GET_MEMBER_NAME_CHECKED(UConversationDatabase, InternalNodeIds)))
 		{
 			Context.AddError(FText::Format(LOCTEXT("Missing_InternalNodeIds", "Missing from DefaultEngine.ini, {0}"),
-				FText::FromString(TEXT("+CookedTagsWhitelist=(Class=ConversationDatabase,Tag=InternalNodeIds)")))
+				FText::FromString(TEXT("+CookedTagsAllowList=(Class=ConversationDatabase,Tag=InternalNodeIds)")))
 			);
 
 			Result = EDataValidationResult::Invalid;
@@ -106,7 +106,7 @@ EDataValidationResult UConversationDatabase::IsDataValid(FDataValidationContext&
 		if (CookedAssetTagsForConversations == nullptr || !CookedAssetTagsForConversations->Contains(GET_MEMBER_NAME_CHECKED(UConversationDatabase, LinkedToNodeIds)))
 		{
 			Context.AddError(FText::Format(LOCTEXT("Missing_LinkedToNodeIds", "Missing from DefaultEngine.ini, {0}"),
-				FText::FromString(TEXT("+CookedTagsWhitelist=(Class=ConversationDatabase,Tag=LinkedToNodeIds)")))
+				FText::FromString(TEXT("+CookedTagsAllowList=(Class=ConversationDatabase,Tag=LinkedToNodeIds)")))
 			);
 
 			Result = EDataValidationResult::Invalid;

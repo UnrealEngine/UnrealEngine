@@ -976,7 +976,7 @@ void UpdateSerializationOptions(
 	bool bSuppressWarnings);
 
 /**
- * Parses the list of CookedTagsBlacklist or CookedTagsWhitelist gathered from the INI.
+ * Parses the list of CookedTagsDenyList or CookedTagsAllowList gathered from the INI.
  * Returns a mapping from a tag to a list of rules. May contain unresolved rules.
  */
 TMap<FName, Impl::FParsedFilterTagRules> ParseFilterTags(const TArray<FString>& FilterListItems, bool bIsFilteringDevelopmentAR, bool bUseAllowListInsteadOfDenyList);
