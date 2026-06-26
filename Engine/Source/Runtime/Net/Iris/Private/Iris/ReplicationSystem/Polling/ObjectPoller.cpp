@@ -240,25 +240,42 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 					{
 						FReplicationPollTask NewTask = FReplicationPollTask(this, Data, ReplicationSystemInternal);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+						// Acquire Verse heap access in case the property data to be copied includes VCell references.
+						// Copying references may need to run the write barrier, which requires a context with access.
 						if (IsInGameThread())
-#endif
 						{
+							Verse::FIOContext Context = Verse::FIOContextPromise{};
+							Verse::FRunningContext RunningContext = Context.AcquireAccessForManualStackScanning();
+
 							NewTask.DoTask();
+
+							RunningContext.RelinquishAccessForManualStackScanning();
 						}
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 						else
 						{
-							// Acquire Verse heap access in case the property data to be copied includes VCell references.
 							Verse::FRunningContext::Create([&NewTask](Verse::FRunningContext Context) { NewTask.DoTask(); });
 						}
+#else
+						NewTask.DoTask();
 #endif
 					}
 				));
 			}
 		}
 	
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// Relinquish heap access while blocked, to prevent deadlock when the GC thread tries to handshake.
+		// If the game thread runs one of the tasks, it will re-acquire access.
+		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+		Verse::FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
+#endif
+
 		//This can also run some of the task list on the current thread (GameThread), but only ones from TaskToComplete
 		UE::Tasks::Wait(TasksToComplete);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Context.AcquireAccessForManualStackScanning();
+#endif
 
 		ReplicationSystemInternal->StopParallelPhase();
 	
