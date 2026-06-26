@@ -1,0 +1,6 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# RUN: not clang++ -fautortfm -Xclang -autortfm-mappings -Xclang %s %linux_x64_options -S -emit-llvm -o - %S/Empty.cpp 2>&1 | FileCheck %s %filecheck_options
+
+# CHECK: [[# @LINE + 1]]:6 error: unexpected character '^'
+same ^

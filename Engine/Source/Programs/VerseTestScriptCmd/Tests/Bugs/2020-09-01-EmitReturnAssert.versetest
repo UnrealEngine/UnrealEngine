@@ -1,0 +1,9 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+C := module:
+    
+    f0<public>():void={}
+
+    
+    f1<public>():void=
+        return f0()

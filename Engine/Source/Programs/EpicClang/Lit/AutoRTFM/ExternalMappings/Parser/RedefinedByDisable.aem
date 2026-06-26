@@ -1,0 +1,7 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# RUN: not clang++ -fautortfm -Xclang -autortfm-mappings -Xclang %s %linux_x64_options -S -emit-llvm -o - %S/Empty.cpp 2>&1 | FileCheck %s %filecheck_options
+
+disable Cat
+# CHECK: [[# @LINE + 1]]:1 error: duplicate definition for 'Cat'.
+disable Cat

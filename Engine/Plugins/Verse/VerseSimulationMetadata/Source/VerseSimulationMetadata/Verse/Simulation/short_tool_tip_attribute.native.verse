@@ -1,0 +1,8 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+@attribscope_class @attribscope_data @attribscope_function @customattribhandler
+short_tool_tip_attribute<epic_internal> := class<internal><computes>(attribute):
+    ShortToolTip:string
+
+short_tool_tip<epic_internal><constructor>(ShortToolTip:string)<computes> := short_tool_tip_attribute:
+    ShortToolTip := ShortToolTip

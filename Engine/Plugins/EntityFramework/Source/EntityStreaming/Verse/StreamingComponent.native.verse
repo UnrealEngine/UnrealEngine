@@ -1,0 +1,39 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Assets }
+using { /Verse.org/Native }
+using { /Verse.org/Simulation }
+
+@doc("Entity client streaming modes")
+entity_streaming_policy<native><public> := enum:
+    @doc("Entity will be spatially loaded.")
+    Spatial,
+
+    @doc("Entity will be non-spatially loaded.")
+    NonSpatial,
+
+    @doc("Entity will be always loaded.")
+    Persistent
+
+@doc("Child entities client streaming modes")
+children_streaming_policy<native><public> := enum:
+    @doc("Child entities are loaded atomically with their parent.")
+    Atomic,
+    
+    @doc("Child entities are loaded independently from their parent.")
+    Discrete
+
+@experimental
+streaming_component<native><epic_internal> := class<final_super>(component):
+
+    @doc("Determines how the entity will be streamed on clients with regards to its parent.")
+    @editable
+    EntityStreamingPolicy<epic_internal><native>:?entity_streaming_policy = false
+
+    @doc("Determines how the entity will stream its children on clients.")
+    @editable
+    ChildrenStreamingPolicy<epic_internal><native>:?children_streaming_policy = false
+
+    @doc("Determines the streaming distance at which the entity will be loaded on clients, in meters.")
+    @editable
+    StreamingDistance<epic_internal><native>:?float = false

@@ -1,0 +1,8 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+assert_valid:
+    F():void=
+        loop:
+            if (true?) {0}
+            else if (false?) {"1"}
+            else {break}

@@ -1,0 +1,38 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+<#
+The interfaces are defined in 
+Engine\Restricted\NotForLicensees\Source\Programs\Solaris\VerseTestScriptCmd\Verse\UE-234933-InterfaceIssues.native.verse
+#>
+
+UE234933_class := class(UE234933_interface) {}
+
+assert:
+    Object := UE234933_class{}
+    321 = Object.Value
+
+UE234933_class_var := class(UE234933_interface_var) {}
+
+assert:
+    Object := UE234933_class_var{}
+    421 = Object.Value
+    set Object.Value = 124
+    124 = Object.Value
+
+v(t:type) := class { T<public> : ?t = false }
+
+i0(t:type) := interface { V<public> : v(t) = v(t){} }
+c0 := class(i0(int)) { }
+
+assert:
+    O := c0{ V := v(int){ T := option{42} } }
+    O.V.T? = 42
+
+i1(t:type) := interface { V<public> : v(t) }
+c1 := class(i1(int)) { }
+
+assert:
+    O := c1{ V := v(int){ T := option{42} } }
+    O.V.T? = 42

@@ -1,0 +1,684 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+using { /Verse.org/Native }  # for available
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+# Apply available to all the places where it can go
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    M := module {}
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    C := class {}
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    I := interface {}
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    S := struct {}
+
+assert_valid:
+    using { /Verse.org/Native }
+    C := class:
+        @available{MinUploadedAtFNVersion := 0}
+        F():int = 42
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    F():int = 42
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}
+    E := enum {}
+
+assert_valid:
+    using { /Verse.org/Native }
+    E := enum:
+        A
+        @available{MinUploadedAtFNVersion := 0}
+        B
+        C
+
+#An empty @available attribute really has no effect
+assert_semantic_error(3532):
+    using { /Verse.org/Native }
+    c_class := class:
+        I<public>:int = 42
+        @available{}                # does nothing to avoid the ambiguity
+        I<public>:int = 42
+
+c_class := class:
+    @available{}
+    I<public>:int = 42
+
+assert:
+    C:c_class := c_class{ I := 43 }
+    C.I = 43
+
+# Now lets see if we can drop things out of the VST using the attribute
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            M := module:
+                I<public>:int = 0
+            @available{MinUploadedAtFNVersion := 3000}
+            M := module:
+                I<public>:int = 42 # not a duplicate because the version gate removes it
+
+<#> multi-part modules with available aren't yet supported, so this visibility test will fail for the wrong reason
+    assert_semantic_error(3532):
+        vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+            snippet:
+                using { /Verse.org/Native }
+                M := module:
+                    I<public>:int = 0
+                @available{MinUploadedAtFNVersion := 3000}
+                M := module:
+                    I<public>:int = 42  # 3532
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            C := class {}
+            @available{MinUploadedAtFNVersion := 3000}
+            C := class {}
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            C := class {}
+            @available{MinUploadedAtFNVersion := 3000}
+            C := class {}
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            I := interface {}
+            @available{MinUploadedAtFNVersion := 3000}
+            I := interface {}
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            I := interface {}
+            @available{MinUploadedAtFNVersion := 3000}
+            I := interface {}
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            S := struct {}
+            @available{MinUploadedAtFNVersion := 3000}
+            S := struct {}
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            S := struct {}
+            @available{MinUploadedAtFNVersion := 3000}
+            S := struct {}
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            C := class:
+                F():int = 42
+                @available{MinUploadedAtFNVersion := 3000}
+                F():int = 42
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            C := class:
+                F():int = 42
+                @available{MinUploadedAtFNVersion := 3000}
+                F():int = 42
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            F():int = 42
+            @available{MinUploadedAtFNVersion := 3000}
+            F():int = 42
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            F():int = 42
+            @available{MinUploadedAtFNVersion := 3000}
+            F():int = 42
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            E := enum {}
+            @available{MinUploadedAtFNVersion := 3000}
+            E := enum {}
+
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            E := enum {}
+            @available{MinUploadedAtFNVersion := 3000}
+            E := enum {}
+
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            E := enum:
+                A
+                B
+                @available{MinUploadedAtFNVersion := 3000}
+                B
+                C
+            
+assert_semantic_error(3532):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            E := enum:
+                A
+                B
+                @available{MinUploadedAtFNVersion := 3000}
+                B
+                C
+
+# Symbol collision tests
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=PublicUser):
+        snippet:
+            using {/Verse.org/Native}
+            available:int = 123                    # user code doesn't see the attribute definition
+
+assert_semantic_error(3593):
+    vpackage(P0, /APath, ?Scope:=PublicUser):
+        snippet:
+            using {/Verse.org/Native}
+            @available{}                           # 3593 because available is not visible as an attribute
+            Value<public>:int = 123
+
+# Some native-tests - see available.native.verse
+assert:
+    TestAvailableAttribute.AvailableFunctionReturns42() = 42
+    TestAvailableAttribute.AvailableFunctionReturns43() = 43
+
+assert_semantic_error<depends_on_library>(3506):
+    using { /Verse.org/Tests/VerseTestScriptCmd }
+    M := module:
+        C := class:
+            F():int=
+                return TestAvailableAttribute.NonExistantFunction()   # function missing because it's versioned out
+
+assert:
+    C:TestAvailableAttribute.AvailableNativeClass := TestAvailableAttribute.AvailableNativeClass{}
+    C.Returns42() = 42
+
+assert_semantic_error<depends_on_library>(3506):
+    using { /Verse.org/Tests/VerseTestScriptCmd }
+    M := module:
+        C := class:
+            Data:TestAvailableAttribute.AvailableNativeClass := TestAvailableAttribute.AvailableNativeClass{}
+            F():int=
+                Data.NonExistantReturns43()
+
+# Pure in-source coverage of the same shape: a definition exists by name in scope but is
+# version-gated above the consumer's UploadedAtFNVersion, so it is filtered during resolution
+# and surfaces as an unknown-identifier error (now annotated with the required version).
+assert_semantic_error(3506):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 3000}
+            VersionGatedFunc<public>():int = 42
+
+            Caller:int = VersionGatedFunc()
+
+# Same shape via a module + using: the using brings the module into scope, but the gated
+# member is still filtered, so the bare reference fails to resolve.
+assert_semantic_error(3506):
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=2930):
+        snippet:
+            using { /Verse.org/Native }
+            VersionGatedModule := module:
+                @available{MinUploadedAtFNVersion := 3000}
+                F<public>():int = 42
+
+            using { VersionGatedModule }
+            Caller:int = F()
+
+# Control: if the consumer's UploadedAtFNVersion meets the gate, the definition resolves
+# normally. Guards against the new classification branch hiding the visible case.
+assert_valid:
+    vpackage(P0, /APath, ?Scope:=InternalUser, ?UploadedAtFNVersion:=3000):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 3000}
+            VersionGatedFunc<public>():int = 42
+
+            Caller:int = VersionGatedFunc()
+
+assert:
+    C:TestAvailableAttribute.MaybeAvailableClass := TestAvailableAttribute.MaybeAvailableClass{}
+    C.Value13 = 13
+
+assert:
+    C:TestAvailableAttribute.MaybeAvailableClass := TestAvailableAttribute.MaybeAvailableClass{}
+    C.FuncReturns42() = 42
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion := 0}             # versioned in
+    M<public> := module:
+        @available{MinUploadedAtFNVersion := 0}         # versioned in
+        C<public> := class:
+            Value<public>:int = 42
+
+    M2 := module:
+        C2<public> := class:
+            F<public>():int=
+                Inst:M.C = M.C{}                        # Valid reference
+                Inst.Value
+
+assert_semantic_error(3506, 3506):
+    @available{MinUploadedAtFNVersion := 4294967295}    # versioned out
+    M<public> := module:
+        @available{MinUploadedAtFNVersion := 0}         # versioned out because a parent scope is versioned out
+        C<public> := class:
+            Value<public>:int = 42
+
+    M2 := module:
+        C2<public> := class:
+            F<public>():int=
+                Inst:M.C = M.C{}                        # 3506, 3506 - M is versioned out, so both these references fail
+                Inst.Value
+
+assert_valid:
+    using { /Verse.org/Native }
+    M<public> := module:                        # OK no modules have available attributes
+        A<public>:int = 42
+    M<public> := module:
+        B<public>:int = 43
+
+    Value:int = M.A + M.B
+
+assert_valid:
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                        # OK all parts have the same version
+        A<public>:int = 42
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                        # OK
+        B<public>:int = 43
+
+    Value:int = M.A + M.B
+
+assert_semantic_error(3552, 3552):
+    using { /Verse.org/Native }
+    M<public> := module:                     # 3552 - some but not all modules have available
+        A<public>:int = 42
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                     # 3552
+        B<public>:int = 43
+
+    Value:int = M.A + M.B
+
+assert_semantic_error(3552, 3552):
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                    # 3552 - some but not all modules have available
+        A<public>:int = 42
+    M<public> := module:                    # 3552
+        B<public>:int = 43
+
+    Value:int = M.A + M.B
+
+assert_semantic_error(3552, 3552):
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                        # 3552 - different parts have different versions
+        A<public>:int = 42
+    @available{MinUploadedAtFNVersion:=3001}
+    M<public> := module:                        # 3552 - different parts have different versions
+        B<public>:int = 43
+
+    Value:int = M.A + M.B
+
+assert_semantic_error(3552, 3552):
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                         # 3552 - not all parts have an available attribute
+        A<public>:int = 42
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:
+        B<public>:int = 43
+    M<public> := module:                         # 3552
+        C<public>:int = 44
+
+    Value:int = M.A + M.B + M.C
+
+
+assert_semantic_error(3552, 3552):
+    using { /Verse.org/Native }
+    @available{MinUploadedAtFNVersion:=3000}
+    M<public> := module:                         # 3552 - not all parts have an available attribute
+        A<public>:int = 42
+    @available{MinUploadedAtFNVersion:=3001}
+    M<public> := module:                         # 3552
+        B<public>:int = 43
+    @available{MinUploadedAtFNVersion:=3002}
+    M<public> := module:                         # we don't report more than one mismatch. Always in pairs
+        C<public>:int = 44
+
+    Value:int = M.A + M.B + M.C
+
+# An error should be produced if a definition in an API package depends on anything that is less available than it is.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            X<public>:?c = false
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 3}
+            X<public>:?c = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            X<public>:?c = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 1}
+            X<public>:?c = false
+
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            F<public>():?c = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 1}
+            F<public>():?c = false
+    
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            F<public>(:c):void = false
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 1}
+            F<public>(:c):void = false
+
+# Only produce the error for InternalAPI/PublicAPI packages.
+assert_semantic_error(3593){vpackage(P0,/Verse.org/A,?Scope:=PublicAPI  ){snippet{using { /Verse.org/Native }; @available{MinUploadedAtFNVersion := 2} c<public> := class {}}}; vpackage(P1,/A,?Scope:=PublicAPI  , ?Dependencies:=(P0)){snippet{using{/Verse.org/A}; X<public>:?c = false}}}
+assert_semantic_error(3593){vpackage(P0,/Verse.org/A,?Scope:=InternalAPI){snippet{using { /Verse.org/Native }; @available{MinUploadedAtFNVersion := 2} c<public> := class {}}}; vpackage(P1,/A,?Scope:=InternalAPI, ?Dependencies:=(P0)){snippet{using{/Verse.org/A}; X<public>:?c = false}}}
+assert_valid               {vpackage(P0,/Verse.org/A,?Scope:=PublicAPI  ){snippet{using { /Verse.org/Native }; @available{MinUploadedAtFNVersion := 2} c<public> := class {}}}; vpackage(P1,/A,?Scope:=PublicUser , ?Dependencies:=(P0)){snippet{using{/Verse.org/A}; X<public>:?c = false}}}
+
+# Class and interface inheritance @available checks.
+# Supertype and super-interfaces are part of the child's digest signature, so the child must be
+# at-least as restricted as each parent. The general signature walk does not visit inheritance
+# edges, so these mismatches used to slip through and required manual fixes.
+
+# Class inheriting from a more-restricted class -- error.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := class {}
+            child<public> := class(base) {}
+
+# Class inheriting from a more-restricted class with matching @available -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            child<public> := class(base) {}
+
+# Class strictly more-restricted than its supertype -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := class {}
+            @available{MinUploadedAtFNVersion := 3}
+            child<public> := class(base) {}
+
+# Class inheriting from a more-restricted interface -- error. This shape (an unannotated child
+# inheriting from an @available-restricted parent) is the most common compile-time miss before
+# this check.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i<public> := interface {}
+            c<public> := class(i) {}
+
+# Class inheriting from a more-restricted interface with matching @available -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i<public> := interface {}
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class(i) {}
+
+# Class with two parent interfaces of different @available versions -- child must match the highest.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i1<public> := interface {}
+            @available{MinUploadedAtFNVersion := 3}
+            i2<public> := interface {}
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class(i1, i2) {}
+
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i1<public> := interface {}
+            @available{MinUploadedAtFNVersion := 3}
+            i2<public> := interface {}
+            @available{MinUploadedAtFNVersion := 3}
+            c<public> := class(i1, i2) {}
+
+# Interface inheriting from a more-restricted interface -- error.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            parent<public> := interface {}
+            child<public> := interface(parent) {}
+
+# Interface inheriting from a more-restricted interface with matching @available -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            parent<public> := interface {}
+            @available{MinUploadedAtFNVersion := 2}
+            child<public> := interface(parent) {}
+
+# Transitive inheritance: the digest emitter walks past parents that aren't in the consumer's
+# digest scope and references the nearest visible ancestor, so the check must follow the same
+# path. Here b is internal (skipped by the emitter), so c's emitted parent is a, and c must be
+# at-least as restricted as a.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            a<public> := class {}
+            b<internal> := class(a) {}
+            c<public> := class(b) {}
+
+# Same setup with c annotated to match a -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            a<public> := class {}
+            b<internal> := class(a) {}
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class(b) {}
+
+# Cascade: once the child class is annotated, the existing data-member type walk catches a
+# down-stream member whose declared type is the (now-restricted) child class.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i<public> := interface {}
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class(i) {}
+            container<public> := class:
+                Member<public>:?c = false
+
+# Inheritance check is only emitted for InternalAPI/PublicAPI packages.
+assert_valid:
+    vpackage(P,/APath,?Scope:=InternalUser):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := class {}
+            child<public> := class(base) {}
+
+# Epic_internal definitions ship in the InternalAPI digest and are subject to the same
+# @available filtering at downstream consumers' UploadedAtFNVersions as public definitions, so
+# their signatures need the check too. The shape an epic_internal class with an epic_internal
+# field whose type carries an @available the enclosing class does not match is the one this
+# section primarily guards against.
+
+# Epic_internal class field referencing a more-restricted class -- error.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<epic_internal> := class:
+                Field<epic_internal>:?c = false
+
+# Epic_internal struct field referencing a more-restricted class -- error.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<epic_internal> := struct:
+                Field:?c = false
+
+# Epic_internal struct with matching @available on the enclosing struct -- valid.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            @available{MinUploadedAtFNVersion := 2}
+            container<epic_internal> := struct:
+                Field:?c = false
+
+# Epic_internal class inheriting from a more-restricted interface -- error.
+assert_semantic_error(3593):
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            i<public> := interface {}
+            c<epic_internal> := class(i) {}
+
+# Scope-restricted definitions (private/scoped) do not ship in any digest, so the @available
+# check should not fire for them.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            c<public> := class {}
+            container<public> := class:
+                Field<private>:?c = false
+
+# Internal-scope definitions are not visible in any digest, so their supertype reference can
+# never dangle for a consumer. Covers both interface-base and class-base variants.
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := interface {}
+            child<internal> := class(base) {}
+
+assert_valid:
+    vpackage(P,/Verse.org/A,?Scope:=InternalAPI):
+        snippet:
+            using { /Verse.org/Native }
+            @available{MinUploadedAtFNVersion := 2}
+            base<public> := class {}
+            child<internal> := class(base) {}

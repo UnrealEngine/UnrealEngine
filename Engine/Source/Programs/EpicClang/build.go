@@ -1,0 +1,2717 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Build script for rebuilding the EpicClang compiler toolchain and opening
+// the rebuilt files for edit in p4.
+//
+// Prerequisites:
+//   - Go compiler. Download from https://go.dev/doc/install
+//
+// Usage:
+//   - Run: "go run build.go"
+//
+// For additional flags run: "go run build.go --help"
+//
+// # LLVM Source Patching
+//
+// The EpicClang compiler is built from a specific upstream LLVM tag (e.g.
+// llvmorg-20.1.8) with a series of patches applied on top. Each patch
+// represents one logical change (CL) and is stored as a git format-patch file
+// in the P4 patch directory (Patches/LLVM20).
+//
+// The build script maintains a local git checkout of the LLVM source at:
+//
+//	Engine/Intermediate/EpicClang/llvm-<N>/source/
+//
+// Patches are applied as git commits on top of the upstream tag. The script
+// bidirectionally syncs between these source commits and the P4 patch files:
+//
+//   - If you commit changes to the local LLVM source, the script exports
+//     them to the P4 patch directory via "git format-patch".
+//   - If someone updates the P4 patch files, the script resets the source
+//     to the tag and re-applies all patches via "git apply".
+//   - Conflicts are detected per-patch using a cached hash of each patch's
+//     content (stored in source-patch-cache.json in the intermediate dir).
+//
+// To add a new patch:
+//
+//  1. Make your changes in the local LLVM source checkout.
+//  2. Commit them with a descriptive message (this becomes the patch subject).
+//  3. Run "go run build.go" - the script will export your new commit as a
+//     patch file to the P4 directory and reconcile it.
+//
+// To modify an existing patch:
+//
+//  1. Use "git rebase -i <tag>" in the local LLVM source to edit the commit.
+//  2. Run "go run build.go" - the script detects the change and updates
+//     the corresponding P4 patch file.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	// the url of the remote LLVM repo
+	llvmGitRepo = "https://github.com/llvm/llvm-project.git"
+
+	// the url & tag of rpmalloc
+	rpmallocGitRepo = "https://github.com/mjansson/rpmalloc.git"
+	rpmallocGitTag  = "1.4.5"
+
+	// substDrive is the virtual drive letter we map onto each LLVM version's
+	// intermediate directory via the Windows "subst" command. Mapping a fixed
+	// drive letter onto a per-checkout physical path ensures ninja invokes clang
+	// with the same source path on every build, regardless of which physical
+	// drive the checkout lives on. clang's MSVC anonymous-namespace mangler
+	// hashes the main file's path verbatim and has no prefix-map equivalent, so
+	// without this two checkouts would otherwise produce byte-different binaries.
+	substDrive = "L:"
+
+	// buildPIDFileName is written under paths.Intermediate immediately after
+	// substDrive is mapped, and removed on teardown. If a later run finds
+	// substDrive already mapped, this file lets us decide whether the prior
+	// owner is still alive (wait) or gone (recover the mapping ourselves).
+	buildPIDFileName = "build.pid"
+
+	// waitPollInterval is how often we re-check the subst mapping and the
+	// owning process while waiting for a concurrent build to finish.
+	waitPollInterval = 2 * time.Second
+)
+
+var (
+	// Paths for the build directory.
+	// Variables "${Blah}" will be expanded to other paths in the same structure.
+	unexpandedRootPaths = RootPaths{
+		Intermediate:         "${ProjectRoot}/Engine/Intermediate/EpicClang",
+		EpicClang:            "${ProjectRoot}/Engine/Source/Programs/EpicClang",
+		PatchDir:             "${EpicClang}/Patches",
+		ProfDataDir:          "${EpicClang}/ProfData",
+		CMakeFiles:           "${EpicClang}/CMake",
+		Lit:                  "${EpicClang}/Lit",
+		ZLib:                 "${ProjectRoot}/Engine/Source/ThirdParty/zlib/1.3",
+		LLVMCleanRepo:        "${Intermediate}/llvm-repo",
+		RpmallocSource:       "${Intermediate}/rpmalloc",
+		Bootstrap:            "${UESdksRoot}/HostWin64/Win64/LLVM/18.1.8",
+		CarefullyRedist:      "${UESdksRoot}/HostWin64",
+		CarefullyRedistLinux: "${CarefullyRedist}/Linux_x64/v25_clang-18.1.0-rockylinux8",
+		VSInclude:            "${CarefullyRedist}/Win64/VS2022/14.38.33130/INCLUDE",
+		WindowsKitInclude:    "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/include/10.0.22621.0",
+		CMakeBin:             "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/CMake/bin",
+		NinjaBin:             "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
+		PythonBin:            "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
+		LinuxDeployDir:       "${ProjectRoot}/Engine/Binaries/Linux/EpicClang",
+		WindowsDeployDir:     "${ProjectRoot}/Engine/Binaries/Win64/EpicClang",
+	}
+
+	allLLVMVersions = []LLVMVersion{
+		{
+			number:     20,
+			gitTag:     "llvmorg-20.1.8",
+			patchDir:   "LLVM20",
+			profdata:   "llvm20-instrumented.profdata",
+			deployToP4: true,
+		},
+	}
+
+	compilerRTArchitectures = []string{
+		"x86_64-pc-windows-msvc",
+		"x86_64-unknown-linux-gnu",
+		"aarch64-unknown-linux-gnueabi",
+	}
+)
+
+var errErrorAlreadyPrinted = fmt.Errorf("an error occurred (see previous messages)")
+
+type RootPaths struct {
+	ProjectRoot          string
+	Intermediate         string
+	EpicClang            string
+	PatchDir             string
+	ProfDataDir          string
+	CMakeFiles           string
+	Lit                  string
+	LLVMCleanRepo        string
+	RpmallocSource       string
+	ZLib                 string
+	UESdksRoot           string
+	Bootstrap            string
+	CarefullyRedist      string
+	CarefullyRedistLinux string
+	VSInclude            string
+	WindowsKitInclude    string
+	CMakeBin             string
+	NinjaBin             string
+	PythonBin            string
+	LinuxDeployDir       string
+	WindowsDeployDir     string
+}
+
+type LLVMVersion struct {
+	number     int
+	gitTag     string
+	patchDir   string
+	profdata   string
+	deployToP4 bool
+}
+
+// patchFile holds the filename and content of a single patch.
+type patchFile struct {
+	name    string
+	content string
+}
+
+// stdoutIsTerminal is true if stdout is connected to a terminal (not a pipe or file).
+var stdoutIsTerminal = func() bool {
+	var mode uint32
+	err := syscall.GetConsoleMode(syscall.Handle(os.Stdout.Fd()), &mode)
+	return err == nil
+}()
+
+func main() {
+	enableTerminalColors()
+	if err := run(); err != nil {
+		if err != errErrorAlreadyPrinted {
+			fmt.Fprintln(os.Stderr, ansiEscRed, err, ansiEscNormal)
+		}
+		os.Exit(1)
+	}
+}
+
+func enableTerminalColors() {
+	if !stdoutIsTerminal {
+		return
+	}
+	const enableVirtualTerminalProcessing = 0x0004
+	stdout := syscall.Handle(os.Stdout.Fd())
+	var mode uint32
+	syscall.GetConsoleMode(stdout, &mode)
+	syscall.MustLoadDLL("kernel32").
+		MustFindProc("SetConsoleMode").
+		Call(uintptr(stdout), uintptr(mode|enableVirtualTerminalProcessing))
+}
+
+func run() error {
+	flag.Usage = func() {
+		allActionNames, defaultActionNames := []string{}, []string{}
+		r := reflect.ValueOf(defaultActions)
+		for i, n := 0, r.Type().NumField(); i < n; i++ {
+			name := strings.ToLower(r.Type().Field(i).Name)
+			allActionNames = append(allActionNames, name)
+			if r.Field(i).Bool() {
+				defaultActionNames = append(defaultActionNames, name)
+			}
+		}
+
+		fmt.Fprintf(flag.CommandLine.Output(), `EpicClang toolchain build script
+
+usage:
+
+  go run build.go [flags] [actions]
+
+actions:
+
+  any combination of: %v
+  default:            %v
+
+flags:
+
+`, strings.Join(allActionNames, " "), strings.Join(defaultActionNames, " "))
+		flag.PrintDefaults()
+	}
+	isVerbose := flag.Bool("verbose", false, "print verbose messages")
+	buildType := flag.String("build", "RELEASE", "the cmake build type to use (e.g. RELEASE, DEBUG, etc)")
+	llvmVersionsToBuildStr := flag.String("version", "all", "a comma separated list of LLVM versions to build/test/deploy. Possible versions: "+fmt.Sprint(allLLVMVersions))
+	forceDeploy := flag.Bool("force-deploy", false, "deploy even if the build type is not RELEASE")
+	flag.Parse()
+
+	// Parse llvmVersionsToBuildStr.
+	llvmVersionsToBuild := []LLVMVersion{}
+	if *llvmVersionsToBuildStr == "all" {
+		llvmVersionsToBuild = allLLVMVersions
+	} else {
+		versionsByName := map[string]LLVMVersion{}
+		for _, v := range allLLVMVersions {
+			n := fmt.Sprint(v.number)
+			// add aliases to avoid being picky
+			versionsByName[n] = v
+			versionsByName["llvm"+n] = v
+			versionsByName["llvm-"+n] = v
+		}
+		for _, tok := range strings.Split(*llvmVersionsToBuildStr, ",") {
+			name := strings.TrimSpace(tok)
+			if v, ok := versionsByName[name]; ok {
+				llvmVersionsToBuild = append(llvmVersionsToBuild, v)
+			} else {
+				return fmt.Errorf("unknown llvm version '%v'. Possible versions: %v", name, allLLVMVersions)
+			}
+		}
+		if len(llvmVersionsToBuild) == 0 {
+			return fmt.Errorf("no llvm versions have been specified, nothing to do")
+		}
+	}
+
+	// Parse actions.
+	actions := defaultActions
+	if args := flag.Args(); len(args) > 0 {
+		actionToField := map[string]reflect.Value{}
+		{
+			v := reflect.ValueOf(&actions).Elem()
+			t := v.Type()
+			for i, n := 0, t.NumField(); i < n; i++ {
+				name := strings.ToLower(t.Field(i).Name)
+				actionToField[name] = v.Field(i)
+			}
+		}
+
+		actions = Actions{}
+		for _, arg := range flag.Args() {
+			field, ok := actionToField[arg]
+			if !ok {
+				return fmt.Errorf("unknown action: '%v'", arg)
+			}
+			field.SetBool(true)
+		}
+	}
+
+	// Find the project root.
+	projectRoot, err := findProjectRoot()
+	if err != nil {
+		return err
+	}
+
+	// Find the UE SDK root directory from the environment variables.
+	ueSdksRoot, ok := os.LookupEnv("UE_SDKS_ROOT")
+	if !ok {
+		return fmt.Errorf("environment variable 'UE_SDKS_ROOT' not set")
+	}
+
+	// Expand root paths into absolute paths.
+	rootPaths := unexpandedRootPaths
+	rootPaths.ProjectRoot = projectRoot
+	rootPaths.UESdksRoot = filepath.ToSlash(ueSdksRoot)
+	if err := expandAllFields(&rootPaths); err != nil {
+		return fmt.Errorf("failed to expand root paths: %v", err)
+	}
+
+	// Create any root directories that may be missing.
+	for _, path := range []string{
+		rootPaths.Intermediate,
+		rootPaths.LLVMCleanRepo,
+		rootPaths.RpmallocSource,
+		rootPaths.LinuxDeployDir,
+		rootPaths.WindowsDeployDir,
+	} {
+		if err := mkdir(path); err != nil {
+			return err
+		}
+	}
+
+	// Check all paths use forward slashes and that they all exist.
+	for name, path := range structToMap(rootPaths) {
+		if strings.ContainsRune(path, '\\') {
+			return fmt.Errorf("'%v' contains backslashes: '%v'", name, path)
+		}
+		if !isDir(path) {
+			return fmt.Errorf("'%v' not found at '%v'", name, path)
+		}
+	}
+
+	// Find all the executables used by this build script.
+	tools, err := findTools(rootPaths)
+	if err != nil {
+		return err
+	}
+
+	// Construct the builder and build each LLVM version.
+	b := Builder{
+		isVerbose:      *isVerbose,
+		actions:        actions,
+		forceDeploy:    *forceDeploy,
+		tools:          tools,
+		paths:          rootPaths,
+		cmakeBuildType: strings.ToLower(*buildType),
+	}
+
+	fmt.Printf("Running actions %v for %v\n", actions, llvmVersionsToBuild)
+
+	if b.actions != (Actions{Deploy: true}) {
+		for _, llvmVersion := range llvmVersionsToBuild {
+			if err := b.do(llvmVersion.name(), func() error {
+				return b.build(llvmVersion)
+			}); err != nil {
+				return err
+			}
+		}
+	}
+
+	if b.actions.Deploy {
+		if b.forceDeploy || b.cmakeBuildType == "release" {
+			b.do("deploying build", func() error {
+				return b.deploy()
+			})
+		} else {
+			b.log("note: not deploying because build type is '%v'. Use --force-deploy to override.", b.cmakeBuildType)
+		}
+	}
+
+	return b.err
+}
+
+var defaultActions = Actions{Build: true, Test: true, Deploy: true}
+
+type Actions struct {
+	// try to keep fields in execution order
+	Clean  bool
+	GenPGO bool
+	Build  bool
+	Test   bool
+	Deploy bool
+}
+
+func (v Actions) String() string {
+	actions := []string{}
+	r := reflect.ValueOf(v)
+	for i, n := 0, r.Type().NumField(); i < n; i++ {
+		if r.Field(i).Bool() {
+			actions = append(actions, strings.ToLower(r.Type().Field(i).Name))
+		}
+	}
+	return fmt.Sprint(actions)
+}
+
+type Builder struct {
+	isVerbose      bool
+	actions        Actions
+	forceDeploy    bool
+	tools          Tools
+	paths          RootPaths
+	err            error
+	stepDepth      int
+	cmakeBuildType string // debug, release, etc
+}
+
+func (v LLVMVersion) name() string   { return fmt.Sprintf("llvm-%d", v.number) }
+func (v LLVMVersion) String() string { return v.name() }
+
+// builds the specific LLVM version
+func (b *Builder) build(llvmVersion LLVMVersion) error {
+	if err := b.ensureSubst(llvmVersion); err != nil {
+		return err
+	}
+	defer b.tearDownSubst()
+
+	if err := b.syncLLVMSource(llvmVersion); err != nil {
+		return err
+	}
+
+	if atHead, _ := b.isHeadAt(b.paths.RpmallocSource, rpmallocGitTag); !atHead {
+		b.do("syncing rpmalloc source", func() error {
+			return b.syncRpmallocSource()
+		})
+	}
+
+	if b.actions.Clean || b.actions.Build {
+		for _, arch := range compilerRTArchitectures {
+			b.do(fmt.Sprintf("building compiler-rt for %v", arch), func() error {
+				return b.buildCompilerRT(llvmVersion, arch)
+			})
+		}
+	}
+
+	if b.actions.Clean || (b.actions.GenPGO && llvmVersion.profdata != "") {
+		b.do("PGO-instrumented clang for windows", func() error {
+			cfg := ClangBuildConfig{
+				Version:           llvmVersion,
+				IsLinux:           false,
+				IsPGOInstrumented: true,
+			}
+
+			if err := b.buildClang(cfg); err != nil {
+				return err
+			}
+
+			if b.actions.GenPGO && llvmVersion.profdata != "" {
+				err := b.do("generating PGO profdata", func() error {
+					return b.generatePGOProfdata(cfg)
+				})
+				if err != nil {
+					return err
+				}
+			}
+
+			return nil
+		})
+	}
+
+	if b.actions.Clean || b.actions.Build || b.actions.Test {
+		b.do("clang for windows", func() error {
+			cfg := ClangBuildConfig{
+				Version: llvmVersion,
+				IsLinux: false,
+			}
+			if llvmVersion.profdata != "" {
+				cfg.PGOTarget = path.Join(b.paths.ProfDataDir, llvmVersion.profdata)
+			}
+			if err := b.buildClang(cfg); err != nil {
+				return err
+			}
+			if b.actions.Test {
+				if err := b.testClang(cfg); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+
+	if b.actions.Clean || b.actions.Build || b.actions.Test {
+		b.do("clang for linux", func() error {
+			cfg := ClangBuildConfig{
+				Version: llvmVersion,
+				IsLinux: true,
+			}
+			if err := b.buildClang(cfg); err != nil {
+				return err
+			}
+			return nil
+		})
+	}
+
+	return b.err
+}
+
+// An enumerator of build target types
+type BuildTarget string
+
+const (
+	compilerRT = BuildTarget("compiler-rt")
+	clang      = BuildTarget("clang")
+)
+
+// maps substDrive onto the project root. We map at the project root (not at
+// the per-LLVM intermediate dir) so that every source file fed into the build
+// sits under a path with the same drive letter on every developer's machine —
+// this includes rpmalloc, the EpicClang Compiler sources, and the
+// UnrealInstrumentation Compiler sources, all of which live under
+// {ProjectRoot} but outside the LLVM checkout. Without this, cmake mangles the
+// out-of-tree absolute source paths into per-drive output dirs, and the mangled
+// string is recorded in each .obj's COFF symbol table, defeating byte-identicality.
+//
+// If substDrive is already mapped, we consult the PID file under
+// paths.Intermediate to decide how to proceed:
+//
+//   - No PID file: another tool owns the mapping. Refuse to start.
+//   - PID file present, owner no longer running: the previous build crashed or
+//     was Ctrl-C'd without running its teardown. Reclaim the mapping.
+//   - PID file present, owner still running: a concurrent build is in
+//     progress. Poll until it finishes, then proceed.
+//
+// Paired with tearDownSubst at build() exit so the alias does not leak across
+// branch switches.
+func (b *Builder) ensureSubst(llvmVersion LLVMVersion) error {
+	lastWaitedPID := 0
+	for {
+		existing, err := substMapping()
+		if err != nil {
+			return err
+		}
+		if existing == "" {
+			break
+		}
+
+		info, err := readBuildPIDFile(b.buildPIDFilePath())
+		if err != nil {
+			return err
+		}
+		if info == nil {
+			return fmt.Errorf(
+				"refusing to start build: %v is already subst'd to %v but no %v is present.\n"+
+					"This mapping was not created by build.go (or %v was deleted). Investigate before continuing.\n"+
+					"If you are sure no other tool needs %v, run 'subst %v /D' to clear the mapping.",
+				substDrive, existing, b.buildPIDFilePath(), b.buildPIDFilePath(), substDrive, substDrive)
+		}
+
+		alive, err := isProcessAlive(info.PID, info.ImageName)
+		if err != nil {
+			return fmt.Errorf("could not determine whether PID %d is still running: %w", info.PID, err)
+		}
+		if !alive {
+			b.log("reclaiming stale subst %v -> %v from PID %d (no longer running)", substDrive, existing, info.PID)
+			if out, err := exec.Command("subst", substDrive, "/D").CombinedOutput(); err != nil {
+				return fmt.Errorf("'subst %v /D' failed: %w\n%s", substDrive, err, out)
+			}
+			if err := os.Remove(b.buildPIDFilePath()); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("failed to remove stale PID file: %w", err)
+			}
+			continue
+		}
+
+		if info.PID != lastWaitedPID {
+			b.log("another build (PID %d) holds %v -> %v; waiting for it to finish (Ctrl-C to abort)", info.PID, substDrive, existing)
+			lastWaitedPID = info.PID
+		}
+		time.Sleep(waitPollInterval)
+	}
+
+	realDir := b.paths.ProjectRoot
+	nativeDir := strings.ReplaceAll(realDir, "/", `\`)
+
+	b.log("creating subst mapping %v -> %v", substDrive, nativeDir)
+
+	out, err := exec.Command("subst", substDrive, nativeDir).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("'subst %v %v' failed: %w\n%s", substDrive, nativeDir, err, out)
+	}
+
+	if err := writeBuildPIDFile(b.buildPIDFilePath()); err != nil {
+		// Roll back the mapping we just created so we don't strand it.
+		_ = exec.Command("subst", substDrive, "/D").Run()
+		return fmt.Errorf("failed to write %v: %w", b.buildPIDFilePath(), err)
+	}
+	return nil
+}
+
+// buildPIDFilePath returns the path to the PID file that records the owner
+// of substDrive. Lives under paths.Intermediate (outside the depot) so it
+// is not visible to p4 reconcile.
+func (b *Builder) buildPIDFilePath() string {
+	return path.Join(b.paths.Intermediate, buildPIDFileName)
+}
+
+// buildPIDFile is the JSON content of buildPIDFileName. ImageName is the
+// owning process's executable basename (e.g. "build.exe"). Pairing it with
+// PID guards against PID recycling: after the original process exits,
+// Windows is free to reassign its PID to an unrelated process whose image
+// name will not match what we wrote.
+type buildPIDFile struct {
+	PID       int    `json:"pid"`
+	ImageName string `json:"image_name"`
+}
+
+func writeBuildPIDFile(filePath string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("could not query own executable path: %w", err)
+	}
+	data, err := json.Marshal(buildPIDFile{PID: os.Getpid(), ImageName: filepath.Base(exe)})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filePath, data, 0644)
+}
+
+// readBuildPIDFile returns the parsed PID file, or (nil, nil) if it does
+// not exist. Parse errors surface so a corrupted file does not get
+// silently overwritten.
+func readBuildPIDFile(path string) (*buildPIDFile, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var f buildPIDFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("malformed %v: %w", path, err)
+	}
+	return &f, nil
+}
+
+// substMapping returns the path that substDrive is currently mapped to, or
+// "" if substDrive is not mapped. Used to detect concurrent build attempts.
+func substMapping() (string, error) {
+	out, err := exec.Command("subst").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("failed to query subst mappings: %w\n%s", err, out)
+	}
+	// `subst` lines look like "L:\: => A:\FNMain". Match against substDrive
+	// followed by `\:` so we don't false-positive on (say) "LL:".
+	prefix := substDrive + `\: => `
+	scanner := bufio.NewScanner(bytes.NewReader(out))
+	for scanner.Scan() {
+		if line := scanner.Text(); strings.HasPrefix(line, prefix) {
+			return strings.TrimPrefix(line, prefix), nil
+		}
+	}
+	return "", nil
+}
+
+// removes any mapping on substDrive and the PID file that tracks ownership.
+// Safe to call when no mapping is active. Called via defer at script exit so
+// developers who hop between branches do not end up with a stale alias
+// pointing at the previous checkout.
+func (b *Builder) tearDownSubst() {
+	if err := exec.Command("subst", substDrive, "/D").Run(); err == nil {
+		b.log("removed subst mapping %v", substDrive)
+	}
+	if err := os.Remove(b.buildPIDFilePath()); err != nil && !os.IsNotExist(err) {
+		b.log("warning: failed to remove %v: %v", b.buildPIDFilePath(), err)
+	}
+}
+
+// isProcessAlive reports whether a process with the given PID is currently
+// running AND has the given image name. The image-name check guards against
+// PID recycling: if the original process exited and Windows handed the PID
+// to an unrelated new process, that process's image name will not match.
+//
+// We use `tasklist` rather than OpenProcess+GetProcessTimes because
+// OpenProcess returns ACCESS_DENIED across elevation / integrity-level
+// boundaries even for same-user processes (e.g. one shell elevated, the
+// other not), which produces false errors and breaks the wait-or-reclaim
+// flow. tasklist enumerates without needing process handles.
+func isProcessAlive(pid int, imageName string) (bool, error) {
+	out, err := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/FO", "CSV", "/NH").CombinedOutput()
+	if err != nil {
+		// A non-zero exit (ExitError) is not fatal: some Windows versions /
+		// locales return non-zero when the filter matches nothing. Fall
+		// through and let the output parse below decide. Anything else
+		// (executable missing, permissions on tasklist itself) is a real
+		// failure to surface.
+		if _, ok := err.(*exec.ExitError); !ok {
+			return false, fmt.Errorf("tasklist failed to run: %w\n%s", err, out)
+		}
+	}
+	// Output is one of:
+	//   "image.exe","12345","Console","1","12,345 K"\r\n
+	// or, when no process matches:
+	//   INFO: No tasks are running which match the specified criteria.\r\n
+	text := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(text, `"`) {
+		return false, nil
+	}
+	closingQuote := strings.IndexByte(text[1:], '"')
+	if closingQuote < 0 {
+		return false, fmt.Errorf("could not parse tasklist output: %q", text)
+	}
+	image := text[1 : 1+closingQuote]
+	// Windows filenames are case-insensitive.
+	return strings.EqualFold(image, imageName), nil
+}
+
+// realIntermediateDir returns the on-disk path that holds source and build
+// artifacts for the given LLVM version. Use this for filesystem operations
+// (mkdir, copy, p4) that should not depend on the substDrive alias being
+// mapped; everywhere else go through intermediateDir, which returns the
+// substDrive equivalent so that paths recorded into compiled outputs are
+// stable across drives.
+func (b *Builder) realIntermediateDir(llvmVersion LLVMVersion) string {
+	return path.Join(b.paths.Intermediate, llvmVersion.name())
+}
+
+// returns the root intermediate directory path used to hold the source and
+// build artifacts for the given LLVM version, expressed via substDrive so
+// that cmake records a drive-independent absolute path. ensureSubst must
+// have been called before any file operation through this path.
+func (b *Builder) intermediateDir(llvmVersion LLVMVersion) string {
+	return substDrive + strings.TrimPrefix(b.realIntermediateDir(llvmVersion), b.paths.ProjectRoot)
+}
+
+// returns the source directory path for the given LLVM version.
+func (b *Builder) sourceDir(llvmVersion LLVMVersion) string {
+	return path.Join(b.intermediateDir(llvmVersion), "source")
+}
+
+// returns the build directory path for the given LLVM version.
+func (b *Builder) buildDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
+	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "build", flavor)
+}
+
+// returns the install directory path for the given LLVM version. Use this in
+// cmake-facing contexts (CMAKE_INSTALL_PREFIX) where the path is recorded
+// into compiled outputs and must therefore go through substDrive.
+func (b *Builder) installDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
+	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "install", flavor)
+}
+
+// realInstallDir returns the on-disk install directory, bypassing substDrive.
+// Use this when the path is just being passed to filesystem operations
+// (file copies, p4 ops) that don't bake it into any compiled output.
+func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
+	return path.Join(b.realIntermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "install", flavor)
+}
+
+// returns the deploy directory path for the given LLVM version.
+func (b *Builder) deployDir(isLinux bool, llvmVersion LLVMVersion) string {
+	if isLinux {
+		return path.Join(b.paths.LinuxDeployDir, strconv.Itoa(llvmVersion.number))
+	} else {
+		return path.Join(b.paths.WindowsDeployDir, strconv.Itoa(llvmVersion.number))
+	}
+}
+
+// returns the test output directory path for the given LLVM version.
+func (b *Builder) testDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
+	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "test", flavor)
+}
+
+// substedCmakeArgs rewrites every reference to the real project root (in
+// either forward-slash or backslash form) to the substDrive equivalent.
+// Catches both the expanded ${VAR}-derived paths (sourceDir, buildDir, ZLib,
+// EpicClang, …) and the literal -I / -fmacro-prefix-map flags built from
+// b.paths.ProjectRoot directly into CMAKE_C_FLAGS / CMAKE_CXX_FLAGS, so cmake
+// sees only drive-independent absolute paths and the .obj output paths it
+// derives from them are stable across drives.
+func (b *Builder) substedCmakeArgs(args []string) []string {
+	realRoot := filepath.ToSlash(b.paths.ProjectRoot)
+	nativeRoot := filepath.FromSlash(realRoot)
+	out := make([]string, len(args))
+	for i, arg := range args {
+		arg = strings.ReplaceAll(arg, realRoot, substDrive)
+		arg = strings.ReplaceAll(arg, nativeRoot, substDrive)
+		out[i] = arg
+	}
+	return out
+}
+
+// performs a git fetch of the LLVM source and syncs patches between the source
+// commits and the P4 patch directory.
+// Each patch file corresponds to one commit on top of the LLVM tag.
+func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
+	sourceDir := b.sourceDir(llvmVersion)
+	intermediateDir := b.intermediateDir(llvmVersion)
+	patchDirPath := path.Join(b.paths.PatchDir, llvmVersion.patchDir)
+	cachePath := path.Join(intermediateDir, "source-patch-cache.json")
+
+	// Ensure the tag is reachable from HEAD.
+	// If the tag is already an ancestor of HEAD, preserve existing commits.
+	if !b.isTagAncestor(sourceDir, llvmVersion.gitTag) {
+		b.do(fmt.Sprintf("fetching llvm revision '%v'", llvmVersion.gitTag), func() error {
+			return b.fetchTag(b.paths.LLVMCleanRepo, llvmGitRepo, llvmVersion.gitTag)
+		})
+		b.do("checking out source", func() error {
+			return b.checkoutTag(sourceDir, b.paths.LLVMCleanRepo, llvmVersion.gitTag)
+		})
+	}
+
+	// Dirty working tree check.
+	out, err := b.invoke(b.tools.git, sourceDir, "status", "--porcelain")
+	if err != nil {
+		return fmt.Errorf("failed to check working tree status:\n%w", err)
+	}
+	if strings.TrimSpace(out) != "" {
+		if b.actions.Deploy {
+			return fmt.Errorf("LLVM source has uncommitted changes and deploy is active.\n" +
+				"Please commit or stash your changes before building with deploy.")
+		}
+		b.log("WARNING: LLVM source has uncommitted changes that will not be captured in patches")
+	}
+
+	// Gather state from both sides.
+	// "source" = git commits on the LLVM checkout above the tag.
+	// "P4 patches" = patch files in the patchDirPath directory.
+	sourcePatches, err := b.generateSourcePatches(sourceDir, llvmVersion.gitTag)
+	if err != nil {
+		return err
+	}
+
+	p4Patches, err := readPatches(patchDirPath)
+	if err != nil {
+		return fmt.Errorf("failed to read P4 patch directory '%v':\n%w", patchDirPath, err)
+	}
+
+	cachedEntries, err := loadPatchCache(cachePath)
+	if err != nil {
+		return err
+	}
+
+	// Per-CL sync with merge.
+	nSource := len(sourcePatches)
+	nP4 := len(p4Patches)
+	nCached := len(cachedEntries)
+	nMax := max(nSource, nP4, nCached)
+
+	if nSource == 0 && nP4 == 0 {
+		b.verbose("source matches tag '%v', no patches to apply", llvmVersion.gitTag)
+		return savePatchCache(cachePath, nil)
+	}
+
+	// When one side is empty, skip per-CL comparison entirely.
+	// An empty source means "apply P4 patches"; empty P4 means "export source patches".
+	if nSource == 0 && nP4 > 0 {
+		b.verbose("source at tag, applying %d P4 patches", nP4)
+		return b.applyAndCachePatches(sourceDir, patchDirPath, llvmVersion, p4Patches, cachePath, true, false)
+	}
+	if nSource > 0 && nP4 == 0 {
+		b.verbose("no P4 patches, exporting %d source patches", nSource)
+		return b.applyAndCachePatches(sourceDir, patchDirPath, llvmVersion, sourcePatches, cachePath, false, true)
+	}
+
+	// Build the patch series by comparing per-position.
+	var patches []patchFile
+	needsSourceUpdate := false
+	needsP4Update := false
+
+	for i := range nMax {
+		var hasSrc, hasP4, hasCached bool
+		var src, p4 patchFile
+		var cachedHash string
+
+		if i < nSource {
+			hasSrc = true
+			src = sourcePatches[i]
+		}
+		if i < nP4 {
+			hasP4 = true
+			p4 = p4Patches[i]
+		}
+		if i < nCached {
+			hasCached = true
+			cachedHash = cachedEntries[i].Hash
+		}
+
+		srcHash := ""
+		if hasSrc {
+			srcHash = hashPatch(src.content)
+		}
+		p4Hash := ""
+		if hasP4 {
+			p4Hash = hashPatch(p4.content)
+		}
+
+		switch {
+		case hasSrc && hasP4 && srcHash == p4Hash:
+			// In sync at this position.
+			patches = append(patches, src)
+
+		case hasSrc && !hasP4:
+			if hasCached {
+				// Was in cache but removed from P4 → P4 deleted it.
+				// Was in cache and in source → source kept it but P4 removed it.
+				// Respect the deletion unless source also changed it.
+				if srcHash == cachedHash {
+					b.log("patch %d deleted from P4, removing from source", i+1)
+					needsSourceUpdate = true
+					// Don't add to patches (deleted).
+				} else {
+					// Source modified a patch that P4 deleted. Conflict.
+					choice, err := promptConflictResolution(i+1, "", "source modified but P4 deleted")
+					if err != nil {
+						return err
+					}
+					if choice == chooseSource {
+						b.log("patch %d: keeping source version (modified)", i+1)
+						patches = append(patches, src)
+						needsP4Update = true
+					} else {
+						b.log("patch %d: keeping P4 deletion", i+1)
+						needsSourceUpdate = true
+						// Don't add to patches (deleted).
+					}
+				}
+			} else {
+				// New patch from source (not in cache or P4).
+				b.log("new source patch %d: %v", i+1, src.name)
+				patches = append(patches, src)
+				needsP4Update = true
+			}
+
+		case !hasSrc && hasP4:
+			if hasCached {
+				// Was in cache but removed from source → source deleted it.
+				if p4Hash == cachedHash {
+					b.log("patch %d deleted from source, removing from P4", i+1)
+					needsP4Update = true
+					// Don't add to patches (deleted).
+				} else {
+					// P4 modified a patch that source deleted. Conflict.
+					choice, err := promptConflictResolution(i+1, "", "P4 modified but source deleted")
+					if err != nil {
+						return err
+					}
+					if choice == chooseSource {
+						b.log("patch %d: keeping source deletion", i+1)
+						needsP4Update = true
+						// Don't add to patches (deleted).
+					} else {
+						b.log("patch %d: keeping P4 version (modified)", i+1)
+						patches = append(patches, p4)
+						needsSourceUpdate = true
+					}
+				}
+			} else {
+				// New patch from P4 (not in cache or source).
+				b.log("new P4 patch %d: %v", i+1, p4.name)
+				patches = append(patches, p4)
+				needsSourceUpdate = true
+			}
+
+		case hasSrc && hasP4:
+			// Both exist but differ. Determine which changed using cache.
+			srcChanged := !hasCached || srcHash != cachedHash
+			p4Changed := !hasCached || p4Hash != cachedHash
+
+			switch {
+			case srcChanged && p4Changed:
+				desc := "both source and P4 modified this patch"
+				if !hasCached {
+					desc = "both source and P4 have different versions and no cached base exists"
+				}
+				choice, err := promptConflictResolution(i+1, src.name, desc)
+				if err != nil {
+					return err
+				}
+				if choice == chooseSource {
+					b.log("patch %d: keeping source version", i+1)
+					patches = append(patches, src)
+					needsP4Update = true
+				} else {
+					b.log("patch %d: keeping P4 version", i+1)
+					patches = append(patches, p4)
+					needsSourceUpdate = true
+				}
+			case srcChanged:
+				b.log("patch %d changed in source, updating P4", i+1)
+				patches = append(patches, src)
+				needsP4Update = true
+			case p4Changed:
+				b.log("patch %d changed in P4, updating source", i+1)
+				patches = append(patches, p4)
+				needsSourceUpdate = true
+			default:
+				// Neither changed (both match cache). This shouldn't happen since
+				// we already checked srcHash == p4Hash above.
+				panic("unreachable")
+			}
+
+		case !hasSrc && !hasP4:
+			// Both deleted (was only in cache). Nothing to do.
+		}
+	}
+
+	// Check if on-disk P4 patches need re-writing (e.g. to strip metadata).
+	if !needsP4Update && len(patches) == nP4 {
+		for i, m := range patches {
+			sanitized := stripPatchMetadata(m.content)
+			if i < len(p4Patches) && p4Patches[i].content != sanitized {
+				needsP4Update = true
+				break
+			}
+		}
+	}
+
+	return b.applyAndCachePatches(sourceDir, patchDirPath, llvmVersion, patches, cachePath, needsSourceUpdate, needsP4Update)
+}
+
+// applyAndCachePatches applies the patch series to source and/or P4, then
+// updates the cache. This is the common tail of syncLLVMSource used by both
+// the per-CL merge path and the early-return "one side empty" paths.
+func (b *Builder) applyAndCachePatches(
+	sourceDir, patchDirPath string,
+	llvmVersion LLVMVersion,
+	patches []patchFile,
+	cachePath string,
+	needsSourceUpdate, needsP4Update bool,
+) error {
+	if needsSourceUpdate {
+		b.do("applying patches to source", func() error {
+			if err := b.cleanToTag(sourceDir, llvmVersion.gitTag); err != nil {
+				return err
+			}
+			for i, m := range patches {
+				// Write patch to temp file for git apply.
+				tmpFile, err := os.CreateTemp("", "patch-*.patch")
+				if err != nil {
+					return fmt.Errorf("failed to create temp file: %w", err)
+				}
+				tmpPath := tmpFile.Name()
+				defer os.Remove(tmpPath)
+
+				if _, err := tmpFile.WriteString(m.content); err != nil {
+					tmpFile.Close()
+					return fmt.Errorf("failed to write temp patch: %w", err)
+				}
+				tmpFile.Close()
+
+				// Apply the diff.
+				if _, err := b.invoke(b.tools.git, sourceDir, "apply", tmpPath); err != nil {
+					return fmt.Errorf("failed to apply patch %d (%v):\n%w", i+1, m.name, err)
+				}
+
+				// Stage and commit with the subject/body from the patch.
+				msg := extractCommitMessage(m.content)
+				if _, err := b.invoke(b.tools.git, sourceDir, "add", "-A"); err != nil {
+					return fmt.Errorf("failed to stage changes for patch %d:\n%w", i+1, err)
+				}
+				if _, err := b.invoke(b.tools.git, sourceDir, "commit", "-m", msg); err != nil {
+					return fmt.Errorf("failed to commit patch %d (%v):\n%w", i+1, m.name, err)
+				}
+			}
+			return nil
+		})
+	}
+
+	if needsP4Update {
+		b.do("exporting patches to P4 directory", func() error {
+			// p4 edit existing files
+			if isDir(patchDirPath) {
+				b.p4Edit(patchDirPath)
+			}
+			// Remove old patch files
+			if existingPatches, err := readPatchDir(patchDirPath); err == nil {
+				for _, p := range existingPatches {
+					os.Remove(p)
+				}
+			}
+			// Create directory if needed
+			if err := mkdir(patchDirPath); err != nil {
+				return err
+			}
+			// Write patches with metadata stripped for P4
+			for _, m := range patches {
+				p := path.Join(patchDirPath, m.name)
+				if err := os.WriteFile(p, []byte(stripPatchMetadata(m.content)), 0666); err != nil {
+					return fmt.Errorf("failed to write patch '%v': %w", p, err)
+				}
+			}
+			// Reconcile with P4
+			if err := b.p4Reconcile(patchDirPath); err != nil {
+				return err
+			}
+			// Revert any patch files that were opened for edit above but ended
+			// up identical to the depot revision after we rewrote them.
+			return b.p4RevertUnchanged(patchDirPath)
+		})
+	}
+
+	// Update the per-patch cache.
+	var cacheEntries []PatchCacheEntry
+	for _, m := range patches {
+		cacheEntries = append(cacheEntries, PatchCacheEntry{
+			File: m.name,
+			Hash: hashPatch(m.content),
+		})
+	}
+	return savePatchCache(cachePath, cacheEntries)
+}
+
+// checks out the rpmalloc source
+func (b *Builder) syncRpmallocSource() error {
+	return b.do("syncing rpmalloc", func() error {
+		return b.checkoutTag(b.paths.RpmallocSource, rpmallocGitRepo, rpmallocGitTag)
+	})
+}
+
+// builds the compiler-rt for the given LLVM version and architecture
+func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, arch string) error {
+	sourceDir := path.Join(b.sourceDir(llvmVersion), "compiler-rt")
+	buildDir := b.buildDir(llvmVersion, compilerRT, arch)
+	installDir := b.installDir(llvmVersion, compilerRT, arch)
+
+	if b.actions.Clean {
+		b.do("cleaning", func() error {
+			if err := os.RemoveAll(buildDir); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(installDir); err != nil {
+				return err
+			}
+			return nil
+		})
+	}
+
+	if !b.actions.GenPGO && !b.actions.Build {
+		return nil
+	}
+
+	cmakeArgs := []string{
+		"-S" + sourceDir,
+		"-B" + buildDir,
+		"-GNinja",
+		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
+		`-DEPIC_CLANG_ARCH=` + arch,
+		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
+		`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
+		`-DCOMPILER_RT_BUILD_ORC=OFF`,
+		`-DCOMPILER_RT_BUILD_LIBFUZZER=OFF`,
+		`-DSANITIZER_COMMON_LINK_FLAGS=-fuse-ld=lld`,
+		`-DSCUDO_LINK_FLAGS=-fuse-ld=lld`,
+		`-DCMAKE_INSTALL_PREFIX=` + installDir,
+		`-DCOMPILER_RT_BUILD_XRAY=OFF`,
+		`-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`,
+		`-DCOMPILER_RT_BUILD_ORC=OFF`,
+		`-DCOMPILER_RT_BUILD_LIBFUZZER=OFF`,
+		`-DCMAKE_CXX_STANDARD=17`, // Force C++17
+
+		// Build all compiler-rt sanitizer libraries.
+		"-DCOMPILER_RT_BUILD_SANITIZERS=ON",
+		"-DCOMPILER_RT_SANITIZERS_TO_BUILD=all",
+
+		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
+		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
+
+		// Reproducible builds.
+		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
+		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
+		`-DLLVM_APPEND_VC_REV=OFF`,
+	}
+
+	if strings.Contains(arch, "linux") {
+		cmakeArgs = append(cmakeArgs,
+			`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
+			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
+			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
+			`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
+			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
+			`-DZLIB_LIBRARY=${ZLib}/lib/Unix/`+arch+`/libz.a`,
+			`-DZLIB_INCLUDE_DIR=${ZLib}/include`,
+		)
+	} else {
+		// Reproducible builds: strip absolute paths from compiled objects and
+		// debug info. compiler-rt's standalone cmake does not include
+		// HandleLLVMOptions.cmake, so the EPIC_CLANG_PROJECT_ROOT /
+		// EPIC_CLANG_SDK_ROOT variables are not processed. We need to add the
+		// prefix-map flags directly. Both forward-slash and backslash variants
+		// are needed because __FILE__ on Windows uses backslashes.
+		nativeProjectRoot := strings.ReplaceAll(b.paths.ProjectRoot, "/", `\`)
+		nativeSdkRoot := strings.ReplaceAll(b.paths.UESdksRoot, "/", `\`)
+		// Note: -ffile-prefix-map is a driver-only flag in clang 18 and cannot
+		// be passed via -Xclang. Use the individual cc1 flags instead.
+		reproducibleFlags := `` +
+			// /Brepro on the compiler causes clang-cl to emit a content-hash
+			// (rather than wall-clock) TimeDateStamp in each .obj's COFF header,
+			// which is then preserved when the archiver bundles them into .lib.
+			` /Brepro` +
+			// Force the compilation directory embedded in CodeView/DWARF debug
+			// info (and coverage mapping) to a literal ".", instead of the
+			// absolute cwd. Without this, each .obj records its absolute build
+			// path, defeating reproducibility even when prefix-map is set.
+			` -ffile-compilation-dir=.` +
+			// Suppress the per-.obj S_ENVBLOCK CodeView record that otherwise
+			// embeds the full clang invocation (including absolute -I and
+			// -resource-dir paths) into every object - those paths leak the
+			// project root verbatim and -fdebug-prefix-map does not rewrite
+			// them since they are flag values, not file references.
+			` -gno-codeview-command-line` +
+			` -Xclang -fmacro-prefix-map=` + b.paths.ProjectRoot + `/=` +
+			` -Xclang -fmacro-prefix-map=` + nativeProjectRoot + `\=` +
+			` -Xclang -fdebug-prefix-map=` + b.paths.ProjectRoot + `/=` +
+			` -Xclang -fdebug-prefix-map=` + nativeProjectRoot + `\=` +
+			` -Xclang -fmacro-prefix-map=` + b.paths.UESdksRoot + `/=sdk/` +
+			` -Xclang -fmacro-prefix-map=` + nativeSdkRoot + `\=sdk/` +
+			` -Xclang -fdebug-prefix-map=` + b.paths.UESdksRoot + `/=sdk/` +
+			` -Xclang -fdebug-prefix-map=` + nativeSdkRoot + `\=sdk/`
+
+		cxxFlags := `/X`
+		for _, inc := range b.windowsSystemIncludes() {
+			cxxFlags += ` /imsvc "` + inc + `"`
+		}
+		cxxFlags += reproducibleFlags
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
+			`-DCMAKE_CXX_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
+			`-DCMAKE_LINKER=${Bootstrap}/bin/lld-link.exe`,
+			`-DCMAKE_AR=${Bootstrap}/bin/llvm-lib.exe`,
+			`-DCMAKE_MT=${Bootstrap}/bin/llvm-mt.exe`,
+			`-DCMAKE_RC_COMPILER=${Bootstrap}/bin/llvm-rc.exe`,
+			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
+			`-DCMAKE_ASM_MASM_FLAGS=-m64`,
+			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
+			`-DCMAKE_C_FLAGS=`+reproducibleFlags,
+			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
+			// Reproducible PE timestamps (content hash, not wall-clock time)
+			// for both .exe and .dll outputs, and embed only the PDB basename
+			// (rather than the absolute build path) into the IMAGE_DEBUG
+			// directory's RSDS entry.
+			// /timestamp:0 forces config->timestamp to 0 in lld-link, which
+			// is the value that ends up in the buffer at hash time. Without
+			// it, lld-link uses wall-clock time as the initial timestamp; if
+			// any code path leaks that value into the buffer before /Brepro
+			// hashes, the hash becomes time-dependent and binaries built at
+			// different times produce different hashes.
+			`-DCMAKE_EXE_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
+			`-DCMAKE_SHARED_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
+		)
+	}
+
+	// Apply string expansions to all the arguments, then route every
+	// project-root-relative path through substDrive so cmake's source-tree
+	// analysis produces drive-independent .obj output paths.
+	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	if err != nil {
+		return err
+	}
+	cmakeArgs = b.substedCmakeArgs(cmakeArgs)
+
+	// Reconfigure cmake if the hash of the arguments does not match the cached
+	// hash.
+	reconfigureCmake := func() error {
+		return b.do("configuring cmake", func() error {
+			_, err := b.invoke(b.tools.cmake, sourceDir, cmakeArgs...)
+			return err
+		})
+	}
+
+	cmakeArgHash := hash(strings.Join(cmakeArgs, "|^|"))
+	cachedArgHashPath := path.Join(buildDir, "cmake-arg-hash.txt")
+	if err := b.runIfHashDiffers(cmakeArgHash, cachedArgHashPath, reconfigureCmake); err != nil {
+		return err
+	}
+
+	if b.actions.Build {
+		b.do("building", func() error {
+			_, err := b.invoke(b.tools.ninja, buildDir, "install")
+			return err
+		})
+	}
+	return nil
+}
+
+type ClangBuildConfig struct {
+	Version           LLVMVersion
+	IsLinux           bool
+	IsPGOInstrumented bool
+	PGOTarget         string
+}
+
+func (c ClangBuildConfig) flavor() string {
+	parts := []string{}
+	if c.IsLinux {
+		parts = append(parts, "linux")
+	} else {
+		parts = append(parts, "windows")
+	}
+	if c.IsPGOInstrumented {
+		parts = append(parts, "pgo")
+	}
+	return strings.Join(parts, "-")
+}
+
+func (b *Builder) windowsSystemIncludes() []string {
+	return []string{
+		b.paths.VSInclude,
+		b.paths.WindowsKitInclude + `/ucrt`,
+		b.paths.WindowsKitInclude + `/shared`,
+		b.paths.WindowsKitInclude + `/um`,
+		b.paths.WindowsKitInclude + `/winrt`,
+	}
+}
+
+// builds clang for the given clang configuration
+func (b *Builder) buildClang(cfg ClangBuildConfig) error {
+	flavor := cfg.flavor()
+	sourceDir := path.Join(b.sourceDir(cfg.Version), "llvm")
+	buildDir := b.buildDir(cfg.Version, clang, flavor)
+	installDir := b.installDir(cfg.Version, clang, flavor)
+	testDir := b.testDir(cfg.Version, clang, flavor)
+	cmakeBuildType := strings.ToUpper(b.cmakeBuildType)
+
+	if b.actions.Clean {
+		b.do("cleaning", func() error {
+			if err := os.RemoveAll(buildDir); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(installDir); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(testDir); err != nil {
+				return err
+			}
+			return nil
+		})
+	}
+
+	if !b.actions.GenPGO && !b.actions.Build {
+		return nil
+	}
+
+	projectsToBuild := []string{"clang", "lld"}
+	if !cfg.IsPGOInstrumented {
+		projectsToBuild = append(projectsToBuild, "clang-tools-extra")
+	}
+
+	cmakeArgs := []string{
+		"-S" + sourceDir,
+		"-B" + buildDir,
+		"-GNinja",
+		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
+		`-DCMAKE_BUILD_TYPE:STRING=` + cmakeBuildType,
+		`-DCMAKE_CXX_STANDARD=17`,
+		`-DCMAKE_PROJECT_LLVM_INCLUDE=${CMakeFiles}/InjectIncludeDirectories.cmake`,
+		`-DLLVM_ENABLE_PROJECTS=` + strings.Join(projectsToBuild, ";"),
+		`-DLLVM_TARGETS_TO_BUILD=AArch64;X86`,
+		`-DEPIC_CLANG_DIR=${EpicClang}`,
+		`-DCMAKE_INSTALL_PREFIX=` + installDir,
+
+		// We need to force disable assertions because the static analyzer has bugs
+		// in Epic code that are only caught by assertions!
+		`-DLLVM_ENABLE_ASSERTIONS=OFF`,
+
+		// Treat warnings as errors
+		"-DLLVM_ENABLE_WERROR=ON",
+
+		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
+		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
+		`-DLLVM_ENABLE_DIA_SDK=OFF`,
+
+		// Reproducible builds: strip project root and SDK root from all embedded
+		// paths, and disable VCS revision embedding to avoid llvm-repo path leaks.
+		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
+		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
+		`-DLLVM_APPEND_VC_REV=OFF`,
+	}
+	if cfg.IsLinux {
+		winCfg := cfg
+		winCfg.IsLinux = false
+		arch := "x86_64-unknown-linux-gnu"
+		cmakeArgs = append(cmakeArgs,
+			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
+			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
+			`-DEPIC_CLANG_ARCH=`+arch,
+			`-DLLVM_NATIVE_TOOL_DIR=`+b.buildDir(winCfg.Version, clang, winCfg.flavor())+"/bin",
+			`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
+			`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
+			`-DLLVM_ENABLE_LIBCXX=OFF`,
+			`-DLLVM_INCLUDE_TESTS=OFF`,
+			`-DLLVM_HOST_TRIPLE=`+arch,
+			`-DCMAKE_POSITION_INDEPENDENT_CODE=ON`,
+
+			// We need to build against zlib for debug info compression.
+			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
+			`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Unix/`+arch+`/Release/libz.a`,
+			`-DZLIB_INCLUDE_DIR:PATH=${ZLib}/include`,
+			`-DHAVE_ZLIB=1`,
+		)
+	} else {
+		// Reproducibility flags applied to both C and C++ compilation:
+		//   /Brepro                       - content-hash TimeDateStamp in each
+		//                                   .obj (preserved in .lib archives).
+		//   -ffile-compilation-dir=.      - embed "." instead of the absolute
+		//                                   cwd in CodeView/DWARF debug info,
+		//                                   so the build path is not baked
+		//                                   into outputs.
+		//   -gno-codeview-command-line    - suppress the S_ENVBLOCK record
+		//                                   that otherwise embeds the full
+		//                                   clang invocation (with absolute
+		//                                   -I/-resource-dir paths) into each
+		//                                   .obj.
+		reproFlags := `/Brepro -ffile-compilation-dir=. -gno-codeview-command-line`
+
+		cFlags := reproFlags
+		cxxFlags := reproFlags + ` /X`
+		for _, inc := range b.windowsSystemIncludes() {
+			cxxFlags += ` /imsvc "` + inc + `"`
+		}
+		cxxFlags += " -Wno-microsoft-unqualified-friend"
+		cxxFlags += " -Wno-microsoft-template"
+
+		// When consuming PGO data, suppress the per-function hash-mismatch
+		// warning. It fires for every function whose IR hash does not match
+		// the profile - includes utility tools (FileCheck, etc.) and any
+		// code not exercised by the profiling workload. LLVM_ENABLE_WERROR=ON
+		// would otherwise turn each into a build-breaking error.
+		// -no-pgo-warn-mismatch is targeted at this specific case.
+		// "unknown function" is already off by default (PGOWarnMissing).
+		if cfg.PGOTarget != "" && isFile(cfg.PGOTarget) {
+			cFlags += " -mllvm -no-pgo-warn-mismatch"
+			cxxFlags += " -mllvm -no-pgo-warn-mismatch"
+		}
+
+		cmakeArgs = append(cmakeArgs,
+			`-DCMAKE_C_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
+			`-DCMAKE_CXX_COMPILER=${Bootstrap}/bin/clang-cl.exe`,
+			`-DCMAKE_LINKER=${Bootstrap}/bin/lld-link.exe`,
+			`-DCMAKE_AR=${Bootstrap}/bin/llvm-lib.exe`,
+			`-DCMAKE_MT=${Bootstrap}/bin/llvm-mt.exe`,
+			`-DCMAKE_RC_COMPILER=${Bootstrap}/bin/llvm-rc.exe`,
+			`-DCMAKE_ASM_MASM_COMPILER=${Bootstrap}/bin/llvm-ml.exe`,
+			`-DCMAKE_ASM_MASM_FLAGS=-m64`,
+			`-DCMAKE_C_FLAGS=`+cFlags,
+			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
+			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
+
+			// Reproducible PE timestamps for both .exe and .dll outputs
+			// (content hash, not wall-clock time), and embed only the PDB
+			// basename (rather than the absolute build path) into the
+			// IMAGE_DEBUG directory's RSDS entry.
+			// /timestamp:0 forces config->timestamp to 0 in lld-link, which
+			// is the value that ends up in the buffer at hash time. Without
+			// it, lld-link uses wall-clock time as the initial timestamp; if
+			// any code path leaks that value into the buffer before /Brepro
+			// hashes, the hash becomes time-dependent and binaries built at
+			// different times produce different hashes.
+			`-DCMAKE_EXE_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
+			`-DCMAKE_SHARED_LINKER_FLAGS=/Brepro /PDBALTPATH:%_PDB% /timestamp:0`,
+
+			// enable generating debuginfo from RELEASE
+			`-DLLVM_ENABLE_PDB=ON`,
+
+			// Always statically link the CRT on Windows.
+			`-DLLVM_USE_CRT_`+cmakeBuildType+`=MT`,
+
+			// We need to build against zlib for debug info compression.
+			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
+			`-DZLIB_LIBRARY:PATH=${ZLib}/lib/Win64/Release/zlibstatic.lib`,
+			`-DZLIB_INCLUDE_DIR:PATH=${ZLib}/include`,
+			`-DHAVE_ZLIB=1`,
+		)
+
+		// Compiler crashes in BLAKE3 assembly code
+		// See: https://github.com/llvm/llvm-project/issues/91041
+		cmakeArgs = append(cmakeArgs, "-DLLVM_DISABLE_ASSEMBLY_FILES=1")
+	}
+
+	if cfg.IsPGOInstrumented {
+		cmakeArgs = append(cmakeArgs,
+			"-DLLVM_BUILD_INSTRUMENTED=IR",
+			"-DLLVM_BUILD_RUNTIME=OFF",
+		)
+	}
+
+	if cfg.PGOTarget != "" {
+		if isFile(cfg.PGOTarget) {
+			cmakeArgs = append(cmakeArgs, "-DLLVM_PROFDATA_FILE="+cfg.PGOTarget)
+		} else {
+			b.log("profdata file not found at '%v'. Building without PGO", cfg.PGOTarget)
+		}
+	}
+
+	if !cfg.IsPGOInstrumented && !cfg.IsLinux && b.cmakeBuildType != "debug" {
+		cmakeArgs = append(cmakeArgs, "-DLLVM_INTEGRATED_CRT_ALLOC=${RpmallocSource}")
+	} else {
+		cmakeArgs = append(cmakeArgs, "-ULLVM_INTEGRATED_CRT_ALLOC")
+	}
+
+	// We want to register that our Clang is different from other Clang's.
+	ClangVendor := "Epic Games, Inc."
+	if cfg.IsPGOInstrumented {
+		ClangVendor = ClangVendor + " INSTRUMENTED DO NOT SHIP"
+	}
+	cmakeArgs = append(cmakeArgs, `-DCLANG_VENDOR=`+ClangVendor)
+
+	// Apply string expansions to all the arguments, then route every
+	// project-root-relative path through substDrive so cmake's source-tree
+	// analysis produces drive-independent .obj output paths.
+	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	if err != nil {
+		return err
+	}
+	cmakeArgs = b.substedCmakeArgs(cmakeArgs)
+
+	// Reconfigure cmake if the hash of the arguments does not match the cached
+	// hash.
+	reconfigureCmake := func() error {
+		return b.do("configuring cmake", func() error {
+			_, err := b.invoke(b.tools.cmake, sourceDir, cmakeArgs...)
+			return err
+		})
+	}
+
+	cmakeArgHash := hash(strings.Join(cmakeArgs, "|^|"))
+	cachedArgHashPath := path.Join(buildDir, "cmake-arg-hash.txt")
+	if err := b.runIfHashDiffers(cmakeArgHash, cachedArgHashPath, reconfigureCmake); err != nil {
+		return err
+	}
+
+	if (b.actions.GenPGO && cfg.IsPGOInstrumented) ||
+		(b.actions.Build && !cfg.IsPGOInstrumented) {
+		b.do("building", func() error {
+			_, err := b.invoke(b.tools.ninja, buildDir, "install")
+			return err
+		})
+	}
+
+	if !cfg.IsLinux {
+		// Copy the compile_commands.json from the build directory to the source directory
+		// so that clangd can do its thing
+		src := path.Join(buildDir, "compile_commands.json")
+		dst := path.Join(b.sourceDir(cfg.Version), "compile_commands.json")
+		if err := copyFile(dst, src); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Temporarily copies the PGO instrumented build to the deploy directory, builds
+// a number of UBA targets, collects the profraw files and merges them into the
+// cfg.Version.profdata file.
+func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
+	profdata := filepath.Join(b.paths.ProfDataDir, cfg.Version.profdata)
+
+	for _, deployDir := range []string{b.paths.WindowsDeployDir, b.paths.LinuxDeployDir} {
+		// Rename the deploy directory so we can run UBT with the profiled version
+		deployBackupDir := deployDir + "-bkp"
+		if isDir(deployBackupDir) && os.RemoveAll(deployBackupDir) != nil {
+			// Backup cannot be removed (probably an executable is in use).
+			// Append a unique suffix.
+			for suffix := 1; ; suffix++ {
+				deployBackupDir = fmt.Sprint(deployDir+"-bkp", suffix)
+				if !isDir(deployBackupDir) || os.RemoveAll(deployBackupDir) == nil {
+					break
+				}
+			}
+		}
+		if err := os.Rename(deployDir, deployBackupDir); err != nil {
+			return fmt.Errorf("failed to rename deployment directory:\n%w", err)
+		}
+		// Put back the deploy directory when we're done
+		defer func() {
+			os.RemoveAll(deployDir)
+			os.Rename(deployBackupDir, deployDir)
+		}()
+		if err := os.MkdirAll(deployDir, 0666); err != nil {
+			return fmt.Errorf("failed to create new deploy directory:\n%w", err)
+		}
+	}
+
+	if err := b.copyToDeploymentDir(cfg); err != nil {
+		return err
+	}
+
+	profrawDir := path.Join(b.intermediateDir(cfg.Version), "profraw")
+	os.RemoveAll(profrawDir)
+	if err := os.MkdirAll(profrawDir, 0666); err != nil {
+		return fmt.Errorf("failed to create profraw directory:\n%w", err)
+	}
+	defer os.RemoveAll(profrawDir)
+
+	b.do("instrumenting build", func() error {
+		targets := []string{`-Target=FortniteServerVkPlay Win64 Shipping`, `-Target=FortniteServerVkPlay LinuxArm64 Shipping`}
+		cleanArgs := append([]string{"/C", "RunUBT.bat", "-Clean"}, targets...)
+		if _, err := b.invoke("cmd", b.paths.ProjectRoot, cleanArgs...); err != nil {
+			return err
+		}
+
+		buildArgs := append([]string{"/C", "RunUBT.bat", "-NoUBA"}, targets...)
+		buildEnv := map[string]string{"LLVM_PROFILE_FILE": path.Join(profrawDir, "%p.profraw")}
+		_, err := b.invokeWithEnv("cmd", b.paths.ProjectRoot, buildEnv, buildArgs...)
+		return err
+	})
+
+	return b.do("merging profraw -> profdata", func() error {
+		if isFile(profdata) {
+			if err := b.p4Edit(profdata); err != nil {
+				return err
+			}
+		}
+		_, err := b.invoke(path.Join(b.paths.Bootstrap, "bin/llvm-profdata.exe"),
+			b.paths.ProfDataDir,
+			"merge",
+			"-output="+profdata,
+			path.Join(profrawDir, "*.profraw"))
+		return err
+	})
+}
+
+// Compares hash to the file content of hashCachePath.
+// Calls lazyTask if the file at hashCachePath does not exist, or the hash content differs.
+// Saves the hash to hashCachePath if lazyTask executed without error.
+func (b *Builder) runIfHashDiffers(hash, hashCachePath string, lazyTask func() error) error {
+	run := true
+	if isFile(hashCachePath) {
+		content, err := os.ReadFile(hashCachePath)
+		if err != nil {
+			return fmt.Errorf("failed to hash cache from '%v'\n%w", hashCachePath, err)
+		}
+		run = string(content) != hash
+	}
+	if run {
+		if err := lazyTask(); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(hashCachePath, []byte(hash), 0666); err != nil {
+		b.log("failed to write hash to '%v': %v", hashCachePath, err)
+	}
+	return nil
+}
+
+// runs tests for the given clang configuration
+func (b *Builder) testClang(cfg ClangBuildConfig) error {
+	buildDir := b.buildDir(cfg.Version, clang, cfg.flavor())
+	testDir := b.testDir(cfg.Version, clang, cfg.flavor())
+	args := []string{
+		buildDir + `/bin/llvm-lit.py`,
+		`${Lit}`,
+		`--path=` + buildDir + `/bin`,
+		`--verbose`,
+		`--param`, `OUTPUT_DIR=` + testDir,
+		`--param`, `EPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
+		`--param`, `SYSROOT_X64_DIR=${CarefullyRedistLinux}/x86_64-unknown-linux-gnu`,
+		`--param`, `SYSROOT_AARCH64_DIR=${CarefullyRedistLinux}/aarch64-unknown-linux-gnueabi`,
+		`--param`, `WINDOWS_SYSTEM_INCLUDES=` + strings.Join(b.windowsSystemIncludes(), ";"),
+	}
+	b.do("running lit tests with verification", func() error {
+		args := append(args, `--param`, `EXTRA_ARGS=" -Xclang -mllvm -Xclang -autortfm-verify"`)
+		args, err := expandList(args, structToMap(b.paths))
+		if err != nil {
+			return err
+		}
+		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
+		return err
+	})
+	b.do("running lit tests without verification", func() error {
+		args := append(args, `--param`, `EXTRA_ARGS=""`)
+		args, err := expandList(args, structToMap(b.paths))
+		if err != nil {
+			return err
+		}
+		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
+		return err
+	})
+	return b.err
+}
+
+// copies the required files out of compiler-rt and clang to the deploy
+// directories for the given LLVM version
+func (b *Builder) copyToDeploymentDir(cfg ClangBuildConfig) error {
+	deployDir := b.deployDir(cfg.IsLinux, cfg.Version)
+	// Read from real on-disk paths — these are just file copies, no need to
+	// route through substDrive.
+	installDir := b.realInstallDir(cfg.Version, clang, cfg.flavor())
+
+	type DstSrc struct {
+		dst, src string
+	}
+
+	var files, dirs []DstSrc
+
+	if cfg.IsLinux {
+		files = []DstSrc{
+			{
+				dst: path.Join(deployDir, "bin/EpicClang++"),
+				src: path.Join(installDir, "bin/clang++"),
+			},
+			{
+				dst: path.Join(deployDir, "bin/ld.lld"),
+				src: path.Join(installDir, "bin/ld.lld"),
+			},
+		}
+		if !cfg.IsPGOInstrumented {
+			files = append(files, DstSrc{
+				dst: path.Join(deployDir, "bin/EpicClangd"),
+				src: path.Join(installDir, "bin/clangd"),
+			})
+		}
+		dirs = []DstSrc{
+			{
+				dst: path.Join(deployDir, "lib/clang"),
+				src: path.Join(installDir, "lib/clang"),
+			},
+		}
+	} else {
+		files = []DstSrc{
+			{
+				dst: path.Join(deployDir, "bin/EpicClang-cl.exe"),
+				src: path.Join(installDir, "bin/clang-cl.exe"),
+			},
+			{
+				dst: path.Join(deployDir, "bin/ld.lld.exe"),
+				src: path.Join(installDir, "bin/ld.lld.exe"),
+			},
+			{
+				dst: path.Join(deployDir, "bin/lld-link.exe"),
+				src: path.Join(installDir, "bin/lld-link.exe"),
+			},
+			{
+				dst: path.Join(deployDir, "bin/llvm-cov.exe"),
+				src: path.Join(installDir, "bin/llvm-cov.exe"),
+			},
+			{
+				dst: path.Join(deployDir, "bin/llvm-profdata.exe"),
+				src: path.Join(installDir, "bin/llvm-profdata.exe"),
+			},
+		}
+		if !cfg.IsPGOInstrumented {
+			files = append(files, DstSrc{
+				dst: path.Join(deployDir, "bin/EpicClangd.exe"),
+				src: path.Join(installDir, "bin/clangd.exe"),
+			})
+		}
+		dirs = []DstSrc{
+			{
+				dst: path.Join(deployDir, "lib/clang"),
+				src: path.Join(installDir, "lib/clang"),
+			},
+		}
+	}
+
+	// Copy files
+	for _, copy := range files {
+		if !isFile(copy.src) {
+			return fmt.Errorf("file '%s' does not exist", copy.src)
+		}
+		if err := copyFile(copy.dst, copy.src); err != nil {
+			return err
+		}
+	}
+
+	// Copy directories
+	for _, copy := range dirs {
+		if !isDir(copy.src) {
+			return fmt.Errorf("directory '%s' does not exist", copy.src)
+		}
+		if err := copyDir(copy.dst, copy.src); err != nil {
+			return err
+		}
+	}
+
+	// Copy compiler-rt content
+	for _, arch := range compilerRTArchitectures {
+		rtInstallDir := b.realInstallDir(cfg.Version, compilerRT, arch)
+		dst := path.Join(deployDir, fmt.Sprintf("lib/clang/%d/lib", cfg.Version.number))
+		src := path.Join(rtInstallDir, "lib")
+		if err := copyDir(dst, src); err != nil {
+			return err
+		}
+	}
+	{
+		// Note: headers are the same between architectures, so just use the first arch.
+		rtInstallDir := b.realInstallDir(cfg.Version, compilerRT, compilerRTArchitectures[0])
+		dst := path.Join(deployDir, fmt.Sprintf("lib/clang/%d/include/sanitizer", cfg.Version.number))
+		src := path.Join(rtInstallDir, "include/sanitizer")
+		if err := copyDir(dst, src); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// copies the required files out of compiler-rt and clang to the deploy
+// directories for all LLVM versions in allLLVMVersions with deployToP4 set to
+// true, and then p4 reconciles the deploy directory.
+func (b *Builder) deploy() error {
+	windowsDeployDir := b.paths.WindowsDeployDir
+	linuxDeployDir := b.paths.LinuxDeployDir
+	deployDirs := []string{windowsDeployDir, linuxDeployDir}
+
+	// Special handling for clangd as it might be in use, and that would cause deletion to fail.
+	for _, llvmVersion := range allLLVMVersions {
+		if llvmVersion.deployToP4 {
+			clangd := path.Join(b.deployDir( /* isLinux */ false, llvmVersion), "bin/EpicClangd.exe")
+			if isFile(clangd) {
+				if os.Remove(clangd) != nil {
+					// Move clangd to the intermediate directory so we can update the executable
+					// even if it is currently being run. Use the real on-disk path here so
+					// deploy does not depend on substDrive being mapped.
+					intermediateDir := b.realIntermediateDir(llvmVersion)
+					var err error
+					for i := range 10 {
+						dst := path.Join(intermediateDir, fmt.Sprintf("active-clangd.exe.%d", i))
+						os.Remove(dst)
+						err = os.Rename(clangd, dst)
+						if err == nil {
+							break
+						}
+					}
+					if err != nil {
+						return fmt.Errorf("failed to move '%v' to '%v'\n%w", clangd, intermediateDir, err)
+					}
+				}
+			}
+		}
+	}
+
+	// Delete all the files in the deploy directories
+	for _, deployDir := range deployDirs {
+		if err := os.RemoveAll(deployDir); err != nil {
+			return err
+		}
+	}
+
+	// Copy the files
+	for _, llvmVersion := range allLLVMVersions {
+		if llvmVersion.deployToP4 {
+			if err := b.copyToDeploymentDir(ClangBuildConfig{Version: llvmVersion, IsLinux: false}); err != nil {
+				return err
+			}
+			if err := b.copyToDeploymentDir(ClangBuildConfig{Version: llvmVersion, IsLinux: true}); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Reconcile the deploy directories
+	for _, deployDir := range deployDirs {
+		if err := b.p4Reconcile(deployDir); err != nil {
+			return err
+		}
+	}
+
+	// Set the executable file type on all the files under <deploy>/bin
+	for _, llvmVersion := range allLLVMVersions {
+		if llvmVersion.deployToP4 {
+			for _, isLinux := range []bool{false, true} {
+				files, err := filepath.Glob(path.Join(b.deployDir(isLinux, llvmVersion), "bin", "*"))
+				if err != nil {
+					return fmt.Errorf("failed to glob executables:\n%w", err)
+				}
+				if len(files) == 0 {
+					return fmt.Errorf("glob for executables returned no files")
+				}
+				for _, file := range files {
+					b.p4SetFileType(file, "binary+x")
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// tools used by the build script
+type Tools struct {
+	cmake  string
+	git    string
+	ninja  string
+	p4     string
+	python string
+}
+
+// finds all the executable tools from rootPaths or on PATH
+func findTools(rootPaths RootPaths) (Tools, error) {
+	tools := Tools{}
+	for _, tool := range []struct {
+		name string
+		dir  string
+		path *string
+	}{
+		{name: "cmake", path: &tools.cmake, dir: rootPaths.CMakeBin},
+		{name: "git", path: &tools.git},
+		{name: "ninja", path: &tools.ninja, dir: rootPaths.NinjaBin},
+		{name: "p4", path: &tools.p4},
+		{name: "python", path: &tools.python, dir: rootPaths.PythonBin},
+	} {
+		if tool.dir != "" {
+			path := path.Join(tool.dir, tool.name+".exe")
+			if !isFile(path) {
+				return Tools{}, fmt.Errorf("could not '%v' at '%v'", tool.name, path)
+			}
+			*tool.path = path
+		} else {
+			path, err := exec.LookPath(tool.name)
+			if err != nil {
+				return Tools{}, fmt.Errorf("could not find path to '%v'\n%w", tool.name, err)
+			}
+			*tool.path = path
+		}
+	}
+	return tools, nil
+}
+
+// returns the UE project root
+func findProjectRoot() (string, error) {
+	dir := scriptDir()
+	for dir != "." {
+		runUBT := path.Join(dir, "RunUBT.bat")
+		if isFile(runUBT) {
+			return dir, nil
+		}
+		parent := path.Dir(dir)
+		if parent == dir || dir == "." {
+			break
+		}
+		dir = parent
+	}
+	return "", fmt.Errorf("could not find project root")
+}
+
+// revision is the revision to query, e.g. "HEAD"
+func (b *Builder) revParse(repo string, revision string) (string, error) {
+	out, err := b.invoke(b.tools.git, repo, "rev-parse", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("failed to determine revision '%v' for '%v'\n%w", revision, repo, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// returns true if the repo HEAD is at the given revision
+func (b *Builder) isHeadAt(repo string, revision string) (bool, error) {
+	head, err := b.revParse(repo, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	query, err := b.revParse(repo, revision)
+	if err != nil {
+		return false, err
+	}
+	return head == query, nil
+}
+
+// fetches (but does not check out) the git tag from the remote repo
+func (b *Builder) fetchTag(repo string, remote string, tag string) error {
+	if !isDir(path.Join(repo, ".git")) {
+		if err := os.MkdirAll(repo, 0666); err != nil {
+			return fmt.Errorf("could not create directory at '%v'\n%w", repo, err)
+		}
+		if _, err := b.invoke(b.tools.git, repo, "init"); err != nil {
+			return fmt.Errorf("failed to initialize git repo at '%v'\n%w", repo, err)
+		}
+		if _, err := b.invoke(b.tools.git, repo, "remote", "add", "origin", remote); err != nil {
+			return fmt.Errorf("failed to add remote '%v' at '%v'\n%w", remote, repo, err)
+		}
+	}
+	if _, err := b.invoke(b.tools.git, repo, "fetch", "origin", fmt.Sprintf("refs/tags/%[1]v:refs/tags/%[1]v", tag)); err != nil {
+		return fmt.Errorf("failed to fetch tag '%v' at '%v'\n%w", tag, repo, err)
+	}
+	return nil
+}
+
+// fetches and checks out the git tag from the remote repo
+func (b *Builder) checkoutTag(repo string, remote string, tag string) error {
+	if err := b.fetchTag(repo, remote, tag); err != nil {
+		return err
+	}
+	if _, err := b.invoke(b.tools.git, repo, "reset", "--hard", tag); err != nil {
+		return fmt.Errorf("failed to set head to '%v' at '%v'\n%w", tag, repo, err)
+	}
+	return nil
+}
+
+// returns true if the given tag is an ancestor of (or equal to) HEAD in the repo.
+// Returns false if the tag does not exist, the repo is not initialized, or HEAD
+// is on a different branch.
+func (b *Builder) isTagAncestor(repo, tag string) bool {
+	_, err := b.invoke(b.tools.git, repo, "merge-base", "--is-ancestor", tag, "HEAD")
+	if err == nil {
+		return true
+	}
+	// git merge-base --is-ancestor exits with code 1 if not an ancestor.
+	// Any other failure is also treated as "not ancestor".
+	return false
+}
+
+// resets the repo to the given tag and cleans untracked files.
+func (b *Builder) cleanToTag(repo, tag string) error {
+	if _, err := b.invoke(b.tools.git, repo, "reset", "--hard", tag); err != nil {
+		return fmt.Errorf("failed to reset repo '%v' to tag '%v'\n%w", repo, tag, err)
+	}
+	if _, err := b.invoke(b.tools.git, repo, "clean", "-fd"); err != nil {
+		return fmt.Errorf("failed to clean repo '%v'\n%w", repo, err)
+	}
+	return nil
+}
+
+// returns the number of commits HEAD is ahead of the given ref.
+func (b *Builder) countCommitsAbove(repo, ref string) (int, error) {
+	out, err := b.invoke(b.tools.git, repo, "rev-list", "--count", ref+"..HEAD")
+	if err != nil {
+		return 0, fmt.Errorf("failed to count commits above '%v' in '%v'\n%w", ref, repo, err)
+	}
+	return strconv.Atoi(strings.TrimSpace(out))
+}
+
+// generates patches for all commits above ref by writing them to a temp
+// directory via "git format-patch -o". Using -o avoids the --stdout splitting
+// issues where patch content boundaries can vary based on the number of
+// patches in the series.
+func (b *Builder) generateSourcePatches(repo, ref string) ([]patchFile, error) {
+	tmpDir, err := os.MkdirTemp("", "source-patches-*")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	if _, err := b.invoke(b.tools.git, repo, "format-patch", ref+"..HEAD", "--no-signature", "-o", tmpDir); err != nil {
+		return nil, fmt.Errorf("failed to generate patches from source:\n%w", err)
+	}
+
+	return readPatches(tmpDir)
+}
+
+// calls p4 edit on the given path
+func (b *Builder) p4Edit(path string) error {
+	dir := path
+	if isDir(path) {
+		path += "/..."
+	} else {
+		dir = filepath.Dir(path)
+	}
+	if _, err := b.invoke(b.tools.p4, dir, "edit", path); err != nil {
+		return fmt.Errorf("failed to p4 edit '%v'\n%w", path, err)
+	}
+	return nil
+}
+
+// calls p4 reconcile on the given path
+func (b *Builder) p4Reconcile(path string) error {
+	dir := path
+	if isDir(path) {
+		path += "/..."
+	} else {
+		dir = filepath.Dir(path)
+	}
+	if _, err := b.invoke(b.tools.p4, dir, "reconcile", path, "-a", "-d", "-e"); err != nil {
+		return fmt.Errorf("failed to p4 reconcile '%v'\n%w", path, err)
+	}
+	return nil
+}
+
+// calls "p4 revert -a" on the given path, reverting only files that are open
+// for edit / integrate but unchanged from the depot revision. Files open for
+// add or delete are left alone.
+func (b *Builder) p4RevertUnchanged(path string) error {
+	dir := path
+	if isDir(path) {
+		path += "/..."
+	} else {
+		dir = filepath.Dir(path)
+	}
+	if _, err := b.invoke(b.tools.p4, dir, "revert", "-a", path); err != nil {
+		return fmt.Errorf("failed to p4 revert -a '%v'\n%w", path, err)
+	}
+	return nil
+}
+
+// invokes p4 to set the file type of filePath to fileType
+func (b *Builder) p4SetFileType(filePath, fileType string) error {
+	dir := filepath.Dir(filePath)
+	if _, err := b.invoke(b.tools.p4, dir, "reopen", "-t", fileType, filePath); err != nil {
+		return fmt.Errorf("failed to set p4 file type '%v' for '%v'\n%w", fileType, filePath, err)
+	}
+	return nil
+}
+
+// calls exe with the given args, and returns the captured stdout
+func (b *Builder) invoke(exe, dir string, args ...string) (string, error) {
+	return b.invokeWithEnv(exe, dir, nil /* env */, args...)
+}
+
+// calls exe with the given args and environment and returns the captured stdout
+func (b *Builder) invokeWithEnv(exe, dir string, env map[string]string, args ...string) (string, error) {
+	var envList []string
+	if len(env) > 0 {
+		mergedEnv := map[string]string{}
+		for _, pair := range os.Environ() {
+			kv := strings.SplitN(pair, "=", 2)
+			if len(kv) > 1 {
+				mergedEnv[kv[0]] = kv[1]
+			} else {
+				mergedEnv[kv[0]] = ""
+			}
+		}
+		maps.Copy(mergedEnv, env)
+		keys := []string{}
+		for key := range mergedEnv {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			envList = append(envList, key+"="+mergedEnv[key])
+		}
+	}
+
+	var out string
+	b.verbose("running: %v", strings.Join(append([]string{exe}, args...), " "))
+	b.verbose("working dir: %v", dir)
+	outBuf := &bytes.Buffer{}
+	combinedBuf := &bytes.Buffer{}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = dir
+	cmd.Env = envList
+
+	if b.isVerbose {
+		cmd.Stdout = io.MultiWriter(os.Stdout, outBuf)
+		cmd.Stderr = io.MultiWriter(os.Stderr)
+	} else {
+		combinedBufWriter := ConcurrentWriter{w: combinedBuf}
+		if stdoutIsTerminal {
+			buildProgressWriter := newProgressWriter(b.treePrefix(), os.Stdout)
+			defer buildProgressWriter.Close()
+			cmd.Stdout = io.MultiWriter(outBuf, &combinedBufWriter, buildProgressWriter)
+		} else {
+			cmd.Stdout = io.MultiWriter(outBuf, &combinedBufWriter)
+		}
+		cmd.Stderr = &combinedBufWriter
+	}
+	if err := cmd.Run(); err != nil {
+		if b.isVerbose {
+			return "", fmt.Errorf("command '%v %v' failed with %w", exe, strings.Join(args, " "), err) // output already printed
+		} else {
+			return "", fmt.Errorf("command '%v %v' failed with %w:\n%v", exe, strings.Join(args, " "), err, combinedBuf.String())
+		}
+	}
+	out = outBuf.String()
+	return out, nil
+}
+
+var (
+	reBuildStep    = regexp.MustCompile(`\[(\d+)/(\d+)\] (.*)+`)
+	reSwitchTarget = regexp.MustCompile(`\*\* For ([\w-]+) \*\*`)
+	spinSymbols    = []rune{'⣷', '⣯', '⣟', '⡿', '⢿', '⣻', '⣽', '⣾'}
+	blockSymbols   = []rune{'▏', '▎', '▍', '▌', '▋', '▊', '▉'}
+)
+
+// ANSI escape sequences
+const (
+	ansiEsc           = "\u001B["
+	ansiEscEraseLine  = ansiEsc + "2K"
+	ansiEscCursorLeft = ansiEsc + "G"
+	ansiEscNormal     = ansiEsc + "0m"
+	ansiEscFaint      = ansiEsc + "2m"
+	ansiEscRed        = ansiEsc + "31m"
+	ansiEscGreen      = ansiEsc + "32m"
+	ansiEscBlue       = ansiEsc + "34m"
+)
+
+// Returns a writer that reports build progress on a single line.
+type progressWriter struct {
+	prefix        string
+	out           io.Writer
+	start         time.Time
+	pending       string
+	hasPrinted    bool
+	currentTarget string
+	statusCount   int
+}
+
+func newProgressWriter(prefix string, out io.Writer) io.WriteCloser {
+	return &progressWriter{prefix: prefix, out: out, start: time.Now()}
+}
+
+func (w *progressWriter) Write(out []byte) (n int, err error) {
+	lines := strings.Split(string(out), "\n")
+	for _, line := range lines[:len(lines)-1] {
+		line = strings.Trim(line, "\r")
+		if len(w.pending) > 0 {
+			line = string(w.pending) + line
+			w.pending = ""
+		}
+		if err := w.onLine(line); err != nil {
+			return len(out), err
+		}
+	}
+	if lastLine := lines[len(lines)-1]; len(lastLine) > 0 {
+		w.pending = lastLine
+	}
+	return len(out), nil
+}
+
+func (w *progressWriter) Close() error {
+	if w.hasPrinted {
+		fmt.Fprint(w.out, ansiEscEraseLine, ansiEscCursorLeft)
+	}
+	return nil
+}
+
+func (w *progressWriter) onLine(line string) error {
+	if match := reSwitchTarget.FindStringSubmatch(line); len(match) == 2 {
+		w.currentTarget = match[1]
+		return nil
+	}
+	if match := reBuildStep.FindStringSubmatch(line); len(match) == 4 {
+		buf := &bytes.Buffer{}
+		if w.hasPrinted {
+			fmt.Fprint(buf, ansiEscEraseLine, ansiEscCursorLeft)
+		}
+		w.hasPrinted = true
+
+		fmt.Fprint(buf, w.prefix)
+
+		const progressWidth = 20
+		step, _ := strconv.Atoi(match[1])
+		count, _ := strconv.Atoi(match[2])
+		desc := match[3]
+		progressRatio := float64(step) / float64(count)
+
+		fmt.Fprint(buf, string(spinSymbols[w.statusCount%len(spinSymbols)]))
+		w.statusCount++
+		fmt.Fprint(buf, ansiEscFaint, " [", ansiEscNormal, ansiEscGreen)
+		numSolidBlocks := progressRatio * (progressWidth - 1)
+		for range int(numSolidBlocks) {
+			fmt.Fprint(buf, "▉")
+		}
+		fract := numSolidBlocks - math.Floor(numSolidBlocks)
+		fmt.Fprint(buf, string(blockSymbols[int(fract*float64(len(blockSymbols)))]))
+		for range progressWidth - int(numSolidBlocks) {
+			fmt.Fprint(buf, " ")
+		}
+		fmt.Fprint(buf, ansiEscNormal, ansiEscFaint, "] ")
+
+		if w.currentTarget != "" {
+			fmt.Fprint(buf, ansiEscBlue, w.currentTarget, ": ")
+		}
+
+		fmt.Fprint(buf, ansiEscFaint)
+		fmt.Fprintf(buf, "[%v/%v] ", step, count)
+
+		if step > 0 {
+			itemAvrTime := time.Since(w.start) / time.Duration(step)
+			remaining := count - step
+			mins := int((time.Duration(remaining) * itemAvrTime).Minutes())
+			if mins > 0 {
+				fmt.Fprintf(buf, "~%vm ", mins)
+			}
+		}
+
+		if len(desc) <= 100 {
+			fmt.Fprint(buf, ansiEscNormal, desc)
+		} else {
+			fmt.Fprint(buf,
+				ansiEscNormal, desc[:50],
+				ansiEscFaint, "…",
+				ansiEscNormal, desc[len(desc)-49:])
+		}
+
+		_, err := w.out.Write(buf.Bytes())
+		return err
+	}
+	return nil
+}
+
+// A wrapper helper for hierarchical build steps.
+// Logs the step, and then executes action. If action returns an error then all
+// future calls to do() will become no-op.
+// Returns nil if no errors have been raised, or the first error returned by
+// action or any past action.
+func (b *Builder) do(description string, action func() error) error {
+	if b.err != nil {
+		return b.err
+	}
+	b.log("%v...", description)
+	b.stepDepth++
+	start := time.Now()
+	err := action()
+	duration := time.Since(start)
+	if err != nil && b.err == nil && err != errErrorAlreadyPrinted {
+		fmt.Printf("%vfailed in %v: %v%v%v\n", b.treePrefix(), duration, ansiEscRed, err, ansiEscNormal)
+		err = errErrorAlreadyPrinted
+		b.err = err
+	}
+	fmt.Printf("%vdone in %v\n", b.treePrefix(), duration)
+	b.stepDepth--
+	return err
+}
+
+// Returns the tree prefix to use on log messages
+func (b *Builder) treePrefix() string {
+	if b.stepDepth > 0 {
+		return strings.Repeat("│  ", b.stepDepth-1) + "└─ "
+	}
+	return "└─ "
+}
+
+// logs the message
+func (b *Builder) log(msg string, args ...any) {
+	var indent string
+	if b.stepDepth >= 1 {
+		indent = strings.Repeat("│  ", b.stepDepth-1) + "├─ "
+	}
+	for _, line := range strings.Split(fmt.Sprintf(msg, args...), "\n") {
+		fmt.Println(indent + line)
+	}
+}
+
+type conflictChoice int
+
+const (
+	chooseSource conflictChoice = iota // keep the git (source) version
+	chooseP4                           // keep the P4 (perforce) version
+)
+
+// promptConflictResolution asks the user to pick source (git) or P4 to
+// resolve a patch conflict. If stdin is not a terminal, returns an error.
+func promptConflictResolution(patchIndex int, patchName, description string) (conflictChoice, error) {
+	if !stdoutIsTerminal {
+		if patchName != "" {
+			return 0, fmt.Errorf("conflict at patch %d (%v): %s. Manual resolution required", patchIndex, patchName, description)
+		}
+		return 0, fmt.Errorf("conflict at patch %d: %s. Manual resolution required", patchIndex, description)
+	}
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		if patchName != "" {
+			fmt.Printf("Conflict at patch %d (%v): %s.\n", patchIndex, patchName, description)
+		} else {
+			fmt.Printf("Conflict at patch %d: %s.\n", patchIndex, description)
+		}
+		fmt.Print("Pick version to keep - [s]ource (git) or [p]4 (perforce)? ")
+		input, _ := reader.ReadString('\n')
+		input = strings.TrimSpace(strings.ToLower(input))
+		switch input {
+		case "s", "source", "git":
+			return chooseSource, nil
+		case "p", "p4", "perforce":
+			return chooseP4, nil
+		default:
+			fmt.Println("Please enter 's' for source (git) or 'p' for P4 (perforce).")
+		}
+	}
+}
+
+// logs the message if verbose printing is enabled
+func (b *Builder) verbose(msg string, args ...any) {
+	if b.isVerbose {
+		b.log(msg, args...)
+	}
+}
+
+// scriptDir returns the directory of this script function
+func scriptDir() string {
+	_, file, _, ok := runtime.Caller(1)
+	if !ok {
+		return ""
+	}
+	path := filepath.ToSlash(filepath.Dir(file))
+	// Normalize the drive letter to uppercase. runtime.Caller() may return
+	// a lowercase drive letter when invoked from certain shells (e.g. git
+	// bash / mingw), causing cmake arg hash mismatches and full rebuilds.
+	if len(path) >= 2 && path[1] == ':' {
+		path = strings.ToUpper(path[:1]) + path[1:]
+	}
+	return path
+}
+
+// returns true if a file exists at path
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return !info.IsDir()
+}
+
+// returns true if a directory exists at path
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return info.IsDir()
+}
+
+// creates a new directory at path (including any missing parents) if it does
+// not already exist.
+func mkdir(path string) error {
+	if !isDir(path) {
+		if err := os.MkdirAll(path, 0777); err != nil {
+			return fmt.Errorf("failed to create directory at '%v'\n%w", path, err)
+		}
+	}
+	return nil
+}
+
+// copyFile copies the file from src to dst, creating any necessary
+// directories for the target file.
+// Will replace the existing file at dst if it already exists.
+func copyFile(dst, src string) error {
+	err := func() error {
+		if !isFile(src) {
+			return fmt.Errorf("'%v' is not a file", src)
+		}
+		dstDir := filepath.Dir(dst)
+		if !isDir(dstDir) {
+			if err := mkdir(dstDir); err != nil {
+				return err
+			}
+		}
+		srcFile, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer srcFile.Close()
+
+		info, err := srcFile.Stat()
+		if err != nil {
+			return err
+		}
+
+		dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0666|info.Mode()&0777)
+		if err != nil {
+			return err
+		}
+		defer dstFile.Close()
+
+		_, err = io.Copy(dstFile, srcFile)
+		return err
+	}()
+	if err != nil {
+		return fmt.Errorf("failed to copy file from '%v' to '%v':\n%w", src, dst, err)
+	}
+	return nil
+}
+
+// copyDir copies the directory and all its content from src to dst.
+// Appends to the target directory if it already exists.
+func copyDir(dst, src string) error {
+	if !isDir(src) {
+		return fmt.Errorf("'%v' is not a directory", src)
+	}
+	if isFile(dst) {
+		return fmt.Errorf("'%v' is a file", dst)
+	}
+
+	if err := mkdir(dst); err != nil {
+		return err
+	}
+
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			if err := copyFile(filepath.Join(dst, rel), path); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// returns a hex formatted SHA256 of the input string
+func hash(s string) string {
+	h := sha256.New()
+	h.Write([]byte(s))
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// PatchCacheEntry stores the filename and normalized content hash of a single patch.
+type PatchCacheEntry struct {
+	File string `json:"file"`
+	Hash string `json:"hash"`
+}
+
+var (
+	reFromLine     = regexp.MustCompile(`(?m)^From [0-9a-f]{40} .*\n`)
+	reFromHeader   = regexp.MustCompile(`(?m)^From: .*\n`)
+	reDateHeader   = regexp.MustCompile(`(?m)^Date: .*\n`)
+	reIndexLine    = regexp.MustCompile(`(?m)^index [0-9a-f]+\.\.[0-9a-f]+ \d+\n`)
+	rePatchSubject = regexp.MustCompile(`(?m)^(Subject: )\[PATCH[^\]]*\] `)
+	reGitTrailer   = regexp.MustCompile(`(?m)\n-- \n[\s\S]*$`)
+)
+
+// stripPatchMetadata removes personal metadata and volatile headers from
+// git format-patch output, producing a clean patch suitable for P4 storage.
+// Strips: From <sha> line, From: author, Date:, [PATCH N/M] prefix, git version trailer.
+// Keeps: Subject, body, stat, diff content (including index lines).
+func stripPatchMetadata(content string) string {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = reFromLine.ReplaceAllString(content, "")
+	content = reFromHeader.ReplaceAllString(content, "")
+	content = reDateHeader.ReplaceAllString(content, "")
+	content = rePatchSubject.ReplaceAllString(content, "${1}")
+	content = reGitTrailer.ReplaceAllString(content, "\n")
+	content = strings.TrimLeft(content, "\n")
+	return content
+}
+
+// normalizePatchContent strips all volatile content for hash comparison.
+// This is stripPatchMetadata plus stripping index lines (which vary across
+// regeneration but don't represent logical changes).
+func normalizePatchContent(content string) string {
+	content = stripPatchMetadata(content)
+	content = reIndexLine.ReplaceAllString(content, "")
+	return content
+}
+
+// hashPatch returns the SHA-256 of the normalized patch content.
+func hashPatch(content string) string {
+	return hash(normalizePatchContent(content))
+}
+
+// extractCommitMessage extracts the commit subject and body from a patch file.
+// Returns the full commit message (subject + optional body).
+func extractCommitMessage(content string) string {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	// Extract subject
+	subject := ""
+	if idx := strings.Index(content, "Subject: "); idx >= 0 {
+		end := strings.Index(content[idx:], "\n")
+		if end >= 0 {
+			subject = content[idx+len("Subject: ") : idx+end]
+		}
+	}
+	if subject == "" {
+		return "patch"
+	}
+	// Strip [PATCH N/M] prefix if still present
+	if rePatchSubject.MatchString("Subject: " + subject) {
+		subject = rePatchSubject.ReplaceAllString("Subject: "+subject, "Subject: ")
+		subject = strings.TrimPrefix(subject, "Subject: ")
+	}
+
+	// Extract body (between blank line after headers and the "---" separator)
+	body := ""
+	if sepIdx := strings.Index(content, "\n---\n"); sepIdx >= 0 {
+		// Find the blank line that separates headers from body
+		headerEnd := strings.Index(content, "\n\n")
+		if headerEnd >= 0 && headerEnd+2 < sepIdx {
+			body = strings.TrimSpace(content[headerEnd+2 : sepIdx])
+		}
+	}
+
+	if body != "" {
+		return subject + "\n\n" + body
+	}
+	return subject
+}
+
+// readPatchDir reads *.patch files from a directory and returns their paths in
+// sorted order. Returns (nil, nil) if the directory does not exist.
+func readPatchDir(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var patches []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".patch") {
+			patches = append(patches, path.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(patches)
+	return patches, nil
+}
+
+// readPatches reads all *.patch files from a directory and returns them as
+// patchFile values. Returns (nil, nil) if the directory does not exist.
+func readPatches(dir string) ([]patchFile, error) {
+	paths, err := readPatchDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	patches := make([]patchFile, len(paths))
+	for i, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read patch file '%v': %w", p, err)
+		}
+		patches[i] = patchFile{name: filepath.Base(p), content: string(data)}
+	}
+	return patches, nil
+}
+
+// loadPatchCache loads the per-patch cache from a JSON file.
+// Returns nil if the file does not exist.
+func loadPatchCache(cachePath string) ([]PatchCacheEntry, error) {
+	data, err := os.ReadFile(cachePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to read patch cache '%v': %w", cachePath, err)
+	}
+	var entries []PatchCacheEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("failed to parse patch cache '%v': %w", cachePath, err)
+	}
+	return entries, nil
+}
+
+// savePatchCache writes per-patch cache entries to a JSON file.
+func savePatchCache(cachePath string, entries []PatchCacheEntry) error {
+	data, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal patch cache: %w", err)
+	}
+	if err := os.WriteFile(cachePath, data, 0666); err != nil {
+		return fmt.Errorf("failed to write patch cache '%v': %w", cachePath, err)
+	}
+	return nil
+}
+
+// recurses the string fields of the structure pointed to by structurePtr,
+// expanding all ${blah} substrings with the values of fields with given tag.
+func expandAllFields(structurePtr any) error {
+	structure := reflect.ValueOf(structurePtr).Elem()
+	replacements := structToMap(structure.Interface())
+	for i, n := 0, structure.NumField(); i < n; i++ {
+		value := structure.Field(i).String()
+		for {
+			expanded, err := expand(value, replacements)
+			if err != nil {
+				return err
+			}
+			if expanded == value {
+				break
+			}
+			value = expanded
+		}
+		structure.Field(i).SetString(value)
+	}
+	return nil
+}
+
+// transforms a structure of string fields into a map of field-name to field-value.
+func structToMap(structure any) map[string]string {
+	s := reflect.ValueOf(structure)
+	out := map[string]string{}
+	for i, n := 0, s.NumField(); i < n; i++ {
+		out[s.Type().Field(i).Name] = s.Field(i).String()
+	}
+	return out
+}
+
+var reToken = regexp.MustCompile(`\${(\w+)}`)
+
+// returns a string expansion, replacing all ${blah} substrings with the string
+// value in the replacements map.
+func expand(str string, replacements map[string]string) (string, error) {
+	var err error
+	for err == nil {
+		expanded := reToken.ReplaceAllStringFunc(str, func(key string) string {
+			key = key[2 : len(key)-1]
+			replacement, ok := replacements[key]
+			if !ok {
+				err = fmt.Errorf("replacements does not have a field with name '%v'", key)
+				return ""
+			}
+			return replacement
+		})
+		if expanded == str {
+			break
+		}
+		str = expanded
+	}
+	if err != nil {
+		return "", err
+	}
+	return str, nil
+}
+
+// expands all the strings by calling expand(s, replacements) on each string in
+// strings, returning the expanded string list.
+func expandList(strings []string, replacements map[string]string) ([]string, error) {
+	out := make([]string, len(strings))
+	for i := range strings {
+		replaced, err := expand(strings[i], replacements)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = replaced
+	}
+	return out, nil
+}
+
+// An implementation of io.Writer that makes concurrent writes to the underlying writer, safe.
+type ConcurrentWriter struct {
+	w io.Writer
+	m sync.Mutex
+}
+
+func (c *ConcurrentWriter) Write(p []byte) (n int, err error) {
+	c.m.Lock()
+	defer c.m.Unlock()
+	return c.w.Write(p)
+}

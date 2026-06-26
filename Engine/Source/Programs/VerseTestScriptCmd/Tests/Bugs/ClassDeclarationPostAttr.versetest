@@ -1,0 +1,4 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# TODO: This currently triggers an ensure, but should produce a nice compile error at least.
+#ClassPostAttr := class<native> {}

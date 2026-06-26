@@ -1,0 +1,139 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/SpatialMath }
+using { /Verse.org/Native }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
+
+# Temp workaround: Once <native> can be written in interfaces, this can be deleted; Construct these in-place in C++ in each <native> function, hiding this detail from Verse.
+# Why this is needed: <reads> functions like GetCollisionMaterial cannot construct some invalid class to return in-place, as they're <reads> without <writes><allocates> (i.e.: Not <transacts>)
+# Hence, they need a static to return if the mesh_part cast fails. While we could (probably) safely change <transacts> to <reads> later without breaking user-written code, 
+# that's not a risk we *have* to take if we use this trick instead.
+# Why not make collision_material use class<computes>?: We lock ourselves out of having mutables inside collision_material if we do that, and in a way that cannot be undone in prod. 
+# Why not move these into the has_collision interface?: It creates weird problems if the interface is <native>. It seems to create V_BIND_FIELD's in the VNI that cause any native-bound (VCLASS_NativeBound)
+# inheriting from the interface to expect the fields to be <native>. However, you can't write the keyword <native> within an interface yet, so that's unfixable. 
+@available{MinUploadedAtFNVersion := 4100}
+HasCollisionInvalids<epic_internal> := module:
+    InvalidCollisionMaterial<epic_internal>:collision_material := MakeCollisionMaterial(0.0,0.0,0.0)
+
+@experimental
+@available{MinUploadedAtFNVersion := 4100}
+has_collision<public><native> := interface<epic_internal>(has_mesh_part_support):
+
+    @doc("True if any associated physics objects are physically collidable")
+    GetCollidable<final><public><native_callable>()<reads>:logic = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.GetCollidableImpl()
+        return false
+
+    @doc("Set the physics collidability for all associated physics objects")
+    SetCollidable<final><public><native_callable>(In:logic):void = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasCollisionImpl.SetCollidableImpl(In)
+
+    GetCollisionMaterial<final><epic_internal><native_callable>()<reads>:collision_material = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.GetCollisionMaterialImpl()
+        return HasCollisionInvalids.InvalidCollisionMaterial
+
+    SetCollisionMaterial<final><epic_internal><native_callable>(In:collision_material):void = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasCollisionImpl.SetCollisionMaterialImpl(In)
+
+    # Naming convention was incorrect. None of this was ever <public> in prod, but could've been used internally. 
+    # Hence, keep <epic_internal> forever, @deprecated, and remap to the correctly-named <public> versions
+    @deprecated
+    @experimental
+    GetCollisionEnteredEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = GetBeginCollideEvent()
+    @deprecated
+    @experimental
+    GetCollisionExitedEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = GetEndCollideEvent()
+    @deprecated
+    @experimental
+    GetOverlapEnteredEvent<epic_internal><final><native_callable>():listenable(generator(overlap_hit)) = GetBeginOverlapEvent()
+    @deprecated
+    @experimental
+    GetOverlapExitedEvent<epic_internal><final><native_callable>():listenable(generator(overlap_hit)) = GetEndOverlapEvent()
+    # GetCollisionEvent is correct
+
+    # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
+    @experimental
+    GetBeginCollideEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.CollisionEnteredEventImpl
+        return subscribable_event_intrnl(generator(collision_hit)){}
+
+    # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
+    @experimental
+    GetCollisionEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.CollisionEventImpl
+        return subscribable_event_intrnl(generator(collision_hit)){}
+
+    # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
+    @experimental
+    GetEndCollideEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.CollisionExitedEventImpl
+        return subscribable_event_intrnl(generator(collision_hit)){}
+
+    # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
+    @experimental
+    GetBeginOverlapEvent<public><final><native_callable>():listenable(generator(overlap_hit)) = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.OverlapEnteredEventImpl
+        return subscribable_event_intrnl(generator(overlap_hit)){}
+
+    # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
+    @experimental
+    GetEndOverlapEvent<public><final><native_callable>():listenable(generator(overlap_hit)) = 
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasCollisionImpl.OverlapExitedEventImpl
+        return subscribable_event_intrnl(generator(overlap_hit)){}
+
+
+
+# Temp workaround for no support for <native> interface members:
+
+@available{MinUploadedAtFNVersion := 4100}
+has_collision_impl<epic_internal><native><final> := class<epic_internal>():
+    GetCollidableImpl<epic_internal><native>()<reads>:logic
+    SetCollidableImpl<epic_internal><native>(In:logic):void
+    GetCollisionMaterialImpl<epic_internal><native>()<reads>:collision_material
+    SetCollisionMaterialImpl<epic_internal><native>(In:collision_material):void
+    @experimental
+    CollisionEnteredEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+    @experimental
+    CollisionEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+    @experimental
+    CollisionExitedEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
+
+    @experimental
+    OverlapEnteredEventImpl<epic_internal><native>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
+    @experimental
+    OverlapExitedEventImpl<epic_internal><native>:listenable(generator(overlap_hit)) = subscribable_event_intrnl(generator(overlap_hit)){}
+
+    @replicated("RepNotify")
+    var IsCollidableInternal<private><native>:logic = false
+    OnRep_IsCollidableInternal<private><native>():void
+
+    @replicated("RepNotify")
+    var CollisionMaterialInternal<private><native>:collision_material = HasCollisionInvalids.InvalidCollisionMaterial
+    OnRep_CollisionMaterialInternal<private><native>():void

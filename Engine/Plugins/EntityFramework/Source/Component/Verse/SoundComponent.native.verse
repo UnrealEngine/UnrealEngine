@@ -1,0 +1,60 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Assets }
+using { /Verse.org/Native }
+using { /Verse.org/Simulation }
+using { /Verse.org/SpatialMath }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
+
+sound_component<native><public> := class<epic_internal><abstract><final_super>(component, property_changed_interface, enableable):
+
+    # component interface
+    OnInitializedInternal<native><override>():void
+    OnUninitializingInternal<native><override>():void
+    OnAddedToSceneInternal<native><override>():void
+    OnRemovingFromSceneInternal<native><override>():void
+    OnBeginSimulationInternal<native><override>():void
+    
+    # Begin Playable implementation
+    @editable
+    @replicated("")
+    var<private> AutoPlay<public><native>:logic = true
+
+    @doc("Play the sound asset")
+    Play<public><native>()<predicts>:void
+
+    @doc("Stop the sound asset")
+    Stop<public><native>()<predicts>:void
+    # End Playable implementation
+
+    # Begin Enableable implementation
+    @doc("Enable the sound component.")
+    Enable<override><native>():void
+
+    @doc("Disable the sound component.")
+    Disable<override><native>():void
+
+    @doc("Succeeds if the sound component is enabled, fails if it is disabled.")
+    IsEnabled<override><native>()<decides><transacts>:void
+
+    @editable
+    @replicated("RepNotify")
+    var<private> Enabled<public><native>:logic = true
+    # End Enableable implementation
+    
+    @doc("The path to the sound asset")
+    InternalMetaSoundAssetPath<epic_internal><native>:metasound = metasound{}
+    
+    # Need a replicated property to indicate to the client whether this is
+    # a standalone component or wrapping actor based functionality
+    @replicated("")
+    var bWantsImplementation<private><native>:logic=true
+
+    @replicated("RepNotify")
+    var StartCounter<private><native>:int = -1
+
+    OnRep_StartCounter<private><native>():void
+    OnRep_Enabled<private><native>():void
+    OnRep_Sound<private><native>():void
+    
+    OnPropertyChangedFromVerse<native><override>(PropertyName:string)<transacts>:void

@@ -1,0 +1,47 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Native }
+
+### registering Verse objects (ie. class instances) with the <predicts> runtime
+PredictsServerRegisterObject<epic_internal><native>(:any)<transacts>:any
+
+### mark object fields for replication
+PredictsServerMarkObjectField<epic_internal><native>(Obj:any, FieldName:string)<transacts>:void
+
+### internals
+PredictsIsRunningOnServer<epic_internal><native>()<transacts><decides><predicts>:void
+
+### debugging
+PredictsDebugServerMode<epic_internal><native>()<transacts>:void
+PredictsDebugClientMode<epic_internal><native>(NodeID:int)<transacts><decides>:void
+PredictsDebugIsFrankenServer<epic_internal><native>()<transacts><decides>:void
+PredictsDebugIsFrankenClient<epic_internal><native>()<transacts><decides>:void
+PredictsDebugIsFrankenTest<epic_internal><native>()<transacts><decides>:void
+PredictsDebugAddClientWithID<epic_internal><native>(ClientID:int)<transacts>:void
+PredictsDebugRemoveClientWithID<epic_internal><native>(ClientID:int)<transacts>:void
+
+PredictsDebugFindObjectID<epic_internal><native>(Obj:any)<transacts><decides>:int
+PredictsDebugGetObjectSeq<epic_internal><native>(Obj:any)<transacts><decides>:int
+PredictsDebugGetObjectGen<epic_internal><native>(Obj:any)<transacts><decides>:int
+PredictsDebugFindObject<epic_internal><native>(ObjectID:int)<decides><transacts>:any
+
+PredictsDebugNameObject<epic_internal><native>(Obj:any, Name:string)<transacts><decides>:void
+PredictsDebugFindObjectNamed<epic_internal><native>(Name:string)<transacts><decides>:any
+
+PredictsDebugNameID<epic_internal><native>(ID:int, Name:string)<transacts>:void
+PredictsDebugFindNamedID<epic_internal><native>(Name:string)<transacts><decides>:int
+
+PredictsDebugReplicateToClients<epic_internal><native>()<transacts>:void
+PredictsDebugUseReachabilityBasedReplication<epic_internal><native>()<transacts>:void
+
+PredictsDebugRegisterFunc<epic_internal><native>(:int, :type{_()<predicts>:void})<transacts>:int
+PredictsDebugUnregisterFunc<epic_internal><native>(:int)<transacts>:void
+PredictsDebugCallFunc<epic_internal><native>(:int)<transacts>:void
+PredictsDebugTryCallFunc<epic_internal><native>(:int)<transacts>:logic
+
+PredictsDebugResetAllDataAndCallbacks<epic_internal><native>()<transacts>:void
+
+PredictsDebugGCPinObject<epic_internal><native>(:any)<transacts>:void
+PredictsDebugGCUnpinObject<epic_internal><native>(:any)<transacts>:void
+
+PredictsDebugCheckClientAbortedContentScopeAndReset<epic_internal><native>()<decides><transacts>:void

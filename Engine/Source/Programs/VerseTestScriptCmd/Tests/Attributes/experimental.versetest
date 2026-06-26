@@ -1,0 +1,182 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Basic test of experimental class used with different AllowExperimental levels.
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true){snippet{@experimental experimental_class := class{}; F(:experimental_class):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; F(:experimental_class):void={}}}}
+
+# Test different kinds of experimental types.
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_struct        := struct{}      ; F(:experimental_struct   ):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_interface     := interface{}   ; F(:experimental_interface):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_enum          := enum{}        ; F(:experimental_enum     ):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_alias         := type{_():void}; F(:experimental_alias    ):void={}}}}
+
+# Test experimental parametric types.
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class(t:type)     := class{}       ; F(:experimental_class(int)):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_struct(t:type)    := struct{}      ; F(:experimental_struct(int)):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_interface(t:type) := interface{}   ; F(:experimental_interface(int)):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_alias(t:type)     := type{_():void}; F(:experimental_alias(int)):void={}}}}
+
+# Test an experimental type used in different contexts.
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; F():?experimental_class=false}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; F():void=experimental_class}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; F():void=experimental_class{}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; F(t:subtype(experimental_class)):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; c := class(experimental_class){}}}}
+
+# Test experimental functions/data.
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental ExperimentalFunction():void={}; F():void=ExperimentalFunction()}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental ExperimentalData:void={}      ; F():void=ExperimentalData}}}
+
+# Test experimental overloaded functions.
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{F(X:int):void={}; @experimental F(X:float):void={}; G():void=F(0)}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{F(X:int):void={}; @experimental F(X:float):void={}; G():void=F(0.0)}}}
+
+# Don't allow experimental locals.
+assert_semantic_error(3553){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{F():void={@experimental X:void = {}}}}}
+
+# Test experimental class fields.
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{c := class{@experimental ExperimentalMethod():void={}}; F(C:c):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{c := class{@experimental ExperimentalMethod():void={}}; F(C:c):void=C.ExperimentalMethod()}}}
+
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{c := class{@experimental     ExperimentalData:void={}}; F(C:c):void={}}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{c := class{@experimental     ExperimentalData:void={}}; F(C:c):void=C.ExperimentalData}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{c := class{@experimental var ExperimentalData:void={}}; F(C:c):void=C.ExperimentalData}}}
+
+# Test experimental enumerators.
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{e := enum{AValue, @experimental ExperimentalEnumerator}; F():e=e.AValue}}}
+assert_semantic_error(2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{e := enum{AValue, @experimental ExperimentalEnumerator}; F():e=e.ExperimentalEnumerator}}}
+
+# Test using experimental definitions from other experimental definitions.
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental ExperimentalFunction():void={}; @experimental ExperimentalFunction2():void=ExperimentalFunction()}}}
+assert_valid               {vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false  ){snippet{@experimental experimental_class := class{}; @experimental ExperimentalFunction():experimental_class=experimental_class{}}}}
+
+# Test that marking overrides @experimental produces an error.
+assert_semantic_error(3553):
+    super_class := class:
+        Method():void={}
+    sub_class := class(super_class):
+        @experimental
+        Method<override>():void={}
+
+# Test that using an override of an @experimental definition produces an error.
+assert_semantic_error(2304):
+    vpackage(PA, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true):
+        snippet:
+            c0<public> := class:
+                @experimental ExperimentalMethod<public>():void={}
+            c1<public> := class(c0):
+                ExperimentalMethod<override>():void={}
+    vpackage(PB, /B, ?Dependencies:=(PA), ?AllowExperimental:=false):
+        snippet:
+            using{/Verse.org/A}
+            Foo(C:c1):void=C.ExperimentalMethod()
+
+# Test that using an experimental definition is flagged correctly in compilation metadata.
+assert_valid(?ExpectUseOfExperimentalDefinition:=false){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true){snippet{}}}
+assert_valid(?ExpectUseOfExperimentalDefinition:=false){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true){snippet{@experimental experimental_class := class{}; F(:experimental_class):void={}}}}
+
+assert_valid(?ExpectUseOfExperimentalDefinition:=false){vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true){snippet{}}}
+assert_valid(?ExpectUseOfExperimentalDefinition:=false){vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true){snippet{@experimental experimental_class := class{}}}}
+assert_valid(?ExpectUseOfExperimentalDefinition:=true ){vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true){snippet{@experimental experimental_class := class{}; F(:experimental_class):void={}}}}
+
+assert_valid(?ExpectUseOfExperimentalDefinition:=false):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI   , ?AllowExperimental:=true                     ){snippet{@experimental experimental_class<public> := class{}}}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?AllowExperimental:=true, ?Dependencies:=(P0)){snippet{F():void={}}}
+
+assert_valid(?ExpectUseOfExperimentalDefinition:=true):
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI   , ?AllowExperimental:=true                     ){snippet{@experimental experimental_class<public> := class{}}}
+    vpackage(P1, /Verse.org/B, ?Scope:=InternalUser, ?AllowExperimental:=true, ?Dependencies:=(P0)){snippet{F(:A.experimental_class):void={}}}
+
+# -----------------------------------------------------------------------
+# Experimental modules
+#
+# @experimental on a module propagates down to every definition the module
+# (transitively) contains, but not up to an enclosing module. A use of the
+# module - or of any of its members, even members that are not themselves
+# marked - is a use of an experimental definition.
+# -----------------------------------------------------------------------
+
+# `using` an experimental module is itself a use of an experimental definition.
+assert_semantic_error(2304):
+    vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false):
+        snippet:
+            @experimental
+            experimental_module := module{}
+            using{experimental_module}
+
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true):
+        snippet:
+            @experimental
+            experimental_module := module{}
+            using{experimental_module}
+
+# `import` of an experimental module is a use of an experimental definition.
+assert_semantic_error(2304):
+    vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false):
+        snippet:
+            @experimental
+            experimental_module<public> := module{}
+            Alias := import(/Verse.org/A/experimental_module)
+
+# A member of an experimental module counts as experimental even though the member
+# itself is not marked (propagation). AllowExperimental:=true suppresses the publish
+# warning, so this asserts the use is still *tracked* as experimental.
+assert_valid(?ExpectUseOfExperimentalDefinition:=true):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true):
+        snippet:
+            @experimental
+            experimental_module<public> := module:
+                NotMarked<public>():void={}
+            Foo():void = experimental_module.NotMarked()
+
+# A nested child module inherits experimental from the outer module.
+assert_valid(?ExpectUseOfExperimentalDefinition:=true):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true):
+        snippet:
+            @experimental
+            outer<public> := module:
+                inner<public> := module:
+                    NotMarked<public>():void={}
+            Foo():void = outer.inner.NotMarked()
+
+# The enclosing module is NOT made experimental by marking an inner module: a sibling
+# defined in the outer module is not a use of an experimental definition.
+assert_valid(?ExpectUseOfExperimentalDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?AllowExperimental:=true):
+        snippet:
+            outer<public> := module:
+                @experimental
+                inner<public> := module{}
+                NotExperimental<public>():void={}
+            Foo():void = outer.NotExperimental()
+
+# Cross-package: bringing an experimental module from a dependency into scope is a use
+# of an experimental definition (the path-literal `using` resolves only the leaf module,
+# so exactly one warning is produced).
+assert_semantic_error(2304):
+    vpackage(PA, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=true):
+        snippet:
+            @experimental
+            experimental_module<public> := module:
+                F<public>():void={}
+    vpackage(PB, /B, ?Scope:=PublicAPI, ?AllowExperimental:=false, ?Dependencies:=(PA)):
+        snippet:
+            using{/Verse.org/A/experimental_module}
+
+# Use of an experimental module's member from within that same experimental module is
+# allowed - experimental code may freely use its own experimental siblings.
+assert_valid:
+    vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false):
+        snippet:
+            @experimental
+            experimental_module := module:
+                Helper<public>():void={}
+                Caller<public>():void = Helper()
+
+# Propagation also covers non-module containers: a method call on an instance of an
+# @experimental class is itself a use of an experimental definition, even though the
+# method carries no @experimental of its own. Two V2304 fire: one on the parameter type
+# `:experimental_class` (direct attribute), one on `C.Foo()` (Foo's experimental source
+# is experimental_class via propagation).
+assert_semantic_error(2304, 2304){vpackage(P, /Verse.org/A, ?Scope:=PublicAPI, ?AllowExperimental:=false){snippet{@experimental experimental_class := class{Foo<public>():void={}}; F(C:experimental_class):void = C.Foo()}}}

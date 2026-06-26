@@ -1,0 +1,4 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+f(:float):int = { return(42) }
+assert{f(1.0) = 42}

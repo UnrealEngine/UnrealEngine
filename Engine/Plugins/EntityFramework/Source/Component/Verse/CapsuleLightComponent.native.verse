@@ -1,0 +1,84 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Colors }
+using { /Verse.org/Native }
+using { /Verse.org/Simulation }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
+
+@doc("A `capsule_light_component` emits light in all directions into the scene from a capsule shaped source with a specified radius and length. A radius and length of 0 makes it a point light. You can use these\n{
+     }to simulate any kind of light sources that emit in all directions and need an elongated source shape, such as a long light bulb.")
+capsule_light_component<native><public> := class<final>(light_component):
+
+    # component interface
+    OnAddedToSceneInternal<native><override>():void
+
+    @doc("Set the visible light intensity emitted in SI unit Candela.\n{
+         }Specified before ColorFilter (which multiplies each color component after the intensity calculation and can change the effective intensity of the light).")
+    var Intensity<public><getter(GetIntensity)><setter(SetIntensity)>:float = external{}
+
+    @doc("The bounds of the light's visible influence. This clamping of the light's influence is not physically correct but very important for performance,\n{
+         }larger lights cost more. The light falloff is based on Inverse Square law. Towards the tail end of the AttenuationRadius,\n{
+         }there is an additional smoothing factor to fade out the light contribution to 0 to avoid a hard cutoff.")
+    var AttenuationRadius<public><getter(GetAttenuationRadius)><setter(SetAttenuationRadius)>:?float = external{}
+
+    @doc("Radius of the source capsule shape in centimeters around the local Z axis. Note that light shapes which intersect shadow casting geometry can cause shadowing artifacts.")
+    var SourceRadius<public><getter(GetSourceRadius)><setter(SetSourceRadius)>:float = external{}
+
+    @doc("Length of the source capsule shape in centimeters along the local Z axis. Note that light shapes which intersect shadow casting geometry can cause shadowing artifacts.")
+    var SourceLength<public><getter(GetSourceLength)><setter(SetSourceLength)>:float = external{}
+
+
+    # Intensity Internals
+
+    GetIntensity<private><native>(:accessor)<transacts>:float
+    SetIntensity<private><native>(:accessor, InIntensity:float)<transacts>:void
+
+    @editable
+    @tool_tip("Set the visible light intensity emitted in SI unit Candela.")
+    @display_name("Intensity")
+    @replicated("RepNotify")
+    var _Intensity<private><native>:float = 8.0
+
+    OnRep__Intensity<native>():void
+
+
+    # Attenuation Radius Internals
+
+    GetAttenuationRadius<private><native>(:accessor)<transacts>:?float
+    SetAttenuationRadius<private><native>(:accessor, InAttenuationRadius:?float)<transacts>:void
+
+    @editable
+    @tool_tip("The bounds of the light's visible influence, in centimeters.")
+    @display_name("AttenuationRadius")
+    @replicated("RepNotify")
+    var _AttenuationRadius<private><native>:?float = option{1000.0}
+
+    OnRep__AttenuationRadius<native>():void
+
+
+    # Source Radius Internals
+
+    GetSourceRadius<private><native>(:accessor)<transacts>:float
+    SetSourceRadius<private><native>(:accessor, InSourceRadius:float)<transacts>:void
+
+    @editable
+    @tool_tip("Radius of the source capsule shape in centimeters around the local Z axis.")
+    @display_name("SourceRadius")
+    @replicated("RepNotify")
+    var _SourceRadius<private><native>:float = 10.0
+
+    OnRep__SourceRadius<native>():void
+
+
+    # Source Length Internals
+
+    GetSourceLength<private><native>(:accessor)<transacts>:float
+    SetSourceLength<private><native>(:accessor, InSourceLength:float)<transacts>:void
+
+    @editable
+    @tool_tip("Length of the source capsule shape in centimeters along the local Z axis.")
+    @display_name("SourceLength")
+    @replicated("RepNotify")
+    var _SourceLength<private><native>:float = 50.0
+
+    OnRep__SourceLength<native>():void

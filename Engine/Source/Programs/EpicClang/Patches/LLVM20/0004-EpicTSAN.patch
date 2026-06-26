@@ -1,0 +1,181 @@
+Subject: EpicTSAN
+
+Add custom memory instrumentation (EpicTSAN) support, gated behind -fepictsan.
+When enabled, registers CustomMemoryInstrumentationPass for MSVC std::atomic
+pre-instrumentation and general memory operation instrumentation.
+Also enables TBAA unconditionally and hardens MSVC static init guards.
+---
+ clang/include/clang/Basic/LangOptions.def       |  1 +
+ clang/include/clang/Driver/Options.td           |  5 +++++
+ clang/lib/CodeGen/BackendUtil.cpp               | 15 +++++++++++++++
+ clang/lib/CodeGen/CodeGenModule.cpp             |  6 ++++--
+ clang/lib/CodeGen/MicrosoftCXXABI.cpp           | 17 +++++++++++++++--
+ clang/lib/Driver/ToolChains/Clang.cpp           |  5 +++++
+ .../CustomMemoryInstrumentation.h               |  8 ++++++++
+ .../Transforms/Instrumentation/CMakeLists.txt   |  2 ++
+ 8 files changed, 55 insertions(+), 4 deletions(-)
+ create mode 100644 llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
+
+diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
+index d3329ec3445c..95ad486e6f29 100644
+--- a/clang/include/clang/Basic/LangOptions.def
++++ b/clang/include/clang/Basic/LangOptions.def
+@@ -159,6 +159,7 @@ LANGOPT(NoMathBuiltin     , 1, 0, "disable math builtin functions")
+ LANGOPT(GNUAsm            , 1, 1, "GNU-style inline assembly")
+ LANGOPT(Coroutines        , 1, 0, "C++20 coroutines")
+ LANGOPT(AutoRTFM          , 1, 0, "AutoRTFM")
++LANGOPT(EpicTSAN          , 1, 0, "EpicTSAN custom memory instrumentation")
+ LANGOPT(CoroAlignedAllocation, 1, 0, "prefer Aligned Allocation according to P2014 Option 2")
+ LANGOPT(DllExportInlines  , 1, 1, "dllexported classes dllexport inline methods")
+ LANGOPT(RelaxedTemplateTemplateArgs, 1, 1, "C++17 relaxed matching of template template arguments")
+diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/Options.td
+index d4b31cc81dea..22491b0ffa7b 100644
+--- a/clang/include/clang/Driver/Options.td
++++ b/clang/include/clang/Driver/Options.td
+@@ -1709,6 +1709,11 @@ defm autortfm : BoolFOption<"autortfm",
+   PosFlag<SetTrue, [], [CC1Option, ClangOption, CLOption], "Enable AutoRTFM">,
+   NegFlag<SetFalse>>;
+ 
++defm epictsan : BoolFOption<"epictsan",
++  LangOpts<"EpicTSAN">, DefaultFalse,
++  PosFlag<SetTrue, [], [CC1Option, ClangOption, CLOption], "Enable EpicTSAN custom memory instrumentation">,
++  NegFlag<SetFalse>>;
++
+ def autortfm_mappings : JoinedOrSeparate<["-"], "autortfm-mappings">,
+   LangOpts<"AutoRTFM">,
+   Visibility<[CC1Option, ClangOption, CLOption]>,
+diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.cpp
+index b30ba6f752b2..08f371a3ae20 100644
+--- a/clang/lib/CodeGen/BackendUtil.cpp
++++ b/clang/lib/CodeGen/BackendUtil.cpp
+@@ -65,6 +65,7 @@
+ #include "llvm/Transforms/Instrumentation/AddressSanitizer.h"
+ #include "llvm/Transforms/Instrumentation/AddressSanitizerOptions.h"
+ #include "llvm/Transforms/Instrumentation/BoundsChecking.h"
++#include "llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h"
+ #include "llvm/Transforms/Instrumentation/DataFlowSanitizer.h"
+ #include "llvm/Transforms/Instrumentation/GCOVProfiler.h"
+ #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
+@@ -1068,6 +1069,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
+         Diags.Report(diag::err_autortfm_error_reading_mapping_files)
+             << toString(Result.takeError());
+       }
++      if (LangOpts.EpicTSAN) {
++        // EpicTSAN: Custom memory instrumentation.
++        // Pre-pass instruments MSVC std::atomic calls before optimization.
++        PB.registerPipelineStartEPCallback(
++            [](ModulePassManager &MPM, OptimizationLevel Level) {
++              MPM.addPass(CustomMemoryInstrumentationPass(true));
++            });
++        // Main pass instruments all other memory operations.
++        PB.registerOptimizerLastEPCallback(
++            [](ModulePassManager &MPM, OptimizationLevel Level,
++               ThinOrFullLTOPhase) {
++              MPM.addPass(CustomMemoryInstrumentationPass(false));
++            });
++      }
+       addSanitizers(TargetTriple, CodeGenOpts, LangOpts, PB);
+       addKCFIPass(TargetTriple, LangOpts, PB);
+     }
+diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+index 6899d1ae143e..374fb704d92a 100644
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -401,8 +401,10 @@ CodeGenModule::CodeGenModule(ASTContext &C,
+   if (LangOpts.HLSL)
+     createHLSLRuntime();
+ 
+-  // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
+-  if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
++  // Enable TBAA unless it's suppressed. TSan, TySan, and EpicTSAN need TBAA
++  // even at O0.
++  if (LangOpts.EpicTSAN ||
++      LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
+       (!CodeGenOpts.RelaxedAliasing && CodeGenOpts.OptimizationLevel > 0))
+     TBAA.reset(new CodeGenTBAA(Context, getTypes(), TheModule, CodeGenOpts,
+                                getLangOpts()));
+diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
+index 0d53e8cb45fe..f7d53b90dc53 100644
+--- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
++++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
+@@ -2737,7 +2737,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+ 
+     // This BasicBLock determines whether or not we have any work to do.
+     llvm::LoadInst *FirstGuardLoad = Builder.CreateLoad(GuardAddr);
+-    FirstGuardLoad->setOrdering(llvm::AtomicOrdering::Unordered);
++    FirstGuardLoad->setOrdering(
++        CGM.getLangOpts().EpicTSAN ? llvm::AtomicOrdering::Acquire
++                                   : llvm::AtomicOrdering::Unordered);
+     llvm::LoadInst *InitThreadEpoch =
+         Builder.CreateLoad(getInitThreadEpochPtr(CGM));
+     llvm::Value *IsUninitialized =
+@@ -2753,7 +2755,9 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+     CGF.EmitNounwindRuntimeCall(getInitThreadHeaderFn(CGM),
+                                 GuardAddr.getPointer());
+     llvm::LoadInst *SecondGuardLoad = Builder.CreateLoad(GuardAddr);
+-    SecondGuardLoad->setOrdering(llvm::AtomicOrdering::Unordered);
++    SecondGuardLoad->setOrdering(
++        CGM.getLangOpts().EpicTSAN ? llvm::AtomicOrdering::Acquire
++                                   : llvm::AtomicOrdering::Unordered);
+     llvm::Value *ShouldDoInit =
+         Builder.CreateICmpEQ(SecondGuardLoad, getAllOnesInt());
+     llvm::BasicBlock *InitBlock = CGF.createBasicBlock("init");
+@@ -2764,6 +2768,15 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+     CGF.EHStack.pushCleanup<CallInitThreadAbort>(EHCleanup, GuardAddr);
+     CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
+     CGF.PopCleanupBlock();
++    if (CGM.getLangOpts().EpicTSAN) {
++      // Provides a proper barrier after initialization on the slow path.
++      // We don't care about failure — we just want a release barrier on
++      // GuardAddr that other threads can acquire.
++      Builder.CreateAtomicCmpXchg(
++          GuardAddr, Zero, Zero,
++          llvm::AtomicOrdering::SequentiallyConsistent,
++          llvm::AtomicOrdering::SequentiallyConsistent);
++    }
+     CGF.EmitNounwindRuntimeCall(getInitThreadFooterFn(CGM),
+                                 GuardAddr.getPointer());
+     Builder.CreateBr(EndBlock);
+diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
+index 318fbe8ea4dd..bf68daa99411 100644
+--- a/clang/lib/Driver/ToolChains/Clang.cpp
++++ b/clang/lib/Driver/ToolChains/Clang.cpp
+@@ -7502,6 +7502,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
+     CmdArgs.push_back("-fautortfm");
+   }
+ 
++  if (Args.hasFlag(options::OPT_fepictsan, options::OPT_fno_epictsan,
++                   false)) {
++    CmdArgs.push_back("-fepictsan");
++  }
++
+   // C++ "sane" operator new.
+   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
+                      options::OPT_fno_assume_sane_operator_new);
+diff --git a/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h b/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
+new file mode 100644
+index 000000000000..0cc2dc3deb54
+--- /dev/null
++++ b/llvm/include/llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h
+@@ -0,0 +1,8 @@
++// Copyright Epic Games, Inc. All Rights Reserved.
++
++// EpicTSAN: Redirect to the real CustomMemoryInstrumentation.h from
++// Engine/Programs/UnrealInstrumentation/Compiler/.
++// EPIC_TSAN_DIR is added to the include path by InjectIncludeDirectories.cmake.
++// Angle brackets avoid finding ourselves (quoted includes search the current
++// file's directory first, which would cause infinite recursion).
++#include <CustomMemoryInstrumentation.h>
+diff --git a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
+index 89a52658de21..59d7dabd7d50 100644
+--- a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
++++ b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
+@@ -26,6 +26,8 @@ add_llvm_component_library(LLVMInstrumentation
+   TypeSanitizer.cpp
+   HWAddressSanitizer.cpp
+   RealtimeSanitizer.cpp
++  # EpicTSAN: CustomMemoryInstrumentation.
++  "${EPIC_TSAN_DIR}/CustomMemoryInstrumentation.cpp"
+ 
+   PARTIAL_SOURCES_INTENDED
+   "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/BasicTypes.cpp"
