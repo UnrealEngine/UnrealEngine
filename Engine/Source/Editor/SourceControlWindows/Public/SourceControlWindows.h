@@ -164,6 +164,7 @@ public:
 		bool bShowColumnAssetName = true;
 		bool bShowColumnAssetClass = true;
 		bool bShowColumnUserName = true;
+		bool bCheckboxChecked = true;
 	};
 
 	static UE_API bool PromptForCheckedOut(bool bUseSourceControlStateCache, const TArray<FString>& InFileNames, const FCheckedOutSetupInfo& InSetupInfo);

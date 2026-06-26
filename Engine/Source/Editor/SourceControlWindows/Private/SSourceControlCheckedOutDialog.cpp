@@ -111,7 +111,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	if (bShowCheckBox)
 	{
 		CheckBox = SNew(SCheckBox);
-		CheckBox->SetIsChecked(ECheckBoxState::Checked);
+		CheckBox->SetIsChecked(InArgs._CheckBoxChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
 
 		ButtonsBox->AddSlot()
 		[

@@ -699,7 +699,8 @@ bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache
 		.ShowColumnUserName(InSetupInfo.bShowColumnUserName)
 		.MessageText(InSetupInfo.MessageText)
 		.CloseText(InSetupInfo.CloseText)
-		.CheckBoxText(InSetupInfo.CheckboxText);
+		.CheckBoxText(InSetupInfo.CheckboxText)
+		.CheckBoxChecked(InSetupInfo.bCheckboxChecked);
 
 	Window->SetTitle(InSetupInfo.TitleText);
 	Window->SetContent(
