@@ -76,6 +76,9 @@ void SNiagaraSimCacheView::Construct(const FArguments& InArgs)
 
 	HeaderRowWidget = SNew(SHeaderRow);
 
+	SortColumnName = SimCacheViewModel->GetPersistentSortColumn();
+	SortMode = SimCacheViewModel->IsPersistentSortAscending() ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+
 	UpdateListView();
 
 	TSharedRef<SScrollBar> HorizontalScrollBar =
@@ -467,6 +470,7 @@ void SNiagaraSimCacheView::OnColumnNameSortModeChanged(const EColumnSortPriority
 {
 	SortMode		= InSortMode;
 	SortColumnName	= ColumnId;
+	SimCacheViewModel->SetPersistentSort(SortColumnName, SortMode == EColumnSortMode::Ascending);
 
 	SortRows();
 	if (ListViewWidget)

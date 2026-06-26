@@ -39,7 +39,13 @@ struct FNiagaraSimCacheOverviewItem : public TSharedFromThis<FNiagaraSimCacheOve
 
 	virtual ENiagaraSimCacheOverviewItemType GetType () { checkNoEntry(); return ENiagaraSimCacheOverviewItemType::MAX; }
 
-	virtual TSharedRef<SWidget> GetRowWidget() { return SNew(STextBlock).Text(GetDisplayNameText()); }
+	virtual TSharedRef<SWidget> GetRowWidget()
+	{
+		return SNew(STextBlock)
+			.Text(GetDisplayNameText())
+			.ToolTipText(GetDisplayNameText())
+			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis);
+	}
 
 	FName EmitterName;
 	FText DisplayName;
@@ -83,6 +89,9 @@ public:
 	TSharedRef<ITableRow> OnGenerateRowForItem(TSharedRef<FNiagaraSimCacheOverviewItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void OnListSelectionChanged(TSharedPtr<FNiagaraSimCacheOverviewItem> Item, ESelectInfo::Type SelectInfo);
 
+	// Reflects the view model's current buffer selection in the list, so a programmatic/restored selection is highlighted.
+	void SyncListSelectionFromViewModel();
+
 	TSharedPtr<SSplitter> MainWidget;
 
 	TSharedPtr<SListView<TSharedRef<FNiagaraSimCacheOverviewItem>>> BufferListView;
@@ -90,4 +99,7 @@ public:
 	TSharedPtr<SNiagaraSimCacheTreeView> TreeViewWidget;
 
 	TSharedPtr<FNiagaraSimCacheViewModel> ViewModel;
+
+	// Guards OnListSelectionChanged from writing back to the view model while we sync the list selection from it.
+	bool bUpdatingListSelection = false;
 };

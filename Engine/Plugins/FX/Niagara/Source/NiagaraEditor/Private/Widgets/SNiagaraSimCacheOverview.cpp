@@ -41,11 +41,13 @@ void SNiagaraSimCacheOverview::OnSimCacheChanged()
 		BufferListView->RebuildList();
 	}
 	RebuildMainWidget();
+	SyncListSelectionFromViewModel();
 }
 
 void SNiagaraSimCacheOverview::OnViewDataChanged(bool)
 {
 	RebuildMainWidget();
+	SyncListSelectionFromViewModel();
 }
 
 void SNiagaraSimCacheOverview::Construct(const FArguments& InArgs)
@@ -71,6 +73,7 @@ void SNiagaraSimCacheOverview::Construct(const FArguments& InArgs)
 	];
 
 	RebuildMainWidget();
+	SyncListSelectionFromViewModel();
 }
 
 void SNiagaraSimCacheOverview::RebuildMainWidget()
@@ -160,6 +163,11 @@ TSharedRef<ITableRow> SNiagaraSimCacheOverview::OnGenerateRowForItem(TSharedRef<
 
 void SNiagaraSimCacheOverview::OnListSelectionChanged(TSharedPtr<FNiagaraSimCacheOverviewItem> Item, ESelectInfo::Type)
 {
+	if (bUpdatingListSelection)
+	{
+		return;
+	}
+
 	if (Item.IsValid())
 	{
 		switch (Item->GetType())
@@ -179,6 +187,32 @@ void SNiagaraSimCacheOverview::OnListSelectionChanged(TSharedPtr<FNiagaraSimCach
 			case ENiagaraSimCacheOverviewItemType::DebugData:
 				ViewModel->SetSelectedDebugData();
 				break;
+		}
+	}
+}
+
+void SNiagaraSimCacheOverview::SyncListSelectionFromViewModel()
+{
+	if (!BufferListView.IsValid() || !ViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TArray<TSharedRef<FNiagaraSimCacheOverviewItem>>* BufferEntries = ViewModel->GetBufferEntries();
+	if (BufferEntries == nullptr)
+	{
+		return;
+	}
+
+	const FText SelectedName = ViewModel->GetSelectedText();
+	for (const TSharedRef<FNiagaraSimCacheOverviewItem>& Item : *BufferEntries)
+	{
+		if (Item->GetDisplayNameText().EqualTo(SelectedName))
+		{
+			bUpdatingListSelection = true;
+			BufferListView->SetSelection(Item, ESelectInfo::Direct);
+			bUpdatingListSelection = false;
+			return;
 		}
 	}
 }

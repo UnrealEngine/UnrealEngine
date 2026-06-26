@@ -60,10 +60,24 @@ public:
 
 	void Initialize(TWeakObjectPtr<UNiagaraSimCache> SimCache);
 
+	/** Sets the source asset whose view state persists in UNiagaraEditorConfig: the edited system/emitter for the embedded tab, or the cache's source system for the standalone editor. */
+	void SetSourceAssetKey(const FSoftObjectPath& InSourceAssetKey);
+
+	/** The transient cache single-frame captures write into. Owned here, not by the capture widget, so it survives the tab being closed and reopened. */
+	UNiagaraSimCache* GetOrCreateCaptureCache();
+
+	// Persisted (per source asset) spreadsheet sort.
+	void SetPersistentSort(FName SortColumn, bool bAscending);
+	FName GetPersistentSortColumn() const;
+	bool IsPersistentSortAscending() const;
+
 	ESelectionMode GetSelectionMode() const { return SelectionMode; }
 	FName GetSelectedEmitter() const { return SelectedEmitterName; };
 	FNiagaraVariableBase GetSelectedDataInterface() const { return SelectedDataInterface; };
 	FText GetSelectedText() const;
+
+	/** Display name for a data interface buffer. Single source of truth shared by the buffer list, the selected-buffer text, and identity checks, so they always agree; long names are elided by the display widget rather than truncated here. */
+	static FText GetDataInterfaceText(const FNiagaraVariableBase& DataInterface);
 
 	NIAGARAEDITOR_API const UObject* GetSelectedDataInterfaceStorage() const;
 
@@ -129,7 +143,15 @@ private:
 
 	// Build out component infos for each buffer in this cache
 	void UpdateComponentInfos();
-	
+
+	// Persistence in UNiagaraEditorConfig, keyed by SourceAssetKey.
+	void SavePersistentSelection();
+	void LoadPersistentSelection();
+	void SavePersistentFilter();
+	void ApplyPersistentFilter(FName BufferName, TArray<FComponentInfo>& ComponentInfos) const;
+	// Filter map key for the current buffer: NAME_None for the system buffer, otherwise the emitter name.
+	FName GetSelectedBufferFilterKey() const;
+
 	// The sim cache being viewed
 	TObjectPtr<UNiagaraSimCache> SimCache = nullptr;
 
@@ -143,6 +165,13 @@ private:
 	ESelectionMode			SelectionMode = ESelectionMode::SystemInstance;
 	FName					SelectedEmitterName;
 	FNiagaraVariableBase	SelectedDataInterface;
+
+	// Source asset key for persisted view state; invalid means no persistence (e.g. a transient cache with no source).
+	FSoftObjectPath			SourceAssetKey;
+	// Guards selection/filter setters from writing back to config while we are applying persisted state.
+	bool					bApplyingPersistedState = false;
+	// Persisted selection is applied once, the first time a valid cache is available; later captures keep the user's current selection.
+	bool					bPersistentSelectionApplied = false;
 
 	// Number of particles in the given frame
 	int32 NumInstances = 0;

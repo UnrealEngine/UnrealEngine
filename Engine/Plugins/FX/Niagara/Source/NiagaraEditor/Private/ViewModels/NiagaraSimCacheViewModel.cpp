@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraSimCacheViewModel.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraEditorCommon.h"
@@ -217,7 +218,9 @@ void FNiagaraSimCacheViewModel::Initialize(TWeakObjectPtr<UNiagaraSimCache> InSi
 	UpdateComponentInfos();
 	UpdateCachedFrame();
 	SetupPreviewComponentAndInstance();
-	
+
+	LoadPersistentSelection();
+
 	OnSimCacheChangedDelegate.Broadcast();
 	OnViewDataChangedDelegate.Broadcast(true);
 }
@@ -379,6 +382,11 @@ void FNiagaraSimCacheViewModel::SetFrameIndex(const int32 InFrameIndex)
 	OnViewDataChangedDelegate.Broadcast(false);
 }
 
+FText FNiagaraSimCacheViewModel::GetDataInterfaceText(const FNiagaraVariableBase& DataInterface)
+{
+	return FText::FromName(DataInterface.GetName());
+}
+
 FText FNiagaraSimCacheViewModel::GetSelectedText() const
 {
 	if (SimCache && SimCache->IsCacheValid())
@@ -394,15 +402,7 @@ FText FNiagaraSimCacheViewModel::GetSelectedText() const
 			case ESelectionMode::DataInterface:
 				if ( SelectedDataInterface.IsValid() )
 				{
-					// Data interfaces can have some long names, i.e. SetVariablesxxx.Emitter.DIName, so let's limit to something sensible
-					constexpr int32 MaxStringLength = 32;
-					FString DataInterfaceName = SelectedDataInterface.GetName().ToString();
-					if (DataInterfaceName.Len() > MaxStringLength)
-					{
-						DataInterfaceName.RightChopInline(DataInterfaceName.Len() - MaxStringLength, EAllowShrinking::No);
-						DataInterfaceName.InsertAt(0, TEXT("..."));
-					}
-					return FText::FromString(DataInterfaceName);
+					return GetDataInterfaceText(SelectedDataInterface);
 				}
 				break;
 
@@ -429,6 +429,7 @@ void FNiagaraSimCacheViewModel::SetSelectedSystemInstance()
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
+	SavePersistentSelection();
 }
 
 void FNiagaraSimCacheViewModel::SetSelectedEmitter(FName EmitterName)
@@ -438,6 +439,7 @@ void FNiagaraSimCacheViewModel::SetSelectedEmitter(FName EmitterName)
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
+	SavePersistentSelection();
 }
 
 void FNiagaraSimCacheViewModel::SetSelectedDataInterface(FNiagaraVariableBase DIVariable)
@@ -447,6 +449,7 @@ void FNiagaraSimCacheViewModel::SetSelectedDataInterface(FNiagaraVariableBase DI
 	SelectedDataInterface	= DIVariable;
 
 	RefreshFromSelectionChanged();
+	SavePersistentSelection();
 }
 
 void FNiagaraSimCacheViewModel::SetSelectedDebugData()
@@ -456,6 +459,7 @@ void FNiagaraSimCacheViewModel::SetSelectedDebugData()
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
+	SavePersistentSelection();
 }
 
 bool FNiagaraSimCacheViewModel::IsComponentFilterActive() const
@@ -488,6 +492,7 @@ void FNiagaraSimCacheViewModel::SetComponentFiltered(const FString& ComponentNam
 		if (ComponentInfo.Name == ComponentName)
 		{
 			ComponentInfo.bIsFiltered = bFiltered;
+			SavePersistentFilter();
 			OnViewDataChangedDelegate.Broadcast(true);
 			return;
 		}
@@ -502,6 +507,7 @@ void FNiagaraSimCacheViewModel::ToggleComponentFiltered(const FString& Component
 		if (ComponentInfo.Name == ComponentName)
 		{
 			ComponentInfo.bIsFiltered = !ComponentInfo.bIsFiltered;
+			SavePersistentFilter();
 			OnViewDataChangedDelegate.Broadcast(true);
 			return;
 		}
@@ -514,11 +520,14 @@ void FNiagaraSimCacheViewModel::SetAllComponentFiltered(bool bFiltered)
 	{
 		ComponentInfo.bIsFiltered = bFiltered;
 	}
+	SavePersistentFilter();
 	OnViewDataChangedDelegate.Broadcast(true);
 }
 
 void FNiagaraSimCacheViewModel::RefreshSelection()
 {
+	LoadPersistentSelection();
+
 	bool bSelectionValid = false;
 	if (SimCache && SimCache->IsCacheValid())
 	{
@@ -564,6 +573,186 @@ void FNiagaraSimCacheViewModel::RefreshFromSelectionChanged()
 bool FNiagaraSimCacheViewModel::IsCacheValid() const
 {
 	return SimCache ? SimCache->IsCacheValid() : false;
+}
+
+void FNiagaraSimCacheViewModel::SetSourceAssetKey(const FSoftObjectPath& InSourceAssetKey)
+{
+	SourceAssetKey = InSourceAssetKey;
+}
+
+UNiagaraSimCache* FNiagaraSimCacheViewModel::GetOrCreateCaptureCache()
+{
+	if (SimCache == nullptr)
+	{
+		SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage(), NAME_None, RF_Transient);
+	}
+
+	return SimCache;
+}
+
+void FNiagaraSimCacheViewModel::SetPersistentSort(FName SortColumn, bool bAscending)
+{
+	if (!SourceAssetKey.IsValid())
+	{
+		return;
+	}
+
+	FNiagaraSimCacheViewState& State = UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindOrAddViewState(SourceAssetKey);
+	State.SortColumn = SortColumn;
+	State.bSortAscending = bAscending;
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
+}
+
+FName FNiagaraSimCacheViewModel::GetPersistentSortColumn() const
+{
+	// Default: no sort column, i.e. instance order.
+	const FNiagaraSimCacheViewState* State = SourceAssetKey.IsValid() ? UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindViewState(SourceAssetKey) : nullptr;
+	return State ? State->SortColumn : NAME_None;
+}
+
+bool FNiagaraSimCacheViewModel::IsPersistentSortAscending() const
+{
+	// Default: ascending.
+	const FNiagaraSimCacheViewState* State = SourceAssetKey.IsValid() ? UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindViewState(SourceAssetKey) : nullptr;
+	return State ? State->bSortAscending : true;
+}
+
+FName FNiagaraSimCacheViewModel::GetSelectedBufferFilterKey() const
+{
+	return SelectionMode == ESelectionMode::Emitter ? SelectedEmitterName : NAME_None;
+}
+
+void FNiagaraSimCacheViewModel::SavePersistentSelection()
+{
+	if (bApplyingPersistedState || !SourceAssetKey.IsValid())
+	{
+		return;
+	}
+
+	FNiagaraSimCacheViewState& State = UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindOrAddViewState(SourceAssetKey);
+	switch (SelectionMode)
+	{
+		case ESelectionMode::SystemInstance:
+			State.SelectedBufferType = ENiagaraSimCacheBufferSelection::SystemInstance;
+			State.SelectedBufferName = NAME_None;
+			break;
+
+		case ESelectionMode::Emitter:
+			State.SelectedBufferType = ENiagaraSimCacheBufferSelection::Emitter;
+			State.SelectedBufferName = SelectedEmitterName;
+			break;
+
+		case ESelectionMode::DataInterface:
+			State.SelectedBufferType = ENiagaraSimCacheBufferSelection::DataInterface;
+			State.SelectedBufferName = SelectedDataInterface.GetName();
+			break;
+
+		case ESelectionMode::DebugData:
+			State.SelectedBufferType = ENiagaraSimCacheBufferSelection::DebugData;
+			State.SelectedBufferName = NAME_None;
+			break;
+	}
+
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
+}
+
+void FNiagaraSimCacheViewModel::LoadPersistentSelection()
+{
+	if (bPersistentSelectionApplied || !SourceAssetKey.IsValid() || SimCache == nullptr || !SimCache->IsCacheValid())
+	{
+		return;
+	}
+
+	const FNiagaraSimCacheViewState* State = UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindViewState(SourceAssetKey);
+	if (State == nullptr)
+	{
+		return;
+	}
+
+	bPersistentSelectionApplied = true;
+
+	// Apply without writing back to config; fall through to the system instance when the persisted buffer is gone.
+	TGuardValue<bool> ApplyingGuard(bApplyingPersistedState, true);
+	switch (State->SelectedBufferType)
+	{
+		case ENiagaraSimCacheBufferSelection::Emitter:
+			if (SimCache->GetEmitterIndex(State->SelectedBufferName) != INDEX_NONE)
+			{
+				SetSelectedEmitter(State->SelectedBufferName);
+				return;
+			}
+			break;
+
+		case ENiagaraSimCacheBufferSelection::DataInterface:
+			for (const FNiagaraVariableBase& Variable : SimCache->GetStoredDataInterfaces())
+			{
+				if (Variable.GetName() == State->SelectedBufferName)
+				{
+					SetSelectedDataInterface(Variable);
+					return;
+				}
+			}
+			break;
+
+		case ENiagaraSimCacheBufferSelection::DebugData:
+			if (SimCache->GetDebugData() != nullptr)
+			{
+				SetSelectedDebugData();
+				return;
+			}
+			break;
+
+		case ENiagaraSimCacheBufferSelection::SystemInstance:
+			break;
+	}
+
+	SetSelectedSystemInstance();
+}
+
+void FNiagaraSimCacheViewModel::SavePersistentFilter()
+{
+	if (bApplyingPersistedState || !SourceAssetKey.IsValid())
+	{
+		return;
+	}
+
+	// Only the system and emitter buffers carry attribute filters.
+	if (SelectionMode != ESelectionMode::SystemInstance && SelectionMode != ESelectionMode::Emitter)
+	{
+		return;
+	}
+
+	FNiagaraSimCacheBufferViewState& BufferState = UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindOrAddViewState(SourceAssetKey).BufferVisibility.FindOrAdd(GetSelectedBufferFilterKey());
+	BufferState.HiddenAttributes.Reset();
+	for (const FComponentInfo& ComponentInfo : GetSelectedComponentInfos())
+	{
+		if (!ComponentInfo.bIsFiltered)
+		{
+			BufferState.HiddenAttributes.Add(ComponentInfo.Name);
+		}
+	}
+
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
+}
+
+void FNiagaraSimCacheViewModel::ApplyPersistentFilter(FName BufferName, TArray<FComponentInfo>& ComponentInfos) const
+{
+	if (!SourceAssetKey.IsValid())
+	{
+		return;
+	}
+
+	const FNiagaraSimCacheViewState* State = UNiagaraEditorConfig::Get()->GetSimCacheConfig().FindViewState(SourceAssetKey);
+	const FNiagaraSimCacheBufferViewState* BufferState = State ? State->BufferVisibility.Find(BufferName) : nullptr;
+	if (BufferState == nullptr)
+	{
+		return;
+	}
+
+	for (FComponentInfo& ComponentInfo : ComponentInfos)
+	{
+		ComponentInfo.bIsFiltered = !BufferState->HiddenAttributes.Contains(ComponentInfo.Name);
+	}
 }
 
 int32 FNiagaraSimCacheViewModel::GetNumEmitterLayouts() const
@@ -764,6 +953,13 @@ void FNiagaraSimCacheViewModel::UpdateComponentInfos()
 			ComponentInfo.bIsFiltered = NiagaraSimCacheViewModelPrivate::FindComponentFilteredState(ComponentInfo.Name, *TempEmitterComponents).Get(true);
 		}
 	}
+
+	// Persisted visibility (config) takes precedence over the in-session preservation above when present.
+	ApplyPersistentFilter(NAME_None, SystemComponentInfos);
+	for (TPair<FName, TArray<FComponentInfo>>& EmitterPair : EmitterComponentInfos)
+	{
+		ApplyPersistentFilter(EmitterPair.Key, EmitterPair.Value);
+	}
 }
 
 void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCacheTreeItem> TreeItem, TWeakPtr<SNiagaraSimCacheTreeView> OwningTreeView)
@@ -869,9 +1065,9 @@ void FNiagaraSimCacheViewModel::BuildEntries(TWeakPtr<SNiagaraSimCacheTreeView> 
 			const TSharedRef<FNiagaraSimCacheDataInterfaceTreeItem> CurrentDataInterfaceItem = MakeShared<FNiagaraSimCacheDataInterfaceTreeItem>(OwningTreeView);
 			const TSharedRef<FNiagaraSimCacheOverviewDataInterfaceItem> CurrentDataInterfaceBufferItem = MakeShared<FNiagaraSimCacheOverviewDataInterfaceItem>();
 		
-			CurrentDataInterfaceItem->SetDisplayName(FText::FromName(Var.GetName()));
+			CurrentDataInterfaceItem->SetDisplayName(GetDataInterfaceText(Var));
 			CurrentDataInterfaceItem->DataInterfaceReference = Var;
-			CurrentDataInterfaceBufferItem->SetDisplayName(FText::FromName(Var.GetName()));
+			CurrentDataInterfaceBufferItem->SetDisplayName(GetDataInterfaceText(Var));
 			CurrentDataInterfaceBufferItem->DataInterfaceReference = Var;
 
 			RootEntries.Add(CurrentDataInterfaceItem);

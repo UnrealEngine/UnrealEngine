@@ -3,9 +3,9 @@
 #include "SNiagaraDebugCaptureView.h"
 
 #include "NiagaraComponent.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
-#include "NiagaraSettings.h"
 #include "PropertyEditorModule.h"
 #include "ToolBuilderUtil.h"
 #include "UObject/UObjectIterator.h"
@@ -20,6 +20,9 @@
 void SNiagaraDebugCaptureView::OnNumFramesChanged(int32 InNumFrames)
 {
 	NumFrames = FMath::Max(1, InNumFrames);
+
+	UNiagaraEditorConfig::Get()->GetSimCacheConfig().CaptureFrameCount = NumFrames;
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
 }
 
 void SNiagaraDebugCaptureView::RefreshComponentItems()
@@ -119,7 +122,7 @@ TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateCaptureMenuContent()
 			LOCTEXT("SingleFrameCaptureModeTooltip", "Capture a single frame and display it in the current window."),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this](){FrameMode = ENiagaraDebugCaptureFrameMode::SingleFrame;}),
+				FExecuteAction::CreateLambda([this](){ SetCaptureFrameMode(ENiagaraDebugCaptureFrameMode::SingleFrame); }),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateLambda([&]()
 				{
@@ -134,7 +137,7 @@ TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateCaptureMenuContent()
 			LOCTEXT("MultiFrameCaptureModeTooltip", "Capture the specified number of frames and open the results in the standalone Sim Cache editor."),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this](){FrameMode = ENiagaraDebugCaptureFrameMode::MultiFrame;}),
+				FExecuteAction::CreateLambda([this](){ SetCaptureFrameMode(ENiagaraDebugCaptureFrameMode::MultiFrame); }),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateLambda([&]()
 				{
@@ -149,6 +152,14 @@ TSharedRef<SWidget> SNiagaraDebugCaptureView::GenerateCaptureMenuContent()
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SNiagaraDebugCaptureView::SetCaptureFrameMode(ENiagaraDebugCaptureFrameMode InFrameMode)
+{
+	FrameMode = InFrameMode;
+
+	UNiagaraEditorConfig::Get()->GetSimCacheConfig().bMultiFrameCapture = FrameMode == ENiagaraDebugCaptureFrameMode::MultiFrame;
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
 }
 
 FText SNiagaraDebugCaptureView::GetCaptureLabel()
@@ -224,15 +235,16 @@ FName GetTempCacheName(const FString& SystemName)
 
 void SNiagaraDebugCaptureView::Construct(const FArguments& InArgs, const TSharedRef<FNiagaraSystemViewModel> InSystemViewModel, const TSharedRef<FNiagaraSimCacheViewModel> InSimCacheViewModel)
 {
-	NumFrames = FMath::Max(1, GetDefault<UNiagaraSettings>()->QuickSimCacheCaptureFrameCount);
+	NumFrames = FMath::Max(1, UNiagaraEditorConfig::Get()->GetSimCacheConfig().CaptureFrameCount);
 
 	WeakTargetComponent = InSystemViewModel->GetPreviewComponent();
 	SimCacheViewModel = InSimCacheViewModel;
 	SystemViewModel = InSystemViewModel;
 
-	CapturedCache = NewObject<UNiagaraSimCache>(GetTransientPackage(), GetTempCacheName(InSystemViewModel->GetSystem().GetName()));
-	SimCacheViewModel.Get()->Initialize(CapturedCache);
-	CapturedCache->SetFlags(RF_Transient);
+	FrameMode = UNiagaraEditorConfig::Get()->GetSimCacheConfig().bMultiFrameCapture ? ENiagaraDebugCaptureFrameMode::MultiFrame : ENiagaraDebugCaptureFrameMode::SingleFrame;
+
+	// The view model owns the capture cache so it persists across the tab closing and reopening.
+	SimCacheViewModel->Initialize(SimCacheViewModel->GetOrCreateCaptureCache());
 
 	// Track cache validity so the rail and its toggle enable/disable as captures come and go.
 	SimCacheViewModel->OnViewDataChanged().AddSP(this, &SNiagaraDebugCaptureView::OnViewDataChanged);
@@ -367,16 +379,10 @@ void SNiagaraDebugCaptureView::Construct(const FArguments& InArgs, const TShared
 
 SNiagaraDebugCaptureView::SNiagaraDebugCaptureView()
 {
-	CapturedCache = nullptr;
 }
 
 SNiagaraDebugCaptureView::~SNiagaraDebugCaptureView()
 {
-	if(CapturedCache.IsValid())
-	{
-		CapturedCache->MarkAsGarbage();
-		CapturedCache.Reset();
-	}
 }
 
 void SNiagaraDebugCaptureView::ToggleSelectionPanel()
@@ -448,7 +454,7 @@ void SNiagaraDebugCaptureView::EnsureTargetActiveForCapture(UNiagaraComponent* T
 void SNiagaraDebugCaptureView::OnSingleFrameSelected()
 {
 	UNiagaraComponent* TargetComponent = ResolveTargetComponent();
-	if (bIsCaptureActive || TargetComponent == nullptr || !CapturedCache.IsValid())
+	if (bIsCaptureActive || TargetComponent == nullptr)
 	{
 		return;
 	}
@@ -468,8 +474,9 @@ void SNiagaraDebugCaptureView::OnSingleFrameSelected()
 		CurrentAge = TargetComponent->GetDesiredAge();
 	}
 
-	UNiagaraSimCache* OutCache = CapturedCache.Get();
-	SimCacheCapture.CaptureCurrentFrameImmediate(CapturedCache.Get(), FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, OutCache, true, 0.01666f);
+	UNiagaraSimCache* CaptureCache = SimCacheViewModel->GetOrCreateCaptureCache();
+	UNiagaraSimCache* OutCache = CaptureCache;
+	SimCacheCapture.CaptureCurrentFrameImmediate(CaptureCache, FNiagaraSimCacheCreateParameters::CreateForDebugging(), TargetComponent, OutCache, true, 0.01666f);
 
 	if (Sequencer.IsValid())
 	{
@@ -481,7 +488,7 @@ void SNiagaraDebugCaptureView::OnSingleFrameSelected()
 		Sequencer->SetGlobalTime(ConvertFrameTime(NewTime, SystemFrameRate, StartTime.Rate));
 	}
 
-	OnCaptureComplete(CapturedCache.Get());
+	OnCaptureComplete(CaptureCache);
 }
 
 void SNiagaraDebugCaptureView::OnMultiFrameSelected()

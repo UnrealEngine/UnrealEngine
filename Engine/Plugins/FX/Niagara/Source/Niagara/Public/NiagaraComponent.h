@@ -853,9 +853,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = Compilation)
 	uint32 bWaitForCompilationOnActivate : 1;
-
-	UPROPERTY(EditAnywhere, Category = "Niagara Utilities", meta = (UIMin="1", ClampMin="1", DisplayName="NumFramesToCapture"))
-	TOptional<int32> SimCacheDebugNumFramesToCapture;
 #endif
 
 	/**

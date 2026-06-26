@@ -60,11 +60,9 @@ protected:
 	const FSlateBrush* GetPlayPauseIcon() const;
 	FText GetPlayPauseTooltip() const;
 
-	/** Capture-frame-count control. Always displays a concrete number (the project default when not overridden); the clear button is enabled only while an explicit override exists. */
+	/** Capture-frame-count control, backed by the shared FNiagaraSimCacheConfig value. */
 	TOptional<int32> GetCaptureFrameCount() const;
-	bool IsCaptureFrameCountSet() const;
 	void OnCaptureFrameCountCommitted(int32 NewValue, ETextCommit::Type CommitType);
-	FReply OnClearCaptureFrameCount();
 
 	/** Gathers the unique Niagara components across the current selection (actors contribute all of their components). */
 	TArray<UNiagaraComponent*> GetSelectedNiagaraComponents() const;

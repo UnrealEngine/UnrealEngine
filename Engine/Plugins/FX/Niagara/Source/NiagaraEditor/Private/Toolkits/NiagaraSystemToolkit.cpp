@@ -287,6 +287,7 @@ void FNiagaraSystemToolkit::InitializeInternal(const EToolkitMode::Type Mode, co
 	BakerViewModel->Initialize(SystemViewModel);
 
 	SimCacheViewModel = MakeShared<FNiagaraSimCacheViewModel>();
+	SimCacheViewModel->SetSourceAssetKey(GetEditedAsset().GetSoftObjectPath());
 	SimCacheViewModel->Initialize(nullptr);
 
 	SystemViewModel->OnEmitterHandleViewModelsChanged().AddSP(this, &FNiagaraSystemToolkit::RefreshParameters);

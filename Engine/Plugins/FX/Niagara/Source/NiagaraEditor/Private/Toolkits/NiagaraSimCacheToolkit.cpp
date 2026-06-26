@@ -69,7 +69,8 @@ void FNiagaraSimCacheToolkit::Initialize(const EToolkitMode::Type Mode, const TS
 	if (SimCache.IsValid())
 	{
 		SimCacheViewModel = MakeShared<FNiagaraSimCacheViewModel>();
-		
+
+		SimCacheViewModel->SetSourceAssetKey(SimCache->GetSystemAsset().ToSoftObjectPath());
 		SimCacheViewModel->Initialize(SimCache);
 		
 

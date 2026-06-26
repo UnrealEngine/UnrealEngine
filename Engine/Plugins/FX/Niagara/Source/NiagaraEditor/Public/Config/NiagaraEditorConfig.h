@@ -114,6 +114,72 @@ private:
 	TMap<FName, FNiagaraFavoriteActionsProfile> Profiles;
 };
 
+/** Which sim cache buffer the Attribute Spreadsheet is viewing. */
+UENUM()
+enum class ENiagaraSimCacheBufferSelection : uint8
+{
+	SystemInstance,
+	Emitter,
+	DataInterface,
+	DebugData
+};
+
+/** Hidden (unchecked) attributes for one sim cache buffer; anything not listed stays visible, matching the all-visible default. */
+USTRUCT()
+struct FNiagaraSimCacheBufferViewState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FName> HiddenAttributes;
+};
+
+/** Persisted Attribute Spreadsheet state for one source asset: selected buffer, sort, and per-buffer attribute visibility. */
+USTRUCT()
+struct FNiagaraSimCacheViewState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	ENiagaraSimCacheBufferSelection SelectedBufferType = ENiagaraSimCacheBufferSelection::SystemInstance;
+
+	/** Emitter name (Emitter) or data interface variable name (DataInterface); unused for the other buffer types. */
+	UPROPERTY()
+	FName SelectedBufferName;
+
+	/** NAME_None keeps the default instance order. */
+	UPROPERTY()
+	FName SortColumn;
+
+	UPROPERTY()
+	bool bSortAscending = true;
+
+	/** Attribute visibility keyed by buffer name (the system buffer and each emitter). */
+	UPROPERTY()
+	TMap<FName, FNiagaraSimCacheBufferViewState> BufferVisibility;
+};
+
+/** Attribute Spreadsheet / Sim Cache view persistence, grouped to keep the rest of the editor config uncluttered: per-source-asset view state plus global capture preferences. */
+USTRUCT()
+struct FNiagaraSimCacheConfig
+{
+	GENERATED_BODY()
+
+	const FNiagaraSimCacheViewState* FindViewState(const FSoftObjectPath& SourceAsset) const { return ViewStateByAsset.Find(SourceAsset); }
+	FNiagaraSimCacheViewState& FindOrAddViewState(const FSoftObjectPath& SourceAsset) { return ViewStateByAsset.FindOrAdd(SourceAsset); }
+
+	/** Global capture preferences (capture workflow, not per asset). */
+	UPROPERTY()
+	bool bMultiFrameCapture = false;
+
+	UPROPERTY()
+	int32 CaptureFrameCount = 5;
+
+private:
+	UPROPERTY()
+	TMap<FSoftObjectPath, FNiagaraSimCacheViewState> ViewStateByAsset;
+};
+
 /**
  * The single home for editor-only Niagara configuration persisted via the EditorConfig system.
  * Owns the action-favorites profiles and the debug HUD settings. The debug HUD data is also the
@@ -134,6 +200,11 @@ public:
 	// Action favorites.
 	bool HasActionsProfile(FName ProfileName) const { return Favorites.HasActionsProfile(ProfileName); }
 	UE_API FNiagaraFavoriteActionsProfile& GetActionsProfile(FName ProfileName);
+
+	// Attribute Spreadsheet / Sim Cache view state.
+	FNiagaraSimCacheConfig& GetSimCacheConfig() { return SimCache; }
+	/** Persists the config to disk; call after mutating the sim cache config. */
+	void SaveSimCacheConfig() { SaveEditorConfig(); }
 
 	// Debug HUD settings.
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
@@ -162,6 +233,9 @@ public:
 private:
 	UPROPERTY(meta=(EditorConfig))
 	FNiagaraFavoritesConfig Favorites;
+
+	UPROPERTY(meta=(EditorConfig))
+	FNiagaraSimCacheConfig SimCache;
 
 	static UE_API TStrongObjectPtr<UNiagaraEditorConfig> Instance;
 };

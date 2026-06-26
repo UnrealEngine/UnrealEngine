@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "NiagaraComponent.h"
+#include "Config/NiagaraEditorConfig.h"
 #include "DetailWidgetRow.h"
 #include "NiagaraSimCacheCapture.h"
 #include "PropertyCustomizationHelpers.h"
@@ -28,7 +29,6 @@
 #include "GameDelegates.h"
 #include "IAssetTools.h"
 #include "IDetailChildrenBuilder.h"
-#include "NiagaraSettings.h"
 #include "Widgets/SNiagaraDebugger.h"
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "UserParameters/NiagaraComponentUserParametersBuilder.h"
@@ -205,13 +205,6 @@ void FNiagaraComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 	
 	IDetailCategoryBuilder& CustomCategory = DetailBuilder.EditCategory(ParamUtilitiesName, FText::GetEmpty(), ECategoryPriority::Important);
 
-	// The frame count feeds the Capture button, so pull it out of its own auto-generated row and inline it beside Capture below.
-	TSharedPtr<IPropertyHandle> NumFramesToCaptureHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraComponent, SimCacheDebugNumFramesToCapture));
-	if (NumFramesToCaptureHandle.IsValid())
-	{
-		NumFramesToCaptureHandle->MarkHiddenByCustomization();
-	}
-
 	auto MakeIconButton = [](const TAttribute<const FSlateBrush*>& Icon, const TAttribute<FText>& Tooltip, FOnClicked OnClicked) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
@@ -330,31 +323,9 @@ void FNiagaraComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 								SNew(SNumericEntryBox<int32>)
 								.AllowSpin(false)
 								.MinValue(1)
-								.ToolTipText(LOCTEXT("CaptureFramesTooltip", "Number of frames the Capture button records. Defaults to the project setting until overridden; clear with the X to follow the default again."))
+								.ToolTipText(LOCTEXT("CaptureFramesTooltip", "Number of frames the Capture button records."))
 								.Value(this, &FNiagaraComponentDetails::GetCaptureFrameCount)
 								.OnValueCommitted(this, &FNiagaraComponentDetails::OnCaptureFrameCountCommitted)
-							]
-						]
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.Padding(2.0f, 0.0f, 0.0f, 0.0f)
-						[
-							SNew(SButton)
-							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ToolTipText(LOCTEXT("ClearCaptureFramesTooltip", "Clear the frame count back to the project default."))
-							.IsEnabled(this, &FNiagaraComponentDetails::IsCaptureFrameCountSet)
-							.OnClicked(this, &FNiagaraComponentDetails::OnClearCaptureFrameCount)
-							.ContentPadding(FMargin(1.0f))
-							[
-								SNew(SBox)
-								.WidthOverride(12.0f)
-								.HeightOverride(12.0f)
-								[
-									SNew(SImage)
-									.Image(FAppStyle::Get().GetBrush("Icons.X"))
-									.ColorAndOpacity(FStyleColors::AccentRed)
-								]
 							]
 						]
 					]
@@ -365,39 +336,13 @@ void FNiagaraComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 
 TOptional<int32> FNiagaraComponentDetails::GetCaptureFrameCount() const
 {
-	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
-	if (NiagaraComponents.Num() == 0)
-	{
-		return TOptional<int32>();
-	}
-
-	// An unset override still resolves to a concrete number (the project default), so display that rather than an empty field.
-	return NiagaraComponents[0]->SimCacheDebugNumFramesToCapture.Get(GetDefault<UNiagaraSettings>()->QuickSimCacheCaptureFrameCount);
-}
-
-bool FNiagaraComponentDetails::IsCaptureFrameCountSet() const
-{
-	// Reflects whether the component carries an explicit override, not the displayed value, so the clear button only lights up when there is an override to clear.
-	TArray<UNiagaraComponent*> NiagaraComponents = GetSelectedNiagaraComponents();
-	return NiagaraComponents.Num() > 0 && NiagaraComponents[0]->SimCacheDebugNumFramesToCapture.IsSet();
+	return UNiagaraEditorConfig::Get()->GetSimCacheConfig().CaptureFrameCount;
 }
 
 void FNiagaraComponentDetails::OnCaptureFrameCountCommitted(int32 NewValue, ETextCommit::Type CommitType)
 {
-	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
-	{
-		NiagaraComponent->SimCacheDebugNumFramesToCapture = FMath::Max(1, NewValue);
-	}
-}
-
-FReply FNiagaraComponentDetails::OnClearCaptureFrameCount()
-{
-	for (UNiagaraComponent* NiagaraComponent : GetSelectedNiagaraComponents())
-	{
-		NiagaraComponent->SimCacheDebugNumFramesToCapture.Reset();
-	}
-
-	return FReply::Handled();
+	UNiagaraEditorConfig::Get()->GetSimCacheConfig().CaptureFrameCount = FMath::Max(1, NewValue);
+	UNiagaraEditorConfig::Get()->SaveSimCacheConfig();
 }
 
 TArray<UNiagaraComponent*> FNiagaraComponentDetails::GetSelectedNiagaraComponents() const
@@ -532,7 +477,7 @@ FReply FNiagaraComponentDetails::OnCaptureSelectedSystem()
 		FNiagaraSimCacheCaptureParameters CaptureParameters;
 		CaptureParameters.CaptureRate = 1;
 		// A value of 0 would capture until completion. Since this can apply broadly, looping systems would not finish capturing, so don't go below 1.
-		CaptureParameters.NumFrames = FMath::Max(1, NiagaraComponentToUse->SimCacheDebugNumFramesToCapture.Get(GetDefault<UNiagaraSettings>()->QuickSimCacheCaptureFrameCount));
+		CaptureParameters.NumFrames = FMath::Max(1, UNiagaraEditorConfig::Get()->GetSimCacheConfig().CaptureFrameCount);
 		CaptureParameters.bCaptureAllFramesImmediatly = false;
 		
 		if(NiagaraComponentToUse->GetWorld())

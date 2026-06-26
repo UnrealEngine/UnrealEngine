@@ -66,6 +66,9 @@ protected:
 	/** Restarts an inactive target so capture begins from the first frame, routing the editor preview component through the view model's ResetSystem. */
 	void EnsureTargetActiveForCapture(UNiagaraComponent* TargetComponent);
 
+	/** Sets the capture mode and persists it as a global preference in UNiagaraEditorConfig. */
+	void SetCaptureFrameMode(ENiagaraDebugCaptureFrameMode InFrameMode);
+
 	/** Compact label and full tooltip for the resolved capture target, for inline display in the toolbar. */
 	FText GetTargetComponentLabel() const;
 	FText GetTargetComponentTooltip() const;
@@ -84,7 +87,6 @@ protected:
 	ENiagaraDebugCaptureFrameMode FrameMode = ENiagaraDebugCaptureFrameMode::SingleFrame;
 	
 	FNiagaraSimCacheCapture SimCacheCapture;
-	TWeakObjectPtr<UNiagaraSimCache> CapturedCache = nullptr;
 
 	TWeakObjectPtr<UNiagaraComponent> WeakTargetComponent;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> ComponentItems;
