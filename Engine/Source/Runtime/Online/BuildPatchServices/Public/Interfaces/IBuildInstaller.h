@@ -487,7 +487,7 @@ public:
 	virtual float GetUpdateProgress() const = 0;
 
 	/**
-	 * Get the build stats for the process. This should only be called after the install has completed
+	 * Get the build stats for the process. Safe to call at any time, but stats are only final once the install completes.
 	 * @return	A struct containing information about the build
 	 */
 	virtual FBuildInstallStats GetBuildStatistics() const = 0;
