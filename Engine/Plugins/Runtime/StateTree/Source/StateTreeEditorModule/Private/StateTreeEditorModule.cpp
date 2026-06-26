@@ -61,7 +61,7 @@ namespace UE::StateTree::Editor
 	 * That ensures that dependent state tree assets are compiled before being used.
 	 * When compiling in the editor (once the asset are loaded), you might have a dependency bug.
 	 */
-	bool bEnableQueuedCompilationOnAssetLoad = false;
+	bool bEnableQueuedCompilationOnAssetLoad = true;
 	FAutoConsoleVariableRef CVarEnableQueuedCompilationOnAssetLoad(
 		TEXT("StateTree.Compiler.EnableQueuedCompilationOnAssetLoad"),
 		bEnableQueuedCompilationOnAssetLoad,
@@ -524,7 +524,7 @@ TNonNullSubclassOf<UStateTreeEditorData> FStateTreeEditorModule::GetEditorDataCl
 	for (const FEditorTypes& EditorType : EditorTypes)
 	{
 		const UClass* OtherSchema = EditorType.Schema.Get();
-		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(OtherSchema, Schema.Get());
+		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(Schema.Get(), OtherSchema);
 		if (Depth.IsSet() && Depth.GetValue() < BestDepth)
 		{
 			BestDepth = Depth.GetValue();
@@ -580,7 +580,7 @@ TNonNullSubclassOf<UStateTreeEditorSchema> FStateTreeEditorModule::GetEditorSche
 	for (const FEditorTypes& OtherEditorType : EditorTypes)
 	{
 		const UClass* OtherSchema = OtherEditorType.Schema.Get();
-		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(OtherSchema, Schema.Get());
+		TOptional<int32> Depth = UE::StateTreeEditor::Private::GetDepth(Schema.Get(), OtherSchema);
 		if (Depth.IsSet() && Depth.GetValue() < BestDepth)
 		{
 			BestDepth = Depth.GetValue();
