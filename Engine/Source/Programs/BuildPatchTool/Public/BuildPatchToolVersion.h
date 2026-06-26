@@ -4,7 +4,7 @@
 // Change the following three defines to set the version of BuildPatchTool
 #define BUILDPATCHTOOL_MAJOR_VERSION	1
 #define BUILDPATCHTOOL_MINOR_VERSION	8
-#define BUILDPATCHTOOL_PATCH_VERSION	5
+#define BUILDPATCHTOOL_PATCH_VERSION	6
 
 //
 // DO NOT CHANGE THE BELOW DEFINITIONS
