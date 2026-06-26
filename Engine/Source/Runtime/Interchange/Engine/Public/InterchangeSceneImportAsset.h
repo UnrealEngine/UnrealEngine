@@ -10,6 +10,7 @@
 
 #define UE_API INTERCHANGEENGINE_API
 
+class UInterchangeBaseNodeContainer;
 class UInterchangeAssetImportData;
 class UInterchangeFactoryBaseNode;
 class ULevel;
@@ -65,6 +66,13 @@ public:
 	 * @param SubPathString: Optional subobject name
 	 */
 	UE_API UObject* GetSceneObject(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
+	UE_API UObject* GetSceneObjectFromFactoryNodeUid(const FString& FactoryNodeUid) const;
+
+	/** Tries to find the AActor object that is matching the reimported SceneNode hierarchy by DisplayLabel/ActorLabel compositions. */
+	UE_API UObject* GetActorObjectMatchingSourceHierarchy(const UInterchangeBaseNodeContainer* ReimportedNodeContainer, const FString& FactoryNodeUid) const;
+
+	/** Encloses the GetSceneObject, GetSceneObjectFromFactoryNodeUid and GetActorObjectMatchingSourceHierarchy functions.*/
+	UE_API UObject* GetObjectForReimport(const UInterchangeBaseNodeContainer* ReimportedNodeContainer, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString) const;
 
 	UE_DEPRECATED(5.8, "This function is deprecated. Use the GetFactoryNodeFromPath() instead.")
 	const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const

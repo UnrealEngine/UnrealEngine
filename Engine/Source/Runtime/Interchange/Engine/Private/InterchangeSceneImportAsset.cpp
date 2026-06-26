@@ -119,6 +119,18 @@ void UInterchangeSceneImportAsset::OnPostWorldRename(UWorld* World)
 		}
 	}
 
+	// The loop above mutates the live (transient) node container. UInterchangeAssetImportData::Serialize only
+	// re-serializes that into the saved CachedNodeContainer on a custom-version mismatch, so on a fresh import
+	// these rewritten reference paths are dropped on save and reload as the stale pre-rename (/Temp/Untitled)
+	// paths. Force the re-serialize so the rewrite persists.
+	if (AssetImportData && !EntriesToUpdate.IsEmpty())
+	{
+		if (UInterchangeBaseNodeContainer* NodeContainer = AssetImportData->GetNodeContainer())
+		{
+			AssetImportData->SetNodeContainer(NodeContainer); // re-serializes Transient -> CachedNodeContainer
+		}
+	}
+
 	// Reset previously cached path and names for subsequent call to OnPreWorldRename
 	PreviousWorldPath.Empty();
 	PreviousWorldName.Empty();
@@ -246,6 +258,142 @@ UObject* UInterchangeSceneImportAsset::GetSceneObject(const FString& PackageName
 #endif
 
 	return nullptr;
+}
+
+UObject* UInterchangeSceneImportAsset::GetSceneObjectFromFactoryNodeUid(const FString& FactoryNodeUid) const
+{
+#if WITH_EDITORONLY_DATA
+    if (const UInterchangeFactoryBaseNode* StoredNode = GetFactoryNodeFromUniqueID(FactoryNodeUid))
+    {
+        FSoftObjectPath ObjectPath;
+        if (StoredNode->GetCustomReferenceObject(ObjectPath))
+        {
+            UObject* SceneObject = ObjectPath.TryLoad();
+            if (SceneObject && !IsValid(SceneObject))
+            {
+                // mirror GetSceneObject's handling: stale object → move to transient, treat as gone
+                SceneObject->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+                return nullptr;
+            }
+            return SceneObject;
+        }
+    }
+#endif
+    return nullptr;
+}
+
+UObject* UInterchangeSceneImportAsset::GetActorObjectMatchingSourceHierarchy(const UInterchangeBaseNodeContainer* ReimportedNodeContainer, const FString& FactoryNodeUid) const
+{
+	if (!ReimportedNodeContainer)
+	{
+		return nullptr;
+	}
+#if WITH_EDITORONLY_DATA
+	if (const UInterchangeFactoryBaseNode* ActorFactoryNodeToMatch = ReimportedNodeContainer->GetFactoryNode(FactoryNodeUid))
+	{
+		if (UClass* ObjectClass = ActorFactoryNodeToMatch->GetObjectClass())
+		{
+			if (!ObjectClass->IsChildOf(AActor::StaticClass()))  // AActor or any subclass
+			{
+				return nullptr;
+			}
+		}
+
+		FString FactoryNodeNameToFind = ActorFactoryNodeToMatch->GetDisplayLabel();
+		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(FactoryNodeNameToFind, ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
+
+		UObject* SceneObject = nullptr;
+		for (const TPair<FSoftObjectPath, FString>& SceneObjectPair : SceneObjects)
+		{
+			SceneObject = SceneObjectPair.Key.TryLoad();
+
+			bool bHierarchyMatches = false;
+
+			AActor* ActorObject = Cast<AActor>(SceneObject);
+			if (ActorObject && 
+				IsValid(ActorObject) &&
+				ActorObject->GetActorLabel() == FactoryNodeNameToFind)
+			{
+				bHierarchyMatches = true;
+
+				const UInterchangeFactoryBaseNode* ActorFactoryNode = ActorFactoryNodeToMatch;
+				while (bHierarchyMatches)
+				{
+					FString FactoryNodeName = ActorFactoryNode->GetDisplayLabel();
+					UInterchangeManager::GetInterchangeManager().SanitizeNameInline(FactoryNodeName, ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
+
+					if (ActorObject->GetActorLabel() == FactoryNodeName)
+					{
+						ActorObject = ActorObject->GetAttachParentActor();
+						ActorFactoryNode = ReimportedNodeContainer->GetFactoryNode(ActorFactoryNode->GetParentUid());
+						//If either the FactoryNode or the Actor object ends up with nullptr we deem the comparison to have reached the end.
+						//This allows for partial hierarchy matches from import to re-import.
+						if (!ActorObject || !ActorFactoryNode)
+						{
+							break;
+						}
+					}
+					else
+					{
+						bHierarchyMatches = false;
+						break;
+					}
+				}
+			}
+
+			if (bHierarchyMatches)
+			{
+				break;
+			}
+			else
+			{
+				SceneObject = nullptr;
+			}
+		}
+
+		if (SceneObject)
+		{
+			if (IsValid(SceneObject))
+			{
+				return SceneObject;
+			}
+
+			// SceneObject is still in memory but invalid. Move it to TransientPackage
+			// Call UObject::Rename because for actors AActor::Rename will unnecessarily unregister and re-register components
+			SceneObject->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+		}
+	}
+
+#endif
+
+	return nullptr;
+}
+
+UObject* UInterchangeSceneImportAsset::GetObjectForReimport(const UInterchangeBaseNodeContainer* ReimportedNodeContainer, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString) const
+{
+	FString UID = FactoryNode.GetUniqueID();
+	if (UClass* ObjectClass = FactoryNode.GetObjectClass())
+	{
+		if (ObjectClass->IsChildOf(AActor::StaticClass()))  // AActor or any subclass
+		{
+			// Prefer the stable factory-node UID over the fuzzy Package/Asset/SubPath match for Actor reimports (as actor AssetName uniqueness is not guaranteed).
+			if (UObject* SceneObjectByFactoryNodeUid = GetSceneObjectFromFactoryNodeUid(FactoryNode.GetUniqueID()))
+			{
+				return SceneObjectByFactoryNodeUid;
+			}
+			//Note: it is the Translators' responsibility to provide an Actor naming scheme that is file name agnostic.
+			else if (UObject* ActorObjectByHierarchy = GetActorObjectMatchingSourceHierarchy(ReimportedNodeContainer, FactoryNode.GetUniqueID()))
+			{
+				return ActorObjectByHierarchy;
+			}
+			else
+			{
+				return nullptr;
+			}
+		}
+	}
+	UObject* SceneObjectByPath = GetSceneObject(PackageName, AssetName, SubPathString);
+	return SceneObjectByPath;
 }
 
 const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNodeFromPath(const FString& PackageName, const FString& AssetName, const FString& SubPathString) const

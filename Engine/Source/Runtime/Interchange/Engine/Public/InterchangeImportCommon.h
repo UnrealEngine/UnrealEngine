@@ -137,8 +137,9 @@ namespace UE::Interchange
 		 * @param PackageName: Package path of the actual object to reimport
 		 * @param AssetName: Asset name of the actual object to reimport
 		 * @param SubPathString: Optional subobject name
+		 * @param InNodeContainer: Optional, if provided it is used for matching Actor hierarchies to acquire Reimport Actor Object.
 		 */
-		static 	UE_API UObject* GetObjectToReimport(UInterchangeFactoryBase* Factory, UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString());
+		static 	UE_API UObject* GetObjectToReimport(UInterchangeFactoryBase* Factory, UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString(), const UInterchangeBaseNodeContainer* InNodeContainer = nullptr);
 
 		/**
 		 * If the ReimportObject is a UInterchangeSceneImportAsset, returns the factory node

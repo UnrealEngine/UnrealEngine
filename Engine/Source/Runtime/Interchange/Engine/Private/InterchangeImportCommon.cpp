@@ -399,7 +399,7 @@ namespace UE::Interchange
 		}
 	}
 
-	UObject* FFactoryCommon::GetObjectToReimport(UInterchangeFactoryBase* Factory, UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString)
+	UObject* FFactoryCommon::GetObjectToReimport(UInterchangeFactoryBase* Factory, UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString, const UInterchangeBaseNodeContainer* NodeContainer)
 	{
 		UObject* ReimportObjectCandidate = Factory->GetObjectToReimport(ReimportObject, FactoryNode, PackageName, AssetName, SubPathString);
 		if (ReimportObjectCandidate != ReimportObject)
@@ -411,7 +411,7 @@ namespace UE::Interchange
 		{
 			if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(ReimportObject))
 			{
-				return SceneImportAsset->GetSceneObject(PackageName, AssetName, SubPathString);
+				return SceneImportAsset->GetObjectForReimport(NodeContainer, FactoryNode, PackageName, AssetName, SubPathString);
 			}
 		}
 #endif
