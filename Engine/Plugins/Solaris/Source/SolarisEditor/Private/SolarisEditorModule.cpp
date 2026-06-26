@@ -1035,6 +1035,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	const bool bWriteVSCodeWorkspaceFile = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WriteVSCodeWorkspaceFile);
 	const bool bWritePublicAPIOnly = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::WritePublicAPIOnly);
 	const bool bShouldAmalgamateDigests = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests);
+	const bool bWriteOnlyUserAssetDigests = EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::OnlyUserAssetDigests);
 
 	uLang::TSRef<FSolFileSystemBroker> Filesystem = uLang::TSRef<FSolFileSystemBroker>::New();
 	const uLang::TSRef<uLang::CSourceProject> Project = SourceProject->GetProject();
@@ -1080,8 +1081,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 		const uLang::SPackageDesc& Desc = *PackageRef._Desc;
 
 		// Allow all user packages
-		if (Desc._Settings._VerseScope == uLang::EVerseScope::PublicUser
-			|| Desc._Settings._VerseScope == uLang::EVerseScope::InternalUser)
+		if (Desc._Settings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicUser, uLang::EVerseScope::InternalUser>)
 		{
 			return false;
 		}
@@ -1127,15 +1127,17 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	// NOTE: (yiliang.siew) Clear out the digests directory that we are writing out since we could have
 	// stray directories or digest files left behind from switching between amalgamated/non-amalgamated/older framework versions
 	// and we don't want those to get included inadvertently in the project workspace descriptor.
+	// Make an exception for when writing out just the asset digest(s), because we're not going to be re-writing the
+	// framework digests in that case.
 	IFileManager& FileManager = IFileManager::Get();
 	const FString DefaultDigestsDirectory = FVersePackagePaths::GetDefaultVerseDigestsDir(*ProjectName);
-	if (!FileManager.DeleteDirectory(*DefaultDigestsDirectory, /*RequireExists*/ false, /*Tree*/ true))
+	if (!bWriteOnlyUserAssetDigests && !FileManager.DeleteDirectory(*DefaultDigestsDirectory, /*RequireExists*/ false, /*Tree*/ true))
 	{
 		UE_LOGF(LogSolarisEditor, Warning, "Failed to delete existing digests directory at: %ls! The Verse project workspace written might not work as expected.", *BuiltInDigestsPath);
 	}
 
 	if (EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::AmalgamateDigests) 
-		&& !EnumHasAnyFlags(WriteFlags, uLang::DigestUtils::EDigestWriteFlags::OnlyUserAssetDigests))
+		&& !bWriteOnlyUserAssetDigests)
 	{
 		for (int Index = 0; Index < uLang::NumVRIsToAmalgamate(); ++Index)
 		{
