@@ -15,6 +15,7 @@
 #include "UObject/UObjectBase.h"
 
 #include "BuildPatchToolVersion.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Common/CmdLineProcessor.h"
 #include "Common/VerboseLogging.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
@@ -288,6 +289,12 @@ void CheckAndReallocThreadPool()
 EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+	// Print version + copyright as the very first console output, before any
+	// engine initialisation or command-line processing can emit other lines.
+	FGenericPlatformMisc::LocalPrint(TEXT("BUILDPATCHTOOL v") BUILDPATCHTOOL_PRODUCT_VERSION_STRING TEXT("\n"));
+	FGenericPlatformMisc::LocalPrint(TEXT(EPIC_COPYRIGHT_STRING) TEXT("\n\n"));
+
 	FString EngineExitReason = TEXT("Exiting");
 	ON_SCOPE_EXIT
 	{
@@ -354,7 +361,7 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	// Explicitly set the current culture to the supported value
 	FInternationalization::Get().SetCurrentCulture("en");
 
-	UE_LOGF(LogBuildPatchTool, Log, "BuildPatchTool v%ls %ls", BUILDPATCHTOOL_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
+	UE_LOGF(LogBuildPatchTool, Log, "BuildPatchTool product version %ls (%ls)", BUILDPATCHTOOL_PRODUCT_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
 	UE_LOGF(LogBuildPatchTool, Log, "Received  commandline: %ls", *(GetRedactedCommandLine(*CmdLineProcessor.GetOriginalCommandLine())))
 	UE_LOGF(LogBuildPatchTool, Log, "Processed commandline: %ls", *(GetRedactedCommandLine(*FullCommandLine)));
 
