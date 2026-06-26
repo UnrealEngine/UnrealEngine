@@ -220,6 +220,11 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 	Store->Set(TEXT("MonitorPid"), CrcProcessId); // CrashReportClient acts as the monitoring/reporting process.
 	Store->Set(TEXT("Plugins"), FString::Join(PluginNames, TEXT(",")));
 	Store->Set(TEXT("IsCrcMissing"), CrcProcessId != 0 ? false : EngineAnalyticsProperties::IsCrcExecutableMissing()); // CrashReportClient is the monitor process. If we have a process id, it's not missing.
+
+#if PLATFORM_WINDOWS
+	FGenericCrashContext::OnOutOfProcessCrashReporterInitialized().AddRaw(this, &FEngineAnalyticsSessionSummary::OnOutOfProcessCrashReporterInitialized);
+#endif
+
 	Store->Set(TEXT("IsInEnterprise"), IProjectManager::Get().IsEnterpriseProject());
 	Store->Set(TEXT("StartupTimestamp"), SessionStartTimeUtc);
 
@@ -270,6 +275,9 @@ void FEngineAnalyticsSessionSummary::Shutdown()
 		FCoreDelegates::IsVanillaProductChanged.RemoveAll(this);
 		FCoreDelegates::OnUserLoginChangedEvent.RemoveAll(this);
 		FUserActivityTracking::OnActivityChanged.RemoveAll(this);
+#if PLATFORM_WINDOWS
+		FGenericCrashContext::OnOutOfProcessCrashReporterInitialized().RemoveAll(this);
+#endif
 
 		EngineAnalyticsProperties::FProperties::Get().WasShutdown.Set(GetStore(), true);
 		EngineAnalyticsProperties::FProperties::Get().ShutdownType.Set(GetStore(), (int32)EAnalyticsSessionShutdownType::Shutdown, EngineAnalyticsProperties::ShouldOverwriteShutdownType);
@@ -346,6 +354,17 @@ void FEngineAnalyticsSessionSummary::OnVanillaStateChanged(bool bIsVanilla)
 	EngineAnalyticsProperties::FProperties::Get().IsVanilla.Set(GetStore(), bIsVanilla);
 	UpdateSessionProgress();
 }
+
+#if PLATFORM_WINDOWS
+void FEngineAnalyticsSessionSummary::OnOutOfProcessCrashReporterInitialized(uint32 Pid)
+{
+	CrcProcessId = Pid;
+	Store->Set(TEXT("MonitorPid"), Pid);
+	Store->Set(TEXT("IsCrcMissing"), false);
+	Store->Set(TEXT("MonitorStartupTimeSec"), (float)(FPlatformTime::Seconds() - SessionStartTimeSecs));
+	Store->Flush();
+}
+#endif
 
 void FEngineAnalyticsSessionSummary::LowDriveSpaceDetected()
 {

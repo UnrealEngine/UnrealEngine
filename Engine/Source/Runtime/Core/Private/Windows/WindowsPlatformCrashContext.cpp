@@ -56,6 +56,14 @@ THIRD_PARTY_INCLUDES_END
 #define USE_CRASH_REPORTER_MONITOR WITH_EDITOR
 #endif
 
+#ifndef USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+#define USE_ASYNC_CRASH_REPORTER_MONITOR_INIT USE_CRASH_REPORTER_MONITOR
+#endif
+
+#ifndef ASYNC_CRASH_REPORTER_MONITOR_INIT_TIMEOUT
+#define ASYNC_CRASH_REPORTER_MONITOR_INIT_TIMEOUT 5000
+#endif
+
 #ifndef NOINITCRASHREPORTER
 #define NOINITCRASHREPORTER 0
 #endif
@@ -510,7 +518,7 @@ bool CreateCrashReportClientPath(TCHAR* OutClientPath, int32 MaxLength)
 /**
  * Launches crash reporter client and creates the pipes for communication.
  */
-FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uint32* OutCrashReportClientProcessId)
+FProcHandle LaunchCrashReportClient_AnyThread(void** OutWritePipe, void** OutReadPipe, uint32* OutCrashReportClientProcessId)
 {
 	TCHAR CrashReporterClientPath[CR_CLIENT_MAX_PATH_LEN] = { 0 };
 	TCHAR CrashReporterClientArgs[CR_CLIENT_MAX_ARGS_LEN] = { 0 };
@@ -597,6 +605,13 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 				{
 					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -CleanCrashReports"));
 				}
+
+#if !(UE_BUILD_SHIPPING)
+				if (FParse::Param(ArgList[It], TEXT("waitforattachmonitorcrc")))
+				{
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -waitforattach"));
+				}
+#endif
 			}
 
 			LocalFree(ArgList);
@@ -1247,10 +1262,8 @@ static void AbortHandler(int Signal)
 }
 #endif
 
-
-
-/** 
- * Crash reporting thread. 
+/**
+ * Crash reporting thread.
  * We process all the crashes on a separate thread in case the original thread's stack is corrupted (stack overflow etc).
  * We're using low level API functions here because at the time we initialize the thread, nothing in the engine exists yet.
  **/
@@ -1291,6 +1304,11 @@ private:
 	uint32 CrashMonitorPid;
 	/** Memory allocated for crash context. */
 	FSharedCrashContext SharedContext;
+
+#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+	HANDLE CrashClientInitEvent = nullptr;
+	HANDLE CrashClientInitThread = nullptr;
+#endif
 	
 
 	/** Thread main proc */
@@ -1328,8 +1346,10 @@ private:
 				{
 					bStopThreadRequested = true;
 				}
-				
-				if (CrashClientHandle.IsValid() && !FPlatformProcess::IsProcRunning(CrashClientHandle))
+
+#if USE_CRASH_REPORTER_MONITOR
+				const bool bIsCrashClientReady = WaitForCrashClientInit(0);
+				if (bIsCrashClientReady && CrashClientHandle.IsValid() && !FPlatformProcess::IsProcRunning(CrashClientHandle))
 				{
 					// The crash monitor (CrashReportClient) died unexpectedly. Collect the exit code for analytic purpose.
 					int32 CrashMonitorExitCode = 0;
@@ -1340,6 +1360,7 @@ private:
 						CrashClientHandle.Reset();
 					}
 				}
+#endif
 			}
 		}
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
@@ -1356,6 +1377,48 @@ private:
 	void Stop()
 	{
 		SetEvent(InputEvents[IE_StopThread]);
+	}
+
+#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+	struct FCrashReportClientInitThreadParams
+	{
+		FCrashReportingThread* CrashReportingThread;
+		void** OutCrashMonitorWritePipe;
+		void** OutCrashMonitorReadPipe;
+		uint32* OutCrashMonitorPid;
+		FProcHandle* OutCrashClientHandle;
+	};
+
+	static DWORD WINAPI CrashReportClientInitThreadProc(LPVOID pParam)
+	{
+		FCrashReportClientInitThreadParams* Params = (FCrashReportClientInitThreadParams*)pParam;
+		FCrashReportingThread* This = Params->CrashReportingThread;
+
+		FProcHandle Handle = LaunchCrashReportClient_AnyThread(Params->OutCrashMonitorWritePipe, Params->OutCrashMonitorReadPipe, Params->OutCrashMonitorPid);
+		*Params->OutCrashClientHandle = Handle;
+
+		SetEvent(This->CrashClientInitEvent);
+
+		if (Handle.IsValid())
+		{
+			FGenericCrashContext::SetOutOfProcessCrashReporterPid(*Params->OutCrashMonitorPid);
+		}
+
+		FMemory::Free(Params);
+		return 0;
+	}
+#endif
+
+	/** Returns true if the caller is safe to read CrashClientHandle, CrashMonitorWritePipe or CrashMonitorReadPipe */
+	bool WaitForCrashClientInit(DWORD TimeoutMs = ASYNC_CRASH_REPORTER_MONITOR_INIT_TIMEOUT)
+	{
+#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+		if (CrashClientInitEvent)
+		{
+			return WaitForSingleObject(CrashClientInitEvent, TimeoutMs) == WAIT_OBJECT_0;
+		}
+#endif
+		return true;
 	}
 
 public:
@@ -1394,7 +1457,46 @@ public:
 #if USE_CRASH_REPORTER_MONITOR
 		if (!FPlatformProperties::IsServerOnly())
 		{
-			CrashClientHandle = LaunchCrashReportClient(&CrashMonitorWritePipe, &CrashMonitorReadPipe, &CrashMonitorPid);
+#if USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+			if (!FParse::Param(::GetCommandLineW(), TEXT("noasynccrc")))
+			{
+				CrashClientInitEvent = CreateEvent(nullptr, true, 0, nullptr);
+				CrashClientInitThread = nullptr;
+
+				FCrashReportClientInitThreadParams* Params = (FCrashReportClientInitThreadParams*)FMemory::Malloc(sizeof(*Params));
+				Params->CrashReportingThread = this;
+				Params->OutCrashMonitorWritePipe = &CrashMonitorWritePipe;
+				Params->OutCrashMonitorReadPipe = &CrashMonitorReadPipe;
+				Params->OutCrashMonitorPid = &CrashMonitorPid;
+				Params->OutCrashClientHandle = &CrashClientHandle;
+
+				CrashClientInitThread = CreateThread(NULL, 0, CrashReportClientInitThreadProc, Params, 0, nullptr);
+				if (!CrashClientInitThread)
+				{
+					UE_LOG(LogWindows, Error, TEXT("CrashReportClient: Failed to create initialization thread, falling back to synchronous init"));
+
+					CrashClientHandle = LaunchCrashReportClient_AnyThread(&CrashMonitorWritePipe, &CrashMonitorReadPipe, &CrashMonitorPid);
+					SetEvent(CrashClientInitEvent);
+
+					if (CrashClientHandle.IsValid())
+					{
+						FGenericCrashContext::SetOutOfProcessCrashReporterPid(CrashMonitorPid);
+					}
+
+					FMemory::Free(Params);
+				}
+			}
+			else
+#endif
+			{
+				CrashClientHandle = LaunchCrashReportClient_AnyThread(&CrashMonitorWritePipe, &CrashMonitorReadPipe, &CrashMonitorPid);
+
+				if (CrashClientHandle.IsValid())
+				{
+					FGenericCrashContext::SetOutOfProcessCrashReporterPid(CrashMonitorPid);
+				}
+			}
+
 			FMemory::Memzero(SharedContext);
 		}
 #endif
@@ -1404,11 +1506,6 @@ public:
 		if (Thread)
 		{
 			SetThreadPriority(Thread, THREAD_PRIORITY_BELOW_NORMAL);
-		}
-
-		if (CrashClientHandle.IsValid())
-		{
-			FGenericCrashContext::SetOutOfProcessCrashReporterPid(CrashMonitorPid);
 		}
 
 		// Register an exception handler for exceptions that aren't handled by any vectored exception handlers or structured exception handlers (__try/__except),
@@ -1446,6 +1543,23 @@ public:
 		CloseHandle(CrashHandledEvent);
 		CrashHandledEvent = nullptr;
 
+#if USE_CRASH_REPORTER_MONITOR && USE_ASYNC_CRASH_REPORTER_MONITOR_INIT
+		if (CrashClientInitThread)
+		{
+			if (WaitForSingleObject(CrashClientInitThread, 1000) == WAIT_OBJECT_0)
+			{
+				CloseHandle(CrashClientInitThread);
+			}
+			CrashClientInitThread = nullptr;
+		}
+
+		if (CrashClientInitEvent)
+		{
+			CloseHandle(CrashClientInitEvent);
+			CrashClientInitEvent = nullptr;
+		}
+#endif
+
 		FPlatformProcess::CloseProc(CrashClientHandle);
 		CrashClientHandle.Reset();
 	}
@@ -1481,23 +1595,26 @@ public:
 	/** Ensures and Stalls are passed through this. */
 	FORCEINLINE int32 OnContinuableEvent(ECrashContextType InType, LPEXCEPTION_POINTERS InExceptionInfo, HANDLE InThreadHandle, uint32 InThreadId, void* ProgramCounter, const TCHAR* ErrorMessage, EErrorReportUI ReportUI)
 	{
-		if (CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
+#if USE_CRASH_REPORTER_MONITOR
+		const bool bIsCrashClientReady = WaitForCrashClientInit();
+		if (bIsCrashClientReady && CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
 		{
 			return ReportCrashForMonitor(
-				InExceptionInfo, 
+				InExceptionInfo,
 				InType,
-				ErrorMessage, 
-				ProgramCounter, 
+				ErrorMessage,
+				ProgramCounter,
 				InThreadHandle,
 				InThreadId,
-				CrashClientHandle, 
-				&SharedContext, 
-				CrashMonitorWritePipe, 
+				CrashClientHandle,
+				&SharedContext,
+				CrashMonitorWritePipe,
 				CrashMonitorReadPipe,
 				ReportUI
 			);
 		}
 		else
+#endif
 		{
 			FWindowsPlatformCrashContext CrashContext(InType, ErrorMessage);
 			CrashContext.SetCrashedProcess(FProcHandle(::GetCurrentProcess()));
@@ -1539,7 +1656,9 @@ public:
             ErrorProgramCounter = InExceptionInfo->ExceptionRecord->ExceptionAddress;
         }
 
-		if (CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
+#if USE_CRASH_REPORTER_MONITOR
+		const bool bIsCrashClientReady = WaitForCrashClientInit();
+		if (bIsCrashClientReady && CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
 		{
 			const ECrashContextType Type = ECrashContextType::Crash;
 			const TCHAR* ErrorMessage = TEXT("Crash during static initialization");
@@ -1563,6 +1682,7 @@ public:
 				EErrorReportUI::ReportInUnattendedMode
 			);
 		}
+#endif
 
 		// Always exit the process after handling crash during static initialization.
 		ExitProcess(ECrashExitCodes::CrashDuringStaticInit);
@@ -1638,7 +1758,8 @@ private:
 // in-process callstack/minidump generation, then spawn a new instance of CRC to send that crash. The CRC spanwed at startup will keep running in
 // background with the only purpose to capture the monitored process exit code and send the analytic summary event once the process died.
 #if USE_CRASH_REPORTER_MONITOR && WITH_EDITOR
-		if (CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
+		const bool bIsCrashClientReady = WaitForCrashClientInit();
+		if (bIsCrashClientReady && CrashClientHandle.IsValid() && FPlatformProcess::IsProcRunning(CrashClientHandle))
 		{
 			// If possible use the crash monitor helper class to report the error. This will do most of the analysis
 			// in the crash reporter client process.

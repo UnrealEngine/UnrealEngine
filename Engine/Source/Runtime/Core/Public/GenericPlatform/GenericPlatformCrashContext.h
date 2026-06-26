@@ -334,6 +334,11 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FEngineDataSetDelegate, const FString&, con
 DECLARE_MULTICAST_DELEGATE(FGameDataResetDelegate);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGameDataSetDelegate, const FString&, const FString&);
 
+#if PLATFORM_WINDOWS
+/** Delegate fired when out-of-process crash reporter finishes initialization */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOutOfProcessCrashReporterInitializedDelegate, uint32 /* CrashReporterPid */);
+#endif
+
 struct FThreadCallStack
 {
 	TConstArrayView<uint64> StackFrames;
@@ -521,7 +526,19 @@ public:
 	static void SetOutOfProcessCrashReporterPid(uint32 ProcessId)
 	{
 		OutOfProcessCrashReporterPid = ProcessId;
+#if PLATFORM_WINDOWS
+		OnOutOfProcessCrashReporterInitialized().Broadcast(ProcessId);
+#endif
 	}
+
+#if PLATFORM_WINDOWS
+	/** Delegate fired when CRC initialization completes */
+	static FOutOfProcessCrashReporterInitializedDelegate& OnOutOfProcessCrashReporterInitialized()
+	{
+		static FOutOfProcessCrashReporterInitializedDelegate Delegate;
+		return Delegate;
+	}
+#endif
 
 	/**
 	 * Set the out of process crash reporter exit code if known. The out of process reporter is expected to run in background, waiting for a signal to handle a

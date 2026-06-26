@@ -74,6 +74,11 @@ private:
 	/** Invoked if the engine detects some local changes.. */
 	ENGINE_API void OnVanillaStateChanged(bool bIsVanilla);
 
+#if PLATFORM_WINDOWS
+	/** Invoked when the out-of-process crash reporter finishes initializing (may fire asynchronously on a background thread). */
+	ENGINE_API void OnOutOfProcessCrashReporterInitialized(uint32 Pid);
+#endif
+
 	/** Check on CRC and return true if its running state state changed (so that the change is persisted on disk). */
 	ENGINE_API bool UpdateExternalProcessReporterState(bool bQuickCheck);
 
