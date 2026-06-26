@@ -52,6 +52,11 @@
 // if set to 0, SafeUnload will free less memory, but Get* will be faster
 #define UE_THREAD_SAFETY_USE_WRITE_LOCKS 1
 
+// when set to 1, non-binary-config init (InitKnown/LoadRemaining) will run in parallel
+#ifndef UE_CONFIG_ALLOW_ASYNC_LOADING
+#define UE_CONFIG_ALLOW_ASYNC_LOADING WITH_EDITOR
+#endif
+
 namespace
 {
 	const FString CurrentIniVersionStr = "CurrentIniVersion";
@@ -6693,9 +6698,15 @@ bool FConfigCacheIni::InitializeKnownConfigFiles(const FConfigContext& TemplateC
 				WorkerContext = FConfigContext::ReadIntoConfigSystem(ConfigSystem, ScalabilityPlatformOverrideCommandLine);
 			}
 
+#if UE_CONFIG_ALLOW_ASYNC_LOADING
 			// kick off an async load of the branch
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("KickoffKnown::%s"), *KnownBranch.IniName.ToString()));
 			FConfigContext::LoadAsyncAndTakeOwnershipOfContext(MoveTemp(WorkerContext), *KnownBranch.IniName.ToString(), KnownBranch.IniPath);
+#else
+			// load the known file synchronously, WaitForLoadCOmplete() will still operate just fine
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("LoadKnownSync::%s"), *KnownBranch.IniName.ToString()));
+			KnownBranch.bLoadSucceeded = WorkerContext.Load(*KnownBranch.IniName.ToString(), KnownBranch.IniPath);
+#endif
 		}
 	}
 
@@ -6900,13 +6911,22 @@ static void LoadRemainingConfigFiles(FConfigCacheIni* ConfigSystem)
 	FConfigContext::EnsureRequiredGlobalPathsHaveBeenInitialized();
 
 	TArray<TFuture<bool>> Futures;
-	// kick off an async read of a branch and record the Future to block on below
+	// kick off a read of a branch and record the Future to block on below. When async loading is disabled, the branch
+	// is loaded synchronously on this thread and an already-fulfilled Future is recorded, so the wait loop below stays
+	// a uniform no-op either way.
 	auto KickOffLoad = [ConfigSystem, &Futures](const TCHAR* IniName, FString* OutFilename)
 	{
 		FConfigContext WorkerContext = FConfigContext::ReadIntoConfigSystem(ConfigSystem, FString());
 
 		FString Discard;
-		Futures.Add(FConfigContext::LoadAsyncAndTakeOwnershipOfContext(MoveTemp(WorkerContext), IniName, OutFilename ? *OutFilename : Discard));
+		FString& OutFinalFilename = OutFilename ? *OutFilename : Discard;
+#if UE_CONFIG_ALLOW_ASYNC_LOADING
+		// do a normal async load
+		Futures.Add(FConfigContext::LoadAsyncAndTakeOwnershipOfContext(MoveTemp(WorkerContext), IniName, OutFinalFilename));
+#else
+		// do a sync load, and immediately fulfill the promise for any code using it
+		Futures.Add(MakeFulfilledPromise<bool>(WorkerContext.Load(IniName, OutFinalFilename)).GetFuture());
+#endif
 	};
 
 #if PLATFORM_DESKTOP
