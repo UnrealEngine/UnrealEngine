@@ -1,0 +1,358 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "InterchangeResult.h"
+#include "InterchangeResultsContainer.h"
+#include "InterchangeSourceData.h"
+#include "InterchangeTranslatorBase.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+
+#include "InterchangeImportPresetAsset.generated.h"
+
+class UInterchangePipelineBase;
+class UInterchangeTranslatorBase;
+class UInterchangeTranslatorSettings;
+
+namespace UE::Interchange::PresetAsset
+{
+	enum class ELoadedStatus : uint8
+	{
+		NotLoaded                      = 0x00,
+		CachesProcessed                = 0x01,
+		TranslatorClassValid           = 0x02,
+		TranslatorSettingsClassValid   = 0x04,
+		TranslatorSettingsCacheValid   = 0x08,
+		PipelineObjectClassesValid     = 0x10,
+		PipelineObjectCachesValid      = 0x20,
+		LoadSuccessful                 = CachesProcessed | TranslatorClassValid | TranslatorSettingsClassValid | TranslatorSettingsCacheValid | PipelineObjectClassesValid | PipelineObjectCachesValid,
+	};
+	ENUM_CLASS_FLAGS(ELoadedStatus)
+
+	class FImportPresetCustomization;
+}
+
+#define UE_API INTERCHANGEENGINE_API
+
+namespace UE::Interchange::PresetAsset
+{
+	class FRegistryTags
+	{
+	public:
+		UE_API static FName TCIDTag;
+		UE_API static FName DisplayNameTag;
+		UE_API static FName ImportTypeTag;
+		UE_API static FName AssetTypeTag;
+	};
+}
+
+UENUM(meta = (Bitflags))
+enum class EImportPresetType : uint8
+{
+	AssetImport = 0x01,
+	LevelImport = 0x02,
+	BothTypes	= AssetImport | LevelImport,
+};
+ENUM_CLASS_FLAGS(EImportPresetType)
+
+UCLASS(BlueprintType, Blueprintable, editinlinenew, MinimalAPI)
+class UInterchangeImportPresetAsset : public UObject
+{
+	GENERATED_BODY()
+
+	friend UE::Interchange::PresetAsset::FImportPresetCustomization;
+
+public:
+	UInterchangeImportPresetAsset() {}
+
+	// Begin UObject interface
+	/**
+	 * Adds a "TCID" asset registry tag with a hash of the translator class path, enabling
+	 * registry-level filtering of presets by translator without loading the asset.
+	 */
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	
+	/**
+	 * Reconstructs all transient state from persisted data: resolves class paths to UClass
+	 * pointers, deserializes translator settings from cached JSON, and rebuilds pipeline
+	 * objects from cached strings. Tracks granular load status via ELoadedStatus flags —
+	 * if any step fails, IsEditable() returns false.
+	 */
+	UE_API virtual void PostLoad() override;
+	
+	/**
+	 * Serializes transient translator settings and pipeline objects back into their cached
+	 * persistent forms (JSON string and string array respectively) before saving to disk.
+	 * Skips CDOs and archetypes.
+	 */
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	// End UObject interface
+
+	/**
+	 * Duplicate all members of the source into the current one
+	 * @return false if the source preset asset is null or not editable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool DeepCopy(const UInterchangeImportPresetAsset* SourcePreset);
+
+	/**
+	 * Sets the translator class for this preset.
+	 * One-shot operation — once set, the translator class cannot be changed.
+	 * Set the class of the UInterchangeTranslatorSettings associated with the translator class if any.
+	 * Returns false if InTranslatorClass is null or a translator is already set.
+	 * @note: A transient translator settings object is automatically created if applicable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool SetTranslatorClass(TSubclassOf<UInterchangeTranslatorBase> InTranslatorClass);
+
+	/**
+	 * Replaces current translator settings with a duplicate of the provided settings.
+	 * Returns false if
+	 *    - No translator class is set
+	 *    - Or class of InTranslatorSettings does not match the class associated with the translator class
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool SetTranslatorSettings(const UInterchangeTranslatorSettings* InTranslatorSettings);
+
+	/**
+	 * Checks whether a pipeline can be added by verifying no existing pipeline of the
+	 * same class is already present. Enforces the one-pipeline-per-class constraint.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	bool CanAddPipelineObject(const UObject* InPipelineObject)
+	{
+		return CanAddPipelineObject(InPipelineObject, nullptr);
+	}
+
+	/**
+	 * Add the class of the incoming pipeline asset to the array of pipeline classes
+	 * Add a copy of the incoming pipeline asset to the transient array of pipelines
+	 * @note A preset cannot have more than one pipeline of the same class
+	 * @return index of newly added pipeline.
+	 * @return INDEX_NONE if FPresetAssetUtilities::IsAnInterchangePipeline or CanAddPipelineObject return false
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API int32 AddPipelineObject(const UObject* InPipelineObject);
+
+	/**
+	 * Add an array of pipeline objects
+	 * @return true if at least one pipeline object was added, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool AddPipelineObjects(const TArray<UObject*>& InPipelineObjects);
+
+	/**
+	 * Replace the existing array of pipeline objects with the incoming one
+	 * @return true if at least one pipeline object was added, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	bool SetPipelineObjects(const TArray<UObject*>& InPipelineObjects)
+	{
+		RemoveAllPipelineObjects();
+		return AddPipelineObjects(InPipelineObjects);
+	}
+
+	/**
+	 * Replace the existing array of pipeline objects with the one from the source preset asset
+	 * @return false if the source preset asset is null or not editable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool CopyPipelineObjects(const UInterchangeImportPresetAsset* SourcePreset);
+
+	/**
+	 * Inserts a pipeline at a specific index, shifting existing entries down.
+	 * Same duplication, validation, and caching behavior as AddPipelineObject().
+	 * @param PipelineIndex : Index to insert at.
+	 * @return false if PipelineIndex is out of range of current array of pipeline objects or
+	 *    FPresetAssetUtilities::IsAnInterchangePipeline or CanAddPipelineObject return false
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool InsertPipelineObjectAt(int32 PipelineIndex, const UObject* InPipelineObject);
+
+	/**
+	 * Replaces the pipeline at the given index with a duplicate of the provided pipeline.
+	 * Overwrites in-place (no shifting).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool ReplacePipelineObjectAt(int32 PipelineIndex, const UObject* InPipelineObject);
+
+	/** Removes a pipeline at the given index. */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool RemovePipelineObject(int32 PipelineIndex);
+
+	/** Empties all three parallel arrays. */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool RemoveAllPipelineObjects();
+
+	/** Returns true if the asset's caches were successfully loaded. */
+	UFUNCTION(BlueprintCallable, Category = "ImportPresetAsset")
+	UE_API bool IsEditable() const;
+
+	const FSoftClassPath& GetTranslatorClassPath() const
+	{
+		return TranslatorClassPath;
+	}
+
+	bool HasTranslatorClassSet() const
+	{
+		return TranslatorClassPath.IsValid();
+	}
+
+	EInterchangeTranslatorAssetType GetTranslatorAssetType()
+	{
+		return TranslatorAssetType;
+	}
+
+	const FSoftClassPath& GetTranslatorSettingsClass() const
+	{
+		return TranslatorSettingsClassPath;
+	}
+
+	const UInterchangeTranslatorSettings* GetTranslatorSettings() const
+	{
+		return IsEditable() ? TranslatorSettings.Get() : nullptr;
+	}
+
+	UInterchangeTranslatorSettings* GetTranslatorSettings()
+	{
+		return IsEditable() ? TranslatorSettings.Get() : nullptr;
+	}
+
+	bool GetPipelineObjects(TArray<UObject*>& OutPipelineObjects) const
+	{
+		if (IsEditable())
+		{
+			OutPipelineObjects = ImportPipelines;
+			return true;
+		}
+
+		return  false;
+	}
+
+	int32 GetPipelineObjectCount() const
+	{
+		if (IsEditable())
+		{
+			const int32 PipelineCount = ImportPipelineClassPaths.Num();
+			return PipelineCount;
+		}
+
+		return 0;
+	}
+
+	const TArray<FSoftClassPath>& GetPipelineObjectClasses() const
+	{
+		return  ImportPipelineClassPaths;
+	}
+
+	const FSoftClassPath& GetPipelineObjectClassFromIndex(int32 Index) const
+	{
+		static FSoftClassPath UndefinedClass;
+		return  IsEditable() && ImportPipelineClassPaths.IsValidIndex(Index) ? ImportPipelineClassPaths[Index] : UndefinedClass;
+	}
+
+	const UObject* GetPipelineObjectFromIndex(int32 Index) const
+	{
+		return  IsEditable() && ImportPipelines.IsValidIndex(Index) ? ImportPipelines[Index] : nullptr;
+	}
+
+	UObject* GetPipelineObjectFromIndex(int32 Index)
+	{
+		return  IsEditable() && ImportPipelines.IsValidIndex(Index) ? ImportPipelines[Index] : nullptr;
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ImportPresetAsset", meta = (DisplayBefore = "TranslatorClassPath"))
+	FName DisplayName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ImportPresetAsset", meta = (DisplayAfter = "TranslatorSettingsClassPath"))
+	EImportPresetType ImportType = EImportPresetType::AssetImport;
+
+	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", NoClear, meta = (EditCondition = "false"))
+	EInterchangeTranslatorAssetType TranslatorAssetType = EInterchangeTranslatorAssetType::None;
+
+private:
+	/**
+	 * Serializes TranslatorSettings to a JSON string under the "TranslatorSettingsProps" key.
+	 */
+	void CacheTranslatorSettings();
+	
+	/**
+	 * Deserializes CachedTranslatorSettings JSON back into the TranslatorSettings UObject.
+	 * Sets TranslatorSettingsCacheValid on success and clears the cached string.
+	*/
+	void LoadTranslatorSettingsFromCache();
+
+	/**
+	 * Iterates all pipelines and serializes each to its CachedPipelines string entry.
+	 * Validates that all three parallel arrays have matching counts.
+	 */
+	void CachePipelineObjects();
+	
+	/**
+	 * Reconstructs ImportPipelines from CachedPipelines strings. Handles partial failures
+	 * gracefully — if some pipelines can't be loaded, sets them to nullptr but continues.
+	 * Updates ELoadedStatus flags to capture exactly what succeeded/failed.
+	 */
+	void LoadPipelinesFromCache();
+
+	UE_API bool CanAddPipelineObject(const UObject* InPipelineObject, const ANSICHAR* InCallerName);
+
+	void ProcessCaches();
+
+	bool CheckPipelineCacheValidity() const
+	{
+		const int32 PipelineCount = ImportPipelineClassPaths.Num();
+		return CachedPipelines.Num() == PipelineCount && ImportPipelines.Num() == PipelineCount;
+	}
+
+private:
+	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", NoClear, meta = (EditCondition = "false"))
+	FSoftClassPath TranslatorClassPath;
+
+	UPROPERTY(VisibleAnywhere, DisplayName = "Translator Settings", Category = "ImportPresetAsset", meta = (DisplayAfter = "TranslatorAssetType"))
+	FSoftClassPath TranslatorSettingsClassPath;
+
+	UPROPERTY(VisibleAnywhere, DisplayName = "Translator Pipelines", Category = "ImportPresetAsset", meta = (EditCondition = "false", EditConditionHides))
+	TArray<FSoftClassPath> ImportPipelineClassPaths;
+
+	/** Transient in-memory translator's class */
+	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", Transient, meta = (EditCondition = "false", EditConditionHides))
+	TObjectPtr<UClass> TranslatorClass = nullptr;
+
+	/** Transient in-memory translator settings' class */
+	UPROPERTY(VisibleAnywhere, Category = "ImportPresetAsset", Transient, meta = (EditCondition = "false", EditConditionHides))
+	TObjectPtr<UInterchangeTranslatorSettings> TranslatorSettings;
+
+	/** Array of transient in-memory pipeline objects */
+	UPROPERTY(EditAnywhere, Category = "ImportPresetAsset", Transient)
+	TArray<TObjectPtr<UObject>> ImportPipelines;
+
+	// Indicates whether PostLoad was called or not
+	// The RF_WasLoaded flag cannot be used as it is set on save
+	bool bWasLoaded = false;
+	mutable UE::Interchange::PresetAsset::ELoadedStatus LoadedStatus = UE::Interchange::PresetAsset::ELoadedStatus::NotLoaded;
+
+	mutable FCustomVersionContainer CachedCustomVersions;
+	/**
+	 * Array of Json strings generated from pipeline objects in ImportPipelines
+	 * This array is part of the preset's serialization in order to rebuild pipeline objects in ImportPipelines
+	 */ 
+	mutable TArray<FString> CachedPipelines;
+	mutable FString CachedTranslatorSettings;
+};
+
+#undef UE_API
