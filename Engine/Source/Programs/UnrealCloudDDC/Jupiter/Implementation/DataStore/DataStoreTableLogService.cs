@@ -184,7 +184,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 			{
 				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
-				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token).PrefetchAsync(token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (listing, innertoken) =>
+				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesWithFilesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (listing, innertoken) =>
 				{
 					KeyspaceId keyspaceId = listing.Keyspace;
 					string prefix = listing.Prefix;
