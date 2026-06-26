@@ -313,7 +313,7 @@ private:
 		const TMap<FName, FVersePackageDesc*> Lookup;
 	};
 
-	AUTORTFM_OPEN TSharedRef<FVersePackages> GetAllVersePackages(const FVerseProjectContainer& InPackagesToRecompile = {}) const;
+	TSharedRef<FVersePackages> GetAllVersePackages(const FVerseProjectContainer& InPackagesToRecompile = {}) const;
 
 	struct FVersePluginContentInfo
 	{

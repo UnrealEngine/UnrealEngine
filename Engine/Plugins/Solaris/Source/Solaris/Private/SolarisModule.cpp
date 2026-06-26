@@ -582,6 +582,8 @@ void FSolarisModule::ShutdownModule()
 	ToolchainPasses.Reset();
 #endif // WITH_VERSE_COMPILER
 
+	CachedAllVersePackages.Reset();
+
 	VerseVMEngineEnvironment.Reset();
 
 	SolRuntime.Reset();
@@ -1548,28 +1550,30 @@ void FSolarisModule::RefreshAdditionalOverriddenDependencies(FVersePluginContent
 
 TSharedRef<FSolarisModule::FVersePackages> FSolarisModule::GetAllVersePackages(const FVerseProjectContainer& InPackagesToRecompile) const
 {
-
-	// Refresh the possible additional overridden dependencies for all plugins.  We do this prior to checking the cache since it will invalidate 
-	// the cache if a change is detected.
-	for (FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
+	return AutoRTFM::Open([&]
 	{
-		RefreshAdditionalOverriddenDependencies(MountedPlugin);
-	}
-
-	// If the cache is dirty or we are force recompiling packages, then refresh the cache
-	if (!CachedAllVersePackages.IsValid() || InPackagesToRecompile.Packages.Num() > 0)
-	{
-		TArray<FVersePackageDesc> Packages = GatherAllVersePackages(InPackagesToRecompile);
-		TMap<FName, FVersePackageDesc*> Lookup;
-		Lookup.Reserve(Packages.Num());
-		for (FVersePackageDesc& Package : Packages)
+		// Refresh the possible additional overridden dependencies for all plugins.  We do this prior to checking the cache since it will invalidate
+		// the cache if a change is detected.
+		for (FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
 		{
-			Lookup.Emplace(FName(*Package._Name), &Package);
+			RefreshAdditionalOverriddenDependencies(MountedPlugin);
 		}
-		UpdateCachedPackageVersePaths(Packages);
-		CachedAllVersePackages = MakeShared<FVersePackages>(MoveTemp(Packages), MoveTemp(Lookup));
-	}
-	return CachedAllVersePackages.ToSharedRef();
+
+		// If the cache is dirty or we are force recompiling packages, then refresh the cache
+		if (!CachedAllVersePackages.IsValid() || InPackagesToRecompile.Packages.Num() > 0)
+		{
+			TArray<FVersePackageDesc> Packages = GatherAllVersePackages(InPackagesToRecompile);
+			TMap<FName, FVersePackageDesc*> Lookup;
+			Lookup.Reserve(Packages.Num());
+			for (FVersePackageDesc& Package : Packages)
+			{
+				Lookup.Emplace(FName(*Package._Name), &Package);
+			}
+			UpdateCachedPackageVersePaths(Packages);
+			CachedAllVersePackages = MakeShared<FVersePackages>(MoveTemp(Packages), MoveTemp(Lookup));
+		}
+		return CachedAllVersePackages.ToSharedRef();
+	});
 }
 
 void FSolarisModule::OnPostEngineInit()
