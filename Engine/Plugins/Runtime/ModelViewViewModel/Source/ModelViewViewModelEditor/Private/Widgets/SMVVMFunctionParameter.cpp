@@ -145,12 +145,14 @@ namespace MaterialParameterPickerPrivate
 		//~ Begin SGraphPin interface
 		virtual TSharedRef<SWidget> GetDefaultValueWidget() override
 		{
-			return SNew(SComboBox<TSharedPtr<FName>>)
+			return SAssignNew(ComboBox, SComboBox<TSharedPtr<FName>>)
 				.OptionsSource(&NameList)
 				.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
 				.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
+				.InitiallySelectedItem(FindListEntryForPinValue())
 				.OnGenerateWidget(this, &SMaterialParameterNamePin::MakeRowWidget)
 				.OnSelectionChanged(this, &SMaterialParameterNamePin::OnSelectionChanged)
+				.OnComboBoxOpening(this, &SMaterialParameterNamePin::OnComboBoxOpening)
 				[
 					SNew(STextBlock)
 					.Text(this, &SMaterialParameterNamePin::GetSelectedParameterText)
@@ -183,6 +185,36 @@ namespace MaterialParameterPickerPrivate
 				.Font(IDetailLayoutBuilder::GetDetailFont());
 		}
 
+		// NameList entry matching the stored pin value; null when empty or stale (re-authored material).
+		TSharedPtr<FName> FindListEntryForPinValue() const
+		{
+			if (!GraphPinObj)
+			{
+				return nullptr;
+			}
+			const FString& Value = GraphPinObj->GetDefaultAsString();
+			if (Value.IsEmpty())
+			{
+				return nullptr;
+			}
+			const FName StoredName(*Value);
+			const TSharedPtr<FName>* Found = NameList.FindByPredicate([&StoredName](const TSharedPtr<FName>& Entry)
+				{
+					return Entry.IsValid() && *Entry == StoredName;
+				});
+			return Found ? *Found : nullptr;
+		}
+
+		// Re-sync highlight on each open: the pin value can drift under a live combo (undo/redo,
+		// another picker writing the same pin).
+		void OnComboBoxOpening()
+		{
+			if (ComboBox.IsValid())
+			{
+				ComboBox->SetSelectedItem(FindListEntryForPinValue());
+			}
+		}
+
 		void OnSelectionChanged(TSharedPtr<FName> Item, ESelectInfo::Type SelectInfo)
 		{
 			// Ignore the programmatic Direct path; only user picks should mutate the pin.
@@ -210,6 +242,7 @@ namespace MaterialParameterPickerPrivate
 		}
 
 		TArray<TSharedPtr<FName>> NameList;
+		TSharedPtr<SComboBox<TSharedPtr<FName>>> ComboBox;
 	};
 } // namespace MaterialParameterPickerPrivate
 
