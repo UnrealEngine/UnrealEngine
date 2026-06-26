@@ -883,7 +883,7 @@ void FContextImpl::StartComputationWatchdog()
 					return;
 				}
 
-				if (bVerseIsRunning && !HasDebugger())
+				if (bVerseIsRunning && !bPausedForOverhead && !HasDebugger())
 				{
 					// Account for overhead time by adjusting the time limit accordingly.
 					const double OverheadTime = VerseHangDetection::ShouldExcludeOverhead() ? TotalOverheadTime.load() : 0.0;
@@ -906,14 +906,16 @@ void FContextImpl::StartComputationWatchdog()
 			FThreadAffinity(),
 			FThread::Forkable);
 
-		VerseHangDetection::InstallOverheadTracking(
-			/* OnOverheadBegin */ [this]() {
-				// Prevent the watchdog from firing during expensive overhead scopes (e.g. stack walks).
-				PauseComputationWatchdog(); },
-			/* OnOverheadEnd   */ [this](double Duration) {
-				// Adjust overhead time based on time spent in this overhead scope.
-				AddOverheadTime(Duration);
-				ResumeComputationWatchdog(); });
+		auto OnOverheadBegin = [this] {
+			// Prevent the watchdog from firing during expensive overhead scopes (e.g. stack walks).
+			bPausedForOverhead.store(true);
+		};
+		auto OnOverheadEnd = [this](double Duration) {
+			// Adjust overhead time based on time spent in this overhead scope.
+			AddOverheadTime(Duration);
+			bPausedForOverhead.store(false);
+		};
+		VerseHangDetection::InstallOverheadTracking(OnOverheadBegin, OnOverheadEnd);
 	}
 
 	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
@@ -926,12 +928,6 @@ void FContextImpl::AddOverheadTime(double Duration)
 {
 	const double OldOverheadTime = TotalOverheadTime.load(std::memory_order_relaxed);
 	TotalOverheadTime.store(OldOverheadTime + Duration, std::memory_order_seq_cst);
-}
-
-void FContextImpl::ResumeComputationWatchdog()
-{
-	bVerseIsRunning.store(true, std::memory_order_seq_cst);
-	WaitForVerseEvent.Notify();
 }
 
 void FContextImpl::StopComputationWatchdog()
