@@ -558,24 +558,6 @@ void replication_component::RemoveOwnedSubObject(UObject* SubObject)
 	}
 }
 
-bool replication_component::AddReplicatedData(TNotNull<UObject*> InReplicatedData, ELifetimeCondition NetCondition)
-{
-	UObject* ReplicatedData = InReplicatedData;
-	UE_LOGF(LogNetEntity, Verbose, "AddReplicatedData using obsolete function: '%ls(0x%p)' in '%ls(0x%p)'", *GetNameSafe(ReplicatedData), ReplicatedData, *GetNameSafe(Entity), Entity.Get().Get());
-
-	return AddOwnedSubObject(Entity, ReplicatedData, NetCondition);
-}
-
-bool replication_component::RemoveReplicatedData(TNotNull<UObject*> InReplicatedData)
-{
-	UObject* ReplicatedData = InReplicatedData;
-
-	UE_LOGF(LogNetEntity, Verbose, "RemoveReplicatedData using obsolete function: %ls (0x%p) in %ls (0x%p)", *GetNameSafe(ReplicatedData), ReplicatedData, *GetNameSafe(Entity), Entity.Get().Get());
-
-	RemoveOwnedSubObject(ReplicatedData);
-	return true;
-}
-
 void replication_component::AddReplicatedComponent(component* Component)
 {
 	// Let's not handle this component if it is not meant to be replicated.

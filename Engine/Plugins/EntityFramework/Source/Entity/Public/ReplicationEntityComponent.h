@@ -142,12 +142,6 @@ public:
 	 */
 	ENTITY_API void StartReplicationPostBeginSim();
 
-	// OBSOLETE FUNCTION:  Use component::AddReplicatedSubObject instead
-	ENTITY_API bool AddReplicatedData(TNotNull<UObject*> ReplicatedData, ELifetimeCondition NetCondition = COND_None);
-
-	// OBSOLETE FUNCTION:  Use component::RemoveReplicatedSubObject instead
-	ENTITY_API bool RemoveReplicatedData(TNotNull<UObject*> ReplicatedData);
-
 	/** Returns the component classes that were part of the entity but removed during it's lifetime */
 	TConstArrayView<UClass*> GetComponentClassesRemoved() const
 	{
