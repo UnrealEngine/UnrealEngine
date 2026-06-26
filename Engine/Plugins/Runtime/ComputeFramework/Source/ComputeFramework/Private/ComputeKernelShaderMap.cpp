@@ -290,6 +290,9 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 				if (InOutShaderMap->Serialize(LoadCtx))
 				{
 					checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
+					// The friendly name is not part of the (content-addressed) serialized value; restore it
+					// live from the requesting kernel so debug/logging output stays populated after a DDC load.
+					InOutShaderMap->FriendlyName = InKernel->GetFriendlyName();
 					InOutShaderMap->Register(InPlatform);
 				}
 				else
@@ -362,9 +365,10 @@ void FComputeKernelShaderMap::Compile(
 	// Setup the compilation environment.
 	InKernel->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
 
-	// Store the kernel name for debugging purposes.
+	// Store the kernel name for debugging purposes. This lives on the shader map (not the content-addressed
+	// shader map content) so that the owner-derived name never perturbs the deterministic DDC value.
+	FriendlyName = InKernel->GetFriendlyName();
 	FComputeKernelShaderMapContent* NewContent = new FComputeKernelShaderMapContent(InPlatform);
-	NewContent->FriendlyName = InKernel->GetFriendlyName();
 	NewContent->CompilationOutput = InComputeKernelCompilationOutput;
 	NewContent->ShaderMapId = InShaderMapId;
 	AssignContent(NewContent);
@@ -439,7 +443,7 @@ void FComputeKernelShaderMap::Compile(
 	{
 		TArray<int32> CurrentShaderMapId;
 		CurrentShaderMapId.Add(CompilingId);
-		GComputeKernelShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+		GComputeKernelShaderCompilationManager.FinishCompilation(*FriendlyName, CurrentShaderMapId);
 	}
 }
 
@@ -453,7 +457,7 @@ FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderC
 
 	const FComputeKernelShaderType* ComputeKernelShaderType = CurrentJob.Key.ShaderType->GetComputeKernelShaderType();
 	check(ComputeKernelShaderType);
-	Shader = ComputeKernelShaderType->FinishCompileShader(InShaderMapHash, CurrentJob, GetContent()->FriendlyName);
+	Shader = ComputeKernelShaderType->FinishCompileShader(InShaderMapHash, CurrentJob, FriendlyName);
 	bCompiledSuccessfully = CurrentJob.bSucceeded;
 
 	FComputeKernelShader* ComputeKernelShader = static_cast<FComputeKernelShader*>(Shader);
@@ -590,7 +594,7 @@ void FComputeKernelShaderMap::Register(EShaderPlatform InShaderPlatform)
 		bRegistered = true;
 	}
 	FComputeKernelShaderMap* Existing = GIdToComputeKernelShaderMap[GetShaderPlatform()].FindRef(GetContent()->ShaderMapId);
-	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *GetContent()->FriendlyName);
+	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *FriendlyName);
 
 	GIdToComputeKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId, this);
 }
