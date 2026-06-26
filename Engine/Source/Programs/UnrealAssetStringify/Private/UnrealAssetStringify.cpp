@@ -7,6 +7,8 @@
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -76,6 +78,22 @@ Options:
 	                   unless saving is enabled via --save, the "Save" option, or a
 	                   per-command "OutputJson". Command-line --save / --force apply
 	                   to every command and combine with the JSON "Options".
+	--daemon           Long-lived mode: read stringify requests from stdin (one per
+	                   line) and stream results to stdout, never touching disk. FILE
+	                   is not required. For each request a one-line JSON result header
+	                   is written first, followed -- only on success -- by exactly
+	                   "Bytes" UTF-8 bytes of the asset JSON and a newline separator.
+	                   EOF on stdin shuts the daemon down.
+
+Daemon request format (one per line on stdin):
+	A bare path:        D:\foo\bar.uasset
+	or a JSON object:   {"InputAsset": "D:\\foo\\bar.uasset", "Id": "optional-token"}
+
+Daemon result header (one line of compact JSON, newline terminated):
+	{"Status":"Ok","InputAsset":"D:\\foo\\bar.uasset","Package":"/Game/Bar","Code":0,"Bytes":1234}
+	Status is "Ok" (payload follows) or "Error" (no payload; the "Error" field
+	carries a machine-readable tag). "Id" is echoed back when the request
+	supplied one.
 
 Batch file format:
 	{
@@ -92,9 +110,14 @@ Example:
 	UnrealAssetStringify.exe --save "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe --save="D:\Output\A.json" "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe -s="D:\Output\A.json" -f "D:\Path\To\A.uasset"
-	UnrealAssetStringify.exe --batch="D:\temp\batch.json")");
+	UnrealAssetStringify.exe --batch="D:\temp\batch.json"
+	UnrealAssetStringify.exe --daemon   (then feed asset paths on stdin))");
 	UE_LOGFMT(LogUnrealAssetStringify, Display, "{0}", Usage);
 }
+
+// Collects every UObject created during a span of work (defined below); referenced by
+// IsolateAndCleanupCreatedObjects's declaration before its full definition appears.
+class FUASObjectCreationCollector;
 
 namespace UE::Private
 {
@@ -110,8 +133,42 @@ namespace UE::Private
 		BadPackageName,
 		FileAlreadyExists,
 		CouldNotCreateResultFile,
-		CouldNotWriteResultFile
+		CouldNotWriteResultFile,
+		Cooked
 	};
+	static const UTF8CHAR* LexToString(EReturnCodes Code);
+
+	// Loads a uasset and produces its stringified JSON. This is the shared core used by
+	// all modes -- it does the load + stringify and nothing else (no output, no cleanup). 
+	//
+	// On EReturnCodes::Success the asset loaded and OutJson holds its JSON. Any other
+	// return code is a failure and OutJson/OutPackageName are unspecified.
+	static EReturnCodes LoadAndStringifyAsset(FStringView Filename, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName);
+
+	// Moves every object created while loading an asset out of the way so the next asset
+	// minted in the same process starts clean: packages are renamed under /Temp and type
+	// objects (UField) are renamed aside so a later asset's short-name type lookup can't
+	// bind to a stale, differently-shaped placeholder from an earlier one. 
+	// 
+	// Optionally runs a low-frequency GC + property bag purge once the object array grows
+	// past UAS_GCObjectThreshold, which is what bounds UObject growth across an unbounded
+	// daemon/batch run.
+	static void IsolateAndCleanupCreatedObjects(const ::FUASObjectCreationCollector& Collector);
+
+	// Emits one daemon result header on stdout: a single line of compact JSON, newline
+	// terminated. This always precedes the (optional) payload so the consumer learns the
+	// outcome and the exact payload length before reading any bytes.
+	//   Status : "Ok" (payload follows) | "Error" (no payload)
+	//   Bytes  : exact UTF-8 byte length of the payload that follows (0 if none)
+	//   The newline that separates the payload from the next record is NOT counted.
+	static void WriteResultHeader(
+		FUtf8StringView Status,
+		const FString& Input,
+		const FString& PackageName,
+		int32 Code,
+		int32 PayloadBytes,
+		FUtf8StringView ErrorTag,
+		const FString& Id);
 }
 
 // Returns a best guess package name given a filename that may or may not be
@@ -217,12 +274,15 @@ struct FUnrealAssetStringifyArgs
 	bool bForce = false;
 	// batch mode:
 	FString BatchFile;  // path to batch JSON; if set, Filename/bSave/SavePath are ignored
+	// daemon mode:
+	bool bDaemon = false; // if set, read requests from stdin and stream results to stdout
 	// required inputs (single-file mode):
 	FString Filename;
 
 	static bool ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnrealAssetStringifyArgs& OutArgs);
 	static int32 StringifyFile(FStringView Filename, const FUnrealAssetStringifyArgs& InArgs);
 	static int32 RunBatch(const FUnrealAssetStringifyArgs& InArgs);
+	static int32 RunDaemon(const FUnrealAssetStringifyArgs& InArgs);
 };
 
 bool FUnrealAssetStringifyArgs::ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnrealAssetStringifyArgs& OutArgs)
@@ -268,6 +328,10 @@ bool FUnrealAssetStringifyArgs::ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnre
 		{
 			OutArgs.BatchFile = MoveTemp(Value);
 		}
+		else if(Arg == TEXT("--daemon"))
+		{
+			OutArgs.bDaemon = true;
+		}
 		else if(!Arg.StartsWith(TEXT("-")))
 		{
 			FilenameIndex = I;
@@ -278,19 +342,41 @@ bool FUnrealAssetStringifyArgs::ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnre
 	{
 		OutArgs.Filename = ArgV[FilenameIndex];
 	}
-	return !OutArgs.Filename.IsEmpty() || !OutArgs.BatchFile.IsEmpty();
+	// Daemon mode takes its inputs from stdin, so no positional FILE / batch file is required.
+	return !OutArgs.Filename.IsEmpty() || !OutArgs.BatchFile.IsEmpty() || OutArgs.bDaemon;
 }
 
-int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnrealAssetStringifyArgs& InArgs)
+const UTF8CHAR* UE::Private::LexToString(EReturnCodes Code)
 {
+	switch(Code)
+	{
+	case EReturnCodes::Success:                 return UTF8TEXT("Success");
+	case EReturnCodes::BadCommandlineArgs:      return UTF8TEXT("BadCommandlineArgs");
+	case EReturnCodes::MissingFile:             return UTF8TEXT("MissingFile");
+	case EReturnCodes::BadAsset:                return UTF8TEXT("BadAsset");
+	case EReturnCodes::BadPackageName:          return UTF8TEXT("BadPackageName");
+	case EReturnCodes::FileAlreadyExists:       return UTF8TEXT("FileAlreadyExists");
+	case EReturnCodes::CouldNotCreateResultFile:return UTF8TEXT("CouldNotCreateResultFile");
+	case EReturnCodes::CouldNotWriteResultFile: return UTF8TEXT("CouldNotWriteResultFile");
+	case EReturnCodes::Cooked:                  return UTF8TEXT("Cooked");
+	default:                                    return UTF8TEXT("Unknown");
+	}
+}
+
+UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filename, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName)
+{
+	OutJson.Reset();
+	OutPackageName.Reset();
+
 	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
 	UPackage* Package = CreatePackage(*PackagePath.GetPackageName());
 	check(Package);
+	OutPackage = Package;
 	{
 		if(!IFileManager::Get().FileExists(*FString(Filename)))
 		{
 			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not find file: \"{0}\"", Filename);
-			return (int32)UE::Private::EReturnCodes::MissingFile;
+			return EReturnCodes::MissingFile;
 		}
 
 		TRefCountPtr<FUObjectSerializeContext> LoadContext(FUObjectThreadContext::Get().GetSerializeContext());
@@ -299,14 +385,14 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 		if(!Linker)
 		{
 			UE_LOGFMT(LogUnrealAssetStringify, Error, "Could not read file as a uasset: {0}", Filename);
-			return (int32)UE::Private::EReturnCodes::BadAsset;
+			return EReturnCodes::BadAsset;
 		}
 		if((Linker->Summary.GetPackageFlags() & PKG_Cooked) != 0)
 		{
 			// we can't load cooked packages yet because the cooked format is not interpretable
 			// without the native code:
 			UE_LOGFMT(LogUnrealAssetStringify, Warning, "Cannot load {0} because it has been cooked and does not have tagged data", Filename);
-			return (int32)UE::Private::EReturnCodes::Success;
+			return EReturnCodes::Cooked;
 		}
 		// GetPackageName isn't going to work for us, but we can rename the package to the one
 		// stored in the asset, which will match user expectation:
@@ -326,9 +412,9 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 			}
 			else
 			{
-				UE_LOGFMT(LogUnrealAssetStringify, Error, 
+				UE_LOGFMT(LogUnrealAssetStringify, Error,
 					"Cannot infer package name for {0} consider resaving the asset to add an explicit package name", Filename);
-				return (int32)UE::Private::EReturnCodes::BadPackageName;
+				return EReturnCodes::BadPackageName;
 			}
 		}
 		check(Linker);
@@ -336,12 +422,93 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 		EndLoad(LoadContext);
 	}
 
-	FUtf8String Json = UE::JsonObjectGraph::Stringify(
+	OutPackageName = Package->GetPathName();
+
+	OutJson = UE::JsonObjectGraph::Stringify(
 		{Package}
 	);
-	if(Json.IsEmpty())
+	if(OutJson.IsEmpty())
 	{
-		Json = "{}"; // This can happen for packages that have no objects, but are otherwise well formed...
+		OutJson = "{}"; // This can happen for packages that have no objects, but are otherwise well formed...
+	}
+	return EReturnCodes::Success;
+}
+
+void UE::Private::IsolateAndCleanupCreatedObjects(const FUASObjectCreationCollector& Collector)
+{
+	// Process-lifetime counter that keeps every /Temp rename target unique across calls,
+	// so a batch command and a later daemon request can never produce the same name.
+	static int32 UniqueTag = 0;
+	++UniqueTag;
+
+	// Filter the created objects into the UPackages and type objects (UField) we
+	// move aside below. Two-pass to avoid mutating the array while iterating it
+	// (Rename changes the object's registered FName).
+	TArray<UPackage*> NewPackages;
+	TArray<UField*> NewTypes;
+	for(const UObjectBase* Created : Collector.Created)
+	{
+		// Created pointers are stable: nothing has been GC'd since the listener
+		// fired (GC, if any, happens at the end of this function).
+		UObject* Obj = static_cast<UObject*>(const_cast<UObjectBase*>(Created));
+		if(UPackage* Pkg = Cast<UPackage>(Obj))
+		{
+			NewPackages.Add(Pkg);
+		}
+		// buried deep in PropertyHelper.cpp is an old short object name
+		// search - defend against it by renaming these aside:
+		else if(UField* Field = Cast<UField>(Obj))
+		{
+			NewTypes.Add(Field);
+		}
+	}
+
+	// Move aside the packages first (path-level isolation, as before).
+	for(int32 DiscardIdx = 0; DiscardIdx < NewPackages.Num(); ++DiscardIdx)
+	{
+		NewPackages[DiscardIdx]->Rename(
+			*FString::Printf(TEXT("/Temp/UAS_Discarded_%d_%d"), UniqueTag, DiscardIdx),
+			nullptr,
+			REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+
+	// Rename placeholder types aside:
+	for(int32 DiscardIdx = 0; DiscardIdx < NewTypes.Num(); ++DiscardIdx)
+	{
+		NewTypes[DiscardIdx]->Rename(
+			*FString::Printf(TEXT("UAS_DiscardedType_%d_%d"), UniqueTag, DiscardIdx),
+			nullptr,
+			REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+
+	// And purge the ido cache.. don't want IDOs being picked up across assets
+	// as it can change property order:
+	UE::PurgeInstanceDataObjectTypeCaches();
+
+	// Object-array size at which we run a GC between assets. Comfortably under the 2M
+	// gc.MaxObjectsInProgram cap (set in TSConfigReadyForUse) so a single large asset
+	// loaded after the check still has headroom before hitting the hard ceiling.
+	constexpr int32 UAS_GCObjectThreshold = 1500000;
+
+	// Low-frequency GC to bound the object array on very large/long runs:
+	if(GUObjectArray.GetObjectArrayNum() > UAS_GCObjectThreshold)
+	{
+		CollectGarbage(RF_NoFlags);
+
+		// FPropertyBagRepository seems to not be gc safe, manualy purge:
+		UE::FPropertyBagRepository::Get().PurgeAllAssociations();
+	}
+}
+
+int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnrealAssetStringifyArgs& InArgs)
+{
+	UPackage* Package = nullptr;
+	FUtf8String Json;
+	FString PackageName;
+	UE::Private::EReturnCodes LoadRet = UE::Private::LoadAndStringifyAsset(Filename, Package, Json, PackageName);
+	if(LoadRet != UE::Private::EReturnCodes::Success)
+	{
+		return (int32)LoadRet;
 	}
 
 	// output, either to console or to a file:
@@ -419,17 +586,7 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 
 int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArgs)
 {
-	// Object-array size at which we run a GC between assets. Comfortably under the 2M
-	// gc.MaxObjectsInProgram cap (set in TSConfigReadyForUse) so a single large asset
-	// loaded after the check still has headroom before hitting the hard ceiling.
-	constexpr int32 UAS_GCObjectThreshold = 1500000;
-
-	// Force the GC referencer singleton (UGCObjectReferencer) into existence now, while
-	// no collection is running. A full engine boot creates it during init, but this
-	// minimal PreInit-only program never does -- so the first CollectGarbage() would
-	// otherwise lazily NewObject<> it *mid-collection*, tripping the
-	// "Creating UObjects while Collecting Garbage is not allowed" assert. StaticInit is
-	// idempotent (no-op once created), so calling it unconditionally here is safe.
+	// Force the GC referencer singleton (UGCObjectReferencer) into existence now - we made need it
 	FGCObject::StaticInit();
 
 	const FString& BatchFilePath = InArgs.BatchFile;
@@ -516,58 +673,9 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 		// Stringify didn't crash, report progress:
 		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{1}' (result {0})", Ret, CommandArgs.Filename);
 
-		// Filter the created objects into the UPackages and type objects (UField) we
-		// move aside below. Two-pass to avoid mutating the array while iterating it
-		// (Rename changes the object's registered FName).
-		TArray<UPackage*> NewPackages;
-		TArray<UField*> NewTypes;
-		for(const UObjectBase* Created : Collector.Created)
-		{
-			// Created pointers are stable: nothing has been GC'd since the listener
-			// fired (GC, if any, happens at the end of this iteration).
-			UObject* Obj = static_cast<UObject*>(const_cast<UObjectBase*>(Created));
-			if(UPackage* Pkg = Cast<UPackage>(Obj))
-			{
-				NewPackages.Add(Pkg);
-			}
-			// buried deep in PropertyHelper.cpp is an old short object name
-			// search - defend against it by renaming these aside:
-			else if(UField* Field = Cast<UField>(Obj))
-			{
-				NewTypes.Add(Field);
-			}
-		}
-
-		// Move aside the packages first (path-level isolation, as before).
-		for(int32 DiscardIdx = 0; DiscardIdx < NewPackages.Num(); ++DiscardIdx)
-		{
-			NewPackages[DiscardIdx]->Rename(
-				*FString::Printf(TEXT("/Temp/UAS_Discarded_%d_%d"), CommandIndex, DiscardIdx),
-				nullptr,
-				REN_DontCreateRedirectors | REN_NonTransactional);
-		}
-
-		// Rename placeholder types aside:
-		for(int32 DiscardIdx = 0; DiscardIdx < NewTypes.Num(); ++DiscardIdx)
-		{
-			NewTypes[DiscardIdx]->Rename(
-				*FString::Printf(TEXT("UAS_DiscardedType_%d_%d"), CommandIndex, DiscardIdx),
-				nullptr,
-				REN_DontCreateRedirectors | REN_NonTransactional);
-		}
-
-		// And purge the ido cache.. don't want IDOs being picked up across assets
-		// as it can change property order:
-		UE::PurgeInstanceDataObjectTypeCaches();
-
-		// Low-frequency GC to bound the object array on very large batches:
-		if(GUObjectArray.GetObjectArrayNum() > UAS_GCObjectThreshold)
-		{
-			CollectGarbage(RF_NoFlags);
-
-			// FPropertyBagRepository seems to not be gc safe, manualy purge:
-			UE::FPropertyBagRepository::Get().PurgeAllAssociations();
-		}
+		// Move the asset's created objects aside (and run the low-frequency GC if the
+		// object array has grown large) so the next command starts clean:
+		UE::Private::IsolateAndCleanupCreatedObjects(Collector);
 
 		if(Ret != (int32)UE::Private::EReturnCodes::Success)
 		{
@@ -583,6 +691,189 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 
 	UE_LOGFMT(LogUnrealAssetStringify, Display, "Batch complete: {0} asset(s) processed", CommandIndex);
 	return (int32)UE::Private::EReturnCodes::Success;
+}
+
+void UE::Private::WriteResultHeader(
+	FUtf8StringView Status,
+	const FString& Input,
+	const FString& PackageName,
+	int32 Code,
+	int32 PayloadBytes,
+	FUtf8StringView ErrorTag,
+	const FString& Id)
+{
+	// Serialize directly into a UTF-8 buffer: the writer is templated on UTF8CHAR,
+	// so the header is built in the same encoding as the payload and is emitted with
+	// a single byte-exact fwrite -- no TCHAR->UTF8 re-encode of the finished string.
+	// The dynamic FString values (Input/PackageName/Id) are converted once each by the
+	// writer's print policy as they're escaped; keys, Status, and ErrorTag are already
+	// UTF-8 literals and blit straight through.
+	FUtf8String HeaderJson;
+	TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> Writer =
+		TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&HeaderJson);
+	Writer->WriteObjectStart();
+	Writer->WriteValue(UTF8TEXT("Status"), Status);
+	Writer->WriteValue(UTF8TEXT("InputAsset"), Input);
+	if(!PackageName.IsEmpty())
+	{
+		Writer->WriteValue(UTF8TEXT("Package"), PackageName);
+	}
+	Writer->WriteValue(UTF8TEXT("Code"), Code);
+	Writer->WriteValue(UTF8TEXT("Bytes"), PayloadBytes);
+	if(!ErrorTag.IsEmpty())
+	{
+		Writer->WriteValue(UTF8TEXT("Error"), ErrorTag);
+	}
+	if(!Id.IsEmpty())
+	{
+		Writer->WriteValue(UTF8TEXT("Id"), Id);
+	}
+	Writer->WriteObjectEnd();
+	Writer->Close();
+
+	// HeaderJson now holds UTF-8 bytes; write them straight to stdout (binary mode).
+	const TArray<UTF8CHAR>& HeaderChars = HeaderJson.GetCharArray();
+	if(HeaderChars.Num() > 1) // Num() includes the null terminator
+	{
+		fwrite(HeaderChars.GetData(), sizeof(UTF8CHAR), HeaderChars.Num() - 1, stdout);
+	}
+	fputc('\n', stdout);
+}
+
+// Daemon mode: a long-lived process that stringifies assets named on stdin and streams
+// the results to stdout (never to disk), so an indexing service can walk a whole project
+// without materializing a _uas.json per asset.
+//
+// Write one request per line, then close stdin to shut the daemon down. A request is
+// either a bare path to a .uasset or a JSON object carrying an optional Id that is echoed
+// back so asynchronous callers can correlate responses:
+//   D:\Project\Content\Foo.uasset
+//   {"InputAsset":"D:\\Project\\Content\\Foo.uasset","Id":"42"}
+//
+// Each request produces a one-line JSON header. On success it reports the payload length
+// and is immediately followed by that many bytes of asset JSON; otherwise it carries an
+// error tag and no payload:
+//   {"Status":"Ok","InputAsset":"...","Package":"/Game/Foo","Code":0,"Bytes":1234,"Id":"42"}
+//   <1234 bytes of asset JSON>
+//   {"Status":"Error","InputAsset":"...","Code":3,"Error":"BadAsset","Id":"42"}
+int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InArgs)
+{
+	using UE::Private::EReturnCodes;
+	using UE::Private::LoadAndStringifyAsset;
+	using UE::Private::IsolateAndCleanupCreatedObjects;
+	using UE::Private::LexToString;
+	using UE::Private::WriteResultHeader;
+
+	// Same rationale as RunBatch: force the GC referencer singleton into existence now:
+	FGCObject::StaticInit();
+
+	UE_LOGFMT(LogUnrealAssetStringify, Display,
+		"Daemon ready: reading stringify requests from stdin (one per line; EOF to exit)");
+
+	int32 RequestIndex = 0;
+
+	// Read stdin line by line into a UTF-8 buffer. We read raw bytes and split on '\n'
+	// ourselves so the framing is identical across platforms (stdin is in binary mode --
+	// see main) and a lone '\r' from CRLF input is trimmed below. The bytes are UTF-8
+	// (the wire encoding), so we accumulate them as-is and decode the whole line once
+	// below -- widening each byte to TCHAR here would mangle non-ASCII asset paths.
+	FUtf8String LineUtf8;
+	auto ReadLine = [](FUtf8String& OutLine) -> bool
+	{
+		OutLine.Reset();
+		bool bGotAny = false;
+		for(;;)
+		{
+			const int Ch = fgetc(stdin);
+			if(Ch == EOF)
+			{
+				return bGotAny; // false only when EOF hit with nothing buffered
+			}
+			bGotAny = true;
+			if(Ch == '\n')
+			{
+				return true;
+			}
+			OutLine.AppendChar((UTF8CHAR)Ch);
+		}
+	};
+
+	while(ReadLine(LineUtf8))
+	{
+		// Decode the line's UTF-8 bytes to a string for the JSON/path handling below.
+		FString Line(LineUtf8);
+		// Trim trailing CR (CRLF input) and surrounding whitespace.
+		Line.TrimStartAndEndInline();
+		if(Line.IsEmpty())
+		{
+			continue; // ignore blank lines
+		}
+
+		// A request is either a bare path or a JSON object with InputAsset/Id.
+		FString InputAsset;
+		FString Id;
+		if(Line.StartsWith(TEXT("{")))
+		{
+			TSharedPtr<FJsonObject> ReqObj;
+			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Line);
+			if(!FJsonSerializer::Deserialize(Reader, ReqObj) || !ReqObj.IsValid() ||
+				!ReqObj->TryGetStringField(TEXT("InputAsset"), InputAsset) || InputAsset.IsEmpty())
+			{
+				UE_LOGFMT(LogUnrealAssetStringify, Error,
+					"Daemon request {0} is not a valid JSON object with InputAsset", RequestIndex);
+				WriteResultHeader(UTF8TEXT("Error"), Line, FString(), (int32)EReturnCodes::BadCommandlineArgs,
+					0, UTF8TEXT("BadRequest"), FString());
+				fflush(stdout);
+				++RequestIndex;
+				continue;
+			}
+			ReqObj->TryGetStringField(TEXT("Id"), Id);
+		}
+		else
+		{
+			InputAsset = Line;
+		}
+
+		// Track every UObject created during this asset's load so we can move them aside
+		// afterwards -- identical to the batch loop.
+		FUASObjectCreationCollector Collector;
+		GUObjectArray.AddUObjectCreateListener(&Collector);
+
+		UPackage* Package = nullptr;
+		FUtf8String Json;
+		FString PackageName;
+		const EReturnCodes Ret = LoadAndStringifyAsset(InputAsset, Package, Json, PackageName);
+
+		GUObjectArray.RemoveUObjectCreateListener(&Collector);
+
+		if(Ret != EReturnCodes::Success)
+		{
+			// Failure: header only, no payload. The error tag identifies the cause and the
+			// consumer keeps reading.
+			WriteResultHeader(UTF8TEXT("Error"), InputAsset, PackageName, (int32)Ret, 0, LexToString(Ret), Id);
+		}
+		else
+		{
+			// Success: header announces the exact payload length, then the payload and a
+			// trailing newline separator (the newline is not included in "Bytes").
+			const int32 PayloadBytes = Json.GetCharArray().Num() > 1 ? Json.GetCharArray().Num() - 1 : 0;
+			WriteResultHeader(UTF8TEXT("Ok"), InputAsset, PackageName, (int32)Ret, PayloadBytes, FUtf8StringView(), Id);
+			WriteJsonToStdout(Json);
+		}
+		fflush(stdout);
+
+		const int32 RetCode = (int32)Ret;
+		UE_LOGFMT(LogUnrealAssetStringify, Display, "Stringified '{1}' (result {0})", RetCode, InputAsset);
+
+		// Move the asset's created objects aside (and GC if the array has grown large) so
+		// the next request starts clean and the daemon's UObject growth stays bounded.
+		IsolateAndCleanupCreatedObjects(Collector);
+
+		++RequestIndex;
+	}
+
+	UE_LOGFMT(LogUnrealAssetStringify, Display, "Daemon shutting down: {0} request(s) processed", RequestIndex);
+	return (int32)EReturnCodes::Success;
 }
 
 // --- CoreRedirects bootstrap round-trip workaround -------------------------
@@ -650,8 +941,8 @@ FString GetIniBootstrapFilename()
 {
 	FCommandLine::Set(TEXT(""));
 	static FString VersionString = TEXT("uas_delme");
-	static bool bVersionStringInialized = false;
-	if(!bVersionStringInialized)
+	static bool bVersionStringInitialized = false;
+	if(!bVersionStringInitialized)
 	{
 		// We use the exe to invalidate cached inis:
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileReader(
@@ -665,6 +956,7 @@ FString GetIniBootstrapFilename()
 			FBlake3 Hash;
 			Hash.Update(FileData.GetData(), FileData.Num());
 			VersionString = LexToString(Hash.Finalize());
+			bVersionStringInitialized = true;
 		}
 	}
 	return FString::Printf(TEXT("%s/Bootstrap-UnrealAssetStringify-%s.inis"), *FPaths::ProjectSavedDir(), *VersionString);
@@ -692,6 +984,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// distinction, so every other write site is a plain UTF-8 fwrite on all platforms.
 	_setmode(_fileno(stdout), _O_BINARY);
 	_setmode(_fileno(stderr), _O_BINARY);
+	// Daemon mode reads requests from stdin; keep it binary too so line framing is
+	// byte-exact (no CRT newline translation) and matches the stdout writers.
+	_setmode(_fileno(stdin), _O_BINARY);
 #endif
 
 	// Route all engine log/diagnostic output to stderr, keeping stdout clean for
@@ -784,6 +1079,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FMulticastSparseDelegateProperty::StaticClass();
 	FFieldPathProperty::StaticClass();
 
+	if(Args.bDaemon)
+	{
+		return FUnrealAssetStringifyArgs::RunDaemon(Args);
+	}
 	if(!Args.BatchFile.IsEmpty())
 	{
 		return FUnrealAssetStringifyArgs::RunBatch(Args);
