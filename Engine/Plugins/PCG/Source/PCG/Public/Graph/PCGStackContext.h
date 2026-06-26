@@ -30,6 +30,7 @@ struct FPCGStackFrame
 
 	explicit FPCGStackFrame(const UObject* InObject)
 	{
+		ensure(InObject);
 		SetObject(InObject);
 	}
 
@@ -133,8 +134,8 @@ public:
 	FPCGTaskId GetGraphExecutionTaskId() const { return GraphExecutionTaskId; }
 
 	/** Push frame onto top of stack. */
-	void PushFrame(const FPCGStackFrame& Frame) { StackFrames.Add(Frame); }
-	void PushFrame(const UObject* InFrameObject) { StackFrames.Emplace(InFrameObject); }
+	void PushFrame(const FPCGStackFrame& Frame) { ensure(Frame.Object || Frame.LoopIndex >= 0); StackFrames.Add(Frame); }
+	void PushFrame(const UObject* InFrameObject) { ensure(InFrameObject); StackFrames.Emplace(InFrameObject); }
 	void PushFrame(int32 FrameLoopIndex) { StackFrames.Emplace(FrameLoopIndex); }
 
 	/** Pop frame from the stack. */

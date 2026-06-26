@@ -95,6 +95,10 @@ bool FPCGStack::CreateStackFramePath(FString& OutString, const UPCGNode* InNode,
 				{
 					StringBuilder << TEXT("NODE:") << Object->GetFName();
 				}
+				else if (Object->IsA<UPCGPin>())
+				{
+					StringBuilder << TEXT("PIN:") << Object->GetFullName();
+				}
 				else
 				{
 					// Unrecognized type, should not happen
