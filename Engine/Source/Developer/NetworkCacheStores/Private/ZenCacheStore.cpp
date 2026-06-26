@@ -1841,7 +1841,6 @@ FZenCacheStore::FZenCacheStore(
 
 FZenCacheStore::~FZenCacheStore()
 {
-	PerformanceEvaluationRequestOwner.Cancel();
 	if (PerformanceEvaluationThread.IsSet())
 	{
 		PerformanceEvaluationThreadShutdownEvent.Notify();
@@ -1849,6 +1848,7 @@ FZenCacheStore::~FZenCacheStore()
 		PerformanceEvaluationThread.Reset();
 		PerformanceEvaluationThreadShutdownEvent.Reset();
 	}
+	PerformanceEvaluationRequestOwner.Cancel();
 
 	if (StoreStats)
 	{
