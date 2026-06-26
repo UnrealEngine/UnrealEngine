@@ -5822,7 +5822,7 @@ void InitUObject()
 		FLinkerLoad::CreateActiveRedirectsMap(Filename);
 	}
 
-	// Load the GUID -> SoftObjectPath mapping used to migrate TLazyObjectPtr values to TSoftObjectPtr.
+	// Load the GUID -> SoftObjectPath mapping used to migrate TLazyObjectPtr values to TSoftObjectPtr if needed.
 	FLazyObjectPathResolver::Initialize();
 
 	FCoreDelegates::OnShutdownAfterError.AddStatic(StaticShutdownAfterError);

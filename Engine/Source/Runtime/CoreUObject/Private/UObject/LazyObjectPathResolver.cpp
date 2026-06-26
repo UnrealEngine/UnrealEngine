@@ -3,26 +3,25 @@
 #include "UObject/LazyObjectPathResolver.h"
 
 #include "Containers/Map.h"
+#include "Containers/UnrealString.h"
+#include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
-#include <atomic>
-
-DEFINE_LOG_CATEGORY(LogLazyObjectPath);
-
 namespace UE::LazyObjectPathResolver::Private
 {
-	static TMap<FGuid, FSoftObjectPath> GGuidToPath;
-	static std::atomic<bool> GInitialized{ false };
+#if WITH_EDITOR
+	UE_PRIVATE_DEFINE_LOG_CATEGORY(LogLazyObjectPath, Log, All);
 
+	static TMap<FGuid, FSoftObjectPath> GGuidToPath;
 	static const TCHAR* const SectionName = TEXT("LazyObjectGuidMap");
 	static const TCHAR* const DefaultIniFilename = TEXT("LazyObjectGuidMap.ini");
 	static const TCHAR* const CommandLineSwitch = TEXT("LazyObjectGuidMap=");
 
-	static void LoadFromIni(const FString& IniFilename)
+	static bool LoadFromIni(const FString& IniFilename)
 	{
 		FConfigFile ConfigFile;
 		ConfigFile.Read(IniFilename);
@@ -33,7 +32,7 @@ namespace UE::LazyObjectPathResolver::Private
 			UE_LOGFMT(LogLazyObjectPath, Display,
 				"No [{Section}] section found in {File}; resolver will be empty.",
 				SectionName, IniFilename);
-			return;
+			return false;
 		}
 
 		GGuidToPath.Reserve(GGuidToPath.Num() + Section->Num());
@@ -48,7 +47,7 @@ namespace UE::LazyObjectPathResolver::Private
 			FGuid Guid;
 			if (!FGuid::Parse(GuidString, Guid))
 			{
-				UE_LOGFMT(LogLazyObjectPath, Warning,
+				UE_LOGFMT(LogLazyObjectPath, Error,
 					"Skipping malformed GUID key '{GuidKey}' in {File}",
 					GuidString, IniFilename);
 				++ParseFailures;
@@ -58,7 +57,7 @@ namespace UE::LazyObjectPathResolver::Private
 			const FString& PathString = It.Value().GetValue();
 			if (PathString.IsEmpty())
 			{
-				UE_LOGFMT(LogLazyObjectPath, Warning,
+				UE_LOGFMT(LogLazyObjectPath, Error,
 					"Skipping empty path for GUID {Guid} in {File}",
 					GuidString, IniFilename);
 				++ParseFailures;
@@ -68,7 +67,7 @@ namespace UE::LazyObjectPathResolver::Private
 			FSoftObjectPath SoftPath(PathString);
 			if (!SoftPath.IsValid())
 			{
-				UE_LOGFMT(LogLazyObjectPath, Warning,
+				UE_LOGFMT(LogLazyObjectPath, Error,
 					"Skipping malformed path '{Path}' for GUID {Guid} in {File}",
 					PathString, GuidString, IniFilename);
 				++ParseFailures;
@@ -90,48 +89,51 @@ namespace UE::LazyObjectPathResolver::Private
 		UE_LOGFMT(LogLazyObjectPath, Display,
 			"Loaded {Count} mappings from {File} (parse failures: {ParseFailures}, duplicates skipped: {Duplicates})",
 			GGuidToPath.Num(), IniFilename, ParseFailures, Duplicates);
+		return true;
 	}
+#endif
 }
 
-void FLazyObjectPathResolver::Initialize()
+bool FLazyObjectPathResolver::Initialize()
 {
-	using namespace UE::LazyObjectPathResolver::Private;
-
-	if (GInitialized.load(std::memory_order_acquire))
+	static bool bIsInitialized = 
+#if WITH_EDITOR
+	[]()
 	{
-		return;
-	}
+		using namespace UE::LazyObjectPathResolver::Private;
+		FString IniPath;
+		if (!FParse::Value(FCommandLine::Get(), CommandLineSwitch, IniPath) || IniPath.IsEmpty())
+		{
+			IniPath = FPaths::ProjectConfigDir() / DefaultIniFilename;
+		}
 
-	FString IniPath;
-	if (!FParse::Value(FCommandLine::Get(), CommandLineSwitch, IniPath) || IniPath.IsEmpty())
-	{
-		IniPath = FPaths::ProjectConfigDir() / DefaultIniFilename;
-	}
-
-	if (FPaths::FileExists(IniPath))
-	{
-		LoadFromIni(IniPath);
-	}
-	else
-	{
-		UE_LOGFMT(LogLazyObjectPath, Display,
-			"LazyObjectGuidMap ini not found at {File}; resolver will be empty.",
-			IniPath);
-	}
-
-	GInitialized.store(true, std::memory_order_release);
+		if (FPaths::FileExists(IniPath))
+		{
+			return LoadFromIni(IniPath);
+		}
+		else
+		{
+			UE_LOGFMT(LogLazyObjectPath, Verbose,
+					  "LazyObjectGuidMap ini not found at {File}; resolver will be empty.",
+					  IniPath);
+		}
+		return false;
+	}();
+#else
+	false;
+#endif
+	return bIsInitialized;
 }
 
 bool FLazyObjectPathResolver::TryResolve(const FGuid& InGuid, FSoftObjectPath& OutPath)
 {
 	using namespace UE::LazyObjectPathResolver::Private;
 
-	if (!GInitialized.load(std::memory_order_acquire))
+	if (!Initialize())
 	{
-		UE_LOGFMT(LogLazyObjectPath, Warning, "FLazyObjectPathResolver has not been initialized.");
 		return false;
 	}
-
+#if WITH_EDITOR
 	if (const FSoftObjectPath* Found = GGuidToPath.Find(InGuid))
 	{
 		OutPath = *Found;
@@ -155,5 +157,6 @@ bool FLazyObjectPathResolver::TryResolve(const FGuid& InGuid, FSoftObjectPath& O
 				InGuid.ToString(EGuidFormats::DigitsWithHyphens));
 		}
 	}
+#endif
 	return false;
 }

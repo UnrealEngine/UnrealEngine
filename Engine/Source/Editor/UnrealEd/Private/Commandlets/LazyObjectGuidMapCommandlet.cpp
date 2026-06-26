@@ -49,7 +49,7 @@ static FSoftObjectPath BuildExportPath(
 	TArray<FName, TInlineAllocator<8>> NameChain;
 	FPackageIndex CurrentIndex = FPackageIndex::FromExport(ExportIndex);
 
-	while (true)
+	while (!CurrentIndex.IsNull())
 	{
 		if (CurrentIndex.IsExport())
 		{
@@ -71,10 +71,6 @@ static FSoftObjectPath BuildExportPath(
 			NameChain.Add(ImportMap[Idx].ObjectName);
 			CurrentIndex = ImportMap[Idx].OuterIndex;
 		}
-		else
-		{
-			break;
-		}
 	}
 
 	if (NameChain.Num() == 0)
@@ -82,12 +78,20 @@ static FSoftObjectPath BuildExportPath(
 		return FSoftObjectPath();
 	}
 
-	// NameChain was filled leaf-first while walking outwards, so the top-level object is the last
-	// entry and the subobject path is every other entry iterated in reverse.
-	const FName TopLevelName = NameChain.Last();
-
-	const TArrayView<const FName> SubObjectNames = MakeArrayView(NameChain).LeftChop(1);
+	FName TopLevelName = NameChain.Last();
 	TUtf8StringBuilder<256> SubPathBuilder;
+
+	// TopLevelName could be a package name if the name chain contained imports
+	TopLevelName.AppendString(SubPathBuilder);
+	if (SubPathBuilder.ToView().StartsWith("/"))
+	{
+		PackageName = TopLevelName;
+		NameChain.Pop();
+		TopLevelName = NameChain.Last();
+	}
+
+	SubPathBuilder.Reset();
+	const TArrayView<const FName> SubObjectNames = MakeArrayView(NameChain).LeftChop(1);
 	for (const FName& SubObjectName : ReverseIterate(SubObjectNames))
 	{
 		if (SubPathBuilder.Len() > 0)
@@ -565,7 +569,10 @@ int32 ULazyObjectGuidMapCommandlet::Main(const FString& Params)
 	SortedMappings.Reserve(GuidToPathMap.Num());
 	for (const TPair<FGuid, FSoftObjectPath>& Pair : GuidToPathMap)
 	{
-		SortedMappings.Add(Pair);
+		if (DuplicateGuids.Find(Pair.Key) == nullptr)
+		{
+			SortedMappings.Add(Pair);
+		}
 	}
 	SortedMappings.Sort([](const TPair<FGuid, FSoftObjectPath>& A, const TPair<FGuid, FSoftObjectPath>& B)
 	{
@@ -594,7 +601,7 @@ int32 ULazyObjectGuidMapCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	UE_LOGFMT(LogLazyObjectGuidMap, Display, "Wrote {NumMappings} runtime mappings to {IniOutputFile}",
+	UE_LOGFMT(LogLazyObjectGuidMap, Display, "Wrote {NumMappings} runtime mappings excluding duplicates to {IniOutputFile}",
 		SortedMappings.Num(), IniOutputFile);
 
 	// Summary. Lines that represent skipped or ambiguous data are escalated to Warning when their
