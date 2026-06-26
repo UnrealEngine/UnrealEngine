@@ -512,6 +512,7 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 	
 	const FTedsOutlinerColumnDescription ColumnDescription ({
 		FTypedElementLabelColumn::StaticStruct(),
+		FMegaMeshPriorityColumn::StaticStruct(),
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
 		FMegaMeshDrawBoundsColumn::StaticStruct(),
 		FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
@@ -688,6 +689,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 			.AllNodeProvider(FinalNode)
 			.Columns({
 				FTypedElementLabelColumn::StaticStruct(),
+				FMegaMeshPriorityColumn::StaticStruct(),
 				FTypedElementClassTypeInfoColumn::StaticStruct(),
 				FMegaMeshDrawBoundsColumn::StaticStruct(),
 				FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),

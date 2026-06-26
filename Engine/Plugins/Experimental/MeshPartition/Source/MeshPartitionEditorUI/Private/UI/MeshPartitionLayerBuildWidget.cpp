@@ -140,7 +140,8 @@ TSharedPtr<SWidget> FMegaMeshLayerBuildWidget::CreateWidget(Editor::DataStorage:
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		.FillWidth(1.0f)
+		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SMegaMeshLayerBuildWidget, TargetRow, WidgetRow)

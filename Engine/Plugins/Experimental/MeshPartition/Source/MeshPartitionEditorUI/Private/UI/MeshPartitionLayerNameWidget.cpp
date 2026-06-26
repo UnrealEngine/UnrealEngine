@@ -14,6 +14,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Columns/SlateHeaderColumns.h"
 
 #include "Modifiers/MeshPartitionBooleanModifier.h"
 #include "Modifiers/MeshPartitionMeshProjectModifier.h"
@@ -66,6 +67,11 @@ TSharedPtr<SWidget> FNameWidgetHeaderConstructor::CreateWidget(UE::Editor::DataS
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
+		{
+			.ColumnSizeMode = EColumnSizeMode::Manual,
+			.Width = 200.0f
+		});
 
 	return SNew(STextBlock)
 		.Text(LOCTEXT("NameWidget_Header", "Modifier"));
@@ -76,9 +82,7 @@ TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> FNameWidge
 	Editor::DataStorage::IUiProvider* DataStorageUi,
 	const Editor::DataStorage::FMetaDataView& Arguments)
 {
-	TArray<TSharedPtr<const Editor::DataStorage::FColumnSorterInterface>> Sorters;
-	Sorters.Add(MakeShared<FMegaMeshNameWidgetSorter>());
-	return Sorters;
+	return {};
 }
 
 //
@@ -94,6 +98,12 @@ TSharedPtr<SWidget> FMeshPartitionTypeInfoHeaderConstructor::CreateWidget(UE::Ed
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
+		{
+			.ColumnSizeMode = EColumnSizeMode::Manual,
+			.Width = 150.0f
+		});
+
 	return SNew(STextBlock)
 		.Text(LOCTEXT("TypeInfoWidget_Header", "Type"));
 }
@@ -176,56 +186,6 @@ TSharedPtr<SWidget> FMegaMeshNameWidgetConstructorDelegator::CreateWidget(Editor
 	}
 
 	return SNew(SBox);
-}
-
-//
-// FMegaMeshNameWidgetSorter
-//
-
-Editor::DataStorage::FColumnSorterInterface::ESortType FMegaMeshNameWidgetSorter::GetSortType() const
-{
-	return Editor::DataStorage::FColumnSorterInterface::ESortType::FixedSize64;
-}
-
-FText FMegaMeshNameWidgetSorter::GetShortName() const
-{
-	return LOCTEXT("FMegaMeshNameWidgetSorter", "Sorter");
-}
-
-int32 FMegaMeshNameWidgetSorter::Compare(const Editor::DataStorage::ICoreProvider& Storage, Editor::DataStorage::RowHandle Left, Editor::DataStorage::RowHandle Right) const
-{
-	return 0;
-}
-
-Editor::DataStorage::FPrefixInfo FMegaMeshNameWidgetSorter::CalculatePrefix(const Editor::DataStorage::ICoreProvider& Storage, Editor::DataStorage::RowHandle Row, uint32 ByteIndex) const
-{
-	Editor::DataStorage::FPrefixInfo Prefix;
-
-	Prefix.bHasRemainingBytes = ByteIndex < 8;
-
-	bool HasSortKey = Storage.HasColumns<FMegaMeshModifierSortColumn>(Row);
-	if (!HasSortKey)
-	{
-		bool HasPriority = Storage.HasColumns<FMegaMeshPriorityColumn>(Row);
-		if (!HasPriority)
-		{
-			Prefix.Prefix = 0;
-		}
-		else
-		{
-			uint32 Priority = Storage.GetColumn<FMegaMeshPriorityColumn>(Row)->Priority;
-			Prefix.Prefix = Priority;
-		}
-	}
-	else
-	{
-		uint32 Priority = Storage.GetColumn<FMegaMeshModifierSortColumn>(Row)->SortKey;
-		Prefix.Prefix = Priority;
-	}
-
-
-
-	return Prefix;
 }
 
 //

@@ -10,7 +10,6 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "Elements/Framework/TypedElementSorter.h"
 #include "Widgets/TypeInfoWidget.h"
 
 #include "ScopedTransaction.h"
@@ -85,14 +84,6 @@ public:
 		Editor::DataStorage::ICoreProvider* DataStorage,
 		Editor::DataStorage::IUiProvider* DataStorageUi,
 		const Editor::DataStorage::FMetaDataView& Arguments) override;
-};
-
-class FMegaMeshNameWidgetSorter : public Editor::DataStorage::FColumnSorterInterface
-{
-	virtual ESortType GetSortType() const override;
-	virtual FText GetShortName() const override;
-	virtual int32 Compare(const Editor::DataStorage::ICoreProvider& Storage, Editor::DataStorage::RowHandle Left, Editor::DataStorage::RowHandle Right) const override;
-	virtual Editor::DataStorage::FPrefixInfo CalculatePrefix(const Editor::DataStorage::ICoreProvider& Storage, Editor::DataStorage::RowHandle Row, uint32 ByteIndex) const override;
 };
 
 

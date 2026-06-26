@@ -35,6 +35,7 @@
 #include "UI/MeshPartitionLayerBuildWidget.h"
 #include "UI/MeshPartitionHierarchyWidget.h"
 #include "UI/MeshPartitionLayerNameWidget.h"
+#include "UI/MeshPartitionLayerPriorityWidget.h"
 #include "UI/MeshPartitionBuildCostWidget.h"
 #include "UI/ParentActorWidget.h"
 
@@ -888,6 +889,9 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
 	DataStorageUi.RegisterWidgetFactory<FParentActorWidgetConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FParentActorRefColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionLayerPriorityHeaderConstructor>(DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FMegaMeshPriorityColumn>());
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionLayerPriorityCellConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FMegaMeshPriorityColumn>());
 
 }
 

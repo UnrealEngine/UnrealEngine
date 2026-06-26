@@ -38,7 +38,7 @@ TSharedPtr<SWidget> FMegaMeshBuildCostWidgetHeaderConstructor::CreateWidget(UE::
 {
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 		{
-			.ColumnSizeMode = EColumnSizeMode::Fixed,
+			.ColumnSizeMode = EColumnSizeMode::Manual,
 			.Width = 24.0f
 		});
 

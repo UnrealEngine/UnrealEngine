@@ -62,7 +62,8 @@ TSharedPtr<SWidget> FMegaMeshVisibilityFlagWidget::CreateWidget(UE::Editor::Data
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		.FillWidth(1.0f)
+		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SMegaMeshVisibilityWidget, TargetRow, WidgetRow)
