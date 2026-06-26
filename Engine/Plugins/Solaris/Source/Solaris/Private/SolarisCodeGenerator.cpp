@@ -2832,8 +2832,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 
 		if (&CalleeFunction == Program->_MakeMessageInternalFunction.Get() ||
 			&CalleeFunction == Program->_MakeAssetFunction.Get() ||
-			&CalleeFunction == Program->_MakeCollisionProfileFunction.Get() ||
-			&CalleeFunction == Program->_InitializeComponentFieldFunction.Get())
+			&CalleeFunction == Program->_MakeCollisionProfileFunction.Get())
 		{
 			const uLang::CTypeBase* ReturnType = Expr->GetResultType(*Program);
 			uLang::CClass* Class = ReturnType->GetNormalType().AsChecked<uLang::CClass>()._Generalized;

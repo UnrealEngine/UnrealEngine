@@ -165,11 +165,6 @@ component<native><public> := class<abstract><unique><castable><final_super_base>
 
     GetDiagnostic<override><native>()<reads>:diagnostic
 
-@doc("Use this method to create a component without the need of providing an entity.\n{
-     }This is an internal method and should only be used to initialize a component field inside a verse class\n")
-@available{MinUploadedAtFNVersion := 4000} # New method added at this version
-InitializeComponentField<native><epic_internal>(component_type:castable_subtype(component))<converges>:component_type
-
 @doc("Helper function to aide in initializing the Entity pointer for components during component field construction inside a verse class")
 @available{MinUploadedAtFNVersion := 4000}
 GetSelfEntityForComponentInitialization<native><epic_internal>()<converges>:entity

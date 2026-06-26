@@ -2171,8 +2171,7 @@ public:
 				if (CalleeFunction.HasAttributeClass(Config.InProgram._constructorClass, Config.InProgram) ||
 					&CalleeFunction == Config.InProgram._MakeMessageInternalFunction.Get() ||
 					&CalleeFunction == Config.InProgram._MakeAssetFunction.Get() ||
-					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get() ||
-					&CalleeFunction == Config.InProgram._InitializeComponentFieldFunction.Get())
+					&CalleeFunction == Config.InProgram._MakeCollisionProfileFunction.Get())
 				// clang-format on
 				{
 					const uLang::CTypeBase* ReturnType = Invocation.GetResultType(Config.InProgram);

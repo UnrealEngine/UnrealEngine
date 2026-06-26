@@ -8,7 +8,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 @hide_in_editor{CVar:="SimulationEntity.AllowCustomSimulationEntities", Hidden:=false}
 simulation_entity<native><epic_internal> := class<concrete><unique><transacts>(entity):
     @field("Components")
-    ContentScopeComponent<native>:content_scope_component = InitializeComponentField(content_scope_component)
+    ContentScopeComponent<native>:content_scope_component = content_scope_component{ Entity:= GetSelfEntityForComponentInitialization() }
 
 @doc("Returns the simulation entity parent for this entity.\n{
      }  * The simulation entity is the rootmost entity in an experience.\n{

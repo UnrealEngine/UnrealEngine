@@ -949,18 +949,6 @@ TNonNullPtr<diagnostic> component::GetDiagnostic()
 
 namespace SceneGraph
 {
-	TNonNullPtr<component> InitializeComponentField(castable_subtype<component> ComponentType)
-	{
-		UObject* Outer = GetInstantiationOuter();
-		EObjectFlags Flags = GetInstantiationFlags();
-		component* Component = NewObject<component>(Outer, ComponentType.AsUEClassChecked(), NAME_None, Flags);
-		if (entity* Entity = Cast<entity>(Outer))
-		{
-			FComponentInitializerAccess::InitializeEntityProperty(Component, Entity);
-		}
-		return Component;
-	}
-	
 	TNonNullPtr<entity> GetSelfEntityForComponentInitialization()
 	{
 		entity* Entity = CastChecked<entity>(GetInstantiationOuter());

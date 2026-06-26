@@ -262,14 +262,6 @@ private:
 namespace SceneGraph
 {
 	/**
-	 * Use this method to create a component without the need of providing an entity.
-	 * This is an internal method and should only be used to initialize a component field inside a verse class\n")
-	 * @param ComponentType the component type to create
-	 * @return the newly created component
-	 */
-	ENTITY_API TNonNullPtr<component> InitializeComponentField(castable_subtype<component> ComponentType);
-
-	/**
 	 * Helper function to aide in initializing the Entity pointer for components during component field construction inside a verse class
 	 * @return The Self Entity for initializing the component
 	 */

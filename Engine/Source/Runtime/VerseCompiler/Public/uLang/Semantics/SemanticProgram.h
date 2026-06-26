@@ -484,7 +484,6 @@ public:
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
     TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };
-    TCachedIntrinsicDefinition<CFunction> _InitializeComponentFieldFunction{ *this, "/Verse.org/SceneGraph/InitializeComponentField" };
 
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
