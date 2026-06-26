@@ -66,7 +66,7 @@ public:
 	 * Gets a summary of all AgentSkills in the project.
 	 * @return A dictionary where the key is the Skill path and the value is a description.
 	 */
-	UFUNCTION(meta = (AICallable), Category="Agent Skill")
+	UFUNCTION(meta = (AIRuntimeCallable), Category="Agent Skill")
 	static UE_API TMap<FString, FString> ListSkills();
 
 	/**
@@ -74,7 +74,7 @@ public:
 	 * @param SkillPaths A list of paths to the AgentSkills to retrieve.
 	 * @return A dictionary where the key is the Skill path and the value is detailed info.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
+	UFUNCTION(meta = (AIRuntimeCallable), Category = "Agent Skill")
 	static UE_API TMap<FString, FAgentSkillDetails> GetSkills(const TArray<FString>& SkillPaths);
 
 	/**

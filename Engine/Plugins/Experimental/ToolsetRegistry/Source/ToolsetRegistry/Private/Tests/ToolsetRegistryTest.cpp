@@ -2,6 +2,8 @@
 
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
+#if WITH_EDITOR
+
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -1034,4 +1036,5 @@ namespace UE::ToolsetRegistry
 	}
 }
 
-#endif
+#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_EDITOR

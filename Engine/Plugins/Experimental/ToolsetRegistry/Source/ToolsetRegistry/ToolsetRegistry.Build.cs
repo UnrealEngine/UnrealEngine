@@ -38,23 +38,26 @@ public class ToolsetRegistry : ModuleRules
 				"AssetRegistry",
 				"CoreUObject",
 				"DeveloperSettings",
-				"EditorFramework",
-				"EditorScriptingUtilities",
-				"EditorSubsystem",
 				"Engine",
 				"ImageCore",
 				"ImageWrapper",
 				"Json",
 				"JsonUtilities",
-				"JsonUtilitiesEditor",
-				"Kismet",
-				"Projects",
-				"PropertyEditor",
-				"PythonScriptPlugin",
-				"UnrealEd",
-				"FileSandboxCore",
 			}
 			);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"EditorScriptingUtilities",
+					"JsonUtilitiesEditor",
+					"PropertyEditor",
+					"UnrealEd",
+				}
+				);
+		}
 
 
 		DynamicallyLoadedModuleNames.AddRange(

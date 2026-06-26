@@ -15,6 +15,7 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 
+#if WITH_EDITOR
 namespace UE::ToolsetRegistry
 {
 namespace
@@ -163,3 +164,4 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	return Entry;
 }
 }
+#endif // WITH_EDITOR

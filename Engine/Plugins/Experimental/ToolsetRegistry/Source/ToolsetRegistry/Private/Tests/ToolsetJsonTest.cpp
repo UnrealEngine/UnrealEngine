@@ -12,6 +12,8 @@
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 
+#if WITH_EDITOR
+
 void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
 {
 	Super::PostEditChangeChainProperty(Event);
@@ -158,9 +160,8 @@ void FToolsetJsonSpec::Define()
 	});
 }
 
-#endif
+#endif // WITH_DEV_AUTOMATION_TESTS
 
-#if WITH_EDITOR
 bool UToolsetEditCondTestObject::CanEditChange(const FProperty* InProperty) const
 {
 	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByCanEditChange))
@@ -169,4 +170,5 @@ bool UToolsetEditCondTestObject::CanEditChange(const FProperty* InProperty) cons
 	}
 	return Super::CanEditChange(InProperty);
 }
-#endif
+
+#endif // WITH_EDITOR

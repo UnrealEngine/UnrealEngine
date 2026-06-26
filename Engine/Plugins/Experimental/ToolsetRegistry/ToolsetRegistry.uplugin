@@ -5,7 +5,7 @@
 	"FriendlyName": "Toolset Registry",
 	"Description": "",
 	"Category": "Other",
-	"EditorOnly": true,
+	"EditorOnly": false,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
@@ -20,9 +20,8 @@
 	"Modules": [
 		{
 			"Name": "ToolsetRegistry",
-			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"TargetAllowList": ["Editor"]
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "ToolsetRegistryEditor",

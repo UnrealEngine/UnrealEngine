@@ -14,6 +14,7 @@
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
+#if WITH_EDITOR
 namespace UE::ToolsetRegistry::TestHelpers
 {
 	// Bake a per-tool entry directly from a UFunction lookup on Class. Skips the AICallable
@@ -113,3 +114,4 @@ namespace UE::ToolsetRegistry::TestHelpers
 		return Result;
 	}
 }
+#endif // WITH_EDITOR

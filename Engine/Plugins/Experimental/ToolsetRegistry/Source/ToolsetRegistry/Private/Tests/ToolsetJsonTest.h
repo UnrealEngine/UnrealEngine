@@ -190,7 +190,9 @@ public:
 
 	void ResetNotifications() { RecordedNotifications.Reset(); }
 
+#if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
 };
 
 /**

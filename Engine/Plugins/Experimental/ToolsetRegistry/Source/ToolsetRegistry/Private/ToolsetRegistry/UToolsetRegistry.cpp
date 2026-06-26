@@ -14,7 +14,9 @@
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
+#if WITH_EDITOR
 using UE::ToolsetRegistry::BakeEntryForToolsetClass;
+#endif
 using UE::ToolsetRegistry::FFunctionLibraryToolset;
 using UE::ToolsetRegistry::FToolDescriptor;
 using UE::ToolsetRegistry::FToolset;
@@ -27,6 +29,7 @@ bool UToolsetRegistry::IsAvailable()
 
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
+#if WITH_EDITOR
 	if (!InToolsetClass)
 	{
 		UE_LOGF(LogToolsetRegistry, Error, "Cannot register null toolset class");
@@ -61,6 +64,9 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 	{
 		UE_LOGF(LogToolsetRegistry, Warning, "Unable to register Toolset %ls", *ToolsetName);
 	}
+#else
+	ensureMsgf(false, TEXT("RegisterToolsetClass at runtime is not yet implemented; the runtime path needs to look up the pre-baked entry from a loaded UToolsetRegistryManifest instead of baking from UFunction metadata."));
+#endif
 }
 
 void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
@@ -150,6 +156,7 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 
 FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
+#if WITH_EDITOR
 	if (!InToolsetClass)
 	{
 		UE_LOGF(LogToolsetRegistry, Warning, "Attempting to get schema of null toolset class");
@@ -158,6 +165,10 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 
 	const FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
 	return Entry.JsonSchema;
+#else
+	ensureMsgf(false, TEXT("GetToolsetJsonSchema at runtime is not yet implemented; the runtime path needs to look up the schema from a loaded UToolsetRegistryManifest instead of baking from UFunction metadata."));
+	return FString();
+#endif
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()

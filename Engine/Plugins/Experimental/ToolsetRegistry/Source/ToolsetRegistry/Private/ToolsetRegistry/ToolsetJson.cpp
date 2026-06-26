@@ -2,7 +2,9 @@
 
 #include "ToolsetJson.h"
 
+#if WITH_EDITOR
 #include "Editor.h"
+#endif
 #include "JsonGlobals.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
@@ -23,7 +25,9 @@ namespace
 	private:
 		RequiredModules()
 		{
+#if WITH_EDITOR
 			FModuleManager::Get().LoadModuleChecked(TEXT("JsonUtilitiesEditor"));
+#endif
 		}
 
 	public:
@@ -41,10 +45,12 @@ namespace
 		if (UserVisiblePropertiesOnly)
 		{
 			CheckFlags = CPF_BlueprintVisible | CPF_BlueprintAssignable;
+#if WITH_EDITOR
 			if (GEditor)
 			{
 				CheckFlags |= CPF_Edit;
 			}
+#endif
 		}
 		return CheckFlags;
 	}

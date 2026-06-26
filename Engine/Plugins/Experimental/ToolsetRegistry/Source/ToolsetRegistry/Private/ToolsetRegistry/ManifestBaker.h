@@ -9,6 +9,7 @@
 class UClass;
 class UFunction;
 
+#if WITH_EDITOR
 namespace UE::ToolsetRegistry
 {
 	/// Bakes a single UFunction into an FToolsetToolManifestEntry. Captures the per-function
@@ -25,3 +26,4 @@ namespace UE::ToolsetRegistry
 	/// AICallable functions.
 	TOOLSETREGISTRY_API FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class);
 }
+#endif

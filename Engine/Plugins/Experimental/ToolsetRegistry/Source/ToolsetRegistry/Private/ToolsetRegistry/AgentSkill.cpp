@@ -2,9 +2,11 @@
 
 #include "ToolsetRegistry/AgentSkill.h"
 
+#if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "EditorAssetLibrary.h"
 #include "Factories/BlueprintFactory.h"
+#endif
 #include "Interfaces/ITargetPlatform.h"
 #include "Internationalization/Regex.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -89,6 +91,7 @@ FString UAgentSkillToolset::CreateSkill(
 	const FString& FolderPath, const FString& AssetName, const FString& Description,
 	const FAgentSkillDetails& Details)
 {
+#if WITH_EDITOR
 	if (AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(
@@ -128,11 +131,16 @@ FString UAgentSkillToolset::CreateSkill(
 	}
 
 	return AgentClassPath;
+#else
+	ensureMsgf(false, TEXT("CreateSkill is editor-only; cooked builds load pre-baked skills."));
+	return FString();
+#endif
 }
 
 bool UAgentSkillToolset::UpdateSkill(
 	const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details)
 {
+#if WITH_EDITOR
 	UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
 	if (!AgentSkillClass)
 	{
@@ -166,4 +174,8 @@ bool UAgentSkillToolset::UpdateSkill(
 	AgentSkill->Modify();
 	AgentSkillClass->GetPackage()->MarkPackageDirty();
 	return true;
+#else
+	ensureMsgf(false, TEXT("UpdateSkill is editor-only; cooked builds load pre-baked skills."));
+	return false;
+#endif
 }

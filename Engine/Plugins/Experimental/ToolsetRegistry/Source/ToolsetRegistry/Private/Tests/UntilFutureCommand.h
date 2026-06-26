@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include <concepts>
+#include <type_traits>
 
 #include "Async/Future.h"
 #include "Misc/AutomationTest.h"
@@ -18,7 +18,7 @@ namespace UE::ToolsetRegistry::Internal
 	{
 	public:
 		// InFutureCompletion is called with ResultT&& when InWaitOnFuture is complete.
-		template<typename ResultT> requires (!std::is_void_v<ResultT>)
+		template<typename ResultT, std::enable_if_t<!std::is_void_v<ResultT>, int> = 0>
 		static FUntilCommand* Create(
 			TFuture<ResultT>&& InWaitOnFuture,
 			TFunction<void(ResultT&&)>&& InFutureCompletion,
@@ -45,7 +45,7 @@ namespace UE::ToolsetRegistry::Internal
 				InTimeout);
 		}
 
-		template<typename ResultT> requires std::is_void_v<ResultT>
+		template<typename ResultT, std::enable_if_t<std::is_void_v<ResultT>, int> = 0>
 		static FUntilCommand* Create(
 			TFuture<void>&& InWaitOnFuture,
 			TFunction<void()>&& InFutureCompletion,
