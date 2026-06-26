@@ -257,6 +257,9 @@ namespace UE::Learning
 		/** Create a frame set from all of the range ends of a given frame range set */
 		UE_API void MakeFrameSetFromRangeEnds(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
 
+		/** Create a frame set from all of the range centers of a given frame range set */
+		UE_API void MakeFrameSetFromRangeCenters(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
+
 		/** Create a frame set from a given frame range set, sampling frames at a regular interval */
 		UE_API void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames = 10);
 

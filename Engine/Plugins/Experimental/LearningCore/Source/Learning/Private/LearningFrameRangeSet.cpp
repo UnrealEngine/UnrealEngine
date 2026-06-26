@@ -3695,6 +3695,20 @@ namespace UE::Learning
 			}
 		}
 
+		void MakeFrameSetFromRangeCenters(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet)
+		{
+			OutFrameSet.EntrySequences = FrameRangeSet.EntrySequences;
+			OutFrameSet.EntryFrameOffsets = FrameRangeSet.EntryRangeOffsets;
+			OutFrameSet.EntryFrameNums = FrameRangeSet.EntryRangeNums;
+
+			const int32 RangeNum = FrameRangeSet.RangeStarts.Num();
+			OutFrameSet.Frames.SetNumUninitialized({ RangeNum });
+			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+			{
+				OutFrameSet.Frames[RangeIdx] = FrameRangeSet.RangeStarts[RangeIdx] + (FrameRangeSet.RangeLengths[RangeIdx] - 1) / 2;
+			}
+		}
+
 		void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames)
 		{
 			check(IntervalFrames > 0);
