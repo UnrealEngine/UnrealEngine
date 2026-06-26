@@ -837,8 +837,8 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 
 void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform* TargetPlatform)
 {
-	const bool bIsFirstSession = PlatformManager->GetNumSessionPlatforms() == 0;
-	if (bIsFirstSession)
+	const bool bIsFirstPlatform = PlatformManager->GetNumSessionPlatforms() == 0;
+	if (bIsFirstPlatform)
 	{
 		InitializeSession();
 	}
@@ -854,7 +854,7 @@ void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform
 	// before all plugins are loaded.
 	BlockOnAssetRegistry(TConstArrayView<FString>());
 
-	if (bIsFirstSession)
+	if (bIsFirstPlatform)
 	{
 		UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	}
