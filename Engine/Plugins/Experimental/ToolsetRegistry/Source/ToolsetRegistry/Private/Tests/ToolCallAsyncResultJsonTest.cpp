@@ -18,6 +18,7 @@ class FToolCallAsyncResultJsonSpec :
 public:
 	using BaseSpec::BaseSpec;
 
+	AUTORTFM_DISABLE
 	virtual void Define() override
 	{
 		SetupCreateResult<UToolCallAsyncResultJsonTestStub>();

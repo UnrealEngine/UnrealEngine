@@ -18,6 +18,7 @@ class FToolCallAsyncResultVoidSpec :
 public:
 	using BaseSpec::BaseSpec;
 
+	AUTORTFM_DISABLE
 	virtual void Define() override
 	{
 		SetupCreateResult<UToolCallAsyncResultVoid>();
