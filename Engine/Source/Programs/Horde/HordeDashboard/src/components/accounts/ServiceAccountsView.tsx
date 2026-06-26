@@ -61,6 +61,7 @@ const AccountPanel: React.FC = observer(() => {
 
    const columns: IColumn[] = [
       { key: 'column_id', name: 'Id', minWidth: 240, maxWidth: 240, isResizable: false },
+      { key: 'column_name', name: 'Name', minWidth: 220, maxWidth: 220, isResizable: false },
       { key: 'column_status', name: 'Status', minWidth: 80, maxWidth: 80, isResizable: false },
       { key: 'column_description', name: 'Description', minWidth: 440, isResizable: false },
       { key: 'column_edit', name: 'Edit', minWidth: 48, maxWidth: 48, isResizable: false, onRenderHeader: () => null },
@@ -75,6 +76,10 @@ const AccountPanel: React.FC = observer(() => {
 
       if (column.name === "Id") {
          return <Stack><Text>{item.id}</Text></Stack>
+      }
+
+      if (column.name === "Name") {
+         return <Stack><Text>{item.name ?? ""}</Text></Stack>
       }
 
       if (column.name === "Status") {
@@ -197,7 +202,7 @@ const ServiceAccountEditor: React.FC<{ accountIn?: GetServiceAccountResponse, on
    const [confirmDelete, setConfirmDelete] = useState(false);
    const { hordeClasses } = getHordeStyling();
    const [error, setError] = useState("");
-   const [account, setAccount] = useState<GetServiceAccountResponse>(accountIn ? { ...accountIn } : { id: "", claims: [], description: "", enabled: true });
+   const [account, setAccount] = useState<GetServiceAccountResponse>(accountIn ? { ...accountIn } : { id: "", name: "", claims: [], description: "", enabled: true });
    const [resetToken, setResetToken] = useState(false);
 
    type ClaimTag = ITag & {
@@ -210,6 +215,12 @@ const ServiceAccountEditor: React.FC<{ accountIn?: GetServiceAccountResponse, on
 
 
    const onValidate = () => {
+
+      // Name is required when creating. When editing, the name may be absent if the
+      // server predates the Name field on the GET response, so it isn't enforced.
+      if (!accountIn && !account.name?.trim().length) {
+         return "Please enter a name";
+      }
 
       if (!account.description?.trim().length) {
          return "Please enter a description";
@@ -236,10 +247,15 @@ const ServiceAccountEditor: React.FC<{ accountIn?: GetServiceAccountResponse, on
          setSubmitting(true);
          if (accountIn?.id) {
             const uaccount: UpdateServiceAccountRequest = { ...account, resetToken: resetToken };
+            // Only send the name when it has a value, so editing against a server that
+            // doesn't yet return Name (field starts blank) doesn't clobber the existing name.
+            if (!account.name?.trim().length) {
+               delete uaccount.name;
+            }
             const response = await backend.updateServiceAccount(accountIn.id, uaccount);
             newToken = response?.newSecretToken;
          } else {
-            const naccount: CreateServiceAccountRequest = { ...account };
+            const naccount: CreateServiceAccountRequest = { ...account, name: account.name ?? "" };
             const response = await backend.createServiceAccount(naccount)
             newToken = response?.secretToken;
          }
@@ -316,6 +332,10 @@ const ServiceAccountEditor: React.FC<{ accountIn?: GetServiceAccountResponse, on
          {!!error && <Stack>
             <MessageBar key={`validation_error`} messageBarType={MessageBarType.error} isMultiline={false}>{error}</MessageBar>
          </Stack>}
+
+         <Stack style={{ padding: 8 }}>
+            <TextField label="Name" autoComplete="off" spellCheck={false} placeholder="Name of the service account" defaultValue={account.name ?? ""} onChange={(ev, value) => { setAccount({ ...account, name: value ?? "" }) }} />
+         </Stack>
 
          <Stack style={{ padding: 8 }}>
             <TextField label="Description" autoComplete="off" spellCheck={false} placeholder="Description of the service" defaultValue={account.description} onChange={(ev, value) => { setAccount({ ...account, description: value ?? "" }) }} />

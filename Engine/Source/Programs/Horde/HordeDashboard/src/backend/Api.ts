@@ -5574,6 +5574,7 @@ export type GetAccountResponse = {
 
 /// Creates a new user account
 export type CreateServiceAccountRequest = {
+	name: string;
 	description: string;
 	claims: AccountClaimMessage[],
 	enabled?: boolean;
@@ -5587,6 +5588,7 @@ export type CreateServiceAccountResponse = {
 
 /// Update request for a user account
 export type UpdateServiceAccountRequest = {
+	name?: string;
 	description?: string;
 	claims?: AccountClaimMessage[];
 	resetToken?: boolean;
@@ -5601,6 +5603,7 @@ export type UpdateServiceAccountResponse = {
 /// Creates a new user account
 export type GetServiceAccountResponse = {
 	id: string;
+	name?: string;
 	claims: AccountClaimMessage[];
 	description: string;
 	enabled: boolean;

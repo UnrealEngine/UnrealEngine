@@ -185,7 +185,7 @@ namespace HordeServer.ServiceAccounts
 			{
 				claims.Add(new AccountClaimMessage(claim.Type, claim.Value));
 			}
-			return new GetServiceAccountResponse(account.Id, claims, account.Description, account.Enabled);
+			return new GetServiceAccountResponse(account.Id, account.Name, claims, account.Description, account.Enabled);
 		}
 	}
 }

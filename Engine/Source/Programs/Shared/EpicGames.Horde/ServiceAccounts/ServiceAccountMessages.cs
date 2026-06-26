@@ -42,8 +42,9 @@ namespace EpicGames.Horde.ServiceAccounts
 	/// Creates a new user account
 	/// </summary>
 	/// <param name="Id">Id of the account</param>
+	/// <param name="Name">Name of the account</param>
 	/// <param name="Claims">Claims for the user</param>
 	/// <param name="Description">Description for the account</param>
 	/// <param name="Enabled">Whether the account is enabled</param>
-	public record GetServiceAccountResponse(ServiceAccountId Id, List<AccountClaimMessage> Claims, string Description, bool Enabled);
+	public record GetServiceAccountResponse(ServiceAccountId Id, string Name, List<AccountClaimMessage> Claims, string Description, bool Enabled);
 }
