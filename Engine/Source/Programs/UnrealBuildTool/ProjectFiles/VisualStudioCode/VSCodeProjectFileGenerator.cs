@@ -1803,8 +1803,10 @@ namespace UnrealBuildTool
 
 			WorkspaceFile.EndRootObject();
 
-			string? WorkspaceName = bForeignProject ? GameProjectName : PrimaryProjectName;
-			WorkspaceFile.Write(FileReference.Combine(PrimaryProjectPath, WorkspaceName + ".code-workspace"));
+			// Write the .code-workspace under PrimaryProjectName, matching what
+			// VCProjectFileGenerator does for .sln and what
+			// ProjectFileGenerator already records in PrimaryProjectPath.txt.
+			WorkspaceFile.Write(FileReference.Combine(PrimaryProjectPath, PrimaryProjectName + ".code-workspace"));
 		}
 
 		private static void GetExcludePathsCPP(DirectoryReference BaseDir, List<string> PathsToExclude)
