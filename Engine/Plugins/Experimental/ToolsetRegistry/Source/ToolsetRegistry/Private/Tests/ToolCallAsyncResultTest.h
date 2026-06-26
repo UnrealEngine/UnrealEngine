@@ -92,6 +92,7 @@ BEGIN_DEFINE_SPEC(
 	public:                                                                                        \
 		using BaseSpec::BaseSpec;                                                                  \
 	                                                                                               \
+		AUTORTFM_DISABLE                                                                           \
 		virtual void Define() override                                                             \
 		{                                                                                          \
 			Setup<AsyncResultType, ValueType>(JsonValueFactory, ValueFactory);                     \
