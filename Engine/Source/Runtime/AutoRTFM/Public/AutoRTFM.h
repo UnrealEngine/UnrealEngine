@@ -108,7 +108,7 @@ inline bool HasAborted(ETransactionResult State)
 // The transaction status provides information on how a transaction is currently executing or completed.
 enum class ETransactionStatus
 {
-	// The transaction aborted because of an explicit call to AbortTransaction.
+	// The transaction is currently executing.
 	Executing = autortfm_transaction_executing,
 
 	// The transaction committed successfully. For a nested transaction this does not mean that the transaction effects
