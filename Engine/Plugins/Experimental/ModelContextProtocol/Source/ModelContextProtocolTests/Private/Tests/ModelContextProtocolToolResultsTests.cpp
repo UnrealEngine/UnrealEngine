@@ -3,10 +3,14 @@
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolSession.h"
+#include "ModelContextProtocolSettings.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -214,6 +218,134 @@ void FModelContextProtocolToolResultsTests::Define()
 			FString Data;
 			TestTrue("Should have data", (*ContentObject)->TryGetStringField(TEXT("data"), Data));
 			TestEqual("Should match pre-encoded data", Data, PreEncoded);
+		});
+	});
+
+	Describe("Media dump to disk", [this]()
+	{
+		It("should write the decoded image bytes to the dump directory when bDumpMediaToDisk is enabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.png");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x89, 0x50, 0x4E, 0x47 };
+			MakeImageResult(TEXT("image/png"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Dump should add exactly one file", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					const FString FilePath = DumpDirectory / FileName;
+					TArray<uint8> WrittenBytes;
+					if (TestTrue("Dumped file should be readable", FFileHelper::LoadFileToArray(WrittenBytes, *FilePath)))
+					{
+						TestTrue("Dumped bytes should match the decoded input", WrittenBytes == Data);
+					}
+					IFileManager::Get().Delete(*FilePath);
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should write the decoded audio bytes to the dump directory when bDumpMediaToDisk is enabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("audio_*.wav");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x52, 0x49, 0x46, 0x46 };
+			MakeAudioResult(TEXT("audio/wav"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Audio dump should add exactly one file", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					const FString FilePath = DumpDirectory / FileName;
+					TArray<uint8> WrittenBytes;
+					if (TestTrue("Dumped audio file should be readable", FFileHelper::LoadFileToArray(WrittenBytes, *FilePath)))
+					{
+						TestTrue("Dumped audio bytes should match the decoded input", WrittenBytes == Data);
+					}
+					IFileManager::Get().Delete(*FilePath);
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should sanitize a tool-controlled mime type so the file stays inside the dump directory", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = true;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.bin");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x00, 0x01, 0x02, 0x03 };
+			MakeImageResult(TEXT("image/../../evil"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+			TestEqual("Traversal subtype should fall back to a .bin file inside the dump directory", FilesAfter.Num(), FilesBefore.Num() + 1);
+
+			for (const FString& FileName : FilesAfter)
+			{
+				if (!FilesBefore.Contains(FileName))
+				{
+					IFileManager::Get().Delete(*(DumpDirectory / FileName));
+				}
+			}
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
+		});
+
+		It("should not write a file when bDumpMediaToDisk is disabled", [this]()
+		{
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bSavedDumpMediaToDisk = Settings->bDumpMediaToDisk;
+			Settings->bDumpMediaToDisk = false;
+
+			const FString DumpDirectory = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol");
+			const FString SearchPattern = DumpDirectory / TEXT("image_*.png");
+
+			TArray<FString> FilesBefore;
+			IFileManager::Get().FindFiles(FilesBefore, *SearchPattern, true, false);
+
+			TArray<uint8> Data = { 0x89, 0x50, 0x4E, 0x47 };
+			MakeImageResult(TEXT("image/png"), TArrayView<uint8>(Data));
+
+			TArray<FString> FilesAfter;
+			IFileManager::Get().FindFiles(FilesAfter, *SearchPattern, true, false);
+
+			TestEqual("Disabled dump should add no files", FilesAfter.Num(), FilesBefore.Num());
+
+			Settings->bDumpMediaToDisk = bSavedDumpMediaToDisk;
 		});
 	});
 
