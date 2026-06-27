@@ -8,9 +8,8 @@
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "Cooker/CookDependency.h"
 
-FWorldPartitionCookPackageContext::FWorldPartitionCookPackageContext()
-{
-}
+FWorldPartitionCookPackageContext::FWorldPartitionCookPackageContext() = default;
+FWorldPartitionCookPackageContext::~FWorldPartitionCookPackageContext() = default;
 
 void FWorldPartitionCookPackageContext::RegisterPackageCookPackageGenerator(IWorldPartitionCookPackageGenerator* CookPackageGenerator)
 {
@@ -157,9 +156,9 @@ const FWorldPartitionCookPackageContextParams& FWorldPartitionCookPackageContext
 
 void FWorldPartitionCookPackageContext::ReportSaveDependency(UE::Cook::FCookDependency CookDependency) const
 {
-	if (PopulateContext)
+	if (ReportSaveDependencyCallback)
 	{
-		PopulateContext->ReportSaveDependency(CookDependency);
+		ReportSaveDependencyCallback(CookDependency);
 	}
 }
 

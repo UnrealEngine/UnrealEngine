@@ -8,7 +8,7 @@
 #include "UObject/ObjectKey.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
-#include "CookPackageSplitter.h"
+#include "Templates/Function.h"
 
 class IWorldPartitionCookPackageGenerator;
 
@@ -16,6 +16,7 @@ class FWorldPartitionCookPackageContext : public IWorldPartitionCookPackageConte
 {
 public:
 	ENGINE_API FWorldPartitionCookPackageContext();
+	ENGINE_API ~FWorldPartitionCookPackageContext();
 
 	//~ Begin IWorldPartitionCookPackageContext Interface 
 	virtual void RegisterPackageCookPackageGenerator(IWorldPartitionCookPackageGenerator* CookPackageGenerator) override;
@@ -37,7 +38,10 @@ public:
 	const TArray<IWorldPartitionCookPackageGenerator*>& GetCookPackageGenerators() const { return CookPackageGenerators; }
 
 	virtual void ReportSaveDependency(UE::Cook::FCookDependency CookDependency) const override;
-	ICookPackageSplitter::FPopulateContext* PopulateContext = nullptr;
+
+	// Wired by the WorldPartitionEditor cook splitter (which owns the UnrealEd ICookPackageSplitter::FPopulateContext)
+	// while populating, so Engine forwards save-dependencies without referencing the UnrealEd FPopulateContext type.
+	TFunction<void(UE::Cook::FCookDependency)> ReportSaveDependencyCallback;
 
 	inline void RegisterGeneratedPackage(const FString& GeneratedPackageName) const
 	{

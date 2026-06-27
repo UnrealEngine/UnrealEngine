@@ -54,7 +54,8 @@ TOptional<bool> FWorldPartitionCookPackageSplitter::RequiresEmptyPackageBeforePo
 bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext)
 {
 	const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
-	TGuardValue<ICookPackageSplitter::FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
+	TGuardValue<TFunction<void(UE::Cook::FCookDependency)>> Guard(CookContext.ReportSaveDependencyCallback,
+		[&PopulateContext](UE::Cook::FCookDependency Dependency) { PopulateContext.ReportSaveDependency(Dependency); });
 
 	UE_LOGF(LogWorldPartition, Verbose, "[Cook][PopulateGeneratedPackage] Processing %ls", *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
 
@@ -82,7 +83,8 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(ICookPackageSp
 bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext)
 {
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages = PopulateContext.GetGeneratedPackages();
-	TGuardValue<ICookPackageSplitter::FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
+	TGuardValue<TFunction<void(UE::Cook::FCookDependency)>> Guard(CookContext.ReportSaveDependencyCallback,
+		[&PopulateContext](UE::Cook::FCookDependency Dependency) { PopulateContext.ReportSaveDependency(Dependency); });
 
 	UE_LOGF(LogWorldPartition, Display, "[Cook][PopulateGeneratorPackage] Processing %u packages", GeneratedPackages.Num());
 
