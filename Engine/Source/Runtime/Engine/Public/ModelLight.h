@@ -63,7 +63,7 @@ public:
 	* Export static lighting mapping instance data to an exporter 
 	* @param Exporter - export interface to process static lighting data
 	**/
-	UNREALED_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
+	ENGINE_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
 #endif	//WITH_EDITOR
 
 	/**
@@ -89,7 +89,7 @@ public:
 	/**
 	 *	@return	UOject*		The object that is mapped by this mapping
 	 */
-	UNREALED_API virtual UObject* GetMappedObject() const override;
+	ENGINE_API virtual UObject* GetMappedObject() const override;
 #endif	//WITH_EDITOR
 
 private:

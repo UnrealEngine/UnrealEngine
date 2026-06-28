@@ -16,8 +16,8 @@
 #include "DerivedDataCacheKey.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArchiveCrc32.h"
-#include "HierarchicalLOD.h"
-#include "ObjectTools.h"
+#include "Editor/IEditorObjectToolsProvider.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 #include "Materials/MaterialInstanceConstant.h"
 #include "Engine/Texture.h"
@@ -68,7 +68,7 @@ void UHLODProxy::AddMesh(ALODActor* InLODActor, UStaticMesh* InStaticMesh, const
 {
 	// If the Save LOD Actors to HLOD packages feature is enabled, ensure that if a LODActor hasn't been rebuilt yet with
 	// the feature on that we can still update its mesh properly.
-	if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages && HLODActors.Contains(InLODActor->ProxyDesc))
+	if (GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages() && HLODActors.Contains(InLODActor->ProxyDesc))
 	{
 		check(InLODActor->Proxy == this);
 		HLODActors[InLODActor->ProxyDesc] = FHLODProxyMesh(InStaticMesh, InKey);
@@ -119,7 +119,7 @@ void UHLODProxy::Clean()
 	});
 
 	// Ensure the HLOD descs are up to date.
-	if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
+	if (GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages())
 	{
 		UWorld* World = Cast<UWorld>(OwningMap.ToSoftObjectPath().ResolveObject());
 
@@ -163,7 +163,7 @@ void UHLODProxy::DeletePackage()
 		DestroyObject(ObjectToDestroy);
 	}
 
-	ObjectTools::DeleteObjectsUnchecked({ Package });
+	GEditorObjectToolsProvider->DeleteObjectsUnchecked({ Package });
 }
 
 void UHLODProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -179,7 +179,7 @@ void UHLODProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// We don't do this while cooking as keys rely on platform derived data which is context-dependent during cook
 	if (!ObjectSaveContext.IsCooking())
 	{
-		if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
+		if (GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages())
 		{
 			if (UWorld* World = Cast<UWorld>(OwningMap.ToSoftObjectPath().ResolveObject()))
 			{

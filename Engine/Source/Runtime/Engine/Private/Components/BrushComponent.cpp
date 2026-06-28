@@ -27,7 +27,7 @@
 #include "DynamicMeshBuilder.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorViewportProvider.h"
 #endif //WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BrushComponent)
@@ -555,9 +555,12 @@ void UBrushComponent::ConditionalRebuildAlteredBSP() const
 {
 	// Not entirely clear why we should limit the rebuilding to within a transaction,
 	// but this is done in ABrush::PostEditChangeProperty, so we are following the same pattern
-	if (!ABrush::GetSuppressBSPRegeneration() && GEditor && GUndo)
+	if (!ABrush::GetSuppressBSPRegeneration() && GUndo)
 	{
-		GEditor->RebuildAlteredBSP();
+		if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
+		{
+			ViewportProvider->RebuildAlteredBSP();
+		}
 	}
 }
 #endif //WITH_EDITOR

@@ -50,24 +50,26 @@ Level.cpp: Level-related functions
 #if WITH_EDITOR
 #include "StaticMeshCompiler.h"
 #include "ActorDeferredScriptManager.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "PieFixupSerializer.h"
-#include "Editor.h"
+#include "Editor/IEditorViewportProvider.h"
+#include "Editor/IEditorTransactionProvider.h"
+#include "Editor/IEditorAssetProvider.h"
+#include "Engine/Engine.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
-#include "Subsystems/EditorActorSubsystem.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Settings/LevelEditorMiscSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "ExternalPackageHelper.h"
 #include "ActorFolder.h"
 #include "Misc/MessageDialog.h"
-#include "EditorActorFolders.h"
+#include "Editor/IEditorActorFoldersProvider.h"
 #include "UObject/MetaData.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/PathViews.h"
-#include "Selection.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Framework/Notifications/NotificationManager.h"
 #endif
 #include "WorldPartition/WorldPartition.h"
@@ -174,9 +176,9 @@ void FLevelActorFoldersHelper::RenameFolder(ULevel* InLevel, const FFolder& InOl
 {
 	check(InLevel);
 	// This implementation can be called both if FActorFolders is or isn't initialized.
-	if (FActorFolders::Get().IsInitializedForWorld(*InLevel->GetWorld()))
+	if (GEditorActorFoldersProvider->IsInitializedForWorld(*InLevel->GetWorld()))
 	{
-		FActorFolders::Get().RenameFolderInWorld(*InLevel->GetWorld(), InOldFolder, InNewFolder);
+		GEditorActorFoldersProvider->RenameFolderInWorld(*InLevel->GetWorld(), InOldFolder, InNewFolder);
 	}
 	else
 	{
@@ -200,9 +202,9 @@ void FLevelActorFoldersHelper::DeleteFolder(ULevel* InLevel, const FFolder& InFo
 	TGuardValue<bool> GuardValue(GAllowCleanupActorFolders, false);
 	check(InLevel);
 	// This implementation can be called both if FActorFolders is or isn't initialized.
-	if (FActorFolders::Get().IsInitializedForWorld(*InLevel->GetWorld()))
+	if (GEditorActorFoldersProvider->IsInitializedForWorld(*InLevel->GetWorld()))
 	{
-		FActorFolders::Get().DeleteFolder(*InLevel->GetWorld(), InFolder);
+		GEditorActorFoldersProvider->DeleteFolder(*InLevel->GetWorld(), InFolder);
 	}
 	else
 	{
@@ -1254,8 +1256,11 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 	ValidActorsQueue.Reserve(ActorsQueue.Num());
 	Algo::CopyIf(ActorsQueue, ValidActorsQueue, [&](AActor* Actor) { return IsValid(Actor); });
 
-	FDeselectedActorsEvent DeselectedActorsEvent(ValidActorsQueue);
 	OnLoadedActorRemovedFromLevelPostEvent.Broadcast(ValidActorsQueue);
+	if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+	{
+		MiscProvider->DeselectActors(ValidActorsQueue);
+	}
 }
 #endif
 
@@ -3059,12 +3064,12 @@ FVector ULevel::GetLevelInstancePivotOffsetFromPackage(FName LevelPackage)
 
 bool ULevel::GetPromptWhenAddingToLevelOutsideBounds() const
 {
-	return !bIsPartitioned && bPromptWhenAddingToLevelOutsideBounds && GetDefault<ULevelEditorMiscSettings>()->bPromptWhenAddingToLevelOutsideBounds;
+	return !bIsPartitioned && bPromptWhenAddingToLevelOutsideBounds && GEditorConfigProvider->GetLevelEditorMiscSettingsPromptWhenAddingToLevelOutsideBounds();
 }
 
 bool ULevel::GetPromptWhenAddingToLevelBeforeCheckout() const
 {
-	return !bIsPartitioned && bPromptWhenAddingToLevelBeforeCheckout && GetDefault<ULevelEditorMiscSettings>()->bPromptWhenAddingToLevelBeforeCheckout;
+	return !bIsPartitioned && bPromptWhenAddingToLevelBeforeCheckout && GEditorConfigProvider->GetLevelEditorMiscSettingsPromptWhenAddingToLevelBeforeCheckout();
 }
 #endif
 
@@ -3173,9 +3178,9 @@ void ULevel::CommitModelSurfaces()
 		// and takes care of refreshing the render and physic state by calling 'CommitSurfaces' on each model component.
 		// When this happens we also need to rebuild the static navigable geometry of that level since
 		// RebuildAlteredBSP will early out based on 'if (!GIsTransacting)'
-		if (GEditor)
+		if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
 		{
-			GEditor->RebuildStaticNavigableGeometry(this);
+			ViewportProvider->RebuildStaticNavigableGeometry(this);
 		}
 #endif // WITH_EDITOR
 	}
@@ -4362,7 +4367,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 
 	SetUseActorFoldersInternal(bInEnabled);
 	// Operation cannot be undone
-	GEditor->ResetTransaction(LOCTEXT("LevelUseActorFolderObjectsResetTrans", "Level Use Actor Folder Objects"));
+	GetEditorTransactionProvider()->ResetTransaction(LOCTEXT("LevelUseActorFolderObjectsResetTrans", "Level Use Actor Folder Objects"));
 
 	return true;
 }
@@ -4740,7 +4745,7 @@ ULevelScriptBlueprint* ULevel::GetLevelScriptBlueprint(bool bDontCreate)
 		}
 
 		// If no blueprint is found, create one. 
-		LevelScriptBlueprint = Cast<ULevelScriptBlueprint>(FKismetEditorUtilities::CreateBlueprint(GEngine->LevelScriptActorClass, this, FName(*LevelScriptName), BPTYPE_LevelScript, ULevelScriptBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+		LevelScriptBlueprint = Cast<ULevelScriptBlueprint>(GEditorKismetUtilsProvider->CreateBlueprint(GEngine->LevelScriptActorClass, this, FName(*LevelScriptName), BPTYPE_LevelScript, ULevelScriptBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
 
 		// LevelScript blueprints should not be standalone
 		LevelScriptBlueprint->ClearFlags(RF_Standalone);
@@ -5056,7 +5061,7 @@ void ULevel::RepairLevelScript()
 	{
 		if (ULevelScriptBlueprint* LevelBlueprint = Cast<ULevelScriptBlueprint>(LevelScriptActor->GetClass()->ClassGeneratedBy))
 		{
-			FBlueprintEditorUtils::FixLevelScriptActorBindings(LevelScriptActor, LevelBlueprint);
+			GEditorBlueprintUtilsProvider->FixLevelScriptActorBindings(LevelScriptActor, LevelBlueprint);
 		}
 	}
 
@@ -5133,7 +5138,7 @@ void ULevel::RegenerateLevelScriptActor()
 			LevelScriptActor->ClearFlags(RF_Transactional);
 			check(LevelScriptActor->GetLevel() == this);
 			// Finally, fixup all the bound events to point to their new LSA
-			FBlueprintEditorUtils::FixLevelScriptActorBindings(LevelScriptActor, LevelScriptBlueprint);
+			GEditorBlueprintUtilsProvider->FixLevelScriptActorBindings(LevelScriptActor, LevelScriptBlueprint);
 		}
 	}
 	else
@@ -5150,12 +5155,12 @@ void ULevel::RemoveExtraLevelScriptActors()
 
 		if (ExtraLSAs.Num() > 0)
 		{
-			if (UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>())
+			if (IEditorAssetProvider* AssetProvider = GetEditorAssetProvider())
 			{
 				for (ALevelScriptActor* LSA : ExtraLSAs)
 				{
 					UE_LOGF(LogLevel, Log, "Deleting extra LevelScriptActor: %ls", *LSA->GetPathName());
-					EditorActorSubsystem->DestroyActor(LSA);
+					AssetProvider->DestroyActor(LSA);
 				}
 			}
 		}

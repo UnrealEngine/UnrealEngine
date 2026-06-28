@@ -70,7 +70,7 @@
 #include "StereoRenderUtils.h"
 
 #if WITH_EDITOR
-#include "Settings/LevelEditorPlaySettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameViewportClient)
@@ -748,9 +748,9 @@ bool UGameViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 		const FViewportClient* InViewportClient = InEventArgs.Viewport != nullptr ? InEventArgs.Viewport->GetClient() : nullptr;
 		if (InViewportClient == this)
 		{
-			const ULevelEditorPlaySettings* PlayInSettings = GetDefault<ULevelEditorPlaySettings>();
-			const bool CanRouteGamepadToSecondWindow = [&PlayInSettings] { bool RouteGamepadToSecondWindow(false); return (PlayInSettings->GetRouteGamepadToSecondWindow(RouteGamepadToSecondWindow) && RouteGamepadToSecondWindow); }();
-			const bool CanRunUnderOneProcess = [&PlayInSettings] { bool RunUnderOneProcess(false); return (PlayInSettings->GetRunUnderOneProcess(RunUnderOneProcess) && RunUnderOneProcess); }();
+			IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+			const bool CanRouteGamepadToSecondWindow = ConfigProvider->GetLevelEditorPlaySettingsRouteGamepadToSecondWindow();
+			const bool CanRunUnderOneProcess = ConfigProvider->GetLevelEditorPlaySettingsRunUnderOneProcess();
 			if (CanRouteGamepadToSecondWindow && CanRunUnderOneProcess && InEventArgs.Viewport->IsPlayInEditorViewport())
 			{
 				if (UGameViewportClient* NextViewport = GEngine->GetNextPIEViewport(this))
@@ -835,9 +835,9 @@ bool UGameViewportClient::InputAxis(const FInputKeyEventArgs& InArgs)
 		const FViewportClient* InViewportClient = InViewport->GetClient();
 		if (InViewportClient == this)
 		{
-			const ULevelEditorPlaySettings* PlayInSettings = GetDefault<ULevelEditorPlaySettings>();
-			const bool CanRouteGamepadToSecondWindow = [&PlayInSettings] { bool RouteGamepadToSecondWindow(false); return (PlayInSettings->GetRouteGamepadToSecondWindow(RouteGamepadToSecondWindow) && RouteGamepadToSecondWindow); }();
-			const bool CanRunUnderOneProcess = [&PlayInSettings] { bool RunUnderOneProcess(false); return (PlayInSettings->GetRunUnderOneProcess(RunUnderOneProcess) && RunUnderOneProcess); }();
+			IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+			const bool CanRouteGamepadToSecondWindow = ConfigProvider->GetLevelEditorPlaySettingsRouteGamepadToSecondWindow();
+			const bool CanRunUnderOneProcess = ConfigProvider->GetLevelEditorPlaySettingsRunUnderOneProcess();
 			if (CanRouteGamepadToSecondWindow && CanRunUnderOneProcess && InViewport->IsPlayInEditorViewport())
 			{
 				if (UGameViewportClient* NextViewport = GEngine->GetNextPIEViewport(this))
@@ -3216,7 +3216,6 @@ void UGameViewportClient::DrawTitleSafeArea( UCanvas* Canvas )
 	}
 
 	FMargin SafeZone;
-	const ULevelEditorPlaySettings* PlayInSettings = GetDefault<ULevelEditorPlaySettings>();
 
 	float Width, Height;
 	GetPixelSizeOfScreen(Width, Height, Canvas, 0);
@@ -3258,14 +3257,18 @@ void UGameViewportClient::DrawTitleSafeArea( UCanvas* Canvas )
 	}
 	else if (FSlateApplication::Get().IsCustomSafeZoneSet())
 	{
-		ULevelEditorPlaySettings* PlaySettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		PlaySettings->CalculateCustomUnsafeZones(PlaySettings->CustomUnsafeZoneStarts, PlaySettings->CustomUnsafeZoneDimensions, PlaySettings->DeviceToEmulate, FVector2D(Width, Height));
-
-		for (int ZoneIndex = 0; ZoneIndex < PlaySettings->CustomUnsafeZoneStarts.Num(); ZoneIndex++)
 		{
-			TileItem.Position = PlaySettings->CustomUnsafeZoneStarts[ZoneIndex];
-			TileItem.Size = PlaySettings->CustomUnsafeZoneDimensions[ZoneIndex];
-			Canvas->DrawItem(TileItem);
+			IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+			TArray<FVector2D> CustomUnsafeZoneStarts;
+			TArray<FVector2D> CustomUnsafeZoneDimensions;
+			ConfigProvider->GetLevelEditorPlaySettingsCustomUnsafeZones(Width, Height, CustomUnsafeZoneStarts, CustomUnsafeZoneDimensions);
+
+			for (int ZoneIndex = 0; ZoneIndex < CustomUnsafeZoneStarts.Num(); ZoneIndex++)
+			{
+				TileItem.Position = CustomUnsafeZoneStarts[ZoneIndex];
+				TileItem.Size = CustomUnsafeZoneDimensions[ZoneIndex];
+				Canvas->DrawItem(TileItem);
+			}
 		}
 	}
 #endif
@@ -4788,7 +4791,8 @@ bool UGameViewportClient::IsSimulateInEditorViewport() const
 bool UGameViewportClient::GetUseMouseForTouch() const
 {
 #if WITH_EDITOR
-	return GetDefault<ULevelEditorPlaySettings>()->UseMouseForTouch || GetDefault<UInputSettings>()->bUseMouseForTouch;
+	IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+	return ConfigProvider->GetLevelEditorPlaySettingsUseMouseForTouch() || GetDefault<UInputSettings>()->bUseMouseForTouch;
 #else
 	return GetDefault<UInputSettings>()->bUseMouseForTouch;
 #endif

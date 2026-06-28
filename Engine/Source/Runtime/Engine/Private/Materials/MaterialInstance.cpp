@@ -70,7 +70,7 @@
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "Materials/MaterialEditorBridge.h"
 #include "String/ParseTokens.h"
 #endif
@@ -1824,7 +1824,10 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 		// Ideally, FApp::IsGame should be revisited, but to avoid causing regressions, we also check IsPlayingSessionInEditor.
 		bool bIsGame = FApp::IsGame();
 #if WITH_EDITOR
-		bIsGame = bIsGame || (GEditor && GEditor->IsPlayingSessionInEditor());
+		{
+			IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+			bIsGame = bIsGame || (EditorEngine && EditorEngine->IsPlayingSessionInEditor());
+		}
 #endif
 		if (GIsEditor && !bIsGame && Material->bAutomaticallySetUsageInEditor)
 		{

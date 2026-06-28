@@ -14,7 +14,7 @@
 #include "UObject/MetaData.h"
 #include "GameFramework/WorldSettings.h"
 #include "LevelUtils.h"
-#include "EditorLevelUtils.h"
+#include "Editor/IEditorLevelUtilsProvider.h"
 #include "EdGraph/EdGraph.h"
 #include "Landscape/LandscapeEngineBridge.h"
 
@@ -159,7 +159,7 @@ bool FWorldPartitionConverter::Convert()
 				{
 					FLevelUtils::ToggleLevelLock(LoadedLevel);
 				}
-				EditorLevelUtils::RemoveLevelFromWorld(LoadedLevel);
+				GEditorLevelUtilsProvider->RemoveLevelFromWorld(LoadedLevel, /*bClearSelection*/true, /*bResetTransBuffer*/true);
 			}
 		}
 	}

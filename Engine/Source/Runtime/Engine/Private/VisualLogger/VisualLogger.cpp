@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLogger.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "AI/NavDataGenerator.h" // IWYU pragma: keep
 #include "AI/NavigationSystemBase.h"
 #include "Containers/StringFwd.h"
@@ -21,9 +22,8 @@
 #include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
-#include "Editor/EditorEngineDelegates.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "Misc/App.h"
 #else
 #include "Engine/Engine.h"
@@ -575,13 +575,18 @@ namespace
 	{
 		UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(Object, EGetWorldErrorMode::ReturnNull) : nullptr;
 #if WITH_EDITOR
-		UEditorEngine* EEngine = Cast<UEditorEngine>(GEngine);
-		if (GIsEditor && EEngine != nullptr && World == nullptr)
+		if (GIsEditor && World == nullptr)
 		{
 			// lets use PlayWorld during PIE/Simulate and regular world from editor otherwise, to draw debug information
-			World = EEngine->PlayWorld != nullptr 
-				? ToRawPtr(EEngine->PlayWorld) 
-				: (EEngine->GetWorldContexts().Num() > 0 ? EEngine->GetEditorWorldContext().World() : nullptr);
+			IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+			if (UWorld* EditorPlayWorld = EditorEngine ? EditorEngine->GetEditorPlayWorld() : nullptr)
+			{
+				World = EditorPlayWorld;
+			}
+			else if (IEditorWorldProvider* EditorWorldProvider = GetEditorWorldProvider())
+			{
+				World = EditorWorldProvider->GetEditorWorld();
+			}
 		}
 
 #endif
@@ -1286,12 +1291,9 @@ FVisualLogger::FVisualLogger()
 	PIEStartedHandle = UE::Editor::PIE::OnStart.AddLambda([this](bool bSimulating)
 		{
 			// Don't reset if we're not going to PIE in the same process
-			if (TOptional<FRequestPlaySessionParams> PlaySessionRequest = GEditor->GetPlaySessionRequest())
+			if (!GetEditorEngineProvider()->IsPlaySessionDestinationInProcess())
 			{
-				if (PlaySessionRequest->SessionDestination != EPlaySessionDestinationType::InProcess)
-				{
-					return;
-				}
+				return;
 			}
 
 			// We only want to do this if we are using unique log names, otherwise it makes more sense
@@ -1573,10 +1575,10 @@ void FVisualLogger::OnDataReset()
 	UniqueLogPrefix.Empty();
 
 #if WITH_EDITOR
-	UEditorEngine* EditorEngine = GIsEditor ? Cast<UEditorEngine>(GEngine) : nullptr;
-	if (EditorEngine)
+	IEditorWorldProvider* EditorWorldProvider = GIsEditor ? GetEditorWorldProvider() : nullptr;
+	if (EditorWorldProvider)
 	{
-		const UWorld* EditorWorld = EditorEngine->GetEditorWorldContext().World();
+		const UWorld* EditorWorld = EditorWorldProvider->GetEditorWorld();
 		if (EditorWorld)
 		{
 			// Reset the base timestamp to zero so the next (aka first) log entry will set this variable to determine the global offset in GetTimeStampForObject

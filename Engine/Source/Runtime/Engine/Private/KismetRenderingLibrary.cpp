@@ -39,7 +39,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
-#include "PackageTools.h"
+#include "Editor/IEditorPackageToolsProvider.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////////
@@ -613,7 +613,7 @@ UTexture* RenderTargetCreateStaticTextureEditorOnly(UTextureRenderTarget* InRend
 		if (!InName.StartsWith(TEXT("/")))
 		{
 			FString AssetName = InRenderTarget->GetOutermost()->GetName();
-			const FString SanitizedBasePackageName = UPackageTools::SanitizePackageName(AssetName);
+			const FString SanitizedBasePackageName = GEditorPackageToolsProvider->SanitizePackageName(AssetName);
 			const FString PackagePath = FPackageName::GetLongPackagePath(SanitizedBasePackageName) + TEXT("/");
 			AssetTools.CreateUniqueAssetName(PackagePath, InName, PackageName, Name);
 		}

@@ -104,13 +104,14 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "ObjectCacheEventSink.h"
-#include "MaterialGraph/MaterialGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "Editor/IEditorMaterialGraphProvider.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
-#include "Editor.h"
+#include "Editor/IEditorMiscProvider.h"
+#include "EditorFramework/ThumbnailInfo.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "ScopedTransaction.h"
 #include "Engine/RendererSettings.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/SavePackage.h"
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
@@ -1885,7 +1886,10 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 		// Ideally, FApp::IsGame should be revisited, but to avoid causing regressions, we also check IsPlayingSessionInEditor.
 		bool bIsGame = FApp::IsGame();
 #if WITH_EDITOR
-		bIsGame = bIsGame || (GEditor && GEditor->IsPlayingSessionInEditor());
+		{
+			IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+			bIsGame = bIsGame || (EditorEngine && EditorEngine->IsPlayingSessionInEditor());
+		}
 #endif
 		if (GIsEditor && !bIsGame && bAutomaticallySetUsageInEditor)
 		{
@@ -1946,7 +1950,7 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 					UE_LOGF(LogMaterial, Warning, "     The material will recompile every editor launch until resaved.");
 				}
 #if WITH_EDITOR
-				else if (GEditor && !GEditor->IsPlaySessionInProgress())
+				else if (IEditorEngineProvider* EditorEngine = GetEditorEngineProvider(); !(EditorEngine && EditorEngine->IsPlaySessionInProgress()))
 				{
 					// Temporarily Turn off the toast to avoid spam which can result in GPU crashes from too many swap chains from being created.
 
@@ -3492,20 +3496,17 @@ bool UMaterial::UserRequestsConvertMaterialToSubstrateMaterial()
 
 		GetTransientPackage()->Modify();
 		EditorOnly->Modify();
-		MaterialGraph->Modify();
+		GEditorMaterialGraphProvider->ModifyMaterialGraph(this);
 		Modify(true);
 
 		bUpdated = ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
 		if (bUpdated)
 		{
-			if (MaterialGraph)
-			{
-				MaterialGraph->RebuildGraph();
-			}
+			GEditorMaterialGraphProvider->RebuildMaterialGraph(this);
 
 			GetTransientPackage()->MarkPackageDirty();
 			EditorOnly->MarkPackageDirty();
-			MaterialGraph->MarkPackageDirty();
+			GEditorMaterialGraphProvider->MarkMaterialGraphPackageDirty(this);
 			MarkPackageDirty();
 
 			UpdateCachedExpressionData();
@@ -5449,7 +5450,7 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 	// not interested in PostEditChange calls though as the graph may have instigated it
 	if (PropertyThatChanged && MaterialGraph)
 	{
-		MaterialGraph->RebuildGraph();
+		GEditorMaterialGraphProvider->RebuildMaterialGraph(this);
 	}
 } 
 
@@ -7281,15 +7282,17 @@ int32 UMaterial::CompilePropertyEx( FMaterialCompiler* Compiler, const FGuid& At
 
 bool UMaterial::ShouldForcePlanePreview()
 {
-	const USceneThumbnailInfoWithPrimitive* MaterialThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(ThumbnailInfo);
-	if (!MaterialThumbnailInfo)
+	bool bUserModifiedShape = false;
+#if WITH_EDITOR
+	if (GetEditorMiscProvider())
 	{
-		MaterialThumbnailInfo = USceneThumbnailInfoWithPrimitive::StaticClass()->GetDefaultObject<USceneThumbnailInfoWithPrimitive>();
+		bUserModifiedShape = GetEditorMiscProvider()->GetThumbnailInfoUserModifiedShape(ThumbnailInfo.Get());
 	}
+#endif
 	// UI and particle sprite material thumbnails always get a 2D plane centered at the camera which is a better representation of the what the material will look like
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bUsedWithNiagara = bUsedWithNiagaraSprites || bUsedWithNiagaraRibbons || bUsedWithNiagaraMeshParticles;
-	return Super::ShouldForcePlanePreview() || IsUIMaterial() || (bUsedWithParticleSprites && !MaterialThumbnailInfo->bUserModifiedShape) || (bUsedWithNiagara && !MaterialThumbnailInfo->bUserModifiedShape);
+	return Super::ShouldForcePlanePreview() || IsUIMaterial() || (bUsedWithParticleSprites && !bUserModifiedShape) || (bUsedWithNiagara && !bUserModifiedShape);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

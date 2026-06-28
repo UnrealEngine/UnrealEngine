@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "WorldPartition/ContentBundle/ContentBundleWorldSubsystem.h"
-
+#include "Engine/Engine.h"
 #include "WorldPartition/ContentBundle/ContentBundleContainer.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/ContentBundle/ContentBundle.h"
@@ -14,12 +14,10 @@
 
 #if WITH_EDITOR
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
+#include "Engine/World.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MapErrors.h"
-#else
-#include "Engine/Engine.h"
 #endif
 
 UContentBundleManager::UContentBundleManager()

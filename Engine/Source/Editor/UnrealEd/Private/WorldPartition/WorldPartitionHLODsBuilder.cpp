@@ -20,6 +20,7 @@
 #include "UObject/SavePackage.h"
 
 #include "ActorFolder.h"
+#include "Editor.h"
 #include "EditorWorldUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/LevelStreamingGCHelper.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/AssetManager.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #include "Algo/Compare.h"
 #include "Algo/Transform.h"
@@ -15,6 +16,7 @@
 #include "Engine/AssetManagerTypes.h"
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Experimental/StreamableManagerError.h"
@@ -44,14 +46,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetManager)
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Editor/EditorEngineDelegates.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "Misc/ChunkDependencyInfo.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #else
-#include "Engine/Engine.h"
 #include "Serialization/MemoryReader.h"
 #endif
 
@@ -939,12 +940,12 @@ const UAssetManagerSettings& UAssetManager::GetSettings() const
 FTimerManager* UAssetManager::GetTimerManager() const
 {
 #if WITH_EDITOR
-	if (GEditor)
+	if (IEditorWorldProvider* EditorWorldProvider = GetEditorWorldProvider())
 	{
 		// In editor use the editor manager
-		if (GEditor->IsTimerManagerValid())
+		if (FTimerManager* EditorTimerManager = EditorWorldProvider->GetEditorTimerManager())
 		{
-			return &GEditor->GetTimerManager().Get();
+			return EditorTimerManager;
 		}
 	}
 	else

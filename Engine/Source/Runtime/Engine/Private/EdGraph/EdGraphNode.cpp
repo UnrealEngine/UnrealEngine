@@ -15,9 +15,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphNode)
 #if WITH_EDITOR
 #include "CookerSettings.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Misc/FeedbackContext.h"
 #include "ScopedTransaction.h"
+#include "UObject/LinkerLoad.h"
 #include "FindInBlueprintManager.h"
 #include "DiffResults.h"
 
@@ -147,7 +150,7 @@ void UGraphNodeContextMenuContext::Init(const UEdGraph* InGraph, const UEdGraphN
 	bIsDebugging = bInDebuggingMode;
 
 #if WITH_EDITOR
-	Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
+	Blueprint = GEditorBlueprintUtilsProvider->FindBlueprintForGraph(Graph);
 #endif
 
 	if (Pin)

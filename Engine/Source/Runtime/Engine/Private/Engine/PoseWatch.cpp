@@ -5,11 +5,12 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseWatch)
-
 #if WITH_EDITOR
-#include "AnimationEditorUtils.h"
+#include "Editor/IEditorAnimationEditorUtilsProvider.h"
+#include "Styling/AppStyle.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PoseWatch)
 
 #define LOCTEXT_NAMESPACE "PoseWatch"
 
@@ -213,7 +214,7 @@ void UPoseWatchFolder::OnRemoved()
 		Parent->UpdateVisibility();
 	}
 
-	AnimationEditorUtils::OnPoseWatchesChanged().Broadcast(GetAnimBlueprint(), nullptr);
+	GEditorAnimationEditorUtilsProvider->BroadcastPoseWatchesChanged(GetAnimBlueprint(), nullptr);
 }
 
 void UPoseWatchFolder::UpdateVisibility()
@@ -584,14 +585,14 @@ void UPoseWatch::OnRemoved()
 	UAnimBlueprint* AnimBlueprint = CastChecked<UAnimBlueprint>(GetOuter());
 	AnimBlueprint->PoseWatches.Remove(this);
 	
-	AnimationEditorUtils::RemovePoseWatch(this, AnimBlueprint);
+	GEditorAnimationEditorUtilsProvider->RemovePoseWatch(this, AnimBlueprint);
 
 	if (Parent.IsValid())
 	{
 		Parent->UpdateVisibility();
 	}
 
-	AnimationEditorUtils::OnPoseWatchesChanged().Broadcast(GetAnimBlueprint(), Node.Get());
+	GEditorAnimationEditorUtilsProvider->BroadcastPoseWatchesChanged(GetAnimBlueprint(), Node.Get());
 }
 
 UPoseWatchFolder* UPoseWatch::GetParent() const

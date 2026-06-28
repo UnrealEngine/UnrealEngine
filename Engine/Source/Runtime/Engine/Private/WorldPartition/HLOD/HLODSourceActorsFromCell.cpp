@@ -8,7 +8,6 @@
 #include "Serialization/ArchiveCrc32.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
-#include "Editor/UnrealEd/Public/EditorLevelUtils.h" // MoveActorsToLevel
 #include "EngineUtils.h"
 #include "UObject/Linker.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"

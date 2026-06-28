@@ -7,11 +7,11 @@
 #if OBJECT_TRACE_ENABLED
 #include "Misc/ScopeRWLock.h"
 #include "SceneView.h"
+#include "UObject/UObjectAnnotation.h"
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #else
 #include "UObject/Package.h"
-#include "UObject/UObjectAnnotation.h"
 #endif // WITH_EDITOR
 
 UE_TRACE_MINIMAL_CHANNEL(ObjectChannel, "UObject and UWorld lifecycle (creation, destruction), type hierarchy, transforms, events, controller-pawn possession, and per-frame recording info. Required by Animation, ObjectProperties, and VisualLogger channels.")
@@ -594,7 +594,8 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 	}
 
 #if WITH_EDITOR
-	bool bIsSimulating = GEditor ? GEditor->bIsSimulatingInEditor : false;
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	bool bIsSimulating = EditorEngine && EditorEngine->IsSimulatingInEditor();
 #else
 	bool bIsSimulating = false;
 #endif

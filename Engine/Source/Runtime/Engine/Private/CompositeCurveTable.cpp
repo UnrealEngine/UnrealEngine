@@ -6,7 +6,7 @@
 #include "UObject/LinkerLoad.h"
 
 #if WITH_EDITOR
-#include "CurveTableEditorUtils.h"
+#include "Editor/IEditorCurveTableEditorUtilsProvider.h"
 #endif
 
 
@@ -100,7 +100,7 @@ void UCompositeCurveTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 	}
 
 #if WITH_EDITOR
-	FCurveTableEditorUtils::BroadcastPreChange(this, FCurveTableEditorUtils::ECurveTableChangeInfo::RowList);
+	GEditorCurveTableEditorUtilsProvider->BroadcastPreChange(this, 1); // ECurveTableChangeInfo::RowList == 1
 #endif
 	UCurveTable::EmptyTable();
 
@@ -185,7 +185,7 @@ void UCompositeCurveTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 	}
 
 #if WITH_EDITOR
-	FCurveTableEditorUtils::BroadcastPostChange(this, FCurveTableEditorUtils::ECurveTableChangeInfo::RowList);
+	GEditorCurveTableEditorUtilsProvider->BroadcastPostChange(this, 1); // ECurveTableChangeInfo::RowList == 1
 #endif
 }
 

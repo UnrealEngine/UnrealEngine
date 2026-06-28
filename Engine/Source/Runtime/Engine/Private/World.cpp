@@ -89,12 +89,11 @@
 
 #if WITH_EDITOR
 	#include "DerivedDataCacheInterface.h"
-	#include "ThumbnailRendering/WorldThumbnailInfo.h"
 	#include "Editor/UnrealEdTypes.h"
-	#include "HierarchicalLOD.h"
+	#include "Editor/IEditorMiscProvider.h"
 	#include "IHierarchicalLODUtilities.h"
 	#include "HierarchicalLODUtilitiesModule.h"
-	#include "ObjectTools.h"
+	#include "Editor/IEditorObjectToolsProvider.h"
 	#include "Engine/LODActor.h"
 	#include "StaticMeshCompiler.h"
 	#include "WorldPartition/DataLayer/WorldDataLayers.h"
@@ -851,7 +850,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 , ActiveLevelCollectionIndex(INDEX_NONE)
 , AudioDeviceHandle()
 #if WITH_EDITOR
-, HierarchicalLODBuilder(new FHierarchicalLODBuilder(this))
+, HierarchicalLODBuilder(GetEditorMiscProvider() ? GetEditorMiscProvider()->CreateHierarchicalLODBuilder(this) : nullptr)
 #endif
 , URL(FURL(NULL))
 ,	FXSystem(NULL)
@@ -1293,6 +1292,8 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 	{
 		TArray<UObject*> DeleteObjects;
 
+		IEditorObjectToolsProvider* ObjectToolsProvider = GEditorObjectToolsProvider;
+
 		for (int32 HLODIndex = 0; HLODIndex < NumHLODLevels; ++HLODIndex)
 		{
 			if (OldHLODPackages[HLODIndex] != nullptr)
@@ -1301,9 +1302,9 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 
 				TArray<UObject*> Objects;
 				// Retrieve all of the HLOD objects 
-				ForEachObjectWithOuter(OldHLODPackages[HLODIndex], [&Objects](UObject* Obj)
+				ForEachObjectWithOuter(OldHLODPackages[HLODIndex], [&Objects, ObjectToolsProvider](UObject* Obj)
 				{
-					if (ObjectTools::IsObjectBrowsable(Obj))
+					if (ObjectToolsProvider->IsObjectBrowsable(Obj))
 					{
 						Objects.Add(Obj);
 					}
@@ -1328,7 +1329,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		}
 		
 		// Delete the old HLOD packages
-		ObjectTools::DeleteObjectsUnchecked(DeleteObjects);		
+		ObjectToolsProvider->DeleteObjectsUnchecked(DeleteObjects);
 	}
 	
 
@@ -1630,7 +1631,11 @@ void UWorld::FinishDestroy()
 #if WITH_EDITOR
 	if (HierarchicalLODBuilder)
 	{
-		delete HierarchicalLODBuilder;
+		if (GetEditorMiscProvider())
+		{
+			GetEditorMiscProvider()->DestroyHierarchicalLODBuilder(HierarchicalLODBuilder);
+		}
+		HierarchicalLODBuilder = nullptr;
 	}
 #endif // WITH_EDITOR
 
@@ -1796,9 +1801,9 @@ void UWorld::PostLoad()
 		}
 
 		// Make sure thumbnail info exists
-		if ( !ThumbnailInfo )
+		if ( !ThumbnailInfo && GetEditorMiscProvider() )
 		{
-			ThumbnailInfo = NewObject<UWorldThumbnailInfo>(this, NAME_None, RF_Transactional);
+			ThumbnailInfo = GetEditorMiscProvider()->CreateWorldThumbnailInfo(this);
 		}
 	}
 #endif
@@ -1819,7 +1824,8 @@ void UWorld::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructCla
 {
 	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
 	OutConstructClasses.Add(FTopLevelAssetPath(GEngine->WorldSettingsClass));
-	OutConstructClasses.Add(FTopLevelAssetPath(UWorldThumbnailInfo::StaticClass()));
+	// GetWorldThumbnailInfo() lazily NewObjects this editor-only class; declared by path to avoid a hard class reference.
+	OutConstructClasses.Add(FTopLevelAssetPath(TEXT("/Script/UnrealEd"), TEXT("WorldThumbnailInfo")));
 }
 #endif
 

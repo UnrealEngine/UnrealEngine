@@ -25,15 +25,16 @@
 #include "Net/ReplayPlaylistTracker.h"
 #include "Net/Core/Connection/NetEnums.h"
 #include "ReplaySubsystem.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameInstance)
 
 #if WITH_EDITOR
-#include "Settings/LevelEditorPlayNetworkEmulationSettings.h"
+#include "Editor/IEditorConfigProvider.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "Settings/LevelEditorPlaySettings.h"
-#include "Editor/EditorEngine.h"
 #else
-#include "TimerManager.h"
 #include "UObject/Package.h"
 #endif
 
@@ -281,15 +282,16 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 	FWorldDelegates::OnPIEStarted.Broadcast(this);
 	FWorldDelegates::OnPIEMapCreated.Broadcast(this);
 
-	UEditorEngine* const EditorEngine = CastChecked<UEditorEngine>(GetEngine());
+	UEngine* const Engine = GetEngine();
+	IEditorEngineProvider* const EditorEngineProvider = GetEditorEngineProvider();
 
 	// Look for an existing pie world context, may have been created before
-	WorldContext = EditorEngine->GetWorldContextFromPIEInstance(PIEInstanceIndex);
+	WorldContext = Engine->GetWorldContextFromPIEInstance(PIEInstanceIndex);
 
 	if (!WorldContext)
 	{
 		// If not, create a new one
-		WorldContext = &EditorEngine->CreateNewWorldContext(EWorldType::PIE);
+		WorldContext = &Engine->CreateNewWorldContext(EWorldType::PIE);
 		WorldContext->PIEInstance = PIEInstanceIndex;
 	}
 
@@ -301,7 +303,8 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 
 	WorldContext->OwningGameInstance = this;
 	
-	UWorld* EditorWorld = EditorEngine->GetEditorWorldContext().World();
+	IEditorWorldProvider* const EditorWorldProvider = GetEditorWorldProvider();
+	UWorld* EditorWorld = EditorWorldProvider ? EditorWorldProvider->GetEditorWorld() : nullptr;
 	const FString WorldPackageName = EditorWorld->GetOutermost()->GetName();
 
 	// Establish World Context for PIE World
@@ -317,7 +320,7 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 	if (Params.NetMode == EPlayNetMode::PIE_Client)
 	{
 		// We are going to connect, so just load an empty world
-		NewWorld = EditorEngine->CreatePIEWorldFromEntry(*WorldContext, EditorWorld, PIEMapName);
+		NewWorld = EditorEngineProvider->CreatePIEWorldFromEntry(*WorldContext, EditorWorld, PIEMapName);
 	}
 	else
 	{
@@ -329,13 +332,13 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 			if (WorldToDuplicate && EditorWorld->Scene != nullptr)
 			{
 				WorldToDuplicate->ShaderPlatformChanged(EditorWorld->Scene->GetShaderPlatform(), false);
-				NewWorld = EditorEngine->CreatePIEWorldByDuplication(*WorldContext, WorldToDuplicate, PIEMapName);
+				NewWorld = Engine->CreatePIEWorldByDuplication(*WorldContext, WorldToDuplicate, PIEMapName);
 			}
 		}
 		else
 		{
 			// Standard PIE path: just duplicate the EditorWorld
-			NewWorld = EditorEngine->CreatePIEWorldByDuplication(*WorldContext, EditorWorld, PIEMapName);
+			NewWorld = Engine->CreatePIEWorldByDuplication(*WorldContext, EditorWorld, PIEMapName);
 		}
 
 		// Duplication can result in unreferenced objects, so indicate that we should do a GC pass after initializing the world context
@@ -351,7 +354,7 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 	NewWorld->SetPlayInEditorInitialNetMode(GetNetModeFromPlayNetMode(Params.NetMode, Params.bRunAsDedicated));
 	NewWorld->SetGameInstance(this);
 	WorldContext->SetCurrentWorld(NewWorld);
-	WorldContext->AddRef(static_cast<UWorld*&>(EditorEngine->PlayWorld));	// Tie this context to this UEngine::PlayWorld*		// @fixme, needed still?
+	EditorEngineProvider->TiePlayWorldToEditorContext(*WorldContext);	// Tie this context to UEditorEngine::PlayWorld*		// @fixme, needed still?
 	NewWorld->bKismetScriptError = Params.bAnyBlueprintErrors;
 
 	// Do a GC pass if necessary to remove any potentially unreferenced objects
@@ -365,7 +368,7 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 	
 	// Initialize the world after setting world context and initializing the game instance to be consistent with normal loads.
 	// This creates the world subsystems and prepares to begin play
-	EditorEngine->PostCreatePIEWorld(NewWorld);
+	Engine->PostCreatePIEWorld(NewWorld);
 
 	FWorldDelegates::OnPIEMapReady.Broadcast(this);
 
@@ -409,7 +412,8 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 
 	BroadcastOnStart();
 
-	UEditorEngine* const EditorEngine = CastChecked<UEditorEngine>(GetEngine());
+	UEngine* const Engine = GetEngine();
+	IEditorEngineProvider* const EditorEngineProvider = GetEditorEngineProvider();
 
 	// for clients, just connect to the server
 	if (Params.NetMode == PIE_Client)
@@ -417,24 +421,20 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 		FString Error;
 		FURL BaseURL = WorldContext->LastURL;
 
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+
 		FString URLString("127.0.0.1");
 		uint16 ServerPort = 0;
-		if (Params.EditorPlaySettings->GetServerPort(ServerPort))
+		if (ConfigProvider->GetLevelEditorPlaySettingsServerPort(Params.EditorPlaySettings, ServerPort))
 		{
 			URLString += FString::Printf(TEXT(":%hu"), ServerPort);
 		}
 
-		if (Params.EditorPlaySettings->IsNetworkEmulationEnabled())
-		{
-			if (Params.EditorPlaySettings->NetworkEmulationSettings.IsEmulationEnabledForTarget(NetworkEmulationTarget::Client))
-			{
-				URLString += Params.EditorPlaySettings->NetworkEmulationSettings.BuildPacketSettingsForURL();
-			}
-		}
+		URLString += ConfigProvider->GetLevelEditorPlaySettingsNetworkEmulationURLOptions(Params.EditorPlaySettings, /*bTargetIsServer*/false);
 
-		if (EditorEngine->Browse(*WorldContext, FURL(&BaseURL, *URLString, (ETravelType)TRAVEL_Absolute), Error) == EBrowseReturnVal::Pending)
+		if (Engine->Browse(*WorldContext, FURL(&BaseURL, *URLString, (ETravelType)TRAVEL_Absolute), Error) == EBrowseReturnVal::Pending)
 		{
-			EditorEngine->TransitionType = ETransitionType::WaitingToConnect;
+			Engine->TransitionType = ETransitionType::WaitingToConnect;
 		}
 		else
 		{
@@ -452,22 +452,18 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 		// we're going to be playing in the current world, get it ready for play
 		UWorld* const PlayWorld = GetWorld();
 
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+
 		FString ExtraURLOptions;
-		if (Params.EditorPlaySettings->IsNetworkEmulationEnabled())
-		{
-			NetworkEmulationTarget CurrentTarget = Params.NetMode == PIE_ListenServer ? NetworkEmulationTarget::Server : NetworkEmulationTarget::Client;
-			if (Params.EditorPlaySettings->NetworkEmulationSettings.IsEmulationEnabledForTarget(CurrentTarget))
-			{
-				ExtraURLOptions += Params.EditorPlaySettings->NetworkEmulationSettings.BuildPacketSettingsForURL();
-			}
-		}
+		ExtraURLOptions += ConfigProvider->GetLevelEditorPlaySettingsNetworkEmulationURLOptions(Params.EditorPlaySettings, /*bTargetIsServer*/Params.NetMode == PIE_ListenServer);
 
 		// make a URL
 		FURL URL;
 		// If the user wants to start in spectator mode, do not use the custom play world for now
-		if (EditorEngine->UserEditedPlayWorldURL.Len() > 0 || Params.OverrideMapURL.Len() > 0)
+		const FString UserEditedPlayWorldURL = EditorEngineProvider->GetUserEditedPlayWorldURL();
+		if (UserEditedPlayWorldURL.Len() > 0 || Params.OverrideMapURL.Len() > 0)
 		{
-			FString UserURL = EditorEngine->UserEditedPlayWorldURL.Len() > 0 ? EditorEngine->UserEditedPlayWorldURL : Params.OverrideMapURL;
+			FString UserURL = UserEditedPlayWorldURL.Len() > 0 ? UserEditedPlayWorldURL : Params.OverrideMapURL;
 			UserURL += ExtraURLOptions;
 
 			// If the user edited the play world url. Verify that the map name is the same as the currently loaded map.
@@ -481,7 +477,7 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 		else
 		{
 			// The user did not edit the url, just build one from scratch.
-			URL = FURL(NULL, *EditorEngine->BuildPlayWorldURL(*PIEMapName, Params.bStartInSpectatorMode, ExtraURLOptions), TRAVEL_Absolute);
+			URL = FURL(NULL, *EditorEngineProvider->BuildPlayWorldURL(*PIEMapName, Params.bStartInSpectatorMode, ExtraURLOptions), TRAVEL_Absolute);
 		}
 
 		// Save our URL for later map travels
@@ -489,7 +485,7 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 
 		// If a start location is specified, spawn a temporary PlayerStartPIE actor at the start location and use it as the portal.
 		AActor* PlayerStart = NULL;
-		if (!EditorEngine->SpawnPlayFromHereStart(PlayWorld, PlayerStart))
+		if (!EditorEngineProvider->SpawnPlayFromHereStart(PlayWorld, PlayerStart))
 		{
 			// failed to create "play from here" playerstart
 			return FGameInstancePIEResult::Failure(NSLOCTEXT("UnrealEd", "Error_FailedCreatePlayFromHerePlayerStart", "Failed to create PlayerStart at desired starting location."));
@@ -553,7 +549,8 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 			// Add port
 			uint32 ListenPort = 0;
 			uint16 ServerPort = 0;
-			if (Params.EditorPlaySettings->GetServerPort(ServerPort))
+			IEditorConfigProvider* ListenServerConfigProvider = GEditorConfigProvider;
+			if (ListenServerConfigProvider->GetLevelEditorPlaySettingsServerPort(Params.EditorPlaySettings, ServerPort))
 			{
 				ListenPort = ServerPort;
 			}

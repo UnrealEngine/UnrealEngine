@@ -11,7 +11,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ISMPartitionActor)
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorWorldProvider.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogISMPartition);
@@ -34,7 +34,8 @@ static FAutoConsoleCommand DumpISMPartitionActors(
 	TEXT("Output stats about ISMPartitionActor(s)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (IEditorWorldProvider* P = GetEditorWorldProvider())
+		if (UWorld* World = P->GetEditorWorld())
 		{
 			if (!World->IsPlayInEditor())
 			{

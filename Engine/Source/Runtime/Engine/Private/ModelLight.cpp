@@ -16,6 +16,8 @@
 #include "TextureLayout.h"
 #include "Collision.h"
 #include "LightMap.h"
+#include "Editor/IEditorStaticLightingProvider.h"
+#include "Lightmass/LightmappedSurfaceCollection.h"
 #include "ShadowMap.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/ModelComponent.h"
@@ -179,15 +181,36 @@ void FBSPSurfaceStaticLighting::Apply(FQuantizedLightmapData* InQuantizedData, c
 
 bool FBSPSurfaceStaticLighting::DebugThisMapping() const
 {
-	UNREALED_API extern FSelectedLightmapSample GCurrentSelectedLightmapSample;
-	const bool bDebug = GCurrentSelectedLightmapSample.Component 
-		&& GCurrentSelectedLightmapSample.NodeIndex >= 0
-		&& NodeGroup->Nodes.Contains(GCurrentSelectedLightmapSample.NodeIndex)
+	FSelectedLightmapSample* SelectedLightmapSample = GEditorStaticLightingProvider->GetCurrentSelectedLightmapSample();
+	const bool bDebug = SelectedLightmapSample
+		&& SelectedLightmapSample->Component
+		&& SelectedLightmapSample->NodeIndex >= 0
+		&& NodeGroup->Nodes.Contains(SelectedLightmapSample->NodeIndex)
 		// Only allow debugging if the lightmap resolution hasn't changed
-		&& GCurrentSelectedLightmapSample.MappingSizeX == SizeX 
-		&& GCurrentSelectedLightmapSample.MappingSizeY == SizeY;
+		&& SelectedLightmapSample->MappingSizeX == SizeX
+		&& SelectedLightmapSample->MappingSizeY == SizeY;
 
 	return bDebug;
+}
+
+void FBSPSurfaceStaticLighting::ExportMapping(class FLightmassExporter* Exporter)
+{
+	GEditorStaticLightingProvider->ExportBSPSurfaceMapping(this, Exporter);
+}
+
+UObject* FBSPSurfaceStaticLighting::GetMappedObject() const
+{
+	//@todo. THIS WILL SCREW UP IF CALLED MORE THAN ONE TIME!!!!
+	// Create a collection object to allow selection of the surfaces in this mapping
+	auto MappedObject = NewObject<ULightmappedSurfaceCollection>();
+	// Set the owner model
+	MappedObject->SourceModel = Model.Get();
+	// Fill in the surface index array
+	for (int32 NodeIndex = 0; NodeIndex < NodeGroup->Nodes.Num(); NodeIndex++)
+	{
+		MappedObject->Surfaces.Add(Model->Nodes[NodeGroup->Nodes[NodeIndex]].iSurf);
+	}
+	return MappedObject;
 }
 #endif //WITH_EDITOR
 

@@ -42,8 +42,8 @@
 #endif
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Settings/LevelEditorPlaySettings.h"
+#include "Editor/IEditorPreviewPlatformProvider.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogPlayerManagement);
@@ -1245,20 +1245,20 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 		FPlane(0,	0,	0,	1));
 
 #if WITH_EDITOR
-	ULevelEditorPlaySettings* PlaySettingsConfig = GetMutableDefault<ULevelEditorPlaySettings>();
-	if (PlaySettingsConfig != nullptr && PlaySettingsConfig->DeviceToEmulate.IsEmpty())
+	if (GEditorConfigProvider->GetLevelEditorPlaySettingsDeviceToEmulate().IsEmpty())
 	{
-		if (GEditor != nullptr && GEditor->IsPreviewPlatformActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
+		IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider();
+		if (PreviewPlatformProvider != nullptr && PreviewPlatformProvider->IsPreviewPlatformActive() && PreviewPlatformProvider->GetAllowConstrainedAspectRatioInPreview())
 		{
-			float PlatformAspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
-			if (GEditor->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
+			float PlatformAspectRatio = PreviewPlatformProvider->GetPreviewConstrainedAspectRatio();
+			if (PreviewPlatformProvider->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
 			{
 				PlatformAspectRatio = 1 / PlatformAspectRatio;
 			}
 
 			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(PlatformAspectRatio);
 
-			FMargin Safezones(GEditor->PreviewPlatform.GetSafeZones());
+			FMargin Safezones(PreviewPlatformProvider->GetPreviewSafeZones());
 			if (Safezones != FSlateApplication::Get().GetCustomSafeZone())
 			{
 				FSlateApplication::Get().SetCustomSafeZone(Safezones);

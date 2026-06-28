@@ -7,7 +7,7 @@
 #include "LevelInstance/LevelInstanceActor.h"
 
 #if WITH_EDITOR
-#include "Kismet2/ComponentEditorUtils.h"
+#include "Editor/IEditorComponentUtilsProvider.h"
 #endif
 
 #include "PackedLevelActor.generated.h"
@@ -84,7 +84,7 @@ public:
 	T* AddPackedComponent(TSubclassOf<T> ComponentClass)
 	{
 		Modify();
-		FName NewComponentName = *FComponentEditorUtils::GenerateValidVariableName(ComponentClass, this);
+		FName NewComponentName = *GEditorComponentUtilsProvider->GenerateValidVariableName(ComponentClass, this);
 		T* NewComponent = NewObject<T>(this, ComponentClass, NewComponentName, RF_Transactional);
 		AddInstanceComponent(NewComponent);
 		NewComponent->ComponentTags.Add(GetPackedComponentTag());

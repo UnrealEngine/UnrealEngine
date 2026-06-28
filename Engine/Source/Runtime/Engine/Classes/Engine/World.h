@@ -75,6 +75,7 @@ class UPrimitiveComponent;
 class UTexture2D;
 class FPhysScene_Chaos;
 class FSceneView;
+struct FHierarchicalLODBuilder;
 struct FSceneViewProjectionData;
 struct FUniqueNetIdRepl;
 struct FEncryptionKeyResponse;
@@ -1469,7 +1470,7 @@ public:
 
 #if WITH_EDITOR
 	/** Hierarchical LOD System. */
-	struct FHierarchicalLODBuilder*				HierarchicalLODBuilder;
+	FHierarchicalLODBuilder*				HierarchicalLODBuilder;
 
 	/** Original World Name before PostLoad rename. Used to get external actors on disk. */
 	FName OriginalWorldName;

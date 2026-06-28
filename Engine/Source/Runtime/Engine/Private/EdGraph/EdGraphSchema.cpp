@@ -6,12 +6,12 @@
 #include "UObject/TextProperty.h"
 #include "EdGraph/EdGraph.h"
 #if WITH_EDITOR
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectIterator.h"
 #include "ScopedTransaction.h"
-#include "EditorCategoryUtils.h"
-#include "Settings/EditorStyleSettings.h"
+#include "Editor/IEditorCategoryUtilsProvider.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "String/ParseTokens.h"
 #endif
 
@@ -117,7 +117,7 @@ void FEdGraphSchemaAction::UpdateSearchText()
 		UE::String::EParseTokensOptions::IgnoreCase |
 		UE::String::EParseTokensOptions::SkipEmpty |
 		UE::String::EParseTokensOptions::Trim;
-	FString SubCategory = FEditorCategoryUtils::GetCategoryDisplayString(GetCategory().ToString());
+	FString SubCategory = GEditorCategoryUtilsProvider->GetCategoryDisplayString(GetCategory().ToString());
 	UE::String::ParseTokens(FStringView(SubCategory), CategoryDelim,
 		[&CategoryChain = CategoryChain](FStringView Token) { CategoryChain.Emplace(Token); },
 		ParseOptions);
@@ -291,13 +291,13 @@ void FGraphActionListBuilderBase::ActionGroup::InitCategoryChain()
 		UE::String::EParseTokensOptions::IgnoreCase |
 		UE::String::EParseTokensOptions::SkipEmpty |
 		UE::String::EParseTokensOptions::Trim;
-	UE::String::ParseTokens(FStringView(FEditorCategoryUtils::GetCategoryDisplayString(RootCategory)), CategoryDelim,
+	UE::String::ParseTokens(FStringView(GEditorCategoryUtilsProvider->GetCategoryDisplayString(RootCategory)), CategoryDelim,
 		[&CategoryChain = CategoryChain](FStringView Token) { CategoryChain.Emplace(Token); },
 		ParseOptions);
 
 	if (Actions.Num() > 0)
 	{
-		FString SubCategory = FEditorCategoryUtils::GetCategoryDisplayString(Actions[0]->GetCategory().ToString());
+		FString SubCategory = GEditorCategoryUtilsProvider->GetCategoryDisplayString(Actions[0]->GetCategory().ToString());
 		UE::String::ParseTokens(FStringView(SubCategory), CategoryDelim,
 			[&CategoryChain = CategoryChain](FStringView Token) { CategoryChain.Emplace(Token); },
 			ParseOptions);
@@ -403,7 +403,7 @@ UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGra
 
 	ResultNode->NodePosX = XLocation;
 	ResultNode->NodePosY = Location.Y;
-	ResultNode->SnapToGrid(GetDefault<UEditorStyleSettings>()->GridSnapSize);
+	ResultNode->SnapToGrid(GEditorConfigProvider->GetEditorStyleSettingsGridSnapSize());
 #endif // WITH_EDITOR
 
 	return ResultNode;
@@ -1203,7 +1203,8 @@ FReply UEdGraphSchema::TrySetGraphCategory(const UEdGraph* InGraph, const FText&
 #if WITH_EDITOR
 TSharedPtr<INameValidatorInterface> UEdGraphSchema::GetNameValidator(const UBlueprint* InBlueprintObj, const FName& InOriginalName, const UStruct* InValidationScope, const FName& InActionTypeId) const
 {
-	return MakeShareable(new FKismetNameValidator(InBlueprintObj, InOriginalName, InValidationScope));
+	check(GetEditorMiscProvider());
+	return GetEditorMiscProvider()->CreateBlueprintNameValidator(InBlueprintObj, InOriginalName, InValidationScope);
 }
 #endif	//#if WITH_EDITOR
 

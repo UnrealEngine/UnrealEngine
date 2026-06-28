@@ -22,6 +22,7 @@
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Physics/Experimental/ChaosEventRelay.h"
 #include "Physics/Experimental/PhysScene_AsyncPhysicsStateJobQueue.h"
+#include "Engine/Engine.h"
 #include "EngineUtils.h"
 
 #include "ChaosSolversModule.h"
@@ -36,10 +37,7 @@
 #include "Misc/CoreMisc.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
-#else
-#include "Engine/Engine.h"
 #endif
 
 #if !UE_BUILD_SHIPPING

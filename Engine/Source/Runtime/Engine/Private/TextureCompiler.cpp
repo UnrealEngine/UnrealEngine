@@ -7,13 +7,16 @@
 
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "ObjectCacheContext.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "EngineLogs.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/Package.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "TextureDerivedDataTask.h"
@@ -858,9 +861,10 @@ void FTextureCompilingManager::FinishCompilationsForGame()
 	if (GetNumRemainingTextures())
 	{
 		// Supports both Game and PIE mode
+		IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
 		const bool bIsPlaying =
 			(GWorld && !GWorld->IsEditorWorld()) ||
-			(GEditor && GEditor->PlayWorld && !GEditor->IsSimulateInEditorInProgress());
+			(EditorEngine && EditorEngine->GetEditorPlayWorld() && !EditorEngine->IsSimulateInEditorInProgress());
 
 		if (bIsPlaying)
 		{

@@ -46,6 +46,7 @@
 #include "Engine/ReplicationDriver.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/NetworkSettings.h"
+#include "HAL/LowLevelMemStats.h"
 #include "Net/NetEmulationHelper.h"
 #include "Net/RPCParameterHelper.h"
 #include "Net/NetworkMetricsDatabase.h"
@@ -82,9 +83,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetDriver)
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #else
-#include "HAL/LowLevelMemStats.h"
 #include "UObject/Package.h"
 #endif
 
@@ -782,7 +782,8 @@ void UNetDriver::EvaluateNoTimeouts()
 
 #if WITH_EDITOR
 	// Do not time out in PIE since the server is local.
-	bNoTimeouts = bNoTimeouts || (GEditor && GEditor->PlayWorld);
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	bNoTimeouts = bNoTimeouts || ((EditorEngine ? EditorEngine->GetEditorPlayWorld() : nullptr) != nullptr);
 #endif // WITH_EDITOR
 }
 

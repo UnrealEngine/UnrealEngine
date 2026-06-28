@@ -444,7 +444,7 @@ public:
 	virtual bool IsValidMapping() const {return true;}
 
 #if WITH_EDITOR
-	UNREALED_API virtual bool DebugThisMapping() const;
+	ENGINE_API virtual bool DebugThisMapping() const;
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 #endif	//WITH_EDITOR
 
@@ -489,7 +489,7 @@ public:
 	 * Export static lighting mapping instance data to an exporter 
 	 * @param Exporter - export interface to process static lighting data
 	 */
-	UNREALED_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
+	ENGINE_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
 #endif	//WITH_EDITOR
 
 	/** Whether or not this mapping should be processed or imported */

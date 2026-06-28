@@ -76,6 +76,7 @@
 #include "UnrealEngine.h"
 #include "EngineUtils.h"
 #include "Editor.h"
+#include "Editor/UnrealEdEditorProviders.h"
 #include "Editor/Transactor.h"
 #include "EditorViewportClient.h"
 #include "LevelEditorViewport.h"
@@ -966,6 +967,10 @@ static int GetMenuSearchFieldVisibilityThreshold()
 
 void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 {
+	// Commandlets (e.g. the cook commandlet) enter through InitEditor rather than Init, so the
+	// editor-provider registration must also run here. Idempotent.
+	RegisterUnrealEdEditorProviders();
+
 	// Allow remote execution of derived data builds from this point
 	// TODO: This needs to be enabled earlier to allow early data builds to be remote executed.
 	if (FParse::Param(FCommandLine::Get(), TEXT("ExecuteBuildsLocally")))
@@ -1304,6 +1309,10 @@ extern void StripUnusedPackagesFromList(TArray<FString>& PackageList, const FStr
 
 void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 {
+	// Register the editor-provider implementations as early as possible (GEditor is already
+	// assigned here, and the impls are stateless forwarders, so this is safe before base init).
+	RegisterUnrealEdEditorProviders();
+
 	FScopedSlowTask SlowTask(100);
 
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Editor Engine Initialized"), STAT_EditorEngineStartup, STATGROUP_LoadTime);
@@ -1634,6 +1643,9 @@ void UEditorEngine::LoadDefaultEditorModules()
 
 void UEditorEngine::PreExit()
 {
+	// Tear down the editor-provider implementations registered in Init()/InitEditor().
+	UnregisterUnrealEdEditorProviders();
+
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Cleanup GWorld before final GC Purge

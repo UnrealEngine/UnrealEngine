@@ -5,10 +5,9 @@
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
-#include "EditorWorldUtils.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Settings/EditorLoadingSavingSettings.h"
 #include "AssetToolsModule.h"
 #endif
 
@@ -28,19 +27,27 @@ namespace WorldPartitionTests
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		};
 
-		FScopedEditorWorld ScopedEditorWorld(
-			TEXTVIEW("/Engine/WorldPartition/UnitTests/WPUnitTests"),
-			UWorld::InitializationValues()
-				.RequiresHitProxies(false)
-				.ShouldSimulatePhysics(false)
-				.EnableTraceCollision(false)
-				.CreateNavigation(false)
-				.CreateAISystem(false)
-				.AllowAudioPlayback(false)
-				.CreatePhysicsScene(true)
-		);
-		
-		UWorld* World = ScopedEditorWorld.GetWorld();
+		const UWorld::InitializationValues ScopedWorldIVS = UWorld::InitializationValues()
+			.RequiresHitProxies(false)
+			.ShouldSimulatePhysics(false)
+			.EnableTraceCollision(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.AllowAudioPlayback(false)
+			.CreatePhysicsScene(true);
+		IEditorMiscProvider* ScopedWorldProvider = GetEditorMiscProvider();
+		void* ScopedEditorWorldHandle = ScopedWorldProvider
+			? ScopedWorldProvider->CreateScopedEditorWorld(TEXT("/Engine/WorldPartition/UnitTests/WPUnitTests"), &ScopedWorldIVS, static_cast<int32>(EWorldType::Editor))
+			: nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (ScopedWorldProvider && ScopedEditorWorldHandle)
+			{
+				ScopedWorldProvider->DestroyScopedEditorWorld(ScopedEditorWorldHandle);
+			}
+		};
+
+		UWorld* World = (ScopedWorldProvider && ScopedEditorWorldHandle) ? ScopedWorldProvider->GetScopedEditorWorld(ScopedEditorWorldHandle) : nullptr;
 		if (!TestNotNull(TEXT("Missing World Object"), World))
 		{
 			return false;
@@ -82,7 +89,7 @@ namespace WorldPartitionTests
 		{
 			if (!FParse::Param(FCommandLine::Get(), TEXT("unattended")))
 			{
-				FString DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+				FString DiffCommand = GetEditorMiscProvider() ? GetEditorMiscProvider()->GetEditorLoadingSavingTextDiffToolPath() : FString();
 				FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 				AssetToolsModule.Get().CreateDiffProcess(DiffCommand, ReferenceOutputLogPath, GeneratedOutputLogPath);
 			}

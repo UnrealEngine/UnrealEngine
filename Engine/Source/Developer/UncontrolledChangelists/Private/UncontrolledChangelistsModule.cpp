@@ -2,6 +2,7 @@
 
 #include "UncontrolledChangelistsModule.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "CoreGlobals.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
@@ -10,7 +11,6 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
-#include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "ISourceControlModule.h"

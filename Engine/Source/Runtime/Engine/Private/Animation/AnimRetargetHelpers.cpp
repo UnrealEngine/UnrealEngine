@@ -12,7 +12,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Templates/UnrealTemplate.h"
-#include "PackageTools.h"
+#include "Editor/IEditorPackageToolsProvider.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectGlobals.h"
 #include "CoreGlobals.h"
@@ -198,7 +198,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 
 		if (((Idx % 100) == 0 || (Idx == NumAssets - 1) || bCancelProcess) && PackagesToUnload.Num() > 0)
 		{
-			UPackageTools::UnloadPackages({ PackagesToUnload });
+			GEditorPackageToolsProvider->UnloadPackages({ PackagesToUnload });
 			PackagesToUnload.Reset();
 		}
 

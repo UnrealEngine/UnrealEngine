@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Engine/World.h"
 #include "TedsActorTableNames.h"
 #include "GameFramework/Actor.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"

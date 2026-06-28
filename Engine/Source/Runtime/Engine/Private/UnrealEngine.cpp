@@ -147,8 +147,8 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "UniversalObjectLocators/AnimInstanceLocatorFragment.h"
 
 #if WITH_EDITOR
-#include "PackageTools.h"
-#include "Settings/LevelEditorPlaySettings.h"
+#include "Editor/IEditorPackageToolsProvider.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "TextureCompiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -8777,7 +8777,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			ParseObject<UPackage>(Cmd, TEXT("PACKAGE="), Pkg, nullptr))
 		{
 			if (FText ReloadPkgError;
-				UPackageTools::ReloadPackages({ Pkg }, ReloadPkgError, EReloadPackagesInteractionMode::AssumePositive))
+				GEditorPackageToolsProvider->ReloadPackagesAssumePositive({ Pkg }, ReloadPkgError))
 			{
 				UE_SUPPRESS(LogExec, Log, Ar.Log(TEXT("Package reloaded successfully.")));
 			}
@@ -14826,12 +14826,13 @@ bool UEngine::HandleOpenCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld *In
 		else
 		{
 			// Next comes a complicated but necessary way of blocking a crash caused by opening a level when playing multiprocess as a client (that's not allowed because of streaming levels)
-			ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
-			check(PlayInSettings);
-			bool bMultiProcess = !([&PlayInSettings] { bool RunUnderOneProcess(false); return (PlayInSettings->GetRunUnderOneProcess(RunUnderOneProcess) && RunUnderOneProcess); }());
+			IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+			bool bMultiProcess = !ConfigProvider->GetLevelEditorPlaySettingsRunUnderOneProcess();
 
-			const EPlayNetMode PlayNetMode = [&PlayInSettings] { EPlayNetMode NetMode(PIE_Standalone); return (PlayInSettings->GetPlayNetMode(NetMode) ? NetMode : PIE_Standalone); }();
-			bool bClientMode = PlayNetMode == EPlayNetMode::PIE_Client;
+			// EPlayNetMode::PIE_Client
+			constexpr int32 NetMode_PIE_Client = 2;
+			int32 PlayNetMode = 0;
+			bool bClientMode = ConfigProvider->GetLevelEditorPlaySettingsPlayNetMode(PlayNetMode) && PlayNetMode == NetMode_PIE_Client;
 
 			if (bMultiProcess && bClientMode)
 			{

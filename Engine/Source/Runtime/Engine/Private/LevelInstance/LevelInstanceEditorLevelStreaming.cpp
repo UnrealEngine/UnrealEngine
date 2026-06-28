@@ -12,11 +12,12 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelInstance/LevelInstanceEditorPivot.h"
-#include "EditorLevelUtils.h"
+#include "Editor/EditorLevelUtilsTypes.h"
+#include "Editor/IEditorLevelUtilsProvider.h"
 #include "Engine/LevelBounds.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
-#include "PackageTools.h"
+#include "Editor/IEditorPackageToolsProvider.h"
 #include "WorldPartition/WorldPartition.h"
 #endif
 
@@ -76,7 +77,7 @@ ULevelStreamingLevelInstanceEditor* ULevelStreamingLevelInstanceEditor::Load(ILe
 	UWorld* LevelWorld = LevelPackage ? UWorld::FindWorldInPackage(LevelPackage) : nullptr;
 	if (LevelWorld && LevelWorld->bIsWorldInitialized && !LevelWorld->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
 	{
-		UPackageTools::UnloadPackages({ LevelPackage });
+		GEditorPackageToolsProvider->UnloadPackages({ LevelPackage });
 	}
 
 	ULevelStreamingLevelInstanceEditor* LevelStreaming = nullptr;
@@ -93,7 +94,7 @@ ULevelStreamingLevelInstanceEditor* ULevelStreamingLevelInstanceEditor::Load(ILe
 	// If Asset is null we can create a level here
 	if (LevelInstance->GetWorldAsset().IsNull())
 	{
-		EditorLevelUtils::FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParams(ULevelStreamingLevelInstanceEditor::StaticClass(), TEXT(""));
+		FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParams(ULevelStreamingLevelInstanceEditor::StaticClass(), TEXT(""));
 		CreateNewStreamingLevelParams.Transform = LevelInstanceActor->GetTransform();
 		CreateNewStreamingLevelParams.LevelStreamingCreatedCallback = OnLevelStreamingCreated;
 		CreateNewStreamingLevelParams.bCreateWorldPartition = CurrentWorld->IsPartitionedWorld();
@@ -107,11 +108,12 @@ ULevelStreamingLevelInstanceEditor* ULevelStreamingLevelInstanceEditor::Load(ILe
 	}
 	else
 	{
-		EditorLevelUtils::FAddLevelToWorldParams AddLevelToWorldParams(ULevelStreamingLevelInstanceEditor::StaticClass(), *LevelInstance->GetWorldAssetPackage());
+		FAddLevelToWorldParams AddLevelToWorldParams(ULevelStreamingLevelInstanceEditor::StaticClass(), *LevelInstance->GetWorldAssetPackage());
 		AddLevelToWorldParams.Transform = LevelInstanceActor->GetTransform();
 		AddLevelToWorldParams.LevelStreamingCreatedCallback = OnLevelStreamingCreated;
 
-		LevelStreaming = Cast<ULevelStreamingLevelInstanceEditor>(EditorLevelUtils::AddLevelToWorld(CurrentWorld, AddLevelToWorldParams));
+		ULevelStreaming* NewLevelStreaming = GEditorLevelUtilsProvider->AddLevelToWorld(CurrentWorld, AddLevelToWorldParams);
+		LevelStreaming = Cast<ULevelStreamingLevelInstanceEditor>(NewLevelStreaming);
 	}
 		
 	if (LevelStreaming)

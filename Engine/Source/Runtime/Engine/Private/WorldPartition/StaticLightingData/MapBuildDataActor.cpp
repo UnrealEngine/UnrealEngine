@@ -8,9 +8,6 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 
-#if WITH_EDITOR
-#include "Editor.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MapBuildDataActor)
 

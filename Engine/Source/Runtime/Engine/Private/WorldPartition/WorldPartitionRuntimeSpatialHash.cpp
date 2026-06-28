@@ -49,9 +49,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeSpatialHash)
 
-#if WITH_EDITOR
-extern UNREALED_API class UEditorEngine* GEditor;
-#else
+#if !WITH_EDITOR
 #include "Misc/Paths.h"
 #endif //WITH_EDITOR
 

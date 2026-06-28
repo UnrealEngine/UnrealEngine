@@ -16,6 +16,7 @@
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
+#include "Editor/IEditorViewportProvider.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #endif
@@ -372,7 +373,7 @@ void FLevelUtils::SetEditorTransform(ULevelStreaming* StreamingLevel, const FTra
 			}
 
 			// Iterate over all actors in the level to see if we need to rebuild the Level BSP(i.e., moving any Brush actor affecting BSP)
-			if (!bNeedsToRebuildLevelBSP && GEditor)
+			if (!bNeedsToRebuildLevelBSP && GetEditorViewportProvider())
 			{
 				if (ABrush* Brush = Cast<ABrush>(Actor))
 				{
@@ -389,13 +390,14 @@ void FLevelUtils::SetEditorTransform(ULevelStreaming* StreamingLevel, const FTra
 
 	if (bNeedsToRebuildLevelBSP)
 	{
-		check(GEditor);
+		IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider();
+		check(ViewportProvider);
 		check(StreamingLevel->GetLoadedLevel());
 
 		// RebuildAlteredBSP() only tracks the levels of currently selected actors if they are brushes
 		// which is not applicable when we are moving the whole level
 		// So we need to build the specific level BSP
-		GEditor->RebuildLevel(*StreamingLevel->GetLoadedLevel());
+		ViewportProvider->RebuildLevel(*StreamingLevel->GetLoadedLevel());
 	}
 
 	// Redraw the viewports to see this change

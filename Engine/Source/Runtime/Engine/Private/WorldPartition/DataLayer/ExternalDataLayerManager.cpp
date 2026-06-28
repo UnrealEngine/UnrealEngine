@@ -21,9 +21,9 @@
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorSelectionProvider.h"
 #include "EngineUtils.h"
-#include "ObjectTools.h"
+#include "Editor/IEditorObjectToolsProvider.h"
 #include "PackageTools.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #endif
@@ -792,7 +792,7 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerActorDescContainer(co
 			if (AActor* Actor = *It; Actor->GetExternalDataLayerAsset() == InExternalDataLayerAsset)
 			{
 				// Clear selection before destroying actor (prevents a crash in TypedElement selection)
-				GEditor->SelectActor(Actor, false, false);
+				GetEditorSelectionProvider()->SelectActor(Actor, false, false);
 				GetWorld()->DestroyActor(Actor);
 			}
 		}
@@ -873,7 +873,8 @@ AWorldDataLayers* UExternalDataLayerManager::GetWorldDataLayers(const UExternalD
 {
 	// @todo_ow: Add LevelInstance EDL support (choose the right destination level)
 	ULevel* DestinationLevel = GetTypedOuter<UWorld>()->PersistentLevel;
-	const FString WorldDataLayersName = FString::Printf(TEXT("%s%s"), *AWorldDataLayers::StaticClass()->GetName(), *ObjectTools::SanitizeObjectName(InExternalDataLayerAsset->GetPathName()));
+	const FString SanitizedAssetName = GEditorObjectToolsProvider->SanitizeObjectName(InExternalDataLayerAsset->GetPathName());
+	const FString WorldDataLayersName = FString::Printf(TEXT("%s%s"), *AWorldDataLayers::StaticClass()->GetName(), *SanitizedAssetName);
 	const FString WorldDataLayersPathName = DestinationLevel->GetPathName() + TEXT(".") + WorldDataLayersName;
 	const FString PackageName = GetActorPackageName(InExternalDataLayerAsset, DestinationLevel, WorldDataLayersPathName);
 	UPackage* ActorPackage = FindObject<UPackage>(nullptr, *PackageName);

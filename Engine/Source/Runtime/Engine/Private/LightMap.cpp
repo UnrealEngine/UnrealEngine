@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LightMap.h"
+#include "Editor/IEditorStaticLightingProvider.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Level.h"
 #include "Misc/QueuedThreadPool.h"
@@ -58,10 +59,6 @@ ENGINE_API float GMaxLightmapRadius = 5000.0f;	//10000.0;	//2000.0f;
 /** The quality level of the current lighting build */
 ELightingBuildQuality GLightingBuildQuality = Quality_Preview;
 
-#if WITH_EDITOR
-	/** Information about the lightmap sample that is selected */
-	UNREALED_API extern FSelectedLightmapSample GCurrentSelectedLightmapSample;
-#endif
 
 /** The color to set selected texels to */
 ENGINE_API FColor GTexelSelectionColor(255, 50, 0);
@@ -327,6 +324,16 @@ void FStaticLightingTextureMapping::Serialize(FArchive& Ar)
 	Ar << SizeY;
 	Ar << LightmapTextureCoordinateIndex;
 	Ar << bBilinearFilter;
+}
+
+bool FStaticLightingTextureMapping::DebugThisMapping() const
+{
+	return GEditorStaticLightingProvider->DebugStaticLightingTextureMapping(this);
+}
+
+void FStaticLightingGlobalVolumeMapping::ExportMapping(class FLightmassExporter* Exporter)
+{
+	GEditorStaticLightingProvider->ExportGlobalVolumeMapping(this, Exporter);
 }
 
 /**
@@ -1788,9 +1795,11 @@ void FLightMapPendingTexture::EncodeCoefficientTexture(int32 CoefficientIndex, U
 							}
 						}
 
+						const FSelectedLightmapSample* DebugSelectedSample = GEditorStaticLightingProvider->GetCurrentSelectedLightmapSample();
 						if (Allocation->bDebug
-							&& PaddedX == GCurrentSelectedLightmapSample.LocalX
-							&& PaddedY == GCurrentSelectedLightmapSample.LocalY)
+							&& DebugSelectedSample
+							&& PaddedX == DebugSelectedSample->LocalX
+							&& PaddedY == DebugSelectedSample->LocalY)
 						{
 							extern FColor GTexelSelectionColor;
 							DestColor = GTexelSelectionColor;
@@ -2189,9 +2198,10 @@ TRefCountPtr<FLightMap2D> FLightMap2D::AllocateLightMap(UObject* LightMapOuter,
 		{
 			// Detect if this allocation belongs to the texture mapping that was being debugged
 			//@todo - this only works for mappings that can be uniquely identified by a single component, BSP for example does not work.
-			if (GCurrentSelectedLightmapSample.Component && GCurrentSelectedLightmapSample.Component == LightMapOuter)
+			FSelectedLightmapSample* SelectedLightmapSample = GEditorStaticLightingProvider->GetCurrentSelectedLightmapSample();
+			if (SelectedLightmapSample && SelectedLightmapSample->Component && SelectedLightmapSample->Component == LightMapOuter)
 			{
-				GCurrentSelectedLightmapSample.Lightmap = LightMap;
+				SelectedLightmapSample->Lightmap = LightMap;
 				Allocation->bDebug = true;
 			}
 			else

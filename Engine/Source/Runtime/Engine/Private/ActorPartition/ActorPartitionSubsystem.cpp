@@ -12,7 +12,9 @@
 #include "EngineUtils.h"
 
 #if WITH_EDITOR
+#include "Algo/Find.h"
 #include "Algo/Transform.h"
+#include "UnrealEngine.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/ContentBundle/ContentBundleEngineSubsystem.h"

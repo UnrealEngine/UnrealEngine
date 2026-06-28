@@ -3,17 +3,18 @@
 #if WITH_EDITOR
 
 #include "ActorEditorContext/ScopedActorEditorContextFromActor.h"
-#include "Subsystems/ActorEditorContextSubsystem.h"
+#include "Editor/IEditorActorEditorContextProvider.h"
 
 FScopedActorEditorContextFromActor::FScopedActorEditorContextFromActor(AActor* InActor)
 {
-	UActorEditorContextSubsystem::Get()->PushContext();
-	UActorEditorContextSubsystem::Get()->InitializeContextFromActor(InActor);
+	IEditorActorEditorContextProvider* Provider = GEditorActorEditorContextProvider;
+	Provider->PushContext();
+	Provider->InitializeContextFromActor(InActor);
 }
 
 FScopedActorEditorContextFromActor::~FScopedActorEditorContextFromActor()
 {
-	UActorEditorContextSubsystem::Get()->PopContext();
+	GEditorActorEditorContextProvider->PopContext();
 }
 
 #endif

@@ -13,8 +13,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphPin)
 #if WITH_EDITOR
-#include "Editor/EditorEngine.h"
-#include "Editor/Transactor.h"
+#include "Misc/ITransaction.h"
 #include "Misc/ConfigCacheIni.h"
 #include "TickableEditorObject.h"
 #else
@@ -23,10 +22,6 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "EdGraph"
-
-#if WITH_EDITOR
-extern UNREALED_API UEditorEngine* GEditor;
-#endif
 
 class FPinDeletionQueue : 
 #if WITH_EDITOR
@@ -2054,7 +2049,7 @@ void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinD
 				// When in the middle of a transaction the LinkedTo lists will be in an 
 				// indeterminate state. After PostEditUndo runs we could validate LinkedTo
 				// coherence.
-				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || GEditor->Trans->IsObjectTransacting(Pin->GetOwningNode()));
+				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || (GUndo && GUndo->ContainsObject(Pin->GetOwningNode())));
 #else
 				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin));
 #endif//WITH_EDITOR
@@ -2099,7 +2094,7 @@ void UEdGraphPin::SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef
 				{
 					if( !ArrayRef[I]->bWasTrashed &&
 #if WITH_EDITOR
-						!GEditor->Trans->IsObjectTransacting(ArrayRef[I]->GetOwningNode()) &&
+						!(GUndo && GUndo->ContainsObject(ArrayRef[I]->GetOwningNode())) &&
 #endif
 						ArrayRef[I]->LinkedTo.Contains(RequestingPin) )
 					{
@@ -2134,7 +2129,7 @@ void UEdGraphPin::SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef
 				{
 					// PeerNode will be null if the pin we were linked to was already thrown away:
 					UEdGraphNode* PeerNode = Peer->GetOwningNodeUnchecked();
-					if (PeerNode && (!GEditor || !GEditor->Trans->IsObjectTransacting(PeerNode)))
+					if (PeerNode && (!GUndo || !GUndo->ContainsObject(PeerNode)))
 					{
 						Pin->BreakLinkTo(Peer);
 						--I;
@@ -2230,7 +2225,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 				{
 					check(RequestingPin);
 #if WITH_EDITOR
-					if(Ar.IsTransacting() && !GEditor->Trans->IsObjectTransacting(LocalOwningNode))
+					if(Ar.IsTransacting() && !(GUndo && GUndo->ContainsObject(LocalOwningNode)))
 					{
 						/* 
 							Three possibilities:
@@ -2258,7 +2253,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 							{
 								// case 1:
 								PinRef = *ExistingPin;
-								ensureAlways(!(*ExistingPin)->LinkedTo.Contains(PinRef) || GEditor->Trans->IsObjectTransacting((*ExistingPin)->GetOwningNode()));
+								ensureAlways(!(*ExistingPin)->LinkedTo.Contains(PinRef) || (GUndo && GUndo->ContainsObject((*ExistingPin)->GetOwningNode())));
 							}
 							else
 							{

@@ -8,7 +8,8 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "EditorWorldUtils.h"
+#include "Editor/IEditorMiscProvider.h"
+#include "Misc/ScopeExit.h"
 #include "PackageTools.h"
 #endif
 
@@ -42,20 +43,27 @@ namespace WorldPartitionTests
 		auto TestTrue = [Test](const TCHAR* What, bool Value) -> bool { return Test->TestTrue(What, Value); };
 		auto TestFalse = [Test](const TCHAR* What, bool Value) -> bool { return Test->TestFalse(What, Value); };
 
-		TUniquePtr<FScopedEditorWorld> ScopedEditorWorld = MakeUnique<FScopedEditorWorld>(
-			TEXTVIEW("/Engine/WorldPartition/WorldPartitionUnitTest"),
-			UWorld::InitializationValues()
-				.RequiresHitProxies(false)
-				.ShouldSimulatePhysics(false)
-				.EnableTraceCollision(false)
-				.CreateNavigation(false)
-				.CreateAISystem(false)
-				.AllowAudioPlayback(false)
-				.CreatePhysicsScene(true),
-			EWorldType::None
-		);
-		
-		UWorld* World = ScopedEditorWorld->GetWorld();
+		const UWorld::InitializationValues ScopedWorldIVS = UWorld::InitializationValues()
+			.RequiresHitProxies(false)
+			.ShouldSimulatePhysics(false)
+			.EnableTraceCollision(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.AllowAudioPlayback(false)
+			.CreatePhysicsScene(true);
+		IEditorMiscProvider* ScopedWorldProvider = GetEditorMiscProvider();
+		void* ScopedEditorWorldHandle = ScopedWorldProvider
+			? ScopedWorldProvider->CreateScopedEditorWorld(TEXT("/Engine/WorldPartition/WorldPartitionUnitTest"), &ScopedWorldIVS, static_cast<int32>(EWorldType::None))
+			: nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (ScopedWorldProvider && ScopedEditorWorldHandle)
+			{
+				ScopedWorldProvider->DestroyScopedEditorWorld(ScopedEditorWorldHandle);
+			}
+		};
+
+		UWorld* World = (ScopedWorldProvider && ScopedEditorWorldHandle) ? ScopedWorldProvider->GetScopedEditorWorld(ScopedEditorWorldHandle) : nullptr;
 		if (!Test->TestNotNull(TEXT("Missing World Object"), World))
 		{
 			return;
@@ -308,7 +316,11 @@ namespace WorldPartitionTests
 			TestTrue(TEXT("Registered actor"), World->PersistentLevel->Actors.Find(LoadedActor.Get()) == INDEX_NONE);
 
 			// Make sure to cleanup world before collecting garbage so it gets uninitialized
-			ScopedEditorWorld.Reset();
+			if (ScopedWorldProvider && ScopedEditorWorldHandle)
+			{
+				ScopedWorldProvider->DestroyScopedEditorWorld(ScopedEditorWorldHandle);
+				ScopedEditorWorldHandle = nullptr;
+			}
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 			TestFalse(TEXT("Invalid container test"), Handle.IsValid());

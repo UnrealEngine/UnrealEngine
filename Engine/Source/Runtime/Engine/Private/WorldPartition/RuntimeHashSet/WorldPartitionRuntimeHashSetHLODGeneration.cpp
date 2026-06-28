@@ -22,8 +22,7 @@
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
 
 #if WITH_EDITOR
-#include "EditorLevelUtils.h"
-#include "EditorWorldUtils.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "EngineUtils.h"
 #endif
 
@@ -322,7 +321,11 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
 			FString LODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODLevel);
 
-			UPackage* LODPackage = LoadWorldPackageForEditor(LODLevelPackageName, EWorldType::Editor, LOAD_NoWarn);
+			UPackage* LODPackage = nullptr;
+			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+			{
+				LODPackage = MiscProvider->LoadWorldPackageForEditor(LODLevelPackageName, static_cast<int32>(EWorldType::Editor), LOAD_NoWarn);
+			}
 			if (!LODPackage)
 			{
 				LODPackage = CreatePackage(*LODLevelPackageName);

@@ -25,6 +25,9 @@
 #include "Animation/AnimBlueprint.h"
 #include "RenderingThread.h"
 #include "ShowFlags.h"
+// Ensure FLocalVertexFactory is fully defined before the skeletal-render headers below
+// pull in GPUSkinVertexFactory.h (whose FGPUSkinPassthroughVertexFactory derives from it).
+#include "LocalVertexFactory.h"
 #include "SkeletalRender.h"
 #include "SkinnedAssetCompiler.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -50,12 +53,12 @@
 #include "UObject/Stack.h"
 #if WITH_EDITOR
 #include "Engine/PoseWatch.h"
-#include "Settings/AnimBlueprintSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "SkeletalMeshComponentInstanceData.h"
-#include "Editor.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "Misc/ScopeRWLock.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Editor/IEditorMiscProvider.h"
 #endif
 
 #include "Chaos/Serialization/SerializedDataBuffer.h"
@@ -146,11 +149,6 @@ FAutoConsoleTaskPriority CPrio_ParallelAnimationEvaluationTask(
 /*static*/ FOnLODRequiredBonesUpdateMulticast USkeletalMeshComponent::OnLODRequiredBonesUpdate_Static;
 
 #if WITH_EDITOR
-namespace UE::Private
-{
-	extern UNREALED_API bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph);
-}
-
 struct SkeletalMeshUCSModifiedDataCleanupHelper
 {
 	static void CleanupData(USkeletalMeshComponent* Component)
@@ -169,8 +167,8 @@ struct SkeletalMeshUCSModifiedDataCleanupHelper
 			return;
 		}
 
-		UEdGraph* CSGraph = FBlueprintEditorUtils::FindUserConstructionScript(Blueprint);
-		if (!CSGraph || UE::Private::GraphContainsSetSkeletalMeshAssetNode(CSGraph))
+		UEdGraph* CSGraph = GEditorBlueprintUtilsProvider->FindUserConstructionScript(Blueprint);
+		if (!CSGraph || (GetEditorMiscProvider() && GetEditorMiscProvider()->GraphContainsSetSkeletalMeshAssetNode(CSGraph)))
 		{
 			return;
 		}
@@ -679,8 +677,8 @@ void USkeletalMeshComponent::PostInitProperties()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-#if WITH_EDITORONLY_DATA
-		if (!GetDefault<UAnimBlueprintSettings>()->bAllowAnimBlueprints && AnimationMode == EAnimationMode::AnimationBlueprint)
+#if WITH_EDITOR
+		if (!GEditorConfigProvider->GetAnimBlueprintSettingsAllowAnimBlueprints() && AnimationMode == EAnimationMode::AnimationBlueprint)
 		{
 			AnimationMode = EAnimationMode::AnimationSingleNode;
 		}
@@ -5735,7 +5733,8 @@ void USkeletalMeshComponent::UpdatePoseWatches()
 			{
 				if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(AnimBPGenClass->ClassGeneratedBy))
 				{
-					if (!GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(AnimBlueprint, false))
+					IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+					if (!AssetProvider || !AssetProvider->HasEditorForAsset(AnimBlueprint, false))
 					{
 						return;
 					}

@@ -3,9 +3,10 @@
 #include "WorldPartition/HLOD/HLODBlueprintLibrary.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Editor/IEditorMiscProvider.h"
+#include "GameFramework/Actor.h"
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
-#include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HLODBlueprintLibrary)
@@ -13,7 +14,8 @@
 bool UWorldPartitionHLODBlueprintLibrary::BuildHLODForActors(const TArray<AActor*>& InActors)
 {
 #if WITH_EDITOR
-	if (UWorld* World = GEditor->GetEditorWorldContext().World())
+	IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+	if (UWorld* World = WorldProvider->GetEditorWorld())
 	{
 		TArray<FBox> FilterVolumes;
 		for (const AActor* Actor : InActors)
@@ -29,7 +31,7 @@ bool UWorldPartitionHLODBlueprintLibrary::BuildHLODForActors(const TArray<AActor
 
 		if (FilterVolumes.Num() > 0)
 		{
-			return UWorldPartitionHLODsBuilder::BuildWithFilters(World, { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
+			return GetEditorMiscProvider()->BuildHLODsWithFilters(World, { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
 		}
 	}
 #endif
@@ -39,10 +41,10 @@ bool UWorldPartitionHLODBlueprintLibrary::BuildHLODForActors(const TArray<AActor
 bool UWorldPartitionHLODBlueprintLibrary::BuildHLODForVolume(const FBox& InBox)
 {
 #if WITH_EDITOR
-	if (UWorld* World = GEditor->GetEditorWorldContext().World())
+	if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 	{
 		TArray<FBox> FilterVolumes = { InBox };
-		return UWorldPartitionHLODsBuilder::BuildWithFilters(World, { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
+		return GetEditorMiscProvider()->BuildHLODsWithFilters(World, { MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes)) });
 	}
 #endif
 	return false;

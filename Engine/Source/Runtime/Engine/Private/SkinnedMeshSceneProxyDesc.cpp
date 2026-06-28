@@ -20,8 +20,8 @@
 #include "SkinnedMeshComponentHelper.h"
 #include "MeshComponentDebugRendering.h"
 
-#if WITH_EDITORONLY_DATA
-#include "Animation/DebugSkelMeshComponent.h"
+#if WITH_EDITOR
+#include "Editor/IEditorMiscProvider.h"
 #endif
 
 FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
@@ -47,8 +47,8 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #if UE_ENABLE_DEBUG_DRAWING
 	DebugDrawColor = InComponent->GetDebugDrawColor();
 #endif
-#if WITH_EDITORONLY_DATA
-	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
+#if WITH_EDITOR
+	bClothPainting = GetEditorMiscProvider()->IsDebugSkelMeshComponent(InComponent);
 #endif
 	if (GetScene())
 	{

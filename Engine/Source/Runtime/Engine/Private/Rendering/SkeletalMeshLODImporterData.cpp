@@ -7,7 +7,7 @@
 #include "Algo/AnyOf.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
-#include "ImportUtils/SkeletalMeshImportUtils.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshElementContainer.h"
 #include "Misc/ScopeRWLock.h"
@@ -710,7 +710,9 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	//We now save it after the processing is done so for old version we do it here when loading
 	if (Ar.IsLoading() && Version < RAW_SKELETAL_MESH_BULKDATA_VER_AlternateInfluence)
 	{
-		SkeletalMeshImportUtils::ProcessImportMeshInfluences(RawMesh, FString("Unknown")); // Not sure how to get owning mesh name at this point...
+		IEditorMiscProvider* MiscProvider = GetEditorMiscProvider();
+		check(MiscProvider);
+		MiscProvider->ProcessImportMeshInfluences(RawMesh, FString("Unknown")); // Not sure how to get owning mesh name at this point...
 	}
 
 	
@@ -775,30 +777,30 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	return Ar;
 }
 
-void FRawSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeltalMeshBulkDatas, UObject* Owner)
+void FRawSkeletalMeshBulkData::Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeletalMeshBulkDatas, UObject* Owner)
 {
-	Ar.CountBytes(RawSkeltalMeshBulkDatas.Num() * sizeof(FRawSkeletalMeshBulkData), RawSkeltalMeshBulkDatas.Num() * sizeof(FRawSkeletalMeshBulkData));
+	Ar.CountBytes(RawSkeletalMeshBulkDatas.Num() * sizeof(FRawSkeletalMeshBulkData), RawSkeletalMeshBulkDatas.Num() * sizeof(FRawSkeletalMeshBulkData));
 	if (Ar.IsLoading())
 	{
 		// Load array.
 		int32 NewNum;
 		Ar << NewNum;
-		RawSkeltalMeshBulkDatas.Empty(NewNum);
+		RawSkeletalMeshBulkDatas.Empty(NewNum);
 		for (int32 Index = 0; Index < NewNum; Index++)
 		{
-			int32 NewEntryIndex = RawSkeltalMeshBulkDatas.Add(MakeShared<FRawSkeletalMeshBulkData>());
+			int32 NewEntryIndex = RawSkeletalMeshBulkDatas.Add(MakeShared<FRawSkeletalMeshBulkData>());
 			check(NewEntryIndex == Index);
-			RawSkeltalMeshBulkDatas[Index].Get().Serialize(Ar, Owner);
+			RawSkeletalMeshBulkDatas[Index].Get().Serialize(Ar, Owner);
 		}
 	}
 	else
 	{
 		// Save array.
-		int32 Num = RawSkeltalMeshBulkDatas.Num();
+		int32 Num = RawSkeletalMeshBulkDatas.Num();
 		Ar << Num;
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			RawSkeltalMeshBulkDatas[Index].Get().Serialize(Ar, Owner);
+			RawSkeletalMeshBulkDatas[Index].Get().Serialize(Ar, Owner);
 		}
 	}
 }

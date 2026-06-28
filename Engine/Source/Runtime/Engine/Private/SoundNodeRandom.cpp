@@ -8,7 +8,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundNodeRandom)
 
 #if WITH_EDITOR
-	#include "Editor.h"
+	#include "Editor/IEditorEngineProvider.h"
 #endif
 
 static int32 MaxRandomBranchesCVar = 0;
@@ -84,7 +84,7 @@ void USoundNodeRandom::PostLoad()
 			}
 		}
 #if WITH_EDITOR
-		else if (GEditor != nullptr && (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != NULL))
+		else if (IEditorEngineProvider* EditorEngine = GetEditorEngineProvider(); EditorEngine && (EditorEngine->IsSimulatingInEditor() || EditorEngine->GetEditorPlayWorld()))
 		{
 			UpdatePIEHiddenNodes();
 		}
@@ -109,7 +109,8 @@ int32 USoundNodeRandom::ChooseNodeIndex(FActiveSound& ActiveSound)
 	float WeightSum = 0.0f;
 
 #if WITH_EDITOR
-	bool bIsPIESound = (GEditor != nullptr) && ((GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr) && ActiveSound.GetWorldID() > 0);
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	bool bIsPIESound = EditorEngine && (EditorEngine->IsSimulatingInEditor() || EditorEngine->GetEditorPlayWorld()) && ActiveSound.GetWorldID() > 0;
 
 	if (bIsPIESound)
 	{
@@ -216,7 +217,8 @@ void USoundNodeRandom::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT Node
 	}
 
 #if WITH_EDITOR
-	bool bIsPIESound = (GEditor != nullptr) && ((GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr) && ActiveSound.GetWorldID() > 0);
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	bool bIsPIESound = EditorEngine && (EditorEngine->IsSimulatingInEditor() || EditorEngine->GetEditorPlayWorld()) && ActiveSound.GetWorldID() > 0;
 #endif //WITH_EDITOR
 
 	// check to see if we have used up our random sounds

@@ -8,11 +8,10 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprint)
 
 #if WITH_EDITOR
+#include "Editor/IEditorConfigProvider.h"
+#include "Editor/IEditorAnimationEditorUtilsProvider.h"
+#include "Engine/SkeletalMesh.h"
 #include "IAnimationBlueprintEditorModule.h"
-#include "Settings/AnimBlueprintSettings.h"
-#endif
-#if WITH_EDITORONLY_DATA
-#include "AnimationEditorUtils.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////////
@@ -218,14 +217,16 @@ bool UAnimBlueprint::FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults& R
 void UAnimBlueprint::SetObjectBeingDebugged(UObject* NewObject)
 {
 	// Look for any linked instances and set them up too if they are not already open in an editor
-	AnimationEditorUtils::SetupDebugLinkedAnimInstances(this, NewObject);
+#if WITH_EDITOR
+	GEditorAnimationEditorUtilsProvider->SetupDebugLinkedAnimInstances(this, NewObject);
+#endif
 
 	Super::SetObjectBeingDebugged(NewObject);
 }
 
 bool UAnimBlueprint::SupportsEventGraphs() const
 {
-	return GetDefault<UAnimBlueprintSettings>()->bAllowEventGraphs;
+	return GEditorConfigProvider->GetAnimBlueprintSettingsAllowEventGraphs();
 }
 
 bool UAnimBlueprint::SupportsAnimLayers() const
@@ -235,12 +236,12 @@ bool UAnimBlueprint::SupportsAnimLayers() const
 
 bool UAnimBlueprint::SupportsDelegates() const
 {
-	return GetDefault<UAnimBlueprintSettings>()->bAllowDelegates;
+	return GEditorConfigProvider->GetAnimBlueprintSettingsAllowDelegates();
 }
 
 bool UAnimBlueprint::SupportsMacros() const
 {
-	return GetDefault<UAnimBlueprintSettings>()->bAllowMacros;
+	return GEditorConfigProvider->GetAnimBlueprintSettingsAllowMacros();
 }
 
 bool UAnimBlueprint::SupportsInputEvents() const
@@ -250,7 +251,7 @@ bool UAnimBlueprint::SupportsInputEvents() const
 	// To keep backwards compatibility we will allow users to enable them in case
 	// their project somehow relies on it in some custom node extension, but
 	// for new projects it should not be allowed. 
-	if (GetDefault<UAnimBlueprintSettings>()->bSupportInputEventsForBackwardsCompatibility)
+	if (GEditorConfigProvider->GetAnimBlueprintSettingsSupportInputEventsForBackwardsCompatibility())
 	{
 		return Super::SupportsInputEvents();
 	}
@@ -262,7 +263,7 @@ bool UAnimBlueprint::AllowFunctionOverride(const UFunction* const InFunction) co
 {
 	check(InFunction);
 
-	if (!GetDefault<UAnimBlueprintSettings>()->bRestrictBaseFunctionOverrides)
+	if (!GEditorConfigProvider->GetAnimBlueprintSettingsRestrictBaseFunctionOverrides())
 	{
 		return true;
 	}
@@ -270,7 +271,7 @@ bool UAnimBlueprint::AllowFunctionOverride(const UFunction* const InFunction) co
 	UClass* OwnerClass = InFunction->GetOwnerClass();
 	if (OwnerClass == UAnimInstance::StaticClass())
 	{
-		return GetDefault<UAnimBlueprintSettings>()->BaseFunctionOverrideAllowList.Contains(InFunction->GetFName());
+		return GEditorConfigProvider->GetAnimBlueprintSettingsBaseFunctionOverrideAllowListContains(InFunction->GetFName());
 	}
 	else
 	{

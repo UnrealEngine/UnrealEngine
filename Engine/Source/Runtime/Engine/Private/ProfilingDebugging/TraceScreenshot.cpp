@@ -12,7 +12,8 @@
 #include "UnrealClient.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorViewportProvider.h"
 #endif
 
 static void TraceScreenshotCommandCallback(const TArray<FString>& Args)
@@ -89,9 +90,13 @@ void FTraceScreenshot::RequestScreenshot(FString Name, bool bShowUI, const FLogC
 
 #if WITH_EDITOR
 	// If not running PIE or Simulation we have to force a redraw.
-	if (GEditor && !GEditor->IsPlayingSessionInEditor())
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	if (!(EditorEngine && EditorEngine->IsPlayingSessionInEditor()))
 	{
-		GEditor->RedrawAllViewports(/*bInvalidateHitProxies =*/false);
+		if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
+		{
+			ViewportProvider->RedrawAllViewports(/*bInvalidateHitProxies =*/false);
+		}
 	}
 #endif
 }

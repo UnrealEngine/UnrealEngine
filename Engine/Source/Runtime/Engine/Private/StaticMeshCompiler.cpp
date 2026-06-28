@@ -8,8 +8,9 @@
 #include "AssetCompilingManager.h"
 #include "Algo/NoneOf.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "ObjectCacheContext.h"
 #include "EngineLogs.h"
 #include "Settings/EditorExperimentalSettings.h"
@@ -21,6 +22,7 @@
 #include "TextureCompiler.h"
 #include "StaticMeshResources.h"
 #include "ShaderCompiler.h"
+#include "UObject/Package.h"
 #include "ContentStreaming.h"
 #include "EngineUtils.h"
 
@@ -671,9 +673,10 @@ void FStaticMeshCompilingManager::FinishCompilationsForGame()
 	{
 		FObjectCacheContextScope ObjectCacheScope;
 		// Supports both Game and PIE mode
-		const bool bIsPlaying = 
+		IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+		const bool bIsPlaying =
 			(GWorld && !GWorld->IsEditorWorld()) ||
-			(GEditor && GEditor->PlayWorld && !GEditor->IsSimulateInEditorInProgress());
+			(EditorEngine && EditorEngine->GetEditorPlayWorld() && !EditorEngine->IsSimulateInEditorInProgress());
 
 		if (bIsPlaying)
 		{

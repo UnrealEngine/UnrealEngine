@@ -46,7 +46,7 @@
 #include "AutoRTFM.h"
 
 #if WITH_EDITOR
-#include "Kismet2/ComponentEditorUtils.h"
+#include "Editor/IEditorComponentUtilsProvider.h"
 #include "ObjectCacheEventSink.h"
 #include "StaticMeshCompiler.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -3141,7 +3141,7 @@ bool UActorComponent::IsEditableWhenInherited() const
 #if WITH_EDITOR
 		if (CreationMethod == EComponentCreationMethod::Native && !IsTemplate())
 		{
-			bCanEdit = FComponentEditorUtils::GetPropertyForEditableNativeComponent(this) != nullptr;
+			bCanEdit = GEditorComponentUtilsProvider->GetPropertyForEditableNativeComponent(this) != nullptr;
 		}
 		else
 #endif

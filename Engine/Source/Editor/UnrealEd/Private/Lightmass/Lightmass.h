@@ -57,6 +57,8 @@ struct FLightmassMaterialExportSettings
 	}
 };
 
+namespace UE::Editor::Private { class FEditorStaticLightingProviderImpl; }
+
 /** Lightmass Exporter class */
 class FLightmassExporter
 {
@@ -271,7 +273,7 @@ private:
 	/** The world we are exporting from */
 	UWorld* World;
 
-	/** The ligthing context we are exporting for, used to acquire some mappings & GUIDs that are contextual  */
+	/** The lighting context we are exporting for, used to acquire some mappings & GUIDs that are contextual  */
 	const FStaticLightingBuildContext&	LightingContext;
 
 	/** Friends */
@@ -283,6 +285,8 @@ private:
 	friend class FLandscapeStaticLightingTextureMapping;
 	friend class FStaticLightingGlobalVolumeMapping;
 	friend class FLandscapeStaticLightingGlobalVolumeMapping;
+	// Static-lighting export provider impl; needs access to the exporter's private add-mapping members.
+	friend class UE::Editor::Private::FEditorStaticLightingProviderImpl;
 };
 
 /** Lightmass Importer class */

@@ -22,7 +22,6 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
-#include "Editor.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture.h"
 #include "HAL/FileManager.h"
@@ -31,8 +30,7 @@
 #include "Modules/ModuleManager.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Subsystems/EditorAssetSubsystem.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
@@ -532,14 +530,15 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 			UPackage* HLODResourcesPackage = GetHLODResourcesPackage();
 
 			// Find all assets being edited
-			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-			TArray<UObject*> AllAssets = AssetEditorSubsystem->GetAllEditedAssets();
+			IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+			check(AssetProvider);
+			TArray<UObject*> AllAssets = AssetProvider->GetAllEditedAssets();
 
 			for (UObject* Asset : AllAssets)
 			{
 				if (Asset->GetPackage() == HLODResourcesPackage)
 				{
-					AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
+					AssetProvider->CloseAllEditorsForAsset(Asset);
 				}
 			}
 		}
@@ -886,13 +885,14 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 		return ExportedAssets;
 	}	
 
-	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
-
 	FString MeshPackagePath = ExportRootPath / GetActorLabel();
 	FString MeshAssetName = FPackageName::GetLongPackageAssetName(MeshPackagePath);
 	FString AssetsRootPath = FPackageName::GetLongPackagePath(MeshPackagePath);
 
-	if (EditorAssetSubsystem->DoesAssetExist(MeshPackagePath))
+	IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+	check(AssetProvider);
+
+	if (AssetProvider->DoesAssetExist(MeshPackagePath))
 	{
 		OutErrorMessage = FString::Printf(TEXT("Mesh asset already exists at %s"), *MeshPackagePath);
 		return ExportedAssets;
@@ -910,7 +910,7 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 		}
 
 		FString MatPath = AssetsRootPath / Mat->GetName();
-		if (EditorAssetSubsystem->DoesAssetExist(MatPath))
+		if (AssetProvider->DoesAssetExist(MatPath))
 		{
 			OutErrorMessage = FString::Printf(TEXT("Material asset already exists at %s"), *MatPath);
 			return ExportedAssets;
@@ -927,7 +927,7 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 			}
 
 			FString TexPath = AssetsRootPath / Tex->GetName();
-			if (EditorAssetSubsystem->DoesAssetExist(TexPath))
+			if (AssetProvider->DoesAssetExist(TexPath))
 			{
 				OutErrorMessage = FString::Printf(TEXT("Texture asset already exists at %s"), *TexPath);
 				return ExportedAssets;

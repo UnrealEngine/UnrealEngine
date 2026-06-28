@@ -12,10 +12,9 @@
 #include "Engine/LODActor.h"
 #include "Engine/HLODProxy.h"
 #include "Engine/World.h"
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "UnrealEngine.h"
-#include "HierarchicalLOD.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "Misc/PathViews.h"
 #include "Modules/ModuleManager.h"
 #include "IHierarchicalLODUtilities.h"
@@ -65,7 +64,7 @@ void UHLODEngineSubsystem::UnregisterRecreateLODActorsDelegates()
 
 void UHLODEngineSubsystem::RegisterRecreateLODActorsDelegates()
 {
-	if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages && !bDisableHLODSpawningOnLoad)
+	if (GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages() && !bDisableHLODSpawningOnLoad)
 	{
 		OnPostWorldInitializationDelegateHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UHLODEngineSubsystem::RecreateLODActorsForWorld);
 		OnLevelAddedToWorldDelegateHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UHLODEngineSubsystem::RecreateLODActorsForLevel);
@@ -165,7 +164,7 @@ bool UHLODEngineSubsystem::CleanupHLOD(ALODActor* InLODActor)
 		UE_LOGF(LogEngine, Warning, "Deleting LODActor %ls with invalid HLODProxy. Resave %ls to silence warning.", *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
 		bShouldDestroyActor = true;
 	}
-	else if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
+	else if (GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages())
 	{
 		// LODActors will be recreated from the data contained in the HLODProxy packages
 		bShouldDestroyActor = true;
@@ -215,7 +214,7 @@ public:
 
 void FHLODDependencyGatherer::GatherDependencies(FGatherDependenciesContext& Context) const
 {
-	if (!GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)
+	if (!GEditorConfigProvider->GetHLODSettingsSaveLODActorsToHLODPackages())
 	{
 		return;
 	}

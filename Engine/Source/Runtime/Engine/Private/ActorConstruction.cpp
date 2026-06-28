@@ -7,6 +7,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "Serialization/ObjectReader.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "ActorTransactionAnnotation.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/BillboardComponent.h"
@@ -17,13 +18,11 @@
 #include "Engine/CullDistanceVolume.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "ScopedSuspendRerunConstructionScripts.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
 #include "Cooker/CookRand.h"
-#include "Editor.h"
-#else
-#include "Engine/World.h"
-#include "UObject/Package.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogBlueprintUserMessages);
@@ -781,12 +780,11 @@ void AActor::RerunConstructionScripts()
 			OldToNewComponentMapping.Add(ComponentData.OldComponent, ResolvedNewComponent);
 		}
 
-		if (GEditor && (OldToNewComponentMapping.Num() > 0))
+		if (OldToNewComponentMapping.Num() > 0)
 		{
-			GEditor->NotifyToolsOfObjectReplacement(OldToNewComponentMapping);
+			FCoreUObjectDelegates::OnObjectsReplaced.Broadcast(OldToNewComponentMapping);
 		}
 
-		// NotifyToolsOfObjectReplacement works only with UEditorEngine
 		// OnComponentsReplaced delegate broadcasts in standalone editor as well
 		if (OldToNewComponentMapping.Num() > 0)
 		{

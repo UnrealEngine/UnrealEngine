@@ -8,7 +8,6 @@
 #include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #endif
 

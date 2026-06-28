@@ -57,7 +57,11 @@ public:
 	* Export static lighting mesh instance data to an exporter 
 	* @param Exporter - export interface to process static lighting data
 	**/
-	UNREALED_API virtual void ExportMeshInstance(class FLightmassExporter* Exporter) const;
+	ENGINE_API virtual void ExportMeshInstance(class FLightmassExporter* Exporter) const;
+
+	/** Read access to the private StaticMesh/Primitive for static-lighting export. */
+	const UStaticMesh* GetStaticMesh() const { return StaticMesh; }
+	const UStaticMeshComponent* GetPrimitive() const { return Primitive; }
 
 	virtual const struct FSplineMeshParams* GetSplineParameters() const { return NULL; }
 
@@ -124,7 +128,7 @@ public:
 	 * Export static lighting mapping instance data to an exporter 
 	 * @param Exporter - export interface to process static lighting data
 	 */
-	UNREALED_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
+	ENGINE_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
 
 	ENGINE_API virtual void Serialize(FArchive& Ar);
 #endif	//WITH_EDITOR

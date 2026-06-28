@@ -6,12 +6,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionBlueprintLibrary)
 
 #if WITH_EDITOR
-#include "Subsystems/UnrealEditorSubsystem.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Engine/World.h" // UWorld::GetWorldPartition()
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "Editor.h"
 #endif
 
 FActorDesc::FActorDesc()
@@ -61,8 +61,7 @@ FDelegateHandle UWorldPartitionBlueprintLibrary::OnWorldPartitionUninitializedHa
 
 UWorld* UWorldPartitionBlueprintLibrary::GetEditorWorld()
 {
-	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
-	return UnrealEditorSubsystem ? UnrealEditorSubsystem->GetEditorWorld() : nullptr;
+	return GetEditorWorldProvider() ? GetEditorWorldProvider()->GetEditorWorld() : nullptr;
 }
 
 UWorldPartition* UWorldPartitionBlueprintLibrary::GetWorldPartition()

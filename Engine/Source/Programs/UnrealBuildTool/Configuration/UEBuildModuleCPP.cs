@@ -211,7 +211,6 @@ namespace UnrealBuildTool
 			new("Engine", "AudioMixer"),
 			new("Engine", "GameplayTags"),
 			new("Engine", "Kismet"),
-			new("Engine", "UnrealEd"),
 			new("FunctionalTesting", "UnrealEd"),
 			new("GraphEditor", "Kismet"),
 			new("Kismet", "BlueprintGraph"),

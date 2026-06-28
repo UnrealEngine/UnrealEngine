@@ -5,7 +5,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorDescContainer)
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Algo/Transform.h"
 #include "Engine/Level.h"
@@ -677,7 +677,8 @@ bool UActorDescContainer::RemoveActor(const FGuid& ActorGuid)
 
 bool UActorDescContainer::ShouldRegisterDelegates() const
 {
-	return GEditor && !IsTemplate() && !IsRunningCookCommandlet();
+	IEditorEngineProvider* EditorEngineProvider = GetEditorEngineProvider();
+	return EditorEngineProvider && EditorEngineProvider->IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
 }
 
 void UActorDescContainer::RegisterEditorDelegates()

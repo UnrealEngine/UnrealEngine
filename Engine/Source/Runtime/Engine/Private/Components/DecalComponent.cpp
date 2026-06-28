@@ -19,12 +19,11 @@
 #include "DeferredDecalSceneProxyDesc.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
@@ -479,7 +478,7 @@ void UDecalComponent::OnRegister()
 	Super::OnRegister();
 
 #if WITH_EDITOR
-	if (DecalMaterial && DecalMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal && GEditor)
+	if (DecalMaterial && DecalMaterial->GetMaterial()->MaterialDomain != MD_DeferredDecal && GetEditorAssetProvider())
 	{
 		static TWeakPtr<class SNotificationItem> NotificationHandle;
 		if (!NotificationHandle.IsValid())
@@ -495,7 +494,7 @@ void UDecalComponent::OnRegister()
 				FText::FromString(DecalMaterial->GetName()));
 			Info.Hyperlink = FSimpleDelegate::CreateWeakLambda(this, [this]
 				{
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(DecalMaterial);
+					GetEditorAssetProvider()->OpenEditorForAsset(DecalMaterial);
 				});
 
 			NotificationHandle = FSlateNotificationManager::Get().AddNotification(Info);

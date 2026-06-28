@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameFramework/InputDeviceSubsystem.h"
+#include "Editor/EditorEngineDelegates.h"
+#include "Engine/Engine.h"
 #include "GameFramework/InputDeviceProperties.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"			// For RegisterInputPreProcessor
@@ -12,10 +14,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputDeviceSubsystem)
 
 #if WITH_EDITOR
-#include "Editor.h"		// For PIE delegates
-#include "Editor/EditorEngineDelegates.h"
-#else
-#include "Engine/Engine.h"
+#include "Editor/IEditorEngineProvider.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogInputDeviceProperties);
@@ -298,7 +297,8 @@ bool UInputDeviceSubsystem::IsTickable() const
 	const bool bWantsTick = !ActiveProperties.IsEmpty() || !PropertiesPendingRemoval.IsEmpty();
 #if WITH_EDITOR
 	// If we are PIE'ing, then check if PIE is paused
-	if (GEditor && (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld))
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	if (EditorEngine && (EditorEngine->IsSimulatingInEditor() || EditorEngine->GetEditorPlayWorld()))
 	{
 		return bIsPIEPlaying && bWantsTick;
 	}	

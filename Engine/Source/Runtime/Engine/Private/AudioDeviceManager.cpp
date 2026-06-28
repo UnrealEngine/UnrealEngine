@@ -25,7 +25,7 @@
 
 
 #if WITH_EDITOR
-#include "Settings/LevelEditorMiscSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 
 // ENTRYPOINT
@@ -294,7 +294,7 @@ FAudioDeviceParams FAudioDeviceManager::GetDefaultParamsForNewWorld()
 	// GIsEditor is necessary here to ignore this setting for -game situations.
 	if (GIsEditor)
 	{
-		bCreateNewAudioDeviceForPlayInEditor = GetDefault<ULevelEditorMiscSettings>()->bCreateNewAudioDeviceForPlayInEditor;
+		bCreateNewAudioDeviceForPlayInEditor = GEditorConfigProvider->GetLevelEditorMiscSettingsCreateNewAudioDeviceForPlayInEditor();
 	}
 
 	if (GCVarForcePieClientsToShareAudio)

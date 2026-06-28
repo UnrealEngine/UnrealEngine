@@ -5,7 +5,8 @@
 #include "Misc/HierarchicalLogArchive.h"
 #include "WorldPartition/WorldPartitionStreamingGenerationContext.h"
 
-#include "Editor.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Engine/World.h"
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Sort.h"
@@ -64,15 +65,16 @@ static FAutoConsoleCommand DumpStreamingGenerationLog(
 	TEXT("Dump the streaming generation log."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		if (!GEditor)
+		IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+		if (!WorldProvider)
 		{
 			UE_LOGF(LogWorldPartition, Error, "Streaming generation log can only be created in the editor");
 		}
-		else if (GEditor->GetPIEWorldContext())
+		else if (WorldProvider->HasPIEWorldContext())
 		{
 			UE_LOGF(LogWorldPartition, Error, "Streaming generation log can't be created during a PIE session");
 		}
-		else if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		else if (UWorld* World = WorldProvider->GetEditorWorld())
 		{
 			if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 			{

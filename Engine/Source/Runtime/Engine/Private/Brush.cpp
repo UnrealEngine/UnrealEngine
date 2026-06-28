@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Engine/Brush.h"
+#include "Engine/Engine.h"
 #include "Engine/Polys.h"
 #include "Engine/Level.h"
 #include "EngineLogs.h"
@@ -16,13 +17,12 @@
 #include "ActorEditorUtils.h"
 #include "UObject/UnrealType.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(Brush)
-
 #if WITH_EDITOR
-#include "Editor.h"
-#else
-#include "Engine/Engine.h"
+#include "Editor/IEditorViewportProvider.h"
+#include "Engine/World.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Brush)
 
 #if WITH_EDITOR
 /** Define static delegate */
@@ -148,7 +148,7 @@ void ABrush::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		if (!PropertyChangedEvent.Property || PropertyChangedEvent.Property->GetFName() != ActorLabelName)
 		{
 			// BSP can only be rebuilt during a transaction
-			GEditor->RebuildAlteredBSP();
+			GetEditorViewportProvider()->RebuildAlteredBSP();
 		}
 	}
 

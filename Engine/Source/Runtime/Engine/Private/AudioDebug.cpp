@@ -16,11 +16,10 @@
 #include "UObject/UObjectIterator.h"
 #include "UnrealEngine.h"
 
+#include "UnrealClient.h"
 #if WITH_EDITOR
 #include "Engine/GameViewportClient.h"
-#include "LevelEditorViewport.h"
-#else
-#include "UnrealClient.h"
+#include "Editor/IEditorViewportProvider.h"
 #endif // WITH_EDITOR
 
 
@@ -1345,28 +1344,13 @@ namespace Audio
 		}
 
 #if WITH_EDITOR
-		if (GEditor)
+		// Level editor viewport may not be a game viewport, but should still display debug stats, so check if this case is covered and display accordingly
+		if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
 		{
-			// Level editor viewport may not be a game viewport, but should still display debug stats, so check if this case is covered and display accordingly
-			const TArray<FLevelEditorViewportClient*>& LevelViewportClients = GEditor->GetLevelViewportClients();
-			for (FLevelEditorViewportClient* ViewportClient : LevelViewportClients)
+			const FText SystemDisplayName = NSLOCTEXT("AudioDebugger", "AudioDebugger_DrawDebugData", "Audio Debug Data");
+			if (FViewport* EditorViewport = ViewportProvider->PrepareAudioDebugViewport(&World, SystemDisplayName, DrawDebugStatsEnabled()))
 			{
-				if (ViewportClient && ViewportClient->Viewport)
-				{
-					UWorld* EditorWorld = ViewportClient->GetWorld();
-					if (EditorWorld && EditorWorld == &World)
-					{
-						const FText SystemDisplayName = NSLOCTEXT("AudioDebugger", "AudioDebugger_DrawDebugData", "Audio Debug Data");
-						if (DrawDebugStatsEnabled())
-						{
-							ViewportClient->AddRealtimeOverride(true, SystemDisplayName);
-						}
-
-						ViewportClient->RemoveRealtimeOverride(SystemDisplayName);
-
-						return DrawDebugStatsInternal(World, *ViewportClient->Viewport, InCanvas, InY);
-					}
-				}
+				return DrawDebugStatsInternal(World, *EditorViewport, InCanvas, InY);
 			}
 		}
 #endif // WITH_EDITOR

@@ -37,8 +37,8 @@
 #include "Misc/HashBuilder.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "LevelEditorViewport.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorViewportProvider.h"
 #include "LevelUtils.h"
 #include "WorldPartition/WorldPartitionPropertyOverride.h"
 #endif
@@ -1014,11 +1014,12 @@ void UWorldPartitionSubsystem::UpdateStreamingSources()
 		{
 			bool bAllowPlayerControllerStreamingSources = true;
 #if WITH_EDITOR
-			if (UWorldPartition::IsSimulating())
+			IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider();
+			FVector ViewLocation = FVector::ZeroVector;
+			FRotator ViewRotation = FRotator::ZeroRotator;
+			if (UWorldPartition::IsSimulating() && ViewportProvider && ViewportProvider->GetActiveViewportViewTransform(ViewLocation, ViewRotation))
 			{
 				// We are in the SIE
-				const FVector ViewLocation = GCurrentLevelEditingViewportClient->GetViewLocation();
-				const FRotator ViewRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
 				StreamingSources.Add(FWorldPartitionStreamingSource(NAME_SIEStreamingSource, ViewLocation, ViewRotation, EStreamingSourceTargetState::Activated, /*bBlockOnSlowLoading=*/false, EStreamingSourcePriority::Default, false));
 				bAllowPlayerControllerStreamingSources = false;
 			}
@@ -1450,7 +1451,8 @@ bool UWorldPartitionSubsystem::CanDebugDraw() const
 		return false;
 	}
 
-	if (!bIsDedicatedServer && UWorldPartition::IsSimulating(false) && (!GEditor || (GetWorld() != GEditor->PlayWorld)))
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	if (!bIsDedicatedServer && UWorldPartition::IsSimulating(false) && (GetWorld() != (EditorEngine ? EditorEngine->GetEditorPlayWorld() : nullptr)))
 	{
 		return false;
 	}

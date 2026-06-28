@@ -16,7 +16,7 @@
 #include "Streaming/StreamingWorldSubsystemInterface.h"
 
 #if WITH_EDITOR
-#include "EditorLevelUtils.h"
+#include "Editor/EditorLevelUtilsTypes.h"
 #include "Internationalization/Text.h"
 #endif
 
@@ -220,7 +220,7 @@ private:
 	ENGINE_API void RegisterLoadedLevelStreamingLevelInstance(ULevelStreamingLevelInstance* LevelStreaming);
 
 #if WITH_EDITOR
-	ENGINE_API ULevelStreamingLevelInstanceEditor* CreateNewStreamingLevelForWorld(UWorld& InWorld, const EditorLevelUtils::FCreateNewStreamingLevelForWorldParams& InParams);
+	ENGINE_API ULevelStreamingLevelInstanceEditor* CreateNewStreamingLevelForWorld(UWorld& InWorld, const FCreateNewStreamingLevelForWorldParams& InParams);
 
 	ENGINE_API void ResetLoadersForWorldAssetInternal(const FString& WorldAsset);
 	ENGINE_API void OnAssetsPreDelete(const TArray<UObject*>& Objects);

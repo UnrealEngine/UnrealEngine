@@ -67,6 +67,7 @@
 #include "UnrealEdMisc.h"
 #include "FileHelpers.h"
 #include "UnrealEdGlobals.h"
+#include "Editor/UnrealEdEditorProviders.h"
 #include "EditorAnalytics.h"
 #include "AudioDevice.h"
 #include "BusyCursor.h"

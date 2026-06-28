@@ -10,7 +10,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "PrecomputedVolumetricLightmap.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
-#include "WorldPartition/StaticLightingData/StaticLightingDescriptors.h"
+#include "Editor/IEditorStaticLightingProvider.h"
 
 #if WITH_EDITOR
 
@@ -45,7 +45,7 @@ FStaticLightingBuildContext::FStaticLightingBuildContext(UWorld* InWorld, ULevel
 	{
 		VolumetricLightMapGridDesc = new FVolumetricLightMapGridDesc;
 		VolumetricLightMapGridDesc->Initialize(InWorld, InWorld->GetWorldPartition()->GetRuntimeWorldBounds());
-		Descriptors = FStaticLightingDescriptors::Get();
+		Descriptors = GEditorStaticLightingProvider->GetDescriptors();
 	}	
 	else
 	{
@@ -265,7 +265,7 @@ UMapBuildDataRegistry* FStaticLightingBuildContext::GetOrCreateRegistryForActor(
 
 	if (Descriptors)
 	{
-		Registry = Descriptors->GetOrCreateRegistryForActor(Actor);
+		Registry = GEditorStaticLightingProvider->GetOrCreateRegistryForActor(Descriptors, Actor);
 	}
 
 	if (!Registry)

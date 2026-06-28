@@ -9,7 +9,7 @@
 #if WITH_EDITOR
 #include "GameFramework/Actor.h"
 #include "GameFramework/WorldSettings.h"
-#include "Kismet2/ComponentEditorUtils.h"
+#include "Editor/IEditorComponentUtilsProvider.h"
 #endif
 
 
@@ -60,7 +60,7 @@ namespace FActorEditorUtils
 				if (Component->CreationMethod == EComponentCreationMethod::Native)
 				{
 					// Make sure it's an exposed native component
-					if (FComponentEditorUtils::GetPropertyForEditableNativeComponent(Component))
+					if (GEditorComponentUtilsProvider->GetPropertyForEditableNativeComponent(Component))
 					{
 						OutEditableComponents.Add(Component);
 					}

@@ -38,16 +38,18 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintGeneratedClass)
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
 #include "CookerSettings.h"
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "BlueprintCompilationManager.h"
 #include "Engine/LevelScriptBlueprint.h"
+#include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "UObject/CookedMetaData.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectGlobals.h"
-extern UNREALED_API class UEditorEngine* GEditor;
 #else
 #include "UObject/LinkerLoad.h"
 #endif //WITH_EDITOR
@@ -429,7 +431,7 @@ void UBlueprintGeneratedClass::PostLoad()
 #if WITH_EDITORONLY_DATA
 #if WITH_EDITOR
 	// Make BPGC from a cooked package standalone so it doesn't get GCed
-	if (GEditor && bCooked)
+	if (GIsEditor && bCooked)
 	{
 		SetFlags(RF_Standalone);
 	}
@@ -2202,7 +2204,7 @@ UClass* UBlueprintGeneratedClass::RegenerateClass(UClass* ClassToRegenerate, UOb
 
 		if (SimpleConstructionScript)
 		{
-			FBlueprintEditorUtils::PreloadConstructionScript(SimpleConstructionScript);
+			GEditorBlueprintUtilsProvider->PreloadConstructionScript(SimpleConstructionScript);
 		}
 
 		if (InheritableComponentHandler)
@@ -2211,7 +2213,7 @@ UClass* UBlueprintGeneratedClass::RegenerateClass(UClass* ClassToRegenerate, UOb
 		}
 
 		// Make BPGC from a cooked package standalone so it doesn't get GCed
-		if (GEditor && bCooked)
+		if (GIsEditor && bCooked)
 		{
 			SetFlags(RF_Standalone);
 		}

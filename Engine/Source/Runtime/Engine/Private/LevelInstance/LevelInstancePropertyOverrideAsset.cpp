@@ -17,11 +17,10 @@
 #include "WorldPartition/LevelInstance/LevelInstancePropertyOverrideDesc.h"
 #include "Misc/EditorPathHelper.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
-#include "FileHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelUtils.h"
-#include "Editor.h"
+#include "Editor/IEditorSelectionProvider.h"
 #include "Algo/Reverse.h"
 
 struct FLevelInstancePropertyOverrideUtils
@@ -251,7 +250,7 @@ void ULevelInstancePropertyOverrideAsset::ResetPropertyOverridesForActor(ULevelS
 		InActor->GetExternalPackage()->SetDirtyFlag(!bPackageDirty);
 
 		// This will refresh selection and gizmo
-		GEditor->NoteSelectionChange();
+		GetEditorSelectionProvider()->NoteSelectionChange();
 	}
 }
 

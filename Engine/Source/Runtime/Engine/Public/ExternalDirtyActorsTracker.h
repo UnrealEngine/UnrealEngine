@@ -7,7 +7,6 @@
 #include "TickableEditorObject.h"
 #include "UObject/Package.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 
 class ULevel;

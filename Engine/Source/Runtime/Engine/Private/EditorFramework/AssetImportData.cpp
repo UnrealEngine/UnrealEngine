@@ -12,7 +12,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetImportData)
 
 #if WITH_EDITOR
-#include "Editor/EditorPerProjectUserSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 
 
@@ -328,7 +328,7 @@ FString UAssetImportData::SanitizeImportFilename(const FString& InPath, const FS
 	}
 
 #if WITH_EDITOR
-	FString BaseSourceFolder = GetDefault<UEditorPerProjectUserSettings>()->DataSourceFolder.Path;
+	FString BaseSourceFolder = GEditorConfigProvider->GetEditorPerProjectUserSettingsDataSourceFolder();
 	if (!BaseSourceFolder.IsEmpty() && FPaths::DirectoryExists(BaseSourceFolder))
 	{
 		//Make sure the source folder is clean to do relative operation
@@ -384,7 +384,7 @@ FString UAssetImportData::ResolveImportFilename(FStringView InRelativePath, FStr
 	}
 
 #if WITH_EDITOR
-	FString BaseSourceFolder = GetDefault<UEditorPerProjectUserSettings>()->DataSourceFolder.Path;
+	FString BaseSourceFolder = GEditorConfigProvider->GetEditorPerProjectUserSettingsDataSourceFolder();
 	if (!BaseSourceFolder.IsEmpty() && FPaths::DirectoryExists(BaseSourceFolder))
 	{
 		//Make sure the source folder is clean to do relative operation

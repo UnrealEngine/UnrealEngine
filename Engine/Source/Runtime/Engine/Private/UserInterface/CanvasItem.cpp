@@ -19,12 +19,11 @@
 #include "Math/RotationMatrix.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TextureResource.h"
+#include "Engine/Engine.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Selection.h"
-#else
-#include "Engine/Engine.h"
+#include "Editor/IEditorSelectionProvider.h"
+#include "Engine/Texture.h"
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("CanvasTileTextureItem Time"),STAT_Canvas_TileTextureItemTime,STATGROUP_Canvas);
@@ -236,7 +235,7 @@ void FCanvasItemTestbed::Draw( class FViewport* Viewport, class FCanvas* Canvas 
 // 	NGon2.Draw( Canvas );
 
 	// Texture
-	UTexture* SelectedTexture = GEditor->GetSelectedObjects()->GetTop<UTexture>();	
+	UTexture* SelectedTexture = Cast<UTexture>(GetEditorSelectionProvider() ? GetEditorSelectionProvider()->GetFirstSelectedObjectOfClass(UTexture::StaticClass()) : nullptr);
 	if( ( SelectedTexture ) && ( bShowTiles == true ))
 	{
 		// Plain tex

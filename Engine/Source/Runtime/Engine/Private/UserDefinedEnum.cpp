@@ -10,7 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserDefinedEnum)
 
 #if WITH_EDITOR
-#include "Kismet2/EnumEditorUtils.h"
+#include "Editor/IEditorEnumUtilsProvider.h"
 #include "UObject/CookedMetaData.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
@@ -45,12 +45,13 @@ void UUserDefinedEnum::Serialize(FArchive& Ar)
 		// Apply any transformations right away so that the enum is consistent at the end of its serialization during loading.
 		if (!Ar.IsObjectReferenceCollector() && !Ar.IsCountingMemory() && !Ar.IsTransacting())
 		{
-			FEnumEditorUtils::UpdateAfterPathChanged(this);
+			IEditorEnumUtilsProvider* EnumUtils = GEditorEnumUtilsProvider;
+			EnumUtils->UpdateAfterPathChanged(this);
 			if (NumEnums() > 1 && DisplayNameMap.Num() == 0) // >1 because User Defined Enums always have a "MAX" entry
 			{
-				FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(this);
+				EnumUtils->UpgradeDisplayNamesFromMetaData(this);
 			}
-			FEnumEditorUtils::EnsureAllDisplayNamesExist(this);
+			EnumUtils->EnsureAllDisplayNamesExist(this);
 		}
 	}
 #endif // WITH_EDITOR
@@ -67,7 +68,8 @@ FString UUserDefinedEnum::GenerateFullEnumName(const TCHAR* InEnumName) const
 #if WITH_EDITOR
 bool UUserDefinedEnum::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 {
-	if (!FEnumEditorUtils::IsNameAvailebleForUserDefinedEnum(FName(NewName)))
+	IEditorEnumUtilsProvider* EnumUtils = GEditorEnumUtilsProvider;
+	if (!EnumUtils->IsNameAvailebleForUserDefinedEnum(FName(NewName)))
 	{
 		UE_LOGF(LogClass, Warning, "UEnum::Rename: Name '%ls' is already used.", NewName);
 		return false;
@@ -77,7 +79,7 @@ bool UUserDefinedEnum::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFl
 
 	if (bSucceeded)
 	{
-		FEnumEditorUtils::UpdateAfterPathChanged(this);
+		EnumUtils->UpdateAfterPathChanged(this);
 	}
 
 	return bSucceeded;
@@ -88,7 +90,7 @@ void UUserDefinedEnum::PostDuplicate(bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 	if(!bDuplicateForPIE)
 	{
-		FEnumEditorUtils::UpdateAfterPathChanged(this);
+		GEditorEnumUtilsProvider->UpdateAfterPathChanged(this);
 	}
 }
 
@@ -108,7 +110,7 @@ void UUserDefinedEnum::PostLoad()
 void UUserDefinedEnum::PostEditUndo()
 {
 	Super::PostEditUndo();
-	FEnumEditorUtils::PostEditUndo(this);
+	GEditorEnumUtilsProvider->PostEditUndo(this);
 }
 
 void UUserDefinedEnum::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -170,13 +172,14 @@ void UUserDefinedEnum::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext
 
 FString UUserDefinedEnum::GenerateNewEnumeratorName()
 {
+	IEditorEnumUtilsProvider* EnumUtils = GEditorEnumUtilsProvider;
 	FString EnumNameString;
-	do 
+	do
 	{
 		EnumNameString = FString::Printf(TEXT("NewEnumerator%u"), UniqueNameIndex);
 		++UniqueNameIndex;
-	} 
-	while (!FEnumEditorUtils::IsProperNameForUserDefinedEnumerator(this, EnumNameString));
+	}
+	while (!EnumUtils->IsProperNameForUserDefinedEnumerator(this, EnumNameString));
 	return EnumNameString;
 }
 
@@ -185,7 +188,7 @@ FString UUserDefinedEnum::GenerateNewEnumeratorName()
 int64 UUserDefinedEnum::ResolveEnumerator(FArchive& Ar, int64 EnumeratorValue) const
 {
 #if WITH_EDITOR
-	return FEnumEditorUtils::ResolveEnumerator(this, Ar, EnumeratorValue);
+	return GEditorEnumUtilsProvider->ResolveEnumerator(this, Ar, EnumeratorValue);
 #else // WITH_EDITOR
 	ensure(false);
 	return EnumeratorValue;

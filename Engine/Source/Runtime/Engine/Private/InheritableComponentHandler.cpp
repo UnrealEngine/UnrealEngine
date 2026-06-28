@@ -5,13 +5,12 @@
 #include "Engine/SCS_Node.h"
 #include "EngineLogs.h"
 #include "UObject/BlueprintsObjectVersion.h"
+#include "UObject/LinkerLoad.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InheritableComponentHandler)
 
 #if WITH_EDITOR
-#include "Kismet2/BlueprintEditorUtils.h"
-#else
-#include "UObject/LinkerLoad.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #endif // WITH_EDITOR
 
 // UInheritableComponentHandler
@@ -607,7 +606,7 @@ UActorComponent* FComponentKey::GetOriginalTemplate(const FName& TemplateName) c
 #if WITH_EDITOR
 	else if (IsUCSKey())
 	{
-		ComponentTemplate = FBlueprintEditorUtils::FindUCSComponentTemplate(*this, TemplateName);
+		ComponentTemplate = GEditorBlueprintUtilsProvider->FindUCSComponentTemplate(*this, TemplateName);
 	}
 #endif // WITH_EDITOR
 	return ComponentTemplate;

@@ -40,7 +40,7 @@
 #include "Serialization/EditorBulkDataWriter.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "Editor/EditorEngineDelegates.h"
 #endif
 
@@ -1769,7 +1769,8 @@ void UStreamableSparseVolumeTexture::RecacheFrames()
 #if WITH_EDITOR
 bool UStreamableSparseVolumeTexture::ShouldRegisterDelegates()
 {
-	return GEditor && !IsTemplate() && !IsRunningCookCommandlet();
+	IEditorEngineProvider* EditorEngineProvider = GetEditorEngineProvider();
+	return EditorEngineProvider && EditorEngineProvider->IsEditorEnginePresent() && !IsTemplate() && !IsRunningCookCommandlet();
 }
 void UStreamableSparseVolumeTexture::RegisterEditorDelegates()
 {

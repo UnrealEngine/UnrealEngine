@@ -6,10 +6,10 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelInstanceEditorObject)
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
-#include "EditorLevelUtils.h"
+#include "Editor/IEditorLevelUtilsProvider.h"
 #include "Engine/LevelStreaming.h"
+#include "Engine/World.h"
 #include "LevelUtils.h"
 #include "LevelInstance/LevelInstanceEditorLevelStreaming.h"
 #endif
@@ -51,14 +51,17 @@ void ULevelInstanceEditorObject::EnterEdit(UWorld* InEditWorld)
 	check(!EditWorld);
 
 	EditWorld = InEditWorld;
-	EditorLevelUtils::OnMoveActorsToLevelEvent.AddUObject(this, &ULevelInstanceEditorObject::OnMoveActorsToLevel);
+	GEditorLevelUtilsProvider->AddOnMoveActorsToLevel(this, [this](const TArray<AActor*>& ActorsToMove, const ULevel* DestLevel)
+	{
+		OnMoveActorsToLevel(ActorsToMove, DestLevel);
+	});
 	FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &ULevelInstanceEditorObject::OnObjectPreSave);
 	UE::Editor::Assets::OnPackageDeleted.AddUObject(this, &ULevelInstanceEditorObject::OnPackageDeleted);
 }
 
 void ULevelInstanceEditorObject::ExitEdit()
 {
-	EditorLevelUtils::OnMoveActorsToLevelEvent.RemoveAll(this);
+	GEditorLevelUtilsProvider->RemoveOnMoveActorsToLevelByObject(this);
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
 	UE::Editor::Assets::OnPackageDeleted.RemoveAll(this);
 

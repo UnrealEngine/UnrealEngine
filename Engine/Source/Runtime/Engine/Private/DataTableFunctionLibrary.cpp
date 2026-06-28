@@ -7,7 +7,7 @@
 
 #if WITH_EDITOR
 #include "EditorFramework/AssetImportData.h"
-#include "Factories/CSVImportFactory.h"
+#include "Editor/IEditorAssetFactoryProvider.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #endif //WITH_EDITOR
@@ -319,24 +319,9 @@ bool UDataTableFunctionLibrary::FillDataTableFromCSVString(UDataTable* DataTable
 		return false;
 	}
 
-	UCSVImportFactory* ImportFactory = NewObject<UCSVImportFactory>();
-	ImportFactory->AutomatedImportSettings.bForceAutomatedImport = ImportRowStruct != nullptr;
-	ImportFactory->AutomatedImportSettings.ImportRowStruct = ImportRowStruct;
-
-	bool bWasCancelled = false;
-	const TCHAR* Buffer = *InString;
-	UObject* Result = ImportFactory->FactoryCreateText(DataTable->GetClass()
-		, DataTable->GetOuter()
-		, DataTable->GetFName()
-		, DataTable->GetFlags()
-		, nullptr
-		, TEXT("csv")
-		, Buffer
-		, Buffer + InString.Len()
-		, nullptr
-		, bWasCancelled);
-
-	return Result != nullptr && !bWasCancelled;
+	IEditorAssetFactoryProvider* AssetFactoryProvider = GEditorAssetFactoryProvider;
+	UObject* Result = AssetFactoryProvider->ImportDataTableText(DataTable, InString, ImportRowStruct, /*bAsJson*/ false);
+	return Result != nullptr;
 }
 
 bool UDataTableFunctionLibrary::FillDataTableFromCSVFile(UDataTable* DataTable, const FString& InFilePath, UScriptStruct* ImportRowStruct)
@@ -355,11 +340,7 @@ bool UDataTableFunctionLibrary::FillDataTableFromCSVFile(UDataTable* DataTable, 
 
 	DataTable->AssetImportData->Update(InFilePath);
 
-	UCSVImportFactory* ImportFactory = NewObject<UCSVImportFactory>();
-	ImportFactory->AutomatedImportSettings.bForceAutomatedImport = ImportRowStruct != nullptr;
-	ImportFactory->AutomatedImportSettings.ImportRowStruct = ImportRowStruct;
-	
-	return ImportFactory->ReimportCSV(DataTable) == EReimportResult::Succeeded;
+	return GEditorAssetFactoryProvider->ReimportDataTableCSV(DataTable, ImportRowStruct);
 }
 
 bool UDataTableFunctionLibrary::FillDataTableFromJSONString(UDataTable* DataTable, const FString& InString, UScriptStruct* ImportRowStruct)
@@ -370,24 +351,9 @@ bool UDataTableFunctionLibrary::FillDataTableFromJSONString(UDataTable* DataTabl
 		return false;
 	}
 
-	UCSVImportFactory* ImportFactory = NewObject<UCSVImportFactory>();
-	ImportFactory->AutomatedImportSettings.bForceAutomatedImport = ImportRowStruct != nullptr;
-	ImportFactory->AutomatedImportSettings.ImportRowStruct = ImportRowStruct;
-
-	bool bWasCancelled = false;
-	const TCHAR* Buffer = *InString;
-	UObject* Result = ImportFactory->FactoryCreateText(DataTable->GetClass()
-		, DataTable->GetOuter()
-		, DataTable->GetFName()
-		, DataTable->GetFlags()
-		, nullptr
-		, TEXT("json")
-		, Buffer
-		, Buffer + InString.Len()
-		, nullptr
-		, bWasCancelled);
-
-	return Result != nullptr && !bWasCancelled;
+	IEditorAssetFactoryProvider* AssetFactoryProvider = GEditorAssetFactoryProvider;
+	UObject* Result = AssetFactoryProvider->ImportDataTableText(DataTable, InString, ImportRowStruct, /*bAsJson*/ true);
+	return Result != nullptr;
 }
 
 bool UDataTableFunctionLibrary::FillDataTableFromJSONFile(UDataTable* DataTable, const FString& InFilePath, UScriptStruct* ImportRowStruct)
@@ -412,11 +378,7 @@ bool UDataTableFunctionLibrary::FillDataTableFromJSONFile(UDataTable* DataTable,
 
 	DataTable->AssetImportData->Update(InFilePath);
 
-	UCSVImportFactory* ImportFactory = NewObject<UCSVImportFactory>();
-	ImportFactory->AutomatedImportSettings.bForceAutomatedImport = ImportRowStruct != nullptr;
-	ImportFactory->AutomatedImportSettings.ImportRowStruct = ImportRowStruct;
-	
-	return ImportFactory->ReimportCSV(DataTable) == EReimportResult::Succeeded;
+	return GEditorAssetFactoryProvider->ReimportDataTableCSV(DataTable, ImportRowStruct);
 }
 
 bool UDataTableFunctionLibrary::ExportDataTableToCSVString(const UDataTable* DataTable, FString& OutCSVString)

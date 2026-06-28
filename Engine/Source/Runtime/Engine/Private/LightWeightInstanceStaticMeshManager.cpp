@@ -4,19 +4,18 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Engine/World.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
 #include "GameFramework/LightWeightInstanceSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Templates/Greater.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(LightWeightInstanceStaticMeshManager)
+#include "TimerManager.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#else
-#include "Engine/World.h"
-#include "TimerManager.h"
+#include "Editor/IEditorWorldProvider.h"
 #endif // WITH_EDITOR
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LightWeightInstanceStaticMeshManager)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -183,9 +182,10 @@ void ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRenderi
 		{
 			// We can't remove the indices right away because we could have a situation where we receive multiple requests to convert an instance to an actor in the same frame	
 #if WITH_EDITOR
-			if (GEditor)
+			IEditorWorldProvider* EditorWorldProvider = GetEditorWorldProvider();
+			if (FTimerManager* EditorTimerManager = EditorWorldProvider ? EditorWorldProvider->GetEditorTimerManager() : nullptr)
 			{
-				GEditor->GetTimerManager()->SetTimerForNextTick(this, &ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
+				EditorTimerManager->SetTimerForNextTick(this, &ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
 			}
 			else
 #endif // WITH_EDITOR

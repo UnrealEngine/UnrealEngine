@@ -12,7 +12,7 @@
 #include "Interfaces/IProjectManager.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorPreviewPlatformProvider.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #endif
@@ -891,7 +891,7 @@ template<typename T> void SetQualityLevelCVar(TAutoConsoleVariable<T>& CVarToEdi
 		CVarToEdit.AsVariable()->SetWithCurrentPriority(DesiredValue);
 	}
 #if WITH_EDITOR
-	else if (GEditor && GEditor->IsPreviewPlatformActive())
+	else if (IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider(); PreviewPlatformProvider && PreviewPlatformProvider->IsPreviewPlatformActive())
 	{
 		EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
 		EConsoleVariableFlags MinPriority = ECVF_SetByScalability;

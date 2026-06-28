@@ -11,7 +11,6 @@
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#include "Editor.h"
 #endif
 
 #if WITH_EDITOR

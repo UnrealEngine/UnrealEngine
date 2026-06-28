@@ -11,7 +11,7 @@
 
 #if WITH_EDITOR
 #include "Misc/ScopedSlowTask.h"
-#include "DataTableEditorUtils.h"
+#include "Editor/IEditorDataTableEditorUtilsProvider.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Modules/ModuleManager.h"
@@ -623,7 +623,7 @@ void UMirrorDataTable::UpdateFromFindReplaceExpressions(const FFindReplaceOption
 		// Note: There is no need to run FillMirrorArrays(), as this will be handled via broadcasting the OnDataTableChanged delegate.
 		
 		// Let editor know we've changed the data and refresh view.
-		FDataTableEditorUtils::BroadcastPostChange(this, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
+		GEditorDataTableEditorUtilsProvider->BroadcastPostChange(this, 1); // EDataTableChangeInfo::RowList == 1
 	}
 	
 	// Show completion notification from operation.

@@ -14,8 +14,7 @@
 #include "IAudioEndpoint.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ISoundfieldEndpoint.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Editor.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "Async/Async.h"
 #endif // WITH_EDITOR
 
@@ -1398,7 +1397,8 @@ const USoundSubmixBase* SubmixUtils::FindRoot(const USoundSubmixBase* InStarting
 
 ENGINE_API void SubmixUtils::RefreshEditorForSubmix(const USoundSubmixBase* InSubmix)
 {
-	if (!GEditor || !InSubmix)
+	IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+	if (!AssetProvider || !InSubmix)
 	{
 		return;
 	}
@@ -1406,19 +1406,13 @@ ENGINE_API void SubmixUtils::RefreshEditorForSubmix(const USoundSubmixBase* InSu
 	TWeakObjectPtr<USoundSubmixBase> WeakSubmix = TWeakObjectPtr<USoundSubmixBase>(const_cast<USoundSubmixBase*>(InSubmix));
 
 	// Since we may be in the middle of a PostEditProperty call,
-	// Dispatch a command to close and reopen the editor window next tick.
+	// Dispatch a command to (re)open the editor window next tick.
 	AsyncTask(ENamedThreads::GameThread, [WeakSubmix]
 	{
-			if (WeakSubmix.IsValid())
+			IEditorAssetProvider* DeferredProvider = GetEditorAssetProvider();
+			if (DeferredProvider && WeakSubmix.IsValid() && DeferredProvider->GetNumEditorsForAsset(WeakSubmix.Get()) > 0)
 			{
-				UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-				TArray<IAssetEditorInstance*> SubmixEditors = EditorSubsystem->FindEditorsForAsset(WeakSubmix.Get());
-				for (IAssetEditorInstance* Editor : SubmixEditors)
-				{
-					Editor->CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
-				}
-
-				EditorSubsystem->OpenEditorForAsset(WeakSubmix.Get());
+				DeferredProvider->OpenEditorForAsset(WeakSubmix.Get());
 			}
 	});
 }

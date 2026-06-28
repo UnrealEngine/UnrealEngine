@@ -36,7 +36,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
-#include "Editor/EditorEngine.h"
+#include "Editor/IEditorEngineProvider.h"
 #else
 #include "UObject/Package.h"
 #endif // WITH_EDITOR
@@ -7556,8 +7556,8 @@ bool FAudioDevice::CanUseVRAudioDevice()
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		UEditorEngine* EdEngine = Cast<UEditorEngine>(GEngine);
-		return EdEngine ? EdEngine->IsVRPreviewActive() : false;
+		IEditorEngineProvider* EditorEngineProvider = GetEditorEngineProvider();
+		return EditorEngineProvider ? EditorEngineProvider->IsVRPreviewActive() : false;
 	}
 	else
 #endif

@@ -30,7 +30,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SplineComponent)
 
 #if WITH_EDITOR
-#include "Settings/LevelEditorViewportSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #endif
 
 #define SPLINE_FAST_BOUNDS_CALCULATION 0
@@ -166,16 +166,17 @@ static void MarkAllSplineComponentsRenderStateDirty()
 /** Spline line thickness is baked into the mesh proxy at build time, so rebuild all spline proxies when that editor preference changes. */
 static void EnsureViewportSettingChangedHookRegistered()
 {
-	static FDelegateHandle Handle;
-	if (!Handle.IsValid())
+	static bool bHookRegistered = false;
+	if (!bHookRegistered)
 	{
-		Handle = GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda([](FName PropertyName)
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
 		{
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, SplineLineThicknessAdjustment) || PropertyName.IsNone())
+			bHookRegistered = true;
+			ConfigProvider->RegisterLevelEditorViewportSettingsSplineThicknessChangeHook([]()
 			{
 				MarkAllSplineComponentsRenderStateDirty();
-			}
-		});
+			});
+		}
 	}
 }
 #endif
@@ -3738,7 +3739,7 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 					float SegmentLineThickness = 1.4f;
 #if WITH_EDITOR
 					// adj 0 -> 1.4 screen-space default (mirrors PDI 0-thickness); nonzero adj -> world thickness directly.
-					const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+					const float ThicknessAdjustment = GEditorConfigProvider->GetLevelEditorViewportSettingsSplineLineThicknessAdjustment();
 					SegmentLineThickness = (ThicknessAdjustment == 0.0f) ? 1.4f : ThicknessAdjustment;
 #endif
 					
@@ -3992,7 +3993,7 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 		// At exactly 0 thickness adjustment, draw the line in screen space to mirror the legacy PDI 0-thickness behaviour; any nonzero adjustment uses world space.
 		if (UMaterialInstanceDynamic* LineMID = Cast<UMaterialInstanceDynamic>(LineMaterialLifetimePtr))
 		{
-			const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+			const float ThicknessAdjustment = GEditorConfigProvider->GetLevelEditorViewportSettingsSplineLineThicknessAdjustment();
 			LineMID->SetScalarParameterValue(TEXT("ScreenSpace"), (ThicknessAdjustment == 0.0f) ? 1.0f : 0.0f);
 		}
 #endif
@@ -4072,7 +4073,7 @@ void USplineComponent::Draw(FPrimitiveDrawInterface* PDI, const FSceneView* View
 				// Then draw a line for each substep.
 				constexpr int32 NumSteps = 20;
 #if WITH_EDITOR
-				const float SegmentLineThickness = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+				const float SegmentLineThickness = GEditorConfigProvider->GetLevelEditorViewportSettingsSplineLineThicknessAdjustment();
 #endif
 
 				for (int32 StepIdx = 1; StepIdx <= NumSteps; StepIdx++)

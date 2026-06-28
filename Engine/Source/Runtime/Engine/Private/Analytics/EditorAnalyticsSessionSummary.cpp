@@ -4,7 +4,6 @@
 
 #if WITH_EDITOR
 
-#include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "IVREditorModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -18,9 +17,10 @@
 
 #include "HAL/PlatformMemory.h"
 #include "Interfaces/IAnalyticsPropertyStore.h"
-#include "Kismet2/DebuggerCommands.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "ShaderCompiler.h"
+#include "UObject/Package.h"
 
 
 namespace EditorAnalyticsProperties
@@ -74,7 +74,7 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	EditorAnalyticsProperties::Idle5Min.Set(GetStore(), 0);
 	EditorAnalyticsProperties::Idle30Min.Set(GetStore(), 0);
 	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().GetVRModeBase() != nullptr);
-	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), FPlayWorldCommandCallbacks::IsInPIE());
+	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), GetEditorMiscProvider() ? GetEditorMiscProvider()->IsInPIE() : false);
 	EditorAnalyticsProperties::IsUnattended.Set(GetStore(), FApp::IsUnattended());
 	EditorAnalyticsProperties::DirtyPackageCount.Set(GetStore(), 0);
 
@@ -146,7 +146,7 @@ bool FEditorAnalyticsSessionSummary::UpdateSessionProgressInternal(bool bCrashin
 	}
 
 	EditorAnalyticsProperties::IsInVRMode.Set(GetStore(), IVREditorModule::Get().GetVRModeBase() != nullptr);
-	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), FPlayWorldCommandCallbacks::IsInPIE());
+	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), GetEditorMiscProvider() ? GetEditorMiscProvider()->IsInPIE() : false);
 
 	// Accumulate stall stats
 #if STALL_DETECTOR

@@ -10,7 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MemberReference)
 
 #if WITH_EDITOR
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////////
@@ -181,7 +181,7 @@ FName FMemberReference::RefreshLocalVariableName(UClass* InSelfScope) const
 	FName RenamedMemberName = NAME_None;
 	for (int32 BPIndex = 0; BPIndex < Blueprints.Num(); ++BPIndex)
 	{
-		RenamedMemberName = FBlueprintEditorUtils::FindLocalVariableNameByGuid(Blueprints[BPIndex], MemberGuid);
+		RenamedMemberName = GEditorBlueprintUtilsProvider->FindLocalVariableNameByGuid(Blueprints[BPIndex], MemberGuid);
 		if (RenamedMemberName != NAME_None)
 		{
 			MemberName = RenamedMemberName;
@@ -272,7 +272,7 @@ UClass* FMemberReference::GetClassToUse(UClass* InClass, bool bUseUpToDateClass)
 {
 	if(bUseUpToDateClass)
 	{
-		return FBlueprintEditorUtils::GetMostUpToDateClass(InClass);
+		return GEditorBlueprintUtilsProvider->GetMostUpToDateClass(InClass);
 	}
 	else
 	{

@@ -5,7 +5,7 @@
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "UObject/AssetRegistryTagsContext.h"
-#include "Editor.h"
+#include "Editor/IEditorTransactionProvider.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "AnimCurveMetaData" 
@@ -86,7 +86,7 @@ bool UAnimCurveMetaData::AddCurveMetaData(FName InCurveName, bool bInTransact)
 #if WITH_EDITOR
 		if (bInTransact)
 		{
-			GEditor->BeginTransaction(LOCTEXT("AddCurveMetaData", "Add Curve Metadata"));
+			GetEditorTransactionProvider()->BeginTransaction(LOCTEXT("AddCurveMetaData", "Add Curve Metadata"));
 		}
 		Modify();
 #endif
@@ -99,7 +99,7 @@ bool UAnimCurveMetaData::AddCurveMetaData(FName InCurveName, bool bInTransact)
 #if WITH_EDITOR
 		if (bInTransact)
 		{
-			GEditor->EndTransaction();
+			GetEditorTransactionProvider()->EndTransaction();
 		}
 #endif
 		return true;

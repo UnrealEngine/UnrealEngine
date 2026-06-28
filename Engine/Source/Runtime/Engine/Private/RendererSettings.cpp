@@ -14,11 +14,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RendererSettings)
 
 #if WITH_EDITOR
-#include "Editor/EditorEngine.h"
+#include "Editor/IEditorPreviewPlatformProvider.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformFileManager.h"
+#include "UnrealEngine.h"
 
 #if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 #include "Framework/Docking/TabManager.h"
@@ -27,8 +28,6 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #endif
 
-/** The editor object. */
-extern UNREALED_API class UEditorEngine* GEditor;
 #endif // #if WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "RendererSettings"
@@ -368,7 +367,7 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, ReflectionCaptureResolution) &&
 			PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 		{
-			if (GEditor != nullptr)
+			if (IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider())
 			{
 				if (GWorld != nullptr && GWorld->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
 				{
@@ -376,13 +375,13 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 					// This is to make sure that we have valid data for Mobile Preview.
 
 					// ES31->SM5 to be able to capture
-					GEditor->TogglePreviewPlatform();
+					PreviewPlatformProvider->TogglePreviewPlatform();
 					// SM5->ES31 BuildReflectionCaptures are triggered here on callback
-					GEditor->TogglePreviewPlatform();
+					PreviewPlatformProvider->TogglePreviewPlatform();
 				}
 				else
 				{
-					GEditor->BuildReflectionCaptures();
+					PreviewPlatformProvider->BuildReflectionCaptures();
 				}
 			}
 		}

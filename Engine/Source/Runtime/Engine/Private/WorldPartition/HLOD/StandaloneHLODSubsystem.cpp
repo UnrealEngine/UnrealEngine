@@ -6,7 +6,8 @@
 
 #if WITH_EDITOR
 
-#include "FileHelpers.h"
+#include "Editor/IEditorSaveProvider.h"
+#include "Engine/Engine.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
@@ -285,7 +286,7 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			}
 
 			FString PackageName = FPackageName::FilenameToLongPackageName(Package);
-			if (!FEditorFileUtils::IsMapPackageAsset(PackageName))
+			if (!(GetEditorSaveProvider() ? GetEditorSaveProvider()->IsMapPackageAsset(PackageName) : false))
 			{
 				continue;
 			}

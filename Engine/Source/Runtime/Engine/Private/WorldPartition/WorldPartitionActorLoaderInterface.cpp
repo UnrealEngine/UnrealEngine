@@ -5,8 +5,10 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionActorLoaderInterface)
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorTransactionProvider.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Containers/Ticker.h"
 #include "Misc/ScopedSlowTask.h"
 #include "WorldPartition/WorldPartition.h"
@@ -284,7 +286,7 @@ void IWorldPartitionActorLoaderInterface::ILoaderAdapter::PostLoadedStateChanged
 		{
 			if (!GIsTransacting && bClearTransactions)
 			{
-				GEditor->ResetTransaction(LOCTEXT("UnloadingEditorActorResetTrans", "Editor Actors Unloaded"));
+				GetEditorTransactionProvider()->ResetTransaction(LOCTEXT("UnloadingEditorActorResetTrans", "Editor Actors Unloaded"));
 			}
 
 			GEngine->ForceGarbageCollection(true);

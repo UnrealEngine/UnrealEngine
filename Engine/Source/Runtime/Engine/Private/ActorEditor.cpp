@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Level.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "RenderingThread.h"
 #include "Math/RotationMatrix.h"
 #include "SceneInterface.h"
@@ -21,8 +22,8 @@
 
 #if WITH_EDITOR
 
-#include "Editor.h"
-#include "Editor/EditorEngineDelegates.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "ActorTransactionAnnotation.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "WorldPartition/DataLayer/IDataLayerEditorModule.h"
@@ -32,8 +33,9 @@
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "ActorFolder.h"
-#include "WorldPersistentFolders.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Modules/ModuleManager.h"
+#include "Engine/Engine.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "StaticMeshResources.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
@@ -69,7 +71,8 @@ void AActor::PreEditChange(FProperty* PropertyThatWillChange)
 	}
 
 	// During SIE, allow components to be unregistered here, and then reregistered and reconstructed in PostEditChangeProperty.
-	if ((GEditor && GEditor->bIsSimulatingInEditor) || ReregisterComponentsWhenModified())
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	if ((EditorEngine && EditorEngine->IsSimulatingInEditor()) || ReregisterComponentsWhenModified())
 	{
 		UnregisterAllComponents();
 	}
@@ -169,7 +172,8 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 
 	// During SIE, allow components to reregistered and reconstructed in PostEditChangeProperty.
 	// This is essential as construction is deferred during spawning / duplication when in SIE.
-	const bool bReregisterComponents = (MemberPropertyName != Name_ActorLabel) && (((GEditor && GEditor->bIsSimulatingInEditor && GetWorld() != nullptr) || ReregisterComponentsWhenModified()));
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	const bool bReregisterComponents = (MemberPropertyName != Name_ActorLabel) && ((((EditorEngine && EditorEngine->IsSimulatingInEditor()) && GetWorld() != nullptr) || ReregisterComponentsWhenModified()));
 
 	if (bReregisterComponents)
 	{
@@ -1423,7 +1427,7 @@ bool AActor::CreateOrUpdateActorFolder()
 	if (!ActorFolder)
 	{
 		check(!FolderPath.IsNone());
-		ActorFolder = FWorldPersistentFolders::GetActorFolder(FFolder(GetFolderRootObject(), FolderPath), GetWorld(), /*bAllowCreate*/ true);
+		ActorFolder = GetEditorMiscProvider()->GetActorFolder(FFolder(GetFolderRootObject(), FolderPath), GetWorld(), /*bAllowCreate*/ true);
 	}
 
 	// At this point, actor folder should always be valid
@@ -1534,10 +1538,13 @@ void AActor::SetFolderPath(const FName& InNewFolderPath)
 		if (!InNewFolderPath.IsNone() && World)
 		{
 			FFolder NewFolder(GetFolderRootObject(), InNewFolderPath);
-			ActorFolder = FWorldPersistentFolders::GetActorFolder(NewFolder, World);
-			if (!ActorFolder)
+			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
 			{
-				ActorFolder = FWorldPersistentFolders::GetActorFolder(NewFolder, World, /*bAllowCreate*/ true);
+				ActorFolder = MiscProvider->GetActorFolder(NewFolder, World, /*bAllowCreate*/ false);
+				if (!ActorFolder)
+				{
+					ActorFolder = MiscProvider->GetActorFolder(NewFolder, World, /*bAllowCreate*/ true);
+				}
 			}
 		}
 		SetFolderGuidInternal(ActorFolder ? ActorFolder->GetGuid() : FGuid());
@@ -2041,10 +2048,8 @@ bool AActor::CanAddDataLayer(const UDataLayerInstance* InDataLayerInstance, FTex
 {
 	auto PassesAssetReferenceFiltering = [](const UObject * InReferencingObject, const UDataLayerAsset * InDataLayerAsset, FText* OutReason)
 	{
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		AssetReferenceFilterContext.AddReferencingAsset(FAssetData(InReferencingObject));
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
-		return AssetReferenceFilter.IsValid() ? AssetReferenceFilter->PassesFilter(FAssetData(InDataLayerAsset), OutReason) : true;
+		IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+		return AssetProvider ? AssetProvider->PassesAssetReferenceFilter(FAssetData(InReferencingObject), FAssetData(InDataLayerAsset), OutReason) : true;
 	};
 
 	if (!InDataLayerInstance)

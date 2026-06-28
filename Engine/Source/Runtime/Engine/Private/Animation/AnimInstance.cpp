@@ -5,6 +5,7 @@
 =============================================================================*/ 
 
 #include "Animation/AnimInstance.h"
+#include "Editor/IEditorKismetDebugProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/AnimTypes.h"
@@ -47,7 +48,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimInstance)
 
 #if WITH_EDITOR
-#include "Animation/DebugSkelMeshComponent.h"
+#include "Editor/IEditorMiscProvider.h"
 #endif
 /** Anim stats */
 
@@ -190,6 +191,16 @@ namespace AnimNotifyCVars
 		ECVF_Default);
 }
 
+#if WITH_EDITOR
+bool IsDebugSkelMeshComponent(const USkeletalMeshComponent* SkelMeshComp)
+{
+	if (IEditorMiscProvider* Provider = GetEditorMiscProvider(); Provider && SkelMeshComp)
+	{
+		return Provider->IsDebugSkelMeshComponent(SkelMeshComp);
+	}
+	return false;
+}
+#endif
 
 /////////////////////////////////////////////////////
 // UAnimInstance
@@ -513,7 +524,7 @@ void UAnimInstance::UninitializeAnimation()
 				{
 #if WITH_EDITOR
 					// Prevent firing notifies in animation editors if requested 
-					if(!SkelMeshComp->IsA<UDebugSkelMeshComponent>() || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+					if(!IsDebugSkelMeshComponent(SkelMeshComp) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
 #endif
 					{
 						TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
@@ -1057,7 +1068,7 @@ bool UAnimInstance::NeedsImmediateUpdate(float DeltaSeconds, bool bNeedsValidRoo
 		// the target object is not set for debug
 		// This ensures that it uses the persistent ubergraph frame and debugging facilities are available like
 		// watches, breakpoints etc.
-		(Blueprint && (Blueprint->GetObjectBeingDebugged() == this || FKismetDebugUtilities::BlueprintHasBreakpoints(Blueprint))) ||
+		(Blueprint && (Blueprint->GetObjectBeingDebugged() == this || GEditorKismetDebugProvider->BlueprintHasBreakpoints(Blueprint))) ||
 #endif
 		CVarUseParallelAnimUpdate.GetValueOnGameThread() == 0 ||
 		CVarUseParallelAnimationEvaluation.GetValueOnGameThread() == 0 ||
@@ -2082,7 +2093,7 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode M
 			{
 #if WITH_EDITOR
 				// Prevent firing notifies in animation editors if requested 
-				if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+				if((SkelMeshComp && !IsDebugSkelMeshComponent(SkelMeshComp)) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
 #endif
 				{
 					TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
@@ -2109,7 +2120,7 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode M
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
-			if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent->NotifyStateClass->ShouldFireInEditor())
+			if((SkelMeshComp && !IsDebugSkelMeshComponent(SkelMeshComp)) || AnimNotifyEvent->NotifyStateClass->ShouldFireInEditor())
 #endif
 			{
 				TRACE_ANIM_NOTIFY(this, *AnimNotifyEvent, Begin);
@@ -2138,7 +2149,7 @@ void UAnimInstance::TriggerAnimNotifies(float DeltaSeconds, ENotifyTriggerMode M
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
-			if((SkelMeshComp && !SkelMeshComp->IsA<UDebugSkelMeshComponent>()) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+			if((SkelMeshComp && !IsDebugSkelMeshComponent(SkelMeshComp)) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
 #endif
 			{
 				TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, Tick);
@@ -2170,7 +2181,7 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
-			if(!GetSkelMeshComponent()->IsA<UDebugSkelMeshComponent>() || AnimNotifyEvent->Notify->ShouldFireInEditor())
+			if(!IsDebugSkelMeshComponent(GetSkelMeshComponent()) || AnimNotifyEvent->Notify->ShouldFireInEditor())
 #endif
 			{
 				// Implemented notify: just call Notify. UAnimNotify will forward this to the event which will do the work.
@@ -2250,7 +2261,7 @@ void UAnimInstance::EndNotifyStates()
 		{
 #if WITH_EDITOR
 			// Prevent firing notifies in animation editors if requested 
-			if(!SkelMeshComp->IsA<UDebugSkelMeshComponent>() || NotifyState->ShouldFireInEditor())
+			if(!IsDebugSkelMeshComponent(SkelMeshComp) || NotifyState->ShouldFireInEditor())
 #endif
 			{
 				TRACE_ANIM_NOTIFY(this, Event, End);
@@ -2648,7 +2659,7 @@ void UAnimInstance::TriggerMontageEndedEvent(const FQueuedMontageEndedEvent& Mon
 				{
 #if WITH_EDITOR
 					// Prevent firing notifies in animation editors if requested 
-					if(!SkelMeshComp->IsA<UDebugSkelMeshComponent>() || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
+					if(!IsDebugSkelMeshComponent(SkelMeshComp) || AnimNotifyEvent.NotifyStateClass->ShouldFireInEditor())
 #endif
 					{
 						TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);

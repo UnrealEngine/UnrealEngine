@@ -20,6 +20,7 @@
 #include "Engine/LevelStreaming.h"
 #include "Engine/NetConnection.h"
 #include "SceneInterface.h"
+#include "TimerManager.h"
 #include "UnrealEngine.h"
 #include "Engine/LevelStreamingGCHelper.h"
 #include "Engine/LevelStreamingVolume.h"
@@ -51,11 +52,9 @@
 #include "StaticMeshResources.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "ObjectCacheEventSink.h"
-#else
-#include "TimerManager.h"
 #endif
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
@@ -458,7 +457,8 @@ bool UWorld::IsCameraMoveable() const
 #if WITH_EDITOR
 	// to fix UE-17047 Motion Blur exaggeration when Paused in Simulate:
 	// Simulate is excluded as the camera can move which invalidates motionblur
-	bIsCameraMoveable = bIsCameraMoveable || (GEditor && GEditor->bIsSimulatingInEditor);
+	IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+	bIsCameraMoveable = bIsCameraMoveable || (EditorEngine && EditorEngine->IsSimulatingInEditor());
 #endif
 	return bIsCameraMoveable;
 }

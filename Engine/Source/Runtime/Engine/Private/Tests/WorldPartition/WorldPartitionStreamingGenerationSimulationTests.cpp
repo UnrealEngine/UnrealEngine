@@ -5,7 +5,8 @@
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionUtils.h"
-#include "EditorWorldUtils.h"
+#include "Editor/IEditorMiscProvider.h"
+#include "Engine/World.h"
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -24,19 +25,27 @@ namespace WorldPartitionTests
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		};
 
-		FScopedEditorWorld ScopedEditorWorld(
-			TEXTVIEW("/Engine/WorldPartition/UnitTests/WPUnitTests"),
-			UWorld::InitializationValues()
-				.RequiresHitProxies(false)
-				.ShouldSimulatePhysics(false)
-				.EnableTraceCollision(false)
-				.CreateNavigation(false)
-				.CreateAISystem(false)
-				.AllowAudioPlayback(false)
-				.CreatePhysicsScene(true)
-		);
-		
-		UWorld* World = ScopedEditorWorld.GetWorld();
+		const UWorld::InitializationValues ScopedWorldIVS = UWorld::InitializationValues()
+			.RequiresHitProxies(false)
+			.ShouldSimulatePhysics(false)
+			.EnableTraceCollision(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.AllowAudioPlayback(false)
+			.CreatePhysicsScene(true);
+		IEditorMiscProvider* ScopedWorldProvider = GetEditorMiscProvider();
+		void* ScopedEditorWorldHandle = ScopedWorldProvider
+			? ScopedWorldProvider->CreateScopedEditorWorld(TEXT("/Engine/WorldPartition/UnitTests/WPUnitTests"), &ScopedWorldIVS, static_cast<int32>(EWorldType::Editor))
+			: nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (ScopedWorldProvider && ScopedEditorWorldHandle)
+			{
+				ScopedWorldProvider->DestroyScopedEditorWorld(ScopedEditorWorldHandle);
+			}
+		};
+
+		UWorld* World = (ScopedWorldProvider && ScopedEditorWorldHandle) ? ScopedWorldProvider->GetScopedEditorWorld(ScopedEditorWorldHandle) : nullptr;
 		if (!TestNotNull(TEXT("Missing World Object"), World))
 		{
 			return false;

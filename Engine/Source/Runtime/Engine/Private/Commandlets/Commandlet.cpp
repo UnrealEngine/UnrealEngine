@@ -18,7 +18,7 @@
 #include "Framework/Application/SlateApplication.h"
 
 #if WITH_EDITOR
-#include "Kismet2/BlueprintEditorUtils.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #endif //  WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Commandlet)
@@ -69,7 +69,7 @@ bool UCommandlet::ApplyCommandLineSwitches( UObject* Object, const TArray<FStrin
 			}
 
 			// Apply the property
-			if (!FBlueprintEditorUtils::PropertyValueFromString(Property, Value, (uint8*)Object, nullptr))
+			if (!GEditorBlueprintUtilsProvider->PropertyValueFromString(Property, Value, (uint8*)Object, nullptr))
 			{
 				UE_LOGF(LogCommandlet, Error, "Cannot set value for '%ls': '%ls'", *Key, *Value);
 				return false;

@@ -5,7 +5,7 @@
 #include "UObject/LinkerLoad.h"
 #include "Misc/MessageDialog.h"
 #if WITH_EDITOR
-#include "DataTableEditorUtils.h"
+#include "Editor/IEditorDataTableEditorUtilsProvider.h"
 #endif
 
 
@@ -82,7 +82,7 @@ void UCompositeDataTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 	DATATABLE_CHANGE_SCOPE();
 
 #if WITH_EDITOR
-	FDataTableEditorUtils::BroadcastPreChange(this, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
+	GEditorDataTableEditorUtilsProvider->BroadcastPreChange(this, 1); // EDataTableChangeInfo::RowList == 1
 #endif
 	UDataTable::EmptyTable();
 
@@ -137,7 +137,7 @@ void UCompositeDataTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 		}
 	}
 #if WITH_EDITOR
-	FDataTableEditorUtils::BroadcastPostChange(this, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
+	GEditorDataTableEditorUtilsProvider->BroadcastPostChange(this, 1); // EDataTableChangeInfo::RowList == 1
 #endif
 }
 

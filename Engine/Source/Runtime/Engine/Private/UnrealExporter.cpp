@@ -23,12 +23,10 @@
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Selection.h"
-#else
-#include "UObject/Package.h"
+#include "Editor/IEditorSelectionProvider.h"
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogExporter, Log, All);
@@ -1419,10 +1417,10 @@ FSelectedActorExportObjectInnerContext::FSelectedActorExportObjectInnerContext()
 	: FExportObjectInnerContext(false) //call the empty version of the base class
 {
 	// For each selected actor...
-	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+	TArray<AActor*> SelectedActorsList;
+	GetEditorSelectionProvider()->GetSelectedActors(SelectedActorsList);
+	for (AActor* Actor : SelectedActorsList)
 	{
-		AActor* Actor = (AActor*)*It;
-		checkSlow(Actor->IsA(AActor::StaticClass()));
 		AddSelectedActor(Actor);
 	}
 }

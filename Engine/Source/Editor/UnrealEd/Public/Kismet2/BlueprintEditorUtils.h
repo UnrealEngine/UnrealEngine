@@ -10,6 +10,7 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/UnrealType.h"
 #include "Engine/Blueprint.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Widgets/SWidget.h"
 #include "EdGraph/EdGraph.h"
 #include "K2Node_EditablePinBase.h"
@@ -109,16 +110,6 @@ public:
 
 	UNREALED_API virtual void EditCreateDelegates(class UK2Node_CreateDelegate* CallSite) override;
 
-};
-
-struct FUCSComponentId
-{
-public:
-	UNREALED_API FUCSComponentId(const class UK2Node_AddComponent* UCSNode);
-	FGuid GetAssociatedGuid() const { return GraphNodeGuid; }
-
-private:
-	FGuid GraphNodeGuid;
 };
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Notify Blueprint Changed"), EKismetCompilerStats_NotifyBlueprintChanged, STATGROUP_KismetCompiler, );

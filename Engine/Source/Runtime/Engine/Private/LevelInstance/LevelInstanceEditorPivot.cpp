@@ -11,9 +11,7 @@
 #include "Engine/LevelStreaming.h"
 #include "GameFramework/WorldSettings.h"
 #include "LevelUtils.h"
-#include "Editor.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/UnrealEdEngine.h"
+#include "Editor/IEditorViewportProvider.h"
 
 #endif
 
@@ -76,12 +74,12 @@ ILevelInstanceEditorPivotInterface* FLevelInstanceEditorPivotHelper::Create(ILev
 
 void FLevelInstanceEditorPivotHelper::ShowPivotLocation(const FVector& PivotLocation)
 {
-	if (GEditor)
+	if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
 	{
 		// Show in viewport where the Pivot would be located
-		GEditor->SetPivot(PivotLocation, false, true);
-		GUnrealEd->SetPivotMovedIndependently(true);
-		GEditor->RedrawLevelEditingViewports(false);
+		ViewportProvider->SetPivot(PivotLocation, false, true);
+		ViewportProvider->SetPivotMovedIndependently(true);
+		ViewportProvider->RedrawLevelEditingViewports(false);
 	}
 }
 

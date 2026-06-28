@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PackedLevelActor/PackedLevelActorBuilder.h"
+#include "Editor/EditorEngineDelegates.h"
 
 #if WITH_EDITOR
 
@@ -13,7 +14,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "Engine/SCS_Node.h"
 
 #include "Misc/Paths.h"
@@ -22,16 +23,13 @@
 #include "GameFramework/WorldSettings.h"
 #include "Engine/LevelBounds.h"
 #include "Engine/LevelStreaming.h"
-#include "FileHelpers.h"
-#include "Editor.h"
-#include "Editor/EditorEngineDelegates.h"
-#include "Editor/Transactor.h"
+#include "Editor/IEditorSaveProvider.h"
+#include "Editor/IEditorTransactionProvider.h"
 #include "AssetToolsModule.h"
-#include "Factories/BlueprintFactory.h"
+#include "Editor/IEditorAssetFactoryProvider.h"
 
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
-#include "EditorDirectories.h"
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 #include "Serialization/ArchiveCrc32.h"
 
@@ -96,24 +94,19 @@ UBlueprint* FPackedLevelActorBuilder::CreatePackedLevelActorBlueprint(TSoftObjec
 {
 	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
 
-	UBlueprintFactory* BlueprintFactory = NewObject<UBlueprintFactory>();
-	BlueprintFactory->ParentClass = APackedLevelActor::StaticClass();
-	BlueprintFactory->bSkipClassPicker = true;
+	IEditorAssetFactoryProvider* AssetFactoryProvider = GEditorAssetFactoryProvider;
 
-	UE::Editor::Assets::OnConfigureNewAsset.Broadcast(BlueprintFactory);
-	if (BlueprintFactory->ConfigureProperties())
+	FString PackageDir = FPaths::GetPath(InBlueprintAsset.GetLongPackageName());
+
 	{
-		FString PackageDir = FPaths::GetPath(InBlueprintAsset.GetLongPackageName());
-		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, PackageDir);
-
-		if (UBlueprint* NewBP = Cast<UBlueprint>(AssetTools.CreateAsset(InBlueprintAsset.GetAssetName(), PackageDir, UBlueprint::StaticClass(), BlueprintFactory, FName("Create LevelInstance Blueprint"))))
+		if (UBlueprint* NewBP = Cast<UBlueprint>(AssetFactoryProvider->CreateBlueprintAssetWithFactory(APackedLevelActor::StaticClass(), InBlueprintAsset.GetAssetName(), PackageDir, FName("Create LevelInstance Blueprint"))))
 		{
 			APackedLevelActor* CDO = CastChecked<APackedLevelActor>(NewBP->GeneratedClass->GetDefaultObject());
 			CDO->SetWorldAsset(InWorldAsset);
 
 			if (bInCompile)
 			{
-				FKismetEditorUtilities::CompileBlueprint(NewBP, EBlueprintCompileOptions::None);
+				GEditorKismetUtilsProvider->CompileBlueprint(NewBP, 0); // EBlueprintCompileOptions::None == 0x0
 			}
 
 			AssetTools.SyncBrowserToAssets(TArray<UObject*>{ NewBP });
@@ -411,9 +404,9 @@ bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromUnpacked(ILevelInstanc
 
 bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromPacked(APackedLevelActor* InActor, TSoftObjectPtr<UBlueprint> InBlueprintAsset, bool bCheckoutAndSave, bool bPromptToSave)
 {
-	if (GEditor->Trans)
+	if (IEditorTransactionProvider* P = GetEditorTransactionProvider())
 	{
-		GEditor->Trans->Reset(LOCTEXT("BlueprintPacking", "Blueprint Packing"));
+		P->ResetTransaction(LOCTEXT("BlueprintPacking", "Blueprint Packing"));
 	}
 
 	UBlueprint* BP = nullptr;
@@ -457,7 +450,7 @@ bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromPacked(APackedLevelAct
 	{
 		BP->SimpleConstructionScript->RemoveNodeAndPromoteChildren(Node);
 	}
-	FKismetEditorUtilities::GenerateBlueprintSkeleton(BP,true);
+	GEditorKismetUtilsProvider->GenerateBlueprintSkeleton(BP, true);
 		
 	// Avoid running construction script while dragging an instance of that BP for performance reasons
 	BP->bRunConstructionScriptOnDrag = false;
@@ -466,11 +459,6 @@ bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromPacked(APackedLevelAct
 	FGuid NewVersion = FGuid::NewGuid();
 	APackedLevelActor* CDO = CastChecked<APackedLevelActor>(BP->GeneratedClass->GetDefaultObject());
 			
-	// Prep AddComponentsToBlueprintParam
-	FKismetEditorUtilities::FAddComponentsToBlueprintParams AddCompToBPParams;
-	AddCompToBPParams.HarvestMode = FKismetEditorUtilities::EAddComponentToBPHarvestMode::None;
-	AddCompToBPParams.bKeepMobility = true;
-
 	// Add Components
 	TArray<UActorComponent*> PackedComponents;
 	InActor->GetPackedComponents(PackedComponents);
@@ -488,7 +476,8 @@ bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromPacked(APackedLevelAct
 		PackedComponent->bEditableWhenInherited = false;
 	}
 
-	FKismetEditorUtilities::AddComponentsToBlueprint(BP, PackedComponents, AddCompToBPParams);
+	// EAddComponentToBPHarvestMode::None == 0
+	GEditorKismetUtilsProvider->AddComponentsToBlueprint(BP, PackedComponents, /*HarvestMode*/0, /*bKeepMobility*/true);
 	// If we are packing the actors BP then destroy packed components as they are now part of the BPs construction script
 	if (UBlueprint* GeneratedBy = Cast<UBlueprint>(InActor->GetClass()->ClassGeneratedBy))
 	{
@@ -521,14 +510,14 @@ bool FPackedLevelActorBuilder::CreateOrUpdateBlueprintFromPacked(APackedLevelAct
 	
 			
 	// Synchronous compile
-	FKismetEditorUtilities::CompileBlueprint(BP, EBlueprintCompileOptions::SkipGarbageCollection);
+	GEditorKismetUtilsProvider->CompileBlueprint(BP, 0x2); // EBlueprintCompileOptions::SkipGarbageCollection == 0x2
 	Log.Info(FText::Format(LOCTEXT("PackedBlueprintUpdated", "Updated Packed Blueprint '{0}'"), FText::FromString(InBlueprintAsset.ToString())));
 
 	if (bCheckoutAndSave)
 	{
 		const bool bCheckDirty = false;
 		TArray<UPackage*> OutFailedPackages;
-		FEditorFileUtils::PromptForCheckoutAndSave({ BP->GetPackage() }, bCheckDirty, bPromptToSave, &OutFailedPackages);
+		GetEditorSaveProvider()->PromptForCheckoutAndSave({ BP->GetPackage() }, bCheckDirty, bPromptToSave, &OutFailedPackages);
 
 		return !OutFailedPackages.Num();
 	}

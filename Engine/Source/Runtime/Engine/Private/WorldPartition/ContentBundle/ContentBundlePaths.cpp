@@ -13,7 +13,7 @@
 #include "ExternalPackageHelper.h"
 
 #if WITH_EDITOR
-#include "PackageTools.h"
+#include "Editor/IEditorPackageToolsProvider.h"
 #endif
 
 FName ContentBundlePaths::GetContentBundleGuidsAssetRegistryTag()
@@ -213,7 +213,7 @@ bool ContentBundlePaths::BuildActorDescContainerPackagePath(const FString& InCon
 		ContentBundleActorDescContainerPackage += LevelPackagePath;
 		ContentBundleActorDescContainerPackage += LevelName;
 
-		OutContainerPackagePath = UPackageTools::SanitizePackageName(*ContentBundleActorDescContainerPackage);
+		OutContainerPackagePath = GEditorPackageToolsProvider->SanitizePackageName(*ContentBundleActorDescContainerPackage);
 		return true;
 	}
 

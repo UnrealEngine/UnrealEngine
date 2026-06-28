@@ -413,7 +413,6 @@ public class Engine : ModuleRules
 					"InterchangeCore",
 					"Kismet",
 					"ToolMenus",
-					"UnrealEd",
 				}
 			);
 
@@ -433,14 +432,12 @@ public class Engine : ModuleRules
 					"DerivedDataCache",
 					"Kismet",
 					"NetworkCacheStores",
-					"TextureCompressor",
-					"UnrealEd"
+					"TextureCompressor"
 				}
 			);
 
 			CircularlyReferencedDependentModules.AddRange(
 				new string[] {
-					"UnrealEd",
 					"Kismet"
 				}
 			);

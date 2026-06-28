@@ -8,7 +8,7 @@
 #include "WorldPartition/HLOD/HLODActor.h"
 
 #if WITH_EDITOR
-#include "Dialogs/Dialogs.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/ConfigCacheIni.h"
@@ -229,19 +229,20 @@ void UHLODLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		// Warn when enabling loading for Instancing layers, as this can have performance/memory implications
 		if (EditorLoadingBehavior == EHLODLayerEditorLoadingBehavior::ForceLoaded && LayerType == EHLODLayerType::Instancing)
 		{
-			FSuppressableWarningDialog::FSetupInfo Info(
-				LOCTEXT("InstancingHLODLoadWarning_Message", "Loading Instancing HLOD actors in the editor can have significant performance and memory implications, as this may lead to a lot of assets being loaded.\n\nAre you sure you want to enable editor loading for this HLOD layer?"),
-				LOCTEXT("InstancingHLODLoadWarning_Title", "Warning: Loading Instancing HLOD Layer"),
-				TEXT("InstancingHLODLayerEditorLoadingWarning")
-			);
-			Info.ConfirmText = LOCTEXT("InstancingHLODLoadWarning_Confirm", "Yes");
-			Info.CancelText = LOCTEXT("InstancingHLODLoadWarning_Cancel", "No");
-
-			FSuppressableWarningDialog WarningDialog(Info);
-			if (WarningDialog.ShowModal() == FSuppressableWarningDialog::Cancel)
+			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
 			{
-				// User cancelled, revert to default
-				EditorLoadingBehavior = EHLODLayerEditorLoadingBehavior::Default;
+				// FSuppressableWarningDialog::Cancel == 0
+				const int32 Result = MiscProvider->ShowSuppressableWarningDialog(
+					LOCTEXT("InstancingHLODLoadWarning_Message", "Loading Instancing HLOD actors in the editor can have significant performance and memory implications, as this may lead to a lot of assets being loaded.\n\nAre you sure you want to enable editor loading for this HLOD layer?"),
+					LOCTEXT("InstancingHLODLoadWarning_Title", "Warning: Loading Instancing HLOD Layer"),
+					TEXT("InstancingHLODLayerEditorLoadingWarning"),
+					LOCTEXT("InstancingHLODLoadWarning_Confirm", "Yes"),
+					LOCTEXT("InstancingHLODLoadWarning_Cancel", "No"));
+				if (Result == 0)
+				{
+					// User cancelled, revert to default
+					EditorLoadingBehavior = EHLODLayerEditorLoadingBehavior::Default;
+				}
 			}
 		}
 

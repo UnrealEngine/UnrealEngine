@@ -5,10 +5,9 @@
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
-#include "EditorWorldUtils.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Settings/EditorLoadingSavingSettings.h"
 #include "AssetToolsModule.h"
 #include "GameFramework/Actor.h"
 #include "LevelInstance/LevelInstanceActor.h"
@@ -35,19 +34,27 @@ namespace WorldPartitionTests
 
 		TGuardValue<bool> EnableEditorPathFeature(GIsEditorPathFeatureEnabled, true);
 
-		FScopedEditorWorld ScopedEditorWorld(
-			TEXTVIEW("/Engine/WorldPartition/UnitTests/EditorPaths/EditorPaths"),
-			UWorld::InitializationValues()
+		const UWorld::InitializationValues ScopedWorldIVS = UWorld::InitializationValues()
 			.RequiresHitProxies(false)
 			.ShouldSimulatePhysics(false)
 			.EnableTraceCollision(false)
 			.CreateNavigation(false)
 			.CreateAISystem(false)
 			.AllowAudioPlayback(false)
-			.CreatePhysicsScene(true)
-		);
+			.CreatePhysicsScene(true);
+		IEditorMiscProvider* ScopedWorldProvider = GetEditorMiscProvider();
+		void* ScopedEditorWorldHandle = ScopedWorldProvider
+			? ScopedWorldProvider->CreateScopedEditorWorld(TEXT("/Engine/WorldPartition/UnitTests/EditorPaths/EditorPaths"), &ScopedWorldIVS, static_cast<int32>(EWorldType::Editor))
+			: nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (ScopedWorldProvider && ScopedEditorWorldHandle)
+			{
+				ScopedWorldProvider->DestroyScopedEditorWorld(ScopedEditorWorldHandle);
+			}
+		};
 
-		UWorld* World = ScopedEditorWorld.GetWorld();
+		UWorld* World = (ScopedWorldProvider && ScopedEditorWorldHandle) ? ScopedWorldProvider->GetScopedEditorWorld(ScopedEditorWorldHandle) : nullptr;
 		if (!TestNotNull(TEXT("Missing World Object"), World))
 		{
 			return false;

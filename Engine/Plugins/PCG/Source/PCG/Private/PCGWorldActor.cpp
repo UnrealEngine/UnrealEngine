@@ -14,8 +14,8 @@
 #include "HAL/IConsoleManager.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "PCGTrackingManager.h"
-
 #include "UObject/UObjectHash.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"

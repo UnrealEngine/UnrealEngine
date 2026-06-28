@@ -2,7 +2,7 @@
 
 #include "WorldPartitionHLODLayerDetailsCustomization.h"
 #include "DetailLayoutBuilder.h"
-
+#include "Editor.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"

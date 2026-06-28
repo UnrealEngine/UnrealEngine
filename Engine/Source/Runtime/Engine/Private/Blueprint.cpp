@@ -19,19 +19,25 @@
 #include "BlueprintCompilationManager.h"
 #include "Blueprints/BlueprintDependencies.h"
 #include "Engine/SCS_Node.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/ComponentEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/StructureEditorUtils.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
+#include "Editor/IEditorComponentUtilsProvider.h"
+#include "Editor/IEditorKismetDebugProvider.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "FindInBlueprintManager.h"
 #include "Cooker/CookEvents.h"
 #include "CookerSettings.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #include "Logging/MessageLog.h"
-#include "Settings/EditorLoadingSavingSettings.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "Engine/TimelineTemplate.h"
+#include "Engine/World.h"
 #include "Curves/CurveBase.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/CommandLine.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/MetaData.h"
 #include "Blueprint/BlueprintExtension.h"
 #include "UObject/TextProperty.h"
@@ -42,7 +48,6 @@
 
 #if WITH_EDITORONLY_DATA
 #include "HAL/IConsoleManager.h"
-#include "Kismet2/KismetDebugUtilities.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Blueprint)
@@ -77,7 +82,7 @@ void UBlueprint::ConformNativeComponents()
 			// with (the native components it had last time it was saved)
 			BlueprintCDO->GetComponents(OldNativeComponents);
 
-			UClass* const NativeSuperClass = FBlueprintEditorUtils::FindFirstNativeClass(BlueprintClass);
+			UClass* const NativeSuperClass = GEditorBlueprintUtilsProvider->FindFirstNativeClass(BlueprintClass);
 			AActor* NativeCDO = CastChecked<AActor>(NativeSuperClass->GetDefaultObject(false));
 			// collect the more up to date native components (directly from the 
 			// native super-class)
@@ -88,7 +93,7 @@ void UBlueprint::ConformNativeComponents()
 			// native super-class (last time it was saved)
 			for (UActorComponent* Component : OldNativeComponents)
 			{
-				if (UActorComponent* NativeComponent = FComponentEditorUtils::FindMatchingComponent(Component, NewNativeComponents))
+				if (UActorComponent* NativeComponent = GEditorComponentUtilsProvider->FindMatchingComponent(Component, NewNativeComponents))
 				{
 					USceneComponent* SceneComponent = Cast<USceneComponent>(Component);
 					if (SceneComponent == nullptr)
@@ -97,7 +102,7 @@ void UBlueprint::ConformNativeComponents()
 						// (we're looking to fixup scene-component parents)
 						continue;
 					}
-					USceneComponent* OldNativeParent = Cast<USceneComponent>(FComponentEditorUtils::FindMatchingComponent(SceneComponent->GetAttachParent(), NewNativeComponents));
+					USceneComponent* OldNativeParent = Cast<USceneComponent>(GEditorComponentUtilsProvider->FindMatchingComponent(SceneComponent->GetAttachParent(), NewNativeComponents));
 					USceneComponent* NativeSceneComponent = CastChecked<USceneComponent>(NativeComponent);
 					// if this native component has since been reparented, we need
 					// to make sure that this blueprint reflects that change
@@ -106,7 +111,7 @@ void UBlueprint::ConformNativeComponents()
 						USceneComponent* NewParent = nullptr;
 						if (NativeSceneComponent->GetAttachParent() != nullptr)
 						{
-							NewParent = CastChecked<USceneComponent>(FComponentEditorUtils::FindMatchingComponent(NativeSceneComponent->GetAttachParent(), OldNativeComponents));
+							NewParent = CastChecked<USceneComponent>(GEditorComponentUtilsProvider->FindMatchingComponent(NativeSceneComponent->GetAttachParent(), OldNativeComponents));
 						}
 						SceneComponent->SetupAttachment(NewParent, SceneComponent->GetAttachSocketName());
 					}
@@ -206,7 +211,7 @@ namespace BlueprintLocalization
 		if (const UBlueprint* const Blueprint = Cast<UBlueprint>(Object))
 		{
 			// Force non-data-only blueprints to set the HasScript flag, as they may not currently have bytecode due to a compilation error
-			bool bForceHasScript = !FBlueprintEditorUtils::IsDataOnlyBlueprint(Blueprint);
+			bool bForceHasScript = !GEditorBlueprintUtilsProvider->IsDataOnlyBlueprint(Blueprint);
 			if (!bForceHasScript)
 			{
 				// Also do this for blueprints that derive from something containing text properties, as these may propagate default values from their parent class on load
@@ -413,7 +418,7 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Cache the BP for use (immediate, since we're about to save)
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
 
-		FBlueprintEditorUtils::RecompileBeforeSaveIfNeeded(this);
+		GEditorBlueprintUtilsProvider->RecompileBeforeSaveIfNeeded(this);
 	}
 }
 
@@ -503,7 +508,7 @@ void UBlueprint::Serialize(FArchive& Ar)
 		if (Ar.IsLoading())
 		{
 			// Validate metadata keys/values on load only
-			FBlueprintEditorUtils::FixupVariableDescription(this, Variable);
+			GEditorBlueprintUtilsProvider->FixupVariableDescription(this, Variable);
 		}
 	}
 
@@ -658,7 +663,7 @@ void UBlueprint::PostDuplicate(bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 	if( !bDuplicatingReadOnly )
 	{
-		FBlueprintEditorUtils::PostDuplicateBlueprint(this, bDuplicateForPIE);
+		GEditorBlueprintUtilsProvider->PostDuplicateBlueprint(this, bDuplicateForPIE);
 	}
 
 	if (GeneratedClass)
@@ -715,23 +720,26 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FBlueprintEditorUtils::PreloadConstructionScript( this );
+	{
+		IEditorBlueprintUtilsProvider* BPUtils = GEditorBlueprintUtilsProvider;
+		BPUtils->PreloadConstructionScript( this );
+		BPUtils->LinkExternalDependencies( this );
+		BPUtils->RefreshVariables(this);
+	}
 
-	FBlueprintEditorUtils::LinkExternalDependencies( this );
-
-	FBlueprintEditorUtils::RefreshVariables(this);
-		
 	// Preload Overridden Components
 	if (InheritableComponentHandler)
 	{
 		InheritableComponentHandler->PreloadAll();
 	}
 
-	FBlueprintCompilationManager::NotifyBlueprintLoaded( this ); 
-		
-	FBlueprintEditorUtils::PreloadBlueprintSpecificData( this );
+	FBlueprintCompilationManager::NotifyBlueprintLoaded( this );
 
-	FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(this);
+	{
+		IEditorBlueprintUtilsProvider* BPUtils = GEditorBlueprintUtilsProvider;
+		BPUtils->PreloadBlueprintSpecificData( this );
+		BPUtils->UpdateOutOfDateAnimBlueprints(this);
+	}
 
 	// clear this now that we're not in a re-entrrant context - bHasBeenRegenerated will guard against 'real' 
 	// double regeneration calls:
@@ -762,7 +770,7 @@ void UBlueprint::RemoveChildRedirectors()
 
 void UBlueprint::RemoveGeneratedClasses()
 {
-	FBlueprintEditorUtils::RemoveGeneratedClasses(this);
+	GEditorBlueprintUtilsProvider->RemoveGeneratedClasses(this);
 }
 
 void UBlueprint::PostLoad()
@@ -805,16 +813,14 @@ void UBlueprint::PostLoad()
 	}
 
 	// Purge any NULL graphs
-	FBlueprintEditorUtils::PurgeNullGraphs(this);
+	GEditorBlueprintUtilsProvider->PurgeNullGraphs(this);
 
-#if WITH_EDITOR
 	// Restore breakpoints for this Blueprint
-	FKismetDebugUtilities::RestoreBreakpointsOnLoad(this);
-# endif
+	GEditorKismetDebugProvider->RestoreBreakpointsOnLoad(this);
 	Breakpoints_DEPRECATED.Empty();
 
 	// Make sure we have an SCS and ensure it's transactional
-	if( FBlueprintEditorUtils::SupportsConstructionScript(this) )
+	if( GEditorBlueprintUtilsProvider->SupportsConstructionScript(this) )
 	{
 		if(SimpleConstructionScript == nullptr)
 		{
@@ -837,43 +843,50 @@ void UBlueprint::PostLoad()
 		}
 	}
 
-	// Make sure the CDO's scene root component is valid
-	FBlueprintEditorUtils::UpdateRootComponentReference(this);
+	{
+		IEditorBlueprintUtilsProvider* BPUtils = GEditorBlueprintUtilsProvider;
+		// Make sure the CDO's scene root component is valid
+		BPUtils->UpdateRootComponentReference(this);
 
-	// Make sure all the components are used by this blueprint
-	FBlueprintEditorUtils::UpdateComponentTemplates(this);
+		// Make sure all the components are used by this blueprint
+		BPUtils->UpdateComponentTemplates(this);
 
-	// Make sure that all of the parent function calls are valid
-	FBlueprintEditorUtils::ConformCallsToParentFunctions(this);
+		// Make sure that all of the parent function calls are valid
+		BPUtils->ConformCallsToParentFunctions(this);
 
-	// Make sure that all of the events this BP implements are valid
-	FBlueprintEditorUtils::ConformImplementedEvents(this);
+		// Make sure that all of the events this BP implements are valid
+		BPUtils->ConformImplementedEvents(this);
 
-	// Make sure that all of the interfaces this BP implements have all required graphs
-	FBlueprintEditorUtils::ConformImplementedInterfaces(this);
+		// Make sure that all of the interfaces this BP implements have all required graphs
+		BPUtils->ConformImplementedInterfaces(this);
+	}
 
 	// Make sure that there are no function graphs that are marked as bAllowDeletion=false 
 	// (possible if a blueprint was reparented prior to 4.11).
 	if (GetLinkerCustomVersion(FBlueprintsObjectVersion::GUID) < FBlueprintsObjectVersion::AllowDeletionConformed)
 	{
-		FBlueprintEditorUtils::ConformAllowDeletionFlag(this);
+		GEditorBlueprintUtilsProvider->ConformAllowDeletionFlag(this);
 	}
 
 #if WITH_EDITORONLY_DATA
 	// Ensure all the pin watches we have point to something useful
-	FBlueprintEditorUtils::UpdateStalePinWatches(this);
+	GEditorBlueprintUtilsProvider->UpdateStalePinWatches(this);
 #endif // WITH_EDITORONLY_DATA
 
-	FStructureEditorUtils::RemoveInvalidStructureMemberVariableFromBlueprint(this);
-
 #if WITH_EDITOR
+	if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+	{
+		MiscProvider->RemoveInvalidStructureMemberVariableFromBlueprint(this);
+	}
+
 	// Do not want to run this code without the editor present nor when running commandlets.
-	if(GEditor && GIsEditor && !IsRunningCommandlet())
+	IEditorEngineProvider* EditorEngineProvider = GetEditorEngineProvider();
+	if(EditorEngineProvider && EditorEngineProvider->IsEditorEnginePresent() && GIsEditor && !IsRunningCommandlet())
 	{
 		// Gathers Find-in-Blueprint data, makes sure that it is fresh and ready, especially if the asset did not have any available.
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this);
 	}
-#endif
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITORONLY_DATA
@@ -1146,7 +1159,7 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Context.AddTag( FAssetRegistryTag(FBlueprintTags::ClassFlags, FString::FromInt(ClassFlagsTagged), FAssetRegistryTag::TT_Hidden) );
 
 	Context.AddTag( FAssetRegistryTag(FBlueprintTags::IsDataOnly,
-			FBlueprintEditorUtils::IsDataOnlyBlueprint(this) ? TEXT("True") : TEXT("False"),
+			GEditorBlueprintUtilsProvider->IsDataOnlyBlueprint(this) ? TEXT("True") : TEXT("False"),
 			FAssetRegistryTag::TT_Alphabetical ) );
 
 	// Only add the FiB tags in the editor, this now gets run for standalone uncooked games
@@ -1315,7 +1328,7 @@ FString UBlueprint::GetFriendlyName() const
 
 bool UBlueprint::AllowsDynamicBinding() const
 {
-	return FBlueprintEditorUtils::IsActorBased(this);
+	return GEditorBlueprintUtilsProvider->IsActorBased(this);
 }
 
 bool UBlueprint::SupportsInputEvents() const
@@ -1604,7 +1617,7 @@ void UBlueprint::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 						{
 							// Note: This will currently block until finished.
 							// @TODO - Make this an async task so we can potentially cook instancing data for multiple components in parallel.
-							FBlueprintEditorUtils::BuildComponentInstancingData(RecordIt->ComponentTemplate, RecordIt->CookedComponentInstancingData);
+							GEditorBlueprintUtilsProvider->BuildComponentInstancingData(RecordIt->ComponentTemplate, RecordIt->CookedComponentInstancingData);
 							++NumCookedComponents;
 						}
 					}
@@ -1620,7 +1633,7 @@ void UBlueprint::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 						{
 							// Note: This will currently block until finished.
 							// @TODO - Make this an async task so we can potentially cook instancing data for multiple components in parallel.
-							FBlueprintEditorUtils::BuildComponentInstancingData(Node->ComponentTemplate, Node->CookedComponentInstancingData);
+							GEditorBlueprintUtilsProvider->BuildComponentInstancingData(Node->ComponentTemplate, Node->CookedComponentInstancingData);
 							++NumCookedComponents;
 						}
 					}
@@ -1636,7 +1649,7 @@ void UBlueprint::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 
 						// Note: This will currently block until finished.
 						// @TODO - Make this an async task so we can potentially cook instancing data for multiple components in parallel.
-						FBlueprintEditorUtils::BuildComponentInstancingData(ComponentTemplate, CookedComponentInstancingData);
+						GEditorBlueprintUtilsProvider->BuildComponentInstancingData(ComponentTemplate, CookedComponentInstancingData);
 						++NumCookedComponents;
 					}
 				}
@@ -1692,7 +1705,7 @@ void UBlueprint::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	FBlueprintEditorUtils::RemoveAllLocalBookmarks(this);
+	GEditorBlueprintUtilsProvider->RemoveAllLocalBookmarks(this);
 
 	// For each cached dependency, remove ourselves from its cached dependent set.
 	for (const TWeakObjectPtr<UBlueprint>& DependencyReference : CachedDependencies)
@@ -2096,7 +2109,8 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 		{
 			const uint32 Hash = FCrc::StrCrc32<TCHAR>(*Name);
 			NewName = FString::Printf(TEXT("%s__%08X"), *Name, Hash);
-			isValid = IsUniqueObjectName(FName(*NewName), Outer);
+			IEditorMiscProvider* MiscProvider = GetEditorMiscProvider();
+			isValid = MiscProvider && MiscProvider->IsUniqueObjectName(FName(*NewName), Outer);
 			if (!isValid)
 			{
 				check(Outer);
@@ -2194,7 +2208,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 				// alert the user that blueprints gave been migrated and require re-saving to enable them to locate and fix them without nagging them.
 				FMessageLog("BlueprintLog").Warning( FText::Format( NSLOCTEXT( "Blueprint", "MigrationWarning", "Blueprint {0} has been migrated and requires re-saving to avoid import errors" ), FText::FromString( *GetName() )));
 
-				if( GetDefault<UEditorLoadingSavingSettings>()->bDirtyMigratedBlueprints )
+				if( GEditorConfigProvider->GetEditorLoadingSavingSettingsDirtyMigratedBlueprints() )
 				{
 					UPackage* BPPackage = GetOutermost();
 
@@ -2246,10 +2260,11 @@ void UBlueprint::ReplaceDeprecatedNodes()
 
 void UBlueprint::ClearEditorReferences()
 {
-	FKismetEditorUtilities::OnBlueprintUnloaded.Broadcast(this);
+	IEditorKismetUtilsProvider* Provider = GEditorKismetUtilsProvider;
+	Provider->BroadcastBlueprintUnloaded(this);
 	if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(GeneratedClass))
 	{
-		FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.Broadcast(BPGC);
+		Provider->BroadcastBlueprintGeneratedClassUnloaded(BPGC);
 	}
 }
 
@@ -2317,12 +2332,12 @@ bool UBlueprint::FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults& Resul
 
 FName UBlueprint::GetFunctionNameFromClassByGuid(const UClass* InClass, const FGuid FunctionGuid)
 {
-	return FBlueprintEditorUtils::GetFunctionNameFromClassByGuid(InClass, FunctionGuid);
+	return GEditorBlueprintUtilsProvider->GetFunctionNameFromClassByGuid(InClass, FunctionGuid);
 }
 
 bool UBlueprint::GetFunctionGuidFromClassByFieldName(const UClass* InClass, const FName FunctionName, FGuid& FunctionGuid)
 {
-	return FBlueprintEditorUtils::GetFunctionGuidFromClassByFieldName(InClass, FunctionName, FunctionGuid);
+	return GEditorBlueprintUtilsProvider->GetFunctionGuidFromClassByFieldName(InClass, FunctionName, FunctionGuid);
 }
 
 UEdGraph* UBlueprint::GetLastEditedUberGraph() const

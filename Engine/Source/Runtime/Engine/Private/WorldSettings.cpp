@@ -32,9 +32,10 @@
 #include "Algo/Transform.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorViewportProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "HierarchicalLOD.h"
+#include "Editor/IEditorConfigProvider.h"
 #include "HLOD/HLODSetup.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
@@ -377,7 +378,8 @@ void AWorldSettings::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & O
 bool AWorldSettings::GetDynamicLoadingRangeScalingEnable() const
 {
 	// The per-project, per-user settings are stored for the Editor world, not the PIE world.
-	UWorld* EditorWorld = (GEditor) ? GEditor->GetEditorWorldContext().World() : nullptr;
+	IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+	UWorld* EditorWorld = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr;
 
 	// DynamicLoadingRangeScaling is enabled in WorldSettings, but can also be disabled via a per-user, per-map override
 	return DynamicLoadingRangeScaling.bEnabled && EditorWorld && !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(EditorWorld);
@@ -497,33 +499,37 @@ const TArray<UAssetUserData*>* AWorldSettings::GetAssetUserDataArray() const
 #if WITH_EDITOR
 const TArray<FHierarchicalSimplification>& AWorldSettings::GetHierarchicalLODSetup() const
 {
-	const UHierarchicalLODSettings* HLODSettings = GetDefault<UHierarchicalLODSettings>();
-
 	// If we have a HLOD asset set use this
 	if (HLODSetupAsset.LoadSynchronous())
 	{
 		return HLODSetupAsset->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
 	}
-	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsLoaded())
+	else
 	{
-		return HLODSettings->DefaultSetup->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+		if (UHierarchicalLODSetup* ForcedSetup = ConfigProvider->GetHLODSettingsForcedDefaultSetup(/*bLoadSynchronous*/false))
+		{
+			return ForcedSetup->HierarchicalLODSetup;
+		}
 	}
-	
+
 	return HierarchicalLODSetup;
 }
 
 TArray<FHierarchicalSimplification>& AWorldSettings::GetHierarchicalLODSetup()
 {
-	UHierarchicalLODSettings* HLODSettings = GetMutableDefault<UHierarchicalLODSettings>();
-	
 	// If we have a HLOD asset set use this
 	if (HLODSetupAsset.LoadSynchronous())
 	{
 		return HLODSetupAsset->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
 	}
-	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.LoadSynchronous())
+	else
 	{
-		return HLODSettings->DefaultSetup->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup;
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+		if (UHierarchicalLODSetup* ForcedSetup = ConfigProvider->GetHLODSettingsForcedDefaultSetup(/*bLoadSynchronous*/true))
+		{
+			return ForcedSetup->HierarchicalLODSetup;
+		}
 	}
 
 	return HierarchicalLODSetup;
@@ -531,16 +537,18 @@ TArray<FHierarchicalSimplification>& AWorldSettings::GetHierarchicalLODSetup()
 
 int32 AWorldSettings::GetNumHierarchicalLODLevels() const
 {
-	const UHierarchicalLODSettings* HLODSettings = GetDefault<UHierarchicalLODSettings>();
-
 	// If we have a HLOD asset set use this
 	if (HLODSetupAsset.LoadSynchronous())
 	{
 		return HLODSetupAsset->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup.Num();
 	}
-	else if (HLODSettings->bForceSettingsInAllMaps && HLODSettings->DefaultSetup.IsLoaded())
+	else
 	{
-		return HLODSettings->DefaultSetup->GetDefaultObject<UHierarchicalLODSetup>()->HierarchicalLODSetup.Num();
+		IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+		if (UHierarchicalLODSetup* ForcedSetup = ConfigProvider->GetHLODSettingsForcedDefaultSetup(/*bLoadSynchronous*/false))
+		{
+			return ForcedSetup->HierarchicalLODSetup.Num();
+		}
 	}
 
 	return HierarchicalLODSetup.Num();
@@ -548,7 +556,7 @@ int32 AWorldSettings::GetNumHierarchicalLODLevels() const
 
 UMaterialInterface* AWorldSettings::GetHierarchicalLODBaseMaterial() const
 {
-	UMaterialInterface* Material = GetDefault<UHierarchicalLODSettings>()->BaseMaterial.LoadSynchronous();
+	UMaterialInterface* Material = GEditorConfigProvider->GetHLODSettingsBaseMaterial();
 
 	if (!OverrideBaseMaterial.IsNull())
 	{
@@ -968,18 +976,18 @@ void AWorldSettings::InternalPostPropertyChanged(FName PropertyName)
 	{
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FHierarchicalSimplification, TransitionScreenSize))
 		{
-			GEditor->BroadcastHLODTransitionScreenSizeChanged();
+			GetEditorViewportProvider()->BroadcastHLODTransitionScreenSizeChanged();
 		}
 		else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWorldSettings, HierarchicalLODSetup))
 		{
-			GEditor->BroadcastHLODLevelsArrayChanged();
-			NumHLODLevels = HierarchicalLODSetup.Num();			
+			GetEditorViewportProvider()->BroadcastHLODLevelsArrayChanged();
+			NumHLODLevels = HierarchicalLODSetup.Num();
 		}
 		else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWorldSettings, OverrideBaseMaterial))
 		{
 			if (!OverrideBaseMaterial.IsNull())
 			{
-				if (!UHierarchicalLODSettings::IsValidFlattenMaterial(OverrideBaseMaterial.LoadSynchronous(), true))
+				if (!GEditorConfigProvider->IsHLODSettingsValidFlattenMaterial(OverrideBaseMaterial.LoadSynchronous(), true))
 				{
 					OverrideBaseMaterial = GEngine->DefaultHLODFlattenMaterial;
 				}
@@ -1001,7 +1009,7 @@ void UHierarchicalLODSetup::PostEditChangeProperty(struct FPropertyChangedEvent&
 	{
 		if (!OverrideBaseMaterial.IsNull())
 		{
-			if (!UHierarchicalLODSettings::IsValidFlattenMaterial(OverrideBaseMaterial.LoadSynchronous(), true))
+			if (!GEditorConfigProvider->IsHLODSettingsValidFlattenMaterial(OverrideBaseMaterial.LoadSynchronous(), true))
 			{
 				OverrideBaseMaterial = GEngine->DefaultHLODFlattenMaterial;
 			}

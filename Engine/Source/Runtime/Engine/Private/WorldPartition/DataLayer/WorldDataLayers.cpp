@@ -31,7 +31,9 @@
 #include "Interfaces/IPluginManager.h"
 #include "Algo/Find.h"
 #include "Misc/MessageDialog.h"
-#include "Editor.h"
+#include "Editor/IEditorAssetProvider.h"
+#include "Editor/IEditorTransactionProvider.h"
+#include "AssetRegistry/AssetData.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "WorldDataLayers"
@@ -1295,10 +1297,7 @@ bool AWorldDataLayers::CanReferenceDataLayerAsset(const UDataLayerAsset* InDataL
 {
 	auto PassesAssetReferenceFiltering = [](const UObject* InReferencingObject, const UDataLayerAsset* InDataLayerAsset, FText* OutReason)
 	{
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		AssetReferenceFilterContext.AddReferencingAsset(FAssetData(InReferencingObject));
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
-		return AssetReferenceFilter.IsValid() ? AssetReferenceFilter->PassesFilter(FAssetData(InDataLayerAsset), OutReason) : true;
+		return GetEditorAssetProvider() ? GetEditorAssetProvider()->PassesAssetReferenceFilter(FAssetData(InReferencingObject), FAssetData(InDataLayerAsset), OutReason) : true;
 	};
 
 	const UExternalDataLayerAsset* RootExternalDataLayerAsset = GetRootExternalDataLayerAsset();
@@ -1438,7 +1437,7 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 	Swap(DataLayerInstances, ExternalPackageDataLayerInstances);
 
 	// Operation cannot be undone
-	GEditor->ResetTransaction(LOCTEXT("EActorFolderObjectsResetTrans", "WorldDataLayers Use External Package Data Layer Instances"));
+	GetEditorTransactionProvider()->ResetTransaction(LOCTEXT("EActorFolderObjectsResetTrans", "WorldDataLayers Use External Package Data Layer Instances"));
 
 	return true;
 }

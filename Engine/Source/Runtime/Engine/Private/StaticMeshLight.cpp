@@ -18,6 +18,7 @@
 #include "Engine/StaticMesh.h"
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
+#include "Editor/IEditorStaticLightingProvider.h"
 #endif
 
 /**
@@ -234,6 +235,16 @@ void FStaticMeshStaticLightingTextureMapping::Serialize(FArchive& Ar)
 	Primitive = TWeakObjectPtr<UStaticMeshComponent>(Cast<UStaticMeshComponent>(PrimitivePath.ResolveObject()));
 	
 	Ar << LODIndex;
+}
+
+void FStaticMeshStaticLightingMesh::ExportMeshInstance(class FLightmassExporter* Exporter) const
+{
+	GEditorStaticLightingProvider->ExportStaticMeshMeshInstance(this, Exporter);
+}
+
+void FStaticMeshStaticLightingTextureMapping::ExportMapping(class FLightmassExporter* Exporter)
+{
+	GEditorStaticLightingProvider->ExportStaticMeshMapping(this, Exporter);
 }
 
 // FStaticLightingTextureMapping interface

@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
+#include "Editor/EditorLevelUtilsTypes.h"
 #include "EditorLevelUtils.generated.h"
 
 class AActor;
@@ -169,44 +170,7 @@ public:
 	 */
 	static UNREALED_API ULevelStreaming* CreateNewStreamingLevelForWorld(UWorld& World, TSubclassOf<ULevelStreaming> LevelStreamingClass, bool bUseExternalActors, const FString& DefaultFilename, const TArray<AActor*>* ActorsToMove = nullptr, UWorld* InTemplateWorld = nullptr, bool bInUseSaveAs = true, bool bIsPartitioned = false, TFunction<void(ULevel*)> InPreSaveLevelOperation = TFunction<void(ULevel*)>(), const FTransform& InTransform = FTransform::Identity);
 
-	struct FCreateNewStreamingLevelForWorldParams
-	{
-		FCreateNewStreamingLevelForWorldParams(TSubclassOf<ULevelStreaming> InLevelStreamingClass, FString InDefaultFilename)
-			: LevelStreamingClass(InLevelStreamingClass), DefaultFilename(InDefaultFilename) {}
-		
-		/** The streaming class type instead to use for the level */
-		TSubclassOf<ULevelStreaming> LevelStreamingClass;
-
-		/** file name for level.  If empty, the user will be prompted during the save process. */
-		FString DefaultFilename;
-
-		/** If valid, the new level will be a copy of the template world. */
-		UWorld* TemplateWorld = nullptr;
-
-		/** The transform to apply to the streaming level. */
-		FTransform Transform = FTransform::Identity;
-		
-		/** Optional, move provided actors into the new level. */
-		const TArray<AActor*>* ActorsToMove = nullptr;
-
-		/** If level should use external actors. */
-		bool bUseExternalActors = false;
-		
-		/** If level should be Partitioned (has precedence over bUseExternalActors). */
-		bool bCreateWorldPartition = false;
-		
-		/** If level WorldPartition should have streamng enabled (only valid if bCreateWorldPartition is true) */
-		bool bEnableWorldPartitionStreaming = true;
-		
-		/** If true, show SaveAs dialog instead of Save with DefaultFilename */
-		bool bUseSaveAs = true;
-
-		/** Optional function to call before saving the created level */
-		TFunction<void(ULevel*)> PreSaveLevelCallback = nullptr;
-
-		/** Optional function to call after the ULevelStreaming gets created. */
-		TFunction<void(ULevelStreaming*)> LevelStreamingCreatedCallback = nullptr;
-	};
+	using FCreateNewStreamingLevelForWorldParams = ::FCreateNewStreamingLevelForWorldParams;
 
 	/**
 	 * Creates a new streaming level and adds it to a world
@@ -291,24 +255,7 @@ public:
 	 */
 	static UNREALED_API ULevelStreaming* AddLevelToWorld(UWorld* InWorld, const TCHAR* LevelPackageName, TSubclassOf<ULevelStreaming> LevelStreamingClass, const FTransform& LevelTransform = FTransform::Identity);
 
-	struct FAddLevelToWorldParams
-	{
-		FAddLevelToWorldParams(TSubclassOf<ULevelStreaming> InLevelStreamingClass, FName InLevelPackageName)
-			: LevelStreamingClass(InLevelStreamingClass), PackageName(InLevelPackageName)
-		{}
-
-		/** The streaming class type instead to use for the level. */
-		TSubclassOf<ULevelStreaming> LevelStreamingClass;
-		
-		/** The base filename of the level package to add. */
-		FName PackageName;
-		
-		/** The transform to apply to the streaming level. */
-		FTransform Transform = FTransform::Identity;
-
-		/** Optional function to call after the ULevelStreaming gets created. */
-		TFunction<void(ULevelStreaming*)> LevelStreamingCreatedCallback = nullptr;
-	};
+	using FAddLevelToWorldParams = ::FAddLevelToWorldParams;
 
 	static UNREALED_API ULevelStreaming* AddLevelToWorld(UWorld* InWorld, const FAddLevelToWorldParams& InParams);
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "Engine/LevelStreaming.h"
 #include "LevelInstance/LevelInstanceLevelStreaming.h"
 #include "LevelInstance/LevelInstanceSettings.h"
@@ -17,7 +18,8 @@
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
-#include "Settings/LevelEditorMiscSettings.h"
+#include "Editor/IEditorConfigProvider.h"
+#include "Engine/Engine.h"
 #include "LevelInstance/LevelInstanceEditorLevelStreaming.h"
 #include "LevelInstance/LevelInstanceEditorPropertyOverrideLevelStreaming.h"
 #include "LevelInstance/ILevelInstanceEditorModule.h"
@@ -42,19 +44,19 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
-#include "FileHelpers.h"
-#include "Editor.h"
-#include "Editor/EditorEngineDelegates.h"
-#include "Editor/Transactor.h"
-#include "EditorLevelUtils.h"
+#include "Editor/IEditorSelectionProvider.h"
+#include "Editor/IEditorTransactionProvider.h"
+#include "Editor/IEditorSaveProvider.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Editor/IEditorLevelUtilsProvider.h"
+#include "Editor/EditorLevelUtilsTypes.h"
 #include "Modules/ModuleManager.h"
 #include "PackedLevelActor/PackedLevelActor.h"
 #include "PackedLevelActor/PackedLevelActorBuilder.h"
-#include "Selection.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "Misc/MessageDialog.h"
-#include "Subsystems/ActorEditorContextSubsystem.h"
+#include "Editor/IEditorActorEditorContextProvider.h"
 #else
 #include "LevelInstance/LevelInstanceInterface.h"
 #endif
@@ -109,7 +111,7 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Make sure Policy is initialized
 	ULevelInstanceSettings::Get()->UpdatePropertyOverridePolicy();
 	
-	if (GEditor)
+	if (GIsEditor)
 	{
 		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
 		EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
@@ -569,7 +571,7 @@ void ULevelInstanceSubsystem::SelectActorFromActorName(ILevelInstanceInterface* 
 		ActorToSelect = LevelInstanceActor;
 	}
 		
-	GEditor->SelectActor(ActorToSelect, true, true);
+	GetEditorSelectionProvider()->SelectActor(ActorToSelect, true, true);
 }
 
 
@@ -958,7 +960,8 @@ void ULevelInstanceSubsystem::Tick()
 		OnUpdateStreamingState();
 
 		// Update Editor Mode if we are the GEditor world's Subsystem
-		if (GEditor && GEditor->GetEditorWorldContext().World() == GetWorld())
+		IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+		if (WorldProvider && WorldProvider->GetEditorWorld() == GetWorld())
 		{
 			if (ILevelInstanceEditorModule* EditorModule = (ILevelInstanceEditorModule*)FModuleManager::Get().GetModule("LevelInstanceEditor"))
 			{
@@ -1229,7 +1232,7 @@ bool ULevelInstanceSubsystem::MoveActorsToLevel(const TArray<AActor*>& ActorsToR
 	const bool bWarnAboutReferences = true;
 	const bool bWarnAboutRenaming = true;
 	const bool bMoveAllOrFail = true;
-	if (!EditorLevelUtils::MoveActorsToLevel(ActorsToRemove, DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, OutActors))
+	if (!GEditorLevelUtilsProvider->MoveActorsToLevel(ActorsToRemove, DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, OutActors))
 	{
 		UE_LOGF(LogLevelInstance, Warning, "Failed to move actors out of Level Instance because not all actors could be moved");
 		return false;
@@ -1257,9 +1260,9 @@ bool ULevelInstanceSubsystem::MoveActorsTo(ILevelInstanceInterface* LevelInstanc
 	return MoveActorsToLevel(ActorsToMove, LevelInstanceLevel, OutActors);
 }
 
-ULevelStreamingLevelInstanceEditor* ULevelInstanceSubsystem::CreateNewStreamingLevelForWorld(UWorld& InWorld, const EditorLevelUtils::FCreateNewStreamingLevelForWorldParams& InParams)
+ULevelStreamingLevelInstanceEditor* ULevelInstanceSubsystem::CreateNewStreamingLevelForWorld(UWorld& InWorld, const FCreateNewStreamingLevelForWorldParams& InParams)
 {
-	EditorLevelUtils::FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParamsCopy(InParams);
+	FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParamsCopy(InParams);
 	check(CreateNewStreamingLevelParamsCopy.LevelStreamingClass && CreateNewStreamingLevelParamsCopy.LevelStreamingClass->IsChildOf<ULevelStreamingLevelInstanceEditor>());
 		
 	CreateNewStreamingLevelParamsCopy.PreSaveLevelCallback = [ActorsToMove = InParams.ActorsToMove, PreSaveLevelCallback = InParams.PreSaveLevelCallback](ULevel* InLevel)
@@ -1327,7 +1330,7 @@ ULevelStreamingLevelInstanceEditor* ULevelInstanceSubsystem::CreateNewStreamingL
 			PreSaveLevelCallback(InLevel);
 		}
 	};
-	return Cast<ULevelStreamingLevelInstanceEditor>(EditorLevelUtils::CreateNewStreamingLevelForWorld(*GetWorld(), CreateNewStreamingLevelParamsCopy));
+	return Cast<ULevelStreamingLevelInstanceEditor>(GEditorLevelUtilsProvider->CreateNewStreamingLevelForWorld(*GetWorld(), CreateNewStreamingLevelParamsCopy));
 }
 
 bool ULevelInstanceSubsystem::CanCreateLevelInstanceFrom(const TArray<AActor*>& ActorsToMove, FText* OutReason)
@@ -1446,7 +1449,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 
 	ULevelStreamingLevelInstanceEditor* LevelStreaming = nullptr;
 	{
-		EditorLevelUtils::FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParams(ULevelStreamingLevelInstanceEditor::StaticClass(), LevelFilename);
+		FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParams(ULevelStreamingLevelInstanceEditor::StaticClass(), LevelFilename);
 		CreateNewStreamingLevelParams.bUseExternalActors = CreationParams.UseExternalActors();
 		CreateNewStreamingLevelParams.bUseSaveAs = true;
 		CreateNewStreamingLevelParams.bCreateWorldPartition = GetWorld()->IsPartitionedWorld();
@@ -1570,8 +1573,10 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	LevelStreaming->LevelTransform = NewLevelInstanceActor->GetActorTransform();
 	LoadedLevel->bAlreadyMovedActors = true;
 
-	GEditor->SelectNone(false, true);
-	GEditor->SelectActor(NewLevelInstanceActor, true, true);
+	IEditorSelectionProvider* SelProvider = GetEditorSelectionProvider();
+	check(SelProvider);
+	SelProvider->SelectNone(false, true);
+	SelProvider->SelectActor(NewLevelInstanceActor, true, true);
 
 	NewLevelInstance->OnEdit();
 
@@ -1621,7 +1626,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	GetWorld()->SetCurrentLevel(LoadedLevel);
 
 	// Commit will always pop the actor editor context, make sure to push one here
-	UActorEditorContextSubsystem::Get()->PushContext();
+	GEditorActorEditorContextProvider->PushContext();
 	bool bCommitted = CommitLevelInstanceInternal(StackLevelInstanceEdit.LevelInstanceEdit, /*bDiscardEdits=*/false, /*bDiscardOnFailure=*/true, &DirtyPackages);
 	check(bCommitted);
 	check(!StackLevelInstanceEdit.LevelInstanceEdit);
@@ -1632,7 +1637,10 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	// Don't force saving of unsaved/temp packages onto the user. 
 	if (!FPackageName::IsTempPackage(NewLevelInstanceActor->GetPackage()->GetName()))
 	{
-		FEditorFileUtils::PromptForCheckoutAndSave({ NewLevelInstanceActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false);
+		if (IEditorSaveProvider* SaveProvider = GetEditorSaveProvider())
+		{
+			SaveProvider->PromptForCheckoutAndSave({ NewLevelInstanceActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false, nullptr);
+		}
 	}
 
 	// After commit, CurrentLevel goes back to world's PersistentLevel. Set it back to the current editing level instance (if any).
@@ -1659,9 +1667,10 @@ bool ULevelInstanceSubsystem::BreakLevelInstance(ILevelInstanceInterface* LevelI
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	const uint32 bAvoidRelabelOnPasteSelected = GetMutableDefault<ULevelEditorMiscSettings>()->bAvoidRelabelOnPasteSelected;
-	ON_SCOPE_EXIT { GetMutableDefault<ULevelEditorMiscSettings>()->bAvoidRelabelOnPasteSelected = bAvoidRelabelOnPasteSelected; };
-	GetMutableDefault<ULevelEditorMiscSettings>()->bAvoidRelabelOnPasteSelected = 1;
+	IEditorConfigProvider* ConfigProvider = GEditorConfigProvider;
+	const uint32 bAvoidRelabelOnPasteSelected = ConfigProvider->GetLevelEditorMiscSettingsAvoidRelabelOnPasteSelected();
+	ON_SCOPE_EXIT { ConfigProvider->SetLevelEditorMiscSettingsAvoidRelabelOnPasteSelected(bAvoidRelabelOnPasteSelected); };
+	ConfigProvider->SetLevelEditorMiscSettingsAvoidRelabelOnPasteSelected(1);
 
 	ULevel* OldCurrentLevel = GetWorld()->GetCurrentLevel();
 	if (AActor* LevelInstanceActor = CastChecked<AActor>(LevelInstance))
@@ -1674,13 +1683,13 @@ bool ULevelInstanceSubsystem::BreakLevelInstance(ILevelInstanceInterface* LevelI
 
 	GetWorld()->SetCurrentLevel(OldCurrentLevel);
 
-	USelection* ActorSelection = GEditor->GetSelectedActors();
-	ActorSelection->BeginBatchSelectOperation();
+	IEditorSelectionProvider* SelProvider = GetEditorSelectionProvider();
+	SelProvider->BeginBatchSelectActors();
 	for (AActor* MovedActor : MovedActors)
 	{
-		GEditor->SelectActor(MovedActor, true, false);
+		SelProvider->SelectActor(MovedActor, true, false);
 	}
-	ActorSelection->EndBatchSelectOperation(false);
+	SelProvider->EndBatchSelectActors(false);
 
 	bool bStatus = MovedActors.Num() > 0;
 
@@ -1794,7 +1803,7 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		const bool bMoveAllOrFail = true;
 
 		TArray<AActor*> ActorsMovedThisStage;
-		if (!EditorLevelUtils::CopyActorsToLevel(ActorsToMove.Array(), DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &ActorsMovedThisStage))
+		if (!GEditorLevelUtilsProvider->CopyActorsToLevel(ActorsToMove.Array(), DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &ActorsMovedThisStage))
 		{
 			UE_LOGF(LogLevelInstance, Warning, "Failed to break Level Instance because not all actors could be moved");
 			return;
@@ -1851,9 +1860,9 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		// - Do it before Unload and Destroy calls because those calls will try and unload the level.
 		//	 The unloading of the level might cause a call to UEngine::FindAndPrintStaleReferencesToObject
 		//	 which will slow down the unloading because the Trans buffer has some references to the moved actors.
-		if (GEditor->Trans)
+		if (IEditorTransactionProvider* TransProvider = GetEditorTransactionProvider())
 		{
-			GEditor->Trans->Reset(LOCTEXT("BreakLevelInstance", "Break Level Instance"));
+			TransProvider->ResetTransaction(LOCTEXT("BreakLevelInstance", "Break Level Instance"));
 		}
 
 		if (LevelInstanceActor->IsA<APackedLevelActor>())
@@ -1924,7 +1933,7 @@ void ULevelInstanceSubsystem::RemoveLevelsFromWorld(const TArray<ULevel*>& InLev
 	else
 	{
 		// No need to clear the whole editor selection since actor of this level will be removed from the selection by: UEditorEngine::OnLevelRemovedFromWorld
-		EditorLevelUtils::RemoveLevelsFromWorld(InLevels, /*bClearSelection*/false, bResetTrans);
+		GEditorLevelUtilsProvider->RemoveLevelsFromWorld(InLevels, /*bClearSelection*/false, bResetTrans);
 	}
 }
 
@@ -2149,10 +2158,13 @@ void ULevelInstanceSubsystem::FLevelInstanceEdit::GetPackagesToSave(TArray<UPack
 	const UWorld* EditingWorld = GetEditWorld();
 	check(EditingWorld);
 
-	FEditorFileUtils::GetDirtyPackages(OutPackagesToSave, [EditingWorld](UPackage* DirtyPackage)
+	if (IEditorSaveProvider* SaveProvider = GetEditorSaveProvider())
 	{
-		return ULevelInstanceSubsystem::ShouldIgnoreDirtyPackage(DirtyPackage, EditingWorld);
-	});
+		SaveProvider->GetDirtyPackages(OutPackagesToSave, [EditingWorld](UPackage* DirtyPackage)
+		{
+			return ULevelInstanceSubsystem::ShouldIgnoreDirtyPackage(DirtyPackage, EditingWorld);
+		});
+	}
 
 	for (const TWeakObjectPtr<UPackage>& WeakPackageToSave : EditorObject->OtherPackagesToSave)
 	{
@@ -2500,7 +2512,7 @@ bool ULevelInstanceSubsystem::EditLevelInstanceInternal(ILevelInstanceInterface*
 	FString ActorNameToSelect = GetActorNameToSelectFromContext(LevelInstance, ContextActorPtr.Get(), InActorNameToSelect);
 
 	// Make sure selection is refreshed (Edit can have impact on details view)
-	GEditor->SelectNone(true, true);
+	GetEditorSelectionProvider()->SelectNone(true, true);
 	
 	// Avoid calling OnEditChild twice  on ancestors when EditLevelInstance calls itself
 	if (!bRecursive)
@@ -2542,13 +2554,13 @@ bool ULevelInstanceSubsystem::EditLevelInstanceInternal(ILevelInstanceInterface*
 	UnloadLevelInstance(EditLevelInstanceID);
 	
 	// When editing a Level Instance, push a new empty actor editor context
-	UActorEditorContextSubsystem::Get()->PushContext();
+	GEditorActorEditorContextProvider->PushContext();
 
 	// Load Edit LevelInstance level
 	ULevelStreamingLevelInstanceEditor* LevelStreaming = ULevelStreamingLevelInstanceEditor::Load(LevelInstance);
 	if (!LevelStreaming)
 	{
-		UActorEditorContextSubsystem::Get()->PopContext();
+		GEditorActorEditorContextProvider->PopContext();
 		LevelInstance->LoadLevelInstance();
 		return false;
 	}
@@ -2576,7 +2588,7 @@ bool ULevelInstanceSubsystem::EditLevelInstanceInternal(ILevelInstanceInterface*
 	}
 	
 	// Edit can't be undone
-	GEditor->ResetTransaction(LOCTEXT("LevelInstanceEditResetTrans", "Edit Level Instance"));
+	GetEditorTransactionProvider()->ResetTransaction(LOCTEXT("LevelInstanceEditResetTrans", "Edit Level Instance"));
 
 	ResetLoadersForWorldAsset(LevelInstance->GetWorldAsset().GetLongPackageName());
 
@@ -2692,7 +2704,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 		const bool bNotifyNoPackagesSaved = false;
 		const bool bCanBeDeclined = true;
 
-		bool bSaveSucceeded = FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
+		bool bSaveSucceeded = GetEditorSaveProvider() ? GetEditorSaveProvider()->SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
 			[&PackagesToSave, EditingWorld](UPackage* DirtyPackage)
 			{
 				if (PackagesToSave.Contains(DirtyPackage->GetFName()))
@@ -2700,8 +2712,8 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 					return false;
 				}
 				return ShouldIgnoreDirtyPackage(DirtyPackage, EditingWorld);
-			});
-				
+			}) : false;
+
 		if (!bSaveSucceeded && !bDiscardOnFailure)
 		{
 			return false;
@@ -2715,7 +2727,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	SlowTask.MakeDialog();
 
 	// Make sure selection is refreshed (Commit can have impact on details view)
-	GEditor->SelectNone(true, true);
+	GetEditorSelectionProvider()->SelectNone(true, true);
 
 	// Remove from streaming level...
 	BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
@@ -2795,7 +2807,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 		
 	if (ILevelInstanceInterface* LevelInstanceToSelect = GetLevelInstance(LevelInstanceToSelectID))
 	{
-		GEditor->SelectActor(CastChecked<AActor>(LevelInstanceToSelect), true, true);
+		GetEditorSelectionProvider()->SelectActor(CastChecked<AActor>(LevelInstanceToSelect), true, true);
 	}
 				
 	// Wait for Level Instances to be loaded
@@ -2833,7 +2845,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	GEngine->BroadcastLevelActorListChanged();
 
 	// Restore actor editor context
-	UActorEditorContextSubsystem::Get()->PopContext();
+	GEditorActorEditorContextProvider->PopContext();
 
 	return true;
 }
@@ -3077,7 +3089,7 @@ void ULevelInstanceSubsystem::EditLevelInstancePropertyOverrides(ILevelInstanceI
 	}
 
 	// Make sure selection is refreshed (Edit can have impact on details view)
-	GEditor->SelectNone(true, true);
+	GetEditorSelectionProvider()->SelectNone(true, true);
 
 	// Cleanup async requests in case
 	LevelInstancesToUnload.Remove(LevelInstanceID);
@@ -3086,7 +3098,7 @@ void ULevelInstanceSubsystem::EditLevelInstancePropertyOverrides(ILevelInstanceI
 	UnloadLevelInstance(LevelInstanceID);
 
 	// When editing a Level Instance, push a new empty actor editor context
-	UActorEditorContextSubsystem::Get()->PushContext();
+	GEditorActorEditorContextProvider->PushContext();
 
 	// Load Edit LevelInstance level
 	LevelInstance = GetLevelInstance(LevelInstanceID);
@@ -3156,10 +3168,10 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniq
 	}
 
 	// Make sure selection is refreshed (Commit can have impact on details view)
-	GEditor->SelectNone(true, true);
+	GetEditorSelectionProvider()->SelectNone(true, true);
 
 	// Restore actor editor context
-	UActorEditorContextSubsystem::Get()->PopContext();
+	GEditorActorEditorContextProvider->PopContext();
 		
 	InPropertyOverrideEdit.Reset();
 
@@ -3178,7 +3190,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniq
 
 	if (AActor* LevelInstanceToSelect = Cast<AActor>(GetLevelInstance(LevelInstanceWithOverridesID)))
 	{
-		GEditor->SelectActor(LevelInstanceToSelect, true, true);
+		GetEditorSelectionProvider()->SelectActor(LevelInstanceToSelect, true, true);
 	}
 	return true;
 }
@@ -3217,14 +3229,14 @@ void ULevelInstanceSubsystem::ResetPropertyOverrides(ILevelInstanceInterface* Le
 
 	LevelInstance->SetPropertyOverrideAsset(nullptr);
 
-	if (FEditorFileUtils::PromptForCheckoutAndSave({ LevelInstanceActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false) != FEditorFileUtils::PR_Success)
+	if (!GetEditorSaveProvider() || !GetEditorSaveProvider()->PromptForCheckoutAndSave({ LevelInstanceActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false, nullptr))
 	{
 		LevelInstance->SetPropertyOverrideAsset(PropertyOverrideAsset);
 		LevelInstanceActor->GetPackage()->SetDirtyFlag(bWasDirty);
 		return;
 	}
 
-	GEditor->SelectNone(true, true);
+	GetEditorSelectionProvider()->SelectNone(true, true);
 
 	LevelInstance->UpdateLevelInstanceFromWorldAsset();
 	UpdateLevelInstancesFromPropertyOverrideAsset(AssetPath, nullptr);
@@ -3233,7 +3245,7 @@ void ULevelInstanceSubsystem::ResetPropertyOverrides(ILevelInstanceInterface* Le
 	// Make sure selection is refreshed (Reset can have impact on details view)
 	if (AActor* LevelInstanceToSelect = Cast<AActor>(GetLevelInstance(LevelInstanceWithOverridesID)))
 	{
-		GEditor->SelectActor(LevelInstanceToSelect, true, true);
+		GetEditorSelectionProvider()->SelectActor(LevelInstanceToSelect, true, true);
 	}
 }
 
@@ -3493,7 +3505,7 @@ bool ULevelInstanceSubsystem::FPropertyOverrideEdit::Save(ILevelInstanceInterfac
 	
 	// This will be used when initializing the ActorDesc to distinguish between saving the LevelInstance actor normally or through Property override save
 	TGuardValue<bool> SavingGuard(NewPropertyOverride->bSavingOverrideEdit, true);
-	if (FEditorFileUtils::PromptForCheckoutAndSave({ OverrideOwnerActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false) != FEditorFileUtils::PR_Success)
+	if (!GetEditorSaveProvider() || !GetEditorSaveProvider()->PromptForCheckoutAndSave({ OverrideOwnerActor->GetPackage() }, /*bCheckDirty*/false, /*bPromptToSave*/false, nullptr))
 	{
 		// Save failed, set property override to previous (could be null)
 		LevelInstanceOverrideOwner->SetPropertyOverrideAsset(ExistingPropertyOverride);

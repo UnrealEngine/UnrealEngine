@@ -323,15 +323,15 @@
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
-#include "MaterialGraph/MaterialGraphNode_Comment.h"
-#include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "MaterialGraph/MaterialGraphSchema.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "SubstrateMaterial.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
-#include "MaterialEditor/PreviewMaterial.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphPin.h"
+#include "Editor/IEditorMiscProvider.h"
+#include "Editor/IEditorMaterialGraphProvider.h"
 #else
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -1109,7 +1109,7 @@ TArray<FProperty*> UMaterialExpression::GetInputPinProperty(int32 PinIndex)
 
 FName UMaterialExpression::GetInputPinSubCategory(int32 PinIndex)
 {
-	FName PinSubCategory;
+	EMaterialGraphPinSubCategory PinSubCategory = EMaterialGraphPinSubCategory::None;
 
 	// Find the UPROPERTY associated with the pin
 	TArray<FProperty*> Properties = GetInputPinProperty(PinIndex);
@@ -1120,68 +1120,68 @@ FName UMaterialExpression::GetInputPinSubCategory(int32 PinIndex)
 		FFieldClass* PropertyClass = Property->GetClass();
 		if (PropertyClass == FFloatProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Red;
+			PinSubCategory = EMaterialGraphPinSubCategory::Red;
 		}
 		else if (PropertyClass == FDoubleProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Red;
+			PinSubCategory = EMaterialGraphPinSubCategory::Red;
 		}
 		else if (PropertyClass == FIntProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Int;
+			PinSubCategory = EMaterialGraphPinSubCategory::Int;
 		}
 		else if (PropertyClass == FUInt32Property::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Int;
+			PinSubCategory = EMaterialGraphPinSubCategory::Int;
 		}
 		else if (PropertyClass == FByteProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Byte;
+			PinSubCategory = EMaterialGraphPinSubCategory::Byte;
 		}
 		else if (PropertyClass == FBoolProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Bool;
+			PinSubCategory = EMaterialGraphPinSubCategory::Bool;
 		}
 		else if (PropertyClass == FNameProperty::StaticClass())
 		{
-			PinSubCategory = UMaterialGraphSchema::PSC_Name;
+			PinSubCategory = EMaterialGraphPinSubCategory::Name;
 		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
 			UScriptStruct* Struct = CastField<FStructProperty>(Property)->Struct;
 			if (Struct == TBaseStructure<FLinearColor>::Get())
 			{
-				PinSubCategory = Property->HasMetaData(TEXT("HideAlphaChannel")) ? UMaterialGraphSchema::PSC_RGB : UMaterialGraphSchema::PSC_RGBA;
+				PinSubCategory = Property->HasMetaData(TEXT("HideAlphaChannel")) ? EMaterialGraphPinSubCategory::RGB : EMaterialGraphPinSubCategory::RGBA;
 			}
 			else if (Struct == TBaseStructure<FVector4>::Get() || Struct == TVariantStructure<FVector4d>::Get())
 			{
-				PinSubCategory = UMaterialGraphSchema::PSC_Vector4;
+				PinSubCategory = EMaterialGraphPinSubCategory::Vector4;
 			}
 			else if (Struct == TBaseStructure<FVector>::Get() || Struct == TVariantStructure<FVector3f>::Get())
 			{
-				PinSubCategory = UMaterialGraphSchema::PSC_RGB;
+				PinSubCategory = EMaterialGraphPinSubCategory::RGB;
 			}
 			else if (Struct == TBaseStructure<FVector2D>::Get())
 			{
-				PinSubCategory = UMaterialGraphSchema::PSC_RG;
-			}	
+				PinSubCategory = EMaterialGraphPinSubCategory::RG;
+			}
 		}
 	}
 	// There can be multiple scalar entries together forming a vector2/3/4.
 	else if (Properties.Num() == 2)
 	{
-		PinSubCategory = UMaterialGraphSchema::PSC_RG;
+		PinSubCategory = EMaterialGraphPinSubCategory::RG;
 	}
 	else if (Properties.Num() == 3)
 	{
-		PinSubCategory = UMaterialGraphSchema::PSC_RGB;
+		PinSubCategory = EMaterialGraphPinSubCategory::RGB;
 	}
 	else if (Properties.Num() == 4)
 	{
-		PinSubCategory = UMaterialGraphSchema::PSC_Vector4;
+		PinSubCategory = EMaterialGraphPinSubCategory::Vector4;
 	}
 
-	return PinSubCategory;
+	return GEditorMaterialGraphProvider->GetPinSubCategory(PinSubCategory);
 }
 
 UObject* UMaterialExpression::GetInputPinSubCategoryObject(int32 PinIndex)
@@ -1392,28 +1392,7 @@ void UMaterialExpression::ForcePropertyValueChanged(FProperty* Property, bool bU
 
 void UMaterialExpression::RefreshNode(bool bUpdatePreview)
 {
-	const UMaterialGraphSchema* Schema = CastChecked<const UMaterialGraphSchema>(GraphNode->GetSchema());
-
-	if (bUpdatePreview)
-	{
-		// Make sure that all other nodes also require a preview update.
-		UMaterialGraphNode* Node = Cast<UMaterialGraphNode>(GraphNode);
-		if (Node)
-		{
-			Node->PropagatePropertyChange();
-		}
-
-		// Update the expression preview and the material to reflect the change
-		GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
-
-		Schema->UpdateMaterialOnDefaultValueChanged(GraphNode->GetGraph());
-		// There might be other properties affected by this property change (e.g. propertyA determines if propertyB is read-only) so refresh the detail view
-		Schema->UpdateDetailView(GraphNode->GetGraph());
-	}
-	else
-	{
-		Schema->MarkMaterialDirty(GraphNode->GetGraph());
-	}
+	GEditorMaterialGraphProvider->RefreshMaterialGraphNode(GraphNode, bUpdatePreview);
 }
 
 FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
@@ -1716,7 +1695,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 			bool bEditCondition = MemberPropertyThatChanged->HasMetaData(TEXT("EditCondition"));
 			if (bInlineEditConditionToggle || bEditCondition)
 			{
-				CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode();
+				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}
 		}
 	}
@@ -2216,7 +2195,8 @@ void UMaterialExpression::UpdateParameterGuid(bool bForceGeneration, bool bAllow
 // When in fact we must keep that for the ExpressionPreviewMaterial created from MaterialEditor.cpp for MAterialFunction asset preview for instance.
 bool IsPreviewUnlitMaterial(const UMaterial* InMaterial)
 {
-	return InMaterial && InMaterial->MaterialDomain != MD_Surface && InMaterial->bIsPreviewMaterial && InMaterial->IsA(UPreviewMaterial::StaticClass());
+	IEditorMiscProvider* MiscProvider = GetEditorMiscProvider();
+	return InMaterial && InMaterial->MaterialDomain != MD_Surface && InMaterial->bIsPreviewMaterial && MiscProvider && MiscProvider->IsPreviewMaterial(InMaterial);
 }
 
 void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex)
@@ -2389,19 +2369,7 @@ bool UMaterialExpression::HasConnectedOutputs() const
 	bool bIsConnected = !GraphNode;
 	if (GraphNode)
 	{
-		UMaterialGraphNode* MatGraphNode = Cast<UMaterialGraphNode>(GraphNode);
-		if (MatGraphNode)
-		{
-			for (UEdGraphPin* Pin : MatGraphNode->Pins)
-			{
-				if (Pin->Direction == EGPD_Output &&
-					Pin->LinkedTo.Num() > 0)
-				{
-					bIsConnected = true;
-					break;
-				}
-			}
-		}
+		bIsConnected = GEditorMaterialGraphProvider->MaterialGraphNodeHasConnectedOutputs(GraphNode);
 	}
 	return bIsConnected;
 }
@@ -11615,6 +11583,8 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
+	IEditorMaterialGraphProvider* MaterialGraphProvider = GEditorMaterialGraphProvider;
+
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Text))
 	{
 		if (GraphNode)
@@ -11628,7 +11598,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 		if (GraphNode)
 		{
 			GraphNode->Modify();
-			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->CommentColor = CommentColor;
+			MaterialGraphProvider->SetMaterialCommentNodeColor(GraphNode, CommentColor);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, FontSize))
@@ -11636,7 +11606,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 		if (GraphNode)
 		{
 			GraphNode->Modify();
-			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->FontSize = FontSize;
+			MaterialGraphProvider->SetMaterialCommentNodeFontSize(GraphNode, FontSize);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bColorCommentBubble))
@@ -11644,7 +11614,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 		if (GraphNode)
 		{
 			GraphNode->Modify();
-			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->bColorCommentBubble = bColorCommentBubble;
+			MaterialGraphProvider->SetMaterialCommentNodeColorBubble(GraphNode, bColorCommentBubble);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCommentBubbleVisible_InDetailsPanel))
@@ -11652,10 +11622,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 		if (GraphNode)
 		{
 			GraphNode->Modify();
-			UMaterialGraphNode_Comment* CommentNode = CastChecked<UMaterialGraphNode_Comment>(GraphNode);
-			CommentNode->bCommentBubbleVisible_InDetailsPanel = bCommentBubbleVisible_InDetailsPanel;
-			CommentNode->bCommentBubbleVisible = bCommentBubbleVisible_InDetailsPanel;
-			CommentNode->bCommentBubblePinned = bCommentBubbleVisible_InDetailsPanel;
+			MaterialGraphProvider->SetMaterialCommentNodeBubbleVisible(GraphNode, bCommentBubbleVisible_InDetailsPanel);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bGroupMode))
@@ -11663,7 +11630,7 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 		if (GraphNode)
 		{
 			GraphNode->Modify();
-			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->MoveMode = bGroupMode ? ECommentBoxMode::GroupMovement : ECommentBoxMode::NoGroupMovement;
+			MaterialGraphProvider->SetMaterialCommentNodeGroupMode(GraphNode, bGroupMode);
 		}
 	}
 
@@ -11734,13 +11701,7 @@ TArray<UMaterialExpressionReroute*> UMaterialExpressionComposite::GetCurrentRero
 
 void UMaterialExpressionComposite::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(GraphNode))
-	{
-		if (CompositeNode->BoundGraph && CompositeNode->BoundGraph->GetName() != SubgraphName)
-		{
-			CompositeNode->BoundGraph->Rename(*SubgraphName);
-		}
-	}
+	GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -11754,13 +11715,7 @@ void UMaterialExpressionComposite::SetEditableName(const FString& NewName)
 {
 	SubgraphName = NewName;
 
-	if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(GraphNode))
-	{
-		if (CompositeNode->BoundGraph && CompositeNode->BoundGraph->GetName() != SubgraphName)
-		{
-			CompositeNode->BoundGraph->Rename(*SubgraphName);
-		}
-	}
+	GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
 }
 
 TArray<FExpressionOutput>& UMaterialExpressionComposite::GetOutputs()
@@ -11999,9 +11954,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 		SubgraphExpression->GraphNode->BreakAllNodeLinks();
 		SubgraphExpression->GraphNode->ReconstructNode();
 
-		Material->MaterialGraph->Modify();
-		Material->MaterialGraph->LinkGraphNodesFromMaterial();
-		Material->MaterialGraph->LinkMaterialExpressionsFromGraph();
+		GEditorMaterialGraphProvider->RelinkMaterialGraphForMaterial(Material);
 	}
 
 	PreEditRereouteExpresions.Empty();
@@ -14081,7 +14034,7 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	// not interested in PostEditChange calls though as the graph may have instigated it
 	if (PropertyChangedEvent.Property && MaterialGraph)
 	{
-		MaterialGraph->NotifyGraphChanged();
+		GEditorMaterialGraphProvider->NotifyMaterialFunctionGraphChanged(this);
 	}
 }
 
@@ -16392,7 +16345,7 @@ bool UMaterialExpressionMaterialFunctionCall::SetMaterialFunctionEx(
 	if (GraphNode)
 	{
 		// Recreate the pins of this node after material function set
-		CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode();
+		GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 	}
 
 	return NewFunctionResource != nullptr;
@@ -16487,7 +16440,7 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 		if (bUpdatedFromFunction)
 		{
 			// Recreate the pins of this node after Expression links are made
-			CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode();
+			GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 		}
 	}
 }
@@ -23202,20 +23155,14 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 		const FText ActionName = FText::Format(LOCTEXT("Convert_MakeNode_Name", "Make Vector{0}"), NumComponents);
 		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_MakeNode_Tooltip", "Adds a Make Vector{0} Node"), NumComponents);
 
-		TSharedPtr<FMaterialGraphSchemaAction_NewNode> Action_MakeNode(new FMaterialGraphSchemaAction_NewNode(
-			CategoryName,
-			ActionName,
-			ActionTooltip,
-			0,
-			GetKeywords()
-		));
-		Action_MakeNode->MaterialExpressionClass = GetClass();
-		Action_MakeNode->PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
+		IEditorMaterialGraphProvider* MaterialGraphProvider = GEditorMaterialGraphProvider;
+
+		TDelegate<void(UMaterialExpression*)> PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
 			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
 			{
 				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
 				NewConvertExpression->NodeName = ActionName.ToString();
-			
+
 				// Initialize NumComponents Float1 Inputs
 				FMaterialExpressionConvertInput Float1Input;
 				Float1Input.Type = EMaterialExpressionConvertType::Scalar;
@@ -23239,7 +23186,7 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 				}
 			}
 		);
-		ActionMenuBuilder.AddAction(Action_MakeNode);
+		MaterialGraphProvider->AddMaterialNewNodeAction(ActionMenuBuilder, CategoryName, ActionName, ActionTooltip, GetKeywords(), GetClass(), MoveTemp(PostCreationDelegate));
 	};
 
 	CreateMakeNode(EMaterialExpressionConvertType::Vector2);
@@ -23253,20 +23200,14 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 		const FText ActionName = FText::Format(LOCTEXT("Convert_BreakNode_Name", "Break Float{0}"), NumComponents);
 		const FText ActionTooltip = FText::Format(LOCTEXT("Convert_BreakNode_Tooltip", "Adds a Break Float{0} Node"), NumComponents);
 
-		TSharedPtr<FMaterialGraphSchemaAction_NewNode> Action_BreakNode(new FMaterialGraphSchemaAction_NewNode(
-			CategoryName,
-			ActionName,
-			ActionTooltip,
-			0,
-			GetKeywords()
-		));
-		Action_BreakNode->MaterialExpressionClass = GetClass();
-		Action_BreakNode->PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
+		IEditorMaterialGraphProvider* MaterialGraphProvider = GEditorMaterialGraphProvider;
+
+		TDelegate<void(UMaterialExpression*)> PostCreationDelegate = TDelegate<void(UMaterialExpression*)>::CreateLambda(
 			[ConvertType, NumComponents, ActionName](UMaterialExpression* NewExpression)
 			{
 				UMaterialExpressionConvert* NewConvertExpression = CastChecked<UMaterialExpressionConvert>(NewExpression);
 				NewConvertExpression->NodeName = ActionName.ToString();
-			
+
 				// Add a single Input of our desired Convert Type
 				FMaterialExpressionConvertInput ConvertInput;
 				ConvertInput.Type = ConvertType;
@@ -23290,7 +23231,7 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 				}
 			}
 		);
-		ActionMenuBuilder.AddAction(Action_BreakNode);
+		MaterialGraphProvider->AddMaterialNewNodeAction(ActionMenuBuilder, CategoryName, ActionName, ActionTooltip, GetKeywords(), GetClass(), MoveTemp(PostCreationDelegate));
 	};
 
 	CreateBreakNode(EMaterialExpressionConvertType::Vector2);

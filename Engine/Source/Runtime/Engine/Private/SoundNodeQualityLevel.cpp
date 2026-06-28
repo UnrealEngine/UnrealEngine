@@ -10,8 +10,8 @@
 #include "AudioCompressionSettingsUtils.h"
 
 #if WITH_EDITORONLY_DATA
-#include "Settings/LevelEditorPlaySettings.h"
-#include "Editor.h"
+#include "Editor/IEditorConfigProvider.h"
+#include "Editor/IEditorEngineProvider.h"
 #endif
 #include "Interfaces/ITargetPlatform.h"
 
@@ -119,10 +119,11 @@ void USoundNodeQualityLevel::ParseNodes( FAudioDevice* AudioDevice, const UPTRIN
 
 		if (*RequiresInitialization)
 		{
-			const bool bIsPIESound = ((GEditor->bIsSimulatingInEditor || GEditor->PlayWorld != nullptr) && ActiveSound.GetWorldID() > 0);
+			IEditorEngineProvider* EditorEngine = GetEditorEngineProvider();
+			const bool bIsPIESound = ((EditorEngine->IsSimulatingInEditor() || EditorEngine->GetEditorPlayWorld() != nullptr) && ActiveSound.GetWorldID() > 0);
 			if (bIsPIESound)
 			{
-				CachedQualityLevel = GetDefault<ULevelEditorPlaySettings>()->PlayInEditorSoundQualityLevel;
+				CachedQualityLevel = GEditorConfigProvider->GetLevelEditorPlaySettingsPlayInEditorSoundQualityLevel();
 			}
 		}
 
@@ -217,7 +218,7 @@ void USoundNodeQualityLevel::ForCurrentQualityLevel(TFunction<void(USoundNode*)>
 #if WITH_EDITOR
 	if (GIsEditor && QualityLevel < 0)
 	{
-		QualityLevel = GetDefault<ULevelEditorPlaySettings>()->PlayInEditorSoundQualityLevel;
+		QualityLevel = GEditorConfigProvider->GetLevelEditorPlaySettingsPlayInEditorSoundQualityLevel();
 	}
 #endif
 

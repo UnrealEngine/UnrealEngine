@@ -13,7 +13,17 @@
 class UActorComponent;
 class UBlueprint;
 class USCS_Node;
-struct FUCSComponentId;
+class UK2Node_AddComponent;
+
+struct FUCSComponentId
+{
+public:
+	FUCSComponentId(const class UK2Node_AddComponent* UCSNode);
+	FGuid GetAssociatedGuid() const { return GraphNodeGuid; }
+
+private:
+	FGuid GraphNodeGuid;
+};
 
 USTRUCT()
 struct FComponentKey

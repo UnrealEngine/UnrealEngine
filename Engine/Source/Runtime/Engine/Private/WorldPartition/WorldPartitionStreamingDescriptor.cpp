@@ -17,7 +17,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
-#include "Editor.h"
+#include "Editor/IEditorWorldProvider.h"
 
 static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 	TEXT("wp.editor.GenerateStreamingDescriptor"),
@@ -26,7 +26,8 @@ static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 	{
 		if (Args.Num() == 1)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+			if (UWorld* World = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr)
 			{
 				if (!World->IsGameWorld())
 				{
@@ -335,7 +336,8 @@ static FAutoConsoleCommand GenerateWorldPluginPackagesList(
 	{
 		if (Args.Num() == 1)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+			if (UWorld* World = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr)
 			{
 				if (!World->IsGameWorld())
 				{

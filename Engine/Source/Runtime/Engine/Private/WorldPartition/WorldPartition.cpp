@@ -32,11 +32,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartition)
 
 #if WITH_EDITOR
+#include "Algo/Copy.h"
 #include "Cooker/CookEvents.h"
 #include "LevelUtils.h"
-#include "Selection.h"
 #include "HAL/FileManager.h"
-#include "LevelEditorViewport.h"
+#include "Editor/IEditorSelectionProvider.h"
+#include "Editor/IEditorViewportProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "ScopedTransaction.h"
 #include "LocationVolume.h"
 #include "Engine/ExternalObjectAndActorDependencyGatherer.h"
@@ -212,9 +214,11 @@ static FAutoConsoleCommand DumpActorDesc(
 		}
 		else
 		{
-			for (FSelectionIterator SelectionIt(*GEditor->GetSelectedActors()); SelectionIt; ++SelectionIt)
+			if (IEditorSelectionProvider* SelectionProvider = GetEditorSelectionProvider())
 			{
-				if (const AActor* Actor = CastChecked<AActor>(*SelectionIt))
+				TArray<AActor*> SelectedActors;
+				SelectionProvider->GetSelectedActors(SelectedActors);
+				for (const AActor* Actor : SelectedActors)
 				{
 					ActorPaths.Add(Actor->GetPathName());
 				}
@@ -223,7 +227,8 @@ static FAutoConsoleCommand DumpActorDesc(
 
 		if (!ActorPaths.IsEmpty())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+			if (UWorld* World = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr)
 			{
 				if (!World->IsGameWorld())
 				{
@@ -251,7 +256,8 @@ static FAutoConsoleCommand DumpActorDescs(
 	{
 		if (Args.Num() > 0)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			IEditorWorldProvider* WorldProvider = GetEditorWorldProvider();
+			if (UWorld* World = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr)
 			{
 				if (!World->IsGameWorld())
 				{
@@ -1096,7 +1102,7 @@ void UWorldPartition::RegisterDelegates()
 	check(World); 
 
 #if WITH_EDITOR
-	if (GEditor && !IsTemplate() && !World->IsGameWorld() && !IsRunningCookCommandlet())
+	if (GIsEditor && !IsTemplate() && !World->IsGameWorld() && !IsRunningCookCommandlet())
 	{
 		if (IsMainWorldPartition())
 		{
@@ -1104,10 +1110,14 @@ void UWorldPartition::RegisterDelegates()
 			UE::Editor::PIE::OnPreEnd.AddUObject(this, &UWorldPartition::OnPrePIEEnded);
 			UE::Editor::PIE::OnCancel.AddUObject(this, &UWorldPartition::OnCancelPIE);
 			FGameDelegates::Get().GetEndPlayMapDelegate().AddUObject(this, &UWorldPartition::ShutdownEditorGameWorld);
-			GEditor->OnLevelActorDeleted().AddUObject(this, &UWorldPartition::OnLevelActorDeleted);
-			GEditor->OnPostBugItGoCalled().AddUObject(this, &UWorldPartition::OnPostBugItGoCalled);
-			GEditor->OnEditorClose().AddUObject(this, &UWorldPartition::SavePerUserSettings);
-			FWorldDelegates::OnPostWorldRename.AddUObject(this, &UWorldPartition::OnWorldRenamed);			
+			// OnLevelActorDeleted / OnEditorClose are UEngine-hosted (GEngine).
+			GEngine->OnLevelActorDeleted().AddUObject(this, &UWorldPartition::OnLevelActorDeleted);
+			if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
+			{
+				ViewportProvider->OnPostBugItGoCalled().AddUObject(this, &UWorldPartition::OnPostBugItGoCalled);
+			}
+			GEngine->OnEditorClose().AddUObject(this, &UWorldPartition::SavePerUserSettings);
+			FWorldDelegates::OnPostWorldRename.AddUObject(this, &UWorldPartition::OnWorldRenamed);
 		}
 
 		if (!IsRunningCommandlet())
@@ -1140,7 +1150,7 @@ void UWorldPartition::UnregisterDelegates()
 	check(World);
 
 #if WITH_EDITOR
-	if (GEditor && !IsTemplate() && !World->IsGameWorld() && !IsRunningCookCommandlet())
+	if (GIsEditor && !IsTemplate() && !World->IsGameWorld() && !IsRunningCookCommandlet())
 	{
 		if (IsMainWorldPartition())
 		{
@@ -1150,9 +1160,12 @@ void UWorldPartition::UnregisterDelegates()
 			UE::Editor::PIE::OnCancel.RemoveAll(this);
 			FGameDelegates::Get().GetEndPlayMapDelegate().RemoveAll(this);
 
-			GEditor->OnLevelActorDeleted().RemoveAll(this);
-			GEditor->OnPostBugItGoCalled().RemoveAll(this);
-			GEditor->OnEditorClose().RemoveAll(this);
+			GEngine->OnLevelActorDeleted().RemoveAll(this);
+			if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
+			{
+				ViewportProvider->OnPostBugItGoCalled().RemoveAll(this);
+			}
+			GEngine->OnEditorClose().RemoveAll(this);
 		}
 
 		if (!IsRunningCommandlet())
@@ -1482,7 +1495,8 @@ int32 UWorldPartition::GetStreamingStateEpoch() const
 bool UWorldPartition::IsSimulating(bool bIncludeTestEnableSimulationStreamingSource)
 {
 #if WITH_EDITOR
-	return GEditor && GEditor->bIsSimulatingInEditor && GCurrentLevelEditingViewportClient && GCurrentLevelEditingViewportClient->IsSimulateInEditorViewport() && (!bIncludeTestEnableSimulationStreamingSource || UWorldPartition::EnableSimulationStreamingSource);
+	IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider();
+	return ViewportProvider && ViewportProvider->IsActiveViewportSimulateInEditor() && (!bIncludeTestEnableSimulationStreamingSource || UWorldPartition::EnableSimulationStreamingSource);
 #else
 	return false;
 #endif

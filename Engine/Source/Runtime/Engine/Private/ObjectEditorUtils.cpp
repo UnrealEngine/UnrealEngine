@@ -7,7 +7,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectEditorUtils)
 
 #if WITH_EDITOR
-#include "EditorCategoryUtils.h"
+#include "Editor/IEditorCategoryUtilsProvider.h"
 
 namespace FObjectEditorUtils
 {
@@ -123,7 +123,7 @@ namespace FObjectEditorUtils
 			if( !bResult && InFunction->HasMetaData( FunctionCategory ) )
 			{
 				FString const& FuncCategory = InFunction->GetMetaData(FunctionCategory);
-				bResult = FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, FuncCategory);
+				bResult = GEditorCategoryUtilsProvider->IsCategoryHiddenFromClass(Class, FuncCategory);
 			}
 		}
 		return bResult;
@@ -134,7 +134,7 @@ namespace FObjectEditorUtils
 		bool bResult = false;
 		if( InVariable && Class )
 		{
-			bResult = FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, GetCategory(InVariable));
+			bResult = GEditorCategoryUtilsProvider->IsCategoryHiddenFromClass(Class, GetCategory(InVariable));
 		}
 		return bResult;
 	}

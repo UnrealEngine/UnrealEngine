@@ -13,6 +13,7 @@
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Debug/DebugDrawService.h"
 #include "UObject/Package.h"
 
@@ -37,9 +38,7 @@
 #include "Algo/Transform.h"
 #include "Algo/AnyOf.h"
 #include "LevelUtils.h"
-#include "Editor.h"
 #else
-#include "Engine/Engine.h"
 #include "Misc/Paths.h"
 #endif
 
@@ -226,7 +225,7 @@ void UDataLayerManager::Initialize()
 
 	DataLayerLoadingPolicy = NewObject<UDataLayerLoadingPolicy>(this, GetDataLayerLoadingPolicyClass());
 
-	if (GEditor)
+	if (GIsEditor)
 	{
 		FModuleManager::LoadModuleChecked<IDataLayerEditorModule>("DataLayerEditor");
 	}

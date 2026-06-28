@@ -3,7 +3,6 @@
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
 
 #if WITH_EDITOR
-#include "Editor.h"
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"

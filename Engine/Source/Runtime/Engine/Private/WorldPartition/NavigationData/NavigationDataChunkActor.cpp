@@ -7,7 +7,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationDataChunkActor)
 
 #if WITH_EDITOR
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
 #endif
 
 ANavigationDataChunkActor::ANavigationDataChunkActor(const FObjectInitializer& ObjectInitializer)
@@ -42,9 +42,9 @@ void ANavigationDataChunkActor::BeginDestroy()
 {
 	UNavigationSystemBase::OnNavigationInitDoneStaticDelegate().RemoveAll(this);
 	
-	if (GEditor)
+	if (IEditorEngineProvider* EditorEngine = GetEditorEngineProvider())
 	{
-		const bool bIsInPIE = (GEditor->PlayWorld != nullptr) && (!GEditor->bIsSimulatingInEditor);
+		const bool bIsInPIE = EditorEngine->GetEditorPlayWorld() && !EditorEngine->IsSimulatingInEditor();
 		if (!bIsInPIE)
 		{
 			Log(ANSI_TO_TCHAR(__FUNCTION__));
@@ -62,9 +62,9 @@ uint32 ANavigationDataChunkActor::GetDefaultGridSize(UWorld* InWorld) const
 
 void ANavigationDataChunkActor::AddNavigationDataChunkInEditor(const UNavigationSystemBase& NavSys)
 {
-	if (GEditor)
+	if (IEditorEngineProvider* EditorEngine = GetEditorEngineProvider())
 	{
-		const bool bIsInPIE = (GEditor->PlayWorld != nullptr) && (!GEditor->bIsSimulatingInEditor);
+		const bool bIsInPIE = EditorEngine->GetEditorPlayWorld() && !EditorEngine->IsSimulatingInEditor();
 		if (!bIsInPIE)
 		{
 			if (NavSys.GetWorld() == GetWorld())

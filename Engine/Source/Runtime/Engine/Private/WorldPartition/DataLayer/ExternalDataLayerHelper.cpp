@@ -7,15 +7,15 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
 #include "ExternalPackageHelper.h"
 #include "UObject/Object.h"
 #include "UObject/MetaData.h"
 #include "UObject/AssetRegistryTagsContext.h"
-#include "Subsystems/EditorActorSubsystem.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "DeletedObjectPlaceholder.h"
-#include "ReferencedAssetsUtils.h"
-#include "Editor.h"
+#include "Editor/IEditorMiscProvider.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "ExternalDataLayerHelper"
@@ -127,16 +127,14 @@ namespace UE::Private::ExternalDataLayerHelper
 		uint32 ErrorCount = 0;
 		if (InReferencedAssets.Num() > 0)
 		{
-			FAssetReferenceFilterContext AssetReferenceFilterContext;
-			AssetReferenceFilterContext.AddReferencingAsset(FAssetData(InAsset));
-			TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
-			if (ensure(AssetReferenceFilter.IsValid()))
+			const FAssetData ReferencingAssetData(InAsset);
+			if (ensure(GetEditorAssetProvider()))
 			{
 				for (UObject* ReferencedAsset : InReferencedAssets)
 				{
 					FText FailureReason;
 					FAssetData ReferencedAssetData(ReferencedAsset);
-					if (!AssetReferenceFilter->PassesFilter(ReferencedAssetData, &FailureReason))
+					if (!GetEditorAssetProvider()->PassesAssetReferenceFilter(ReferencingAssetData, ReferencedAssetData, &FailureReason))
 					{
 						const FString MountPoint = FPackageName::GetPackageMountPoint(ReferencedAssetData.PackagePath.ToString()).ToString();
 						OutInvalidReferenceReasons.FindOrAdd(FailureReason.ToString()).Add(FString::Printf(TEXT("%s (Mount Point: %s)"), *ReferencedAssetData.GetObjectPathString(), *MountPoint));
@@ -214,8 +212,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 			return false;
 		}
 
-		UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
-		if (!EditorActorSubsystem)
+		if (!GetEditorAssetProvider())
 		{
 			OutFailureReason = LOCTEXT("CantMoveActorToEDL_MissingEditorActorSubsystem", "Missing EditorActorSubsystem.");
 			return false;
@@ -226,7 +223,10 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		TSet<UObject*> ActorReferencedAssets;
 		{
 			const bool bIncludeDefaultRefs = false;
-			FFindReferencedAssets::BuildAssetList(InActor, IgnoreClasses, IgnorePackages, ActorReferencedAssets, bIncludeDefaultRefs, bOnlyDirectReferences);
+			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+			{
+				MiscProvider->BuildAssetList(InActor, IgnoreClasses, IgnorePackages, ActorReferencedAssets, bIncludeDefaultRefs, bOnlyDirectReferences);
+			}
 		}
 		TArray<UObject*> ReferencedContent;
 		InActor->GetReferencedContentObjects(ReferencedContent);
@@ -237,7 +237,10 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		{
 			const bool bIncludeDefaultRefs = true;
 			TSet<UObject*> CDOReferencedAssets;
-			FFindReferencedAssets::BuildAssetList(InActor->GetClass()->GetDefaultObject(), IgnoreClasses, IgnorePackages, CDOReferencedAssets, bIncludeDefaultRefs, bOnlyDirectReferences);
+			if (IEditorMiscProvider* MiscProvider = GetEditorMiscProvider())
+			{
+				MiscProvider->BuildAssetList(InActor->GetClass()->GetDefaultObject(), IgnoreClasses, IgnorePackages, CDOReferencedAssets, bIncludeDefaultRefs, bOnlyDirectReferences);
+			}
 			for (UObject* CDOAsset : CDOReferencedAssets)
 			{
 				ActorReferencedAssets.Remove(CDOAsset);

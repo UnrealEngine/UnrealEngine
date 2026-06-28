@@ -3,13 +3,14 @@
 #include "NaniteVisualizationData.h"
 #include "NaniteDefinitions.h"
 #include "GameFramework/PlayerController.h"
-#if WITH_EDITORONLY_DATA
-#include "LevelEditorViewport.h"
-#else
 #include "Engine/World.h"
+#include "SceneManagement.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Editor/IEditorViewportProvider.h"
+#else
 #include "HAL/IConsoleManager.h"
 #include "NaniteDefinitions.h"
-#include "SceneManagement.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "FNaniteVisualizationData"
@@ -373,18 +374,11 @@ void FNaniteVisualizationData::Pick(UWorld* World)
 		Controller->GetViewportSize(NaniteDebugScreenSize.X, NaniteDebugScreenSize.Y);
 		bValidPosition = true;
 	}
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	// While in the editor we don't necessarily have a player controller, so we query the viewport object instead
-	else if (GCurrentLevelEditingViewportClient)
+	else if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
 	{
-		if (GCurrentLevelEditingViewportClient->Viewport->IsCursorVisible())
-		{
-			NaniteDebugMousePos.X = GCurrentLevelEditingViewportClient->Viewport->GetMouseX();
-			NaniteDebugMousePos.Y = GCurrentLevelEditingViewportClient->Viewport->GetMouseY();
-			bValidPosition = true;
-		}
-		
-		NaniteDebugScreenSize = GCurrentLevelEditingViewportClient->Viewport->GetSizeXY();
+		bValidPosition = ViewportProvider->GetNaniteDebugMousePos(NaniteDebugMousePos, NaniteDebugScreenSize);
 	}
 #endif
 

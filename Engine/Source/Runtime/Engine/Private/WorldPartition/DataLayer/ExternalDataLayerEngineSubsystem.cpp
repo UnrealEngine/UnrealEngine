@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/DataLayer/ExternalDataLayerEngineSubsystem.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInjectionPolicy.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "Engine/Engine.h"
 #include "Algo/Find.h"
+
 #if WITH_EDITOR
-#include "Editor.h"
-#include "Editor/EditorEngineDelegates.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #endif
@@ -128,7 +131,7 @@ bool UExternalDataLayerEngineSubsystem::OnResolveLevelMountPoint(const FString& 
 
 UWorld* UExternalDataLayerEngineSubsystem::GetTickableGameObjectWorld() const
 {
-	return GEditor->GetEditorWorldContext().World();
+	return GetEditorWorldProvider() ? GetEditorWorldProvider()->GetEditorWorld() : nullptr;
 }
 #endif
 
