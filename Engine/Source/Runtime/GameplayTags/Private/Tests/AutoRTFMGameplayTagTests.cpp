@@ -47,7 +47,7 @@ bool FAutoRTFMGameplayTagTests::RunTest(const FString & Parameters)
 
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
 	TestTrueExpr(bResult);
-	
+
 	return true;
 }
 

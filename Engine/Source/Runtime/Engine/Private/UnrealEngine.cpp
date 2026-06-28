@@ -210,7 +210,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Misc/EngineBuildSettings.h"
 #include "Engine/LODActor.h"
 #include "Engine/AssetManager.h"
-#include "GameplayTagsManager.h"
 #include "PrimitiveDrawingUtils.h"
 
 #if !UE_BUILD_SHIPPING
@@ -3601,9 +3600,6 @@ void UEngine::InitializeObjectReferences()
 	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UEngine::InitializeObjectReferences"));
 	SCOPED_BOOT_TIMING("UEngine::InitializeObjectReferences");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("UEngine::InitializeObjectReferences"), STAT_InitializeObjectReferences, STATGROUP_LoadTime);
-
-	// This initializes the tag data if it hasn't been already, we need to do this before loading any game data
-	UGameplayTagsManager::Get();
 
 	// initialize the special engine/editor materials
 	if (AllowDebugViewmodes())

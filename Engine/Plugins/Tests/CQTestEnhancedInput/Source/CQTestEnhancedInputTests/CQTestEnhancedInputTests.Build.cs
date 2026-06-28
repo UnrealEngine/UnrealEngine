@@ -9,16 +9,15 @@ public class CQTestEnhancedInputTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-					"Core",
-					"CoreUObject",
-					"Engine",
-					"InputCore",
-					"EnhancedInput",
-					"CQTest",
-					"CQTestEnhancedInput",
-				 }
-			);
+		PrivateDependencyModuleNames.AddRange([
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"InputCore",
+			"EnhancedInput",
+			"CQTest",
+			"CQTestEnhancedInput",
+			"GameplayTags",
+		]);
 	}
 }

@@ -18,6 +18,7 @@ public class VirtualTexturingEditor : ModuleRules
 				"EditorFramework",
 				"EditorWidgets",
 				"Engine",
+				"GameplayTags",
 				"InputCore",
 				"Landscape",
 				"MaterialEditor",

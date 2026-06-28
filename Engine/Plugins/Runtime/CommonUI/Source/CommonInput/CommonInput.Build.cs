@@ -6,44 +6,34 @@ public class CommonInput : ModuleRules
 {
 	public CommonInput(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"Settings",
-			}
-		);
+		PrivateIncludePathModuleNames.AddRange([
+			"Settings",
+		]);
 
-		PublicDependencyModuleNames.AddRange(
-			new string[]
-            {
-                "Core",
-                "CoreUObject",
-                "Engine",
-                "InputCore",
-				"EnhancedInput",
-				"DeveloperSettings"
-            }
-		);
+		PublicDependencyModuleNames.AddRange([
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"InputCore",
+			"EnhancedInput",
+			"DeveloperSettings"
+		]);
 
-		PrivateDependencyModuleNames.AddRange(
-		new string[]
-			{
-                "SlateCore",
-				"Slate",
-				"ApplicationCore",
-                "EngineSettings"
-            }
-		);
+		PrivateDependencyModuleNames.AddRange([
+			"SlateCore",
+			"Slate",
+			"ApplicationCore",
+			"EngineSettings",
+			"GameplayTags",
+		]);
 
-        if (Target.Type == TargetType.Editor)
-        {
-            PublicDependencyModuleNames.AddRange(
-                new string[] {
-					"EditorFramework",
-                    "UnrealEd",
-                }
-            );
-        }
+		if (Target.Type == TargetType.Editor)
+		{
+			PublicDependencyModuleNames.AddRange([
+				"EditorFramework",
+				"UnrealEd",
+			]);
+		}
 
 		string CommonUIPlatform = ToCommonUIPlatform(Target.Platform);
 		if (!string.IsNullOrEmpty(CommonUIPlatform))

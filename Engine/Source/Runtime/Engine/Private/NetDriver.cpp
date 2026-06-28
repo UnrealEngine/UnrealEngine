@@ -72,7 +72,6 @@
 
 #include "Iris/ReplicationSystem/NameTokenStore.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
-#include "GameplayTagTokenStore.h"
 #include "Interfaces/ReplicatedObjectInterface.h"
 
 
@@ -1832,7 +1831,6 @@ bool UNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FU
 		// When we move it to the config TypeId will be made explicit
 		NetTokenStore->CreateAndRegisterDataStore<FStringTokenStore>();
 		NetTokenStore->CreateAndRegisterDataStore<FNameTokenStore>();
-		NetTokenStore->CreateAndRegisterDataStore<FGameplayTagTokenStore>();
 		OnNetTokenStoreReadyDelegate.Broadcast(this);
 	}
 	

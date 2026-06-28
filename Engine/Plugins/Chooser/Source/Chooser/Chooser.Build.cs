@@ -6,28 +6,21 @@ namespace UnrealBuildTool.Rules
 	{
 		public Chooser(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					// ... add other public dependencies that you statically link with here ...
-				}
-			);
+			PublicDependencyModuleNames.AddRange([
+				"GameplayTags",
+			]);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Core",
-					"CoreUObject",
-					"Engine",
-					"GameplayTags",
-					"AnimationCore",
-					"AnimGraphRuntime",
-					"BlendStack",
-					"TraceLog",
-					"RewindDebuggerRuntimeInterface",
-					// ... add private dependencies that you statically link with here ...
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"AnimationCore",
+				"AnimGraphRuntime",
+				"BlendStack",
+				"TraceLog",
+				"RewindDebuggerRuntimeInterface",
+				// ... add private dependencies that you statically link with here ...
+			]);
 		}
 	}
 }

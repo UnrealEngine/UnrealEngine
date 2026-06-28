@@ -83,7 +83,7 @@ public class Engine : ModuleRules
 				"EngineMessages",
 				"EngineSettings",
 				"SynthBenchmark",
-				"GameplayTags",
+				//"GameplayTags",
 				"PacketHandler",
 				"AudioPlatformConfiguration",
 				"MeshDescription",
@@ -216,7 +216,7 @@ public class Engine : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange(
 			[
-				"GameplayTags",
+				//"GameplayTags",
 				"AudioMixer",
 			]);
 

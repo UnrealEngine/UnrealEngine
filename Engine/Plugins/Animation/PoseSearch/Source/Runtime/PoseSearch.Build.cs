@@ -23,6 +23,7 @@ public class PoseSearch : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"GameplayTags",
 				"TraceLog"
 			}
 		);
@@ -31,7 +32,6 @@ public class PoseSearch : ModuleRules
 		new string[]{
 			"AnimationWarpingRuntime",
 			"DeveloperSettings",
-			"GameplayTags",
 			"MotionWarping",
 			"RewindDebuggerRuntimeInterface"
 		}
