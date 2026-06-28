@@ -13,69 +13,55 @@ public class Engine : ModuleRules
 
 		SharedPCHHeaderFile = "Public/EngineSharedPCH.h";
 
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
-				"AnimationCore",
-				"AudioExtensions",
-				"AudioMixer", 
-				"AudioMixerCore",
-				"InputCore",
-				"MovieSceneCapture", 
-				"PacketHandler", 
-				"Renderer",
-				"RHI",
-				"Shaders"
-			}
-		);
+		PublicIncludePathModuleNames.AddRange([
+			"AnimationCore",
+			"AudioExtensions",
+			"AudioMixer", 
+			"AudioMixerCore",
+			"InputCore",
+			"MovieSceneCapture", 
+			"PacketHandler", 
+			"Renderer",
+			"RHI",
+			"Shaders"
+		]);
 
-		PrivateIncludePaths.AddRange(
-			new string[] {
-				Path.Combine(GetModuleDirectory("NetCore"), "Private"),
-			}
-		);
+		PrivateIncludePaths.AddRange([
+			Path.Combine(GetModuleDirectory("NetCore"), "Private"),
+		]);
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"DerivedDataCache",
-				"DesktopPlatform",
-				"DistributedBuildInterface",
-				"TargetPlatform",
-				"ImageWrapper",
-				"ImageWriteQueue",
-				"HeadMountedDisplay",
-				"EyeTracker",
-				"MRMesh",
-				"Advertising",
-				"AutomationWorker",
-			}
-		);
+		PrivateIncludePathModuleNames.AddRange([
+			"DerivedDataCache",
+			"DesktopPlatform",
+			"DistributedBuildInterface",
+			"TargetPlatform",
+			"ImageWrapper",
+			"ImageWriteQueue",
+			"HeadMountedDisplay",
+			"EyeTracker",
+			"MRMesh",
+			"Advertising",
+			"AutomationWorker",
+		]);
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bCompileAgainstEditor)
 		{
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"SlateReflector",
-					"TranslationEditor",
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"SlateReflector",
+				"TranslationEditor",
+			]);
 
-			DynamicallyLoadedModuleNames.AddRange(
-				new string[] {
-					"SlateReflector",
-					"TranslationEditor",
-				}
-			);
+			DynamicallyLoadedModuleNames.AddRange([
+				"SlateReflector",
+				"TranslationEditor",
+			]);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"EditorAnalyticsSession"
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"EditorAnalyticsSession"
+			]);
 		}
 
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
+		PublicDependencyModuleNames.AddRange([
 				"Core",
 				"CoreOnline",
 				"CoreUObject",
@@ -113,8 +99,7 @@ public class Engine : ModuleRules
 				"AudioLinkCore",
 				"CookOnTheFly",
 				"IoStoreOnDemandCore"
-			}
-		);
+		]);
 
 		if (Target.bCompileAgainstApplicationCore)
 		{
@@ -127,8 +112,7 @@ public class Engine : ModuleRules
 			PublicDefinitions.Add("UE_WITH_IOSTOREONDEMAND=1");
 		}
 
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
+		PublicIncludePathModuleNames.AddRange([
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"NetCore",
@@ -143,11 +127,9 @@ public class Engine : ModuleRules
 				"Sockets",
 				"MeshDescription",
 				"MaterialShaderQualitySettings"
-			}
-		);
+		]);
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
+		PrivateDependencyModuleNames.AddRange([
 				"AnimationCore",
 				"AutoRTFM",
 				"AppFramework",
@@ -171,8 +153,7 @@ public class Engine : ModuleRules
 				"HTTP",
 				"GeometryCore",
 				"DownlinkBandwidthManager",
-			}
-		);
+		]);
 
 		if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)
 		{
@@ -202,43 +183,35 @@ public class Engine : ModuleRules
 		if (Target.bCompileAgainstEditor)
 		{
 
-			PublicDependencyModuleNames.AddRange(
-				new string[] {
-					"TextureBuildUtilities",
-					"Horde"
-				}
-			);
+			PublicDependencyModuleNames.AddRange([
+				"TextureBuildUtilities",
+				"Horde"
+			]);
 
 			// for now we depend on these
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"RawMesh",
-					"Zen"
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"RawMesh",
+				"Zen"
+			]);
 
 			// editor telemetry events
 			PrivateDependencyModuleNames.Add("EditorToolEvents");
 		}
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"MessagingRpc",
-				"PortalRpc",
-				"PortalServices",
-			}
-		);
+		PrivateIncludePathModuleNames.AddRange([
+			"MessagingRpc",
+			"PortalRpc",
+			"PortalServices",
+		]);
 
 		if (Target.bCompileAgainstEditor)
 		{
 			// these modules require variadic templates
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"MessagingRpc",
-					"PortalRpc",
-					"PortalServices",
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"MessagingRpc",
+				"PortalRpc",
+				"PortalServices",
+			]);
 		}
 
 		CircularlyReferencedDependentModules.AddRange(
@@ -271,36 +244,29 @@ public class Engine : ModuleRules
 		// circular module reference (UMG depends on Engine).
 		DynamicallyLoadedModuleNames.Add("UMG");
 
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-				"MovieScene",
-				"MovieSceneCapture",
-				"MovieSceneTracks",
-				"LevelSequence",
-				"HeadMountedDisplay",
-				"MRMesh",
-				"StreamingPauseRendering",
-			}
-		);
+		DynamicallyLoadedModuleNames.AddRange([
+			"MovieScene",
+			"MovieSceneCapture",
+			"MovieSceneTracks",
+			"LevelSequence",
+			"HeadMountedDisplay",
+			"MRMesh",
+			"StreamingPauseRendering",
+		]);
 
 		if (Target.Type != TargetType.Server)
 		{
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"Media",
-					"SlateNullRenderer",
-					"SlateRHIRenderer"
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"Media",
+				"SlateNullRenderer",
+				"SlateRHIRenderer"
+			]);
 
-			DynamicallyLoadedModuleNames.AddRange(
-				new string[] {
-					"Media",
-					"SlateNullRenderer",
-					"SlateRHIRenderer"
-				}
-			);
+			DynamicallyLoadedModuleNames.AddRange([
+				"Media",
+				"SlateNullRenderer",
+				"SlateRHIRenderer"
+			]);
 		}
 
 		if (Target.Type == TargetType.Server || Target.Type == TargetType.Editor)
@@ -321,11 +287,9 @@ public class Engine : ModuleRules
 			PublicIncludePathModuleNames.Add("AnimationBlueprintEditor");
 			DynamicallyLoadedModuleNames.Add("AnimationBlueprintEditor");
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"RawMesh"
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"RawMesh"
+			]);
 
 			// CollisionAnalyzer's ICollisionAnalyzer interface now lives in Engine; the module is reached
 			// via GetCollisionAnalyzer() (by-name load + modular feature), so it is dynamically loaded
@@ -343,41 +307,33 @@ public class Engine : ModuleRules
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				DynamicallyLoadedModuleNames.AddRange(
-					new string[] {
-						"WindowsTargetPlatform",
-						"WindowsPlatformEditor",
-					}
-				);
+				DynamicallyLoadedModuleNames.AddRange([
+					"WindowsTargetPlatform",
+					"WindowsPlatformEditor",
+				]);
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				DynamicallyLoadedModuleNames.AddRange(
-					new string[] {
-						"MacTargetPlatform",
-						"MacPlatformEditor",
-					}
-				);
+				DynamicallyLoadedModuleNames.AddRange([
+					"MacTargetPlatform",
+					"MacPlatformEditor",
+				]);
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 			{
-				DynamicallyLoadedModuleNames.AddRange(
-					new string[] {
-						"LinuxTargetPlatform",
-						"LinuxPlatformEditor",
-					}
-				);
+				DynamicallyLoadedModuleNames.AddRange([
+					"LinuxTargetPlatform",
+					"LinuxPlatformEditor",
+				]);
 			}
 		}
 
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[] {
-				"NullNetworkReplayStreaming",
-				"LocalFileNetworkReplayStreaming",
-				"HttpNetworkReplayStreaming",
-				"Advertising"
-			}
-		);
+		DynamicallyLoadedModuleNames.AddRange([
+			"NullNetworkReplayStreaming",
+			"LocalFileNetworkReplayStreaming",
+			"HttpNetworkReplayStreaming",
+			"Advertising"
+		]);
 
 		if (Target.bWithLiveCoding)
 		{
@@ -386,11 +342,9 @@ public class Engine : ModuleRules
 
 		if (Target.Type != TargetType.Server)
 		{
-			DynamicallyLoadedModuleNames.AddRange(
-				new string[] {
-					"ImageWrapper"
-				}
-			);
+			DynamicallyLoadedModuleNames.AddRange([
+				"ImageWrapper"
+			]);
 		}
 
 		AllowedRestrictedFolders.Add("Private/NotForLicensees");
@@ -408,52 +362,36 @@ public class Engine : ModuleRules
 
 		if (Target.bBuildEditor == true)
 		{
-			PublicIncludePathModuleNames.AddRange(
-				new string[] {
-					"InterchangeCore",
-					"Kismet",
-					"ToolMenus",
-				}
-			);
+			PublicIncludePathModuleNames.AddRange([
+				"InterchangeCore",
+				"ToolMenus",
+			]);
 
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"AssetTools",
-					"AssetDefinition",
-					"Documentation",
-					"HierarchicalLODUtilities",
-					"MeshBuilder",
-					"NaniteBuilder",
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"AssetTools",
+				"AssetDefinition",
+				"Documentation",
+				"HierarchicalLODUtilities",
+				"MeshBuilder",
+				"NaniteBuilder",
+			]);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"DerivedDataCache",
-					"Kismet",
-					"NetworkCacheStores",
-					"TextureCompressor"
-				}
-			);
+			PrivateDependencyModuleNames.AddRange([
+				"DerivedDataCache",
+				"NetworkCacheStores",
+				"TextureCompressor"
+			]);
 
-			CircularlyReferencedDependentModules.AddRange(
-				new string[] {
-					"Kismet"
-				}
-			);
-			
 
-			DynamicallyLoadedModuleNames.AddRange(
-				new string[] {
-					"AnimationModifiers",
-					"AssetTools",
-					"HierarchicalLODUtilities",
-					"LevelInstanceEditor",
-					"NaniteBuilder",
-					"MassEntityEditor",
-					"SVGDistanceField"
-				}
-			);
+			DynamicallyLoadedModuleNames.AddRange([
+				"AnimationModifiers",
+				"AssetTools",
+				"HierarchicalLODUtilities",
+				"LevelInstanceEditor",
+				"NaniteBuilder",
+				"MassEntityEditor",
+				"SVGDistanceField"
+			]);
 		}
 
 		SetupModulePhysicsSupport(Target);
@@ -469,19 +407,12 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.Add("DesktopPlatform");
 		}
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			// Head Mounted Display support
-			//			PrivateIncludePathModuleNames.AddRange(new string[] { "HeadMountedDisplay" });
-			//			DynamicallyLoadedModuleNames.AddRange(new string[] { "HeadMountedDisplay" });
-		}
-
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			// Allow VirtualTextureUploadCache to use the UpdateTexture path.
 			PublicDefinitions.Add("ALLOW_UPDATE_TEXTURE=1");
 
-			PublicFrameworks.AddRange(new string[] { "AVFoundation", "CoreVideo", "CoreMedia" });
+			PublicFrameworks.AddRange(["AVFoundation", "CoreVideo", "CoreMedia"]);
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))

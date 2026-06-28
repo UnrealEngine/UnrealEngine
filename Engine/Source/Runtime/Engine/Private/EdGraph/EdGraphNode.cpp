@@ -17,11 +17,11 @@
 #include "CookerSettings.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Misc/FeedbackContext.h"
 #include "ScopedTransaction.h"
 #include "UObject/LinkerLoad.h"
-#include "FindInBlueprintManager.h"
 #include "DiffResults.h"
 
 FDiffSingleReflectedPropertyDelegate GDiffSingleReflectedProperty;

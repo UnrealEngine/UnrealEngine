@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintCompileOptions.h"
 
 #include "Blueprint/BlueprintSupport.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -16,17 +17,15 @@
 #include "UObject/TextProperty.h"
 
 #if WITH_EDITOR
-#include "BlueprintCompilationManager.h"
-#include "Blueprints/BlueprintDependencies.h"
 #include "Engine/SCS_Node.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Editor/IEditorComponentUtilsProvider.h"
 #include "Editor/IEditorKismetDebugProvider.h"
 #include "Editor/IEditorKismetUtilsProvider.h"
 #include "Editor/IEditorMiscProvider.h"
-#include "FindInBlueprintManager.h"
 #include "Cooker/CookEvents.h"
 #include "CookerSettings.h"
 #include "Editor/IEditorEngineProvider.h"
@@ -52,12 +51,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Blueprint)
 
-#if WITH_EDITOR
-namespace UE::Private
-{
-	extern KISMET_API bool bRunArchetypePostLoadEarly;
-}
-#endif
 
 DEFINE_LOG_CATEGORY(LogBlueprint);
 
@@ -397,26 +390,13 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	if (!TargetPlatform || TargetPlatform->HasEditorOnlyData())
 	{
-		// This will force an immediate (synchronous) update of this Blueprint's index tag value.
-		EAddOrUpdateBlueprintSearchMetadataFlags Flags = EAddOrUpdateBlueprintSearchMetadataFlags::ForceRecache;
-
-		// For regression testing, we exclude the registry tag on save by clearing the cached value.
-		// Expected result: On an editor relaunch it should cause this BP to be reported as "unindexed," until the asset is loaded.
-		if (CVarBPDisableSearchDataUpdateOnSave.GetValueOnGameThread())
-		{
-			Flags |= EAddOrUpdateBlueprintSearchMetadataFlags::ClearCachedValue;
-		}
-
-		// For regression testing, we allow an old format version to be used as an override on save.
-		// Expected result: On an editor relaunch it should cause this BP to be reported as "out-of-date," until the asset is loaded.
-		EFiBVersion OverrideVersion = EFiBVersion::FIB_VER_NONE;
-		if (CVarBPForceOldSearchDataFormatVersionOnSave.GetValueOnGameThread())
-		{
-			OverrideVersion = EFiBVersion::FIB_VER_BASE;
-		}
-
-		// Cache the BP for use (immediate, since we're about to save)
-		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this, Flags, OverrideVersion);
+		// Cache the BP for use (immediate, since we're about to save): force an immediate
+		// (synchronous) update of this Blueprint's index tag value. The two CVars are regression-
+		// testing overrides - clearing the cached value reports the BP as "unindexed", and forcing
+		// the old format version reports it as "out-of-date", until the asset is reloaded.
+		const bool bClearCachedValue = CVarBPDisableSearchDataUpdateOnSave.GetValueOnGameThread();
+		const bool bForceOldVersion = CVarBPForceOldSearchDataFormatVersionOnSave.GetValueOnGameThread();
+		GEditorBlueprintCompilationProvider->AddOrUpdateBlueprintSearchMetadata(this, /*bForceRecache*/ true, bClearCachedValue, bForceOldVersion);
 
 		GEditorBlueprintUtilsProvider->RecompileBeforeSaveIfNeeded(this);
 	}
@@ -693,7 +673,7 @@ UClass* UBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Previous
 	if (ensure(GeneratedClassResolved->GetDefaultObject(false)))
 	{
 		UBlueprint::ForceLoadMembers(GeneratedClassResolved);
-		if(UE::Private::bRunArchetypePostLoadEarly)
+		if(GEditorBlueprintCompilationProvider->IsRunArchetypePostLoadEarly())
 		{
 			UBlueprint::ForceLoadGraph(GeneratedClassResolved->GetDefaultObject(false));
 		}
@@ -733,7 +713,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		InheritableComponentHandler->PreloadAll();
 	}
 
-	FBlueprintCompilationManager::NotifyBlueprintLoaded( this );
+	GEditorBlueprintCompilationProvider->NotifyBlueprintLoaded( this );
 
 	{
 		IEditorBlueprintUtilsProvider* BPUtils = GEditorBlueprintUtilsProvider;
@@ -884,7 +864,7 @@ void UBlueprint::PostLoad()
 	if(EditorEngineProvider && EditorEngineProvider->IsEditorEnginePresent() && GIsEditor && !IsRunningCommandlet())
 	{
 		// Gathers Find-in-Blueprint data, makes sure that it is fresh and ready, especially if the asset did not have any available.
-		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(this);
+		GEditorBlueprintCompilationProvider->AddOrUpdateBlueprintSearchMetadata(this, /*bForceRecache*/ false, /*bClearCachedValue*/ false, /*bForceOldVersion*/ false);
 	}
 #endif // WITH_EDITOR
 }
@@ -1004,7 +984,7 @@ void UBlueprint::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEven
 		}
 
 		CookContext.AddLoadBuildDependency(
-			UE::Private::BlueprintDependencies::RecordCookDependencies(this));
+			GEditorBlueprintCompilationProvider->RecordBlueprintCookDependencies(this));
 	}
 }
 #endif
@@ -1165,13 +1145,8 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	// Only add the FiB tags in the editor, this now gets run for standalone uncooked games
 	if ( ParentClass && GIsEditor && !GetOutermost()->HasAnyPackageFlags(PKG_ForDiffing) && !IsRunningCookCommandlet())
 	{
-		FString Value;
 		const bool bRebuildSearchData = false;
-		FSearchData SearchData = FFindInBlueprintSearchManager::Get().QuerySingleBlueprint((UBlueprint*)this, bRebuildSearchData);
-		if (SearchData.IsValid())
-		{
-			Value = SearchData.Value;
-		}
+		const FString Value = GEditorBlueprintCompilationProvider->QueryBlueprintFindInBlueprintValue((UBlueprint*)this, bRebuildSearchData);
 		
 		Context.AddTag( FAssetRegistryTag(FBlueprintTags::FindInBlueprintsData, Value, FAssetRegistryTag::TT_Hidden) );
 	}
@@ -1217,13 +1192,8 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		{
 			if (!Context.GetTargetPlatform() || Context.GetTargetPlatform()->HasEditorOnlyData())
 			{
-				FString Value;
 				const bool bRebuildSearchData = false;
-				FSearchData SearchData = FFindInBlueprintSearchManager::Get().QuerySingleBlueprint((UBlueprint*)this, bRebuildSearchData);
-				if (SearchData.IsValid())
-				{
-					Value = SearchData.Value;
-				}
+				const FString Value = GEditorBlueprintCompilationProvider->QueryBlueprintFindInBlueprintValue((UBlueprint*)this, bRebuildSearchData);
 
 				Context.AddTag(FAssetRegistryTag(FBlueprintTags::FindInBlueprintsData, Value, FAssetRegistryTag::TT_Hidden));
 			}

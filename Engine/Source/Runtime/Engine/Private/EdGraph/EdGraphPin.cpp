@@ -14,6 +14,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphPin)
 #if WITH_EDITOR
 #include "Misc/ITransaction.h"
+#include "Editor/IEditorTransactionProvider.h"
 #include "Misc/ConfigCacheIni.h"
 #include "TickableEditorObject.h"
 #else
@@ -2024,6 +2025,14 @@ void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation
 	}
 }
 
+// True when Node belongs to the transaction currently being recorded or applied. Forwards to
+// GEditor->Trans->IsObjectTransacting; GUndo cannot be used here as it is null during undo/redo Apply.
+static bool IsOwningNodeTransacting(const UObject* Node)
+{
+	IEditorTransactionProvider* Provider = GetEditorTransactionProvider();
+	return Provider && Provider->IsObjectTransacting(Node);
+}
+
 void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation)
 {
 	for (const FUnresolvedPinData& PinData : UnresolvedPinData)
@@ -2049,7 +2058,7 @@ void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinD
 				// When in the middle of a transaction the LinkedTo lists will be in an 
 				// indeterminate state. After PostEditUndo runs we could validate LinkedTo
 				// coherence.
-				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || (GUndo && GUndo->ContainsObject(Pin->GetOwningNode())));
+				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin) || IsOwningNodeTransacting(Pin->GetOwningNode()));
 #else
 				ensureAlways(Pin->LinkedTo.Contains(ReferencingPin));
 #endif//WITH_EDITOR
@@ -2094,7 +2103,7 @@ void UEdGraphPin::SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef
 				{
 					if( !ArrayRef[I]->bWasTrashed &&
 #if WITH_EDITOR
-						!(GUndo && GUndo->ContainsObject(ArrayRef[I]->GetOwningNode())) &&
+						!IsOwningNodeTransacting(ArrayRef[I]->GetOwningNode()) &&
 #endif
 						ArrayRef[I]->LinkedTo.Contains(RequestingPin) )
 					{
@@ -2129,7 +2138,7 @@ void UEdGraphPin::SerializePinArray(FArchive& Ar, TArray<UEdGraphPin*>& ArrayRef
 				{
 					// PeerNode will be null if the pin we were linked to was already thrown away:
 					UEdGraphNode* PeerNode = Peer->GetOwningNodeUnchecked();
-					if (PeerNode && (!GUndo || !GUndo->ContainsObject(PeerNode)))
+					if (PeerNode && !IsOwningNodeTransacting(PeerNode))
 					{
 						Pin->BreakLinkTo(Peer);
 						--I;
@@ -2225,7 +2234,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 				{
 					check(RequestingPin);
 #if WITH_EDITOR
-					if(Ar.IsTransacting() && !(GUndo && GUndo->ContainsObject(LocalOwningNode)))
+					if(Ar.IsTransacting() && !IsOwningNodeTransacting(LocalOwningNode))
 					{
 						/* 
 							Three possibilities:
@@ -2253,7 +2262,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 							{
 								// case 1:
 								PinRef = *ExistingPin;
-								ensureAlways(!(*ExistingPin)->LinkedTo.Contains(PinRef) || (GUndo && GUndo->ContainsObject((*ExistingPin)->GetOwningNode())));
+								ensureAlways(!(*ExistingPin)->LinkedTo.Contains(PinRef) || IsOwningNodeTransacting((*ExistingPin)->GetOwningNode()));
 							}
 							else
 							{

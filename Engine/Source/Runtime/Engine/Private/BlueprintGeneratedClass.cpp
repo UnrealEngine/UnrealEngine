@@ -40,8 +40,8 @@
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
 #include "CookerSettings.h"
+#include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
-#include "BlueprintCompilationManager.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -697,14 +697,14 @@ UClass* UBlueprintGeneratedClass::GetAuthoritativeClass()
 
 void UBlueprintGeneratedClass::ConditionalRecompileClass(FUObjectSerializeContext* InLoadContext)
 {
-	FBlueprintCompilationManager::FlushCompilationQueue(InLoadContext);
+	GEditorBlueprintCompilationProvider->FlushCompilationQueue(InLoadContext);
 }
 
 void UBlueprintGeneratedClass::FlushCompilationQueueForLevel()
 {
 	if(Cast<ULevelScriptBlueprint>(ClassGeneratedBy))
 	{
-		FBlueprintCompilationManager::FlushCompilationQueue(nullptr);
+		GEditorBlueprintCompilationProvider->FlushCompilationQueue(nullptr);
 	}
 }
 

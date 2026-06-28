@@ -7,6 +7,7 @@
 #include "Editor/IEditorPreviewPlatformProvider.h"
 #include "Editor/IEditorAssetProvider.h"
 #include "Editor/IEditorSaveProvider.h"
+#include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Editor/IEditorEnumUtilsProvider.h"
 #include "Editor/IEditorKismetUtilsProvider.h"
@@ -49,6 +50,7 @@ namespace
 // Directly-dereferenced provider globals (always non-null whenever editor code runs;
 // set by self-registering statics in UnrealEdEditorProviders.cpp on UnrealEd module load).
 // File-scope (NOT anonymous namespace) to match the extern ENGINE_API decl in the headers.
+IEditorBlueprintCompilationProvider* GEditorBlueprintCompilationProvider = nullptr;
 IEditorBlueprintUtilsProvider* GEditorBlueprintUtilsProvider = nullptr;
 IEditorEnumUtilsProvider* GEditorEnumUtilsProvider = nullptr;
 IEditorKismetUtilsProvider* GEditorKismetUtilsProvider = nullptr;

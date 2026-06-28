@@ -6,11 +6,10 @@
 
 #if WITH_EDITOR
 
+class UObject;
+
 /**
  * Editor-side transaction (undo/redo) operations callable from the runtime Engine module.
- *
- * NOTE: GEditor->Trans->IsObjectTransacting(obj) is NOT exposed here; use GUndo / ITransaction
- * (CoreUObject) directly instead. GEditor->Trans->Reset(...) maps to ResetTransaction.
  */
 class IEditorTransactionProvider
 {
@@ -25,6 +24,12 @@ public:
 
 	/** GEditor->ResetTransaction(const FText&) / GEditor->Trans->Reset(const FText&). */
 	virtual void ResetTransaction(const FText& Reason) = 0;
+
+	/**
+	 * GEditor->Trans->IsObjectTransacting(Object) - whether the object is part of the transaction
+	 * currently being recorded or applied (true during undo/redo Apply, unlike GUndo).
+	 */
+	virtual bool IsObjectTransacting(const UObject* Object) const = 0;
 };
 
 ENGINE_API void SetEditorTransactionProvider(IEditorTransactionProvider* InProvider);
