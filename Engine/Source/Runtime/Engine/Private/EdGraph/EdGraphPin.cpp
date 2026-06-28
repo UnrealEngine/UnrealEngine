@@ -2027,11 +2027,13 @@ void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, bool bStrictValidation
 
 // True when Node belongs to the transaction currently being recorded or applied. Forwards to
 // GEditor->Trans->IsObjectTransacting; GUndo cannot be used here as it is null during undo/redo Apply.
+#if WITH_EDITOR
 static bool IsOwningNodeTransacting(const UObject* Node)
 {
 	IEditorTransactionProvider* Provider = GetEditorTransactionProvider();
 	return Provider && Provider->IsObjectTransacting(Node);
 }
+#endif
 
 void PinHelpers::ResolveReferencesToPin(UEdGraphPin* Pin, TArray<FUnresolvedPinData>& UnresolvedPinData, bool bStrictValidation)
 {
