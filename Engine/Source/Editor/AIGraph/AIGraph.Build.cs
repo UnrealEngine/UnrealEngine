@@ -32,6 +32,7 @@ public class AIGraph : ModuleRules
 				"BlueprintGraph",
 				"Core",
 				"EditorFramework",
+				"EditorStyle",
 				"GraphEditor",
 				"InputCore",
 				"Slate",

@@ -23,7 +23,6 @@
 #include "ProjectDescriptor.h"
 #include "Interfaces/IProjectManager.h"
 #include "UnrealEdMisc.h"
-#include "Settings/EditorStyleSettings.h"
 #include "VREditorInteractor.h"
 #include "SLevelViewport.h"
 

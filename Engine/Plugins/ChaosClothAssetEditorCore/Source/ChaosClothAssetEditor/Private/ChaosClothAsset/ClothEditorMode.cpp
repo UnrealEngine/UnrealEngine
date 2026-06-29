@@ -39,7 +39,6 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMeshEditor.h"
-#include "Settings/EditorStyleSettings.h"
 #include "ClothingSystemEditorInterfaceModule.h"
 #include "ClothingAssetFactoryInterface.h"
 #include "ClothingAssetFactory.h"

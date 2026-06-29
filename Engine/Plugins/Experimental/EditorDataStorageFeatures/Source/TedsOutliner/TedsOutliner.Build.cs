@@ -38,6 +38,7 @@ public class TedsOutliner : ModuleRules
 				new string[]
 				{
 					"WorkspaceMenuStructure",
+					"EditorStyle",
 					"UnrealEd", // FEditorUndoClient used by SSceneOutliner
 					"ToolMenus",
 					"ApplicationCore",

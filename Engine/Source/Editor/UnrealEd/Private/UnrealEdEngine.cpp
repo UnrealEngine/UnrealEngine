@@ -117,7 +117,6 @@
 #include "Logging/MessageLog.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "ProfilingDebugging/StallDetector.h"
-#include "Settings/EditorStyleSettings.h"
 #include "ISettingsModule.h"
 #include "Settings/EditorStyleSettingsCustomization.h"
 #include "GameMapsSettings.h"
@@ -709,7 +708,8 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 			StyleSettingsPtr->OnImport().BindUObject(Settings, &UEditorStyleSettings::OnImportBegin);
 			StyleSettingsPtr->OnExport().BindUObject(Settings, &UEditorStyleSettings::OnExportBegin);
-		} 
+			UEditorStyleSettings::OnPromptToImportTheme.BindStatic(&FEditorStyleSettingsCustomization::PromptToImportTheme);
+		}
 
 
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");

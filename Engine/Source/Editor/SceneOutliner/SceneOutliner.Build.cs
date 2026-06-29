@@ -15,6 +15,7 @@ public class SceneOutliner : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"EditorStyle",
 				"Engine",
 				"ApplicationCore",
 				"InputCore",

@@ -57,7 +57,8 @@ public class EditorTests : ModuleRules
 				"UMGEditor",
 				"UMG",
 				"DerivedDataCache",
-				"TargetPlatform"
+				"TargetPlatform",
+				"EditorStyle"
 			}
 		);
 	}

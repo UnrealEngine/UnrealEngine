@@ -19,6 +19,7 @@ public class MainFrame : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"EditorStyle",
 				"ApplicationCore",
 				"Engine",
 				"EngineSettings",

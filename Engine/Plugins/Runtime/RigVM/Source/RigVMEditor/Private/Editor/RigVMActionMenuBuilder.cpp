@@ -3,7 +3,6 @@
 #include "Editor/RigVMActionMenuBuilder.h"
 #include "UObject/UnrealType.h"
 #include "BlueprintEditorSettings.h"
-#include "Settings/EditorStyleSettings.h"
 #include "Engine/Blueprint.h"
 #include "Editor/EditorEngine.h"
 #include "BlueprintNodeBinder.h"

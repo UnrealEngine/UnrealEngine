@@ -35,6 +35,7 @@ public class EditorInteractiveToolsFramework : ModuleRules
 			{
 				"CoreUObject",
 				"DeveloperSettings",
+				"EditorStyle",
 				"Engine",
 				"RenderCore",
 				"Slate",

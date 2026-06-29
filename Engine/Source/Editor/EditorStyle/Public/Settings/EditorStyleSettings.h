@@ -29,6 +29,9 @@ enum class EAssetEditorOpenLocation : uint8
 	LastDockedWindowOrContentBrowser
 };
 
+/** Prompt the user to import a theme referenced by an imported config that is not present. Bound by the editor (UnrealEd). */
+DECLARE_DELEGATE_OneParam(FOnPromptToImportTheme, const FString& /*ImportFromPath*/);
+
 /**
  * Implements the Editor style settings.
  */
@@ -39,7 +42,10 @@ public:
 
 	GENERATED_UCLASS_BODY()
 
-	UNREALED_API void Init();
+	EDITORSTYLE_API void Init();
+
+	/** Bound by the editor to prompt importing a missing theme during config import (keeps this module free of UnrealEd). */
+	static EDITORSTYLE_API FOnPromptToImportTheme OnPromptToImportTheme;
 public:
 	/**
 	 * Enables high dpi support in the editor which will adjust the scale of elements in the UI to account for high DPI monitors
@@ -213,15 +219,15 @@ public:
 	FSettingChangedEvent& OnSettingChanged( ) { return SettingChangedEvent; }
 
 	/** @return A subdued version of the users selection color (for use with inactive selection)*/
-	UNREALED_API FLinearColor GetSubduedSelectionColor() const;
+	EDITORSTYLE_API FLinearColor GetSubduedSelectionColor() const;
 	
-	UNREALED_API bool OnImportBegin(const FString& ImportFromPath);
-	UNREALED_API bool OnExportBegin(const FString& ExportToPath);
+	EDITORSTYLE_API bool OnImportBegin(const FString& ImportFromPath);
+	EDITORSTYLE_API bool OnExportBegin(const FString& ExportToPath);
 
 protected:
 
 	// UObject overrides
-	UNREALED_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
+	EDITORSTYLE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
 
 private:
 	void OnPropertyChanged(FName InPropertyName);

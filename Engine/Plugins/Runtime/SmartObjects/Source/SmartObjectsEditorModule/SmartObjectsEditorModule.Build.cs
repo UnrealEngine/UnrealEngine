@@ -44,7 +44,8 @@ namespace UnrealBuildTool.Rules
 				"SlateCore",
 				"StructUtilsEditor",
 				"ToolWidgets",
-				"ToolMenus"
+				"ToolMenus",
+				"EditorStyle"
 			}
 			);
 

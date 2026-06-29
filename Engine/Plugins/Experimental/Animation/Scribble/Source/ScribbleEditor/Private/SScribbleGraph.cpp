@@ -7,7 +7,6 @@
 #include "Editor/Transactor.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Selection.h"
-#include "Settings/EditorStyleSettings.h"
 #include "ScribbleEdGraph.h"
 #include "ScribbleEdGraphSchema.h"
 #include "ScribbleEdGraphCommands.h"

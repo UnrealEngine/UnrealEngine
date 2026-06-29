@@ -47,6 +47,7 @@ namespace UnrealBuildTool.Rules
 				"ClassViewer",
 				"DeveloperSettings",
 				"EditorFramework", // ITypedElementDetailsInterface
+				"EditorStyle",
 				"EditorWidgets",
 				"RenderCore",
 				"GraphEditor",

@@ -30,6 +30,7 @@ public class GraphEditor : ModuleRules
                 
 				"EditorWidgets",
 				"EditorFramework",
+				"EditorStyle",
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"AssetRegistry",

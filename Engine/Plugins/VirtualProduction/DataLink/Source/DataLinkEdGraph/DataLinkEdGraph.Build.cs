@@ -22,6 +22,7 @@ public class DataLinkEdGraph : ModuleRules
             new string[]
             {
                 "BlueprintGraph",
+                "EditorStyle",
             }
         );
 

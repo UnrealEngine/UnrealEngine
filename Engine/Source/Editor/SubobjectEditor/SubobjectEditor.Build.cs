@@ -22,6 +22,7 @@ public class SubobjectEditor : ModuleRules
 			new string[]
 			{
 				"BlueprintGraph",
+				"EditorStyle",
 				"Engine",
 				"Slate",
 				"SlateCore",

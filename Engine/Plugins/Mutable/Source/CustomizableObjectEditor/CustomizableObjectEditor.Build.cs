@@ -72,6 +72,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"KismetWidgets",
 				"MeshDescription",
 				"StructUtilsEditor",
+				"EditorStyle",
 			}
 		);
 

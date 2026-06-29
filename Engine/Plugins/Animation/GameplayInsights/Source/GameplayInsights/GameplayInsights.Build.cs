@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					"AnimationBlueprintEditor",
 					"Persona",
 					"EditorFramework",
+					"EditorStyle",
 					"UnrealEd",
   					"GameplayInsightsEditor",
 					"EditorWidgets",

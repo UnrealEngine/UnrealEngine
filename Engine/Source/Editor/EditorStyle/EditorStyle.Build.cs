@@ -26,7 +26,6 @@ public class EditorStyle : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"SlateCore",
-				"UnrealEd",
 				"EditorFramework"
 			}
 		);

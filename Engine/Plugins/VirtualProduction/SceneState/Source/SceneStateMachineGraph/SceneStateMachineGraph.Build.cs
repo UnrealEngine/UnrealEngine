@@ -28,6 +28,7 @@ public class SceneStateMachineGraph : ModuleRules
                 "Slate",
                 "SlateCore",
                 "ToolMenus",
+                "EditorStyle",
             });
 
         if (Target.Type == TargetRules.TargetType.Editor)

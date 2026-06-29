@@ -16,6 +16,7 @@ public class BehaviorTreeEditor : ModuleRules
 				"AssetDefinition",
 				"Core",
 				"CoreUObject",
+				"EditorStyle",
 				"EditorWidgets",
 				"Engine",
 				"GraphEditor",

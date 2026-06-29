@@ -18,7 +18,6 @@
 #include "UnrealClient.h"
 
 #if WITH_EDITOR
-#include "Settings/EditorStyleSettings.h"
 #include "EditorViewportClient.h"
 #endif
 

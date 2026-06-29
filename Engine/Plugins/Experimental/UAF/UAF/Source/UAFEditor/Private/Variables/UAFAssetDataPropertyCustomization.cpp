@@ -16,7 +16,6 @@
 #include "SInstancedStructPicker.h"
 #include "StructUtilsMetadata.h"
 #include "Engine/Blueprint.h"
-#include "Settings/EditorStyleSettings.h"
 #include "UAF/UAFAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "Widgets/Images/SImage.h"
@@ -24,8 +23,6 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ParamPropertyCustomization"
-
-class UEditorStyleSettings;
 
 bool FUAFAssetDataPropertyIdentifier::IsPropertyTypeCustomized(const IPropertyHandle& PropertyHandle) const
 {

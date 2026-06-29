@@ -13,6 +13,7 @@ public class GeometryMode : ModuleRules
 				"CoreUObject",
 				"Engine",
                 "InputCore",
+				"EditorStyle",
 				"Slate",
 				"SlateCore",
 				"EditorFramework",

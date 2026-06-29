@@ -25,6 +25,7 @@ public class AnimGraph : ModuleRules
 			new string[] {
 				"InputCore",
 				"SlateCore",
+				"EditorStyle",
 				"EditorFramework",
 				"UnrealEd",
                 "GraphEditor",

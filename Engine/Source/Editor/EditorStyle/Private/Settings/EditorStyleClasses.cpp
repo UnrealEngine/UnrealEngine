@@ -14,9 +14,10 @@
 #include "UObject/UnrealType.h"
 #include "Styling/StyleColors.h"
 #include "HAL/FileManager.h"
-#include "EditorStyleSettingsCustomization.h"
 
 class FObjectInitializer;
+
+FOnPromptToImportTheme UEditorStyleSettings::OnPromptToImportTheme;
 
 
 /* UEditorStyleSettings interface
@@ -107,7 +108,7 @@ bool UEditorStyleSettings::OnImportBegin(const FString& ImportFromPath)
 	// if theme doesn't exist, prompt to open to import a theme. 
 	if (!USlateThemeManager::Get().DoesThemeExist(CurrentAppliedTheme))
 	{
-		FEditorStyleSettingsCustomization::PromptToImportTheme(ImportFromPath); 
+		OnPromptToImportTheme.ExecuteIfBound(ImportFromPath);
 	}
 
 	OnPropertyChanged(NAME_None);

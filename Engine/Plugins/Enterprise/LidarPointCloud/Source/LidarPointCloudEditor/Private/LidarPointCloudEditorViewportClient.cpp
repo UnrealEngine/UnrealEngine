@@ -12,7 +12,6 @@
 #include "CanvasItem.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Editor/EditorPerProjectUserSettings.h"
-#include "Settings/EditorStyleSettings.h"
 #include "AssetViewerSettings.h"
 
 #include "GeomTools.h"

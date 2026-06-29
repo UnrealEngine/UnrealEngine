@@ -48,7 +48,8 @@ public class RigVMEditor : ModuleRules
                 "GameplayInsights",
 				"Scribble",
 				"ScribbleEditor",
-				"PythonScriptPlugin"
+				"PythonScriptPlugin",
+				"EditorStyle",
             }
 		);
         

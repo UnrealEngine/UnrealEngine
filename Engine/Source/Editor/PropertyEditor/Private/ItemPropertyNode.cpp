@@ -9,7 +9,6 @@
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "Settings/EditorStyleSettings.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
 #include "UObject/PropertyOptional.h"

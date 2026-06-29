@@ -9,7 +9,6 @@
 #include "Dataflow/DataflowCore.h"
 #include "Logging/LogMacros.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Settings/EditorStyleSettings.h"
 #include "ScopedTransaction.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
 
