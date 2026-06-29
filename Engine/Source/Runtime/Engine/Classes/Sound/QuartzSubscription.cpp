@@ -2,8 +2,13 @@
 
 #include "Sound/QuartzSubscription.h"
 
-#include "Quartz/QuartzSubsystem.h"
 #include "HAL/IConsoleManager.h"
+
+FQuartzTickableObjectManagerBridge& GetQuartzTickableObjectManagerBridge()
+{
+	static FQuartzTickableObjectManagerBridge Bridge;
+	return Bridge;
+}
 
 
 static int32 DecrementSlotIndexOnStartedCvar = 1;
@@ -35,8 +40,13 @@ FQuartzTickableObject* FQuartzTickableObject::Init(UWorld* InWorldPtr)
 		CommandQueuePtr = MakeShared<FQuartzSubscriberCommandQueue>();
 	}
 
-	UQuartzSubsystem* QuartzSubsystemPtr = UQuartzSubsystem::Get(InWorldPtr);
-	QuartzSubscriptionToken.Subscribe(this, QuartzSubsystemPtr);
+	TWeakPtr<FQuartzTickableObjectsManager> TickableObjectManager;
+	FQuartzTickableObjectManagerBridge::FResolveFn Resolve = GetQuartzTickableObjectManagerBridge().Resolve;
+	if (ensureMsgf(Resolve, TEXT("QuartzTickableObjectManagerBridge is not registered (AudioMixer not loaded); cannot subscribe to Quartz tick.")))
+	{
+		TickableObjectManager = Resolve(InWorldPtr);
+	}
+	QuartzSubscriptionToken.Subscribe(this, TickableObjectManager);
 
 	return this;
 }

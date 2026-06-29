@@ -85,6 +85,11 @@ Audio::EAudioMixerStreamDataFormat::Type USynthSound::GetGeneratedPCMDataFormat(
 	return Audio::EAudioMixerStreamDataFormat::Float;
 }
 
+void USynthSound::AddReferencedObjectsForWaveInstance(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(OwningSynthComponent);
+}
+
 USynthComponent::USynthComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

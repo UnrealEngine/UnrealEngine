@@ -128,6 +128,9 @@ namespace Audio
 		AUDIOMIXER_API FMixerDevice(IAudioMixerPlatformInterface* InAudioMixerPlatform);
 		AUDIOMIXER_API ~FMixerDevice();
 
+		/** Returns the mixer device backing the given world context, or nullptr if none. */
+		static AUDIOMIXER_API FMixerDevice* GetFromWorldContext(const UObject* WorldContextObject);
+
 		//~ Begin FAudioDevice
 		AUDIOMIXER_API virtual void UpdateDeviceDeltaTime() override;
 		AUDIOMIXER_API virtual void GetAudioDeviceList(TArray<FString>& OutAudioDeviceNames) const override;

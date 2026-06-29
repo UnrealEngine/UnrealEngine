@@ -6,7 +6,9 @@
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzMetronome.h"
 #include "Quartz/AudioMixerClockManager.h"
+#include "Quartz/AudioMixerQuantizedCommands.h"
 #include "Sound/QuartzQuantizationUtilities.h"
+#include "Sound/QuartzSubscription.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
@@ -16,13 +18,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QuartzSubsystem)
 
-static int32 MaxQuartzSubscribersToUpdatePerTickCvar = -1;
-FAutoConsoleVariableRef CVarMaxQuartzSubscribersToUpdatePerTick(
-	TEXT("au.Quartz.MaxSubscribersToUpdatePerTick"),
-	MaxQuartzSubscribersToUpdatePerTickCvar,
-	TEXT("Limits the number of Quartz subscribers to update per Tick.\n")
-	TEXT("<= 0: No Limit, >= 1: Limit"),
-	ECVF_Default);
 
 static int32 SimulateNoAudioDeviceCvar = 0;
 FAutoConsoleVariableRef CVarSimulateNoAudioDevice(
@@ -99,93 +94,6 @@ void UQuartzSubsystem::BeginDestroy()
 		ClockManagerDataPtr->SubsystemClockManager.Flush();
 	}
 }
-
-void FQuartzTickableObjectsManager::Tick(float DeltaTime)
-{
-	const int32 NumSubscribers = QuartzTickSubscribers.Num();
-	if (MaxQuartzSubscribersToUpdatePerTickCvar <= 0 || NumSubscribers <= MaxQuartzSubscribersToUpdatePerTickCvar)
-	{
-		TArray<FQuartzTickableObject*> SubscribersCopy = QuartzTickSubscribers;
-
-		// we can afford to update ALL subscribers
-		for (FQuartzTickableObject* Entry : SubscribersCopy)
-		{
-			if (Entry && Entry->QuartzIsTickable())
-			{
-				Entry->QuartzTick(DeltaTime);
-			}
-		}
-
-		UpdateIndex = 0;
-	}
-	else
-	{
-		// only update up to our limit
-		for (int i = 0; i < MaxQuartzSubscribersToUpdatePerTickCvar; ++i)
-		{
-			FQuartzTickableObject* CurrentSubscriber = QuartzTickSubscribers[UpdateIndex];
-			if (!ensure(CurrentSubscriber))
-			{
-				continue;
-			}
-
-			if (CurrentSubscriber->QuartzIsTickable())
-			{
-				CurrentSubscriber->QuartzTick(DeltaTime);
-			}
-
-			if (++UpdateIndex == NumSubscribers)
-			{
-				UpdateIndex = 0;
-			}
-		}
-	}
-}
-
-bool FQuartzTickableObjectsManager::IsTickable() const
-{
-	const int32 NumSubscribers = QuartzTickSubscribers.Num();
-	const bool bHasTickSubscribers = NumSubscribers > 0;
-	TRACE_INT_VALUE(TEXT("QuartzSubsystem::NumSubscribers"), NumSubscribers);
-
-	// if our manager has no clocks, and we have no ClockHandle subscribers, we don't need to tick
-	if (!bHasTickSubscribers)
-	{
-		return false;
-	}
-
-	// if our manager has no clocks, and none of our subscribers are tickable, we don't need to tick
-	for (const FQuartzTickableObject * Entry : QuartzTickSubscribers)
-	{
-		if (Entry && Entry->QuartzIsTickable())
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void FQuartzTickableObjectsManager::SubscribeToQuartzTick(FQuartzTickableObject* InObjectToTick)
-{
-	if (!InObjectToTick)
-	{
-		return;
-	}
-
-	QuartzTickSubscribers.AddUnique(InObjectToTick);
-}
-
-void FQuartzTickableObjectsManager::UnsubscribeFromQuartzTick(FQuartzTickableObject* InObjectToTick)
-{
-	if (!InObjectToTick)
-	{
-		return;
-	}
-
-	QuartzTickSubscribers.RemoveSingleSwap(InObjectToTick);
-}
-
 
 bool UQuartzSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
 {
@@ -695,4 +603,59 @@ Audio::FQuartzClockProxy const* UQuartzSubsystem::FindProxyByName(const FName& C
 
 	return Result;
 }
+
+// Resolves the type-erased clock handle for UAudioComponent's quartz dequeue path. Lives here so the
+// Engine module's playback code never names UQuartzClockHandle / UQuartzSubsystem.
+static EQuartzPlaybackResolveResult ResolveQuartzPlayback(
+	  const UObject* WorldContextObject
+	, UObject* ClockHandleObject
+	, const FOnQuartzCommandEventBP& InDelegate
+	, const FQuartzQuantizationBoundary& InAnticipatoryBoundary
+	, Audio::FQuartzQuantizedRequestData& OutRequestData)
+{
+	UQuartzClockHandle* Handle = Cast<UQuartzClockHandle>(ClockHandleObject);
+	if (!Handle)
+	{
+		return EQuartzPlaybackResolveResult::NoHandle;
+	}
+
+	OutRequestData = UQuartzSubsystem::CreateRequestDataForSchedulePlaySound(Handle, InDelegate, InAnticipatoryBoundary);
+
+	if (!Handle->DoesClockExist(WorldContextObject))
+	{
+		return EQuartzPlaybackResolveResult::ClockMissing;
+	}
+
+	return EQuartzPlaybackResolveResult::Valid;
+}
+
+// Installs the resolver on the Engine-side bridge at module static-init time.
+static struct FQuartzPlaybackBridgeRegistrar
+{
+	FQuartzPlaybackBridgeRegistrar()
+	{
+		GetQuartzPlaybackBridge().Resolve = &ResolveQuartzPlayback;
+	}
+} GQuartzPlaybackBridgeRegistrar;
+
+// Resolves a world's quartz tickable-object manager for FQuartzTickableObject::Init, so the Engine
+// module's subscription code never names UQuartzSubsystem.
+static TWeakPtr<FQuartzTickableObjectsManager> ResolveQuartzTickableObjectManager(const UWorld* InWorld)
+{
+	if (UQuartzSubsystem* QuartzSubsystem = UQuartzSubsystem::Get(InWorld))
+	{
+		return QuartzSubsystem->GetTickableObjectManager();
+	}
+
+	return nullptr;
+}
+
+// Installs the resolver on the Engine-side bridge at module static-init time.
+static struct FQuartzTickableObjectManagerBridgeRegistrar
+{
+	FQuartzTickableObjectManagerBridgeRegistrar()
+	{
+		GetQuartzTickableObjectManagerBridge().Resolve = &ResolveQuartzTickableObjectManager;
+	}
+} GQuartzTickableObjectManagerBridgeRegistrar;
 

@@ -2,7 +2,7 @@
 #include "Sound/AudioSettings.h"
 
 #include "Sound/AudioPlatformSettings.h"
-#include "AudioBusSubsystem.h"
+#include "Subsystems/AudioEngineSubsystem.h"
 #include "AudioDevice.h"
 #include "Sound/SoundNodeQualityLevel.h"
 #include "Sound/SoundSubmix.h"
@@ -151,11 +151,15 @@ void UAudioSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 		{
 			if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 			{
-				DeviceManager->IterateOverAllDevices([this](Audio::FDeviceId, FAudioDevice* InDevice)
+				DeviceManager->IterateOverAllDevices([](Audio::FDeviceId, FAudioDevice* InDevice)
 				{
-					UAudioBusSubsystem* AudioBusSubsystem = InDevice->GetSubsystem<UAudioBusSubsystem>();
-					check(AudioBusSubsystem);
-					AudioBusSubsystem->InitDefaultAudioBuses();
+					int32 NumSubsystems = 0;
+					InDevice->ForEachSubsystem<UAudioEngineSubsystem>([&NumSubsystems](UAudioEngineSubsystem* Subsystem)
+					{
+						Subsystem->InitDefaultAudioBuses();
+						++NumSubsystems;
+					});
+					ensureMsgf(NumSubsystems > 0, TEXT("No UAudioEngineSubsystem on audio device to init default audio buses"));
 				});
 			}
 		}

@@ -105,6 +105,16 @@ void UAudioBusSubsystem::StopAudioBus(Audio::FAudioBusKey InAudioBusKey)
 	}
 }
 
+void UAudioBusSubsystem::StartAudioBusById(uint32 InBusId, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic)
+{
+	StartAudioBus(Audio::FAudioBusKey(InBusId), InAudioBusName, InNumChannels, bInIsAutomatic);
+}
+
+void UAudioBusSubsystem::StopAudioBusById(uint32 InBusId)
+{
+	StopAudioBus(Audio::FAudioBusKey(InBusId));
+}
+
 bool UAudioBusSubsystem::IsAudioBusActive(Audio::FAudioBusKey InAudioBusKey) const
 {
 	if (IsInGameThread())

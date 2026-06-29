@@ -2,8 +2,9 @@
 
 
 #include "Sound/AudioBus.h"
-#include "AudioBusSubsystem.h"
-#include "AudioMixerDevice.h"
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "Subsystems/AudioEngineSubsystem.h"
 #include "Engine/Engine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioBus)
@@ -42,9 +43,13 @@ void UAudioBus::BeginDestroy()
 		TArray<FAudioDevice*> AudioDevices = AudioDeviceManager->GetAudioDevices();
 		for (FAudioDevice* AudioDevice : AudioDevices)
 		{
-			UAudioBusSubsystem* AudioBusSubsystem = AudioDevice->GetSubsystem<UAudioBusSubsystem>();
-			check(AudioBusSubsystem);
-			AudioBusSubsystem->StopAudioBus(Audio::FAudioBusKey(AudioBusId));
+			int32 NumSubsystems = 0;
+			AudioDevice->ForEachSubsystem<UAudioEngineSubsystem>([AudioBusId, &NumSubsystems](UAudioEngineSubsystem* Subsystem)
+			{
+				Subsystem->StopAudioBusById(AudioBusId);
+				++NumSubsystems;
+			});
+			ensureMsgf(NumSubsystems > 0, TEXT("No UAudioEngineSubsystem on audio device to stop audio bus"));
 		}
 	}
 }
@@ -64,11 +69,14 @@ void UAudioBus::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 		{
 			DeviceManager->IterateOverAllDevices([BusId = GetUniqueID(), Name = GetPathName(), NumChannels = AudioBusChannels](Audio::FDeviceId, FAudioDevice* InDevice)
 			{
-				UAudioBusSubsystem* AudioBusSubsystem = InDevice->GetSubsystem<UAudioBusSubsystem>();
-				check(AudioBusSubsystem);
-				Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(BusId);
-				AudioBusSubsystem->StopAudioBus(AudioBusKey);
-				AudioBusSubsystem->StartAudioBus(AudioBusKey, Name, (int32)NumChannels + 1, false /* bInIsAutomatic */);
+				int32 NumSubsystems = 0;
+				InDevice->ForEachSubsystem<UAudioEngineSubsystem>([BusId, &Name, NumChannels, &NumSubsystems](UAudioEngineSubsystem* Subsystem)
+				{
+					Subsystem->StopAudioBusById(BusId);
+					Subsystem->StartAudioBusById(BusId, Name, (int32)NumChannels + 1, false /* bInIsAutomatic */);
+					++NumSubsystems;
+				});
+				ensureMsgf(NumSubsystems > 0, TEXT("No UAudioEngineSubsystem on audio device to start audio bus"));
 			});
 		}
 	}

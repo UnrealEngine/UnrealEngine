@@ -15,12 +15,31 @@
 #include "DSP/ConstantQ.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
+#include "Quartz/AudioMixerClockHandle.h"
 #include "Sound/SoundEffectPreset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerBlueprintLibrary)
 
 // This is our global recording task:
 static TUniquePtr<Audio::FAudioRecordingData> RecordingData;
+
+//CVar for how long voiceslots should be taken up when queuing sounds
+static int32 TimeToTakeUpVoiceSlotCVar = int32(EQuartzCommandQuantization::HalfNote);
+FAutoConsoleVariableRef CVarTimeToTakeUpVoiceSlot(
+	TEXT("au.Quartz.TimeToTakeUpVoiceSlot"),
+	TimeToTakeUpVoiceSlotCVar,
+	TEXT("The EQuartzCommandQuantization type (default: EQuartzCommandQuantization::HalfNote) before playing that a queued sound should take up a voice slot for\n")
+	TEXT("Value: The EQuartzCommandQuantization index of the desired duration"),
+	ECVF_Default);
+
+//CVar to disable the gamethread-side caching of play requests to minimize time spent rendering a silent voice before the Quartz Deadline
+static int32 bAlwaysTakeVoiceSlotCVar = 1;
+FAutoConsoleVariableRef bCVarAlwaysTakeVoiceSlot(
+	TEXT("au.Quartz.bAlwaysTakeVoiceSlot"),
+	bAlwaysTakeVoiceSlotCVar,
+	TEXT("Always take voice slot immediately without trying to cache the request on the component\n")
+	TEXT("default = 1: always forward the request to the audio engine immediately. - 0: attempt to cache play requests on the component until closer to the deadline."),
+	ECVF_Default);
 
 FAudioOutputDeviceInfo::FAudioOutputDeviceInfo(const Audio::FAudioPlatformDeviceInfo& InDeviceInfo)
 	: Name(InDeviceInfo.Name)
@@ -83,7 +102,7 @@ void UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(const UObject* WorldCont
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		FSoundEffectSubmixInitData InitData;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
@@ -107,7 +126,7 @@ void UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(const UObject* WorldC
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		// Get the unique id for the preset object on the game thread. Used to refer to the object on audio render thread.
 		uint32 SubmixPresetUniqueId = SubmixEffectPreset->GetUniqueID();
@@ -118,7 +137,7 @@ void UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::ClearMasterSubmixEffects(const UObject* WorldContextObject)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearMasterSubmixEffects();
 	}
@@ -131,7 +150,7 @@ int32 UAudioMixerBlueprintLibrary::AddSubmixEffect(const UObject* WorldContextOb
 		return 0;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		FSoundEffectSubmixInitData InitData;
 		InitData.DeviceID = MixerDevice->DeviceID;
@@ -154,7 +173,7 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPreset(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* InSubmixEffectPreset)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		uint32 SubmixPresetUniqueId = InSubmixEffectPreset->GetUniqueID();
 		MixerDevice->RemoveSubmixEffect(InSoundSubmix, SubmixPresetUniqueId);
@@ -168,7 +187,7 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPresetAtIndex(const UObject*
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffectAtIndex(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, int32 SubmixChainIndex)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->RemoveSubmixEffectAtIndex(InSoundSubmix, SubmixChainIndex);
 	}
@@ -186,7 +205,7 @@ void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContex
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		FSoundEffectSubmixInitData InitData;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
@@ -200,7 +219,7 @@ void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContex
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffects(InSoundSubmix);
 	}
@@ -208,7 +227,7 @@ void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContext
 
 void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, TArray<USoundEffectSubmixPreset*> InSubmixEffectPresetChain, float InFadeTimeSec)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		TArray<FSoundEffectSubmixPtr> NewSubmixEffectPresetChain;
 
@@ -237,7 +256,7 @@ void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* Wo
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, float InFadeTimeSec)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffectChainOverride(InSoundSubmix, InFadeTimeSec);
 	}
@@ -245,7 +264,7 @@ void UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(const UObject* 
 
 void UAudioMixerBlueprintLibrary::StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration, USoundSubmix* SubmixToRecord)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->StartRecording(SubmixToRecord, ExpectedDuration);
 	}
@@ -262,7 +281,7 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 		UE_LOGF(LogAudioMixer, Warning, "Abandoning existing write operation. If you'd like to export multiple submix recordings at the same time, use Start/Finish Recording Submix Output instead.");
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		float SampleRate;
 		float ChannelCount;
@@ -316,7 +335,7 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 
 void UAudioMixerBlueprintLibrary::PauseRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToPause)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->PauseRecording(SubmixToPause);
 	}
@@ -328,7 +347,7 @@ void UAudioMixerBlueprintLibrary::PauseRecordingOutput(const UObject* WorldConte
 
 void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToResume)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ResumeRecording(SubmixToResume);
 	}
@@ -340,7 +359,7 @@ void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldCont
 
 void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToAnalyze, EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType AudioSpectrumType)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		FSoundSpectrumAnalyzerSettings Settings = USoundSubmix::GetSpectrumAnalyzerSettings(FFTSize, InterpolationMethod, WindowType, HopSize, AudioSpectrumType);
 		MixerDevice->StartSpectrumAnalysis(SubmixToAnalyze, Settings);
@@ -353,7 +372,7 @@ void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldConte
 
 void UAudioMixerBlueprintLibrary::StopAnalyzingOutput(const UObject* WorldContextObject, USoundSubmix* SubmixToStopAnalyzing)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->StopSpectrumAnalysis(SubmixToStopAnalyzing);
 	}
@@ -471,7 +490,7 @@ TArray<FSoundSubmixSpectralAnalysisBandSettings> UAudioMixerBlueprintLibrary::Ma
 
 void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Magnitudes, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->GetMagnitudesForFrequencies(SubmixToAnalyze, Frequencies, Magnitudes);
 	}
@@ -483,7 +502,7 @@ void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* Worl
 
 void UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(const UObject* WorldContextObject, const TArray<float>& Frequencies, TArray<float>& Phases, USoundSubmix* SubmixToAnalyze /*= nullptr*/)
 {
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->GetPhasesForFrequencies(SubmixToAnalyze, Frequencies, Phases);
 	}
@@ -501,7 +520,7 @@ void UAudioMixerBlueprintLibrary::AddSourceEffectToPresetChain(const UObject* Wo
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		TArray<FSourceEffectChainEntry> Chain;
 
@@ -525,7 +544,7 @@ void UAudioMixerBlueprintLibrary::RemoveSourceEffectFromPresetChain(const UObjec
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		TArray<FSourceEffectChainEntry> Chain;
 
@@ -553,7 +572,7 @@ void UAudioMixerBlueprintLibrary::SetBypassSourceEffectChainEntry(const UObject*
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		TArray<FSourceEffectChainEntry> Chain;
 
@@ -580,7 +599,7 @@ int32 UAudioMixerBlueprintLibrary::GetNumberOfEntriesInSourceEffectChain(const U
 		return 0;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		TArray<FSourceEffectChainEntry> Chain;
 
@@ -646,7 +665,7 @@ void UAudioMixerBlueprintLibrary::StartAudioBus(const UObject* WorldContextObjec
 		UE_LOGF(LogAudioMixer, Error, "Start Audio Bus called with an invalid Audio Bus.");
 		return;
 	}
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		uint32 AudioBusId = AudioBus->GetUniqueID();
 		int32 NumChannels = (int32)AudioBus->AudioBusChannels + 1;
@@ -668,7 +687,7 @@ void UAudioMixerBlueprintLibrary::StopAudioBus(const UObject* WorldContextObject
 		UE_LOGF(LogAudioMixer, Error, "Stop Audio Bus called with an invalid Audio Bus.");
 		return;
 	}
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		uint32 AudioBusId = AudioBus->GetUniqueID();
 		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
@@ -688,7 +707,7 @@ bool UAudioMixerBlueprintLibrary::IsAudioBusActive(const UObject* WorldContextOb
 		UE_LOGF(LogAudioMixer, Error, "Is Audio Bus Active called with an invalid Audio Bus.");
 		return false;
 	}
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		uint32 AudioBusId = AudioBus->GetUniqueID(); 
 		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
@@ -727,7 +746,7 @@ void UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(const UObject* WorldC
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
 
@@ -775,7 +794,7 @@ void UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(const UObject* Wo
 		return;
 	}
 
-	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
+	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
 
@@ -816,7 +835,7 @@ void UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(const UObject* 
 	TArray<FAudioOutputDeviceInfo> OutputDeviceInfos; //The array of audio device info to return
 
 	//Verifies its safe to access the audio mixer device interface
-	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
+	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
 	if (AudioMixerDevice)
 	{
 		if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
@@ -875,7 +894,7 @@ void UAudioMixerBlueprintLibrary::GetCurrentAudioOutputDeviceName(const UObject*
 	TArray<FAudioOutputDeviceInfo> toReturn; //The array of audio device info to return
 
 	//Verifies its safe to access the audio mixer device interface
-	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
+	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
 	if (AudioMixerDevice)
 	{
 		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
@@ -911,7 +930,7 @@ void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldCont
 	}
 
 	//Verifies its safe to access the audio mixer device interface
-	Audio::FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject);
+	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
 	if (AudioMixerDevice)
 	{
 		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
@@ -932,5 +951,73 @@ void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldCont
 				OnCompletedDeviceSwap.ExecuteIfBound(SwapResult);
 			});
 		}
+	}
+}
+
+void UAudioMixerBlueprintLibrary::PlayQuantized(
+	  const UObject* WorldContextObject
+	, UAudioComponent* Component
+	, UQuartzClockHandle*& InClockHandle
+	, FQuartzQuantizationBoundary& InQuantizationBoundary
+	, const FOnQuartzCommandEventBP& InDelegate
+	, float InStartTime
+	, float InFadeInDuration
+	, float InFadeVolumeLevel
+	, EAudioFaderCurve InFadeCurve)
+{
+	if (!Component)
+	{
+		return;
+	}
+
+	//Initialize the tickable object portion of the Audio Component, if it hasn't been initialized already
+	if (!bAlwaysTakeVoiceSlotCVar && !Component->IsInitialized())
+	{
+		// if the WorldContextObject is null, attempt to fallback on our world
+		// (call to Init() will ensure on a valid world)
+		Component->Init(WorldContextObject ? WorldContextObject->GetWorld() : Component->GetWorld());
+		check(Component->IsInitialized());
+	}
+
+	int32 TimeCVarVal = FMath::Clamp(CVarTimeToTakeUpVoiceSlot->GetInt(), 0, (int32)EQuartzCommandQuantization::Count - 1);
+	EQuartzCommandQuantization MinimumQuantization = EQuartzCommandQuantization(TimeCVarVal);
+
+	// Make an anticipatory quantization boundary to try to avoid taking up a whole voice slot while waiting for a queued event
+	FQuartzQuantizationBoundary AnticipationQuantizationBoundary = FQuartzQuantizationBoundary(MinimumQuantization, 1.0f, EQuarztQuantizationReference::CurrentTimeRelative, true);
+
+	FAudioComponentCommandInfo NewComponentCommandInfo(Component->GetQuartzSubscriber(), AnticipationQuantizationBoundary);
+
+	// Guard against a null clock handle
+	if (InClockHandle == nullptr)
+	{
+		return;
+	}
+
+	// Decide if we need to queue up the command to play at a later date (and not take up a voice slot) or if we can execute the command immediately
+
+	// Make new audio component command info struct
+	Audio::FQuartzClockTickRate OutTickRate;
+	InClockHandle->GetCurrentTickRate(WorldContextObject, OutTickRate);
+
+	double NumFramesBeforeMinTime = OutTickRate.GetFramesPerDuration(MinimumQuantization);
+	double NumFramesForDesiredTime = OutTickRate.GetFramesPerDuration(InQuantizationBoundary.Quantization) * InQuantizationBoundary.Multiplier;
+
+	// If the desired quantization time is less than our min time, just execute immediately
+	const bool bStealVoiceSlot = bAlwaysTakeVoiceSlotCVar || (NumFramesForDesiredTime <= NumFramesBeforeMinTime);
+	const bool bClockIsNotRunning = !InClockHandle->IsClockRunning(WorldContextObject);
+	const bool bCommandResetsClock = InQuantizationBoundary.bResetClockOnQueued;
+	if (bStealVoiceSlot || bClockIsNotRunning || bCommandResetsClock)
+	{
+		NewComponentCommandInfo.AnticipatoryBoundary = InQuantizationBoundary; // use the desired target boundary
+
+		// Add to the list of pending data
+		Component->EnqueuePendingQuartzCommand(InQuantizationBoundary, InDelegate, InStartTime, InFadeInDuration, InFadeVolumeLevel, InFadeCurve, NewComponentCommandInfo.CommandID, InClockHandle);
+		Component->PlayQueuedQuantizedInternal(WorldContextObject, NewComponentCommandInfo);
+	}
+	else
+	{
+		// We need to make an "anticipatory" quantization boundary
+		Component->EnqueuePendingQuartzCommand(AnticipationQuantizationBoundary, InDelegate, InStartTime, InFadeInDuration, InFadeVolumeLevel, InFadeCurve, NewComponentCommandInfo.CommandID, InClockHandle);
+		InClockHandle->QueueQuantizedSound(WorldContextObject, InClockHandle, NewComponentCommandInfo, InDelegate, InQuantizationBoundary);
 	}
 }

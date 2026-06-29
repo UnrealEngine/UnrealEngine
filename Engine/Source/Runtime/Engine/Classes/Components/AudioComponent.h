@@ -9,7 +9,6 @@
 #include "IAudioParameterTransmitter.h"
 #include "Math/RandomStream.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
-#include "Quartz/AudioMixerQuantizedCommands.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Sound/QuartzSubscription.h"
 #include "Sound/SoundAttenuation.h"
@@ -516,19 +515,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Audio|Components|Audio")
 	ENGINE_API virtual void Play(float StartTime = 0.0f);
 
-	/** Start a sound playing on an audio component on a given quantization boundary with the handle to an existing clock */
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = "3", UnsafeDuringActorConstruction = "true", Keywords = "play", AutoCreateRefTerm = "InDelegate"))
-	ENGINE_API virtual void PlayQuantized(
-		  const UObject* WorldContextObject
-		, UPARAM(ref) UQuartzClockHandle*& InClockHandle
-		, UPARAM(ref) FQuartzQuantizationBoundary& InQuantizationBoundary
-		, const FOnQuartzCommandEventBP& InDelegate
-		, float InStartTime = 0.f
-		, float InFadeInDuration = 0.f
-		, float InFadeVolumeLevel = 1.f
-		, EAudioFaderCurve InFadeCurve = EAudioFaderCurve::Linear
-	);
-
 	// Sets a named Boolean
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Set Boolean Parameter"), Category = "Audio|Parameter")
 	virtual void SetBoolParameter(FName InName, bool InBool) override
@@ -568,13 +554,26 @@ private:
 		float FadeVolume{ 0.0f };
 		EAudioFaderCurve FadeCurve{ EAudioFaderCurve::Linear };
 		uint32 CommandID{ (uint32)INDEX_NONE };
-		TWeakObjectPtr<UQuartzClockHandle> ClockHandle;
+		// Type-erased UQuartzClockHandle (owned by the AudioMixer module). Stored as UObject to keep
+		// this core Engine class free of AudioMixer types; resolved via FQuartzPlaybackBridge at dequeue.
+		TWeakObjectPtr<UObject> ClockHandle;
 		bool bHasBeenStoppedWhileQueued{ false };
 	};
 
 	TArray<FAudioComponentPendingQuartzCommandData> PendingQuartzCommandData;
 
 public:
+	/** Appends a pending quantized command. Used by the Quartz Blueprint library to drive quantized playback without touching private state. */
+	ENGINE_API void EnqueuePendingQuartzCommand(
+		  const FQuartzQuantizationBoundary& InAnticipatoryBoundary
+		, const FOnQuartzCommandEventBP& InDelegate
+		, float InStartTime
+		, float InFadeDuration
+		, float InFadeVolume
+		, EAudioFaderCurve InFadeCurve
+		, uint32 InCommandID
+		, UObject* InClockHandle);
+
 	//For if this is being played through a sound queued through Quartz
 	ENGINE_API virtual void PlayQueuedQuantizedInternal(const UObject* WorldContextObject, FAudioComponentCommandInfo InCommandInfo);
 

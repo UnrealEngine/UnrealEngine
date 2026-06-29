@@ -927,6 +927,24 @@ struct FWaveSampleLoop
 	uint32 EndFrame = 0;
 };
 
+// Bridge that lets the AudioMixer module supply WAV cue/sample-loop chunk authoring without the
+// Engine module naming AudioMixer-owned SoundFileIO. AudioMixer installs CreateCueAndSampleChunks
+// at module static-init time; Engine calls it through this bridge from its editor-only RawData path.
+struct FSoundFileCueBridge
+{
+	// Rewrites InWaveData into OutWaveData with the supplied cue points and sample loops written
+	// to the WAV cue/smpl chunks. Returns false (leaving OutWaveData unspecified) on failure.
+	using FCreateCueAndSampleChunksFn = bool (*)(
+		  const TArray<uint8>& InWaveData
+		, TArray<uint8>& OutWaveData
+		, const TArray<FWaveCue>& InWaveCues
+		, const TArray<FWaveSampleLoop>& InSampleLoops);
+
+	FCreateCueAndSampleChunksFn CreateCueAndSampleChunks = nullptr;
+};
+
+ENGINE_API FSoundFileCueBridge& GetSoundFileCueBridge();
+
 //
 // Structure for in-memory interpretation and modification of WAVE sound structures.
 //

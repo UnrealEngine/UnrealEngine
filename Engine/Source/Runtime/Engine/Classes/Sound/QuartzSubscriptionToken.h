@@ -3,7 +3,6 @@
 #pragma once
 #include "Templates/SharedPointer.h"
 
-class UQuartzSubsystem;
 class FQuartzTickableObject;
 struct FQuartzTickableObjectsManager;
 
@@ -13,7 +12,7 @@ public:
 	ENGINE_API FQuartzSubscriptionToken();
 	ENGINE_API ~FQuartzSubscriptionToken();
 	
-	ENGINE_API void Subscribe(FQuartzTickableObject* Subscriber, UQuartzSubsystem* QuartzSubsystem);
+	ENGINE_API void Subscribe(FQuartzTickableObject* Subscriber, TWeakPtr<FQuartzTickableObjectsManager> InTickableObjectManager);
 	ENGINE_API void Unsubscribe();
 
 	ENGINE_API TSharedPtr<FQuartzTickableObjectsManager> GetTickableObjectManager();

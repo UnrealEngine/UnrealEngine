@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Quartz/AudioMixerClockHandle.h"
+#include "Quartz/AudioMixerQuantizedCommands.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"

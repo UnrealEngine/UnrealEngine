@@ -11,10 +11,21 @@
 #define UE_API ENGINE_API
 
 // forwards
-class UQuartzSubsystem;
 class UQuartzClockHandle;
 class FQuartzTickableObject;
+class UWorld;
 struct FQuartzTickableObjectsManager;
+
+// Bridge that lets the AudioMixer module resolve a world's quartz tickable-object manager
+// (owned by UQuartzSubsystem) without the Engine module naming UQuartzSubsystem. AudioMixer
+// installs Resolve at module startup.
+struct FQuartzTickableObjectManagerBridge
+{
+	using FResolveFn = TWeakPtr<FQuartzTickableObjectsManager> (*)(const UWorld* InWorld);
+	FResolveFn Resolve = nullptr;
+};
+
+ENGINE_API FQuartzTickableObjectManagerBridge& GetQuartzTickableObjectManagerBridge();
 
 namespace Audio
 {

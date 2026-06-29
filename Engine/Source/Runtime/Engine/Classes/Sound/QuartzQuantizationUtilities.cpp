@@ -2,14 +2,129 @@
 
 #include "Sound/QuartzQuantizationUtilities.h"
 
-#include "AudioMixerDevice.h"
-#include "Quartz/AudioMixerClock.h"
+#include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "Sound/QuartzSubscription.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QuartzQuantizationUtilities)
 
 #define INVALID_DURATION -1
 
 DEFINE_LOG_CATEGORY(LogAudioQuartz);
+
+FQuartzPlaybackBridge& GetQuartzPlaybackBridge()
+{
+	static FQuartzPlaybackBridge Bridge;
+	return Bridge;
+}
+
+static int32 MaxQuartzSubscribersToUpdatePerTickCvar = -1;
+FAutoConsoleVariableRef CVarMaxQuartzSubscribersToUpdatePerTick(
+	TEXT("au.Quartz.MaxSubscribersToUpdatePerTick"),
+	MaxQuartzSubscribersToUpdatePerTickCvar,
+	TEXT("Limits the number of Quartz subscribers to update per Tick.\n")
+	TEXT("<= 0: No Limit, >= 1: Limit"),
+	ECVF_Default);
+
+void FQuartzTickableObjectsManager::Tick(float DeltaTime)
+{
+	const int32 NumSubscribers = QuartzTickSubscribers.Num();
+	if (MaxQuartzSubscribersToUpdatePerTickCvar <= 0 || NumSubscribers <= MaxQuartzSubscribersToUpdatePerTickCvar)
+	{
+		TArray<FQuartzTickableObject*> SubscribersCopy = QuartzTickSubscribers;
+
+		// we can afford to update ALL subscribers
+		for (FQuartzTickableObject* Entry : SubscribersCopy)
+		{
+			if (Entry && Entry->QuartzIsTickable())
+			{
+				Entry->QuartzTick(DeltaTime);
+			}
+		}
+
+		UpdateIndex = 0;
+	}
+	else
+	{
+		// only update up to our limit
+		for (int i = 0; i < MaxQuartzSubscribersToUpdatePerTickCvar; ++i)
+		{
+			// QuartzTick() can mutate QuartzTickSubscribers (e.g. UnsubscribeFromQuartzTick -> RemoveSingleSwap),
+			// so re-read the live count and clamp before indexing - NumSubscribers above may be stale.
+			const int32 CurrentNumSubscribers = QuartzTickSubscribers.Num();
+			if (CurrentNumSubscribers == 0)
+			{
+				UpdateIndex = 0;
+				break;
+			}
+
+			if (UpdateIndex >= CurrentNumSubscribers)
+			{
+				UpdateIndex = 0;
+			}
+
+			FQuartzTickableObject* CurrentSubscriber = QuartzTickSubscribers[UpdateIndex];
+			if (!ensure(CurrentSubscriber))
+			{
+				continue;
+			}
+
+			if (CurrentSubscriber->QuartzIsTickable())
+			{
+				CurrentSubscriber->QuartzTick(DeltaTime);
+			}
+
+			if (++UpdateIndex >= QuartzTickSubscribers.Num())
+			{
+				UpdateIndex = 0;
+			}
+		}
+	}
+}
+
+bool FQuartzTickableObjectsManager::IsTickable() const
+{
+	const int32 NumSubscribers = QuartzTickSubscribers.Num();
+	const bool bHasTickSubscribers = NumSubscribers > 0;
+	TRACE_INT_VALUE(TEXT("QuartzSubsystem::NumSubscribers"), NumSubscribers);
+
+	// if our manager has no clocks, and we have no ClockHandle subscribers, we don't need to tick
+	if (!bHasTickSubscribers)
+	{
+		return false;
+	}
+
+	// if our manager has no clocks, and none of our subscribers are tickable, we don't need to tick
+	for (const FQuartzTickableObject * Entry : QuartzTickSubscribers)
+	{
+		if (Entry && Entry->QuartzIsTickable())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FQuartzTickableObjectsManager::SubscribeToQuartzTick(FQuartzTickableObject* InObjectToTick)
+{
+	if (!InObjectToTick)
+	{
+		return;
+	}
+
+	QuartzTickSubscribers.AddUnique(InObjectToTick);
+}
+
+void FQuartzTickableObjectsManager::UnsubscribeFromQuartzTick(FQuartzTickableObject* InObjectToTick)
+{
+	if (!InObjectToTick)
+	{
+		return;
+	}
+
+	QuartzTickSubscribers.RemoveSingleSwap(InObjectToTick);
+}
 
 EQuartzCommandQuantization TimeSignatureQuantizationToCommandQuantization(const EQuartzTimeSignatureQuantization& BeatType)
 {
@@ -486,36 +601,6 @@ namespace Audio
 		GameThreadSubscribers.AddUnique(InSubscriber);
 	}
 
-	void IQuartzQuantizedCommand::OnQueued(const FQuartzQuantizedCommandInitInfo& InCommandInitInfo)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(QuartzQuantizedCommand::OnQueued);
-
-		if (Audio::FMixerDevice* MixerDevice = InCommandInitInfo.OwningClockPointer->GetMixerDevice())
-		{
-			MixerDevice->QuantizedEventClockManager.PushLatencyTrackerResult(FQuartzCrossThreadMessage::RequestReceived());
-		}
-
-		GameThreadSubscribers.Append(InCommandInitInfo.GameThreadSubscribers);
-		GameThreadDelegateID = InCommandInitInfo.GameThreadDelegateID;
-
-		if (GameThreadSubscribers.Num())
-		{
-			FQuartzQuantizedCommandDelegateData Data;
-
-			Data.CommandType = GetCommandType();
-			Data.DelegateSubType = EQuartzCommandDelegateSubType::CommandOnQueued;
-			Data.DelegateID = GameThreadDelegateID;
-
-			for (auto& Subscriber : GameThreadSubscribers)
-			{
-				Subscriber.PushEvent(Data);
-			}
-		}
-
-		UE_LOGF(LogAudioQuartz, Verbose, "OnQueued() called for quantized event type: [%ls]", *GetCommandName().ToString());
-		OnQueuedCustom(InCommandInitInfo);
-	}
-
 	void IQuartzQuantizedCommand::OnScheduled(const FQuartzClockTickRate& InTickRate)
 	{
 		for(auto& Subscriber : GameThreadSubscribers)
@@ -644,27 +729,6 @@ namespace Audio
 		CancelCustom();
 	}
 
-
-	bool FQuartzQuantizedCommandHandle::Cancel()
-	{
-		checkSlow(MixerDevice);
-		checkSlow(MixerDevice->IsAudioRenderingThread());
-
-		if (CommandPtr && !OwningClockName.IsNone())
-		{
-			UE_LOGF(LogAudioQuartz, Verbose, "OnQueued() called for quantized event type: [%ls]", *CommandPtr->GetCommandName().ToString());
-			return MixerDevice->QuantizedEventClockManager.CancelCommandOnClock(OwningClockName, CommandPtr);
-		}
-
-		return false;
-	}
-
-	void FQuartzQuantizedCommandHandle::Reset()
-	{
-		MixerDevice = nullptr;
-		CommandPtr.Reset();
-		OwningClockName = FName();
-	}
 
 	FQuartzLatencyTimer::FQuartzLatencyTimer()
 		: JourneyStartCycles(-1)

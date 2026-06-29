@@ -23,23 +23,7 @@ class FQuartzTickableObject;
 class UQuartzClockHandle;
 using MetronomeCommandQueuePtr = TSharedPtr<Audio::FQuartzShareableCommandQueue, ESPMode::ThreadSafe>;
 
-
-
-struct FQuartzTickableObjectsManager : public FQuartLatencyTracker
-{
-public:
-	AUDIOMIXER_API void Tick(float DeltaTime);
-	AUDIOMIXER_API bool IsTickable() const;
-	AUDIOMIXER_API void SubscribeToQuartzTick(FQuartzTickableObject* InObjectToTick);
-	AUDIOMIXER_API void UnsubscribeFromQuartzTick(FQuartzTickableObject* InObjectToTick);
-
-private:
-	// list of objects needing to be ticked by Quartz
-	TArray<FQuartzTickableObject *> QuartzTickSubscribers;
-
-	// index to track the next subscriber to tick (if updates are being amortized across multiple UObject Ticks)
-	int32 UpdateIndex{ 0 };
-};
+// FQuartzTickableObjectsManager now lives in the Engine module (Sound/QuartzQuantizationUtilities.h).
 
 
 UCLASS(DisplayName = "Quartz", MinimalAPI)

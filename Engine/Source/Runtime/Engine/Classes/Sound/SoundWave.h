@@ -836,6 +836,10 @@ protected:
 
 public:
 
+	/** Lets a derived sound wave add its own referenced objects when a playing FWaveInstance is GC-collected
+	 *  (e.g. a procedural synth wave keeping its owning component alive). Default does nothing. */
+	virtual void AddReferencedObjectsForWaveInstance(FReferenceCollector& Collector) {}
+
 	// Returns the compression quality of the sound asset.
 	ENGINE_API int32 GetCompressionQuality() const;
 

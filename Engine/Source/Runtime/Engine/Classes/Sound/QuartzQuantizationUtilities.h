@@ -154,7 +154,7 @@ struct FQuartzTransportTimeStamp
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quantized Audio TimeStamp")
 	float BeatFraction{ 0.f };
 
-	// The time in seconds that this TimeStamp occured at
+	// The time in seconds that this TimeStamp occurred at
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quantized Audio TimeStamp")
 	float Seconds{ 0.f };
 
@@ -268,6 +268,25 @@ private:
 	float Min{ 0.0f };
 
 	float Max{ 0.0f };
+};
+
+// Registry of FQuartzTickableObjects that need per-frame ticking. Owned by the Quartz world subsystem
+// (AudioMixer) but defined here in Engine: it only touches Engine types, so Engine-side subscription
+// code (FQuartzSubscriptionToken) can drive it without naming AudioMixer.
+struct FQuartzTickableObjectsManager : public FQuartLatencyTracker
+{
+public:
+	ENGINE_API void Tick(float DeltaTime);
+	ENGINE_API bool IsTickable() const;
+	ENGINE_API void SubscribeToQuartzTick(FQuartzTickableObject* InObjectToTick);
+	ENGINE_API void UnsubscribeFromQuartzTick(FQuartzTickableObject* InObjectToTick);
+
+private:
+	// list of objects needing to be ticked by Quartz
+	TArray<FQuartzTickableObject*> QuartzTickSubscribers;
+
+	// index to track the next subscriber to tick (if updates are being amortized across multiple UObject Ticks)
+	int32 UpdateIndex{ 0 };
 };
 
 // NON-UOBJECT LAYER:
@@ -599,8 +618,10 @@ namespace Audio
 
 		ENGINE_API void AddSubscriber(FQuartzGameThreadSubscriber InSubscriber);
 
-		// Command has reached the AudioRenderThread
-		ENGINE_API void OnQueued(const FQuartzQuantizedCommandInitInfo& InCommandInitInfo);
+		// Command has reached the AudioRenderThread.
+		// Defined in the AudioMixer module (touches FMixerDevice) and only ever called from there, so it
+		// carries no export macro: the symbol never crosses the Engine/AudioMixer DLL boundary.
+		void OnQueued(const FQuartzQuantizedCommandInitInfo& InCommandInitInfo);
 
 		// scheduled (finalize subscriber offsets) - called by FQuartzClock
 		ENGINE_API void OnScheduled(const FQuartzClockTickRate& InTickRate);
@@ -665,12 +686,40 @@ namespace Audio
 		FMixerDevice* MixerDevice{ nullptr };
 
 		// Attempts to cancel the command. Returns true if the cancellation was successful.
-		ENGINE_API bool Cancel();
+		// Defined in the AudioMixer module (touches FMixerDevice); only called from there.
+		bool Cancel();
 
 		// Resets the handle to initial state.
-		ENGINE_API void Reset();
+		void Reset();
 	};
 } // namespace Audio
+
+// Result of resolving a pending quartz play command's clock handle at dequeue time.
+enum class EQuartzPlaybackResolveResult : uint8
+{
+	NoHandle,		// no clock handle was supplied
+	ClockMissing,	// handle supplied but its clock no longer exists
+	Valid			// request data built and ready to play
+};
+
+// Bridge that lets the AudioMixer module supply the clock-handle-dependent step of the
+// quartz playback dequeue path without the Engine module naming AudioMixer-owned types
+// (UQuartzClockHandle / UQuartzSubsystem). AudioMixer installs Resolve at module startup.
+struct FQuartzPlaybackBridge
+{
+	// Builds OutRequestData from the (type-erased) clock handle + params, and reports whether
+	// the handle/clock are valid. The handle is a UQuartzClockHandle stored as a UObject.
+	using FResolveFn = EQuartzPlaybackResolveResult (*)(
+		  const UObject* WorldContextObject
+		, UObject* ClockHandleObject
+		, const FOnQuartzCommandEventBP& InDelegate
+		, const FQuartzQuantizationBoundary& InAnticipatoryBoundary
+		, Audio::FQuartzQuantizedRequestData& OutRequestData);
+
+	FResolveFn Resolve = nullptr;
+};
+
+ENGINE_API FQuartzPlaybackBridge& GetQuartzPlaybackBridge();
 
 struct FAudioComponentCommandInfo
 {

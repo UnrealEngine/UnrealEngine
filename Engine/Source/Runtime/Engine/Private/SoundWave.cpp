@@ -46,7 +46,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "ISoundWaveCloudStreaming.h"
 #include "SoundWaveCompiler.h"
-#include "SoundFileIO/SoundFileIO.h"
+#include "Audio.h"
 #include "Serialization/MemoryReader.h"
 
 #if WITH_EDITORONLY_DATA
@@ -5282,7 +5282,13 @@ void USoundWave::OverwriteSoundWaveDataWithTransformationData(const TArrayView<T
 		return;
 	}
 
-	if (Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops))
+	const FSoundFileCueBridge::FCreateCueAndSampleChunksFn CreateCueAndSampleChunks = GetSoundFileCueBridge().CreateCueAndSampleChunks;
+	if (!ensureMsgf(CreateCueAndSampleChunks, TEXT("SoundFileCueBridge is not registered (AudioMixer not loaded); cue points and loop regions were not written to the RawData in file: %ls"), *GetPathName()))
+	{
+		return;
+	}
+
+	if (CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops))
 	{
 		FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
 		RawData.UpdatePayload(Buffer);

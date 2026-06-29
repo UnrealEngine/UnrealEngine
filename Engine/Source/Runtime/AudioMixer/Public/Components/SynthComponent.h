@@ -55,6 +55,7 @@ class USynthSound : public USoundWaveProcedural
 	AUDIOMIXER_API virtual void OnEndGenerate() override;
 	AUDIOMIXER_API virtual Audio::EAudioMixerStreamDataFormat::Type GetGeneratedPCMDataFormat() const override;
 	AUDIOMIXER_API virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& InParams) override;
+	AUDIOMIXER_API virtual void AddReferencedObjectsForWaveInstance(FReferenceCollector& Collector) override;
 	/** End USoundWave */
 
 protected:

@@ -360,7 +360,7 @@ TArray<Audio::FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::GetAvai
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -396,7 +396,7 @@ TOptional<Audio::FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::Find
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -417,7 +417,7 @@ Audio::FAudioPlatformDeviceInfo FAudioOutputDeviceCustomization::GetDeviceInfo(c
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* AudioMixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -455,7 +455,7 @@ FString FAudioOutputDeviceCustomization::GetCurrentAudioMixerDeviceName()
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* AudioMixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -473,7 +473,7 @@ void FAudioOutputDeviceCustomization::SetIsListeningForDeviceEvents(bool bInList
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* AudioMixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -489,7 +489,7 @@ void FAudioOutputDeviceCustomization::RequestDeviceSwap(const FString& InDeviceI
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* AudioMixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{
@@ -505,7 +505,7 @@ bool FAudioOutputDeviceCustomization::IsAggregateHardwareDeviceId(const FString&
 
 	if (GEditor)
 	{
-		if (FMixerDevice* AudioMixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(GEditor->GetEditorWorldContext().World()))
+		if (FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(GEditor->GetEditorWorldContext().World()))
 		{
 			if (Audio::IAudioMixerPlatformInterface* AudioMixerPlatform = AudioMixerDevice->GetAudioMixerPlatform())
 			{

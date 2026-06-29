@@ -4,7 +4,7 @@
 #include "Algo/Transform.h"
 #include "Audio/AudioDebug.h"
 #include "AudioAnalytics.h"
-#include "AudioMixerDevice.h"
+#include "AudioDevice.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -146,6 +146,7 @@ namespace AudioDeviceManagerUtils
 	}
 }
 FAudioDeviceManager* FAudioDeviceManager::Singleton = nullptr;
+FAudioDeviceManager::FDefaultAudioDeviceFactory FAudioDeviceManager::DefaultAudioDeviceFactory = nullptr;
 
 // Some stress tests:
 #if INSTRUMENT_AUDIODEVICE_HANDLES
@@ -272,13 +273,9 @@ FAudioDevice* FAudioDeviceManager::GetAudioDeviceFromWorldContext(const UObject*
 	return ThisWorld->GetAudioDeviceRaw();
 }
 
-Audio::FMixerDevice* FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(const UObject* WorldContextObject)
+void FAudioDeviceManager::SetDefaultAudioDeviceFactory(FDefaultAudioDeviceFactory InFactory)
 {
-	if (FAudioDevice* AudioDevice = GetAudioDeviceFromWorldContext(WorldContextObject))
-	{
-		return static_cast<Audio::FMixerDevice*>(AudioDevice);
-	}
-	return nullptr;
+	DefaultAudioDeviceFactory = InFactory;
 }
 
 IAudioDeviceModule* FAudioDeviceManager::GetAudioDeviceModule()
@@ -1617,7 +1614,8 @@ FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(const FAudioDe
 
 		if (!Device)
 		{
-			Device = new Audio::FMixerDevice(DeviceManager->AudioDeviceModule->CreateAudioMixerPlatformInterface());
+			check(FAudioDeviceManager::DefaultAudioDeviceFactory);
+			Device = FAudioDeviceManager::DefaultAudioDeviceFactory(DeviceManager->AudioDeviceModule);
 		}
 	}
 

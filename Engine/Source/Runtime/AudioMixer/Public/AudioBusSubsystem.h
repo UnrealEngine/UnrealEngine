@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "AudioMixerEngineSubsystem.h"
 #include "AudioMixerTrace.h"
 #include "DSP/MultithreadedPatching.h"
 #include "Misc/TVariant.h"
-#include "Subsystems/AudioEngineSubsystem.h"
 #include "Templates/TypeHash.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -65,7 +65,7 @@ namespace Audio
 *  UAudioBusSubsystem
 */
 UCLASS(MinimalAPI)
-class UAudioBusSubsystem : public UAudioEngineSubsystem
+class UAudioBusSubsystem : public UAudioMixerEngineSubsystem
 {
 	GENERATED_BODY()
 
@@ -95,8 +95,13 @@ public:
 	AUDIOMIXER_API void ConnectPatches(uint64 SoundInstanceID);
 	AUDIOMIXER_API void RemoveSound(uint64 SoundInstanceID);
 
-	AUDIOMIXER_API void InitDefaultAudioBuses();
+	AUDIOMIXER_API virtual void InitDefaultAudioBuses() override;
 	AUDIOMIXER_API void ShutdownDefaultAudioBuses();
+
+	//~ Begin UAudioEngineSubsystem id-based bus API (Engine-callable without AudioMixer types)
+	AUDIOMIXER_API virtual void StartAudioBusById(uint32 InBusId, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic) override;
+	AUDIOMIXER_API virtual void StopAudioBusById(uint32 InBusId) override;
+	//~ End id-based bus API
 
 private:
 	struct FActiveBusData

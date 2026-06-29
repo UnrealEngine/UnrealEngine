@@ -13,8 +13,6 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeLock.h"
-#include "Quartz/AudioMixerClockHandle.h"
-#include "Quartz/QuartzSubsystem.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNodeAttenuation.h"
 #include "Stats/StatsTrace.h"
@@ -40,25 +38,6 @@ FAutoConsoleVariableRef CVarPrimeSoundOnAudioComponentSpawn(
 	PrimeSoundOnAudioComponentSpawnCVar,
 	TEXT("When set to 1, automatically primes a USoundBase when a UAudioComponent is spawned with that sound, or when UAudioComponent::SetSound is called.\n"),
 	ECVF_Default);
-
-//CVar for how long voiceslots should be taken up when queuing sounds
-static int32 TimeToTakeUpVoiceSlotCVar = int32(EQuartzCommandQuantization::HalfNote);
-FAutoConsoleVariableRef CVarTimeToTakeUpVoiceSlot(
-	TEXT("au.Quartz.TimeToTakeUpVoiceSlot"),
-	TimeToTakeUpVoiceSlotCVar,
-	TEXT("TheEQuartzCommandQuantization type (default: EQuartzCommandQuantization::EighthNote) before playing that a queued sound should take up a voice slot for\n")
-	TEXT("Value: The EQuartzCommandQuantization index of the desired duration"),
-	ECVF_Default);
-
-//CVar to disable the gamethread-side caching of play requests to minimize time spent rendering a silent voice before the Quartz Deadline
-static int32 bAlwaysTakeVoiceSlotCVar = 1;
-FAutoConsoleVariableRef bCVarAlwaysTakeVoiceSlot(
-	TEXT("au.Quartz.bAlwaysTakeVoiceSlot"),
-	bAlwaysTakeVoiceSlotCVar,
-	TEXT("Always take voice slot immediately without trying to cache the request on the component\n")
-	TEXT("default = 1: always forward the request to the audio engine immediately. - 0: attempt to cache play requests on the component until closer to the deadline."),
-	ECVF_Default);
-
 
 static int32 WorldlessGetAudioTimeBehaviorCVar = 0;
 FAutoConsoleVariableRef CVarWorldlessGetAudioTimeBehavior(
@@ -508,99 +487,42 @@ void UAudioComponent::ProcessCommand(const Audio::FQuartzQueueCommandData& InQue
 	PlayQueuedQuantizedInternal(GetWorld(), InQueueCommandData.AudioComponentCommandInfo);
 }
 
-void UAudioComponent::PlayQuantized(
-	  const UObject* WorldContextObject
-	, UPARAM(ref) UQuartzClockHandle*& InClockHandle
-	, UPARAM(ref) FQuartzQuantizationBoundary& InQuantizationBoundary
+void UAudioComponent::EnqueuePendingQuartzCommand(
+	  const FQuartzQuantizationBoundary& InAnticipatoryBoundary
 	, const FOnQuartzCommandEventBP& InDelegate
 	, float InStartTime
-	, float InFadeInDuration
-	, float InFadeVolumeLevel
-	, EAudioFaderCurve InFadeCurve)
+	, float InFadeDuration
+	, float InFadeVolume
+	, EAudioFaderCurve InFadeCurve
+	, uint32 InCommandID
+	, UObject* InClockHandle)
 {
-	//Initialize the tickable object portion of the Audio Component, if it hasn't been initialized already
-	if (!bAlwaysTakeVoiceSlotCVar && !FQuartzTickableObject::IsInitialized())
+	PendingQuartzCommandData.Add(FAudioComponentPendingQuartzCommandData
 	{
-		// if the WorldContextObject is null, attempt to fallback on our world
-		// (call to Init() will ensure on a valid world)
-		Init(WorldContextObject ? WorldContextObject->GetWorld() : GetWorld());
-		check(FQuartzTickableObject::IsInitialized());
-	}
-
-	int32 TimeCVarVal = FMath::Clamp(CVarTimeToTakeUpVoiceSlot->GetInt(), 0, (int32)EQuartzCommandQuantization::Count - 1);
-	EQuartzCommandQuantization MinimumQuantization = EQuartzCommandQuantization(TimeCVarVal);
-
-	// Make an anticipatory quantization boundary to try to avoid taking up a whole voice slot while waiting for a queued event
-	FQuartzQuantizationBoundary AnticipationQuantizationBoundary = FQuartzQuantizationBoundary(MinimumQuantization, 1.0f, EQuarztQuantizationReference::CurrentTimeRelative, true);
-
-	FAudioComponentCommandInfo NewComponentCommandInfo(FQuartzTickableObject::GetQuartzSubscriber(), AnticipationQuantizationBoundary);
-
-	// And a new pending quartz command data
-	FAudioComponentPendingQuartzCommandData AudioComponentQuartzCommandData
-	{
-		AnticipationQuantizationBoundary,
+		InAnticipatoryBoundary,
 		InDelegate,
 		InStartTime,
-		InFadeInDuration,
-		InFadeVolumeLevel,
+		InFadeDuration,
+		InFadeVolume,
 		InFadeCurve,
-		NewComponentCommandInfo.CommandID,
+		InCommandID,
 		InClockHandle
-	};
-
-	// Guard against a null clock handle
-	if (InClockHandle == nullptr)
-	{
-		return;
-	}
-
-	// Decide if we need to queue up the command to play at a later date (and not take up a voice slot) or if we can execute the command immediately
-
-	// Make new audio component command info struct
-	Audio::FQuartzClockTickRate OutTickRate;
-	InClockHandle->GetCurrentTickRate(WorldContextObject, OutTickRate);
-
-	double NumFramesBeforeMinTime = OutTickRate.GetFramesPerDuration(MinimumQuantization);
-	double NumFramesForDesiredTime = OutTickRate.GetFramesPerDuration(InQuantizationBoundary.Quantization) * InQuantizationBoundary.Multiplier;
-
-	// If the desired quantization time is less than our min time, just execute immediately
-	const bool bStealVoiceSlot = bAlwaysTakeVoiceSlotCVar || (NumFramesForDesiredTime <= NumFramesBeforeMinTime);
-	const bool bClockIsNotRunning = !InClockHandle->IsClockRunning(WorldContextObject);
-	const bool bCommandResetsClock = InQuantizationBoundary.bResetClockOnQueued;
-	if (bStealVoiceSlot || bClockIsNotRunning || bCommandResetsClock)
-	{
-		AudioComponentQuartzCommandData.AnticipatoryBoundary = NewComponentCommandInfo.AnticipatoryBoundary = InQuantizationBoundary; // use the desired target boundary
-
-		// Add to the list of pending data
-		// todo: avoid this copy for OUR call to PlayQueuedQuantizedInternal()
-		//		 (usually called by a Quartz command, so we follow the same data-caching pattern here)
-		PendingQuartzCommandData.Add(AudioComponentQuartzCommandData);
-		PlayQueuedQuantizedInternal(WorldContextObject, NewComponentCommandInfo);
-	}
-	else
-	{
-		// We need to make an "anticipatory" quantization boundary
-		PendingQuartzCommandData.Add(AudioComponentQuartzCommandData); 
-		InClockHandle->QueueQuantizedSound(WorldContextObject, InClockHandle, NewComponentCommandInfo, InDelegate, InQuantizationBoundary);
-	}
+	});
 }
 
 void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObject, FAudioComponentCommandInfo InCommandInfo)
 {
 	bool bFoundQuantizedCommand = false;
 	bool bIsValidCommand = true;
-	UQuartzClockHandle* Handle = nullptr; // will be retrieved from PendingQuartzCommandData
 
 	// Retrieve the stored data
 	for (int32 i = PendingQuartzCommandData.Num() - 1; i >= 0; --i)
-	{		
+	{
 		const FAudioComponentPendingQuartzCommandData& PendingData = PendingQuartzCommandData[i];
 
 		// Find the pending command ID
 		if (PendingData.CommandID == InCommandInfo.CommandID)
 		{
-			Handle = PendingData.ClockHandle.Get();
-
 			// Retrieve the pending data and queue up the quartz command
 			PlayInternalRequestData InternalRequestData;
 
@@ -612,20 +534,27 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 			// verify we have a sound to play
 			if(Sound)
 			{
-				// confirm a valid handle
-				if (Handle != nullptr)
+				// Resolve the (type-erased) clock handle via the AudioMixer-supplied bridge. This builds the
+				// request data and validates the clock without this module naming AudioMixer types.
+				EQuartzPlaybackResolveResult ResolveResult = EQuartzPlaybackResolveResult::NoHandle;
+				if (FQuartzPlaybackBridge::FResolveFn Resolve = GetQuartzPlaybackBridge().Resolve)
 				{
-					InternalRequestData.QuantizedRequestData = UQuartzSubsystem::CreateRequestDataForSchedulePlaySound(Handle, PendingData.Delegate, PendingData.AnticipatoryBoundary);
+					ResolveResult = Resolve(WorldContextObject, PendingData.ClockHandle.Get(), PendingData.Delegate, PendingData.AnticipatoryBoundary, InternalRequestData.QuantizedRequestData);
+				}
+
+				// confirm a valid handle
+				if (ResolveResult != EQuartzPlaybackResolveResult::NoHandle)
+				{
 					UGameplayStatics::PrimeSound(Sound);
 				}
 
-				// validate clock existence 
-				if (!Handle)
+				// validate clock existence
+				if (ResolveResult == EQuartzPlaybackResolveResult::NoHandle)
 				{
 					UE_LOGF(LogAudioQuartz, Warning, "Attempting to play Quantized Sound without supplying a Clock Handle");
 					bIsValidCommand = false;
 				}
-				else if (!Handle->DoesClockExist(WorldContextObject))
+				else if (ResolveResult == EQuartzPlaybackResolveResult::ClockMissing)
 				{
 					UE_LOGF(LogAudioQuartz, Warning, "Clock: '%ls' Does not exist! Cannot play quantized sound: '%ls'", *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
 					bIsValidCommand = false;

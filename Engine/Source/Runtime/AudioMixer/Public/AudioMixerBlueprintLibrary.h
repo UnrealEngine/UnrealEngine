@@ -13,9 +13,12 @@
 #include "DSP/SpectrumAnalyzer.h"
 #include "AudioMixer.h"
 #include "AudioMixerTypes.h"
+#include "Components/AudioComponent.h"
+#include "Sound/QuartzQuantizationUtilities.h"
 #include "AudioMixerBlueprintLibrary.generated.h"
 
 class USoundSubmix;
+class UQuartzClockHandle;
 
 /** 
 * Called when a load request for a sound has completed.
@@ -408,5 +411,19 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap);
+
+	/** Start a sound playing on an audio component on a given quantization boundary with the handle to an existing clock */
+	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = "4", UnsafeDuringActorConstruction = "true", Keywords = "play", AutoCreateRefTerm = "InDelegate"))
+	static AUDIOMIXER_API void PlayQuantized(
+		  const UObject* WorldContextObject
+		, UAudioComponent* Component
+		, UPARAM(ref) UQuartzClockHandle*& InClockHandle
+		, UPARAM(ref) FQuartzQuantizationBoundary& InQuantizationBoundary
+		, const FOnQuartzCommandEventBP& InDelegate
+		, float InStartTime = 0.f
+		, float InFadeInDuration = 0.f
+		, float InFadeVolumeLevel = 1.f
+		, EAudioFaderCurve InFadeCurve = EAudioFaderCurve::Linear
+	);
 };
 

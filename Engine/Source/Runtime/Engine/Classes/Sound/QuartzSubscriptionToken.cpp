@@ -2,7 +2,6 @@
 
 #include "QuartzSubscriptionToken.h"
 
-#include "Quartz/QuartzSubsystem.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 
 FQuartzSubscriptionToken::FQuartzSubscriptionToken()
@@ -14,7 +13,7 @@ FQuartzSubscriptionToken::~FQuartzSubscriptionToken()
 	Unsubscribe();
 }
 
-void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, UQuartzSubsystem* QuartzSubsystem)
+void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, TWeakPtr<FQuartzTickableObjectsManager> InTickableObjectManager)
 {
 	if(IsSubscribed())
 	{
@@ -30,10 +29,10 @@ void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, UQua
 		UE_LOGF(LogAudioQuartz, Error, "Invalid subscribing object.");
 		return;
 	}
-	
-	if(ensure(QuartzSubsystem))
+
+	if(InTickableObjectManager.IsValid())
 	{
-		TickableObjectManagerPtr = QuartzSubsystem->GetTickableObjectManager();
+		TickableObjectManagerPtr = InTickableObjectManager;
 	}
 	else
 	{

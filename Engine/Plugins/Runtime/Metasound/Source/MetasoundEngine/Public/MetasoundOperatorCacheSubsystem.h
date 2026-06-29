@@ -9,7 +9,7 @@
 #include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 #include "Sound/SoundGenerator.h"
-#include "Subsystems/AudioEngineSubsystem.h"
+#include "AudioMixerEngineSubsystem.h"
 
 #include "MetasoundSource.h"
 
@@ -22,7 +22,7 @@
 * 	UMetaSoundCacheSubsystem
 */
 UCLASS(MinimalAPI)
-class UMetaSoundCacheSubsystem : public UAudioEngineSubsystem
+class UMetaSoundCacheSubsystem : public UAudioMixerEngineSubsystem
 {
 	GENERATED_BODY()
 

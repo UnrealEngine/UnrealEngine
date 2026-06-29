@@ -9,7 +9,6 @@
 #include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
 #include "AudioPluginUtilities.h"
-#include "Components/SynthComponent.h"
 #include "Engine/Engine.h"
 #include "EngineAnalytics.h"
 #include "IAnalyticsProviderET.h"
@@ -28,6 +27,12 @@
 #endif //WITH_SNDFILE_IO
 
 DEFINE_LOG_CATEGORY(LogAudio);
+
+FSoundFileCueBridge& GetSoundFileCueBridge()
+{
+	static FSoundFileCueBridge Bridge;
+	return Bridge;
+}
 
 DEFINE_LOG_CATEGORY(LogAudioDebug);
 
@@ -1202,9 +1207,11 @@ void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 {
 	Collector.AddReferencedObject( WaveData );
 
-	if (USynthSound* SynthSound = Cast<USynthSound>(WaveData))
+	// Let derived sound waves (e.g. procedural synth waves) collect their own keep-alive references,
+	// so this core Engine code does not need to name AudioMixer-owned wave types.
+	if (WaveData)
 	{
-		Collector.AddReferencedObject(SynthSound->GetOwningSynthComponentPtr());
+		WaveData->AddReferencedObjectsForWaveInstance(Collector);
 	}
 
 	auto AddSubmixSendRef = [&Collector](FSoundSubmixSendInfoBase& Info)
@@ -2206,7 +2213,7 @@ void FWaveModInfo::ReportImportFailure() const
 uint32 FWaveModInfo::GetNumSamples() const
 {
 	// The calculation below only works for uncompressed formats.
-	// For compressed formats see Audio::SoundFileUtils::GetNumSamples().
+	// For compressed formats see the AudioMixer module's sound-file utilities (GetNumSamples).
 	if (IsFormatUncompressed() && *pBitsPerSample >= 8)
 	{
 		return SampleDataSize / (*pBitsPerSample / 8);

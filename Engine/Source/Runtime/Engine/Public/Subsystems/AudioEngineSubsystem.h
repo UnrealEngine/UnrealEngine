@@ -7,13 +7,8 @@
 #include "SubsystemCollection.h"
 #include "AudioEngineSubsystem.generated.h"
 
-// Forward Declarations 
+// Forward Declarations
 class FAudioDevice;
-namespace Audio
-{
-	class FMixerDevice;
-	class FMixerSourceManager;
-}
 
 /**
  * UAudioSubsystemCollectionRoot
@@ -62,17 +57,14 @@ public:
 	/** Returns the owning audio device handle */
 	ENGINE_API virtual FAudioDeviceHandle GetAudioDeviceHandle() const final;
 
-	/** Return a mutable version of the source manager associated with the owning device handle */
-	ENGINE_API virtual Audio::FMixerSourceManager* GetMutableSourceManager() final;
+	/** Start an audio bus identified by its owning object id. Overridden by the audio bus subsystem; no-op by default. */
+	virtual void StartAudioBusById(uint32 InBusId, const FString& InAudioBusName, int32 InNumChannels, bool bInIsAutomatic) {}
 
-	/** Return the source manager associated with the owning device handle */
-	ENGINE_API virtual const Audio::FMixerSourceManager* GetSourceManager() const final;
+	/** Stop an audio bus identified by its owning object id. Overridden by the audio bus subsystem; no-op by default. */
+	virtual void StopAudioBusById(uint32 InBusId) {}
 
-	/** Return a mutable version of the mixer device from the owning device handle */
-	ENGINE_API virtual Audio::FMixerDevice* GetMutableMixerDevice() final;
-
-	/** Return the mixer device from the owning device handle */
-	ENGINE_API virtual const Audio::FMixerDevice* GetMixerDevice() const final;
+	/** Reinitialize the project's default audio buses. Overridden by the audio bus subsystem; no-op by default. */
+	virtual void InitDefaultAudioBuses() {}
 };
 
 /**

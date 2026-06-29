@@ -7,6 +7,7 @@
 #include "Audio/AudioDebug.h"
 #include "AudioAnalytics.h"
 #include "AudioBusSubsystem.h"
+#include "AudioDeviceManager.h"
 #include "AudioDeviceNotificationSubsystem.h"
 #include "AudioMixerGeneratorSource.h"
 #include "AudioMixerSource.h"
@@ -41,6 +42,18 @@
 #include "AudioMixerEditorDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerDevice)
+
+namespace Audio
+{
+	FMixerDevice* FMixerDevice::GetFromWorldContext(const UObject* WorldContextObject)
+	{
+		if (FAudioDevice* AudioDevice = FAudioDeviceManager::GetAudioDeviceFromWorldContext(WorldContextObject))
+		{
+			return static_cast<FMixerDevice*>(AudioDevice);
+		}
+		return nullptr;
+	}
+}
 
 FGetAudioEditorDeviceSettingsDelegate& FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings()
 {

@@ -27,7 +27,6 @@ class FSimpleAudioInfoFactory;
 
 namespace Audio
 {
-	class FMixerDevice;
 	class FAudioDebugger;
 	class FAudioFormatSettings;
 }
@@ -108,7 +107,14 @@ public:
 	Audio::FDeviceId GetMainAudioDeviceID() const { return MainAudioDeviceHandle.GetDeviceID(); }
 
 	static ENGINE_API FAudioDevice* GetAudioDeviceFromWorldContext(const UObject* WorldContextObject);
-	static ENGINE_API Audio::FMixerDevice* GetAudioMixerDeviceFromWorldContext(const UObject* WorldContextObject);
+
+	/**
+	 * Factory used to construct the fallback default audio device when the active audio device
+	 * module fails to create one. Registered by the audio mixer module so that Engine does not
+	 * need to name any concrete audio-mixer device type. Takes the default audio device module.
+	 */
+	using FDefaultAudioDeviceFactory = FAudioDevice* (*)(IAudioDeviceModule* InModule);
+	static ENGINE_API void SetDefaultAudioDeviceFactory(FDefaultAudioDeviceFactory InFactory);
 
 	/**
 	 * returns the currently used audio device module for this platform.
@@ -359,7 +365,7 @@ private:
 	ENGINE_API void RegisterAudioInfoFactories();
 
 	/**
-	 * Queries if the device manager is initalized.
+	 * Queries if the device manager is initialized.
 	 * @return true if initialized, false otherwise.
 	 */
 	bool IsInitialized() const { return InitPhase == EInitPhase::Initialized; }	
@@ -374,7 +380,7 @@ private:
 	ENGINE_API bool PreInitializeManager();
 
 	/**
-	 * Initalizes the Manager.
+	 * Initializes the Manager.
 	 * NOTE: If PreInitializeManager has not been called already, a PreInitializeManager call is made first.
 	 * @return True if success, false otherwise
 	 */
@@ -481,4 +487,7 @@ private:
 	
 	friend class FAudioDeviceHandle;
 	static ENGINE_API FAudioDeviceManager* Singleton;
+
+	/** Factory for the fallback default audio device, registered by the audio mixer module. */
+	static ENGINE_API FDefaultAudioDeviceFactory DefaultAudioDeviceFactory;
 };

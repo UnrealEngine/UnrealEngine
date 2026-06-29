@@ -208,7 +208,6 @@ namespace UnrealBuildTool
 			new("BlueprintGraph", "UnrealEd"),
 			new("Documentation", "ContentBrowser"),
 			new("Documentation", "SourceControl"),
-			new("Engine", "AudioMixer"),
 			new("FunctionalTesting", "UnrealEd"),
 			new("GraphEditor", "Kismet"),
 			new("Kismet", "BlueprintGraph"),

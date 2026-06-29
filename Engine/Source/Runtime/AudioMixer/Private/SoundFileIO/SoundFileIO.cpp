@@ -580,3 +580,13 @@ namespace Audio::SoundFileUtils
 		return true;
 	}
 }
+
+// Installs the WAV cue/sample-loop chunk authoring on the Engine-side bridge at module static-init
+// time, so the Engine module's RawData path never names Audio::SoundFileUtils / SoundFileIO.
+static struct FSoundFileCueBridgeRegistrar
+{
+	FSoundFileCueBridgeRegistrar()
+	{
+		GetSoundFileCueBridge().CreateCueAndSampleChunks = &Audio::SoundFileUtils::CreateCueAndSampleChunks;
+	}
+} GSoundFileCueBridgeRegistrar;

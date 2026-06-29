@@ -16,7 +16,6 @@ public class Engine : ModuleRules
 		PublicIncludePathModuleNames.AddRange([
 			"AnimationCore",
 			"AudioExtensions",
-			"AudioMixer", 
 			"AudioMixerCore",
 			"InputCore",
 			"MovieSceneCapture", 
@@ -141,7 +140,6 @@ public class Engine : ModuleRules
 				"MaterialShaderQualitySettings",
 				"MoviePlayerProxy",
 				"Analytics",
-				"AudioMixer",
 				"AudioMixerCore",
 				"IntelISPC",
 				"TraceLog",
@@ -213,17 +211,13 @@ public class Engine : ModuleRules
 			]);
 		}
 
-		CircularlyReferencedDependentModules.AddRange(
-			[
-				"AudioMixer",
-			]);
-
 		if (Target.bCompileAgainstEditor)
 		{
 			PrivateIncludePathModuleNames.Add("Foliage");
 		}
 
 		DynamicallyLoadedModuleNames.AddRange([
+			"AudioMixer",
 			"AnimGraphRuntime",
 			"CinematicCamera",
 			"GameplayTags",

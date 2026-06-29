@@ -2,7 +2,7 @@
 #pragma once
 
 #include "SubsonicEventSubscriberInterface.h"
-#include "Subsystems/AudioEngineSubsystem.h"
+#include "AudioMixerEngineSubsystem.h"
 
 #include "SubsonicEventSubscriberBase.generated.h"
 
@@ -15,7 +15,7 @@ namespace UE::Subsonic
 	class USubsonicSubsystem;
 
 	UCLASS(MinimalAPI, Abstract)
-		class USubsonicEventSubscriberBase : public UAudioEngineSubsystem, public Core::ISubsonicEventSubscriberInterface
+		class USubsonicEventSubscriberBase : public UAudioMixerEngineSubsystem, public Core::ISubsonicEventSubscriberInterface
 	{
 		GENERATED_BODY()
 
