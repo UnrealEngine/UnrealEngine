@@ -3,6 +3,7 @@
 #include "ToolPresetAssetSubsystem.h"
 
 #include "EditorConfigSubsystem.h"
+#include "Subsystems/SubsystemCollection.h"
 #include "ToolPresetAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolPresetAssetSubsystem)

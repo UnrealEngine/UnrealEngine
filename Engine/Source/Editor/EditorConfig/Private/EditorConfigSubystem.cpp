@@ -3,20 +3,31 @@
 #include "EditorConfigSubsystem.h"
 
 #include "Async/Async.h"
-#include "Editor.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
 TArray<TPair<UEditorConfigSubsystem::ESearchDirectoryType, FString>> UEditorConfigSubsystem::EarlyRegistredSearchDirectories;
 
+namespace
+{
+	UEditorConfigSubsystem* GEditorConfigSubsystem = nullptr;
+}
+
+UEditorConfigSubsystem* UEditorConfigSubsystem::Get()
+{
+	return GEditorConfigSubsystem;
+}
+
 UEditorConfigSubsystem::UEditorConfigSubsystem()
 {
-	
+
 }
 
 void UEditorConfigSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	GEditorConfigSubsystem = this;
+
 	SearchDirectories.Reserve(4  + EarlyRegistredSearchDirectories.Num());
 
 	AddSearchDirectory(ESearchDirectoryType::Engine, FPaths::Combine(FPaths::EngineConfigDir(), TEXT("Editor"))); // Engine
@@ -37,6 +48,8 @@ void UEditorConfigSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UEditorConfigSubsystem::Deinitialize()
 {
+	GEditorConfigSubsystem = nullptr;
+
 	FScopeLock Lock(&SaveLock);
 
 	// Synchronously save all Pending Saves on exit
@@ -325,6 +338,7 @@ void UEditorConfigSubsystem::AddSearchDirectory(ESearchDirectoryType Type, FStri
 void UEditorConfigSubsystem::EarlyAddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir)
 {
 	EarlyRegistredSearchDirectories.Emplace(Type, SearchDir);
-	
-	check(!GEditor || !GEditor->IsInitialized());
+
+	// Must be called before the subsystem is initialized (it consumes EarlyRegistredSearchDirectories in Initialize).
+	check(GEditorConfigSubsystem == nullptr);
 }

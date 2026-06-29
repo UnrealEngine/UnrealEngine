@@ -18,7 +18,6 @@ namespace UnrealBuildTool.Rules
 					"EditorSubsystem",
 					"Engine",
 					"Json",
-					"UnrealEd",
 				} );
 		}
 	}

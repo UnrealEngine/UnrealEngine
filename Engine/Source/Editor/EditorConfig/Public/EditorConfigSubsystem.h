@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Editor.h"
 #include "EditorConfig.h"
 #include "EditorSubsystem.h"
 #include "TickableEditorObject.h"
@@ -94,6 +93,9 @@ public:
 	 * This function is useful if there is a need to register a layer of config before any config read could happen.
 	 */
 	static UE_API void EarlyAddSearchDirectory(ESearchDirectoryType Type, FStringView SearchDir);
+
+	/** Returns the active subsystem instance (valid between Initialize and Deinitialize), or null. Avoids needing GEditor/UnrealEd to reach it. */
+	static UE_API UEditorConfigSubsystem* Get();
 
 private:
 	UE_API void Initialize(FSubsystemCollectionBase& Collection) override;

@@ -3,8 +3,6 @@
 #include "EditorMetadataOverrides.h"
 
 #include "Containers/StringView.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
 #include "EditorConfig.h"
 #include "EditorConfigSubsystem.h"
 #include "Misc/AssertionMacros.h"
@@ -48,7 +46,7 @@ void UEditorMetadataOverrides::Save()
 
 	SourceConfig->SetStruct(TEXT("Metadata"), LoadedMetadata, FEditorConfig::EPropertyFilter::All);
 
-	UEditorConfigSubsystem* EditorConfigSubsystem = GEditor->GetEditorSubsystem<UEditorConfigSubsystem>();
+	UEditorConfigSubsystem* EditorConfigSubsystem = UEditorConfigSubsystem::Get();
 	if (EditorConfigSubsystem == nullptr)
 	{
 		return;
