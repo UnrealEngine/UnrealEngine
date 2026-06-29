@@ -5,6 +5,7 @@
 THIRD_PARTY_INCLUDES_START
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <mfapi.h>
+#include <mferror.h>
 #include <mftransform.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_END
@@ -150,7 +151,8 @@ FAVResult FAudioEncoderWMF::SendFrame(TSharedPtr<FAudioResourceCPU> const& Resou
 			return FAVResult(EAVResult::ErrorMapping, TEXT("Error creating mapping sample"), TEXT("WMF"), Result);
 		}
 
-		Result = WmfSample->SetSampleTime(Timestamp * ETimespan::TicksPerSecond);
+		// Timestamp is in milliseconds; convert to 100ns ticks to match the duration below.
+		Result = WmfSample->SetSampleTime(Timestamp * ETimespan::TicksPerMillisecond);
 		if (FAILED(Result))
 		{
 			return FAVResult(EAVResult::Error, TEXT("Error setting time of mapping sample"), TEXT("WMF"), Result);
@@ -217,68 +219,90 @@ FAVResult FAudioEncoderWMF::SendFrame(TSharedPtr<FAudioResourceCPU> const& Resou
 			return FAVResult(EAVResult::Error, TEXT("WMF is unable to provide output samples"), TEXT("WMF"));
 		}
 
-		Result = MFCreateAlignedMemoryBuffer(
-			OutputStreamInfo.cbSize,
-			OutputStreamInfo.cbAlignment > 1 ? OutputStreamInfo.cbAlignment - 1 : 0,
-			WmfBuffer.GetInitReference());
-		if (FAILED(Result))
+		// Drain every output frame the encoder can currently produce. AAC buffers input and
+		// only emits a frame once it has a full block of samples, so ProcessOutput returning
+		// MF_E_TRANSFORM_NEED_MORE_INPUT is the normal "no more output yet" signal, not an
+		// error. Draining fully is also required by the MFT contract: the transform refuses
+		// further input (MF_E_NOTACCEPTING) until its pending output has been collected, so
+		// stopping after a single frame drops later audio and causes stutter.
+		while (true)
 		{
-			return FAVResult(EAVResult::ErrorCreating, TEXT("Error creating output buffer"), TEXT("WMF"), Result);
+			Result = MFCreateAlignedMemoryBuffer(
+				OutputStreamInfo.cbSize,
+				OutputStreamInfo.cbAlignment > 1 ? OutputStreamInfo.cbAlignment - 1 : 0,
+				WmfBuffer.GetInitReference());
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::ErrorCreating, TEXT("Error creating output buffer"), TEXT("WMF"), Result);
+			}
+
+			Result = WmfSample->AddBuffer(WmfBuffer);
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::ErrorMapping, TEXT("Error adding output buffer to mapping sample"), TEXT("WMF"), Result);
+			}
+
+			MFT_OUTPUT_DATA_BUFFER WmfOutput = {};
+			WmfOutput.pSample = WmfSample;
+
+			DWORD WmfStatus = 0;
+			Result = Encoder->ProcessOutput(0, 1, &WmfOutput, &WmfStatus);
+			if (Result == MF_E_TRANSFORM_NEED_MORE_INPUT)
+			{
+				// Input was accepted but no complete frame is available yet. Not an error.
+				WmfSample->RemoveAllBuffers();
+				break;
+			}
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::Error, FString::Printf(TEXT("Error reading encoded frame with status %d"), WmfStatus), TEXT("WMF"), Result);
+			}
+
+			DWORD WmfBufferCount = 0;
+			Result = WmfSample->GetBufferCount(&WmfBufferCount);
+			if (FAILED(Result) || WmfBufferCount <= 0)
+			{
+				return FAVResult(EAVResult::Error, FString::Printf(TEXT("Invalid output buffer count (%d) from mapping sample"), WmfBufferCount), TEXT("WMF"), Result);
+			}
+
+			Result = WmfSample->GetBufferByIndex(0, WmfBuffer.GetInitReference());
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::Error, TEXT("Error reading output buffer from mapping sample"), TEXT("WMF"), Result);
+			}
+
+			DWORD WmfMaxLength = 0;
+			DWORD WmfCurrentLength = 0;
+			Result = WmfBuffer->Lock(&WmfData, &WmfMaxLength, &WmfCurrentLength);
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::ErrorLocking, TEXT("Error locking output buffer"), TEXT("WMF"), Result);
+			}
+
+			TSharedPtr<uint8> const CopiedData = MakeShareable(new uint8[WmfCurrentLength]);
+			FMemory::BigBlockMemcpy(CopiedData.Get(), WmfData, WmfCurrentLength);
+
+			WmfData = nullptr;
+			Result = WmfBuffer->Unlock();
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::ErrorUnlocking, TEXT("Error unlocking output buffer"), TEXT("WMF"), Result);
+			}
+
+			Packets.Enqueue(
+				FAudioPacket(
+					CopiedData,
+					WmfCurrentLength,
+					Timestamp,
+					FrameCount++));
+
+			// Release the consumed buffer so the next iteration starts with a clean sample.
+			Result = WmfSample->RemoveAllBuffers();
+			if (FAILED(Result))
+			{
+				return FAVResult(EAVResult::ErrorDestroying, TEXT("Error clearing output buffer from mapping sample"), TEXT("WMF"), Result);
+			}
 		}
-
-		Result = WmfSample->AddBuffer(WmfBuffer);
-		if (FAILED(Result))
-		{
-			return FAVResult(EAVResult::ErrorMapping, TEXT("Error adding output buffer to mapping sample"), TEXT("WMF"), Result);
-		}
-
-		MFT_OUTPUT_DATA_BUFFER WmfOutput = {};
-        WmfOutput.pSample = WmfSample;
-    
-        DWORD WmfStatus = 0;
-        Result = Encoder->ProcessOutput(0, 1, &WmfOutput, &WmfStatus);
-		if (FAILED(Result))
-		{
-			return FAVResult(EAVResult::Error, FString::Printf(TEXT("Error reading encoded frame with status %d"), WmfStatus), TEXT("WMF"), Result);
-		}
-
-		DWORD WmfBufferCount = 0;
-		Result = WmfSample->GetBufferCount(&WmfBufferCount);
-		if (FAILED(Result) || WmfBufferCount <= 0)
-		{
-			return FAVResult(EAVResult::Error, FString::Printf(TEXT("Invalid output buffer count (%d) from mapping sample"), WmfBufferCount), TEXT("WMF"), Result);
-		}
-
-		Result = WmfSample->GetBufferByIndex(0, WmfBuffer.GetInitReference());
-		if (FAILED(Result))
-		{
-			return FAVResult(EAVResult::Error, TEXT("Error reading output buffer from mapping sample"), TEXT("WMF"), Result);
-		}
-
-		DWORD WmfMaxLength = 0;
-		DWORD WmfCurrentLength = 0;
-		Result = WmfBuffer->Lock(&WmfData, &WmfMaxLength, &WmfCurrentLength);
-		if (FAILED(Result))
-		{
-			return FAVResult(EAVResult::ErrorLocking, TEXT("Error locking output buffer"), TEXT("WMF"), Result);
-		}
-
-		TSharedPtr<uint8> const CopiedData = MakeShareable(new uint8[WmfCurrentLength]);
-		FMemory::BigBlockMemcpy(CopiedData.Get(), WmfData, WmfCurrentLength);
-
-		WmfData = nullptr;
-		Result = WmfBuffer->Unlock();
-		if (FAILED(Result))
-		{
-			return FAVResult(EAVResult::ErrorUnlocking, TEXT("Error unlocking output buffer"), TEXT("WMF"), Result);
-		}
-
-		Packets.Enqueue(
-			FAudioPacket(
-				CopiedData,
-				WmfCurrentLength,
-				Timestamp,
-				FrameCount++));
 
 		return EAVResult::Success;
 	}
