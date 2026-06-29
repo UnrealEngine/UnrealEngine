@@ -105,6 +105,12 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::WaitForFormat(int32 Format, TOptional<FIntPoint> Resolution, uint32 MaxWaitTime)
 	{
+		if (LastFrameType == -1)
+		{
+			UE_LOGFMT(LogPixelStreaming2, Warning, "No frames have been pushed yet. Cannot wait for format.");
+			return nullptr;
+		}
+
 		if (FrameCapturer != nullptr)
 		{
 			if (!Resolution.IsSet())
@@ -118,6 +124,12 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::RequestFormat(int32 Format, TOptional<FIntPoint> Resolution)
 	{
+		if (LastFrameType == -1)
+		{
+			UE_LOGFMT(LogPixelStreaming2, Warning, "No frames have been pushed yet. Cannot request format.");
+			return nullptr;
+		}
+
 		if (FrameCapturer != nullptr)
 		{
 			if (!Resolution.IsSet())
