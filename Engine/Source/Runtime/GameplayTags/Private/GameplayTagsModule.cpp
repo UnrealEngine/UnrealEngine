@@ -18,10 +18,10 @@ class FGameplayTagsModule : public IGameplayTagsModule
 	virtual void ShutdownModule() override;
 	// End IModuleInterface
 
-	/** Subscribes each new driver's OnNetTokenStoreReady so we can register FGameplayTagTokenStore on it. */
+	/** Registers FGameplayTagTokenStore on a new driver (immediately if its store is ready, else when it is). */
 	static void OnNetDriverCreated(UWorld* World, UNetDriver* NetDriver);
 
-	/** Registers FGameplayTagTokenStore on the driver's NetTokenStore (Engine no longer references it). */
+	/** Registers FGameplayTagTokenStore on a driver's NetTokenStore (Engine no longer references it). */
 	static void RegisterNetTokenDataStore(UNetDriver* NetDriver);
 
 	FDelegateHandle OnNetDriverCreatedHandle;
@@ -40,7 +40,19 @@ void FGameplayTagsModule::StartupModule()
 
 void FGameplayTagsModule::OnNetDriverCreated(UWorld* World, UNetDriver* NetDriver)
 {
-	NetDriver->OnNetTokenStoreReady().AddStatic(&FGameplayTagsModule::RegisterNetTokenDataStore);
+	if (NetDriver)
+	{
+		// The token store may already be created (e.g. Iris drivers), in which case OnNetTokenStoreReady
+		// has already fired - register now. Otherwise register when it becomes ready.
+		if (NetDriver->GetNetTokenStore())
+		{
+			RegisterNetTokenDataStore(NetDriver);
+		}
+		else
+		{
+			NetDriver->OnNetTokenStoreReady().AddStatic(&FGameplayTagsModule::RegisterNetTokenDataStore);
+		}
+	}
 }
 
 void FGameplayTagsModule::RegisterNetTokenDataStore(UNetDriver* NetDriver)
