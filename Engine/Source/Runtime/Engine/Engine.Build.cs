@@ -83,7 +83,6 @@ public class Engine : ModuleRules
 				"EngineMessages",
 				"EngineSettings",
 				"SynthBenchmark",
-				//"GameplayTags",
 				"PacketHandler",
 				"AudioPlatformConfiguration",
 				"MeshDescription",
@@ -216,42 +215,28 @@ public class Engine : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange(
 			[
-				//"GameplayTags",
 				"AudioMixer",
 			]);
-
-		DynamicallyLoadedModuleNames.Add("TimeManagement");
-
-		DynamicallyLoadedModuleNames.Add("Landscape");
 
 		if (Target.bCompileAgainstEditor)
 		{
 			PrivateIncludePathModuleNames.Add("Foliage");
 		}
 
-		// The AnimGraphRuntime module is not needed by Engine proper, but it is loaded in LaunchEngineLoop.cpp,
-		// and needs to be listed in an always-included module in order to be compiled into standalone games
-		DynamicallyLoadedModuleNames.Add("AnimGraphRuntime");
-
-		// CinematicCamera's ACineCameraActor implements Engine's ICameraLookatTrackingInterface, so Engine no
-		// longer needs a link dependency on it. It is loaded by name (see UnrealEngine.cpp) and dynamically
-		// loaded here to avoid a circular module reference (CinematicCamera depends on Engine).
-		DynamicallyLoadedModuleNames.Add("CinematicCamera");
-
-		// Engine uses a small slice of UMG (create UUserWidget, take its Slate widget, resolve owning
-		// local player) through the IUMGRuntimeBridge modular feature, which UMG registers at startup.
-		// UMG is loaded by name (see UMGRuntimeBridge.cpp) and dynamically loaded here to avoid a
-		// circular module reference (UMG depends on Engine).
-		DynamicallyLoadedModuleNames.Add("UMG");
-
 		DynamicallyLoadedModuleNames.AddRange([
+			"AnimGraphRuntime",
+			"CinematicCamera",
+			"GameplayTags",
 			"MovieScene",
 			"MovieSceneCapture",
 			"MovieSceneTracks",
+			"Landscape",
 			"LevelSequence",
 			"HeadMountedDisplay",
 			"MRMesh",
 			"StreamingPauseRendering",
+			"TimeManagement",
+			"UMG",
 		]);
 
 		if (Target.Type != TargetType.Server)

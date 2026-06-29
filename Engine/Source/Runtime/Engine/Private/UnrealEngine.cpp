@@ -3601,6 +3601,10 @@ void UEngine::InitializeObjectReferences()
 	SCOPED_BOOT_TIMING("UEngine::InitializeObjectReferences");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("UEngine::InitializeObjectReferences"), STAT_InitializeObjectReferences, STATGROUP_LoadTime);
 
+	// Ensure the GameplayTags module is started before any game data loads: it initializes the tag manager
+	// and registers its net-token data store on net drivers. Loaded by name (no link dependency on GameplayTags).
+	FModuleManager::Get().LoadModule(TEXT("GameplayTags"));
+
 	// initialize the special engine/editor materials
 	if (AllowDebugViewmodes())
 	{
