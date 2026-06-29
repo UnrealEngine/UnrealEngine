@@ -280,6 +280,7 @@ public class UnrealEd : ModuleRules
 				"GraphEditor",
 				"Kismet",
 				"ViewportInteraction",
+				"PropertyEditor",
 				"EditorInteractiveToolsFramework",
 				"SubobjectDataInterface",
 				"LevelEditor",
