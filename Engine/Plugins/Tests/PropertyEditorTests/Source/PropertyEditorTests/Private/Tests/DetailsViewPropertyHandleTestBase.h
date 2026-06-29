@@ -7,8 +7,10 @@
 #include "CQTest.h"
 #include "DetailTreeNode.h"
 #include "DetailsViewPropertyHandleTestClass.h"
+#include "IDetailsView.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
-#include "SDetailsView.h"
 
 template<typename Derived, typename AsserterType>
 class FDetailsViewPropertyHandleTestBase : public TTest<Derived, AsserterType>
@@ -30,14 +32,15 @@ protected:
 	}
 
 private:
-	static TSharedRef<SDetailsView> CreateDetailsViewForObject(UObject* InObject)
+	static TSharedRef<IDetailsView> CreateDetailsViewForObject(UObject* InObject)
 	{
-		TSharedRef<SDetailsView> DetailsView = SNew(SDetailsView, FDetailsViewArgs());
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(FDetailsViewArgs());
 		DetailsView->SetObject(InObject);
 		return DetailsView;
 	}
 
-	static TSharedPtr<FDetailTreeNode> GetHeadNodeByName(SDetailsView& DetailsView, const FString& HeadNodeName)
+	static TSharedPtr<FDetailTreeNode> GetHeadNodeByName(IDetailsView& DetailsView, const FString& HeadNodeName)
 	{
 		TArray<TWeakPtr<FDetailTreeNode>> WeakNodes;
 		DetailsView.GetHeadNodes(WeakNodes);
@@ -86,7 +89,7 @@ protected:
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 
 private:
-	TSharedPtr<SDetailsView> DetailsView;
+	TSharedPtr<IDetailsView> DetailsView;
 	const FString CategoryName;
 	const FString PropertyName;
 };

@@ -295,6 +295,9 @@ public:
 	/** Causes the details view to be refreshed (new widgets generated) with the current set of objects */
 	virtual void ForceRefresh() = 0;
 
+	/** Get the root (head) detail tree nodes of this view. */
+	virtual void GetHeadNodes(TArray<TWeakPtr<class FDetailTreeNode>>& OutNodes) {}
+
 	/** Invalidates any cached state without necessarily doing a complete rebuild. */
 	virtual void InvalidateCachedState()
 	{

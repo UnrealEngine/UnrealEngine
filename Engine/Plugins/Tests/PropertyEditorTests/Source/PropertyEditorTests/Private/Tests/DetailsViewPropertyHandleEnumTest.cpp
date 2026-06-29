@@ -3,7 +3,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "DetailsViewPropertyHandleTestBase.h"
-#include "PropertyHandleImpl.h"
 
 #define DETAILS_VIEW_PROPERTY_HANDLE_ENUM_TEST(_ClassName, _TestDir) TEST_CLASS_WITH_BASE_AND_FLAGS(_ClassName, _TestDir, TDetailsViewPropertyHandleEnumTestBase, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
