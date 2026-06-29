@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ColorCorrectionActorContextMenu.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "ActorTreeItem.h"
 #include "ColorCorrectRegion.h"
 #include "ColorCorrectWindow.h"
@@ -223,16 +223,17 @@ namespace
 	static FReply PickCCActorMode(TSharedPtr<TArray<AActor*>> InSelectedActors)
 	{
 		FSlateApplication::Get().DismissAllMenus();
-		FActorPickerModeModule& ActorPickerModeModule = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-		ActorPickerModeModule.BeginActorPickingMode(
-			FOnGetAllowedClasses(),
-			FOnShouldFilterActor::CreateStatic(IsActorCCR),
-			FOnActorSelected::CreateLambda([InSelectedActors](AActor* InCCActor)
-				{
-					AddActorsToPerActorCC({ InCCActor }, *InSelectedActors);
-				})
-		);
+		if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+		{
+			ActorPickerMode->BeginActorPickingMode(
+				FOnGetAllowedClasses(),
+				FOnShouldFilterActor::CreateStatic(IsActorCCR),
+				FOnActorSelected::CreateLambda([InSelectedActors](AActor* InCCActor)
+					{
+						AddActorsToPerActorCC({ InCCActor }, *InSelectedActors);
+					})
+			);
+		}
 		return FReply::Handled();
 	}
 
@@ -240,16 +241,17 @@ namespace
 	static FReply PickActorToAddToCCMode(TSharedPtr<TArray<AActor*>> InCCActors)
 	{
 		FSlateApplication::Get().DismissAllMenus();
-		FActorPickerModeModule& ActorPickerModeModule = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-		ActorPickerModeModule.BeginActorPickingMode(
-			FOnGetAllowedClasses(),
-			FOnShouldFilterActor::CreateStatic(CanActorBeAddedToPerActorCC),
-			FOnActorSelected::CreateLambda([InCCActors](AActor* InSelectedActor)
-				{
-					AddActorsToPerActorCC(*InCCActors, { InSelectedActor });
-				})
-		);
+		if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+		{
+			ActorPickerMode->BeginActorPickingMode(
+				FOnGetAllowedClasses(),
+				FOnShouldFilterActor::CreateStatic(CanActorBeAddedToPerActorCC),
+				FOnActorSelected::CreateLambda([InCCActors](AActor* InSelectedActor)
+					{
+						AddActorsToPerActorCC(*InCCActors, { InSelectedActor });
+					})
+			);
+		}
 		return FReply::Handled();
 	}
 

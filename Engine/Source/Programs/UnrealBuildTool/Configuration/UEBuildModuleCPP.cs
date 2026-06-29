@@ -230,8 +230,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "MaterialEditor"),
 			new("UnrealEd", "MeshBuilder"),
 			new("UnrealEd", "MovieSceneTracks"),
-			// TODO: PropertyEditor's direct UnrealEd dep is cut; a transitive cycle remains via
-			// PropertyEditor -> ActorPickerMode -> UnrealEd. Remove this entry once that path is broken.
 			new("UnrealEd", "PropertyEditor"),
 			new("UnrealEd", "SubobjectDataInterface"),
 			new("UnrealEd", "SubobjectEditor"),

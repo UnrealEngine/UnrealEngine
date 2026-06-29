@@ -93,7 +93,7 @@
 #include "EditorClassUtils.h"
 
 #include "EditorActorFolders.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/HotReloadInterface.h"
 #include "SourceControlWindows.h"
@@ -1747,13 +1747,14 @@ void FLevelEditorActionCallbacks::AttachActorIteractive()
 {
 	if(GUnrealEd->GetSelectedActorCount())
 	{
-		FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-		ActorPickerMode.BeginActorPickingMode(
-			FOnGetAllowedClasses(), 
-			FOnShouldFilterActor::CreateStatic(&FLevelEditorActionCallbacks::IsAttachableActor), 
-			FOnActorSelected::CreateStatic(&FLevelEditorActionCallbacks::AttachToActor)
-			);
+		if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+		{
+			ActorPickerMode->BeginActorPickingMode(
+				FOnGetAllowedClasses(),
+				FOnShouldFilterActor::CreateStatic(&FLevelEditorActionCallbacks::IsAttachableActor),
+				FOnActorSelected::CreateStatic(&FLevelEditorActionCallbacks::AttachToActor)
+				);
+		}
 	}
 }
 

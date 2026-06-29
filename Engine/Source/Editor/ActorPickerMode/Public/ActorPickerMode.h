@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IActorPickerMode.h"
 #include "Modules/ModuleInterface.h"
 
 #define UE_API ACTORPICKERMODE_API
@@ -10,14 +11,10 @@
 class AActor;
 class FEditorModeTools;
 
-DECLARE_DELEGATE_OneParam( FOnGetAllowedClasses, TArray<const UClass*>& );
-DECLARE_DELEGATE_OneParam( FOnActorSelected, AActor* );
-DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterActor, const AActor*);
-
 /**
  * Actor picker mode module
  */
-class FActorPickerModeModule : public IModuleInterface
+class FActorPickerModeModule : public IModuleInterface, public IActorPickerMode
 {
 public:
 	// IModuleInterface
@@ -31,13 +28,13 @@ public:
 	 * @param	InOnShouldFilterActor	Delegate used to only allow particular actors (empty to accept all actors; works alongside InOnGetAllowedClasses)
 	 * @param	InOnActorSelected		Delegate to call when a valid actor is selected
 	 */
-	UE_API void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const;
+	UE_API virtual void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const override;
 
 	/** Exit actor picking mode */
-	UE_API void EndActorPickingMode() const;
+	UE_API virtual void EndActorPickingMode() const override;
 
 	/** @return Whether or not actor picking mode is currently active */
-	UE_API bool IsInActorPickingMode() const;
+	UE_API virtual bool IsInActorPickingMode() const override;
 	
 private:
 

@@ -12,10 +12,14 @@ IMPLEMENT_MODULE( FSceneDepthPickerModeModule, SceneDepthPickerMode );
 void FSceneDepthPickerModeModule::StartupModule()
 {
 	FEditorModeRegistry::Get().RegisterMode<FEdModeSceneDepthPicker>(FBuiltinEditorModes::EM_SceneDepthPicker);
+
+	ISceneDepthPickerMode::Set(this);
 }
 
 void FSceneDepthPickerModeModule::ShutdownModule()
 {
+	ISceneDepthPickerMode::Set(nullptr);
+
 	FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_SceneDepthPicker);
 }
 

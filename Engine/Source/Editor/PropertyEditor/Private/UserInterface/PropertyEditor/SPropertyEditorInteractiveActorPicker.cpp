@@ -17,7 +17,7 @@ struct FGeometry;
 
 SPropertyEditorInteractiveActorPicker::~SPropertyEditorInteractiveActorPicker()
 {
-	if (FActorPickerModeModule* ActorPickerMode = FModuleManager::Get().GetModulePtr<FActorPickerModeModule>("ActorPickerMode"))
+	if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
 	{
 		// make sure we are unregistered when this widget goes away
 		if (ActorPickerMode->IsInActorPickingMode())
@@ -52,11 +52,11 @@ FReply SPropertyEditorInteractiveActorPicker::OnKeyDown( const FGeometry& MyGeom
 {
 	if(InKeyEvent.GetKey() == EKeys::Escape)
 	{
-		FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+		IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
 
-		if(ActorPickerMode.IsInActorPickingMode())
+		if(ActorPickerMode && ActorPickerMode->IsInActorPickingMode())
 		{
-			ActorPickerMode.EndActorPickingMode();
+			ActorPickerMode->EndActorPickingMode();
 			return FReply::Handled();
 		}
 	}
@@ -71,15 +71,16 @@ bool SPropertyEditorInteractiveActorPicker::SupportsKeyboardFocus() const
 
 FReply SPropertyEditorInteractiveActorPicker::OnClicked()
 {
-	FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-	if(ActorPickerMode.IsInActorPickingMode())
+	if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
 	{
-		ActorPickerMode.EndActorPickingMode();
-	}
-	else
-	{
-		ActorPickerMode.BeginActorPickingMode(OnGetAllowedClasses, OnShouldFilterActor, OnActorSelected);
+		if(ActorPickerMode->IsInActorPickingMode())
+		{
+			ActorPickerMode->EndActorPickingMode();
+		}
+		else
+		{
+			ActorPickerMode->BeginActorPickingMode(OnGetAllowedClasses, OnShouldFilterActor, OnActorSelected);
+		}
 	}
 
 	return FReply::Handled();

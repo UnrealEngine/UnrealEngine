@@ -24,6 +24,7 @@ public class ClonerEffectorEditor : ModuleRules
 	        new string[]
 	        {
 		        "ClonerEffector",
+		        "EditorFramework",
 		        "InputCore",
 				"MovieScene",
 				"Niagara",

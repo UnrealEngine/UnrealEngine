@@ -17,7 +17,7 @@
 #include "Styling/AppStyle.h"
 #include "Editor/UnrealEdEngine.h"
 #include "UnrealEdGlobals.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "SceneOutlinerModule.h"
 #include "SSocketChooser.h"
@@ -40,13 +40,14 @@ void FActorPickerTrackEditor::PickActorInteractive(const TArray<FGuid>& ObjectBi
 {
 	if(GUnrealEd->GetSelectedActorCount())
 	{
-		FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-		ActorPickerMode.BeginActorPickingMode(
-			FOnGetAllowedClasses(), 
-			FOnShouldFilterActor::CreateSP(this, &FActorPickerTrackEditor::IsActorPickable, ObjectBindings[0], Section), 
-			FOnActorSelected::CreateSP(this, &FActorPickerTrackEditor::ActorPicked, ObjectBindings, Section)
-			);
+		if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+		{
+			ActorPickerMode->BeginActorPickingMode(
+				FOnGetAllowedClasses(),
+				FOnShouldFilterActor::CreateSP(this, &FActorPickerTrackEditor::IsActorPickable, ObjectBindings[0], Section),
+				FOnActorSelected::CreateSP(this, &FActorPickerTrackEditor::ActorPicked, ObjectBindings, Section)
+				);
+		}
 	}
 }
 

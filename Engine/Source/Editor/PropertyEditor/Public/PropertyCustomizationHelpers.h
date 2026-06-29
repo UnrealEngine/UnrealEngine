@@ -18,8 +18,8 @@
 #include "IDetailCustomNodeBuilder.h"
 #include "DetailWidgetRow.h"
 #include "SResetToDefaultMenu.h"
-#include "ActorPickerMode.h"
-#include "SceneDepthPickerMode.h"
+#include "IActorPickerMode.h"
+#include "ISceneDepthPickerMode.h"
 #include "IDetailPropertyRow.h"
 #include "ClassViewerModule.h"
 

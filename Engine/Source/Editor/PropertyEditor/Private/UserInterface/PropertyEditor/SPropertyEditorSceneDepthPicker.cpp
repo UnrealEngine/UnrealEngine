@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "UserInterface/PropertyEditor/SPropertyEditorSceneDepthPicker.h"
 
-#include "ActorPickerMode.h"
 #include "Delegates/Delegate.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
@@ -18,10 +17,10 @@ struct FGeometry;
 
 SPropertyEditorSceneDepthPicker::~SPropertyEditorSceneDepthPicker()
 {
-	if (FActorPickerModeModule* ActorPickerMode = FModuleManager::Get().GetModulePtr<FActorPickerModeModule>("ActorPickerMode"))
+	if (ISceneDepthPickerMode* SceneDepthPickerMode = ISceneDepthPickerMode::Get())
 	{
 		// make sure we are unregistered when this widget goes away
-		ActorPickerMode->EndActorPickingMode();
+		SceneDepthPickerMode->EndSceneDepthPickingMode();
 	}
 }
 
@@ -48,11 +47,11 @@ FReply SPropertyEditorSceneDepthPicker::OnKeyDown(const FGeometry& MyGeometry, c
 {
 	if(InKeyEvent.GetKey() == EKeys::Escape)
 	{
-		FSceneDepthPickerModeModule& SceneDepthPickerMode = FModuleManager::Get().GetModuleChecked<FSceneDepthPickerModeModule>("SceneDepthPickerMode");
+		ISceneDepthPickerMode* SceneDepthPickerMode = ISceneDepthPickerMode::Get();
 
-		if (SceneDepthPickerMode.IsInSceneDepthPickingMode())
+		if (SceneDepthPickerMode && SceneDepthPickerMode->IsInSceneDepthPickingMode())
 		{
-			SceneDepthPickerMode.EndSceneDepthPickingMode();
+			SceneDepthPickerMode->EndSceneDepthPickingMode();
 			return FReply::Handled();
 		}
 	}
@@ -67,15 +66,16 @@ bool SPropertyEditorSceneDepthPicker::SupportsKeyboardFocus() const
 
 FReply SPropertyEditorSceneDepthPicker::OnClicked()
 {
-	FSceneDepthPickerModeModule& SceneDepthPickerMode = FModuleManager::Get().GetModuleChecked<FSceneDepthPickerModeModule>("SceneDepthPickerMode");
-
-	if (SceneDepthPickerMode.IsInSceneDepthPickingMode())
+	if (ISceneDepthPickerMode* SceneDepthPickerMode = ISceneDepthPickerMode::Get())
 	{
-		SceneDepthPickerMode.EndSceneDepthPickingMode();
-	}
-	else
-	{
-		SceneDepthPickerMode.BeginSceneDepthPickingMode(OnSceneDepthLocationSelected);
+		if (SceneDepthPickerMode->IsInSceneDepthPickingMode())
+		{
+			SceneDepthPickerMode->EndSceneDepthPickingMode();
+		}
+		else
+		{
+			SceneDepthPickerMode->BeginSceneDepthPickingMode(OnSceneDepthLocationSelected);
+		}
 	}
 
 	return FReply::Handled();

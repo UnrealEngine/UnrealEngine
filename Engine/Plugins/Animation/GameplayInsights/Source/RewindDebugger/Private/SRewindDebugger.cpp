@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebugger.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -764,7 +764,12 @@ TSharedPtr<SWidget> SRewindDebugger::OnContextMenuOpening()
 
 FReply SRewindDebugger::OnSelectActorClicked()
 {
-	const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+	IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
+	if (!ActorPickerMode)
+	{
+		// Don't change PIE state if we can't actually start an actor-picking session.
+		return FReply::Handled();
+	}
 
 	const bool bShouldForceEject = GEditor->PlayWorld && !GEditor->bIsSimulatingInEditor;
 	if (bShouldForceEject)
@@ -773,7 +778,7 @@ FReply SRewindDebugger::OnSelectActorClicked()
 		GEditor->RequestToggleBetweenPIEandSIE();
 	}
 
-	ActorPickerMode.BeginActorPickingMode(
+	ActorPickerMode->BeginActorPickingMode(
 		FOnGetAllowedClasses(),
 		FOnShouldFilterActor(),
 		FOnActorSelected::CreateLambda([this, bShouldForceEject](const AActor* InActor)

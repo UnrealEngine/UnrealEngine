@@ -2,7 +2,6 @@
 
 #include "ComponentReferenceCustomization.h"
 
-#include "ActorPickerMode.h"
 #include "BlueprintEditor.h"
 #include "BlueprintEditorModule.h"
 #include "Brushes/SlateNoResource.h"

@@ -12,7 +12,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "LevelEditor.h"
 #include "SSocketChooser.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ILevelEditor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -51,9 +51,9 @@ void SpaceActionExecuteAction(const FToolMenuContext& InContext, UMotionTrailToo
 			// FIXME temp approach for selecting the parent
 			FSlateApplication::Get().DismissAllMenus();
 
-			static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-			ActorPickerMode.BeginActorPickingMode(
+			if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+			{
+				ActorPickerMode->BeginActorPickingMode(
 				FOnGetAllowedClasses(),
 				FOnShouldFilterActor::CreateLambda([](const AActor* InActor)
 					{
@@ -88,7 +88,8 @@ void SpaceActionExecuteAction(const FToolMenuContext& InContext, UMotionTrailToo
 							Settings->PutPinnnedInSpace(Index, InActor, NAME_None);
 						}
 					})
-			);
+				);
+			}
 		}
 		else
 		{
@@ -490,9 +491,9 @@ void CreatePinnedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings
 				// FIXME temp approach for selecting the parent
 				FSlateApplication::Get().DismissAllMenus();
 
-				static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-
-				ActorPickerMode.BeginActorPickingMode(
+				if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+				{
+					ActorPickerMode->BeginActorPickingMode(
 					FOnGetAllowedClasses(),
 					FOnShouldFilterActor::CreateLambda([](const AActor* InActor)
 						{
@@ -529,7 +530,8 @@ void CreatePinnedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings
 								);
 							}
 						})
-				);
+					);
+				}
 			}
 		),
 		FCanExecuteAction::CreateLambda([Category]()

@@ -2,7 +2,7 @@
 
 #include "SConstraintsWidget.h"
 
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "ConstraintCreationOptions.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "ConstraintsActor.h"
@@ -594,16 +594,17 @@ FReply SConstraintMenuEntry::CreateSelectionPicker(const bool bUseDefault) const
 	Args.ConstraintType = ConstraintType;
 	Args.bUseDefault = bUseDefault;
 	
-	static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+	if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+	{
+		ActorPickerMode->BeginActorPickingMode(
+			FOnGetAllowedClasses(),
+			FOnShouldFilterActor(),
+			FOnActorSelected::CreateLambda([Args](AActor* InActor)
+			{
+				OnParentPicked(InActor, Args.CreationDelegate, Args.ConstraintType, Args.bUseDefault);
+			}) );
+	}
 
-	ActorPickerMode.BeginActorPickingMode(
-		FOnGetAllowedClasses(), 
-		FOnShouldFilterActor(), 
-		FOnActorSelected::CreateLambda([Args](AActor* InActor)
-		{
-			OnParentPicked(InActor, Args.CreationDelegate, Args.ConstraintType, Args.bUseDefault);
-		}) );
-	
 	return FReply::Handled();
 }
 
@@ -1078,10 +1079,10 @@ void FBaseConstraintListWidget::InvalidateConstraintList()
 
 	// NOTE: this is a hack to disable the picker if the selection changes. The picker should trigger the escape key
 	// but this is an editor wide change
-	static const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-	if (ActorPickerMode.IsInActorPickingMode())
+	IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
+	if (ActorPickerMode && ActorPickerMode->IsInActorPickingMode())
 	{
-		ActorPickerMode.EndActorPickingMode();
+		ActorPickerMode->EndActorPickingMode();
 	}
 }
 

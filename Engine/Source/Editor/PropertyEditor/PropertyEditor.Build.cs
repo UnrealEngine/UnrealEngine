@@ -11,8 +11,6 @@ public class PropertyEditor : ModuleRules
 			new string[] {
 				"EditorConfig",
 				"EditorFramework",
-                "ActorPickerMode",
-                "SceneDepthPickerMode",
 			}
 		);
 

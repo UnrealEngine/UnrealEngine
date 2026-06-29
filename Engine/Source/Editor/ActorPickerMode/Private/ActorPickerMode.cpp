@@ -17,6 +17,8 @@ void FActorPickerModeModule::StartupModule()
 	FModuleManager::Get().LoadModuleChecked("LevelEditor");
 	FEditorModeRegistry::Get().RegisterMode<FEdModeActorPicker>(FBuiltinEditorModes::EM_ActorPicker);
 
+	IActorPickerMode::Set(this);
+
 	if (FSlateApplication::IsInitialized())
 	{
 		OnApplicationDeactivatedHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().Add(TDelegate<void(const bool)>::CreateRaw(this, &FActorPickerModeModule::OnApplicationDeactivated));
@@ -30,6 +32,8 @@ void FActorPickerModeModule::ShutdownModule()
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(OnApplicationDeactivatedHandle);
 		OnApplicationDeactivatedHandle.Reset();
 	}
+
+	IActorPickerMode::Set(nullptr);
 
 	FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_ActorPicker);
 }

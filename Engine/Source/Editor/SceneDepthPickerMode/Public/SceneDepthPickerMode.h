@@ -3,16 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ISceneDepthPickerMode.h"
 #include "Modules/ModuleInterface.h"
 
 #define UE_API SCENEDEPTHPICKERMODE_API
 
-DECLARE_DELEGATE_OneParam( FOnSceneDepthLocationSelected, FVector );
-
 /**
  * Scene depth picker mode module
  */
-class FSceneDepthPickerModeModule : public IModuleInterface
+class FSceneDepthPickerModeModule : public IModuleInterface, public ISceneDepthPickerMode
 {
 public:
 	// IModuleInterface
@@ -22,15 +21,15 @@ public:
 
 	/** 
 	 * Enter scene depth picking mode (note: will cancel any current scene depth picking)
-	 * @param	InOnDepthSelected		Delegate to call when user has selected a location to sample the scene depth
+	 * @param	InOnSceneDepthLocationSelected		Delegate to call when user has selected a location to sample the scene depth
 	 */
-	UE_API void BeginSceneDepthPickingMode(FOnSceneDepthLocationSelected InOnSceneDepthLocationSelected);
+	UE_API virtual void BeginSceneDepthPickingMode(FOnSceneDepthLocationSelected InOnSceneDepthLocationSelected) override;
 
 	/** Exit scene depth picking mode */
-	UE_API void EndSceneDepthPickingMode();
+	UE_API virtual void EndSceneDepthPickingMode() override;
 
 	/** @return Whether or not scene depth picking mode is currently active */
-	UE_API bool IsInSceneDepthPickingMode() const;
+	UE_API virtual bool IsInSceneDepthPickingMode() const override;
 };
 
 #undef UE_API

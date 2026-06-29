@@ -21,7 +21,6 @@
 
 #if WITH_EDITOR
 	#include "PropertyCustomizationHelpers.h"
-	#include "ActorPickerMode.h"
 	#include "SceneOutlinerFilters.h"
 #endif
 

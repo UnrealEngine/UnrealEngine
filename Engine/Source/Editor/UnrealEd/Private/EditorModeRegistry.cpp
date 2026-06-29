@@ -8,8 +8,8 @@
 
 #include "IPlacementModeModule.h"
 #include "LandscapeEditorModule.h"
-#include "ActorPickerMode.h"
-#include "SceneDepthPickerMode.h"
+#include "IActorPickerMode.h"
+#include "ISceneDepthPickerMode.h"
 #include "VirtualTexturingEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -47,8 +47,8 @@ void FEditorModeRegistry::Initialize()
 	}
 
 	// Add default editor modes
-	FModuleManager::LoadModuleChecked<FActorPickerModeModule>(TEXT("ActorPickerMode"));
-	FModuleManager::LoadModuleChecked<FSceneDepthPickerModeModule>(TEXT("SceneDepthPickerMode"));
+	FModuleManager::Get().LoadModule(TEXT("ActorPickerMode"));
+	FModuleManager::Get().LoadModule(TEXT("SceneDepthPickerMode"));
 	FModuleManager::LoadModuleChecked<ILandscapeEditorModule>(TEXT("LandscapeEditor"));
 	FModuleManager::Get().LoadModule(TEXT("FoliageEdit"));
 	FModuleManager::LoadModuleChecked<IVirtualTexturingEditorModule>(TEXT("VirtualTexturingEditor"));

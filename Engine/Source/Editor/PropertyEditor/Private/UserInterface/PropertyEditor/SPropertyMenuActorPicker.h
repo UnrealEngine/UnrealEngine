@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 
 class AActor;
 

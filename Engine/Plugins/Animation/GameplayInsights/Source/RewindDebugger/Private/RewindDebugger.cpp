@@ -2,7 +2,7 @@
 
 #include "RewindDebugger.h"
 
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "Common/ProviderLock.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
@@ -311,10 +311,10 @@ void FRewindDebugger::OnSIESwitch(bool bSimulating)
 {
 	if (!bSimulating)
 	{
-		const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-		if (ActorPickerMode.IsInActorPickingMode())
+		IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
+		if (ActorPickerMode && ActorPickerMode->IsInActorPickingMode())
 		{
-			ActorPickerMode.EndActorPickingMode();
+			ActorPickerMode->EndActorPickingMode();
 		}
 	}
 }

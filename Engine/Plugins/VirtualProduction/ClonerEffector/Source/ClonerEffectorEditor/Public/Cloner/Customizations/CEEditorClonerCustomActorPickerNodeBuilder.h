@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ActorPickerMode.h"
+#include "IActorPickerMode.h"
 #include "IDetailCustomNodeBuilder.h"
 #include "Templates/SharedPointer.h"
 
