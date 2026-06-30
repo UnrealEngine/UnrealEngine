@@ -23,7 +23,7 @@ class SPropertySceneOutliner : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SPropertySceneOutliner ) {}
-		SLATE_EVENT( FOnGetActorFilters, OnGetActorFilters )
+		SLATE_EVENT( FOnShouldFilterActor, ActorFilter )
 		SLATE_EVENT( FOnActorSelected, OnActorSelected )
 	SLATE_END_ARGS()
 
@@ -40,6 +40,6 @@ private:
 	/** Menu anchor for opening and closing the scene outliner */
 	TSharedPtr< class SMenuAnchor > SceneOutlinerAnchor;
 
-	FOnGetActorFilters OnGetActorFilters;
+	FOnShouldFilterActor ActorFilter;
 	FOnActorSelected OnActorSelected;
 };

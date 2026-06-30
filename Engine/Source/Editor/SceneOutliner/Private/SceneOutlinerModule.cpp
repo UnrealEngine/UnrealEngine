@@ -38,8 +38,15 @@
 #include "ISourceControlModule.h"
 #include "EditorModeManager.h"
 #include "LevelEditor.h"
+#include "SceneOutlinerActorPickerProvider.h"
+#include "ISceneOutlinerActorPickerProvider.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerModule"
+
+namespace
+{
+	TUniquePtr<FSceneOutlinerActorPickerProvider> GSceneOutlinerActorPickerProvider;
+}
 
 /* FSceneOutlinerModule interface
  *****************************************************************************/
@@ -63,6 +70,10 @@ void FSceneOutlinerModule::StartupModule()
 
 	// Register Commands
 	FActorBrowsingModeCommands::Register();
+
+	// Provide SceneOutliner-backed actor/component pickers to lower modules (e.g. PropertyEditor) without a link dependency
+	GSceneOutlinerActorPickerProvider = MakeUnique<FSceneOutlinerActorPickerProvider>();
+	ISceneOutlinerActorPickerProvider::Set(GSceneOutlinerActorPickerProvider.Get());
 }
 
 
@@ -77,6 +88,12 @@ void FSceneOutlinerModule::ShutdownModule()
 
 	// Un-Register Commands
 	FActorBrowsingModeCommands::Unregister();
+
+	if (ISceneOutlinerActorPickerProvider::Get() == GSceneOutlinerActorPickerProvider.Get())
+	{
+		ISceneOutlinerActorPickerProvider::Set(nullptr);
+	}
+	GSceneOutlinerActorPickerProvider.Reset();
 }
 
 TSharedRef<ISceneOutliner> FSceneOutlinerModule::CreateSceneOutliner(const FSceneOutlinerInitializationOptions& InitOptions) const

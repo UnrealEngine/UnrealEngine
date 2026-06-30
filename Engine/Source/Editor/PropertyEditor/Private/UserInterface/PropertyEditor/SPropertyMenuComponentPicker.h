@@ -9,11 +9,6 @@
 
 class UActorComponent;
 
-namespace SceneOutliner
-{
-	struct ISceneOutlinerTreeItem;
-}
-
 class SPropertyMenuComponentPicker : public SCompoundWidget
 {
 public:
@@ -70,14 +65,14 @@ private:
 	 * Delegate for handling selection by the actor picker.
 	 * @param	Component The chosen component
 	 */
-	void OnItemSelected(UActorComponent* Component);
+	void OnItemSelected(const UActorComponent* Component);
 
 	/**
 	 * Set the value of the asset referenced by this property editor.
 	 * Will set the underlying property handle if there is one.
 	 * @param	InObject	The object to set the reference to
 	 */
-	void SetValue(UActorComponent* InComponent);
+	void SetValue(const UActorComponent* InComponent);
 
 private:
 	UActorComponent* InitialComponent;

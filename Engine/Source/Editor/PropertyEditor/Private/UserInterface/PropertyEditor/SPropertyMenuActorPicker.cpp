@@ -11,13 +11,9 @@
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
 #include "PropertyEditorEditorHooks.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "SceneOutlinerModule.h"
+#include "ISceneOutlinerActorPickerProvider.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "ActorTreeItem.h"
 #include "PropertyNode.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
@@ -86,44 +82,20 @@ void SPropertyMenuActorPicker::Construct( const FArguments& InArgs )
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("BrowseHeader", "Browse"));
 	{
-		TSharedPtr<SWidget> MenuContent;
+		// Ensure the SceneOutliner module is loaded so it can register the picker provider (loaded by name string - no link dependency).
+		FModuleManager::Get().LoadModule(TEXT("SceneOutliner"));
 
-		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>(TEXT("SceneOutliner"));
-
-		FSceneOutlinerInitializationOptions InitOptions;
-		InitOptions.Filters->AddFilterPredicate<FActorTreeItem>(ActorFilter);
-		InitOptions.bFocusSearchBoxWhenOpened = true;
-		InitOptions.bShowTransient = bShowTransient;
-
-		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0));
-		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::ActorInfo(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
-
-		TSharedRef<ISceneOutliner> SceneOutliner = SceneOutlinerModule.CreateActorPicker(InitOptions, FOnActorPicked::CreateSP(this, &SPropertyMenuActorPicker::OnActorSelected), nullptr, !bAllowPickingLevelInstanceContent);
-
-		if (CurrentActor)
+		if (ISceneOutlinerActorPickerProvider* Provider = ISceneOutlinerActorPickerProvider::Get())
 		{
-			SceneOutliner->SetSelection([this](ISceneOutlinerTreeItem& Item)
-			{
-				if (const FActorTreeItem* ActorItem = Item.CastTo<FActorTreeItem>())
-				{
-					return ActorItem->Actor == CurrentActor;
-				}
+			TSharedRef<SWidget> MenuContent = Provider->CreateActorPickerTree(
+				CurrentActor,
+				bAllowPickingLevelInstanceContent,
+				bShowTransient,
+				ActorFilter,
+				FOnActorSelected::CreateSP(this, &SPropertyMenuActorPicker::OnActorSelected));
 
-				return false;
-			});
-
-			SceneOutliner->FrameSelectedItems();
+			MenuBuilder.AddWidget(MenuContent, FText::GetEmpty(), true);
 		}
-		
-		MenuContent =
-			SNew(SBox)
-			.WidthOverride(static_cast<float>(PropertyEditorAssetConstants::SceneOutlinerWindowSize.X))
-			.HeightOverride(static_cast<float>(PropertyEditorAssetConstants::SceneOutlinerWindowSize.Y))
-			[
-				MoveTemp(SceneOutliner)
-			];
-
-		MenuBuilder.AddWidget(MenuContent.ToSharedRef(), FText::GetEmpty(), true);
 	}
 	MenuBuilder.EndSection();
 

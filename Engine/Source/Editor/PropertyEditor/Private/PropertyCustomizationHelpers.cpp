@@ -806,11 +806,11 @@ namespace PropertyCustomizationHelpers
 			.OnClose(OnClose);
 	}
 
-	TSharedRef<SWidget> MakeActorPickerAnchorButton( FOnGetActorFilters OnGetActorFilters, FOnActorSelected OnActorSelectedFromPicker )
+	TSharedRef<SWidget> MakeActorPickerAnchorButton( FOnShouldFilterActor ActorFilter, FOnActorSelected OnActorSelectedFromPicker )
 	{
-		return 
+		return
 			SNew( SPropertySceneOutliner )
-			.OnGetActorFilters( OnGetActorFilters )
+			.ActorFilter( ActorFilter )
 			.OnActorSelected( OnActorSelectedFromPicker );
 	}
 

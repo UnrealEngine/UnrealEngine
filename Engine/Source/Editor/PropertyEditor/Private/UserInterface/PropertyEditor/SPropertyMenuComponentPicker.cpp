@@ -13,14 +13,9 @@
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
 #include "PropertyEditorEditorHooks.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "SceneOutlinerModule.h"
+#include "ISceneOutlinerActorPickerProvider.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "ActorTreeItem.h"
-#include "ComponentTreeItem.h"
 
 #define LOCTEXT_NAMESPACE "PropertyEditor"
 
@@ -76,69 +71,20 @@ void SPropertyMenuComponentPicker::Construct(const FArguments& InArgs)
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("BrowseHeader", "Browse"));
 	{
-		TSharedPtr<SWidget> MenuContent;
+		// Ensure the SceneOutliner module is loaded so it can register the picker provider (loaded by name string - no link dependency).
+		FModuleManager::Get().LoadModule(TEXT("SceneOutliner"));
 
-		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>(TEXT("SceneOutliner"));
-
-		FSceneOutlinerInitializationOptions InitOptions;
-		InitOptions.bFocusSearchBoxWhenOpened = true;
-		InitOptions.bShowTransient = InArgs._ShowTransient;
-
-		struct FPickerFilter : public FSceneOutlinerFilter
+		if (ISceneOutlinerActorPickerProvider* Provider = ISceneOutlinerActorPickerProvider::Get())
 		{
-			FPickerFilter(const FOnShouldFilterActor& InActorFilter, const FOnShouldFilterComponent& InComponentFilter)
-				: FSceneOutlinerFilter(FSceneOutlinerFilter::EDefaultBehaviour::Fail)
-				, ActorFilter(InActorFilter)
-				, ComponentFilter(InComponentFilter)
-			{}
+			TSharedRef<SWidget> MenuContent = Provider->CreateComponentPickerTree(
+				InArgs._PickerWorld,
+				InArgs._ShowTransient,
+				ActorFilter,
+				ComponentFilter,
+				FOnComponentSelected::CreateSP(this, &SPropertyMenuComponentPicker::OnItemSelected));
 
-			virtual bool PassesFilter(const ISceneOutlinerTreeItem& InItem) const override
-			{
-				if (const FActorTreeItem* ActorItem = InItem.CastTo<FActorTreeItem>())
-				{
-					return ActorItem->IsValid() && ActorFilter.Execute(ActorItem->Actor.Get());
-				}
-				else if (const FComponentTreeItem* ComponentItem = InItem.CastTo<FComponentTreeItem>())
-				{
-					return ComponentItem->IsValid() && ComponentFilter.Execute(ComponentItem->Component.Get());
-				}
-
-				return DefaultBehaviour == FSceneOutlinerFilter::EDefaultBehaviour::Pass;
-			}
-
-			virtual bool GetInteractiveState(const ISceneOutlinerTreeItem& InItem) const override
-			{
-				// All components which pass the filter are interactive
-				if (const FComponentTreeItem* ComponentItem = InItem.CastTo<FComponentTreeItem>())
-				{
-					return true;
-				}
-				return DefaultBehaviour == FSceneOutlinerFilter::EDefaultBehaviour::Pass;
-			}
-
-			FOnShouldFilterActor ActorFilter;
-			FOnShouldFilterComponent ComponentFilter;
-		};
-
-		TSharedRef<FSceneOutlinerFilter> Filter = MakeShared<FPickerFilter>(ActorFilter, ComponentFilter);
-		InitOptions.Filters->Add(Filter);
-
-		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0));
-
-		MenuContent =
-			SNew(SBox)
-			.WidthOverride(static_cast<float>(PropertyEditorAssetConstants::SceneOutlinerWindowSize.X))
-			.HeightOverride(static_cast<float>(PropertyEditorAssetConstants::SceneOutlinerWindowSize.Y))
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				[
-					SceneOutlinerModule.CreateComponentPicker(InitOptions, FOnComponentPicked::CreateSP(this, &SPropertyMenuComponentPicker::OnItemSelected), InArgs._PickerWorld)
-				]
-			];
-
-		MenuBuilder.AddWidget(MenuContent.ToSharedRef(), FText::GetEmpty(), true);
-
+			MenuBuilder.AddWidget(MenuContent, FText::GetEmpty(), true);
+		}
 	}
 	MenuBuilder.EndSection();
 
@@ -235,13 +181,13 @@ void SPropertyMenuComponentPicker::OnClear()
 	OnClose.ExecuteIfBound();
 }
 
-void SPropertyMenuComponentPicker::OnItemSelected(UActorComponent* Component)
+void SPropertyMenuComponentPicker::OnItemSelected(const UActorComponent* Component)
 {
 	SetValue(Component);
 	OnClose.ExecuteIfBound();
 }
 
-void SPropertyMenuComponentPicker::SetValue(UActorComponent* InComponent)
+void SPropertyMenuComponentPicker::SetValue(const UActorComponent* InComponent)
 {
 	OnSet.ExecuteIfBound(InComponent);
 }

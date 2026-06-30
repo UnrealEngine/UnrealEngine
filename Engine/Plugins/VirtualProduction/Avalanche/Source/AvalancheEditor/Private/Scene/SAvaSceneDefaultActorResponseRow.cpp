@@ -121,16 +121,11 @@ TSharedRef<SWidget> SAvaSceneDefaultActorResponseRow::GenerateRow_Actor()
 	}
 	else
 	{
-		auto ActorHasValidClass = [](const AActor* InActor, TWeakObjectPtr<UClass> InClass)
-			{
-				return InActor->GetClass() == InClass.Get();
-			};
-
 		TSharedRef<SWidget> Picker = PropertyCustomizationHelpers::MakeActorPickerAnchorButton(
-			FOnGetActorFilters::CreateLambda(
-				[InClass = ActorResponse->ActorClassWeak, ActorHasValidClass](TSharedPtr<FSceneOutlinerFilters>& OutFilters)
+			FOnShouldFilterActor::CreateLambda(
+				[InClass = ActorResponse->ActorClassWeak](const AActor* InActor)
 				{
-					OutFilters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda(ActorHasValidClass, InClass));
+					return InActor && InActor->GetClass() == InClass.Get();
 				}),
 			FOnActorSelected::CreateSP(this, &SAvaSceneDefaultActorResponseRow::OnActorPickerSelected)
 		);

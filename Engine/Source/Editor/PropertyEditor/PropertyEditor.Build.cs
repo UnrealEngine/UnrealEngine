@@ -38,8 +38,6 @@ public class PropertyEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorWidgets",
-				"Documentation",
-                "SceneOutliner",
 				"DesktopPlatform",
 				"Projects",
 				"PropertyPath",

@@ -9,7 +9,6 @@
 #include "ItemPropertyNode.h"
 #include "ObjectPropertyNode.h"
 
-#include "SceneOutlinerFilters.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorHelpers.h"
@@ -18,7 +17,6 @@
 #include "PropertyNode.h"
 #include "EditConditionParser.h"
 #include "EditConditionContext.h"
-#include "ActorTreeItem.h"
 #include "PropertyHandleImpl.h"
 #include "IPropertyUtilities.h"
 #include "ScopedTransaction.h"
@@ -667,25 +665,16 @@ void FPropertyEditor::OnActorSelected( AActor* InActor )
 	OnAssetSelected(InActor);
 }
 
-void FPropertyEditor::OnGetActorFiltersForSceneOutliner( TSharedPtr<FSceneOutlinerFilters>& OutFilters )
+bool FPropertyEditor::IsActorFilteredForPicker( const AActor* Actor ) const
 {
-	struct Local
-	{
-		static bool IsFilteredActor( const AActor* Actor, TSharedRef<FPropertyEditor> PropertyEditor )
-		{
-			const TSharedRef<FPropertyNode> PropertyNode = PropertyEditor->GetPropertyNode();
-			FProperty* NodeProperty = PropertyNode->GetProperty();
+	FProperty* NodeProperty = GetPropertyNode()->GetProperty();
 
-			FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>( NodeProperty );
+	FObjectPropertyBase* ObjProp = CastField<FObjectPropertyBase>( NodeProperty );
 
-			// This class and its children are the classes that we can show objects for
-			UClass* AllowedClass = ObjProp ? ToRawPtr(ObjProp->PropertyClass) : ToRawPtr(AActor::StaticClass());
+	// This class and its children are the classes that we can show objects for
+	UClass* AllowedClass = ObjProp ? ToRawPtr(ObjProp->PropertyClass) : ToRawPtr(AActor::StaticClass());
 
-			return Actor->IsA( AllowedClass );
-		}
-	};
-
-	OutFilters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateStatic( &Local::IsFilteredActor, AsShared() ) );
+	return Actor->IsA( AllowedClass );
 }
 
 bool FPropertyEditor::IsPropertyEditingEnabled() const

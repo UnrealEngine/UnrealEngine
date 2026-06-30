@@ -5,15 +5,14 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "SceneOutlinerModule.h"
+#include "ISceneOutlinerActorPickerProvider.h"
 
 #define LOCTEXT_NAMESPACE "PropertySceneOutliner"
 
 void SPropertySceneOutliner::Construct( const FArguments& InArgs )
 {
 	OnActorSelected = InArgs._OnActorSelected;
-	OnGetActorFilters = InArgs._OnGetActorFilters;
+	ActorFilter = InArgs._ActorFilter;
 
 	ChildSlot
 	[
@@ -53,24 +52,23 @@ FReply SPropertySceneOutliner::OnClicked()
 
 TSharedRef<SWidget> SPropertySceneOutliner::OnGenerateSceneOutliner()
 {
-	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>(TEXT("SceneOutliner"));
+	// Ensure the SceneOutliner module is loaded so it can register the picker provider (loaded by name string - no link dependency).
+	FModuleManager::Get().LoadModule(TEXT("SceneOutliner"));
 
-	FSceneOutlinerInitializationOptions InitOptions;
-	OnGetActorFilters.ExecuteIfBound( InitOptions.Filters );
+	if (ISceneOutlinerActorPickerProvider* Provider = ISceneOutlinerActorPickerProvider::Get())
+	{
+		return Provider->CreateActorPickerPopup(
+			ActorFilter,
+			FOnActorSelected::CreateSP(this, &SPropertySceneOutliner::OnActorSelectedFromOutliner));
+	}
 
-	TSharedRef<SWidget> MenuContent = 
-		SNew(SBox)
+	// Provider unavailable: present an empty popup so the button still functions.
+	return SNew(SBox)
 		.HeightOverride(300.0f)
 		.WidthOverride(300.0f)
 		[
-			SNew( SBorder )
-			.BorderImage( FAppStyle::GetBrush("Menu.Background") )
-			[
-				SceneOutlinerModule.CreateActorPicker(InitOptions, FOnActorPicked::CreateSP(this, &SPropertySceneOutliner::OnActorSelectedFromOutliner))
-			]
+			SNew(SBorder)
 		];
-
-	return MenuContent;
 }
 
 void SPropertySceneOutliner::OnActorSelectedFromOutliner( AActor* InActor )

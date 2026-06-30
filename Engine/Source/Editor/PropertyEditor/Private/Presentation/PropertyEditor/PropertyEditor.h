@@ -3,8 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "PropertyHandle.h"
-#include "SceneOutlinerFwd.h"
 
+class AActor;
 class FEditConditionExpression;
 class FEditConditionContext;
 class FPropertyNode;
@@ -89,7 +89,7 @@ public:
 	void OnGetClassesForAssetPicker( TArray<const UClass*>& OutClasses );
 	void OnAssetSelected( const FAssetData& AssetData );
 	void OnActorSelected( AActor* InActor );
-	void OnGetActorFiltersForSceneOutliner( TSharedPtr<FSceneOutlinerFilters>& OutFilters );
+	bool IsActorFilteredForPicker( const AActor* Actor ) const;
 	void EditConfigHierarchy();
 	
 	/**	

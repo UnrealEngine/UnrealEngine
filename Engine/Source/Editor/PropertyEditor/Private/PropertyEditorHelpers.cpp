@@ -1178,7 +1178,7 @@ namespace PropertyEditorHelpers
 			break;
 
 		case EPropertyButton::PickActor:
-			NewButton = PropertyCustomizationHelpers::MakeActorPickerAnchorButton( FOnGetActorFilters::CreateSP( PropertyEditor, &FPropertyEditor::OnGetActorFiltersForSceneOutliner ), FOnActorSelected::CreateSP( PropertyEditor, &FPropertyEditor::OnActorSelected ) );
+			NewButton = PropertyCustomizationHelpers::MakeActorPickerAnchorButton( FOnShouldFilterActor::CreateSP( PropertyEditor, &FPropertyEditor::IsActorFilteredForPicker ), FOnActorSelected::CreateSP( PropertyEditor, &FPropertyEditor::OnActorSelected ) );
 			break;
 
 		case EPropertyButton::PickActorInteractive:
