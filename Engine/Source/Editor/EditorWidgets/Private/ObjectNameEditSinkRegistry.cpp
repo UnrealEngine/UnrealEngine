@@ -3,7 +3,7 @@
 #include "ObjectNameEditSinkRegistry.h"
 
 #include "Containers/UnrealString.h"
-#include "Editor/EditorEngine.h"
+#include "Editor/ActorLabelUtilities.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformCrt.h"
 #include "IObjectNameEditSink.h"

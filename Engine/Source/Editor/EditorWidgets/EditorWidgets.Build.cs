@@ -19,7 +19,6 @@ public class EditorWidgets : ModuleRules
 				"InputCore",
 				"Slate",
 				"SlateCore",
-				"UnrealEd",
 				"CoreUObject",
 				"ToolWidgets",
 				"EditorConfig",

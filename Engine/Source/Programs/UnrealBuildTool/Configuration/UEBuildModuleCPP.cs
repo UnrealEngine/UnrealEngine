@@ -221,7 +221,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "DataLayerEditor"),
 			new("UnrealEd", "Documentation"),
 			new("UnrealEd", "EditorInteractiveToolsFramework"),
-			new("UnrealEd", "EditorWidgets"),
 			new("UnrealEd", "GameProjectGeneration"),
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "Kismet"),

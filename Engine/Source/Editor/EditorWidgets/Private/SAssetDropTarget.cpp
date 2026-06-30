@@ -2,17 +2,11 @@
 
 #include "SAssetDropTarget.h"
 
-#include "AssetSelection.h"
-#include "DragAndDrop/ActorDragDropOp.h"
-#include "DragAndDrop/DecoratedDragDropOp.h"
-#include "GameFramework/Actor.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
+#include "IAssetDropTargetProvider.h"
 #include "Input/DragAndDrop.h"
-#include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
-#include "UObject/WeakObjectPtr.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 struct FGeometry;
 
@@ -70,13 +64,9 @@ bool SAssetDropTarget::OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperat
 			{
 				if (IsDragOver() && !FailureReason.IsEmpty())
 				{
-					if (DragDropOperation.IsValid() && DragDropOperation->IsOfType<FDecoratedDragDropOp>())
+					if (IAssetDropTargetProvider* Provider = IAssetDropTargetProvider::Get())
 					{
-						TSharedPtr<FDecoratedDragDropOp> DragDropOp = StaticCastSharedPtr<FDecoratedDragDropOp>(DragDropOperation);
-						if (DragDropOp.IsValid())
-						{
-							DragDropOp->SetToolTip(FailureReason, FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")));
-						}
+						Provider->SetDropFailureTooltip(DragDropOperation, FailureReason);
 					}
 				}
 
@@ -110,40 +100,30 @@ void SAssetDropTarget::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	SDropTarget::OnDragLeave(DragDropEvent);
 
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-	if (Operation.IsValid() && Operation->IsOfType<FDecoratedDragDropOp>())
+	if (IAssetDropTargetProvider* Provider = IAssetDropTargetProvider::Get())
 	{
-		TSharedPtr<FDecoratedDragDropOp> DragDropOp = StaticCastSharedPtr<FDecoratedDragDropOp>(Operation);
-		DragDropOp->ResetToDefaultToolTip();
+		Provider->ResetDropTooltip(Operation);
 	}
 }
 
 TArray<FAssetData> SAssetDropTarget::GetDroppedAssets(TSharedPtr<FDragDropOperation> DragDropOperation, bool& bOutRecognizedEvent) const
 {
+	bOutRecognizedEvent = false;
+
 	TArray<FAssetData> DroppedAssets;
 	if (!DragDropOperation)
 	{
 		return DroppedAssets;
 	}
-	
-	if ( DragDropOperation->IsOfType<FActorDragDropOp>() )
-	{
-		// Handle actors being dragged
-		TSharedPtr<FActorDragDropOp> ActorDragDrop = StaticCastSharedPtr<FActorDragDropOp>(DragDropOperation);
 
-		for (TWeakObjectPtr<AActor> Actor : ActorDragDrop->Actors)
-		{
-			FAssetData DroppedActorAsset(Actor.Get());
-			if (DroppedActorAsset.IsValid())
-			{
-				DroppedAssets.Emplace(Actor.Get());
-			}
-		}
-	}
-	else
+	IAssetDropTargetProvider* Provider = IAssetDropTargetProvider::Get();
+	if (!Provider)
 	{
-		// Handle assets being dragged
-		DroppedAssets = AssetUtil::ExtractAssetDataFromDrag(DragDropOperation);
+		return DroppedAssets;
 	}
+
+	bool bRecognizedOp = false;
+	DroppedAssets = Provider->GetDroppedAssets(DragDropOperation, bRecognizedOp);
 
 	bOutRecognizedEvent = (bSupportsMultiDrop && (DroppedAssets.Num() > 0)) || (DroppedAssets.Num() == 1);
 	return DroppedAssets;

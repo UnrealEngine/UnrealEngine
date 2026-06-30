@@ -2,6 +2,7 @@
 
 #include "UnrealEdMisc.h"
 
+#include "AssetDropTargetProvider.h"
 #include "Engine/Blueprint.h"
 #include "GameFramework/Pawn.h"
 #include "Model.h"
@@ -463,6 +464,10 @@ void FUnrealEdMisc::OnInit()
 	// FEditorFileUtils save/SCC-prompt now reachable from low editor modules (e.g. StatusBar) via EditorFramework.
 	static UnrealEdMiscTransaction::FUnrealEdEditorFileSaveProvider GUnrealEdEditorFileSaveProvider;
 	SetEditorFileSaveProvider(&GUnrealEdEditorFileSaveProvider);
+
+	// SAssetDropTarget (EditorWidgets) resolves drag ops + drop feedback through this provider instead of the UnrealEd drag-drop framework.
+	static FAssetDropTargetProvider GAssetDropTargetProvider;
+	IAssetDropTargetProvider::Set(&GAssetDropTargetProvider);
 
 	// UEditorExperimentalSettings now lives in DeveloperToolSettings; let it consult our delete-preferences state without depending on UnrealEd.
 	OnIsDeletingEditorPreferences().BindLambda([]() { return FUnrealEdMisc::Get().IsDeletePreferences(); });
@@ -1281,6 +1286,7 @@ void FUnrealEdMisc::OnExit()
 	SetEditorFileSaveProvider(nullptr);
 	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
+	IAssetDropTargetProvider::Set(nullptr);
 
 	FActorLabelUtilities::GetSetActorLabelUniqueDelegate().Unbind();
 	FActorLabelUtilities::GetRenameExistingActorDelegate().Unbind();
