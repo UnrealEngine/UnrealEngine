@@ -288,9 +288,7 @@ public class UnrealEd : ModuleRules
 				"GameProjectGeneration",
 				"DataLayerEditor",
 				"EditorWidgets",
-				"WidgetRegistration",
 				"MeshBuilder",
-				"UncontrolledChangelists",
 				"SubobjectEditor",
 				"MovieSceneTracks",
 			}

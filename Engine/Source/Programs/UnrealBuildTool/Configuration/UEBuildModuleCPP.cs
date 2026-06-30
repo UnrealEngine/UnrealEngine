@@ -232,9 +232,7 @@ namespace UnrealBuildTool
 			new("UnrealEd", "MovieSceneTracks"),
 			new("UnrealEd", "SubobjectDataInterface"),
 			new("UnrealEd", "SubobjectEditor"),
-			new("UnrealEd", "UncontrolledChangelists"),
 			new("UnrealEd", "ViewportInteraction"),
-			new("UnrealEd", "WidgetRegistration"),
 		];
 
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)
