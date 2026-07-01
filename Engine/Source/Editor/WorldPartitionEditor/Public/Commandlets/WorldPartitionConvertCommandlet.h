@@ -12,7 +12,9 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartitionConvertCommandlet.generated.h"
 
-UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogWorldPartitionConvertCommandlet, Log, All);
+#define UE_API WORLDPARTITIONEDITOR_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogWorldPartitionConvertCommandlet, Log, All);
 
 class ULevelStreaming;
 class UWorldPartition;
@@ -38,41 +40,41 @@ class UWorldPartitionConvertCommandlet : public UCommandlet
 
 public:
 	//~ Begin UCommandlet Interface
-	UNREALED_API virtual int32 Main(const FString& Params) override;
+	UE_API virtual int32 Main(const FString& Params) override;
 	//~ End UCommandlet Interface
 
-	static UNREALED_API const FString GetConversionSuffix(const bool bInOnlyMergeSubLevels);
+	static UE_API const FString GetConversionSuffix(const bool bInOnlyMergeSubLevels);
 
 private:
-	UNREALED_API void GatherAndPrepareSubLevelsToConvert(ULevel* Level, TArray<ULevel*>& SubLevels);
+	UE_API void GatherAndPrepareSubLevelsToConvert(ULevel* Level, TArray<ULevel*>& SubLevels);
 
 protected:
-	UNREALED_API virtual bool GetAdditionalLevelsToConvert(ULevel* Level, TArray<ULevel*>& SubLevels);
-	UNREALED_API virtual bool PrepareStreamingLevelForConversion(ULevelStreaming* StreamingLevel);
-	UNREALED_API virtual bool ShouldConvertStreamingLevel(ULevelStreaming* StreamingLevel);
-	UNREALED_API virtual bool ShouldDeleteActor(AActor* Actor, bool bMainLevel) const;
-	UNREALED_API virtual void PerformAdditionalWorldCleanup(UWorld* World) const;
+	UE_API virtual bool GetAdditionalLevelsToConvert(ULevel* Level, TArray<ULevel*>& SubLevels);
+	UE_API virtual bool PrepareStreamingLevelForConversion(ULevelStreaming* StreamingLevel);
+	UE_API virtual bool ShouldConvertStreamingLevel(ULevelStreaming* StreamingLevel);
+	UE_API virtual bool ShouldDeleteActor(AActor* Actor, bool bMainLevel) const;
+	UE_API virtual void PerformAdditionalWorldCleanup(UWorld* World) const;
 	virtual void PerformAdditionalActorChanges(AActor* Actor) const {}
-	UNREALED_API virtual void OutputConversionReport() const;
-	UNREALED_API virtual void OnWorldLoaded(UWorld* World);
+	UE_API virtual void OutputConversionReport() const;
+	UE_API virtual void OnWorldLoaded(UWorld* World);
 	virtual void ReadAdditionalTokensAndSwitches(const TArray<FString>& Tokens, const TArray<FString>& Switches) {}
 
-	UNREALED_API UWorldPartition* CreateWorldPartition(class AWorldSettings* MainWorldSettings);
-	UNREALED_API UWorld* LoadWorld(const FString& LevelToLoad);
-	UNREALED_API ULevel* InitWorld(UWorld* World);
+	UE_API UWorldPartition* CreateWorldPartition(class AWorldSettings* MainWorldSettings);
+	UE_API UWorld* LoadWorld(const FString& LevelToLoad);
+	UE_API ULevel* InitWorld(UWorld* World);
 
-	UNREALED_API void ChangeObjectOuter(UObject* Object, UObject* NewOuter);
-	UNREALED_API void FixupSoftObjectPaths(UPackage* OuterPackage);
+	UE_API void ChangeObjectOuter(UObject* Object, UObject* NewOuter);
+	UE_API void FixupSoftObjectPaths(UPackage* OuterPackage);
 
-	UNREALED_API bool DetachDependantLevelPackages(ULevel* Level);
-	UNREALED_API void ClearHierarchicalLODSetup(ULevel* Level);
-	UNREALED_API bool RenameWorldPackageWithSuffix(UWorld* World);
+	UE_API bool DetachDependantLevelPackages(ULevel* Level);
+	UE_API void ClearHierarchicalLODSetup(ULevel* Level);
+	UE_API bool RenameWorldPackageWithSuffix(UWorld* World);
 
-	UNREALED_API void SetupHLOD();
-	UNREALED_API void SetupHLODLayerAssets();
+	UE_API void SetupHLOD();
+	UE_API void SetupHLODLayerAssets();
 
-	UNREALED_API void SetActorGuid(AActor* Actor, const FGuid& NewGuid);
-	UNREALED_API void CreateWorldMiniMapTexture(UWorld* World);
+	UE_API void SetActorGuid(AActor* Actor, const FGuid& NewGuid);
+	UE_API void CreateWorldMiniMapTexture(UWorld* World);
 
 	// Conversion report
 	TSet<FString> MapsWithLevelScriptsBPs;
@@ -134,3 +136,5 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UDataLayerFactory> DataLayerFactory;
 };
+
+#undef UE_API

@@ -126,7 +126,7 @@ namespace WorldPartitionCommandletHelpers
 		UE_LOGF(LogWorldPartitionCommandletUtils, Log, "Saving %d packages.", PackagesToSave.Num());
 		for (UPackage* PackageToSave : PackagesToSave)
 		{
-			if (!Save(PackagesToSave))
+			if (!Save(PackageToSave))
 			{
 				return false;
 			}

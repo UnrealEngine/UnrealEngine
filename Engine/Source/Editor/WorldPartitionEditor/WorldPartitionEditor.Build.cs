@@ -10,6 +10,7 @@ public class WorldPartitionEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[] {
 				"ApplicationCore",
+				"AssetRegistry",
 				"CommonMenuExtensions",
 				"ContentBrowser",
 				"ContentBrowserData",
@@ -21,6 +22,9 @@ public class WorldPartitionEditor : ModuleRules
 				"EditorSubsystem",
 				"EditorWidgets",
 				"Engine",
+				"Foliage",
+				"HierarchicalLODUtilities",
+				"Landscape",
 				"ImageCore",
 				"InputCore",
 				"Json",
@@ -30,6 +34,7 @@ public class WorldPartitionEditor : ModuleRules
 				"SceneOutliner",
 				"Slate",
 				"SlateCore",
+				"SourceControl",
 				"RenderCore",
 				"Renderer",
 				"RHI",				
