@@ -24,7 +24,6 @@
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/IAndroidDeviceDetectionModule.h"
 #include "Interfaces/IAndroidDeviceDetection.h"
-#include "Interfaces/IMainFrameModule.h"
 
 #include "AndroidRuntimeSettings.h"
 

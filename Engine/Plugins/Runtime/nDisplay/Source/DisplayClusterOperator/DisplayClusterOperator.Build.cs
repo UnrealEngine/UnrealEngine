@@ -7,10 +7,10 @@ public class DisplayClusterOperator : ModuleRules
 {
 	public DisplayClusterOperator(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"LevelEditor",
-			});
+		PrivateIncludePathModuleNames.AddRange([
+			"LevelEditor",
+			"MainFrame", // IMainFrameModule
+		]);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

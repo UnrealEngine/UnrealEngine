@@ -6,11 +6,10 @@ namespace UnrealBuildTool.Rules
 	{
 		public CineAssemblyToolsEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"LevelEditor",
+				"MainFrame", // IMainFrameModule
+			]);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -60,13 +59,6 @@ namespace UnrealBuildTool.Rules
 					"UniversalObjectLocator",
 					"UnrealEd",
 					"WorkspaceMenuStructure",
-				}
-			);
-
-			PrivateIncludePathModuleNames.AddRange(
-				new string[]
-				{
-					"LevelEditor",
 				}
 			);
 		}

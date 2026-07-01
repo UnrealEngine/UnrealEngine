@@ -25,8 +25,6 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Docking/LayoutService.h"
 
-#include "Interfaces/IMainFrameModule.h"
-
 #include "ParseTakeUtils.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
 #include "ISettingsModule.h"

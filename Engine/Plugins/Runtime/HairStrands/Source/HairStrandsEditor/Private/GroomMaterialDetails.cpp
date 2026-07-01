@@ -32,7 +32,6 @@
 #include "IDetailsView.h"
 #include "MaterialList.h"
 #include "PropertyCustomizationHelpers.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
 #include "HAL/PlatformApplicationMisc.h"

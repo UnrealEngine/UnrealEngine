@@ -7,12 +7,11 @@ public class LiveLinkHub : ModuleRules
 {
 	public LiveLinkHub(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"ViewportInteraction",
-				"LevelEditor",
-			});
+		PrivateIncludePathModuleNames.AddRange([
+			"LevelEditor",
+			"MainFrame", // IMainFrameModule
+			"ViewportInteraction",
+		]);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]

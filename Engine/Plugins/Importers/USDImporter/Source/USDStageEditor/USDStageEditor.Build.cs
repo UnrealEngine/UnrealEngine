@@ -10,6 +10,10 @@ namespace UnrealBuildTool.Rules
 	{
 		public USDStageEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePathModuleNames.AddRange([
+				"MainFrame", // IMainFrameModule
+			]);
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

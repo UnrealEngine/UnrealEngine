@@ -33,7 +33,6 @@
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceServicesModule.h"
 #include "ISettingsModule.h"
-#include "Interfaces/IMainFrameModule.h"
 
 #include "EngineAnalytics.h"
 #include "AnalyticsEventAttribute.h"

@@ -83,6 +83,10 @@ namespace UnrealBuildTool.Rules
 					"GeometryFramework"
 				});
 
+			PrivateIncludePathModuleNames.AddRange([
+			   "MainFrame", // IMainFrameModule
+			]);
+
 			// This module needs AutoRTFM so disable the auto disable since its in a plugin.
 			// The call to the delegate `OnObjectModified` calls into here.
 			bDisableAutoRTFMInstrumentation = false;

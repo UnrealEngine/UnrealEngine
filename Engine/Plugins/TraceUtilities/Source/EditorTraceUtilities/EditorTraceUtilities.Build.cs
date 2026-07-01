@@ -16,11 +16,10 @@ public class EditorTraceUtilities : ModuleRules
 			}
 		);
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"MessageLog",
-			}
-		);
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+			"MessageLog",
+		]);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

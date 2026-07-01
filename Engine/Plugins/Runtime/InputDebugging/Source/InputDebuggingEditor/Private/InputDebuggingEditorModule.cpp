@@ -6,7 +6,6 @@
 #include "GameFramework/InputDeviceSubsystem.h"
 #include "GameFramework/InputSettings.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"

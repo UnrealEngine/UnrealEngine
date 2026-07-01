@@ -16,5 +16,9 @@ public class GameInputBaseEditor : ModuleRules
 				"UnrealEd"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+		]);
 	}
 }

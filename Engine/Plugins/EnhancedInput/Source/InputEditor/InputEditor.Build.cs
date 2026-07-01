@@ -39,12 +39,10 @@ namespace UnrealBuildTool.Rules
                 }
             );
 
-            PrivateIncludePathModuleNames.AddRange(
-                new string[]
-                {
-                    "Settings",
-                }
-            );
+ 			PrivateIncludePathModuleNames.AddRange([
+				"MainFrame", // IMainFrameModule
+				"Settings",
+			]);
         }
     }
 }

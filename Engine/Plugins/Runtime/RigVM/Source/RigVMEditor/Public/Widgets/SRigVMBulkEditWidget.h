@@ -7,7 +7,6 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "ScopedTransaction.h"
 
 #define UE_API RIGVMEDITOR_API

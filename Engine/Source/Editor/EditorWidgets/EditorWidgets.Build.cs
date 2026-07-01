@@ -10,7 +10,10 @@ public class EditorWidgets : ModuleRules
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
-		PrivateIncludePathModuleNames.Add("AssetRegistry");
+		PrivateIncludePathModuleNames.AddRange([
+			"AssetRegistry",
+			"MainFrame",
+		]);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

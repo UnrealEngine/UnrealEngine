@@ -66,12 +66,11 @@ public class Sequencer : ModuleRules
 			PrivateDependencyModuleNames.Add("WorkspaceMenuStructure");
 		}
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"LevelEditor",
-				"DesktopPlatform",
-				}
-			);
+		PrivateIncludePathModuleNames.AddRange([
+			"DesktopPlatform",
+			"LevelEditor",
+			"MainFrame", // IMainFrameModule
+		]);
 
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {

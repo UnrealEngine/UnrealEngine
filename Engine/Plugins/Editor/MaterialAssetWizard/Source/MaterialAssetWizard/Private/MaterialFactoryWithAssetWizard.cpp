@@ -6,7 +6,6 @@
 #include "MaterialEditingLibrary.h"
 #include "MaterialEditorSettings.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Widgets/STaggedAssetBrowser.h"
 #include "Widgets/STaggedAssetBrowserAssetFactoryWindow.h"
 #include "Materials/Material.h"

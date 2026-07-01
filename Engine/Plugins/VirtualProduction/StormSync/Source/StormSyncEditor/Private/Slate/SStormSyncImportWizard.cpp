@@ -2,7 +2,6 @@
 
 #include "Slate/SStormSyncImportWizard.h"
 
-#include "Interfaces/IMainFrameModule.h"
 #include "Slate/SStormSyncFileDependencyWidgetRow.h"
 #include "SlateOptMacros.h"
 #include "StormSyncImportTypes.h"

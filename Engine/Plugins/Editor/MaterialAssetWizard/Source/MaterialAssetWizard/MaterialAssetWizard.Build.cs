@@ -30,5 +30,9 @@ public class MaterialAssetWizard : ModuleRules
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+		]);
 	}
 }

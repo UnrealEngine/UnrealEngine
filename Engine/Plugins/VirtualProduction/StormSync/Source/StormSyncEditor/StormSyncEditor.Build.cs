@@ -6,6 +6,10 @@ public class StormSyncEditor : ModuleRules
 {
 	public StormSyncEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+		]);
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

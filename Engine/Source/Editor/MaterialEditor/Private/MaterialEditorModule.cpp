@@ -30,7 +30,6 @@
 #include "MaterialEditorSettings.h"
 #include "EdGraphUtilities.h"
 #include "ISettingsModule.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "MaterialEditorGraphPanelPinFactory.h"
 #include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"

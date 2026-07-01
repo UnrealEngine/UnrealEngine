@@ -33,6 +33,10 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
+				PrivateIncludePathModuleNames.AddRange([
+					"MainFrame", // IMainFrameModule
+				]);
+
 				PublicDependencyModuleNames.AddRange(
 					new string[] {
 						"ToolMenus"

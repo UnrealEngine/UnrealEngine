@@ -111,7 +111,6 @@ FString BinkGetAndroidAPKPath()
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "ISettingsModule.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "BinkMediaPlayer.h"
 
 #define LOCTEXT_NAMESPACE "BinkMediaPlayerModule"

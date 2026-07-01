@@ -19,7 +19,6 @@
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangeTranslatorBase.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Layout/Visibility.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"

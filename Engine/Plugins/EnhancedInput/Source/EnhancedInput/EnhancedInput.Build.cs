@@ -23,6 +23,6 @@ namespace UnrealBuildTool.Rules
                 "SlateCore",
                 "DeveloperSettings",
             ]);
-        }
-    }
+		}
+	}
 }

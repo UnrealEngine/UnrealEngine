@@ -6,14 +6,6 @@ public class SequenceNavigator : ModuleRules
 {
 	public SequenceNavigator(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicIncludePaths.AddRange(new string[]
-		{
-		});
-
-		PrivateIncludePaths.AddRange(new string[]
-		{
-		});
-
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -44,13 +36,9 @@ public class SequenceNavigator : ModuleRules
 			"WorkspaceMenuStructure"
 		});
 
-		DynamicallyLoadedModuleNames.AddRange(new string[]
-		{
-		});
-
-		PrivateIncludePathModuleNames.AddRange(new string[]
-		{
-			"Settings",
-		});
+		PrivateIncludePathModuleNames.AddRange([
+		   "MainFrame", // IMainFrameModule
+		   "Settings",
+		]);
 	}
 }

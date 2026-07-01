@@ -24,7 +24,6 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkeletalMesh.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"

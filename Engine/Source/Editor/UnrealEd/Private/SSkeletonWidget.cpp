@@ -14,7 +14,6 @@
 #include "Animation/AnimBlueprint.h"
 #include "Editor.h"
 #include "Animation/AnimSet.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "ContentBrowserModule.h"
 #include "IDocumentation.h"
 #include "AnimPreviewInstance.h"

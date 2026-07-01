@@ -22,12 +22,6 @@ public class AIAssistant : ModuleRules
 			);
 				
 		
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-			
-		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -79,12 +73,9 @@ public class AIAssistant : ModuleRules
 				"FileSandboxCore",
 			}
 			);
-		
-		
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+		]);
 	}
 }

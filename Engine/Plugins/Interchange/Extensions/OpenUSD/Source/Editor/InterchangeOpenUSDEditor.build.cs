@@ -8,6 +8,10 @@ namespace UnrealBuildTool.Rules
 	{
 		public InterchangeOpenUSDEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePathModuleNames.AddRange([
+			   "MainFrame", // IMainFrameModule
+			]);
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

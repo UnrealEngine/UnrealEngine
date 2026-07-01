@@ -8,27 +8,10 @@ public class MetaHumanSDKEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"Settings",
-			}
-		);
-
-		PublicIncludePaths.AddRange(
-			new string[]
-			{
-				// ... add public include paths required here ...
-			}
-		);
-
-
-		PrivateIncludePaths.AddRange(
-			new string[]
-			{
-				// ... add other private include paths required here ...
-			}
-		);
+		PrivateIncludePathModuleNames.AddRange([
+		   "MainFrame", // IMainFrameModule
+		   "Settings",
+		]);
 
 
 		PublicDependencyModuleNames.AddRange(

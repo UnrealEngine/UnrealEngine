@@ -64,7 +64,6 @@
 #include "LandscapeEditorCommands.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "MouseDeltaTracker.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Settings/EditorExperimentalSettings.h"

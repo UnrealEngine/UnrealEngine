@@ -7,9 +7,6 @@ public class NiagaraEditorWidgets : ModuleRules
 {
 	public NiagaraEditorWidgets(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateIncludePaths.AddRange(new string[] {
-		});
-
 		PrivateDependencyModuleNames.AddRange(new string[] {
             "NiagaraCore",
 			"Niagara",
@@ -40,13 +37,8 @@ public class NiagaraEditorWidgets : ModuleRules
 			"UserAssetTagsEditor"
 		});
 
-		PrivateIncludePathModuleNames.AddRange(new string[] {
-		});
-
-		PublicDependencyModuleNames.AddRange(new string[] {
-		});
-
-		PublicIncludePathModuleNames.AddRange(new string[] {
-		});
+		PrivateIncludePathModuleNames.AddRange([
+		   "MainFrame", // IMainFrameModule
+		]);
 	}
 }

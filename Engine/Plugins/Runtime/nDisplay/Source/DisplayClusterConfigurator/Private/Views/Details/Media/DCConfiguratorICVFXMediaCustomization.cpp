@@ -19,7 +19,6 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 

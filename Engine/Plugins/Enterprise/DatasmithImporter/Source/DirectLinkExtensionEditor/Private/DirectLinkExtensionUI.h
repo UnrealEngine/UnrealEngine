@@ -8,7 +8,6 @@
 
 #include "ContentBrowserModule.h"
 #include "CoreMinimal.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "DirectLinkExtensionUI"

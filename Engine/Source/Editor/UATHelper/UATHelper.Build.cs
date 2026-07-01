@@ -24,11 +24,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"MessageLog",
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"MainFrame", // IMainFrameModule
+				"MessageLog",
+			]);
 		}
 	}
 }

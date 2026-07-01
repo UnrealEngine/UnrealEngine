@@ -52,7 +52,6 @@
 #include "DesktopPlatformModule.h"
 #include "Dialogs/DlgPickPath.h"
 #include "IDesktopPlatform.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "ObjectTools.h"
 #include "Styling/SlateIconFinder.h"
 #include "UI/DatasmithImportOptionsWindow.h"

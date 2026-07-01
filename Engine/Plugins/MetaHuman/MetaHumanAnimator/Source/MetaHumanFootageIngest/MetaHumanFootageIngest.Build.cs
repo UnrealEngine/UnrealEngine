@@ -8,6 +8,10 @@ public class MetaHumanFootageIngest : ModuleRules
 	{
 		bool bIsUEFN = ((Target.Name == "UnrealEditorFortnite") || (Target.Name == "FortniteContentWorker"));
 
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame", // IMainFrameModule
+		]);
+
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

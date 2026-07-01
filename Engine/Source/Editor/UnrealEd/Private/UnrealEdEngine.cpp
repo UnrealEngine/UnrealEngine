@@ -69,7 +69,6 @@
 #include "PropertyEditorModule.h"
 #include "LevelEditor.h"
 #include "InstancedStaticMeshDelegates.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Settings/BlueprintEditorSettingsCustomization.h"
 #include "Settings/BlueprintEditorProjectSettingsCustomization.h"
 #include "Settings/EditorLoadingSavingSettingsCustomization.h"
