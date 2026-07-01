@@ -5,19 +5,9 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "BlueprintMergeToolProvider.h"
 
 class UBlueprint;
-
-namespace EMergeResult
-{
-	enum Type
-	{
-		Unknown,
-		Completed,
-		Cancelled,
-	};
-}
-DECLARE_DELEGATE_TwoParams(FOnMergeResolved, UPackage*, EMergeResult::Type);
 
 /**
  * The public interface to this module
@@ -49,14 +39,6 @@ public:
 	}
 
 	/**
-	 * Generates a widget used to perform a three way merge operation.
-	 *
-	 * @return The merge view widget
-	 */
-	virtual TSharedPtr<class SDockTab> GenerateMergeWidget( const UBlueprint& Object, TSharedRef< class FBlueprintEditor> Editor ) = 0;
-	virtual TSharedPtr<class SDockTab> GenerateMergeWidget(const UBlueprint* BaseBlueprint, const UBlueprint* RemoteBlueprint, const UBlueprint* LocalBlueprint, const FOnMergeResolved& MergeResolutionCallback, TSharedRef<class FBlueprintEditor> Editor) = 0;
-
-	/** 
 	 * @return whether the blueprint is in a conflicted state, and can therefore be merged.
 	 */
 	virtual bool PendingMerge(const UBlueprint& BlueprintObj) const = 0;

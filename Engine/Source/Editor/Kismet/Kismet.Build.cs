@@ -33,7 +33,6 @@ public class Kismet : ModuleRules
 				"EditorWidgets",
 				"Engine",
 				"Json",
-				"Merge",
 				"MessageLog",
 				"EditorFramework",
 				"UnrealEd",
@@ -84,6 +83,7 @@ public class Kismet : ModuleRules
                 "ClassViewer",
 				"Documentation",
 				"GameProjectGeneration",
+				"Merge",
 			}
             );
 
@@ -92,7 +92,6 @@ public class Kismet : ModuleRules
 			[
 				"BlueprintGraph",
 				"UMGEditor",
-				"Merge",
 				"KismetCompiler",
 				"SubobjectEditor",
 			]

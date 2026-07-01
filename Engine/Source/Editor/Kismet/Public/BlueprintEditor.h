@@ -26,7 +26,7 @@
 #include "Layout/Visibility.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
-#include "Merge.h"
+#include "BlueprintMergeToolProvider.h"
 #include "Misc/Guid.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/Optional.h"

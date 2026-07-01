@@ -8135,13 +8135,19 @@ void FBlueprintEditor::UnregisterSCSEditorCustomization(const FName& InComponent
 
 void FBlueprintEditor::CreateMergeToolTab()
 {
-	MergeTool = IMerge::Get().GenerateMergeWidget(*GetBlueprintObj(), SharedThis(this));
+	if (IBlueprintMergeToolProvider* Provider = IBlueprintMergeToolProvider::Get())
+	{
+		MergeTool = Provider->GenerateMergeWidget(*GetBlueprintObj(), SharedThis(this));
+	}
 }
 
 void FBlueprintEditor::CreateMergeToolTab(const UBlueprint* BaseBlueprint, const UBlueprint* RemoteBlueprint, const FOnMergeResolved& ResolutionCallback)
 {
 	OnMergeResolved = ResolutionCallback;
-	MergeTool = IMerge::Get().GenerateMergeWidget(BaseBlueprint, RemoteBlueprint, GetBlueprintObj(), ResolutionCallback, SharedThis(this));
+	if (IBlueprintMergeToolProvider* Provider = IBlueprintMergeToolProvider::Get())
+	{
+		MergeTool = Provider->GenerateMergeWidget(BaseBlueprint, RemoteBlueprint, GetBlueprintObj(), ResolutionCallback, SharedThis(this));
+	}
 }
 
 void FBlueprintEditor::CloseMergeTool()
