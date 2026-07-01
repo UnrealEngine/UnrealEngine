@@ -412,6 +412,12 @@ namespace UnrealEdMiscTransaction
 	}
 }
 
+namespace UnrealEdDocumentationBridge
+{
+	void Register();
+	void Unregister();
+}
+
 void FUnrealEdMisc::OnInit()
 {
 	if ( bInitialized )
@@ -468,6 +474,9 @@ void FUnrealEdMisc::OnInit()
 	// SAssetDropTarget (EditorWidgets) resolves drag ops + drop feedback through this provider instead of the UnrealEd drag-drop framework.
 	static FAssetDropTargetProvider GAssetDropTargetProvider;
 	IAssetDropTargetProvider::Set(&GAssetDropTargetProvider);
+
+	// Documentation reaches EditorPerProjectUserSettings / asset editor / content browser through this bridge instead of depending on UnrealEd/ContentBrowser.
+	UnrealEdDocumentationBridge::Register();
 
 	// UEditorExperimentalSettings now lives in DeveloperToolSettings; let it consult our delete-preferences state without depending on UnrealEd.
 	OnIsDeletingEditorPreferences().BindLambda([]() { return FUnrealEdMisc::Get().IsDeletePreferences(); });
@@ -1287,6 +1296,7 @@ void FUnrealEdMisc::OnExit()
 	SetEditorUndoClientRegistrar(nullptr);
 	SetScopedTransactionProvider(nullptr);
 	IAssetDropTargetProvider::Set(nullptr);
+	UnrealEdDocumentationBridge::Unregister();
 
 	FActorLabelUtilities::GetSetActorLabelUniqueDelegate().Unbind();
 	FActorLabelUtilities::GetRenameExistingActorDelegate().Unbind();

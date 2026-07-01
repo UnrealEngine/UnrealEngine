@@ -12,7 +12,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SToolTip.h"
 #include "Styling/AppStyle.h"
-#include "Editor/EditorPerProjectUserSettings.h"
+#include "IDocumentationBridge.h"
 #include "IDocumentationPage.h"
 #include "IDocumentation.h"
 #include "DocumentationLink.h"
@@ -42,6 +42,12 @@ static FAutoConsoleVariableRef CVarTooltipExpandTime(
 	TEXT("Set the transition time for tooltip expansion."),
 	ECVF_Default
 );
+
+bool AreDocLinksDisplayed()
+{
+	IDocumentationBridge* Bridge = IDocumentationBridge::Get();
+	return Bridge && Bridge->IsDisplayingDocumentationLinks();
+}
 
 void SDocumentationToolTip::Construct( const FArguments& InArgs )
 {
@@ -314,7 +320,7 @@ void SDocumentationToolTip::AddDocumentation(TSharedPtr< SVerticalBox > Vertical
 			}
 		}
 
-		IsDisplayingDocumentationLink = GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink;
+		IsDisplayingDocumentationLink = AreDocLinksDisplayed();
 		if (IsDisplayingDocumentationLink)
 		{
 
@@ -600,7 +606,7 @@ FReply SDocumentationToolTip::ReloadDocumentation()
 void SDocumentationToolTip::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-	const bool NeedsUpdate = !OverrideFullTooltipContent.IsValid() && IsDisplayingDocumentationLink != GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink;
+	const bool NeedsUpdate = !OverrideFullTooltipContent.IsValid() && IsDisplayingDocumentationLink != AreDocLinksDisplayed();
 	if (TransitionStartTime > 0)
 	{
 		const float TransitionPercentage = (InCurrentTime - TransitionStartTime) / TransitionLength;
@@ -619,7 +625,7 @@ void SDocumentationToolTip::Tick( const FGeometry& AllottedGeometry, const doubl
 			{
 				ConstructFullTipContent();
 			}
-			else if ( GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+			else if ( AreDocLinksDisplayed() )
 			{
 				ReloadDocumentation();
 			}
@@ -649,7 +655,7 @@ void SDocumentationToolTip::Tick( const FGeometry& AllottedGeometry, const doubl
 	{
 		if ( NeedsUpdate )
 		{
-			IsDisplayingDocumentationLink = GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink;
+			IsDisplayingDocumentationLink = AreDocLinksDisplayed();
 			ReloadDocumentation();
 		}
 

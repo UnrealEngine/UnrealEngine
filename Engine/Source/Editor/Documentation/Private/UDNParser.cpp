@@ -6,19 +6,15 @@
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
-#include "ContentBrowserModule.h"
 #include "Delegates/Delegate.h"
 #include "DocumentationLink.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/SlateDelegates.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "IContentBrowserSingleton.h"
+#include "IDocumentationBridge.h"
 #include "IDocumentationPage.h"
 #include "ISourceCodeAccessModule.h"
 #include "ISourceCodeAccessor.h"
@@ -39,7 +35,6 @@
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -58,6 +53,8 @@
 class SWidget;
 
 #define LOCTEXT_NAMESPACE "IntroTutorials"
+
+bool AreDocLinksDisplayed();
 
 FName UDNParseErrorLog("UDNParser");
 
@@ -351,7 +348,7 @@ bool FUDNParser::LoadLink( const FString& Link, TArray<FString>& ContentLines )
 		UDNParserLog.Error(FText::Format(LOCTEXT("LoadingError", "Loading document '{0}' failed."), FText::FromString(Link)));
 	}
 
-	if ( !bLoadSuccess && GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+	if ( !bLoadSuccess && AreDocLinksDisplayed() )
 	{
 		UDNParserLog.Open();
 	}
@@ -380,7 +377,7 @@ bool FUDNParser::Parse(const FString& Link, TArray<FExcerpt>& OutExcerpts, FUDNP
 			}
 			else
 			{
-				if (GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink)
+				if (AreDocLinksDisplayed())
 				{
 					UDNParserLog.Open();
 				}
@@ -410,7 +407,7 @@ bool FUDNParser::GetExcerptContent( const FString& Link, FExcerpt& Excerpt )
 	}
 	else
 	{
-		if ( GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+		if ( AreDocLinksDisplayed() )
 		{
 			UDNParserLog.Open();
 		}
@@ -594,7 +591,7 @@ bool FUDNParser::ParseLineIntoSymbols(int32 LineNumber, const FString& Line, TAr
 			FMessageLog UDNParserLog(UDNParseErrorLog);
 			UDNParserLog.Error(FText::Format(LOCTEXT("TokenParseError", "Line {0}: Token '{1}' could not be parsed properly."), FText::AsNumber(LineNumber), FText::FromString(Line)));
 
-			if ( GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+			if ( AreDocLinksDisplayed() )
 			{
 				UDNParserLog.Open();
 			}
@@ -713,7 +710,7 @@ FUDNLine FUDNParser::ParseLineIntoUDNContent(int32 LineNumber, const FString& Li
 					}
 					else
 					{
-						if ( GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+						if ( AreDocLinksDisplayed() )
 						{
 							UDNParserLog.Open();
 						}
@@ -739,7 +736,7 @@ FUDNLine FUDNParser::ParseLineIntoUDNContent(int32 LineNumber, const FString& Li
 	}
 	else
 	{
-		if ( GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+		if ( AreDocLinksDisplayed() )
 		{
 			UDNParserLog.Open();
 		}
@@ -1176,7 +1173,7 @@ TSharedRef< SWidget > FUDNParser::GenerateExcerptContent( const FString& InLink,
 		bCriticalError = true;
 	}
 
-	if ( bCriticalError && GetDefault<UEditorPerProjectUserSettings>()->bDisplayDocumentationLink )
+	if ( bCriticalError && AreDocLinksDisplayed() )
 	{
 		UDNParserLog.Open();
 	}
@@ -1491,16 +1488,18 @@ bool FUDNParser::ParseAssetLink(FString &InternalLink)
 		UObject* RequiredObject = FindFirstObject<UObject>(*AssetName, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
 		if (RequiredObject != nullptr)
 		{
-			if (Action == TEXT("EDIT"))
+			if (IDocumentationBridge* Bridge = IDocumentationBridge::Get())
 			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(RequiredObject);
-			}
-			else
-			{
-				FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-				TArray<UObject*> AssetToBrowse;
-				AssetToBrowse.Add(RequiredObject);
-				ContentBrowserModule.Get().SyncBrowserToAssets(AssetToBrowse);
+				if (Action == TEXT("EDIT"))
+				{
+					Bridge->OpenEditorForAsset(RequiredObject);
+				}
+				else
+				{
+					TArray<UObject*> AssetToBrowse;
+					AssetToBrowse.Add(RequiredObject);
+					Bridge->SyncBrowserToAssets(AssetToBrowse);
+				}
 			}
 		}
 	}

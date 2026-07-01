@@ -11,8 +11,6 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
-					"MainFrame"
-					// ... add other public dependencies that you statically link with here ...
 				}
 			);
 
@@ -28,20 +26,13 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"Projects",
 					"EditorFramework",
-                    "UnrealEd",
 					"Analytics",
 					"SourceCodeAccess",
 					"SourceControl",
-                    "ContentBrowser",
 					"DesktopPlatform",
 					"ToolWidgets",
 				}
 			);
-
-			CircularlyReferencedDependentModules.AddRange(
-				[
-					"ContentBrowser",
-				]);
 
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[]
@@ -50,12 +41,10 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			PrivateIncludePathModuleNames.AddRange(
-				new string[]
-				{
-					"MessageLog"
-				}
-			);
+			PrivateIncludePathModuleNames.AddRange([
+				"MainFrame", // IMainFrameModule
+				"MessageLog"
+			]);
 		}
 	}
 }

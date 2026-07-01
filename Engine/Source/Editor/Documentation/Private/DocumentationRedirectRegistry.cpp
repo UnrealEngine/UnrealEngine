@@ -3,7 +3,7 @@
 #include "DocumentationRedirectRegistry.h"
 
 #include "Documentation.h"
-#include "UnrealEdMisc.h"
+#include "DocumentationUrlHelpers.h"
 
 bool FDocumentationRedirectRegistry::Register(const FName& Owner, const FDocumentationRedirect& Redirect)
 {
@@ -15,7 +15,7 @@ bool FDocumentationRedirectRegistry::Register(const FName& Owner, const FDocumen
 
 	// Check if this redirect is from a UnrealEd URL config key
 	FString FromLink;
-	if (!FUnrealEdMisc::Get().GetURL(*Redirect.From, FromLink))
+	if (!UE::Documentation::GetDocumentationURL(*Redirect.From, FromLink))
 	{
 		// Fallback on treating it as raw documentation link
 		FromLink = Redirect.From;

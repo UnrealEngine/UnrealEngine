@@ -6,7 +6,8 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Culture.h"
-#include "UnrealEdMisc.h"
+#include "Misc/EngineVersion.h"
+#include "DocumentationUrlHelpers.h"
 
 class FDocumentationLink
 {
@@ -25,8 +26,8 @@ public:
 	static FString GetHomeUrl(const FCultureRef& Culture)
 	{
 		FString Url;
-		FUnrealEdMisc::Get().GetURL( TEXT("DocumentationURL"), Url, true );
-		FUnrealEdMisc::Get().ReplaceDocumentationURLWildcards(Url, Culture);
+		UE::Documentation::GetDocumentationURL( TEXT("DocumentationURL"), Url, true );
+		UE::Documentation::ReplaceDocumentationURLWildcards(Url, Culture);
 
 		return Url;
 	}
@@ -59,7 +60,7 @@ public:
 		AddSourceInfoToQueryString(QueryString, Source);
 
 		FString AssembledUrl = RootPath + QueryString + Anchor;
-		FUnrealEdMisc::Get().ReplaceDocumentationURLWildcards(AssembledUrl, Culture, TrimmedPartialPath);
+		UE::Documentation::ReplaceDocumentationURLWildcards(AssembledUrl, Culture, TrimmedPartialPath);
 		return AssembledUrl;
 	}
 

@@ -4,14 +4,15 @@
 
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
-#include "Dialogs/Dialogs.h"
 #include "DocumentationLink.h"
 #include "DocumentationPage.h"
 #include "DocumentationSettings.h"
+#include "DocumentationUrlHelpers.h"
 #include "EngineAnalytics.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IAnalyticsProviderET.h"
+#include "IDocumentationBridge.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Internationalization.h"
@@ -29,7 +30,6 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "UDNParser.h"
-#include "UnrealEdMisc.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SToolTip.h"
 #include "Misc/App.h"
@@ -94,11 +94,11 @@ bool FDocumentation::OpenHome(const FCultureRef& Culture, FDocumentationSourceIn
 bool FDocumentation::OpenAPIHome(FDocumentationSourceInfo Source) const
 {
 	FString Url;
-	FUnrealEdMisc::Get().GetURL(TEXT("APIDocsURL"), Url, true);
+	UE::Documentation::GetDocumentationURL(TEXT("APIDocsURL"), Url, true);
 
 	if (!Url.IsEmpty())
 	{
-		FUnrealEdMisc::Get().ReplaceDocumentationURLWildcards(Url, FInternationalization::Get().GetCurrentCulture());
+		UE::Documentation::ReplaceDocumentationURLWildcards(Url, FInternationalization::Get().GetCurrentCulture());
 		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 
 		return true;
@@ -305,7 +305,7 @@ FString FDocumentation::GetBaseUrl(const FString& Id) const
 	}
 
 	FString DefaultUrl;
-	FUnrealEdMisc::Get().GetURL(TEXT("DocumentationURL"), DefaultUrl, true);
+	UE::Documentation::GetDocumentationURL(TEXT("DocumentationURL"), DefaultUrl, true);
 	return DefaultUrl;
 }
 
@@ -343,19 +343,15 @@ bool FDocumentation::OpenUrl(const FString& Link, const FCultureRef& Culture, FD
 		FText Message = LOCTEXT("OpeningURLMessage", "You are about to open an external URL. This will open your web browser. Do you want to proceed?");
 		FText URLDialog = LOCTEXT("OpeningURLTitle", "Open external link");
 
-		FSuppressableWarningDialog::FSetupInfo Info(Message, URLDialog, "SuppressOpenURLWarning");
-		Info.ConfirmText = LOCTEXT("OpenURL_yes", "Yes");
-		Info.CancelText = LOCTEXT("OpenURL_no", "No");
-		FSuppressableWarningDialog OpenURLWarning(Info);
-		if (OpenURLWarning.ShowModal() == FSuppressableWarningDialog::Cancel)
+		// Never open an external URL without the confirmation dialog; if the bridge isn't registered
+		// (e.g. commandlet / early startup) we cannot warn, so we don't open it.
+		IDocumentationBridge* Bridge = IDocumentationBridge::Get();
+		if (!Bridge || !Bridge->ConfirmOpenExternalUrl(Message, URLDialog))
 		{
 			return false;
 		}
-		else
-		{
-			FPlatformProcess::LaunchURL(*TargetUrl.Link, nullptr, nullptr);
-			return true;
-		}
+		FPlatformProcess::LaunchURL(*TargetUrl.Link, nullptr, nullptr);
+		return true;
 	}
 
 	FString DocumentationUrl;
