@@ -215,7 +215,6 @@ namespace UnrealBuildTool
 			new("Landscape", "MeshUtilities"),
 			new("MovieSceneTools", "Sequencer"),
 			new("Sequencer", "MovieSceneTools"),
-			new("UnrealEd", "Documentation"),
 			new("UnrealEd", "EditorInteractiveToolsFramework"),
 			new("UnrealEd", "GameProjectGeneration"),
 			new("UnrealEd", "GraphEditor"),

@@ -273,7 +273,6 @@ public class UnrealEd : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {
-				"Documentation",
 				"GraphEditor",
 				"Kismet",
 				"ViewportInteraction",
