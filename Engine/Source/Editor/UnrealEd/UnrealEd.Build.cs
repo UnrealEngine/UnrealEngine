@@ -91,7 +91,6 @@ public class UnrealEd : ModuleRules
 				"InterchangeEngine",
 				"DeveloperToolSettings",
 				"SubobjectDataInterface",
-				"SubobjectEditor",
 				"PhysicsUtilities",
 				"ToolWidgets",
 				"AssetTools",
@@ -178,7 +177,6 @@ public class UnrealEd : ModuleRules
 				"CookOnTheFlyNetServer",
 				"Zen",
 				"BuildSettings",
-				"SubobjectEditor",
 				"HeadMountedDisplay",
 				"FieldNotification",
 				"GeometryCore",
@@ -286,7 +284,6 @@ public class UnrealEd : ModuleRules
 				"MaterialEditor",
 				"GameProjectGeneration",
 				"MeshBuilder",
-				"SubobjectEditor",
 				"MovieSceneTracks",
 			}
 		);
