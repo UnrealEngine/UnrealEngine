@@ -14,8 +14,7 @@ public class ActionableMessage : ModuleRules
 				"Engine",
 				"InputCore",
 				"Slate",
-				"SlateCore",
-				"UnrealEd"
+				"SlateCore"
 			}
 		);
 	}

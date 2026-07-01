@@ -4,7 +4,7 @@
 
 #include "ActionableMessageSubsystem.h"
 
-#include "Editor.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
 #include "Styling/AppStyle.h"
@@ -234,7 +234,8 @@ void SActionableMessageViewportWidget::Construct(const FArguments& InArgs)
 
 EVisibility SActionableMessageViewportWidget::GetVisibility()
 {
-	if (UWorld* World = GEditor->GetEditorWorldContext().World())
+	IEditorWorldProvider* EditorWorldProvider = GetEditorWorldProvider();
+	if (UWorld* World = EditorWorldProvider ? EditorWorldProvider->GetEditorWorld() : nullptr)
 	{
 		const UActionableMessageSubsystem* ActionableMessageSubsystem = World->GetSubsystem<UActionableMessageSubsystem>();
 		
