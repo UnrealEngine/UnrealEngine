@@ -24,6 +24,7 @@ LandscapeLight.cpp: Static lighting for LandscapeComponents
 #if WITH_EDITOR
 
 #include "ComponentReregisterContext.h"
+#include "ILandscapeStaticLightingProvider.h"
 
 #define LANDSCAPE_LIGHTMAP_UV_INDEX 1
 
@@ -763,6 +764,31 @@ void ULandscapeComponent::InvalidateLightingCacheDetailed(bool bInvalidateBuildE
 	}
 
 	MapBuildDataId = FGuid::NewGuid();
+}
+
+// Static-lighting export bodies forward to LandscapeEditor via ILandscapeStaticLightingProvider (FLightmassExporter is UnrealEd-private).
+void FLandscapeStaticLightingMesh::ExportMeshInstance(class FLightmassExporter* Exporter) const
+{
+	if (ILandscapeStaticLightingProvider* Provider = ILandscapeStaticLightingProvider::Get())
+	{
+		Provider->ExportMeshInstance(this, LandscapeComponent, Exporter);
+	}
+}
+
+void FLandscapeStaticLightingTextureMapping::ExportMapping(class FLightmassExporter* Exporter)
+{
+	if (ILandscapeStaticLightingProvider* Provider = ILandscapeStaticLightingProvider::Get())
+	{
+		Provider->ExportMapping(this, Exporter);
+	}
+}
+
+void FLandscapeStaticLightingGlobalVolumeMapping::ExportMapping(class FLightmassExporter* Exporter)
+{
+	if (ILandscapeStaticLightingProvider* Provider = ILandscapeStaticLightingProvider::Get())
+	{
+		Provider->ExportGlobalVolumeMapping(this, Exporter);
+	}
 }
 
 #endif

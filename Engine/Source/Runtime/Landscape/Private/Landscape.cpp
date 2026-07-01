@@ -112,16 +112,13 @@ Landscape.cpp: Terrain rendering
 #include "Cooker/CookEvents.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "Misc/ScopedSlowTask.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/UnrealEdEngine.h"
 #include "LandscapeEdit.h"
 #include "LandscapeEditTypes.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
+#include "Editor/ActorLabelUtilities.h"
+#include "Editor/IEditorSaveProvider.h"
 #include "Engine/Selection.h"
 #include "Engine/Texture2D.h"
 #include "AssetCompilingManager.h"
-#include "FileHelpers.h"
 #include "ScopedTransaction.h"
 #include "LandscapeSettings.h"
 #endif
@@ -5004,8 +5001,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						constexpr bool bNotifyNoPackagesSaved = false;
 						constexpr bool bCanBeDeclined = true;
 
-						FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
-							[&DirtyNanitePackages](const UPackage* Package) { return !DirtyNanitePackages.Contains(Package); });
+						if (GetEditorSaveProvider())
+						{
+							GetEditorSaveProvider()->SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
+								[&DirtyNanitePackages](UPackage* Package) { return !DirtyNanitePackages.Contains(Package); });
+						}
 
 					}), FCanExecuteActionToken::CreateLambda([WeakLandscapeProxy]() { return WeakLandscapeProxy.IsValid() ? !WeakLandscapeProxy->IsNaniteMeshUpToDate() : false; }))
 			);

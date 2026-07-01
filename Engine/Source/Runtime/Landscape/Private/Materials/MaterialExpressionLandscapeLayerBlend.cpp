@@ -14,7 +14,7 @@
 #include "Materials/MIR/MIRTypes.h"
 
 #if WITH_EDITOR
-#include "MaterialGraph/MaterialGraphNode.h"
+#include "Editor/IEditorMaterialGraphProvider.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerBlend)
@@ -723,9 +723,9 @@ void UMaterialExpressionLandscapeLayerBlend::PostEditChangeProperty(FPropertyCha
 		const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionLandscapeLayerBlend, Layers))
 		{
-			if (UMaterialGraphNode* MatGraphNode = Cast<UMaterialGraphNode>(GraphNode))
+			if (GEditorMaterialGraphProvider && GraphNode)
 			{
-				MatGraphNode->RecreateAndLinkNode();
+				GEditorMaterialGraphProvider->RecreateAndLinkMaterialGraphNode(GraphNode);
 			}
 		}
 	}

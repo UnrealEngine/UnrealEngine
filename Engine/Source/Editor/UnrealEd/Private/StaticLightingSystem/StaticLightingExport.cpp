@@ -5,72 +5,65 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
-#include "Lightmass/LightmappedSurfaceCollection.h"
 
-#include "StaticMeshLight.h"
-#include "Components/LightComponent.h"
-#include "ModelLight.h"
-#include "StaticMeshResources.h"
-#include "Engine/StaticMesh.h"
-
+#include "ILandscapeStaticLightingProvider.h"
 #include "LandscapeLight.h"
 #include "LandscapeComponent.h"
-
+#include "Components/LightComponent.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Lightmass/Lightmass.h"
 
-#include "Materials/MaterialInstanceConstant.h"
-
-
-// Doxygen cannot parse these definitions correctly since the declaration is in a header from a different module
-#if !UE_BUILD_DOCS
-//
-//	Landscape
-//
-/** 
-* Export static lighting mesh instance data to an exporter 
-* @param Exporter - export interface to process static lighting data
-**/
-void FLandscapeStaticLightingMesh::ExportMeshInstance(class FLightmassExporter* Exporter) const
+// UnrealEd-side implementation of the Landscape-owned static-lighting export interface.
+// FLightmassExporter lives natively in UnrealEd (Lightmass/Lightmass.h) and grants this class
+// friend access to its private AddMaterial/AddLight members (see Lightmass.h).
+class FLandscapeStaticLightingProvider final : public ILandscapeStaticLightingProvider
 {
-	Exporter->LandscapeLightingMeshes.AddUnique(this);
-
-	if (LandscapeComponent)
+public:
+	virtual void ExportMeshInstance(const FLandscapeStaticLightingMesh* Mesh, ULandscapeComponent* LandscapeComponent, FLightmassExporter* Exporter) const override
 	{
-		UMaterialInstance* MaterialInstance = LandscapeComponent->GetMaterialInstance(0, false);
+		Exporter->LandscapeLightingMeshes.AddUnique(Mesh);
 
-		if (MaterialInstance)
+		if (LandscapeComponent)
 		{
-			Exporter->AddMaterial(MaterialInstance, this);
+			UMaterialInstance* MaterialInstance = LandscapeComponent->GetMaterialInstance(0, false);
+			if (MaterialInstance)
+			{
+				Exporter->AddMaterial(MaterialInstance, Mesh);
+			}
+		}
+
+		for (int32 LightIdx = 0; LightIdx < Mesh->RelevantLights.Num(); LightIdx++)
+		{
+			ULightComponent* Light = Mesh->RelevantLights[LightIdx];
+			if (Light)
+			{
+				Exporter->AddLight(Light);
+			}
 		}
 	}
 
-	for( int32 LightIdx=0; LightIdx < RelevantLights.Num(); LightIdx++ )
+	virtual void ExportMapping(FLandscapeStaticLightingTextureMapping* Mapping, FLightmassExporter* Exporter) const override
 	{
-		ULightComponent* Light = RelevantLights[LightIdx];
-		if( Light )
-		{
-			Exporter->AddLight(Light);
-		}
+		Exporter->LandscapeTextureMappings.AddUnique(Mapping);
 	}
-}
 
-/** 
-* Export static lighting mapping instance data to an exporter 
-* @param Exporter - export interface to process static lighting data
-**/
-void FLandscapeStaticLightingTextureMapping::ExportMapping(class FLightmassExporter* Exporter)
+	virtual void ExportGlobalVolumeMapping(FLandscapeStaticLightingGlobalVolumeMapping* Mapping, FLightmassExporter* Exporter) const override
+	{
+		Exporter->LandscapeVolumeMappings.AddUnique(Mapping);
+	}
+};
+
+static FLandscapeStaticLightingProvider GLandscapeStaticLightingProviderImpl;
+
+// Registered explicitly from RegisterUnrealEdEditorProviders() rather than via a file-scope static:
+// this translation unit has no other externally-referenced symbol to anchor it against linker
+// dead-stripping, which would otherwise leave the provider unregistered.
+void RegisterLandscapeStaticLightingProvider()
 {
-	Exporter->LandscapeTextureMappings.AddUnique(this);
+	ILandscapeStaticLightingProvider::Set(&GLandscapeStaticLightingProviderImpl);
 }
 
-/** 
-* Export static lighting mapping instance data to an exporter 
-* @param Exporter - export interface to process static lighting data
-**/
-void FLandscapeStaticLightingGlobalVolumeMapping::ExportMapping(class FLightmassExporter* Exporter)
+void UnregisterLandscapeStaticLightingProvider()
 {
-	Exporter->LandscapeVolumeMappings.AddUnique(this);
+	ILandscapeStaticLightingProvider::Set(nullptr);
 }
-
-
-#endif

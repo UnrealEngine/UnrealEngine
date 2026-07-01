@@ -15,6 +15,7 @@ public:
 	virtual ~IEditorDirectoriesProvider() = default;
 
 	virtual void SetLastDirectory(int32 InLastDir, const FString& InLastStr) = 0;
+	virtual FString GetLastDirectory(int32 InLastDir) const = 0;
 };
 
 extern ENGINE_API IEditorDirectoriesProvider* GEditorDirectoriesProvider;

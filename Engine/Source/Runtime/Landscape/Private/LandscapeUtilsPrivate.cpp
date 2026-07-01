@@ -12,12 +12,10 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "EditorDirectories.h"
 #include "Engine/Engine.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
-#include "ObjectTools.h"
 #endif // WITH_EDITOR
 
 // Channel remapping

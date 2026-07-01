@@ -287,6 +287,7 @@ private:
 	friend class FLandscapeStaticLightingGlobalVolumeMapping;
 	// Static-lighting export provider impl; needs access to the exporter's private add-mapping members.
 	friend class UE::Editor::Private::FEditorStaticLightingProviderImpl;
+	friend class FLandscapeStaticLightingProvider;
 };
 
 /** Lightmass Importer class */

@@ -10,6 +10,7 @@ class AActor;
 class UActorComponent;
 class UObject;
 class UClass;
+class UWorld;
 
 /**
  * Editor-side actor/object selection operations callable from the runtime Engine module.
@@ -57,6 +58,15 @@ public:
 
 	/** GEditor->GetSelectedActors()->EndBatchSelectOperation(bNotify). */
 	virtual void EndBatchSelectActors(bool bNotify = true) = 0;
+
+	/**
+	 * Deletes actors through UUnrealEdEngine::DeleteActors, which handles references to the actor
+	 * being deleted and prompts the user. Only takes effect when a selection set is available.
+	 * Sets bOutHandled to true when the editor delete path ran (caller skips its own fallback);
+	 * returns the success result of that delete. When bOutHandled is false the caller should fall
+	 * back to UWorld::DestroyActor. Replaces the GUnrealEd->DeleteActors(...) call site.
+	 */
+	virtual bool DeleteActorsViaEditor(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool& bOutHandled) = 0;
 };
 
 ENGINE_API void SetEditorSelectionProvider(IEditorSelectionProvider* InProvider);

@@ -80,12 +80,11 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "TextureCompiler.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "LandscapeNotification.h"
 #include "ObjectCacheContext.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
-#include "UnrealEdGlobals.h" // GUnrealEd
-#include "Editor/UnrealEdEngine.h"
 #include "VisualLogger/VisualLogger.h"
 #include "LandscapeTextureStorageProvider.h"
 #include "UObject/Script.h"
@@ -7704,7 +7703,7 @@ void ALandscape::TickLayers(float DeltaTime)
 	}
 
 	UWorld* World = GetWorld();
-	if (World && !World->IsPlayInEditor() && GetLandscapeInfo() && GEditor->PlayWorld == nullptr)
+	if (World && !World->IsPlayInEditor() && GetLandscapeInfo() && (!GetEditorEngineProvider() || GetEditorEngineProvider()->GetEditorPlayWorld() == nullptr))
 	{
 		if (CVarLandscapeSimulatePhysics.GetValueOnAnyThread() == 1)
 		{
@@ -9305,7 +9304,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 	bool bRenderWeight = false;
 	TArray<FName> WeightmapNames;
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
+	UWorld* World = GetEditorWorldProvider() ? GetEditorWorldProvider()->GetEditorWorld() : nullptr;
 	if (!World)
 	{
 		return;
@@ -9598,7 +9597,7 @@ void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 {
 	TArray<FString> StringFilters(Args);
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
+	UWorld* World = GetEditorWorldProvider() ? GetEditorWorldProvider()->GetEditorWorld() : nullptr;
 	if (!World)
 	{
 		return;

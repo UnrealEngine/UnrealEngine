@@ -73,9 +73,11 @@ LandscapeEdit.cpp: Landscape editing
 #include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "ScopedTransaction.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHandle.h"
@@ -2920,7 +2922,7 @@ bool ULandscapeInfo::IsLandscapeEditableWorld() const
 	if (GIsEditor && LandscapeActor.IsValid())
 	{
 		UWorld* World = LandscapeActor.IsValid() ? LandscapeActor->GetWorld() : nullptr;
-		return World && SupportsLandscapeEditing() && !IsRunningCommandlet() && !World->IsPlayInEditor() && GEditor->PlayWorld == nullptr;
+		return World && SupportsLandscapeEditing() && !IsRunningCommandlet() && !World->IsPlayInEditor() && (!GetEditorEngineProvider() || GetEditorEngineProvider()->GetEditorPlayWorld() == nullptr);
 	}
 	return false;
 }
@@ -5191,7 +5193,7 @@ void ALandscape::PostRegisterAllComponents()
 	};
 
 	// Until it is properly supported, ALandscape with layer brushes will force all of its proxies to be loaded in editor
-	if (UWorld* World = GetWorld(); GEditor && (World != nullptr) && !World->IsGameWorld() && LandscapeGuid.IsValid() && HasValidBrush() && !IsRunningCommandlet())
+	if (UWorld* World = GetWorld(); GetEditorWorldProvider() && (World != nullptr) && !World->IsGameWorld() && LandscapeGuid.IsValid() && HasValidBrush() && !IsRunningCommandlet())
 	{
 		if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 		{
@@ -6366,7 +6368,7 @@ void ALandscapeStreamingProxy::PostRegisterAllComponents()
 	{
 		ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 		check(LandscapeInfo);
-		if (UWorld* World = GetWorld(); GEditor && (World != nullptr) && !World->IsGameWorld() && !IsRunningCommandlet())
+		if (UWorld* World = GetWorld(); GetEditorWorldProvider() && (World != nullptr) && !World->IsGameWorld() && !IsRunningCommandlet())
 		{
 			if (UWorldPartition* WorldPartition = World->GetWorldPartition(); WorldPartition && WorldPartition->IsInitialized())
 			{
@@ -8203,7 +8205,7 @@ bool ALandscapeProxy::LandscapeExportHeightmapToRenderTarget(UTextureRenderTarge
 		return true;
 	}
 
-	UWorld* World = GEditor->GetEditorWorldContext().World();
+	UWorld* World = GetEditorWorldProvider()->GetEditorWorld();
 	FTextureRenderTargetResource* RenderTargetResource = InRenderTarget->GameThread_GetRenderTargetResource();
 
 	// Create a canvas for the render target and clear it to black

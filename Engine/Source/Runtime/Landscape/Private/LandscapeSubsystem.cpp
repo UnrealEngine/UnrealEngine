@@ -59,8 +59,10 @@
 #if WITH_EDITOR
 #include "ActionableMessageSubsystem.h"
 #include "Async/ParallelFor.h"
-#include "FileHelpers.h"
-#include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorSaveProvider.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "Engine/StaticMesh.h"
 #endif
 
 static int32 GUseStreamingManagerForCameras = 1;
@@ -195,9 +197,9 @@ namespace UE::Landscape
 #if WITH_EDITOR
 	bool HasModifiedLandscapes()
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -211,9 +213,9 @@ namespace UE::Landscape
 
 	void SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -225,9 +227,9 @@ namespace UE::Landscape
 
 	void MarkModifiedLandscapesAsDirty(EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -239,9 +241,9 @@ namespace UE::Landscape
 
 	void BuildGrassMaps(EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -253,9 +255,9 @@ namespace UE::Landscape
 
 	void BuildPhysicalMaterial(EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -267,9 +269,9 @@ namespace UE::Landscape
 
 	void BuildNanite(EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -281,9 +283,9 @@ namespace UE::Landscape
 
 	void BuildAll(EBuildFlags InBuildFlags)
 	{
-		if (GEditor)
+		if (GetEditorWorldProvider())
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			if (UWorld* World = GetEditorWorldProvider()->GetEditorWorld())
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -866,7 +868,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	for (ALandscapeProxy* Proxy : ActiveProxies)
 	{
 #if WITH_EDITOR
-		if (GIsEditor && !World->IsPlayInEditor() && GEditor->PlayWorld == nullptr)
+		if (GIsEditor && !World->IsPlayInEditor() && (!GetEditorEngineProvider() || GetEditorEngineProvider()->GetEditorPlayWorld() == nullptr))
 		{
 			if (ALandscape* Landscape = Cast<ALandscape>(Proxy))
 			{
@@ -939,7 +941,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		FActionableMessage ActionableMessage;
 		const FName LandscapeMessageProvider = "Landscape";
 
-		if (!(GEditor->bIsSimulatingInEditor || (GEditor->PlayWorld != nullptr)) && GetActionableMessage(ActionableMessage))
+		if (GetEditorEngineProvider() && !(GetEditorEngineProvider()->IsSimulatingInEditor() || (GetEditorEngineProvider()->GetEditorPlayWorld() != nullptr)) && GetActionableMessage(ActionableMessage))
 		{
 			ActionableMessageSubsystem->SetActionableMessage(LandscapeMessageProvider, ActionableMessage);
 		}
@@ -1224,15 +1226,18 @@ void ULandscapeSubsystem::SaveModifiedLandscapes(UE::Landscape::EBuildFlags InBu
 	const bool bNotifyNoPackagesSaved = false;
 	const bool bCanBeDeclined = true;
 
-	FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
-		[PackagesToSave](UPackage* DirtyPackage)
-		{
-			if (PackagesToSave.Contains(DirtyPackage->GetFName()))
+	if (GetEditorSaveProvider())
+	{
+		GetEditorSaveProvider()->SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages, bFastSave, bNotifyNoPackagesSaved, bCanBeDeclined, nullptr,
+			[PackagesToSave](UPackage* DirtyPackage)
 			{
-				return false;
-			}
-			return true;
-		});
+				if (PackagesToSave.Contains(DirtyPackage->GetFName()))
+				{
+					return false;
+				}
+				return true;
+			});
+	}
 
 	// If Package wasn't saved it is still in the LandscapeInfo ModifiedPackage list, set its dirty flag back to false.
 	int32 NumPackagesNotProcessed = 0;

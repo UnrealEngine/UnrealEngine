@@ -20,24 +20,21 @@
 #include "Algo/AllOf.h"
 #include "Algo/ForEach.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Editor/EditorEngine.h"
-#include "Editor/UnrealEdEngine.h"
-#include "EditorDirectories.h"
+#include "Editor/IEditorDirectoriesProvider.h"
+#include "Editor/IEditorSelectionProvider.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "LandscapeComponent.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "LandscapeSettings.h"
-#include "ObjectTools.h"
-#include "Selection.h"
-#include "UnrealEdGlobals.h"
+#include "Misc/PackageName.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
 // Channel remapping
 extern const size_t ChannelOffsets[4];
-extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
 extern int32 GGrassMapUseRuntimeGeneration;
@@ -51,6 +48,27 @@ static TAutoConsoleVariable<bool> CVarLandscapeDebugShaders(
 
 namespace UE::Landscape
 {
+
+#if WITH_EDITOR
+namespace
+{
+	// Mirrors ELastDirectory::LEVEL (UnrealEd's EditorDirectories.h), erased to int for IEditorDirectoriesProvider.
+	constexpr int32 EditorLastDirectory_LEVEL = 10;
+
+	// Local reimplementation of ObjectTools::SanitizeInvalidChars: replaces each invalid character with '_'.
+	FString SanitizeInvalidChars(const FString& InText, const TCHAR* InvalidChars)
+	{
+		FString SanitizedText = InText;
+		const TCHAR* InvalidChar = InvalidChars ? InvalidChars : TEXT("");
+		while (*InvalidChar)
+		{
+			SanitizedText.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
+			++InvalidChar;
+		}
+		return SanitizedText;
+	}
+}
+#endif // WITH_EDITOR
 
 bool DoesPlatformSupportEditLayers(EShaderPlatform InShaderPlatform)
 {
@@ -256,7 +274,8 @@ FString GetSharedAssetsPath(const FString& InPath)
 
 	if (Path.StartsWith("/Temp/"))
 	{
-		Path = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::LEVEL) / Path.RightChop(FString("/Temp/").Len());
+		const FString LevelDirectory = GEditorDirectoriesProvider ? GEditorDirectoriesProvider->GetLastDirectory(EditorLastDirectory_LEVEL) : FString();
+		Path = LevelDirectory / Path.RightChop(FString("/Temp/").Len());
 	}
 
 	return Path;
@@ -273,12 +292,12 @@ FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& I
 	FString PackageFilename;
 	int32 Suffix = 1;
 
-	OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo"), *ObjectTools::SanitizeInvalidChars(*InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS)));
+	OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo"), *SanitizeInvalidChars(InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS)));
 	FPackageName::TryConvertFilenameToLongPackageName(InPackagePath / OutLayerObjectName.ToString(), PackageName);
 
 	while (FPackageName::DoesPackageExist(PackageName, &PackageFilename))
 	{
-		OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo_%d"), *ObjectTools::SanitizeInvalidChars(*InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS), Suffix));
+		OutLayerObjectName = FName(*FString::Printf(TEXT("%s_LayerInfo_%d"), *SanitizeInvalidChars(InLayerName.ToString(), INVALID_LONGPACKAGE_CHARACTERS), Suffix));
 		if (!FPackageName::TryConvertFilenameToLongPackageName(InPackagePath / OutLayerObjectName.ToString(), PackageName))
 		{
 			break;
@@ -575,12 +594,15 @@ bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool
 	bool bSuccess = true;
 	check(Algo::AllOf(InActorsToDelete, [InWorld](AActor* Actor) { return (Actor != nullptr) && (Actor->GetWorld() == InWorld); }));
 	// If UI is allowed, prefer UUnrealEdEngine::DeleteActors, which handles references to the actor being deleted and asks the user what to do about it :
-	if (bInAllowUI && GUnrealEd && GUnrealEd->GetSelectedActors() && GUnrealEd->GetSelectedActors()->GetElementSelectionSet())
+	bool bHandledByEditor = false;
+	if (bInAllowUI && GetEditorSelectionProvider())
 	{
-		bSuccess = GUnrealEd->DeleteActors(InActorsToDelete, InWorld, GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+		bSuccess = GetEditorSelectionProvider()->DeleteActorsViaEditor(InActorsToDelete, InWorld, bHandledByEditor);
 	}
-	else
+
+	if (!bHandledByEditor)
 	{
+		bSuccess = true;
 		Algo::ForEach(InActorsToDelete, [InWorld, &bSuccess](AActor* Actor)
 			{
 				bSuccess &= InWorld->DestroyActor(Actor);

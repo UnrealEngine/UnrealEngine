@@ -231,6 +231,17 @@ public:
 			Selection->EndBatchSelectOperation(bNotify);
 		}
 	}
+
+	virtual bool DeleteActorsViaEditor(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool& bOutHandled) override
+	{
+		if (GUnrealEd && GUnrealEd->GetSelectedActors() && GUnrealEd->GetSelectedActors()->GetElementSelectionSet())
+		{
+			bOutHandled = true;
+			return GUnrealEd->DeleteActors(InActorsToDelete, InWorld, GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+		}
+		bOutHandled = false;
+		return false;
+	}
 };
 
 // ---------------------------------------------------------------------------
@@ -778,6 +789,7 @@ class FEditorDirectoriesProviderImpl final : public IEditorDirectoriesProvider
 {
 public:
 	virtual void SetLastDirectory(int32 InLastDir, const FString& InLastStr) override { FEditorDirectories::Get().SetLastDirectory(static_cast<ELastDirectory::Type>(InLastDir), InLastStr); }
+	virtual FString GetLastDirectory(int32 InLastDir) const override { return FEditorDirectories::Get().GetLastDirectory(static_cast<ELastDirectory::Type>(InLastDir)); }
 };
 
 // ---------------------------------------------------------------------------
@@ -1651,9 +1663,15 @@ static struct FEditorMaterialGraphProviderRegistrar
 
 } // namespace UE::Editor::Private
 
+// Defined in StaticLightingSystem/StaticLightingExport.cpp (UnrealEd-side impl of the Landscape-owned
+// ILandscapeStaticLightingProvider). Registered here so its translation unit is anchored against dead-stripping.
+extern void RegisterLandscapeStaticLightingProvider();
+extern void UnregisterLandscapeStaticLightingProvider();
+
 void RegisterUnrealEdEditorProviders()
 {
 	using namespace UE::Editor::Private;
+	RegisterLandscapeStaticLightingProvider();
 	SetEditorWorldProvider(&GWorldProviderImpl);
 	SetEditorSelectionProvider(&GSelectionProviderImpl);
 	SetEditorTransactionProvider(&GTransactionProviderImpl);
@@ -1669,6 +1687,7 @@ void RegisterUnrealEdEditorProviders()
 
 void UnregisterUnrealEdEditorProviders()
 {
+	UnregisterLandscapeStaticLightingProvider();
 	SetEditorWorldProvider(nullptr);
 	SetEditorSelectionProvider(nullptr);
 	SetEditorTransactionProvider(nullptr);

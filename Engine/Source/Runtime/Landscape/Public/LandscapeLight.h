@@ -33,7 +33,7 @@ public:
 	* Export static lighting mapping instance data to an exporter 
 	* @param Exporter - export interface to process static lighting data
 	*/
-	UNREALED_API virtual void ExportMapping(FLightmassExporter* Exporter);
+	LANDSCAPE_API virtual void ExportMapping(FLightmassExporter* Exporter);
 	LANDSCAPE_API virtual void Serialize(FArchive& Ar);
 
 #endif	//WITH_EDITOR
@@ -71,7 +71,7 @@ public:
 	 * Export static lighting mapping instance data to an exporter 
 	 * @param Exporter - export interface to process static lighting data
 	 */
-	UNREALED_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
+	LANDSCAPE_API virtual void ExportMapping(class FLightmassExporter* Exporter) override;
 #endif	//WITH_EDITOR
 
 	/** Whether or not this mapping should be processed or imported */
@@ -104,7 +104,7 @@ public:
 	* Export static lighting mesh instance data to an exporter 
 	* @param Exporter - export interface to process static lighting data
 	**/
-	UNREALED_API virtual void ExportMeshInstance(FLightmassExporter* Exporter) const;
+	LANDSCAPE_API virtual void ExportMeshInstance(FLightmassExporter* Exporter) const;
 #endif	//WITH_EDITOR
 
 protected:

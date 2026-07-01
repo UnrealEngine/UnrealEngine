@@ -54,7 +54,6 @@ public class Landscape : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"EditorFramework",
-					"UnrealEd",
 					"MaterialUtilities",
 					"SlateCore",
 					"Slate",
@@ -72,7 +71,6 @@ public class Landscape : ModuleRules
 
 			CircularlyReferencedDependentModules.AddRange(
 				new string[] {
-					"UnrealEd",
 					"MeshUtilities",
 				}
 			);
