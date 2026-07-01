@@ -610,9 +610,23 @@ void UInterchangeImportPresetAsset::CachePipelineObjects()
 
 	const int32 PipelineCount = ImportPipelineClassPaths.Num();
 
-	if (!ensure(PipelineCount == ImportPipelines.Num() && CachedPipelines.Num() == PipelineCount))
+	// Return if count of pipeline object's classes differ from count of cached Json string
+	if (!ensure(CachedPipelines.Num() == PipelineCount))
 	{
-		UE_LOGF(LogInterchangeEngine, Error, "Mismatching number of pipeline object classes, Json strings or objects");
+		UE_LOGF(LogInterchangeEngine, Error, "Mismatching number of pipeline object classes and cached Json strings");
+		return;
+	}
+
+	// This asset was loaded but cached pipelines were not processed. No need to cache
+	if (bWasLoaded && !EnumHasAnyFlags(LoadedStatus, PresetAsset::ELoadedStatus::CachesProcessed))
+	{
+		return;
+	}
+
+	// Abort if count of pipeline object's classes differ from count of in memory pipeline objects
+	if (!ensure(PipelineCount == ImportPipelines.Num()))
+	{
+		UE_LOGF(LogInterchangeEngine, Error, "Mismatching number of pipeline object classes, in memory pipeline objects");
 		return;
 	}
 
