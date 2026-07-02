@@ -393,6 +393,11 @@ void FEditorViewportClient::TakeOwnershipOfModeManager(TSharedPtr<FEditorModeToo
 	ModeManagerPtr = ModeTools;
 }
 
+IEditorModeInteractionContext* FEditorViewportClient::GetModeInteractionContext() const
+{
+	return ModeTools.Get();
+}
+
 float const FEditorViewportClient::SafePadding = 0.075f;
 
 static int32 ViewOptionIndex = 0;

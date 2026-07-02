@@ -16,7 +16,7 @@ class UTransformProxy;
 class FEditorViewportClientBase;
 
 /**
- * FEditorTransformGizmoDataBinder is a helper class for binding a UTransformGizmo to a FEditorModeTools
+ * FEditorTransformGizmoDataBinder is a helper class for binding a UTransformGizmo to a mode manager (IEditorModeInteractionContext)
  */
 
 class FEditorTransformGizmoDataBinder : public TSharedFromThis<FEditorTransformGizmoDataBinder>

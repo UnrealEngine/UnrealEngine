@@ -7,22 +7,20 @@
 #include "EditorInteractiveGizmoSubsystem.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "InteractiveToolsContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoBuilder.h"
 #include "EditorGizmos/EditorTransformGizmoDataBinder.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "EditorModes.h"
-#include "Editor.h"
-#include "LevelEditorViewport.h"
 #include "Modules/ModuleManager.h"
 #include "Tools/DefaultEdMode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformGizmoUtil)
 
-bool UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(FEditorModeTools* InModeTools)
+bool UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(IEditorModeInteractionContext* InModeTools)
 {
-	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(InModeTools);
+	const UInteractiveToolsContext* ToolsContext = InModeTools ? InModeTools->GetModeManagerToolsContext() : nullptr;
 	if (ensure(ToolsContext))
 	{
 		const UEditorTransformGizmoContextObject* Found = ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>();
@@ -42,9 +40,9 @@ bool UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(FEditorMo
 	return false;
 }
 
-bool UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(FEditorModeTools* InModeTools)
+bool UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(IEditorModeInteractionContext* InModeTools)
 {
-	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(InModeTools);
+	const UInteractiveToolsContext* ToolsContext = InModeTools ? InModeTools->GetModeManagerToolsContext() : nullptr;
 	if (ensure(ToolsContext))
 	{
 		UEditorTransformGizmoContextObject* Found = ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>();
@@ -162,7 +160,7 @@ void UEditorTransformGizmoContextObject::UnregisterGizmosWithManager(UInteractiv
 	bGizmosRegistered = false;
 }
 
-void UEditorTransformGizmoContextObject::Initialize(FEditorModeTools* InModeTools)
+void UEditorTransformGizmoContextObject::Initialize(IEditorModeInteractionContext* InModeTools)
 {
 	if (ensure(InModeTools && !ModeTools))
 	{
@@ -215,7 +213,7 @@ UTransformGizmo* UEditorTransformGizmoContextObject::CreateTransformGizmo(
 	return NewGizmo;
 }
 
-FEditorModeTools* UEditorTransformGizmoContextObject::GetModeTools() const
+IEditorModeInteractionContext* UEditorTransformGizmoContextObject::GetModeTools() const
 {
 	return ModeTools;
 }
@@ -225,7 +223,7 @@ UEditorTransformGizmoContextObject::FOnGizmoCreated& UEditorTransformGizmoContex
 	return OnGizmoCreated;
 }
 
-void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewportClient*>& InViewportClients) const
+void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewportClientBase*>& InViewportClients) const
 {
 	if (!ModeTools)
 	{
@@ -233,15 +231,15 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	}
 
 	// get viewports pointing at ModeTools
-	const TArray<FEditorViewportClient*> ViewportClients = InViewportClients.FilterByPredicate([this](const FEditorViewportClient* ViewportClient)
+	const TArray<FEditorViewportClientBase*> ViewportClients = InViewportClients.FilterByPredicate([this](const FEditorViewportClientBase* ViewportClient)
 	{
-		return ViewportClient && ViewportClient->GetModeTools() == ModeTools;
+		return ViewportClient && ViewportClient->GetModeInteractionContext() == ModeTools;
 	});
 
 	// remove useless gizmo
 	if (ViewportClients.IsEmpty())
 	{
-		const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+		const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
 		if (ensure(ToolsContext))
 		{
 			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
@@ -254,17 +252,17 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	const bool bIsFocusStillAvailable = ViewportClients.Contains(ModeTools->GetFocusedViewportClient());
 	if (!bIsFocusStillAvailable)
 	{
-		const int32 Index = ViewportClients.IndexOfByPredicate([](const FEditorViewportClient* ViewportClient)
+		const int32 Index = ViewportClients.IndexOfByPredicate([](const FEditorViewportClientBase* ViewportClient)
 		{
 			return ViewportClient->IsVisible();
 		});
 		if (Index != INDEX_NONE)
 		{
-			ModeTools->ReceivedFocus(ViewportClients[Index], ViewportClients[Index]->Viewport);
+			ModeTools->ReceivedFocus(ViewportClients[Index], ViewportClients[Index]->GetViewport());
 		}
 	}
-	
-	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+
+	const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
 	if (!ensure(ToolsContext))
 	{
 		return;
@@ -294,7 +292,7 @@ void UEditorTransformGizmoContextObject::SetGizmosEnabled(bool bInEnabled)
 		}
 			
 		// remove viewports' binding + gizmos as they are useless
-		const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+		const UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext();
 		if (ensure(ToolsContext))
 		{
 			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
@@ -314,7 +312,7 @@ void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 	{
 		bool bEnableGizmos = bUseNewTRSGizmos;
 	
-		if (UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
+		if (UInteractiveToolsContext* ToolsContext = ModeTools->GetModeManagerToolsContext())
 		{
 			if (UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager))
 			{
@@ -362,15 +360,24 @@ void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 
 void UEditorTransformGizmoContextObject::InitializeViewportsBinding()
 {
-	if (GEditor)
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	if (EditorAccess->IsEditorAvailable())
 	{
 		// check added/removed viewports to ensure that ModeTools' FocusedViewportClient is still safe to use
+		// (Get, not GetChecked: this fires from UEditorEngine::RemoveViewportClients during editor exit,
+		// after the provider is unregistered in UEditorEngine::PreExit)
 		auto OnViewportClientsChanged = [this]()
 		{
-			const TArray<FEditorViewportClient*> ViewportClients =
-				GEditor->GetAllViewportClients().FilterByPredicate([this](const FEditorViewportClient* ViewportClient)
+			IEditorInteractionEditorAccess* Access = IEditorInteractionEditorAccess::Get();
+			if (!Access)
+			{
+				return;
+			}
+
+			const TArray<FEditorViewportClientBase*> ViewportClients =
+				Access->GetAllViewportClients().FilterByPredicate([this](const FEditorViewportClientBase* ViewportClient)
 				{
-					return ViewportClient && ViewportClient->GetModeTools() == ModeTools;
+					return ViewportClient && ViewportClient->GetModeInteractionContext() == ModeTools;
 				});
 
 			UpdateGizmo(ViewportClients);
@@ -379,23 +386,24 @@ void UEditorTransformGizmoContextObject::InitializeViewportsBinding()
 		// bind ViewportClientsChangedHandle if needed
         if (!ViewportClientsChangedHandle.IsValid())
         {
-        	ViewportClientsChangedHandle = GEditor->OnViewportClientListChanged().AddLambda(OnViewportClientsChanged);
+        	ViewportClientsChangedHandle = EditorAccess->RegisterViewportClientListChangedHandler(OnViewportClientsChanged);
         }
-    
+
 		// initialize
         OnViewportClientsChanged();
 
 		auto OnLevelViewportClientsChanged = [this]()
 		{
-			if (!ModeTools)
+			IEditorInteractionEditorAccess* Access = IEditorInteractionEditorAccess::Get();
+			if (!ModeTools || !Access)
 			{
 				return;
 			}
 
 			const bool bIsLevelViewportClient =
-			GEditor->GetLevelViewportClients().ContainsByPredicate([this](const FLevelEditorViewportClient* ViewportClient)
+			Access->GetLevelViewportClients().ContainsByPredicate([this](const FEditorViewportClientBase* ViewportClient)
 			{
-				return ViewportClient && ViewportClient->GetModeTools() == ModeTools;
+				return ViewportClient && ViewportClient->GetModeInteractionContext() == ModeTools;
 			});
 
 			if (bIsLevelViewportClient)
@@ -414,7 +422,7 @@ void UEditorTransformGizmoContextObject::InitializeViewportsBinding()
 
 		if (!LevelViewportClientsChangedHandle.IsValid())
 		{
-			LevelViewportClientsChangedHandle = GEditor->OnLevelViewportClientListChanged().AddLambda(OnLevelViewportClientsChanged);
+			LevelViewportClientsChangedHandle = EditorAccess->RegisterLevelViewportClientListChangedHandler(OnLevelViewportClientsChanged);
 		}
 		OnLevelViewportClientsChanged();
 	}
@@ -437,20 +445,24 @@ void UEditorTransformGizmoContextObject::RemoveGizmoManagerBinding()
 
 void UEditorTransformGizmoContextObject::RemoveViewportsBinding()
 {
+	// The provider is unregistered at the start of UEditorEngine::PreExit, before gizmo contexts shut
+	// down — teardown must tolerate its absence.
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get();
+
 	if (ViewportClientsChangedHandle.IsValid())
 	{
-		if (ensure(GEditor))
+		if (EditorAccess)
 		{
-			GEditor->OnViewportClientListChanged().Remove(ViewportClientsChangedHandle);
+			EditorAccess->UnregisterViewportClientListChangedHandler(ViewportClientsChangedHandle);
 		}
 		ViewportClientsChangedHandle.Reset();
 	}
 
 	if (LevelViewportClientsChangedHandle.IsValid())
 	{
-		if (ensure(GEditor))
+		if (EditorAccess)
 		{
-			GEditor->OnLevelViewportClientListChanged().Remove(LevelViewportClientsChangedHandle);
+			EditorAccess->UnregisterLevelViewportClientListChangedHandler(LevelViewportClientsChangedHandle);
 		}
 		LevelViewportClientsChangedHandle.Reset();
 	}

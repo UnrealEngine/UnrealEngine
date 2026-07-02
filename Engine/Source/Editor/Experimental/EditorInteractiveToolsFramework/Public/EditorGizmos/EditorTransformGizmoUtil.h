@@ -12,8 +12,8 @@ struct FGizmosParameters;
 class UInteractiveToolsContext;
 class UInteractiveToolManager;
 class UTransformGizmo;
-class FEditorModeTools;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
+class IEditorModeInteractionContext;
 class UEditorInteractiveGizmoManager;
 class UEditorTransformGizmoContextObject;
 class UTransformProxy;
@@ -34,13 +34,13 @@ namespace EditorTransformGizmoUtil
 	 * ToolsContext's ContextObjectStore
 	 * @return true if the ContextObjectStore now has a UEditorTransformGizmoContextObject (whether it already existed, or was created)
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API bool RegisterTransformGizmoContextObject(FEditorModeTools* InModeTools);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API bool RegisterTransformGizmoContextObject(IEditorModeInteractionContext* InModeTools);
 
 	/**
 	 * Remove any existing UEditorTransformGizmoContextObject from the ToolsContext's ContextObjectStore
 	 * @return true if the ContextObjectStore no longer has a UEditorTransformGizmoContextObject (whether it was removed, or did not exist)
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API bool UnregisterTransformGizmoContextObject(FEditorModeTools* InModeTools);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API bool UnregisterTransformGizmoContextObject(IEditorModeInteractionContext* InModeTools);
 
 	/**
 	 * Spawn an editor like Transform Gizmo. ToolManager's ToolsContext must have a UEditorTransformGizmoContextObject registered 
@@ -81,7 +81,7 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterGizmosWithManager(UInteractiveToolManager* InToolManager);
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void UnregisterGizmosWithManager(UInteractiveToolManager* InToolManager);
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(FEditorModeTools* InModeTools);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(IEditorModeInteractionContext* InModeTools);
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void Shutdown();
 	
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetGizmosEnabled(bool bInEnabled);
@@ -89,7 +89,7 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmo* CreateTransformGizmo(
 		UEditorInteractiveGizmoManager* InGizmoManager, const FString& InInstanceIdentifier, void* InOwner) const;
 	
-	EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorModeTools* GetModeTools() const;
+	EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorModeInteractionContext* GetModeTools() const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoCreated, UTransformGizmo*);
 	EDITORINTERACTIVETOOLSFRAMEWORK_API FOnGizmoCreated& OnGizmoCreatedDelegate();
@@ -103,7 +103,7 @@ public:
 	
 private:
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void UpdateGizmo(const TArray<FEditorViewportClient*>& InViewportClients) const;
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void UpdateGizmo(const TArray<FEditorViewportClientBase*>& InViewportClients) const;
 	
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void InitializeGizmoManagerBinding();
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void InitializeViewportsBinding();
@@ -113,7 +113,7 @@ private:
 
 	FOnGizmoCreated OnGizmoCreated;
 	
-	FEditorModeTools* ModeTools = nullptr;
+	IEditorModeInteractionContext* ModeTools = nullptr;
 	FDelegateHandle ViewportClientsChangedHandle;
 	FDelegateHandle LevelViewportClientsChangedHandle;
 	FDelegateHandle UseNewGizmosChangedHandled;

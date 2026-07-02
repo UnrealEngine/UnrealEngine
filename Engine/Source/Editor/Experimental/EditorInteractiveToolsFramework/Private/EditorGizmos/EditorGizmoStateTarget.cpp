@@ -3,14 +3,14 @@
 #include "EditorGizmos/EditorGizmoStateTarget.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "GizmoEdModeInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorGizmoStateTarget)
 
 void UEditorGizmoStateTarget::BeginUpdate()
 {
-	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	const TSharedPtr<IEditorModeInteractionContext> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools.IsValid()))
 	{
 		if (TransactionManager)
@@ -27,12 +27,15 @@ void UEditorGizmoStateTarget::BeginUpdate()
 void UEditorGizmoStateTarget::EndUpdate()
 {
 	// For compatibility with users of FSnappingUtils - previously executed in MouseDeltaTracker for legacy gizmos
+	// (Get, not GetChecked: a transform can be ended by tool shutdown during editor exit, after the
+	// provider is unregistered in UEditorEngine::PreExit)
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
 		constexpr bool bClearImmediately = true;
-		IEditorInteractionEditorAccess::GetChecked()->ClearSnappingHelpers(bClearImmediately);
+		EditorAccess->ClearSnappingHelpers(bClearImmediately);
 	}
 
-	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	const TSharedPtr<IEditorModeInteractionContext> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
 		FGizmoState State;
@@ -49,12 +52,15 @@ void UEditorGizmoStateTarget::EndUpdate()
 void UEditorGizmoStateTarget::CancelUpdate()
 {
 	// For compatibility with users of FSnappingUtils - previously executed in MouseDeltaTracker for legacy gizmos
+	// (Get, not GetChecked: a transform can be canceled by tool shutdown during editor exit, after the
+	// provider is unregistered in UEditorEngine::PreExit)
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
 		constexpr bool bClearImmediately = true;
-		IEditorInteractionEditorAccess::GetChecked()->ClearSnappingHelpers(bClearImmediately);
+		EditorAccess->ClearSnappingHelpers(bClearImmediately);
 	}
 
-	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	const TSharedPtr<IEditorModeInteractionContext> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
 	if (ensure(ModeTools))
 	{
 		FGizmoState State;
@@ -71,13 +77,13 @@ void UEditorGizmoStateTarget::CancelUpdate()
 }
 
 UEditorGizmoStateTarget* UEditorGizmoStateTarget::Construct(
-	FEditorModeTools* InModeManager,
+	IEditorModeInteractionContext* InModeManager,
 	const FText& InDescription,
 	IToolContextTransactionProvider* TransactionManagerIn,
 	UObject* Outer)
 {
 	UEditorGizmoStateTarget* NewTarget = NewObject<UEditorGizmoStateTarget>(Outer);
-	NewTarget->WeakModeTools = InModeManager->AsShared();
+	NewTarget->WeakModeTools = InModeManager->GetWeakContext();
 	NewTarget->TransactionDescription = InDescription;
 
 	// have to explicitly configure this because we only have IToolContextTransactionProvider pointer

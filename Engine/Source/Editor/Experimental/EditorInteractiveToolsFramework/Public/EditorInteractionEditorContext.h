@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 #include "Containers/Array.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Math/MathFwd.h"
 #include "UnrealWidgetFwd.h"
@@ -16,6 +18,7 @@ class UDynamicSubsystem;
 class FViewport;
 class FEditorModeTools;
 class FEditorViewportClientBase;
+class IEditorModeInteractionContext;
 class UInteractiveToolsContext;
 struct FConvexVolume;
 
@@ -168,12 +171,6 @@ public:
 	// --- InteractiveToolsContext hierarchy access (UnrealEd-owned UModeManager/UEditorInteractiveToolsContext) ---
 
 	/**
-	 * ModeTools->GetInteractiveToolsContext() upcast to the Runtime base. The concrete
-	 * UModeManagerInteractiveToolsContext stays UnrealEd-owned; the upcast happens where the type is complete.
-	 */
-	virtual UInteractiveToolsContext* GetModeManagerToolsContext(const FEditorModeTools* ModeTools) const = 0;
-
-	/**
 	 * Forwards to UModeManagerInteractiveToolsContext::GetFocusedViewportClient() on ToolsContext (that
 	 * method falls back to the ToolManager's IToolsContextQueriesAPI focused viewport when the mode
 	 * manager has none); nullptr when ToolsContext is not a mode-manager context.
@@ -181,10 +178,45 @@ public:
 	virtual FEditorViewportClientBase* GetFocusedViewportClient(const UInteractiveToolsContext* ToolsContext) const = 0;
 
 	/**
-	 * UEditorInteractiveToolsContext::GetParentEditorModeManager() on ToolsContext; nullptr when ToolsContext
-	 * is not an editor tools context.
+	 * UEditorInteractiveToolsContext::GetParentEditorModeManager() on ToolsContext, as its module-clean
+	 * interaction surface; nullptr when ToolsContext is not an editor tools context.
 	 */
-	virtual FEditorModeTools* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const = 0;
+	virtual IEditorModeInteractionContext* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const = 0;
+
+	// --- Mode-manager interaction contexts ---
+
+	/**
+	 * ModeTools as its module-clean interaction surface. FEditorModeTools stays opaque here; the upcast
+	 * happens UnrealEd-side where the type is complete (for mode managers handed out by opaque editor
+	 * API such as IToolkitHost::GetEditorModeManager()).
+	 */
+	virtual IEditorModeInteractionContext* GetModeInteractionContext(FEditorModeTools* ModeTools) const = 0;
+
+	/** &GLevelEditorModeTools() as the module-clean interaction surface. */
+	virtual IEditorModeInteractionContext* GetLevelEditorModeContext() const = 0;
+
+	// --- GEditor viewport-client lists ---
+
+	/** GEditor != nullptr. */
+	virtual bool IsEditorAvailable() const = 0;
+
+	/** GEditor->GetAllViewportClients(), copied out base-typed. */
+	virtual TArray<FEditorViewportClientBase*> GetAllViewportClients() const = 0;
+
+	/** GEditor->GetLevelViewportClients(), copied out base-typed. */
+	virtual TArray<FEditorViewportClientBase*> GetLevelViewportClients() const = 0;
+
+	/** GEditor->OnViewportClientListChanged().AddLambda(Callback). */
+	virtual FDelegateHandle RegisterViewportClientListChangedHandler(TFunction<void()> Callback) = 0;
+
+	/** GEditor->OnViewportClientListChanged().Remove(Handle) (ensures GEditor like the original unbind sites). */
+	virtual void UnregisterViewportClientListChangedHandler(FDelegateHandle Handle) = 0;
+
+	/** GEditor->OnLevelViewportClientListChanged().AddLambda(Callback). */
+	virtual FDelegateHandle RegisterLevelViewportClientListChangedHandler(TFunction<void()> Callback) = 0;
+
+	/** GEditor->OnLevelViewportClientListChanged().Remove(Handle) (ensures GEditor like the original unbind sites). */
+	virtual void UnregisterLevelViewportClientListChangedHandler(FDelegateHandle Handle) = 0;
 
 	static EDITORINTERACTIVETOOLSFRAMEWORK_API void Set(IEditorInteractionEditorAccess* InAccess);
 	static EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractionEditorAccess* Get();

@@ -4,9 +4,10 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/Viewport.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -18,7 +19,7 @@
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "ViewportHoverEffects.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools
@@ -198,7 +199,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		return;
 	}
 
-	FEditorModeTools* ModeTools = EditorViewportClient->GetModeTools();
+	IEditorModeInteractionContext* ModeTools = EditorViewportClient->GetModeInteractionContext();
 	if (!ModeTools)
 	{
 		return;
@@ -228,10 +229,8 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	const bool bMustEncompassEntireElement = IsWindowSelection();
 
 	constexpr bool bShouldSelect = true; // bLeftMouseButtonDown
-	// Let the editor mode try to handle the selection. FEditorModeTools::FrustumSelect still takes the
-	// UnrealEd client type; every editor viewport client derives from FEditorViewportClient, so this
-	// downcast holds until that API is retyped against FEditorViewportClientBase.
-	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, static_cast<FEditorViewportClient*>(EditorViewportClient), bShouldSelect);
+	// Let the editor mode try to handle the selection.
+	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, EditorViewportClient, bShouldSelect);
 
 	if (bEditorModeHandledSelection)
 	{

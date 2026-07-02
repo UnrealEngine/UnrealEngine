@@ -34,7 +34,7 @@
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "InteractiveToolsContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "TransformGizmoEditorSettings.h"
 #include "EditorViewportClient.h"
 #include "GizmoEdModeInterface.h"
@@ -3991,10 +3991,11 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 		return;
 	}
 
-	FEditorModeTools* ModeTools = nullptr;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	IEditorModeInteractionContext* ModeTools = nullptr;
 	if (const IToolkitHost* const ToolkitHost = AssetEditorContext->GetToolkitHost())
 	{
-		ModeTools = &ToolkitHost->GetEditorModeManager();
+		ModeTools = EditorAccess->GetModeInteractionContext(&ToolkitHost->GetEditorModeManager());
 	}
 
 	if (!ModeTools)
@@ -4010,10 +4011,9 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 		return;
 	}
 
-	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
+	const bool bIsGlobalModeTools = EditorAccess->GetLevelEditorModeContext() == ModeTools;
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
-	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
-	if ((bIsGlobalModeTools && EditorAccess->ComponentVisIsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
+	if ((bIsGlobalModeTools && EditorAccess->ComponentVisIsActive()) || ModeTools->GetDragDuplicateAction() != ModeInteractionEditAction::Skip)
 	{
 		return;
 	}
@@ -4118,34 +4118,34 @@ bool UEditorTRSGizmo::AllowsDragDuplicate(EDragDuplicateContext Context) const
 		return false;
 	}
 
-	FEditorModeTools* ModeTools = nullptr;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	IEditorModeInteractionContext* ModeTools = nullptr;
 	if (const IToolkitHost* const ToolkitHost = AssetEditorContext->GetToolkitHost())
 	{
-		ModeTools = &ToolkitHost->GetEditorModeManager();
+		ModeTools = EditorAccess->GetModeInteractionContext(&ToolkitHost->GetEditorModeManager());
 	}
 
 	if (!ModeTools)
 	{
 		return false;
 	}
-	
+
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
-	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
-	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const bool bIsGlobalModeTools = EditorAccess->GetLevelEditorModeContext() == ModeTools;
 	if (bIsGlobalModeTools && EditorAccess->ComponentVisIsActive())
 	{
 		// The gizmo can capture this action but cannot execute it
 		return Context == EDragDuplicateContext::Capture;
 	}
-	
-	switch (ModeTools->GetActionDragDuplicate())
+
+	switch (ModeTools->GetDragDuplicateAction())
 	{
-	case EEditAction::Skip:
+	case ModeInteractionEditAction::Skip:
 		return true;
-	case EEditAction::Process:
+	case ModeInteractionEditAction::Process:
 		// Capture the action, but do not execute it
 		return Context == EDragDuplicateContext::Capture;
-	case EEditAction::Halt:
+	case ModeInteractionEditAction::Halt:
 		return false;
 	}
 	
@@ -4197,7 +4197,7 @@ FEditorViewportClientBase* UEditorTRSGizmo::GetEditorViewportClient() const
 		{
 			if (const UInteractiveToolsContext* const InteractiveToolsContext = ContextObjectStore->GetTypedOuter<UInteractiveToolsContext>())
 			{
-				if (const FEditorModeTools* const ModeManager = IEditorInteractionEditorAccess::GetChecked()->GetParentModeManager(InteractiveToolsContext))
+				if (const IEditorModeInteractionContext* const ModeManager = IEditorInteractionEditorAccess::GetChecked()->GetParentModeManager(InteractiveToolsContext))
 				{
 					return ModeManager->GetFocusedViewportClient();
 				}

@@ -2,7 +2,6 @@
 
 #include "ViewportInteractions/ViewportLegacyClickInteraction.h"
 
-#include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 

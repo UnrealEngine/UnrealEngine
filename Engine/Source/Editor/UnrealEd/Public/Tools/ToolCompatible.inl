@@ -20,7 +20,7 @@ FReply TToolCompatibleMixin<ToolCompatibleWidget>::OnFocusReceived(const FGeomet
 	FReply Reply = ToolCompatibleWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 	if (FWidgetModeManager* WidgetModeManager = GetWidgetModeManger())
 	{
-		WidgetModeManager->ReceivedFocus(nullptr, nullptr);
+		WidgetModeManager->ReceivedFocus(static_cast<FEditorViewportClient*>(nullptr), nullptr);
 	}
 	return Reply;
 }

@@ -668,7 +668,8 @@ FEditorModeTools* FDirectControl::GetModeTools() const
 {
 	if (UEditorTransformGizmoContextObject* Context = WeakContext.IsValid() ? WeakContext.Get() : nullptr)
 	{
-		return Context->GetModeTools();	
+		// The gizmo context hands out the module-clean interaction surface; FEditorModeTools is its only implementer.
+		return static_cast<FEditorModeTools*>(Context->GetModeTools());
 	}
 	return nullptr;
 }

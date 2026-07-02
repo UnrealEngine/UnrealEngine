@@ -15,7 +15,7 @@
 
 #include "EditorGizmoStateTarget.generated.h"
 
-class FEditorModeTools;
+class IEditorModeInteractionContext;
 class IToolContextTransactionProvider;
 class UTransformGizmo;
 
@@ -46,7 +46,7 @@ public:
 	/**
 	 * TWeakPtr to mode manager to interface with
 	 */
-	TWeakPtr<FEditorModeTools> WeakModeTools;
+	TWeakPtr<IEditorModeInteractionContext> WeakModeTools;
 
 	/**
 	* Localized text description of the transaction (used if TransactionManager is not null) 
@@ -66,7 +66,7 @@ public:
 	 * @param TransactionManagerIn pointer to the object to manage transactions (if no Begin/End functions is provided by BeginUpdate)
 	 */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API static UEditorGizmoStateTarget* Construct(
-		FEditorModeTools* InModeManager,
+		IEditorModeInteractionContext* InModeManager,
 		const FText& InDescription,
 		IToolContextTransactionProvider* TransactionManagerIn,
 		UObject* Outer = (UObject*)GetTransientPackage());

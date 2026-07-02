@@ -11,7 +11,7 @@
 
 class FCameraControllerUserImpulseData;
 class FEditorCameraController;
-class FEditorModeTools;
+class IEditorModeInteractionContext;
 class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;
@@ -282,7 +282,7 @@ public:
 		return TransformGizmo;
 	}
 
-	FEditorModeTools* GetModeTools() const;
+	IEditorModeInteractionContext* GetModeTools() const;
 
 	UE_API FEditorViewportClientBase* GetEditorViewportClient() const;
 

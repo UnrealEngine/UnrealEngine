@@ -5,7 +5,7 @@
 #include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "EditorViewportClientBase.h"
 #include "InputCoreTypes.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -115,9 +115,9 @@ void UDragToolInteraction::Initialize(UViewportInteractionsBehaviorSource* const
 {
 	UViewportInteraction::Initialize(InViewportInteractionsBehaviorSource);
 
-	if (const FEditorModeTools* const ModeTools = GetModeTools())
+	if (const IEditorModeInteractionContext* const ModeTools = GetModeTools())
 	{
-		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools));
+		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetModeManagerToolsContext());
 	}
 }
 

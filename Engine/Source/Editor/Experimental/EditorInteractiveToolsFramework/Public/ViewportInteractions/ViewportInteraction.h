@@ -11,7 +11,7 @@
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class FCanvas;
-class FEditorModeTools;
+class IEditorModeInteractionContext;
 class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;
@@ -166,10 +166,10 @@ public:
 	 * Used to know whether this interaction should be added or not to the current Mode.
 	 * Should be called on the class CDO to avoid instantiating interactions which might not be used.
 	 */
-	bool IsCurrentModeSupported(const FEditorModeTools* InModeTools) const;
+	bool IsCurrentModeSupported(const IEditorModeInteractionContext* InModeTools) const;
 
 protected:
-	UE_API FEditorModeTools* GetModeTools() const;
+	UE_API IEditorModeInteractionContext* GetModeTools() const;
 	UE_API FEditorViewportClientBase* GetEditorViewportClient() const;
 	
 	UE_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);

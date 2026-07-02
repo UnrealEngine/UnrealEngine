@@ -10,7 +10,7 @@
 #include "EditorInteractiveGizmoConditionalBuilder.h"
 #include "EditorInteractiveGizmoSelectionBuilder.h"
 #include "EditorInteractiveGizmoSubsystem.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "InteractiveToolsContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
@@ -151,12 +151,12 @@ UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager()
 }
 
 
-void UEditorInteractiveGizmoManager::InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn, UInputRouter* InputRouterIn, FEditorModeTools* InEditorModeManager)
+void UEditorInteractiveGizmoManager::InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPIIn, IToolsContextTransactionsAPI* TransactionsAPIIn, UInputRouter* InputRouterIn, IEditorModeInteractionContext* InEditorModeManager)
 {
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn, InputRouterIn);
 	EditorModeManager = InEditorModeManager;
 
-	if (UInteractiveToolsContext* InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(EditorModeManager))
+	if (UInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetModeManagerToolsContext())
 	{
 		// @note: this doesn't re-register if a snapping manager already exists
 		UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
@@ -170,7 +170,7 @@ void UEditorInteractiveGizmoManager::Shutdown()
 	// next mode has already entered), which would remove the snapping manager out from under it.
 	if (EditorModeManager)
 	{
-		if (UInteractiveToolsContext* InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(EditorModeManager))
+		if (UInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetModeManagerToolsContext())
 		{
 			if (InteractiveToolsContext->GizmoManager == this)
 			{
@@ -337,11 +337,11 @@ void UEditorInteractiveGizmoManager::SetAllowEditorGizmos(bool bInAllowed)
 	}
 }
 
-bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(const FEditorModeTools* ModeTools)
+bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(const IEditorModeInteractionContext* ModeTools)
 {
 	if (ModeTools && ModeTools->SupportsViewportITF())
 	{
-		if (const UInteractiveToolsContext* Context = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
+		if (const UInteractiveToolsContext* Context = ModeTools->GetModeManagerToolsContext())
 		{
 			if (const UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(Context->GizmoManager))
 			{

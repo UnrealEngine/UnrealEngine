@@ -1336,7 +1336,7 @@ bool FEditorModeTools::AllowsViewportDragTool() const
 	return bCanUseDragTool;
 }
 
-/** Notifies all active modes that a map change has occured */
+/** Notifies all active modes that a map change has occurred */
 void FEditorModeTools::MapChangeNotify()
 {
 	ForEachEdMode([](UEdMode* Mode)
@@ -2248,6 +2248,45 @@ bool FEditorModeTools::IsOperationSupportedForCurrentAsset(EAssetOperation InOpe
 UModeManagerInteractiveToolsContext* FEditorModeTools::GetInteractiveToolsContext() const
 {
 	return InteractiveToolsContext;
+}
+
+UInteractiveToolsContext* FEditorModeTools::GetModeManagerToolsContext() const
+{
+	return GetInteractiveToolsContext();
+}
+
+bool FEditorModeTools::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClientBase* InViewportClient, bool InSelect)
+{
+	return FrustumSelect(InFrustum, static_cast<FEditorViewportClient*>(InViewportClient), InSelect);
+}
+
+bool FEditorModeTools::ReceivedFocus(FEditorViewportClientBase* InViewportClient, FViewport* Viewport)
+{
+	return ReceivedFocus(static_cast<FEditorViewportClient*>(InViewportClient), Viewport);
+}
+
+int32 FEditorModeTools::GetDragDuplicateAction()
+{
+	return static_cast<int32>(GetActionDragDuplicate());
+}
+
+FDelegateHandle FEditorModeTools::AddUniqueWidgetModeChangedHandler(UObject* BoundObject, TFunction<void(UE::Widget::EWidgetMode)> Callback)
+{
+	if (!WidgetModeChangedEvent.IsBoundToObject(BoundObject))
+	{
+		return WidgetModeChangedEvent.AddWeakLambda(BoundObject, MoveTemp(Callback));
+	}
+	return FDelegateHandle();
+}
+
+void FEditorModeTools::RemoveWidgetModeChangedHandlers(const UObject* BoundObject)
+{
+	WidgetModeChangedEvent.RemoveAll(BoundObject);
+}
+
+TWeakPtr<IEditorModeInteractionContext> FEditorModeTools::GetWeakContext()
+{
+	return TWeakPtr<IEditorModeInteractionContext>(AsShared());
 }
 
 bool FEditorModeTools::UsesViewportITF() const

@@ -17,7 +17,7 @@
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class FCanvas;
-class FEditorModeTools;
+class IEditorModeInteractionContext;
 class IToolsContextQueriesAPI;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
@@ -56,7 +56,7 @@ protected:
 	UE_API UEditorInteractiveGizmoManager();
 
 	/** Initialize the GizmoManager with the necessary Context-level state. UEdModeInteractiveToolsContext calls this, you should not. */
-	UE_API virtual void InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI, UInputRouter* InputRouter, FEditorModeTools* InEditorModeManager);
+	UE_API virtual void InitializeWithEditorModeManager(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI, UInputRouter* InputRouter, IEditorModeInteractionContext* InEditorModeManager);
 
 	// UInteractiveGizmoManager interface
 	UE_API virtual void Shutdown() override;
@@ -148,7 +148,7 @@ public:
 	/**
 	 * Returns true if editor gizmos are enabled for the provided ModeTools instance.
 	 */
-	static UE_API bool AreEditorGizmosAllowed(const FEditorModeTools* ModeTools);
+	static UE_API bool AreEditorGizmosAllowed(const IEditorModeInteractionContext* ModeTools);
 
 	/**
 	 * Returns true if the new TRS gizmos are used.
@@ -237,7 +237,7 @@ protected:
 	TMap<TObjectPtr<UInteractiveGizmoBuilder>, TObjectPtr<UInteractiveGizmo>> CachedGizmoMap;
 
 	/** @todo: remove when GetShowEditorGizmos() is moved to gizmo context object */
-	FEditorModeTools* EditorModeManager = nullptr;
+	IEditorModeInteractionContext* EditorModeManager = nullptr;
 
 	/** Whether Editor gizmos are ever allowed in this context. Layered on top of UsesNewTRSGizmos() */
 	bool bAllowEditorGizmos = true;

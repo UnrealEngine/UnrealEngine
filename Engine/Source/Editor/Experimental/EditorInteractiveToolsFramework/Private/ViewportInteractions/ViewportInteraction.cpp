@@ -2,7 +2,7 @@
 
 #include "ViewportInteractions/ViewportInteraction.h"
 
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -137,7 +137,7 @@ void UViewportInteraction::BeginDestroy()
 	}
 }
 
-FEditorModeTools* UViewportInteraction::GetModeTools() const
+IEditorModeInteractionContext* UViewportInteraction::GetModeTools() const
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -202,7 +202,7 @@ void UViewportInteraction::RegisterInputBehaviors(TArray<UInputBehavior*> InBeha
 	}
 }
 
-bool UViewportInteraction::IsCurrentModeSupported(const FEditorModeTools* InModeTools) const
+bool UViewportInteraction::IsCurrentModeSupported(const IEditorModeInteractionContext* InModeTools) const
 {
 	if (InModeTools)
 	{

@@ -3,12 +3,10 @@
 
 #include "EditorGizmos/EditorTransformGizmoDataBinder.h"
 
-#include "EditorModeManager.h"
+#include "EditorInteractionEditorContext.h"
+#include "EditorModeInteractionContext.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
-#include "EditorViewportClient.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/UnrealEdEngine.h"
 
 FEditorTransformGizmoDataBinder::~FEditorTransformGizmoDataBinder()
 {
@@ -45,13 +43,13 @@ void FEditorTransformGizmoDataBinder::BindToGizmoContextObject(UEditorTransformG
 
 void FEditorTransformGizmoDataBinder::BindToUninitializedGizmo(UTransformGizmo* InGizmo)
 {
-	FEditorModeTools* ModeTools = WeakContext.IsValid() ? WeakContext->GetModeTools() : nullptr;
+	IEditorModeInteractionContext* ModeTools = WeakContext.IsValid() ? WeakContext->GetModeTools() : nullptr;
 	if (ensure(ModeTools))
 	{
-		if (!ModeTools->OnWidgetModeChanged().IsBoundToObject(InGizmo))
+		ModeTools->AddUniqueWidgetModeChangedHandler(InGizmo, [InGizmo](UE::Widget::EWidgetMode InWidgetMode)
 		{
-			ModeTools->OnWidgetModeChanged().AddUObject(InGizmo, &UTransformGizmo::HandleWidgetModeChanged);
-		}
+			InGizmo->HandleWidgetModeChanged(InWidgetMode);
+		});
 	}
 
 	const bool bSetBound = InGizmo->OnSetActiveTarget.IsBoundToObject(this);
@@ -116,10 +114,10 @@ void FEditorTransformGizmoDataBinder::UnbindFromGizmo(UTransformGizmo* InGizmo, 
 		return;
 	}
 
-	FEditorModeTools* ModeTools = WeakContext.IsValid() ? WeakContext->GetModeTools() : nullptr;
+	IEditorModeInteractionContext* ModeTools = WeakContext.IsValid() ? WeakContext->GetModeTools() : nullptr;
 	if (ensure(ModeTools))
 	{
-		ModeTools->OnWidgetModeChanged().RemoveAll(InGizmo);
+		ModeTools->RemoveWidgetModeChangedHandlers(InGizmo);
 	}
 
 	// unbind InProxy OnBeginTransformEdit/OnTransformChanged/OnEndTransformEdit etc here if needed
@@ -137,9 +135,9 @@ FEditorViewportClientBase* FEditorTransformGizmoDataBinder::GetViewportClient() 
 {
 	if (WeakContext.IsValid() && WeakContext->GetModeTools())
 	{
-		return WeakContext->GetModeTools()->GetFocusedViewportClient();	
+		return WeakContext->GetModeTools()->GetFocusedViewportClient();
 	}
-	return GLevelEditorModeTools().GetFocusedViewportClient();
+	return IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorModeContext()->GetFocusedViewportClient();
 }
 
 void FEditorTransformGizmoDataBinder::OnProxyBeginTransformEdit(UTransformProxy* InTransformProxy)

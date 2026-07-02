@@ -66,7 +66,7 @@ public:
 	/** Set legacy widget axis temporarily because FEditorViewportClientBase overrides may expect it */
 	UE_API void SetCurrentAxis(const EAxisList::Type InAxisList) const;
 
-	/** Set whether to use FEditorModeTools::GetWidgetScale as the Transform scale. */
+	/** Set whether to use the mode manager's GetWidgetScale as the Transform scale. */
 	UE_API void SetUseLegacyWidgetScale(const bool bInUseLegacyWidgetScale);
 
 	static UE_API UEditorTransformProxy* CreateNew(const UEditorTransformGizmoContextObject* InContext = nullptr, IAssetEditorContextInterface* InAssetEditorContext = nullptr);
@@ -85,7 +85,7 @@ private:
 
 private:
 
-	/** Whether to use FEditorModeTools::GetWidgetScale as the Transform scale. If false, scale is derived from the underlying objects. */
+	/** Whether to use the mode manager's GetWidgetScale as the Transform scale. If false, scale is derived from the underlying objects. */
 	UPROPERTY()
 	bool bUseLegacyWidgetScale = true;
 

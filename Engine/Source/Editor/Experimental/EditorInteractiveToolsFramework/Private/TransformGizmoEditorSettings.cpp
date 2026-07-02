@@ -2,8 +2,8 @@
 
 #include "TransformGizmoEditorSettings.h"
 #include "Editor.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "EditorModeManager.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmoEditorSettings)
@@ -149,11 +149,11 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 			{
 				// The combined gizmo only works with the legacy gizmo stack
 				UEditorInteractiveGizmoManager::SetTransformGizmoVersion(0);
-				GLevelEditorModeTools().SetWidgetMode(UE::Widget::WM_TranslateRotateZ);
+				IEditorInteractionEditorAccess::GetChecked()->SetLevelEditorWidgetMode(UE::Widget::WM_TranslateRotateZ);
 			}
-			else if (GLevelEditorModeTools().GetWidgetMode() == UE::Widget::WM_TranslateRotateZ)
+			else if (IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorWidgetMode() == UE::Widget::WM_TranslateRotateZ)
 			{
-				GLevelEditorModeTools().SetWidgetMode(UE::Widget::WM_Translate);
+				IEditorInteractionEditorAccess::GetChecked()->SetLevelEditorWidgetMode(UE::Widget::WM_Translate);
 			}
 			ViewportSettings->SaveConfig();
 		}

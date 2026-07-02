@@ -23,6 +23,7 @@ struct FGizmoState;
 class FPreviewScene;
 struct FViewportClientNavigationHelper;
 class HHitProxy;
+class IEditorModeInteractionContext;
 
 /**
  * Shared base class for editor viewport clients.
@@ -131,6 +132,9 @@ public:
 
 	/** Editor mode tool manager being used for this viewport client */
 	virtual FEditorModeTools* GetModeTools() const = 0;
+
+	/** The mode tool manager's module-clean interaction surface (same object as GetModeTools()) */
+	virtual IEditorModeInteractionContext* GetModeInteractionContext() const = 0;
 
 	/** @return the navigation helper used to feed external camera movement into this viewport */
 	virtual FViewportClientNavigationHelper* GetViewportNavigationHelper() const = 0;

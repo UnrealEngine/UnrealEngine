@@ -2,11 +2,10 @@
 
 #include "EditorGizmos/EditorTransformGizmoSource.h"
 
-#include "Editor.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "EditorModeManager.h"
-#include "EditorViewportClient.h"
+#include "EditorModeInteractionContext.h"
+#include "EditorViewportClientBase.h"
 #include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "HAL/IConsoleManager.h"
@@ -93,7 +92,7 @@ bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportC
 {
 	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient(InViewportContext))
 	{
-		const FEditorModeTools& ModeTools = GetModeTools();
+		const IEditorModeInteractionContext& ModeTools = GetModeTools();
 		if (ModeTools.GetShowWidget() && ModeTools.UsesTransformWidget())
 		{
 			const UE::Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
@@ -143,13 +142,13 @@ UEditorTransformGizmoSource* UEditorTransformGizmoSource::CreateNew(UObject* Out
 	return NewSource;
 }
 
-const FEditorModeTools& UEditorTransformGizmoSource::GetModeTools() const
+const IEditorModeInteractionContext& UEditorTransformGizmoSource::GetModeTools() const
 {
 	if (WeakContext.IsValid())
 	{
 		return *WeakContext->GetModeTools();
 	}
-	return GLevelEditorModeTools();
+	return *IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorModeContext();
 }
 
 const FEditorViewportClientBase* UEditorTransformGizmoSource::GetViewportClient(const EViewportContext InViewportContext) const

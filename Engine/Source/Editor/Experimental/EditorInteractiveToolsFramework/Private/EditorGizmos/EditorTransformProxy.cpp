@@ -6,8 +6,9 @@
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorWorldProvider.h"
 #include "EditorGizmos/EditorTransformGizmoSource.h"
-#include "EditorModeManager.h"
-#include "EditorViewportClient.h"
+#include "EditorInteractionEditorContext.h"
+#include "EditorModeInteractionContext.h"
+#include "EditorViewportClientBase.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementViewportInteraction.h"
@@ -182,9 +183,9 @@ FEditorViewportClientBase* UEditorTransformProxy::GetViewportClient() const
 {
 	if (WeakContext.IsValid() && WeakContext->GetModeTools())
 	{
-		return WeakContext->GetModeTools()->GetFocusedViewportClient();	
+		return WeakContext->GetModeTools()->GetFocusedViewportClient();
 	}
-	return GLevelEditorModeTools().GetFocusedViewportClient();
+	return IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorModeContext()->GetFocusedViewportClient();
 }
 
 void UEditorTransformProxy::SetCurrentAxis(const EAxisList::Type InAxisList) const

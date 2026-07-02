@@ -15,7 +15,7 @@
 #include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "InteractiveToolsContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -1693,7 +1693,7 @@ TSharedRef<ITableRow> SGizmoTree::GenerateTreeRow(TSharedPtr<FGizmoTreeElementVi
 
 UInteractiveToolManager* SGizmoTree::GetToolManager() const
 {
-	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(&GLevelEditorModeTools());
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorModeContext()->GetModeManagerToolsContext();
 	if (!ensure(ToolsContext))
 	{
 		return nullptr;
@@ -1704,7 +1704,7 @@ UInteractiveToolManager* SGizmoTree::GetToolManager() const
 
 UEditorInteractiveGizmoManager* SGizmoTree::GetGizmoManager() const
 {
-	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(&GLevelEditorModeTools());
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorModeContext()->GetModeManagerToolsContext();
 	if (!ensure(ToolsContext))
 	{
 		return nullptr;

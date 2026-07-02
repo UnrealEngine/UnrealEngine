@@ -4,7 +4,6 @@
 
 #include "Editor/IEditorWorldProvider.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorModeManager.h"
 #include "EditorViewportClientBase.h"
 #include "EditorViewportCommands.h"
 #include "HAL/IConsoleManager.h"

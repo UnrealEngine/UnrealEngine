@@ -14,6 +14,7 @@
 #include "EditorModeManager.h"
 #include "UnrealEdGlobals.h"
 #include "EditorViewportClient.h"
+#include "LevelEditorViewport.h"
 #include "SnappingUtils.h"
 #include "ComponentVisualizerManager.h"
 #include "Subsystems/BrushEditingSubsystem.h"
@@ -117,21 +118,87 @@ public:
 		return EditorSubsystemClass ? GEditor->GetEditorSubsystemBase(EditorSubsystemClass) : nullptr;
 	}
 
-	virtual UInteractiveToolsContext* GetModeManagerToolsContext(const FEditorModeTools* ModeTools) const override
-	{
-		return ModeTools->GetInteractiveToolsContext();
-	}
-
 	virtual FEditorViewportClientBase* GetFocusedViewportClient(const UInteractiveToolsContext* ToolsContext) const override
 	{
 		const UModeManagerInteractiveToolsContext* ModeManagerContext = Cast<UModeManagerInteractiveToolsContext>(ToolsContext);
 		return ModeManagerContext ? ModeManagerContext->GetFocusedViewportClient() : nullptr;
 	}
 
-	virtual FEditorModeTools* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const override
+	virtual IEditorModeInteractionContext* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const override
 	{
 		const UEditorInteractiveToolsContext* EditorContext = Cast<UEditorInteractiveToolsContext>(ToolsContext);
 		return EditorContext ? EditorContext->GetParentEditorModeManager() : nullptr;
+	}
+
+	virtual IEditorModeInteractionContext* GetModeInteractionContext(FEditorModeTools* ModeTools) const override
+	{
+		return ModeTools;
+	}
+
+	virtual IEditorModeInteractionContext* GetLevelEditorModeContext() const override
+	{
+		return &GLevelEditorModeTools();
+	}
+
+	virtual bool IsEditorAvailable() const override
+	{
+		return GEditor != nullptr;
+	}
+
+	virtual TArray<FEditorViewportClientBase*> GetAllViewportClients() const override
+	{
+		TArray<FEditorViewportClientBase*> Result;
+		if (ensure(GEditor))
+		{
+			const TArray<FEditorViewportClient*>& Clients = GEditor->GetAllViewportClients();
+			Result.Reserve(Clients.Num());
+			for (FEditorViewportClient* Client : Clients)
+			{
+				Result.Add(Client);
+			}
+		}
+		return Result;
+	}
+
+	virtual TArray<FEditorViewportClientBase*> GetLevelViewportClients() const override
+	{
+		TArray<FEditorViewportClientBase*> Result;
+		if (ensure(GEditor))
+		{
+			const TArray<FLevelEditorViewportClient*>& Clients = GEditor->GetLevelViewportClients();
+			Result.Reserve(Clients.Num());
+			for (FLevelEditorViewportClient* Client : Clients)
+			{
+				Result.Add(Client);
+			}
+		}
+		return Result;
+	}
+
+	virtual FDelegateHandle RegisterViewportClientListChangedHandler(TFunction<void()> Callback) override
+	{
+		return ensure(GEditor) ? GEditor->OnViewportClientListChanged().AddLambda(MoveTemp(Callback)) : FDelegateHandle();
+	}
+
+	virtual void UnregisterViewportClientListChangedHandler(FDelegateHandle Handle) override
+	{
+		if (ensure(GEditor))
+		{
+			GEditor->OnViewportClientListChanged().Remove(Handle);
+		}
+	}
+
+	virtual FDelegateHandle RegisterLevelViewportClientListChangedHandler(TFunction<void()> Callback) override
+	{
+		return ensure(GEditor) ? GEditor->OnLevelViewportClientListChanged().AddLambda(MoveTemp(Callback)) : FDelegateHandle();
+	}
+
+	virtual void UnregisterLevelViewportClientListChangedHandler(FDelegateHandle Handle) override
+	{
+		if (ensure(GEditor))
+		{
+			GEditor->OnLevelViewportClientListChanged().Remove(Handle);
+		}
 	}
 };
 

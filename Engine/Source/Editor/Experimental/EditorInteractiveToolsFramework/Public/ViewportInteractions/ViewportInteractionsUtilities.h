@@ -5,7 +5,6 @@
 #include "HAL/Platform.h"
 
 class UViewportInteractionsBehaviorSource;
-class FEditorModeTools;
 
 namespace UE::Editor::ViewportInteractions
 {

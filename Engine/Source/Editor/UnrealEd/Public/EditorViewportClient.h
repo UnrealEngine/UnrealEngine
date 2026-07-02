@@ -1113,6 +1113,9 @@ public:
 		return ModeTools.Get();
 	}
 
+	/** The mode tool manager's module-clean interaction surface (same object as GetModeTools()) */
+	UNREALED_API virtual IEditorModeInteractionContext* GetModeInteractionContext() const override;
+
 	/** Legacy adapter for a toolkit to take ownership of a mode manager that may have been created by this viewport client */
 	UE_DEPRECATED(5.0, "This function is meant for legacy edge cases (pre-UAssetEditor), where the toolkit may not be the original owner of the mode manager.")
 	UNREALED_API void TakeOwnershipOfModeManager(TSharedPtr<FEditorModeTools>& ModeManagerPtr);

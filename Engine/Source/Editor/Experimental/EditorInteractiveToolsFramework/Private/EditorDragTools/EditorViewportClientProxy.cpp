@@ -3,15 +3,16 @@
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
 #include "GameFramework/Volume.h"
-#include "EditorViewportClient.h"
+#include "EditorModeInteractionContext.h"
+#include "EditorViewportClientBase.h"
 #include "InteractiveToolsContext.h"
 #include "UnrealWidget.h"
 
 IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient)
 {
-	if (FEditorModeTools* ModeTool = InViewportClient->GetModeTools())
+	if (IEditorModeInteractionContext* ModeTool = InViewportClient->GetModeInteractionContext())
 	{
-		return CreateViewportClientProxy(IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTool));
+		return CreateViewportClientProxy(ModeTool->GetModeManagerToolsContext());
 	}
 	return nullptr;
 }

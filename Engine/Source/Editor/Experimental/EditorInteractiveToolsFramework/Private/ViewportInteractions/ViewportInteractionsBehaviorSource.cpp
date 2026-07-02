@@ -8,9 +8,10 @@
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "EditorModeManager.h"
-#include "EditorViewportClient.h"
+#include "EditorModeInteractionContext.h"
+#include "EditorViewportClientBase.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "InteractiveToolsContext.h"
 #include "UnrealClient.h"
 #include "ViewportClientNavigationHelper.h"
@@ -113,9 +114,9 @@ UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClientBase* InViewport
 {
 	if (InViewportClient)
 	{
-		if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
+		if (IEditorModeInteractionContext* ModeTools = InViewportClient->GetModeInteractionContext())
 		{
-			if (const UInteractiveToolsContext* const InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
+			if (const UInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetModeManagerToolsContext())
 			{
 				if (const UContextObjectStore* const ContextObjectStore = InteractiveToolsContext->ContextObjectStore)
 				{
@@ -372,7 +373,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 			return nullptr;
 		}
 
-		if (const FEditorModeTools* ModeTools = GetModeTools())
+		if (const IEditorModeInteractionContext* ModeTools = GetModeTools())
 		{
 			if (!DefaultInteraction->IsCurrentModeSupported(ModeTools))
 			{
@@ -649,7 +650,7 @@ void UViewportInteractionsBehaviorSource::SetCameraHasMoved(bool bInHasMoved)
 	bCameraHasMoved = bInHasMoved;
 }
 
-FEditorModeTools* UViewportInteractionsBehaviorSource::GetModeTools() const
+IEditorModeInteractionContext* UViewportInteractionsBehaviorSource::GetModeTools() const
 {
 	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
@@ -664,7 +665,7 @@ FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetEditorViewpor
 
 	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
-		if (const FEditorModeTools* const ModeManager = GetModeTools())
+		if (const IEditorModeInteractionContext* const ModeManager = GetModeTools())
 		{
 			EditorViewportClient = ModeManager->GetFocusedViewportClient();
 		}
@@ -693,7 +694,7 @@ FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetHoveredEditor
 
 	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
-		if (const FEditorModeTools* const ModeManager = GetModeTools())
+		if (const IEditorModeInteractionContext* const ModeManager = GetModeTools())
 		{
 			EditorViewportClient = ModeManager->GetHoveredViewportClient();
 		}

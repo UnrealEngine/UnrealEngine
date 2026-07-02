@@ -10,7 +10,7 @@
 #include "EditorGizmos/EditorTransformGizmoSource.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/EditorTransformProxy.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/EditorTRSGizmo.h"
 #include "Tools/AssetEditorContextInterface.h"
@@ -59,7 +59,7 @@ void UEditorTRSGizmoBuilder::UpdateGizmoForSelection(UInteractiveGizmo* Gizmo, c
 		// UE_LOGF(LogTemp, Warning, "UEditorTransformGizmoBuilder::UpdateGizmoForSelection");
 
 		const UEditorTransformGizmoContextObject* GizmoContextObject = GetTransformGizmoContext(SceneState);
-		FEditorModeTools* ModeTools = GizmoContextObject ? GizmoContextObject->GetModeTools() : nullptr;
+		IEditorModeInteractionContext* ModeTools = GizmoContextObject ? GizmoContextObject->GetModeTools() : nullptr;
 		ensure(ModeTools);
 
 		// Used to retrieve type elements

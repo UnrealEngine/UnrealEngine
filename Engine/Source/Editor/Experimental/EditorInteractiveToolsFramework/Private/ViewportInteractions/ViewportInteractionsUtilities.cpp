@@ -2,7 +2,6 @@
 
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
-#include "EditorModeManager.h"
 #include "EditorDragTools/BoxSelectInteraction.h"
 #include "EditorDragTools/FrustumSelectInteraction.h"
 #include "EditorDragTools/MeasureToolInteraction.h"

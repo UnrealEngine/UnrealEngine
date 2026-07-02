@@ -10,6 +10,8 @@
 #include "EditorUndoClient.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "EdMode.h"
+#include "EditorModeInteractionContext.h"
+#include "EditorViewportClient.h"
 
 #include "Elements/Framework/TypedElementSelectionSet.h"
 
@@ -30,6 +32,7 @@ struct FViewportClick;
 class UEdMode;
 class UInteractiveGizmoManager;
 class UInputRouter;
+class UInteractiveToolsContext;
 class UModeManagerInteractiveToolsContext;
 class UTypedElementSelectionSet;
 class IGizmoStateTarget;
@@ -39,7 +42,7 @@ struct FGizmoState;
 /**
  * A helper class to store the state of the various editor modes.
  */
-class FEditorModeTools : public FGCObject, public FEditorUndoClient, public TSharedFromThis<FEditorModeTools>
+class FEditorModeTools : public FGCObject, public FEditorUndoClient, public TSharedFromThis<FEditorModeTools>, public IEditorModeInteractionContext
 {
 public:
 	UNREALED_API FEditorModeTools();
@@ -57,14 +60,14 @@ public:
 	 * 
 	 * @param	DefaultModeID		The mode ID for the new default mode
 	 */
-	UNREALED_API void AddDefaultMode( const FEditorModeID DefaultModeID );
+	UNREALED_API virtual void AddDefaultMode( const FEditorModeID DefaultModeID ) override;
 
 	/**
 	 * Removes a default mode
 	 * 
 	 * @param	DefaultModeID		The mode ID for the default mode to remove
 	 */
-	UNREALED_API void RemoveDefaultMode( const FEditorModeID DefaultModeID );
+	UNREALED_API virtual void RemoveDefaultMode( const FEditorModeID DefaultModeID ) override;
 
 	/**
 	 * Returns whether or not the provided mode ID is a default mode
@@ -87,14 +90,14 @@ public:
 	 * @param InID		The ID of the editor mode to activate.
 	 * @param bToggle	true if the passed in editor mode should be toggled off if it is already active.
 	 */
-	UNREALED_API void ActivateMode( FEditorModeID InID, bool bToggle = false );
+	UNREALED_API virtual void ActivateMode( FEditorModeID InID, bool bToggle = false ) override;
 
 	/**
 	 * Deactivates an editor mode. 
 	 * 
 	 * @param InID		The ID of the editor mode to deactivate.
 	 */
-	UNREALED_API void DeactivateMode(FEditorModeID InID);
+	UNREALED_API virtual void DeactivateMode(FEditorModeID InID) override;
 
 	/**
 	 * Deactivate the mode and entirely purge it from memory. Used when a mode type is unregistered
@@ -146,7 +149,7 @@ public:
 	/** 
 	 * Returns true if the passed in editor mode is active 
 	 */
-	UNREALED_API bool IsModeActive( FEditorModeID InID ) const;
+	UNREALED_API virtual bool IsModeActive( FEditorModeID InID ) const override;
 
 	/**
 	 * Returns a pointer to an active mode specified by the passed in ID
@@ -174,7 +177,7 @@ public:
 	UNREALED_API const FModeTool* GetActiveTool( FEditorModeID InID ) const;
 
 	void SetShowWidget( bool InShowWidget )	{ bShowWidget = InShowWidget; }
-	UNREALED_API bool GetShowWidget() const;
+	UNREALED_API virtual bool GetShowWidget() const override;
 
 	/** Cycle the widget mode, forwarding queries to modes */
 	UNREALED_API void CycleWidgetMode (void);
@@ -188,7 +191,7 @@ public:
 	UNREALED_API void LoadWidgetSettings();
 
 	/** Gets the widget axis to be drawn */
-	UNREALED_API EAxisList::Type GetWidgetAxisToDraw( UE::Widget::EWidgetMode InWidgetMode ) const;
+	UNREALED_API virtual EAxisList::Type GetWidgetAxisToDraw( UE::Widget::EWidgetMode InWidgetMode ) const override;
 
 	/** Mouse tracking interface.  Passes tracking messages to all active modes */
 	UNREALED_API bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
@@ -197,20 +200,23 @@ public:
 
 	UNREALED_API bool AllowsViewportDragTool() const;
 
-	/** Notifies all active modes that a map change has occured */
+	/** Notifies all active modes that a map change has occurred */
 	UNREALED_API void MapChangeNotify();
 
 	/** Notifies all active modes to empty their selections */
-	UNREALED_API void SelectNone();
+	UNREALED_API virtual void SelectNone() override;
 
 	/** Notifies all active modes of box selection attempts */
-	UNREALED_API bool BoxSelect( FBox& InBox, bool InSelect );
+	UNREALED_API virtual bool BoxSelect( FBox& InBox, bool InSelect ) override;
 
 	/** Notifies all active modes of frustum selection attempts */
 	UNREALED_API bool FrustumSelect( const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect );
 
+	/** IEditorModeInteractionContext overload; forwards to the FEditorViewportClient-typed FrustumSelect */
+	UNREALED_API virtual bool FrustumSelect( const FConvexVolume& InFrustum, FEditorViewportClientBase* InViewportClient, bool InSelect ) override;
+
 	/** true if any active mode uses a transform widget */
-	UNREALED_API bool UsesTransformWidget() const;
+	UNREALED_API virtual bool UsesTransformWidget() const override;
 
 	/** true if any active mode uses the passed in transform widget */
 	UNREALED_API bool UsesTransformWidget( UE::Widget::EWidgetMode CheckMode ) const;
@@ -273,6 +279,9 @@ public:
 
 	/** Notifies all active modes that a viewport has received focus */
 	UNREALED_API bool ReceivedFocus( FEditorViewportClient* InViewportClient, FViewport* Viewport );
+
+	/** IEditorModeInteractionContext overload; forwards to the FEditorViewportClient-typed ReceivedFocus */
+	UNREALED_API virtual bool ReceivedFocus( FEditorViewportClientBase* InViewportClient, FViewport* Viewport ) override;
 
 	/** Notifies all active modes that a viewport has lost focus */
 	UNREALED_API bool LostFocus( FEditorViewportClient* InViewportClient, FViewport* Viewport );
@@ -339,7 +348,7 @@ public:
 	/**
 	 * Changes the current widget mode.
 	 */
-	UNREALED_API void SetWidgetMode( UE::Widget::EWidgetMode InWidgetMode );
+	UNREALED_API virtual void SetWidgetMode( UE::Widget::EWidgetMode InWidgetMode ) override;
 
 	/**
 	 * Allows you to temporarily override the widget mode.  Call this function again
@@ -350,7 +359,7 @@ public:
 	/**
 	 * Retrieves the current widget mode, taking overrides into account.
 	 */
-	UNREALED_API UE::Widget::EWidgetMode GetWidgetMode() const;
+	UNREALED_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 
 
 	/**
@@ -361,7 +370,7 @@ public:
 	/**
 	*  Get Widget Scale
 	*/
-	UNREALED_API float GetWidgetScale() const;
+	UNREALED_API virtual float GetWidgetScale() const override;
 
 	// FGCObject interface
 	UNREALED_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
@@ -427,10 +436,10 @@ public:
 	 * 
 	 * @param bGetRawValue true when you want the actual value of CoordSystem, not the value modified by the state.
 	 */
-	UNREALED_API ECoordSystem GetCoordSystem(bool bGetRawValue = false) const;
+	UNREALED_API virtual ECoordSystem GetCoordSystem(bool bGetRawValue = false) const override;
 
 	/** Sets the current CoordSystem */
-	UNREALED_API void SetCoordSystem(ECoordSystem NewCoordSystem);
+	UNREALED_API virtual void SetCoordSystem(ECoordSystem NewCoordSystem) override;
 
 	/** Sets the hide viewport UI state */
 	void SetHideViewportUI( bool bInHideViewportUI ) { bHideViewportUI = bInHideViewportUI; }
@@ -487,7 +496,7 @@ public:
 	 * Returns the selection set for the toolkit host.
 	 * (i.e. the selection set for the level editor)
 	 */
-	UNREALED_API virtual UTypedElementSelectionSet* GetEditorSelectionSet() const;
+	UNREALED_API virtual UTypedElementSelectionSet* GetEditorSelectionSet() const override;
 
 	/**
 	 * Stores the current selection under the given key, and clears the current selection state if requested.
@@ -507,12 +516,12 @@ public:
 	/**
 	 * Returns the currently hovered viewport client
 	 */
-	UNREALED_API FEditorViewportClient* GetHoveredViewportClient() const;
+	UNREALED_API virtual FEditorViewportClient* GetHoveredViewportClient() const override;
 
 	/**
 	 * Returns the currently focused viewport client
 	 */
-	UNREALED_API FEditorViewportClient* GetFocusedViewportClient() const;
+	UNREALED_API virtual FEditorViewportClient* GetFocusedViewportClient() const override;
 
 	/**
 	 * Whether or not the current selection has a scene component selected
@@ -542,7 +551,7 @@ public:
 	UNREALED_API void DeactivateOtherVisibleModes(FEditorModeID InMode);
 	UNREALED_API bool IsSnapRotationEnabled() const;
 	UNREALED_API bool SnapRotatorToGridOverride(FRotator& InRotation) const;
-	UNREALED_API void ActorsDuplicatedNotify(TArray<AActor*>& InPreDuplicateSelection, TArray<AActor*>& InPostDuplicateSelection, const bool bOffsetLocations);
+	UNREALED_API virtual void ActorsDuplicatedNotify(TArray<AActor*>& InPreDuplicateSelection, TArray<AActor*>& InPostDuplicateSelection, const bool bOffsetLocations) override;
 	UNREALED_API void ActorMoveNotify();
 	UNREALED_API void ActorSelectionChangeNotify();
 	UNREALED_API void ElementSelectionChangeNotify();
@@ -567,14 +576,21 @@ public:
 	/** @return ToolsContext for this Mode Manager */
 	UNREALED_API UModeManagerInteractiveToolsContext* GetInteractiveToolsContext() const;
 
+	// IEditorModeInteractionContext adapters (module-clean mode-manager surface; see EditorModeInteractionContext.h)
+	UNREALED_API virtual UInteractiveToolsContext* GetModeManagerToolsContext() const override;
+	UNREALED_API virtual int32 GetDragDuplicateAction() override;
+	UNREALED_API virtual FDelegateHandle AddUniqueWidgetModeChangedHandler(UObject* BoundObject, TFunction<void(UE::Widget::EWidgetMode)> Callback) override;
+	UNREALED_API virtual void RemoveWidgetModeChangedHandlers(const UObject* BoundObject) override;
+	UNREALED_API virtual TWeakPtr<IEditorModeInteractionContext> GetWeakContext() override;
+
 	/** Begin New TRS Gizmo interface */
-	UNREALED_API bool UsesViewportITF() const;
+	UNREALED_API virtual bool UsesViewportITF() const override;
 	UNREALED_API void SetSupportsViewportITF(bool bIsSupported);
-	UNREALED_API bool SupportsViewportITF() const;
-	UNREALED_API IGizmoStateTarget* GetGizmoStateTarget();
-	UNREALED_API bool BeginTransform(const FGizmoState& InState);
-	UNREALED_API bool EndTransform(const FGizmoState& InState) const;
-	UNREALED_API bool OnTransformCanceled(const FGizmoState& InState) const;
+	UNREALED_API virtual bool SupportsViewportITF() const override;
+	UNREALED_API virtual IGizmoStateTarget* GetGizmoStateTarget() override;
+	UNREALED_API virtual bool BeginTransform(const FGizmoState& InState) override;
+	UNREALED_API virtual bool EndTransform(const FGizmoState& InState) const override;
+	UNREALED_API virtual bool OnTransformCanceled(const FGizmoState& InState) const override;
 	UNREALED_API bool HasOngoingTransform() const;
 	UNREALED_API UEditorTransformGizmoContextObject* GetGizmoContext() const;
 	UNREALED_API const FRotationContext& GetRotationContext() const;

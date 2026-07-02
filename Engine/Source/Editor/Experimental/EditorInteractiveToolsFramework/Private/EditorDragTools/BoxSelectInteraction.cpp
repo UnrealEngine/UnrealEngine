@@ -7,7 +7,7 @@
 #include "Editor/IEditorSelectionProvider.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorModeManager.h"
+#include "EditorModeInteractionContext.h"
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -153,7 +153,7 @@ void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 		return;
 	}
 
-	FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools();
+	IEditorModeInteractionContext* const ModeTools = EditorViewportClient->GetModeInteractionContext();
 	if (!ModeTools)
 	{
 		return;
@@ -236,7 +236,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	{
 		if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 		{
-			FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools();
+			IEditorModeInteractionContext* const ModeTools = EditorViewportClient->GetModeInteractionContext();
 			if (!ModeTools)
 			{
 				return;

@@ -18,7 +18,7 @@
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class UEditorTransformGizmoContextObject;
-class FEditorModeTools;
+class IEditorModeInteractionContext;
 class FEditorViewportClientBase;
 class FSceneView;
 
@@ -86,7 +86,7 @@ public:
 
 protected:
 
-	UE_API const FEditorModeTools& GetModeTools() const;
+	UE_API const IEditorModeInteractionContext& GetModeTools() const;
 
 	UE_API const FEditorViewportClientBase* GetViewportClient(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 	
