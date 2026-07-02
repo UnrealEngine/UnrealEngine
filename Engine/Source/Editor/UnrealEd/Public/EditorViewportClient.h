@@ -276,6 +276,11 @@ public:
 		return PreviewScene;
 	}
 
+	virtual FPreviewScene* GetViewportPreviewScene() override
+	{
+		return PreviewScene;
+	}
+
 	/**
 	 * Overrides the realtime state of this viewport until RemoveViewportsRealtimeOverride is called.
 	 * The state of this override is not preserved between editor sessions. 

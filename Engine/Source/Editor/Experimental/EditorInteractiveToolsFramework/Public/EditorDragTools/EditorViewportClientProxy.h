@@ -6,8 +6,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class AActor;
-class FEditorViewportClient;
-class FLevelEditorViewportClient;
+class FEditorViewportClientBase;
 class UModeManagerInteractiveToolsContext;
 struct FWorldSelectionElementArgs;
 
@@ -19,14 +18,14 @@ public:
 	virtual ~IEditorViewportClientProxy() = default;
 
 	UE_DEPRECATED(5.7, "Please use the version taking UModeManagerInteractiveToolsContext* as argument")
-	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(FEditorViewportClient* InViewportClient);
+	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient);
 	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext);
 
 	virtual bool IsActorVisible(const AActor* InActor) const = 0;
 
 	virtual const TArray<FName> GetHiddenLayers() const = 0;
 
-	virtual FEditorViewportClient* GetEditorViewportClient() const = 0;
+	virtual FEditorViewportClientBase* GetEditorViewportClient() const = 0;
 };
 
 class FEditorViewportClientProxy : public IEditorViewportClientProxy
@@ -36,7 +35,7 @@ public:
 
 	virtual bool IsActorVisible(const AActor* InActor) const override;
 	virtual const TArray<FName> GetHiddenLayers() const override;
-	virtual FEditorViewportClient* GetEditorViewportClient() const override;
+	virtual FEditorViewportClientBase* GetEditorViewportClient() const override;
 
 private:
 	TWeakObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContextWeak;
@@ -49,8 +48,7 @@ public:
 
 	virtual bool IsActorVisible(const AActor* InActor) const override;
 	virtual const TArray<FName> GetHiddenLayers() const override;
-	virtual FEditorViewportClient* GetEditorViewportClient() const override;
-	virtual FLevelEditorViewportClient* GetLevelEditorViewportClient() const;
+	virtual FEditorViewportClientBase* GetEditorViewportClient() const override;
 
 private:
 	TWeakObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContextWeak;

@@ -8,8 +8,7 @@
 #include "ViewportChangeInteraction.generated.h"
 
 class FCanvas;
-class FEditorViewportClient;
-class FLevelEditorViewportClient;
+class FEditorViewportClientBase;
 class FSceneView;
 
 UCLASS(MinimalAPI, Transient)

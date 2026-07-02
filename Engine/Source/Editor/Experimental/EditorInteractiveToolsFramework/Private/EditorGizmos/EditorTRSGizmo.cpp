@@ -4188,7 +4188,7 @@ double UEditorTRSGizmo::GetRotationPrecisionModeMultiplier() const
 	return Multiplier;
 }
 
-FEditorViewportClient* UEditorTRSGizmo::GetEditorViewportClient() const
+FEditorViewportClientBase* UEditorTRSGizmo::GetEditorViewportClient() const
 {
 	if (const UInteractiveGizmoManager* const GizmoManager = GetGizmoManager())
 	{
@@ -5771,7 +5771,7 @@ FTransform UEditorTRSGizmo::GetActiveTransform() const
 
 void UEditorTRSGizmo::CacheCursorPosition()
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (FViewport* const Viewport = EditorViewportClient->Viewport)
 		{
@@ -5783,7 +5783,7 @@ void UEditorTRSGizmo::CacheCursorPosition()
 
 void UEditorTRSGizmo::RestoreCursorPosition() const
 {
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (FViewport* const Viewport = EditorViewportClient->Viewport)
 		{
@@ -5964,7 +5964,10 @@ void UEditorTRSGizmo::ApplySurfaceSnappingUpdateDeltas(const FInputDeviceRay& Dr
 
 		FGizmoState State;
 		State.TransformMode = EGizmoTransformMode::Translate;
-		GetEditorViewportClient()->BeginTransform(State);
+		if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
+		{
+			EditorViewportClient->BeginTransform(State);
+		}
 	}
 }
 
@@ -6087,7 +6090,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 
 		if (CameraFollowsMovement())
 		{
-			if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+			if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 			{
 				EditorViewportClient->TranslateViewportCamera(Delta);
 			}
@@ -6263,7 +6266,7 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 				
 		if (CameraFollowsMovement())
 		{
-			if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+			if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 			{
 				EditorViewportClient->TranslateViewportCamera(Delta);
 			}
@@ -7007,7 +7010,7 @@ void UEditorTRSGizmo::NudgeSelection(ENudgeAction InNudgeAction)
 		return;
 	}
 
-	if (FEditorViewportClient* const ViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const ViewportClient = GetEditorViewportClient())
 	{
 		EAxisList::Type AxesToHighlight = EAxisList::None;
 	

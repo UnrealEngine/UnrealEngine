@@ -5,7 +5,7 @@
 #include "AdvancedPreviewScene.h"
 #include "AssetViewerSettings.h"
 #include "Components/DirectionalLightComponent.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "SceneView.h"
@@ -126,9 +126,9 @@ void UViewportLightRotationInteraction::OnDragDelta(float InMouseDeltaX, float I
 
 FAdvancedPreviewScene* UViewportLightRotationInteraction::GetAdvancedPreviewScene() const
 {
-	if (FEditorViewportClient* ViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetEditorViewportClient())
 	{
-		return static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
+		return static_cast<FAdvancedPreviewScene*>(ViewportClient->GetViewportPreviewScene());
 	}
 	return nullptr;
 }

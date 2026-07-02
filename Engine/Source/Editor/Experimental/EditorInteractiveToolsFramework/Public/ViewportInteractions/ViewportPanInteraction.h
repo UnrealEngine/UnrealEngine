@@ -32,7 +32,7 @@ public:
 	//~ End UViewportDragInteraction
 	
 protected:
-	static void PanCamera(FEditorViewportClient& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp);
+	static void PanCamera(FEditorViewportClientBase& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp);
 };
 
 /**

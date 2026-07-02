@@ -5,7 +5,7 @@
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 
 UViewportDollyInteraction::UViewportDollyInteraction()
 {
@@ -41,7 +41,7 @@ bool UViewportDollyInteraction::CanBeActivated() const
 {
 	if (IsEnabled())
 	{
-		if (FEditorViewportClient* Client = GetEditorViewportClient())
+		if (FEditorViewportClientBase* Client = GetEditorViewportClient())
 		{
 			return Client->IsPerspective();
 		}
@@ -71,7 +71,7 @@ void UViewportDollyInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 
 void UViewportDollyInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	if (FEditorViewportClientBase* Client = GetEditorViewportClient())
 	{
 		if (FViewportClientNavigationHelper* Helper = Client->GetViewportNavigationHelper())
 		{
@@ -85,7 +85,7 @@ void UViewportDollyInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 
 const UE::Editor::ViewportInteractions::FButtonBindings& UViewportDollyInteraction::GetBindings() const
 {
-	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	if (FEditorViewportClientBase* Client = GetEditorViewportClient())
 	{
 		if (Client->IsCameraLocked())
 		{

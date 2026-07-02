@@ -9,8 +9,8 @@
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
-// TODO: Replace with a context object to avoid dependency on FEditorViewportClient (JIRA UE-163677)
-class FEditorViewportClient;
+// TODO: Replace with a context object to avoid dependency on FEditorViewportClientBase (JIRA UE-163677)
+class FEditorViewportClientBase;
 
 /**
  * Allows click-dragging to move the camera in the XY plane.
@@ -19,7 +19,7 @@ class FEditor2DScrollBehaviorTarget : public IClickDragBehaviorTarget
 {
 public:
 
-	UE_API FEditor2DScrollBehaviorTarget(FEditorViewportClient* ViewportClientIn);
+	UE_API FEditor2DScrollBehaviorTarget(FEditorViewportClientBase* ViewportClientIn);
 
 	// IClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
@@ -30,8 +30,8 @@ public:
 
 protected:
 
-	// TODO: Replace with a context object to avoid dependency on FEditorViewportClient (JIRA UE-163677)
-	FEditorViewportClient* ViewportClient = nullptr;
+	// TODO: Replace with a context object to avoid dependency on FEditorViewportClientBase (JIRA UE-163677)
+	FEditorViewportClientBase* ViewportClient = nullptr;
 	FVector3d OriginalCameraLocation;
 	FVector3d DragStart;
 };
@@ -44,7 +44,7 @@ class FEditor2DMouseWheelZoomBehaviorTarget : public IMouseWheelBehaviorTarget
 {
 public:
 
-	UE_API FEditor2DMouseWheelZoomBehaviorTarget(FEditorViewportClient* ViewportClientIn);
+	UE_API FEditor2DMouseWheelZoomBehaviorTarget(FEditorViewportClientBase* ViewportClientIn);
 
 	// IMouseWheelBehaviorTarget
 	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos);
@@ -68,7 +68,7 @@ public:
 protected:
 
 	// TODO: Replace with a context object to avoid dependency on (JIRA UE-163677)
-	FEditorViewportClient* ViewportClient = nullptr;
+	FEditorViewportClientBase* ViewportClient = nullptr;
 	double ZoomInProportion;
 	double ZoomOutProportion;
 	double ZoomInLimit;

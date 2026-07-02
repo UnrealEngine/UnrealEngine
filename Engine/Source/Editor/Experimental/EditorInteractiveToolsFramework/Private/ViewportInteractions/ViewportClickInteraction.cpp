@@ -70,7 +70,7 @@ void UViewportClickInteraction::OnStateUpdated(const FInputDeviceState& InInputD
 
 HHitProxy* UViewportClickInteraction::GetHitProxy(const FInputDeviceRay& InClickPos) const
 {
-	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	if (FEditorViewportClientBase* Client = GetEditorViewportClient())
 	{
 		if (Client->Viewport)
 		{
@@ -109,7 +109,7 @@ void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
 	const int32 CurrentClickPosX = static_cast<int32>(InClickPos.ScreenPosition.X);
 	const int32 CurrentClickPosY = static_cast<int32>(InClickPos.ScreenPosition.Y);
 
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		if (FViewport* Viewport = EditorViewportClient->Viewport)
 		{
@@ -123,8 +123,11 @@ void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
 
 			if (FSceneView* View = EditorViewportClient->CalcSceneView(&ViewFamily))
 			{
+				// FViewportClick still requires the UnrealEd client type; every editor viewport client
+				// derives from FEditorViewportClient, so this downcast holds until FViewportClick is
+				// retyped against FEditorViewportClientBase.
 				const FViewportClick ViewportClick(
-					View, EditorViewportClient, LastChangedMouseButton, LastInputEvent, CurrentClickPosX, CurrentClickPosY
+					View, static_cast<FEditorViewportClient*>(EditorViewportClient), LastChangedMouseButton, LastInputEvent, CurrentClickPosX, CurrentClickPosY
 				);
 
 				ProcessClick_Internal(ViewportClick, HitProxy, *View);

@@ -68,7 +68,7 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 		Behavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 		{
 			bool bSuccess = IsEnabled();
-			if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+			if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 			{
 				bSuccess &= EditorViewportClient->IsOrtho();
 			}
@@ -156,7 +156,7 @@ void UViewportZoomInteraction::OnForceEndCapture()
 
 void UViewportZoomInteraction::Tick(float InDeltaTime) const
 {
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		if (ZoomDirection != 0)
 		{
@@ -178,7 +178,7 @@ void UViewportZoomInteraction::Tick(float InDeltaTime) const
 
 void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMultiplier, bool bInForceZoomToCenter) const
 {
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -285,7 +285,7 @@ void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMult
 
 void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 {
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -319,7 +319,7 @@ void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 
 void UViewportZoomInteraction::MouseWheelZoom(bool bInZoomIn) const
 {
-	if (const FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsPerspective())
 		{
@@ -356,7 +356,7 @@ void UViewportZoomInteraction::OnDragEnd()
 
 void UViewportZoomInteraction::OnClickDrag(const FVector2D& InDelta)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 		const float Direction = EditorAccess->GetInvertRightMouseDollyYAxis() ? -1.0f : 1.0f;

@@ -120,7 +120,7 @@ void UEditorTransformGizmo::OnGizmoTransformBegin(UTransformProxy* InTransformPr
 		// FIXME this is need for some modes (including IKRig) but has side effects for now
 		// has it sets dragging to true. I'll fix this in a next CL
 		
-		// Set legacy widget axis temporarily because FEditorViewportClient overrides may expect it
+		// Set legacy widget axis temporarily because FEditorViewportClientBase overrides may expect it
 		// EditorTransformProxy->SetCurrentAxis(InteractionAxisList);
 	}
 }

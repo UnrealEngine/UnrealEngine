@@ -3,9 +3,10 @@
 #include "EditorDragTools/MeasureToolInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "Components/Viewport.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
 #include "Settings/EditorStyleSettings.h"
@@ -43,7 +44,7 @@ void UMeasureToolInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* In
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -106,7 +107,7 @@ void UMeasureToolInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* In
 
 FInputRayHit UMeasureToolInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		// Measure Tool is for Orthographic viewports only
 		if (EditorViewportClient->IsOrtho())
@@ -125,7 +126,7 @@ void UMeasureToolInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{
 		OnActivateTool().Broadcast();
@@ -156,7 +157,7 @@ void UMeasureToolInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 
 void UMeasureToolInteraction::OnDrag(const FDragArgs& InDrag)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->Viewport)
 		{
@@ -169,7 +170,7 @@ void UMeasureToolInteraction::OnDrag(const FDragArgs& InDrag)
 
 FVector2D UMeasureToolInteraction::GetSnappedPixelPos(FVector2D InPixelPos) const
 {
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return FVector2D::Zero();

@@ -47,7 +47,7 @@ void UMoveSequencerTimeSliderViewportInteraction::OnDragStart(const FInputDevice
 		return;
 	}
 
-	const FEditorViewportClient* const Client = GetEditorViewportClient();
+	const FEditorViewportClient* const Client = static_cast<const FEditorViewportClient*>(GetEditorViewportClient());
 	if (Client && Client->Viewport && EdMode->IsPressingMoveTimeSlider(Client->Viewport))
 	{
 		UE::CurveEditor::InputState::SetCommandPressed(FSequencerCommands::Get().ScrubTimeViewport, Client->Viewport, /*bInPressed=*/true);
@@ -71,7 +71,7 @@ void UMoveSequencerTimeSliderViewportInteraction::OnDragStart(const FInputDevice
 
 void UMoveSequencerTimeSliderViewportInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	FEditorViewportClient* Client = GetEditorViewportClient();
+	FEditorViewportClient* Client = static_cast<FEditorViewportClient*>(GetEditorViewportClient());
 	if (!Client)
 	{
 		return;

@@ -9,7 +9,7 @@
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;
 class FViewportClickHandler;
@@ -58,7 +58,7 @@ static constexpr int DRAG_CONFIRMED_PRIORITY = DRAG_PRIORITY - FInputCapturePrio
 
 /**
  * Possible types of Viewport Interactions.
- * Use by FEditorViewportClient to check whether a specific interaction is handled by an ITF-based interaction, or if it
+ * Use by FEditorViewportClientBase to check whether a specific interaction is handled by an ITF-based interaction, or if it
  * should be handled by legacy logic
  */
 
@@ -167,7 +167,7 @@ public:
 
 protected:
 	UE_API FEditorModeTools* GetModeTools() const;
-	UE_API FEditorViewportClient* GetEditorViewportClient() const;
+	UE_API FEditorViewportClientBase* GetEditorViewportClient() const;
 	
 	UE_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
 	UE_API void ClearMouseCursorOverride();

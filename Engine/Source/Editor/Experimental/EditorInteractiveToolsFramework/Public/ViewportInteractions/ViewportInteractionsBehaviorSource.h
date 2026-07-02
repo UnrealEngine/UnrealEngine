@@ -11,7 +11,7 @@
 
 class FCameraControllerUserImpulseData;
 class FEditorCameraController;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;
 class FViewportClickHandler;
@@ -284,9 +284,9 @@ public:
 
 	FEditorModeTools* GetModeTools() const;
 
-	UE_API FEditorViewportClient* GetEditorViewportClient() const;
+	UE_API FEditorViewportClientBase* GetEditorViewportClient() const;
 
-	UE_API FEditorViewportClient* GetHoveredEditorViewportClient() const;
+	UE_API FEditorViewportClientBase* GetHoveredEditorViewportClient() const;
 
 	FOnMouseLookingChanged& OnMouseLookingStateChanged()
 	{

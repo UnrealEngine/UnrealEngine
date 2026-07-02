@@ -133,7 +133,7 @@ void FEditorTransformGizmoDataBinder::UnbindFromGizmo(UTransformGizmo* InGizmo, 
 	BoundGizmos.Remove(InGizmo);
 }
 
-FEditorViewportClient* FEditorTransformGizmoDataBinder::GetViewportClient() const
+FEditorViewportClientBase* FEditorTransformGizmoDataBinder::GetViewportClient() const
 {
 	if (WeakContext.IsValid() && WeakContext->GetModeTools())
 	{

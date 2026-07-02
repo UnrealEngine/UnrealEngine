@@ -147,7 +147,7 @@ FEditorModeTools* UViewportInteraction::GetModeTools() const
 	return nullptr;
 }
 
-FEditorViewportClient* UViewportInteraction::GetEditorViewportClient() const
+FEditorViewportClientBase* UViewportInteraction::GetEditorViewportClient() const
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{

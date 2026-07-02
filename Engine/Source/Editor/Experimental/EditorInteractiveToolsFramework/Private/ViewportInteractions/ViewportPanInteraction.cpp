@@ -4,7 +4,7 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Framework/Application/SlateApplication.h"
@@ -28,7 +28,7 @@ bool UViewportPanInteraction::CanBeActivated() const
 {
 	if (Super::CanBeActivated())
 	{
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			return EditorViewportClient->IsPerspective();
 		}
@@ -58,7 +58,7 @@ void UViewportPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 
 void UViewportPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		// TODO: In legacy, invert would also occur when using the trackpad - possibly need to handle this in a different way with ITF?
 		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
@@ -71,7 +71,7 @@ void UViewportPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDelt
 	}
 }
 	
-void UViewportPanInteraction::PanCamera(FEditorViewportClient& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp)
+void UViewportPanInteraction::PanCamera(FEditorViewportClientBase& Client, float MouseDeltaX, float MouseDeltaY, bool bInvert, bool bUseWorldSpaceUp)
 {
 	FVector LocationDelta;
 
@@ -105,7 +105,7 @@ UViewportMovePanInteraction::UViewportMovePanInteraction()
 
 void UViewportMovePanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		PanCamera(*EditorViewportClient, InMouseDeltaX, InMouseDeltaY, /* Invert */ false, /* World Space up */ true);
 	}

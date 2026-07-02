@@ -19,7 +19,7 @@
 
 class UEditorTransformGizmoContextObject;
 class FEditorModeTools;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FSceneView;
 
 namespace FEditorTransformGizmoUtil
@@ -88,7 +88,7 @@ protected:
 
 	UE_API const FEditorModeTools& GetModeTools() const;
 
-	UE_API const FEditorViewportClient* GetViewportClient(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API const FEditorViewportClientBase* GetViewportClient(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 	
 	TWeakObjectPtr<const UEditorTransformGizmoContextObject> WeakContext = nullptr;
 };

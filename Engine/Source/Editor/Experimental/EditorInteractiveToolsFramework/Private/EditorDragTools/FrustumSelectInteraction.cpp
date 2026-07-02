@@ -14,12 +14,12 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "EngineUtils.h"
 #include "GameFramework/Volume.h"
-#include "LevelEditorViewport.h"
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportHoverEffects.h"
+#include "EditorViewportClient.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools
@@ -50,7 +50,7 @@ namespace Private
 	}
 }
 
-FViewportFrustum::FViewportFrustum(const FEditorViewportClient& InViewportClient, const FSceneView& InView,
+FViewportFrustum::FViewportFrustum(const FEditorViewportClientBase& InViewportClient, const FSceneView& InView,
 	const FVector& InStart, const FVector& InEnd, const bool InUseBoxFrustum)
 	: ViewportClient(InViewportClient)
 	, View(InView)
@@ -187,7 +187,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -229,8 +229,10 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	const bool bMustEncompassEntireElement = IsWindowSelection();
 
 	constexpr bool bShouldSelect = true; // bLeftMouseButtonDown
-	// Let the editor mode try to handle the selection.
-	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, EditorViewportClient, bShouldSelect);
+	// Let the editor mode try to handle the selection. FEditorModeTools::FrustumSelect still takes the
+	// UnrealEd client type; every editor viewport client derives from FEditorViewportClient, so this
+	// downcast holds until that API is retyped against FEditorViewportClientBase.
+	const bool bEditorModeHandledSelection = ModeTools->FrustumSelect(Frustum, static_cast<FEditorViewportClient*>(EditorViewportClient), bShouldSelect);
 
 	if (bEditorModeHandledSelection)
 	{
@@ -438,7 +440,7 @@ void UFrustumSelectInteraction::CalculateFrustum(const FSceneView* InView, FConv
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;

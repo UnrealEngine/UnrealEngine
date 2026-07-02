@@ -158,7 +158,7 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 		const EMouseCursor::Type Cursor = FEditorViewportSelectability::PassesAdditionalObjectSelectablePredicates(HitProxy)
 			? HitProxy->GetMouseCursor() : EMouseCursor::Default;
 		SetMouseCursorOverride(Cursor);
-		if (FEditorViewportClient* Client = GetEditorViewportClient())
+		if (FEditorViewportClient* Client = static_cast<FEditorViewportClient*>(GetEditorViewportClient()))
 		{
 			Client->CheckHoveredHitProxy(HitProxy);
 		}
@@ -171,7 +171,7 @@ bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePo
 void ULevelViewportClickSelection::OnEndHover()
 {
 	ClearMouseCursorOverride();
-	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	if (FEditorViewportClient* Client = static_cast<FEditorViewportClient*>(GetEditorViewportClient()))
 	{
 		Client->CheckHoveredHitProxy(nullptr);
 	}
@@ -179,7 +179,7 @@ void ULevelViewportClickSelection::OnEndHover()
 
 void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
 {
-	UE::Editor::LevelViewportInteractions::ProcessClick(GetEditorViewportClient(), InViewportClick, InHitProxy);
+	UE::Editor::LevelViewportInteractions::ProcessClick(static_cast<FEditorViewportClient*>(GetEditorViewportClient()), InViewportClick, InHitProxy);
 }
 
 ULevelViewportClickContextMenu::ULevelViewportClickContextMenu()

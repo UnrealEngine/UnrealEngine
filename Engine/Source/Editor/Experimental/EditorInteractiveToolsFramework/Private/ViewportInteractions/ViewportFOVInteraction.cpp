@@ -101,7 +101,7 @@ void UViewportFOVInteraction::OnForceEndCapture()
 
 void UViewportFOVInteraction::Tick(float InDeltaTime) const
 {
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (FViewportClientNavigationHelper* const NavigationHelper = EditorViewportClient->GetViewportNavigationHelper())
 		{

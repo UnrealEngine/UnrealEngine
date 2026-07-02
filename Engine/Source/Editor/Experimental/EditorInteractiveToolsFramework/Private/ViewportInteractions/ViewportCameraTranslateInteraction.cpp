@@ -45,7 +45,7 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 
 		bool bResult = true;
 		
-		if (FEditorViewportClient* ViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* ViewportClient = GetEditorViewportClient())
 		{
 			if (ViewportClient->IsCameraLocked())
 			{
@@ -176,7 +176,7 @@ void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 	{
 		BehaviorSource->SetCameraHasMoved(true);
 
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			if (FViewportClientNavigationHelper* NavigationHelper = EditorViewportClient->GetViewportNavigationHelper())
 			{

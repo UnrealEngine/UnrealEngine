@@ -3,7 +3,7 @@
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -23,11 +23,11 @@ UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 
 bool UViewportViewAngleInteraction::CanBeActivated() const
 {
-	// TODO: Trackpad view angle adjustment is still driven by `FEditorViewportClient::InputGesture()`
+	// TODO: Trackpad view angle adjustment is still driven by `FEditorViewportClientBase::InputGesture()`
 	// Trackpad right click & drag is intended to be a pan and is handled by `UViewportTrackpadPanInteraction`
 	if (Super::CanBeActivated() && !FSlateApplication::Get().IsUsingTrackpad())
 	{
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			return EditorViewportClient->IsPerspective() && !EditorViewportClient->IsCameraLocked();
 		}
@@ -57,7 +57,7 @@ void UViewportViewAngleInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPo
 
 void UViewportViewAngleInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		// Change viewing angle
 

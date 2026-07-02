@@ -5,7 +5,7 @@
 #include "EditorModes.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -24,7 +24,7 @@ bool UViewportMoveYawInteraction::CanBeActivated() const
 {
 	if (Super::CanBeActivated())
 	{
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			return EditorViewportClient->IsPerspective() && !EditorViewportClient->IsCameraLocked();
 		}
@@ -54,7 +54,7 @@ void UViewportMoveYawInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 
 void UViewportMoveYawInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		FVector LocationDelta = FVector::ZeroVector;
 		FRotator RotDelta = FRotator::ZeroRotator;

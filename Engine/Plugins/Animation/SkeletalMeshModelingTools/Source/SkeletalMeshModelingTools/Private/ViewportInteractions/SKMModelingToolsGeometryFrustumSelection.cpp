@@ -48,7 +48,7 @@ void USkeletalMeshModelingToolsGeometryFrustumSelection::OnDragEnd(const FInputD
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* const EditorViewportClient = static_cast<FEditorViewportClient*>(GetEditorViewportClient());
 	if (!EditorViewportClient)
 	{
 		return;

@@ -11,7 +11,7 @@
 
 
 class FCanvas;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FSceneView;
 class UModel;
 struct FConvexVolume;
@@ -76,7 +76,7 @@ public:
 	 * @param InEnd				The 2D screen space end position of the dragged box
 	 * @param InUseBoxFrustum	If true a frustum out of the current dragged box will be created (false will use the view frustum)
 	 */
-	UE_API FViewportFrustum(const FEditorViewportClient& InViewportClient, const FSceneView& InView,
+	UE_API FViewportFrustum(const FEditorViewportClientBase& InViewportClient, const FSceneView& InView,
 		const FVector& InStart, const FVector& InEnd, const bool InUseBoxFrustum);
 
 	/** 
@@ -86,7 +86,7 @@ public:
 
 private:
 
-	const FEditorViewportClient& ViewportClient;
+	const FEditorViewportClientBase& ViewportClient;
 	const FSceneView& View;
 	const FVector& Start;
 	const FVector& End;

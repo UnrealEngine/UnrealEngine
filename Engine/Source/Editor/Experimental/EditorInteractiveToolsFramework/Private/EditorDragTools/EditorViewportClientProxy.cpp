@@ -3,11 +3,11 @@
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorModeManager.h"
 #include "GameFramework/Volume.h"
-#include "LevelEditorViewport.h"
+#include "EditorViewportClient.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "UnrealWidget.h"
 
-IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClient* InViewportClient)
+IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient)
 {
 	if (FEditorModeTools* ModeTool = InViewportClient->GetModeTools())
 	{
@@ -20,7 +20,7 @@ IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProx
 {
 	if (InInteractiveToolsContext)
 	{
-		if (FEditorViewportClient* EditorViewportClient = InInteractiveToolsContext->GetFocusedViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = InInteractiveToolsContext->GetFocusedViewportClient())
 		{
 			if (EditorViewportClient->IsLevelEditorClient())
 			{
@@ -52,7 +52,7 @@ const TArray<FName> FEditorViewportClientProxy::GetHiddenLayers() const
 	return TArray<FName>();
 }
 
-FEditorViewportClient* FEditorViewportClientProxy::GetEditorViewportClient() const
+FEditorViewportClientBase* FEditorViewportClientProxy::GetEditorViewportClient() const
 {
 	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
 	{
@@ -76,9 +76,9 @@ bool FLevelEditorViewportClientProxy::IsActorVisible(const AActor* InActor) cons
 			return true;
 		}
 
-		if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
-			return !LevelEditorViewportClient->IsVolumeVisibleInViewport(*InActor);
+			return !EditorViewportClient->IsVolumeVisibleInViewport(*InActor);
 		}
 	}
 
@@ -87,15 +87,15 @@ bool FLevelEditorViewportClientProxy::IsActorVisible(const AActor* InActor) cons
 
 const TArray<FName> FLevelEditorViewportClientProxy::GetHiddenLayers() const
 {
-	if (FLevelEditorViewportClient* LevelEditorViewportClient = GetLevelEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
-		return LevelEditorViewportClient->ViewHiddenLayers;
+		return EditorViewportClient->GetViewHiddenLayers();
 	}
 
 	return TArray<FName>();
 }
 
-FEditorViewportClient* FLevelEditorViewportClientProxy::GetEditorViewportClient() const
+FEditorViewportClientBase* FLevelEditorViewportClientProxy::GetEditorViewportClient() const
 {
 	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
 	{
@@ -103,9 +103,4 @@ FEditorViewportClient* FLevelEditorViewportClientProxy::GetEditorViewportClient(
 	}
 
 	return nullptr;
-}
-
-FLevelEditorViewportClient* FLevelEditorViewportClientProxy::GetLevelEditorViewportClient() const
-{
-	return static_cast<FLevelEditorViewportClient*>(GetEditorViewportClient());
 }

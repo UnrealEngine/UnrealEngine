@@ -3,7 +3,7 @@
 #include "ViewportInteractions/ViewportSkyRotationInteraction.h"
 
 #include "AdvancedPreviewScene.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 
 UViewportSkyRotationInteraction::UViewportSkyRotationInteraction()
@@ -42,9 +42,9 @@ void UViewportSkyRotationInteraction::OnDragDelta(float InMouseDeltaX, float InM
 
 FAdvancedPreviewScene* UViewportSkyRotationInteraction::GetAdvancedPreviewScene() const
 {
-	if (FEditorViewportClient* ViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetEditorViewportClient())
 	{
-		return static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
+		return static_cast<FAdvancedPreviewScene*>(ViewportClient->GetViewportPreviewScene());
 	}
 	return nullptr;
 }

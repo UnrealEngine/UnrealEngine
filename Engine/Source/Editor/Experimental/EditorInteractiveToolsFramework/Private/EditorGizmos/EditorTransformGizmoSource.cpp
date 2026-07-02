@@ -39,7 +39,7 @@ UE::Widget::EWidgetMode FEditorTransformGizmoUtil::GetWidgetMode(EGizmoTransform
 
 EGizmoTransformMode UEditorTransformGizmoSource::GetGizmoMode() const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		const UE::Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
 		return FEditorTransformGizmoUtil::GetGizmoMode(WidgetMode);
@@ -49,7 +49,7 @@ EGizmoTransformMode UEditorTransformGizmoSource::GetGizmoMode() const
 
 EAxisList::Type UEditorTransformGizmoSource::GetGizmoAxisToDraw(EGizmoTransformMode InGizmoMode) const
 { 
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		const UE::Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
 		return GetModeTools().GetWidgetAxisToDraw(WidgetMode);
@@ -59,7 +59,7 @@ EAxisList::Type UEditorTransformGizmoSource::GetGizmoAxisToDraw(EGizmoTransformM
 
 EToolContextCoordinateSystem UEditorTransformGizmoSource::GetGizmoCoordSystemSpace() const
 {
-	const FEditorViewportClient* ViewportClient = GetViewportClient();
+	const FEditorViewportClientBase* ViewportClient = GetViewportClient();
 	const ECoordSystem Space = ViewportClient ? ViewportClient->GetWidgetCoordSystemSpace() : COORD_World;
 	return Space == COORD_World ? EToolContextCoordinateSystem::World : EToolContextCoordinateSystem::Local;
 }
@@ -71,7 +71,7 @@ float UEditorTransformGizmoSource::GetGizmoScale() const
 
 bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportContext) const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient(InViewportContext)) 
+	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient(InViewportContext)) 
 	{
 		if (!ViewportClient->GetShowWidget())
 		{
@@ -91,7 +91,7 @@ bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportCo
 
 bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportContext) const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient(InViewportContext))
+	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient(InViewportContext))
 	{
 		const FEditorModeTools& ModeTools = GetModeTools();
 		if (ModeTools.GetShowWidget() && ModeTools.UsesTransformWidget())
@@ -152,11 +152,11 @@ const FEditorModeTools& UEditorTransformGizmoSource::GetModeTools() const
 	return GLevelEditorModeTools();
 }
 
-const FEditorViewportClient* UEditorTransformGizmoSource::GetViewportClient(const EViewportContext InViewportContext) const
+const FEditorViewportClientBase* UEditorTransformGizmoSource::GetViewportClient(const EViewportContext InViewportContext) const
 {
 	if (InViewportContext == EViewportContext::Hovered)
 	{
-		if (FEditorViewportClient* Hovered = GetModeTools().GetHoveredViewportClient())
+		if (FEditorViewportClientBase* Hovered = GetModeTools().GetHoveredViewportClient())
 		{
 			return Hovered;
 		}

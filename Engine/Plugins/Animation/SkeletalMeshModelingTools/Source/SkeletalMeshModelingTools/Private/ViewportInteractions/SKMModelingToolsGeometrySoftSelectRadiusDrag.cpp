@@ -127,7 +127,11 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnDrag(c
 {
 	End = FVector(InDrag.Ray.ScreenPosition.X, InDrag.Ray.ScreenPosition.Y, 0);
 	static double Multiplier = 1;
-	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(GetEditorViewportClient());
+	if (!EditorViewportClient)
+	{
+		return;
+	}
 
 	FSceneViewFamilyContext ViewFamily(
 		FSceneViewFamily::ConstructionValues(EditorViewportClient->Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags)

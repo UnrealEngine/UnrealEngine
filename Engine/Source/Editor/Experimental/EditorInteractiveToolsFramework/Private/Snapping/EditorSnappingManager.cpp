@@ -2,6 +2,7 @@
 
 #include "Snapping/EditorSnappingManager.h"
 
+#include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
 #include "CollisionQueryFilterCallbackCore.h"
 #include "CollisionQueryParams.h"
@@ -17,7 +18,6 @@
 #include "TransformSnapping.h"
 #include "VectorUtil.h"
 #include "ViewportSnappingModule.h"
-#include "EditorViewportClient.h"
 #include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSnappingManager)

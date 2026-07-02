@@ -8,7 +8,7 @@
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
 class FCanvas;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FSceneView;
 class UModel;
 

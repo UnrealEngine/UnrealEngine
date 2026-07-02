@@ -5,7 +5,7 @@
 #include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorModeManager.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "InputCoreTypes.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -159,7 +159,7 @@ void UDragToolInteraction::OnEndCapture(EEndCaptureReason InReason)
 	// Signal that this tool is no longer active
 	OnDeactivateTool().Broadcast();
 
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		EditorViewportClient->Invalidate(true, false);
 	}

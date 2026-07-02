@@ -81,7 +81,7 @@ void UViewportLegacyClickInteraction::OnEndHover()
 
 void UViewportLegacyClickInteraction::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
 {
-	if (FEditorViewportClient* ViewportClient = InViewportClick.GetViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = InViewportClick.GetViewportClient())
 	{
 		ViewportClient->ProcessClick(View, InHitProxy, InViewportClick.GetKey(), InViewportClick.GetEvent(), InViewportClick.GetClickPos().X, InViewportClick.GetClickPos().Y);
 	}

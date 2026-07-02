@@ -2,7 +2,7 @@
 
 #include "ViewportInteractions/ViewportOrthoPanInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -23,7 +23,7 @@ bool UViewportOrthoPanInteraction::CanBeActivated() const
 {
 	if (Super::CanBeActivated())
 	{
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			return EditorViewportClient->IsOrtho();
 		}	
@@ -54,9 +54,9 @@ void UViewportOrthoPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos
 
 void UViewportOrthoPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
-		// based off FEditorViewportClient::TranslateDelta
+		// based off FEditorViewportClientBase::TranslateDelta
 
 		const float UnitsPerPixel = EditorViewportClient->GetOrthoUnitsPerPixel(EditorViewportClient->Viewport);
 		FVector LocationDelta(-InMouseDeltaX * UnitsPerPixel, InMouseDeltaY * UnitsPerPixel, 0.0f);

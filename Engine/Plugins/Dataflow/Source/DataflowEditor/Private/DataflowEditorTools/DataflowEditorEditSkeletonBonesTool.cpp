@@ -118,7 +118,7 @@ void UDataflowEditorEditSkeletonBonesTool::Shutdown(EToolShutdownType ShutdownTy
 	{
 		EditSkeletonBonesNode->Invalidate();
 
-		// Avoid rebuilding the skeletal mesh after updating the skelton bones
+		// Avoid rebuilding the skeletal mesh after updating the skeleton bones
 		EditSkeletonBonesNode->ValidateSkeletalMeshes();
 	}
 }
@@ -187,7 +187,7 @@ void FDataflowSkeletalMeshEditorNotifier::HandleNotification(const TArray<FName>
 
 EGizmoTransformMode UDataflowTransformGizmoSource::GetGizmoMode() const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (const FEditorViewportClient* ViewportClient = static_cast<const FEditorViewportClient*>(GetViewportClient()))
 	{
 		const FDataflowConstructionViewportClient* DataflowClient = static_cast<const FDataflowConstructionViewportClient*>(ViewportClient);
 

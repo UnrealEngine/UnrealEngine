@@ -2,7 +2,7 @@
 
 #include "ViewportInteractions/ViewportOrbitInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "EditorInteractionEditorContext.h"
@@ -32,7 +32,7 @@ bool UViewportOrbitInteraction::CanBeActivated() const
 {
 	if (Super::CanBeActivated())
 	{
-		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 		{
 			return EditorViewportClient->IsPerspective();
 		}
@@ -62,7 +62,7 @@ void UViewportOrbitInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 
 void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 		const float Direction = EditorAccess->GetInvertOrbitYAxis() ? -1.0f : 1.0f;
@@ -79,7 +79,7 @@ void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 
 const UE::Editor::ViewportInteractions::FButtonBindings& UViewportOrbitInteraction::GetBindings() const
 {
-	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	if (FEditorViewportClientBase* Client = GetEditorViewportClient())
 	{
 		if (Client->IsCameraLocked())
 		{

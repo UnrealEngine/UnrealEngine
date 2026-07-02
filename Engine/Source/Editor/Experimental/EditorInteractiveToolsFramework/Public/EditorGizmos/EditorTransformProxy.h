@@ -20,7 +20,7 @@
 class IAssetEditorContextInterface;
 class UEditorTransformGizmoContextObject;
 class UTypedElementViewportInteraction;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class UObject;
 
 /**
@@ -63,7 +63,7 @@ public:
 	/** Input scale delta to be applied in local space of the current transform. */
 	UE_API virtual void InputScaleDelta(const FVector& InDeltaScale, EAxisList::Type InAxisList);
 
-	/** Set legacy widget axis temporarily because FEditorViewportClient overrides may expect it */
+	/** Set legacy widget axis temporarily because FEditorViewportClientBase overrides may expect it */
 	UE_API void SetCurrentAxis(const EAxisList::Type InAxisList) const;
 
 	/** Set whether to use FEditorModeTools::GetWidgetScale as the Transform scale. */
@@ -81,7 +81,7 @@ private:
 
 	UE_API FTypedElementListConstRef GetElementsToManipulate() const;
 
-	UE_API FEditorViewportClient* GetViewportClient() const;
+	UE_API FEditorViewportClientBase* GetViewportClient() const;
 
 private:
 

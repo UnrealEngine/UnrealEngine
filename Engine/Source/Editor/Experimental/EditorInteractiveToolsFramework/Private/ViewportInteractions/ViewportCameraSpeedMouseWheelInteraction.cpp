@@ -4,7 +4,8 @@
 
 #include "BaseBehaviors/MouseWheelModifierInputBehavior.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
+#include "EditorViewportCameraSpeedSettings.h"
 
 UViewportCameraSpeedMouseWheelInteraction::UViewportCameraSpeedMouseWheelInteraction()
 {
@@ -31,7 +32,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollUp(const FInpu
 		return;
 	}
 
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsOrtho())
 		{
@@ -50,7 +51,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollDown(const FIn
 		return;
 	}
 
-	if (const FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsOrtho())
 		{
@@ -64,7 +65,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollDown(const FIn
 
 void UViewportCameraSpeedMouseWheelInteraction::UpdateCameraSpeed(float InUpdateFactor) const
 {
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		FEditorViewportCameraSpeedSettings SpeedSettings = EditorViewportClient->GetCameraSpeedSettings();
 		const float Speed = SpeedSettings.GetCurrentSpeed();

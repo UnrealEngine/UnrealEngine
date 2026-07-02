@@ -117,14 +117,14 @@ public:
 
 	/**
 	 * GUnrealEd->ComponentVisManager.HandleBoxSelect(InBox, ViewportClient, InViewport).
-	 * ViewportClient is a type-erased FEditorViewportClient* (UnrealEd type; Stage C introduces the
+	 * ViewportClient is a type-erased FEditorViewportClientBase* (UnrealEd type; Stage C introduces the
 	 * typed viewport-interaction context). The impl casts it back before forwarding.
 	 */
 	virtual bool ComponentVisHandleBoxSelect(const FBox& InBox, void* ViewportClient, FViewport* InViewport) = 0;
 
 	/**
 	 * GUnrealEd->ComponentVisManager.HandleFrustumSelect(InFrustum, ViewportClient, InViewport).
-	 * ViewportClient is a type-erased FEditorViewportClient* (see ComponentVisHandleBoxSelect).
+	 * ViewportClient is a type-erased FEditorViewportClientBase* (see ComponentVisHandleBoxSelect).
 	 */
 	virtual bool ComponentVisHandleFrustumSelect(const FConvexVolume& InFrustum, void* ViewportClient, FViewport* InViewport) = 0;
 

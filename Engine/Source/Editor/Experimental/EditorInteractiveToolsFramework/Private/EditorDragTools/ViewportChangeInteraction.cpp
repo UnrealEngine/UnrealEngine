@@ -3,7 +3,8 @@
 #include "EditorDragTools/ViewportChangeInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "EditorViewportClient.h"
+#include "Components/Viewport.h"
+#include "EditorViewportClientBase.h"
 #include "Settings/EditorStyleSettings.h"
 #include "SnappingUtils.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -70,7 +71,7 @@ void UViewportChangeInteraction::OnBeginCapture(const FInputDeviceRay& InClickPr
 
 void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{
 		OnActivateTool().Broadcast();
@@ -87,7 +88,8 @@ void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 
 void UViewportChangeInteraction::OnDrag(const FDragArgs& InDrag)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
+	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{
 		FIntPoint MousePos;
 		EditorViewportClient->Viewport->GetMousePos(MousePos);
@@ -102,7 +104,7 @@ void UViewportChangeInteraction::OnDrag(const FDragArgs& InDrag)
 
 void UViewportChangeInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		EditorViewportClient->SetViewportType(GetDesiredViewportType());
 	}

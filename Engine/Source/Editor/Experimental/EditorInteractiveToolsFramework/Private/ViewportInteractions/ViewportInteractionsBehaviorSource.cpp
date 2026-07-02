@@ -108,7 +108,7 @@ static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY
 
 DEFINE_LOG_CATEGORY(LogITFViewportInteractions)
 
-UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClient* InViewportClient)
+UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClientBase* InViewportClient)
 {
 	if (InViewportClient)
 	{
@@ -558,7 +558,7 @@ UToolsContextCursorAPI* UViewportInteractionsBehaviorSource::GetCursorAPI()
 
 void UViewportInteractionsBehaviorSource::CacheCursorPosition()
 {
-	if (const FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		HiddenCursorPosition = FIntPoint(
 			EditorViewportClient->Viewport->GetMouseX(),
@@ -574,7 +574,7 @@ void UViewportInteractionsBehaviorSource::RestoreCursorPosition()
 		return;
 	}
 
-	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* EditorViewportClient = GetEditorViewportClient())
 	{
 		const FIntPoint CursorPosition = HiddenCursorPosition.GetValue();
 		
@@ -612,7 +612,7 @@ bool UViewportInteractionsBehaviorSource::IsMouseLooking() const
 		return true;
 	}
 
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		return EditorViewportClient->GetViewportNavigationHelper()->bIsMouseLooking;
 	}
@@ -622,7 +622,7 @@ bool UViewportInteractionsBehaviorSource::IsMouseLooking() const
 
 void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (bInIsLooking)
 		{
@@ -657,9 +657,9 @@ FEditorModeTools* UViewportInteractionsBehaviorSource::GetModeTools() const
 	return nullptr;
 }
 
-FEditorViewportClient* UViewportInteractionsBehaviorSource::GetEditorViewportClient() const
+FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetEditorViewportClient() const
 {
-	FEditorViewportClient* EditorViewportClient = nullptr;
+	FEditorViewportClientBase* EditorViewportClient = nullptr;
 
 	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
@@ -676,7 +676,7 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetEditorViewportCli
 				{
 					if (const FViewport* const Viewport = ContextQueriesAPI->GetFocusedViewport())
 					{
-						EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+						EditorViewportClient = static_cast<FEditorViewportClientBase*>(Viewport->GetClient());
 					}
 				}
 			}
@@ -686,9 +686,9 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetEditorViewportCli
 	return EditorViewportClient;
 }
 
-FEditorViewportClient* UViewportInteractionsBehaviorSource::GetHoveredEditorViewportClient() const
+FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetHoveredEditorViewportClient() const
 {
-	FEditorViewportClient* EditorViewportClient = nullptr;
+	FEditorViewportClientBase* EditorViewportClient = nullptr;
 
 	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
@@ -705,7 +705,7 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetHoveredEditorView
 				{
 					if (const FViewport* const Viewport = ContextQueriesAPI->GetHoveredViewport())
 					{
-						EditorViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+						EditorViewportClient = static_cast<FEditorViewportClientBase*>(Viewport->GetClient());
 					}
 				}
 			}

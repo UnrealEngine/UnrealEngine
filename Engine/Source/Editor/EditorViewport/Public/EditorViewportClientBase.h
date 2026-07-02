@@ -20,6 +20,7 @@ class FSceneView;
 class FSceneViewFamily;
 class FViewport;
 struct FGizmoState;
+class FPreviewScene;
 struct FViewportClientNavigationHelper;
 class HHitProxy;
 
@@ -234,6 +235,9 @@ public:
 
 	/** @return true if the passed in volume is visible in this view (level editor viewports only) */
 	virtual bool IsVolumeVisibleInViewport(const AActor& VolumeActor) const { return false; }
+
+	/** @return the FPreviewScene used by this viewport client, if any */
+	virtual FPreviewScene* GetViewportPreviewScene() { return nullptr; }
 
 public:
 

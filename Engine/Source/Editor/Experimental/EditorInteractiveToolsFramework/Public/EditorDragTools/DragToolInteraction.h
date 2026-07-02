@@ -14,7 +14,7 @@ class IEditorViewportClientProxy;
 struct FWorldSelectionElementArgs;
 class FCanvas;
 class FEditorModeTools;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FPrimitiveDrawInterface;
 class FSceneView;
 class FUICommandInfo;

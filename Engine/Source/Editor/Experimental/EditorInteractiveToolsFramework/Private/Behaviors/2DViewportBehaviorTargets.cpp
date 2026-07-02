@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Behaviors/2DViewportBehaviorTargets.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 
-FEditor2DScrollBehaviorTarget::FEditor2DScrollBehaviorTarget(FEditorViewportClient* ViewportClientIn)
+FEditor2DScrollBehaviorTarget::FEditor2DScrollBehaviorTarget(FEditorViewportClientBase* ViewportClientIn)
 	: ViewportClient(ViewportClientIn)
 {
 }
@@ -118,7 +118,7 @@ void FEditor2DScrollBehaviorTarget::OnTerminateDragSequence()
 
 // FEditor2DMouseWheelZoomBehaviorTarget
 
-FEditor2DMouseWheelZoomBehaviorTarget::FEditor2DMouseWheelZoomBehaviorTarget(FEditorViewportClient* ViewportClientIn)
+FEditor2DMouseWheelZoomBehaviorTarget::FEditor2DMouseWheelZoomBehaviorTarget(FEditorViewportClientBase* ViewportClientIn)
 	: ViewportClient(ViewportClientIn)
 {
 	SetZoomAmount(DEFAULT_ZOOM_AMOUNT);

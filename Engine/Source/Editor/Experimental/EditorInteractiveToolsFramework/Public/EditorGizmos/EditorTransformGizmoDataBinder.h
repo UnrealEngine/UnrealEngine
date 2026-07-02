@@ -13,7 +13,7 @@ class UGizmoEditorStateTarget;
 class UEditorTransformGizmoContextObject;
 class UTransformGizmo;
 class UTransformProxy;
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 
 /**
  * FEditorTransformGizmoDataBinder is a helper class for binding a UTransformGizmo to a FEditorModeTools
@@ -51,7 +51,7 @@ private:
 	/** Weak ptr to the context so we can interface with the current mode manager */
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakContext;
 
-	UE_API FEditorViewportClient* GetViewportClient() const;
+	UE_API FEditorViewportClientBase* GetViewportClient() const;
 
 	UE_API void OnProxyBeginTransformEdit(UTransformProxy* InTransformProxy);
 	UE_API void OnProxyTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform);

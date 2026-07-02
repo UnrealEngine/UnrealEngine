@@ -71,7 +71,7 @@ void UPhysicsAssetSimInteraction::OnDragStart(const FInputDeviceRay& InDragStart
 	Super::OnDragStart(InDragStartPos);
 
 	FPhysicsAssetEditorSharedData* SharedData = GetSharedData();
-	FEditorViewportClient* ViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(GetEditorViewportClient());
 	if (!SharedData || !ViewportClient)
 	{
 		return;
@@ -159,7 +159,7 @@ void UPhysicsAssetSimInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 	}
 
 	const FPhysicsAssetEditorSharedData* SharedData = GetSharedData();
-	FEditorViewportClient* ViewportClient = GetEditorViewportClient();
+	FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(GetEditorViewportClient());
 	if (!SharedData || !ViewportClient || !SharedData->MouseHandle->GrabbedComponent)
 	{
 		return;

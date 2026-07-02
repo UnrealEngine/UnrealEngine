@@ -5,7 +5,7 @@
 #include "Editor/IEditorWorldProvider.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorModeManager.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "EditorViewportCommands.h"
 #include "HAL/IConsoleManager.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -263,7 +263,7 @@ bool UViewportSnapToggleInteraction::CanTemporaryDisableSnapping()
 
 UE::Widget::EWidgetMode UViewportSnapToggleInteraction::GetWidgetMode() const
 {
-	if (const FEditorViewportClient* Client = GetEditorViewportClient())
+	if (const FEditorViewportClientBase* Client = GetEditorViewportClient())
 	{
 		return Client->GetWidgetMode();
 	}

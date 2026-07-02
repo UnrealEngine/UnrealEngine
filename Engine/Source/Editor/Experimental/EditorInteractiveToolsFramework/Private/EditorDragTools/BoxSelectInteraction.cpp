@@ -3,6 +3,7 @@
 #include "EditorDragTools/BoxSelectInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/Viewport.h"
 #include "Editor/IEditorSelectionProvider.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
@@ -15,11 +16,11 @@
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
 #include "GameFramework/Volume.h"
-#include "LevelEditorViewport.h"
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "ViewportHoverEffects.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools::Private
@@ -76,7 +77,7 @@ UBoxSelectInteraction::UBoxSelectInteraction()
 
 FInputRayHit UBoxSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsOrtho())
 		{
@@ -94,7 +95,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Default);
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -146,7 +147,7 @@ void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 		return;
 	}
 
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -233,7 +234,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	if (EditorViewportClientProxy)
 	{
-		if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+		if (FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient())
 		{
 			FEditorModeTools* const ModeTools = EditorViewportClient->GetModeTools();
 			if (!ModeTools)
@@ -409,7 +410,7 @@ TArray<FEditorModeID> UBoxSelectInteraction::GetUnsupportedModes() const
 
 void UBoxSelectInteraction::CalculateBox(FBox& OutBox) const
 {
-	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
+	FEditorViewportClientBase* const EditorViewportClient = GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;

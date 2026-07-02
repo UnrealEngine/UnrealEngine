@@ -29,7 +29,7 @@
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
-class FEditorViewportClient;
+class FEditorViewportClientBase;
 class FUICommandInfo;
 class ULocalViewportClickDragBehavior;
 class IGizmoAxisSource;
@@ -693,7 +693,7 @@ private:
 	bool IsRotationPrecisionMode() const;
 	double GetRotationPrecisionModeMultiplier() const;
 
-	FEditorViewportClient* GetEditorViewportClient() const;
+	FEditorViewportClientBase* GetEditorViewportClient() const;
 
 #pragma region Translation
 

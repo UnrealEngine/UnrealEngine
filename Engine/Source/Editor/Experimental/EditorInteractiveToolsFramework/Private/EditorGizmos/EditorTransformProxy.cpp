@@ -29,7 +29,7 @@ UEditorTransformProxy::UEditorTransformProxy()
 
 FTransform UEditorTransformProxy::GetTransform() const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (const FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		const FQuat Rotation(ViewportClient->GetWidgetCoordSystem());
 		const FVector Location = ViewportClient->GetWidgetLocation();
@@ -62,7 +62,7 @@ void UEditorTransformProxy::InputTranslateDelta(const FVector& InDeltaTranslate,
 		return;
 	}
 
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		FVector Translate = InDeltaTranslate;
 		FRotator Rot = FRotator::ZeroRotator;
@@ -83,7 +83,7 @@ void UEditorTransformProxy::InputScaleDelta(const FVector& InDeltaScale, EAxisLi
 		return;
 	}
 
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		FVector Translate = FVector::ZeroVector;
 		FRotator Rot = FRotator::ZeroRotator;
@@ -110,7 +110,7 @@ void UEditorTransformProxy::InputRotateDelta(const FRotator& InDeltaRotate, EAxi
 		return;
 	}
 
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		FVector Translate = FVector::ZeroVector;
 		FRotator Rot = InDeltaRotate;
@@ -160,7 +160,7 @@ FTypedElementListConstRef UEditorTransformProxy::GetElementsToManipulate() const
 	{
 		// @see: FLevelEditorViewportClient::CacheElementsToManipulate
 		FTypedElementListRef ElementsToManipulate = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*StrongAssetEditorContext->GetSelectionSet());
-		if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+		if (const FEditorViewportClientBase* ViewportClient = GetViewportClient())
 		{
 			const UE::Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
 			const bool bIsSimulateInEditorViewport = ViewportClient->IsSimulateInEditorViewport();
@@ -178,7 +178,7 @@ FTypedElementListConstRef UEditorTransformProxy::GetElementsToManipulate() const
 	return EmptyElements;
 }
 
-FEditorViewportClient* UEditorTransformProxy::GetViewportClient() const
+FEditorViewportClientBase* UEditorTransformProxy::GetViewportClient() const
 {
 	if (WeakContext.IsValid() && WeakContext->GetModeTools())
 	{
@@ -189,7 +189,7 @@ FEditorViewportClient* UEditorTransformProxy::GetViewportClient() const
 
 void UEditorTransformProxy::SetCurrentAxis(const EAxisList::Type InAxisList) const
 {
-	if (FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (FEditorViewportClientBase* ViewportClient = GetViewportClient())
 	{
 		ViewportClient->SetCurrentWidgetAxis(InAxisList);
 	}
