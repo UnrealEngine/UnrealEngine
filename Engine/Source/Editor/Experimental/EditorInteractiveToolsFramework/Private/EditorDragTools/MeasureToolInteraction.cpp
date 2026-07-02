@@ -3,14 +3,13 @@
 #include "EditorDragTools/MeasureToolInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
-#include "SnappingUtils.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -73,7 +72,9 @@ void UMeasureToolInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* In
 		int32 DecimalPlaces = 0;
 		const float OrderOfMagnitude = FMath::LogX(10.0f, OrthoUnitsPerPixel);
 
-		switch (GetDefault<ULevelEditorViewportSettings>()->MeasuringToolUnits)
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const int32 UnitsRaw = EditorAccess->GetMeasuringToolUnits();
+		switch (static_cast<EMeasuringToolUnits>(UnitsRaw))
 		{
 		case MeasureUnits_Meters:
 			Divisor = 100.0f;
@@ -140,9 +141,10 @@ void UMeasureToolInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 		// Snap to constraints.
 		if (bUseSnapping)
 		{
-			const float GridSize = GEditor->GetGridSize();
+			IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+			const float GridSize = EditorAccess->GetGridSize();
 			const FVector GridBase(GridSize, GridSize, GridSize);
-			FSnappingUtils::SnapPointToGrid(Start, GridBase);
+			EditorAccess->SnapPointToGrid(Start, GridBase);
 		}
 
 		End = Start;
@@ -185,9 +187,10 @@ FVector2D UMeasureToolInteraction::GetSnappedPixelPos(FVector2D InPixelPos) cons
 	FVector WorldPos = View->ScreenToWorld(View->PixelToScreen(PixelPosFloat.X, PixelPosFloat.Y, 0.5f));
 
 	// Snap the world position
-	const float GridSize = GEditor->GetGridSize();
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const float GridSize = EditorAccess->GetGridSize();
 	const FVector GridBase(GridSize, GridSize, GridSize);
-	FSnappingUtils::SnapPointToGrid(WorldPos, GridBase);
+	EditorAccess->SnapPointToGrid(WorldPos, GridBase);
 
 	// And back into pixel-space (might fail, in which case we return the original)
 	View->WorldToPixel(WorldPos, InPixelPos);

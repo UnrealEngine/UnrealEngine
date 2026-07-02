@@ -5,6 +5,7 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "EditorInteractionEditorContext.h"
 #include "Settings/LevelEditorViewportSettings.h"
 
 UMarqueeSelectInteraction::UMarqueeSelectInteraction()
@@ -71,7 +72,9 @@ void UMarqueeSelectInteraction::Draw(FCanvas* InCanvas, IToolsContextRenderAPI* 
 
 bool UMarqueeSelectInteraction::IsWindowSelection() const
 {
-	switch (GetDefault<ULevelEditorViewportSettings>()->MarqueeSelectionMode)
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const int32 ModeRaw = EditorAccess->GetMarqueeSelectionMode();
+	switch (static_cast<EMarqueeSelectionMode>(ModeRaw))
 	{
 	case EMarqueeSelectionMode::Crossing:
 		return false;

@@ -31,6 +31,7 @@
 #include "EditorGizmos/GizmoElementRotateAxis.h"
 #include "EditorGizmos/GizmoElementTranslate.h"
 #include "EditorGizmos/TransformGizmo.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "EditorModeManager.h"
 #include "TransformGizmoEditorSettings.h"
@@ -53,7 +54,6 @@
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
 #include "UnrealEdGlobals.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "Toolkits/IToolkitHost.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -4011,7 +4011,8 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 
 	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
-	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	if ((bIsGlobalModeTools && EditorAccess->ComponentVisIsActive()) || ModeTools->GetActionDragDuplicate() != EEditAction::Skip)
 	{
 		return;
 	}
@@ -4129,7 +4130,8 @@ bool UEditorTRSGizmo::AllowsDragDuplicate(EDragDuplicateContext Context) const
 	
 	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
 	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
-	if (bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive())
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	if (bIsGlobalModeTools && EditorAccess->ComponentVisIsActive())
 	{
 		// The gizmo can capture this action but cannot execute it
 		return Context == EDragDuplicateContext::Capture;
@@ -5710,7 +5712,8 @@ void UEditorTRSGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta, const EAxisL
 			// This block massages snapped values such that the 1 + Delta calculations result in the target value.
 			// This fix is _highly_ coupled to grid snapping.
 			// It was chosen as a solution-of-least-impact and should be reevaluated when there is a larger testing runway. 
-			if (!GEditor->UsePercentageBasedScaling() && GetScaleType() == EGizmoTransformScaleType::PercentageBased && GEditor->GetScaleGridSize() > 1.0f)
+			IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+			if (!EditorAccess->UsePercentageBasedScaling() && GetScaleType() == EGizmoTransformScaleType::PercentageBased && EditorAccess->GetScaleGridSize() > 1.0f)
 			{
 				FVector AxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(GetInteractionAxisList());
 				for (int32 Index = 0; Index < 3; ++Index)
@@ -5868,31 +5871,31 @@ void UEditorTRSGizmo::ApplySnappingUpdateDeltas(const FInputDeviceRay& DragPos)
 
 void UEditorTRSGizmo::CacheSnappingStates()
 {
-	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
-		bCachedTranslationSnap = Settings->GridEnabled;
-		bCachedRotationSnap = Settings->RotGridEnabled;
-		bCachedScaleSnap = Settings->SnapScaleEnabled;
+		bCachedTranslationSnap = EditorAccess->IsGridEnabled();
+		bCachedRotationSnap = EditorAccess->IsRotGridEnabled();
+		bCachedScaleSnap = EditorAccess->IsSnapScaleEnabled();
 
-		bCachedSurfaceSnap = Settings->SnapToSurface.bEnabled;
+		bCachedSurfaceSnap = EditorAccess->IsSnapToSurfaceEnabled();
 	}
 }
 
 bool UEditorTRSGizmo::HasCurrentTRSSnappingChanged() const
 {
 	bool bChanged = false;
-	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
 		switch (CurrentMode)
 		{
 		case EGizmoTransformMode::Translate:
-			bChanged = bCachedTranslationSnap != Settings->GridEnabled;
+			bChanged = bCachedTranslationSnap != EditorAccess->IsGridEnabled();
 			break;
 		case EGizmoTransformMode::Rotate:
-			bChanged = bCachedRotationSnap != Settings->RotGridEnabled;
+			bChanged = bCachedRotationSnap != EditorAccess->IsRotGridEnabled();
 			break;
 		case EGizmoTransformMode::Scale:
-			bChanged = bCachedScaleSnap != Settings->SnapScaleEnabled;
+			bChanged = bCachedScaleSnap != EditorAccess->IsSnapScaleEnabled();
 			break;
 		default:;
 		}
@@ -5903,9 +5906,9 @@ bool UEditorTRSGizmo::HasCurrentTRSSnappingChanged() const
 
 bool UEditorTRSGizmo::HasSurfaceSnappingChanged() const
 {
-	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
-		return bCachedSurfaceSnap != Settings->SnapToSurface.bEnabled;
+		return bCachedSurfaceSnap != EditorAccess->IsSnapToSurfaceEnabled();
 	}
 
 	return false;
@@ -5932,14 +5935,15 @@ void UEditorTRSGizmo::HandleSnappingChanges(const FInputDeviceRay& DragPos)
 
 void UEditorTRSGizmo::ApplySurfaceSnappingUpdateDeltas(const FInputDeviceRay& DragPos)
 {
-	const bool bSurfaceSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const bool bSurfaceSnapEnabled = EditorAccess->IsSnapToSurfaceEnabled();
 	if (bSurfaceSnapEnabled)
 	{
-		GUnrealEd->UpdatePivotLocationForSelection();
+		EditorAccess->UpdatePivotLocationForSelection();
 	}
 	else
 	{
-		GUnrealEd->UpdatePivotLocationForSelection();
+		EditorAccess->UpdatePivotLocationForSelection();
 
 		CurrentTransform = GetActiveTransform();
 
@@ -6921,7 +6925,8 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 
 	// Get the global setting so we don't double-up any calculations, otherwise we can use custom logic for user-overridden percentage based scaling
 	// The global percentage based scale mechanism should be considered to be obsolete
-	const bool bIsGlobalPercentageBasedScale = GEditor->UsePercentageBasedScaling();
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const bool bIsGlobalPercentageBasedScale = EditorAccess->UsePercentageBasedScaling();
 
 	// When StartObjectScale has at least one axis close to zero, we will not perform percentage based scale
 	const bool bStartsFromZeroedAxis = FMath::IsNearlyZero(StartObjectScale.X) || FMath::IsNearlyZero(StartObjectScale.Y) ||FMath::IsNearlyZero(StartObjectScale.Z);
@@ -7085,7 +7090,8 @@ UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> UEditorTRSGizmo::Get
 	TranslateNudge.Delta = TargetTransform.GetRotation().RotateVector(TranslateNudge.Delta);
 
 	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
-	TranslateNudge.Delta *= GEditor->GetGridSize();
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	TranslateNudge.Delta *= EditorAccess->GetGridSize();
 
 	return TranslateNudge;
 }
@@ -7103,8 +7109,9 @@ UE::Editor::InteractiveToolsFramework::TNudgeDelta<FQuat> UEditorTRSGizmo::GetRo
 
 	// Retrieve current rotation snapping value
 	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
-	const TArray<float>& RotGridSizes = GEditor->GetCurrentRotationGridArray();
-	const int32 CurrentRotGridSize = GetDefault<ULevelEditorViewportSettings>()->CurrentRotGridSize;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const TArray<float> RotGridSizes = EditorAccess->GetCurrentRotationGridArray();
+	const int32 CurrentRotGridSize = EditorAccess->GetCurrentRotGridSize();
 	float RotationAmount = 0.0001f;
 	if (RotGridSizes.IsValidIndex(CurrentRotGridSize))
 	{
@@ -7177,7 +7184,8 @@ UE::Editor::InteractiveToolsFramework::TNudgeDelta<FVector> UEditorTRSGizmo::Get
 	}
 
 	// TODO: Could be better to provide snapping/grid values through a Context Object (e.g. see SnapRotateAngleDelta using USceneSnappingManager)
-	ScaleNudge.Delta *= GEditor->GetScaleGridSize();
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	ScaleNudge.Delta *= EditorAccess->GetScaleGridSize();
 
 	return ScaleNudge;
 }

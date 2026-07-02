@@ -4,8 +4,8 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "Components/PrimitiveComponent.h"
-#include "Editor/UnrealEdEngine.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -18,10 +18,6 @@
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#include "SnappingUtils.h"
-#include "Subsystems/BrushEditingSubsystem.h"
-#include "UnrealEdGlobals.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -208,8 +204,8 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		return;
 	}
 
-	UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
-	const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	const bool bGeometryMode = EditorAccess->IsGeometryEditorModeActive();
 
 	FSceneViewFamilyContext ViewFamily(
 		FSceneViewFamily::ConstructionValues(Viewport, EditorViewportClient->GetScene(), EditorViewportClient->EngineShowFlags)
@@ -243,7 +239,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	// Let the component visualizers try to handle the selection.
 	const bool bComponentVisHandledSelection =
 		!bEditorModeHandledSelection
-		&& GUnrealEd->ComponentVisManager.HandleFrustumSelect(Frustum, EditorViewportClient, Viewport);
+		&& EditorAccess->ComponentVisHandleFrustumSelect(Frustum, EditorViewportClient, Viewport);
 
 	if (bComponentVisHandledSelection)
 	{
@@ -266,7 +262,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 		const int32 ViewportSizeY = Viewport->GetSizeXY().Y;
 
 		TArray<FTypedElementHandle> ElementsToSelect;
-		const bool bTransparentBoxSelection = GetDefault<ULevelEditorViewportSettings>()->bTransparentBoxSelection;
+		const bool bTransparentBoxSelection = EditorAccess->GetTransparentBoxSelection();
 		if (bTransparentBoxSelection)
 		{
 			// Get a list of frustum-culled actors

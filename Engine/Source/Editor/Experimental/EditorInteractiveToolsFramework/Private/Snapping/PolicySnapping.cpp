@@ -2,7 +2,7 @@
 
 #include "Snapping/PolicySnapping.h"
 
-#include "Editor.h"
+#include "EditorInteractionEditorContext.h"
 #include "ISnappingPolicy.h"
 #include "SceneQueries/SceneSnappingManager.h"
 
@@ -18,7 +18,8 @@ namespace UE::Editor::Gizmos
 	{
 		OutSnappedPosition = InPosition;
 
-		const FVector GridSize = FVector(GEditor->GetGridSize());
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const FVector GridSize = FVector(EditorAccess->GetGridSize());
 		SnappingPolicy->SnapPointToGrid(OutSnappedPosition, GridSize);
 
 		return ESceneSnapQueryTargetResult::Snapped;
@@ -36,7 +37,8 @@ namespace UE::Editor::Gizmos
 		FVector SnappedPosition;
 		SnappedPosition.SetComponentForAxis(Axis, InAxisDelta);
 
-		const FVector GridSize = FVector(GEditor->GetGridSize());
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const FVector GridSize = FVector(EditorAccess->GetGridSize());
 		SnappingPolicy->SnapPointToGrid(SnappedPosition, GridSize);
 
 		OutSnappedAxisDelta = SnappedPosition.GetComponentForAxis(Axis);
@@ -72,7 +74,8 @@ namespace UE::Editor::Gizmos
 	{
 		OutSnappedScale = InScale;
 
-		const FVector GridSize = FVector(GEditor->GetScaleGridSize());
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const FVector GridSize = FVector(EditorAccess->GetScaleGridSize());
 		SnappingPolicy->SnapScale(OutSnappedScale, GridSize);
 
 		return ESceneSnapQueryTargetResult::Snapped;
@@ -90,7 +93,8 @@ namespace UE::Editor::Gizmos
 		FVector SnappedScale;
 		SnappedScale.SetComponentForAxis(Axis, InAxisDelta);
 
-		const FVector GridSize = FVector(GEditor->GetScaleGridSize());
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const FVector GridSize = FVector(EditorAccess->GetScaleGridSize());
 		SnappingPolicy->SnapScale(SnappedScale, GridSize);
 
 		OutSnappedAxisDelta = SnappedScale.GetComponentForAxis(Axis);

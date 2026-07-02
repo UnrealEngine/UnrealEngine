@@ -2,8 +2,8 @@
 
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -61,16 +61,17 @@ void UViewportViewAngleInteraction::OnDragDelta(float InMouseDeltaX, float InMou
 	{
 		// Change viewing angle
 
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 		// Inverting orbit axis is handled elsewhere
 		const bool bInvertY = !EditorViewportClient->ShouldOrbitCamera()
-						   && GetDefault<ULevelEditorViewportSettings>()->bInvertMouseLookYAxis;
+						   && EditorAccess->GetInvertMouseLookYAxis();
 		float Direction = bInvertY ? -1.0f : 1.0f;
 
-		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+		const float MouseSensitivty = EditorAccess->GetMouseSensitivty();
 
 		FRotator RotDelta;
-		RotDelta.Yaw = InMouseDeltaX * ViewportSettings->MouseSensitivty;
-		RotDelta.Pitch = -InMouseDeltaY * ViewportSettings->MouseSensitivty * Direction;
+		RotDelta.Yaw = InMouseDeltaX * MouseSensitivty;
+		RotDelta.Pitch = -InMouseDeltaY * MouseSensitivty * Direction;
 		RotDelta.Roll = 0.0f;
 
 		FRotator& ViewportRotationDelta = EditorViewportClient->GetViewportNavigationHelper()->RotationDelta;

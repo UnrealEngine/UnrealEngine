@@ -4,7 +4,7 @@
 
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-#include "Settings/LevelEditorViewportSettings.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
 
 UViewportDollyInteraction::UViewportDollyInteraction()
@@ -75,9 +75,9 @@ void UViewportDollyInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 	{
 		if (FViewportClientNavigationHelper* Helper = Client->GetViewportNavigationHelper())
 		{
-			const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>(); 
-			const float Direction = Settings->bInvertRightMouseDollyYAxis ? -1.0f : 1.0f;
-			// TODO: Switch to using Settings->MouseSensitivty?
+			IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+			const float Direction = EditorAccess->GetInvertRightMouseDollyYAxis() ? -1.0f : 1.0f;
+			// TODO: Switch to using GetMouseSensitivty()?
 			Helper->OrbitDelta.Z += (InMouseDeltaX + InMouseDeltaY * Direction);
 		}
 	}

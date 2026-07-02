@@ -3,8 +3,9 @@
 #include "EditorDragTools/BoxSelectInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Components/PrimitiveComponent.h"
-#include "Editor/UnrealEdEngine.h"
+#include "Editor/IEditorSelectionProvider.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -18,9 +19,6 @@
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#include "Subsystems/BrushEditingSubsystem.h"
-#include "UnrealEdGlobals.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools::Private
@@ -164,16 +162,16 @@ void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 
 	End = FVector(MousePos);
 
-	const bool bUseHoverFeedback = GEditor && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get();
+	const bool bUseHoverFeedback = EditorAccess && EditorAccess->GetEnableViewportHoverFeedback();
 
 	if (bUseHoverFeedback)
 	{
-		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
+		const bool bStrictDragSelection = EditorAccess->GetStrictBoxSelection();
 
 		UTypedElementSelectionSet* SelectionSet = ModeTools->GetEditorSelectionSet();
 
-		UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
-		const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
+		const bool bGeometryMode = EditorAccess->IsGeometryEditorModeActive();
 
 		FWorldSelectionElementArgs SelectionArgs{ SelectionSet,
 												  ETypedElementSelectionMethod::Primary,
@@ -277,8 +275,8 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 				}
 			}
 
-			UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
-			const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
+			IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+			const bool bGeometryMode = EditorAccess->IsGeometryEditorModeActive();
 
 			FScopedTransaction Transaction(NSLOCTEXT("ActorFrustumSelect", "MarqueeSelectTransaction", "Marquee Select"));
 
@@ -307,7 +305,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 			// Let the component visualizers try to handle the selection.
 			const bool bComponentVisHandledSelection = !bEditorModeHandledBoxSelection
-													&& GUnrealEd->ComponentVisManager.HandleBoxSelect(
+													&& EditorAccess->ComponentVisHandleBoxSelect(
 														SelBBox, EditorViewportClient, EditorViewportClient->Viewport
 													);
 
@@ -381,7 +379,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 						if (IntersectsBox(Model, NodeIndex, SelBBox, bMustEncompassEntireElement))
 						{
 							// If the node intersected the frustum select the corresponding surface
-							GEditor->SelectBSPSurf(&Model, Model.Nodes[NodeIndex].iSurf, bShouldSelect, false);
+							EditorAccess->SelectBSPSurf(&Model, Model.Nodes[NodeIndex].iSurf, bShouldSelect, false);
 							bSelectionChanged = true;
 						}
 					}
@@ -390,7 +388,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 				if (bSelectionChanged)
 				{
 					// If any selections were made.  Notify that now.
-					GEditor->NoteSelectionChange();
+					GetEditorSelectionProvider()->NoteSelectionChange();
 				}
 			}
 

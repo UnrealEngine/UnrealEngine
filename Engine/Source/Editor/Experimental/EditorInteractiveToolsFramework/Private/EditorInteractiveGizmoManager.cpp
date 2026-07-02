@@ -6,6 +6,7 @@
 #include "ContextObjectStore.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoConditionalBuilder.h"
 #include "EditorInteractiveGizmoSelectionBuilder.h"
 #include "EditorInteractiveGizmoSubsystem.h"
@@ -203,7 +204,8 @@ void UEditorInteractiveGizmoManager::GetQualifiedEditorGizmoBuilders(EEditorGizm
 
 	if (!bSearchLocalBuildersOnly)
 	{
-		UEditorInteractiveGizmoSubsystem* GizmoSubsystem = GEditor->GetEditorSubsystem<UEditorInteractiveGizmoSubsystem>();
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		UEditorInteractiveGizmoSubsystem* GizmoSubsystem = Cast<UEditorInteractiveGizmoSubsystem>(EditorAccess->GetEditorSubsystem(UEditorInteractiveGizmoSubsystem::StaticClass()));
 		if (ensure(GizmoSubsystem))
 		{
 			GizmoSubsystem->GetQualifiedGlobalEditorGizmoBuilders(InGizmoCategory, InToolBuilderState, InFoundBuilders);

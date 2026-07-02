@@ -3,8 +3,8 @@
 #include "ViewportInteractions/ViewportPanInteraction.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Framework/Application/SlateApplication.h"
@@ -61,12 +61,12 @@ void UViewportPanInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDelt
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		// TODO: In legacy, invert would also occur when using the trackpad - possibly need to handle this in a different way with ITF?
-		const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 		PanCamera(*EditorViewportClient,
 			InMouseDeltaX, InMouseDeltaY,
-			Settings->bInvertMiddleMousePan,
+			EditorAccess->GetInvertMiddleMousePan(),
 			// Alt should always make the pan relative to the camera
-			!IsAltDown() && Settings->bWorldSpaceVerticalPan
+			!IsAltDown() && EditorAccess->GetWorldSpaceVerticalPan()
 		);
 	}
 }

@@ -3,6 +3,7 @@
 #include "EditorGizmos/EditorTransformGizmoSource.h"
 
 #include "Editor.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
@@ -120,7 +121,8 @@ EGizmoTransformScaleType UEditorTransformGizmoSource::GetScaleType() const
 		return ResolvedScaleType;
 	}
 
-	if (GEditor->UsePercentageBasedScaling())
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	if (EditorAccess->UsePercentageBasedScaling())
 	{
 		return EGizmoTransformScaleType::PercentageBased;
 	}

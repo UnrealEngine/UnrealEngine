@@ -1,0 +1,163 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+#include "Containers/Array.h"
+#include "Templates/SubclassOf.h"
+#include "Math/MathFwd.h"
+
+#if WITH_EDITOR
+
+class UWorld;
+class UModel;
+class UDynamicSubsystem;
+class FViewport;
+struct FConvexVolume;
+
+/**
+ * Editor-side context for the EditorInteractiveToolsFramework module. Wraps the editor-only
+ * ULevelEditorViewportSettings read-through plus the GEditor / GUnrealEd / FSnappingUtils verbs the
+ * EITF interactions need, so EITF does not link UnrealEd. Implemented in UnrealEd (next to the other
+ * editor providers) and registered at editor startup; EITF calls it via Get().
+ *
+ * Editor-only enum-typed settings are type-erased to int32 this stage (the EMeasuringToolUnits /
+ * EMarqueeSelectionMode enums stay UnrealEd-owned); call sites cast to the local enum where needed.
+ */
+class IEditorInteractionEditorAccess
+{
+public:
+	virtual ~IEditorInteractionEditorAccess() = default;
+
+	// --- ULevelEditorViewportSettings scalar members ---
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bTransparentBoxSelection. */
+	virtual bool GetTransparentBoxSelection() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection. */
+	virtual bool GetStrictBoxSelection() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bInvertMouseLookYAxis. */
+	virtual bool GetInvertMouseLookYAxis() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bInvertOrbitYAxis. */
+	virtual bool GetInvertOrbitYAxis() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bInvertMiddleMousePan. */
+	virtual bool GetInvertMiddleMousePan() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bWorldSpaceVerticalPan. */
+	virtual bool GetWorldSpaceVerticalPan() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bInvertRightMouseDollyYAxis. */
+	virtual bool GetInvertRightMouseDollyYAxis() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->MouseSensitivty (sic, engine spelling). */
+	virtual float GetMouseSensitivty() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback. */
+	virtual bool GetEnableViewportHoverFeedback() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bCenterZoomAroundCursor. */
+	virtual bool GetCenterZoomAroundCursor() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->MinimumOrthographicZoom. */
+	virtual float GetMinimumOrthographicZoom() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->MeasuringToolUnits (EMeasuringToolUnits erased to int32). */
+	virtual int32 GetMeasuringToolUnits() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->MarqueeSelectionMode (EMarqueeSelectionMode erased to int32). */
+	virtual int32 GetMarqueeSelectionMode() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->CurrentRotGridSize. */
+	virtual int32 GetCurrentRotGridSize() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->GridEnabled. */
+	virtual bool IsGridEnabled() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled. */
+	virtual bool IsRotGridEnabled() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled. */
+	virtual bool IsSnapScaleEnabled() const = 0;
+
+	// --- ULevelEditorViewportSettings::SnapToSurface (FSnapToSurfaceSettings) ---
+
+	/** GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled. */
+	virtual bool IsSnapToSurfaceEnabled() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.SnapOffsetExtent. */
+	virtual float GetSnapToSurfaceOffset() const = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled = bEnabled. */
+	virtual void SetSnapToSurfaceEnabled(bool bEnabled) = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->bAllowTranslateRotateZWidget = bAllow. */
+	virtual void SetAllowTranslateRotateZWidget(bool bAllow) = 0;
+
+	// --- GEditor grid accessors ---
+
+	/** GEditor->GetGridSize(). */
+	virtual float GetGridSize() const = 0;
+
+	/** GEditor->GetScaleGridSize(). */
+	virtual float GetScaleGridSize() const = 0;
+
+	/** GEditor->GetCurrentRotationGridArray() (copied out; the underlying API returns const TArray<float>&). */
+	virtual TArray<float> GetCurrentRotationGridArray() const = 0;
+
+	/** GEditor->UsePercentageBasedScaling(). */
+	virtual bool UsePercentageBasedScaling() const = 0;
+
+	// --- GEditor / GUnrealEd verbs ---
+
+	/** GUnrealEd->UpdatePivotLocationForSelection(bOnChange). */
+	virtual void UpdatePivotLocationForSelection(bool bOnChange = false) = 0;
+
+	/**
+	 * GUnrealEd->ComponentVisManager.HandleBoxSelect(InBox, ViewportClient, InViewport).
+	 * ViewportClient is a type-erased FEditorViewportClient* (UnrealEd type; Stage C introduces the
+	 * typed viewport-interaction context). The impl casts it back before forwarding.
+	 */
+	virtual bool ComponentVisHandleBoxSelect(const FBox& InBox, void* ViewportClient, FViewport* InViewport) = 0;
+
+	/**
+	 * GUnrealEd->ComponentVisManager.HandleFrustumSelect(InFrustum, ViewportClient, InViewport).
+	 * ViewportClient is a type-erased FEditorViewportClient* (see ComponentVisHandleBoxSelect).
+	 */
+	virtual bool ComponentVisHandleFrustumSelect(const FConvexVolume& InFrustum, void* ViewportClient, FViewport* InViewport) = 0;
+
+	/** GUnrealEd->ComponentVisManager.IsActive(). */
+	virtual bool ComponentVisIsActive() const = 0;
+
+	/** FSnappingUtils::SnapPointToGrid(Point, GridBase). */
+	virtual void SnapPointToGrid(FVector& Point, const FVector& GridBase) = 0;
+
+	/** FSnappingUtils::ClearSnappingHelpers(bClearImmediately). */
+	virtual void ClearSnappingHelpers(bool bClearImmediately = false) = 0;
+
+	/** GEditor->SelectBSPSurf(InModel, iSurf, bSelected, bNoteSelectionChange). */
+	virtual void SelectBSPSurf(UModel* InModel, int32 iSurf, bool bSelected, bool bNoteSelectionChange) = 0;
+
+	/** GUnrealEd->Exec(InWorld, Cmd) (e.g. the exact "MODE GRID=%d" / "MODE ROTGRID=%d" / "MODE SCALEGRID=%d" strings). */
+	virtual bool ExecEditorCommand(UWorld* InWorld, const TCHAR* Cmd) = 0;
+
+	/** GEditor->GetEditorSubsystem<UBrushEditingSubsystem>()->IsGeometryEditorModeActive() (false when the subsystem is absent). */
+	virtual bool IsGeometryEditorModeActive() = 0;
+
+	/**
+	 * GEditor->GetEditorSubsystemBase(SubsystemClass). SubsystemClass is a UEditorSubsystem subclass;
+	 * UEditorSubsystem lives in the EditorSubsystem module, so it is expressed through its Engine-side
+	 * base UDynamicSubsystem. Callers Cast the result.
+	 */
+	virtual UDynamicSubsystem* GetEditorSubsystem(TSubclassOf<UDynamicSubsystem> SubsystemClass) const = 0;
+
+	static EDITORINTERACTIVETOOLSFRAMEWORK_API void Set(IEditorInteractionEditorAccess* InAccess);
+	static EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractionEditorAccess* Get();
+
+	/** As Get(), but asserts the access has been registered. For call sites whose original editor-global access was unguarded. */
+	static EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractionEditorAccess* GetChecked();
+};
+
+#endif // WITH_EDITOR

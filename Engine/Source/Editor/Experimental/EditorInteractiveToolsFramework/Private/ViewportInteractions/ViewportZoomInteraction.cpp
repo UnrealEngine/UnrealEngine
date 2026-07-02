@@ -4,8 +4,8 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "Templates/Function.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -201,7 +201,8 @@ void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMult
 
 		FVector OldOffsetFromCenter;
 
-		const bool bCenterZoomAroundCursor = GetDefault<ULevelEditorViewportSettings>()->bCenterZoomAroundCursor;
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const bool bCenterZoomAroundCursor = EditorAccess->GetCenterZoomAroundCursor();
 
 		if (bCenterZoomAroundCursor && !bInForceZoomToCenter)
 		{
@@ -257,7 +258,7 @@ void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMult
 		const float Zoom = EditorViewportClient->GetOrthoZoom() * NewOrthoRatio;
 
 		const float MinOrthoZoom = static_cast<float>(
-			FMath::Max(GetDefault<ULevelEditorViewportSettings>()->MinimumOrthographicZoom, MIN_ORTHOZOOM)
+			FMath::Max(EditorAccess->GetMinimumOrthographicZoom(), MIN_ORTHOZOOM)
 		);
 
 		EditorViewportClient->SetOrthoZoom(static_cast<float>(FMath::Clamp(Zoom, MinOrthoZoom, MAX_ORTHOZOOM)));
@@ -357,8 +358,8 @@ void UViewportZoomInteraction::OnClickDrag(const FVector2D& InDelta)
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>(); 
-		const float Direction = Settings->bInvertRightMouseDollyYAxis ? -1.0f : 1.0f;
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const float Direction = EditorAccess->GetInvertRightMouseDollyYAxis() ? -1.0f : 1.0f;
 		FVector LocationDelta(0.0f, 0.0f, -InDelta.Y - InDelta.X);
 		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += LocationDelta * Direction;
 	}

@@ -4,8 +4,8 @@
 
 #include "EditorModes.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorViewportClient.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -63,8 +63,8 @@ void UViewportMoveYawInteraction::OnDragDelta(float InMouseDeltaX, float InMouse
 		LocationDelta.X = -InMouseDeltaY * FMath::Cos(YawRadians);
 		LocationDelta.Y = -InMouseDeltaY * FMath::Sin(YawRadians);
 
-		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-		RotDelta.Yaw = InMouseDeltaX * ViewportSettings->MouseSensitivty;
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		RotDelta.Yaw = InMouseDeltaX * EditorAccess->GetMouseSensitivty();
 
 		EditorViewportClient->GetViewportNavigationHelper()->LocationDelta += LocationDelta;
 		EditorViewportClient->GetViewportNavigationHelper()->RotationDelta += RotDelta;

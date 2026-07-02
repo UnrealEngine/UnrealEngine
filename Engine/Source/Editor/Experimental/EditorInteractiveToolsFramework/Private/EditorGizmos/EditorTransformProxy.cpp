@@ -3,6 +3,8 @@
 #include "EditorGizmos/EditorTransformProxy.h"
 
 #include "Editor.h"
+#include "Editor/IEditorEngineProvider.h"
+#include "Editor/IEditorWorldProvider.h"
 #include "EditorGizmos/EditorTransformGizmoSource.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
@@ -163,7 +165,10 @@ FTypedElementListConstRef UEditorTransformProxy::GetElementsToManipulate() const
 			const UE::Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
 			const bool bIsSimulateInEditorViewport = ViewportClient->IsSimulateInEditorViewport();
 
-			UEditorElementSubsystem::GetEditorManipulableElements(ElementsToManipulate, WidgetMode, bIsSimulateInEditorViewport ? GEditor->PlayWorld : GEditor->EditorWorld);
+			UWorld* const World = bIsSimulateInEditorViewport
+				? GetEditorEngineProvider()->GetEditorPlayWorld()
+				: GetEditorWorldProvider()->GetEditorWorld();
+			UEditorElementSubsystem::GetEditorManipulableElements(ElementsToManipulate, WidgetMode, World);
 		}
 
 		return ElementsToManipulate;

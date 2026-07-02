@@ -2,13 +2,12 @@
 
 #include "ViewportInteractions/ViewportSnapToggleInteraction.h"
 
-#include "Editor/UnrealEdEngine.h"
+#include "Editor/IEditorWorldProvider.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
 #include "HAL/IConsoleManager.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#include "UnrealEdGlobals.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::ViewportSnapToggle
@@ -215,29 +214,31 @@ void UViewportSnapToggleInteraction::SetTRSSnapping(bool bEnable) const
 {
 	using namespace UE::Widget;
 
-	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
+		UWorld* WorldPtr = GetEditorWorldProvider()->GetEditorWorld();
+
 		switch (GetWidgetMode())
 		{
 		case WM_Translate:
 		case WM_2D:
-			if (Settings->GridEnabled != bEnable)
+			if (EditorAccess->IsGridEnabled() != bEnable)
 			{
-				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE GRID=%d"), bEnable));
+				EditorAccess->ExecEditorCommand(WorldPtr, *FString::Printf(TEXT("MODE GRID=%d"), bEnable));
 			}
 			break;
 
 		case WM_Rotate:
-			if (Settings->RotGridEnabled != bEnable)
+			if (EditorAccess->IsRotGridEnabled() != bEnable)
 			{
-				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE ROTGRID=%d"), bEnable));
+				EditorAccess->ExecEditorCommand(WorldPtr, *FString::Printf(TEXT("MODE ROTGRID=%d"), bEnable));
 			}
 			break;
 
 		case WM_Scale:
-			if (Settings->SnapScaleEnabled != bEnable)
+			if (EditorAccess->IsSnapScaleEnabled() != bEnable)
 			{
-				GUnrealEd->Exec(GEditor->GetEditorWorldContext().World(), *FString::Printf(TEXT("MODE SCALEGRID=%d"), bEnable));
+				EditorAccess->ExecEditorCommand(WorldPtr, *FString::Printf(TEXT("MODE SCALEGRID=%d"), bEnable));
 			}
 			break;
 
@@ -248,11 +249,10 @@ void UViewportSnapToggleInteraction::SetTRSSnapping(bool bEnable) const
 
 void UViewportSnapToggleInteraction::SetSurfaceSnapping(bool bEnable)
 {
-	ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
-
-	if (Settings->SnapToSurface.bEnabled != bEnable)
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+	if (EditorAccess->IsSnapToSurfaceEnabled() != bEnable)
 	{
-		Settings->SnapToSurface.bEnabled = bEnable;
+		EditorAccess->SetSnapToSurfaceEnabled(bEnable);
 	}
 }
 
@@ -272,24 +272,23 @@ UE::Widget::EWidgetMode UViewportSnapToggleInteraction::GetWidgetMode() const
 
 void UViewportSnapToggleInteraction::CacheTRSSnapping()
 {
-	const ULevelEditorViewportSettings* LevelViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-
+	IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
 	switch (GetWidgetMode())
 	{
 	case UE::Widget::EWidgetMode::WM_Rotate:
-		bCachedTRSSnapping = LevelViewportSettings->RotGridEnabled;
+		bCachedTRSSnapping = EditorAccess->IsRotGridEnabled();
 		break;
 	case UE::Widget::EWidgetMode::WM_Scale:
-		bCachedTRSSnapping = LevelViewportSettings->SnapScaleEnabled;
+		bCachedTRSSnapping = EditorAccess->IsSnapScaleEnabled();
 		break;
 	default:
-		bCachedTRSSnapping = LevelViewportSettings->GridEnabled;
+		bCachedTRSSnapping = EditorAccess->IsGridEnabled();
 		break;
 	}
 }
 
 void UViewportSnapToggleInteraction::CacheSurfaceSnapping()
 {
-	bCachedSurfaceSnapping = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled;
+	bCachedSurfaceSnapping = IEditorInteractionEditorAccess::GetChecked()->IsSnapToSurfaceEnabled();
 }
 

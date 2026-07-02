@@ -1668,10 +1668,16 @@ static struct FEditorMaterialGraphProviderRegistrar
 extern void RegisterLandscapeStaticLightingProvider();
 extern void UnregisterLandscapeStaticLightingProvider();
 
+// Defined in Tools/EditorInteractionEditorContextImpl.cpp (UnrealEd-side impl of the EITF-owned
+// IEditorInteractionEditorAccess). Registered here so its translation unit is anchored against dead-stripping.
+extern void RegisterEditorInteractionEditorContext();
+extern void UnregisterEditorInteractionEditorContext();
+
 void RegisterUnrealEdEditorProviders()
 {
 	using namespace UE::Editor::Private;
 	RegisterLandscapeStaticLightingProvider();
+	RegisterEditorInteractionEditorContext();
 	SetEditorWorldProvider(&GWorldProviderImpl);
 	SetEditorSelectionProvider(&GSelectionProviderImpl);
 	SetEditorTransactionProvider(&GTransactionProviderImpl);
@@ -1688,6 +1694,7 @@ void RegisterUnrealEdEditorProviders()
 void UnregisterUnrealEdEditorProviders()
 {
 	UnregisterLandscapeStaticLightingProvider();
+	UnregisterEditorInteractionEditorContext();
 	SetEditorWorldProvider(nullptr);
 	SetEditorSelectionProvider(nullptr);
 	SetEditorTransactionProvider(nullptr);

@@ -3,6 +3,7 @@
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 
 #include "ContextObjectStore.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoSubsystem.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "InteractiveToolsContext.h"
@@ -135,7 +136,8 @@ void UEditorTransformGizmoContextObject::RegisterGizmosWithManager(UInteractiveT
 	UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(InToolManager->GetPairedGizmoManager());
 	if (ensure(GizmoManager))
 	{
-		if (UEditorInteractiveGizmoSubsystem* GizmoSubsystem = GEditor->GetEditorSubsystem<UEditorInteractiveGizmoSubsystem>())
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		if (UEditorInteractiveGizmoSubsystem* GizmoSubsystem = Cast<UEditorInteractiveGizmoSubsystem>(EditorAccess->GetEditorSubsystem(UEditorInteractiveGizmoSubsystem::StaticClass())))
 		{
 			GizmoManager->RegisterGizmoType(UEditorInteractiveGizmoManager::TransformBuilderIdentifier(), GizmoSubsystem->GetTransformGizmoBuilder());
 		}

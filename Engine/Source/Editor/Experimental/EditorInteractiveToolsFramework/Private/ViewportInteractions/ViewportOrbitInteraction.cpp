@@ -5,7 +5,7 @@
 #include "EditorViewportClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
-#include "Settings/LevelEditorViewportSettings.h"
+#include "EditorInteractionEditorContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportOrbitInteraction::UViewportOrbitInteraction()
@@ -64,14 +64,15 @@ void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
-		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-		const float Direction = ViewportSettings->bInvertOrbitYAxis ? -1.0f : 1.0f;
+		IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		const float Direction = EditorAccess->GetInvertOrbitYAxis() ? -1.0f : 1.0f;
+		const float MouseSensitivty = EditorAccess->GetMouseSensitivty();
 
 		// Change the viewing angle
 		FVector OrbitDelta = FVector::ZeroVector;
-		OrbitDelta.X = InMouseDeltaX * ViewportSettings->MouseSensitivty;
-		OrbitDelta.Y = -InMouseDeltaY * ViewportSettings->MouseSensitivty * Direction;
-	
+		OrbitDelta.X = InMouseDeltaX * MouseSensitivty;
+		OrbitDelta.Y = -InMouseDeltaY * MouseSensitivty * Direction;
+
 		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += OrbitDelta;
 	}
 }
