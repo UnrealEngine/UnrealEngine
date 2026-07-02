@@ -14,6 +14,7 @@ public class WaterEditor : ModuleRules
 				"CoreUObject",
                 "ComponentVisualizers",
 				"DetailCustomizations",
+				"EditorViewport",
 				"Engine",
 				"InputCore",
 				"SlateCore",

@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"CameraCalibrationCore",
+				"EditorViewport",
 					"CinematicCamera",
 					"ContentBrowserData",
 					"Core",

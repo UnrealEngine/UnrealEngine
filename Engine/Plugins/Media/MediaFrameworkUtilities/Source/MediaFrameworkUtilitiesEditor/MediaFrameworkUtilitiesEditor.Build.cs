@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"EditorFramework",
 					"EditorStyle",
+				"EditorViewport",
 					"EditorWidgets",
 					"Engine",
 					"RenderCore",

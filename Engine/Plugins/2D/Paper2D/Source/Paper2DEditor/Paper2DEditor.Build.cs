@@ -12,6 +12,7 @@ public class Paper2DEditor : ModuleRules
 				"CoreUObject",
 				"ApplicationCore",
 				"AssetTools",
+				"EditorViewport",
 				"Slate",
 				"SlateCore",
 				"Engine",

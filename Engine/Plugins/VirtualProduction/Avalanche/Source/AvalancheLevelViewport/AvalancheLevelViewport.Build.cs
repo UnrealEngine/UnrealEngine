@@ -42,6 +42,7 @@ public class AvalancheLevelViewport : ModuleRules
 				"CinematicCamera",
 				"CustomDetailsView",
 				"EditorFramework",
+				"EditorViewport",
 				"FunctionalTesting",
 				"InputCore",
 				"LevelEditor",

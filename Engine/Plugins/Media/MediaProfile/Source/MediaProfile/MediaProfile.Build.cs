@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"EditorFramework",
+						"EditorViewport",
 						"LevelEditor",
 						"MediaPlayerEditor",
 						"Slate",

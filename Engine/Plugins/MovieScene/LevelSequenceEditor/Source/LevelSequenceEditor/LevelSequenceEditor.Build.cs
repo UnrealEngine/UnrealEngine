@@ -41,6 +41,7 @@ public class LevelSequenceEditor : ModuleRules
 				"CurveEditor",
 				"EditorFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"Engine",
                 "InputCore",
                 "Kismet",

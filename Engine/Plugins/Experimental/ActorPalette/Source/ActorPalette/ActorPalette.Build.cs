@@ -18,6 +18,7 @@ public class ActorPalette : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"EditorViewport",
 				"Projects",
 				"InputCore",
 				"UnrealEd",

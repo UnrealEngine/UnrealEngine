@@ -11,6 +11,7 @@ public class ComposureLayersEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
+				"EditorViewport",
 				"Engine",
                 "InputCore",
 				"Slate",

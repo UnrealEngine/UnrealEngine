@@ -25,6 +25,7 @@ public class ImageWidgets : ModuleRules
 				"ApplicationCore",
 				"CoreUObject",
 				"Engine",
+				"EditorViewport",
 				"InputCore"
 			]
 		);
