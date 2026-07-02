@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "EditorPerProjectUserSettings.generated.h"

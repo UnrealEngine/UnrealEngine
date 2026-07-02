@@ -4,7 +4,7 @@
 
 #include "UObject/Object.h"
 #include "Engine/DeveloperSettings.h"
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 #include "DataflowEditorOptions.generated.h"
 
 UENUM(BlueprintType)

@@ -7,7 +7,7 @@
 #include "Delegates/Delegate.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorRenderingQualitySettings.h"
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 
 #include "MetaHumanCharacterEditorSettings.generated.h"
 

@@ -8,6 +8,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API EDITORVIEWPORT_API
+
 /**
  * FCameraControllerUserImpulseData
  *
@@ -243,7 +245,7 @@ class FEditorCameraController
 public:
 
 	/** Constructor */
-	UNREALED_API FEditorCameraController();
+	UE_API FEditorCameraController();
 
 	virtual ~FEditorCameraController() = default;
 
@@ -280,7 +282,7 @@ public:
 	 * @param	InOutCameraEuler		[in, out] Camera orientation
 	 * @param	InOutCameraFOV			[in, out] Camera field of view
 	 */
-	UNREALED_API virtual void UpdateSimulation(
+	UE_API virtual void UpdateSimulation(
 		const FCameraControllerUserImpulseData& UserImpulseData,
 		const float DeltaTime,
 		const bool bAllowRecoilIfNoImpulse,
@@ -290,10 +292,10 @@ public:
 		float& InOutCameraFOV );
 
 	/** @return True if this camera currently has rotational velocity. */
-	bool IsRotating (void) const;
+	UE_API bool IsRotating (void) const;
 
 	/** Reset the different camera velocity. */
-	UNREALED_API void ResetVelocity();
+	UE_API void ResetVelocity();
 
 private:
 
@@ -370,3 +372,5 @@ private:
 	float OriginalFOVForRecoil;
 
 };
+
+#undef UE_API

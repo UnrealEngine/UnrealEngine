@@ -4,7 +4,7 @@
 
 #if WITH_AUTOMATION_TESTS
 
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 
 namespace UE::Editor::Tests
 {

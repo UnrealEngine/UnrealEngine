@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorViewportSettings)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(EditorViewportCameraSpeedSettings)
 
 namespace UE::Editor::Private
 {
@@ -82,10 +82,12 @@ void FEditorViewportCameraSpeedSettings::SetAbsoluteSpeedRange(float NewMinSpeed
 {
 	AbsoluteMinSpeed = FMath::Max(NewMinSpeed, UE::Editor::Private::SMALLEST_SPEED);
 	AbsoluteMaxSpeed = FMath::Max(NewMaxSpeed, AbsoluteMinSpeed);
-	
-	if (NewMinSpeed == NewMaxSpeed)
+
+	// Compare the clamped values, not the raw parameters: two distinct below-minimum inputs clamp to
+	// the same speed and must still be separated to keep the range non-degenerate.
+	if (AbsoluteMinSpeed == AbsoluteMaxSpeed)
 	{
-		AbsoluteMaxSpeed = NewMinSpeed + 1.0f;
+		AbsoluteMaxSpeed = AbsoluteMinSpeed + 1.0f;
 	}
 	
 	SetUISpeedRange(MinUISpeed, MaxUISpeed);
@@ -119,7 +121,8 @@ void FEditorViewportCameraSpeedSettings::SetUISpeedRange(float NewMinSpeed, floa
 
 float FEditorViewportCameraSpeedSettings::GetRelativeSpeed() const
 {
-	return (CurrentSpeed - AbsoluteMinSpeed) / (AbsoluteMaxSpeed - AbsoluteMinSpeed);
+	const float Range = AbsoluteMaxSpeed - AbsoluteMinSpeed;
+	return Range > 0.0f ? (CurrentSpeed - AbsoluteMinSpeed) / Range : 0.0f;
 }
 
 void FEditorViewportCameraSpeedSettings::SetRelativeSpeed(float RelativeSpeed)
@@ -129,7 +132,8 @@ void FEditorViewportCameraSpeedSettings::SetRelativeSpeed(float RelativeSpeed)
 
 float FEditorViewportCameraSpeedSettings::GetRelativeUISpeed() const
 {
-	return (CurrentSpeed - MinUISpeed) / (MaxUISpeed - MinUISpeed);
+	const float Range = MaxUISpeed - MinUISpeed;
+	return Range > 0.0f ? (CurrentSpeed - MinUISpeed) / Range : 0.0f;
 }
 
 void FEditorViewportCameraSpeedSettings::SetRelativeUISpeed(float RelativeUISpeed)

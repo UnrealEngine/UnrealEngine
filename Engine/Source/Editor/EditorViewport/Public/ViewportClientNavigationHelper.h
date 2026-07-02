@@ -13,7 +13,7 @@
 struct FViewportClientNavigationHelper
 {
 public:
-	FViewportClientNavigationHelper();
+	EDITORVIEWPORT_API FViewportClientNavigationHelper();
 
 	/**
 	 * A location delta which can be used to move a Viewport camera
@@ -42,36 +42,36 @@ public:
 	 * Check whether non-zero location, rotation, or orbit deltas are available.
 	 * Useful to skip certain logic in FEditorViewportClient::UpdateMouseDelta() or for other purposes
 	 */
-	bool HasTransformDelta() const;
+	EDITORVIEWPORT_API bool HasTransformDelta() const;
 
 	/**
 	 * Retrieve current location and rotation deltas, and zero them out
 	 * @param OutLocationDelta location delta will be copied to OutLocationDelta
 	 * @param OutRotationDelta rotation delta will be copied to OutRotationDelta
 	 */
-	void ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta, FVector& OutOrbitDelta);
+	EDITORVIEWPORT_API void ConsumeTransformDelta(FVector& OutLocationDelta, FRotator& OutRotationDelta, FVector& OutOrbitDelta);
 
 	/**
 	 * Retrieve current impulse deltas and zero them out
 	 * @param OutImpulseData current impulse data will be copied to OutImpulseData before being reset
 	 */
-	void ConsumeImpulseData(FCameraControllerUserImpulseData& OutImpulseData);
+	EDITORVIEWPORT_API void ConsumeImpulseData(FCameraControllerUserImpulseData& OutImpulseData);
 
 	/**
 	 * Retrieve current delta used to generate orbit movement
 	 * @param OutOrbitDelta
 	 */
-	void ConsumeOrbitDelta(FVector& OutOrbitDelta);
+	EDITORVIEWPORT_API void ConsumeOrbitDelta(FVector& OutOrbitDelta);
 
 	/**
 	 * Sets Location and Rotation deltas to zero
 	 */
-	void ResetTransformDelta();
+	EDITORVIEWPORT_API void ResetTransformDelta();
 
 	/**
 	 * Sets all impulse data to zero
 	 */
-	void ResetImpulseData();
+	EDITORVIEWPORT_API void ResetImpulseData();
 
 	/**
 	 * This flag is true when the user is controlling a viewport camera using the mouse

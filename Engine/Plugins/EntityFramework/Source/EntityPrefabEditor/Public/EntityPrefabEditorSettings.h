@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 #include "EntityPrefabEditorSettings.generated.h"
 
 /**

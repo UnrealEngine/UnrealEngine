@@ -21,7 +21,8 @@
 #include "Editor.h"
 #include "ViewportClient.h"
 #include "Misc/TransactionObjectEvent.h"
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
+#include "ViewportCameraTransform.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -225,98 +226,6 @@ struct FDropQuery
 	FText HintText;
 };
 
-
-/** 
- * Stores the transformation data for the viewport camera
- */
-struct FViewportCameraTransform
-{
-public:
-	UNREALED_API FViewportCameraTransform();
-
-	/** Sets the transform's location */
-	UNREALED_API void SetLocation( const FVector& Position );
-
-	/** Sets the transform's rotation */
-	void SetRotation( const FRotator& Rotation )
-	{
-		ViewRotation = Rotation;
-	}
-
-	/** Sets the location to look at during orbit */
-	void SetLookAt( const FVector& InLookAt )
-	{
-		LookAt = InLookAt;
-	}
-
-	/** Set the ortho zoom amount */
-	void SetOrthoZoom( float InOrthoZoom )
-	{
-		ensure(InOrthoZoom >= MIN_ORTHOZOOM && InOrthoZoom <= MAX_ORTHOZOOM);
-		OrthoZoom = InOrthoZoom;
-	}
-
-	void SetMaxLocation( double InMaxLocation )
-	{
-		MaxLocation = InMaxLocation;
-	}
-
-	/** Check if transition curve is playing. */
-	UNREALED_API bool IsPlaying();
-
-	/** @return The transform's location */
-	FORCEINLINE const FVector& GetLocation() const { return ViewLocation; }
-	
-	/** @return The transform's rotation */
-	FORCEINLINE const FRotator& GetRotation() const { return ViewRotation; }
-
-	/** @return The look at point for orbiting */
-	FORCEINLINE const FVector& GetLookAt() const { return LookAt; }
-
-	/** @return The ortho zoom amount */
-	FORCEINLINE float GetOrthoZoom() const { return OrthoZoom; }
-
-	/**
-	 * Animates from the current location to the desired location
-	 *
-	 * @param InDesiredLocation	The location to transition to
-	 * @param bInstant			If the desired location should be set instantly rather than transitioned to over time
-	 */
-	UNREALED_API void TransitionToLocation( const FVector& InDesiredLocation, TWeakPtr<SWidget> EditorViewportWidget, bool bInstant );
-
-	/**
-	 * Updates any current location transitions
-	 *
-	 * @return true if there is currently a transition
-	 */
-	UNREALED_API bool UpdateTransition();
-
-	/**
-	 * Computes a matrix to use for viewport location and rotation when orbiting
-	 */
-	UNREALED_API FMatrix ComputeOrbitMatrix() const;
-
-private:
-	/** The time when a transition to the desired location began */
-	//double TransitionStartTime;
-
-	/** Curve for animating between locations */
-	TSharedPtr<struct FCurveSequence> TransitionCurve;
-	/** Current viewport Position. */
-	FVector	ViewLocation;
-	/** Current Viewport orientation; valid only for perspective projections. */
-	FRotator ViewRotation;
-	/** Desired viewport location when animating between two locations */
-	FVector	DesiredLocation;
-	/** When orbiting, the point we are looking at */
-	FVector LookAt;
-	/** Viewport start location when animating to another location */
-	FVector StartLocation;
-	/** Ortho zoom amount */
-	float OrthoZoom;
-	/** Location is clamped to a box around the origin with this radius */
-	double MaxLocation;
-};
 
 /** Parameter struct for editor viewport view modifiers */
 struct FEditorViewportViewModifierParams

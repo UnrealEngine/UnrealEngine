@@ -14,7 +14,7 @@
 #include "UObject/Object.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Misc/NamePermissionList.h"
-#include "Settings/EditorViewportSettings.h"
+#include "EditorViewportCameraSpeedSettings.h"
 #include "PersonaOptions.generated.h"
 
 enum class EFrameNumberDisplayFormats : uint8;
