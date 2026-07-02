@@ -68,6 +68,7 @@ namespace WorldPartitionTests
 		{
 			return;
 		}
+		CA_ASSUME(World); // Already tested for World (warning C6011)
 
 		TestTrue(TEXT("World type"), World->WorldType == EWorldType::None);
 
