@@ -2,7 +2,6 @@
 
 #include "EditorGizmos/GizmoElementScale.h"
 
-#include "Editor.h"
 #include "TransformGizmoEditorSettings.h"
 
 FGizmoElementScaleAxisStyle::FGizmoElementScaleAxisStyle()

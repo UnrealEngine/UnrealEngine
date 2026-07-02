@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Editor/UnrealEdTypes.h"
+#include "LevelViewportType.h"
 #include "DragToolInteraction.h"
 
 #include "ViewportChangeInteraction.generated.h"

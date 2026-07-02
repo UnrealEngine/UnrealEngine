@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Behaviors/ViewportQuickToggleInputBehavior.h"
-#include "Editor.h"
 
 void UViewportQuickToggleInputBehavior::Initialize(IQuickToggleBehaviorTarget* InTarget, const FKey& InKey)
 {

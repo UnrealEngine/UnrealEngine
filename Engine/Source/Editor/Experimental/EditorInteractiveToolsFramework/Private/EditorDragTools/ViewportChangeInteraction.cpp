@@ -6,7 +6,6 @@
 #include "Components/Viewport.h"
 #include "EditorViewportClientBase.h"
 #include "Settings/EditorStyleSettings.h"
-#include "SnappingUtils.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportChangeInteraction::UViewportChangeInteraction()

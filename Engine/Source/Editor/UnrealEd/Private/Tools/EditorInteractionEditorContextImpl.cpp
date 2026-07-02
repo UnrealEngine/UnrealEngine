@@ -11,6 +11,7 @@
 
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
+#include "EditorModeManager.h"
 #include "UnrealEdGlobals.h"
 #include "EditorViewportClient.h"
 #include "SnappingUtils.h"
@@ -102,6 +103,9 @@ public:
 		UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 		return BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
 	}
+
+	virtual UE::Widget::EWidgetMode GetLevelEditorWidgetMode() const override { return GLevelEditorModeTools().GetWidgetMode(); }
+	virtual void SetLevelEditorWidgetMode(UE::Widget::EWidgetMode InWidgetMode) override { GLevelEditorModeTools().SetWidgetMode(InWidgetMode); }
 
 	virtual UDynamicSubsystem* GetEditorSubsystem(TSubclassOf<UDynamicSubsystem> SubsystemClass) const override
 	{

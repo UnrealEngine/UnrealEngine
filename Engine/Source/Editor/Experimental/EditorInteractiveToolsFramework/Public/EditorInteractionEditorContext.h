@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Templates/SubclassOf.h"
 #include "Math/MathFwd.h"
+#include "UnrealWidgetFwd.h"
 
 #if WITH_EDITOR
 
@@ -145,6 +146,14 @@ public:
 
 	/** GEditor->GetEditorSubsystem<UBrushEditingSubsystem>()->IsGeometryEditorModeActive() (false when the subsystem is absent). */
 	virtual bool IsGeometryEditorModeActive() = 0;
+
+	// --- Global GLevelEditorModeTools() widget-mode verbs ---
+
+	/** GLevelEditorModeTools().GetWidgetMode(). */
+	virtual UE::Widget::EWidgetMode GetLevelEditorWidgetMode() const = 0;
+
+	/** GLevelEditorModeTools().SetWidgetMode(InWidgetMode). */
+	virtual void SetLevelEditorWidgetMode(UE::Widget::EWidgetMode InWidgetMode) = 0;
 
 	/**
 	 * GEditor->GetEditorSubsystemBase(SubsystemClass). SubsystemClass is a UEditorSubsystem subclass;

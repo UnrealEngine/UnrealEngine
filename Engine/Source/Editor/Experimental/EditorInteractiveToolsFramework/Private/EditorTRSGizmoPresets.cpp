@@ -3,7 +3,6 @@
 #include "EditorTRSGizmoPresets.h"
 
 #include "CoreGlobals.h"
-#include "Editor.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorInteractiveGizmoSubsystem.h"
 #include "ScopedTransaction.h"

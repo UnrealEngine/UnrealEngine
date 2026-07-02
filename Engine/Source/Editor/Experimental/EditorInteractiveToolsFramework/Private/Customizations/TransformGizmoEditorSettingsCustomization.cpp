@@ -8,8 +8,8 @@
 #include "Widgets/SToolTip.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "EditorModeManager.h"
 #include "EditorTRSCustomizationUtils.h"
 #include "EditorTRSGizmoPresets.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -649,9 +649,9 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 					
 					// Ensure that we switch away from the combined translation/rotation widget mode
 					// SetTransformGizmoVersion() can't do this conveniently due to it running at module startup prior to the level editor being created.
-					if (!bEnableLegacyGizmo && GLevelEditorModeTools().GetWidgetMode() == UE::Widget::WM_TranslateRotateZ)
+					if (!bEnableLegacyGizmo && IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorWidgetMode() == UE::Widget::WM_TranslateRotateZ)
 					{
-						GLevelEditorModeTools().SetWidgetMode(UE::Widget::WM_Translate);
+						IEditorInteractionEditorAccess::GetChecked()->SetLevelEditorWidgetMode(UE::Widget::WM_Translate);
 					}
 				})
 			];
