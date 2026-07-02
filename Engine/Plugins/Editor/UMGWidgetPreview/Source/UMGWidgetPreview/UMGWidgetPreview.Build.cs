@@ -19,6 +19,7 @@ public class UMGWidgetPreview : ModuleRules
 				"CoreUObject",
                 "DataValidation",
 				"EditorSubsystem",
+				"EditorViewport",
 				"Engine",
 				"FieldNotification",
 				"InputCore",

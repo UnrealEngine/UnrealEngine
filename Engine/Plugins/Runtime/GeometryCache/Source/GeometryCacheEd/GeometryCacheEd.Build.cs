@@ -18,6 +18,7 @@ public class GeometryCacheEd : ModuleRules
                 "RenderCore",
                 "RHI",
 				"EditorFramework",
+				"EditorViewport",
 				"EditorWidgets",
 				"UnrealEd",
 				"AssetTools",

@@ -29,6 +29,7 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"EditorFramework",
 			"InteractiveToolsFramework",
 			"EditorInteractiveToolsFramework",
+			"EditorViewport",
 			"ToolMenus",
 			"PropertyEditor",
 			"ContentBrowser",

@@ -33,6 +33,7 @@ public class StaticMeshEditor : ModuleRules
 				"RenderCore",
 				"RHI",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"TargetPlatform",
 				"RawMesh",

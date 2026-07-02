@@ -67,6 +67,7 @@ public class UnrealEd : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorFramework",
+				"EditorViewport",
 				"SourceControl",
 				"UncontrolledChangelists",
 				"UnrealEdMessages",

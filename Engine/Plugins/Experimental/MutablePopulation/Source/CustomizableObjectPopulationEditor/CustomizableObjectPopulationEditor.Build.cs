@@ -17,6 +17,7 @@ public class CustomizableObjectPopulationEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"EditorFramework",
+				"EditorViewport",
 				"Engine",
 
 				"Slate",

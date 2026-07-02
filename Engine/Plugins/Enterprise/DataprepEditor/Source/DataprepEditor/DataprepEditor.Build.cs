@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"DesktopPlatform",
 					"EditorFramework",
 					"EditorStyle",
+					"EditorViewport",
 					"EditorWidgets",
 					"EditorWidgets",
 					"Engine",

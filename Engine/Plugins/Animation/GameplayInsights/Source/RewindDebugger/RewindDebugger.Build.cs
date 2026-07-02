@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 				"CoreUObject",
 				"DeveloperSettings",
 				"EditorFramework",
+				"EditorViewport",
 				"Engine",
 				"GameplayInsights",
 				"InputCore",

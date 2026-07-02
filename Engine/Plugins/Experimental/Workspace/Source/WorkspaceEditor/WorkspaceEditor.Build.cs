@@ -45,6 +45,7 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowser",
 					"SceneOutliner",
 					"EditorInteractiveToolsFramework",
+					"EditorViewport",
 					"InteractiveToolsFramework",
 					"EditorFramework",
 					"AdvancedPreviewScene"

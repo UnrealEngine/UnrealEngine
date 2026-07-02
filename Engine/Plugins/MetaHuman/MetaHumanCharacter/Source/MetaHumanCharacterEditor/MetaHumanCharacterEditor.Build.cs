@@ -50,6 +50,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"BlueprintGraph",
 			"EditorFramework",
 			"EditorInteractiveToolsFramework",
+			"EditorViewport",
 			"ToolMenus",
 			"ToolWidgets",
 			"StatusBar",

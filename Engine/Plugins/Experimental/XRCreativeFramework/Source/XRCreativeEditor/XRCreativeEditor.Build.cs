@@ -22,6 +22,7 @@ public class XRCreativeEditor : ModuleRules
 				"OpenXRInput",
 				"UnrealEd",
 				"VREditor",
+				"EditorViewport",
 				"EnhancedInput",
 				"HeadMountedDisplay",
 				"InputCore",

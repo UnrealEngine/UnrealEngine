@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 				"ContentBrowser",
 				"DataValidation",
 				"EditorSubsystem",
+				"EditorViewport",
 				"EpicGamesTemporary",
 				"LevelEditor",
 				"MassCore",

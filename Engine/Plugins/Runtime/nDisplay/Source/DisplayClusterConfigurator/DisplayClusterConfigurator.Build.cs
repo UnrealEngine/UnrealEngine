@@ -32,6 +32,7 @@ public class DisplayClusterConfigurator : ModuleRules
 				"EditorFramework",
 				
 				"EditorSubsystem",
+				"EditorViewport",
 				"EditorWidgets",
 				"Engine",
 				"EngineAssetDefinitions",

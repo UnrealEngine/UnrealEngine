@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
                 "Slate",
                 "SlateCore",
 				"EditorFramework",
+                "EditorViewport",
                 "UnrealEd",
                 "KismetWidgets",
                 "PropertyEditor",

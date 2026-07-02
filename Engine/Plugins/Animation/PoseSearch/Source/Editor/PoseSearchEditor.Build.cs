@@ -53,6 +53,7 @@ public class PoseSearchEditor : ModuleRules
 				"DetailCustomizations",
 				"AdvancedPreviewScene",
 				"EditorFramework",
+				"EditorViewport",
 				"ToolWidgets"
 			}
 		);

@@ -30,6 +30,7 @@ public class Kismet : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorStyle",
+				"EditorViewport",
 				"EditorWidgets",
 				"Engine",
 				"Json",

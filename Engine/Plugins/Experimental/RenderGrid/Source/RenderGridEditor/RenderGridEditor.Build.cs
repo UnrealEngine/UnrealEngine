@@ -27,6 +27,7 @@ public class RenderGridEditor : ModuleRules
 				"AssetDefinition",
 				"DesktopPlatform",
 				"EditorStyle",
+				"EditorViewport",
 				"GraphEditor",
 				"InputCore",
 				"Kismet",

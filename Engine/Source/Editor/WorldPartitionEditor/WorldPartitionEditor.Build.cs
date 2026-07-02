@@ -20,6 +20,7 @@ public class WorldPartitionEditor : ModuleRules
 				"DeveloperSettings",
 				"EditorFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"EditorWidgets",
 				"Engine",
 				"Foliage",

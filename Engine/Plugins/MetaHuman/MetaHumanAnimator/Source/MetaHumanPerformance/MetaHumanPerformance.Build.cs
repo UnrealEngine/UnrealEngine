@@ -39,6 +39,7 @@ public class MetaHumanPerformance : ModuleRules
 			"SlateCore",
 			"InputCore",
 			"EditorFramework",
+			"EditorViewport",
 			"MovieSceneTools",
 			"MediaCompositing",
 			"MediaCompositingEditor",

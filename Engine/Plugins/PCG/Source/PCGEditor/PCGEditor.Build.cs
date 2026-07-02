@@ -52,6 +52,7 @@ namespace UnrealBuildTool.Rules
 					"EditorScriptingUtilities",
 					"EditorStyle",
 					"EditorSubsystem",
+					"EditorViewport",
 					"EditorWidgets",
 					"GameProjectGeneration",
 					"InputCore",

@@ -33,6 +33,7 @@ public class ContextualAnimationEditor : ModuleRules
 				"LevelEditor",
 				"DetailCustomizations",
 				"EditorStyle",
+				"EditorViewport",
 				"Projects",
 				"AssetTools",
 				"EditorWidgets",

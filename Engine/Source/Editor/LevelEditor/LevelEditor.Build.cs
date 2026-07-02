@@ -76,6 +76,7 @@ public class LevelEditor : ModuleRules
 				"StatusBar",
 				"AppFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"EnvironmentLightingViewer",
 				"DesktopPlatform",
 				"DataLayerEditor",

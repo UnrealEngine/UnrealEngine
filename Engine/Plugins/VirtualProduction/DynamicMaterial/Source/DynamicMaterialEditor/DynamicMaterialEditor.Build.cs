@@ -43,6 +43,7 @@ public class DynamicMaterialEditor : ModuleRules
 				"DynamicMaterialTextureSetEditor",
 				"EditorFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"EditorWidgets",
 				"InputCore",
 				"Json",

@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"TedsOutliner",
 					"SkeletalMeshModelingTools",
 					"ContentBrowser",
+					"EditorViewport",
 				}
 			);
 

@@ -56,6 +56,7 @@ public class NiagaraEditor : ModuleRules
 				"PlacementMode",
 				"EngineSettings",
 				"EditorConfig",
+				"EditorViewport",
 				"MaterialEditor",
 				"JsonUtilities",
 			}

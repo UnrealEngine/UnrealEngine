@@ -43,6 +43,7 @@ public class EditorTests : ModuleRules
 				"DirectoryWatcher",
 				"Projects",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"AudioEditor",
 				"AnimGraphRuntime",

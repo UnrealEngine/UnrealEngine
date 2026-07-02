@@ -54,6 +54,7 @@ namespace UnrealBuildTool.Rules
 					"SceneOutliner",
 					"EditorFramework",
 					"EditorSubsystem",
+					"EditorViewport",
 					"InteractiveToolsFramework",
 					"EditorInteractiveToolsFramework",
 					"TraceAnalysis",

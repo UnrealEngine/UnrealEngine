@@ -52,6 +52,7 @@ public class UVEditor : ModuleRules
 				"EditorFramework", // FEditorModeInfo
 				"EditorInteractiveToolsFramework",			
 				"EditorSubsystem",
+				"EditorViewport",
 				"GeometryCore",
 				"LevelEditor",
 				"ModelingComponentsEditorOnly", // Static/skeletal mesh tool targets

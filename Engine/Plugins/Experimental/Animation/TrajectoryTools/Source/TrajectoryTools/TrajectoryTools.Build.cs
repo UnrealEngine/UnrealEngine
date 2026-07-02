@@ -54,7 +54,8 @@ public class TrajectoryTools : ModuleRules
 				"InputCore",
 				"ToolMenus",
 				"ToolWidgets",
-				"EditorWidgets", 
+				"EditorViewport",
+				"EditorWidgets",
 				
 				// ... add private dependencies that you statically link with here ...	
 			}

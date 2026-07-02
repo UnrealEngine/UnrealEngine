@@ -35,6 +35,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DetailCustomizations",
 					"EditorStyle",
+					"EditorViewport",
 					"EditorWidgets",
 					"Engine",
 					"EngineAssetDefinitions",

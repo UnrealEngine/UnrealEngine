@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
                 {
                     "InputCore",
                     "EditorFramework",
+                    "EditorViewport",
                     "UnrealEd",
                     "ToolMenus",
                     "CoreUObject",

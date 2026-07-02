@@ -28,6 +28,7 @@ public class LogVisualizer : ModuleRules
 
 				"Engine",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 			}
 		);

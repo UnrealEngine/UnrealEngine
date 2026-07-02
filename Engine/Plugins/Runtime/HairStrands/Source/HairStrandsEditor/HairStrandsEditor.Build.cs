@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetTools",
 					"EditorInteractiveToolsFramework",
+					"EditorViewport",
 					"AdvancedPreviewScene",
 					"InputCore",
 					"Renderer",

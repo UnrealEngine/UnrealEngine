@@ -30,6 +30,7 @@ public class Blutility : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"Kismet",
 				"AssetDefinition",

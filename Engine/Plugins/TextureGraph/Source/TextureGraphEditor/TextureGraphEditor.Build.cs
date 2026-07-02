@@ -62,6 +62,7 @@ public class TextureGraphEditor : ModuleRules
 				"InputCore",
 				"GraphEditor", 
 				"MessageLog",
+				"EditorViewport",
 				"EditorWidgets",
 				"AssetDefinition",
 				"ImageWidgets"

@@ -42,6 +42,7 @@ public class MaterialEditor : ModuleRules
                 "MaterialUtilities",
                 "PropertyEditor",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"GraphEditor",

@@ -47,6 +47,7 @@ public class GameProjectGeneration : ModuleRules
  				"TargetPlatform",
 				"EditorFramework",
 				"EditorSubsystem",
+				"EditorViewport",
 				"UnrealEd",
 				"DesktopPlatform",
 				"LauncherPlatform",

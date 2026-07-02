@@ -17,6 +17,7 @@ public class MetaHumanIdentityEditor : ModuleRules
 			"MediaAssets",
 			"ImgMedia",
 			"DesktopPlatform",
+			"EditorViewport",
 			"Slate",
 			"SlateCore",
 			"ToolMenus",

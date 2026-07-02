@@ -32,6 +32,7 @@ public class MetaHumanToolkit : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"EditorFramework",
+			"EditorViewport",
 			"Engine",
 			"InputCore",
 			"ToolMenus",

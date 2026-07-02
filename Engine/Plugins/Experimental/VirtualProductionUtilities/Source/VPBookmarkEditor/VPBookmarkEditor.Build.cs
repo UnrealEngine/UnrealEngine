@@ -23,6 +23,7 @@ public class VPBookmarkEditor : ModuleRules
 			new string[]
 			{
 				"EditorFramework",		
+				"EditorViewport",
 				"HeadMountedDisplay",
 				"InputCore",
 				"LevelEditor",

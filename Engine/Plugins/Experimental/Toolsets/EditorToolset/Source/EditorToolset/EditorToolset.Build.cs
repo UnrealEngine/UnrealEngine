@@ -29,6 +29,7 @@ public class EditorToolset : ModuleRules
 				"EditorFramework",
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
+				"EditorViewport",
 				"Engine",
 				"Json",
 				"JsonUtilities",

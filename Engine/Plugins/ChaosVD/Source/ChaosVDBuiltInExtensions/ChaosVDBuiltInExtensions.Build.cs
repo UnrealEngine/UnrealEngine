@@ -24,6 +24,7 @@ public class ChaosVDBuiltInExtensions : ModuleRules
                 "SlateCore",
                 "ToolMenus",
                 "UnrealEd",
+                "EditorViewport",
                 "EditorWidgets",
                 "TraceServices",
 				"InputCore",

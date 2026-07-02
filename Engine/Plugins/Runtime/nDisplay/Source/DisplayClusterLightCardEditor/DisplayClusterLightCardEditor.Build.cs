@@ -28,6 +28,7 @@ public class DisplayClusterLightCardEditor : ModuleRules
 				"DisplayClusterScenePreview",
 				"EditorFramework",
 				"EditorStyle",
+				"EditorViewport",
 				"Engine",
 				"InputCore",
 				"OpenCV",

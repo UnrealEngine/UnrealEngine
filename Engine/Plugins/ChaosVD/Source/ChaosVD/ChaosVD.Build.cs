@@ -26,6 +26,7 @@ public class ChaosVD : ModuleRules
 				"Projects",
 				"InputCore",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"ToolMenus",
 				"Slate",

@@ -30,6 +30,7 @@ public class CascadeEditor : ModuleRules
 				"SlateCore",
 				"DistCurveEditor",
 				"EditorFramework",
+				"EditorViewport",
 				"ApplicationCore",
 				"UnrealEd",
 				"ToolMenus",

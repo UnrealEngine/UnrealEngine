@@ -26,6 +26,7 @@ public class DetailCustomizations : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"EditorWidgets",

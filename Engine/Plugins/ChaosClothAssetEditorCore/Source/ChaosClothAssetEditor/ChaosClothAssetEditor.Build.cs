@@ -41,6 +41,7 @@ public class ChaosClothAssetEditor : ModuleRules
 				"MeshModelingToolsEditorOnlyExp",
 				"EditorStyle",
 				"EditorSubsystem",
+				"EditorViewport",
 				"GeometryCore",
 				"GeometryFramework",
 				"LevelEditor",

@@ -59,6 +59,7 @@ namespace UnrealBuildTool.Rules
 					new string[] {
 						"EditorFramework",
 						"EditorStyle",
+						"EditorViewport",
 						"EngineSettings",
 						"LevelEditor",
 						"Sequencer",

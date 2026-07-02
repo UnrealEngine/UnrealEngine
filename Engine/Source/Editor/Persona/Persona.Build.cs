@@ -52,6 +52,7 @@ public class Persona : ModuleRules
                 "EditorStyle",
                 "Engine",
 				"EditorFramework",
+				"EditorViewport",
 				"UnrealEd", 
                 "GraphEditor", 
                 "InputCore",

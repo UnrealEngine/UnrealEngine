@@ -30,6 +30,7 @@ public class CompositeEditor : ModuleRules
 				"EditorFramework",
 				"EditorWidgets",
 				"EditorScriptingUtilities",
+				"EditorViewport",
 				"Engine",
 				"InputCore",
 				"LevelEditor",

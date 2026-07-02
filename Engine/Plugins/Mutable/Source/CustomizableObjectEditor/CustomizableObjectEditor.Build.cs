@@ -53,6 +53,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"EditorFramework",
+				"EditorViewport",
 				"UMG",
 				"Persona",
 				"CurveEditor",
