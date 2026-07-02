@@ -79,6 +79,7 @@ void FViewportHoverEffects::ClearHoverFromObjects()
 
 namespace
 {
+#if 0
 	/** Roots the UObjects referenced by the shared hover set (previously done by FLevelEditorViewportClient::AddReferencedObjects) */
 	class FViewportHoverEffectsReferencer : public FGCObject
 	{
@@ -100,4 +101,5 @@ namespace
 	};
 
 	FViewportHoverEffectsReferencer GViewportHoverEffectsReferencer;
+#endif
 }
