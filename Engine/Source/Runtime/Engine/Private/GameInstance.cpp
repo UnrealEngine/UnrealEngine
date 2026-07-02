@@ -304,7 +304,9 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 	WorldContext->OwningGameInstance = this;
 	
 	IEditorWorldProvider* const EditorWorldProvider = GetEditorWorldProvider();
-	UWorld* EditorWorld = EditorWorldProvider ? EditorWorldProvider->GetEditorWorld() : nullptr;
+	check(EditorWorldProvider);
+	UWorld* EditorWorld = EditorWorldProvider->GetEditorWorld();
+	check(EditorWorld);
 	const FString WorldPackageName = EditorWorld->GetOutermost()->GetName();
 
 	// Establish World Context for PIE World
