@@ -1,26 +1,26 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorViewportClientProxy.h"
-#include "EditorModeManager.h"
+#include "EditorInteractionEditorContext.h"
 #include "GameFramework/Volume.h"
 #include "EditorViewportClient.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "InteractiveToolsContext.h"
 #include "UnrealWidget.h"
 
 IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient)
 {
 	if (FEditorModeTools* ModeTool = InViewportClient->GetModeTools())
 	{
-		return CreateViewportClientProxy(ModeTool->GetInteractiveToolsContext());
+		return CreateViewportClientProxy(IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTool));
 	}
 	return nullptr;
 }
 
-IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
+IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext)
 {
 	if (InInteractiveToolsContext)
 	{
-		if (FEditorViewportClientBase* EditorViewportClient = InInteractiveToolsContext->GetFocusedViewportClient())
+		if (FEditorViewportClientBase* EditorViewportClient = IEditorInteractionEditorAccess::GetChecked()->GetFocusedViewportClient(InInteractiveToolsContext))
 		{
 			if (EditorViewportClient->IsLevelEditorClient())
 			{
@@ -32,7 +32,7 @@ IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProx
 	return new FEditorViewportClientProxy(InInteractiveToolsContext);
 }
 
-FEditorViewportClientProxy::FEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
+FEditorViewportClientProxy::FEditorViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext)
     : InteractiveToolsContextWeak(InInteractiveToolsContext)
 {
 }
@@ -54,15 +54,15 @@ const TArray<FName> FEditorViewportClientProxy::GetHiddenLayers() const
 
 FEditorViewportClientBase* FEditorViewportClientProxy::GetEditorViewportClient() const
 {
-	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
+	if (TStrongObjectPtr<UInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
 	{
-		return InteractiveToolsContext->GetFocusedViewportClient();
+		return IEditorInteractionEditorAccess::GetChecked()->GetFocusedViewportClient(InteractiveToolsContext.Get());
 	}
 
 	return nullptr;
 }
 
-FLevelEditorViewportClientProxy::FLevelEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext)
+FLevelEditorViewportClientProxy::FLevelEditorViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext)
 	: InteractiveToolsContextWeak(InInteractiveToolsContext)
 {
 }
@@ -97,9 +97,9 @@ const TArray<FName> FLevelEditorViewportClientProxy::GetHiddenLayers() const
 
 FEditorViewportClientBase* FLevelEditorViewportClientProxy::GetEditorViewportClient() const
 {
-	if (TStrongObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
+	if (TStrongObjectPtr<UInteractiveToolsContext> InteractiveToolsContext = InteractiveToolsContextWeak.Pin())
 	{
-		return InteractiveToolsContext->GetFocusedViewportClient();
+		return IEditorInteractionEditorAccess::GetChecked()->GetFocusedViewportClient(InteractiveToolsContext.Get());
 	}
 
 	return nullptr;

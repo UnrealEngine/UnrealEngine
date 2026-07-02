@@ -4,18 +4,18 @@
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "InputBehaviorSet.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "InteractiveToolsContext.h"
 #include "ViewportInteraction.h"
 
 #include "ViewportInteractionsBehaviorSource.generated.h"
 
 class FCameraControllerUserImpulseData;
 class FEditorCameraController;
+class FEditorModeTools;
 class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;
 class FViewportClickHandler;
-class UEditorInteractiveToolsContext;
 class UEditorTransformGizmo;
 class UInputBehaviorSet;
 class UTransformGizmo;
@@ -101,7 +101,7 @@ public:
 	/**
 	 * Will initialize the required behaviors and the Behavior Set
 	 */
-	UE_API void Initialize(UEditorInteractiveToolsContext* InInteractiveToolsContext);
+	UE_API void Initialize(UInteractiveToolsContext* InInteractiveToolsContext);
 
 	/**
 	 * Register this Input Behavior Source to the InputRouter
@@ -372,7 +372,7 @@ private:
 	TOptional<FIntPoint> HiddenCursorPosition;
 
 	UPROPERTY(Transient)
-	TWeakObjectPtr<UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+	TWeakObjectPtr<UInteractiveToolsContext> EditorInteractiveToolsContextWeak;
 	
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UToolsContextCursorAPI> WeakCursorAPI = nullptr;

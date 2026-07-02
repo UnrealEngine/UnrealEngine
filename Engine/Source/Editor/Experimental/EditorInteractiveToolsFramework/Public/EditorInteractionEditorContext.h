@@ -14,6 +14,9 @@ class UWorld;
 class UModel;
 class UDynamicSubsystem;
 class FViewport;
+class FEditorModeTools;
+class FEditorViewportClientBase;
+class UInteractiveToolsContext;
 struct FConvexVolume;
 
 /**
@@ -161,6 +164,27 @@ public:
 	 * base UDynamicSubsystem. Callers Cast the result.
 	 */
 	virtual UDynamicSubsystem* GetEditorSubsystem(TSubclassOf<UDynamicSubsystem> SubsystemClass) const = 0;
+
+	// --- InteractiveToolsContext hierarchy access (UnrealEd-owned UModeManager/UEditorInteractiveToolsContext) ---
+
+	/**
+	 * ModeTools->GetInteractiveToolsContext() upcast to the Runtime base. The concrete
+	 * UModeManagerInteractiveToolsContext stays UnrealEd-owned; the upcast happens where the type is complete.
+	 */
+	virtual UInteractiveToolsContext* GetModeManagerToolsContext(const FEditorModeTools* ModeTools) const = 0;
+
+	/**
+	 * Forwards to UModeManagerInteractiveToolsContext::GetFocusedViewportClient() on ToolsContext (that
+	 * method falls back to the ToolManager's IToolsContextQueriesAPI focused viewport when the mode
+	 * manager has none); nullptr when ToolsContext is not a mode-manager context.
+	 */
+	virtual FEditorViewportClientBase* GetFocusedViewportClient(const UInteractiveToolsContext* ToolsContext) const = 0;
+
+	/**
+	 * UEditorInteractiveToolsContext::GetParentEditorModeManager() on ToolsContext; nullptr when ToolsContext
+	 * is not an editor tools context.
+	 */
+	virtual FEditorModeTools* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const = 0;
 
 	static EDITORINTERACTIVETOOLSFRAMEWORK_API void Set(IEditorInteractionEditorAccess* InAccess);
 	static EDITORINTERACTIVETOOLSFRAMEWORK_API IEditorInteractionEditorAccess* Get();

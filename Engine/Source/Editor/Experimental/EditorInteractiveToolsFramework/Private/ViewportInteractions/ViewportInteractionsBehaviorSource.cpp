@@ -6,11 +6,12 @@
 #include "ContextObjectStore.h"
 #include "EditorGizmos/EditorTransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "InteractiveToolsContext.h"
 #include "UnrealClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteraction.h"
@@ -114,7 +115,7 @@ UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClientBase* InViewport
 	{
 		if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
 		{
-			if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
+			if (const UInteractiveToolsContext* const InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
 			{
 				if (const UContextObjectStore* const ContextObjectStore = InteractiveToolsContext->ContextObjectStore)
 				{
@@ -172,7 +173,7 @@ void UViewportInteractionsBehaviorSource::OnForceEndCapture()
 	SetIsMouseLooking(false);
 }
 
-void UViewportInteractionsBehaviorSource::Initialize(UEditorInteractiveToolsContext* InInteractiveToolsContext)
+void UViewportInteractionsBehaviorSource::Initialize(UInteractiveToolsContext* InInteractiveToolsContext)
 {
 	if (!InInteractiveToolsContext)
 	{
@@ -235,7 +236,7 @@ void UViewportInteractionsBehaviorSource::RegisterBehaviorSources()
 {
 	DeregisterBehaviorSources();
 
-	if (const UEditorInteractiveToolsContext* InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
 		if (UInputRouter* InputRouter = InteractiveToolsContext->InputRouter)
 		{
@@ -282,7 +283,7 @@ void UViewportInteractionsBehaviorSource::RegisterBehaviorSources()
 
 void UViewportInteractionsBehaviorSource::DeregisterBehaviorSources()
 {
-	if (const UEditorInteractiveToolsContext* InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
 		if (UInputRouter* InputRouter = InteractiveToolsContext->InputRouter)
 		{
@@ -541,7 +542,7 @@ UToolsContextCursorAPI* UViewportInteractionsBehaviorSource::GetCursorAPI()
 		return CachedValue;
 	}
 	
-	if (const UEditorInteractiveToolsContext* Context = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* Context = EditorInteractiveToolsContextWeak.Get())
 	{
 		if (const UContextObjectStore* const ContextObjectStore = Context->ContextObjectStore)
 		{
@@ -650,9 +651,9 @@ void UViewportInteractionsBehaviorSource::SetCameraHasMoved(bool bInHasMoved)
 
 FEditorModeTools* UViewportInteractionsBehaviorSource::GetModeTools() const
 {
-	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
-		return InteractiveToolsContext->GetParentEditorModeManager();
+		return IEditorInteractionEditorAccess::GetChecked()->GetParentModeManager(InteractiveToolsContext);
 	}
 	return nullptr;
 }
@@ -661,9 +662,9 @@ FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetEditorViewpor
 {
 	FEditorViewportClientBase* EditorViewportClient = nullptr;
 
-	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
-		if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+		if (const FEditorModeTools* const ModeManager = GetModeTools())
 		{
 			EditorViewportClient = ModeManager->GetFocusedViewportClient();
 		}
@@ -690,9 +691,9 @@ FEditorViewportClientBase* UViewportInteractionsBehaviorSource::GetHoveredEditor
 {
 	FEditorViewportClientBase* EditorViewportClient = nullptr;
 
-	if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
+	if (const UInteractiveToolsContext* const InteractiveToolsContext = EditorInteractiveToolsContextWeak.Get())
 	{
-		if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+		if (const FEditorModeTools* const ModeManager = GetModeTools())
 		{
 			EditorViewportClient = ModeManager->GetHoveredViewportClient();
 		}
@@ -766,7 +767,7 @@ void UViewportInteractionsBehaviorSource::DeregisterProxyDelegates()
 		TransformGizmo = nullptr;
 	}
 
-	if (TStrongObjectPtr<const UEditorInteractiveToolsContext> InteractiveToolsContext = EditorInteractiveToolsContextWeak.Pin())
+	if (TStrongObjectPtr<const UInteractiveToolsContext> InteractiveToolsContext = EditorInteractiveToolsContextWeak.Pin())
 	{
 		if (UInteractiveToolManager* ToolManager = InteractiveToolsContext->ToolManager)
 		{

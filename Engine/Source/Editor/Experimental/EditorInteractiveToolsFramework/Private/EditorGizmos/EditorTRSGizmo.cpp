@@ -33,6 +33,7 @@
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
+#include "InteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "TransformGizmoEditorSettings.h"
 #include "EditorViewportClient.h"
@@ -4194,9 +4195,9 @@ FEditorViewportClientBase* UEditorTRSGizmo::GetEditorViewportClient() const
 	{
 		if (const UContextObjectStore* const ContextObjectStore = GizmoManager->GetContextObjectStore())
 		{
-			if (const UEditorInteractiveToolsContext* const InteractiveToolsContext = ContextObjectStore->GetTypedOuter<UEditorInteractiveToolsContext>())
+			if (const UInteractiveToolsContext* const InteractiveToolsContext = ContextObjectStore->GetTypedOuter<UInteractiveToolsContext>())
 			{
-				if (const FEditorModeTools* const ModeManager = InteractiveToolsContext->GetParentEditorModeManager())
+				if (const FEditorModeTools* const ModeManager = IEditorInteractionEditorAccess::GetChecked()->GetParentModeManager(InteractiveToolsContext))
 				{
 					return ModeManager->GetFocusedViewportClient();
 				}

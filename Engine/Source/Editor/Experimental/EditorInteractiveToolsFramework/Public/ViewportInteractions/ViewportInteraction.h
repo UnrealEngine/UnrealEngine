@@ -3,12 +3,15 @@
 #pragma once
 
 #include "InputBehavior.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ToolContextInterfaces.h"
+#include "Tools/Modes.h"
 
 #include "ViewportInteraction.generated.h"
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
+class FCanvas;
+class FEditorModeTools;
 class FEditorViewportClientBase;
 class FUICommandInfo;
 class FViewportCameraMover;

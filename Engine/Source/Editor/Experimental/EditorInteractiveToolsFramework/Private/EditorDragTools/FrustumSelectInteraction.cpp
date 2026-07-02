@@ -17,7 +17,6 @@
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportHoverEffects.h"
 #include "EditorViewportClient.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"

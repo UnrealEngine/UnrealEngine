@@ -11,7 +11,7 @@
 #include "EditorInteractiveGizmoSelectionBuilder.h"
 #include "EditorInteractiveGizmoSubsystem.h"
 #include "EditorModeManager.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "InteractiveToolsContext.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
@@ -156,7 +156,7 @@ void UEditorInteractiveGizmoManager::InitializeWithEditorModeManager(IToolsConte
 	Super::Initialize(QueriesAPIIn, TransactionsAPIIn, InputRouterIn);
 	EditorModeManager = InEditorModeManager;
 
-	if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
+	if (UInteractiveToolsContext* InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(EditorModeManager))
 	{
 		// @note: this doesn't re-register if a snapping manager already exists
 		UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
@@ -170,7 +170,7 @@ void UEditorInteractiveGizmoManager::Shutdown()
 	// next mode has already entered), which would remove the snapping manager out from under it.
 	if (EditorModeManager)
 	{
-		if (UModeManagerInteractiveToolsContext* InteractiveToolsContext = EditorModeManager->GetInteractiveToolsContext())
+		if (UInteractiveToolsContext* InteractiveToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(EditorModeManager))
 		{
 			if (InteractiveToolsContext->GizmoManager == this)
 			{
@@ -341,7 +341,7 @@ bool UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(const FEditorModeToo
 {
 	if (ModeTools && ModeTools->SupportsViewportITF())
 	{
-		if (const UModeManagerInteractiveToolsContext* Context = ModeTools->GetInteractiveToolsContext())
+		if (const UInteractiveToolsContext* Context = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
 		{
 			if (const UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(Context->GizmoManager))
 			{

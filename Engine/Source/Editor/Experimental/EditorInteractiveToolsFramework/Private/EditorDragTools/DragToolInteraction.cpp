@@ -4,10 +4,10 @@
 #include "ContextObjectStore.h"
 #include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClientBase.h"
 #include "InputCoreTypes.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::Editor::DragTools
@@ -117,7 +117,7 @@ void UDragToolInteraction::Initialize(UViewportInteractionsBehaviorSource* const
 
 	if (const FEditorModeTools* const ModeTools = GetModeTools())
 	{
-		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(ModeTools->GetInteractiveToolsContext());
+		EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools));
 	}
 }
 

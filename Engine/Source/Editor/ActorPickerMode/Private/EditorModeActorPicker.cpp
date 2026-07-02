@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "LevelEditorViewport.h"
 #include "EditorModes.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/SWindow.h"
 

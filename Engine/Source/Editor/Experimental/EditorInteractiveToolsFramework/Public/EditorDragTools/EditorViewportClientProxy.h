@@ -7,7 +7,7 @@
 
 class AActor;
 class FEditorViewportClientBase;
-class UModeManagerInteractiveToolsContext;
+class UInteractiveToolsContext;
 struct FWorldSelectionElementArgs;
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
@@ -17,9 +17,9 @@ class IEditorViewportClientProxy : public TSharedFromThis<IEditorViewportClientP
 public:
 	virtual ~IEditorViewportClientProxy() = default;
 
-	UE_DEPRECATED(5.7, "Please use the version taking UModeManagerInteractiveToolsContext* as argument")
+	UE_DEPRECATED(5.7, "Please use the version taking UInteractiveToolsContext* as argument")
 	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient);
-	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext);
+	UE_API static IEditorViewportClientProxy* CreateViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext);
 
 	virtual bool IsActorVisible(const AActor* InActor) const = 0;
 
@@ -31,27 +31,27 @@ public:
 class FEditorViewportClientProxy : public IEditorViewportClientProxy
 {
 public:
-	FEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext);
+	FEditorViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext);
 
 	virtual bool IsActorVisible(const AActor* InActor) const override;
 	virtual const TArray<FName> GetHiddenLayers() const override;
 	virtual FEditorViewportClientBase* GetEditorViewportClient() const override;
 
 private:
-	TWeakObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContextWeak;
+	TWeakObjectPtr<UInteractiveToolsContext> InteractiveToolsContextWeak;
 };
 
 class FLevelEditorViewportClientProxy : public IEditorViewportClientProxy
 {
 public:
-	FLevelEditorViewportClientProxy(UModeManagerInteractiveToolsContext* InInteractiveToolsContext);
+	FLevelEditorViewportClientProxy(UInteractiveToolsContext* InInteractiveToolsContext);
 
 	virtual bool IsActorVisible(const AActor* InActor) const override;
 	virtual const TArray<FName> GetHiddenLayers() const override;
 	virtual FEditorViewportClientBase* GetEditorViewportClient() const override;
 
 private:
-	TWeakObjectPtr<UModeManagerInteractiveToolsContext> InteractiveToolsContextWeak;
+	TWeakObjectPtr<UInteractiveToolsContext> InteractiveToolsContextWeak;
 };
 
 #undef UE_API

@@ -8,7 +8,6 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "InteractiveToolsContext.h"
 #include "EditorModeManager.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoBuilder.h"
 #include "EditorGizmos/EditorTransformGizmoDataBinder.h"
@@ -23,7 +22,7 @@
 
 bool UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(FEditorModeTools* InModeTools)
 {
-	const UModeManagerInteractiveToolsContext* ToolsContext = InModeTools->GetInteractiveToolsContext();
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(InModeTools);
 	if (ensure(ToolsContext))
 	{
 		const UEditorTransformGizmoContextObject* Found = ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>();
@@ -45,7 +44,7 @@ bool UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(FEditorMo
 
 bool UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(FEditorModeTools* InModeTools)
 {
-	const UModeManagerInteractiveToolsContext* ToolsContext = InModeTools->GetInteractiveToolsContext();
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(InModeTools);
 	if (ensure(ToolsContext))
 	{
 		UEditorTransformGizmoContextObject* Found = ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>();
@@ -242,9 +241,11 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	// remove useless gizmo
 	if (ViewportClients.IsEmpty())
 	{
-		const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
-		const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-		UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
+		const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+		if (ensure(ToolsContext))
+		{
+			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
+		}
 		return;
 	}
 
@@ -263,9 +264,13 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 		}
 	}
 	
-	const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+	if (!ensure(ToolsContext))
+	{
+		return;
+	}
 	const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-	
+
 	if (UE::EditorTransformGizmoUtil::FindDefaultTransformGizmo(ToolManager))
 	{
 		return;
@@ -289,9 +294,11 @@ void UEditorTransformGizmoContextObject::SetGizmosEnabled(bool bInEnabled)
 		}
 			
 		// remove viewports' binding + gizmos as they are useless
-		const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext();
-		const TObjectPtr<UInteractiveToolManager> ToolManager = ToolsContext->ToolManager;
-		UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolManager);
+		const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools);
+		if (ensure(ToolsContext))
+		{
+			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
+		}
 			
 		RemoveViewportsBinding();
 			
@@ -307,7 +314,7 @@ void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 	{
 		bool bEnableGizmos = bUseNewTRSGizmos;
 	
-		if (UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext())
+		if (UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(ModeTools))
 		{
 			if (UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager))
 			{

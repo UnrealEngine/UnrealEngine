@@ -5,6 +5,7 @@
 #include "ViewportInteraction.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Behaviors/ViewportClickBehavior.h"
+#include "Engine/EngineBaseTypes.h"
 #include "ViewportClickInteraction.generated.h"
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API

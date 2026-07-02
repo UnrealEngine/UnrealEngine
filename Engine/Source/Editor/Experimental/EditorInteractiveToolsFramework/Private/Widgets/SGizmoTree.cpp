@@ -13,8 +13,10 @@
 #include "EditorGizmos/GizmoElementGimbal.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorGizmos/TransformGizmoAccessor.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorModeManager.h"
+#include "InteractiveToolsContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/FileHelper.h"
@@ -24,7 +26,6 @@
 #include "PropertyEditorModule.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -1692,24 +1693,24 @@ TSharedRef<ITableRow> SGizmoTree::GenerateTreeRow(TSharedPtr<FGizmoTreeElementVi
 
 UInteractiveToolManager* SGizmoTree::GetToolManager() const
 {
-	UInteractiveToolManager* ToolManager = Cast<UInteractiveToolManager>(GLevelEditorModeTools().GetInteractiveToolsContext()->ToolManager);
-	if (!ToolManager)
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(&GLevelEditorModeTools());
+	if (!ensure(ToolsContext))
 	{
 		return nullptr;
 	}
 
-	return ToolManager;
+	return Cast<UInteractiveToolManager>(ToolsContext->ToolManager);
 }
 
 UEditorInteractiveGizmoManager* SGizmoTree::GetGizmoManager() const
 {
-	UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(GLevelEditorModeTools().GetInteractiveToolsContext()->GizmoManager);
-	if (!GizmoManager)
+	const UInteractiveToolsContext* ToolsContext = IEditorInteractionEditorAccess::GetChecked()->GetModeManagerToolsContext(&GLevelEditorModeTools());
+	if (!ensure(ToolsContext))
 	{
 		return nullptr;
 	}
 
-	return GizmoManager;
+	return Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager);
 }
 
 #undef LOCTEXT_NAMESPACE

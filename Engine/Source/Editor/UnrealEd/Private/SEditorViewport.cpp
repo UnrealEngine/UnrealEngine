@@ -39,6 +39,7 @@
 #include "Viewports/SDepthBar.h"
 #include "SEditorViewportGridPanel.h"
 #include "ToolMenus.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Widgets/Input/SButton.h"
 #include "RenderUtils.h"

@@ -19,6 +19,8 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EditorSubsystem.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "InteractiveToolsContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 namespace UE::EditorInteractiveToolsFramework::Private
 {
@@ -113,6 +115,23 @@ public:
 		// UEditorSubsystem lives in the EditorSubsystem module; narrow it back before forwarding.
 		const TSubclassOf<UEditorSubsystem> EditorSubsystemClass(*SubsystemClass);
 		return EditorSubsystemClass ? GEditor->GetEditorSubsystemBase(EditorSubsystemClass) : nullptr;
+	}
+
+	virtual UInteractiveToolsContext* GetModeManagerToolsContext(const FEditorModeTools* ModeTools) const override
+	{
+		return ModeTools->GetInteractiveToolsContext();
+	}
+
+	virtual FEditorViewportClientBase* GetFocusedViewportClient(const UInteractiveToolsContext* ToolsContext) const override
+	{
+		const UModeManagerInteractiveToolsContext* ModeManagerContext = Cast<UModeManagerInteractiveToolsContext>(ToolsContext);
+		return ModeManagerContext ? ModeManagerContext->GetFocusedViewportClient() : nullptr;
+	}
+
+	virtual FEditorModeTools* GetParentModeManager(const UInteractiveToolsContext* ToolsContext) const override
+	{
+		const UEditorInteractiveToolsContext* EditorContext = Cast<UEditorInteractiveToolsContext>(ToolsContext);
+		return EditorContext ? EditorContext->GetParentEditorModeManager() : nullptr;
 	}
 };
 

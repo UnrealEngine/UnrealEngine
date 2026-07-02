@@ -21,7 +21,6 @@ class FEditorModeTools;
 class IToolsContextQueriesAPI;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
-class UEdModeInteractiveToolsContext;
 class UInputRouter;
 class UInteractiveGizmo;
 class UInteractiveGizmoBuilder;
