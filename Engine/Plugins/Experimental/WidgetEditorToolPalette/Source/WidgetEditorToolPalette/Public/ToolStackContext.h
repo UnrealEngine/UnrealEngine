@@ -17,7 +17,7 @@
 
 #include "ToolStackContext.generated.h"
 
-#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+#define UE_API WIDGETEDITORTOOLPALETTE_API
 
 class FUICommandInfo;
 class UInteractiveToolBuilder;
@@ -56,7 +56,7 @@ public:
 	UE_API virtual void AddToolToStack(TSharedPtr<FUICommandInfo> UICommand, const FString& ToolStackIdentifier, const FString& ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default);
 
 	/**
-	 * Unregister a Tool stack, unregistration of individual tools is handled seperately
+	 * Unregister a Tool stack, unregistration of individual tools is handled separately
 	 * Note: Currently this is never called since we properly free resources on destruction
 	 * @param Identifier string used to identify this stack
 	 */

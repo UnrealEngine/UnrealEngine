@@ -20,7 +20,7 @@
 
 #include "InteractiveToolStack.generated.h"
 
-#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+#define UE_API WIDGETEDITORTOOLPALETTE_API
 
 class FText;
 class FUICommandInfo;

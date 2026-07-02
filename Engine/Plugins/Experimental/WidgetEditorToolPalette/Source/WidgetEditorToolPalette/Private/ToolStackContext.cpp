@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolContexts/ToolStackContext.h"
+#include "ToolStackContext.h"
 
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Commands/InputChord.h"
@@ -26,10 +26,18 @@ UToolStackContext::~UToolStackContext()
 		if (TSharedPtr<FModeToolkit> Toolkit = EdmodePtr->GetToolkit().Pin())
 		{
 			const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+			UEditorInteractiveToolsContext* ToolsContext = EdmodePtr->GetInteractiveToolsContext(ToolContextScope);
 			for (auto& RegisteredTool : RegisteredEditorTools)
 			{
 				CommandList->UnmapAction(RegisteredTool.Key);
-				EdmodePtr->GetInteractiveToolsContext(ToolContextScope)->ToolManager->UnregisterToolType(RegisteredTool.Value);
+				if (ToolsContext)
+				{
+					ToolsContext->ToolManager->UnregisterToolType(RegisteredTool.Value);
+				}
+			}
+			for (auto& RegisteredToolStack : RegisteredEditorToolStacks)
+			{
+				CommandList->UnmapAction(RegisteredToolStack.Key);
 			}
 		}
 	}
@@ -98,7 +106,7 @@ void UToolStackContext::AddToolToStack(TSharedPtr<FUICommandInfo> UICommand, con
 		FInteractiveToolStack::AddToolToStack(EdmodePtr, UseToolsContext, UICommand, ToolStackIdentifier, ToolIdentifier, Builder);
 		if (ToolScope == EToolsContextScope::Editor)
 		{
-			RegisteredEditorTools.Emplace(UICommand, ToolStackIdentifier);
+			RegisteredEditorTools.Emplace(UICommand, ToolIdentifier);
 		}
 	}
 }

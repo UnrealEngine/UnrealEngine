@@ -20,7 +20,7 @@
 #include "Misc/Attribute.h"
 #include "Templates/Tuple.h"
 #include "Textures/SlateIcon.h"
-#include "ToolContexts/ToolStackContext.h"
+#include "ToolStackContext.h"
 #include "Toolkits/BaseToolkit.h"
 #include "Tools/UEdMode.h"
 #include "UObject/NameTypes.h"
@@ -40,10 +40,10 @@ void FInteractiveToolStack::RegisterToolStack(UEdMode* EdMode, UEditorInteractiv
 	if (ensure(UseToolsContext && UseToolsContext->ContextObjectStore))
 	{
 		ToolStackContext = UseToolsContext->ContextObjectStore->FindContext<UToolStackContext>();
-		if (!ensure(ToolStackContext))
-		{
-			return;
-		}
+	}
+	if (!ensure(ToolStackContext))
+	{
+		return;
 	}
 
 	auto ExecuteLastActiveStackTool = [ToolStackIdentifier, UseToolsContext, ToolStackContext]()
@@ -189,10 +189,10 @@ void FInteractiveToolStack::AddToolToStack(UEdMode* EdMode, UEditorInteractiveTo
 	if (ensure(UseToolsContext && UseToolsContext->ContextObjectStore))
 	{
 		ToolStackContext = UseToolsContext->ContextObjectStore->FindContext<UToolStackContext>();
-		if (!ensure(ToolStackContext))
-		{
-			return;
-		}
+	}
+	if (!ensure(ToolStackContext))
+	{
+		return;
 	}
 
 	if (ensure(UseToolsContext))
@@ -263,7 +263,13 @@ void FInteractiveToolStack::NotifyToolActivated(const FString& InToolName)
 		return Element.Key == InToolName;
 	};
 
-	TPair<FString, TSharedPtr<FUICommandInfo>> ActivatedTool = *SortedToolStack.FindByPredicate(FindByToolName);
+	const TPair<FString, TSharedPtr<FUICommandInfo>>* FoundTool = SortedToolStack.FindByPredicate(FindByToolName);
+	if (!ensure(FoundTool))
+	{
+		return;
+	}
+
+	TPair<FString, TSharedPtr<FUICommandInfo>> ActivatedTool = *FoundTool;
 	SortedToolStack.Remove(ActivatedTool);
 	SortedToolStack.Add(ActivatedTool);
 }
@@ -295,22 +301,39 @@ const FString FInteractiveToolStack::GetLastActiveToolByChord(const FInputChord&
 
 const FString FInteractiveToolStack::GetLastActiveTool() const
 {
+	if (!ensure(!SortedToolStack.IsEmpty()))
+	{
+		return FString();
+	}
 	// Note: Pass by value intentional, this value is volatile don't want to pass ref.
 	return SortedToolStack.Last().Key;
 }
 
 const FSlateIcon& FInteractiveToolStack::GetLastActiveToolIcon() const
 {
+	if (!ensure(!SortedToolStack.IsEmpty()))
+	{
+		static const FSlateIcon EmptyIcon;
+		return EmptyIcon;
+	}
 	return SortedToolStack.Last().Value->GetIcon();
 }
 
 const FText& FInteractiveToolStack::GetLastActiveToolLabel() const
 {
+	if (!ensure(!SortedToolStack.IsEmpty()))
+	{
+		return FText::GetEmpty();
+	}
 	return SortedToolStack.Last().Value->GetLabel();
 }
 
 const FText& FInteractiveToolStack::GetLastActiveToolDescription() const
 {
+	if (!ensure(!SortedToolStack.IsEmpty()))
+	{
+		return FText::GetEmpty();
+	}
 	return SortedToolStack.Last().Value->GetDescription();
 }
 

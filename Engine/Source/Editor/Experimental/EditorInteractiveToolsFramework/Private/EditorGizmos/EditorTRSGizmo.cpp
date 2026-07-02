@@ -49,7 +49,6 @@
 #include "Math/UnitConversion.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "SceneQueries/SceneSnappingManager.h"
-#include "Selection.h"
 #include "Widgets/SGizmoCursor.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"

@@ -12,7 +12,7 @@
 
 #include "WidgetToolsContext.generated.h"
 
-#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+#define UE_API UNREALED_API
 
 class FPaintArgs;
 class FSlateRect;

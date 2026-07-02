@@ -4,7 +4,7 @@
 
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Snapping/EditorSnappingManager.h"
-#include "ToolContexts/WidgetToolsContext.h"
+#include "Tools/WidgetToolsContext.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FWidgetModeManager

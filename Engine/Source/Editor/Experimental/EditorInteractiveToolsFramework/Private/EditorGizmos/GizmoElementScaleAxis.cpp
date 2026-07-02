@@ -15,7 +15,6 @@
 #include "GizmoElementValueWidget.h"
 #include "Math/UnitConversion.h"
 #include "Misc/AxisDisplayInfo.h"
-#include "Selection.h"
 #include "ToolDataVisualizer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGizmoElementScaleAxis, Log, All);
