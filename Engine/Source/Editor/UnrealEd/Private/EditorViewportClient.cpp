@@ -6186,18 +6186,6 @@ void FEditorViewportClient::SetCameraLock()
 	Invalidate();
 }
 
-FEditorViewportNavigationState FEditorViewportClient::GetNavigationState() const
-{
-	FEditorViewportNavigationState State;
-	if (ViewportNavigationHelper)
-	{
-		State.LocationDelta = ViewportNavigationHelper->LocationDelta;
-		State.RotationDelta = ViewportNavigationHelper->RotationDelta;
-		State.bIsMouseLooking = ViewportNavigationHelper->bIsMouseLooking;
-	}
-	return State;
-}
-
 void FEditorViewportClient::SetShowGrid()
 {
 	EngineShowFlags.SetGrid(!EngineShowFlags.Grid);

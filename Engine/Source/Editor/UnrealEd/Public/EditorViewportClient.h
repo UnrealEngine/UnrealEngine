@@ -24,7 +24,6 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "EditorViewportCameraSpeedSettings.h"
 #include "ViewportCameraTransform.h"
-#include "EditorViewportNavigationState.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -468,10 +467,6 @@ public:
 	UNREALED_API virtual void SetEnabledStats(const TArray<FString>& InEnabledStats) override;
 	UNREALED_API virtual bool IsStatEnabled(const FString& InName) const override;
 
-	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
-	virtual bool EndTransform(const FGizmoState& InState) { return false; }
-	virtual bool OnTransformCanceled(const FGizmoState& InState) { return EndTransform(InState); }
-	
 protected:
 
 	UNREALED_API virtual bool Internal_InputKey(const FInputKeyEventArgs& EventArgs);
@@ -1524,8 +1519,6 @@ public:
 	{
 		return ViewportNavigationHelper;
 	}
-
-	UNREALED_API virtual FEditorViewportNavigationState GetNavigationState() const override;
 
 	/**
 	 * Translates the viewport camera by the specified amount.

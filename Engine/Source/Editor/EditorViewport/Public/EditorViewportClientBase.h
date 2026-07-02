@@ -9,7 +9,6 @@
 #include "ViewportClient.h"
 #include "LevelViewportType.h"
 #include "ViewportCameraTransform.h"
-#include "EditorViewportNavigationState.h"
 
 #define UE_API EDITORVIEWPORT_API
 
@@ -20,6 +19,7 @@ class FSceneInterface;
 class FSceneView;
 class FSceneViewFamily;
 class FViewport;
+struct FGizmoState;
 struct FViewportClientNavigationHelper;
 class HHitProxy;
 
@@ -134,8 +134,9 @@ public:
 	/** @return the navigation helper used to feed external camera movement into this viewport */
 	virtual FViewportClientNavigationHelper* GetViewportNavigationHelper() const = 0;
 
-	/** @return a read-only snapshot of the current navigation deltas accumulated on this viewport */
-	virtual FEditorViewportNavigationState GetNavigationState() const = 0;
+	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
+	virtual bool EndTransform(const FGizmoState& InState) { return false; }
+	virtual bool OnTransformCanceled(const FGizmoState& InState) { return EndTransform(InState); }
 
 	/**
 	 * Returns the effective viewport type (taking into account any actor locking or camera possession)
