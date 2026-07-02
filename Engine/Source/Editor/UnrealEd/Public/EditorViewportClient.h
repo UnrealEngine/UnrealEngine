@@ -20,9 +20,11 @@
 #include "Framework/Commands/Commands.h"
 #include "Editor.h"
 #include "ViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "EditorViewportCameraSpeedSettings.h"
 #include "ViewportCameraTransform.h"
+#include "EditorViewportNavigationState.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -252,7 +254,7 @@ private:
 DECLARE_MULTICAST_DELEGATE_OneParam(FEditorViewportViewModifierDelegate, FEditorViewportViewModifierParams&);
 
 /** Viewport client for editor viewports. Contains common functionality for camera movement, rendering debug information, etc. */
-class FEditorViewportClient : public FCommonViewportClient, public FViewElementDrawer, public FGCObject, public IEditorViewportVisualizationClient
+class FEditorViewportClient : public FEditorViewportClientBase, public FViewElementDrawer, public FGCObject, public IEditorViewportVisualizationClient
 {
 public:
 	friend class FMouseDeltaTracker;
@@ -321,8 +323,8 @@ public:
 	UNREALED_API void SetRealtime(bool bInRealtime);
 
 	/** @return		True if viewport is in realtime mode, false otherwise. */
-	bool IsRealtime() const
-	{ 
+	virtual bool IsRealtime() const override
+	{
 		return (RealtimeOverrides.Num() > 0 ? RealtimeOverrides.Last().bIsRealtime : bIsRealtime) || GFrameCounter < RealTimeUntilFrameNumber;
 	}
 
@@ -373,8 +375,6 @@ public:
 	/** Callback for toggling the camera lock flag. */
 	UNREALED_API virtual void SetCameraLock();
 
-	/** Callback for checking the camera lock flag. */
-	UNREALED_API bool IsCameraLocked() const;
 
 	/** Callback for toggling the grid show flag. */
 	UNREALED_API void SetShowGrid();
@@ -409,96 +409,12 @@ public:
 	/** Callback for checking a specific channel mask flag */
 	UNREALED_API bool IsChannelBeingMasked(EColorChannelMask InColorChannelMask) const;
 
-	/** Gets ViewportCameraTransform object for the current viewport type */
-	FViewportCameraTransform& GetViewTransform()
-	{
-		return IsPerspective() ? ViewTransformPerspective : ViewTransformOrthographic;
-	}
-
-	const FViewportCameraTransform& GetViewTransform() const
-	{
-		return IsPerspective() ? ViewTransformPerspective : ViewTransformOrthographic;
-	}
-
-	/** Sets the location of the viewport's camera */
-	void SetViewLocation( const FVector& NewLocation )
-	{
-		FViewportCameraTransform& ViewTransform = GetViewTransform();
-		ViewTransform.SetLocation(NewLocation);
-	}
-
-	/** Sets the location of the viewport's camera */
-	void SetViewRotation( const FRotator& NewRotation )
-	{
-		FViewportCameraTransform& ViewTransform = GetViewTransform();
-		ViewTransform.SetRotation(NewRotation);
-	}
-
-	/** 
-	 * Sets the look at location of the viewports camera for orbit *
-	 * 
-	 * @param LookAt The new look at location
-	 * @param bRecalulateView	If true, will recalculate view location and rotation to look at the new point immediatley
-	 */
-	void SetLookAtLocation( const FVector& LookAt, bool bRecalculateView = false )
-	{
-		FViewportCameraTransform& ViewTransform = GetViewTransform();
-
-		ViewTransform.SetLookAt(LookAt);
-
-		if( bRecalculateView )
-		{
-			FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix();
-			OrbitMatrix = OrbitMatrix.InverseFast();
-
-			ViewTransform.SetRotation(OrbitMatrix.Rotator());
-			ViewTransform.SetLocation(OrbitMatrix.GetOrigin());
-		}
-	}
 	/** Perform default camera movement that would normally happen* This can be used by systems to override how the camera is triggered*/
 	UNREALED_API void PeformDefaultCameraMovement(FVector& Drag, FRotator& Rot, FVector& Scale);
 
-	/** Sets ortho zoom amount */
-	void SetOrthoZoom( float InOrthoZoom ) 
-	{
-		FViewportCameraTransform& ViewTransform = GetViewTransform();
-
-		// A zero ortho zoom is not supported and causes NaN/div0 errors
-		check(InOrthoZoom != 0);
-		ViewTransform.SetOrthoZoom(InOrthoZoom);
-	}
-
-	/** @return the current viewport camera location */
-	const FVector& GetViewLocation() const
-	{
-		const FViewportCameraTransform& ViewTransform = GetViewTransform();
-		return ViewTransform.GetLocation();
-	}
-
-	/** @return the current viewport camera rotation */
-	const FRotator& GetViewRotation() const
-	{
-		const FViewportCameraTransform& ViewTransform = GetViewTransform();
-		return ViewTransform.GetRotation();
-	}
-
-	/** @return the current look at location */
-	const FVector& GetLookAtLocation() const
-	{
-		const FViewportCameraTransform& ViewTransform = GetViewTransform();
-		return ViewTransform.GetLookAt();
-	}
-
-	/** @return the current ortho zoom amount */
-	float GetOrthoZoom() const
-	{
-		const FViewportCameraTransform& ViewTransform = GetViewTransform();
-		return ViewTransform.GetOrthoZoom();
-	}
-
 	/** @return The number of units per pixel displayed in this viewport */
-	UNREALED_API float GetOrthoUnitsPerPixel(const FViewport* Viewport) const;
-	
+	UNREALED_API virtual float GetOrthoUnitsPerPixel(const FViewport* Viewport) const override;
+
 	/** @return The forward vector of the camera view */
 	UNREALED_API FVector GetForwardVector() const;
 
@@ -545,7 +461,6 @@ public:
 	UNREALED_API virtual TOptional<TSharedRef<SWidget>> MapCursor(FViewport* Viewport, const FCursorReply& CursorReply) override;
 	UNREALED_API virtual void CapturedMouseMove( FViewport* InViewport, int32 InMouseX, int32 InMouseY ) override;
 	UNREALED_API virtual void ProcessAccumulatedPointerInput(FViewport* InViewport) override;
-	UNREALED_API virtual bool IsOrtho() const override;
 	UNREALED_API virtual void LostFocus(FViewport* Viewport) override;
 	UNREALED_API virtual FStatUnitData* GetStatUnitData() const override;
 	UNREALED_API virtual FStatHitchesData* GetStatHitchesData() const override;
@@ -580,7 +495,7 @@ public:
 	 * @param HitX			The X location of the mouse
 	 * @param HitY			The Y location of the mouse
 	 */
-	UNREALED_API virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY);
+	UNREALED_API virtual void ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY) override;
 
 	/**
 	 * Override to specify what should happen when a context menu is requested
@@ -611,7 +526,7 @@ public:
 	 * @param Rot			The amount the widget was rotated  (the value depends on the coordinate system of the widget.  See GetWidgetCoordSystem )
 	 * @param Scale			The amount the widget was scaled (the value depends on the coordinate system of the widget.  See GetWidgetCoordSystem )
 	 */
-	UNREALED_API virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale);
+	UNREALED_API virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale) override;
 
 	/**
 	 * Sets the current widget mode
@@ -631,18 +546,18 @@ public:
 	/**
 	 * @return The current display mode for transform widget 
 	 */
-	UNREALED_API virtual UE::Widget::EWidgetMode GetWidgetMode() const;
+	UNREALED_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 
 	/**
 	 * @return The world space location of the transform widget
 	 */
-	UNREALED_API virtual FVector GetWidgetLocation() const;
+	UNREALED_API virtual FVector GetWidgetLocation() const override;
 
 	/**
 	 * @return The current coordinate system for drawing and input of the transform widget.  
 	 * For world coordiante system return the identity matrix
 	 */
-	UNREALED_API virtual FMatrix GetWidgetCoordSystem() const;
+	UNREALED_API virtual FMatrix GetWidgetCoordSystem() const override;
 
 	/**
 	* @return The local coordinate system for the transform widget.
@@ -657,12 +572,12 @@ public:
 	/**
 	 * @return The coordinate system space (world or local) to display the widget in
 	 */
-	UNREALED_API virtual ECoordSystem GetWidgetCoordSystemSpace() const;
+	UNREALED_API virtual ECoordSystem GetWidgetCoordSystemSpace() const override;
 
 	/**
 	 * Sets the current axis being manipulated by the transform widget
 	 */
-	UNREALED_API virtual void SetCurrentWidgetAxis( EAxisList::Type InAxis );
+	UNREALED_API virtual void SetCurrentWidgetAxis( EAxisList::Type InAxis ) override;
 
 	/**
 	 * Adjusts the current transform widget size by the provided delta value
@@ -700,12 +615,11 @@ public:
 	 * @param	StereoPass	Which eye we're drawing this view for when in stereo mode
 	 * @return	A pointer to the view within the view family which represents the viewport's primary view.
 	 */
-	UNREALED_API virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex = INDEX_NONE);
+	UNREALED_API virtual FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex = INDEX_NONE) override;
 
 	/** 
 	 * @return The scene being rendered in this viewport
 	 */
-	UNREALED_API virtual FSceneInterface* GetScene() const;
 
 	/**
 	 * @return The background color of the viewport 
@@ -744,7 +658,7 @@ public:
 	UNREALED_API virtual UWorld* GetWorld() const override;
 
 	/** If true, this is a level editor viewport */
-	virtual bool IsLevelEditorClient() const { return false; }
+	virtual bool IsLevelEditorClient() const override { return false; }
 	
 	/**
 	 * Called to make a drag tool when the user starts dragging in the viewport
@@ -758,11 +672,11 @@ public:
 	UNREALED_API virtual bool CanUseDragTool() const;
 
 	/** @return Whether or not to orbit the camera */
-	UNREALED_API virtual bool ShouldOrbitCamera() const;
+	UNREALED_API virtual bool ShouldOrbitCamera() const override;
 
 	UNREALED_API bool IsMovingCamera() const;
 
-	virtual void UpdateLinkedOrthoViewports( bool bInvalidate = false ) {}
+	virtual void UpdateLinkedOrthoViewports( bool bInvalidate = false ) override {}
 
 	/**
 	 * @return true to lock the pitch of the viewport camera
@@ -885,10 +799,10 @@ public:
 	virtual bool UseAppTime() const { return IsRealtime() && !IsSimulateInEditorViewport(); }
 public:
 	/** True if the window is maximized or floating */
-	UNREALED_API bool IsVisible() const;
+	UNREALED_API virtual bool IsVisible() const override;
 
-	bool IsSimulateInEditorViewport() const 
-	{ 
+	virtual bool IsSimulateInEditorViewport() const override
+	{
 		return bIsSimulateInEditorViewport;
 	}
 
@@ -990,7 +904,7 @@ public:
 	 * @param	bInvalidateChildViews		[opt] If true (the default), invalidate views that see this viewport as their parent.
 	 * @param	bInvalidateHitProxies		[opt] If true (the default), invalidates cached hit proxies too.
 	 */
-	UNREALED_API void Invalidate(bool bInvalidateChildViews=true, bool bInvalidateHitProxies=true) override;
+	UNREALED_API virtual void Invalidate(bool bInvalidateChildViews=true, bool bInvalidateHitProxies=true) override;
 	
 	/**
 	 * Gets the dimensions of the viewport
@@ -1008,14 +922,14 @@ public:
 	/**
 	 * Returns the effective viewport type (taking into account any actor locking or camera possession)
 	 */
-	UNREALED_API virtual ELevelViewportType GetViewportType() const;
+	UNREALED_API virtual ELevelViewportType GetViewportType() const override;
 
 	/**
 	 * Set the viewport type of the client
 	 *
 	 * @param InViewportType	The viewport type to set the client to
 	 */
-	UNREALED_API virtual void SetViewportType( ELevelViewportType InViewportType );
+	UNREALED_API virtual void SetViewportType( ELevelViewportType InViewportType ) override;
 	
 	/**
 	 * Rotate through viewport view options
@@ -1032,8 +946,6 @@ public:
 	 */
 	UNREALED_API bool IsActiveViewportType(ELevelViewportType InViewportType) const;
 
-	/** Returns true if this viewport is perspective. */
-	UNREALED_API bool IsPerspective() const;
 
 	/** Is the aspect ratio currently constrained? */
 	UNREALED_API virtual bool IsAspectRatioConstrained() const;
@@ -1104,7 +1016,7 @@ public:
 	/**
 	 * Moves the viewport Scamera according to the specified drag and rotation.
 	 */
-	UNREALED_API void MoveViewportCamera( const FVector& InDrag, const FRotator& InRot, bool bDollyCamera = false );
+	UNREALED_API virtual void MoveViewportCamera( const FVector& InDrag, const FRotator& InRot, bool bDollyCamera = false ) override;
 
 	/** 
 	 * Get the custom pivot point around which the camera should orbit for this viewport
@@ -1170,10 +1082,10 @@ public:
 	UNREALED_API float GetCameraSpeed() const;
 	
 	/** Gets the settings that control camera speed for this viewport */
-	UNREALED_API virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const;
-	
+	UNREALED_API virtual const FEditorViewportCameraSpeedSettings& GetCameraSpeedSettings() const override;
+
 	/** Sets the camera speed settings for this viewport */
-	UNREALED_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings);
+	UNREALED_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
 	
 	/** Get the camera speed for this viewport based on the specified speed setting */
 	UE_DEPRECATED(5.7, "Integer-based camera speed settings are deprecated.")
@@ -1196,7 +1108,7 @@ public:
 	UNREALED_API virtual void SetCameraSpeedScalar(float SpeedScalar) final;
 
 	/** Editor mode tool manager being used for this viewport client */
-	FEditorModeTools* GetModeTools() const
+	virtual FEditorModeTools* GetModeTools() const override
 	{
 		return ModeTools.Get();
 	}
@@ -1282,17 +1194,6 @@ public:
 		return EngineShowFlags.CameraSafeFrames == 1;
 	}
 
-	/** Get the near clipping plane for this viewport. */
-	UNREALED_API float GetNearClipPlane() const;
-
-	/** Override the near clipping plane. Set to a negative value to disable the override. */
-	UNREALED_API void OverrideNearClipPlane(float InNearPlane);
-
-	/** Get the far clipping plane override for this viewport. */
-	UNREALED_API float GetFarClipPlaneOverride() const;
-	
-	/** Override the far clipping plane. Set to a negative value to disable the override. */
-	UNREALED_API void OverrideFarClipPlane(const float InFarPlane); 
 
 	/** Get the orthographic near plane override for this viewport. */
 	UNREALED_API TOptional<double> GetOrthographicNearPlaneOverride() const;
@@ -1322,7 +1223,7 @@ public:
 
 	/** Show or hide the widget. */
 	UNREALED_API void ShowWidget(const bool bShow);
-	bool GetShowWidget() const { return bShowWidget; }
+	virtual bool GetShowWidget() const override { return bShowWidget; }
 
 	/**
 	 * Returns whether or not the flight camera is active
@@ -1619,15 +1520,17 @@ public:
 	inline bool GetIsCurrentLevelEditingFocus() const								{ return bIsCurrentLevelEditingFocus; }
 	inline void SetIsCurrentLevelEditingFocus(bool bInIsCurrentLevelEditingFocus)	{ bIsCurrentLevelEditingFocus = bInIsCurrentLevelEditingFocus; }
 
-	FViewportClientNavigationHelper* GetViewportNavigationHelper() const
+	virtual FViewportClientNavigationHelper* GetViewportNavigationHelper() const override
 	{
 		return ViewportNavigationHelper;
 	}
 
+	UNREALED_API virtual FEditorViewportNavigationState GetNavigationState() const override;
+
 	/**
 	 * Translates the viewport camera by the specified amount.
 	 */
-	UNREALED_API void TranslateViewportCamera(const FVector& InTranslation);
+	UNREALED_API virtual void TranslateViewportCamera(const FVector& InTranslation) override;
 
 protected:
 	/** Invalidates the viewport widget (if valid) to register its active timer */
@@ -1875,28 +1778,11 @@ public:
 	/** Delegate used to get the visibility of this client from a slate viewport layout and tab configuration */
 	FViewportStateGetter VisibilityDelegate; 
 
-	FViewport*				Viewport;
-
-	/** Viewport camera transform data for perspective viewports */
-	FViewportCameraTransform		ViewTransformPerspective;
-
-	/** Viewport camera transform data for orthographic viewports */
-	FViewportCameraTransform		ViewTransformOrthographic;
-
-	/** The viewport type. */
-	ELevelViewportType		ViewportType;
-
 	/** The viewport's scene view state. */
 	FSceneViewStateReference ViewState;
 
 	/** Viewport view state when stereo rendering is enabled */
 	TArray<FSceneViewStateReference> StereoViewStates;
-
-	/** A set of flags that determines visibility for various scene elements. */
-	FEngineShowFlags		EngineShowFlags;
-
-	/** Previous value for engine show flags, used for toggling. */
-	FEngineShowFlags		LastEngineShowFlags;
 
 	/** Editor setting to allow designers to override the automatic expose */
 	FExposureSettings		ExposureSettings;
@@ -1922,9 +1808,6 @@ public:
 	/** The number of frames since this viewport was last drawn.  Only applies to linked orthographic movement. */
 	int32 FramesSinceLastDraw;
 
-	/** Index of this view in the editor's list of views */
-	int32 ViewIndex;
-
 	/** Viewport's current horizontal field of view (can be modified by locked cameras etc.) */
 	float ViewFOV;
 	/** Viewport's stored horizontal field of view (saved in ini files). */
@@ -1945,9 +1828,6 @@ public:
 
 	/** If, following the next redraw, we should invalidate hit proxies on the viewport */
 	bool bNeedsInvalidateHitProxy;
-	
-	/** True if the orbit camera is currently being used */
-	bool bUsingOrbitCamera;
 	
 	/** If true, numpad keys will be used to move camera in perspective viewport */
 	bool bUseNumpadCameraControl;
@@ -2102,9 +1982,6 @@ protected:
 	/** True if this level viewport can be used to view Simulate in Editor sessions */
 	bool bIsSimulateInEditorViewport;
 
-	/** Camera Lock or not **/
-	bool bCameraLock;
-
 	/** Is the camera moving? **/
 	bool bIsCameraMoving;
 
@@ -2230,12 +2107,6 @@ private:
 	/* A map converting the viewmode param into an asset name. The map gets updated while the menu is populated. */
 	TMap<int32, FName> ViewModeParamNameMap;
 
-	/** near plane adjustable for each editor view, if < 0 GNearClippingPlane should be used. */
-	float NearPlane;
-
-	/** If > 0, overrides the view's far clipping plane with a plane at the specified distance. */
-	float FarPlane;
-	
 	/** The location of the near clipping plane in orthographic view. */
 	TOptional<double> OrthographicNearPlane;
 	

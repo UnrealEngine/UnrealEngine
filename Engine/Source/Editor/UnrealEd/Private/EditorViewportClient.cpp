@@ -423,12 +423,8 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CameraSpeedScalar(1.0f)
 	, ImmersiveDelegate()
 	, VisibilityDelegate()
-	, Viewport(nullptr)
-	, ViewportType(LVT_Perspective)
 	, ViewState()
 	, StereoViewStates()
-	, EngineShowFlags(ESFIM_Editor)
-	, LastEngineShowFlags(ESFIM_Game)
 	, ExposureSettings()
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
@@ -441,7 +437,6 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CurrentRayTracingDebugVisualizationMode(NAME_None)
 	, CurrentGPUSkinCacheVisualizationMode(NAME_None)
 	, FramesSinceLastDraw(0)
-	, ViewIndex(INDEX_NONE)
 	, ViewFOV(EditorViewportDefs::DefaultPerspectiveFOVAngle)
 	, FOVAngle(EditorViewportDefs::DefaultPerspectiveFOVAngle)
 	, AspectRatio(1.777777f)
@@ -450,7 +445,6 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, bNeedsRedraw(true)
 	, bNeedsLinkedRedraw(false)
 	, bNeedsInvalidateHitProxy(false)
-	, bUsingOrbitCamera(false)
 	, bUseNumpadCameraControl(true)
 	, bDisableInput(false)
 	, bDrawAxes(true)
@@ -488,7 +482,6 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, bShouldCheckHitProxy(false)
 	, bUsesDrawHelper(true)
 	, bIsSimulateInEditorViewport(false)
-	, bCameraLock(false)
 	, bIsCameraMoving(false)
 	, bIsCameraMovingOnTick(false)
 	, EditorViewportWidget(InEditorViewportWidget)
@@ -501,8 +494,6 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, PerspViewModeIndex(DefaultPerspectiveViewMode)
 	, OrthoViewModeIndex(DefaultOrthoViewMode)
 	, ViewModeParam(-1)
-	, NearPlane(-1.0f)
-	, FarPlane(0.0f)
 	, CachedWorldBounds(ForceInit)
 	, bInGameViewMode(false)
 	, bInVREditViewMode(false)
@@ -1945,16 +1936,6 @@ TOptional<TSharedRef<SWidget>> FEditorViewportClient::MapCursor(FViewport* InVie
 	}
 	
 	return FCommonViewportClient::MapCursor(InViewport, CursorReply);
-}
-
-bool FEditorViewportClient::IsOrtho() const
-{
-	return !IsPerspective();
-}
-
-bool FEditorViewportClient::IsPerspective() const
-{
-	return (GetViewportType() == LVT_Perspective);
 }
 
 bool FEditorViewportClient::IsAspectRatioConstrained() const
@@ -4556,17 +4537,6 @@ void FEditorViewportClient::RedrawAllViewportsIntoThisScene()
 	Invalidate();
 }
 
-FSceneInterface* FEditorViewportClient::GetScene() const
-{
-	UWorld* World = GetWorld();
-	if( World )
-	{
-		return World->Scene;
-	}
-
-	return NULL;
-}
-
 UWorld* FEditorViewportClient::GetWorld() const
 {
 	UWorld* OutWorldPtr = NULL;
@@ -5890,26 +5860,6 @@ void FEditorViewportClient::AdjustTransformWidgetSize(const int32 SizeDelta)
 	 }
 }
 
-float FEditorViewportClient::GetNearClipPlane() const
-{
-	return (NearPlane < 0.0f) ? GNearClippingPlane : NearPlane;
-}
-
-void FEditorViewportClient::OverrideNearClipPlane(float InNearPlane)
-{
-	NearPlane = InNearPlane;
-}
-
-float FEditorViewportClient::GetFarClipPlaneOverride() const
-{
-	return FarPlane;
-}
-
-void FEditorViewportClient::OverrideFarClipPlane(const float InFarPlane)
-{
-	FarPlane = InFarPlane;
-}
-
 TOptional<double> FEditorViewportClient::GetOrthographicNearPlaneOverride() const
 {
 	return OrthographicNearPlane;
@@ -6236,9 +6186,16 @@ void FEditorViewportClient::SetCameraLock()
 	Invalidate();
 }
 
-bool FEditorViewportClient::IsCameraLocked() const
+FEditorViewportNavigationState FEditorViewportClient::GetNavigationState() const
 {
-	return bCameraLock;
+	FEditorViewportNavigationState State;
+	if (ViewportNavigationHelper)
+	{
+		State.LocationDelta = ViewportNavigationHelper->LocationDelta;
+		State.RotationDelta = ViewportNavigationHelper->RotationDelta;
+		State.bIsMouseLooking = ViewportNavigationHelper->bIsMouseLooking;
+	}
+	return State;
 }
 
 void FEditorViewportClient::SetShowGrid()

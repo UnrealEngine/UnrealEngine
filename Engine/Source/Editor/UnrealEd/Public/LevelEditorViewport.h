@@ -304,7 +304,10 @@ public:
 	 *
 	 * @param VolumeActor	The volume to check
 	 */
-	UNREALED_API bool IsVolumeVisibleInViewport( const AActor& VolumeActor ) const;
+	UNREALED_API virtual bool IsVolumeVisibleInViewport( const AActor& VolumeActor ) const override;
+
+	/** @return the layers hidden in this view */
+	virtual TArray<FName> GetViewHiddenLayers() const override { return ViewHiddenLayers; }
 
 	/**
 	 * Updates or resets view properties such as aspect ratio, FOV, location etc to match that of any actor we are locked to
