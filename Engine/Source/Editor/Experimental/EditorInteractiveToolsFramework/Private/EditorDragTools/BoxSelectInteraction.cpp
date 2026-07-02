@@ -19,6 +19,7 @@
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
+#include "ViewportHoverEffects.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools::Private
@@ -47,17 +48,17 @@ TArray<FTypedElementHandle> GetElementsIntersectingBox(
 
 void AddHoverEffect(const FViewportHoverTarget& InHoverTarget)
 {
-	FLevelEditorViewportClient::AddHoverEffect(InHoverTarget);
-	FLevelEditorViewportClient::HoveredObjects.Add(InHoverTarget);
+	FViewportHoverEffects::AddHoverEffect(InHoverTarget);
+	FViewportHoverEffects::HoveredObjects.Add(InHoverTarget);
 }
 
 void RemoveHoverEffect(const FViewportHoverTarget& InHoverTarget)
 {
-	FSetElementId Id = FLevelEditorViewportClient::HoveredObjects.FindId(InHoverTarget);
+	FSetElementId Id = FViewportHoverEffects::HoveredObjects.FindId(InHoverTarget);
 	if (Id.IsValidId())
 	{
-		FLevelEditorViewportClient::RemoveHoverEffect(InHoverTarget);
-		FLevelEditorViewportClient::HoveredObjects.Remove(Id);
+		FViewportHoverEffects::RemoveHoverEffect(InHoverTarget);
+		FViewportHoverEffects::HoveredObjects.Remove(Id);
 	}
 }
 
@@ -112,7 +113,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0.0);
 	End = Start;
 
-	FLevelEditorViewportClient::ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	// Create a list of bsp models to check for intersection with the box
 	ModelsToCheck.Reset();
@@ -393,7 +394,7 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 			}
 
 			// Clear any hovered objects that might have been created while dragging
-			FLevelEditorViewportClient::ClearHoverFromObjects();
+			FViewportHoverEffects::ClearHoverFromObjects();
 		}
 	}
 

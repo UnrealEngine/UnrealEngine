@@ -74,7 +74,7 @@ void FDragTool_ActorFrustumSelect::StartDrag(FEditorViewportClient* InViewportCl
 	const bool bUseHoverFeedback = GEditor != NULL && GetDefault<ULevelEditorViewportSettings>()->bEnableViewportHoverFeedback;
 
 	// Remove any active hover objects
-	FLevelEditorViewportClient::ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	FIntPoint MousePos;
 	InViewportClient->Viewport->GetMousePos(MousePos);
@@ -253,7 +253,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 	}
 
 	// Clear any hovered objects that might have been created while dragging
-	FLevelEditorViewportClient::ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	FDragTool::EndDrag();
 }
@@ -293,35 +293,35 @@ void FDragTool_ActorFrustumSelect::CalculateFrustum( const FSceneView* InView, F
 void FDragTool_ActorFrustumSelect::AddHoverEffect( AActor& InActor )
 {
 	FViewportHoverTarget HoverTarget( &InActor );
-	FLevelEditorViewportClient::AddHoverEffect( HoverTarget );
-	FLevelEditorViewportClient::HoveredObjects.Add( HoverTarget );
+	FViewportHoverEffects::AddHoverEffect( HoverTarget );
+	FViewportHoverEffects::HoveredObjects.Add( HoverTarget );
 }
 
 void FDragTool_ActorFrustumSelect::RemoveHoverEffect( AActor& InActor  )
 {
 	FViewportHoverTarget HoverTarget( &InActor );
-	FSetElementId Id = FLevelEditorViewportClient::HoveredObjects.FindId( HoverTarget );
+	FSetElementId Id = FViewportHoverEffects::HoveredObjects.FindId( HoverTarget );
 	if( Id.IsValidId() )
 	{
-		FLevelEditorViewportClient::RemoveHoverEffect( HoverTarget );
-		FLevelEditorViewportClient::HoveredObjects.Remove( Id );
+		FViewportHoverEffects::RemoveHoverEffect( HoverTarget );
+		FViewportHoverEffects::HoveredObjects.Remove( Id );
 	}
 }
 
 void FDragTool_ActorFrustumSelect::AddHoverEffect( UModel& InModel, int32 SurfIndex )
 {
 	FViewportHoverTarget HoverTarget( &InModel, SurfIndex );
-	FLevelEditorViewportClient::AddHoverEffect( HoverTarget );
-	FLevelEditorViewportClient::HoveredObjects.Add( HoverTarget );
+	FViewportHoverEffects::AddHoverEffect( HoverTarget );
+	FViewportHoverEffects::HoveredObjects.Add( HoverTarget );
 }
 
 void FDragTool_ActorFrustumSelect::RemoveHoverEffect( UModel& InModel, int32 SurfIndex )
 {
 	FViewportHoverTarget HoverTarget( &InModel, SurfIndex );
-	FSetElementId Id = FLevelEditorViewportClient::HoveredObjects.FindId( HoverTarget );
+	FSetElementId Id = FViewportHoverEffects::HoveredObjects.FindId( HoverTarget );
 	if( Id.IsValidId() )
 	{
-		FLevelEditorViewportClient::RemoveHoverEffect( HoverTarget );
-		FLevelEditorViewportClient::HoveredObjects.Remove( Id );
+		FViewportHoverEffects::RemoveHoverEffect( HoverTarget );
+		FViewportHoverEffects::HoveredObjects.Remove( Id );
 	}
 }

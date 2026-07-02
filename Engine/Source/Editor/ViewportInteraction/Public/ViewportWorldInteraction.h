@@ -17,6 +17,7 @@
 #include "LevelEditorViewport.h"
 #include "ViewportTransformable.h"
 #include "GenericPlatform/ICursor.h"
+#include "ViewportHoverEffects.h"
 #include "ViewportWorldInteraction.generated.h"
 
 #define UE_API VIEWPORTINTERACTION_API

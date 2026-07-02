@@ -19,6 +19,7 @@
 #include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportHoverEffects.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 namespace UE::EditorDragTools
@@ -165,7 +166,7 @@ void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	OnActivateTool().Broadcast();
 
 	// Remove any active hover objects
-	FLevelEditorViewportClient::ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
 	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0);
@@ -395,7 +396,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	}
 
 	// Clear any hovered objects that might have been created while dragging
-	FLevelEditorViewportClient::ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	UDragToolInteraction::OnDragEnd(InReleasePos);
 }

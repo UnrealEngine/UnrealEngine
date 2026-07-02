@@ -128,9 +128,6 @@ TMap< TObjectKey< AActor >, TWeakObjectPtr< UActorComponent > > FLevelEditorView
 
 bool FLevelEditorViewportClient::bIsDroppingPreviewActor;
 
-/** Static: List of objects we're hovering over */
-TSet<FViewportHoverTarget> FLevelEditorViewportClient::HoveredObjects;
-
 IMPLEMENT_HIT_PROXY( HLevelSocketProxy, HHitProxy );
 
 namespace LevelEditorViewportLocals
@@ -4730,9 +4727,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if( InViewport->IsCursorVisible() && !bWidgetAxisControlledByDrag && !ModeTools->HasOngoingTransform())
 	{
 		HHitProxy* HitProxy = InViewport->GetHitProxy(X, Y);
-		if( !HitProxy && HoveredObjects.Num() > 0 )
+		if( !HitProxy && FViewportHoverEffects::HoveredObjects.Num() > 0 )
 		{
-			ClearHoverFromObjects();
+			FViewportHoverEffects::ClearHoverFromObjects();
 			Invalidate( false, false );
 		}
 	}
@@ -4884,13 +4881,13 @@ void FLevelEditorViewportClient::UpdateHoveredObjects( const TSet<FViewportHover
 		bool bAnyHoverChanges = false;
 		if( NewHoveredObjects.Num() > 0 )
 		{
-			for( TSet<FViewportHoverTarget>::TIterator It( HoveredObjects ); It; ++It )
+			for( TSet<FViewportHoverTarget>::TIterator It( FViewportHoverEffects::HoveredObjects ); It; ++It )
 			{
 				FViewportHoverTarget& OldHoverTarget = *It;
 				if( !NewHoveredObjects.Contains( OldHoverTarget ) )
 				{
 					// Remove hover effect from object that no longer needs it
-					RemoveHoverEffect( OldHoverTarget );
+					FViewportHoverEffects::RemoveHoverEffect( OldHoverTarget );
 					It.RemoveCurrent();
 
 					bAnyHoverChanges = true;
@@ -4901,11 +4898,11 @@ void FLevelEditorViewportClient::UpdateHoveredObjects( const TSet<FViewportHover
 		for( TSet<FViewportHoverTarget>::TConstIterator It( NewHoveredObjects ); It; ++It )
 		{
 			const FViewportHoverTarget& NewHoverTarget = *It;
-			if( !HoveredObjects.Contains( NewHoverTarget ) )
+			if( !FViewportHoverEffects::HoveredObjects.Contains( NewHoverTarget ) )
 			{
 				// Add hover effect to this object
-				AddHoverEffect( NewHoverTarget );
-				HoveredObjects.Add( NewHoverTarget );
+				FViewportHoverEffects::AddHoverEffect( NewHoverTarget );
+				FViewportHoverEffects::HoveredObjects.Add( NewHoverTarget );
 
 				bAnyHoverChanges = true;
 			}
@@ -5435,13 +5432,6 @@ void FLevelEditorViewportClient::AddReferencedObjects( FReferenceCollector& Coll
 {
 	FEditorViewportClient::AddReferencedObjects( Collector );
 
-	for( TSet<FViewportHoverTarget>::TIterator It( FLevelEditorViewportClient::HoveredObjects ); It; ++It )
-	{
-		FViewportHoverTarget& CurHoverTarget = *It;
-		Collector.AddReferencedObject( CurHoverTarget.HoveredActor );
-		Collector.AddReferencedObject( CurHoverTarget.HoveredModel );
-	}
-
 	{
 		FSceneViewStateInterface* Ref = ViewState.GetReference();
 
@@ -5710,89 +5700,6 @@ bool FLevelEditorViewportClient::OnTransformCanceled(const FGizmoState& InState)
 	return true;
 }
 
-/**
- * Static: Adds a hover effect to the specified object
- *
- * @param	InHoverTarget	The hoverable object to add the effect to
- */
-void FLevelEditorViewportClient::AddHoverEffect( const FViewportHoverTarget& InHoverTarget )
-{
-	AActor* ActorUnderCursor = InHoverTarget.HoveredActor;
-	UModel* ModelUnderCursor = InHoverTarget.HoveredModel;
-
-	if( ActorUnderCursor != nullptr )
-	{
-		for (UActorComponent* Component : ActorUnderCursor->GetComponents())
-		{
-			UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-			if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
-			{
-				PrimitiveComponent->PushHoveredToProxy( true );
-			}
-		}
-	}
-	else if (ModelUnderCursor != nullptr)
-	{
-		check( InHoverTarget.ModelSurfaceIndex != INDEX_NONE );
-		check( InHoverTarget.ModelSurfaceIndex < (uint32)ModelUnderCursor->Surfs.Num() );
-		FBspSurf& Surf = ModelUnderCursor->Surfs[ InHoverTarget.ModelSurfaceIndex ];
-		Surf.PolyFlags |= PF_Hovered;
-	}
-}
-
-
-/**
- * Static: Removes a hover effect from the specified object
- *
- * @param	InHoverTarget	The hoverable object to remove the effect from
- */
-void FLevelEditorViewportClient::RemoveHoverEffect( const FViewportHoverTarget& InHoverTarget )
-{
-	AActor* CurHoveredActor = InHoverTarget.HoveredActor;
-	if( CurHoveredActor != nullptr )
-	{
-		for (UActorComponent* Component : CurHoveredActor->GetComponents())
-		{
-			UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-			if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
-			{
-				check(PrimitiveComponent->IsRegistered());
-				PrimitiveComponent->PushHoveredToProxy( false );
-			}
-		}
-	}
-
-	UModel* CurHoveredModel = InHoverTarget.HoveredModel;
-	if( CurHoveredModel != nullptr )
-	{
-		if( InHoverTarget.ModelSurfaceIndex != INDEX_NONE &&
-			(uint32)CurHoveredModel->Surfs.Num() >= InHoverTarget.ModelSurfaceIndex )
-		{
-			FBspSurf& Surf = CurHoveredModel->Surfs[ InHoverTarget.ModelSurfaceIndex ];
-			Surf.PolyFlags &= ~PF_Hovered;
-		}
-	}
-}
-
-
-/**
- * Static: Clears viewport hover effects from any objects that currently have that
- */
-void FLevelEditorViewportClient::ClearHoverFromObjects()
-{
-	// Clear hover feedback for any actor's that were previously drawing a hover cue
-	if( HoveredObjects.Num() > 0 )
-	{
-		for( TSet<FViewportHoverTarget>::TIterator It( HoveredObjects ); It; ++It )
-		{
-			FViewportHoverTarget& CurHoverTarget = *It;
-			RemoveHoverEffect( CurHoverTarget );
-		}
-
-		HoveredObjects.Empty();
-	}
-}
-
 void FLevelEditorViewportClient::OnWidgetModeChanged(UE::Widget::EWidgetMode NewMode)
 {
 	// We need this in case the current selection allowed the previous widget mode but not the new one or vice versa.
@@ -5801,7 +5708,7 @@ void FLevelEditorViewportClient::OnWidgetModeChanged(UE::Widget::EWidgetMode New
 
 void FLevelEditorViewportClient::OnEditorCleanse()
 {
-	ClearHoverFromObjects();
+	FViewportHoverEffects::ClearHoverFromObjects();
 
 	FSceneViewStateInterface* ViewStateInterface = ViewState.GetReference();
 	if (ViewStateInterface)

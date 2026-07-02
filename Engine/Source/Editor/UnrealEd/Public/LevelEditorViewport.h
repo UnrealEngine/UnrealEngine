@@ -13,6 +13,7 @@
 #include "UObject/ObjectKey.h"
 #include "UnrealEdMisc.h"
 #include "Elements/Framework/TypedElementListFwd.h"
+#include "ViewportHoverEffects.h"
 
 struct FAssetData;
 struct FMinimalViewInfo;
@@ -28,49 +29,6 @@ class UTypedElementSelectionSet;
 struct FWorldContext;
 struct FTypedElementHandle;
 struct FGizmoState;
-
-/** Describes an object that's currently hovered over in the level viewport */
-struct FViewportHoverTarget
-{
-	/** The actor we're drawing the hover effect for, or NULL */
-	TObjectPtr<AActor> HoveredActor;
-
-	/** The BSP model we're drawing the hover effect for, or NULL */
-	TObjectPtr<UModel> HoveredModel;
-
-	/** Surface index on the BSP model that currently has a hover effect */
-	uint32 ModelSurfaceIndex;
-
-
-	/** Construct from an actor */
-	FViewportHoverTarget( AActor* InActor )
-		: HoveredActor( InActor ),
-			HoveredModel( nullptr ),
-			ModelSurfaceIndex( INDEX_NONE )
-	{
-	}
-
-	/** Construct from an BSP model and surface index */
-	FViewportHoverTarget( UModel* InModel, int32 InSurfaceIndex )
-		: HoveredActor( nullptr ),
-			HoveredModel( InModel ),
-			ModelSurfaceIndex( InSurfaceIndex )
-	{
-	}
-
-	/** Equality operator */
-	bool operator==( const FViewportHoverTarget& RHS ) const
-	{
-		return RHS.HoveredActor == HoveredActor &&
-				RHS.HoveredModel == HoveredModel &&
-				RHS.ModelSurfaceIndex == ModelSurfaceIndex;
-	}
-
-	friend uint32 GetTypeHash( const FViewportHoverTarget& Key )
-	{
-		return Key.HoveredActor ? GetTypeHash(Key.HoveredActor) : GetTypeHash(Key.HoveredModel)+Key.ModelSurfaceIndex;
-	}
-};
 
 struct FTrackingTransaction
 {
@@ -494,25 +452,6 @@ public:
 	 */
 	UNREALED_API bool CanApplyMaterialToHitProxy( const HHitProxy* HitProxy ) const;
 
-	/**
-	 * Static: Adds a hover effect to the specified object
-	 *
-	 * @param	InHoverTarget	The hoverable object to add the effect to
-	 */
-	static UNREALED_API void AddHoverEffect( const struct FViewportHoverTarget& InHoverTarget );
-
-	/**
-	 * Static: Removes a hover effect to the specified object
-	 *
-	 * @param	InHoverTarget	The hoverable object to remove the effect from
-	 */
-	static UNREALED_API void RemoveHoverEffect( const struct FViewportHoverTarget& InHoverTarget );
-
-	/**
-	 * Static: Clears viewport hover effects from any objects that currently have that
-	 */
-	static UNREALED_API void ClearHoverFromObjects();
-
 	/** Set the global ptr to the current viewport */
 	UNREALED_API void SetCurrentViewport();
 
@@ -914,9 +853,6 @@ private:
 	static UNREALED_API UActorComponent* FindViewComponentForActor(AActor const* Actor, TSet<AActor const*>& CheckedActors);
 
 public:
-	/** Static: List of objects we're hovering over */
-	static UNREALED_API TSet< FViewportHoverTarget > HoveredObjects;
-	
 	/** Parent level editor that owns this viewport.  Currently, this may be null if the parent doesn't happen to be a level editor. */
 	TWeakPtr< class ILevelEditor > ParentLevelEditor;
 

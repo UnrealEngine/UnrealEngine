@@ -2330,7 +2330,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// If the cursor is outside all level viewports, then clear the hover effect
 	if( !bIsMouseOverAnyLevelViewport )
 	{
-		FLevelEditorViewportClient::ClearHoverFromObjects();
+		FViewportHoverEffects::ClearHoverFromObjects();
 	}
 
 	
