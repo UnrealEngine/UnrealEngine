@@ -17,6 +17,7 @@ public class Kismet : ModuleRules
                 "LevelEditor",
 				"GameProjectGeneration",
 				"SourceCodeAccess",
+				"Sequencer", // ISequencerModule, name-loaded
 			}
 			);
 
@@ -54,7 +55,6 @@ public class Kismet : ModuleRules
 				"DesktopPlatform",
 				"HotReload",
 				"JsonObjectGraph",
-				"UMGEditor",
 				"UMG", // for SBlueprintDiff
 				"WorkspaceMenuStructure",
 				"DeveloperSettings",
@@ -92,7 +92,6 @@ public class Kismet : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 			[
 				"BlueprintGraph",
-				"UMGEditor",
 				"KismetCompiler",
 				"SubobjectEditor",
 			]

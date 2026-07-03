@@ -39,7 +39,6 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UnrealEdGlobals.h"
-#include "WidgetBlueprint.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"

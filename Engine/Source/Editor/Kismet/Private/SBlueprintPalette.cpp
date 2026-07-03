@@ -103,7 +103,6 @@
 #include "UObject/WeakFieldPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "WidgetBlueprintEditorUtils.h"
 #include "Widgets/IToolTip.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -1432,8 +1431,10 @@ void SBlueprintPaletteItem::Construct(const FArguments& InArgs, FCreateWidgetFor
 			{
 				if (const FProperty* Property = StaticCastSharedPtr<FEdGraphSchemaAction_K2Var>(GraphAction)->GetProperty())
 				{
-					bool bIsOptional = false;
-					if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(Property, bIsOptional))
+					// Mirrors FWidgetBlueprintEditorUtils::IsBindWidgetProperty (UMGEditor) - metadata-only check, avoids a circular UMGEditor dependency
+					const bool bIsBindWidget = Property->HasMetaData(TEXT("BindWidget")) || Property->HasMetaData(TEXT("BindWidgetOptional"));
+					const bool bIsOptional = Property->HasMetaData(TEXT("BindWidgetOptional")) || Property->HasMetaData(TEXT("OptionalWidget")) || Property->GetBoolMetaData(TEXT("OptionalWidget"));
+					if (bIsBindWidget)
 					{
 						ActionBox.Get().AddSlot()
 							.AutoWidth()
