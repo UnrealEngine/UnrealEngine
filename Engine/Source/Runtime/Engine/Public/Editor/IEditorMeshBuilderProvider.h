@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Math/MathFwd.h"
+
+// WITH_EDITORONLY_DATA (not the folder-usual WITH_EDITOR): mesh building runs on the editor-only-data
+// DDC/build paths (DistanceFieldAtlas, MeshCardRepresentation) which are compiled whenever
+// WITH_EDITORONLY_DATA is set, editor or not.
+#if WITH_EDITORONLY_DATA
+
+class ITargetPlatform;
+class UObject;
+class USkinnedAsset;
+class FStaticMeshRenderData;
+struct FStaticMeshBuildParameters;
+class FStaticMeshSectionArray;
+class FSkeletalMeshRenderData;
+struct FSkeletalMeshBuildParameters;
+
+// Mesh-build operations Engine invokes on the per-platform mesh builder modules (MeshBuilder,
+// XSXMeshBuilder, ...), inverted so Engine no longer includes the MeshBuilder-owned
+// IMeshBuilderModule.h. Registered by the MeshBuilder module; it dispatches each operation to
+// IMeshBuilderModule::GetForPlatform(TargetPlatform) so per-platform builder selection
+// (ITargetPlatform::GetMeshBuilderModuleName) is preserved.
+//
+// TargetPlatform == nullptr means the running platform (IMeshBuilderModule::GetForRunningPlatform).
+class IEditorMeshBuilderProvider
+{
+public:
+	virtual ~IEditorMeshBuilderProvider() = default;
+
+	/**
+	 * IMeshBuilderModule::GetForPlatform(TargetPlatform) for the load side effect only: ensures the
+	 * platform's mesh builder module is loaded (call on the game thread before async build tasks).
+	 */
+	virtual void LoadForPlatform(const ITargetPlatform* TargetPlatform) = 0;
+
+	/** IMeshBuilderModule::AppendToDDCKey(DDCKey, bSkeletal). */
+	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, bool bSkeletal) = 0;
+
+	/** IMeshBuilderModule::BuildMesh(OutRenderData, BuildParameters). */
+	virtual bool BuildMesh(const ITargetPlatform* TargetPlatform, FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) = 0;
+
+	/** IMeshBuilderModule::BuildMeshVertexPositions(StaticMesh, Indices, Vertices, Sections). */
+	virtual bool BuildMeshVertexPositions(const ITargetPlatform* TargetPlatform, UObject* StaticMesh, TArray<uint32>& Indices, TArray<FVector3f>& Vertices, FStaticMeshSectionArray& Sections) = 0;
+
+	/** IMeshBuilderModule::BuildSkeletalMesh(OutRenderData, SkeletalMeshBuildParameters). */
+	virtual bool BuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) = 0;
+
+	/** IMeshBuilderModule::PostBuildSkeletalMesh(SkeletalMeshRenderData, SkinnedAsset). */
+	virtual void PostBuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData* SkeletalMeshRenderData, USkinnedAsset* SkinnedAsset) = 0;
+};
+
+ENGINE_API void SetEditorMeshBuilderProvider(IEditorMeshBuilderProvider* InProvider);
+
+/**
+ * Never returns null on editor/cook paths: loads the MeshBuilder module (which registers the
+ * provider in StartupModule) if no provider is set yet — same deterministic on-demand loading as
+ * the old direct FModuleManager::LoadModuleChecked<IMeshBuilderModule> call sites.
+ */
+ENGINE_API IEditorMeshBuilderProvider* GetEditorMeshBuilderProvider();
+
+#endif // WITH_EDITORONLY_DATA

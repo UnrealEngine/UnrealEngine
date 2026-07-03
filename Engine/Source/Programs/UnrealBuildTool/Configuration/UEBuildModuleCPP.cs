@@ -220,7 +220,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "LevelEditor"),
 			new("UnrealEd", "LevelSequence"),
 			new("UnrealEd", "MaterialEditor"),
-			new("UnrealEd", "MeshBuilder"),
 			new("UnrealEd", "MovieSceneTracks"),
 			new("UnrealEd", "SubobjectDataInterface"),
 			new("UnrealEd", "ViewportInteraction"),

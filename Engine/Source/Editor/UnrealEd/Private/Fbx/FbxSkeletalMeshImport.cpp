@@ -63,7 +63,7 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "ClothingAsset.h"
 #include "LODUtilities.h"
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
@@ -2100,7 +2100,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 			//Set the build options
 			SkeletalMesh->GetLODInfo(ImportLODModelIndex)->BuildSettings = BuildOptions;
 			//New MeshDescription build process
-			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForRunningPlatform();
+			IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
 			//We must build the LODModel so we can restore properly the mesh, but we do not have to regenerate LODs
 			const bool bRegenDepLODs = false;
 			FSkeletalMeshBuildParameters SkeletalMeshBuildParameters(SkeletalMesh, GetTargetPlatformManagerRef().GetRunningTargetPlatform(), ImportLODModelIndex, bRegenDepLODs);
@@ -2109,7 +2109,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 			//			 Although the legacy importer does not support Nanite for skeletal mesh, the call succeeds even if Nanite is manually set to true
 			//			 Hopefully, this solution will last until the legacy FBX importer is deprecated.
 			SkeletalMesh->AllocateResourceForRendering();
-			bBuildSuccess = MeshBuilderModule.BuildSkeletalMesh(*SkeletalMesh->GetResourceForRendering(), SkeletalMeshBuildParameters);
+			bBuildSuccess = MeshBuilderProvider->BuildSkeletalMesh(nullptr, *SkeletalMesh->GetResourceForRendering(), SkeletalMeshBuildParameters);
 			SkeletalMesh->ReleaseResources();
 		}
 

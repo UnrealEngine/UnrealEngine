@@ -19,7 +19,9 @@
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "DerivedDataCacheInterface.h"
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "RenderingThread.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
@@ -572,8 +574,7 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 				SerializeLODModelDDCData(LODModel, Ar);
 			}
 
-			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(TargetPlatform);
-			MeshBuilderModule.PostBuildSkeletalMesh(this, Owner);
+			GetEditorMeshBuilderProvider()->PostBuildSkeletalMesh(TargetPlatform, this, Owner);
 
 			// Serialize the render data
 			Serialize(Ar, Owner);

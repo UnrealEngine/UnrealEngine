@@ -75,7 +75,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "Rendering/SkeletalMeshModel.h"
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshReductionInterfaces.h"
 #include "SkinnedAssetCompiler.h"
@@ -2332,10 +2334,11 @@ void USkeletalMesh::PrepareForAsyncCompilation()
 	// Ensure those modules are loaded on the main thread - we'll need them in async tasks
 	FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
 	FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>(TEXT("MeshReductionInterface"));
-	IMeshBuilderModule::GetForRunningPlatform();
+	IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
+	MeshBuilderProvider->LoadForPlatform(nullptr);
 	for (const ITargetPlatform* TargetPlatform : TargetPlatformManager.GetActiveTargetPlatforms())
 	{
-		IMeshBuilderModule::GetForPlatform(TargetPlatform);
+		MeshBuilderProvider->LoadForPlatform(TargetPlatform);
 	}
 
 	// Release any property that are not touched by async build/postload here
@@ -6051,7 +6054,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		KeySuffix += TEXT("_MinMLOD");
 	}
 
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, true);
+	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, true);
 	const bool bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(TargetPlatform);
 	KeySuffix += bUnlimitedBoneInfluences ? "1" : "0";
 
@@ -7081,13 +7084,12 @@ void USkeletalMesh::BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITa
 	const bool bIsGeneratedLodNotInline = (LODInfoPtr->bHasBeenSimplified && IsReductionActive(LODIndex) && GetReductionSettings(LODIndex).BaseLOD < LODIndex);
 
 	//Build the source model before the render data, if we are a purely generated LOD we do not need to be build
-	IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(TargetPlatform);
 	if (!bIsGeneratedLodNotInline && HasMeshDescription(LODIndex))
 	{
 		LODInfoPtr->bHasBeenSimplified = false;
 		constexpr bool bRegenDepLODs = true;
 		const FSkeletalMeshBuildParameters BuildParameters(this, TargetPlatform, LODIndex, bRegenDepLODs);
-		MeshBuilderModule.BuildSkeletalMesh(RenderData, BuildParameters);
+		GetEditorMeshBuilderProvider()->BuildSkeletalMesh(TargetPlatform, RenderData, BuildParameters);
 	}
 	else
 	{

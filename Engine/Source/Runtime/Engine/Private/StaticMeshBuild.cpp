@@ -23,7 +23,9 @@
 #if WITH_EDITOR
 #include "Async/Async.h"
 #include "ObjectCacheContext.h"
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "IMeshReductionManagerModule.h"
 #include "RenderingThread.h"
 #include "StaticMeshCompiler.h"
@@ -173,10 +175,11 @@ void UStaticMesh::BatchBuild(const TArray<UStaticMesh*>& InStaticMeshes, const F
 		// Ensure those modules are loaded on the main thread - we'll need them in async tasks
 		FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
 		FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>(TEXT("MeshReductionInterface"));
-		IMeshBuilderModule::GetForRunningPlatform();
+		IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
+		MeshBuilderProvider->LoadForPlatform(nullptr);
 		for (const ITargetPlatform* TargetPlatform : TargetPlatformManager.GetActiveTargetPlatforms())
 		{
-			IMeshBuilderModule::GetForPlatform(TargetPlatform);
+			MeshBuilderProvider->LoadForPlatform(TargetPlatform);
 		}
 
 		if (GDistanceFieldAsyncQueue)

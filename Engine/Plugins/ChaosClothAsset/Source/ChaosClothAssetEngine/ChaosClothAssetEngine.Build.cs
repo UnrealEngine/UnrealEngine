@@ -46,10 +46,10 @@ public class ChaosClothAssetEngine : ModuleRules
 			);
 		}
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"DerivedDataCache",
-		});
+		PrivateIncludePathModuleNames.AddRange([
+			"DerivedDataCache",
+			"MeshBuilder",
+		]);
 
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
 	}

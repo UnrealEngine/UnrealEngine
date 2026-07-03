@@ -3,6 +3,7 @@
 #include "IMeshBuilderModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "Editor/IEditorMeshBuilderProvider.h"
 #include "StaticMeshBuilder.h"
 #include "Engine/StaticMesh.h"
 #include "SkeletalMeshBuilder.h"
@@ -10,6 +11,50 @@
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshBuilderModule, Display, All);
+
+// Engine-facing provider: dispatches each operation through IMeshBuilderModule::GetForPlatform so
+// per-platform builder module selection (XSXMeshBuilder etc.) keeps working.
+class FEditorMeshBuilderProvider final : public IEditorMeshBuilderProvider
+{
+public:
+	virtual void LoadForPlatform(const ITargetPlatform* TargetPlatform) override
+	{
+		Get(TargetPlatform);
+	}
+
+	virtual void AppendToDDCKey(const ITargetPlatform* TargetPlatform, FString& DDCKey, bool bSkeletal) override
+	{
+		Get(TargetPlatform).AppendToDDCKey(DDCKey, bSkeletal);
+	}
+
+	virtual bool BuildMesh(const ITargetPlatform* TargetPlatform, FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override
+	{
+		return Get(TargetPlatform).BuildMesh(OutRenderData, BuildParameters);
+	}
+
+	virtual bool BuildMeshVertexPositions(const ITargetPlatform* TargetPlatform, UObject* StaticMesh, TArray<uint32>& Indices, TArray<FVector3f>& Vertices, FStaticMeshSectionArray& Sections) override
+	{
+		return Get(TargetPlatform).BuildMeshVertexPositions(StaticMesh, Indices, Vertices, Sections);
+	}
+
+	virtual bool BuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData& OutRenderData, const FSkeletalMeshBuildParameters& SkeletalMeshBuildParameters) override
+	{
+		return Get(TargetPlatform).BuildSkeletalMesh(OutRenderData, SkeletalMeshBuildParameters);
+	}
+
+	virtual void PostBuildSkeletalMesh(const ITargetPlatform* TargetPlatform, FSkeletalMeshRenderData* SkeletalMeshRenderData, USkinnedAsset* SkinnedAsset) override
+	{
+		Get(TargetPlatform).PostBuildSkeletalMesh(SkeletalMeshRenderData, SkinnedAsset);
+	}
+
+private:
+	static IMeshBuilderModule& Get(const ITargetPlatform* TargetPlatform)
+	{
+		return TargetPlatform ? IMeshBuilderModule::GetForPlatform(TargetPlatform) : IMeshBuilderModule::GetForRunningPlatform();
+	}
+};
+
+static FEditorMeshBuilderProvider GEditorMeshBuilderProviderImpl;
 
 class FMeshBuilderModule : public IMeshBuilderModule
 {
@@ -21,12 +66,12 @@ public:
 
 	virtual void StartupModule() override
 	{
-		// Register any modular features here
+		SetEditorMeshBuilderProvider(&GEditorMeshBuilderProviderImpl);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		// Unregister any modular features here
+		SetEditorMeshBuilderProvider(nullptr);
 	}
 
 	virtual bool BuildMesh(class FStaticMeshRenderData& OutRenderData, const FStaticMeshBuildParameters& BuildParameters) override;

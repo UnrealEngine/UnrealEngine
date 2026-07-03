@@ -34,7 +34,9 @@
 #endif
 
 #if WITH_EDITORONLY_DATA
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
 #include <atomic>
@@ -324,9 +326,9 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 		// Nanite overrides source static mesh with a coarse representation. Need to load original data before we build the mesh SDF.
 		if (Mesh->IsNaniteEnabled())
 		{
-			IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(NewTask->TargetPlatform);
-			
-			if (!MeshBuilderModule.BuildMeshVertexPositions(Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
+			IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
+
+			if (!MeshBuilderProvider->BuildMeshVertexPositions(NewTask->TargetPlatform, Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
 			{
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 				{
@@ -355,7 +357,7 @@ void FDistanceFieldVolumeData::CacheDerivedData(UStaticMesh* Mesh, UStaticMesh* 
 						FSignedDistanceFieldBuildPartData& PartData = PartDatas[Index];
 						FSourceMeshDataForDerivedDataTask& SourceMeshData = PartData.SourceMeshData;
 
-						if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
+						if (!MeshBuilderProvider->BuildMeshVertexPositions(NewTask->TargetPlatform, Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
 						{
 							UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 						}

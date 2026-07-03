@@ -81,7 +81,6 @@ public class UnrealEd : ModuleRules
 				"ISMPool",
 				"MeshDescription",
 				"StaticMeshDescription",
-				"MeshBuilder",
 				"MaterialShaderQualitySettings",
 				"EditorSubsystem",
 				"InteractiveToolsFramework",
@@ -281,7 +280,6 @@ public class UnrealEd : ModuleRules
 				"LevelSequence",
 				"MaterialEditor",
 				"GameProjectGeneration",
-				"MeshBuilder",
 				"MovieSceneTracks",
 			}
 		);

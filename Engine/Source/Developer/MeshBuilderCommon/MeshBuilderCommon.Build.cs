@@ -15,6 +15,14 @@ namespace UnrealBuildTool.Rules
                 }
 			);
 
+			PrivateDependencyModuleNames.AddRange(
+			[
+				"CoreUObject",
+				"MeshDescription",
+				"StaticMeshDescription",
+				"MeshUtilitiesCommon",
+			]);
+
             AddEngineThirdPartyPrivateStaticDependencies(Target,
                 "nvTriStrip",
                 "ForsythTriOptimizer",

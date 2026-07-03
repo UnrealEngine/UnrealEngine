@@ -351,7 +351,6 @@ public class Engine : ModuleRules
 				"AssetDefinition",
 				"Documentation",
 				"HierarchicalLODUtilities",
-				"MeshBuilder",
 				"NaniteBuilder",
 			]);
 

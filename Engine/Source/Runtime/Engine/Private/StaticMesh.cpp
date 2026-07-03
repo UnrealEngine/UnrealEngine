@@ -59,7 +59,9 @@
 #include "DerivedDataCacheInterface.h"
 #include "PlatformInfo.h"
 #include "ScopedTransaction.h"
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshReductionInterfaces.h"
 #include "StaticMeshCompiler.h"
@@ -4101,7 +4103,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 	}
 
-	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, false);
+	GetEditorMeshBuilderProvider()->AppendToDDCKey(TargetPlatform, KeySuffix, false);
 
 	if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
 		&& CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0
@@ -4675,9 +4677,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			}
 			else
 			{
-				IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(TargetPlatform);
-
-				if (!MeshBuilderModule.BuildMesh(*this, FStaticMeshBuildParameters(Owner, TargetPlatform, LODGroup)))
+				if (!GetEditorMeshBuilderProvider()->BuildMesh(TargetPlatform, *this, FStaticMeshBuildParameters(Owner, TargetPlatform, LODGroup)))
 				{
 					if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 					{
@@ -8139,7 +8139,8 @@ void UStaticMesh::PostLoad()
 			ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 			ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
 			check(RunningPlatform);
-			IMeshBuilderModule::GetForPlatform(RunningPlatform);
+			IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
+			MeshBuilderProvider->LoadForPlatform(RunningPlatform);
 
 			// Additionally, load the mesh builder modules for any other platforms we care about.
 			const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetActiveTargetPlatforms();
@@ -8147,7 +8148,7 @@ void UStaticMesh::PostLoad()
 			{
 				if (Platform != RunningPlatform)
 				{
-					IMeshBuilderModule::GetForPlatform(Platform);
+					MeshBuilderProvider->LoadForPlatform(Platform);
 				}
 			}
 

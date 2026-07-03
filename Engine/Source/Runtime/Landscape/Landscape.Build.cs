@@ -61,7 +61,6 @@ public class Landscape : ModuleRules
 					"MeshUtilities",
 					"MeshUtilitiesCommon",
 					"MeshBuilderCommon",
-					"MeshBuilder",
 					"ActionableMessage"
 				}
 			);

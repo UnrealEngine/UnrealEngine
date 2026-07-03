@@ -32,7 +32,7 @@
 #include "LandscapePrivate.h"
 #include "LandscapeDataAccess.h"
 #include "LandscapeSubsystem.h"
-#include "MeshDescriptionHelper.h"
+#include "MeshDescriptionSetup.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EditorFramework/AssetImportData.h"
@@ -408,8 +408,8 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				bSuccess = AsyncBuildData->LandscapeWeakRef->ExportToRawMeshDataCopy(ExportParams, *AsyncBuildData->NaniteMeshDescription, AsyncBuildData.Get());
 
 				// Apply the mesh description cleanup/optimization here instead of during DDC build (avoids expensive large mesh copies)
-				FMeshDescriptionHelper MeshDescriptionHelper(&AsyncBuildData->SourceModel->BuildSettings);
-				MeshDescriptionHelper.SetupRenderMeshDescription(AsyncBuildData->NaniteStaticMesh.Get(), *AsyncBuildData->NaniteMeshDescription, true /* Is Nanite */, false /* bNeedTangents */);
+				FOverlappingCorners OverlappingCorners;
+				UE::MeshBuilderCommon::SetupRenderMeshDescription(AsyncBuildData->SourceModel->BuildSettings, AsyncBuildData->NaniteStaticMesh.Get(), *AsyncBuildData->NaniteMeshDescription, true /* Is Nanite */, false /* bNeedTangents */, OverlappingCorners);
 
 				// cache mesh description, only if we succeeded (failure may be non-deterministic)
 				if (bUseNaniteExportCache && bSuccess)

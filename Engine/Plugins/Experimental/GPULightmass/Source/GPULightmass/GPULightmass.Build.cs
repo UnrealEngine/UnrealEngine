@@ -13,6 +13,11 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateIncludePathModuleNames.AddRange(
+			[
+				"MeshUtilitiesCommon",
+			]);
+
 			PrivateIncludePaths.AddRange(
 				new string[]
 				{

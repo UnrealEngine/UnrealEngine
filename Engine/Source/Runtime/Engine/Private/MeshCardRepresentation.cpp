@@ -23,13 +23,16 @@
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "StaticMeshCompiler.h"
+#include "MeshDescription.h"
 #include "MeshUtilities.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MeshCardRepresentation"
 
 #if WITH_EDITORONLY_DATA
-#include "IMeshBuilderModule.h"
+#include "Editor/IEditorMeshBuilderProvider.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
 struct FSignedDistanceFieldBuildPartData;
@@ -324,10 +327,10 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	{
 		check(Mesh && GenerateSource);
 
-		// Always use GetRunningTargetPlatform() here (the cooker's platform, typically Windows Editor), as the data is intended to be platform independent.
-		// Besides that, TargetPlatform is only used to fetch an IMeshBuilderModule interface, and in practice the BuildMeshVertexPositions function on
-		// that interface doesn't vary per platform (all platforms internally use FStaticMeshBuilder::BuildMeshVertexPositions).
-		IMeshBuilderModule& MeshBuilderModule = IMeshBuilderModule::GetForPlatform(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+		// Always use the running platform here (nullptr TargetPlatform; the cooker's platform, typically Windows Editor), as the data is intended to be platform independent.
+		// Besides that, TargetPlatform is only used to fetch a mesh builder module, and in practice the BuildMeshVertexPositions function
+		// doesn't vary per platform (all platforms internally use FStaticMeshBuilder::BuildMeshVertexPositions).
+		IEditorMeshBuilderProvider* MeshBuilderProvider = GetEditorMeshBuilderProvider();
 
 		// We don't actually build the resource until later, so only track the cycles used here.
 		COOK_STAT(Timer.TrackCyclesOnly());
@@ -372,7 +375,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 
 					FSourceMeshDataForDerivedDataTask& SourceMeshData = PartData.SourceMeshData;
 
-					if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
+					if (!MeshBuilderProvider->BuildMeshVertexPositions(nullptr, Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
 					{
 						UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 					}
@@ -393,7 +396,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 		}
 		else if (Mesh->IsNaniteEnabled())
 		{
-			if (!MeshBuilderModule.BuildMeshVertexPositions(Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
+			if (!MeshBuilderProvider->BuildMeshVertexPositions(nullptr, Mesh, NewTask->SourceMeshData.TriangleIndices, NewTask->SourceMeshData.VertexPositions, NewTask->SourceMeshData.Sections))
 			{
 				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 				{

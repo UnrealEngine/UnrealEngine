@@ -69,6 +69,10 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
+				PrivateIncludePathModuleNames.AddRange([
+					"MeshBuilder",
+				]);
+
 				if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
 					Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) ||
 					Target.Platform == UnrealTargetPlatform.Mac)
