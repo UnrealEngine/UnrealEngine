@@ -16,6 +16,7 @@ class FCompilerResultsLog;
 class FPrimitiveDrawInterface;
 class IDetailChildrenBuilder;
 class IDetailLayoutBuilder;
+class IPropertyHandle;
 class USkeletalMeshComponent;
 
 namespace AnimDynamicsNodeConstants
