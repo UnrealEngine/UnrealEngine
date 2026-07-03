@@ -331,11 +331,11 @@ void UMovieSceneParameterSection::AddVectorParameterKey( FName InParameterName, 
 	}
 
 	EMovieSceneKeyInterpolation XInterpolation = GetInterpolationMode(&ExistingCurves->XCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->XCurve, InTime, InValue.X, XInterpolation);
+	AddKeyToChannel(&ExistingCurves->XCurve, InTime, (float)InValue.X, XInterpolation);
 	EMovieSceneKeyInterpolation YInterpolation = GetInterpolationMode(&ExistingCurves->YCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->YCurve, InTime, InValue.Y, YInterpolation);
+	AddKeyToChannel(&ExistingCurves->YCurve, InTime, (float)InValue.Y, YInterpolation);
 	EMovieSceneKeyInterpolation ZInterpolation = GetInterpolationMode(&ExistingCurves->ZCurve, InTime, DefaultInterpolation);
-	AddKeyToChannel(&ExistingCurves->ZCurve, InTime, InValue.Z, ZInterpolation);
+	AddKeyToChannel(&ExistingCurves->ZCurve, InTime, (float)InValue.Z, ZInterpolation);
 
 	if (TryModify())
 	{
