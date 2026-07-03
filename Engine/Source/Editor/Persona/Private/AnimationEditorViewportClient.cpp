@@ -55,7 +55,7 @@
 #include "Engine/PoseWatchRenderData.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Animation/AnimCompositeBase.h"
-#include "AudioEditorSettings.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceHelpers.h"
@@ -503,9 +503,10 @@ void FAnimationViewportClient::RestoreGlobalAudioAttenuationSetting()
 	{
 		if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
 		{
-			const UAudioEditorSettings* DefaultAudioConfigOption = GetDefault<UAudioEditorSettings>();
-			check(DefaultAudioConfigOption);
-			AudioDevice->SetUseAttenuationForNonGameWorlds(DefaultAudioConfigOption->IsUsingAudioAttenuation());
+			// UAudioEditorSettings read by config section to avoid a Persona->AudioEditor module dependency
+			bool bUseAudioAttenuation = true;
+			GConfig->GetBool(TEXT("/Script/AudioEditor.AudioEditorSettings"), TEXT("bUseAudioAttenuation"), bUseAudioAttenuation, GEditorSettingsIni);
+			AudioDevice->SetUseAttenuationForNonGameWorlds(bUseAudioAttenuation);
 		}
 	}
 

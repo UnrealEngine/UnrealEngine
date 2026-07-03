@@ -201,7 +201,6 @@ namespace UnrealBuildTool
 			new("AssetTools", "Landscape"),
 			new("AssetTools", "MaterialEditor"),
 			new("AssetTools", "UnrealEd"),
-			new("AudioEditor", "DetailCustomizations"),
 			new("BlueprintGraph", "GraphEditor"),
 			new("BlueprintGraph", "Kismet"),
 			new("BlueprintGraph", "KismetCompiler"),

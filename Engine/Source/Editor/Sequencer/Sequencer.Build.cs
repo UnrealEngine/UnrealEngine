@@ -40,9 +40,8 @@ public class Sequencer : ModuleRules
 				"MovieScene",
 				"MovieSceneTracks", 
 				"MovieSceneTools", 
-				"MovieSceneCapture", 
-				"MovieSceneCaptureDialog", 
-				"EditorWidgets", 
+				"MovieSceneCapture",
+				"EditorWidgets",
 				"SequencerWidgets",
 				"BlueprintGraph",
 				"LevelSequence",
@@ -70,6 +69,7 @@ public class Sequencer : ModuleRules
 			"DesktopPlatform",
 			"LevelEditor",
 			"MainFrame", // IMainFrameModule
+			"MovieSceneCaptureDialog", // IMovieSceneCaptureDialogModule, name-loaded
 		]);
 
 		PublicIncludePathModuleNames.AddRange(

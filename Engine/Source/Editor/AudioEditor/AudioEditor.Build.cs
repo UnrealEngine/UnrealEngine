@@ -60,15 +60,6 @@ public class AudioEditor : ModuleRules
 			}
 		);
 
-		// Circular references that need to be cleaned up
-		CircularlyReferencedDependentModules.AddRange
-		(
-			new string[]
-			{
-				"DetailCustomizations",
-			}
-		);
-
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			PublicDefinitions.Add("ENABLE_AUDIO_DEVICE_EDITOR_SETTINGS=1");
