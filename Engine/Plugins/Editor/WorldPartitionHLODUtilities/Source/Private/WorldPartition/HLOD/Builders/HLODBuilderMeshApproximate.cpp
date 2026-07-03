@@ -20,7 +20,6 @@
 
 #include "Engine/HLODProxy.h"
 #include "Serialization/ArchiveCrc32.h"
-#include "ObjectTools.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HLODBuilderMeshApproximate)
 

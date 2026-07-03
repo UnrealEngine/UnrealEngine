@@ -12,6 +12,7 @@
 #include "Misc/Paths.h"
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
+#include "AutomatedAssetImportData.h"
 
 #include "EditorAssetLibrary.h"
 #include "EditorFramework/AssetImportData.h"

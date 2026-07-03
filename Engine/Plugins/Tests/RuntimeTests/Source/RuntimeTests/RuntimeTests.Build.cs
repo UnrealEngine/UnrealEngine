@@ -31,6 +31,10 @@ public class RuntimeTests : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.Add("ScreenShotComparisonTools");
+
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 	}
 }

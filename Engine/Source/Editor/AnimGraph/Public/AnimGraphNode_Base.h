@@ -9,8 +9,6 @@
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimNodeBase.h"
-#include "Editor.h"
-#include "IPropertyAccessEditor.h"
 #include "K2Node.h"
 #include "Engine/MemberReference.h"
 
@@ -22,7 +20,9 @@ class FAnimGraphNodeDetails;
 class FBlueprintActionDatabaseRegistrar;
 class FCanvas;
 class FCompilerResultsLog;
+class FExtender;
 class FPrimitiveDrawInterface;
+class FViewport;
 class IDetailLayoutBuilder;
 class UAnimGraphNode_Base;
 class UEdGraphSchema;
@@ -34,6 +34,7 @@ class IAnimBlueprintNodeCopyTermDefaultsContext;
 class IAnimBlueprintNodeOverrideAssetsContext;
 class UAnimBlueprintExtension;
 class UAnimGraphNodeBinding;
+typedef FName FEditorModeID;
 
 struct FPoseLinkMappingRecord
 {

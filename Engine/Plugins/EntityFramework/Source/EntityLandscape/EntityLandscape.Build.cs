@@ -33,5 +33,12 @@ public class EntityLandscape : ModuleRules
 				"Component", 
 				"Landscape"
 			});
+
+		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+		{
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
+		}
 	}
 }

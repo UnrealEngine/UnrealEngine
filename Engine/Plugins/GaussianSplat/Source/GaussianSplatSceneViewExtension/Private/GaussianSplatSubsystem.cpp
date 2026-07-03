@@ -9,9 +9,6 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
-#if WITH_EDITOR
-#include "Editor.h"
-#endif
 
 void UGaussianSplatSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

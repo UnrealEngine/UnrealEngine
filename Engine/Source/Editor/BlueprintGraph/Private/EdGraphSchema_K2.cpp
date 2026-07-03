@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EdGraphSchema_K2.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "AssetBlueprintGraphActions.h"
 #include "BlueprintCompilationManager.h"
 #include "Kismet2/Breakpoint.h"

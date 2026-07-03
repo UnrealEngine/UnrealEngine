@@ -21,6 +21,13 @@ namespace UnrealBuildTool.Rules
 					"MassIrisReplication",
 				}
 			);
+
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

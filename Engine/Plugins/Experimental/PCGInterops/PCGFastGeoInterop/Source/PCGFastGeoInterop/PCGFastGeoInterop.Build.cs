@@ -22,6 +22,13 @@ namespace UnrealBuildTool.Rules
 					"FastGeoStreaming",
 					"PCG",
 				});
+
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

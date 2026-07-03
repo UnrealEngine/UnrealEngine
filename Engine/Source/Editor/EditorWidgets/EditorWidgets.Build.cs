@@ -12,7 +12,9 @@ public class EditorWidgets : ModuleRules
 
 		PrivateIncludePathModuleNames.AddRange([
 			"AssetRegistry",
+			"AssetTools",
 			"MainFrame",
+			"UnrealEd",
 		]);
 
 		PublicDependencyModuleNames.AddRange(

@@ -18,6 +18,7 @@ public class MSGamingSupportEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"Projects",
+				"SourceControl",
 			}
 		);
 	}

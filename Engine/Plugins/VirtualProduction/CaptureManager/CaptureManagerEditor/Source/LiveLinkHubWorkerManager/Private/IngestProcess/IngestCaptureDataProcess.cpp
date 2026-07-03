@@ -3,6 +3,7 @@
 #include "IngestCaptureDataProcess.h"
 
 #include "CaptureManagerIngestPreparation.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 
 #include "Utils/ParseTakeUtils.h"

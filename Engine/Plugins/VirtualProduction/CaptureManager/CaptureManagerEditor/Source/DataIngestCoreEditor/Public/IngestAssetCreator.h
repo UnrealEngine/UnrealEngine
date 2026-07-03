@@ -3,7 +3,6 @@
 #pragma once
 
 #include "FrameRange.h"
-#include "AssetImportTask.h"
 
 #include "DataIngestCoreError.h"
 
@@ -13,6 +12,8 @@
 
 #include "CaptureData.h"
 #include "CameraCalibration.h"
+
+class UAssetImportTask;
 
 #define UE_API DATAINGESTCOREEDITOR_API
 

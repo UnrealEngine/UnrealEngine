@@ -29,6 +29,7 @@
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
+#include "MeshUtilities.h"
 #include "StaticMeshCompiler.h"
 #endif
 
@@ -408,6 +409,8 @@ FAsyncDistanceFieldTask::FAsyncDistanceFieldTask()
 	, GeneratedVolumeData(nullptr)
 {
 }
+
+FAsyncDistanceFieldTask::~FAsyncDistanceFieldTask() = default;
 
 void FDistanceFieldAsyncQueue::OnAssetPostCompile(const TArray<FAssetCompileData>& CompiledAssets)
 {

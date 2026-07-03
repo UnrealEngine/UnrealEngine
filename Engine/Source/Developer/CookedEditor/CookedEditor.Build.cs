@@ -23,6 +23,10 @@ public class CookedEditor : ModuleRules
 				"Projects",
 				"Engine",
 			});
+
+			PrivateIncludePathModuleNames.AddRange([
+				"DeveloperToolSettings",
+			]);
 		
 		PublicDependencyModuleNames.AddRange(new string[]
 			{

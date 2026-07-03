@@ -18,6 +18,13 @@ namespace UnrealBuildTool.Rules
 					"MassCommon",
 				}
 			);
+
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

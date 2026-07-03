@@ -18,6 +18,13 @@ namespace UnrealBuildTool.Rules
 					"TimeManagement"
 				}
 				);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

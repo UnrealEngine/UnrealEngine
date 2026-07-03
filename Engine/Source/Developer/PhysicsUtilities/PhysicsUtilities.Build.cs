@@ -25,6 +25,11 @@ public class PhysicsUtilities : ModuleRules
             }
 		);
 
+		PrivateIncludePathModuleNames.AddRange([
+			"AssetTools",
+			"UnrealEd",
+		]);
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "VHACD");
 	}
 }

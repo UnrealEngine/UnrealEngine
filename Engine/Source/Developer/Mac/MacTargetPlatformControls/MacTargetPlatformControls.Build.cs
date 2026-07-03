@@ -40,6 +40,9 @@ public class MacTargetPlatformControls : ModuleRules
                 }
             );
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
+			PrivateIncludePathModuleNames.AddRange([
+				"Projects",
+			]);
 		}
 	}
 }

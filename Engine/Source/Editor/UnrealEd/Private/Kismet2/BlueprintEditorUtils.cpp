@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"

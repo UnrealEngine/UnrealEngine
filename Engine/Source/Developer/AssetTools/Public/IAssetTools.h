@@ -5,7 +5,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetTypeCategories.h"
-#include "AutomatedAssetImportData.h"
 #include "CoreMinimal.h"
 #include "Containers/VersePathFwd.h"
 #include "Engine/Blueprint.h"
@@ -26,6 +25,7 @@ class IClassTypeActions;
 class ILocalizedAssetTools;
 class IPlugin;
 class UFactory;
+class UAutomatedAssetImportData;
 class UAssetImportTask;
 class UAdvancedCopyCustomization;
 class FNamePermissionList;

@@ -2,6 +2,7 @@
 
 
 #include "K2Node.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "BlueprintCompilationManager.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UnrealType.h"

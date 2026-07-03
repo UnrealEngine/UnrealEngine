@@ -2,7 +2,6 @@
 
 #include "SExternalSandboxActiveOverlay.h"
 
-#include "Components/VerticalBox.h"
 #include "EntryPoint/IExternalSandboxActiveViewModel.h"
 #include "FileSandboxStyle.h"
 #include "SActionButton.h"

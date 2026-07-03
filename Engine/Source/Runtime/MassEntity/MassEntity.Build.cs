@@ -10,27 +10,29 @@ public class MassEntity : ModuleRules
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
-				"Core",
-				"CoreUObject",
-				"Engine",
-				"DeveloperSettings",
-				"MassCore",
-				"TraceLog",
-			}
-		);
+		PublicDependencyModuleNames.AddRange([
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"DeveloperSettings",
+			"MassCore",
+			"TraceLog",
+		]);
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-				"RewindDebuggerRuntimeInterface",
-			}
-		);
+		PrivateDependencyModuleNames.AddRange([
+			"RewindDebuggerRuntimeInterface",
+		]);
 
 		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
-			PrivateDependencyModuleNames.Add("EditorSubsystem");
+			PrivateDependencyModuleNames.AddRange([
+				"EditorSubsystem",
+				"UnrealEd",
+			]);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 
 		if (Target.bBuildDeveloperTools)

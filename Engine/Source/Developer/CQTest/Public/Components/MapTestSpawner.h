@@ -41,10 +41,6 @@ TEST_CLASS(MyFixtureName, "MapSpawner.Example")
 
 #if WITH_AUTOMATION_TESTS
 
-#if WITH_EDITOR
-#include "UnrealEdMisc.h"
-#endif // WITH_EDITOR
-
 /** Class for spawning Actors in a named Map / Level */
 struct FMapTestSpawner : public FSpawnHelper
 {

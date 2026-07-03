@@ -12,6 +12,9 @@
 #include "MeshDescription.h"
 #include "StaticMeshResources.h"
 #include "PhysicsEngine/BodySetup.h"
+#if WITH_EDITOR
+#include "MeshUtilities.h"
+#endif
 #include "DistanceFieldAtlas.h"
 #include "MeshCardBuild.h"
 #include "AI/Navigation/NavCollisionBase.h"

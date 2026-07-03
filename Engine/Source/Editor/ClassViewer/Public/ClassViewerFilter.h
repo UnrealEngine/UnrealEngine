@@ -9,7 +9,6 @@
 #include "Engine/EngineTypes.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
-#include "Settings/ClassViewerSettings.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"

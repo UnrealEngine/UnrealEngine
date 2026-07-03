@@ -12,11 +12,10 @@
 #include "GameplayTagContainer.h"
 #include "Roles/LiveLinkCameraTypes.h"
 #include "Subsystems/SubsystemCollection.h"
-#if WITH_EDITOR
-#include "UnrealEdMisc.h"
-#endif
 
 #include "VCamComponent.generated.h"
+
+enum class EMapChangeType : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVCamComponent, Log, All);
 

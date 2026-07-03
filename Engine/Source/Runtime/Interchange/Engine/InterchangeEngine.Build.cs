@@ -37,6 +37,12 @@ public class InterchangeEngine : ModuleRules
 					"SkeletalMeshUtilitiesCommon",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"AssetTools",
+				"MeshUtilities",
+				"UnrealEd",
+			]);
 		}
 	}
 }

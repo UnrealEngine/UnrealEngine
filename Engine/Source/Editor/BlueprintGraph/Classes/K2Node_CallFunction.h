@@ -12,7 +12,6 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "K2Node.h"
-#include "KismetCompilerMisc.h"
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"

@@ -14,6 +14,8 @@
 #include "MeshPartitionEditorUtils.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
+#include "PackageSourceControlHelper.h"
+#include "SourceControlHelpers.h"
 #include "WorldPartition/WorldPartition.h"
 #include "UObject/SavePackage.h"
 

@@ -7,60 +7,55 @@ public class PropertyEditor : ModuleRules
 {
 	public PropertyEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
-				"EditorConfig",
-				"EditorFramework",
-			}
-		);
+		PublicDependencyModuleNames.AddRange([
+			"EditorConfig",
+			"EditorFramework",
+		]);
 
-		PrivateIncludePathModuleNames.AddRange(
-			new string[] {
-				"MainFrame",
-               	"AssetRegistry",
-                "AssetTools",
-				"ClassViewer",
-				"StructViewer",
-				"ContentBrowser",
-			}
-		);
+		PublicIncludePathModuleNames.AddRange([
+			"WidgetRegistration",
+		]);
 
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-                "AppFramework",
-				"AssetDefinition",
-				"Core",
-				"CoreUObject",
-				"ApplicationCore",
-				"EditorStyle",
-				"Engine",
-				"InputCore",
-				"Slate",
-				"SlateCore",
-				"EditorWidgets",
-				"DesktopPlatform",
-				"Projects",
-				"PropertyPath",
-				"ToolWidgets",
-				"WidgetRegistration",
-				"Json",
-				"ToolMenus",
-				"TypedElementFramework"
-				
-			}
-        );
+		PrivateIncludePathModuleNames.AddRange([
+			"MainFrame",
+            "AssetRegistry",
+            "AssetTools",
+			"ClassViewer",
+			"StructViewer",
+			"ContentBrowser",
+		]);
+
+		PrivateDependencyModuleNames.AddRange([
+            "AppFramework",
+			"AssetDefinition",
+			"Core",
+			"CoreUObject",
+			"ApplicationCore",
+			"EditorStyle",
+			"Engine",
+			"InputCore",
+			"Slate",
+			"SlateCore",
+			"EditorWidgets",
+			"DesktopPlatform",
+			"Projects",
+			"PropertyPath",
+			"ToolWidgets",
+			"WidgetRegistration",
+			"Json",
+			"ToolMenus",
+			"TypedElementFramework"
+        ]);
 
 
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[] {
-				"ConfigEditor",
-                "AssetRegistry",
-                "AssetTools",
-				"ClassViewer",
-				"StructViewer",
-				"ContentBrowser",
-				"MainFrame",
-			}
-		);
+		DynamicallyLoadedModuleNames.AddRange([
+			"ConfigEditor",
+			"AssetRegistry",
+			"AssetTools",
+			"ClassViewer",
+			"StructViewer",
+			"ContentBrowser",
+			"MainFrame",
+		]);
 	}
 }

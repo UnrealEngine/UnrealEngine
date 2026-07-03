@@ -5,7 +5,6 @@
 #include "Framework/Docking/TabManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Templates/SharedPointer.h"
-#include "Toolkits/BaseToolkit.h"
 
 class UWidgetPreview;
 

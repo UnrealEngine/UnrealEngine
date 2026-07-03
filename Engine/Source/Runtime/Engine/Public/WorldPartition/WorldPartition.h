@@ -25,8 +25,6 @@
 #include "WorldPartition/WorldPartitionRuntimeCellTransformer.h"
 #include "ActorReferencesUtils.h"
 #include "ExternalDirtyActorsTracker.h"
-#include "PackageSourceControlHelper.h"
-#include "CookPackageSplitter.h"
 #include "Delegates/DelegateCombinations.h"
 #endif
 

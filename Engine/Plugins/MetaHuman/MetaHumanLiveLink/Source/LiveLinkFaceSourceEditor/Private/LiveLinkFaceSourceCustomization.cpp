@@ -7,7 +7,6 @@
 #include "DetailWidgetRow.h"
 #include "LiveLinkFaceSourceSettings.h"
 #include "CoreMinimal.h"
-#include "ObjectTools.h"
 #include "SLiveLinkFaceDiscoveryPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"

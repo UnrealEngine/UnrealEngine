@@ -14,13 +14,6 @@ public class ToolsetRegistry : ModuleRules
 
 		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
-
-		PublicIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-
-
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 
 
@@ -58,12 +51,5 @@ public class ToolsetRegistry : ModuleRules
 				}
 				);
 		}
-
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
 	}
 }

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraMessageUtilities.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "NiagaraMessages.h"
 #include "CoreMinimal.h"
 

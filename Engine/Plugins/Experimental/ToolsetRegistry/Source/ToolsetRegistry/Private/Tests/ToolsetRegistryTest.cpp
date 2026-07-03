@@ -7,6 +7,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 

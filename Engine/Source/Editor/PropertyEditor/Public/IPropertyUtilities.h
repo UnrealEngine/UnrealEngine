@@ -2,10 +2,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AssetThumbnail.h"
 
-struct FPropertyChangedEvent;
+
+class FAssetThumbnailPool;
 class FEditConditionParser;
+struct FPropertyChangedEvent;
 
 /**
  * Settings for property editor widgets that call up to the base container for the widgets

@@ -3,7 +3,6 @@
 #include "Components/PropertyViewBase.h"
 
 #include "Async/Async.h"
-#include "Editor.h"
 #include "Engine/World.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Layout/SBorder.h"

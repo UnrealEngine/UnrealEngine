@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorValidatorBase.h"
+#include "Kismet2/BlueprintImpl.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataToken.h"

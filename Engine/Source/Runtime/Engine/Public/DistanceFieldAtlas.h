@@ -19,7 +19,9 @@
 #include "Async/AsyncWork.h"
 
 #if WITH_EDITOR
-#include "MeshUtilities.h"
+class IMeshUtilities;
+struct FSignedDistanceFieldBuildPartData;
+struct FSignedDistanceFieldBuildSectionData;
 #endif
 
 struct FAppendToClassSchemaContext;
@@ -334,6 +336,7 @@ class FAsyncDistanceFieldTask
 {
 public:
 	FAsyncDistanceFieldTask();
+	~FAsyncDistanceFieldTask();
 
 #if WITH_EDITOR
 	TArray<FSignedDistanceFieldBuildSectionData> SectionData;

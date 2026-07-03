@@ -47,5 +47,12 @@ public class TextureShareDisplayCluster : ModuleRules
 				"TextureShare",
 				"TextureShareCore",
 			});
+
+		if (Target.bBuildEditor)
+		{
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
+		}
 	}
 }

@@ -78,6 +78,9 @@ namespace UnrealBuildTool.Rules
             {
 				PublicDependencyModuleNames.Add("EditorFramework");
                 PrivateDependencyModuleNames.Add("SourceControl");
+				PublicIncludePathModuleNames.AddRange([
+					"AssetTools",
+				]);
 			}
 		}
     }

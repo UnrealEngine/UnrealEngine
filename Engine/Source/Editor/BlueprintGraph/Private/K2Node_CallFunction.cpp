@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "K2Node_CallFunction.h"
+#include "Kismet2/BlueprintImpl.h"
 #include "BlueprintCompilationManager.h"
 #include "BlueprintEditorSettings.h"
 #include "UObject/ReleaseObjectVersion.h"

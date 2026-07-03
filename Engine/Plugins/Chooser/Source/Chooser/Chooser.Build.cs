@@ -21,6 +21,13 @@ namespace UnrealBuildTool.Rules
 				"RewindDebuggerRuntimeInterface",
 				// ... add private dependencies that you statically link with here ...
 			]);
+
+			if (Target.bBuildEditor == true)
+			{
+				PublicIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

@@ -3,6 +3,7 @@
 #include "AnimationGraph.h"
 
 #include "AnimGraphNode_LinkedInputPose.h"
+#include "Editor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationGraph)
 

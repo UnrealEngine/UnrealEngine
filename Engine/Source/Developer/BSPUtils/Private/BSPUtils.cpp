@@ -11,7 +11,6 @@
 #include "Materials/Material.h"
 #include "Engine/Polys.h"
 #include "BSPOps.h"
-#include "Engine/Selection.h"
 #include "Modules/ModuleManager.h"
 
 #include "EngineDefines.h"

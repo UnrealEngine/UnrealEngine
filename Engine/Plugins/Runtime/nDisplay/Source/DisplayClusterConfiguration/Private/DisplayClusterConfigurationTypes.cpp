@@ -15,7 +15,7 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
-#include "Kismet2/CompilerResultsLog.h"
+class FCompilerResultsLog;
 #endif
 
 #define SAVE_MAP_TO_ARRAY(Map, DestArray) \

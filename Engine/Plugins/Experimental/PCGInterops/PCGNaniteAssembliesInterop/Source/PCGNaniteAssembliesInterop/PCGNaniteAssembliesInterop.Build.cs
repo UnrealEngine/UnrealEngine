@@ -17,6 +17,10 @@ namespace UnrealBuildTool.Rules
 					"NaniteAssemblyEditorUtils",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 	}
 }

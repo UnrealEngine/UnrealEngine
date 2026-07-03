@@ -35,5 +35,12 @@ public class EntityModifiers : ModuleRules
 				"MassEntity",
 				"Component",
 			});
+
+		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+		{
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
+		}
 	}
 }

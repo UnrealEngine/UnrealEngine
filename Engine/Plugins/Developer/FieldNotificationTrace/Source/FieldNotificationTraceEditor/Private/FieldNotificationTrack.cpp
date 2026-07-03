@@ -3,12 +3,9 @@
 #include "FieldNotificationTrack.h"
 
 #include "Common/ProviderLock.h"
-#include "Editor.h"
 #include "FieldNotificationTraceProvider.h"
 #include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
-
-#include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "FieldNotificationTrack"
 

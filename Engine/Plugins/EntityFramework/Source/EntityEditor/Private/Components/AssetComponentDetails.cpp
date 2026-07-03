@@ -3,6 +3,7 @@
 #include "Components/AssetComponentDetails.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetThumbnail.h"
 #include "CardLayoutCvar.h"
 #include "Component.h"
 #include "Components/AssetComponentHelpers.h"

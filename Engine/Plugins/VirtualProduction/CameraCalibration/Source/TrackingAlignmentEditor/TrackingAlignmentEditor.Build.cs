@@ -28,5 +28,10 @@ public class TrackingAlignmentEditor : ModuleRules
 				"UMGEditor"
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"UMG",
+			"UnrealEd",
+		]);
 	}
 }

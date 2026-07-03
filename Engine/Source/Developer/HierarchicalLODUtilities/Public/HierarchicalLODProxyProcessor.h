@@ -6,7 +6,6 @@
 #include "Misc/Guid.h"
 #include "Containers/Ticker.h"
 #include "HLOD/HLODSetup.h"
-#include "MeshUtilities.h"
 #include "IMeshReductionInterfaces.h"
 #include "UObject/StrongObjectPtr.h"
 

@@ -2,12 +2,12 @@
 
 
 #include "BSPOps.h"
+#include "Engine/World.h"
 #include "EngineDefines.h"
 #include "Model.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Engine/BrushBuilder.h"
-#include "Editor/EditorEngine.h"
 #include "Components/BrushComponent.h"
 #include "GameFramework/Volume.h"
 

@@ -47,6 +47,9 @@ public class WindowsTargetPlatformControls : ModuleRules
 				}
 			);
             PrivateIncludePathModuleNames.Add("TextureCompressor");
+			PrivateIncludePathModuleNames.AddRange([
+				"Projects",
+			]);
         }
     }
 }

@@ -7,6 +7,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDesktopPlatform.h"
 #include "IFieldNotificationClassDescriptor.h"
 #include "IWidgetPreviewToolkit.h"

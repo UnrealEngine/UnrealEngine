@@ -30,5 +30,9 @@ public class MetaHumanLocalLiveLinkSourceEditor : ModuleRules
 			"MetaHumanLocalLiveLinkSource",
 			"MetaHumanLiveLinkSource",
 		});
+
+		PrivateIncludePathModuleNames.AddRange([
+			"UMG",
+		]);
 	}
 }

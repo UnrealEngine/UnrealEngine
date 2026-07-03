@@ -52,7 +52,6 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #include "LandscapeEditorModule.h"
-#include "LandscapeToolInterface.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "Materials/MaterialInstanceConstant.h"

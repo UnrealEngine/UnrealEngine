@@ -29,5 +29,9 @@ public class DatasmithMVRTranslator : ModuleRules
 				"Slate",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"UnrealEd",
+		]);
 	}
 }

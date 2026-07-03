@@ -34,6 +34,10 @@ namespace UnrealBuildTool.Rules
 						"MeshPartitionEditor",
 					}
 				);
+
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
 			}
 		}
 	}

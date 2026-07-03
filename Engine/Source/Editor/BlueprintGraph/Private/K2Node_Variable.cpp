@@ -2,6 +2,7 @@
 
 
 #include "K2Node_Variable.h"
+#include "Kismet2/BlueprintImpl.h"
 
 #include "BlueprintCompilationManager.h"
 #include "BlueprintEditorSettings.h"

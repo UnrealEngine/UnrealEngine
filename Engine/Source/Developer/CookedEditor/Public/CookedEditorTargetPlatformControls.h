@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Common/TargetPlatformControlsBase.h"
-#include "Interfaces/IPluginManager.h"
 #include "CookedEditorPackageManager.h"
 
 /**

@@ -15,7 +15,6 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "HAL/PlatformMath.h"
 #include "Internationalization/Text.h"
-#include "Kismet2/BlueprintImpl.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "Misc/EnumClassFlags.h"

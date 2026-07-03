@@ -18,6 +18,10 @@ namespace UnrealBuildTool.Rules
 					"DataprepEditor",
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 	}
 }

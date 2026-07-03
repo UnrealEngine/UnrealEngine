@@ -31,6 +31,14 @@ public class ChaosRigidAssetNodes : ModuleRules
 
 		SetupModulePhysicsSupport(Target);
 
+		if (Target.bBuildEditor)
+		{
+			PrivateIncludePathModuleNames.AddRange([
+				"AssetTools",
+				"UnrealEd",
+			]);
+		}
+
 		bAllowUETypesInNamespaces = true;
 	}
 }

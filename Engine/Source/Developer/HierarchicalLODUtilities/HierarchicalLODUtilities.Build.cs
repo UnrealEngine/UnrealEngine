@@ -29,7 +29,9 @@ public class HierarchicalLODUtilities : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
             new string[]
             {
-				"GeometryProcessingInterfaces"
+				"GeometryProcessingInterfaces",
+				"MeshReductionInterface",
+				"MeshMergeUtilities"
 			}
         );
 

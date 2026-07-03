@@ -4,7 +4,6 @@
 
 #include "FToolkitWidgetStyle.h"
 #include "Styling/SlateStyleRegistry.h"
-#include "Interfaces/IPluginManager.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"

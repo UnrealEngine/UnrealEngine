@@ -7,6 +7,7 @@
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintEditorModule.h"
 #include "BlueprintEditor.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "AnimGraphNode_Base.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"

@@ -10,15 +10,20 @@ namespace UnrealBuildTool.Rules
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
-			PublicDependencyModuleNames.AddRange(
-				new string[] {
-					"Core",
-					"CoreUObject",
-					"Engine",
-					"MassCore",
-					"MassEntity",
-				}
-			);
+			PublicDependencyModuleNames.AddRange([
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"MassCore",
+				"MassEntity",
+			]);
+
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

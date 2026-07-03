@@ -17,7 +17,6 @@
 #include "Engine/Polys.h"
 #include "HierarchicalLODUtilitiesModule.h"
 
-#include "MeshUtilities.h"
 #include "StaticMeshResources.h"
 
 #include "Interfaces/IProjectManager.h"
@@ -42,12 +41,12 @@
 #include "MeshMergeModule.h"
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
-#include "ObjectTools.h"
 #include "Engine/HLODProxy.h"
 #include "LevelUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "HLOD/HLODSetup.h"
 

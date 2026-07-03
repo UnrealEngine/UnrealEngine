@@ -47,6 +47,9 @@ namespace UnrealBuildTool.Rules
             {
 				DynamicallyLoadedModuleNames.Add("NaniteBuilder");
 				PrivateIncludePathModuleNames.Add("NaniteBuilder");
+				PrivateIncludePathModuleNames.AddRange([
+					"MeshUtilities",
+				]);
 
 				PublicDependencyModuleNames.Add("EditorFramework");
 

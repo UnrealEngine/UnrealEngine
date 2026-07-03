@@ -17,6 +17,13 @@ namespace UnrealBuildTool.Rules
 					"Niagara",
 				}
 			);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

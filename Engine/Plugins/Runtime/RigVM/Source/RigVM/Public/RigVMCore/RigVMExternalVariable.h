@@ -9,10 +9,10 @@
 #include "RigVMTypeIndex.h"
 #include "RigVMTypeUtils.h"
 #include "UObject/UnrealType.h"
-#if WITH_EDITOR
-#include "EdGraphSchema_K2.h"
-#endif
 #include "RigVMExternalVariable.generated.h"
+
+struct FEdGraphPinType;
+struct FBPVariableDescription;
 
 /**
  * The external variable can be used to map external / unowned

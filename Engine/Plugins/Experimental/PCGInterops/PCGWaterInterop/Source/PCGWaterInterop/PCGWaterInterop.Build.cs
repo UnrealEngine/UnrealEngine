@@ -17,6 +17,14 @@ namespace UnrealBuildTool.Rules
 					"Water",
 				}
 			);
+
+			if (Target.bBuildEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
+
 		}
 	}
 }

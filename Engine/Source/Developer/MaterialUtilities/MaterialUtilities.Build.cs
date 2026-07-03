@@ -37,6 +37,7 @@ public class MaterialUtilities : ModuleRules
         PrivateIncludePathModuleNames.AddRange(
             new string[] {
                 "MeshMergeUtilities",
+				"MeshUtilities",
             }
         );
 	}

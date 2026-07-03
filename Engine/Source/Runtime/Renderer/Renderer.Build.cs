@@ -30,7 +30,11 @@ public class Renderer : ModuleRules
 					"NaniteUtilities",
 				}
 			);
-        }
+
+			PrivateIncludePathModuleNames.AddRange([
+				"MeshUtilities",
+			]);
+		}
 
         // Renderer module builds faster without unity
         // Non-unity also provides faster iteration

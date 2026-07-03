@@ -8,14 +8,6 @@ public class LevelSequenceNavigatorBridge : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicIncludePaths.AddRange(new string[] {
-
-		});
-
-		PrivateIncludePaths.AddRange(new string[] {
-
-		});
-
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core"
 		});
@@ -32,8 +24,8 @@ public class LevelSequenceNavigatorBridge : ModuleRules
 			"SlateCore"
 		});
 
-		DynamicallyLoadedModuleNames.AddRange(new string[] {
-
-		});
+		PrivateIncludePathModuleNames.AddRange([
+			"UnrealEd",
+		]);
 	}
 }

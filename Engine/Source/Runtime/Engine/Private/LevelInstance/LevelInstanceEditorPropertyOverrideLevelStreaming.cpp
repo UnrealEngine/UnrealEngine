@@ -16,6 +16,7 @@
 #include "Misc/PackageName.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"

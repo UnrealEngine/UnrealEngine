@@ -37,6 +37,9 @@ public class MacTargetPlatformSettings : ModuleRules
             );
             PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
+			PrivateIncludePathModuleNames.AddRange([
+				"Projects",
+			]);
 		}
 	}
 }

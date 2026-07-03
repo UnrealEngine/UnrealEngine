@@ -9,7 +9,6 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Internationalization/Text.h"
 #include "K2Node.h"
-#include "KismetCompilerMisc.h"
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/SubclassOf.h"

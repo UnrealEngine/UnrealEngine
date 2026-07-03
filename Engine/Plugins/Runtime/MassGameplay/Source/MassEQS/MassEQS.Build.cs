@@ -27,6 +27,13 @@ namespace UnrealBuildTool.Rules
 					"MassSignals",
 				}
 			);
+
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateIncludePathModuleNames.AddRange([
+					"UnrealEd",
+				]);
+			}
 		}
 	}
 }

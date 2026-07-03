@@ -4,6 +4,10 @@
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "StructUtils/PropertyBag.h"
 
+#if WITH_EDITOR
+#include "EdGraphSchema_K2.h"
+#endif
+
 FRigVMExternalVariable FRigVMGraphVariableDescription::ToExternalVariable() const
 {
 	return RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(*this);

@@ -45,7 +45,11 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
-				PrivateIncludePathModuleNames.Add("NaniteBuilder");
+				PrivateIncludePathModuleNames.AddRange([
+					"NaniteBuilder",
+					"UnrealEd",
+				]);
+				
 				DynamicallyLoadedModuleNames.Add("NaniteBuilder");
 			}
 		}

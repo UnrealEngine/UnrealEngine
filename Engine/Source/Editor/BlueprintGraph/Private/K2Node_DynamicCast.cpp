@@ -2,6 +2,7 @@
 
 
 #include "K2Node_DynamicCast.h"
+#include "Kismet2/BlueprintImpl.h"
 
 #include "BlueprintActionFilter.h"
 #include "BlueprintCompiledStatement.h"

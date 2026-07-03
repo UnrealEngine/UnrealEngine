@@ -23,5 +23,12 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 				"MeshResizingCore",
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateIncludePathModuleNames.AddRange([
+				"ContentBrowser",
+			]);
+		}
 	}
 }

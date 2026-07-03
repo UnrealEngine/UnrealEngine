@@ -21,5 +21,9 @@ public class PropertyEditorTests : ModuleRules
 				"SlateCore",
 			}
 		);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"ClassViewer",
+		]);
 	}
 }

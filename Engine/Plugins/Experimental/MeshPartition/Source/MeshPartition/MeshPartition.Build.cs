@@ -16,16 +16,6 @@ public class MeshPartition : ModuleRules
 			}
 		);
 
-		PublicIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-		
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -50,12 +40,6 @@ public class MeshPartition : ModuleRules
 			}
 			);
 		
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
-
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(
@@ -64,6 +48,9 @@ public class MeshPartition : ModuleRules
 					"DataLayerEditor"
 				}
 			);
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 	}
 }

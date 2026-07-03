@@ -37,6 +37,9 @@ public class MovieSceneTracks : ModuleRules
 					"DataLayerEditor",
 					"EditorFramework"
 				});
+			PrivateIncludePathModuleNames.AddRange([
+				"UnrealEd",
+			]);
 		}
 	}
 }

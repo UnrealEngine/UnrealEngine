@@ -116,7 +116,6 @@ Landscape.cpp: Terrain rendering
 #include "LandscapeEditTypes.h"
 #include "Editor/ActorLabelUtilities.h"
 #include "Editor/IEditorSaveProvider.h"
-#include "Engine/Selection.h"
 #include "Engine/Texture2D.h"
 #include "AssetCompilingManager.h"
 #include "ScopedTransaction.h"

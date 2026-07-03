@@ -27,6 +27,10 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
                 }
             );
-        }
-    }
+
+			PrivateIncludePathModuleNames.AddRange([
+				"MeshUtilities",
+			]);
+		}
+	}
 }

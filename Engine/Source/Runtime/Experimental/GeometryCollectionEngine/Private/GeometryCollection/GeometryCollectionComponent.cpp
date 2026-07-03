@@ -51,7 +51,6 @@
 #include "Algo/RemoveIf.h"
 
 #if WITH_EDITOR
-#include "AssetToolsModule.h"
 #include "ISMPool/ISMPoolEditorInterface.h"
 #include "UObject/UObjectThreadContext.h"
 #endif
