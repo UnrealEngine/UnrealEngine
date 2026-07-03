@@ -2,7 +2,6 @@
 
 #include "EditorGizmos/EditorTransformProxy.h"
 
-#include "Editor.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorWorldProvider.h"
 #include "EditorGizmos/EditorTransformGizmoSource.h"

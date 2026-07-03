@@ -3,9 +3,10 @@
 #include "GizmoElementWidget.h"
 
 #include "CanvasTypes.h"
-#include "IAssetViewport.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Widgets/Layout/SBox.h"
+
+class IAssetViewport;
 
 UGizmoElementWidget::UGizmoElementWidget()
 {

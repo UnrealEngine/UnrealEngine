@@ -4,7 +4,6 @@
 #include "CoreMinimal.h"
 #include "Algo/Accumulate.h"
 #include "GameFramework/Actor.h"
-#include "Engine/Selection.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/BrushComponent.h"
 #include "Components/MeshComponent.h"

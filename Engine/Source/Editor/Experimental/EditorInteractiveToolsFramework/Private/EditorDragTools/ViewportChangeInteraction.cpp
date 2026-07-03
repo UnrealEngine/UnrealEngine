@@ -1,11 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/ViewportChangeInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "Components/Viewport.h"
 #include "EditorViewportClientBase.h"
+#include "Engine/Engine.h"
 #include "Settings/EditorStyleSettings.h"
+#include "UnrealClient.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportChangeInteraction::UViewportChangeInteraction()

@@ -14,7 +14,6 @@
 #include "EditorViewportClientBase.h"
 #include "EditorModes.h"
 #include "Modules/ModuleManager.h"
-#include "Tools/DefaultEdMode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTransformGizmoUtil)
 
@@ -409,12 +408,13 @@ void UEditorTransformGizmoContextObject::InitializeViewportsBinding()
 			if (bIsLevelViewportClient)
 			{
 				// ensure level default mode
-				ModeTools->RemoveDefaultMode(FAssetEdModes::EM_AssetDefault);
+				const FName AssetDefaultModeID = Access->GetAssetDefaultModeID();
+				ModeTools->RemoveDefaultMode(AssetDefaultModeID);
 				ModeTools->AddDefaultMode(FBuiltinEditorModes::EM_Default);
 
-				if (ModeTools->IsModeActive(FAssetEdModes::EM_AssetDefault))
+				if (ModeTools->IsModeActive(AssetDefaultModeID))
 				{
-					ModeTools->DeactivateMode(FAssetEdModes::EM_AssetDefault);
+					ModeTools->DeactivateMode(AssetDefaultModeID);
 					ModeTools->ActivateMode(FBuiltinEditorModes::EM_Default);
 				}
 			}

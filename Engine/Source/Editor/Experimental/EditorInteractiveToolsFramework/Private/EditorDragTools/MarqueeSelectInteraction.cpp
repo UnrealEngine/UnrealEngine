@@ -6,7 +6,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "EditorInteractionEditorContext.h"
-#include "Settings/LevelEditorViewportSettings.h"
+#include "EditorViewportEnums.h"
 
 UMarqueeSelectInteraction::UMarqueeSelectInteraction()
 {

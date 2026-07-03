@@ -4,22 +4,29 @@
 
 #include "HAL/Platform.h"
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/UniquePtr.h"
 #include "Math/MathFwd.h"
+#include "UObject/NameTypes.h"
 #include "UnrealWidgetFwd.h"
 
 #if WITH_EDITOR
 
 class UWorld;
 class UModel;
+class UClass;
 class UDynamicSubsystem;
 class FViewport;
 class FEditorModeTools;
 class FEditorViewportClientBase;
 class IEditorModeInteractionContext;
 class UInteractiveToolsContext;
+class FUICommandInfo;
+class FComponentTargetFactory;
 struct FConvexVolume;
 
 /**
@@ -205,6 +212,33 @@ public:
 
 	/** FEditorDelegates::OnDollyPerspectiveCamera.Broadcast(Drag, ViewIndex). */
 	virtual void BroadcastDollyPerspectiveCamera(const FVector& Drag, int32 ViewIndex) = 0;
+
+	/** GEditor->RedrawAllViewports() (no-op when GEditor is unavailable). */
+	virtual void RedrawAllViewports() = 0;
+
+	/** FAssetEdModes::EM_AssetDefault — the level editor's default asset-mode id. */
+	virtual FName GetAssetDefaultModeID() const = 0;
+
+	/** FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_SAVE). */
+	virtual FString GetLastGenericSaveDirectory() const = 0;
+
+	/** FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN). */
+	virtual FString GetLastGenericOpenDirectory() const = 0;
+
+	/** FEditorViewportCommands::Get().CurrentTRSSnapToggle (null when the commands are not registered). */
+	virtual TSharedPtr<FUICommandInfo> GetViewportCurrentTRSSnapToggleCommand() const = 0;
+
+	/** FEditorViewportCommands::Get().SurfaceSnapping (null when the commands are not registered). */
+	virtual TSharedPtr<FUICommandInfo> GetViewportSurfaceSnappingCommand() const = 0;
+
+	/** A new FStaticMeshComponentTargetFactory (UnrealEd-owned) for AddComponentTargetFactory(). */
+	virtual TUniquePtr<FComponentTargetFactory> CreateStaticMeshComponentTargetFactory() const = 0;
+
+	/** UActorElementEditorWorldInterface::StaticClass() (UnrealEd-owned typed-element world interface). */
+	virtual UClass* GetActorElementEditorWorldInterfaceClass() const = 0;
+
+	/** UComponentElementEditorWorldInterface::StaticClass() (UnrealEd-owned typed-element world interface). */
+	virtual UClass* GetComponentElementEditorWorldInterfaceClass() const = 0;
 
 	// --- Global GLevelEditorModeTools() widget-mode verbs ---
 

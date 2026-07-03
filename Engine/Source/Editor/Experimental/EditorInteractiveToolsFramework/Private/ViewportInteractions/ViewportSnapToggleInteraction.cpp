@@ -5,7 +5,7 @@
 #include "Editor/IEditorWorldProvider.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorViewportClientBase.h"
-#include "EditorViewportCommands.h"
+#include "Framework/Commands/UICommandInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -56,15 +56,18 @@ void UViewportSnapToggleInteraction::Shutdown()
 
 void UViewportSnapToggleInteraction::OnQuickToggle(const FKey& InKey)
 {
-	if (!FEditorViewportCommands::IsRegistered())
+	using namespace UE::Editor::ViewportInteractions;
+
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess)
 	{
 		return;
 	}
 
-	using namespace UE::Editor::ViewportInteractions;
-	const FEditorViewportCommands& ViewportCommands = FEditorViewportCommands::Get();
+	const TSharedPtr<FUICommandInfo> CurrentTRSSnapToggle = EditorAccess->GetViewportCurrentTRSSnapToggleCommand();
+	const TSharedPtr<FUICommandInfo> SurfaceSnapping = EditorAccess->GetViewportSurfaceSnappingCommand();
 
-	if (CommandMatchesKey(ViewportCommands.CurrentTRSSnapToggle, InKey))
+	if (CurrentTRSSnapToggle && CommandMatchesKey(CurrentTRSSnapToggle, InKey))
 	{
 		// bTRSKeyHeld is false: this means we are quick toggling ON --> OFF
 		// while temporary disable is not available
@@ -75,7 +78,7 @@ void UViewportSnapToggleInteraction::OnQuickToggle(const FKey& InKey)
 
 		bTRSKeyHeld = false;
 	}
-	else if (CommandMatchesKey(ViewportCommands.SurfaceSnapping, InKey))
+	else if (SurfaceSnapping && CommandMatchesKey(SurfaceSnapping, InKey))
 	{
 		// bSurfaceKeyHeld is false: this means we are quick toggling ON --> OFF
 		// while temporary disable is not available
@@ -98,14 +101,16 @@ void UViewportSnapToggleInteraction::OnKeyPressed(const FKey& InKeyID)
 
 	using namespace UE::Editor::ViewportInteractions;
 
-	if (!FEditorViewportCommands::IsRegistered())
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess)
 	{
 		return;
 	}
 
-	const FEditorViewportCommands& ViewportCommands = FEditorViewportCommands::Get();
+	const TSharedPtr<FUICommandInfo> CurrentTRSSnapToggle = EditorAccess->GetViewportCurrentTRSSnapToggleCommand();
+	const TSharedPtr<FUICommandInfo> SurfaceSnapping = EditorAccess->GetViewportSurfaceSnappingCommand();
 
-	if (!bTRSKeyHeld && CommandMatchesKey(ViewportCommands.CurrentTRSSnapToggle, InKeyID))
+	if (!bTRSKeyHeld && CurrentTRSSnapToggle && CommandMatchesKey(CurrentTRSSnapToggle, InKeyID))
 	{
 		CacheTRSSnapping();
 
@@ -119,7 +124,7 @@ void UViewportSnapToggleInteraction::OnKeyPressed(const FKey& InKeyID)
 		SetTRSSnapping(!bCachedTRSSnapping);
 		bTRSKeyHeld = true;
 	}
-	else if (!bSurfaceKeyHeld && CommandMatchesKey(ViewportCommands.SurfaceSnapping, InKeyID))
+	else if (!bSurfaceKeyHeld && SurfaceSnapping && CommandMatchesKey(SurfaceSnapping, InKeyID))
 	{
 		CacheSurfaceSnapping();
 
@@ -137,22 +142,24 @@ void UViewportSnapToggleInteraction::OnKeyReleased(const FKey& InKeyID)
 {
 	using namespace UE::Editor::ViewportInteractions;
 
-	if (!FEditorViewportCommands::IsRegistered())
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess)
 	{
 		return;
 	}
 
-	const FEditorViewportCommands& ViewportCommands = FEditorViewportCommands::Get();
+	const TSharedPtr<FUICommandInfo> CurrentTRSSnapToggle = EditorAccess->GetViewportCurrentTRSSnapToggleCommand();
+	const TSharedPtr<FUICommandInfo> SurfaceSnapping = EditorAccess->GetViewportSurfaceSnappingCommand();
 
 	// We check key(s) hold state, since OnQuickToggle could have already set the flag to false.
 	// In that case, do nothing.
 
-	if (bTRSKeyHeld && CommandMatchesKey(ViewportCommands.CurrentTRSSnapToggle, InKeyID))
+	if (bTRSKeyHeld && CurrentTRSSnapToggle && CommandMatchesKey(CurrentTRSSnapToggle, InKeyID))
 	{
 		SetTRSSnapping(bCachedTRSSnapping);
 		bTRSKeyHeld = false;
 	}
-	else if (bSurfaceKeyHeld && CommandMatchesKey(ViewportCommands.SurfaceSnapping, InKeyID))
+	else if (bSurfaceKeyHeld && SurfaceSnapping && CommandMatchesKey(SurfaceSnapping, InKeyID))
 	{
 		SetSurfaceSnapping(bCachedSurfaceSnapping);
 		bSurfaceKeyHeld = false;
@@ -184,9 +191,14 @@ void UViewportSnapToggleInteraction::OnCommandChordChanged()
 
 TArray<TSharedPtr<FUICommandInfo>> UViewportSnapToggleInteraction::GetCommands() const
 {
-	if (FEditorViewportCommands::IsRegistered())
+	if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
-		return { FEditorViewportCommands::Get().CurrentTRSSnapToggle, FEditorViewportCommands::Get().SurfaceSnapping };
+		const TSharedPtr<FUICommandInfo> CurrentTRSSnapToggle = EditorAccess->GetViewportCurrentTRSSnapToggleCommand();
+		const TSharedPtr<FUICommandInfo> SurfaceSnapping = EditorAccess->GetViewportSurfaceSnappingCommand();
+		if (CurrentTRSSnapToggle && SurfaceSnapping)
+		{
+			return { CurrentTRSSnapToggle, SurfaceSnapping };
+		}
 	}
 
 	return {};

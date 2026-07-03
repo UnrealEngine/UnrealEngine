@@ -6,12 +6,12 @@
 
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 
+#include "EditorInteractionEditorContext.h"
+
 #include "Elements/Actor/ActorElementWorldInterface.h"
-#include "Elements/Actor/ActorElementEditorWorldInterface.h"
 #include "Elements/Actor/ActorElementData.h"
 
 #include "Elements/Component/ComponentElementWorldInterface.h"
-#include "Elements/Component/ComponentElementEditorWorldInterface.h"
 #include "Elements/Component/ComponentElementData.h"
 
 #include "GameFramework/Actor.h"
@@ -143,15 +143,40 @@ IRelativeTransformInterface* FRelativeTransformInterfaceRegistry::FindRelativeTr
 	return Interface ? Interface->Get() : nullptr;
 }
 
+void FRelativeTransformInterfaceRegistry::RegisterRelativeTransformInterface(UClass* WorldInterfaceClass, TUniquePtr<IRelativeTransformInterface>&& InInterface)
+{
+	check(WorldInterfaceClass);
+	check(!WorldInterfaceToRelativeTransformInterface.Contains(WorldInterfaceClass));
+	WorldInterfaceToRelativeTransformInterface.Add(WorldInterfaceClass, MoveTemp(InInterface));
+}
+
 void FRelativeTransformInterfaceRegistry::RegisterDefaultInterfaces()
 {
 	FRelativeTransformInterfaceRegistry& Registry = Get();
-	
+
 	Registry.RegisterRelativeTransformInterface<UActorElementWorldInterface>(MakeUnique<FActorRelativeTransformInterface>());
-	Registry.RegisterRelativeTransformInterface<UActorElementEditorWorldInterface>(MakeUnique<FActorRelativeTransformInterface>());
-	
 	Registry.RegisterRelativeTransformInterface<UComponentElementWorldInterface>(MakeUnique<FComponentRelativeTransformInterface>());
-	Registry.RegisterRelativeTransformInterface<UComponentElementEditorWorldInterface>(MakeUnique<FComponentRelativeTransformInterface>());
+}
+
+void FRelativeTransformInterfaceRegistry::RegisterDefaultEditorInterfaces()
+{
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess)
+	{
+		return;
+	}
+
+	FRelativeTransformInterfaceRegistry& Registry = Get();
+
+	if (UClass* ActorEditorClass = EditorAccess->GetActorElementEditorWorldInterfaceClass())
+	{
+		Registry.RegisterRelativeTransformInterface(ActorEditorClass, MakeUnique<FActorRelativeTransformInterface>());
+	}
+
+	if (UClass* ComponentEditorClass = EditorAccess->GetComponentElementEditorWorldInterfaceClass())
+	{
+		Registry.RegisterRelativeTransformInterface(ComponentEditorClass, MakeUnique<FComponentRelativeTransformInterface>());
+	}
 }
 
 void FRelativeTransformInterfaceRegistry::LogOnce(const UClass* InClass) const

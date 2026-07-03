@@ -5,8 +5,6 @@
 =============================================================================*/
 
 #include "CameraController.h"
-#include "EditorModeManager.h"
-#include "EditorModes.h"
 
 
 /** Constructor */

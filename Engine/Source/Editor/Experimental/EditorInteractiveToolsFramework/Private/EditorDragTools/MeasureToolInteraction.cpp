@@ -3,15 +3,16 @@
 #include "EditorDragTools/MeasureToolInteraction.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
-#include "Components/Viewport.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorViewportClientBase.h"
+#include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
 #include "Settings/EditorStyleSettings.h"
-#include "Settings/LevelEditorViewportSettings.h"
+#include "EditorViewportEnums.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "UnrealClient.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UMeasureToolInteraction::UMeasureToolInteraction()

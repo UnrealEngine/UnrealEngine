@@ -6,7 +6,6 @@
 #include "EditorModeInteractionContext.h"
 #include "EditorViewportClientBase.h"
 #include "InteractiveToolsContext.h"
-#include "UnrealWidget.h"
 
 IEditorViewportClientProxy* IEditorViewportClientProxy::CreateViewportClientProxy(FEditorViewportClientBase* InViewportClient)
 {

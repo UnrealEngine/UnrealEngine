@@ -13,7 +13,6 @@
 #include "PropertyEditorModule.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UniquePtr.h"
-#include "Tools/EditorComponentSourceFactory.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SGizmoSettings.h"
@@ -98,6 +97,17 @@ void FEditorInteractiveToolsFrameworkModule::OnPostEngineInit()
 	TRSGizmoChangeDelegate = UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddStatic(
 		&FEditorInteractiveToolsFrameworkModule::OnUsesNewTRSGizmosChanged
 	);
+}
+
+void FEditorInteractiveToolsFrameworkModule::RegisterEditorProviderDependentTypes()
+{
+	if (IEditorInteractionEditorAccess* EditorAccess = IEditorInteractionEditorAccess::Get())
+	{
+		FEditorInteractiveToolsFrameworkGlobals::RegisteredStaticMeshTargetFactoryKey
+			= AddComponentTargetFactory(EditorAccess->CreateStaticMeshComponentTargetFactory());
+	}
+
+	UE::GizmoRotationUtil::FRelativeTransformInterfaceRegistry::RegisterDefaultEditorInterfaces();
 }
 
 // ---------------------------------------------------------------------------
@@ -302,8 +312,14 @@ void FEditorInteractiveToolsFrameworkModule::StartupModule()
 {
 	FEditorTRSGizmoCommands::Register();
 
-	FEditorInteractiveToolsFrameworkGlobals::RegisteredStaticMeshTargetFactoryKey
-		= AddComponentTargetFactory( TUniquePtr<FComponentTargetFactory>{new FStaticMeshComponentTargetFactory{} } );
+	if (GEngine && GEngine->IsInitialized())
+	{
+		RegisterEditorProviderDependentTypes();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEditorInteractiveToolsFrameworkModule::RegisterEditorProviderDependentTypes);
+	}
 
 	// The Interactive Tools Framework needs to be explicitly loaded, at the very least to make sure that
 	// the InteractiveToolsSelectionStoreSubsystem gets initialized.
@@ -335,10 +351,12 @@ void FEditorInteractiveToolsFrameworkModule::StartupModule()
 
 void FEditorInteractiveToolsFrameworkModule::ShutdownModule()
 {
+	// StartupModule binds OnPostEngineInit unconditionally (RegisterEditorProviderDependentTypes) and
+	// conditionally (OnPostEngineInit); remove both regardless of commandlet state.
+	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+
 	if (!IsRunningCommandlet())
 	{
-		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
-
 		UnregisterTabs();
 		UnregisterCustomizations();
 		UnregisterConsoleCommands();

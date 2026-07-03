@@ -4,8 +4,6 @@
 #include "EditorInteractiveGizmoManager.h"
 
 #include "ContextObjectStore.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoConditionalBuilder.h"
 #include "EditorInteractiveGizmoSelectionBuilder.h"

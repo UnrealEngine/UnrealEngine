@@ -10,7 +10,7 @@
 #include "DetailsDisplayManager.h"
 #include "DetailsViewArgs.h"
 #include "DetailsViewObjectFilter.h"
-#include "EditorDirectories.h"
+#include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -582,7 +582,7 @@ FReply SGizmoSettings::SaveSettings()
 				return FReply::Handled();
 			}
 
-			const FString DefaultPath = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_SAVE);
+			const FString DefaultPath = IEditorInteractionEditorAccess::GetChecked()->GetLastGenericSaveDirectory();
 			const FString DefaultFilename = TEXT("GizmoSettings.json");
 			const FString FileTypes = TEXT("JSON Files (*.json)|*.json");
 
@@ -636,7 +636,7 @@ FReply SGizmoSettings::LoadSettings()
 			return FReply::Handled();
 		}
 
-		const FString DefaultPath = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN);
+		const FString DefaultPath = IEditorInteractionEditorAccess::GetChecked()->GetLastGenericOpenDirectory();
 		const FString DefaultFilename = TEXT("GizmoSettings.json");
 		const FString FileTypes = TEXT("JSON Files (*.json)|*.json");
 

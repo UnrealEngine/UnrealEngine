@@ -19,6 +19,13 @@
 #include "ComponentVisualizerManager.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EditorSubsystem.h"
+#include "Tools/DefaultEdMode.h"
+#include "EditorDirectories.h"
+#include "EditorViewportCommands.h"
+#include "Tools/EditorComponentSourceFactory.h"
+#include "ComponentSourceInterfaces.h"
+#include "Elements/Actor/ActorElementEditorWorldInterface.h"
+#include "Elements/Component/ComponentElementEditorWorldInterface.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "InteractiveToolsContext.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -156,6 +163,54 @@ public:
 	virtual void BroadcastDollyPerspectiveCamera(const FVector& Drag, int32 ViewIndex) override
 	{
 		FEditorDelegates::OnDollyPerspectiveCamera.Broadcast(Drag, ViewIndex);
+	}
+
+	virtual void RedrawAllViewports() override
+	{
+		if (GEditor)
+		{
+			GEditor->RedrawAllViewports();
+		}
+	}
+
+	virtual FName GetAssetDefaultModeID() const override
+	{
+		return FAssetEdModes::EM_AssetDefault;
+	}
+
+	virtual FString GetLastGenericSaveDirectory() const override
+	{
+		return FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_SAVE);
+	}
+
+	virtual FString GetLastGenericOpenDirectory() const override
+	{
+		return FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN);
+	}
+
+	virtual TSharedPtr<FUICommandInfo> GetViewportCurrentTRSSnapToggleCommand() const override
+	{
+		return FEditorViewportCommands::IsRegistered() ? FEditorViewportCommands::Get().CurrentTRSSnapToggle : nullptr;
+	}
+
+	virtual TSharedPtr<FUICommandInfo> GetViewportSurfaceSnappingCommand() const override
+	{
+		return FEditorViewportCommands::IsRegistered() ? FEditorViewportCommands::Get().SurfaceSnapping : nullptr;
+	}
+
+	virtual TUniquePtr<FComponentTargetFactory> CreateStaticMeshComponentTargetFactory() const override
+	{
+		return TUniquePtr<FComponentTargetFactory>{new FStaticMeshComponentTargetFactory{}};
+	}
+
+	virtual UClass* GetActorElementEditorWorldInterfaceClass() const override
+	{
+		return UActorElementEditorWorldInterface::StaticClass();
+	}
+
+	virtual UClass* GetComponentElementEditorWorldInterfaceClass() const override
+	{
+		return UComponentElementEditorWorldInterface::StaticClass();
 	}
 
 	virtual UE::Widget::EWidgetMode GetLevelEditorWidgetMode() const override { return GLevelEditorModeTools().GetWidgetMode(); }

@@ -24,8 +24,7 @@ public class EditorInteractiveToolsFramework : ModuleRules
 			{
 				"Core",
 				"InteractiveToolsFramework",
-				"TypedElementFramework", 
-				"UnrealEd",
+				"TypedElementFramework",
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);			
@@ -55,6 +54,7 @@ public class EditorInteractiveToolsFramework : ModuleRules
                 "AnimationCore",
                 "ViewportSnapping", // For ISnappingPolicy support
                 "WorkspaceMenuStructure",
+                "DesktopPlatform",
                 // ... add private dependencies that you statically link with here ...
 			}
             );

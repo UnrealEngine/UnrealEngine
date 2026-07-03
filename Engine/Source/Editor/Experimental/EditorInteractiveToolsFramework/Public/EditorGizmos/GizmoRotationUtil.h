@@ -63,12 +63,20 @@ namespace UE::GizmoRotationUtil
 		template<typename TWorldInterface>
 		void RegisterRelativeTransformInterface(TUniquePtr<IRelativeTransformInterface>&& InInterface)
 		{
-			UClass* WorldInterfaceClass = TWorldInterface::StaticClass();
-			check(!WorldInterfaceToRelativeTransformInterface.Contains(WorldInterfaceClass));
-			WorldInterfaceToRelativeTransformInterface.Add(WorldInterfaceClass, MoveTemp(InInterface));
+			RegisterRelativeTransformInterface(TWorldInterface::StaticClass(), MoveTemp(InInterface));
 		}
 
+		/** Register an interface for the given world-interface UClass. */
+		EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterRelativeTransformInterface(UClass* WorldInterfaceClass, TUniquePtr<IRelativeTransformInterface>&& InInterface);
+
 		static void RegisterDefaultInterfaces();
+
+		/**
+		 * Registers the interfaces for the UnrealEd-owned editor typed-element world interfaces (their UClasses
+		 * come from IEditorInteractionEditorAccess). Deferred to PostEngineInit: the provider is registered by
+		 * UnrealEd during editor init, after this module loads.
+		 */
+		static void RegisterDefaultEditorInterfaces();
 
 		/** Find the registered interface from the given class. Returns a nullptr if noting registered for that class. */
 		IRelativeTransformInterface* FindRelativeTransformInterface(const TTypedElement<ITypedElementWorldInterface>& InElement) const;

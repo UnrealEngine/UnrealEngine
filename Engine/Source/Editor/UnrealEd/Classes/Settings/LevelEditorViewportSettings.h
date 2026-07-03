@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EditorViewportCameraSpeedSettings.h"
+#include "EditorViewportEnums.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
@@ -52,17 +53,6 @@ enum class ELandscapeFoliageEditorControlType : uint8
 };
 
 /**
- * Units used by measuring tool
- */
-UENUM()
-enum EMeasuringToolUnits : int
-{
-	MeasureUnits_Centimeters UMETA(DisplayName="Centimeters"),
-	MeasureUnits_Meters      UMETA(DisplayName="Meters"),
-	MeasureUnits_Kilometers  UMETA(DisplayName="Kilometers")
-};
-
-/**
  * Scroll gesture direction
  */
 UENUM()
@@ -81,19 +71,6 @@ enum class EMaterialKind : uint8
 	Normal,
 	Specular,
 	Emissive,
-};
-
-UENUM()
-enum class EMarqueeSelectionMode : uint8
-{
-	/** Selects anything the marquee touches. */
-	Crossing,
-	/** Selects only items the marquee surrounds. */
-	Window,
-	/** When dragging to the left, select anything the marquee touches. To the right, only select items the marquee surrounds. */
-	CrossLeft,
-	/** When dragging to the right, select anything the marquee touches. To the left, only select items the marquee surrounds. */
-	CrossRight
 };
 
 /**

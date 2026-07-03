@@ -2,7 +2,6 @@
 
 #include "EditorDragTools/DragToolInteraction.h"
 #include "ContextObjectStore.h"
-#include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorModeInteractionContext.h"

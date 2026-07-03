@@ -4,11 +4,11 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
-#include "Components/Viewport.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorViewportClientBase.h"
 #include "EditorViewportCameraSpeedSettings.h"
 #include "Templates/Function.h"
+#include "UnrealClient.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 

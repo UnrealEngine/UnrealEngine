@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransformGizmoEditorSettings.h"
-#include "Editor.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Engine/Engine.h"
@@ -167,9 +166,9 @@ void UTransformGizmoEditorSettings::PostReloadConfig(FProperty* PropertyThatWasL
 	BroadcastNewTRSGizmoChange();
 	BroadcastGizmosParametersChange();
 
-	if (GEditor)
+	if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
-		GEditor->RedrawAllViewports();
+		EditorAccess->RedrawAllViewports();
 	}
 }
 #endif // WITH_EDITOR
@@ -183,9 +182,9 @@ void UTransformGizmoEditorSettings::SetUseExperimentalGizmo(bool bInUseExperimen
 
 		BroadcastNewTRSGizmoChange();
 
-		if (GEditor)
+		if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 		{
-			GEditor->RedrawAllViewports();
+			EditorAccess->RedrawAllViewports();
 		}
 	}
 }
@@ -199,9 +198,9 @@ void UTransformGizmoEditorSettings::SetUseNewTRSGizmo(bool bInUseNewTRSGizmo)
 
 		BroadcastNewTRSGizmoChange();
 
-		if (GEditor)
+		if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 		{
-			GEditor->RedrawAllViewports();
+			EditorAccess->RedrawAllViewports();
 		}
 	}
 }
@@ -240,9 +239,9 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 
 		SaveConfig();
 
-		if (GEditor)
+		if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 		{
-			GEditor->RedrawAllViewports();
+			EditorAccess->RedrawAllViewports();
 		}
 	}
 }
@@ -253,9 +252,9 @@ void UTransformGizmoEditorSettings::SetTransformGizmoAxisMultiplier(float InAxis
 	{
 		GizmosParameters.Style.AxisSizeMultiplier = InAxisMultiplier;
 		BroadcastGizmosParametersChange();
-		if (GEditor)
+		if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 		{
-			GEditor->RedrawAllViewports();
+			EditorAccess->RedrawAllViewports();
 		}
 	}
 

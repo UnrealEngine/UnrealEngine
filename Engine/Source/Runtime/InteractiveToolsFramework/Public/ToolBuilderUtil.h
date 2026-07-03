@@ -6,7 +6,6 @@
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "GameFramework/Actor.h"
-#include "Engine/Selection.h"
 #include "InteractiveToolBuilder.h"
 
 /**

@@ -18,7 +18,6 @@
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyPath.h"
-#include "Settings/EditorProjectSettings.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"

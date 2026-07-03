@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Editor.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 

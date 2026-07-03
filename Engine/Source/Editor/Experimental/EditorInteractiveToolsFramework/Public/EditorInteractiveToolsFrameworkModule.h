@@ -14,8 +14,8 @@ class SDockTab;
 class FEditorInteractiveToolsFrameworkGlobals
 {
 public:
-	// This is the key returned by AddComponentTargetFactory() for the FStaticMeshComponentTargetFactory created/registered
-	// in StartupModule() below. Use this key to find/remove that module registration if you need to.
+	// This is the key returned by AddComponentTargetFactory() for the FStaticMeshComponentTargetFactory
+	// registered at PostEngineInit. Use this key to find/remove that module registration if you need to.
 	static UE_API int32 RegisteredStaticMeshTargetFactoryKey;
 };
 
@@ -33,6 +33,12 @@ private:
 
 	static void OnUsesNewTRSGizmosChanged(bool bInUsesNewTRSGizmos);
 	void OnPostEngineInit();
+
+	// Registers types that depend on the UnrealEd-side IEditorInteractionEditorAccess (the UnrealEd
+	// FStaticMeshComponentTargetFactory and the editor typed-element relative-transform interfaces). The
+	// provider is registered during UEditorEngine::Init, after this module loads, so this is deferred to
+	// PostEngineInit.
+	void RegisterEditorProviderDependentTypes();
 
 	FDelegateHandle TRSGizmoChangeDelegate;
 
