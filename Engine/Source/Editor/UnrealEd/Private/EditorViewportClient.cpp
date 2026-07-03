@@ -272,66 +272,7 @@ public:
 };
 
 
-///////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	FViewportCursorLocation
-//	Contains information about a mouse cursor position within a viewport, transformed into the correct
-//	coordinate system for the viewport.
-//
-///////////////////////////////////////////////////////////////////////////////////////////////////
-FViewportCursorLocation::FViewportCursorLocation(const FSceneView* View, FEditorViewportClient* InViewportClient, int32 X, int32 Y, const bool bInClampToBounds)
-	: Origin(ForceInit), Direction(ForceInit), CursorPos(X, Y)
-{
-	const FVector4 ScreenPos = View->CursorToScreen(static_cast<float>(X), static_cast<float>(Y), 0.0f, bInClampToBounds);
-
-	const FMatrix InvViewMatrix = View->ViewMatrices.GetViewToWorld();
-	const FMatrix InvProjMatrix = View->ViewMatrices.GetClipToView();
-
-	const double ScreenX = ScreenPos.X;
-	const double ScreenY = ScreenPos.Y;
-
-	ViewportClient = InViewportClient;
-
-	if (ViewportClient->IsPerspective())
-	{
-		Origin = View->ViewMatrices.GetViewOrigin();
-		Direction = InvViewMatrix.TransformVector(FVector(InvProjMatrix.TransformFVector4(FVector4(ScreenX * GNearClippingPlane, ScreenY * GNearClippingPlane, 0.0f, GNearClippingPlane)))).GetSafeNormal();
-	}
-	else
-	{
-		Origin = InvViewMatrix.TransformFVector4(InvProjMatrix.TransformFVector4(FVector4(ScreenX, ScreenY, 0.5f, 1.0f)));
-		Direction = InvViewMatrix.TransformVector(FVector(0, 0, 1)).GetSafeNormal();
-	}
-}
-
-FViewportCursorLocation::~FViewportCursorLocation()
-{
-}
-
-ELevelViewportType FViewportCursorLocation::GetViewportType() const
-{
-	return ViewportClient->GetViewportType();
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-//
-//	FViewportClick::FViewportClick - Calculates useful information about a click for the below ClickXXX functions to use.
-//
-///////////////////////////////////////////////////////////////////////////////////////////////////
-FViewportClick::FViewportClick(const FSceneView* View, FEditorViewportClient* ViewportClient, FKey InKey, EInputEvent InEvent, int32 X, int32 Y)
-	: FViewportCursorLocation(View, ViewportClient, X, Y)
-	, Key(InKey), Event(InEvent)
-{
-	ControlDown = ViewportClient->IsCtrlPressed();
-	ShiftDown = ViewportClient->IsShiftPressed();
-	AltDown = ViewportClient->IsAltPressed();
-}
-
 static const FName InputChordName_CameraLockedToWidget = FName("InputChordName_CameraLockedToWidget");
-
-FViewportClick::~FViewportClick()
-{
-}
 
 /**The Maximum Mouse/Camera Speeds Setting supported */
 const uint32 FEditorViewportClient::MaxCameraSpeeds = 8;
@@ -7381,39 +7322,6 @@ void FEditorViewportStats::SendUsageData()
 
 	// Clear all the usage data in case we do it twice.
 	FMemory::Memzero(DataPoints);
-}
-
-UE_DEFINE_TCOMMANDS(FViewportNavigationCommands)
-
-FViewportNavigationCommands::FViewportNavigationCommands()
-	: TCommands<FViewportNavigationCommands>(
-		"EditorViewportClient", // Context name for fast lookup
-		NSLOCTEXT("Contexts", "ViewportNavigation", "Viewport Navigation"), // Localized context name for displaying
-		FName(),
-		FAppStyle::GetAppStyleSetName() // Icon Style Set
-	)
-{
-}
-
-void FViewportNavigationCommands::RegisterCommands()
-{
-	UI_COMMAND(Forward, "Forward", "Moves the camera Forward", EUserInterfaceActionType::Button, FInputChord(EKeys::W));
-	UI_COMMAND(Backward, "Backward", "Moves the camera Backward", EUserInterfaceActionType::Button, FInputChord(EKeys::S));
-	UI_COMMAND(Left, "Left", "Moves the camera Left", EUserInterfaceActionType::Button, FInputChord(EKeys::A));
-	UI_COMMAND(Right, "Right", "Moves the camera Right", EUserInterfaceActionType::Button, FInputChord(EKeys::D));
-
-	UI_COMMAND(WorldUp, "World Up", "Moves the camera Up in world space", EUserInterfaceActionType::Button, FInputChord(EKeys::E));
-	UI_COMMAND(WorldDown, "World Down", "Moves the camera Down in world space", EUserInterfaceActionType::Button, FInputChord(EKeys::Q));
-	UI_COMMAND(LocalUp, "Local Up", "Moves the camera Up in local space", EUserInterfaceActionType::Button, FInputChord(EKeys::R));
-	UI_COMMAND(LocalDown, "Local Down", "Moves the camera Down in local space", EUserInterfaceActionType::Button, FInputChord(EKeys::F));
-
-	UI_COMMAND(FovZoomIn, "FOV Zoom In", "Narrows the camers FOV", EUserInterfaceActionType::Button, FInputChord(EKeys::C));
-	UI_COMMAND(FovZoomOut, "FOV Zoom Out", "Widens the camera FOV", EUserInterfaceActionType::Button, FInputChord(EKeys::Z));
-
-	UI_COMMAND(RotateUp, "Rotate Up", "Rotates the camera Up", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(RotateDown, "Rotate Down", "Rotates the camera Down", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(RotateLeft, "Rotate Left", "Rotates the camera Left", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(RotateRight, "Rotate Right", "Rotates the camera Right", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

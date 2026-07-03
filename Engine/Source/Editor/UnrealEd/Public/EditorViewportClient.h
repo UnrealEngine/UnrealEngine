@@ -24,6 +24,8 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "EditorViewportCameraSpeedSettings.h"
 #include "ViewportCameraTransform.h"
+#include "ViewportClick.h"
+#include "ViewportNavigationCommands.h"
 
 struct FAssetData;
 class FCachedJoystickState;
@@ -66,42 +68,6 @@ namespace EDragTool
 		ViewportChange
 	};
 }
-
-UE_DECLARE_TCOMMANDS(class FViewportNavigationCommands, UNREALED_API)
-
-/**
-* Unreal level editor actions
-*/
-class FViewportNavigationCommands : public TCommands<FViewportNavigationCommands>
-{
-
-public:
-	UNREALED_API FViewportNavigationCommands();
-
-	/**
-	* Initialize commands
-	*/
-	UNREALED_API virtual void RegisterCommands() override;
-
-
-	TSharedPtr< FUICommandInfo > Forward;
-	TSharedPtr< FUICommandInfo > Backward;
-	TSharedPtr< FUICommandInfo > Left;
-	TSharedPtr< FUICommandInfo > Right;
-
-	TSharedPtr< FUICommandInfo > WorldUp;
-	TSharedPtr< FUICommandInfo > WorldDown;
-	TSharedPtr< FUICommandInfo > LocalUp;
-	TSharedPtr< FUICommandInfo > LocalDown;
-
-	TSharedPtr< FUICommandInfo > FovZoomIn;
-	TSharedPtr< FUICommandInfo > FovZoomOut;
-
-	TSharedPtr< FUICommandInfo > RotateUp;
-	TSharedPtr< FUICommandInfo > RotateDown;
-	TSharedPtr< FUICommandInfo > RotateLeft;
-	TSharedPtr< FUICommandInfo > RotateRight;
-};
 
 // FPrioritizedInputChord
 //
@@ -164,53 +130,6 @@ private:
 	FKey Key;
 	/** Key event */
 	EInputEvent InputEvent;
-};
-
-
-/**
- * Contains information about a mouse cursor position within a viewport, transformed into the correct coordinate
- * system for the viewport.
- */
-struct FViewportCursorLocation
-{
-public:
-	UNREALED_API FViewportCursorLocation( const FSceneView* View, FEditorViewportClient* InViewportClient, int32 X, int32 Y, const bool bInClampToBounds = true );
-	UNREALED_API virtual ~FViewportCursorLocation();
-
-	const FVector&		GetOrigin()			const	{ return Origin; }
-	const FVector&		GetDirection()		const	{ return Direction; }
-	const FIntPoint&	GetCursorPos()		const	{ return CursorPos; }
-	ELevelViewportType	GetViewportType()	const;
-	FEditorViewportClient*	GetViewportClient()	const	{ return ViewportClient; }
-
-private:
-	FVector	Origin;
-	FVector	Direction;
-	FIntPoint CursorPos;
-	FEditorViewportClient* ViewportClient;
-};
-
-struct FViewportClick : public FViewportCursorLocation
-{
-public:
-	UNREALED_API FViewportClick( const FSceneView* View, FEditorViewportClient* ViewportClient, FKey InKey, EInputEvent InEvent, int32 X, int32 Y );
-	UNREALED_API virtual ~FViewportClick();
-
-	/** @return The 2D screenspace cursor position of the mouse when it was clicked. */
-	const FIntPoint&	GetClickPos()	const	{ return GetCursorPos(); }
-	const FKey&			GetKey()		const	{ return Key; }
-	EInputEvent			GetEvent()		const	{ return Event; }
-
-	virtual bool	IsControlDown()	const			{ return ControlDown; }
-	virtual bool	IsShiftDown()	const			{ return ShiftDown; }
-	virtual bool	IsAltDown()		const			{ return AltDown; }
-
-private:
-	FKey		Key;
-	EInputEvent	Event;
-	bool		ControlDown,
-				ShiftDown,
-				AltDown;
 };
 
 

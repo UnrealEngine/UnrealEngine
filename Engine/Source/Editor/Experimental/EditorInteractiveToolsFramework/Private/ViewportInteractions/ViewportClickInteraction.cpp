@@ -4,8 +4,9 @@
 
 #include "BaseBehaviors/DoubleClickBehavior.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "SceneView.h"
+#include "ViewportClick.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 void UViewportClickInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)
@@ -123,11 +124,8 @@ void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)
 
 			if (FSceneView* View = EditorViewportClient->CalcSceneView(&ViewFamily))
 			{
-				// FViewportClick still requires the UnrealEd client type; every editor viewport client
-				// derives from FEditorViewportClient, so this downcast holds until FViewportClick is
-				// retyped against FEditorViewportClientBase.
 				const FViewportClick ViewportClick(
-					View, static_cast<FEditorViewportClient*>(EditorViewportClient), LastChangedMouseButton, LastInputEvent, CurrentClickPosX, CurrentClickPosY
+					View, EditorViewportClient, LastChangedMouseButton, LastInputEvent, CurrentClickPosX, CurrentClickPosY
 				);
 
 				ProcessClick_Internal(ViewportClick, HitProxy, *View);

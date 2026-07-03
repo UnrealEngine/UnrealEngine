@@ -46,7 +46,7 @@ void FEntityPrefabEditorContextMenu::SummonMenuInViewport(TSharedRef<FEntityPref
 	// Show the menu
 	if (ClickInfo && ClickInfo->GetViewportClient())
 	{
-		TSharedPtr<SEditorViewport> ViewportWidget = ClickInfo->GetViewportClient()->GetEditorViewportWidget();
+		TSharedPtr<SEditorViewport> ViewportWidget = static_cast<FEditorViewportClient*>(ClickInfo->GetViewportClient())->GetEditorViewportWidget();
 		if (MenuWidget.IsValid() && ViewportWidget.IsValid())
 		{
 			const FVector2d MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
@@ -406,13 +406,13 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 									FBoxSphereBounds Bounds;
 									if (WorldInterface.GetBounds(Bounds))
 									{
-										ContextObject->ClickInfo->GetViewportClient()->FocusViewportOnBox(Bounds.GetBox());
+										static_cast<FEditorViewportClient*>(ContextObject->ClickInfo->GetViewportClient())->FocusViewportOnBox(Bounds.GetBox());
 										return;
 									}
 								}
 							}
 
-							ContextObject->Toolkit.Pin()->FocusOnClickedPoint( ContextObject->ClickInfo->GetViewportClient(), ContextObject->ClickInfo->GetOrigin());
+							ContextObject->Toolkit.Pin()->FocusOnClickedPoint( static_cast<FEditorViewportClient*>(ContextObject->ClickInfo->GetViewportClient()), ContextObject->ClickInfo->GetOrigin());
 						})
 					));
 				}

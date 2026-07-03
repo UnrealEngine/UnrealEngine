@@ -55,6 +55,7 @@ public class ChaosVisualDebugger : ModuleRules
 				"PropertyEditor",
 				"DerivedDataCache",
 				"ToolWidgets",
+				"EditorViewport",
 				"UnrealEd"
 			});
 

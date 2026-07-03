@@ -13,6 +13,7 @@ public class EditorViewport : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"InputCore",
+				"Slate",
 				"SlateCore",
 				"EditorFramework",
 			}

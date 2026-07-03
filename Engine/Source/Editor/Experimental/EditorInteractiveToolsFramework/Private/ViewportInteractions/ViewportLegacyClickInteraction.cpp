@@ -2,7 +2,8 @@
 
 #include "ViewportInteractions/ViewportLegacyClickInteraction.h"
 
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
+#include "ViewportClick.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 
 UViewportLegacyClickInteraction::UViewportLegacyClickInteraction()

@@ -2,8 +2,9 @@
 
 #include "ViewportInteractions/ViewportFOVInteraction.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
+#include "ViewportNavigationCommands.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportFOVInteraction::UViewportFOVInteraction()

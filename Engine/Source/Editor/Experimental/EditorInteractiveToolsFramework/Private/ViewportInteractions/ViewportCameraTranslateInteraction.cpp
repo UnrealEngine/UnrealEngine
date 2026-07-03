@@ -3,8 +3,9 @@
 #include "ViewportInteractions/ViewportCameraTranslateInteraction.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "CameraController.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
 #include "ViewportClientNavigationHelper.h"
+#include "ViewportNavigationCommands.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "Framework/Application/SlateApplication.h"
 
