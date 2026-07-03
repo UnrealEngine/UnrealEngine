@@ -54,6 +54,52 @@ public:
 	virtual void SetSnapToSurfaceEnabled(bool bEnabled) override { GetMutableDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled = bEnabled; }
 	virtual void SetAllowTranslateRotateZWidget(bool bAllow) override { GetMutableDefault<ULevelEditorViewportSettings>()->bAllowTranslateRotateZWidget = bAllow; }
 
+	// --- ULevelEditorViewportSettings members mirrored by UTransformGizmoEditorSettings ---
+	virtual bool GetAllowArcballRotate() const override { return GetDefault<ULevelEditorViewportSettings>()->bAllowArcballRotate; }
+	virtual bool GetAllowScreenRotate() const override { return GetDefault<ULevelEditorViewportSettings>()->bAllowScreenRotate; }
+	virtual bool GetAllowEditWidgetAxisDisplay() const override { return GetDefault<ULevelEditorViewportSettings>()->bAllowEditWidgetAxisDisplay; }
+	virtual bool GetAllowTranslateRotateZWidget() const override { return GetDefault<ULevelEditorViewportSettings>()->bAllowTranslateRotateZWidget; }
+
+	virtual void SetAllowArcballRotate(bool bAllow) override { GetMutableDefault<ULevelEditorViewportSettings>()->bAllowArcballRotate = bAllow; }
+	virtual void SetAllowScreenRotate(bool bAllow) override { GetMutableDefault<ULevelEditorViewportSettings>()->bAllowScreenRotate = bAllow; }
+	virtual void SetAllowEditWidgetAxisDisplay(bool bAllow) override { GetMutableDefault<ULevelEditorViewportSettings>()->bAllowEditWidgetAxisDisplay = bAllow; }
+
+	virtual void SaveViewportSettingsConfig() override { GetMutableDefault<ULevelEditorViewportSettings>()->SaveConfig(); }
+
+	virtual FDelegateHandle RegisterViewportSettingsChangedHandler(TFunction<void(int32)> Handler) override
+	{
+		return GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda(
+			[Handler = MoveTemp(Handler)](FName InPropertyName)
+			{
+				static const FName AllowArcballRotateName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowArcballRotate);
+				static const FName AllowScreenRotateName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowScreenRotate);
+				static const FName AllowEditWidgetAxisDisplayName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowEditWidgetAxisDisplay);
+				static const FName AllowTranslateRotateZWidgetName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowTranslateRotateZWidget);
+
+				if (InPropertyName == AllowArcballRotateName)
+				{
+					Handler(static_cast<int32>(EViewportSettingChange::AllowArcballRotate));
+				}
+				else if (InPropertyName == AllowScreenRotateName)
+				{
+					Handler(static_cast<int32>(EViewportSettingChange::AllowScreenRotate));
+				}
+				else if (InPropertyName == AllowEditWidgetAxisDisplayName)
+				{
+					Handler(static_cast<int32>(EViewportSettingChange::AllowEditWidgetAxisDisplay));
+				}
+				else if (InPropertyName == AllowTranslateRotateZWidgetName)
+				{
+					Handler(static_cast<int32>(EViewportSettingChange::AllowTranslateRotateZWidget));
+				}
+			});
+	}
+
+	virtual void UnregisterViewportSettingsChangedHandler(FDelegateHandle Handle) override
+	{
+		GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().Remove(Handle);
+	}
+
 	// --- GEditor grid accessors ---
 	virtual float GetGridSize() const override { return GEditor->GetGridSize(); }
 	virtual float GetScaleGridSize() const override { return GEditor->GetScaleGridSize(); }
@@ -105,6 +151,11 @@ public:
 	{
 		UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 		return BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
+	}
+
+	virtual void BroadcastDollyPerspectiveCamera(const FVector& Drag, int32 ViewIndex) override
+	{
+		FEditorDelegates::OnDollyPerspectiveCamera.Broadcast(Drag, ViewIndex);
 	}
 
 	virtual UE::Widget::EWidgetMode GetLevelEditorWidgetMode() const override { return GLevelEditorModeTools().GetWidgetMode(); }

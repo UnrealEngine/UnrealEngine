@@ -4,18 +4,26 @@
 #include "Editor.h"
 #include "EditorInteractionEditorContext.h"
 #include "EditorInteractiveGizmoManager.h"
-#include "Settings/LevelEditorViewportSettings.h"
+#include "Engine/Engine.h"
+#include "Misc/CoreDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmoEditorSettings)
 
 UTransformGizmoEditorSettings::UTransformGizmoEditorSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	// ULevelEditorViewportSettings is reached through IEditorInteractionEditorAccess, which UnrealEd installs
+	// during UEditorEngine::Init() — i.e. before FCoreDelegates PostEngineInit broadcasts. This CDO is
+	// constructed earlier (config/CDO creation), so the initial sync + change subscription are deferred to
+	// PostEngineInit (mirroring the module's own guard); subscribing here would run before the provider exists
+	// and silently drop the subscription and initial sync.
+	if (GEngine && GEngine->IsInitialized())
 	{
-		SyncFromLevelEditorSettings();
-
-		ViewportSettings->OnSettingChanged().AddUObject(this, &UTransformGizmoEditorSettings::OnLegacySettingChanged);
+		RegisterLevelEditorSettingsSync();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UTransformGizmoEditorSettings::RegisterLevelEditorSettingsSync);
 	}
 }
 
@@ -119,44 +127,33 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 	}
 	else if (ChangedPropertyName == EnableArcballRotateName)
 	{
-		if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
-		{
-			ViewportSettings->bAllowArcballRotate = bEnableArcballRotate;
-		}
+		IEditorInteractionEditorAccess::GetChecked()->SetAllowArcballRotate(bEnableArcballRotate);
 	}
 	else if (ChangedPropertyName == EnableScreenRotateName)
 	{
-		if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
-		{
-			ViewportSettings->bAllowScreenRotate = bEnableScreenRotate;
-		}
+		IEditorInteractionEditorAccess::GetChecked()->SetAllowScreenRotate(bEnableScreenRotate);
 	}
 	else if (ChangedPropertyName == EnableAxisDrawingName)
 	{
-		if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
-		{
-			ViewportSettings->bAllowEditWidgetAxisDisplay = bEnableAxisDrawing;
-		}
+		IEditorInteractionEditorAccess::GetChecked()->SetAllowEditWidgetAxisDisplay(bEnableAxisDrawing);
 	}
 	else if (ChangedPropertyName == EnableCombinedTranslateRotateName)
 	{
-		if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+		IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::GetChecked();
+		EditorAccess->SetAllowTranslateRotateZWidget(bEnableCombinedTranslateRotate);
+
+		// Mirror behavior in ULevelEditorViewportSettings::PostEditChangeProperty() for responding to this property
+		if (bEnableCombinedTranslateRotate)
 		{
-			ViewportSettings->bAllowTranslateRotateZWidget = bEnableCombinedTranslateRotate;
-			
-			// Mirror behavior in ULevelEditorViewportSettings::PostEditChangeProperty() for responding to this property
-			if (bEnableCombinedTranslateRotate)
-			{
-				// The combined gizmo only works with the legacy gizmo stack
-				UEditorInteractiveGizmoManager::SetTransformGizmoVersion(0);
-				IEditorInteractionEditorAccess::GetChecked()->SetLevelEditorWidgetMode(UE::Widget::WM_TranslateRotateZ);
-			}
-			else if (IEditorInteractionEditorAccess::GetChecked()->GetLevelEditorWidgetMode() == UE::Widget::WM_TranslateRotateZ)
-			{
-				IEditorInteractionEditorAccess::GetChecked()->SetLevelEditorWidgetMode(UE::Widget::WM_Translate);
-			}
-			ViewportSettings->SaveConfig();
+			// The combined gizmo only works with the legacy gizmo stack
+			UEditorInteractiveGizmoManager::SetTransformGizmoVersion(0);
+			EditorAccess->SetLevelEditorWidgetMode(UE::Widget::WM_TranslateRotateZ);
 		}
+		else if (EditorAccess->GetLevelEditorWidgetMode() == UE::Widget::WM_TranslateRotateZ)
+		{
+			EditorAccess->SetLevelEditorWidgetMode(UE::Widget::WM_Translate);
+		}
+		EditorAccess->SaveViewportSettingsConfig();
 	}
 }
 
@@ -286,55 +283,81 @@ void UTransformGizmoEditorSettings::BroadcastGizmosParametersChange() const
 
 void UTransformGizmoEditorSettings::SyncFromLevelEditorSettings()
 {
-	if (ULevelEditorViewportSettings* const ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
+	if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
 	{
-		bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
-		bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
-		bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
-		bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
+		bEnableArcballRotate = EditorAccess->GetAllowArcballRotate();
+		bEnableScreenRotate = EditorAccess->GetAllowScreenRotate();
+		bEnableAxisDrawing = EditorAccess->GetAllowEditWidgetAxisDisplay();
+		bEnableCombinedTranslateRotate = EditorAccess->GetAllowTranslateRotateZWidget();
 	}
 }
 
-void UTransformGizmoEditorSettings::OnLegacySettingChanged(FName InPropertyName)
+void UTransformGizmoEditorSettings::RegisterLevelEditorSettingsSync()
 {
-	// Retrieving names from ULevelEditorViewportSettings
-	static const FName AllowArcballRotateName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowArcballRotate);
-	static const FName AllowScreenRotateName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowScreenRotate);
-	static const FName AllowEditWidgetAxisDisplayName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowEditWidgetAxisDisplay);
-	static const FName AllowTranslateRotateZWidgetName = GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowTranslateRotateZWidget);
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess || ViewportSettingsChangedHandle.IsValid())
+	{
+		return;
+	}
 
-	if (InPropertyName == AllowArcballRotateName)
-	{
-		if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
+	// Registration-time initial sync (replaces the former CDO-ctor sync).
+	SyncFromLevelEditorSettings();
+
+	ViewportSettingsChangedHandle = EditorAccess->RegisterViewportSettingsChangedHandler(
+		[WeakThis = MakeWeakObjectPtr(this)](int32 InChangeId)
 		{
-			bEnableArcballRotate = ViewportSettings->bAllowArcballRotate;
-		}
-	}
-	else if (InPropertyName == AllowScreenRotateName)
-	{
-		if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
-		{
-			bEnableScreenRotate = ViewportSettings->bAllowScreenRotate;
-		}
-	}
-	else if (InPropertyName == AllowEditWidgetAxisDisplayName)
-	{
-		if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
-		{
-			bEnableAxisDrawing = ViewportSettings->bAllowEditWidgetAxisDisplay;
-		}
-	}
-	else if (InPropertyName == AllowTranslateRotateZWidgetName)
-	{
-		if (const ULevelEditorViewportSettings* const ViewportSettings = GetDefault<ULevelEditorViewportSettings>())
-		{
-			bEnableCombinedTranslateRotate = ViewportSettings->bAllowTranslateRotateZWidget;
-			
-			// The combined translate/rotate widget is a legacy-gizmo feature. Enabling it should disable the new gizmo stack.
-			if (bEnableCombinedTranslateRotate)
+			if (UTransformGizmoEditorSettings* const Strong = WeakThis.Get())
 			{
-				UEditorInteractiveGizmoManager::SetTransformGizmoVersion(0);
+				Strong->OnLegacySettingChanged(InChangeId);
 			}
+		});
+}
+
+void UTransformGizmoEditorSettings::BeginDestroy()
+{
+	if (ViewportSettingsChangedHandle.IsValid())
+	{
+		// Provider may already be unregistered during editor exit (PreExit) — tolerate its absence.
+		if (IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get())
+		{
+			EditorAccess->UnregisterViewportSettingsChangedHandler(ViewportSettingsChangedHandle);
 		}
+		ViewportSettingsChangedHandle.Reset();
+	}
+
+	Super::BeginDestroy();
+}
+
+void UTransformGizmoEditorSettings::OnLegacySettingChanged(int32 InChangeId)
+{
+	IEditorInteractionEditorAccess* const EditorAccess = IEditorInteractionEditorAccess::Get();
+	if (!EditorAccess)
+	{
+		return;
+	}
+
+	switch (static_cast<IEditorInteractionEditorAccess::EViewportSettingChange>(InChangeId))
+	{
+	case IEditorInteractionEditorAccess::EViewportSettingChange::AllowArcballRotate:
+		bEnableArcballRotate = EditorAccess->GetAllowArcballRotate();
+		break;
+
+	case IEditorInteractionEditorAccess::EViewportSettingChange::AllowScreenRotate:
+		bEnableScreenRotate = EditorAccess->GetAllowScreenRotate();
+		break;
+
+	case IEditorInteractionEditorAccess::EViewportSettingChange::AllowEditWidgetAxisDisplay:
+		bEnableAxisDrawing = EditorAccess->GetAllowEditWidgetAxisDisplay();
+		break;
+
+	case IEditorInteractionEditorAccess::EViewportSettingChange::AllowTranslateRotateZWidget:
+		bEnableCombinedTranslateRotate = EditorAccess->GetAllowTranslateRotateZWidget();
+
+		// The combined translate/rotate widget is a legacy-gizmo feature. Enabling it should disable the new gizmo stack.
+		if (bEnableCombinedTranslateRotate)
+		{
+			UEditorInteractiveGizmoManager::SetTransformGizmoVersion(0);
+		}
+		break;
 	}
 }

@@ -96,7 +96,20 @@ private:
 	/** Writes to Gizmos settings from the current LevelEditorSettings. */
 	UE_API void SyncFromLevelEditorSettings();
 
-	UE_API void OnLegacySettingChanged(FName InPropertyName);
+	/**
+	 * Deferred (PostEngineInit) initial sync + change-handler registration through IEditorInteractionEditorAccess.
+	 * The provider is installed during editor-engine init, before PostEngineInit; the CDO is constructed earlier,
+	 * so this must not run at construction time.
+	 */
+	UE_API void RegisterLevelEditorSettingsSync();
+
+	/** Reacts to a mirrored ULevelEditorViewportSettings change (IEditorInteractionEditorAccess::EViewportSettingChange, int32-erased). */
+	UE_API void OnLegacySettingChanged(int32 InChangeId);
+
+	UE_API virtual void BeginDestroy() override;
+
+private:
+	FDelegateHandle ViewportSettingsChangedHandle;
 };
 
 #undef UE_API

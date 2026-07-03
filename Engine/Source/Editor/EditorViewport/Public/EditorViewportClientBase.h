@@ -12,6 +12,9 @@
 
 #define UE_API EDITORVIEWPORT_API
 
+/** Divisor damping the orthographic mouse-wheel zoom step (viewport-core camera constant). */
+#define CAMERA_ZOOM_DAMPEN			200.f
+
 class AActor;
 class FEditorModeTools;
 struct FEditorViewportCameraSpeedSettings;

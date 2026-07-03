@@ -103,6 +103,56 @@ public:
 	/** GetMutableDefault<ULevelEditorViewportSettings>()->bAllowTranslateRotateZWidget = bAllow. */
 	virtual void SetAllowTranslateRotateZWidget(bool bAllow) = 0;
 
+	// --- ULevelEditorViewportSettings members mirrored by UTransformGizmoEditorSettings ---
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bAllowArcballRotate. */
+	virtual bool GetAllowArcballRotate() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bAllowScreenRotate. */
+	virtual bool GetAllowScreenRotate() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bAllowEditWidgetAxisDisplay. */
+	virtual bool GetAllowEditWidgetAxisDisplay() const = 0;
+
+	/** GetDefault<ULevelEditorViewportSettings>()->bAllowTranslateRotateZWidget. */
+	virtual bool GetAllowTranslateRotateZWidget() const = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->bAllowArcballRotate = bAllow. */
+	virtual void SetAllowArcballRotate(bool bAllow) = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->bAllowScreenRotate = bAllow. */
+	virtual void SetAllowScreenRotate(bool bAllow) = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->bAllowEditWidgetAxisDisplay = bAllow. */
+	virtual void SetAllowEditWidgetAxisDisplay(bool bAllow) = 0;
+
+	/** GetMutableDefault<ULevelEditorViewportSettings>()->SaveConfig(). */
+	virtual void SaveViewportSettingsConfig() = 0;
+
+	/**
+	 * Erased id for the ULevelEditorViewportSettings properties UTransformGizmoEditorSettings mirrors. The
+	 * UnrealEd impl maps the real property names (GET_MEMBER_NAME_CHECKED) to these values so EITF does not
+	 * reference the settings type; only these properties are forwarded through the change handler.
+	 */
+	enum class EViewportSettingChange : int32
+	{
+		AllowArcballRotate,
+		AllowScreenRotate,
+		AllowEditWidgetAxisDisplay,
+		AllowTranslateRotateZWidget,
+	};
+
+	/**
+	 * Subscribes Handler to ULevelEditorViewportSettings::OnSettingChanged(), invoking it (with the erased
+	 * EViewportSettingChange id) only for the mirrored properties. Registration replaces the settings CDO's
+	 * former OnSettingChanged subscription; call it once the provider exists (PostEngineInit) — see
+	 * UTransformGizmoEditorSettings.
+	 */
+	virtual FDelegateHandle RegisterViewportSettingsChangedHandler(TFunction<void(int32 /*EViewportSettingChange*/)> Handler) = 0;
+
+	/** Removes a handler added by RegisterViewportSettingsChangedHandler. */
+	virtual void UnregisterViewportSettingsChangedHandler(FDelegateHandle Handle) = 0;
+
 	// --- GEditor grid accessors ---
 
 	/** GEditor->GetGridSize(). */
@@ -152,6 +202,9 @@ public:
 
 	/** GEditor->GetEditorSubsystem<UBrushEditingSubsystem>()->IsGeometryEditorModeActive() (false when the subsystem is absent). */
 	virtual bool IsGeometryEditorModeActive() = 0;
+
+	/** FEditorDelegates::OnDollyPerspectiveCamera.Broadcast(Drag, ViewIndex). */
+	virtual void BroadcastDollyPerspectiveCamera(const FVector& Drag, int32 ViewIndex) = 0;
 
 	// --- Global GLevelEditorModeTools() widget-mode verbs ---
 

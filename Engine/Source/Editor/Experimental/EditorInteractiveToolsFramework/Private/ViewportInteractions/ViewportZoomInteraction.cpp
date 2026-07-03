@@ -4,8 +4,10 @@
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
+#include "Components/Viewport.h"
 #include "EditorInteractionEditorContext.h"
-#include "EditorViewportClient.h"
+#include "EditorViewportClientBase.h"
+#include "EditorViewportCameraSpeedSettings.h"
 #include "Templates/Function.h"
 #include "ViewportClientNavigationHelper.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
@@ -310,7 +312,7 @@ void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 	constexpr bool bDollyCamera = true;
 	EditorViewportClient->MoveViewportCamera(Drag, FRotator::ZeroRotator, bDollyCamera);
 
-	FEditorDelegates::OnDollyPerspectiveCamera.Broadcast(Drag, EditorViewportClient->ViewIndex);
+	IEditorInteractionEditorAccess::GetChecked()->BroadcastDollyPerspectiveCamera(Drag, EditorViewportClient->ViewIndex);
 
 	EditorViewportClient->Invalidate(true, true);
 
