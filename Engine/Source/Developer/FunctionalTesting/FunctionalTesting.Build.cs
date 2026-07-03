@@ -37,13 +37,6 @@ public class FunctionalTesting : ModuleRules
 					"SessionFrontend"
 				}
 			);
-
-			// Circular references that need to be cleaned up
-			CircularlyReferencedDependentModules.AddRange(
-				new string[] {
-					"UnrealEd",
-				}
-			);
 		}
 
 		//make sure this is compiled for binary builds

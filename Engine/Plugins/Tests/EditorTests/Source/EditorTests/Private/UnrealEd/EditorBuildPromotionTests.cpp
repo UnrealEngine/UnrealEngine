@@ -59,6 +59,8 @@
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Tests/AutomationEditorPromotionCommon.h"
+#include "AutomationScreenshotOptions.h"
+#include "Interfaces/IMainFrameModule.h"
 
 //Assets
 #include "AssetRegistry/ARFilter.h"
@@ -130,6 +132,65 @@ namespace EditorBuildPromotionTestUtils
 	static FString GetFullPath()
 	{
 		return FPackageName::FilenameToLongPackageName(FPaths::ProjectContentDir() + TEXT("EditorPromotionTest"));
+	}
+
+	/**
+	* Takes an automation screenshot
+	*
+	* @param ScreenshotName - The sub name to use for the screenshot
+	*/
+	static void TakeScreenshot(const FString& ScreenshotName, const FAutomationScreenshotOptions& Options, bool bUseTopWindow = false)
+	{
+		TSharedPtr<SWindow> Window;
+
+		if (bUseTopWindow)
+		{
+			Window = FSlateApplication::Get().GetActiveTopLevelWindow();
+		}
+		else
+		{
+			//Find the main editor window
+			IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+			TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+			if (ParentWindow.IsValid() == false)
+			{
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "ERROR: Could not find the main editor window.");
+				return;
+			}
+
+			Window = ParentWindow;
+		}
+
+		if (Window.IsValid())
+		{
+			TSharedRef<SWidget> WindowRef = Window.ToSharedRef();
+
+			TArray<FColor> OutImageData;
+			FIntVector OutImageSize;
+			if (FSlateApplication::Get().TakeScreenshot(WindowRef, OutImageData, OutImageSize))
+			{
+				FAutomationScreenshotData Data = AutomationCommon::BuildScreenshotData(TEXT("Editor"), TEXT("PromotionTest"), ScreenshotName, OutImageSize.X, OutImageSize.Y);
+
+				// Copy the relevant data into the metadata for the screenshot.
+				Data.bHasComparisonRules = true;
+				Data.ToleranceRed = Options.ToleranceAmount.Red;
+				Data.ToleranceGreen = Options.ToleranceAmount.Green;
+				Data.ToleranceBlue = Options.ToleranceAmount.Blue;
+				Data.ToleranceAlpha = Options.ToleranceAmount.Alpha;
+				Data.ToleranceMinBrightness = Options.ToleranceAmount.MinBrightness;
+				Data.ToleranceMaxBrightness = Options.ToleranceAmount.MaxBrightness;
+				Data.bIgnoreAntiAliasing = Options.bIgnoreAntiAliasing;
+				Data.bIgnoreColors = Options.bIgnoreColors;
+				Data.MaximumLocalError = Options.MaximumLocalError;
+				Data.MaximumGlobalError = Options.MaximumGlobalError;
+
+				FAutomationTestFramework::Get().OnScreenshotCaptured().ExecuteIfBound(OutImageData, Data);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to find editor window for screenshot (%ls)", *ScreenshotName);
+		}
 	}
 
 	/**
@@ -2228,7 +2289,7 @@ namespace BuildPromotionTestHelper
 			ULevel* Level = World->GetCurrentLevel();
 
 			UE_LOGF(LogEditorBuildPromotionTests, Display, "Taking a screenshot");
-			FEditorPromotionTestUtilities::TakeScreenshot(TEXT("VisibilityOff"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
+			EditorBuildPromotionTestUtils::TakeScreenshot(TEXT("VisibilityOff"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
 
 			UE_LOGF(LogEditorBuildPromotionTests, Display, "Turning level visibility on");
 			bool bShouldBeVisible = true;
@@ -2247,7 +2308,7 @@ namespace BuildPromotionTestHelper
 			ULevel* Level = World->GetCurrentLevel();
 
 			UE_LOGF(LogEditorBuildPromotionTests, Display, "Taking a screenshot");
-			FEditorPromotionTestUtilities::TakeScreenshot(TEXT("VisibilityOn"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
+			EditorBuildPromotionTestUtils::TakeScreenshot(TEXT("VisibilityOn"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
 
 			FEditorFileUtils::SaveLevel(Level, TEXT("/Game/Maps/EditorBuildPromotionTest"));
 			GUnrealEd->Exec(World, TEXT("MAP REBUILD ALLVISIBLE"));

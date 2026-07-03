@@ -37,6 +37,10 @@ namespace UnrealBuildTool.Rules
 					"AutomationTest"
 				}
 			);
+
+			PrivateIncludePathModuleNames.AddRange([
+				"FunctionalTesting",
+			]);
 		}
     }
 }

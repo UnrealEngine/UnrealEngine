@@ -108,7 +108,6 @@
 #include "EditorViewportTabContent.h"
 #include "EditorViewportCommands.h"
 #include "Viewports/SDepthBar.h"
-#include "FunctionalUIScreenshotTest.h"
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
 #include "SActionableMessageViewportWidget.h"

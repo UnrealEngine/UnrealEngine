@@ -73,7 +73,6 @@ public class UnrealEd : ModuleRules
 				"UnrealEdMessages",
 				"BlueprintGraph",
 				"HTTP",
-				"FunctionalTesting",
 				"AutomationController",
 				"Localization",
 				"NetworkFileSystem",

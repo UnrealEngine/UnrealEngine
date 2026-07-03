@@ -21,7 +21,6 @@
 #include "SSurfaceProperties.h"
 #include "SurfaceIterators.h"
 #include "ScopedTransaction.h"
-#include "FunctionalTest.h"
 #include "MaterialList.h"
 
 #define LOCTEXT_NAMESPACE "FLevelEditorGenericDetails"
