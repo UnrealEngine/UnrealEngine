@@ -23,7 +23,6 @@
 #include "HModel.h"
 #include "CanvasTypes.h"
 #include "Subsystems/BrushEditingSubsystem.h"
-#include "LevelEditorSubsystem.h"
 #include "SceneView.h"
 #include "EditorDragTools/FrustumSelectInteraction.h"
 
@@ -116,7 +115,7 @@ void FDragTool_ActorFrustumSelect::EndDrag()
 
 	if( !bEditorModeHandledSelection && !bComponentVisHandledSelection)
 	{
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
 		SelectionSet->Modify();
 
 		FWorldSelectionElementArgs SeletionArgs

@@ -11,7 +11,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor.h"
 #include "EditorSupportDelegates.h"
-#include "LevelEditorActions.h"
+#include "LevelEditorBridge.h"
 
 float UEditorEngine::GetGridSize() const
 {
@@ -40,9 +40,11 @@ void UEditorEngine::SetGridSize( int32 InIndex )
 	ViewportSettings->CurrentPosGridSize = FMath::Clamp<int32>( InIndex, 0, GetCurrentPositionGridArray().Num() - 1 );
 
 	// If user is editing snapping values, we assume they also want snapping turned on
-	if (!FLevelEditorActionCallbacks::LocationGridSnap_IsChecked())
+	ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+	check(LevelEditorBridge);
+	if (!LevelEditorBridge->IsLocationGridSnapChecked())
 	{
-		FLevelEditorActionCallbacks::LocationGridSnap_Clicked();
+		LevelEditorBridge->ToggleLocationGridSnap();
 	}
 
 	ViewportSettings->PostEditChange();
@@ -134,9 +136,11 @@ void UEditorEngine::SetRotGridSize( int32 InIndex, ERotationGridMode InGridMode 
 	ViewportSettings->CurrentRotGridSize = FMath::Clamp<int32>( InIndex, 0, RotGridSizes.Num() - 1 );
 
 	// If user is editing snapping values, we assume they also want snapping turned on
-	if (!FLevelEditorActionCallbacks::RotationGridSnap_IsChecked())
+	ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+	check(LevelEditorBridge);
+	if (!LevelEditorBridge->IsRotationGridSnapChecked())
 	{
-		FLevelEditorActionCallbacks::RotationGridSnap_Clicked();
+		LevelEditorBridge->ToggleRotationGridSnap();
 	}
 
 	ViewportSettings->PostEditChange();
@@ -185,9 +189,11 @@ void UEditorEngine::SetScaleGridSize( int32 InIndex )
 	ViewportSettings->CurrentScalingGridSize = FMath::Clamp<int32>( InIndex, 0, ViewportSettings->ScalingGridSizes.Num() - 1 );
 
 	// If user is editing snapping values, we assume they also want snapping turned on
-	if (!FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked())
+	ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+	check(LevelEditorBridge);
+	if (!LevelEditorBridge->IsScaleGridSnapChecked())
 	{
-		FLevelEditorActionCallbacks::ScaleGridSnap_Clicked();
+		LevelEditorBridge->ToggleScaleGridSnap();
 	}
 
 	ViewportSettings->PostEditChange();

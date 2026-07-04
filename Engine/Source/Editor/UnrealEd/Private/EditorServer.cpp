@@ -172,7 +172,6 @@
 #include "EditorBuildUtils.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EdMode.h"
-#include "LevelEditorSubsystem.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Component/ComponentElementData.h"
@@ -2168,11 +2167,11 @@ void UEditorEngine::CreateNewMapForEditing(bool bPromptUserToSave, bool bIsParti
 	const FScopedBusyCursor BusyCursor;
 
 	// Deactivate any editor modes when loading a new map
-	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 	{
-		if (FEditorModeTools* ModeManager = LevelEditorSubsystem->GetLevelEditorModeManager())
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
 		{
-			ModeManager->DeactivateAllModes();
+			GLevelEditorModeTools().DeactivateAllModes();
 		}
 	}
 

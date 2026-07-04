@@ -22,7 +22,7 @@
 #include "Engine/LevelStreaming.h"
 #include "CanvasTypes.h"
 #include "Subsystems/BrushEditingSubsystem.h"
-#include "LevelEditorSubsystem.h"
+#include "Selection.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -111,7 +111,7 @@ void FDragTool_ActorBoxSelect::AddDelta( const FVector& InDelta )
 	{
 		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
 
 		UBrushEditingSubsystem* BrushSubsystem = GEditor->GetEditorSubsystem<UBrushEditingSubsystem>();
 		const bool bGeometryMode = BrushSubsystem ? BrushSubsystem->IsGeometryEditorModeActive() : false;
@@ -209,7 +209,7 @@ void FDragTool_ActorBoxSelect::EndDrag()
 	{
 		const bool bStrictDragSelection = GetDefault<ULevelEditorViewportSettings>()->bStrictBoxSelection;
 
-		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet();
 		FTypedElementSelectionOptions ElementSelectionOption;
 		if (!bControlDown && !bShiftDown)
 		{

@@ -48,7 +48,7 @@
 #include "EditorDirectories.h"
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
-#include "LevelEditorSubsystem.h"
+#include "LevelEditor.h"
 #include "EditorLevelUtils.h"
 #include "BusyCursor.h"
 #include "MRUFavoritesList.h"
@@ -3308,11 +3308,11 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 	GConfig->SetString(TEXT("EditorStartup"), TEXT("LastLevel"), *LongMapPackageName, GEditorPerProjectIni);
 
 	// Deactivate any editor modes when loading a new map
-	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 	{
-		if (FEditorModeTools* ModeManager = LevelEditorSubsystem->GetLevelEditorModeManager())
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
 		{
-			ModeManager->DeactivateAllModes();
+			GLevelEditorModeTools().DeactivateAllModes();
 		}
 	}
 
@@ -5873,11 +5873,11 @@ bool UEditorLoadingAndSavingUtils::SaveMap(UWorld* World, const FString& AssetPa
 UWorld* UEditorLoadingAndSavingUtils::NewBlankMap(bool bSaveExistingMap)
 {
 	// Deactivate any editor modes when creating a new map
-	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 	{
-		if (FEditorModeTools* ModeManager = LevelEditorSubsystem->GetLevelEditorModeManager())
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
 		{
-			ModeManager->DeactivateAllModes();
+			GLevelEditorModeTools().DeactivateAllModes();
 		}
 	}
 

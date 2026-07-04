@@ -48,6 +48,7 @@ public class UnrealEd : ModuleRules
 				"GraphEditor",
 				"SourceControlWindows",
 				"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
+				"LevelEditor", // FLevelEditorModule vtable + ILevelEditorBridge, name-loaded
 			}
 		);
 
@@ -149,7 +150,6 @@ public class UnrealEd : ModuleRules
 				"Landscape",
 				"Foliage",
 				"MaterialUtilities",
-				"LevelEditor",
 				"AddContentDialog",
 				"HierarchicalLODUtilities",
 				"Analytics",
@@ -192,6 +192,7 @@ public class UnrealEd : ModuleRules
 				"ToolMenusEditor",
 				"ViewportInteraction",
 				"GameProjectGeneration",
+				"LevelEditor",
 				"StatsViewer",
 				"PixelInspectorModule",
 				"FoliageEdit",
@@ -276,7 +277,6 @@ public class UnrealEd : ModuleRules
 				"GraphEditor",
 				"Kismet",
 				"SubobjectDataInterface",
-				"LevelEditor",
 				"MaterialEditor",
 			}
 		);

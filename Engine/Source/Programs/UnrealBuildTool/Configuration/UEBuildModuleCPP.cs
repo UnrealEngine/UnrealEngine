@@ -209,7 +209,6 @@ namespace UnrealBuildTool
 			new("Kismet", "SubobjectEditor"),
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "Kismet"),
-			new("UnrealEd", "LevelEditor"),
 			new("UnrealEd", "MaterialEditor"),
 			new("UnrealEd", "SubobjectDataInterface"),
 		];

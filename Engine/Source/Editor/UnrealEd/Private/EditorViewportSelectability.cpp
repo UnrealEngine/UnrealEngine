@@ -13,8 +13,9 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Volume.h"
 #include "HAL/CriticalSection.h"
-#include "LevelEditorSubsystem.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "Modules/ModuleManager.h"
 #include "Math/Color.h"
 #include "Misc/ScopeLock.h"
 #include "ScopedTransaction.h"
@@ -848,13 +849,13 @@ UTypedElementSelectionSet* FEditorViewportSelectability::GetLevelEditorSelection
 		return nullptr;
 	}
 	
-	ULevelEditorSubsystem* const EditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
-	if (!ensure(IsValid(EditorSubsystem)))
+	FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	if (!ensure(LevelEditorModule))
 	{
 		return nullptr;
 	}
 
-	return EditorSubsystem->GetSelectionSet();
+	return GEditor->GetSelectedActors()->GetElementSelectionSet();
 }
 
 bool FEditorViewportSelectability::IsTypedElementSelectable(const FTypedElementHandle& InElementHandle) const

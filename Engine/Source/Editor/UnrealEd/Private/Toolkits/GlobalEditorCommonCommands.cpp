@@ -10,7 +10,7 @@
 #include "ISettingsModule.h"
 #include "Layout/WidgetPath.h"
 #include "LevelEditor.h"
-#include "LevelEditorActions.h"
+#include "LevelEditorBridge.h"
 #include "Modules/ModuleManager.h"
 #include "OutputLogModule.h"
 #include "StatusBarService.h"
@@ -128,8 +128,18 @@ void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& Toolkit
 
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenLevel,
-		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::OpenLevel),
-		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::OpenLevel_CanExecute));
+		FExecuteAction::CreateLambda([]
+		{
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			LevelEditorBridge->OpenLevel();
+		}),
+		FCanExecuteAction::CreateLambda([]
+		{
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			return LevelEditorBridge->CanOpenLevel();
+		}));
 
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenFindInAllBlueprints,

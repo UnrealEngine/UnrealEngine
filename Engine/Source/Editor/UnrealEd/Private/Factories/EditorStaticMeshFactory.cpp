@@ -10,8 +10,6 @@
 #include "Instances/InstancedPlacementPartitionActor.h"
 #include "Instances/EditorPlacementSettings.h"
 
-#include "LevelEditorSubsystem.h"
-
 #include "ActorPartition/ActorPartitionSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"

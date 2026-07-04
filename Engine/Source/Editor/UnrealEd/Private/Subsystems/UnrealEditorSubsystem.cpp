@@ -2,9 +2,8 @@
 
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Editor.h"
-#include "SLevelViewport.h"
 #include "SceneView.h"
-#include "LevelEditor.h"
+#include "LevelEditorViewport.h"
 #include "Utils.h"
 #include "GameFramework/Actor.h"
 #include "EditorScriptingHelpers.h"

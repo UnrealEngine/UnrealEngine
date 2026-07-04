@@ -52,8 +52,7 @@
 #include "Elements/Framework/TypedElementViewportInteraction.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
-#include "Elements/Actor/ActorElementLevelEditorViewportInteractionCustomization.h"
-#include "Elements/Component/ComponentElementLevelEditorViewportInteractionCustomization.h"
+#include "LevelEditorBridge.h"
 #include "AudioDevice.h"
 #include "MouseDeltaTracker.h"
 #include "ScopedTransaction.h"
@@ -2490,16 +2489,10 @@ void FLevelEditorViewportClient::InitializeViewportInteraction()
 	}
 
 	{
-		TUniquePtr<FActorElementLevelEditorViewportInteractionCustomization> ActorCustomization = MakeUnique<FActorElementLevelEditorViewportInteractionCustomization>();
-		ActorCustomization->SetLevelEditorViewportClient(this);
-		ActorCustomization->SetToolkitHost(ParentLevelEditor.Pin().Get());
-		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(NAME_Actor, MoveTemp(ActorCustomization));
-	}
-	{
-		TUniquePtr<FComponentElementLevelEditorViewportInteractionCustomization> ComponentCustomization = MakeUnique<FComponentElementLevelEditorViewportInteractionCustomization>();
-		ComponentCustomization->SetLevelEditorViewportClient(this);
-		ComponentCustomization->SetToolkitHost(ParentLevelEditor.Pin().Get());
-		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
+		ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+		check(LevelEditorBridge);
+		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(NAME_Actor, LevelEditorBridge->CreateActorElementViewportInteractionCustomization(this, ParentLevelEditor.Pin().Get()));
+		ViewportInteraction->RegisterInterfaceCustomizationByTypeName(NAME_Components, LevelEditorBridge->CreateComponentElementViewportInteractionCustomization(this, ParentLevelEditor.Pin().Get()));
 	}
 }
 
@@ -2632,7 +2625,9 @@ void FLevelEditorViewportClient::BeginCameraMovement(bool bHasMovement)
 			{
 				GEditor->BroadcastBeginCameraMovement(*ActorLock);
 				// consider modification from piloting as relative location changes
-				FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(UE::Widget::WM_Translate);
+				ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+				check(LevelEditorBridge);
+				FProperty* TransformProperty = LevelEditorBridge->GetComponentEditTransformProperty(UE::Widget::WM_Translate);
 				if (TransformProperty)
 				{
 					// Create edit property event
@@ -2689,7 +2684,9 @@ void FLevelEditorViewportClient::EndCameraMovement()
 		{
 			GEditor->BroadcastEndCameraMovement(*ActorLock);
 			// Create post edit property change event, consider modification from piloting as relative location changes
-			FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(UE::Widget::WM_Translate);
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			FProperty* TransformProperty = LevelEditorBridge->GetComponentEditTransformProperty(UE::Widget::WM_Translate);
 			FPropertyChangedEvent PropertyChangedEvent(TransformProperty, EPropertyChangeType::ValueSet);
 
 			// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange

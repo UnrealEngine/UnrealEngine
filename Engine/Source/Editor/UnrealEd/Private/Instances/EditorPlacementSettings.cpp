@@ -13,7 +13,9 @@
 
 #include "Editor.h"
 #include "Subsystems/PlacementSubsystem.h"
-#include "LevelEditorSubsystem.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
+#include "Selection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorPlacementSettings)
 
@@ -104,9 +106,9 @@ void UEditorInstancedPlacementSettings::RegisterISMDescriptors(AInstancedPlaceme
 
 		if (TTypedElement<ITypedElementWorldInterface> WorldInterfaceElement = UTypedElementRegistry::GetInstance()->GetElement<ITypedElementWorldInterface>(PreviewElement))
 		{
-			if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+			if (FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 			{
-				WorldInterfaceElement.DeleteElement(WorldInterfaceElement.GetOwnerWorld(), LevelEditorSubsystem->GetSelectionSet(), FTypedElementDeletionOptions());
+				WorldInterfaceElement.DeleteElement(WorldInterfaceElement.GetOwnerWorld(), GEditor->GetSelectedActors()->GetElementSelectionSet(), FTypedElementDeletionOptions());
 			}
 		}
 	}

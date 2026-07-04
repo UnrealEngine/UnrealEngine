@@ -19,6 +19,8 @@
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
+#include "LevelEditorBridge.h"
+#include "Modules/ModuleManager.h"
 #include "SEditorViewport.h"
 #include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
@@ -41,6 +43,14 @@
 #include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEdViewportToolbar"
+
+namespace
+{
+const FLevelEditorCommands& GetLevelEditorCommands()
+{
+	return FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorCommands();
+}
+}
 
 namespace UE::UnrealEd::Private
 {
@@ -264,10 +274,17 @@ FToolMenuEntry CreateLocationSnapCheckboxMenu(const FToolMenuContext& InContext)
 	{
 		// Provide a default implementation
 		// TODO: This would be better handled by ensuring each editor has a bound command.
-		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::LocationGridSnap_Clicked);
+		Action.ExecuteAction.BindLambda([]
+		{
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			LevelEditorBridge->ToggleLocationGridSnap();
+		});
 		Action.GetActionCheckState.BindLambda([]
 		{
-			return FLevelEditorActionCallbacks::LocationGridSnap_IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			return LevelEditorBridge->IsLocationGridSnapChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		});
 	}
 
@@ -415,10 +432,17 @@ FToolMenuEntry CreateRotationSnapCheckboxMenu(const FToolMenuContext& InContext)
 	{
 		// Provide a default implementation
 		// TODO: This would be better handled by ensuring each editor has a bound command.
-		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::RotationGridSnap_Clicked);
+		Action.ExecuteAction.BindLambda([]
+		{
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			LevelEditorBridge->ToggleRotationGridSnap();
+		});
 		Action.GetActionCheckState.BindLambda([]
 		{
-			return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked()
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			return LevelEditorBridge->IsRotationGridSnapChecked()
 				? ECheckBoxState::Checked
 				: ECheckBoxState::Unchecked;
 		});
@@ -490,10 +514,17 @@ FToolMenuEntry CreateScaleSnapCheckboxMenu(const FToolMenuContext& InContext)
 	{
 		// Provide a default implementation
 		// TODO: This would be better handled by ensuring each editor has a bound command.
-		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::ScaleGridSnap_Clicked);
+		Action.ExecuteAction.BindLambda([]
+		{
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			LevelEditorBridge->ToggleScaleGridSnap();
+		});
 		Action.GetActionCheckState.BindLambda([]
 		{
-			return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			ILevelEditorBridge* LevelEditorBridge = GetLevelEditorBridge();
+			check(LevelEditorBridge);
+			return LevelEditorBridge->IsScaleGridSnapChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		});
 	}
 
@@ -692,18 +723,19 @@ FToolMenuEntry CreateLayer2DSnapCheckboxMenu(const FToolMenuContext& InContext)
 			
 			{
 				FToolMenuSection& ActionSection = Menu->AddSection("Actions", LOCTEXT("Layer2DActionHeader", "Actions"));
-				
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().SnapTo2DLayer);
+				const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
+
+				ActionSection.AddMenuEntry(LevelEditorCommands.SnapTo2DLayer);
 
 				ActionSection.AddSeparator(NAME_None);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().MoveSelectionToTop2DLayer);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().MoveSelectionUpIn2DLayers);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().MoveSelectionDownIn2DLayers);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().MoveSelectionToBottom2DLayer);
-				
+				ActionSection.AddMenuEntry(LevelEditorCommands.MoveSelectionToTop2DLayer);
+				ActionSection.AddMenuEntry(LevelEditorCommands.MoveSelectionUpIn2DLayers);
+				ActionSection.AddMenuEntry(LevelEditorCommands.MoveSelectionDownIn2DLayers);
+				ActionSection.AddMenuEntry(LevelEditorCommands.MoveSelectionToBottom2DLayer);
+
 				ActionSection.AddSeparator(NAME_None);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().Select2DLayerAbove);
-				ActionSection.AddMenuEntry(FLevelEditorCommands::Get().Select2DLayerBelow);
+				ActionSection.AddMenuEntry(LevelEditorCommands.Select2DLayerAbove);
+				ActionSection.AddMenuEntry(LevelEditorCommands.Select2DLayerBelow);
 			}
 			
 		}),
@@ -1363,6 +1395,8 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 		FNewToolMenuDelegate::CreateLambda(
 			[](UToolMenu* Submenu) -> void
 			{
+				const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
+
 				{
 					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
 
@@ -1374,16 +1408,16 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 					);
 
 					UnnamedSection.AddMenuEntry(
-						FLevelEditorCommands::Get().SelectNone,
-						FLevelEditorCommands::Get().SelectNone->GetLabel(),
-						FLevelEditorCommands::Get().SelectNone->GetDescription(),
+						LevelEditorCommands.SelectNone,
+						LevelEditorCommands.SelectNone->GetLabel(),
+						LevelEditorCommands.SelectNone->GetDescription(),
 						FSlateIconFinder::FindIcon("Cross")
 					);
 
 					UnnamedSection.AddMenuEntry(
-						FLevelEditorCommands::Get().InvertSelection,
-						FLevelEditorCommands::Get().InvertSelection->GetLabel(),
-						FLevelEditorCommands::Get().InvertSelection->GetDescription(),
+						LevelEditorCommands.InvertSelection,
+						LevelEditorCommands.InvertSelection->GetLabel(),
+						LevelEditorCommands.InvertSelection->GetDescription(),
 						FSlateIconFinder::FindIcon("FoliageEditMode.DeselectAll")
 					);
 
@@ -1399,14 +1433,15 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 									FToolMenuSection& HierarchySection = HierarchyMenu->FindOrAddSection(
 										"SelectAllHierarchy", LOCTEXT("SelectAllHierarchyLabel", "Hierarchy")
 									);
+									const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
 
 									HierarchySection.AddMenuEntry(
-										FLevelEditorCommands::Get().SelectImmediateChildren,
+										LevelEditorCommands.SelectImmediateChildren,
 										LOCTEXT("HierarchySelectImmediateChildrenLabel", "Immediate Children")
 									);
 
 									HierarchySection.AddMenuEntry(
-										FLevelEditorCommands::Get().SelectAllDescendants,
+										LevelEditorCommands.SelectAllDescendants,
 										LOCTEXT("HierarchySelectAllDescendantsLabel", "All Descendants")
 									);
 								}
@@ -1419,9 +1454,9 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 					UnnamedSection.AddSeparator("Advanced");
 
 					UnnamedSection.AddMenuEntry(
-						FLevelEditorCommands::Get().SelectAllActorsOfSameClass,
+						LevelEditorCommands.SelectAllActorsOfSameClass,
 						LOCTEXT("AdvancedSelectAllActorsOfSameClassLabel", "All of Same Class"),
-						FLevelEditorCommands::Get().SelectAllActorsOfSameClass->GetDescription(),
+						LevelEditorCommands.SelectAllActorsOfSameClass->GetDescription(),
 						FSlateIconFinder::FindIcon("PlacementBrowser.Icons.All")
 					);
 				}
@@ -1440,19 +1475,20 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								FToolMenuSection& SelectAllSection = BspMenu->FindOrAddSection(
 									"SelectAllBSP", LOCTEXT("SelectAllBSPLabel", "Select All BSP")
 								);
+								const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectAllAddditiveBrushes,
+									LevelEditorCommands.SelectAllAddditiveBrushes,
 									LOCTEXT("BSPSelectAllAdditiveBrushesLabel", "Addditive Brushes")
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectAllSubtractiveBrushes,
+									LevelEditorCommands.SelectAllSubtractiveBrushes,
 									LOCTEXT("BSPSelectAllSubtractiveBrushesLabel", "Subtractive Brushes")
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectAllSurfaces,
+									LevelEditorCommands.SelectAllSurfaces,
 									LOCTEXT("BSPSelectAllAllSurfacesLabel", "Surfaces")
 								);
 							}
@@ -1473,7 +1509,7 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectMatchingEmitter,
+									GetLevelEditorCommands().SelectMatchingEmitter,
 									LOCTEXT("EmittersSelectMatchingEmitterLabel", "Matching Emitters")
 								);
 							}
@@ -1513,7 +1549,7 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectOwningHierarchicalLODCluster,
+									GetLevelEditorCommands().SelectOwningHierarchicalLODCluster,
 									LOCTEXT("HLODSelectOwningHierarchicalLODClusterLabel", "Owning HLOD Cluster")
 								);
 							}
@@ -1532,19 +1568,20 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								FToolMenuSection& SelectAllSection = LightsMenu->FindOrAddSection(
 									"SelectAllLights", LOCTEXT("SelectAllLightsLabel", "Select All Lights")
 								);
+								const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectAllLights,
+									LevelEditorCommands.SelectAllLights,
 									LOCTEXT("LightsSelectAllLightsLabel", "All Lights")
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectRelevantLights,
+									LevelEditorCommands.SelectRelevantLights,
 									LOCTEXT("LightsSelectRelevantLightsLabel", "Relevant Lights")
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectStationaryLightsExceedingOverlap,
+									LevelEditorCommands.SelectStationaryLightsExceedingOverlap,
 									LOCTEXT("LightsSelectStationaryLightsExceedingOverlapLabel", "Stationary Lights Exceeding Overlap")
 								);
 							}
@@ -1565,7 +1602,7 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectAllWithSameMaterial,
+									GetLevelEditorCommands().SelectAllWithSameMaterial,
 									LOCTEXT("MaterialSelectAllWithSameMaterialLabel", "With Same Material")
 								);
 							}
@@ -1586,8 +1623,10 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 									LOCTEXT("SelectAllSkeletalMeshesLabel", "Select All SkeletalMeshes")
 								);
 
+								const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
+
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectSkeletalMeshesOfSameClass,
+									LevelEditorCommands.SelectSkeletalMeshesOfSameClass,
 									LOCTEXT(
 										"SkeletalMeshesSelectSkeletalMeshesOfSameClassLabel",
 										"Using Selected Skeletal Meshes (Selected Actor Types)"
@@ -1595,7 +1634,7 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectSkeletalMeshesAllClasses,
+									LevelEditorCommands.SelectSkeletalMeshesAllClasses,
 									LOCTEXT(
 										"SkeletalMeshesSelectSkeletalMeshesAllClassesLabel",
 										"Using Selected Skeletal Meshes (All Actor Types)"
@@ -1618,13 +1657,15 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 									"SelectAllStaticMeshes", LOCTEXT("SelectAllStaticMeshesLabel", "Select All StaticMeshes")
 								);
 
+								const FLevelEditorCommands& LevelEditorCommands = GetLevelEditorCommands();
+
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectStaticMeshesOfSameClass,
+									LevelEditorCommands.SelectStaticMeshesOfSameClass,
 									LOCTEXT("StaticMeshesSelectStaticMeshesOfSameClassLabel", "Matching Selected Class")
 								);
 
 								SelectAllSection.AddMenuEntry(
-									FLevelEditorCommands::Get().SelectStaticMeshesAllClasses,
+									LevelEditorCommands.SelectStaticMeshesAllClasses,
 									LOCTEXT("StaticMeshesSelectStaticMeshesAllClassesLabel", "Matching All Classes")
 								);
 							}

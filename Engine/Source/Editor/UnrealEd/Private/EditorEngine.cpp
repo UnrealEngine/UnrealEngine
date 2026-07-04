@@ -262,7 +262,6 @@
 #include "IToolMenusEditorModule.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/BrowseToAssetOverrideSubsystem.h"
-#include "LevelEditorSubsystem.h"
 #include "Engine/LevelScriptActor.h"
 #include "UObject/UnrealType.h"
 #include "Factories/TextureFactory.h"
@@ -5236,9 +5235,9 @@ AActor* UEditorEngine::UseActorFactory( UActorFactory* Factory, const FAssetData
 {
 	AActor* NewActor = nullptr;
 
-	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+	if (UWorld* CurrentEditorWorld = GEditor->GetEditorWorldContext().World())
 	{
-		if (ULevel* DesiredLevel = LevelEditorSubsystem->GetCurrentLevel())
+		if (ULevel* DesiredLevel = CurrentEditorWorld->GetCurrentLevel())
 		{
 			if (UObject* LoadedAsset = AssetData.GetAsset())
 			{

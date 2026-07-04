@@ -37,7 +37,7 @@
 #include "ContentBrowserModule.h"
 #include "SnappingUtils.h"
 #include "ActorEditorUtils.h"
-#include "LevelEditorSubsystem.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "LandscapeProxy.h"
 #include "Landscape.h"
@@ -543,12 +543,10 @@ UTypedElementSelectionSet* GetEditorSelectionSet()
 		return nullptr;
 	}
 	
-	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	if (LevelEditorModule && LevelEditorModule->GetFirstLevelEditor().IsValid() && !IsRunningCommandlet())
 	{
-		if (FEditorModeTools* ModeManager = LevelEditorSubsystem->GetLevelEditorModeManager())
-		{
-			return ModeManager->GetEditorSelectionSet();
-		}
+		return GLevelEditorModeTools().GetEditorSelectionSet();
 	}
 
 	return nullptr;

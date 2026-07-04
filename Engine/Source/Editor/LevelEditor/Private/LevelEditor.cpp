@@ -53,7 +53,84 @@
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "LevelEditorOutlinerSettings.h"
 
+#include "Elements/Actor/ActorElementLevelEditorViewportInteractionCustomization.h"
+#include "Elements/Component/ComponentElementLevelEditorViewportInteractionCustomization.h"
+#include "LevelEditorBridge.h"
+
 #define LOCTEXT_NAMESPACE "LevelEditor"
+
+namespace
+{
+
+/** UnrealEd-owned bridge to the level-editor symbols UnrealEd can no longer link against directly. */
+class FLevelEditorBridgeImpl final : public ILevelEditorBridge
+{
+public:
+	virtual bool IsLocationGridSnapChecked() override
+	{
+		return FLevelEditorActionCallbacks::LocationGridSnap_IsChecked();
+	}
+
+	virtual void ToggleLocationGridSnap() override
+	{
+		FLevelEditorActionCallbacks::LocationGridSnap_Clicked();
+	}
+
+	virtual bool IsRotationGridSnapChecked() override
+	{
+		return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked();
+	}
+
+	virtual void ToggleRotationGridSnap() override
+	{
+		FLevelEditorActionCallbacks::RotationGridSnap_Clicked();
+	}
+
+	virtual bool IsScaleGridSnapChecked() override
+	{
+		return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked();
+	}
+
+	virtual void ToggleScaleGridSnap() override
+	{
+		FLevelEditorActionCallbacks::ScaleGridSnap_Clicked();
+	}
+
+	virtual void OpenLevel() override
+	{
+		FLevelEditorActionCallbacks::OpenLevel();
+	}
+
+	virtual bool CanOpenLevel() override
+	{
+		return FLevelEditorActionCallbacks::OpenLevel_CanExecute();
+	}
+
+	virtual FProperty* GetComponentEditTransformProperty(UE::Widget::EWidgetMode WidgetMode) override
+	{
+		return FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(WidgetMode);
+	}
+
+	virtual TUniquePtr<FTypedElementViewportInteractionCustomization> CreateActorElementViewportInteractionCustomization(FLevelEditorViewportClient* ViewportClient, IToolkitHost* ToolkitHost) override
+	{
+		TUniquePtr<FActorElementLevelEditorViewportInteractionCustomization> Customization = MakeUnique<FActorElementLevelEditorViewportInteractionCustomization>();
+		Customization->SetLevelEditorViewportClient(ViewportClient);
+		Customization->SetToolkitHost(ToolkitHost);
+		return Customization;
+	}
+
+	virtual TUniquePtr<FTypedElementViewportInteractionCustomization> CreateComponentElementViewportInteractionCustomization(FLevelEditorViewportClient* ViewportClient, IToolkitHost* ToolkitHost) override
+	{
+		TUniquePtr<FComponentElementLevelEditorViewportInteractionCustomization> Customization = MakeUnique<FComponentElementLevelEditorViewportInteractionCustomization>();
+		Customization->SetLevelEditorViewportClient(ViewportClient);
+		Customization->SetToolkitHost(ToolkitHost);
+		return Customization;
+	}
+};
+
+FLevelEditorBridgeImpl GLevelEditorBridgeImpl;
+
+} // anonymous namespace
 
 IMPLEMENT_MODULE( FLevelEditorModule, LevelEditor );
 LLM_DEFINE_TAG(LevelEditor);
@@ -572,6 +649,9 @@ void FLevelEditorModule::OnBrowseLevelInContentBrowser()
  */
 void FLevelEditorModule::StartupModule()
 {
+	// UnrealEd call sites resolve the bridge through GetLevelEditorBridge(), which loads this module on demand
+	SetLevelEditorBridge(&GLevelEditorBridgeImpl);
+
 	// Our command context bindings depend on having the mainframe loaded
 	FModuleManager::LoadModuleChecked<IMainFrameModule>(MainFrame);
 
@@ -634,6 +714,8 @@ void FLevelEditorModule::StartupModule()
  */
 void FLevelEditorModule::ShutdownModule()
 {
+	SetLevelEditorBridge(nullptr);
+
 	IProjectManager::Get().OnTargetPlatformsForCurrentProjectChanged().RemoveAll(this);
 
 	if(FModuleManager::Get().IsModuleLoaded("MessageLog"))
