@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ISequencerToolsProvider.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Misc/NotifyHook.h"
@@ -17,14 +18,6 @@ class FStructOnScope;
 class UMovieSceneSection;
 class IPropertyTypeCustomization;
 class IStructureDetailsView;
-
-struct FKeyEditData
-{
-	TSharedPtr<FStructOnScope> KeyStruct;
-	TWeakObjectPtr<UMovieSceneSection> OwningSection;
-	/** Channel's actual owning UObject (e.g. a decoration). Falls back to OwningSection for section-owned channels. */
-	TWeakObjectPtr<UObject> OwningObject;
-};
 
 /**
  * Widget that represents a details panel that refreshes on undo, and handles modification of the section on edit

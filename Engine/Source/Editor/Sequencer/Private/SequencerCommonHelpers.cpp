@@ -6,7 +6,6 @@
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
-#include "Decorations/MovieSceneDecorationContainerCustomization.h"
 #include "IMovieSceneModule.h"
 #include "ISequencer.h"
 #include "ISequencerDecorationEditor.h"
@@ -30,9 +29,9 @@
 #include "MVVM/Views/ITrackAreaHotspot.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Selection/SequencerCoreSelectionTypes.h"
+#include "ISequencerToolsProvider.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
-#include "MovieSceneSectionDetailsCustomization.h"
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "PropertyEditorModule.h"
@@ -44,8 +43,6 @@
 #include "SequencerSelectedKey.h"
 #include "SequencerUtilities.h"
 #include "Styling/CoreStyle.h"
-#include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
-#include "Conditions/MovieSceneConditionCustomization.h"
 #include "Decorations/IMovieSceneDecorationMenuProvider.h"
 #include "Features/IModularFeatures.h"
 
@@ -502,20 +499,32 @@ void SequencerHelpers::BuildEditSectionMenu(const TWeakPtr<FSequencer>& InWeakSe
 		DetailsView->RegisterInstancedCustomPropertyLayout(UMovieSceneSection::StaticClass(),
 			FOnGetDetailCustomizationInstance::CreateLambda([TypeInterface = Sequencer->GetNumericTypeInterface(), CurrentScene]()
 			{
-				return MakeShared<FMovieSceneSectionDetailsCustomization>(TypeInterface, CurrentScene.Get());
+				ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+				check(Provider);
+				return Provider->CreateSectionDetailsCustomization(TypeInterface, CurrentScene);
 			}));
 
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakSequence = TWeakObjectPtr(Sequence), InWeakSequencer]() 
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakSequence = TWeakObjectPtr(Sequence), InWeakSequencer]()
 		{
-			return FMovieSceneConditionCustomization::MakeInstance(WeakSequence, InWeakSequencer); 
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateConditionCustomization(WeakSequence, InWeakSequencer);
 		}));
 
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
-			return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene.Get());}));
-			
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]() {
-			return FMovieSceneDecorationContainerCustomization::MakeInstance(); }));
-	
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
+		{
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateDirectorBlueprintConditionCustomization(CurrentScene.Get());
+		}));
+
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]()
+		{
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateDecorationContainerCustomization();
+		}));
+
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
 			{			
 				return FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(PropertyAndParent.Property.GetOwnerStruct(), PropertyAndParent.Property.GetFName());
@@ -620,14 +629,26 @@ void SequencerHelpers::BuildEditTrackMenu(const TWeakPtr<FSequencer>& InWeakSequ
 
 		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([Sequence, InWeakSequencer]() {
-			return FMovieSceneConditionCustomization::MakeInstance(Sequence, InWeakSequencer); }));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneConditionContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([Sequence, InWeakSequencer]()
+		{
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateConditionCustomization(Sequence, InWeakSequencer);
+		}));
 
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
-			return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(CurrentScene); }));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]()
+		{
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateDirectorBlueprintConditionCustomization(CurrentScene);
+		}));
 
-		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]() {
-			return FMovieSceneDecorationContainerCustomization::MakeInstance(); }));
+		DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDecorationContainer", FOnGetPropertyTypeCustomizationInstance::CreateLambda([]()
+		{
+			ISequencerToolsProvider* Provider = GetSequencerToolsProvider();
+			check(Provider);
+			return Provider->CreateDecorationContainerCustomization();
+		}));
 
 
 		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)

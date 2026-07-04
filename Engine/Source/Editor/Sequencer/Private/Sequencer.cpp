@@ -112,7 +112,7 @@
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
-#include "MovieSceneObjectBindingIDCustomization.h"
+#include "ISequencerToolsProvider.h"
 #include "MovieSceneObjectBindingID.h"
 #include "ISettingsModule.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -151,7 +151,6 @@
 #include "Fonts/FontMeasure.h"
 #include "MovieSceneTimeHelpers.h"
 #include "FrameNumberNumericInterface.h"
-#include "FrameNumberDetailsCustomization.h"
 #include "UObject/StrongObjectPtr.h"
 #include "LevelUtils.h"
 #include "Engine/Blueprint.h"
@@ -764,7 +763,9 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		ObjectBindings.Add(ObjectBinding);
 	}
 
-	FMovieSceneObjectBindingIDCustomization::BindTo(AsShared());
+	ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+	check(ToolsProvider);
+	ToolsProvider->BindObjectBindingIDCustomization(AsShared());
 
 	ZoomAnimation = FCurveSequence();
 	ZoomCurve = ZoomAnimation.AddCurve(0.f, 0.2f, ECurveEaseFunction::QuadIn);
@@ -4330,7 +4331,9 @@ TSharedPtr<INumericTypeInterface<double>> FSequencer::GetNumericTypeInterface(UE
 
 TSharedRef<IPropertyTypeCustomization> FSequencer::MakeFrameNumberDetailsCustomization()
 {
-	return MakeShared<FFrameNumberDetailsCustomization>(TWeakPtr<ISequencer>(AsShared()));
+	ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+	check(ToolsProvider);
+	return ToolsProvider->CreateFrameNumberDetailsCustomization(TWeakPtr<ISequencer>(AsShared()));
 }
 
 TSharedRef<SWidget> FSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerContent, bool bShowWorkingRange, bool bShowViewRange, bool bShowPlaybackRange)

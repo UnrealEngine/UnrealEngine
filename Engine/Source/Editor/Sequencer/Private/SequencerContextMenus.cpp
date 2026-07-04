@@ -36,7 +36,7 @@
 #include "ISequencerChannelInterface.h"
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelProxy.h"
-#include "SKeyEditInterface.h"
+#include "ISequencerToolsProvider.h"
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
@@ -347,6 +347,9 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 		return;
 	}
 
+	ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+	check(ToolsProvider);
+
 	auto UpdateAndRetrieveEditData = [this]
 	{
 		FKeyEditData EditData;
@@ -355,8 +358,7 @@ void FKeyContextMenu::AddPropertiesMenu(FMenuBuilder& MenuBuilder)
 	};
 
 	MenuBuilder.AddWidget(
-		SNew(SKeyEditInterface, Sequencer.ToSharedRef())
-		.EditData_Lambda(UpdateAndRetrieveEditData)
+		ToolsProvider->CreateKeyEditWidget(Sequencer.ToSharedRef(), TAttribute<FKeyEditData>::CreateLambda(UpdateAndRetrieveEditData))
 		, FText::GetEmpty(), true);
 }
 

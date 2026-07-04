@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Editor.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "ISequencerToolsProvider.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Misc/ScopeExit.h"
 #include "MovieSceneToolsUserSettings.h"
@@ -14,7 +15,6 @@
 #include "Sequencer.h"
 #include "Templates/Function.h"
 #include "TextureResource.h"
-#include "TrackEditorThumbnail/TrackThumbnailUtils.h"
 
 namespace UE::Sequencer::Private
 {
@@ -23,13 +23,19 @@ namespace UE::Sequencer::Private
 		const FFrameNumber& Frame
 		)
 	{
+		ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+		check(ToolsProvider);
+
 		constexpr int32 ThumbnailSize  = ThumbnailTools::DefaultThumbnailSize;
 
-		// Before calling PreDrawThumbnailSetupSequencer, save where the user had scrubbed, so we can revert it later.
-		// This step differs from FTrackEditorThumbnailPool::DrawThumbnails, which does not need to do this... may want to investigate. 
+		// Before jumping to the capture frame, save where the user had scrubbed, so we can revert it later.
+		// This step differs from FTrackEditorThumbnailPool::DrawThumbnails, which does not need to do this... may want to investigate.
 		const FQualifiedFrameTime RestoreTime = Sequencer.GetGlobalTime();
 		// Positions all animated objects by jumping to the right frame...
-		MoveSceneTools::PreDrawThumbnailSetupSequencer(Sequencer, Frame);
+		Sequencer.EnterSilentMode();
+		Sequencer.SetPlaybackStatus(EMovieScenePlayerStatus::Jumping);
+		Sequencer.SetLocalTimeDirectly(Frame);
+		Sequencer.ForceEvaluate();
 		ON_SCOPE_EXIT
 		{
 			// It's important to reset the time after the GPU has captured the texture, or we'll simply be capturing the current frame!
@@ -37,8 +43,8 @@ namespace UE::Sequencer::Private
 			{
 				Sequencer.SetGlobalTime(RestoreTime.Time);
 			}
-			
-			MoveSceneTools::PostDrawThumbnailCleanupSequencer(Sequencer);
+
+			Sequencer.ExitSilentMode();
 		};
 		
 		UCameraComponent* Component = Sequencer.GetLastEvaluatedCameraCut().Get();
@@ -59,10 +65,9 @@ namespace UE::Sequencer::Private
 		FTextureRenderTargetResource* RenderTarget = RenderTarget2D->GameThread_GetRenderTargetResource();
 		
 		// ... enqueues rendering commands to fill RenderTarget
-		MoveSceneTools::DrawViewportThumbnail(
+		ToolsProvider->DrawViewportThumbnail(
 			*RenderTarget, { ThumbnailSize, ThumbnailSize }, *GWorld->Scene, ViewInfo, EThumbnailQuality::Best, &Component->PostProcessSettings
 			);
-		// ... cleans up any important state modified by PreDrawThumbnailSetupSequencer.
 
 		// Need to wait on the GPU to execute the commands above
 		FRenderCommandFence Fence;

@@ -15,7 +15,11 @@ class IMovieSceneDecorationMenuProvider : public IModularFeature
 {
 public:
 
-	static UE_API FName GetModularFeatureName();
+	static FName GetModularFeatureName()
+	{
+		static FName FeatureName = FName(TEXT("MovieSceneDecorationProvider"));
+		return FeatureName;
+	}
 
 	UE_API virtual ~IMovieSceneDecorationMenuProvider();
 

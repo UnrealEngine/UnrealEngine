@@ -14,7 +14,7 @@
 #include "SequencerContextMenus.h"
 #include "SequencerSelectedKey.h"
 #include "SequencerToolMenuContext.h"
-#include "SKeyEditInterface.h"
+#include "ISequencerToolsProvider.h"
 #include "Styling/AppStyle.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
 #include "ToolableTimeline/MouseInputData.h"
@@ -416,13 +416,16 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 						return;
 					}
 
-					const TSharedRef<SKeyEditInterface> KeyEditWidget = SNew(SKeyEditInterface, Sequencer.ToSharedRef())
-						.EditData_Lambda([WeakTimeline]
+					ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+					check(ToolsProvider);
+
+					const TSharedRef<SWidget> KeyEditWidget = ToolsProvider->CreateKeyEditWidget(Sequencer.ToSharedRef(),
+						TAttribute<FKeyEditData>::CreateLambda([WeakTimeline]
 							{
 								FKeyEditData EditData;
 								CreateToolableTimelineKeyStructForSelection(WeakTimeline.Pin(), EditData.KeyStruct, EditData.OwningSection, EditData.OwningObject);
 								return EditData;
-							});
+							}));
 					SubMenuBuilder.AddWidget(KeyEditWidget, FText::GetEmpty(), /*bInNoIndent=*/true);
 				}),
 				FUIAction(

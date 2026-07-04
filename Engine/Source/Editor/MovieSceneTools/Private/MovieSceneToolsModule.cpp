@@ -80,6 +80,14 @@
 #include "MovieSceneEventCustomization.h"
 #include "MovieSceneTimeWarpVariantCustomization.h"
 #include "Conditions/MovieSceneConditionCustomization.h"
+#include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
+#include "Decorations/MovieSceneDecorationContainerCustomization.h"
+#include "FrameNumberDetailsCustomization.h"
+#include "ISequencerToolsProvider.h"
+#include "K2Node_GetSequenceBinding.h"
+#include "MovieSceneSectionDetailsCustomization.h"
+#include "SKeyEditInterface.h"
+#include "TrackEditorThumbnail/TrackThumbnailUtils.h"
 #include "SequencerClipboardReconciler.h"
 #include "ClipboardTypes.h"
 #include "ISettingsModule.h"
@@ -324,8 +332,74 @@ void FMovieSceneToolsModule::StartupEditorRegistration()
 	}
 }
 
+/** Implements the factory calls Sequencer routes through ISequencerToolsProvider instead of linking this module. */
+class FSequencerToolsProviderImpl : public ISequencerToolsProvider
+{
+public:
+	virtual TSharedRef<IDetailCustomization> CreateSectionDetailsCustomization(TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface, TWeakObjectPtr<UMovieScene> MovieScene) override
+	{
+		return FMovieSceneSectionDetailsCustomization::MakeInstance(NumericTypeInterface, MovieScene);
+	}
+
+	virtual TSharedRef<IPropertyTypeCustomization> CreateConditionCustomization(TWeakObjectPtr<UMovieSceneSequence> Sequence, TWeakPtr<ISequencer> Sequencer) override
+	{
+		return FMovieSceneConditionCustomization::MakeInstance(Sequence, Sequencer);
+	}
+
+	virtual TSharedRef<IPropertyTypeCustomization> CreateDirectorBlueprintConditionCustomization(UMovieScene* MovieScene) override
+	{
+		return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(MovieScene);
+	}
+
+	virtual TSharedRef<IPropertyTypeCustomization> CreateDecorationContainerCustomization() override
+	{
+		return FMovieSceneDecorationContainerCustomization::MakeInstance();
+	}
+
+	virtual TSharedRef<IPropertyTypeCustomization> CreateFrameNumberDetailsCustomization(TWeakPtr<ISequencer> Sequencer) override
+	{
+		return FFrameNumberDetailsCustomization::MakeInstance(Sequencer);
+	}
+
+	virtual void BindObjectBindingIDCustomization(TSharedRef<ISequencer> Sequencer) override
+	{
+		FMovieSceneObjectBindingIDCustomization::BindTo(Sequencer);
+	}
+
+	virtual UK2Node* CreateGetSequenceBindingNodeTemplate(UMovieSceneSequence* RootSequence, const FMovieSceneObjectBindingID& BindingID, UObject* Outer) override
+	{
+		UK2Node_GetSequenceBinding* Template = NewObject<UK2Node_GetSequenceBinding>(Outer);
+		Template->SetSequence(RootSequence);
+		Template->Binding = BindingID;
+		return Template;
+	}
+
+	virtual TSharedRef<SWidget> CreateKeyEditWidget(TSharedRef<ISequencer> Sequencer, TAttribute<FKeyEditData> EditData) override
+	{
+		return SNew(SKeyEditInterface, Sequencer)
+			.EditData(EditData);
+	}
+
+	virtual void DrawViewportThumbnail(
+		FRenderTarget& ThumbnailRenderTarget,
+		const FIntPoint& RenderTargetSize,
+		FSceneInterface& Scene,
+		const FMinimalViewInfo& ViewInfo,
+		EThumbnailQuality Quality,
+		const FPostProcessSettings* OverridePostProcessSettings
+		) override
+	{
+		UE::MoveSceneTools::DrawViewportThumbnail(ThumbnailRenderTarget, RenderTargetSize, Scene, ViewInfo, Quality, OverridePostProcessSettings);
+	}
+};
+
+static FSequencerToolsProviderImpl GSequencerToolsProviderImpl;
+
 void FMovieSceneToolsModule::StartupModule()
 {
+	// Safe pre-engine-init: only publishes a pointer. Sequencer resolves it lazily via GetSequencerToolsProvider().
+	SetSequencerToolsProvider(&GSequencerToolsProviderImpl);
+
 	// This module is force-loaded during Blueprint compilation (UBlueprint::LoadModulesRequiredForCompilation),
 	// which can run while PreInit is still registering compiled-in UObjects; creating settings CDOs or loading
 	// the Sequencer modules is unsafe until engine init completes, so defer the editor-facing registration.
@@ -391,6 +465,7 @@ void FMovieSceneToolsModule::StartupModule()
 
 void FMovieSceneToolsModule::ShutdownModule()
 {
+	SetSequencerToolsProvider(nullptr);
 	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &SkeletalAnimRootMotionProvider);
 	UMovieScene::FixupDynamicBindingPayloadParameterNameEvent.Remove(FixupDynamicBindingPayloadParameterNameHandle);

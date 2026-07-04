@@ -5,7 +5,8 @@
 #include "MovieSceneSequenceID.h"
 #include "MovieScene.h"
 #include "Sequencer.h"
-#include "K2Node_GetSequenceBinding.h"
+#include "ISequencerToolsProvider.h"
+#include "K2Node.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -99,12 +100,11 @@ FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWi
 	using namespace MovieScene;
 
 	const UEdGraphSchema* Schema = Graph.GetSchema();
+	ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+	check(ToolsProvider);
 	if (Schema)
 	{
-		UK2Node_GetSequenceBinding* Template = NewObject<UK2Node_GetSequenceBinding>(GetTransientPackage());
-
 		FEdGraphSchemaAction_NewNode Action;
-		Action.NodeTemplate = Template;
 
 		FVector2f AddGraphPosition = GraphPosition;
 		for (const TWeakViewModelPtr<IOutlinerExtension>& WeakModel : GetDraggedViewModels())
@@ -120,9 +120,12 @@ FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWi
 			if (SequenceModel)
 			{
 				// Fixed bindings always resolve from the root
-				Template->SetSequence(SequenceModel->GetSequencer()->GetRootMovieSceneSequence());
-				Template->Binding = FFixedObjectBindingID(ObjectBinding->GetObjectGuid(), SequenceModel->GetSequenceID());
+				Action.NodeTemplate = ToolsProvider->CreateGetSequenceBindingNodeTemplate(
+					SequenceModel->GetSequencer()->GetRootMovieSceneSequence(),
+					FFixedObjectBindingID(ObjectBinding->GetObjectGuid(), SequenceModel->GetSequenceID()),
+					GetTransientPackage());
 				UEdGraphNode* NewNode = Action.PerformAction(&Graph, GetHoveredPin(), FDeprecateSlateVector2D(AddGraphPosition), false);
+				check(NewNode);
 
 				int32 Offset = FMath::Max(NewNode->NodeHeight, 100);
 				Offset += Offset % 16;

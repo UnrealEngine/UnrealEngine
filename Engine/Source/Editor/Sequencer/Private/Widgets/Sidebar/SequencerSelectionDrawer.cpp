@@ -5,6 +5,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IKeyArea.h"
 #include "ISequencerSection.h"
+#include "ISequencerToolsProvider.h"
 #include "Menus/CurveChannelSectionSidebarExtension.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
@@ -23,7 +24,6 @@
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
 #include "SequencerUtilities.h"
-#include "SKeyEditInterface.h"
 #include "Styling/AppStyle.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Layout/SBorder.h"
@@ -643,8 +643,10 @@ TSharedPtr<SWidget> FSequencerSelectionDrawer::CreateKeyFrameDetails(const TShar
 	const FKeyEditData KeyEditData = UE::Sequencer::Private::GetKeyEditData(InSequencerSelection->KeySelection);
 	if (KeyEditData.KeyStruct.IsValid())
 	{
-		return SNew(SKeyEditInterface, Sequencer.ToSharedRef())
-			.EditData(this, &FSequencerSelectionDrawer::GetKeyEditData);
+		ISequencerToolsProvider* ToolsProvider = GetSequencerToolsProvider();
+		check(ToolsProvider);
+		return ToolsProvider->CreateKeyEditWidget(Sequencer.ToSharedRef(),
+			TAttribute<FKeyEditData>::Create(TAttribute<FKeyEditData>::FGetter::CreateSP(this, &FSequencerSelectionDrawer::GetKeyEditData)));
 	}
 
 	return CreateHintText(LOCTEXT("InvalidKeyCombination", "Selected keys must belong to the same section."));
