@@ -339,6 +339,15 @@ public:
 	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) {};
 
 	/**
+	* Adds transform tracks and keys to the given object, if this track editor handles transforms.
+	*
+	* @param Object The object to add keys to.
+	* @param Channel The transform channels to add keys for.
+	* @param KeyMode How the keys should be added.
+	*/
+	virtual void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel Channel, ESequencerKeyMode KeyMode) {};
+
+	/**
 	* If true this track has priority when setting transform keys and should be the only one to set them
 	*
 	*/

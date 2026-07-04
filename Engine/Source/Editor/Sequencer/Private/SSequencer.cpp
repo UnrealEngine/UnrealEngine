@@ -134,7 +134,6 @@
 #include "Tracks/MovieSceneEventTrack.h"
 #include "ToolMenus.h"
 #include "MovieSceneFolder.h"
-#include "MovieSceneToolHelpers.h"
 #include "Editor/UnrealEdEngine.h"
 #include "UnrealEdGlobals.h"
 #include "UniversalObjectLocators/ActorLocatorFragment.h"
@@ -3225,7 +3224,7 @@ bool SSequencer::CanAddFromContentBrowser() const
 	ContentBrowserModule.Get().GetSelectedAssets(SelectedAssets);
 	for (const FAssetData& AssetData : SelectedAssets)
 	{
-		if (MovieSceneToolHelpers::IsValidAsset(SequencerRef.GetFocusedMovieSceneSequence(), AssetData))
+		if (FSequencerUtilities::IsValidAsset(SequencerRef.GetFocusedMovieSceneSequence(), AssetData))
 		{
 			return true;
 		}
@@ -3259,7 +3258,7 @@ void SSequencer::OnAssetsDropped(TSharedPtr<FAssetDragDropOp> DragDropOp)
 
 	for (const FAssetData& AssetData : DragDropOp->GetAssets())
 	{
-		if (!MovieSceneToolHelpers::IsValidAsset(SequencerRef.GetFocusedMovieSceneSequence(), AssetData))
+		if (!FSequencerUtilities::IsValidAsset(SequencerRef.GetFocusedMovieSceneSequence(), AssetData))
 		{
 			continue;
 		}

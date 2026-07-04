@@ -189,7 +189,7 @@ public:
 	* @param ChannelToKey The channels to add keys to.
 	* @param KeyParams Parameters which control how the keys are added.
 	*/
-	void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode);
+	virtual void AddTransformKeysForObject(UObject* Object, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode) override;
 private:
 
 	/** ConstraintChannel Delegates*/

@@ -13,7 +13,6 @@
 #include "IKeyArea.h"
 #include "GameFramework/Actor.h"
 #include "Misc/KeyHelperUtils.h"
-#include "MovieSceneToolHelpers.h"
 #include "MVVM/Extensions/IPinnableExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Selection/Selection.h"
@@ -1669,7 +1668,10 @@ void FToolableTimeline::SetTransformKey(const EMovieSceneTransformChannel InChan
 					{
 						if (UObject* const Object = WeakObject.Get())
 						{
-							MovieSceneToolHelpers::AddTransformKeysForObject(Object, InChannel);
+							for (const TSharedPtr<ISequencerTrackEditor>& TrackEditor : Sequencer->GetTrackEditors())
+							{
+								TrackEditor->AddTransformKeysForObject(Object, InChannel, ESequencerKeyMode::ManualKeyForced);
+							}
 						}
 					}
 				}

@@ -37,8 +37,11 @@
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSpawnRegister.h"
+#include "MovieScene.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "MovieSceneTimeHelpers.h"
-#include "MovieSceneToolHelpers.h"
+#include "MovieSceneChannelEditingHelpers.h"
+#include "Constraints/MovieSceneConstraintChannelHelper.inl"
 #include "MovieSceneTrack.h"
 #include "Sections/MovieScene3DConstraintSection.h"
 #include "Tracks/MovieScene3DAttachTrack.h"
@@ -881,12 +884,12 @@ void NewCameraAdded(TSharedRef<ISequencer> Sequencer, ACameraActor* NewCamera, F
 		return;
 	}
 
-	MovieSceneToolHelpers::LockCameraActorToViewport(Sequencer, NewCamera);
+	FSequencerUtilities::LockCameraActorToViewport(Sequencer, NewCamera);
 
 	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
 	if (Sequence && Sequence->IsTrackSupported(UMovieSceneCameraCutTrack::StaticClass()) == ETrackSupport::Supported)
 	{
-		MovieSceneToolHelpers::CreateCameraCutSectionForCamera(Sequence->GetMovieScene(), CameraGuid, Sequencer->GetLocalTime().Time.FloorToFrame());
+		UMovieSceneCameraCutTrack::CreateCameraCutSectionForCamera(Sequence->GetMovieScene(), CameraGuid, Sequencer->GetLocalTime().Time.FloorToFrame());
 	}
 }
 
@@ -4962,7 +4965,7 @@ void CalculateFramesPerGuid(TSharedRef<ISequencer> Sequencer, const FBakingAnima
 	OutFrameMap.Reset();
 	TArray<FFrameNumber> Frames;
 	//we get all frames since we need to get the Actor PER FRAME in order to handle spanwables
-	MovieSceneToolHelpers::CalculateFramesBetween(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene(), InSettings.StartFrame, InSettings.EndFrame, InSettings.FrameIncrement, Frames);
+	MovieSceneHelpers::CalculateFramesBetween(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene(), InSettings.StartFrame, InSettings.EndFrame, InSettings.FrameIncrement, Frames);
 	if (InSettings.BakingKeySettings == EBakingKeySettings::AllFrames)
 	{
 		for (FFrameNumber& Frame : Frames)
@@ -4997,7 +5000,7 @@ void CalculateFramesPerGuid(TSharedRef<ISequencer> Sequencer, const FBakingAnima
 				ActorForWorldTransforms.Actor = Actor;
 				ActorForWorldTransforms.Component = Cast<USceneComponent>(ActorComponent);
 				BakeData.Value.KeyTimes.Reset();
-				MovieSceneToolHelpers::GetActorsAndParentsKeyFrames(&Sequencer.Get(), ActorForWorldTransforms,
+				FSequencerUtilities::GetActorsAndParentsKeyFrames(&Sequencer.Get(), ActorForWorldTransforms,
 					InSettings.StartFrame, InSettings.EndFrame, BakeData.Value.KeyTimes);
 				OutFrameMap.Append(BakeData.Value.KeyTimes);
 			}
@@ -5325,40 +5328,40 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 					FFrameNumber KeyTime = KeyTimes[Counter];
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].X);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].X);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Y);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Y);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Z);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalTranslations[Counter].Z);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].X);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].X);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Y);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Y);
 
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Z);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalRotations[Counter].Z);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].X);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].X);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Y);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Y);
 					}
 					{
 						TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[ChannelIndex++]->GetData();
-						MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Z);
+						FMovieSceneChannelEditingHelpers::SetOrAddKey(ChannelData, KeyTime, LocalScales[Counter].Z);
 					}
 				}
 			}
@@ -5384,7 +5387,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 					Param.Tolerance = InSettings.Tolerance;
 					TRange<FFrameNumber> Range(InSettings.StartFrame, InSettings.EndFrame);
 					Param.Range = Range;
-					MovieSceneToolHelpers::OptimizeSection(Param, TransformSection);
+					MovieSceneHelpers::OptimizeSection(Param, TransformSection);
 				}
 			}
 		}
@@ -5907,6 +5910,185 @@ void FOpenSequencerWatcher::OnSequencerClosed(TSharedRef<ISequencer> InSequencer
 	{
 		return Data.WeakSequencer.HasSameObject(SequencerObject);
 	});
+}
+
+void FSequencerUtilities::LockCameraActorToViewport(const TSharedPtr<ISequencer>& Sequencer, ACameraActor* CameraActor)
+{
+	Sequencer->SetPerspectiveViewportCameraCutEnabled(false);
+
+	// Lock the viewport to this camera
+	if (GCurrentLevelEditingViewportClient && CameraActor && CameraActor->GetLevel())
+	{
+		GCurrentLevelEditingViewportClient->SetCinematicActorLock(nullptr);
+		GCurrentLevelEditingViewportClient->SetActorLock(CameraActor);
+		GCurrentLevelEditingViewportClient->bLockedCameraView = true;
+		GCurrentLevelEditingViewportClient->UpdateViewForLockedActor();
+		GCurrentLevelEditingViewportClient->Invalidate();
+	}
+}
+
+bool FSequencerUtilities::IsValidAsset(UMovieSceneSequence* Sequence, const FAssetData& InAssetData)
+{
+	if (!Sequence)
+	{
+		return false;
+	}
+
+	FAssetReferenceFilterContext AssetReferenceFilterContext;
+	AssetReferenceFilterContext.AddReferencingAsset(FAssetData(Sequence));
+
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+
+	FText FailureReason;
+	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, &FailureReason))
+	{
+		UE_LOGF(LogMovieScene, Warning, "%ls cannot reference because: %ls", *GetNameSafe(Sequence), *FailureReason.ToString());
+		return false;
+	}
+	return true;
+}
+
+void FSequencerUtilities::GetActorParents(const FActorForWorldTransforms& ActorSelection,
+	TArray<FActorForWorldTransforms>& OutParentActors)
+{
+	if (ActorSelection.Actor.IsValid())
+	{
+		//has component so parent is next component
+		if (ActorSelection.Component.IsValid() && ActorSelection.Component->GetAttachParent())
+		{
+			FActorForWorldTransforms OutParentActor;
+			OutParentActor.Actor = ActorSelection.Actor;
+			OutParentActor.Component = ActorSelection.Component->GetAttachParent();
+			OutParentActors.AddUnique(OutParentActor);
+			GetActorParents(OutParentActor, OutParentActors);
+		}
+		else if (AActor* ParentActor = ActorSelection.Actor->GetAttachParentActor())
+		{
+			FActorForWorldTransforms OutParentActor;
+			OutParentActor.Actor = ParentActor;
+			OutParentActors.AddUnique(OutParentActor);
+			GetActorParents(OutParentActor, OutParentActors);
+		}
+	}
+}
+
+void FSequencerUtilities::GetActorParentsWithAttachments(ISequencer* Sequencer, const FActorForWorldTransforms& ActorSelection,
+	TArray<FActorForWorldTransforms>& OutParentActors)
+{
+	if (Sequencer == nullptr)
+	{
+		return;
+	}
+
+	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (ActorSelection.Actor.IsValid())
+	{
+		FGuid Guid;
+		if (ActorSelection.Component.Get())
+		{
+			Guid = Sequencer->GetHandleToObject(ActorSelection.Component.Get(), false);
+		}
+		if (!Guid.IsValid())
+		{
+			Guid = Sequencer->GetHandleToObject(ActorSelection.Actor.Get(), false);
+		}
+		if (Guid.IsValid())
+		{
+			for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieScene3DConstraintTrack::StaticClass(), Guid))
+			{
+				if (UMovieScene3DConstraintTrack* ConstraintTrack = Cast<UMovieScene3DConstraintTrack>(Track))
+				{
+					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
+					{
+						FMovieSceneObjectBindingID ConstraintBindingID = (Cast<UMovieScene3DConstraintSection>(ConstraintSection))->GetConstraintBindingID();
+						if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer); BoundObjectsView.Num())
+						{
+							TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
+							FActorForWorldTransforms OutParentActor;
+							OutParentActor.Actor = Cast<AActor>(ParentObject.Get());;
+							OutParentActors.AddUnique(OutParentActor);
+							GetActorParents(OutParentActor, OutParentActors);
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			//has component so parent is next component
+			if (ActorSelection.Component.IsValid() && ActorSelection.Component->GetAttachParent())
+			{
+				FActorForWorldTransforms OutParentActor;
+				OutParentActor.Actor = ActorSelection.Actor;
+				OutParentActor.Component = ActorSelection.Component->GetAttachParent();
+				OutParentActors.AddUnique(OutParentActor);
+				GetActorParents(OutParentActor, OutParentActors);
+			}
+			else if (AActor* ParentActor = ActorSelection.Actor->GetAttachParentActor())
+			{
+				FActorForWorldTransforms OutParentActor;
+				OutParentActor.Actor = ParentActor;
+				OutParentActors.AddUnique(OutParentActor);
+				GetActorParents(OutParentActor, OutParentActors);
+			}
+		}
+	}
+}
+
+void FSequencerUtilities::GetActorsAndParentsKeyFrames(ISequencer* Sequencer, const FActorForWorldTransforms& InActor,
+	const FFrameNumber& StartFrame, const FFrameNumber& EndFrame, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
+{
+	UMovieSceneSequence* Sequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	TArray<FFrameNumber> FramesToUse;
+	TArray<FActorForWorldTransforms> ParentActors;
+	ParentActors.Add(InActor);
+	GetActorParentsWithAttachments(Sequencer, InActor, ParentActors);
+
+	for (FActorForWorldTransforms& Actor : ParentActors)
+	{
+		FGuid Guid;
+		if (Actor.Component.Get())
+		{
+			Guid = Sequencer->GetHandleToObject(Actor.Component.Get(), false);
+		}
+		if (!Guid.IsValid())
+		{
+			Guid = Sequencer->GetHandleToObject(Actor.Actor.Get(), false);
+		}
+		if (Guid.IsValid())
+		{
+			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Guid))
+			{
+				if (Track)
+				{
+					for (UMovieSceneSection* Section : Track->GetAllSections())
+					{
+						if (Section)
+						{
+							TArrayView<FMovieSceneDoubleChannel*> Channels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+							TArray<FFrameNumber> TransformFrameTimes = FMovieSceneConstraintChannelHelper::GetTransformTimes(
+								Channels, StartFrame, EndFrame);
+							for (FFrameNumber& FrameNumber : TransformFrameTimes)
+							{
+								OutFrameMap.Add(FrameNumber, FrameNumber);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/SortedMap.h"
 #include "CoreMinimal.h"
 #include "Widgets/SWidget.h"
 #include "Framework/SlateDelegates.h"
@@ -12,7 +13,10 @@
 
 #define UE_API SEQUENCER_API
 
+class ACameraActor;
 class ACineCameraActor;
+struct FActorForWorldTransforms;
+struct FAssetData;
 template <typename> class TAttribute;
 template <typename> class TSubclassOf;
 class UActorFactory;
@@ -414,6 +418,22 @@ struct FSequencerUtilities
 
 	/** Attempts to automatically fix up broken actor references in the current scene */
 	static UE_API void FixActorReferences(TSharedRef<ISequencer> Sequencer);
+
+	/** Locks the current level editing viewport to the given camera actor */
+	static UE_API void LockCameraActorToViewport(const TSharedPtr<ISequencer>& Sequencer, ACameraActor* CameraActor);
+
+	/** Returns whether the asset passes the sequence's asset reference filter */
+	static UE_API bool IsValidAsset(UMovieSceneSequence* Sequence, const FAssetData& InAssetData);
+
+	/** Collects the attach/constraint parents of the given actor */
+	static UE_API void GetActorParents(const FActorForWorldTransforms& Actor, TArray<FActorForWorldTransforms>& OutParentActors);
+
+	/** Collects the attach/constraint parents of the given actor, including sequencer constraint bindings */
+	static UE_API void GetActorParentsWithAttachments(ISequencer* Sequencer, const FActorForWorldTransforms& Actor, TArray<FActorForWorldTransforms>& OutParentActors);
+
+	/** Collects the transform key frame times of the given actor and its parents in the given range */
+	static UE_API void GetActorsAndParentsKeyFrames(ISequencer* Sequencer, const FActorForWorldTransforms& Actor,
+		const FFrameNumber& StartFrame, const FFrameNumber& EndFrame, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap);
 };
 
 #undef UE_API

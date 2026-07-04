@@ -16,6 +16,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/ArrayView.h"
 #include "ISequencer.h"
+#include "SequencerUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -1229,17 +1230,7 @@ bool ImportFBXProperty(FString NodeName, FString AnimatedPropertyName, FGuid Obj
 
 void MovieSceneToolHelpers::LockCameraActorToViewport(const TSharedPtr<ISequencer>& Sequencer, ACameraActor* CameraActor)
 {
-	Sequencer->SetPerspectiveViewportCameraCutEnabled(false);
-
-	// Lock the viewport to this camera
-	if (GCurrentLevelEditingViewportClient && CameraActor && CameraActor->GetLevel())
-	{
-		GCurrentLevelEditingViewportClient->SetCinematicActorLock(nullptr);
-		GCurrentLevelEditingViewportClient->SetActorLock(CameraActor);
-		GCurrentLevelEditingViewportClient->bLockedCameraView = true;
-		GCurrentLevelEditingViewportClient->UpdateViewForLockedActor();
-		GCurrentLevelEditingViewportClient->Invalidate();
-	}
+	FSequencerUtilities::LockCameraActorToViewport(Sequencer, CameraActor);
 }
 
 void MovieSceneToolHelpers::CreateCameraCutSectionForCamera(UMovieScene* OwnerMovieScene, FGuid CameraGuid, FFrameNumber FrameNumber)
@@ -5187,23 +5178,7 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 
 bool MovieSceneToolHelpers::IsValidAsset(UMovieSceneSequence* Sequence, const FAssetData& InAssetData)
 {
-	if (!Sequence)
-	{
-		return false;
-	}
-
-	FAssetReferenceFilterContext AssetReferenceFilterContext;
-	AssetReferenceFilterContext.AddReferencingAsset(FAssetData(Sequence));
-
-	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
-
-	FText FailureReason;
-	if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(InAssetData, &FailureReason))
-	{
-		UE_LOGF(LogMovieScene, Warning, "%ls cannot reference because: %ls", *GetNameSafe(Sequence), *FailureReason.ToString());
-		return false;
-	}
-	return true;
+	return FSequencerUtilities::IsValidAsset(Sequence, InAssetData);
 }
 
 void MovieSceneToolHelpers::SetOrAddKey(TMovieSceneChannelData<FMovieSceneFloatValue>& ChannelData, FFrameNumber Time, float Value, const EMovieSceneKeyInterpolation Interpolation)
@@ -5281,144 +5256,19 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(IMovieScenePlayer* Player, U
 void MovieSceneToolHelpers::GetActorParents(const FActorForWorldTransforms& ActorSelection,
 	TArray<FActorForWorldTransforms>& OutParentActors)
 {
-	if (ActorSelection.Actor.IsValid())
-	{
-		//has component so parent is next component
-		if (ActorSelection.Component.IsValid() && ActorSelection.Component->GetAttachParent())
-		{
-			FActorForWorldTransforms OutParentActor;
-			OutParentActor.Actor = ActorSelection.Actor;
-			OutParentActor.Component = ActorSelection.Component->GetAttachParent();
-			OutParentActors.AddUnique(OutParentActor);
-			GetActorParents(OutParentActor, OutParentActors);
-		}
-		else if (AActor* ParentActor = ActorSelection.Actor->GetAttachParentActor())
-		{
-			FActorForWorldTransforms OutParentActor;
-			OutParentActor.Actor = ParentActor;
-			OutParentActors.AddUnique(OutParentActor);
-			GetActorParents(OutParentActor, OutParentActors);
-		}
-	}
+	FSequencerUtilities::GetActorParents(ActorSelection, OutParentActors);
 }
 
 void MovieSceneToolHelpers::GetActorParentsWithAttachments(ISequencer* Sequencer, const FActorForWorldTransforms& ActorSelection,
 	TArray<FActorForWorldTransforms>& OutParentActors)
 {
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (ActorSelection.Actor.IsValid())
-	{
-		FGuid Guid;
-		if (ActorSelection.Component.Get())
-		{
-			Guid = Sequencer->GetHandleToObject(ActorSelection.Component.Get(), false);
-		}
-		if (!Guid.IsValid())
-		{
-			Guid = Sequencer->GetHandleToObject(ActorSelection.Actor.Get(), false);
-		}
-		if (Guid.IsValid())
-		{
-			for (UMovieSceneTrack* Track : FocusedMovieScene->FindTracks(UMovieScene3DConstraintTrack::StaticClass(), Guid))
-			{
-				if (UMovieScene3DConstraintTrack* ConstraintTrack = Cast<UMovieScene3DConstraintTrack>(Track))
-				{
-					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
-					{
-						FMovieSceneObjectBindingID ConstraintBindingID = (Cast<UMovieScene3DConstraintSection>(ConstraintSection))->GetConstraintBindingID();
-						if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer); BoundObjectsView.Num())
-						{
-							TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
-							FActorForWorldTransforms OutParentActor;
-							OutParentActor.Actor = Cast<AActor>(ParentObject.Get());;
-							OutParentActors.AddUnique(OutParentActor);
-							GetActorParents(OutParentActor, OutParentActors);
-						}
-					}
-				}
-			}
-		}
-		else
-		{
-			//has component so parent is next component
-			if (ActorSelection.Component.IsValid() && ActorSelection.Component->GetAttachParent())
-			{
-				FActorForWorldTransforms OutParentActor;
-				OutParentActor.Actor = ActorSelection.Actor;
-				OutParentActor.Component = ActorSelection.Component->GetAttachParent();
-				OutParentActors.AddUnique(OutParentActor);
-				GetActorParents(OutParentActor, OutParentActors);
-			}
-			else if (AActor* ParentActor = ActorSelection.Actor->GetAttachParentActor())
-			{
-				FActorForWorldTransforms OutParentActor;
-				OutParentActor.Actor = ParentActor;
-				OutParentActors.AddUnique(OutParentActor);
-				GetActorParents(OutParentActor, OutParentActors);
-			}
-		}
-	}
+	FSequencerUtilities::GetActorParentsWithAttachments(Sequencer, ActorSelection, OutParentActors);
 }
 
 void MovieSceneToolHelpers::GetActorsAndParentsKeyFrames(ISequencer* Sequencer, const FActorForWorldTransforms& InActor,
 	const FFrameNumber& StartFrame, const FFrameNumber& EndFrame, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
 {
-	UMovieSceneSequence* Sequence = Sequencer ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
-	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-	if (!MovieScene)
-	{
-		return;
-	}
-
-	TArray<FFrameNumber> FramesToUse;
-	TArray<FActorForWorldTransforms> ParentActors;
-	ParentActors.Add(InActor);
-	GetActorParentsWithAttachments(Sequencer, InActor, ParentActors);
-
-	for (FActorForWorldTransforms& Actor : ParentActors)
-	{
-		FGuid Guid;
-		if (Actor.Component.Get())
-		{
-			Guid = Sequencer->GetHandleToObject(Actor.Component.Get(), false);
-		}
-		if (!Guid.IsValid())
-		{
-			Guid = Sequencer->GetHandleToObject(Actor.Actor.Get(), false);
-		}
-		if (Guid.IsValid())
-		{
-			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Guid))
-			{	
-				if (Track)
-				{
-					for (UMovieSceneSection* Section : Track->GetAllSections())
-					{
-						if (Section)
-						{
-							TArrayView<FMovieSceneDoubleChannel*> Channels = Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-							TArray<FFrameNumber> TransformFrameTimes = FMovieSceneConstraintChannelHelper::GetTransformTimes(
-								Channels, StartFrame, EndFrame);
-							for (FFrameNumber& FrameNumber : TransformFrameTimes)
-							{
-								OutFrameMap.Add(FrameNumber, FrameNumber);
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+	FSequencerUtilities::GetActorsAndParentsKeyFrames(Sequencer, InActor, StartFrame, EndFrame, OutFrameMap);
 }
 
 void MovieSceneToolHelpers::CalculateFramesBetween(
