@@ -198,7 +198,6 @@ namespace UnrealBuildTool
 			new("AnimGraph", "KismetCompiler"),
 			new("AnimGraph", "UnrealEd"),
 			new("AssetTools", "Kismet"),
-			new("AssetTools", "MaterialEditor"),
 			new("AssetTools", "UnrealEd"),
 			new("BlueprintGraph", "GraphEditor"),
 			new("BlueprintGraph", "Kismet"),
@@ -214,9 +213,7 @@ namespace UnrealBuildTool
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "Kismet"),
 			new("UnrealEd", "LevelEditor"),
-			new("UnrealEd", "LevelSequence"),
 			new("UnrealEd", "MaterialEditor"),
-			new("UnrealEd", "MovieSceneTracks"),
 			new("UnrealEd", "SubobjectDataInterface"),
 		];
 

@@ -37,7 +37,6 @@ public class AssetTools : ModuleRules
                 "Foliage",
                 "Projects",
 				"RHI",
-				"MaterialEditor",
 				"ToolMenus",
 				"ToolWidgets",
 				"PhysicsCore",
@@ -97,7 +96,6 @@ public class AssetTools : ModuleRules
 			new string[] {
 				"UnrealEd",
 				"Kismet",
-				"MaterialEditor",
 			}
 		);
 

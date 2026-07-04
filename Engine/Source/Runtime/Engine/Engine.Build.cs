@@ -364,8 +364,10 @@ public class Engine : ModuleRules
 			DynamicallyLoadedModuleNames.AddRange([
 				"AnimationModifiers",
 				"AssetTools",
+				"DataLayerEditor", // GetEditorDataLayerStateProvider
 				"HierarchicalLODUtilities",
 				"LevelInstanceEditor",
+				"MeshBuilder", // GetEditorMeshBuilderProvider
 				"NaniteBuilder",
 				"MassEntityEditor",
 				"SVGDistanceField"

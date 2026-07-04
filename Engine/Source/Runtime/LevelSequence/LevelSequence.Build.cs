@@ -29,18 +29,17 @@ public class LevelSequence : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"ActorPickerMode",
+				[
 					"EditorFramework",
 					"PropertyEditor",
-					"UnrealEd"
-				}
+				]
 			);
 
 			PrivateIncludePathModuleNames.AddRange(
-				new string[] {
-					"SceneOutliner"
-				}
+				[
+					"ClassViewer", // ClassViewerModule.h via PropertyCustomizationHelpers.h
+					"SceneOutliner",
+				]
 			);
 		}
 	}

@@ -190,6 +190,7 @@ public class UnrealEd : ModuleRules
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
 				"ToolMenusEditor",
+				"ViewportInteraction",
 				"StatsViewer",
 				"PixelInspectorModule",
 				"FoliageEdit",
@@ -275,10 +276,8 @@ public class UnrealEd : ModuleRules
 				"Kismet",
 				"SubobjectDataInterface",
 				"LevelEditor",
-				"LevelSequence",
 				"MaterialEditor",
 				"GameProjectGeneration",
-				"MovieSceneTracks",
 			}
 		);
 

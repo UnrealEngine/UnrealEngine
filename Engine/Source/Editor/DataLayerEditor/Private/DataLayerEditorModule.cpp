@@ -43,6 +43,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Editor.h"
+#include "Editor/IEditorDataLayerStateProvider.h"
 
 class AActor;
 
@@ -51,6 +52,38 @@ IMPLEMENT_MODULE(FDataLayerEditorModule, DataLayerEditor );
 #define LOCTEXT_NAMESPACE "DataLayerEditorModule"
 
 static const FName NAME_DataLayerInstance(TEXT("DataLayerInstance"));
+
+/** Forwards runtime data layer state requests (Engine's IEditorDataLayerStateProvider) to the editor subsystem. */
+class FEditorDataLayerStateProvider final : public IEditorDataLayerStateProvider
+{
+public:
+	virtual void SetDataLayerVisibility(UDataLayerInstance* DataLayer, bool bIsVisible) override
+	{
+		if (UDataLayerEditorSubsystem* SubSystem = UDataLayerEditorSubsystem::Get())
+		{
+			SubSystem->SetDataLayerVisibility(DataLayer, bIsVisible);
+		}
+	}
+
+	virtual void SetDataLayersVisibility(const TArray<UDataLayerInstance*>& DataLayers, bool bIsVisible) override
+	{
+		if (UDataLayerEditorSubsystem* SubSystem = UDataLayerEditorSubsystem::Get())
+		{
+			SubSystem->SetDataLayersVisibility(DataLayers, bIsVisible);
+		}
+	}
+
+	virtual bool SetDataLayersIsLoadedInEditor(const TArray<UDataLayerInstance*>& DataLayers, bool bIsLoadedInEditor, bool bIsFromUserChange) override
+	{
+		if (UDataLayerEditorSubsystem* SubSystem = UDataLayerEditorSubsystem::Get())
+		{
+			return SubSystem->SetDataLayersIsLoadedInEditor(DataLayers, bIsLoadedInEditor, bIsFromUserChange);
+		}
+		return false;
+	}
+};
+
+static FEditorDataLayerStateProvider GEditorDataLayerStateProviderImpl;
 
 void FDataLayerEditorModule::StartupModule()
 {
@@ -61,10 +94,14 @@ void FDataLayerEditorModule::StartupModule()
 	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(MakeShared<FDataLayerNameEditSink>());
 
 	UToolMenus::Get()->RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FDataLayerEditorModule::RegisterMenus));
+
+	SetEditorDataLayerStateProvider(&GEditorDataLayerStateProviderImpl);
 }
 
 void FDataLayerEditorModule::ShutdownModule()
 {
+	SetEditorDataLayerStateProvider(nullptr);
+
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 

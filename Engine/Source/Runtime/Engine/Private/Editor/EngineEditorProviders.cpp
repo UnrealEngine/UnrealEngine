@@ -7,6 +7,7 @@
 #include "Editor/IEditorPreviewPlatformProvider.h"
 #include "Editor/IEditorAssetProvider.h"
 #include "Editor/IEditorSaveProvider.h"
+#include "Editor/IEditorDataLayerStateProvider.h"
 #include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Editor/IEditorEnumUtilsProvider.h"
@@ -68,6 +69,7 @@ namespace
 	IEditorPreviewPlatformProvider* GEditorPreviewPlatformProvider = nullptr;
 	IEditorAssetProvider* GEditorAssetProvider = nullptr;
 	IEditorSaveProvider* GEditorSaveProvider = nullptr;
+	IEditorDataLayerStateProvider* GEditorDataLayerStateProvider = nullptr;
 	IEditorMiscProvider* GEditorMiscProvider = nullptr;
 	IEditorEngineProvider* GEditorEngineProvider = nullptr;
 }
@@ -116,6 +118,19 @@ IEditorAssetProvider* GetEditorAssetProvider() { return GEditorAssetProvider; }
 
 void SetEditorSaveProvider(IEditorSaveProvider* InProvider) { GEditorSaveProvider = InProvider; }
 IEditorSaveProvider* GetEditorSaveProvider() { return GEditorSaveProvider; }
+
+void SetEditorDataLayerStateProvider(IEditorDataLayerStateProvider* InProvider) { GEditorDataLayerStateProvider = InProvider; }
+
+IEditorDataLayerStateProvider* GetEditorDataLayerStateProvider()
+{
+	if (!GEditorDataLayerStateProvider && GIsEditor)
+	{
+		// Registers the provider synchronously in FDataLayerEditorModule::StartupModule; the module is not
+		// guaranteed to be resident otherwise (callers used to hard-link it). Null after module shutdown.
+		FModuleManager::Get().LoadModule(TEXT("DataLayerEditor"));
+	}
+	return GEditorDataLayerStateProvider;
+}
 
 void SetEditorMiscProvider(IEditorMiscProvider* InProvider) { GEditorMiscProvider = InProvider; }
 IEditorMiscProvider* GetEditorMiscProvider() { return GEditorMiscProvider; }

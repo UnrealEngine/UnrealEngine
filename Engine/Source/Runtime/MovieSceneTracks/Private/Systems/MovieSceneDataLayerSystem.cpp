@@ -30,7 +30,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDataLayerSystem)
 
 #if WITH_EDITOR
-	#include "DataLayer/DataLayerEditorSubsystem.h"
+	#include "Editor/IEditorDataLayerStateProvider.h"
 #endif
 
 namespace UE
@@ -103,7 +103,7 @@ struct FDesiredLayerStates
 	void Reset();
 	EDataLayerUpdateFlags Apply(FPreAnimatedDataLayerStorage* PreAnimatedStorage);
 #if WITH_EDITOR
-	void ApplyInEditor(FPreAnimatedDataLayerStorage* PreAnimatedStorage, UDataLayerEditorSubsystem* EditorSubSystem);
+	void ApplyInEditor(FPreAnimatedDataLayerStorage* PreAnimatedStorage, IEditorDataLayerStateProvider* EditorSubSystem);
 #endif
 	void ApplyNewState(const UDataLayerInstance* InDataLayer, int16 HierarchicalBias, EDataLayerRuntimeState DesiredState, bool bRequiresStreamingFlush);
 
@@ -126,8 +126,10 @@ void FPreAnimatedDataLayerStorageTraits::RestorePreAnimatedValue(const TObjectKe
 #if WITH_EDITOR
 		if (World->WorldType == EWorldType::Editor)
 		{
-			UDataLayerEditorSubsystem* SubSystem = UDataLayerEditorSubsystem::Get();
-			SubSystem->SetDataLayerVisibility(DataLayer, PreviousState == EDataLayerRuntimeState::Activated);
+			if (IEditorDataLayerStateProvider* SubSystem = GetEditorDataLayerStateProvider())
+			{
+				SubSystem->SetDataLayerVisibility(DataLayer, PreviousState == EDataLayerRuntimeState::Activated);
+			}
 		}
 		else
 #endif
@@ -370,7 +372,7 @@ EDataLayerUpdateFlags FDesiredLayerStates::Apply(FPreAnimatedDataLayerStorage* P
 }
 
 #if WITH_EDITOR
-void FDesiredLayerStates::ApplyInEditor(FPreAnimatedDataLayerStorage* PreAnimatedStorage, UDataLayerEditorSubsystem* SubSystem)
+void FDesiredLayerStates::ApplyInEditor(FPreAnimatedDataLayerStorage* PreAnimatedStorage, IEditorDataLayerStateProvider* SubSystem)
 {
 	TArray<UDataLayerInstance*> DatalayersNeedingLoad;
 	TArray<UDataLayerInstance*> DatalayersNeedingShow;
@@ -502,7 +504,7 @@ void UMovieSceneDataLayerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 #if WITH_EDITOR
 	if (World->WorldType == EWorldType::Editor)
 	{
-		UDataLayerEditorSubsystem* DataLayerEditorSubsystem = UDataLayerEditorSubsystem::Get();
+		IEditorDataLayerStateProvider* DataLayerEditorSubsystem = GetEditorDataLayerStateProvider();
 		if (!DataLayerEditorSubsystem)
 		{
 			UE_LOGF(LogMovieScene, Warning, "Unable to retrieve data layer editor subsystem - data layer tracks will not function correctly");

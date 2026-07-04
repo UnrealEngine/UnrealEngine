@@ -10,6 +10,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelUtils.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -17,10 +18,6 @@
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Systems/MovieSceneDeferredComponentMovementSystem.h"
-
-#if WITH_EDITOR
-#include "Editor.h"
-#endif
 
 static const FName SequencerActorTag("SequencerActor");
 
