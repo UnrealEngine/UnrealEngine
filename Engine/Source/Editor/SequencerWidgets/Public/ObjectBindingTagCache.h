@@ -33,7 +33,7 @@ public:
 	/*
 	 * Conditionally update this cache based on the state of the specified root sequence
 	 */
-	MOVIESCENETOOLS_API void ConditionalUpdate(UMovieSceneSequence* RootSequence);
+	SEQUENCERWIDGETS_API void ConditionalUpdate(UMovieSceneSequence* RootSequence);
 
 
 	/*

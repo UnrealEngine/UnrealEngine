@@ -13,7 +13,7 @@
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "ToolableTimeline/Tools/ToolableTimelineKeyRenderer.h"
-#include "TrackEditors/TimeWarpTrackEditor.h"
+#include "MVVM/ViewModels/TimeWarpTrackModel.h"
 
 namespace UE::Sequencer::ToolableTimeline::Drawing
 {

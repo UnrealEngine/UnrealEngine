@@ -36,7 +36,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Construct this widget. Binding cache can be retrieved through FSequencer::GetObjectTagCache()*/
-	MOVIESCENETOOLS_API void Construct(const FArguments& InArgs, const UE::MovieScene::FFixedObjectBindingID& InBindingID, FObjectBindingTagCache* BindingCache);
+	SEQUENCERWIDGETS_API void Construct(const FArguments& InArgs, const UE::MovieScene::FFixedObjectBindingID& InBindingID, FObjectBindingTagCache* BindingCache);
 
 private:
 
@@ -84,7 +84,7 @@ public:
 	/**
 	 * Construct this widget
 	 */
-	MOVIESCENETOOLS_API void Construct(const FArguments& InArgs);
+	SEQUENCERWIDGETS_API void Construct(const FArguments& InArgs);
 
 private:
 

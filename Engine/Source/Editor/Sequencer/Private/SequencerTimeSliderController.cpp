@@ -7,7 +7,7 @@
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Extensions/IClockExtension.h"
-#include "TrackEditors/TimeWarpTrackEditor.h"
+#include "MVVM/ViewModels/TimeWarpTrackModel.h"
 #include "Channels/MovieSceneTimeWarpChannel.h"
 #include "SequencerTimeDomainOverride.h"
 #include "SequencerToolMenuContext.h"

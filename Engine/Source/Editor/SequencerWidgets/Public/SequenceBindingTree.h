@@ -14,7 +14,7 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/ObjectKey.h"
 
-#define UE_API MOVIESCENETOOLS_API
+#define UE_API SEQUENCERWIDGETS_API
 
 class UMovieScene;
 class UMovieSceneSequence;

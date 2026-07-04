@@ -10,47 +10,7 @@
 
 namespace UE::Sequencer { struct FAddKeyResult; }
 
-namespace UE::Sequencer
-{
-
-
-	struct FTimeWarpTrackModel : FTrackModel, ITimeDomainExtension
-	{
-		UE_SEQUENCER_DECLARE_CASTABLE_API(MOVIESCENETOOLS_API, FTimeWarpTrackModel, FTrackModel, ITimeDomainExtension)
-
-		FTimeWarpTrackModel(UMovieSceneTimeWarpTrack* TimeWarpTrack)
-			: FTrackModel(TimeWarpTrack)
-		{}
-
-		bool ShouldAnchorToTop() const override
-		{
-			return true;
-		}
-
-		MOVIESCENETOOLS_API bool IsActiveTimeWarp() const;
-
-		ETimeDomain GetDomain() const override
-		{
-			return ETimeDomain::Unwarped;
-		}
-
-		void OnConstruct() override;
-	};
-
-
-	class FTimeWarpTrackExtension : public IDynamicExtension
-	{
-	public:
-
-		UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(MOVIESCENETOOLS_API, FTimeWarpTrackExtension)
-
-		MOVIESCENETOOLS_API const FTimeWarpTrackModel* GetActiveTimeWarpTrack() const;
-
-		TArray<TWeakViewModelPtr<FTimeWarpTrackModel>> WeakTimeWarpModels;
-	};
-
-
-} // namespace UE::Sequencer
+#include "MVVM/ViewModels/TimeWarpTrackModel.h"
 
 class UMovieSceneTimeWarpGetter;
 

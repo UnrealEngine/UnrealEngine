@@ -23,7 +23,9 @@ public class SequencerWidgets : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"EditorStyle",
 				"InputCore",
+				"MovieSceneTracks",
 				"Slate",
 				"SlateCore",
 			}
