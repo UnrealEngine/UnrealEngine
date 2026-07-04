@@ -346,14 +346,14 @@ public:
 	UE_API float GetCurrentDeltaTime() const;
 
 	/** Getters and setters for whether or not to show the cursor on the viewport */
-	UE_API bool ShouldSuppressExistingCursor() const;
+	UE_API virtual bool ShouldSuppressExistingCursor() const override;
 	void SetShouldSuppressExistingCursor(const bool bInShouldSuppressCursor)
 	{
 		bShouldSuppressCursor = bInShouldSuppressCursor;
 	};
 
 	/** Getters and setters for whether or not to show the cursor on the viewport */
-	UE_API bool ShouldForceCursor() const;
+	UE_API virtual bool ShouldForceCursor() const override;
 	UE_API void SetForceCursor(const bool bInShouldForceCursor);
 
 	/** Gets the container for all the assets of ViewportInteraction. */

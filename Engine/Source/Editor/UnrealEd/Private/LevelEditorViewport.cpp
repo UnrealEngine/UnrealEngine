@@ -96,7 +96,6 @@
 #include "EditorWorldExtension.h"
 #include "IVREditorProvider.h"
 #include "ViewportClientNavigationHelper.h"
-#include "ViewportWorldInteraction.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/TextureCube.h"
@@ -4702,9 +4701,12 @@ EMouseCursor::Type FLevelEditorViewportClient::GetCursor(FViewport* InViewport,i
 
 	if (ViewportWorld != nullptr)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Allow the viewport interaction to override any previously set mouse cursor
-		UViewportWorldInteraction* WorldInteraction = Cast<UViewportWorldInteraction>(GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(GetWorld())->FindExtension(UViewportWorldInteraction::StaticClass()));
+		// Allow the viewport interaction to override any previously set mouse cursor; looked up by class path to avoid a circular ViewportInteraction dependency
+		UEditorWorldExtension* WorldInteraction = nullptr;
+		if (UClass* WorldInteractionClass = FSoftClassPath(TEXT("/Script/ViewportInteraction.ViewportWorldInteraction")).ResolveClass())
+		{
+			WorldInteraction = GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(ViewportWorld)->FindExtension(WorldInteractionClass);
+		}
 		if (WorldInteraction != nullptr)
 		{
 			if (WorldInteraction->ShouldForceCursor())
@@ -4720,7 +4722,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				UpdateRequiredCursorVisibility();
 			}
 		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Don't select widget axes by mouse over while they're being controlled by a mouse drag.

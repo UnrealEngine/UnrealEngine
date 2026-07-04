@@ -115,6 +115,9 @@ private:
 
 	UE_API void RegisterClipboardConversions();
 
+	/** Editor UI/settings registration, deferred to OnPostEngineInit when the module is loaded during PreInit Blueprint compilation */
+	UE_API void StartupEditorRegistration();
+
 	static UE_API void FixupPayloadParameterNameForSection(UMovieSceneEventSectionBase* Section, UK2Node* InNode, FName OldPinName, FName NewPinName);
 	static UE_API void FixupPayloadParameterNameForDynamicBinding(UMovieScene* MovieScene, UK2Node* InNode, FName OldPinName, FName NewPinName);
 	static UE_API bool UpgradeLegacyEventEndpointForSection(UMovieSceneEventSectionBase* Section);
@@ -176,6 +179,8 @@ private:
 	FDelegateHandle FixupDirectorBlueprintConditionPayloadParameterNameHandle;
 
 	FDelegateHandle OnObjectsReplacedHandle;
+
+	FDelegateHandle PostEngineInitHandle;
 
 	TArray<IMovieSceneToolsTakeData*> TakeDatas;
 	TArray<IMovieSceneToolsTrackImporter*> TrackImporters;

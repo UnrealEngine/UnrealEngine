@@ -21,7 +21,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSkeletalAnimationTrack)
 
 #if WITH_EDITORONLY_DATA
-#include "AnimationBlueprintLibrary.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/Timecode.h"
 #endif

@@ -17,7 +17,7 @@
 #include "SkeletalDebugRendering.h"
 
 #if WITH_EDITORONLY_DATA
-#include "AnimationBlueprintLibrary.h"
+#include "AnimTimecodeUtils.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Misc/Timecode.h"
 #endif
@@ -114,7 +114,7 @@ UMovieSceneSection* UMovieSceneCommonAnimationTrack::AddNewAnimationOnRow(FFrame
 
 #if WITH_EDITORONLY_DATA
 		FQualifiedFrameTime SourceStartFrameTime;
-		if (UAnimationBlueprintLibrary::EvaluateRootBoneTimecodeAttributesAtTime(NewSection->Params.Animation, 0.0f, SourceStartFrameTime))
+		if (UE::Anim::TimecodeUtils::EvaluateRootBoneTimecodeAttributesAtTime(NewSection->Params.Animation, 0.0f, SourceStartFrameTime))
 		{
 			NewSection->TimecodeSource.Timecode = SourceStartFrameTime.ToTimecode();
 		}

@@ -198,7 +198,6 @@ namespace UnrealBuildTool
 			new("AnimGraph", "KismetCompiler"),
 			new("AnimGraph", "UnrealEd"),
 			new("AssetTools", "Kismet"),
-			new("AssetTools", "Landscape"),
 			new("AssetTools", "MaterialEditor"),
 			new("AssetTools", "UnrealEd"),
 			new("BlueprintGraph", "GraphEditor"),
@@ -209,7 +208,6 @@ namespace UnrealBuildTool
 			new("Kismet", "BlueprintGraph"),
 			new("Kismet", "KismetCompiler"),
 			new("Kismet", "SubobjectEditor"),
-			new("Landscape", "MeshUtilities"),
 			new("MovieSceneTools", "Sequencer"),
 			new("Sequencer", "MovieSceneTools"),
 			new("UnrealEd", "GameProjectGeneration"),
@@ -220,7 +218,6 @@ namespace UnrealBuildTool
 			new("UnrealEd", "MaterialEditor"),
 			new("UnrealEd", "MovieSceneTracks"),
 			new("UnrealEd", "SubobjectDataInterface"),
-			new("UnrealEd", "ViewportInteraction"),
 		];
 
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)

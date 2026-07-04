@@ -18,6 +18,7 @@ public class AnimGraphRuntime : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"TimeManagement",
 				"TraceLog",
 			}
 		);

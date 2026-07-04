@@ -10,6 +10,7 @@ public class AnimationBlueprintLibrary : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraphRuntime",
 				"Core",
 				"CoreUObject",
 				"TimeManagement"

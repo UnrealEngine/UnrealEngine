@@ -64,6 +64,12 @@ public:
 	UNREALED_API virtual bool InputKey( FEditorViewportClient* InViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event);
 	UNREALED_API virtual bool InputAxis( FEditorViewportClient* InViewportClient, FViewport* Viewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime);
 
+	/** Whether this extension currently wants to force the viewport mouse cursor to a crosshair */
+	virtual bool ShouldForceCursor() const { return false; }
+
+	/** Whether this extension currently wants to hide the viewport mouse cursor */
+	virtual bool ShouldSuppressExistingCursor() const { return false; }
+
 	/** Gets the world owning this extension */
 	UNREALED_API virtual UWorld* GetWorld() const override;
 

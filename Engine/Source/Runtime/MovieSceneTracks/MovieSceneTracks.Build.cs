@@ -27,13 +27,8 @@ public class MovieSceneTracks : ModuleRules
 
 		if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)
 		{
-			PublicDependencyModuleNames.AddRange(new string[]
-				{
-					"BlueprintGraph"
-				});
 			PrivateDependencyModuleNames.AddRange(new string[]
 				{
-					"AnimationBlueprintLibrary",
 					"DataLayerEditor",
 					"EditorFramework"
 				});

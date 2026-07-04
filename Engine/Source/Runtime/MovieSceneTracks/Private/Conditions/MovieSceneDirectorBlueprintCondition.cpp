@@ -9,9 +9,6 @@
 #include "MovieSceneSequence.h"
 #include "UObject/UnrealType.h"
 #include "MovieScene.h"
-#if WITH_EDITOR
-#include "EdGraphSchema_K2.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDirectorBlueprintCondition)
 
@@ -72,7 +69,8 @@ bool FMovieSceneDirectorBlueprintConditionInvoker::InvokeDirectorBlueprintCondit
 
 #if WITH_EDITOR
 	// Not sure why this isn't being checked further down, but check manually here
-	if (!ConditionFunc->HasMetaData(FBlueprintMetadata::MD_CallInEditor) || ConditionFunc->GetMetaData(FBlueprintMetadata::MD_CallInEditor) != TEXT("true"))
+	// Mirrors FBlueprintMetadata::MD_CallInEditor (BlueprintGraph) - literal metadata key, avoids a circular BlueprintGraph dependency
+	if (!ConditionFunc->HasMetaData(TEXT("CallInEditor")) || ConditionFunc->GetMetaData(TEXT("CallInEditor")) != TEXT("true"))
 	{
 		if (ConditionContext.WorldContext)
 		{

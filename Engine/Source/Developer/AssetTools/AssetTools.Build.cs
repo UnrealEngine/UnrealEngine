@@ -96,7 +96,6 @@ public class AssetTools : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {
 				"UnrealEd",
-				"Landscape",
 				"Kismet",
 				"MaterialEditor",
 			}

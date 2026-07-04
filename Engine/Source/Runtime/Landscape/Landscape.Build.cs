@@ -58,7 +58,6 @@ public class Landscape : ModuleRules
 					"SlateCore",
 					"Slate",
 					"GeometryCore",
-					"MeshUtilities",
 					"MeshUtilitiesCommon",
 					"MeshBuilderCommon",
 					"ActionableMessage"
@@ -67,12 +66,6 @@ public class Landscape : ModuleRules
 
 			DynamicallyLoadedModuleNames.Add("NaniteBuilder");
 			PrivateIncludePathModuleNames.Add("NaniteBuilder");
-
-			CircularlyReferencedDependentModules.AddRange(
-				new string[] {
-					"MeshUtilities",
-				}
-			);
 		}
 	}
 }

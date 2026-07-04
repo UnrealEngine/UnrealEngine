@@ -6,4 +6,4 @@ class UBlueprint;
 
 DECLARE_DELEGATE_OneParam(FOnMarkBlueprintModified, UBlueprint*);
 
-ANIMATIONBLUEPRINTLIBRARY_API FOnMarkBlueprintModified& GetMarkBlueprintModifiedDelegate();
+ANIMGRAPHRUNTIME_API FOnMarkBlueprintModified& GetMarkBlueprintModifiedDelegate();

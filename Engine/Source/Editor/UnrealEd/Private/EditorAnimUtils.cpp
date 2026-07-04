@@ -22,7 +22,6 @@
 #include "Editor.h"
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
-#include "AnimationBlueprintLibrary.h"
 
 #define LOCTEXT_NAMESPACE "EditorAnimUtils"
 
@@ -291,11 +290,8 @@ namespace EditorAnimUtils
 			UAnimSequence* AnimSequenceToRetarget = Cast<UAnimSequence>(*Iter);
 			if (AnimSequenceToRetarget)
 			{
-				// Copy curve data from source asset, preserving data in the target if present.
 				if (OldSkeleton)
 				{
-					UAnimationBlueprintLibrary::CopyAnimationCurveNamesToSkeleton(OldSkeleton, NewSkeleton, AnimSequenceToRetarget, ERawCurveTrackTypes::RCT_Float);
-
 					// clear transform curves since those curves won't work in new skeleton
 					// since we're deleting curves, mark this rebake flag off
 					IAnimationDataController& Controller = AnimSequenceToRetarget->GetController();
@@ -554,11 +550,7 @@ namespace EditorAnimUtils
 
 	void CopyAnimCurves(USkeleton* OldSkeleton, USkeleton* NewSkeleton, UAnimSequenceBase* SequenceBase, const FName ContainerName, ERawCurveTrackTypes CurveType)
 	{
-		// In some circumstances the asset may have already been updated during the retarget process (eg. retargeting of child assets for blendspaces, etc)
-		if (NewSkeleton != SequenceBase->GetSkeleton())
-		{
-			UAnimationBlueprintLibrary::CopyAnimationCurveNamesToSkeleton(OldSkeleton, NewSkeleton, SequenceBase, CurveType);
-		}
+		// Copying curve names to the skeleton is no longer necessary (UAnimationBlueprintLibrary::CopyAnimationCurveNamesToSkeleton is a deprecated no-op)
 	}
 
 	FString FNameDuplicationRule::Rename(const UObject* Asset) const

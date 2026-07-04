@@ -3,6 +3,7 @@
 #include "MovieSceneToolsModule.h"
 
 #include "Editor.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "Curves/RichCurve.h"
 #include "ISequencerCoreModule.h"
@@ -190,13 +191,13 @@ void FSkeletalAnimationRootMotionOffsetProvider::UpdateRootMotionOffset(UMovieSc
 TAutoConsoleVariable<bool> CVarDuplicateLinkedAnimSequence(TEXT("Sequencer.DuplicateLinkedAnimSequence"), false, TEXT("When true when we duplicate a level sequence that has a linked anim sequence it will duplicate and link the anim sequencel, if false we leave any link alone."));
 
 
-void FMovieSceneToolsModule::StartupModule()
+void FMovieSceneToolsModule::StartupEditorRegistration()
 {
 	using namespace UE::Sequencer;
 
 	if (GIsEditor)
 	{
-		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+		if (ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings"))
 		{
 			SettingsModule->RegisterSettings("Project", "Editor", "Level Sequences",
 				LOCTEXT("RuntimeSettingsName", "Level Sequences"),
@@ -321,6 +322,22 @@ void FMovieSceneToolsModule::StartupModule()
 		ISequencerCoreModule& SequencerCoreModule = FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
 		SequencerCoreModule.RegisterModelType(UMovieSceneScalingAnchors::StaticClass(), FScalingAnchorsModel::ID);
 	}
+}
+
+void FMovieSceneToolsModule::StartupModule()
+{
+	// This module is force-loaded during Blueprint compilation (UBlueprint::LoadModulesRequiredForCompilation),
+	// which can run while PreInit is still registering compiled-in UObjects; creating settings CDOs or loading
+	// the Sequencer modules is unsafe until engine init completes, so defer the editor-facing registration.
+	// The Blueprint compilation fixup bindings below must be live immediately.
+	if (GEngine)
+	{
+		StartupEditorRegistration();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FMovieSceneToolsModule::StartupEditorRegistration);
+	}
 
 	FixupDynamicBindingPayloadParameterNameHandle = UMovieScene::FixupDynamicBindingPayloadParameterNameEvent.AddStatic(FixupPayloadParameterNameForDynamicBinding);
 	FixupEventSectionPayloadParameterNameHandle = UMovieSceneEventSectionBase::FixupPayloadParameterNameEvent.AddStatic(FixupPayloadParameterNameForSection);
@@ -374,6 +391,7 @@ void FMovieSceneToolsModule::StartupModule()
 
 void FMovieSceneToolsModule::ShutdownModule()
 {
+	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &SkeletalAnimRootMotionProvider);
 	UMovieScene::FixupDynamicBindingPayloadParameterNameEvent.Remove(FixupDynamicBindingPayloadParameterNameHandle);
 	UMovieSceneEventSectionBase::FixupPayloadParameterNameEvent.Remove(FixupEventSectionPayloadParameterNameHandle);
