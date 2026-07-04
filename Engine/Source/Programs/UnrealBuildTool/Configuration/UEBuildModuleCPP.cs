@@ -207,8 +207,6 @@ namespace UnrealBuildTool
 			new("Kismet", "BlueprintGraph"),
 			new("Kismet", "KismetCompiler"),
 			new("Kismet", "SubobjectEditor"),
-			new("MovieSceneTools", "Sequencer"),
-			new("Sequencer", "MovieSceneTools"),
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "Kismet"),
 			new("UnrealEd", "LevelEditor"),

@@ -95,11 +95,6 @@ public class MovieSceneTools : ModuleRules
 			}
 		);
 
-        CircularlyReferencedDependentModules.AddRange(
-            new string[] {
-                "Sequencer",
-            }
-        );
 
         AddEngineThirdPartyPrivateStaticDependencies(Target, "FBX");
     }

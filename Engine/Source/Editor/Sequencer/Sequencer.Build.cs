@@ -38,8 +38,7 @@ public class Sequencer : ModuleRules
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"MovieScene",
-				"MovieSceneTracks", 
-				"MovieSceneTools", 
+				"MovieSceneTracks",
 				"MovieSceneCapture",
 				"EditorWidgets",
 				"SequencerWidgets",
@@ -70,6 +69,7 @@ public class Sequencer : ModuleRules
 			"LevelEditor",
 			"MainFrame", // IMainFrameModule
 			"MovieSceneCaptureDialog", // IMovieSceneCaptureDialogModule, name-loaded
+			"MovieSceneTools", // ISequencerToolsProvider implementor, name-loaded; header-only uses
 		]);
 
 		PublicIncludePathModuleNames.AddRange(
@@ -86,9 +86,8 @@ public class Sequencer : ModuleRules
 			new string[] {
 				"LevelEditor",
 				"MainFrame",
+				"MovieSceneTools",
 				}
 			);
-
-		CircularlyReferencedDependentModules.Add("MovieSceneTools");
 	}
 }
