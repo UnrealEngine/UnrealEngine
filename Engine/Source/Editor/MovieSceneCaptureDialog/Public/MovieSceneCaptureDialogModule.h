@@ -14,6 +14,9 @@
 class UMovieSceneCapture;
 class SNotificationItem;
 struct FMovieSceneCaptureBase;
+struct FFrameNumber;
+struct FFrameRate;
+struct FSoftObjectPath;
 
 enum class ECaptureStatus
 {
@@ -38,6 +41,18 @@ public:
 
 	virtual TSharedPtr<FMovieSceneCaptureBase> GetCurrentCapture() const = 0;
 	virtual void StartCapture(UMovieSceneCapture* InCaptureSettings) = 0;
+
+	/**
+	 * Creates and configures the transient automated level sequence capture object used by the render-movie flow.
+	 *
+	 * @param LevelSequenceAsset   The level sequence to render, always the root sequence.
+	 * @param FrameRate            Capture frame rate (the sequence display rate).
+	 * @param ZeroPadFrameNumbers  Zero padding for output frame numbers.
+	 * @param StartFrame           Capture start, in FrameRate resolution.
+	 * @param EndFrame             Capture end, in FrameRate resolution.
+	 * @param bSetFrameOverrides   True to force the given range (restored after rendering), false to only apply it where the user has no custom range saved.
+	 */
+	virtual UMovieSceneCapture* CreateAutomatedLevelSequenceCapture(const FSoftObjectPath& LevelSequenceAsset, FFrameRate FrameRate, uint8 ZeroPadFrameNumbers, FFrameNumber StartFrame, FFrameNumber EndFrame, bool bSetFrameOverrides) = 0;
 };
 
 /** Stores the Capture State for display in the UI. Combines both capture status and any additional context information. */

@@ -121,7 +121,8 @@
 #include "Widgets/Input/STextEntryPopup.h"
 #include "SequencerHotspots.h"
 #include "MovieSceneCaptureDialogModule.h"
-#include "AutomatedLevelSequenceCapture.h"
+#include "MovieSceneCapture.h"
+#include "MovieSceneSequencePlayer.h"
 #include "MovieSceneCommonHelpers.h"
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerPublicTypes.h"
@@ -4167,19 +4168,8 @@ void FSequencer::RenderMovieInternal(TRange<FFrameNumber> Range, bool bSetFrameO
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 
-	// Create a new movie scene capture object for an automated level sequence, and open the tab
-	UAutomatedLevelSequenceCapture* MovieSceneCapture = NewObject<UAutomatedLevelSequenceCapture>(GetTransientPackage(), UAutomatedLevelSequenceCapture::StaticClass(), UMovieSceneCapture::MovieSceneCaptureUIName, RF_Transient);
-	MovieSceneCapture->LoadFromConfig();
-
-	// Always render from the root
-	MovieSceneCapture->LevelSequenceAsset = GetRootMovieSceneSequence()->GetMovieScene()->GetOuter()->GetPathName();
-
 	FFrameRate DisplayRate = GetFocusedDisplayRate();
 	FFrameRate TickResolution = GetFocusedTickResolution();
-
-	MovieSceneCapture->Settings.FrameRate = DisplayRate;
-	MovieSceneCapture->Settings.ZeroPadFrameNumbers = Settings->GetZeroPadFrames();
-	MovieSceneCapture->Settings.bUseRelativeFrameNumbers = false;
 
 	FFrameNumber StartFrame = UE::MovieScene::DiscreteInclusiveLower(Range);
 	FFrameNumber EndFrame = UE::MovieScene::DiscreteExclusiveUpper(Range);
@@ -4187,22 +4177,14 @@ void FSequencer::RenderMovieInternal(TRange<FFrameNumber> Range, bool bSetFrameO
 	FFrameNumber RoundedStartFrame = FFrameRate::TransformTime(StartFrame, TickResolution, DisplayRate).CeilToFrame();
 	FFrameNumber RoundedEndFrame = FFrameRate::TransformTime(EndFrame, TickResolution, DisplayRate).CeilToFrame();
 
-	if (bSetFrameOverrides)
-	{
-		MovieSceneCapture->SetFrameOverrides(RoundedStartFrame, RoundedEndFrame);
-	}
-	else
-	{
-		if (!MovieSceneCapture->bUseCustomStartFrame)
-		{
-			MovieSceneCapture->CustomStartFrame = RoundedStartFrame;
-		}
-
-		if (!MovieSceneCapture->bUseCustomEndFrame)
-		{
-			MovieSceneCapture->CustomEndFrame = RoundedEndFrame;
-		}
-	}
+	// Create a new movie scene capture object for an automated level sequence (always rendering from the root), and open the tab
+	UMovieSceneCapture* MovieSceneCapture = IMovieSceneCaptureDialogModule::Get().CreateAutomatedLevelSequenceCapture(
+		FSoftObjectPath(GetRootMovieSceneSequence()->GetMovieScene()->GetOuter()->GetPathName()),
+		DisplayRate,
+		Settings->GetZeroPadFrames(),
+		RoundedStartFrame,
+		RoundedEndFrame,
+		bSetFrameOverrides);
 
 	// We create a new Numeric Type Interface that ties it's Capture/Resolution rates to the Capture Object so that it converts UI entries
 	// to the correct resolution for the capture, and not for the original sequence.

@@ -35,6 +35,7 @@
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/GameModeBase.h"
 #include "Slate/SceneViewport.h"
+#include "AutomatedLevelSequenceCapture.h"
 #include "MovieSceneCapture.h"
 
 #include "Serialization/JsonSerializer.h"
@@ -840,6 +841,36 @@ class FMovieSceneCaptureDialogModule : public IMovieSceneCaptureDialogModule
 	virtual UWorld* GetCurrentlyRecordingWorld() override
 	{
 		return CurrentCapture.IsValid() ? CurrentCapture->GetWorld() : nullptr;
+	}
+
+	virtual UMovieSceneCapture* CreateAutomatedLevelSequenceCapture(const FSoftObjectPath& LevelSequenceAsset, FFrameRate FrameRate, uint8 ZeroPadFrameNumbers, FFrameNumber StartFrame, FFrameNumber EndFrame, bool bSetFrameOverrides) override
+	{
+		UAutomatedLevelSequenceCapture* Capture = NewObject<UAutomatedLevelSequenceCapture>(GetTransientPackage(), UAutomatedLevelSequenceCapture::StaticClass(), UMovieSceneCapture::MovieSceneCaptureUIName, RF_Transient);
+		Capture->LoadFromConfig();
+
+		Capture->LevelSequenceAsset = LevelSequenceAsset;
+		Capture->Settings.FrameRate = FrameRate;
+		Capture->Settings.ZeroPadFrameNumbers = ZeroPadFrameNumbers;
+		Capture->Settings.bUseRelativeFrameNumbers = false;
+
+		if (bSetFrameOverrides)
+		{
+			Capture->SetFrameOverrides(StartFrame, EndFrame);
+		}
+		else
+		{
+			if (!Capture->bUseCustomStartFrame)
+			{
+				Capture->CustomStartFrame = StartFrame;
+			}
+
+			if (!Capture->bUseCustomEndFrame)
+			{
+				Capture->CustomEndFrame = EndFrame;
+			}
+		}
+
+		return Capture;
 	}
 
 	virtual TSharedPtr<FMovieSceneCaptureBase> GetCurrentCapture() const override
