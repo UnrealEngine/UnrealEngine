@@ -609,10 +609,11 @@ static TSharedPtr<FModuleContextInfo> GetModuleForCppCreation()
 	TArray<TSharedPtr<FModuleContextInfo>> AvailableModules;
 
 	{
-		TArray<FModuleContextInfo> CurrentModules = GameProjectUtils::GetCurrentProjectModules();
+		FGameProjectGenerationModule& GameProjectGenerationModule = FGameProjectGenerationModule::Get();
+		TArray<FModuleContextInfo> CurrentModules = GameProjectGenerationModule.GetCurrentProjectModules();
 		check(CurrentModules.Num()); // this should never happen since GetCurrentProjectModules is supposed to add a dummy runtime module if the project currently has no modules
 
-		TArray<FModuleContextInfo> CurrentPluginModules = GameProjectUtils::GetCurrentProjectPluginModules();
+		TArray<FModuleContextInfo> CurrentPluginModules = GameProjectGenerationModule.GetCurrentProjectPluginModules();
 
 		CurrentModules.Append(MoveTemp(CurrentPluginModules));
 
@@ -680,8 +681,8 @@ UClass* USubobjectDataSubsystem::CreateNewCPPComponent(TSubclassOf<UActorCompone
 
 		// Attempt to add new source files to the project
 		const TSet<FString>& DisallowedHeaderNames = FSourceCodeNavigation::GetSourceFileDatabase().GetDisallowedHeaderNames();
-		const GameProjectUtils::EAddCodeToProjectResult AddCodeResult = 
-			GameProjectUtils::AddCodeToProject(
+		const GameProjectUtils::EAddCodeToProjectResult AddCodeResult =
+			FGameProjectGenerationModule::Get().AddCodeToProject(
 			NewClassName, 
 			NewClassPath, 
 			*SelectedModuleInfo, 

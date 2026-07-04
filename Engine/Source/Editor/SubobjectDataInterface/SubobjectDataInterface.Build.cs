@@ -32,9 +32,14 @@ public class SubobjectDataInterface : ModuleRules
 				{
 					"EditorFramework",
 					"UnrealEd",	// ComponentEditorUtils, AssetBrokerage
-					"GameProjectGeneration",
 					"TypedElementFramework"
 				}
+			);
+
+			PrivateIncludePathModuleNames.AddRange(
+				[
+					"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
+				]
 			);
 		}
 

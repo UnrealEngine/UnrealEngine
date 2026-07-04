@@ -30,7 +30,6 @@ public class SubobjectEditor : ModuleRules
 				"InputCore",
 				"KismetWidgets",
 				"EditorWidgets",
-				"GameProjectGeneration",
 				"EditorFramework",
 				"GraphEditor",
 				"ToolMenus",
@@ -39,6 +38,12 @@ public class SubobjectEditor : ModuleRules
 			}
 		);
 		
+		PrivateIncludePathModuleNames.AddRange(
+			[
+				"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
+			]
+		);
+
 		if(Target.bWithLiveCoding)
 		{
 			PrivateIncludePathModuleNames.Add("LiveCoding");

@@ -5,6 +5,7 @@
 
 #include "AddToProjectConfig.h"
 #include "Containers/Array.h"
+#include "GameProjectUtils.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
@@ -105,6 +106,15 @@ public:
 
 	/** Get the information about any modules referenced in the .uproject file of the currently loaded project */
 	virtual const TArray<FModuleContextInfo>& GetCurrentProjectModules();
+
+	/** Get the information about any modules in any of the plugins referenced in the .uproject file of the currently loaded project */
+	virtual TArray<FModuleContextInfo> GetCurrentProjectPluginModules();
+
+	/** Loads the template project definitions for the given project directory, if any. See GameProjectUtils::LoadTemplateDefs. */
+	virtual UTemplateProjectDefs* LoadTemplateDefs(const FString& ProjectDirectory);
+
+	/** Adds new source code files to the current project. See GameProjectUtils::AddCodeToProject. */
+	virtual GameProjectUtils::EAddCodeToProjectResult AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason);
 
 	/** Returns true if the specified class is a valid base class for the given module */
 	virtual bool IsValidBaseClassForCreation(const UClass* InClass, const FModuleContextInfo& InModuleInfo);

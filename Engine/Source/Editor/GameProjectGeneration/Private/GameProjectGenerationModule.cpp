@@ -134,6 +134,21 @@ const TArray<FModuleContextInfo>& FGameProjectGenerationModule::GetCurrentProjec
 	return GameProjectUtils::GetCurrentProjectModules();
 }
 
+TArray<FModuleContextInfo> FGameProjectGenerationModule::GetCurrentProjectPluginModules()
+{
+	return GameProjectUtils::GetCurrentProjectPluginModules();
+}
+
+UTemplateProjectDefs* FGameProjectGenerationModule::LoadTemplateDefs(const FString& ProjectDirectory)
+{
+	return GameProjectUtils::LoadTemplateDefs(ProjectDirectory);
+}
+
+GameProjectUtils::EAddCodeToProjectResult FGameProjectGenerationModule::AddCodeToProject(const FString& NewClassName, const FString& NewClassPath, const FModuleContextInfo& ModuleInfo, const FNewClassInfo ParentClassInfo, const TSet<FString>& DisallowedHeaderNames, FString& OutHeaderFilePath, FString& OutCppFilePath, FText& OutFailReason)
+{
+	return GameProjectUtils::AddCodeToProject(NewClassName, NewClassPath, ModuleInfo, ParentClassInfo, DisallowedHeaderNames, OutHeaderFilePath, OutCppFilePath, OutFailReason);
+}
+
 bool FGameProjectGenerationModule::IsValidBaseClassForCreation(const UClass* InClass, const FModuleContextInfo& InModuleInfo)
 {
 	return GameProjectUtils::IsValidBaseClassForCreation(InClass, InModuleInfo);

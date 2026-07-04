@@ -228,7 +228,7 @@
 #include "IPixelInspectorProvider.h"
 
 #include "SourceCodeNavigation.h"
-#include "GameProjectUtils.h"
+#include "GameProjectGenerationModule.h"
 #include "ActorGroupingUtils.h"
 
 #include "DesktopPlatformModule.h"
@@ -6332,7 +6332,7 @@ void UEditorEngine::UpdateIsVanillaProduct()
 {
 	// Check that we're running a content-only project through an installed build of the engine
 	bool bResult = false;
-	if (FApp::IsEngineInstalled() && !GameProjectUtils::ProjectHasCodeFiles())
+	if (FApp::IsEngineInstalled() && !FGameProjectGenerationModule::Get().ProjectHasCodeFiles())
 	{
 		// Check the build was installed by the launcher
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();

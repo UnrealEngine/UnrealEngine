@@ -15,7 +15,6 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"Slate",
 					"SlateCore",
-					"GameProjectGeneration",
 					"EditorFramework",
 					"UnrealEd",
 					"Analytics",
@@ -25,6 +24,7 @@ namespace UnrealBuildTool.Rules
 			);
 
 			PrivateIncludePathModuleNames.AddRange([
+				"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
 				"MainFrame", // IMainFrameModule
 				"MessageLog",
 			]);

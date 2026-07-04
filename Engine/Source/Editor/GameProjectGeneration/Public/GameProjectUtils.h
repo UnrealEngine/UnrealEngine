@@ -8,7 +8,6 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
-#include "GameProjectGenerationModule.h"
 #include "HAL/Platform.h"
 #include "HardwareTargetingSettings.h"
 #include "Misc/Optional.h"

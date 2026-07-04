@@ -94,7 +94,6 @@
 #include "FeaturePackContentSource.h"
 #include "ProjectDescriptor.h"
 #include "TemplateProjectDefs.h"
-#include "GameProjectUtils.h"
 #include "Async/AsyncResult.h"
 #include "Application/IPortalApplicationWindow.h"
 #include "IPortalServiceLocator.h"
@@ -2570,7 +2569,7 @@ void FUnrealEdMisc::OnUserDefinedChordChanged(const FUICommandInfo& CommandInfo)
 void FUnrealEdMisc::MountTemplateSharedPaths()
 {
 	FString TemplateFilename = FPaths::GetPath(FPaths::GetProjectFilePath());
-	UTemplateProjectDefs* TemplateInfo = GameProjectUtils::LoadTemplateDefs(TemplateFilename);
+	UTemplateProjectDefs* TemplateInfo = FGameProjectGenerationModule::Get().LoadTemplateDefs(TemplateFilename);
 	
 	if( TemplateInfo != nullptr )
 	{	
