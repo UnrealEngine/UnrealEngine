@@ -41,6 +41,7 @@ public class DaySequenceEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"WorkspaceMenuStructure",
+				"SubobjectDataInterface", // FSubobjectEditorTreeNode
 				"SubobjectEditor",
 				"DaySequence",
 				"ToolWidgets",

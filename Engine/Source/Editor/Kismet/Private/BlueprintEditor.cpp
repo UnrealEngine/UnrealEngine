@@ -186,8 +186,9 @@
 #include "BlueprintEditorEdMode.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
-#include "Elements/Component/ComponentElementSubobjectEditorCommonActionsCustomization.h"
+#include "Elements/Framework/TypedElementCommonActions.h"
 #include "IBlueprintSelectionNotifier.h"
+#include "SubobjectEditorBridge.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintEditor, Log, All);
@@ -2186,8 +2187,9 @@ void FBlueprintEditor::CommonInitialization(const TArray<UBlueprint*>& InitBluep
 		const TSharedPtr<IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 		if (ensure(PinnedToolkitHost.IsValid()))
 		{
-			TUniquePtr<FComponentElementSubobjectEditorCommonActionsCustomization> ComponentCustomization = MakeUnique<FComponentElementSubobjectEditorCommonActionsCustomization>();
-			ComponentCustomization->SetSubobjectEditor(GetSubobjectEditor());
+			ISubobjectEditorBridge* SubobjectEditorBridge = GetSubobjectEditorBridge();
+			check(SubobjectEditorBridge);
+			TUniquePtr<FTypedElementCommonActionsCustomization> ComponentCustomization = SubobjectEditorBridge->CreateComponentElementCommonActionsCustomization(GetSubobjectEditor());
 
 			PinnedToolkitHost->GetCommonActions()->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
 		}
@@ -3168,14 +3170,18 @@ void FBlueprintEditor::CreateSubobjectEditors()
 		ClassFilters.Add(ImportedClassViewerFilter.ToSharedRef());
 	}
 
-	SubobjectEditor = SAssignNew(SubobjectEditor, SSubobjectBlueprintEditor)
-		.ObjectContext(this, &FBlueprintEditor::GetSubobjectEditorObjectContext)
-		.PreviewActor(this, &FBlueprintEditor::GetPreviewActor)
-		.AllowEditing(this, &FBlueprintEditor::InEditingMode)
-		.OnSelectionUpdated(this, &FBlueprintEditor::OnSelectionUpdated)
-		.OnItemDoubleClicked(this, &FBlueprintEditor::OnComponentDoubleClicked)
-		.SubobjectClassListFilters(ClassFilters)
-		.SCSEditorUICustomization(SCSEditorUICustomization);
+	FSubobjectBlueprintEditorArgs SubobjectEditorArgs;
+	SubobjectEditorArgs.ObjectContext = MakeAttributeSP(this, &FBlueprintEditor::GetSubobjectEditorObjectContext);
+	SubobjectEditorArgs.PreviewActor = MakeAttributeSP(this, &FBlueprintEditor::GetPreviewActor);
+	SubobjectEditorArgs.AllowEditing = MakeAttributeSP(this, &FBlueprintEditor::InEditingMode);
+	SubobjectEditorArgs.OnSelectionUpdated = ISubobjectEditorWidget::FOnSelectionUpdated::CreateSP(this, &FBlueprintEditor::OnSelectionUpdated);
+	SubobjectEditorArgs.OnItemDoubleClicked = ISubobjectEditorWidget::FOnItemDoubleClicked::CreateSP(this, &FBlueprintEditor::OnComponentDoubleClicked);
+	SubobjectEditorArgs.SubobjectClassListFilters = ClassFilters;
+	SubobjectEditorArgs.SCSEditorUICustomization = SCSEditorUICustomization;
+
+	ISubobjectEditorBridge* SubobjectEditorBridge = GetSubobjectEditorBridge();
+	check(SubobjectEditorBridge);
+	SubobjectEditor = SubobjectEditorBridge->CreateSubobjectBlueprintEditor(SubobjectEditorArgs);
 
 	LLM_SCOPE_BYNAME(TEXT("BPCreateSubobjectEditorViewportClient"));
 

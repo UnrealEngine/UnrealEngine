@@ -18,6 +18,7 @@ public class Kismet : ModuleRules
 				"GameProjectGeneration",
 				"SourceCodeAccess",
 				"Sequencer", // ISequencerModule, name-loaded
+				"SubobjectEditor", // ISubobjectEditorWidget impl + ISubobjectEditorBridge, name-loaded
 			}
 			);
 
@@ -60,7 +61,6 @@ public class Kismet : ModuleRules
 				"DeveloperSettings",
 				"ToolMenus",
 				"Sockets",
-				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"ToolWidgets",
 				"TraceLog",
@@ -85,6 +85,7 @@ public class Kismet : ModuleRules
 				"Documentation",
 				"GameProjectGeneration",
 				"Merge",
+				"SubobjectEditor",
 			}
             );
 
@@ -93,8 +94,7 @@ public class Kismet : ModuleRules
 			[
 				"BlueprintGraph",
 				"KismetCompiler",
-				"SubobjectEditor",
 			]
-		); 
+		);
 	}
 }

@@ -20,6 +20,7 @@
 #include "SSubobjectBlueprintEditor.h"
 #include "SSubobjectEditor.h"
 #include "SlotBase.h"
+#include "SubobjectEditorBridge.h"
 #include "SubobjectData.h"
 #include "SubobjectDataHandle.h"
 #include "Templates/Casts.h"
@@ -49,16 +50,22 @@ FSCSDiff::FSCSDiff(const UBlueprint* InBlueprint)
 		.ViewIdentifier(FName("BlueprintInspector"))
 		.IsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateStatic([] { return false; }));
 
+	FSubobjectBlueprintEditorArgs SubobjectEditorArgs;
+	SubobjectEditorArgs.ObjectContext = InBlueprint->GeneratedClass->GetDefaultObject<AActor>();
+	SubobjectEditorArgs.AllowEditing = false;
+	SubobjectEditorArgs.HideComponentClassCombo = true;
+	SubobjectEditorArgs.OnSelectionUpdated = SSubobjectEditor::FOnSelectionUpdated::CreateRaw(this, &FSCSDiff::OnSCSEditorUpdateSelectionFromNodes);
+	SubobjectEditorArgs.OnHighlightPropertyInDetailsView = SSubobjectBlueprintEditor::FOnHighlightPropertyInDetailsView::CreateRaw(this, &FSCSDiff::OnSCSEditorHighlightPropertyInDetailsView);
+
+	ISubobjectEditorBridge* SubobjectEditorBridge = GetSubobjectEditorBridge();
+	check(SubobjectEditorBridge);
+	SubobjectEditor = SubobjectEditorBridge->CreateSubobjectBlueprintEditor(SubobjectEditorArgs);
+
 	ContainerWidget = SNew(SSplitter)
 		.Orientation(Orient_Vertical)
 		+ SSplitter::Slot()
 		[
-			SAssignNew(SubobjectEditor, SSubobjectBlueprintEditor)
-				.ObjectContext(InBlueprint->GeneratedClass->GetDefaultObject<AActor>())
-				.AllowEditing(false)
-				.HideComponentClassCombo(true)
-				.OnSelectionUpdated(SSubobjectEditor::FOnSelectionUpdated::CreateRaw(this, &FSCSDiff::OnSCSEditorUpdateSelectionFromNodes))
-				.OnHighlightPropertyInDetailsView(SSubobjectBlueprintEditor::FOnHighlightPropertyInDetailsView::CreateRaw(this, &FSCSDiff::OnSCSEditorHighlightPropertyInDetailsView))
+			SubobjectEditor.ToSharedRef()
 		]
 		+ SSplitter::Slot()
 		[

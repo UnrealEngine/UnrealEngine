@@ -81,7 +81,7 @@
 #include "SKismetInspector.h"
 #include "SPositiveActionButton.h"
 #include "SReplaceNodeReferences.h"
-#include "SSubobjectBlueprintEditor.h"
+#include "SubobjectEditorBridge.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "SourceCodeNavigation.h"
@@ -2550,12 +2550,17 @@ TSharedPtr<SWidget> SMyBlueprint::OnContextMenuOpening()
 
 					// If the selected item is valid, and is a component of some sort, build a context menu
 					// of events appropriate to the component.
-					MenuBuilder.AddSubMenu(	LOCTEXT("AddEventSubMenu", "Add Event"), 
-											LOCTEXT("AddEventSubMenu_ToolTip", "Add Event"), 
-											FNewMenuDelegate::CreateStatic(	&SSubobjectBlueprintEditor::BuildMenuEventsSection,
-																											BlueprintEditor->GetBlueprintObj(), ComponentProperty->PropertyClass.Get(), 
-												FCanExecuteAction::CreateRaw(this, &SMyBlueprint::IsEditingMode),
-												FGetSelectedObjectsDelegate::CreateSP(this, &SMyBlueprint::GetSelectedItemsForContextMenu)));
+					MenuBuilder.AddSubMenu(	LOCTEXT("AddEventSubMenu", "Add Event"),
+											LOCTEXT("AddEventSubMenu_ToolTip", "Add Event"),
+											FNewMenuDelegate::CreateLambda(
+												[Blueprint = BlueprintEditor->GetBlueprintObj(), SelectedClass = ComponentProperty->PropertyClass.Get(),
+												CanExecuteActionDelegate = FCanExecuteAction::CreateRaw(this, &SMyBlueprint::IsEditingMode),
+												GetSelectedObjectsDelegate = FGetSelectedObjectsDelegate::CreateSP(this, &SMyBlueprint::GetSelectedItemsForContextMenu)](FMenuBuilder& InMenuBuilder)
+												{
+													ISubobjectEditorBridge* SubobjectEditorBridge = GetSubobjectEditorBridge();
+													check(SubobjectEditorBridge);
+													SubobjectEditorBridge->BuildComponentEventsSection(InMenuBuilder, Blueprint, SelectedClass, CanExecuteActionDelegate, GetSelectedObjectsDelegate);
+												}));
 				}
 			}
 		}

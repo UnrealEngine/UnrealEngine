@@ -57,6 +57,7 @@ namespace UnrealBuildTool.Rules
 					"ToolMenus",
 					"Kismet",
 					"SubobjectEditor",
+					"SubobjectDataInterface", // FSubobjectEditorTreeNode
 					"AnimGraph",
 					"AnimGraphRuntime"
 				});

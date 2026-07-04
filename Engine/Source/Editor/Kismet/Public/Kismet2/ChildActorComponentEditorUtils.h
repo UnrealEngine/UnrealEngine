@@ -5,9 +5,8 @@
 #include "CoreMinimal.h"
 #include "Components/ChildActorComponent.h"
 
-#define UE_API SUBOBJECTEDITOR_API
+#define UE_API KISMET_API
 
-class UToolMenu;
 class FSCSEditorTreeNode;
 
 class FChildActorComponentEditorUtils
@@ -48,12 +47,6 @@ public:
 	 * @param DefaultVisOverride If different than UseDefault, overrides the default ChildActorComponentTreeViewVisualizationMode from the project settings and forces child actor tree view expansion to be enabled.
 	 */
 	static UE_API bool ShouldShowChildActorNodeInTreeView(UChildActorComponent* ChildActorComponent, EChildActorComponentTreeViewVisualizationMode DefaultVisOverride = EChildActorComponentTreeViewVisualizationMode::UseDefault);
-
-	/** Populates the given menu with options for the given Child Actor component */
-	static UE_API void FillComponentContextMenuOptions(UToolMenu* Menu, UChildActorComponent* ChildActorComponent);
-
-	/** Populates the given menu with additional options if the given SCS editor tree node represents a Child Actor node */
-	static UE_API void FillChildActorContextMenuOptions(UToolMenu* Menu, TSharedPtr<const FSCSEditorTreeNode> InNodePtr);
 };
 
 #undef UE_API

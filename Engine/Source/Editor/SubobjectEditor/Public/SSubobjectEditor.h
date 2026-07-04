@@ -15,6 +15,7 @@
 #include "SComponentClassCombo.h"
 
 #include "BlueprintEditor.h"		// FComponentEventConstructionData
+#include "ISubobjectEditorWidget.h"	// FSubobjectEditorTreeNode + FSubobjectEditorTreeNodePtrType
 
 #include "ScopedTransaction.h"
 #include "DataStorage/Handles.h"
@@ -25,161 +26,15 @@ class SSubobjectEditor;
 class SToolTip;
 class SExtensionPanel;
 class AActor;
-class FSubobjectEditorTreeNode;
 class SInlineEditableTextBlock;
 class ISCSEditorUICustomization;
 class UBlueprint;
 class UToolMenu;
 class UPrimitiveComponent;
 
-// Tree node pointer types
-using FSubobjectEditorTreeNodePtrType = TSharedPtr<class FSubobjectEditorTreeNode>;
-
 /////////////////////////////////////////////////////
-// FSubobjectEditorTreeNode
-
-/**
- * Wrapper struct that represents access an singe subobject that is used 
- * by slate as a layout for columns/rows should look like
- */
-class FSubobjectEditorTreeNode : public TSharedFromThis<FSubobjectEditorTreeNode>
-{
-public:
-
-	/** Delegate for when the context menu requests a rename */
-	DECLARE_DELEGATE(FOnRenameRequested);
-	
-	UE_API explicit FSubobjectEditorTreeNode(const FSubobjectDataHandle& DataSource, bool InbIsSeperator = false);
-
-	~FSubobjectEditorTreeNode() = default;
-
-	bool IsSeperator() const { return bIsSeperator; } 
-
-	// If this subobject is an actor component, then return its template. Otherwise it will
-	// return null
-	UE_API const UActorComponent* GetComponentTemplate() const;
-
-	UE_API const UObject* GetObject(bool bEvenIfPendingKill = false) const;
-
-	// Get a pointer to the subobject data that this slate node is representing
-	UE_API FSubobjectData* GetDataSource() const;
-
-	// Get the subobject handle that this slate node is representing
-	FSubobjectDataHandle GetDataHandle() const { return DataHandle; }
-
-	/** Get the slate parent of this single tree node */
-	FSubobjectEditorTreeNodePtrType GetParent() const { return ParentNodePtr; }
-
-	/** Get the display name of this single tree node */
-	UE_API FString GetDisplayString() const;
-
-	UE_API bool IsComponentNode() const;
-
-	// Returns true if this is the root actor node of the tree
-	UE_API bool IsRootActorNode() const;
-
-	UE_API bool CanReparent() const;
-
-	UE_API FName GetVariableName() const;
-
-	// Returns true if this subobject data handle is valid
-	bool IsValid() const { return bIsSeperator || DataHandle.IsValid(); }
-
-	UE_API bool IsChildSubtreeNode() const;
-
-	UE_API bool IsNativeComponent() const;
-	
-	// Returns true if this node is attached to the given slate node
-	UE_API bool IsAttachedTo(FSubobjectEditorTreeNodePtrType InNodePtr) const;
-
-	/**
-	* @return Whether or not this node is a direct child of the given node.
-	*/
-	UE_API bool IsDirectlyAttachedTo(FSubobjectEditorTreeNodePtrType InNodePtr) const;
-	
-	UE_API bool CanDelete() const;
-
-	UE_API bool CanRename() const;
-	
-	/**
-	 * @return The set of nodes which are parented to this node (read-only).
-	 */
-	const TArray<FSubobjectEditorTreeNodePtrType>& GetChildren() const { return Children; }
-
-	// Add the given slate node to our child array and set it's parent to us
-	// This had no effect on the actual structure of the subobjects this node represents
-	// it is purely visual
-	UE_API void AddChild(FSubobjectEditorTreeNodePtrType AttachToPtr);
-
-	// Remove the given slate node from our children array
-	UE_API void RemoveChild(FSubobjectEditorTreeNodePtrType InChildNodePtr);
-
-	// Attempts to find the given subobject handle in the slate children on this node. Nullptr if none are found.
-	UE_API FSubobjectEditorTreeNodePtrType FindChild(const FSubobjectDataHandle& InHandle);
-
-	/** Query that determines if this item should be filtered out or not */
-	UE_API bool IsFlaggedForFiltration() const;
-
-	/** Sets this item's filtration state. Use bUpdateParent to make sure the parent's EFilteredState::ChildMatches flag is properly updated based off the new state */
-	UE_API void SetCachedFilterState(bool bMatchesFilter, bool bUpdateParent);
-
-	/** Used to update the EFilteredState::ChildMatches flag for parent nodes, when this item's filtration state has changed */
-	UE_API void ApplyFilteredStateToParent();
-
-	/** Updates the EFilteredState::ChildMatches flag, based off of children's current state */
-	UE_API void RefreshCachedChildFilterState(bool bUpdateParent);
-
-	/** Refreshes this item's filtration state. Set bRecursive to 'true' to refresh any child nodes as well */
-	UE_API bool RefreshFilteredState(const UClass* InFilterType, const TArray<FString>& InFilterTerms, bool bRecursive);
-
-	/** Returns whether the node will match the given type (for filtering) */
-	UE_API bool MatchesFilterType(const UClass* InFilterType) const;
-
-	UE_API void SetOngoingCreateTransaction(TUniquePtr<FScopedTransaction> InTransaction);
-	UE_API void CloseOngoingCreateTransaction();
-	void GetOngoingCreateTransaction(TUniquePtr<FScopedTransaction>& OutPtr) { OutPtr = MoveTemp(OngoingCreateTransaction); }
-	bool HasOngoingTransaction() const { return OngoingCreateTransaction.IsValid(); } 
-
-	/** Sets up the delegate for a rename operation */
-	void SetRenameRequestedDelegate(FOnRenameRequested InRenameRequested) { RenameRequestedDelegate = InRenameRequested; }
-	FOnRenameRequested GetRenameRequestedDelegate() { return RenameRequestedDelegate; }
-	
-	void ForEachNodeImpl(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
-	void DisposeUnsafe();
-protected: 
-
-	/** Pointer to the parent of this subobject */
-	FSubobjectEditorTreeNodePtrType ParentNodePtr;
-	
-	// Scope the creation of a node which ends when the initial 'name' is given/accepted by the user, which can be several frames after the node was actually created.
-	TUniquePtr<FScopedTransaction> OngoingCreateTransaction;
-
-	/** Handles rename requests */
-	FOnRenameRequested RenameRequestedDelegate;
-	
-	/**
-	* Any children that this subobject has in the hierarchy, used to
-	* collapsed things within in the tree
-	*/
-	TArray<FSubobjectEditorTreeNodePtrType> Children;
-
-	/** The data source of this subobject */
-	FSubobjectDataHandle DataHandle;
-
-	enum EFilteredState
-	{
-		FilteredOut		= 0x00,
-		MatchesFilter	= (1 << 0),
-		ChildMatches	= (1 << 1),
-
-		FilteredInMask = (MatchesFilter | ChildMatches),
-		Unknown = 0xFC // ~FilteredInMask
-	};
-	uint8 FilterFlags;
-
-	/** A flag that indicates that this is a separator slate node and has no valid data */
-	uint8 bIsSeperator : 1;
-};
+// FSubobjectEditorTreeNode lives in the SubobjectDataInterface module (SubobjectEditorTreeNode.h)
+// since it is Blueprint-agnostic vocabulary around FSubobjectDataHandle.
 
 /////////////////////////////////////////////////////
 // SSubobjectEditorDragDropTree
@@ -427,13 +282,8 @@ struct TWidgetTypeTraits<SSubobjectEditor>
 * all subobjects of a given actor or blueprint. A subobject can be a native
 * component on an actor or inherited components from a native or blueprint parent.
 */
-class SSubobjectEditor : public SCompoundWidget
+class SSubobjectEditor : public SCompoundWidget, public ISubobjectEditorWidget
 {
-public:
-
-	DECLARE_DELEGATE_OneParam(FOnSelectionUpdated, const TArray<FSubobjectEditorTreeNodePtrType>&);
-	DECLARE_DELEGATE_OneParam(FOnItemDoubleClicked, const FSubobjectEditorTreeNodePtrType);
-	
 protected:
 	
 	// Do not allow public construction of this widget!
@@ -508,7 +358,7 @@ public:
 	UE_API UTypedElementSelectionSet* GetSelectionSet() const;
 
 	/** Select the given tree node */
-	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);
+	UE_API virtual void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown) override;
 
 	/** Select the given tree node if there is on that matches the given handle */
 	UE_API void SelectNodeFromHandle(const FSubobjectDataHandle& InHandle, bool bIsCntrlDown);
@@ -520,10 +370,10 @@ public:
 	UE_API void DumpTree();
 	
 	/** Forces the details panel to refresh on the same objects */
-	UE_API void RefreshSelectionDetails();
+	UE_API virtual void RefreshSelectionDetails() override;
 
 	/** Clears the current selection */
-	UE_API void ClearSelection();
+	UE_API virtual void ClearSelection() override;
 
 	/** 
 	 * Called before a potential change of subobject editor target, so that customizations can be
@@ -537,19 +387,19 @@ public:
 	UE_API void SelectDefaultSubobject();
 
 	/** Select the root of the tree */
-	UE_API void SelectRoot();
+	UE_API virtual void SelectRoot() override;
 
 	/** Get the tint color that any subobject editor icons should use. The default is the foreground color. */
 	UE_API virtual FSlateColor GetColorTintForIcon(FSubobjectEditorTreeNodePtrType Node) const;
 	
 	/** Get the currently selected nodes from the tree sorted in order from parent to child */
-	UE_API TArray<FSubobjectEditorTreeNodePtrType> GetSelectedNodes() const;
+	UE_API virtual TArray<FSubobjectEditorTreeNodePtrType> GetSelectedNodes() const override;
 
 	/** Returns the number of currently selected nodes in the tree */
 	int32 GetNumSelectedNodes() const { return TreeWidget->GetSelectedItems().Num(); }
 
 	/** Get the currently selected handles from the tree sorted in order from parent to child */
-	UE_API TArray<FSubobjectDataHandle> GetSelectedHandles() const;
+	UE_API virtual TArray<FSubobjectDataHandle> GetSelectedHandles() const override;
 
 	UE_API virtual FSubobjectEditorTreeNodePtrType GetSceneRootNode() const;
 
@@ -562,13 +412,13 @@ public:
 	UE_API EVisibility GetDesiredVisibility() const;
 	
 	/** Try to handle a drag-drop operation */
-	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent);
+	UE_API virtual FReply TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent) override;
 	
 	/** Handle drag-drop operation on a tree item */
 	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& InDragDropEvent, FSubobjectEditorTreeNodePtrType InTargetItem);
 	
 	/** Sets UI customizations of this SCSEditor. */
-	UE_API void SetUICustomization(TSharedPtr<ISCSEditorUICustomization> InUICustomization);
+	UE_API virtual void SetUICustomization(TSharedPtr<ISCSEditorUICustomization> InUICustomization) override;
 	
 	/** Internally linked function to allow the tree widgets to access customization functions */
 	const ISCSEditorUICustomization* GetUICustomization() const;
@@ -602,7 +452,7 @@ public:
 	virtual bool CanMakeNewRootOnDrag(UBlueprint* DraggedFromBlueprint) const { return false; }
 
 	/** Provides access to the Blueprint context that's being edited */
-	UE_API UBlueprint* GetBlueprint() const;
+	UE_API virtual UBlueprint* GetBlueprint() const override;
 
 	// Attempt to find an existing slate node that matches the given handle
 	UE_API virtual FSubobjectEditorTreeNodePtrType FindSlateNodeForObject(const UObject* InObject, bool bIncludeAttachmentComponents = true) const;
@@ -611,7 +461,7 @@ public:
     UE_API bool IsComponentSelected(const UPrimitiveComponent* PrimComponent) const;
 
     /** Assigns a selection override delegate to the specified component */
-    UE_API void SetSelectionOverride(UPrimitiveComponent* PrimComponent) const;
+    UE_API virtual void SetSelectionOverride(UPrimitiveComponent* PrimComponent) const override;
 
 	/**
 	* Fills the supplied array with the currently selected objects
@@ -643,7 +493,7 @@ public:
 	UE_API FSubobjectData* GetDataContextHandle() const;
 
 	/** Refresh the type list presented by the add component button when clicked */
-	UE_API void RefreshComponentTypesList();
+	UE_API virtual void RefreshComponentTypesList() override;
 	
 protected:
 

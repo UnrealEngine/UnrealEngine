@@ -106,9 +106,9 @@
 #include "SGraphPin.h"
 #include "SKismetInspector.h"
 #include "SPinTypeSelector.h"
-#include "SSubobjectBlueprintEditor.h"
 #include "SSubobjectEditor.h"
 #include "ScopedTransaction.h"
+#include "SubobjectEditorBridge.h"
 #include "Serialization/Archive.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
@@ -2841,9 +2841,10 @@ TSharedRef<SWidget> FBlueprintVarActionDetails::BuildEventsMenuForVariable() con
 		TWeakPtr<FBlueprintEditor> BlueprintEditorPtr = MyBlueprintPtr->GetBlueprintEditor();
 		if( BlueprintEditorPtr.IsValid() && ComponentProperty )
 		{
-			TSharedPtr<SSubobjectBlueprintEditor> Editor = StaticCastSharedPtr<SSubobjectBlueprintEditor>(BlueprintEditorPtr.Pin()->GetSubobjectEditor());
+			ISubobjectEditorBridge* SubobjectEditorBridge = GetSubobjectEditorBridge();
+			check(SubobjectEditorBridge);
 			FMenuBuilder MenuBuilder(true, nullptr);
-			Editor->BuildMenuEventsSection( MenuBuilder, BlueprintEditorPtr.Pin()->GetBlueprintObj(), ComponentProperty->PropertyClass, 
+			SubobjectEditorBridge->BuildComponentEventsSection( MenuBuilder, BlueprintEditorPtr.Pin()->GetBlueprintObj(), ComponentProperty->PropertyClass,
 											FCanExecuteAction::CreateSP(BlueprintEditorPtr.Pin().Get(), &FBlueprintEditor::InEditingMode),
 											FGetSelectedObjectsDelegate::CreateSP(MyBlueprintPtr.Get(), &SMyBlueprint::GetSelectedItemsForContextMenu));
 			return MenuBuilder.MakeWidget();

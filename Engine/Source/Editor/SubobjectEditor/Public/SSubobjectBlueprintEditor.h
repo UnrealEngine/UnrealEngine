@@ -19,10 +19,10 @@ struct TWidgetTypeTraits<SSubobjectBlueprintEditor>
 /**
 * This is the editor for subobjects within the blueprint editor that
 */
-class SSubobjectBlueprintEditor final : public SSubobjectEditor
+class SSubobjectBlueprintEditor : public SSubobjectEditor
 {
 public:
-	DECLARE_DELEGATE_OneParam(FOnHighlightPropertyInDetailsView, const class FPropertyPath&);
+	using FOnHighlightPropertyInDetailsView = FOnSubobjectEditorHighlightPropertyInDetailsView;
 
 private:	
 	SLATE_BEGIN_ARGS(SSubobjectBlueprintEditor)
@@ -99,7 +99,7 @@ public:
 	* @param TreeNodeName		Name of the treenode to be highlighted
 	* @param Property	The name of the property to be highlighted in the details view
 	*/
-	UE_API void HighlightTreeNode(FName TreeNodeName, const class FPropertyPath& Property);
+	UE_API virtual void HighlightTreeNode(FName TreeNodeName, const class FPropertyPath& Property);
 	
 protected:
 

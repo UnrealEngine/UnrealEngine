@@ -26,11 +26,120 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Kismet2/ChildActorComponentEditorUtils.h"
+#include "SubobjectEditorMenuContext.h"
 #include "ObjectTools.h"						// ThumbnailTools::CacheEmptyThumbnail
 #include "K2Node_ComponentBoundEvent.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
+// Child-actor context-menu helpers, relocated from ChildActorComponentEditorUtils.cpp when the
+// query half of FChildActorComponentEditorUtils moved down into Kismet. Keeps the original
+// localization namespace so the entries keep their loc keys.
+#define LOCTEXT_NAMESPACE "ChildActorComponentEditorUtils"
+
+struct FLocalChildActorComponentEditorUtils
+{
+	static bool IsChildActorTreeViewVisualizationModeSet(UChildActorComponent* InChildActorComponent, EChildActorComponentTreeViewVisualizationMode InMode)
+	{
+		if (!InChildActorComponent)
+		{
+			return false;
+		}
+
+		const EChildActorComponentTreeViewVisualizationMode CurrentMode = InChildActorComponent->GetEditorTreeViewVisualizationMode();
+		if (CurrentMode == EChildActorComponentTreeViewVisualizationMode::UseDefault)
+		{
+			return InMode == FChildActorComponentEditorUtils::GetProjectDefaultTreeViewVisualizationMode();
+		}
+
+		return InMode == CurrentMode;
+	}
+
+	static void OnSetChildActorTreeViewVisualizationMode(UChildActorComponent* InChildActorComponent, EChildActorComponentTreeViewVisualizationMode InMode, TWeakPtr<SSubobjectEditor> InWeakSubobjectEditorPtr)
+	{
+		if (!InChildActorComponent)
+		{
+			return;
+		}
+
+		InChildActorComponent->SetEditorTreeViewVisualizationMode(InMode);
+
+		TSharedPtr<SSubobjectEditor> SubobjectEditorPtr = InWeakSubobjectEditorPtr.Pin();
+		if (SubobjectEditorPtr.IsValid())
+		{
+			SubobjectEditorPtr->UpdateTree();
+		}
+	}
+
+	static void CreateChildActorVisualizationModesSubMenu(UToolMenu* InSubMenu, UChildActorComponent* InChildActorComponent, TWeakPtr<SSubobjectEditor> InWeakSCSEditorPtr)
+	{
+		FToolMenuSection& SubMenuSection = InSubMenu->AddSection("ExpansionModes");
+		SubMenuSection.AddMenuEntry(
+			"ComponentOnly",
+			LOCTEXT("ChildActorVisualizationModeLabel_ComponentOnly", "Component Only"),
+			LOCTEXT("ChildActorVisualizationModeToolTip_ComponentOnly", "Visualize this child actor as a single component node. The child actor template/instance will not be included in the tree view."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&FLocalChildActorComponentEditorUtils::OnSetChildActorTreeViewVisualizationMode, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ComponentOnly, InWeakSCSEditorPtr),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&FLocalChildActorComponentEditorUtils::IsChildActorTreeViewVisualizationModeSet, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ComponentOnly)
+			),
+			EUserInterfaceActionType::Check);
+		SubMenuSection.AddMenuEntry(
+			"ChildActorOnly",
+			LOCTEXT("ChildActorVisualizationModeLabel_ChildActorOnly", "Child Actor Only"),
+			LOCTEXT("ChildActorVisualizationModeToolTip_ChildActorOnly", "Visualize this child actor's template/instance as a subtree with a root actor node in place of the component node."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&FLocalChildActorComponentEditorUtils::OnSetChildActorTreeViewVisualizationMode, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ChildActorOnly, InWeakSCSEditorPtr),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&FLocalChildActorComponentEditorUtils::IsChildActorTreeViewVisualizationModeSet, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ChildActorOnly)
+			),
+			EUserInterfaceActionType::Check);
+		SubMenuSection.AddMenuEntry(
+			"ComponentWithChildActor",
+			LOCTEXT("ChildActorVisualizationModeLabel_ComponentWithChildActor", "Component with Attached Child Actor"),
+			LOCTEXT("ChildActorVisualizationModeToolTip_ComponentWithChildActor", "Visualize this child actor's template/instance as a subtree with a root actor node that's parented to the component node."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(&FLocalChildActorComponentEditorUtils::OnSetChildActorTreeViewVisualizationMode, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ComponentWithChildActor, InWeakSCSEditorPtr),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&FLocalChildActorComponentEditorUtils::IsChildActorTreeViewVisualizationModeSet, InChildActorComponent, EChildActorComponentTreeViewVisualizationMode::ComponentWithChildActor)
+			),
+			EUserInterfaceActionType::Check);
+	}
+
+	/** Populates the given menu with options for the given Child Actor component */
+	static void FillComponentContextMenuOptions(UToolMenu* Menu, UChildActorComponent* ChildActorComponent)
+	{
+		if (!ChildActorComponent)
+		{
+			return;
+		}
+
+		if (!FChildActorComponentEditorUtils::IsChildActorTreeViewExpansionEnabled())
+		{
+			return;
+		}
+
+		FToolMenuSection& Section = Menu->AddSection("ChildActorComponent", LOCTEXT("ChildActorComponentHeading", "Child Actor Component"));
+		{
+			TWeakPtr<SSubobjectEditor> WeakEditorPtr;
+			if (USubobjectEditorMenuContext* MenuContext = Menu->FindContext<USubobjectEditorMenuContext>())
+			{
+				WeakEditorPtr = MenuContext->SubobjectEditor;
+			}
+
+			Section.AddSubMenu(
+				"ChildActorVisualizationModes",
+				LOCTEXT("ChildActorVisualizationModesSubMenu_Label", "Visualization Mode"),
+				LOCTEXT("ChildActorVisualizationModesSubMenu_ToolTip", "Choose how to visualize this child actor in the tree view."),
+				FNewToolMenuDelegate::CreateStatic(&FLocalChildActorComponentEditorUtils::CreateChildActorVisualizationModesSubMenu, ChildActorComponent, WeakEditorPtr));
+		}
+	}
+};
+
+#undef LOCTEXT_NAMESPACE
 #define LOCTEXT_NAMESPACE "SSubobjectBlueprintEditor"
 
 extern UNREALED_API UUnrealEdEngine* GUnrealEd;
@@ -698,7 +807,7 @@ void SSubobjectBlueprintEditor::PopulateContextMenuImpl(UToolMenu* InMenu, TArra
 		if (UChildActorComponent* SelectedChildActorComponent = Cast<UChildActorComponent>(SelectedComponents[0]))
 		{
 			// These options will get added only in SCS mode
-			FChildActorComponentEditorUtils::FillComponentContextMenuOptions(InMenu, SelectedChildActorComponent);
+			FLocalChildActorComponentEditorUtils::FillComponentContextMenuOptions(InMenu, SelectedChildActorComponent);
 		}
 	}
 }
