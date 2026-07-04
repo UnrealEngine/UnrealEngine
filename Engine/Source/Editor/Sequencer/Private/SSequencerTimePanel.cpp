@@ -16,7 +16,6 @@
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "Styling/AppStyle.h"
-#include "MovieSceneToolHelpers.h"
 #include "MovieSceneSequenceVisitor.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"

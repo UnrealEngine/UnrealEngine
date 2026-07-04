@@ -7,7 +7,6 @@
 #include "MovieScene.h"
 #include "SequenceBindingTree.h"
 #include "MovieSceneObjectBindingID.h"
-#include "MovieSceneObjectBindingIDPicker.h"
 #include "ObjectBindingTagCache.h"
 #include "SObjectBindingTag.h"
 

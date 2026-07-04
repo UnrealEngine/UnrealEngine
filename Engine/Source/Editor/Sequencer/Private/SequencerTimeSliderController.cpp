@@ -50,7 +50,6 @@
 #include "PropertyEditorModule.h"
 #include "ISinglePropertyView.h"
 #include "IStructureDetailsView.h"
-#include "FrameNumberDetailsCustomization.h"
 
 #define LOCTEXT_NAMESPACE "TimeSlider"
 

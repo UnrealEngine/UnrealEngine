@@ -12,7 +12,6 @@
 #include "ISequencerDecorationEditor.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
-#include "FrameNumberDetailsCustomization.h"
 #include "IDetailsView.h"
 #include "ISequencerSection.h"
 #include "IStructureDetailsView.h"

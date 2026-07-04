@@ -4,7 +4,6 @@
 
 #include "CurveEditor/SequencerCurveEditorApp.h"
 #include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
-#include "FrameNumberDetailsCustomization.h"
 #include "Framework/Docking/TabManager.h"
 #include "Menus/SequencerToolbarUtils.h"
 #include "Misc/TransportControlsHelper.h"

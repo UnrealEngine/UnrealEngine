@@ -2,7 +2,6 @@
 
 #include "ToolableTimeSliderController.h"
 #include "Brushes/SlateBoxBrush.h"
-#include "Channels/BuiltInChannelEditors.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
@@ -39,7 +38,6 @@
 #include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 #include "ToolableTimeline/Tools/ToolableTimelineKeyRenderer.h"
-#include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SToolableTimeline.h"
 

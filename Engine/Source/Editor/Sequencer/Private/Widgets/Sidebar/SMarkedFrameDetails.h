@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "FrameNumberDetailsCustomization.h"
 #include "IStructureDetailsView.h"
 #include "Misc/NotifyHook.h"
 #include "MovieScene.h"

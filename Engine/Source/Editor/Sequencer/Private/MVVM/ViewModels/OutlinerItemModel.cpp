@@ -35,8 +35,6 @@
 #include "PropertyEditorModule.h"
 #include "IStructureDetailsView.h"
 #include "IStructureDataProvider.h"
-#include "Conditions/MovieSceneConditionCustomization.h"
-#include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 
 #define LOCTEXT_NAMESPACE "OutlinerItemModel"
 
