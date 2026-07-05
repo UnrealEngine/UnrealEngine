@@ -47,7 +47,7 @@ struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
 	/**
@@ -57,8 +57,8 @@ struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 	 * @param	MaterialValueType	Value type we want input to accept.
 	 */
 	UE_DEPRECATED(5.8, "Use SetFunctionInputType(..., EMaterialValueType) overload instead")
-	UNREALED_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, uint32 MaterialValueType) const;
-	UNREALED_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, EMaterialValueType MaterialValueType) const;
+	MATERIALEDITOR_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, uint32 MaterialValueType) const;
+	MATERIALEDITOR_API void SetFunctionInputType(class UMaterialExpressionFunctionInput* FunctionInput, EMaterialValueType MaterialValueType) const;
 };
 
 /** Action to add a Material Function call to the graph */
@@ -85,7 +85,7 @@ struct FMaterialGraphSchemaAction_NewFunctionCall : public FEdGraphSchemaAction
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 };
 
@@ -109,10 +109,10 @@ struct FMaterialGraphSchemaAction_NewComposite : public FEdGraphSchemaAction
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
-	static UNREALED_API UEdGraphNode* SpawnNode(class UEdGraph* ParentGraph, const UE::Slate::FDeprecateVector2DParameter& Location);
+	static MATERIALEDITOR_API UEdGraphNode* SpawnNode(class UEdGraph* ParentGraph, const UE::Slate::FDeprecateVector2DParameter& Location);
 };
 
 /** Action to add a comment node to the graph */
@@ -135,7 +135,7 @@ struct FMaterialGraphSchemaAction_NewComment : public FEdGraphSchemaAction
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 };
 
@@ -163,7 +163,7 @@ struct FMaterialGraphSchemaAction_NewNamedRerouteUsage : public FEdGraphSchemaAc
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 };
 
@@ -187,7 +187,7 @@ struct FMaterialGraphSchemaAction_Paste : public FEdGraphSchemaAction
 
 	//~ Begin FEdGraphSchemaAction Interface
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
-	UNREALED_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	MATERIALEDITOR_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 };
 
@@ -197,36 +197,36 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	GENERATED_UCLASS_BODY()
 
 	// Allowable PinType.PinCategory values
-	UNREALED_API static const FName PC_Mask;
-	UNREALED_API static const FName PC_Required;
-	UNREALED_API static const FName PC_Optional;
-	UNREALED_API static const FName PC_MaterialInput;
-	UNREALED_API static const FName PC_Exec;
+	MATERIALEDITOR_API static const FName PC_Mask;
+	MATERIALEDITOR_API static const FName PC_Required;
+	MATERIALEDITOR_API static const FName PC_Optional;
+	MATERIALEDITOR_API static const FName PC_MaterialInput;
+	MATERIALEDITOR_API static const FName PC_Exec;
 
 	// Common PinType.PinSubCategory values
-	UNREALED_API static const FName PSC_Red;
-	UNREALED_API static const FName PSC_Green;
-	UNREALED_API static const FName PSC_Blue;
-	UNREALED_API static const FName PSC_Alpha;
-	UNREALED_API static const FName PSC_RGBA;
-	UNREALED_API static const FName PSC_RGB;
-	UNREALED_API static const FName PSC_RG;
-	UNREALED_API static const FName PSC_Int;
-	UNREALED_API static const FName PSC_Byte;
-	UNREALED_API static const FName PSC_Bool;
-	UNREALED_API static const FName PSC_Float;
-	UNREALED_API static const FName PSC_Name;
-	UNREALED_API static const FName PSC_Vector4;
+	MATERIALEDITOR_API static const FName PSC_Red;
+	MATERIALEDITOR_API static const FName PSC_Green;
+	MATERIALEDITOR_API static const FName PSC_Blue;
+	MATERIALEDITOR_API static const FName PSC_Alpha;
+	MATERIALEDITOR_API static const FName PSC_RGBA;
+	MATERIALEDITOR_API static const FName PSC_RGB;
+	MATERIALEDITOR_API static const FName PSC_RG;
+	MATERIALEDITOR_API static const FName PSC_Int;
+	MATERIALEDITOR_API static const FName PSC_Byte;
+	MATERIALEDITOR_API static const FName PSC_Bool;
+	MATERIALEDITOR_API static const FName PSC_Float;
+	MATERIALEDITOR_API static const FName PSC_Name;
+	MATERIALEDITOR_API static const FName PSC_Vector4;
 
-	UNREALED_API static const FName PN_Execute; // Category=PC_Exec, singleton, input
+	MATERIALEDITOR_API static const FName PN_Execute; // Category=PC_Exec, singleton, input
 
 	// Color of certain pins/connections
-	UNREALED_API static const FLinearColor ActivePinColor;
-	UNREALED_API static const FLinearColor InactivePinColor;
-	UNREALED_API static const FLinearColor AlphaPinColor;
+	MATERIALEDITOR_API static const FLinearColor ActivePinColor;
+	MATERIALEDITOR_API static const FLinearColor InactivePinColor;
+	MATERIALEDITOR_API static const FLinearColor AlphaPinColor;
 
 	/** Gathers Named Reroute Declaration actions from the given graph into the action list */
-	UNREALED_API static void GetNamedRerouteActionsForGraph(FGraphActionListBuilderBase& OutAllActions, const UEdGraph* Graph);
+	MATERIALEDITOR_API static void GetNamedRerouteActionsForGraph(FGraphActionListBuilderBase& OutAllActions, const UEdGraph* Graph);
 
 	/**
 	 * Connect a pin to one of the Material Function's outputs
@@ -245,8 +245,8 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	void OnConnectToMaterial(UEdGraphPin* InGraphPin, int32 ConnIndex);
 
 	UE_DEPRECATED(5.8, "Should call version that provides a UMaterial or UMaterialFunction")
-	UNREALED_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, bool bMaterialFunction) const;
-	UNREALED_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, const UObject* MaterialOrFunction) const;
+	MATERIALEDITOR_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, bool bMaterialFunction) const;
+	MATERIALEDITOR_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, const UObject* MaterialOrFunction) const;
 
 	/** Check whether connecting these pins would cause a loop */
 	bool ConnectionCausesLoop(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const;
@@ -255,18 +255,18 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	bool ArePinsCompatible_Internal(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin, FText& ResponseMessage) const;
 
 	/** update material when the default value of a material node's pin has changed */
-	UNREALED_API void UpdateMaterialOnDefaultValueChanged(const UEdGraph* Graph) const;
+	MATERIALEDITOR_API void UpdateMaterialOnDefaultValueChanged(const UEdGraph* Graph) const;
 
 	/** Mark the material as dirty (because of a change that shouldn't trigger recompile or preview update) */ 
-	UNREALED_API void MarkMaterialDirty(const UEdGraph* Graph) const;
+	MATERIALEDITOR_API void MarkMaterialDirty(const UEdGraph* Graph) const;
 
 	/** Update the detail view */
-	UNREALED_API void UpdateDetailView(const UEdGraph* Graph) const;
+	MATERIALEDITOR_API void UpdateDetailView(const UEdGraph* Graph) const;
 
 	/** Gets the type of this pin (must be part of a UMaterialGraphNode_Base) */
 	UE_DEPRECATED(5.8, "Use GetMaterialIOValueType instead")
-	UNREALED_API static uint32 GetMaterialValueType(const UEdGraphPin* MaterialPin);
-	UNREALED_API static EMaterialValueType GetMaterialIOValueType(const UEdGraphPin* MaterialPin);
+	MATERIALEDITOR_API static uint32 GetMaterialValueType(const UEdGraphPin* MaterialPin);
+	MATERIALEDITOR_API static EMaterialValueType GetMaterialIOValueType(const UEdGraphPin* MaterialPin);
 
 	//~ Begin UEdGraphSchema Interface
 	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
@@ -277,7 +277,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const override;
 
 	/** Get the color for a connection based on its resolved shader value type (from material insights) */
-	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf = false);
+	MATERIALEDITOR_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf = false);
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual void BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const override;
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;

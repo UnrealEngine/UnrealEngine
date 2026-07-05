@@ -63,6 +63,7 @@ ECheckBoxState UMaterialGraphNode_Custom::IsCodeViewChecked() const
 void UMaterialGraphNode_Custom::ChangeProperty(FString PropertyName, bool bUpdatePreview)
 {
 	UMaterialExpressionCustom* Expression = Cast<UMaterialExpressionCustom>(MaterialExpression.Get());
+	check(Expression);
 	for (TFieldIterator<FProperty> InputIt(Expression->GetClass(), EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
 	{
 		FProperty* Property = *InputIt;

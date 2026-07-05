@@ -29,7 +29,7 @@ class UMaterialGraphNode_Comment : public UEdGraphNode_Comment
 	bool bLocked = false;
 
 	/** Fix up the node's owner after being copied */
-	UNREALED_API void PostCopyNode();
+	MATERIALEDITOR_API void PostCopyNode();
 
 	//~ Begin UObject Interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

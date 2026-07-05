@@ -49,6 +49,7 @@ public class UnrealEd : ModuleRules
 				"SourceControlWindows",
 				"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
 				"LevelEditor", // FLevelEditorModule vtable + ILevelEditorBridge, name-loaded
+				"MaterialEditor", // IMaterialEditorModule vtable, name-loaded
 			}
 		);
 
@@ -130,7 +131,6 @@ public class UnrealEd : ModuleRules
 				"InputCore",
 				"JsonObjectGraph",
 				"LauncherServices",
-				"MaterialEditor",
 				"MessageLog",
 				"PakFile",
 				"RawMesh",
@@ -190,6 +190,7 @@ public class UnrealEd : ModuleRules
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
 				"ToolMenusEditor",
+				"MaterialEditor",
 				"ViewportInteraction",
 				"GameProjectGeneration",
 				"LevelEditor",
@@ -276,7 +277,6 @@ public class UnrealEd : ModuleRules
 			new string[] {
 				"GraphEditor",
 				"Kismet",
-				"MaterialEditor",
 			}
 		);
 

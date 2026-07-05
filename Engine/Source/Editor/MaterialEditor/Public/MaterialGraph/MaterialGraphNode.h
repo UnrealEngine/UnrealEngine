@@ -8,6 +8,8 @@
 #include "MaterialGraph/MaterialGraphNode_Base.h"
 #include "MaterialGraphNode.generated.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class IMaterialEditor;
 class UEdGraphPin;
 
@@ -43,16 +45,16 @@ class UMaterialGraphNode : public UMaterialGraphNode_Base
 
 public:
 	/** Fix up the node's owner after being copied */
-	UNREALED_API virtual void PostCopyNode();
+	UE_API virtual void PostCopyNode();
 
 	/** Get the expression preview for this node */
-	UNREALED_API FMaterialRenderProxy* GetExpressionPreview();
+	UE_API FMaterialRenderProxy* GetExpressionPreview();
 
 	/** Translate PreviewOutputIndex into the underlying Outputs / Pin SourceIndex used by the material compiler. Returns 0 if not resolvable. */
-	UNREALED_API int32 GetPreviewSourceIndex() const;
+	UE_API int32 GetPreviewSourceIndex() const;
 
 	/** Recreate this node's pins and relink the Graph from the Material */
-	UNREALED_API void RecreateAndLinkNode();
+	UE_API void RecreateAndLinkNode();
 
 	/** Get the Material value type of an output pin */
 	//virtual uint32 GetOutputType(const UEdGraphPin* OutputPin) const override;
@@ -92,11 +94,11 @@ public:
 	//~ End UMaterialGraphNode_Base Interface
 
 	/** Will return the shorten pin name to use based on long pin name */
-	static FName UNREALED_API GetShortenPinName(const FName PinName);
+	static FName UE_API GetShortenPinName(const FName PinName);
 
 	virtual void PropagatePropertyChange() override;
 
-	UNREALED_API void ToggleNodePreview();
+	UE_API void ToggleNodePreview();
 
 private:
 	/** Make sure the MaterialExpression is owned by the Material */
@@ -123,3 +125,5 @@ private:
 	/** Should expression use the event node colour for its title */
 	static bool UsesEventColour(UMaterialExpression* Expression);
 };
+
+#undef UE_API

@@ -11,11 +11,10 @@ public class GraphEditor : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 		PublicIncludePathModuleNames.AddRange(
-            new string[] {                
+            [
 				"ClassViewer",
 				"StructViewer",
-				"MaterialEditor"
-			}
+			]
         );
 
 		PrivateDependencyModuleNames.AddRange(

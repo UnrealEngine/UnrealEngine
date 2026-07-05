@@ -25,10 +25,10 @@ public:
 	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	//~ End UEdGraphNode Interface.
 
-	UNREALED_API FText GetHlslText() const;
-	UNREALED_API void OnCustomHlslTextCommitted(const FText& InText, ETextCommit::Type InType);
-	UNREALED_API void OnCodeViewChanged(const ECheckBoxState NewCheckedState);
-	UNREALED_API ECheckBoxState IsCodeViewChecked() const;
+	MATERIALEDITOR_API FText GetHlslText() const;
+	MATERIALEDITOR_API void OnCustomHlslTextCommitted(const FText& InText, ETextCommit::Type InType);
+	MATERIALEDITOR_API void OnCodeViewChanged(const ECheckBoxState NewCheckedState);
+	MATERIALEDITOR_API ECheckBoxState IsCodeViewChecked() const;
 
 private:
 	void ChangeProperty(FString PropertyName, bool bUpdatePreview = true);

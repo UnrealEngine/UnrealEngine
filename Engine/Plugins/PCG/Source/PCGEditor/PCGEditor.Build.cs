@@ -86,6 +86,7 @@ namespace UnrealBuildTool.Rules
 
 			PrivateIncludePathModuleNames.AddRange([
 			   "MainFrame", // IMainFrameModule
+			   "MaterialEditor", // MaterialEditingLibrary.h (was transitive via GraphEditor)
 			]);
 
 			// This module needs AutoRTFM so disable the auto disable since its in a plugin.

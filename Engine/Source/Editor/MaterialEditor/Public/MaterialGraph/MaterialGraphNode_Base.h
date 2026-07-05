@@ -27,21 +27,21 @@ class UMaterialGraphNode_Base : public UEdGraphNode
 	/** Returns the SourceIndex associated with a particular FMaterialConnectionKey::InputIndex */
 	virtual int32 GetSourceIndexForInputIndex(int32 InputIndex) const;
 	/** Get a single Input Pin via its index */
-	UNREALED_API class UEdGraphPin* GetInputPin(int32 InputIndex) const;
+	MATERIALEDITOR_API class UEdGraphPin* GetInputPin(int32 InputIndex) const;
 	/** Get a single Output Pin via its index */
-	UNREALED_API class UEdGraphPin* GetOutputPin(int32 OutputIndex) const;
+	MATERIALEDITOR_API class UEdGraphPin* GetOutputPin(int32 OutputIndex) const;
 	/** Gets the exec input pin */
-	UNREALED_API class UEdGraphPin* GetExecInputPin() const;
+	MATERIALEDITOR_API class UEdGraphPin* GetExecInputPin() const;
 	/** Get a single exec Output Pin via its index */
-	UNREALED_API class UEdGraphPin* GetExecOutputPin(int32 OutputIndex) const;
+	MATERIALEDITOR_API class UEdGraphPin* GetExecOutputPin(int32 OutputIndex) const;
 	/** Replace a given node with this one, changing all pin links */
-	UNREALED_API void ReplaceNode(UMaterialGraphNode_Base* OldNode);
+	MATERIALEDITOR_API void ReplaceNode(UMaterialGraphNode_Base* OldNode);
 
 	/** Get the Material value type of an input pin */
 	EMaterialValueType GetInputValueType(const UEdGraphPin* InputPin) const;
 
 	/** Get the Material value type of an output pin */
-	UNREALED_API EMaterialValueType GetOutputValueType(const UEdGraphPin* OutputPin) const;
+	MATERIALEDITOR_API EMaterialValueType GetOutputValueType(const UEdGraphPin* OutputPin) const;
 	
 	uint32 GetOutputType(const UEdGraphPin* OutputPin)
 	{

@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialGraphNode_Knot.h"
+#include "MaterialGraph/MaterialGraphNode_Knot.h"
 #include "Kismet2/Kismet2NameValidators.h"
-#include "BlueprintNodeSpawner.h"
-#include "BlueprintActionDatabaseRegistrar.h"
 #include "MaterialEditorUtilities.h"
 #include "EdGraph/EdGraphPin.h"
 

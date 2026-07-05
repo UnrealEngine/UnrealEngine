@@ -48,6 +48,7 @@ public class MeshLODToolset : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"MaterialEditor",
 				"RenderCore",
 				"UnrealEd",
 				"EditorScriptingUtilities",

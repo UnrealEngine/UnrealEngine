@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEditorModule.h"
+#include "MaterialEditorActions.h"
 #include "Modules/ModuleManager.h"
 #include "IMaterialEditor.h"
 #include "MaterialEditor.h"
@@ -73,6 +74,9 @@ public:
 	 */
 	virtual void StartupModule() override
 	{
+		// Editor init paths (e.g. FMaterialStats::Initialize) use these commands before the per-editor Register calls run
+		FMaterialEditorCommands::Register();
+
 		MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 

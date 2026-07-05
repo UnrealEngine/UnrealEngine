@@ -23,7 +23,7 @@ class UMaterialGraphNode_Composite : public UMaterialGraphNode
 	//~ End UObject Interface
 
 	//~ Begin UMaterialGraphNode Interface
-	UNREALED_API virtual void PostCopyNode() override;
+	MATERIALEDITOR_API virtual void PostCopyNode() override;
 	//~ End UMaterialGraphNode Interface
 
 	//~ Begin UEdGraphNode Interface.

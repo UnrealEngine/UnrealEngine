@@ -46,10 +46,11 @@
 #include "GraphEditorSettings.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "MaterialEditorActions.h"
 #include "MaterialGraph/MaterialShaderValueTypeObject.h"
-#include "MaterialGraphNode_Knot.h"
+#include "MaterialGraph/MaterialGraphNode_Knot.h"
 #include "RenderUtils.h"
 #include "MaterialEditorSettings.h"
 
@@ -1014,7 +1015,7 @@ void UMaterialGraphSchema::GetMaterialFunctionActions(FGraphActionMenuBuilder& A
 
 	// Load the asset registry module
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetTools& AssetTools = IAssetTools::Get();
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
 
 	// Collect a full list of assets with the specified class
 	TArray<FAssetData> AssetDataList;

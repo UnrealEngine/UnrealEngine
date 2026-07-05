@@ -80,7 +80,6 @@
 #include "ComponentAssetBroker.h"
 #include "PackageTools.h"
 #include "GameProjectGenerationModule.h"
-#include "MaterialEditorActions.h"
 #include "Misc/EngineBuildSettings.h"
 #include "ShaderCompiler.h"
 #include "NavigationBuildingNotification.h"
@@ -500,9 +499,6 @@ void FUnrealEdMisc::OnInit()
 
 	// Register common asset editor commands
 	FAssetEditorCommonCommands::Register();
-
-	// Register Material Editor commands
-	FMaterialEditorCommands::Register();
 
 	// Register navigation commands for all viewports
 	FViewportNavigationCommands::Register();

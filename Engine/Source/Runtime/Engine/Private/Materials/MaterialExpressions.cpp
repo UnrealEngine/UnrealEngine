@@ -11701,7 +11701,10 @@ TArray<UMaterialExpressionReroute*> UMaterialExpressionComposite::GetCurrentRero
 
 void UMaterialExpressionComposite::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
+	if (GraphNode)
+	{
+		GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
+	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -11715,7 +11718,10 @@ void UMaterialExpressionComposite::SetEditableName(const FString& NewName)
 {
 	SubgraphName = NewName;
 
-	GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
+	if (GraphNode)
+	{
+		GEditorMaterialGraphProvider->RenameMaterialCompositeBoundGraph(GraphNode, SubgraphName);
+	}
 }
 
 TArray<FExpressionOutput>& UMaterialExpressionComposite::GetOutputs()

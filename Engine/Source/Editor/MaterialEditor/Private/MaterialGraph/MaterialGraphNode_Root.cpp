@@ -11,6 +11,10 @@
 #include "MaterialEditorUtilities.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "GraphEditorSettings.h"
+#include "Styling/AppStyle.h"
+#include "ToolMenu.h"
+#include "ToolMenuSection.h"
+#include "Widgets/Input/SButton.h"
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialResult.h"
 
@@ -88,6 +92,30 @@ void UMaterialGraphNode_Root::PostPlacedNewNode()
 	{
 		NodePosX = Material->EditorX;
 		NodePosY = Material->EditorY;
+	}
+}
+
+void UMaterialGraphNode_Root::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
+{
+	Super::GetNodeContextMenuActions(Menu, Context);
+
+	if (Substrate::IsSubstrateEnabled() && Context && !Context->Pin)
+	{
+		TSharedRef<SButton> SubstrateConvertButton = SNew(SButton)
+			.Text(LOCTEXT("SubstrateConvertButtonLabel", "⚠ Convert To Substrate ⚠"))
+			.ToolTipText(LOCTEXT("SubstrateConvertButtonToolTip", "Convert the root node to a Substrate graph. This material will then use Substrate more advanced features and topology processes.\nTo go back to the previous Non-Substrate material, you can use CTRL+Z or you will need to manually relink the graph."))
+			.ButtonStyle(FAppStyle::Get(), "Button")
+			.OnClicked_Lambda([RootNode = this]()
+			{
+				if (RootNode && RootNode->Material)
+				{
+					RootNode->Material->UserRequestsConvertMaterialToSubstrateMaterial();
+				}
+				return FReply::Handled();
+			});
+
+		FToolMenuSection& SubstrateSection = Menu->AddSection("Substrate", LOCTEXT("SubstrateMenuHeader", "Substrate"));
+		SubstrateSection.AddEntry(FToolMenuEntry::InitWidget("NodeCommentBox", SubstrateConvertButton, FText::GetEmpty()));
 	}
 }
 

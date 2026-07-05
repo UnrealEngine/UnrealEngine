@@ -26,6 +26,7 @@ class UMaterialGraphNode_Root : public UMaterialGraphNode_Base
 	virtual FText GetTooltipText() const override;
 	virtual bool CanUserDeleteNode() const override { return false; }
 	virtual bool CanDuplicateNode() const override { return false; }
+	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	virtual void PostPlacedNewNode() override;
 	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;

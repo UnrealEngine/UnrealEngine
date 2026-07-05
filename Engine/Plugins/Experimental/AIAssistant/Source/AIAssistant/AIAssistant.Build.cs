@@ -53,6 +53,7 @@ public class AIAssistant : ModuleRules
                 "KismetCompiler",
                 "BlueprintGraph",
                 "GraphEditor",
+                "MaterialEditor",
                 "PropertyEditor",
 				"UMG",
 				"UMGEditor",

@@ -42,6 +42,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"LevelEditor",
 				"AssetTools",
 				"GraphEditor",
+				"MaterialEditor",
 				"InputCore",
 				"Kismet",
 				"AdvancedPreviewScene",

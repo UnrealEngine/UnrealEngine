@@ -15,7 +15,7 @@ class UMaterialGraphNode_PinBase : public UMaterialGraphNode
 	GENERATED_BODY()
 
 	//~ Begin UMaterialGraphNode Interface
-	UNREALED_API virtual void PostCopyNode() override;
+	MATERIALEDITOR_API virtual void PostCopyNode() override;
 	//~ End UMaterialGraphNode Interface
 
 	//~ Begin UEdGraphNode Interface.

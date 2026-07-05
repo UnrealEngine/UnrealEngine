@@ -29,7 +29,7 @@
 #include "Materials/MaterialInsights.h"
 
 #include "MaterialGraph/MaterialShaderValueTypeObject.h"
-#include "MaterialGraphNode_Knot.h"
+#include "MaterialGraph/MaterialGraphNode_Knot.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
 

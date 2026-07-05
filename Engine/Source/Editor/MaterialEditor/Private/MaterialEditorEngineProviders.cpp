@@ -1,0 +1,193 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// MaterialEditor-side implementation of the Engine editor-provider interface for material graphs.
+// Bound by a self-registering static on MaterialEditor module load; Engine call sites are gated on
+// GraphNode/MaterialGraph being non-null, objects only this module's graph code creates.
+
+#include "Editor/IEditorMaterialGraphProvider.h"
+
+#include "EdGraph/EdGraphPin.h"
+#include "MaterialGraph/MaterialGraph.h"
+#include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialGraph/MaterialGraphNode_Comment.h"
+#include "MaterialGraph/MaterialGraphNode_Composite.h"
+#include "MaterialGraph/MaterialGraphSchema.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialFunction.h"
+
+namespace UE::Editor::Private
+{
+
+// ---------------------------------------------------------------------------
+// MaterialGraph (UMaterialGraph / UMaterialGraphSchema / UMaterialGraphNode /
+// _Comment / _Composite / FMaterialGraphSchemaAction_NewNode)
+// ---------------------------------------------------------------------------
+class FEditorMaterialGraphProviderImpl final : public IEditorMaterialGraphProvider
+{
+public:
+	virtual FName GetPinSubCategory(EMaterialGraphPinSubCategory InSubCategory) const override
+	{
+		switch (InSubCategory)
+		{
+		case EMaterialGraphPinSubCategory::Red:     return UMaterialGraphSchema::PSC_Red;
+		case EMaterialGraphPinSubCategory::RGB:     return UMaterialGraphSchema::PSC_RGB;
+		case EMaterialGraphPinSubCategory::RGBA:    return UMaterialGraphSchema::PSC_RGBA;
+		case EMaterialGraphPinSubCategory::RG:      return UMaterialGraphSchema::PSC_RG;
+		case EMaterialGraphPinSubCategory::Int:     return UMaterialGraphSchema::PSC_Int;
+		case EMaterialGraphPinSubCategory::Byte:    return UMaterialGraphSchema::PSC_Byte;
+		case EMaterialGraphPinSubCategory::Bool:    return UMaterialGraphSchema::PSC_Bool;
+		case EMaterialGraphPinSubCategory::Name:    return UMaterialGraphSchema::PSC_Name;
+		case EMaterialGraphPinSubCategory::Vector4: return UMaterialGraphSchema::PSC_Vector4;
+		default:                                    return NAME_None;
+		}
+	}
+
+	virtual void RefreshMaterialGraphNode(UEdGraphNode* GraphNode, bool bUpdatePreview) const override
+	{
+		const UMaterialGraphSchema* Schema = CastChecked<const UMaterialGraphSchema>(GraphNode->GetSchema());
+
+		if (bUpdatePreview)
+		{
+			// Make sure that all other nodes also require a preview update.
+			if (UMaterialGraphNode* Node = Cast<UMaterialGraphNode>(GraphNode))
+			{
+				Node->PropagatePropertyChange();
+			}
+
+			// Update the expression preview and the material to reflect the change
+			GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
+
+			Schema->UpdateMaterialOnDefaultValueChanged(GraphNode->GetGraph());
+			// There might be other properties affected by this property change (e.g. propertyA determines if propertyB is read-only) so refresh the detail view
+			Schema->UpdateDetailView(GraphNode->GetGraph());
+		}
+		else
+		{
+			Schema->MarkMaterialDirty(GraphNode->GetGraph());
+		}
+	}
+
+	virtual void RecreateAndLinkMaterialGraphNode(UEdGraphNode* GraphNode) const override
+	{
+		CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode();
+	}
+
+	virtual bool MaterialGraphNodeHasConnectedOutputs(const UEdGraphNode* GraphNode) const override
+	{
+		const UMaterialGraphNode* MatGraphNode = Cast<const UMaterialGraphNode>(GraphNode);
+		if (MatGraphNode)
+		{
+			for (const UEdGraphPin* Pin : MatGraphNode->Pins)
+			{
+				if (Pin->Direction == EGPD_Output && Pin->LinkedTo.Num() > 0)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	virtual void SetMaterialCommentNodeColor(UEdGraphNode* GraphNode, const FLinearColor& InColor) const override
+	{
+		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->CommentColor = InColor;
+	}
+
+	virtual void SetMaterialCommentNodeFontSize(UEdGraphNode* GraphNode, int32 InFontSize) const override
+	{
+		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->FontSize = InFontSize;
+	}
+
+	virtual void SetMaterialCommentNodeColorBubble(UEdGraphNode* GraphNode, bool bInColorBubble) const override
+	{
+		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->bColorCommentBubble = bInColorBubble;
+	}
+
+	virtual void SetMaterialCommentNodeBubbleVisible(UEdGraphNode* GraphNode, bool bInVisible) const override
+	{
+		UMaterialGraphNode_Comment* CommentNode = CastChecked<UMaterialGraphNode_Comment>(GraphNode);
+		CommentNode->bCommentBubbleVisible_InDetailsPanel = bInVisible;
+		CommentNode->bCommentBubbleVisible = bInVisible;
+		CommentNode->bCommentBubblePinned = bInVisible;
+	}
+
+	virtual void SetMaterialCommentNodeGroupMode(UEdGraphNode* GraphNode, bool bInGroupMode) const override
+	{
+		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->MoveMode = bInGroupMode ? ECommentBoxMode::GroupMovement : ECommentBoxMode::NoGroupMovement;
+	}
+
+	virtual void RenameMaterialCompositeBoundGraph(UEdGraphNode* GraphNode, const FString& NewName) const override
+	{
+		if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(GraphNode))
+		{
+			if (CompositeNode->BoundGraph && CompositeNode->BoundGraph->GetName() != NewName)
+			{
+				CompositeNode->BoundGraph->Rename(*NewName);
+			}
+		}
+	}
+
+	virtual void RelinkMaterialGraphForMaterial(UMaterial* Material) const override
+	{
+		Material->MaterialGraph->Modify();
+		Material->MaterialGraph->LinkGraphNodesFromMaterial();
+		Material->MaterialGraph->LinkMaterialExpressionsFromGraph();
+	}
+
+	virtual void ModifyMaterialGraph(UMaterial* Material) const override
+	{
+		if (Material->MaterialGraph)
+		{
+			Material->MaterialGraph->Modify();
+		}
+	}
+
+	virtual void RebuildMaterialGraph(UMaterial* Material) const override
+	{
+		if (Material->MaterialGraph)
+		{
+			Material->MaterialGraph->RebuildGraph();
+		}
+	}
+
+	virtual void MarkMaterialGraphPackageDirty(UMaterial* Material) const override
+	{
+		if (Material->MaterialGraph)
+		{
+			Material->MaterialGraph->MarkPackageDirty();
+		}
+	}
+
+	virtual void NotifyMaterialFunctionGraphChanged(UMaterialFunction* MaterialFunction) const override
+	{
+		if (MaterialFunction->MaterialGraph)
+		{
+			MaterialFunction->MaterialGraph->NotifyGraphChanged();
+		}
+	}
+
+	virtual void AddMaterialNewNodeAction(
+		FGraphActionMenuBuilder& ActionMenuBuilder,
+		const FText& Category,
+		const FText& MenuDesc,
+		const FText& Tooltip,
+		const FText& Keywords,
+		UClass* MaterialExpressionClass,
+		TDelegate<void(UMaterialExpression*)> PostCreationDelegate) const override
+	{
+		TSharedPtr<FMaterialGraphSchemaAction_NewNode> Action(new FMaterialGraphSchemaAction_NewNode(
+			Category, MenuDesc, Tooltip, 0, Keywords));
+		Action->MaterialExpressionClass = MaterialExpressionClass;
+		Action->PostCreationDelegate = MoveTemp(PostCreationDelegate);
+		ActionMenuBuilder.AddAction(Action);
+	}
+};
+
+static FEditorMaterialGraphProviderImpl GMaterialGraphProviderImpl;
+static struct FEditorMaterialGraphProviderRegistrar
+{
+	FEditorMaterialGraphProviderRegistrar() { ::GEditorMaterialGraphProvider = &GMaterialGraphProviderImpl; }
+	~FEditorMaterialGraphProviderRegistrar() { ::GEditorMaterialGraphProvider = nullptr; }
+} GMaterialGraphProviderRegistrar_Instance;
+
+} // namespace UE::Editor::Private

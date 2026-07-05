@@ -11,7 +11,7 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialGraph/MaterialShaderValueTypeObject.h"
-#include "MaterialGraphNode_Knot.h"
+#include "MaterialGraph/MaterialGraphNode_Knot.h"
 #include "Math/Color.h"
 #include "SGraphPin.h"
 #include "Shader/ShaderTypes.h"

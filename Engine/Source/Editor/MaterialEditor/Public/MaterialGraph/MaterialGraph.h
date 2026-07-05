@@ -10,6 +10,8 @@
 #include "RenderUtils.h"
 #include "MaterialGraph.generated.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
 
@@ -194,20 +196,20 @@ class UMaterialGraph : public UEdGraph
 	FString	OriginalMaterialFullName;
 
 	//~ Begin UEdGraph interface
-	UNREALED_API virtual void NotifyGraphChanged() override;
+	UE_API virtual void NotifyGraphChanged() override;
 protected:
-	UNREALED_API virtual void NotifyGraphChanged(const FEdGraphEditAction& Action) override;
+	UE_API virtual void NotifyGraphChanged(const FEdGraphEditAction& Action) override;
 	//~ End UEdGraph interface
 
 public:
-	UNREALED_API UMaterialGraph();
-	UNREALED_API UMaterialGraph(FVTableHelper& Helper);
-	UNREALED_API virtual ~UMaterialGraph();
+	UE_API UMaterialGraph();
+	UE_API UMaterialGraph(FVTableHelper& Helper);
+	UE_API virtual ~UMaterialGraph();
 
 	/**
 	 * Completely rebuild the graph from the material, removing all old nodes
 	 */
-	UNREALED_API void RebuildGraph();
+	UE_API void RebuildGraph();
 
 	/**
 	 * Add an Expression to the Graph
@@ -216,7 +218,7 @@ public:
 	 *
 	 * @return	UMaterialGraphNode*	Newly created Graph node to represent expression
 	 */
-	UNREALED_API class UMaterialGraphNode*			AddExpression(UMaterialExpression* Expression, bool bUserInvoked);
+	UE_API class UMaterialGraphNode*			AddExpression(UMaterialExpression* Expression, bool bUserInvoked);
 
 	/**
 	 * Add a Comment to the Graph
@@ -226,7 +228,7 @@ public:
 	 *
 	 * @return	UMaterialGraphNode_Comment*	Newly created Graph node to represent comment
 	 */
-	UNREALED_API class UMaterialGraphNode_Comment*	AddComment(UMaterialExpressionComment* Comment, bool bIsUserInvoked = false);
+	UE_API class UMaterialGraphNode_Comment*	AddComment(UMaterialExpressionComment* Comment, bool bIsUserInvoked = false);
 
 	/**
 	 * Add a Subgraph to the Graph
@@ -235,30 +237,30 @@ public:
 	 *
 	 * @return	UMaterialGraph* Newly created subgraph
 	 */
-	UNREALED_API UMaterialGraph* AddSubGraph(UMaterialExpression* InSubgraphExpression);
+	UE_API UMaterialGraph* AddSubGraph(UMaterialExpression* InSubgraphExpression);
 
 	/** Link all of the Graph nodes using the Material's connections */
-	UNREALED_API void LinkGraphNodesFromMaterial();
+	UE_API void LinkGraphNodesFromMaterial();
 
 	/** Link the Material using the Graph node's connections */
-	UNREALED_API void LinkMaterialExpressionsFromGraph();
+	UE_API void LinkMaterialExpressionsFromGraph();
 
 	/**
 	 * Check whether a material input should be marked as active
 	 *
 	 * @param	GraphPin	Pin representing the material input
 	 */
-	UNREALED_API bool IsInputActive(class UEdGraphPin* GraphPin) const;
+	UE_API bool IsInputActive(class UEdGraphPin* GraphPin) const;
 
 	/** Returns the input index associated with the given property */
-	UNREALED_API int32 GetInputIndexForProperty(EMaterialProperty Property) const;
+	UE_API int32 GetInputIndexForProperty(EMaterialProperty Property) const;
 
 	/**
 	 * Get a list of nodes representing expressions that are not used in the Material
 	 *
 	 * @param	UnusedNodes	Array to contain nodes representing unused expressions
 	 */
-	UNREALED_API void GetUnusedExpressions(TArray<class UEdGraphNode*>& UnusedNodes) const;
+	UE_API void GetUnusedExpressions(TArray<class UEdGraphNode*>& UnusedNodes) const;
 
 	/**
 	 * Get a list of expressions not reachable from any material output. Does not require an
@@ -267,9 +269,9 @@ public:
 	 * @param	Material	The Material to query.
 	 * @param	OutUnused	Array to contain unused expressions.
 	 */
-	UNREALED_API static void GetUnusedMaterialExpressions(UMaterial* Material, TArray<UMaterialExpression*>& OutUnused);
+	UE_API static void GetUnusedMaterialExpressions(UMaterial* Material, TArray<UMaterialExpression*>& OutUnused);
 
-	UNREALED_API void UpdatePinTypes();
+	UE_API void UpdatePinTypes();
 
 	inline UObject* GetMaterialOrFunction() const { return MaterialFunction ? (UObject*)MaterialFunction : Material; }
 
@@ -288,3 +290,5 @@ private:
 	 */
 	int32 GetValidOutputIndex(FExpressionInput* Input) const;
 };
+
+#undef UE_API

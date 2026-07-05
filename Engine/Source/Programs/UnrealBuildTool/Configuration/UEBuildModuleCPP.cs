@@ -208,7 +208,6 @@ namespace UnrealBuildTool
 			new("Kismet", "KismetCompiler"),
 			new("UnrealEd", "GraphEditor"),
 			new("UnrealEd", "Kismet"),
-			new("UnrealEd", "MaterialEditor"),
 		];
 
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)

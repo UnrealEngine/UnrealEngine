@@ -8,7 +8,6 @@
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
-#include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -55,7 +54,6 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
@@ -64,8 +62,6 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "HAL/IConsoleManager.h"
-#include "RenderUtils.h"
-#include "Materials/Material.h"
 #include "Widgets/SInvalidationPanel.h"
 
 class FActiveTimerHandle;
@@ -1196,41 +1192,7 @@ void SGraphEditorImpl::RegisterContextMenu(const UEdGraphSchema* Schema, FToolMe
 			}
 		}));
 
-		Menu->AddDynamicSection("EdGraphSchema", FNewToolMenuDelegate::CreateStatic(&SGraphEditorImpl::AddContextMenuCommentSection)); 
-
-		if(Substrate::IsSubstrateEnabled())
-		{
-			Menu->AddDynamicSection("SubstrateRootActions", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				if (UGraphNodeContextMenuContext * ContextObject = InMenu->FindContext<UGraphNodeContextMenuContext>())
-				{
-					if (const UEdGraphSchema* GraphSchema = ContextObject->Graph->GetSchema())
-					{
-						if (ContextObject->Node->IsA<UMaterialGraphNode_Root>() && !ContextObject->Pin)
-						{
-							const UMaterialGraphNode_Root* RootNode = Cast<UMaterialGraphNode_Root>(ContextObject->Node);
-
-							TSharedRef<SButton> SubstrateConvertButton = SNew(SButton)
-								.Text(LOCTEXT("SubstrateConvertButtonLabel", "\u26A0 Convert To Substrate \u26A0"))
-								.ToolTipText(LOCTEXT("SubstrateConvertButtonToolTip", "Convert the root node to a Substrate graph. This material will then use Substrate more advanced features and topology processes.\nTo go back to the previous Non-Substrate material, you can use CTRL+Z or you will need to manually relink the graph."))
-								.ButtonStyle(FAppStyle::Get(), "Button")
-								.OnClicked_Lambda([RootNode]()
-								{
-									if (RootNode && RootNode->Material)
-									{
-										RootNode->Material->UserRequestsConvertMaterialToSubstrateMaterial();
-									}
-									return FReply::Handled();
-								});
-						
-							FToolMenuSection& SubstrateSection = InMenu->AddSection("Substrate", LOCTEXT("SubstrateMenuHeader", "Substrate"));
-							SubstrateSection.AddEntry(FToolMenuEntry::InitWidget("NodeCommentBox", SubstrateConvertButton, FText::GetEmpty()));
-						}
-					}
-				}
-			}));
-		}
-
+		Menu->AddDynamicSection("EdGraphSchema", FNewToolMenuDelegate::CreateStatic(&SGraphEditorImpl::AddContextMenuCommentSection));
 	}
 
 	if (bDidRegisterNodeMenu)

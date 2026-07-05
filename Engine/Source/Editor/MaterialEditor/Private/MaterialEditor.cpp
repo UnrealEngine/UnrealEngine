@@ -110,7 +110,7 @@
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialParameterCollection.h"
 
-#include "MaterialGraphNode_Knot.h"
+#include "MaterialGraph/MaterialGraphNode_Knot.h"
 #include "MaterialEditorActions.h"
 #include "MaterialExpressionClasses.h"
 #include "MaterialCompiler.h"
