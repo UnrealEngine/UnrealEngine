@@ -1995,7 +1995,7 @@ namespace ObjectTools
 			}
 
 			FString DirtiedPackageNames;
-			for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(DirtiedPackages))
+			for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(DirtiedPackages))
 			{
 				DirtiedPackageNames += UserFacingPath + TEXT("\n");
 			}
@@ -4649,11 +4649,11 @@ namespace ObjectTools
 			if(bMoveRedirectorFailed)
 			{
 				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectRedirectorF", "Couldn't rename '{0}' object because there is an object redirector of the same name, please fixup redirect from editor by enabling Show Redirects in content browser.\n"),
-					FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object)) ).ToString();
+					FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingFullName(*Object)) ).ToString();
 			}
 			else
 			{
-				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectF", "Couldn't rename '{0}'.\n"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object)) ).ToString();
+				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectF", "Couldn't rename '{0}'.\n"), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingFullName(*Object)) ).ToString();
 			}
 
 			// @todo asset: Find an appropriate place for localized sounds

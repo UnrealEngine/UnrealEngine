@@ -1826,7 +1826,7 @@ FText FUnrealEdMisc::OnGetAssetDataDisplayName(const FAssetData& InObject, const
 	
 	// Verse paths only exist for top level assets, so show the same value regardless of bFullPath;
 	// we will fall through if we have a subobject.
-	if (IAssetTools::Get().ShowingContentVersePath())
+	if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
 	{
 		UE::Core::FVersePath VersePath = InObject.GetVersePath();
 		if (VersePath.IsValid())
@@ -2015,7 +2015,7 @@ FText FUnrealEdMisc::OnGetDisplayName(const UObject* InObject, const bool bFullP
 			{
 				UE::Core::FVersePath VersePath;
 
-				if (IAssetTools::Get().ShowingContentVersePath())
+				if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
 				{
 					VersePath = InObject->GetVersePath();
 				}

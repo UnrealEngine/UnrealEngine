@@ -38,7 +38,6 @@
 #endif
 #if WITH_EDITOR
 #include "Engine/Blueprint.h"
-#include "BlueprintEditorSettings.h"
 #include "ClothingSimulationInstance.h"
 #include "ClothingSimulationInteractor.h"
 #endif

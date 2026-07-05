@@ -303,7 +303,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				// Ask user to fully load or suppress the message and just fully load
 				if(bSuppress || EAppReturnType::Yes == FMessageDialog::Open( EAppMsgType::YesNo, EAppReturnType::Yes, FText::Format(
 					NSLOCTEXT("UnrealEd", "NeedsToFullyLoadPackageF", "Asset {0} is not fully loaded. Do you want to fully load it? Not doing so will abort the '{1}' operation."),
-					FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*TopLevelPackage)), OperationText)))
+					FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*TopLevelPackage)), OperationText)))
 				{
 					// Fully load package.
 					const FScopedBusyCursor BusyCursor;
@@ -431,7 +431,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 		if ( DirtyPackages.Num() > 0 )
 		{
 			FString DirtyPackagesList;
-			for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(DirtyPackages))
+			for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(DirtyPackages))
 			{
 				DirtyPackagesList += FString::Printf(TEXT("\n    %s"), *UserFacingPath);
 			}
@@ -524,7 +524,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			int32 PackageIndex = 0;
 			for (UPackage* PackageBeingUnloaded : PackagesToUnload)
 			{
-				GWarn->StatusUpdate(PackageIndex++, PackagesToUnload.Num(), FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
+				GWarn->StatusUpdate(PackageIndex++, PackagesToUnload.Num(), FText::Format(NSLOCTEXT("UnrealEd", "Unloadingf", "Unloading {0}..."), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageBeingUnloaded)) ) );
 
 				if (UE::UnrealEd::PackageTools_Private::bFlushRenderingPerPackage)
 				{
@@ -804,7 +804,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			ReloadDirtyPackagesMsgBuilder.AppendLine(NSLOCTEXT("UnrealEd", "ShouldReloadDirtyPackagesHeader", "The following assets have been modified:"));
 			{
 				ReloadDirtyPackagesMsgBuilder.Indent();
-				for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(Filtered.DirtyPackages))
+				for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(Filtered.DirtyPackages))
 				{
 					ReloadDirtyPackagesMsgBuilder.AppendLine(UserFacingPath);
 				}
@@ -845,7 +845,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 		ErrorMessageBuilder.AppendLine(NSLOCTEXT("UnrealEd", "Error_ReloadDirtyPackagesHeader", "The following assets have been modified and cannot be reloaded:"));
 		{
 			ErrorMessageBuilder.Indent();
-			for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(Filtered.DirtyPackages))
+			for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(Filtered.DirtyPackages))
 			{
 				ErrorMessageBuilder.AppendLine(UserFacingPath);
 			}
@@ -867,7 +867,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 		ErrorMessageBuilder.AppendLine(NSLOCTEXT("UnrealEd", "Error_ReloadInMemoryPackagesHeader", "The following assets are in-memory only and cannot be reloaded:"));
 		{
 			ErrorMessageBuilder.Indent();
-			for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(Filtered.InMemoryPackages))
+			for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(Filtered.InMemoryPackages))
 			{
 				ErrorMessageBuilder.AppendLine(UserFacingPath);
 			}
@@ -1056,7 +1056,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				ErrorMessageBuilder.AppendLine(NSLOCTEXT("UnrealEd", "Error_ReloadFailedPackagesHeader", "The following assets failed to reload:"));
 				{
 					ErrorMessageBuilder.Indent();
-					for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(FailedPackages))
+					for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(FailedPackages))
 					{
 						ErrorMessageBuilder.AppendLine(UserFacingPath);
 					}

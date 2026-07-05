@@ -198,7 +198,7 @@ public:
 			{
 				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info);
 
-				Message->AddToken(FAssetNameToken::Create(CurrentPackageBeingSaved->GetName(), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*CurrentPackageBeingSaved))));
+				Message->AddToken(FAssetNameToken::Create(CurrentPackageBeingSaved->GetName(), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*CurrentPackageBeingSaved))));
 
 				if (Errors > 0 && Warnings > 0)
 				{
@@ -302,7 +302,7 @@ public:
 		// the file will be picked up.
 		if (!WritablePackages.IsEmpty() && !FUncontrolledChangelistsModule::Get().IsEnabled())
 		{
-			TArray<FString> LongPackageNames = IAssetTools::Get().GetUserFacingLongPackageNames(WritablePackages);
+			TArray<FString> LongPackageNames = FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(WritablePackages);
 			LongPackageNames.Sort();
 			LongPackageNames.SetNum(Algo::Unique(LongPackageNames));
 
@@ -323,7 +323,7 @@ public:
 		// Warn the user if any packages failed to save
 		if (!FailedPackages.IsEmpty() && bUseDialog)
 		{
-			TArray<FString> LongPackageNames = IAssetTools::Get().GetUserFacingLongPackageNames(FailedPackages);
+			TArray<FString> LongPackageNames = FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(FailedPackages);
 			LongPackageNames.Sort();
 			LongPackageNames.SetNum(Algo::Unique(LongPackageNames));
 
@@ -2369,7 +2369,7 @@ void FEditorFileUtils::MakePackagesWritable(const TArray<UPackage*>& PackagesToM
 	if (PackagesMadeWritableFailure.Num() > 0)
 	{
 		FString PkgsWhichFailedWritable;
-		for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(PackagesMadeWritableFailure))
+		for (const FString& UserFacingPath : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(PackagesMadeWritableFailure))
 		{
 			PkgsWhichFailedWritable += FString::Printf(TEXT("\n%s"), *UserFacingPath);
 		}
@@ -2424,7 +2424,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<UPackage*>&
 		// Print out all the packages and set the check out result
 		auto FailedIntermediateOperations = [&CheckOutResult, &PkgsWhichFailedCheckout, &PkgsToCheckOut]()
 		{
-			for (const FString& PackageToCheckOutName : IAssetTools::Get().GetUserFacingLongPackageNames(PkgsToCheckOut))
+			for (const FString& PackageToCheckOutName : FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageNames(PkgsToCheckOut))
 			{
 				PkgsWhichFailedCheckout += FString::Printf(TEXT("\n%s"), *PackageToCheckOutName);
 			}
@@ -2520,7 +2520,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<UPackage*>&
 					// If the package couldn't be checked out, log it so the list of failures can be displayed afterwards
 					if (bShowCheckoutError)
 					{
-						const FString PackageToCheckOutName = IAssetTools::Get().GetUserFacingLongPackageName(*PackageToCheckOut);
+						const FString PackageToCheckOutName = FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageToCheckOut);
 						PkgsWhichFailedCheckout += FString::Printf(TEXT("\n%s"), *PackageToCheckOutName);
 						CheckOutResult = ECommandResult::Failed;
 					}
@@ -2585,7 +2585,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<UPackage*>&
 					}
 					else
 					{
-						PkgsWhichFailedCheckout += FString::Printf(TEXT("\n%s"), *IAssetTools::Get().GetUserFacingLongPackageName(*CurPackage));
+						PkgsWhichFailedCheckout += FString::Printf(TEXT("\n%s"), *FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*CurPackage));
 						CheckOutResult = ECommandResult::Failed;
 					}
 				}
@@ -2723,7 +2723,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 			// If the package couldn't be checked out, log it so the list of failures can be displayed afterwards
 			if(bShowCheckoutError)
 			{
-				PkgsWhichFailedCheckout += FString::Printf( TEXT("\n%s"), *IAssetTools::Get().GetUserFacingLongPackageName(FName(PackageToCheckOutName)) );
+				PkgsWhichFailedCheckout += FString::Printf( TEXT("\n%s"), *FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(FName(PackageToCheckOutName)) );
 			}
 		}
 	}
@@ -2803,7 +2803,7 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 				}
 				else
 				{
-					PkgsWhichFailedCheckout += FString::Printf( TEXT("\n%s"), *IAssetTools::Get().GetUserFacingLongPackageName(FName(CurPackageName)) );
+					PkgsWhichFailedCheckout += FString::Printf( TEXT("\n%s"), *FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(FName(CurPackageName)) );
 				}
 			}
 		}
@@ -3630,7 +3630,7 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveContentPackagesEx
 
 	for (UPackage* CurPackage : PackagesToSave)
 	{
-		SlowTask.DefaultMessage = FText::Format(LOCTEXT("AutoSavingPackage", "Saving package {0}"), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*CurPackage)));
+		SlowTask.DefaultMessage = FText::Format(LOCTEXT("AutoSavingPackage", "Saving package {0}"), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*CurPackage)));
 		SlowTask.EnterProgressFrame();
 
 		// In order to save, the package must be fully-loaded first
@@ -4004,7 +4004,7 @@ static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bo
 			const FText ErrorPrompt = GEditor->IsPlayingOnLocalPCSession() ?
 				NSLOCTEXT("UnrealEd", "Prompt_41", "The asset '{0}' ({1}) cannot be saved as the package is locked because you are in play on PC mode.\n\nCancel: Stop saving all assets and return to the editor.\nRetry: Attempt to save the asset again.\nContinue: Skip saving this asset only." ) :
 				NSLOCTEXT("UnrealEd", "Prompt_26", "The asset '{0}' ({1}) failed to save.\n\nCancel: Stop saving all assets and return to the editor.\nRetry: Attempt to save the asset again.\nContinue: Skip saving this asset only." );
-			EAppReturnType::Type DialogCode = FMessageDialog::Open( EAppMsgType::CancelRetryContinue, EAppReturnType::Continue, FText::Format(ErrorPrompt, FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*PackageToSave)), FText::FromString(FinalPackageFilename)) );
+			EAppReturnType::Type DialogCode = FMessageDialog::Open( EAppMsgType::CancelRetryContinue, EAppReturnType::Continue, FText::Format(ErrorPrompt, FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageToSave)), FText::FromString(FinalPackageFilename)) );
 
 			switch (DialogCode)
 			{
@@ -4029,7 +4029,7 @@ static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bo
 		else if ( !bWasSuccessful )
 		{
 			// We failed at saving because we are in bIsUnattended mode, there is no need to attempt to save again
-			FText FailureReason = FText::Format(NSLOCTEXT("UnrealEd", "SaveAssetFailed", "The asset '{0}' ({1}) failed to save."), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*PackageToSave)), FText::FromString(FinalPackageFilename));
+			FText FailureReason = FText::Format(NSLOCTEXT("UnrealEd", "SaveAssetFailed", "The asset '{0}' ({1}) failed to save."), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*PackageToSave)), FText::FromString(FinalPackageFilename));
 			FMessageDialog::Open( EAppMsgType::Ok, FailureReason );
 			bAttemptSave = false;
 			ReturnCode = InternalSavePackageResult::Error;
@@ -4125,7 +4125,7 @@ static bool InternalSavePackagesFast(const TArray<UPackage*>& PackagesToSave, bo
 				if (AssociatedWorld != nullptr)
 				{
 					UE::Core::FVersePath VersePath;
-					if (IAssetTools::Get().ShowingContentVersePath())
+					if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
 					{
 						VersePath = AssociatedWorld->GetVersePath();
 					}
@@ -4133,7 +4133,7 @@ static bool InternalSavePackagesFast(const TArray<UPackage*>& PackagesToSave, bo
 				}
 				else
 				{
-					SavingPackageText = FText::Format(NSLOCTEXT("UnrealEd", "SavingAssetf", "Saving asset {0}"), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*CurPackage)));
+					SavingPackageText = FText::Format(NSLOCTEXT("UnrealEd", "SavingAssetf", "Saving asset {0}"), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*CurPackage)));
 				}
 
 				GWarn->StatusForceUpdate(PkgIter.GetIndex(), PackagesToSave.Num(), SavingPackageText);
@@ -4563,7 +4563,7 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
 			if (AssociatedWorld != nullptr)
 			{
 				UE::Core::FVersePath VersePath;
-				if (IAssetTools::Get().ShowingContentVersePath())
+				if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
 				{
 					VersePath = AssociatedWorld->GetVersePath();
 				}
@@ -4571,7 +4571,7 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
 			}
 			else
 			{
-				SavingPackageText = FText::Format(NSLOCTEXT("UnrealEd", "SavingAssetf", "Saving asset {0}"), FText::FromString(IAssetTools::Get().GetUserFacingLongPackageName(*Package)));
+				SavingPackageText = FText::Format(NSLOCTEXT("UnrealEd", "SavingAssetf", "Saving asset {0}"), FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingLongPackageName(*Package)));
 			}
 
 			SlowTask.EnterProgressFrame(1, SavingPackageText);

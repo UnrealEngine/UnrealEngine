@@ -338,6 +338,15 @@ public:
 
 	virtual TOptional<FLinearColor> GetTypeColor(const UClass* Class) const = 0;
 
+	/**
+	 * Returns the length of the computed cooked package name and path whether it's run on a build machine or locally.
+	 * Mirrors AssetViewUtils::GetPackageLengthForCooking.
+	 *
+	 * @param bIsInternalBuild Whether to behave like this being used within Epic and make certain assumptions about paths instead of using the local machine's workspace root path.
+	 * @param CookSubPath Path relative to project root e.g. Saved/Cooked/SomePlatform
+	 */
+	virtual int32 GetPackageLengthForCooking(const FString& PackageName, bool bIsInternalBuild, FString CookSubPath = {}) const = 0;
+
 	/** Gets the list of appropriate AssetTypeActions for the supplied class */
 	virtual TArray<TWeakPtr<IAssetTypeActions>> GetAssetTypeActionsListForClass(const UClass* Class) const = 0;
 

@@ -92,13 +92,6 @@ public class AssetTools : ModuleRules
             }
 		);
 
-		CircularlyReferencedDependentModules.AddRange(
-			new string[] {
-				"UnrealEd",
-				"Kismet",
-			}
-		);
-
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

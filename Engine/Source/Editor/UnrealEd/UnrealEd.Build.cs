@@ -95,7 +95,6 @@ public class UnrealEd : ModuleRules
 				"SubobjectDataInterface",
 				"PhysicsUtilities",
 				"ToolWidgets",
-				"AssetTools",
 				"WidgetRegistration",
 				"GameplayTasks",
 				"TargetPlatform",
@@ -187,6 +186,7 @@ public class UnrealEd : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
+				"AssetTools",
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
 				"ToolMenusEditor",
@@ -288,6 +288,7 @@ public class UnrealEd : ModuleRules
 			new string[] {
 				"AssetRegistry",
 				"AssetTagsEditor",
+				"AssetTools",
 				"CollectionManager",
 				"ContentBrowser",
 				"MeshUtilities",

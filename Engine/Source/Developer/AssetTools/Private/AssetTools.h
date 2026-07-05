@@ -75,7 +75,9 @@ public:
 	virtual bool CanLocalize(const UClass* Class) const override;
 
 	virtual TOptional<FLinearColor> GetTypeColor(const UClass* Class) const override;
-	
+
+	virtual int32 GetPackageLengthForCooking(const FString& PackageName, bool bIsInternalBuild, FString CookSubPath = {}) const override;
+
 	virtual TArray<TWeakPtr<IAssetTypeActions>> GetAssetTypeActionsListForClass(const UClass* Class) const override;
 	virtual EAssetTypeCategories::Type RegisterAdvancedAssetCategory(FName CategoryKey, FText CategoryDisplayName) override;
 	virtual EAssetTypeCategories::Type FindAdvancedAssetCategory(FName CategoryKey) const override;

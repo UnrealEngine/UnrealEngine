@@ -10,6 +10,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAssetTools.h"
+#include "AssetToolsModule.h"
 #include "Widgets/Input/SButton.h"
 #include "Styling/AppStyle.h"
 #include "Editor/UnrealEdEngine.h"
@@ -146,7 +147,7 @@ struct FReferenceTreeDataContainer
 
 	FText GetToolTipText() const
 	{
-		if (IAssetTools::Get().ShowingContentVersePath())
+		if (FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
 		{
 			UE::Core::FVersePath VersePath = Object->GetVersePath();
 			if (VersePath.IsValid())

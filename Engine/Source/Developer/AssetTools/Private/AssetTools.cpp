@@ -1641,6 +1641,11 @@ TOptional<FLinearColor> UAssetToolsImpl::GetTypeColor(const UClass* Class) const
 	return TOptional<FLinearColor>();
 }
 
+int32 UAssetToolsImpl::GetPackageLengthForCooking(const FString& PackageName, bool bIsInternalBuild, FString CookSubPath) const
+{
+	return AssetViewUtils::GetPackageLengthForCooking(PackageName, bIsInternalBuild, MoveTemp(CookSubPath));
+}
+
 TArray<TWeakPtr<IAssetTypeActions>> UAssetToolsImpl::GetAssetTypeActionsListForClass(const UClass* Class) const
 {
 	TArray<TWeakPtr<IAssetTypeActions>> ResultAssetTypeActionsList;

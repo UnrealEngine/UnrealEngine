@@ -5,7 +5,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
-#include "AssetViewUtils.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "EditorScriptingHelpers.h"
@@ -1363,14 +1362,14 @@ bool UEditorAssetSubsystem::SaveAsset(const FString& AssetsToSave, bool bOnlyIfI
 int32 UEditorAssetSubsystem::GetAssetFilenameLengthForCooking(const FString& AssetPath)
 {
 	const FString PackagePath = FPackageName::ObjectPathToPackageName(AssetPath);
-	return AssetViewUtils::GetPackageLengthForCooking(PackagePath, FEngineBuildSettings::IsInternalBuild());
+	return FAssetToolsModule::GetModule().Get().GetPackageLengthForCooking(PackagePath, FEngineBuildSettings::IsInternalBuild());
 }
 
 int32 UEditorAssetSubsystem::GetLoadedAssetFilenameLengthForCooking(const UObject* Asset)
 {
 	if (Asset)
 	{
-		return AssetViewUtils::GetPackageLengthForCooking(Asset->GetPackage()->GetName(), FEngineBuildSettings::IsInternalBuild());
+		return FAssetToolsModule::GetModule().Get().GetPackageLengthForCooking(Asset->GetPackage()->GetName(), FEngineBuildSettings::IsInternalBuild());
 	}
 	return 0;
 }

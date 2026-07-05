@@ -19,7 +19,6 @@ public class KismetCompiler : ModuleRules
 				"MovieScene",
 				//"MovieSceneTools",
 				"BlueprintGraph",
-				"AnimGraph",
 				"MessageLog",
 				"Kismet",
 				"ScriptDisassembler",

@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectRedirector.h"
 #include "IAssetTools.h"
+#include "AssetToolsModule.h"
 #include "InputCoreTypes.h"
 #include "Layout/Visibility.h"
 #include "Input/Reply.h"
@@ -94,7 +95,7 @@ public:
 		/** @return		The full name of the object this item represents */
 		FText GetObjectName() const
 		{
-			return FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object));
+			return FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingFullName(*Object));
 		}
 		/** @return		The UObject this item represents */	
 		const UObject* GetObject() const

@@ -397,7 +397,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		Hooks.IsCategoryHiddenFromClass.BindLambda([](const UStruct* Class, const FString& Category) -> bool { return FEditorCategoryUtils::IsCategoryHiddenFromClass(Class, Category); });
 		Hooks.GetCategoryDisplayString.BindLambda([](const FString& Unsanitized) -> FString { return FEditorCategoryUtils::GetCategoryDisplayString(Unsanitized); });
 		Hooks.GetHiddenCategories.BindLambda([](const UStruct* Class) -> TSet<FString> { return FEditorCategoryUtils::GetHiddenCategories(Class); });
-		Hooks.DiffAssets.BindLambda([](UObject* OldAsset, UObject* NewAsset) { IAssetTools::Get().DiffAssets(OldAsset, NewAsset, {}, {}); });
+		Hooks.DiffAssets.BindLambda([](UObject* OldAsset, UObject* NewAsset) { FAssetToolsModule::GetModule().Get().DiffAssets(OldAsset, NewAsset, {}, {}); });
 
 		// settings
 		Hooks.GetPropertyMatrixPasteWarningThreshold.BindLambda([]() { return GetDefault<UEditorPerProjectUserSettings>()->PropertyMatrix_NumberOfPasteOperationsBeforeWarning; });

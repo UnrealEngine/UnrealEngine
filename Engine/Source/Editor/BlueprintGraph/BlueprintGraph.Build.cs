@@ -34,10 +34,21 @@ public class BlueprintGraph : ModuleRules
                 "Kismet",
                 "PropertyEditor",
 				"ToolMenus",
-				"AssetTools",
 				"EditorSubsystem",
 				"UMG",
 			}
+		);
+
+		PrivateIncludePathModuleNames.AddRange(
+			[
+				"AssetTools",
+			]
+		);
+
+		DynamicallyLoadedModuleNames.AddRange(
+			[
+				"AssetTools",
+			]
 		);
 
 		CircularlyReferencedDependentModules.AddRange(

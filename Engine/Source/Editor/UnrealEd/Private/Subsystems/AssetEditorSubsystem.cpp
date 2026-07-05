@@ -1276,7 +1276,7 @@ void UAssetEditorSubsystem::CreateRecentAssetsMenu(UToolMenu* InMenu, const FNam
 {
 	FToolMenuSection& Section = InMenu->FindOrAddSection("Recents");
 	
-	const bool bShowingContentVersePath = IAssetTools::Get().ShowingContentVersePath();
+	const bool bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	// Keep adding assets until we reach the end of the MRU list, or we reach the max allowed assets
 	for ( int32 CurRecentIndex = 0; CurRecentIndex < RecentAssetsList->GetNumItems() && CurRecentIndex < MaxRecentAssetsToShowInMenu; ++CurRecentIndex )
