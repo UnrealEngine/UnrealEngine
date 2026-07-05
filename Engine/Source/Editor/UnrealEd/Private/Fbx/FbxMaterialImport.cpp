@@ -27,7 +27,7 @@
 #include "Misc/FbxErrors.h"
 #include "AssetRegistry/ARFilter.h"
 #include "Factories/MaterialImportHelpers.h"
-#include "MaterialEditingLibrary.h"
+#include "MaterialEditorModule.h"
 #include "Engine/RendererSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFbxMaterialImport, Log, All);
@@ -831,7 +831,7 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 
 			}
 			FixupMaterial(FbxMaterial, UnrealMaterial); // add random diffuse if none exists
-			UMaterialEditingLibrary::LayoutMaterialExpressions(UnrealMaterial);
+			IMaterialEditorModule::Get().LayoutMaterialExpressions(UnrealMaterial);
 		}
 
 		// compile shaders for PC (from UPrecompileShadersCommandlet::ProcessMaterial

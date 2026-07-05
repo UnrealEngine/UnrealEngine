@@ -274,7 +274,6 @@
 #include "TextureReferenceResolver.h"
 #include "UDIMUtilities.h"
 #include "FileHelpers.h"
-#include "MaterialEditorSettings.h"
 #include "StaticMeshOperations.h"
 #include "UObject/OverridableManager.h"
 
@@ -498,7 +497,7 @@ UObject* UMaterialInstanceConstantFactoryNew::FactoryCreateNew(UClass* Class,UOb
 
 bool UMaterialInstanceConstantFactoryNew::ShouldShowInNewMenu() const
 {
-	return Super::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialInstanceWizardConfiguration == nullptr;
+	return Super::ShouldShowInNewMenu() && !IMaterialEditorModule::Get().HasMaterialInstanceWizardConfiguration();
 }
 
 /*------------------------------------------------------------------------------
@@ -554,7 +553,7 @@ UObject* UMaterialFactoryNew::FactoryCreateNew(UClass* Class,UObject* InParent,F
 
 bool UMaterialFactoryNew::ShouldShowInNewMenu() const
 {
-	return Super::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration == nullptr;
+	return Super::ShouldShowInNewMenu() && !IMaterialEditorModule::Get().HasMaterialWizardConfiguration();
 }
 
 /*------------------------------------------------------------------------------

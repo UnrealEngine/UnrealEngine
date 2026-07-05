@@ -35,6 +35,7 @@
 #include "MaterialEditorDetailCustomization.h"
 #include "MaterialGraphConnectionDrawingPolicy.h"
 #include "MaterialEditingLibrary.h"
+#include "MaterialPropertyHelpers.h"
 #include "FindInMaterial.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));
@@ -240,6 +241,36 @@ public:
 	virtual void GetVisibleMaterialParameters(const class UMaterial* Material, class UMaterialInstance* MaterialInstance, TArray<FMaterialParameterInfo>& VisibleExpressions) override
 	{
 		FMaterialEditorUtilities::GetVisibleMaterialParameters(Material, MaterialInstance, VisibleExpressions);
+	}
+
+	virtual void LayoutMaterialExpressions(UMaterial* Material) override
+	{
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+	}
+
+	virtual void UpdateMaterialFunction(UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial) override
+	{
+		UMaterialEditingLibrary::UpdateMaterialFunction(MaterialFunction, PreviewMaterial);
+	}
+
+	virtual void GetRepresentativeShaderTypesAndDescriptions(TMap<FName, TArray<FMaterialStatsUtils::FRepresentativeShaderInfo>>& OutShaderTypeNameAndDescriptions, const FMaterial* TargetMaterial) override
+	{
+		FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(OutShaderTypeNameAndDescriptions, TargetMaterial);
+	}
+
+	virtual FEditorParameterGroup& GetParameterGroup(UMaterial* InMaterial, FName& ParameterGroup, TArray<FEditorParameterGroup>& ParameterGroups) override
+	{
+		return FMaterialPropertyHelpers::GetParameterGroup(InMaterial, ParameterGroup, ParameterGroups);
+	}
+
+	virtual bool HasMaterialWizardConfiguration() const override
+	{
+		return GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration != nullptr;
+	}
+
+	virtual bool HasMaterialInstanceWizardConfiguration() const override
+	{
+		return GetDefault<UMaterialEditorSettings>()->MaterialInstanceWizardConfiguration != nullptr;
 	}
 
 	/** Gets the extensibility managers for outside entities to extend material editor's menus and toolbars */

@@ -3363,9 +3363,6 @@ protected:
 	/** Utility function that can determine whether some input world is using materials who's shaders are emulated in the editor */
 	UNREALED_API bool IsEditorShaderPlatformEmulated(UWorld* World);
 
-	/** Utility function that checks if, for the current shader platform used by the editor, there's an available offline shader compiler */
-	UNREALED_API bool IsOfflineShaderCompilerAvailable(UWorld* World);
-
 protected:
 
 	UPROPERTY(EditAnywhere, config, Category = Advanced, meta = (MetaClass = "/Script/UnrealEd.ActorGroupingUtils"))

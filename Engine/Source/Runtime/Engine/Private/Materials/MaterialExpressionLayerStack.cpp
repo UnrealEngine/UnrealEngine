@@ -4,16 +4,13 @@
 	MaterialExpressionLayerStack.cpp - Material expression Layer Stacks implementation.
 =============================================================================*/
 #include "Materials/MaterialExpressionLayerStack.h"
+#include "EdGraph/EdGraphPin.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "UObject/ObjectSaveContext.h"
-
-#if WITH_EDITOR
-#include "MaterialGraph/MaterialGraphSchema.h"
-#endif
 
 //
 // FMaterialLayerInput

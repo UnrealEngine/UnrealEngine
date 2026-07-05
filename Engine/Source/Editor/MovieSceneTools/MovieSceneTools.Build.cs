@@ -60,7 +60,6 @@ public class MovieSceneTools : ModuleRules
 				"SceneOutliner",
                 "EditorStyle",
 				"PropertyEditor",
-                "MaterialEditor",
 				"RenderCore",
 				"RHI",
 				"SequenceRecorder",
@@ -83,6 +82,7 @@ public class MovieSceneTools : ModuleRules
                 "MainFrame",
                 "Analytics",
                 "LevelEditor",
+				"MaterialEditor", // IMaterialEditorModule vtable, name-loaded
                 "VREditor",
             }
         );
@@ -92,6 +92,7 @@ public class MovieSceneTools : ModuleRules
                 "AssetRegistry",
 				"AssetTools",
 			    "MainFrame",
+				"MaterialEditor",
 			}
 		);
 

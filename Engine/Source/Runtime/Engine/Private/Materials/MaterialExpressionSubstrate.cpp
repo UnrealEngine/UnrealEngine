@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/MaterialExpressionSubstrate.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
@@ -15,7 +16,6 @@
 #include "MaterialExpressionIO.h"
 
 #if WITH_EDITOR
-#include "MaterialGraph/MaterialGraphSchema.h"
 #include "SubstrateMaterial.h"
 #include "SubstrateTranslatorCommon.h"
 #endif

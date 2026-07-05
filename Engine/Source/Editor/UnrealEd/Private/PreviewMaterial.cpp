@@ -33,8 +33,6 @@
 #include "UObject/UObjectIterator.h"
 #include "PropertyEditorDelegates.h"
 #include "IDetailsView.h"
-#include "MaterialEditingLibrary.h"
-#include "MaterialPropertyHelpers.h"
 #include "MaterialStatsCommon.h"
 #include "MaterialDomain.h"
 #include "RenderUtils.h"
@@ -117,7 +115,7 @@ public:
 			if (bEditorStatsMaterial)
 			{
 				TMap<FName, TArray<FMaterialStatsUtils::FRepresentativeShaderInfo>> ShaderTypeNamesAndDescriptions;
-				FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(ShaderTypeNamesAndDescriptions, this);
+				IMaterialEditorModule::Get().GetRepresentativeShaderTypesAndDescriptions(ShaderTypeNamesAndDescriptions, this);
 
 				for (auto DescriptionPair : ShaderTypeNamesAndDescriptions)
 				{
@@ -342,7 +340,7 @@ void UMaterialEditorPreviewParameters::AssignParameterToGroup(UDEditorParameterV
 		}
 	}
 
-	FEditorParameterGroup& CurrentGroup = FMaterialPropertyHelpers::GetParameterGroup(PreviewMaterial, ParameterGroupName, ParameterGroups);
+	FEditorParameterGroup& CurrentGroup = IMaterialEditorModule::Get().GetParameterGroup(PreviewMaterial, ParameterGroupName, ParameterGroups);
 	CurrentGroup.GroupAssociation = ParameterValue->ParameterInfo.Association;
 	ParameterValue->SetFlags(RF_Transactional);
 	CurrentGroup.Parameters.Add(ParameterValue);
@@ -499,7 +497,7 @@ void UMaterialEditorPreviewParameters::ApplySourceFunctionChanges()
 				}
 			}
 		}
-		UMaterialEditingLibrary::UpdateMaterialFunction(OriginalFunction, PreviewMaterial);
+		IMaterialEditorModule::Get().UpdateMaterialFunction(OriginalFunction, PreviewMaterial);
 	}
 }
 
@@ -634,7 +632,7 @@ void  UMaterialEditorInstanceConstant::AssignParameterToGroup(UDEditorParameterV
 		}
 	}
 
-	FEditorParameterGroup& CurrentGroup = FMaterialPropertyHelpers::GetParameterGroup(Parent->GetMaterial(), ParameterGroupName, ParameterGroups);
+	FEditorParameterGroup& CurrentGroup = IMaterialEditorModule::Get().GetParameterGroup(Parent->GetMaterial(), ParameterGroupName, ParameterGroups);
 	CurrentGroup.GroupAssociation = ParameterValue->ParameterInfo.Association;
 	ParameterValue->SetFlags(RF_Transactional);
 	CurrentGroup.Parameters.Add(ParameterValue);
@@ -1042,7 +1040,7 @@ void UMaterialEditorInstanceConstant::ApplySourceFunctionChanges()
 		SourceFunction->MarkPackageDirty();
 		bIsFunctionInstanceDirty = false;
 
-		UMaterialEditingLibrary::UpdateMaterialFunction(SourceFunction, nullptr);
+		IMaterialEditorModule::Get().UpdateMaterialFunction(SourceFunction, nullptr);
 	}
 }
 

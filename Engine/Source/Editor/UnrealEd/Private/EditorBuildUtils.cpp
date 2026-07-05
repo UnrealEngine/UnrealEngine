@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "EditorBuildUtils.h"
+#include "MaterialShared.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/ScopedSlowTask.h"
@@ -43,7 +44,6 @@
 #include "DebugViewModeHelpers.h"
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
-#include "MaterialStatsCommon.h"
 #include "Materials/MaterialInstance.h"
 #include "UObject/UObjectIterator.h"
 #include "VirtualTexturingEditorModule.h"
@@ -1034,7 +1034,7 @@ bool FEditorBuildUtils::WorldPartitionBuildNavigation(const FString& InLongPacka
 		const bool bSuccess = RunWorldPartitionBuilder(InLongPackageName,
 			LOCTEXT("WorldPartitionBuildNavigationProgress", "Building navigation..."),
 			LOCTEXT("WorldPartitionBuildNavigationCancelled", "Building navigation cancelled!"),
-			LOCTEXT("WorldPartitionBuildNavigationFailed", "Errors occured during the build process, please refer to the logs ('WPNavigationBuilderLog.txt')."),
+			LOCTEXT("WorldPartitionBuildNavigationFailed", "Errors occurred during the build process, please refer to the logs ('WPNavigationBuilderLog.txt')."),
 			Arguments);
 
 		return bSuccess;

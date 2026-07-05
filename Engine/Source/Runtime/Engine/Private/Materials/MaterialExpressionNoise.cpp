@@ -5,12 +5,10 @@
 =============================================================================*/
 
 #include "Materials/MaterialExpressionNoise.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialSharedPrivate.h"
-#if WITH_EDITOR
-#include "MaterialGraph/MaterialGraphSchema.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionNoise)
 

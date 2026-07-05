@@ -7,14 +7,18 @@
 #include "Modules/ModuleManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
+#include "MaterialStatsCommon.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class FMaterial;
 class IMaterialEditor;
 class UMaterial;
 class UMaterialFunction;
 class UMaterialFunctionInstance;
+class UMaterialFunctionInterface;
 class UMaterialInstance;
 class UMaterialInterface;
+struct FEditorParameterGroup;
 struct FMaterialParameterInfo;
 
 extern const FName MaterialEditorAppIdentifier;
@@ -43,6 +47,24 @@ public:
 	 * @param	VisibleExpressions	The array that will contain the name's of the visible parameter expressions.
 	 */
 	virtual void GetVisibleMaterialParameters(const class UMaterial* Material, class UMaterialInstance* MaterialInstance, TArray<FMaterialParameterInfo>& VisibleExpressions) = 0;
+
+	/** Mirrors UMaterialEditingLibrary::LayoutMaterialExpressions. */
+	virtual void LayoutMaterialExpressions(UMaterial* Material) = 0;
+
+	/** Mirrors UMaterialEditingLibrary::UpdateMaterialFunction. */
+	virtual void UpdateMaterialFunction(UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial) = 0;
+
+	/** Mirrors FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions. */
+	virtual void GetRepresentativeShaderTypesAndDescriptions(TMap<FName, TArray<FMaterialStatsUtils::FRepresentativeShaderInfo>>& OutShaderTypeNameAndDescriptions, const FMaterial* TargetMaterial) = 0;
+
+	/** Mirrors FMaterialPropertyHelpers::GetParameterGroup. */
+	virtual FEditorParameterGroup& GetParameterGroup(UMaterial* InMaterial, FName& ParameterGroup, TArray<FEditorParameterGroup>& ParameterGroups) = 0;
+
+	/** Whether UMaterialEditorSettings has a MaterialWizardConfiguration set. */
+	virtual bool HasMaterialWizardConfiguration() const = 0;
+
+	/** Whether UMaterialEditorSettings has a MaterialInstanceWizardConfiguration set. */
+	virtual bool HasMaterialInstanceWizardConfiguration() const = 0;
 
 	/** Delegates to be called to extend the material menus */
 	DECLARE_DELEGATE_RetVal_OneParam( TSharedRef<FExtender>, FMaterialMenuExtender, const TSharedRef<FUICommandList>);

@@ -10,7 +10,6 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "EdGraph/EdGraphNode.h"
-#include "MaterialGraph/MaterialGraphNode.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionEvaluate"
 

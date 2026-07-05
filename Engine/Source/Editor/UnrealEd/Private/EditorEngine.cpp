@@ -245,7 +245,6 @@
 
 #include "IHotReload.h"
 #include "EditorBuildUtils.h"
-#include "MaterialStatsCommon.h"
 #include "MaterialShaderQualitySettings.h"
 
 #include "Bookmarks/IBookmarkTypeTools.h"
@@ -6689,15 +6688,6 @@ bool UEditorEngine::IsEditorShaderPlatformEmulated(UWorld* World)
 	bool bIsSimulated = IsSimulatedPlatform(ShaderPlatform);
 
 	return bIsSimulated;
-}
-
-bool UEditorEngine::IsOfflineShaderCompilerAvailable(UWorld* World)
-{
-	const auto ShaderPlatform = World->GetShaderPlatform();
-
-	const auto RealPlatform = GetSimulatedPlatform(ShaderPlatform);
-
-	return FMaterialStatsUtils::IsPlatformOfflineCompilerAvailable(RealPlatform);
 }
 
 void UEditorEngine::OnSceneMaterialsModified()

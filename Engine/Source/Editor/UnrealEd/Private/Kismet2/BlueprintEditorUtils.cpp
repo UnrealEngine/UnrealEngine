@@ -81,7 +81,6 @@
 #include "K2Node_TemporaryVariable.h"
 #include "K2Node_Timeline.h"
 #include "K2Node_Knot.h"
-#include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "AnimGraphNode_StateMachineBase.h"
 #include "AnimStateNodeBase.h"
 #include "AnimStateNode.h"

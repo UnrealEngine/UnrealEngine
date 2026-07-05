@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditors/CustomPrimitiveDataTrackEditor.h"
+#include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -12,7 +13,6 @@
 #include "SequencerUtilities.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "Modules/ModuleManager.h"
-#include "MaterialEditorModule.h"
 #include "Engine/Selection.h"
 #include "ISequencerModule.h"
 #include "Components/MeshComponent.h"
