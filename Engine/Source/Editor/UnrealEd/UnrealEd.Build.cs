@@ -276,7 +276,6 @@ public class UnrealEd : ModuleRules
 			new string[] {
 				"GraphEditor",
 				"Kismet",
-				"SubobjectDataInterface",
 				"MaterialEditor",
 			}
 		);

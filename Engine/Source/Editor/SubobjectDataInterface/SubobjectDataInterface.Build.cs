@@ -9,45 +9,36 @@ public class SubobjectDataInterface : ModuleRules
 	public SubobjectDataInterface(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
-			new string[]
-			{
+			[
 				"Core",
 				"CoreUObject",
 				"TypedElementFramework"
-			}
+			]
 		);
 
 		PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"BlueprintGraph",
+			[
+				"AssetRegistry",
 				"Engine",
-			}
+			]
 		);
 
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
+				[
 					"EditorFramework",
-					"UnrealEd",	// ComponentEditorUtils, AssetBrokerage
 					"TypedElementFramework"
-				}
+				]
 			);
 
 			PrivateIncludePathModuleNames.AddRange(
 				[
 					"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
+					"LevelEditor",
+					"UnrealEd", // header-inline FComponentEditorUtils::ApplyDefaultValueChange, INameValidatorInterface; linked symbols go through ISubobjectDataBridge
 				]
 			);
 		}
-
-		PrivateIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"LevelEditor",
-			}
-		);
 	}
 }

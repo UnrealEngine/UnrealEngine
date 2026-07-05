@@ -7,30 +7,23 @@
 #include "LevelEditor.h"				// LevelEditor.BroadcastComponentsEdited
 #endif	// WITH_EDITOR
 
-#include "Editor/EditorEngine.h"		// FActorLabelUtilities
-#include "ComponentAssetBroker.h"		// FComponentAssetBrokerage
+#include "Editor/ActorLabelUtilities.h"	// FActorLabelUtilities
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
 
-#include "BlueprintEditorSettings.h"	// bHideConstructionScriptComponentsInDetailsView
-#include "Kismet2/ComponentEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"	// IsClassAllowed
-#include "Kismet2/Kismet2NameValidators.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "ClassViewerFilter.h"
+#include "SubobjectDataBridge.h"
+#include "Kismet2/ComponentEditorUtils.h"	// header-inline ApplyDefaultValueChange
+#include "Kismet2/Kismet2NameValidators.h"	// INameValidatorInterface, EValidatorResult
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ITransaction.h"
 #include "ScopedTransaction.h"
 
 #include "GameProjectGenerationModule.h"	// Adding new component classes
 #include "GameProjectUtils.h"
-#include "SourceCodeNavigation.h"
 #include "AddToProjectConfig.h"
 
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 
-#include "Kismet2/CompilerResultsLog.h"		// Adding compiler errors to nodes that have their variables deleted
-#include "K2Node_ComponentBoundEvent.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -46,6 +39,8 @@
 #define LOCTEXT_NAMESPACE "SubobjectDataInterface"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSubobjectSubsystem, Log, All);
+
+ISubobjectDataBridge& GetBridgeChecked();
 
 namespace UE::SubobjectDataSubsystem
 {
@@ -425,7 +420,7 @@ void USubobjectDataSubsystem::GatherSubobjectData(const UE::Editor::FSubobjectEd
 		// Get the full set of instanced components
 		TSet<UActorComponent*> ComponentsToAdd(ActorContext->GetComponents());
 
-		const bool bHideConstructionScriptComponentsInDetailsView = GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView;
+		const bool bHideConstructionScriptComponentsInDetailsView = GetBridgeChecked().ShouldHideConstructionScriptComponentsInDetailsView();
 		auto ShouldAddInstancedActorComponent = [bHideConstructionScriptComponentsInDetailsView](UActorComponent* ActorComp, USceneComponent* ParentSceneComp)
 		{
 			// Exclude nested DSOs attached to BP-constructed instances, which are not mutable.
@@ -433,7 +428,7 @@ void USubobjectDataSubsystem::GatherSubobjectData(const UE::Editor::FSubobjectEd
 				&& (!ActorComp->IsVisualizationComponent())
 				&& (ActorComp->CreationMethod != EComponentCreationMethod::UserConstructionScript || !bHideConstructionScriptComponentsInDetailsView)
 				&& (ParentSceneComp == nullptr || !ParentSceneComp->IsCreatedByConstructionScript() || !ActorComp->HasAnyFlags(RF_DefaultSubObject)))
-				&& (ActorComp->CreationMethod != EComponentCreationMethod::Native || FComponentEditorUtils::GetPropertyForEditableNativeComponent(ActorComp));
+				&& (ActorComp->CreationMethod != EComponentCreationMethod::Native || GetBridgeChecked().GetPropertyForEditableNativeComponent(ActorComp));
 		};
 
 		// Filter the components by their visibility
@@ -680,7 +675,7 @@ UClass* USubobjectDataSubsystem::CreateNewCPPComponent(TSubclassOf<UActorCompone
 		FNewClassInfo NewClassInfo(ComponentClass);
 
 		// Attempt to add new source files to the project
-		const TSet<FString>& DisallowedHeaderNames = FSourceCodeNavigation::GetSourceFileDatabase().GetDisallowedHeaderNames();
+		const TSet<FString>& DisallowedHeaderNames = GetBridgeChecked().GetDisallowedHeaderNames();
 		const GameProjectUtils::EAddCodeToProjectResult AddCodeResult =
 			FGameProjectGenerationModule::Get().AddCodeToProject(
 			NewClassName, 
@@ -715,7 +710,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 	{
 		// Ensure that the class is a blueprint type
 		// Add logging to make it easier to debug what is going on if you are calling this function from a Blueprint
-		if(!FKismetEditorUtilities::CanCreateBlueprintOfClass(ComponentClass))
+		if(!GetBridgeChecked().CanCreateBlueprintOfClass(ComponentClass))
 		{
 			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: '%ls' is not a blueprintable class!", *ComponentClass->GetDisplayNameText().ToString());
 		}
@@ -741,7 +736,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 			if (UPackage* Package = CreatePackage(*PackagePath))
 			{
 				// Create and init a new Blueprint			
-				if (UBlueprint* NewBP = FKismetEditorUtilities::CreateBlueprint(ComponentClass, Package, FName(*NewClassName), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()))
+				if (UBlueprint* NewBP = GetBridgeChecked().CreateComponentBlueprint(ComponentClass, Package, FName(*NewClassName)))
 				{
 					// Notify the asset registry
 					FAssetRegistryModule::AssetCreated(NewBP);
@@ -1035,7 +1030,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 		}
 		else if (Asset)
 		{
-			NewVariableName = *FComponentEditorUtils::GenerateValidVariableNameFromAsset(Asset, nullptr);
+			NewVariableName = *GetBridgeChecked().GenerateValidVariableNameFromAsset(Asset, nullptr);
 		}
 
 		USCS_Node* NewSCSNode = Blueprint->SimpleConstructionScript->CreateNode(NewClass, NewVariableName);
@@ -1045,7 +1040,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 		// Assign this new node to an override asset if there is one
 		if(Asset)
 		{
-			FComponentAssetBrokerage::AssignAssetToComponent(NewComponent, Asset);
+			GetBridgeChecked().AssignAssetToComponent(NewComponent, Asset);
 		}
 
 		FSubobjectDataHandle TargetAttachmentHandle = FindParentForNewSubobject(NewComponent, ParentObjHandle);
@@ -1063,7 +1058,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
         const FName VariableName = NewSCSNode->GetVariableName();
         if(VariableName != NAME_None)
         {
-        	FBlueprintEditorUtils::ValidateBlueprintChildVariables(Blueprint, VariableName);
+        	GetBridgeChecked().ValidateBlueprintChildVariables(Blueprint, VariableName);
         }
 		
 		if (ComponentTemplate)
@@ -1088,7 +1083,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 		// to happen until AFTER we've serialized properties from the source object.
 		if (!Params.bSkipMarkBlueprintModified)
 		{
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+			GetBridgeChecked().MarkBlueprintAsStructurallyModified(Blueprint);
 		}
 	}
 	else	// Not in a BP context
@@ -1100,7 +1095,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 		// If this is a component template, then we can just duplicate it
 		if(ComponentTemplate)
 		{
-			UActorComponent* NewComponent = FComponentEditorUtils::DuplicateComponent(ComponentTemplate);
+			UActorComponent* NewComponent = GetBridgeChecked().DuplicateComponent(ComponentTemplate);
 			// Create a new subobject data set with this component
 			NewDataHandle = FactoryCreateSubobjectDataWithParent(NewComponent, ParentObjData->GetHandle());
 		}
@@ -1126,11 +1121,11 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 				FName NewComponentName = NAME_None;
 				if (Asset)
 				{
-					NewComponentName = *FComponentEditorUtils::GenerateValidVariableNameFromAsset(Asset, ActorInstance);
+					NewComponentName = *GetBridgeChecked().GenerateValidVariableNameFromAsset(Asset, ActorInstance);
 				}
 				else
 				{
-					NewComponentName = *FComponentEditorUtils::GenerateValidVariableName(NewClass, ActorInstance);
+					NewComponentName = *GetBridgeChecked().GenerateValidVariableName(NewClass, ActorInstance);
 				}
 
 				// Get the set of owned components that exists prior to instancing the new component.
@@ -1186,7 +1181,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::AddNewSubobject(const FAddNewSubob
 				// If the component was created from/for a particular asset, assign it now
 				if (Asset)
 				{
-					FComponentAssetBrokerage::AssignAssetToComponent(NewInstanceComponent, Asset);
+					GetBridgeChecked().AssignAssetToComponent(NewInstanceComponent, Asset);
 				}
 
 				// Add to SerializedComponents array so it gets saved
@@ -1285,31 +1280,10 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 						BPContext->Modify();
 						SaveSCSCurrentState(SCS);
 					
-						FBlueprintEditorUtils::RemoveVariableNodes(BPContext, Data->GetVariableName());
+						GetBridgeChecked().RemoveVariableNodes(BPContext, Data->GetVariableName());
 
 						// If there are any Bound Component events for this property then give them compiler errors
-						TArray<UK2Node_ComponentBoundEvent*> EventNodes;
-						FKismetEditorUtilities::FindAllBoundEventsForComponent(BPContext, SCS_Node->GetVariableName(), EventNodes);
-						if (EventNodes.Num() > 0)
-						{
-							// Find any dynamic delegate nodes and give a compiler error for each that is problematic
-							FCompilerResultsLog LogResults;
-							FMessageLog MessageLog("BlueprintLog");
-
-							// Add a compiler error for each bound event node
-							for (UK2Node_ComponentBoundEvent* Node : EventNodes)
-							{
-								LogResults.Error(*LOCTEXT("RemoveBoundEvent_Error", "The component that @@ was bound to has been deleted! This node is no longer valid").ToString(), Node);
-							}
-
-							// Notify the user that these nodes are no longer valid
-							MessageLog.NewPage(LOCTEXT("RemoveBoundEvent_Error_Label", "Removed Owner of Component Bound Event"));
-							MessageLog.AddMessages(LogResults.Messages);
-							MessageLog.Notify(LOCTEXT("RemoveBoundEvent_Error_Msg", "Removed Owner of Component Bound Event"));
-
-							// Focus on the first node that we found
-							FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(EventNodes[0]);
-						}
+						GetBridgeChecked().NotifyComponentBoundEventsRemoved(BPContext, SCS_Node->GetVariableName());
 
 						// Remove node from SCS tree
 						SCS->RemoveNodeAndPromoteChildren(SCS_Node);
@@ -1383,7 +1357,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 		}
 
 		// Will call UpdateTree as part of OnBlueprintChanged handling
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BPContext);
+		GetBridgeChecked().MarkBlueprintAsStructurallyModified(BPContext);
 	}
 	else	// This is an actor instance
 	{
@@ -1412,7 +1386,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 		if (!ComponentsToDelete.IsEmpty())
 		{
 			UActorComponent* ActorComponentToSelect = nullptr;
-			NumDeletedSubobjects = FComponentEditorUtils::DeleteComponents(ComponentsToDelete, ActorComponentToSelect);
+			NumDeletedSubobjects = GetBridgeChecked().DeleteComponents(ComponentsToDelete, ActorComponentToSelect);
 			if (ActorComponentToSelect)
 			{
 				OutComponentToSelect = FindHandleForObject(ContextHandle, ActorComponentToSelect);
@@ -1476,11 +1450,12 @@ bool USubobjectDataSubsystem::RenameSubobject(const FSubobjectDataHandle& Handle
 	{
 		UBlueprint* BP = Data->GetBlueprint();
 		const FString DesiredName = InNewName.ToString();
-		auto ValidateNameInBP = [BP](const FString& DesiredName) 
+		auto ValidateNameInBP = [BP](const FString& DesiredName)
 		{
-			return FKismetNameValidator(BP).IsValid(DesiredName) == EValidatorResult::Ok
+			ISubobjectDataBridge& Bridge = GetBridgeChecked();
+			return Bridge.CreateKismetNameValidator(BP, NAME_None)->IsValid(DesiredName) == EValidatorResult::Ok
 				? FName(DesiredName)
-				: FBlueprintEditorUtils::FindUniqueKismetName(BP, DesiredName);
+				: Bridge.FindUniqueKismetName(BP, DesiredName);
 		};
 		
 		// When placed in level, just the component needs to be renamed.
@@ -1490,7 +1465,7 @@ bool USubobjectDataSubsystem::RenameSubobject(const FSubobjectDataHandle& Handle
 			// If they are available, use FKismetNameValidator and otherwise we'll just do our best here and replace invalid characters.
 			const FString NewNameAsString = BP
 				? ValidateNameInBP(DesiredName).ToString()
-				: FBlueprintEditorUtils::ReplaceInvalidBlueprintNameCharactersInline(DesiredName);
+				: GetBridgeChecked().ReplaceInvalidBlueprintNameCharacters(DesiredName);
 			
 			// Name collision could occur due to e.g. our archetype being updated and causing a conflict with our ComponentInstance:
 			if (StaticFindObject(UObject::StaticClass(), ComponentInstance->GetOuter(), *NewNameAsString) == nullptr)
@@ -1513,7 +1488,7 @@ bool USubobjectDataSubsystem::RenameSubobject(const FSubobjectDataHandle& Handle
 			}
 			
 			const FName ValidatedNewName = ValidateNameInBP(DesiredName);
-			FBlueprintEditorUtils::RenameComponentMemberVariable(BP, SCSNode, ValidatedNewName);
+			GetBridgeChecked().RenameComponentMemberVariable(BP, SCSNode, ValidatedNewName);
 			return true;
 		}
 	}
@@ -1695,7 +1670,7 @@ bool USubobjectDataSubsystem::ChangeSubobjectClass(const FSubobjectDataHandle& H
 
 						SwapObjects(ArchetypeInstances, ReplaceName, NewClass);
 
-						FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+						GetBridgeChecked().MarkBlueprintAsStructurallyModified(BP);
 					}
 
 					virtual void Apply(UObject* Object) override
@@ -1770,7 +1745,7 @@ bool USubobjectDataSubsystem::ChangeSubobjectClass(const FSubobjectDataHandle& H
 				TUniquePtr<FSubobjectClassChange> SubobjectClassChange = MakeUnique<FSubobjectClassChange>(OperationGuid, ComponentTemplate->GetFName(), ComponentTemplate->GetClass(), NewClass);
 				SubobjectClassChange->SwapObjects(ArchetypeInstances, TEXT("REPLACEMENT"), NewClass, ReplacementObjects);
 
-				FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BlueprintObj);
+				GetBridgeChecked().MarkBlueprintAsStructurallyModified(BlueprintObj);
 
 				GUndo->StoreUndo(BlueprintObj, MoveTemp(SubobjectClassChange));
 
@@ -2083,7 +2058,7 @@ bool USubobjectDataSubsystem::ReparentSubobjects(const FReparentSubobjectParams&
 			}
 		}
 
-		FBlueprintEditorUtils::PostEditChangeBlueprintActors(Params.BlueprintContext, true);
+		GetBridgeChecked().PostEditChangeBlueprintActors(Params.BlueprintContext, true);
 		return true;
 	}
 	else
@@ -2284,7 +2259,7 @@ bool USubobjectDataSubsystem::IsValidRename(const FSubobjectDataHandle& Handle, 
 				ExistingNameSearchScope = Cast<AActor>(Blueprint->GeneratedClass->GetDefaultObject());
 			}
 
-			if (!FComponentEditorUtils::IsValidVariableNameString(ComponentInstance, NewTextStr))
+			if (!GetBridgeChecked().IsValidVariableNameString(ComponentInstance, NewTextStr))
 			{
 				OutErrorMessage = LOCTEXT("RenameFailed_EngineReservedName", "This name is reserved for engine use.");
 				return false;
@@ -2296,8 +2271,8 @@ bool USubobjectDataSubsystem::IsValidRename(const FSubobjectDataHandle& Handle, 
 				OutErrorMessage = FText::Format(LOCTEXT("ComponentRenameFailed_TooLong", "Component name must be less than {CharCount} characters long."), Arguments);
 				return false;
 			}
-			else if (!FComponentEditorUtils::IsComponentNameAvailable(NewTextStr, ExistingNameSearchScope, ComponentInstance) 
-                    || !FComponentEditorUtils::IsComponentNameAvailable(NewTextStr, ComponentInstance->GetOuter(), ComponentInstance ))
+			else if (!GetBridgeChecked().IsComponentNameAvailable(NewTextStr, ExistingNameSearchScope, ComponentInstance) 
+                    || !GetBridgeChecked().IsComponentNameAvailable(NewTextStr, ComponentInstance->GetOuter(), ComponentInstance ))
 			{
 				OutErrorMessage = LOCTEXT("RenameFailed_ExistingName", "Another component already has the same name.");
 				return false;
@@ -2317,11 +2292,11 @@ bool USubobjectDataSubsystem::IsValidRename(const FSubobjectDataHandle& Handle, 
 	TSharedPtr<INameValidatorInterface> NameValidator;
 	if (Blueprint != nullptr)
 	{
-		NameValidator = MakeShareable(new FKismetNameValidator(Blueprint, Data->GetVariableName()));
+		NameValidator = GetBridgeChecked().CreateKismetNameValidator(Blueprint, Data->GetVariableName());
 	}
 	else if(const UActorComponent* CompTemplate = Data->GetComponentTemplate())
 	{
-		NameValidator = MakeShareable(new FStringSetNameValidator(CompTemplate->GetName()));
+		NameValidator = GetBridgeChecked().CreateStringSetNameValidator(CompTemplate->GetName());
 	}
 
 	if(NameValidator)
@@ -2391,7 +2366,7 @@ bool USubobjectDataSubsystem::CanCopySubobjects(const TArray<FSubobjectDataHandl
 	}
 
 	// Verify that the components can be copied
-	return FComponentEditorUtils::CanCopyComponents(ComponentsToCopy);
+	return GetBridgeChecked().CanCopyComponents(ComponentsToCopy);
 }
 
 void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>& Handles, UBlueprint* BpContext)
@@ -2456,7 +2431,7 @@ void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>&
 	}
 	
 	// Copy the components to the clipboard
-	FComponentEditorUtils::CopyComponents(ComponentsToCopy);
+	GetBridgeChecked().CopyComponents(ComponentsToCopy);
 	
 	if(BpContext)
 	{
@@ -2494,7 +2469,7 @@ bool USubobjectDataSubsystem::CanPasteSubobjects(const FSubobjectDataHandle& Roo
 	
 	return
 		(BPContext && RootData->IsActor())  ||
-		(SceneComponent && FComponentEditorUtils::CanPasteComponents(SceneComponent, RootData->IsDefaultSceneRoot(), true));
+		(SceneComponent && GetBridgeChecked().CanPasteComponents(SceneComponent, RootData->IsDefaultSceneRoot(), true));
 }
 
 void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteToContext, const TArray<FSubobjectDataHandle>& NewParentHandles, UBlueprint* Blueprint, TArray<FSubobjectDataHandle>& OutPastedHandles)
@@ -2521,7 +2496,7 @@ void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteT
 		// Get the components to paste from the clipboard
 		TMap<FName, FName> ParentMap;
 		TMap<FName, UActorComponent*> NewObjectMap;
-		FComponentEditorUtils::GetComponentsFromClipboard(ParentMap, NewObjectMap, true);
+		GetBridgeChecked().GetComponentsFromClipboard(ParentMap, NewObjectMap, true);
 
 		check(Blueprint->SimpleConstructionScript != nullptr);
 		
@@ -2623,7 +2598,7 @@ void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteT
 		}
 
 		// Modify the Blueprint generated class structure (this will also call UpdateTree() as a result)
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		GetBridgeChecked().MarkBlueprintAsStructurallyModified(Blueprint);
 	}
 	else if(AActor* ActorContext = PasteToContextData->GetMutableObject<AActor>())
 	{
@@ -2643,7 +2618,7 @@ void USubobjectDataSubsystem::PasteSubobjects(const FSubobjectDataHandle& PasteT
 		
 		// Paste the components. This uses the current data from the clipboard
 		TArray<UActorComponent*> PastedComponents;
-		FComponentEditorUtils::PasteComponents(PastedComponents, ActorContext, TargetComponent);
+		GetBridgeChecked().PasteComponents(PastedComponents, ActorContext, TargetComponent);
 
 		// Create handles for each pasted subobject, attaching it to it's parent as necessary
 		for(UActorComponent* PastedComponent : PastedComponents)
@@ -2785,7 +2760,7 @@ void USubobjectDataSubsystem::DuplicateSubobjects(const FSubobjectDataHandle& Co
 	// construction scripts on any instances of the Blueprint, whose hierarchies will also now include the new (duplicate) subobject.
 	if (BpContext)
 	{
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BpContext);
+		GetBridgeChecked().MarkBlueprintAsStructurallyModified(BpContext);
 	}
 }
 
@@ -2794,7 +2769,7 @@ FScopedTransaction* USubobjectDataSubsystem::BeginTransaction(const TArray<FSubo
 	FScopedTransaction* OutTransaction = new FScopedTransaction(Description);
 	if(InBlueprint)
 	{
-		FBlueprintEditorUtils::MarkBlueprintAsModified(InBlueprint);
+		GetBridgeChecked().MarkBlueprintAsModified(InBlueprint);
 	}
 
 	for (const FSubobjectDataHandle& Handle : Handles)
@@ -2959,7 +2934,7 @@ void USubobjectDataSubsystem::RenameSubobjectMemberVariable(UBlueprint* BPContex
 	{
 		if(USCS_Node* Node = Data->GetSCSNode())
 		{
-			FBlueprintEditorUtils::RenameComponentMemberVariable(BPContext, Node, NewName);
+			GetBridgeChecked().RenameComponentMemberVariable(BPContext, Node, NewName);
 		}
 	}
 }

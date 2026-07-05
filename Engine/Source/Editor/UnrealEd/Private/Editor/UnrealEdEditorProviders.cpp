@@ -1673,11 +1673,17 @@ extern void UnregisterLandscapeStaticLightingProvider();
 extern void RegisterEditorInteractionEditorContext();
 extern void UnregisterEditorInteractionEditorContext();
 
+// Defined in Kismet2/UnrealEdSubobjectDataBridge.cpp (UnrealEd-side impl of the SubobjectDataInterface-owned
+// ISubobjectDataBridge). Registered here so its translation unit is anchored against dead-stripping.
+extern void RegisterUnrealEdSubobjectDataBridge();
+extern void UnregisterUnrealEdSubobjectDataBridge();
+
 void RegisterUnrealEdEditorProviders()
 {
 	using namespace UE::Editor::Private;
 	RegisterLandscapeStaticLightingProvider();
 	RegisterEditorInteractionEditorContext();
+	RegisterUnrealEdSubobjectDataBridge();
 	SetEditorWorldProvider(&GWorldProviderImpl);
 	SetEditorSelectionProvider(&GSelectionProviderImpl);
 	SetEditorTransactionProvider(&GTransactionProviderImpl);
@@ -1695,6 +1701,7 @@ void UnregisterUnrealEdEditorProviders()
 {
 	UnregisterLandscapeStaticLightingProvider();
 	UnregisterEditorInteractionEditorContext();
+	UnregisterUnrealEdSubobjectDataBridge();
 	SetEditorWorldProvider(nullptr);
 	SetEditorSelectionProvider(nullptr);
 	SetEditorTransactionProvider(nullptr);

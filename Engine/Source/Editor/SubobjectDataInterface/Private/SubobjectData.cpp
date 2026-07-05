@@ -5,9 +5,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Components/ChildActorComponent.h"
 #include "GameFramework/Actor.h"
-#include "Kismet2/ComponentEditorUtils.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "ComponentAssetBroker.h"			// FComponentAssetBrokerage
+#include "SubobjectDataBridge.h"
 #include "SubobjectDataSubsystem.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -20,6 +18,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubobjectData)
 
 #define LOCTEXT_NAMESPACE "SubobjectData"
+
+ISubobjectDataBridge& GetBridgeChecked()
+{
+	ISubobjectDataBridge* Bridge = GetSubobjectDataBridge();
+	check(Bridge);
+	return *Bridge;
+}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #define REDIRECT_TO_ADAPTER(FunctionName, ...) \
@@ -124,7 +129,7 @@ bool FSubobjectData::CanEdit() const
 			}
 			else if (const UActorComponent* ComponentTemplate = GetComponentTemplate())
 			{
-				return FComponentEditorUtils::GetPropertyForEditableNativeComponent(ComponentTemplate) != nullptr;
+				return GetBridgeChecked().GetPropertyForEditableNativeComponent(ComponentTemplate) != nullptr;
 			}
 		}
 	}
@@ -204,10 +209,10 @@ bool FSubobjectData::CanCopy() const
 	
 	if (IsInstancedInheritedComponent())
 	{
-		return FComponentEditorUtils::CanCopyComponent(GetComponentTemplate()) && !SceneRootHasDefaultName();
+		return GetBridgeChecked().CanCopyComponent(GetComponentTemplate()) && !SceneRootHasDefaultName();
 	}
 	
-	return FComponentEditorUtils::CanCopyComponent(GetComponentTemplate());
+	return GetBridgeChecked().CanCopyComponent(GetComponentTemplate());
 }
 
 bool FSubobjectData::CanReparent() const
@@ -331,7 +336,7 @@ UActorComponent* FSubobjectData::FindMutableComponentInstanceInActor(const AActo
 		{
 			TInlineComponentArray<UActorComponent*> Components;
 			InActor->GetComponents(Components);
-			ComponentInstance = FComponentEditorUtils::FindMatchingComponent(ComponentTemplate, Components); 
+			ComponentInstance = GetBridgeChecked().FindMatchingComponent(ComponentTemplate, Components); 
 		}
 
 		if (!ComponentInstance && SCS_Node)
@@ -623,7 +628,7 @@ FName FSubobjectData::GetVariableName() const
 	else if (ComponentTemplate != nullptr)
 	{
 		// Try to find the component anchor variable name (first looks for an exact match then scans for any matching variable that points to the archetype in the CDO)
-		VariableName = FComponentEditorUtils::FindVariableNameGivenComponentInstance(ComponentTemplate);
+		VariableName = GetBridgeChecked().FindVariableNameGivenComponentInstance(ComponentTemplate);
 	}
 
 	return VariableName;
@@ -786,7 +791,7 @@ FText FSubobjectData::GetAssetName() const
 	FText AssetName = LOCTEXT("None", "None");
 	if (Template)
 	{
-		UObject* Asset = FComponentAssetBrokerage::GetAssetFromComponent(Template);
+		UObject* Asset = GetBridgeChecked().GetAssetFromComponent(Template);
 		if (Asset != nullptr)
 		{
 			AssetName = FText::FromString(Asset->GetName());
@@ -806,7 +811,7 @@ FText FSubobjectData::GetAssetPath() const
 
 	if (Template)
 	{
-		UObject* Asset = FComponentAssetBrokerage::GetAssetFromComponent(Template);
+		UObject* Asset = GetBridgeChecked().GetAssetFromComponent(Template);
 		if (Asset != nullptr)
 		{
 			AssetName = FText::FromString(Asset->GetPathName());
@@ -822,7 +827,7 @@ bool FSubobjectData::IsAssetVisible() const
 
 	UActorComponent* Template = GetMutableComponentTemplate();
 
-	if (Template && FComponentAssetBrokerage::SupportsAssets(Template))
+	if (Template && GetBridgeChecked().SupportsAssets(Template))
 	{
 		return true;
 	}
@@ -971,15 +976,15 @@ FText FSubobjectData::GetIntroducedInToolTipText() const
 			}
 			else if (IsInstancedComponent() && ComponentTemplate->CreationMethod == EComponentCreationMethod::Native && !ComponentTemplate->HasAnyFlags(RF_DefaultSubObject))
 			{
-				IntroducedInTooltip = FText::Format(LOCTEXT("IntroducedInCPPErrorFmt", "{0} (via C++ code)"), FBlueprintEditorUtils::GetFriendlyClassDisplayName(BestClass));
+				IntroducedInTooltip = FText::Format(LOCTEXT("IntroducedInCPPErrorFmt", "{0} (via C++ code)"), GetBridgeChecked().GetFriendlyClassDisplayName(BestClass));
 			}
 			else if (IsInstancedComponent() && ComponentTemplate->CreationMethod == EComponentCreationMethod::UserConstructionScript)
 			{
-				IntroducedInTooltip = FText::Format(LOCTEXT("IntroducedInUCSErrorFmt", "{0} (via an Add Component call)"), FBlueprintEditorUtils::GetFriendlyClassDisplayName(BestClass));
+				IntroducedInTooltip = FText::Format(LOCTEXT("IntroducedInUCSErrorFmt", "{0} (via an Add Component call)"), GetBridgeChecked().GetFriendlyClassDisplayName(BestClass));
 			}
 			else
 			{
-				IntroducedInTooltip = FBlueprintEditorUtils::GetFriendlyClassDisplayName(BestClass);
+				IntroducedInTooltip = GetBridgeChecked().GetFriendlyClassDisplayName(BestClass);
 			}
 		}
 		else
