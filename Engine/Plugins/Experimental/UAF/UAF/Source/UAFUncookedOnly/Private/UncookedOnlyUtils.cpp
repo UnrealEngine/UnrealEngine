@@ -3,6 +3,7 @@
 #include "UncookedOnlyUtils.h"
 
 #include "AnimNextFunctionReference.h"
+#include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneStateEventEditorUtils.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "EdGraphSchema_K2.h"
 #include "Kismet2/StructureEditorUtils.h"
 #include "SceneStateEventSchema.h"

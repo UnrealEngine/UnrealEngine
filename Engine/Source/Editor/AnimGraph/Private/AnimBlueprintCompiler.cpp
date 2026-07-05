@@ -3,6 +3,7 @@
 #include "AnimBlueprintCompiler.h"
 #include "Animation/AnimInstance.h"
 #include "EdGraphUtilities.h"
+#include "Engine/Engine.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_Knot.h"
 #include "K2Node_StructMemberSet.h"

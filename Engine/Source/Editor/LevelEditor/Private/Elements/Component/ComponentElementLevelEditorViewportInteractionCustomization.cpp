@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Component/ComponentElementLevelEditorViewportInteractionCustomization.h"
+#include "EditorModeManager.h"
 #include "Elements/Component/ComponentElementData.h"
 #include "Components/SceneComponent.h"
 

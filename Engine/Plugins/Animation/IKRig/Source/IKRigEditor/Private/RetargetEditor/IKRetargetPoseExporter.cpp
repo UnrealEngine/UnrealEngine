@@ -6,6 +6,7 @@
 #include "AnimPose.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
 #include "IContentBrowserSingleton.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"

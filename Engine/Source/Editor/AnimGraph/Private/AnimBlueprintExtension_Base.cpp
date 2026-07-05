@@ -6,6 +6,7 @@
 #include "AnimGraphNode_Base.h"
 #include "AnimationGraphSchema.h"
 #include "AnimGraphNode_CustomProperty.h"
+#include "Engine/Engine.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_VariableSet.h"
 #include "K2Node_StructMemberSet.h"

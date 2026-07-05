@@ -3,6 +3,7 @@
 #include "FunctionsOutlinerCollapsedGraphItem.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "IAnimNextRigVMExportInterface.h"
 #include "ScopedTransaction.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"

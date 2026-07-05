@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/FrameTime.h"
 #include "UObject/Object.h"
 #include "ViewportInteractions/ViewportDragInteraction.h"
 #include "MovieSceneFwd.h"

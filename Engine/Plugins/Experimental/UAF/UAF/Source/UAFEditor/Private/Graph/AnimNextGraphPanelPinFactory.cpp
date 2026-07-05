@@ -2,6 +2,7 @@
 
 #include "AnimNextGraphPanelPinFactory.h"
 
+#include "EdGraphSchema_K2.h"
 #include "NodeFactory.h"
 #include "SGraphPinModuleEvent.h"
 #include "EdGraph/RigVMEdGraphNode.h"

@@ -2,6 +2,7 @@
 
 #include "ConnectionTargetSettingsTypeCustomization.h"
 
+#include "Editor.h"
 #include "IContextFinderForConnectionTargetSettings.h"
 #include "VCamComponent.h"
 #include "UI/VCamConnectionStructs.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Actor/ActorElementLevelEditorViewportInteractionCustomization.h"
+#include "EditorModeManager.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "GameFramework/Actor.h"
 

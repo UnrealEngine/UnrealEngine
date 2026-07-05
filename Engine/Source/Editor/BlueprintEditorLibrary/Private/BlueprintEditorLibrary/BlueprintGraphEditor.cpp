@@ -42,6 +42,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/SoftObjectPath.h"

@@ -2,6 +2,7 @@
 
 #include "AnimGraphNode_ApplyLimits.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PrimitiveDrawingUtils.h"
 

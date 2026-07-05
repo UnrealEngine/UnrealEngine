@@ -2,6 +2,7 @@
 
 #include "AnimGraphNode_LinkedAnimLayer.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Editor/EditorEngine.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "EdGraphSchema_K2.h"

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VCamEditorLibrary.h"
+#include "Editor.h"
+#include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
 #include "VCamComponent.h"
 

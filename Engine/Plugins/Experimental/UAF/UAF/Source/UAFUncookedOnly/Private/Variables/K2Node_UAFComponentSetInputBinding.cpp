@@ -4,6 +4,7 @@
 
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "UncookedOnlyUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Component/AnimNextComponent.h"

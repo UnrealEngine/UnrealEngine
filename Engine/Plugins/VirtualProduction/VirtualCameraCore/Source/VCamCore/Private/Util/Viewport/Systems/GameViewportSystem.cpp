@@ -14,6 +14,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Slate/SceneViewport.h"
 #if WITH_EDITOR
+#include "Editor.h"
 #include "IAssetViewport.h"
 #endif
 

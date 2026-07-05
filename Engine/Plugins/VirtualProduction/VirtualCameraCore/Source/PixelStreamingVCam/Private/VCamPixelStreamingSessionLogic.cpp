@@ -5,6 +5,8 @@
 #include "BuiltinProviders/VCamPixelStreamingSession.h"
 #include "IDecoupledOutputProviderModule.h"
 #include "Media/PixelStreamingMediaOutput.h"
+#include "TimerManager.h"
+#include "UObject/Package.h"
 #include "VCamComponent.h"
 #include "VCamPixelStreamingSubsystem.h"
 

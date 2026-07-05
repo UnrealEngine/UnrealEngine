@@ -2,6 +2,7 @@
 
 #include "AnimationEditorUtils.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Textures/SlateIcon.h"
