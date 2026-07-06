@@ -41,15 +41,6 @@ public class AnimGraph : ModuleRules
 			}
 		);
 
-        CircularlyReferencedDependentModules.AddRange(
-			[
-                "UnrealEd",
-				"KismetCompiler",
-				"Kismet",
-				"BlueprintGraph",
-			]
-		);
-
         PrivateIncludePathModuleNames.AddRange(
             new string[] {
                 "AnimationBlueprintEditor",

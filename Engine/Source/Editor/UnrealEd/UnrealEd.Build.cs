@@ -115,7 +115,6 @@ public class UnrealEd : ModuleRules
 				"AssetTagsEditor",
 				"BSPUtils",
 				"LevelSequence",
-				"AnimGraph",
 				"AppFramework",
 				"CinematicCamera",
 				"CookMetadata",
@@ -186,6 +185,7 @@ public class UnrealEd : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraph", // loaded by GetAnimBlueprintEditorBridge()
 				"AssetTools",
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
