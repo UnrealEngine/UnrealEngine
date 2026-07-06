@@ -22,6 +22,7 @@ public class AnimationEditor : ModuleRules
                 "SkeletonEditor",
                 "Kismet",
                 "AnimGraph",
+				"AnimGraphRuntime",
 				"ToolMenus",
 				"TypedElementRuntime"
             }

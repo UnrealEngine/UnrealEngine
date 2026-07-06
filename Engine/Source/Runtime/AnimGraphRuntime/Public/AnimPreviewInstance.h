@@ -13,7 +13,9 @@
 #include "AnimNodes/AnimNode_CopyPoseFromMesh.h"
 #include "AnimPreviewInstance.generated.h"
 
-#define UE_API ANIMGRAPH_API
+#define UE_API ANIMGRAPHRUNTIME_API
+
+#if WITH_EDITORONLY_DATA
 
 /** Enum to know how montage is being played */
 UENUM()
@@ -265,9 +267,9 @@ public:
 	UE_API FDelegateHandle AddKeyCompleteDelegate(FSimpleMulticastDelegate::FDelegate InOnSetKeyCompleteDelegate);
 
 	/**
-	 * Add the delegate to be called when a key is set.
-	 * 
-	 * @param Delegate To be called once set key is completed
+	 * Remove a delegate previously registered with AddKeyCompleteDelegate.
+	 *
+	 * @param InDelegateHandle Handle identifying the delegate to remove
 	 */
 	UE_API void RemoveKeyCompleteDelegate(FDelegateHandle InDelegateHandle);
 #endif
@@ -293,6 +295,6 @@ public:
 	UE_API USkeletalMeshComponent* GetDebugSkeletalMeshComponent() const;
 };
 
-
+#endif // WITH_EDITORONLY_DATA
 
 #undef UE_API

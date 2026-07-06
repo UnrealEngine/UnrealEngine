@@ -35,6 +35,7 @@ public class MotionWarping : ModuleRules
 				{
 					"UnrealEd",
 					"AnimGraph",
+					"AnimGraphRuntime",
 				});
 		}
 	}

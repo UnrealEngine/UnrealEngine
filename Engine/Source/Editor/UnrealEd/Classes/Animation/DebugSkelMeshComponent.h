@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "EngineDefines.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "AnimPreviewDebugInterface.h"
 #include "Delegates/DelegateCombinations.h"
 #include "SkeletalMeshSceneProxy.h"
 #include "NaniteSceneProxy.h"
@@ -194,7 +195,7 @@ enum class ESkeletonDrawMode : uint8
 };
 
 UCLASS(transient, MinimalAPI)
-class UDebugSkelMeshComponent : public USkeletalMeshComponent
+class UDebugSkelMeshComponent : public USkeletalMeshComponent, public IAnimPreviewDebugInterface
 {
 	GENERATED_UCLASS_BODY()
 	
@@ -347,6 +348,10 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	/** Array of bones to render bone weights for */
 	UPROPERTY(transient)
 	TArray<int32> BonesOfInterest;
+
+	//~ Begin IAnimPreviewDebugInterface Interface
+	virtual const TArray<int32>& GetBonesOfInterest() const override { return BonesOfInterest; }
+	//~ End IAnimPreviewDebugInterface Interface
 
 	/** Array of morphtargets to render verts for */
 	UPROPERTY(transient)

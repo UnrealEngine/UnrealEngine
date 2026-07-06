@@ -2,8 +2,8 @@
 
 
 #include "AnimPreviewInstance.h"
+#include "AnimPreviewDebugInterface.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/DebugSkelMeshComponent.h"
 #include "AnimationRuntime.h"
 #include "Animation/AnimationSettings.h"
 #include "Animation/AnimSequence.h"
@@ -16,6 +16,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimPreviewInstance)
 
 #define LOCTEXT_NAMESPACE "AnimPreviewInstance"
+
+#if WITH_EDITORONLY_DATA
 
 void FAnimPreviewInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
 {
@@ -175,8 +177,7 @@ bool FAnimPreviewInstanceProxy::Evaluate(FPoseContext& Output)
 
 		if (bEnableControllers)
 		{
-			UDebugSkelMeshComponent* Component = Cast<UDebugSkelMeshComponent>(GetSkelMeshComponent());
-			if(Component)
+			if (IAnimPreviewDebugInterface* Component = Cast<IAnimPreviewDebugInterface>(GetSkelMeshComponent()))
 			{
 				// update curve controllers
 				UpdateCurveController();
@@ -213,7 +214,7 @@ bool FAnimPreviewInstanceProxy::Evaluate(FPoseContext& Output)
 					}
 				}
 				// if any other bone is selected, still go for set key even if nothing changed
-				else if(Component->BonesOfInterest.Num() > 0)
+				else if(Component->GetBonesOfInterest().Num() > 0)
 				{
 					if(bSetKey)
 					{
@@ -239,9 +240,11 @@ void FAnimPreviewInstanceProxy::RefreshCurveBoneControllers(UAnimationAsset* Ass
 	// go through all curves and see if it has Transform Curve
 	// if so, find what bone that belong to and create BoneMOdifier for them
 	check(!CurrentAsset || CurrentAsset == AssetToRefreshFrom);
-	UAnimSequence* CurrentSequence = Cast<UAnimSequence>(AssetToRefreshFrom);
 
 	CurveBoneControllers.Empty();
+
+#if WITH_EDITOR
+	UAnimSequence* CurrentSequence = Cast<UAnimSequence>(AssetToRefreshFrom);
 
 	// do not apply if BakedAnimation is on
 	if(CurrentSequence && CurrentSequence->IsDataModelValid())
@@ -272,10 +275,12 @@ void FAnimPreviewInstanceProxy::RefreshCurveBoneControllers(UAnimationAsset* Ass
 			}
 		}
 	}
+#endif
 }
 
 void FAnimPreviewInstanceProxy::UpdateCurveController()
 {
+#if WITH_EDITOR
 	// evaluate the curve data first
 	UAnimSequenceBase* CurrentSequence = Cast<UAnimSequenceBase>(CurrentAsset);
 	USkeleton* PreviewSkeleton = (CurrentSequence) ? CurrentSequence->GetSkeleton() : nullptr;
@@ -313,6 +318,7 @@ void FAnimPreviewInstanceProxy::UpdateCurveController()
 			CurveBoneControllers.Empty();
 		}
 	}
+#endif
 }
 
 void FAnimPreviewInstanceProxy::ApplyBoneControllers(TArray<FAnimNode_ModifyBone> &InBoneControllers, FComponentSpacePoseContext& ComponentSpacePoseContext)
@@ -341,10 +347,11 @@ void FAnimPreviewInstanceProxy::SetKeyImplementation(const FCompactPose& PreCont
 #if WITH_EDITOR
 	// evaluate the curve data first
 	UAnimSequence* CurrentSequence = Cast<UAnimSequence>(CurrentAsset);
-	UDebugSkelMeshComponent* Component = Cast<UDebugSkelMeshComponent> (GetSkelMeshComponent());
+	USkeletalMeshComponent* Component = GetSkelMeshComponent();
+	IAnimPreviewDebugInterface* DebugComponent = Cast<IAnimPreviewDebugInterface>(Component);
 
 	USkeleton* PreviewSkeleton = (CurrentSequence) ? CurrentSequence->GetSkeleton() : nullptr;
-	if(CurrentSequence && PreviewSkeleton && Component && Component->GetSkeletalMeshAsset())
+	if(CurrentSequence && PreviewSkeleton && DebugComponent && Component->GetSkeletalMeshAsset())
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("SetKey", "Set Key"));
 		CurrentSequence->Modify(true);
@@ -376,13 +383,14 @@ void FAnimPreviewInstanceProxy::SetKeyImplementation(const FCompactPose& PreCont
 			BonesToModify.Add(BoneName);
 		}
 
-		// see if the bone is selected right now and if that is added - if bone is selected, we should add identity key to it. 
-		if ( Component->BonesOfInterest.Num() > 0 )
+		// see if the bone is selected right now and if that is added - if bone is selected, we should add identity key to it.
+		const TArray<int32>& BonesOfInterest = DebugComponent->GetBonesOfInterest();
+		if ( BonesOfInterest.Num() > 0 )
 		{
-			// if they're selected, we should add to the modifyBone list even if they're not modified, so that they can key that point. 
-			// first make sure those are added 
+			// if they're selected, we should add to the modifyBone list even if they're not modified, so that they can key that point.
+			// first make sure those are added
 			// if not added, make sure to set the key for them
-			for (const auto& BoneIndex : Component->BonesOfInterest)
+			for (const auto& BoneIndex : BonesOfInterest)
 			{
 				FName BoneName = Component->GetBoneName(BoneIndex);
 				// if it's not on BonesToModify, add identity here. 
@@ -402,8 +410,9 @@ void FAnimPreviewInstanceProxy::SetKeyImplementation(const FCompactPose& PreCont
 #endif
 }
 
-void FAnimPreviewInstanceProxy::AddKeyToSequence(UAnimSequence* Sequence, float Time, const FName& BoneName, const FTransform& AdditiveTransform) 
+void FAnimPreviewInstanceProxy::AddKeyToSequence(UAnimSequence* Sequence, float Time, const FName& BoneName, const FTransform& AdditiveTransform)
 {
+#if WITH_EDITOR
 	Sequence->AddKeyToSequence(Time, BoneName, AdditiveTransform);
 
 	// now add to the controller
@@ -412,6 +421,7 @@ void FAnimPreviewInstanceProxy::AddKeyToSequence(UAnimSequence* Sequence, float 
 	ModifyBone(BoneName, true);
 
 	GetRequiredBones().SetUseSourceData(true);
+#endif
 }
 
 void FAnimPreviewInstanceProxy::SetDebugSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
@@ -467,6 +477,7 @@ void UAnimPreviewInstance::NativeInitializeAnimation()
 
 void UAnimPreviewInstance::Montage_Advance(float DeltaTime)
 {
+#if WITH_EDITOR
 	/*
 		We're running in the Animation Editor.
 		Call 'EditorOnly_PreAdvance' on montage instances.
@@ -480,6 +491,7 @@ void UAnimPreviewInstance::Montage_Advance(float DeltaTime)
 			MontageInstance->EditorOnly_PreAdvance();
 		}
 	}
+#endif
 
 	Super::Montage_Advance(DeltaTime);
 }
@@ -1226,5 +1238,7 @@ USkeletalMeshComponent* UAnimPreviewInstance::GetDebugSkeletalMeshComponent() co
 {
 	return GetProxyOnGameThread<FAnimPreviewInstanceProxy>().GetDebugSkeletalMeshComponent();
 }
+
+#endif // WITH_EDITORONLY_DATA
 
 #undef LOCTEXT_NAMESPACE

@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"AnimationCore",
 					"AnimGraph",
+					"AnimGraphRuntime",
 					"Slate",
 					"InputCore",
 					"PropertyEditor",

@@ -16,6 +16,7 @@ public class SemanticSearch : ModuleRules
 			new string[]
 			{
 				"AnimGraph",
+				"AnimGraphRuntime",
 				"AssetRegistry",
 				"ContentBrowser",
 				"Core",

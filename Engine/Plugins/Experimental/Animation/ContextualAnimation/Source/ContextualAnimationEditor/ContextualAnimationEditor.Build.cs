@@ -51,7 +51,8 @@ public class ContextualAnimationEditor : ModuleRules
 				"Persona",
 				"RenderCore",
 				"BlueprintGraph",
-				"AnimGraph"
+				"AnimGraph",
+				"AnimGraphRuntime"
 			}
 			);
 	}

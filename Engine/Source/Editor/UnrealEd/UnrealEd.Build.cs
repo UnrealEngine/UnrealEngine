@@ -101,6 +101,7 @@ public class UnrealEd : ModuleRules
 				"CommonMenuExtensions",
 				"InteractiveVisualizers",
 				"ModelessTools",
+				"AnimGraphRuntime",
 			}
 		);
 
@@ -168,7 +169,6 @@ public class UnrealEd : ModuleRules
 				"TraceAnalysis",
 				"TraceServices",
 				"DeveloperSettings",
-				"AnimGraphRuntime",
 				"MaterialBaking",
 				"CookOnTheFly",
 				"CookOnTheFlyNetServer",

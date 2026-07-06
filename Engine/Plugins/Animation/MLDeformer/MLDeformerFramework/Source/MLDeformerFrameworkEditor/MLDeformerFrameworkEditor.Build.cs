@@ -46,6 +46,7 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"AnimationEditMode",
 					"AnimGraph",
+					"AnimGraphRuntime",
 					"ToolWidgets",
 					"EditorWidgets",
 					"GeometryCache",

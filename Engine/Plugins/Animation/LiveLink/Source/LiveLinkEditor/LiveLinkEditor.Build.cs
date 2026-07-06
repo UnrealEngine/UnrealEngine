@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetDefinition",
 					"AnimGraph",
+					"AnimGraphRuntime",
 					"AssetRegistry",
 					"BlueprintGraph",
 					"ClassViewer",
