@@ -3,9 +3,10 @@
 #include "Commandlets/ValidateSpatialPropertiesCommandlet.h"
 
 #include "HAL/FileManager.h"
+#include "GraphEditorModule.h"
 #include "HAL/PlatformTime.h"
-#include "KismetPins/SGraphPinVector.h"
 #include "Misc/FileHelper.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
@@ -464,6 +465,8 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 	TArray<FValidatedPropertyEntry> AllFVector;
 	TSet<TPair<FString, FString>> SeenProperties;
 
+	const FName SpatialMetadataKey = FModuleManager::LoadModuleChecked<FGraphEditorModule>("GraphEditor").GetSpatialPropertyMetadataKey();
+
 	double Duration = 0.0;
 	{
 		FDurationTimer DurationTimer(Duration);
@@ -527,7 +530,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 				Entry.DisplayName = Property->HasMetaData(TEXT("DisplayName")) ? Property->GetMetaData(TEXT("DisplayName")) : FString();
 				Entry.Category = Property->HasMetaData(TEXT("Category")) ? Property->GetMetaData(TEXT("Category")) : FString();
 				Entry.OwningStructPath = DeclaringStruct->GetPathName();
-				Entry.bHasSpatial = Property->HasMetaData(GraphEditorSpatialMetadataKey);
+				Entry.bHasSpatial = Property->HasMetaData(SpatialMetadataKey);
 				Entry.bHasMakeEditWidget = Property->HasMetaData(TEXT("MakeEditWidget"));
 
 				AllFVector.Add(MoveTemp(Entry));

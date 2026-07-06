@@ -143,7 +143,6 @@ public class UnrealEd : ModuleRules
 				"TargetPlatform",
 				"TargetDeviceServices",
 				"EditorWidgets",
-				"GraphEditor",
 				"Kismet",
 				"JsonUtilities",
 				"Landscape",
@@ -187,6 +186,7 @@ public class UnrealEd : ModuleRules
 			{
 				"AnimGraph", // loaded by GetAnimBlueprintEditorBridge()
 				"AssetTools",
+				"GraphEditor", // name-loaded by the SGraphEditor shim (Public/GraphEditor.h) and FGraphEditorModule accessors
 				"VirtualizationEditor",
 				"UniversalObjectLocatorEditor",
 				"ToolMenusEditor",
@@ -275,7 +275,6 @@ public class UnrealEd : ModuleRules
 
 		CircularlyReferencedDependentModules.AddRange(
 			new string[] {
-				"GraphEditor",
 				"Kismet",
 			}
 		);

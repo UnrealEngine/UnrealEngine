@@ -18,6 +18,7 @@ class SWidget;
 class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
+class UGraphEditorSettings;
 struct FDiffSingleResult;
 
 /**
@@ -29,6 +30,12 @@ class FGraphEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+	/** Settings CDO accessor for callers that reach this module by name-load instead of linking it. */
+	virtual const UGraphEditorSettings* GetGraphEditorSettings() const;
+
+	/** UPROPERTY metadata key ("Spatial") marking a property as spatial for graph pin display and validation. */
+	virtual FName GetSpatialPropertyMetadataKey() const;
 
 	/** Delegates to be called to extend the graph menus */
 	

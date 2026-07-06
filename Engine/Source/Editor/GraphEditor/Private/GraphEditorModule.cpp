@@ -4,6 +4,8 @@
 #include "GraphEditorModule.h"
 
 #include "GraphEditorActions.h"
+#include "GraphEditorSettings.h"
+#include "KismetPins/SGraphPinVector.h"
 #include "Modules/ModuleManager.h"
 #include "SGraphEditorImpl.h"
 #include "ToolMenus.h"
@@ -19,6 +21,16 @@ IMPLEMENT_MODULE(FGraphEditorModule, GraphEditor);
 
 /////////////////////////////////////////////////////
 // FGraphEditorModule
+
+const UGraphEditorSettings* FGraphEditorModule::GetGraphEditorSettings() const
+{
+	return GetDefault<UGraphEditorSettings>();
+}
+
+FName FGraphEditorModule::GetSpatialPropertyMetadataKey() const
+{
+	return GraphEditorSpatialMetadataKey;
+}
 
 void FGraphEditorModule::StartupModule()
 {

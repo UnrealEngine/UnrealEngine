@@ -2,9 +2,11 @@
 
 #include "EdGraphNode_Comment.h"
 
+#include "GraphEditorModule.h"
 #include "GraphEditorSettings.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Modules/ModuleManager.h"
 #include "Layout/SlateRect.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
@@ -86,7 +88,7 @@ void UEdGraphNode_Comment::PostEditChangeProperty(FPropertyChangedEvent& Propert
 void UEdGraphNode_Comment::PostPlacedNewNode()
 {
 	const UClass* NodeClass = GetClass();
-	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	const UGraphEditorSettings* GraphEditorSettings = FModuleManager::LoadModuleChecked<FGraphEditorModule>("GraphEditor").GetGraphEditorSettings();
 
 	// This is done here instead of in the constructor so we can later change the default for newly placed
 	// instances without changing all of the existing ones (due to delta serialization)
