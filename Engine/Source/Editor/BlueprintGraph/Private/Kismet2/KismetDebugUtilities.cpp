@@ -53,13 +53,6 @@
 
 #define LOCTEXT_NAMESPACE "BlueprintDebugging"
 
-// UnrealEd's BlueprintEditorUtils.cpp still defines its own module-local copy of this category
-// until it relocates here; duplicate same-named instances are supported (as with
-// DEFINE_LOG_CATEGORY_STATIC) and the suppression registry applies per-name.
-#if !UE_MERGED_MODULES
-DEFINE_LOG_CATEGORY(LogBlueprintDebug);
-#endif
-
 //////////////////////////////////////////////////////////////////////////
 // FBlueprintObjectsBeingDebuggedIterator
 
