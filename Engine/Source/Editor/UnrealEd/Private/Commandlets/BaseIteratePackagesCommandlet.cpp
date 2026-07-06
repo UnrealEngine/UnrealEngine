@@ -63,7 +63,7 @@ DEFINE_LOG_CATEGORY(LogIteratePackagesCommandlet);
 #include "EditorBuildUtils.h"
 
 // For preloading FFindInBlueprintSearchManager
-#include "FindInBlueprintManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 
 #include "ShaderCompiler.h"
 
@@ -1150,7 +1150,9 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	}
 
 	// Avoid crash saving blueprint
-	FFindInBlueprintSearchManager::Get();
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	BlueprintEditorBridge->PreloadFindInBlueprintSearchManager();
 
 	// Tick shader compiler if we are rendering
 	if(IsAllowCommandletRendering() && GShaderCompilingManager)

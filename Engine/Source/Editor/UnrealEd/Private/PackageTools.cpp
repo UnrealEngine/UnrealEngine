@@ -4,7 +4,7 @@
 #include "PackageTools.h"
 #include "PackageTools_Private.h"
 #include "Algo/Transform.h"
-#include "BlueprintCompilationManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "UObject/PackageReload.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
@@ -1193,7 +1193,9 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				}
 			}
 
-			FBlueprintCompilationManager::ReparentHierarchies(OldClassToNewClass);
+			IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+			check(BlueprintEditorBridge);
+			BlueprintEditorBridge->ReparentHierarchies(OldClassToNewClass);
 
 			for (const auto& RepointedObjectPair : InPackageReloadedEvent->GetRepointedObjects())
 			{

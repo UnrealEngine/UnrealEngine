@@ -12,7 +12,6 @@
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/InputChord.h"
@@ -70,13 +69,13 @@ struct SBlueprintFavoritesPaletteUtils
 	 */
 	static void RemoveSelectedFavorites(FPaletteActionGetter ActionGetter)
 	{
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (ActionGetter.IsBound() && (EditorPerProjectUserSettings->BlueprintFavorites != NULL))
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (ActionGetter.IsBound() && (BlueprintFavorites != NULL))
 		{
 			TArray< TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 			ActionGetter.Execute(SelectedActions);
 
-			EditorPerProjectUserSettings->BlueprintFavorites->RemoveFavorites(SelectedActions);
+			BlueprintFavorites->RemoveFavorites(SelectedActions);
 		}
 	}
 
@@ -86,10 +85,10 @@ struct SBlueprintFavoritesPaletteUtils
 	 */
 	static void ClearPaletteFavorites()
 	{
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (BlueprintFavorites != NULL)
 		{
-			EditorPerProjectUserSettings->BlueprintFavorites->ClearAllFavorites();
+			BlueprintFavorites->ClearAllFavorites();
 		}
 	}
 
@@ -104,10 +103,10 @@ struct SBlueprintFavoritesPaletteUtils
 	{
 		bool bIsLoaded = false;
 
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (BlueprintFavorites != NULL)
 		{
-			bIsLoaded = (EditorPerProjectUserSettings->BlueprintFavorites->GetCurrentProfile() == ProfileName);
+			bIsLoaded = (BlueprintFavorites->GetCurrentProfile() == ProfileName);
 		}
 
 		return !bIsLoaded;
@@ -121,10 +120,10 @@ struct SBlueprintFavoritesPaletteUtils
 	 */
 	static void LoadFavoritesProfile(FString ProfileName)
 	{
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (BlueprintFavorites != NULL)
 		{
-			EditorPerProjectUserSettings->BlueprintFavorites->LoadProfile(ProfileName);
+			BlueprintFavorites->LoadProfile(ProfileName);
 		}
 	}
 
@@ -137,9 +136,9 @@ struct SBlueprintFavoritesPaletteUtils
 	static void BuildProfilesSubMenu(FMenuBuilder& MenuBuilder)
 	{
 		TArray<FString> AvailableProfiles;
-	
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (BlueprintFavorites != NULL)
 		{
 			static FString const ProfilesConfigKey("Profiles");
 			GConfig->GetArray(*SBlueprintFavoritesPaletteUtils::ConfigSection, *ProfilesConfigKey, AvailableProfiles, GEditorIni);	
@@ -306,10 +305,10 @@ public:
 //------------------------------------------------------------------------------
 SBlueprintFavoritesPalette::~SBlueprintFavoritesPalette()
 {
-	const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-	if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+	UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+	if (BlueprintFavorites != NULL)
 	{
-		EditorPerProjectUserSettings->BlueprintFavorites->OnFavoritesUpdated.RemoveAll(this);
+		BlueprintFavorites->OnFavoritesUpdated.RemoveAll(this);
 	}
 }
 
@@ -328,10 +327,10 @@ void SBlueprintFavoritesPalette::Construct(FArguments const& InArgs, TWeakPtr<FB
 
 	SBlueprintSubPalette::Construct(SuperArgs, InBlueprintEditor);
 
-	const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-	if (EditorPerProjectUserSettings->BlueprintFavorites != NULL)
+	UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+	if (BlueprintFavorites != NULL)
 	{
-		EditorPerProjectUserSettings->BlueprintFavorites->OnFavoritesUpdated.AddSP(this, &SBlueprintFavoritesPalette::RefreshActionsList, true);
+		BlueprintFavorites->OnFavoritesUpdated.AddSP(this, &SBlueprintFavoritesPalette::RefreshActionsList, true);
 	}
 }
 

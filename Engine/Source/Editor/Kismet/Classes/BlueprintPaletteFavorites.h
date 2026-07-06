@@ -108,6 +108,9 @@ class UBlueprintPaletteFavorites : public UObject
 	GENERATED_UCLASS_BODY()
 
 public:
+	/** Returns the editor-wide favorites singleton, creating it on first use. */
+	static UE_API UBlueprintPaletteFavorites* Get();
+
 	//~ Begin UObject Interface
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;

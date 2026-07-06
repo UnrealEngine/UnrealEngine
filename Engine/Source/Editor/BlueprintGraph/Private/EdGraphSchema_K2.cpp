@@ -102,7 +102,6 @@
 #include "BlueprintTypePromotion.h"
 #include "K2Node_PromotableOperator.h"
 
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "BlueprintPaletteFavorites.h"
 #include "ObjectTools.h"
 
@@ -8141,8 +8140,7 @@ float UEdGraphSchema_K2::GetActionFilteredWeight(const FEdGraphSchemaAction& InC
 	}
 
 	// If the user has favorite this action, then give it a hefty bonus
-	const UEditorPerProjectUserSettings& EditorSettings = *GetDefault<UEditorPerProjectUserSettings>();
-	if (UBlueprintPaletteFavorites* BlueprintFavorites = EditorSettings.BlueprintFavorites)
+	if (UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get())
 	{
 		if (BlueprintFavorites->IsFavorited(InCurrentAction))
 		{

@@ -2,7 +2,9 @@
 
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Animation/AnimBlueprint.h"
+#include "Editor.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Level.h"
 #include "GameFramework/Actor.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/TextProperty.h"
@@ -20,7 +22,7 @@
 #include "EdGraph/EdGraph.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Settings/EditorExperimentalSettings.h"
-#include "CallStackViewer.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "UnrealEdGlobals.h"
 #include "Kismet2/Breakpoint.h"
@@ -813,7 +815,9 @@ void FKismetDebugUtilities::AttemptToBreakExecution(UBlueprint* BlueprintObj, co
 		TArrayView<const FFrame* const> ScriptStack = FBlueprintContextTracker::Get().GetCurrentScriptStack();
 		Data.LastExceptionMessage = Info.GetDescription();
 		FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NodeStoppedAt);
-		CallStackViewer::UpdateDisplayedCallstack(ScriptStack);
+		IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+		check(BlueprintEditorBridge);
+		BlueprintEditorBridge->UpdateDisplayedCallstack(ScriptStack);
 		FSlateApplication::Get().EnterDebuggingMode();
 	}
 

@@ -2,6 +2,7 @@
 
 #include "SSceneStateBlueprintPaletteItem.h"
 #include "Actions/SceneStateBlueprintAction_Graph.h"
+#include "BlueprintEditor.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "SceneStateBlueprintEditor.h"
 #include "SceneStateBlueprintEditorLog.h"
@@ -29,7 +30,7 @@ void SBlueprintPaletteItem::Construct(const FArguments& InArgs, FCreateWidgetFor
 			TSharedPtr<FEdGraphSchemaAction> GraphAction = GraphActionWeak.Pin();
 			if (GraphAction.IsValid() && BlueprintEditor.IsValid())
 			{
-				return bReadOnly || FBlueprintEditorUtils::IsPaletteActionReadOnly(GraphAction, BlueprintEditor);
+				return bReadOnly || FBlueprintEditor::IsPaletteActionReadOnly(GraphAction, BlueprintEditor);
 			}
 			return bReadOnly;
 		};

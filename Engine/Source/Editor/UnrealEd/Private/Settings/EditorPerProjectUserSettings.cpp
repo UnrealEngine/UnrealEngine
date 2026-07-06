@@ -6,7 +6,6 @@
 #include "RHI.h"
 #include "ToolMenus.h"
 #include "UnrealEdMisc.h"
-#include "BlueprintPaletteFavorites.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorPerProjectUserSettings)
 
@@ -24,7 +23,6 @@ UEditorPerProjectUserSettings::UEditorPerProjectUserSettings(const FObjectInitia
 	: Super(ObjectInitializer)
 {
 	//Default to high quality
-	BlueprintFavorites = CreateDefaultSubobject<UBlueprintPaletteFavorites>(TEXT("BlueprintFavorites"));
 	SCSViewportCameraSpeed_DEPRECATED = 4;
 	AssetViewerProfileIndex = 0;
 	bAnimationReimportWarnings = false;

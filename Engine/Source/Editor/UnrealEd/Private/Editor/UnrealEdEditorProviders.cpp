@@ -46,11 +46,7 @@
 #include "Editor/IEditorPreviewPlatformProvider.h"
 #include "Editor/IEditorAssetProvider.h"
 #include "Editor/IEditorSaveProvider.h"
-#include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
-#include "BlueprintCompilationManager.h"
-#include "FindInBlueprintManager.h"
-#include "Blueprints/BlueprintDependencies.h"
 #include "Editor/IEditorEnumUtilsProvider.h"
 #include "Editor/IEditorKismetUtilsProvider.h"
 #include "Editor/IEditorKismetDebugProvider.h"
@@ -127,7 +123,6 @@
 namespace UE::Private
 {
 	extern UNREALED_API bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph);
-	extern KISMET_API bool bRunArchetypePostLoadEarly;
 }
 
 // Global (file-scope) lightmap-sample debug selection, defined in StaticLightingDebug.cpp.
@@ -490,44 +485,6 @@ public:
 // ---------------------------------------------------------------------------
 // Blueprint utils (FBlueprintEditorUtils)
 // ---------------------------------------------------------------------------
-class FEditorBlueprintCompilationProviderImpl final : public IEditorBlueprintCompilationProvider
-{
-public:
-	virtual void NotifyBlueprintLoaded(UBlueprint* Blueprint) override
-	{
-		FBlueprintCompilationManager::NotifyBlueprintLoaded(Blueprint);
-	}
-	virtual void FlushCompilationQueue(FUObjectSerializeContext* InLoadContext) override
-	{
-		FBlueprintCompilationManager::FlushCompilationQueue(InLoadContext);
-	}
-	virtual void AddOrUpdateBlueprintSearchMetadata(UBlueprint* Blueprint, bool bForceRecache, bool bClearCachedValue, bool bForceOldVersion) override
-	{
-		EAddOrUpdateBlueprintSearchMetadataFlags Flags = bForceRecache ? EAddOrUpdateBlueprintSearchMetadataFlags::ForceRecache : EAddOrUpdateBlueprintSearchMetadataFlags::None;
-		if (bClearCachedValue)
-		{
-			Flags |= EAddOrUpdateBlueprintSearchMetadataFlags::ClearCachedValue;
-		}
-		const EFiBVersion Version = bForceOldVersion ? EFiBVersion::FIB_VER_BASE : EFiBVersion::FIB_VER_NONE;
-		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(Blueprint, Flags, Version);
-	}
-	virtual FString QueryBlueprintFindInBlueprintValue(UBlueprint* Blueprint, bool bRebuildSearchData) override
-	{
-		const FSearchData SearchData = FFindInBlueprintSearchManager::Get().QuerySingleBlueprint(Blueprint, bRebuildSearchData);
-		return SearchData.IsValid() ? SearchData.Value : FString();
-	}
-
-	virtual bool IsRunArchetypePostLoadEarly() const override
-	{
-		return UE::Private::bRunArchetypePostLoadEarly;
-	}
-
-	virtual UE::Cook::FCookDependency RecordBlueprintCookDependencies(const UBlueprint* Blueprint) const override
-	{
-		return UE::Private::BlueprintDependencies::RecordCookDependencies(Blueprint);
-	}
-};
-
 class FEditorBlueprintUtilsProviderImpl final : public IEditorBlueprintUtilsProvider
 {
 public:
@@ -1350,13 +1307,6 @@ static FEditorEngineProviderImpl GEngineProviderImpl;
 // --- always-non-null providers: bound to the directly-dereferenced ::GEditor*Provider globals
 // by self-registering statics. The impl instance is defined first (constructed first), then the
 // registrar takes its address on module load and clears it on module unload. ---
-static FEditorBlueprintCompilationProviderImpl GBlueprintCompilationProviderImpl;
-static struct FEditorBlueprintCompilationProviderRegistrar
-{
-	FEditorBlueprintCompilationProviderRegistrar() { ::GEditorBlueprintCompilationProvider = &GBlueprintCompilationProviderImpl; }
-	~FEditorBlueprintCompilationProviderRegistrar() { ::GEditorBlueprintCompilationProvider = nullptr; }
-} GBlueprintCompilationProviderRegistrar_Instance;
-
 static FEditorBlueprintUtilsProviderImpl GBlueprintUtilsProviderImpl;
 static struct FEditorBlueprintUtilsProviderRegistrar
 {

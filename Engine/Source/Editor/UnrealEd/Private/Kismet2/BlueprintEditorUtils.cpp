@@ -7,7 +7,7 @@
 #include "Algo/Copy.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
-#include "BlueprintCompilationManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "UObject/Interface.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Components/ActorComponent.h"
@@ -90,7 +90,6 @@
 #include "NodeDependingOnEnumInterface.h"
 
 #include "BlueprintEditorModule.h"
-#include "BlueprintEditor.h"
 #include "Kismet2/Kismet2NameValidators.h"
 
 #include "Misc/DefaultValueHelper.h"
@@ -1681,9 +1680,9 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 			Blueprint->Timelines = NewBPGC->Timelines;
 			Blueprint->InheritableComponentHandler = NewBPGC->InheritableComponentHandler;
 
-			FBlueprintCompilationManager::CompileSynchronously(
-				FBPCompileRequest(Blueprint, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr)
-			);
+			IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+			check(BlueprintEditorBridge);
+			BlueprintEditorBridge->CompileSynchronously(Blueprint, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr);
 
 			// Create a new blueprint guid
 			Blueprint->GenerateNewGuid();
@@ -1765,9 +1764,7 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 				EBlueprintCompileOptions::SkipDefaultObjectValidation |
 				EBlueprintCompileOptions::SkipFiBSearchMetaUpdate;
 
-			FBlueprintCompilationManager::CompileSynchronously(
-				FBPCompileRequest(Blueprint, BPCompileOptions, nullptr)
-			);
+			BlueprintEditorBridge->CompileSynchronously(Blueprint, BPCompileOptions, nullptr);
 
 			FArchiveReplaceObjectRef<UObject> ReplaceTemplateRefs(NewBPGC, OldToNewMap);
 
@@ -1890,9 +1887,9 @@ void FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(UBlueprint* Blue
 	{
 		BP_SCOPED_COMPILER_EVENT_STAT(EKismetCompilerStats_MarkBlueprintasStructurallyModified);
 
-		FBlueprintCompilationManager::CompileSynchronously(
-			FBPCompileRequest(Blueprint, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr)
-		);
+		IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+		check(BlueprintEditorBridge);
+		BlueprintEditorBridge->CompileSynchronously(Blueprint, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr);
 
 		// Call general modification callback as well
 		MarkBlueprintAsModified(Blueprint);
@@ -1967,8 +1964,9 @@ void FBlueprintEditorUtils::MarkBlueprintAsModified(UBlueprint* Blueprint, FProp
 			FAssetEditorToolkit* AssetEditorToolkit = static_cast<FAssetEditorToolkit*>(AssetEditor);
 			if (AssetEditorToolkit->IsBlueprintEditor())
 			{
-				FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(AssetEditor);
-				BlueprintEditor->UpdateNodesUnrelatedStatesAfterGraphChange();
+				IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+				check(BlueprintEditorBridge);
+				BlueprintEditorBridge->UpdateNodesUnrelatedStatesAfterGraphChange(AssetEditor);
 			}
 		}
 	}
@@ -9608,107 +9606,6 @@ bool FBlueprintEditorUtils::CheckIfSelectionIsCycling(const TSet<UEdGraphNode*>&
 	}
 
 	return false;
-}
-
-bool FBlueprintEditorUtils::IsPaletteActionReadOnly(TSharedPtr<FEdGraphSchemaAction> ActionIn, TSharedPtr<FBlueprintEditor> const BlueprintEditorIn)
-{
-	check(BlueprintEditorIn.IsValid());
-	bool bIsReadOnly = false;
-	if(!BlueprintEditorIn->InEditingMode())
-	{
-		bIsReadOnly = true;
-	}
-	else
-	{
-		UBlueprint const* const BlueprintObj = BlueprintEditorIn->GetBlueprintObj();	
-		if(ActionIn->GetTypeId() == FEdGraphSchemaAction_K2Graph::StaticGetTypeId())
-		{
-			FEdGraphSchemaAction_K2Graph* GraphAction = (FEdGraphSchemaAction_K2Graph*)ActionIn.Get();
-			// No graph is evidence of an overridable function, don't let the user modify it
-			if(GraphAction->EdGraph == nullptr)
-			{
-				bIsReadOnly = true;
-			}
-			else
-			{
-				// Graphs that cannot be deleted or re-named are read-only
-				if ( !(GraphAction->EdGraph->bAllowDeletion || GraphAction->EdGraph->bAllowRenaming) )
-				{
-					bIsReadOnly = true;
-				}
-				else
-				{
-					if(GraphAction->GraphType == EEdGraphSchemaAction_K2Graph::Function)
-					{
-						// Check if the function is an override
-						UFunction* OverrideFunc = FindUField<UFunction>(BlueprintObj->ParentClass, GraphAction->FuncName);
-						if ( OverrideFunc != nullptr )
-						{
-							bIsReadOnly = true;
-						}
-					}
-					else if(GraphAction->GraphType == EEdGraphSchemaAction_K2Graph::Interface)
-					{
-						// Interfaces cannot be renamed
-						bIsReadOnly = true;
-					}
-				}
-			}
-		}
-		else if(ActionIn->GetTypeId() == FEdGraphSchemaAction_K2Var::StaticGetTypeId())
-		{
-			FEdGraphSchemaAction_K2Var* VarAction = (FEdGraphSchemaAction_K2Var*)ActionIn.Get();
-
-			bIsReadOnly = true;
-
-			if( FBlueprintEditorUtils::FindNewVariableIndex(BlueprintObj, VarAction->GetVariableName()) != INDEX_NONE)
-			{
-				bIsReadOnly = false;
-			}
-			else if(BlueprintObj->FindTimelineTemplateByVariableName(VarAction->GetVariableName()))
-			{
-				bIsReadOnly = false;
-			}
-			else if(BlueprintEditorIn->CanAccessComponentsMode())
-			{
-				// Wasn't in the introduced variable list; try to find the associated SCS node
-				//@TODO: The SCS-generated variables should be in the variable list and have a link back;
-				// As it stands, you cannot do any metadata operations on a SCS variable, and you have to do icky code like the following
-				TArray<USCS_Node*> Nodes = BlueprintObj->SimpleConstructionScript->GetAllNodes();
-				for (TArray<USCS_Node*>::TConstIterator NodeIt(Nodes); NodeIt; ++NodeIt)
-				{
-					USCS_Node* CurrentNode = *NodeIt;
-					if (CurrentNode->GetVariableName() == VarAction->GetVariableName())
-					{
-						bIsReadOnly = false;
-						break;
-					}
-				}
-			}
-		}
-		else if(ActionIn->GetTypeId() == FEdGraphSchemaAction_K2Delegate::StaticGetTypeId())
-		{
-			FEdGraphSchemaAction_K2Delegate* DelegateAction = (FEdGraphSchemaAction_K2Delegate*)ActionIn.Get();
-
-			if( FBlueprintEditorUtils::FindNewVariableIndex(BlueprintObj, DelegateAction->GetDelegateName()) == INDEX_NONE)
-			{
-				bIsReadOnly = true;
-			}
-		}
-		else if (ActionIn->GetTypeId() == FEdGraphSchemaAction_K2Event::StaticGetTypeId())
-		{
-			FEdGraphSchemaAction_K2Event* EventAction = (FEdGraphSchemaAction_K2Event*)ActionIn.Get();
-			UK2Node* AssociatedNode = EventAction->NodeTemplate;
-
-			bIsReadOnly = (AssociatedNode == nullptr) || (!AssociatedNode->GetCanRenameNode());
-		}
-		else if (ActionIn->GetTypeId() == FEdGraphSchemaAction_K2InputAction::StaticGetTypeId())
-		{
-			bIsReadOnly = true;
-		}
-	}
-
-	return bIsReadOnly;
 }
 
 struct FUberGraphHelper

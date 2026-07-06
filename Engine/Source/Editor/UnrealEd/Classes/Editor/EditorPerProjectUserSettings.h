@@ -180,9 +180,6 @@ class UEditorPerProjectUserSettings : public UObject
 	UPROPERTY(config)
 	uint32 bShowSelectionSubcomponents:1;
 
-	UPROPERTY()
-	TObjectPtr<class UBlueprintPaletteFavorites> BlueprintFavorites;
-	
 public:
 	// Per project user settings for which asset viewer profile should be used
 	UPROPERTY(Config)

@@ -82,7 +82,7 @@ DEFINE_LOG_CATEGORY(LogContentCommandlet);
 #include "AI/NavigationSystemBase.h"
 
 // For preloading FFindInBlueprintSearchManager
-#include "FindInBlueprintManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "IHierarchicalLODUtilities.h"
 #include "HierarchicalLODUtilitiesModule.h"
 #include "HierarchicalLOD.h"
@@ -1417,7 +1417,9 @@ int32 UResavePackagesCommandlet::Main( const FString& Params )
 	}
 
 	// Avoid crash saving blueprint
-	FFindInBlueprintSearchManager::Get();
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	BlueprintEditorBridge->PreloadFindInBlueprintSearchManager();
 
 	// Tick shader compiler if we are rendering
 	if(IsAllowCommandletRendering() && GShaderCompilingManager)

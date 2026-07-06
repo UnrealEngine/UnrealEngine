@@ -3,6 +3,7 @@
 #include "SSceneStateStateMachineMenu.h"
 #include "Actions/SceneStateBlueprintAction_Graph.h"
 #include "Actions/SceneStateMachineNodeAction.h"
+#include "BlueprintEditor.h"
 #include "GraphActionNode.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Menus/SceneStateMachineAddMenu.h"
@@ -506,7 +507,7 @@ bool SStateMachineMenu::CanRequestRenameOnActionNode(TWeakPtr<FGraphActionNode> 
 
 	if (GraphActionNode->IsActionNode())
 	{
-		if (!FBlueprintEditorUtils::IsPaletteActionReadOnly(GraphActionNode->Action, BlueprintEditor))
+		if (!FBlueprintEditor::IsPaletteActionReadOnly(GraphActionNode->Action, BlueprintEditor))
 		{
 			return GraphActionNode->Action->CanBeRenamed();
 		}

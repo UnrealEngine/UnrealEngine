@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 
-#include "BlueprintCompilationManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "Misc/CoreMisc.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/Stats.h"
@@ -60,7 +60,6 @@
 #include "Editor/Transactor.h"
 
 #include "BlueprintEditorModule.h"
-#include "FindInBlueprintManager.h"
 #include "Toolkits/ToolkitManager.h"
 #include "KismetCompilerModule.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -529,9 +528,9 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprint(UClass* ParentClass, UObject
 		EBlueprintCompileOptions::SkipDefaultObjectValidation |
 		EBlueprintCompileOptions::SkipFiBSearchMetaUpdate;
 
-	FBlueprintCompilationManager::CompileSynchronously(
-		FBPCompileRequest(NewBP, CompileOptions, nullptr)
-	);
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	BlueprintEditorBridge->CompileSynchronously(NewBP, CompileOptions, nullptr);
 
 	// Mark the BP as being regenerated, so it will not be confused as needing to be loaded and regenerated when a referenced BP loads.
 	NewBP->bHasBeenRegenerated = true;
@@ -805,7 +804,9 @@ void FKismetEditorUtilities::CompileBlueprint(UBlueprint* BlueprintObj, EBluepri
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogBlueprint, ELogVerbosity::Log);
 		UE_LOGF(LogBlueprint, Log, "Compiling Blueprint '%ls'", *GetPathNameSafe(BlueprintObj));
 	}
-	FBlueprintCompilationManager::CompileSynchronously(FBPCompileRequest(BlueprintObj, CompileFlags, pResults));
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	BlueprintEditorBridge->CompileSynchronously(BlueprintObj, CompileFlags, pResults);
 }
 
 /** Generates a blueprint skeleton only.  Minimal compile, no notifications will be sent, no GC, etc.  Only successful if there isn't already a skeleton generated */
@@ -816,9 +817,9 @@ bool FKismetEditorUtilities::GenerateBlueprintSkeleton(UBlueprint* BlueprintObj,
 
 	if( BlueprintObj->SkeletonGeneratedClass == NULL || bForceRegeneration )
 	{
-		FBlueprintCompilationManager::CompileSynchronously(
-			FBPCompileRequest(BlueprintObj, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr)
-		);
+		IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+		check(BlueprintEditorBridge);
+		BlueprintEditorBridge->CompileSynchronously(BlueprintObj, EBlueprintCompileOptions::RegenerateSkeletonOnly, nullptr);
 	}
 	return bRegeneratedSkeleton;
 }

@@ -89,7 +89,7 @@
 #include "PropertyEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
-#include "BlueprintCompilationManager.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "PackageHelperFunctions.h"
 #include "EditorLevelUtils.h"
 #include "DesktopPlatformModule.h"
@@ -3959,7 +3959,9 @@ namespace ObjectTools
 							ObjectsToReplace.RemoveAtSwap(Iter);
 							
 							UDStructToReplace.Add(UDStruct);
-							FBlueprintCompilationManager::ReinstanceStruct(UDStruct);
+							IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+							check(BlueprintEditorBridge);
+							BlueprintEditorBridge->ReinstanceStruct(UDStruct);
 						}
 						else
 						{

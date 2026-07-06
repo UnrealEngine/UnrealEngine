@@ -69,7 +69,6 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "ToolMenus.h"
-#include "SBlueprintEditorToolbar.h"
 #include "SEnumCombo.h"
 #include "Dialogs/Dialogs.h"
 

@@ -42,6 +42,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintPaletteFavorites)
 
@@ -279,6 +280,18 @@ FString const& FFavoritedBlueprintPaletteItem::ToString() const
 UBlueprintPaletteFavorites::UBlueprintPaletteFavorites(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+//------------------------------------------------------------------------------
+UBlueprintPaletteFavorites* UBlueprintPaletteFavorites::Get()
+{
+	static UBlueprintPaletteFavorites* Favorites = nullptr;
+	if (!Favorites)
+	{
+		Favorites = NewObject<UBlueprintPaletteFavorites>(GetTransientPackage(), TEXT("BlueprintFavorites"));
+		Favorites->AddToRoot();
+	}
+	return Favorites;
 }
 
 //------------------------------------------------------------------------------

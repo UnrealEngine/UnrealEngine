@@ -1170,7 +1170,7 @@ void SBlueprintPaletteItem::Construct(const FArguments& InArgs, FCreateWidgetFor
 	{ 
 		if(WeakGraphAction.IsValid() && InBlueprintEditor.IsValid())
 		{
-			return bIsFullyReadOnly || FBlueprintEditorUtils::IsPaletteActionReadOnly(WeakGraphAction.Pin(), InBlueprintEditor.Pin());
+			return bIsFullyReadOnly || FBlueprintEditor::IsPaletteActionReadOnly(WeakGraphAction.Pin(), InBlueprintEditor.Pin());
 		}
 
 		return bIsFullyReadOnly;

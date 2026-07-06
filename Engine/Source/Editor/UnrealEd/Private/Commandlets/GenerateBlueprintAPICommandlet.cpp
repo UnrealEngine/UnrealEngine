@@ -34,10 +34,9 @@
 #include "K2Node_Event.h"
 #include "K2Node_CustomEvent.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "BlueprintActionMenuBuilder.h"
 #include "BlueprintActionFilter.h"
 #include "BlueprintActionDatabase.h"
-#include "BlueprintActionMenuUtils.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "EditorCategoryUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateBlueprintAPICommandlet)
@@ -659,14 +658,14 @@ static double GenerateBlueprintAPIUtils::GetPaletteMenuActions(FCategorizedGraph
 	FBlueprintActionContext FilterContext;
 	FilterContext.Blueprints.Add(const_cast<UBlueprint*>(Blueprint));
 
-	FBlueprintActionMenuBuilder MenuBuilder;
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
 	{
 		// prime the database so it's not recorded in our timing capture
 		FBlueprintActionDatabase::Get();
 
 		FScopedDurationTimer DurationTimer(MenuBuildDuration);
-		FBlueprintActionMenuUtils::MakePaletteMenu(FilterContext, PaletteFilter, MenuBuilder);
-		PaletteBuilder.Append(MenuBuilder);
+		BlueprintEditorBridge->MakePaletteMenu(FilterContext, PaletteFilter, PaletteBuilder);
 	}
 
 	return MenuBuildDuration;
@@ -870,7 +869,9 @@ static void GenerateBlueprintAPIUtils::DumpActionMenuItem(uint32 Indent, TShared
 	ActionEntry += IndentedNewline + TooltipFieldLabel + MakeJsonString(TooltipStr) + "\"";
 		
 	// Get action node type info
-	UK2Node const* NodeTemplate = FBlueprintActionMenuUtils::ExtractNodeTemplateFromAction(Action);
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	UK2Node const* NodeTemplate = BlueprintEditorBridge->ExtractNodeTemplateFromAction(Action);
 	if (NodeTemplate != nullptr)
 	{
 		UK2Node* Node = DuplicateObject<UK2Node>(NodeTemplate,ActionList.OwnerOfTemporaries);

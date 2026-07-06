@@ -2,7 +2,7 @@
 
 #include "Toolkits/GlobalEditorCommonCommands.h"
 
-#include "FindInBlueprints.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -306,10 +306,9 @@ void FGlobalEditorCommonCommands::OnOpenOutputLogDrawer()
 
 void FGlobalEditorCommonCommands::OnOpenFindInAllBlueprints()
 {
-	if (const TSharedPtr<SFindInBlueprints> Dialogue = FFindInBlueprintSearchManager::Get().GetGlobalFindResults())
-	{
-		Dialogue->FocusForUse(false);
-	}
+	IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+	check(BlueprintEditorBridge);
+	BlueprintEditorBridge->FocusGlobalFindResults();
 }
 
 //////////////////////////////////////////////////////////////////////////

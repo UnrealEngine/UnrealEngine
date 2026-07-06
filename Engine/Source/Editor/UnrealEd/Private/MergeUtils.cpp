@@ -5,7 +5,7 @@
 #include "DiffUtils.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlRevision.h"
-#include "SDetailsDiff.h"
+#include "Kismet2/BlueprintEditorBridge.h"
 #include "SourceControlOperations.h"
 #include "AsyncTreeDifferences.h"
 #include "Algo/RandomShuffle.h"
@@ -1162,22 +1162,20 @@ EAssetCommandResult MergeUtils::Merge(const FAssetManualMergeArgs& MergeArgs)
 	// conflicts detected. We need to ask the user to manually resolve them
 	if (!(MergeArgs.Flags & MF_NO_GUI))
 	{
-		const TSharedRef<SDetailsDiff> DiffView = SDetailsDiff::CreateDiffWindow(MergeArgs.RemoteAsset, MergeArgs.LocalAsset, {}, {}, FavorRemote->GetClass());
-
 		// construct center panel object and copy FavorLocal into it
 		const FName ResultPackageName = MakeUniqueObjectName(nullptr, FavorLocal->GetClass(), TEXT("MergeResult"), EUniqueObjectNameOptions::GloballyUnique);
 		UPackage* ResultPackage = CreatePackage(*(TEXT("/Temp/") + ResultPackageName.ToString()));
 		UObject* ResultObject = DuplicateForMerge(FavorLocal, ResultPackage);
-		
-		DiffView->ReportMergeConflicts(Conflicts);
-		DiffView->SetOutputObject(ResultObject);
-		
-		DiffView->OnWindowClosedEvent.AddLambda([MergeArgs, NotifyResolution](const TSharedRef<SDetailsDiff>& DiffView)
+
+		IBlueprintEditorBridge* BlueprintEditorBridge = GetBlueprintEditorBridge();
+		check(BlueprintEditorBridge);
+		BlueprintEditorBridge->SpawnMergeConflictsDiffWindow(MergeArgs.RemoteAsset, MergeArgs.LocalAsset, FavorRemote->GetClass(), Conflicts, ResultObject,
+			[MergeArgs, NotifyResolution](UObject* MergedOutput)
 		{
 			FScopedMergeResolveTransaction UndoHandler(MergeArgs.LocalAsset, MergeArgs.Flags);
-			
+
 			// copy changes over to the local asset
-			CopyDeltaProperties(MergeArgs.LocalAsset, DiffView->GetOutputObject());
+			CopyDeltaProperties(MergeArgs.LocalAsset, MergedOutput);
 
 			if (UBlueprint* AsBlueprint = Cast<UBlueprint>(MergeArgs.LocalAsset))
 			{
@@ -1190,13 +1188,13 @@ EAssetCommandResult MergeUtils::Merge(const FAssetManualMergeArgs& MergeArgs)
                 	|	EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing
                 	|	EBlueprintCompileOptions::SkipNewVariableDefaultsDetection
                 };
-    
+
                 FKismetEditorUtilities::CompileBlueprint(AsBlueprint, CompileOptions);
 			}
-			
+
 			NotifyResolution(EAssetMergeResult::Completed);
 		});
-		
+
 		return EAssetCommandResult::Handled;
 	}
 	

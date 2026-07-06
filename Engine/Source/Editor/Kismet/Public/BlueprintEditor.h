@@ -351,6 +351,17 @@ public:
 	/**	Returns whether the edited blueprint has components */
 	UE_API bool CanAccessComponentsMode() const;
 
+	/**
+	 * A utility function intended to aid the construction of a specific blueprint
+	 * palette item. Some items can be renamed, so this method determines if that is
+	 * allowed.
+	 *
+	 * @param  ActionIn				The action associated with the palette item you're querying for.
+	 * @param  BlueprintEditorIn	The blueprint editor owning the palette item you're querying for.
+	 * @return True is the item CANNOT be renamed, false if it can.
+	 */
+	static UE_API bool IsPaletteActionReadOnly(TSharedPtr<FEdGraphSchemaAction> ActionIn, TSharedPtr<FBlueprintEditor> const BlueprintEditorIn);
+
 	/** Returns if we are currently closing the editor */
 	UE_API bool IsEditorClosing() const;
 

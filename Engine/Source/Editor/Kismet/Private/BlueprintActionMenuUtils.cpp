@@ -26,7 +26,6 @@
 #include "EdGraphSchema_K2_Actions.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Engine/Blueprint.h"
 #include "Engine/LevelScriptActor.h"
 #include "GameFramework/Actor.h"
@@ -180,9 +179,8 @@ static bool BlueprintActionMenuUtilsImpl::IsUnBoundSpawner(FBlueprintActionFilte
 //------------------------------------------------------------------------------
 static bool BlueprintActionMenuUtilsImpl::IsNonFavoritedAction(FBlueprintActionFilter const& Filter, FBlueprintActionInfo& BlueprintAction)
 {
-	const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
 	// grab the user's favorites
-	UBlueprintPaletteFavorites const* BlueprintFavorites = EditorPerProjectUserSettings->BlueprintFavorites;
+	UBlueprintPaletteFavorites const* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
 	checkSlow(BlueprintFavorites != nullptr);
 
 	return !BlueprintFavorites->IsFavorited(BlueprintAction);

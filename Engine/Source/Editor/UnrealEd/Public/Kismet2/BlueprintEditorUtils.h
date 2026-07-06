@@ -19,7 +19,6 @@
 
 class AActor;
 class ALevelScriptActor;
-class FBlueprintEditor;
 class FCompilerResultsLog;
 class INameValidatorInterface;
 class UActorComponent;
@@ -1660,17 +1659,6 @@ public:
 	 */
 	static UNREALED_API bool CheckIfSelectionIsCycling(const TSet<UEdGraphNode*>& InSelectionSet, FCompilerResultsLog& InMessageLog);
 	
-	/**
-	 * A utility function intended to aid the construction of a specific blueprint 
-	 * palette item. Some items can be renamed, so this method determines if that is 
-	 * allowed.
-	 * 
-	 * @param  ActionIn				The action associated with the palette item you're querying for.
-	 * @param  BlueprintEditorIn	The blueprint editor owning the palette item you're querying for.
-	 * @return True is the item CANNOT be renamed, false if it can.
-	 */
-	static UNREALED_API bool IsPaletteActionReadOnly(TSharedPtr<FEdGraphSchemaAction> ActionIn, TSharedPtr<class FBlueprintEditor> const BlueprintEditorIn);
-
 	/**
 	 * Finds the entry and result nodes for a function or macro graph
 	 *

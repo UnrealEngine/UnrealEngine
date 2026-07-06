@@ -19,7 +19,6 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Engine/Blueprint.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
@@ -170,7 +169,7 @@ private:
 		bool bNoFavorites = false;
 		GConfig->GetBool(TEXT("BlueprintEditor.Palette"), TEXT("bUseLegacyLayout"), bNoFavorites, GEditorIni);
 
-		UBlueprintPaletteFavorites const* const BlueprintFavorites = GetDefault<UEditorPerProjectUserSettings>()->BlueprintFavorites;
+		UBlueprintPaletteFavorites const* const BlueprintFavorites = UBlueprintPaletteFavorites::Get();
 
 		EVisibility CurrentVisibility = EVisibility::Hidden;
 		if (!bNoFavorites && BlueprintFavorites && BlueprintFavorites->CanBeFavorited(ActionPtr.Pin()))
@@ -210,8 +209,7 @@ private:
 		ECheckBoxState FavoriteState = ECheckBoxState::Unchecked;
 		if (ActionPtr.IsValid())
 		{
-			const UEditorPerProjectUserSettings& EditorSettings = *GetDefault<UEditorPerProjectUserSettings>();
-			if (UBlueprintPaletteFavorites* BlueprintFavorites = EditorSettings.BlueprintFavorites)
+			if (UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get())
 			{
 				FavoriteState = BlueprintFavorites->IsFavorited(ActionPtr.Pin()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
@@ -229,11 +227,11 @@ private:
 	{
 		if (InNewState == ECheckBoxState::Checked)
 		{
-			GetMutableDefault<UEditorPerProjectUserSettings>()->BlueprintFavorites->AddFavorite(ActionPtr.Pin());
+			UBlueprintPaletteFavorites::Get()->AddFavorite(ActionPtr.Pin());
 		}
 		else
 		{
-			GetMutableDefault<UEditorPerProjectUserSettings>()->BlueprintFavorites->RemoveFavorite(ActionPtr.Pin());
+			UBlueprintPaletteFavorites::Get()->RemoveFavorite(ActionPtr.Pin());
 		}
 	}	
 

@@ -3,7 +3,6 @@
 #include "Settings/EditorProjectSettings.h"
 #include "UObject/UnrealType.h"
 #include "Toolkits/ToolkitManager.h"
-#include "BlueprintEditor.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorViewportClient.h"
 #include "Editor.h"

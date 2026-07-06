@@ -14,7 +14,6 @@
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
-#include "Editor/EditorPerProjectUserSettings.h"
 #include "Engine/Blueprint.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/InputChord.h"
@@ -71,13 +70,13 @@ struct SBlueprintLibraryPaletteUtils
 	 */
 	static void AddSelectedToFavorites(FPaletteActionGetter ActionGetter)
 	{
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (ActionGetter.IsBound() && (EditorPerProjectUserSettings->BlueprintFavorites != NULL))
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (ActionGetter.IsBound() && (BlueprintFavorites != NULL))
 		{
 			TArray< TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 			ActionGetter.Execute(SelectedActions);
 
-			EditorPerProjectUserSettings->BlueprintFavorites->AddFavorites(SelectedActions);
+			BlueprintFavorites->AddFavorites(SelectedActions);
 		}
 	}
 
@@ -89,13 +88,13 @@ struct SBlueprintLibraryPaletteUtils
 	 */
 	static void RemoveSelectedFavorites(FPaletteActionGetter ActionGetter)
 	{
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (ActionGetter.IsBound() && (EditorPerProjectUserSettings->BlueprintFavorites != NULL))
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (ActionGetter.IsBound() && (BlueprintFavorites != NULL))
 		{
 			TArray< TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 			ActionGetter.Execute(SelectedActions);
 
-			EditorPerProjectUserSettings->BlueprintFavorites->RemoveFavorites(SelectedActions);
+			BlueprintFavorites->RemoveFavorites(SelectedActions);
 		}
 	}
 
@@ -111,15 +110,15 @@ struct SBlueprintLibraryPaletteUtils
 	{
 		bool bCanAnyBeFavorited = false;
 
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (ActionGetter.IsBound() && (EditorPerProjectUserSettings->BlueprintFavorites != NULL))
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (ActionGetter.IsBound() && (BlueprintFavorites != NULL))
 		{
 			TArray< TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 			ActionGetter.Execute(SelectedActions);
 
 			for (TSharedPtr<FEdGraphSchemaAction> Action : SelectedActions)
 			{
-				if (EditorPerProjectUserSettings->BlueprintFavorites->CanBeFavorited(Action) && !EditorPerProjectUserSettings->BlueprintFavorites->IsFavorited(Action))
+				if (BlueprintFavorites->CanBeFavorited(Action) && !BlueprintFavorites->IsFavorited(Action))
 				{
 					bCanAnyBeFavorited = true;
 					break;
@@ -141,15 +140,15 @@ struct SBlueprintLibraryPaletteUtils
 	{
 		bool bCanAnyBeRemoved = false;
 
-		const UEditorPerProjectUserSettings* EditorPerProjectUserSettings = GetDefault<UEditorPerProjectUserSettings>();
-		if (ActionGetter.IsBound() && (EditorPerProjectUserSettings->BlueprintFavorites != NULL))
+		UBlueprintPaletteFavorites* BlueprintFavorites = UBlueprintPaletteFavorites::Get();
+		if (ActionGetter.IsBound() && (BlueprintFavorites != NULL))
 		{
 			TArray< TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 			ActionGetter.Execute(SelectedActions);
 
 			for (TSharedPtr<FEdGraphSchemaAction> Action : SelectedActions)
 			{
-				if (EditorPerProjectUserSettings->BlueprintFavorites->IsFavorited(Action))
+				if (BlueprintFavorites->IsFavorited(Action))
 				{
 					bCanAnyBeRemoved = true;
 					break;
