@@ -8,24 +8,16 @@ public class LyraEditor : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicIncludePaths.AddRange(
-			new string[] {
+		PublicIncludePaths.AddRange([
 				"LyraEditor"
-			}
-		);
+		]);
 
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-		);
-
-		PublicDependencyModuleNames.AddRange(
-            new string[] {
-                "Core",
-                "CoreUObject",
-                "Engine",
-                "EditorFramework",
-                "UnrealEd",
+		PublicDependencyModuleNames.AddRange([
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"EditorFramework",
+				"UnrealEd",
 				"PhysicsCore",
 				"GameplayTagsEditor",
 				"GameplayTasksEditor",
@@ -33,11 +25,10 @@ public class LyraEditor : ModuleRules
 				"GameplayAbilitiesEditor",
 				"StudioTelemetry",
 				"LyraGame",
-            }
-        );
+		]);
 
-        PrivateDependencyModuleNames.AddRange(
-            new string[] {
+		PrivateDependencyModuleNames.AddRange([
+				"BlueprintGraph",
 				"InputCore",
 				"Slate",
 				"SlateCore",
@@ -50,13 +41,8 @@ public class LyraEditor : ModuleRules
 				"CollectionManager",
 				"SourceControl",
 				"Chaos"
-			}
-        );
+		]);
 
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[] {
-			}
-		);
 		// Basic setup for External RPC Framework.
 		// Functionality within framework will be stripped in shipping to remove vulnerabilities.
 		PrivateDependencyModuleNames.Add("ExternalRpcRegistry");
@@ -73,5 +59,5 @@ public class LyraEditor : ModuleRules
 		}
 		// Generate compile errors if using DrawDebug functions in test/shipping builds.
 		PublicDefinitions.Add("SHIPPING_DRAW_DEBUG_ERROR=1");
-    }
+	}
 }
