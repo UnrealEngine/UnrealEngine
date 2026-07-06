@@ -259,9 +259,9 @@ void FWidgetBlueprintEditor::InitWidgetBlueprintEditor(const EToolkitMode::Type 
 	}
 }
 
-void FWidgetBlueprintEditor::InitalizeExtenders()
+void FWidgetBlueprintEditor::InitializeExtenders()
 {
-	Super::InitalizeExtenders();
+	Super::InitializeExtenders();
 
 	IUMGEditorModule& UMGEditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
 	AddMenuExtender(UMGEditorModule.GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));

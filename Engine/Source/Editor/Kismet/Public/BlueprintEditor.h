@@ -771,7 +771,7 @@ public:
 protected:
 
 	/** Called during initialization of the blueprint editor to register commands and extenders. */
-	UE_API virtual void InitalizeExtenders();
+	UE_API virtual void InitializeExtenders();
 
 	/** Called during initialization of the blueprint editor to register any application modes. */
 	UE_API virtual void RegisterApplicationModes(const TArray<UBlueprint*>& InBlueprints, bool bShouldOpenInDefaultsMode, bool bNewlyCreated = false);

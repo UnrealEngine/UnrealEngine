@@ -101,7 +101,7 @@ protected:
 	virtual void CreateDefaultCommands();
 
 	/** Called during initialization of the DMX editor to register commands and extenders. */
-	virtual void InitalizeExtenders();
+	virtual void InitializeExtenders();
 
 	/** Called during initialization of the DMX editor to register any application modes. */
 	virtual void RegisterApplicationModes(UDMXLibrary* DMXLibrary, bool bShouldOpenInDefaultsMode, bool bNewlyCreated = false);

@@ -308,7 +308,7 @@ public:
 	FVector2D PasteDropLocation;
 
 protected:
-	UE_API virtual void InitalizeExtenders() override;
+	UE_API virtual void InitializeExtenders() override;
 	UE_API TSharedPtr<FExtender> CreateMenuExtender();
 	UE_API void FillFileMenu(FMenuBuilder& MenuBuilder);
 	UE_API void FillAssetMenu(FMenuBuilder& MenuBuilder);

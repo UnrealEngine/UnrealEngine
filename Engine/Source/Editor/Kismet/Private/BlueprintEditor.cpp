@@ -2534,7 +2534,7 @@ void FBlueprintEditor::InitBlueprintEditor(
 
 	CommonInitialization(InBlueprints, bShouldOpenInDefaultsMode);
 
-	InitalizeExtenders();
+	InitializeExtenders();
 
 	RegenerateMenusAndToolbars();
 
@@ -2612,7 +2612,7 @@ void FBlueprintEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 	MenuContext.AddObject(Context);
 }
 
-void FBlueprintEditor::InitalizeExtenders()
+void FBlueprintEditor::InitializeExtenders()
 {
 	FBlueprintEditorModule* BlueprintEditorModule = &FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
 	TSharedPtr<FExtender> CustomExtenders = BlueprintEditorModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects());

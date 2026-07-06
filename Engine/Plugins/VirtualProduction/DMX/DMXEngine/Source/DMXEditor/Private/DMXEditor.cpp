@@ -82,7 +82,7 @@ void FDMXEditor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr<clas
 
 	CommonInitialization(DMXLibrary);
 
-	InitalizeExtenders();
+	InitializeExtenders();
 
 	RegenerateMenusAndToolbars();
 
@@ -97,7 +97,7 @@ void FDMXEditor::CommonInitialization(UDMXLibrary* DMXLibrary)
 	CreateDefaultTabContents(DMXLibrary);
 }
 
-void FDMXEditor::InitalizeExtenders()
+void FDMXEditor::InitializeExtenders()
 {
 	FDMXEditorModule* DMXEditorModule = &FDMXEditorModule::Get();
 	TSharedPtr<FExtender> MenuExtender = DMXEditorModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects());
