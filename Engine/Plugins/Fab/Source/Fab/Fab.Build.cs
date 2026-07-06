@@ -39,6 +39,7 @@ public class Fab : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetTools",
+				"BlueprintGraph",
 				"BuildPatchServices",
 				"ContentBrowser",
 				"CoreUObject",

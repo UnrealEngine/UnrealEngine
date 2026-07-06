@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"AppFramework",
 					"AudioExtensions",
 					"AudioSynesthesia",
+					"BlueprintGraph",
 					"ContentBrowser",
 					"ContentBrowserAssetDataSource",
 					"ContentBrowserData",

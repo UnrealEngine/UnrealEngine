@@ -10,6 +10,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 				    "AssetTools",
+					"BlueprintGraph",
 					"Core",
 				    "CoreUObject",
 					"EditorFramework",

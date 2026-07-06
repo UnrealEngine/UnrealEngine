@@ -23,7 +23,8 @@ public class SourceFilteringTrace : ModuleRules
         {
             PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"UnrealEd"
+					"UnrealEd",
+					"BlueprintGraph"
 				}
 			);
         }

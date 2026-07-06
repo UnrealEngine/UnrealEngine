@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 				"SlateCore",
 				"SourceControl",
 				"UnrealEd",
+				"BlueprintGraph",
 				"Renderer",
 			});
 		}

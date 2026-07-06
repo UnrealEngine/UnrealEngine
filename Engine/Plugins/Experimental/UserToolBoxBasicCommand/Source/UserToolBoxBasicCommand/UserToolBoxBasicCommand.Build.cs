@@ -41,6 +41,7 @@ public class UserToolBoxBasicCommand : ModuleRules
 				"UserToolBoxCore",
 				"EditorScriptingUtilities",
 				"UnrealEd",
+				"BlueprintGraph",
 				"EditorStyle",
 				 "Blutility", "DatasmithContent",
 				 "EditorInteractiveToolsFramework",

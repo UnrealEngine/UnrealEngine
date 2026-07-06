@@ -37,6 +37,7 @@ public class LevelInstanceEditor : ModuleRules
 				"SceneOutliner",
 				"WorldPartitionEditor",
 				"Kismet",
+				"BlueprintGraph",
 				"PropertyEditor",
 				"InteractiveToolsFramework",
 				"EditorInteractiveToolsFramework",

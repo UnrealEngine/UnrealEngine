@@ -45,6 +45,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"MaterialEditor",
 				"InputCore",
 				"Kismet",
+				"BlueprintGraph",
 				"AdvancedPreviewScene",
 				"AppFramework",
 				"Projects",

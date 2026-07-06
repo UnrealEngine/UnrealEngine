@@ -14,6 +14,7 @@ public class BehaviorTreeEditor : ModuleRules
 				"AIModule",
 				"ApplicationCore",
 				"AssetDefinition",
+				"BlueprintGraph",
 				"Core",
 				"CoreUObject",
 				"EditorStyle",

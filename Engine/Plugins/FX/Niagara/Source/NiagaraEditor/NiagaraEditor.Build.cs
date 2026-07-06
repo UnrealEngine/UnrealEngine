@@ -30,6 +30,7 @@ public class NiagaraEditor : ModuleRules
 				"TimeManagement",
 				"PropertyEditor",
 				"GraphEditor",
+				"BlueprintGraph",
                 "ShaderFormatVectorVM",
                 "TargetPlatform",
                 "DesktopPlatform",

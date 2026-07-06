@@ -23,6 +23,7 @@ public class ChangelistReview : ModuleRules
 				"PropertyEditor",
 				"UnrealEd",
 				"Kismet",
+				"BlueprintGraph",
 				"EditorStyle",
 				"ToolMenus",
 				"SourceControl",

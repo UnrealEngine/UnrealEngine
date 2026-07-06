@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 					"InterchangeNodes",
 					"Json",
 					"Kismet",
+					"BlueprintGraph",
 					"Landscape",
 					"LandscapeEditor",
 					"LandscapeEditorUtilities",

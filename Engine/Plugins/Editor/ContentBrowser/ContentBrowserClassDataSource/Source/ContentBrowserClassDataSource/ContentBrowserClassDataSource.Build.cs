@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"AssetTools",
 					"CollectionManager",
 					"UnrealEd",
+					"BlueprintGraph",
 					"Projects",
 					"GameProjectGeneration",
 					"ToolMenus",

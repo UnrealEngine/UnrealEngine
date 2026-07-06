@@ -13,6 +13,7 @@ public class AudioEditor : ModuleRules
 			{
 				"AudioExtensions",
 				"AudioLinkEngine",
+				"BlueprintGraph",
 				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",

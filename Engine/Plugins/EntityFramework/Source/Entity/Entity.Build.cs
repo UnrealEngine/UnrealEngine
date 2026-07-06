@@ -51,6 +51,7 @@ public class Entity : ModuleRules
 					"TypedElementFramework",
 					"UnrealEd",
 					"Kismet",
+					"BlueprintGraph",
 					"TedsTypeInfo",
 					"TedsVerseEntityFields",
 					"TedsVersePathRegistry",

@@ -64,7 +64,8 @@ public class ScriptableToolsEditorMode : ModuleRules
 			{
 				"Engine",
 				"AssetRegistry",
-				"KismetWidgets"
+				"KismetWidgets",
+				"BlueprintGraph"
 
 			}
 			);

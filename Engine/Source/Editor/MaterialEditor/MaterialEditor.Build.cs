@@ -44,6 +44,7 @@ public class MaterialEditor : ModuleRules
 				"EditorFramework",
 				"EditorViewport",
 				"UnrealEd",
+				"BlueprintGraph",
 				"DeveloperToolSettings",
 				"GraphEditor",
                 "AdvancedPreviewScene",

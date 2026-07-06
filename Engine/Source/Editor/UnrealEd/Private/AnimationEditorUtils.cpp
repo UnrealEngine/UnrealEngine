@@ -39,7 +39,6 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimNodeBase.h"
 #include "AnimBlueprintEditorBridge.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Interfaces/IMainFrameModule.h"
 

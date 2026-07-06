@@ -24,6 +24,7 @@ public class PlacementMode : ModuleRules
 				"SlateCore",
 				"EditorFramework",
 				"UnrealEd",
+				"BlueprintGraph",
                 "ContentBrowser",
 				"ContentBrowserData",
                 "CollectionManager",

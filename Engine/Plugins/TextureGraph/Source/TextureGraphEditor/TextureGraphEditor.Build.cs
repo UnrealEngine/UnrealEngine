@@ -61,6 +61,7 @@ public class TextureGraphEditor : ModuleRules
 				"SlateCore",
 				"InputCore",
 				"GraphEditor",
+				"BlueprintGraph",
 				"MaterialEditor",
 				"MessageLog",
 				"EditorViewport",

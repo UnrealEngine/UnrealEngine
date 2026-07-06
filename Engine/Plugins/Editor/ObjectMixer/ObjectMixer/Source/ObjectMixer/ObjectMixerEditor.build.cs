@@ -45,6 +45,7 @@ public class ObjectMixerEditor : ModuleRules
 				"EngineAssetDefinitions",
 				"InputCore",
 				"Kismet",
+				"BlueprintGraph",
 				"LevelEditor",
 				"LevelSequence",
 				"Projects",

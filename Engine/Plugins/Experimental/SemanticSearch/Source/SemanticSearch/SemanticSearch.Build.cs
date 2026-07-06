@@ -39,6 +39,7 @@ public class SemanticSearch : ModuleRules
 				"Slate",
 				"SlateCore",
 				"UnrealEd",
+				"BlueprintGraph",
 			});
 
 		PublicDependencyModuleNames.AddRange(

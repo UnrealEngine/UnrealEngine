@@ -29,6 +29,7 @@ public class CommonConversationEditor : ModuleRules
 				"GraphEditor",
 				"PropertyEditor",
 				"Kismet",
+				"BlueprintGraph",
 				"InputCore",
 				"ApplicationCore",
 				// ... add private dependencies that you statically link with here ...	

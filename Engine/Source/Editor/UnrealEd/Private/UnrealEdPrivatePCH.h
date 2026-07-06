@@ -594,12 +594,6 @@
 #include "Components/LightComponent.h"
 #include "Components/LightComponentBase.h"
 
-// From BlueprintGraph:
-#include "BlueprintNodeSignature.h"
-#include "K2Node.h"
-#include "K2Node_EditablePinBase.h"
-#include "EdGraphSchema_K2.h"
-
 // From UnrealEd:
 #include "Editor/UnrealEdTypes.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -638,10 +632,8 @@
 #include "EditorModes.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "LevelEditorViewport.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "EditorModeRegistry.h"
 #include "ObjectTools.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "EdMode.h"
 #include "PackageTools.h"
 #include "Commandlets/GatherTextCommandletBase.h"

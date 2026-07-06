@@ -27,6 +27,7 @@ public class SubobjectDataInterface : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				[
+					"BlueprintGraph",
 					"EditorFramework",
 					"TypedElementFramework"
 				]

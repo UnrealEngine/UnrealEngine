@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"AssetDefinition",
 					"AssetTools",
+					"BlueprintGraph",
 					"EngineAssetDefinitions",
 					"InputCore",
 					"InterchangeEditor",

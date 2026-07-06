@@ -21,6 +21,7 @@ public class DataLinkEditor : ModuleRules
             {
                 "ApplicationCore",
                 "AssetDefinition",
+                "BlueprintGraph",
                 "DataLink",
                 "DataLinkEdGraph",
                 "Engine",

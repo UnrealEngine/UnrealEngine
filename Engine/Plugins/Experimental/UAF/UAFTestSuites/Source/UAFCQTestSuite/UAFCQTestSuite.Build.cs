@@ -55,7 +55,8 @@ public class UAFCQTestSuite : ModuleRules
 				"RigVMDeveloper",
 				"UAFAnimNode",
 				"UAFAnimNodeTestData",
-				"PropertyBindingUtils"
+				"PropertyBindingUtils",
+				"BlueprintGraph"
 				// ... add private dependencies that you statically link with here ...
 			}
 		);

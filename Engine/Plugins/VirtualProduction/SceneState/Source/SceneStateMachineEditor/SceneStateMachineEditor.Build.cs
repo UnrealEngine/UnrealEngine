@@ -21,6 +21,7 @@ public class SceneStateMachineEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "BlueprintGraph",
                 "GraphEditor",
                 "Projects",
                 "PropertyEditor",

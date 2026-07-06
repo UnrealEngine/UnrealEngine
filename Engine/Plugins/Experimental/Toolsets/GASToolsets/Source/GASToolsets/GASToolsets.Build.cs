@@ -19,6 +19,7 @@ public class GASToolsets : ModuleRules
 			"GameplayTags",
 			"GameplayTagsEditor",
 			"Kismet",
+			"BlueprintGraph",
 			"KismetCompiler",
 			"ToolsetRegistry",
 			"ToolsetRegistryEditor",

@@ -31,6 +31,7 @@ public class ModelViewViewModel : ModuleRules
 			new string[]
 			{
 				"UnrealEd",
+				"BlueprintGraph",
 			});
 		}
 

@@ -46,6 +46,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"JsonUtilities",
 				"JsonUtilitiesEditor",
 				"Kismet",
+				"BlueprintGraph",
 				"Projects",
 				"PropertyEditor",
 				"PythonScriptPlugin",

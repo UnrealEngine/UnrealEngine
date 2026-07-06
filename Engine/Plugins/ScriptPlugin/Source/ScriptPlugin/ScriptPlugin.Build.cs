@@ -31,6 +31,13 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"BlueprintGraph",
+					}
+				);
+
 			}
 
 			var LuaPath = Path.Combine("..", "Plugins", "ScriptPlugin", "Source", "Lua");				

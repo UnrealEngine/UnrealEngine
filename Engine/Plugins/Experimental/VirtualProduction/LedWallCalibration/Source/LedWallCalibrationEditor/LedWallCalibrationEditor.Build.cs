@@ -18,6 +18,7 @@ public class LedWallCalibrationEditor : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
+				"BlueprintGraph",
 				"CameraCalibrationCore",
 				"CameraCalibrationCoreEditor",
 				"Core",

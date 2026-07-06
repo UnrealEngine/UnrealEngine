@@ -36,6 +36,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"EditorFramework",
 					"UnrealEd",
+					"BlueprintGraph",
 					"PropertyEditorToolkit",
 					"EditorWidgets",
 					"Projects",

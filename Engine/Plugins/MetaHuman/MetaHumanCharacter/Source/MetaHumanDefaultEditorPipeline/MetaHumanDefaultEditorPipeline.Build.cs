@@ -34,6 +34,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"SlateCore",
 			"Slate",
 			"Kismet",
+			"BlueprintGraph",
 			"SubobjectDataInterface",
 			"DataflowEngine",
 			"MetaHumanSDKEditor",

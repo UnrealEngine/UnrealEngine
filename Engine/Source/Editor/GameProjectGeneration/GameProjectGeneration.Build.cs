@@ -49,6 +49,7 @@ public class GameProjectGeneration : ModuleRules
 				"EditorSubsystem",
 				"EditorViewport",
 				"UnrealEd",
+				"BlueprintGraph",
 				"DesktopPlatform",
 				"LauncherPlatform",
 				"AddContentDialog",

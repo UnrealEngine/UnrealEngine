@@ -69,6 +69,7 @@ namespace UnrealBuildTool.Rules
 				"ToolMenus",
 				"TypedElementFramework",
 				"Verse",
+				"BlueprintGraph",
 			"VerseTags",
 			}
 			);

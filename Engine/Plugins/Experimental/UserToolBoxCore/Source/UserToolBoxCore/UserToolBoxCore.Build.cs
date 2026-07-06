@@ -55,6 +55,7 @@ public class UserToolBoxCore : ModuleRules
 				"Projects",
 				"LevelEditor",
 				"Kismet",
+				"BlueprintGraph",
 				"InputCore",
 				"EditorStyle",
 				"EditorInteractiveToolsFramework",

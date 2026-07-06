@@ -52,6 +52,7 @@ public class WidgetEditorToolPalette : ModuleRules
 				"UMGEditor",
 				"ToolMenus",
 				"UnrealEd",
+				"BlueprintGraph",
 			}
 			);
 		

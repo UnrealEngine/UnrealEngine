@@ -33,6 +33,7 @@ public class DaySequenceEditor : ModuleRules
 				"EditorFramework",
 				"EditorStyle",
 				"UnrealEd",
+				"BlueprintGraph",
 				"EditorWidgets",
 				"EditorSubsystem",
 				"ToolMenus",

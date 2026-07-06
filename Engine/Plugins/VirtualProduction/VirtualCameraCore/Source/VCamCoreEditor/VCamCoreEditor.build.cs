@@ -20,6 +20,7 @@ public class VCamCoreEditor : ModuleRules
 			new string[]
 			{
 				"AssetDefinition",
+				"BlueprintGraph",
 				"CinematicCamera",
 				"CoreUObject",
 				"ConcertSyncClient",

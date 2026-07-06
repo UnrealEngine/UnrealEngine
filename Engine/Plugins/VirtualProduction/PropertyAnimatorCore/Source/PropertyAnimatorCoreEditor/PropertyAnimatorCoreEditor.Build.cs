@@ -20,6 +20,7 @@ public class PropertyAnimatorCoreEditor : ModuleRules
 	        {
 		        "ApplicationCore",
 				"AssetDefinition",
+				"BlueprintGraph",
 		        "CoreUObject",
 		        "EditorSubsystem",
 		        "EditorWidgets",

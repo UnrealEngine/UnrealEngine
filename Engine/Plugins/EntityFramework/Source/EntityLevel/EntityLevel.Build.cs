@@ -41,6 +41,7 @@ public class EntityLevel : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 				"UnrealEd",
+				"BlueprintGraph",
 				"Solaris",
 				"SolarisEditor",
 				"TypedElementFramework",

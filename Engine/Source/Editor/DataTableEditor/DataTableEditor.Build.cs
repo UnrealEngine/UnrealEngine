@@ -21,6 +21,7 @@ public class DataTableEditor : ModuleRules
                 "PropertyEditor",
 				"EditorFramework",
 				"UnrealEd",
+				"BlueprintGraph",
 				"Json",
 				"DeveloperSettings",
 				"ToolMenus"

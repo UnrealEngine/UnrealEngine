@@ -62,6 +62,7 @@ public class MeshPartitionEditor : ModuleRules
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UnrealEd",
+				"BlueprintGraph",
 				"Projects",
 				"LevelEditor",
 				"SceneOutliner",

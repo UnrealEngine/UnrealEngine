@@ -23,6 +23,7 @@ public class ActorModifierCoreEditor : ModuleRules
 				"ActorModifierCoreBlueprint",
 				"ApplicationCore",
 				"AssetDefinition",
+				"BlueprintGraph",
 				"CoreUObject",
 				"CustomDetailsView",
 				"EditorSubsystem",

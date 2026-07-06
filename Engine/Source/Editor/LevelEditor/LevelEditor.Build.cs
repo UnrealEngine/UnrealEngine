@@ -55,6 +55,7 @@ public class LevelEditor : ModuleRules
 				"SourceControlWindows",
 				"EditorFramework",
 				"UnrealEd",
+				"BlueprintGraph",
 				"DeveloperToolSettings",
 				"DeviceProfileServices",
 				"ContentBrowser",

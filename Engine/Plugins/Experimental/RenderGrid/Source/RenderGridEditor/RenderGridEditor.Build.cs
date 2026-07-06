@@ -31,6 +31,7 @@ public class RenderGridEditor : ModuleRules
 				"GraphEditor",
 				"InputCore",
 				"Kismet",
+				"BlueprintGraph",
 				"LevelSequence",
 				"MovieRenderPipelineCore",
 				"MovieScene",

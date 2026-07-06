@@ -27,6 +27,10 @@ namespace UnrealBuildTool.Rules
 				PublicIncludePathModuleNames.AddRange([
 					"UnrealEd",
 				]);
+
+				PrivateDependencyModuleNames.AddRange([
+					"BlueprintGraph",
+				]);
 			}
 		}
 	}

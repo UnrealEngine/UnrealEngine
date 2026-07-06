@@ -41,6 +41,12 @@ public class SVGImporter : ModuleRules
 					"LevelEditor",
 					"UnrealEd"
 				});
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"BlueprintGraph",
+				});
 		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Nanosvg");
