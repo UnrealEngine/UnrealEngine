@@ -8,6 +8,8 @@
 #include "Components/ActorComponent.h"
 #include "UObject/GCObject.h"
 
+#define UE_API BLUEPRINTGRAPH_API
+
 class FReinstanceFinalizer;
 class UBlueprint;
 class FEditorCacheArchetypeManager;
@@ -91,7 +93,7 @@ struct FReplaceInstancesOfClassParameters
 	bool bReplaceReferencesToOldCDOs = false;
 };
 
-struct UNREALED_API UE_DEPRECATED(5.2, "This type is no longer in use.") FBatchReplaceInstancesOfClassParameters
+struct UE_API UE_DEPRECATED(5.2, "This type is no longer in use.") FBatchReplaceInstancesOfClassParameters
 {
 	bool bArchetypesAreUpToDate = false;
 
@@ -111,10 +113,10 @@ protected:
 	friend struct FRigVMBlueprintCompilationManagerImpl;
 	friend struct FReinstancingJob;
 
-	static UNREALED_API TSet<TWeakObjectPtr<UBlueprint>> CompiledBlueprintsToSave;
+	static UE_API TSet<TWeakObjectPtr<UBlueprint>> CompiledBlueprintsToSave;
 
-	static UNREALED_API UClass* HotReloadedOldClass;
-	static UNREALED_API UClass* HotReloadedNewClass;
+	static UE_API UClass* HotReloadedOldClass;
+	static UE_API UClass* HotReloadedNewClass;
 
 	/** Reference to the class we're actively reinstancing */
 	UClass* ClassToReinstance;
@@ -170,68 +172,68 @@ protected:
 
 public:
 	// FSerializableObject interface
-	UNREALED_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FBlueprintCompileReinstancer");
 	}
 	// End of FSerializableObject interface
 
-	static UNREALED_API void OptionallyRefreshNodes(UBlueprint* BP);
+	static UE_API void OptionallyRefreshNodes(UBlueprint* BP);
 
-	UNREALED_API virtual void BlueprintWasRecompiled(UBlueprint* BP, bool bBytecodeOnly);
+	UE_API virtual void BlueprintWasRecompiled(UBlueprint* BP, bool bBytecodeOnly);
 
 	static TSharedPtr<FBlueprintCompileReinstancer> Create(UClass* InClassToReinstance, EBlueprintCompileReinstancerFlags Flags = EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile)
 	{
 		return MakeShareable(new FBlueprintCompileReinstancer(InClassToReinstance, Flags));
 	}
 
-	UNREALED_API virtual ~FBlueprintCompileReinstancer();
+	UE_API virtual ~FBlueprintCompileReinstancer();
 
 	/** Saves a mapping of field names to their UField equivalents, so we can remap any bytecode that references them later */
-	UNREALED_API void SaveClassFieldMapping(UClass* InClassToReinstance);
+	UE_API void SaveClassFieldMapping(UClass* InClassToReinstance);
 
 	/** Helper to gather mappings from the old class's fields to the new class's version */
-	UNREALED_API void GenerateFieldMappings(TMap<FFieldVariant, FFieldVariant>& FieldMapping);
+	UE_API void GenerateFieldMappings(TMap<FFieldVariant, FFieldVariant>& FieldMapping);
 
 	/** Reinstances all objects in the ObjectReinstancingMap */
-	UNREALED_API void ReinstanceObjects(bool bForceAlwaysReinstance = false);
+	UE_API void ReinstanceObjects(bool bForceAlwaysReinstance = false);
 
 	/** Updates references to properties and functions of the class that has in the bytecode of dependent blueprints */
-	UNREALED_API void UpdateBytecodeReferences( TSet<UBlueprint*>& OutDependentBlueprints, TMap<FFieldVariant, FFieldVariant>& OutFieldMapping);
+	UE_API void UpdateBytecodeReferences( TSet<UBlueprint*>& OutDependentBlueprints, TMap<FFieldVariant, FFieldVariant>& OutFieldMapping);
 
 	/** Populates SCDSnapshot, for use via PropagateSparseClassDataToNewClass */
-	UNREALED_API void SaveSparseClassData(const UClass* ForClass);
+	UE_API void SaveSparseClassData(const UClass* ForClass);
 
 	/** Instructs the reinstancer to take ownership of the sparse class data - doing so will make it difficult to identify archetype data */ 
-	UNREALED_API void TakeOwnershipOfSparseClassData(UClass* ForClass);
+	UE_API void TakeOwnershipOfSparseClassData(UClass* ForClass);
 
 	/** Copies an owned sparse class data instance to a new class and frees any owned SCD */
-	UNREALED_API void PropagateSparseClassDataToNewClass(UClass* NewClass);
+	UE_API void PropagateSparseClassDataToNewClass(UClass* NewClass);
 
 	/** Consumes the set and map populated by calls to UpdateBytecodeReferences */
-	static UNREALED_API void FinishUpdateBytecodeReferences( const TSet<UBlueprint*>& DependentBPs, const TMap<FFieldVariant, FFieldVariant>& FieldMappings);
+	static UE_API void FinishUpdateBytecodeReferences( const TSet<UBlueprint*>& DependentBPs, const TMap<FFieldVariant, FFieldVariant>& FieldMappings);
 
 	// @todo_deprecated - To be removed in a future release.
 	UE_DEPRECATED(5.2, "Please use the version that takes an FReplaceInstancesOfClassParameters input instead.")
-	static UNREALED_API void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, UObject* OriginalCDO = nullptr, TSet<UObject*>* ObjectsThatShouldUseOldStuff = nullptr, bool bClassObjectReplaced = false, bool bPreserveRootComponent = true);
+	static UE_API void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, UObject* OriginalCDO = nullptr, TSet<UObject*>* ObjectsThatShouldUseOldStuff = nullptr, bool bClassObjectReplaced = false, bool bPreserveRootComponent = true);
 	UE_DEPRECATED(5.2, "Please use ReplaceInstancesOfClass() instead.")
-	static UNREALED_API void ReplaceInstancesOfClassEx(const FReplaceInstancesOfClassParameters& Parameters );
+	static UE_API void ReplaceInstancesOfClassEx(const FReplaceInstancesOfClassParameters& Parameters );
 	UE_DEPRECATED(5.2, "Please use the version that takes an FReplaceInstancesOfClassParameters input instead.")
-	static UNREALED_API void BatchReplaceInstancesOfClass(TMap<UClass*, UClass*>& InOldToNewClassMap,
+	static UE_API void BatchReplaceInstancesOfClass(TMap<UClass*, UClass*>& InOldToNewClassMap,
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FBatchReplaceInstancesOfClassParameters& BatchParams = FBatchReplaceInstancesOfClassParameters()
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	);
 
 	/** Replace all instances of OldClass with a new instance of NewClass */
-	static UNREALED_API void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, const FReplaceInstancesOfClassParameters& Params);
+	static UE_API void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, const FReplaceInstancesOfClassParameters& Params);
 
 	/** Batch replaces a mapping of one or more classes to their new class */
-	static UNREALED_API void BatchReplaceInstancesOfClass(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params);
+	static UE_API void BatchReplaceInstancesOfClass(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params);
 	
 	/** Function used to safely discard a CDO, so that the class can have its layout changed, callers must move parent CDOs aside before moving child CDOs aside: */
-	static UNREALED_API UClass* MoveCDOToNewClass(UClass* OwnerClass, const TMap<UClass*, UClass*>& OldToNewMap, bool bAvoidCDODuplication);
+	static UE_API UClass* MoveCDOToNewClass(UClass* OwnerClass, const TMap<UClass*, UClass*>& OldToNewMap, bool bAvoidCDODuplication);
 
 	/**
 	* Moves CDOs aside to immutable versions of classes(`REINST`) so that the CDO's can safely be GC'd.
@@ -239,13 +241,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* through this function again later, so we avoid O(N^2) processing of REINST classes.
 	* Maps each given `SKEL` class to its appropriate `REINST` version of itself
 	*/
-	static UNREALED_API void MoveDependentSkelToReinst(UClass* OwnerClass, TMap<UClass*, UClass*>& OldToNewMap);
+	static UE_API void MoveDependentSkelToReinst(UClass* OwnerClass, TMap<UClass*, UClass*>& OldToNewMap);
 
 	/** Gathers the full class Hierarchy of the ClassToSearch, sorted top down (0 index being UObject, n being the subclasses) */
-	static UNREALED_API void GetSortedClassHierarchy(UClass* ClassToSearch, TArray<UClass*>& OutHierarchy, UClass** OutNativeParent);
+	static UE_API void GetSortedClassHierarchy(UClass* ClassToSearch, TArray<UClass*>& OutHierarchy, UClass** OutNativeParent);
 
 	/** Returns true if the given class is a REINST class (starts with the 'REINST_' prefix) */
-	static UNREALED_API bool IsReinstClass(const UClass* Class);
+	static UE_API bool IsReinstClass(const UClass* Class);
 
 	/**
 	 * When re-instancing a component, we have to make sure all instance owners' 
@@ -254,21 +256,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * 
 	 * @param  ComponentClass    Identifies the component that was altered (used to find all its instances, and thusly all instance owners).
 	 */
-	static UNREALED_API void ReconstructOwnerInstances(TSubclassOf<UActorComponent> ComponentClass);
+	static UE_API void ReconstructOwnerInstances(TSubclassOf<UActorComponent> ComponentClass);
 	
 	/** Verify that all instances of the duplicated class have been replaced and collected */
-	UNREALED_API void VerifyReplacement();
+	UE_API void VerifyReplacement();
 
 	virtual bool IsClassObjectReplaced() const { return false; }
 
-	UNREALED_API void FinalizeFastReinstancing(TArray<UObject*>& ObjectsToReplace);
+	UE_API void FinalizeFastReinstancing(TArray<UObject*>& ObjectsToReplace);
 protected:
 
-	UNREALED_API TSharedPtr<FReinstanceFinalizer> ReinstanceInner(bool bForceAlwaysReinstance);
+	UE_API TSharedPtr<FReinstanceFinalizer> ReinstanceInner(bool bForceAlwaysReinstance);
 
-	UNREALED_API TSharedPtr<FReinstanceFinalizer> ReinstanceFast();
+	UE_API TSharedPtr<FReinstanceFinalizer> ReinstanceFast();
 
-	UNREALED_API void CompileChildren();
+	UE_API void CompileChildren();
 
 	bool IsReinstancingSkeleton() const { return (ReinstClassType == RCT_BpSkeleton); }
 
@@ -277,25 +279,26 @@ protected:
 		: ClassToReinstance(NULL)
 		, DuplicatedClass(nullptr)
 		, OriginalCDO(nullptr)
+		, OriginalSCD(nullptr)
 		, bHasReinstanced(false)
 		, ReinstClassType(RCT_Unknown)
 		, ClassToReinstanceDefaultValuesCRC(0)
 		, bIsRootReinstancer(false)
+		, bAllowResaveAtTheEndIfRequested(false)
+		, bUseDeltaSerializationToCopyProperties(false)
 	{}
 
 	/** 
 	 * Sets the reinstancer up to work on every object of the specified class
 	 *
-	 * @param InClassToReinstance		Class being reinstanced
-	 * @param bIsBytecodeOnly			TRUE if only the bytecode is being recompiled
-	 * @param bSkipGC					TRUE if garbage collection should be skipped
-	 * @param bAutoInferSaveOnCompile	TRUE if the reinstancer should infer whether or not save on compile should occur, FALSE if it should never save on compile
+	 * @param InClassToReinstance	Class being reinstanced
+	 * @param Flags					Reinstancing behavior (bytecode-only, save-on-compile inference, CDO duplication, delta serialization)
 	 */
-	UNREALED_API FBlueprintCompileReinstancer(UClass* InClassToReinstance, EBlueprintCompileReinstancerFlags Flags = EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile);
+	UE_API FBlueprintCompileReinstancer(UClass* InClassToReinstance, EBlueprintCompileReinstancerFlags Flags = EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile);
 
 	/** Reparents the specified blueprint or class to be the duplicated class in order to allow properties to be copied from the previous CDO to the new one */
-	UNREALED_API void ReparentChild(UBlueprint* ChildBP);
-	UNREALED_API void ReparentChild(UClass* ChildClass);
+	UE_API void ReparentChild(UBlueprint* ChildBP);
+	UE_API void ReparentChild(UClass* ChildClass);
 
 	/** Determine whether reinstancing actors should preserve the root component of the new actor */
 	virtual bool ShouldPreserveRootComponentOfReinstancedActor() const { return true; }
@@ -313,7 +316,7 @@ public:
 	* @param OldToNewInstanceMap			If != null it will be used to replace any references found in this object
 	* @param OldToNewClassMap				if != null it will be used to replace any class references found in this object
 	*/
-	static UNREALED_API void CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* NewObject, bool bClearExternalReferences, bool bForceDeltaSerialization = false, bool bOnlyHandleDirectSubObjects = false, TMap<UObject*, UObject*>* OldToNewInstanceMap =nullptr, const TMap<UClass*,UClass*>* OldToNewClassMap =nullptr);
+	static UE_API void CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* NewObject, bool bClearExternalReferences, bool bForceDeltaSerialization = false, bool bOnlyHandleDirectSubObjects = false, TMap<UObject*, UObject*>* OldToNewInstanceMap =nullptr, const TMap<UClass*,UClass*>* OldToNewClassMap =nullptr);
 
 	/**
 	 * This method will pre-create all non-default sub object needed for a re-instantiation, what is left is to CopyPropertiesForUnrelatedObjects on the created instances map to finish the re-instancing
@@ -327,7 +330,7 @@ public:
 	 * @param OrderedListOfObjectToCopy List of object to copy in order
 	 * @param InstancesThatShouldUseOldClass Subobjects that should keep their old class during reinstantiation, even if a new one is provided by OldToNewClassMap. This shouldn't be used for simple reinstantiation as the old class would be dead. One use-case would be changing the class of an object.
 	 */
-	static UNREALED_API void PreCreateSubObjectsForReinstantiation(const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy = nullptr, const TSet<UObject*>* InstancesThatShouldUseOldClass = nullptr);
+	static UE_API void PreCreateSubObjectsForReinstantiation(const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy = nullptr, const TSet<UObject*>* InstancesThatShouldUseOldClass = nullptr);
 
 private:
 	struct FReinstancingState
@@ -351,7 +354,7 @@ private:
 	};
 
 	/** Helper to replace an instance of an object*/
-	static UNREALED_API void ReplaceObjectHelper(const FReinstancingState& State, UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate, const TSet<UObject*>* InstancesThatShouldUseOldClass);
+	static UE_API void ReplaceObjectHelper(const FReinstancingState& State, UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate, const TSet<UObject*>* InstancesThatShouldUseOldClass);
 
 	/**
 	 * Pre-populate instancing graph for a specified instance if needed
@@ -363,27 +366,27 @@ private:
 	 * @param OldToNewInstanceMap Possible instance mapping of instances
 	 * @return null if the instancing graph is not needed
 	 */
-	static UNREALED_API FObjectInstancingGraph* PrePopulateInstancingGraphForArchetype(TMap<UObject*,FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
+	static UE_API FObjectInstancingGraph* PrePopulateInstancingGraphForArchetype(TMap<UObject*,FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
 
 
 	/** Handles the sub object pre-creation recursively */
-	static UNREALED_API void PreCreateSubObjectsForReinstantiation_Inner(const TSet<UObject*>* OldInstancedSubObjects, const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy, const TSet<UObject*>* InstancesThatShouldUseOldClass);
+	static UE_API void PreCreateSubObjectsForReinstantiation_Inner(const TSet<UObject*>* OldInstancedSubObjects, const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy, const TSet<UObject*>* InstancesThatShouldUseOldClass);
 
 	/** Handles the work of ReplaceInstancesOfClass, handling both normal replacement of instances and batch */
-	static UNREALED_API void ReplaceInstancesOfClass_Inner(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params);
+	static UE_API void ReplaceInstancesOfClass_Inner(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params);
 
 	/** Returns true if A is higher up the class hierarchy  */
-	static UNREALED_API bool ReinstancerOrderingFunction(UClass* A, UClass* B);
+	static UE_API bool ReinstancerOrderingFunction(UClass* A, UClass* B);
 	
 	/** Helper for caching archetypes before objects are reconstructed */
-	static UNREALED_API void CacheArchetypes(	
+	static UE_API void CacheArchetypes(	
 		const TArray<UObject*>& ObjectsToReplace, 
 		FEditorCacheArchetypeManager& CacheManager, 
 		TSet<UObject*>& CachedArchetypeObjects );
 	/** Returns a hash identifying the result of constructing an instance of the provided Class */
-	static UNREALED_API FBlake3Hash CalculateConstructionHash(const UClass* ForClass);
+	static UE_API FBlake3Hash CalculateConstructionHash(const UClass* ForClass);
 	/** Returns the above, but only if there are instances of the class that would require reinstancing */
-	static UNREALED_API FBlake3Hash CalculateConstructionHashIfNecessary(const UClass* ForClass);
+	static UE_API FBlake3Hash CalculateConstructionHashIfNecessary(const UClass* ForClass);
 
 	static void ReinstanceWithVersioningData(const FReinstancingState& ReinstancingState, const TSet<UObject*>* InstancesThatShouldUseOldClass);
 	static void CategorizeClassesAndInstances(
@@ -403,3 +406,5 @@ private:
 		const UObject* OldObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, const bool bIsComponent);
 	static bool ShouldReinstanceActor(const AActor* OldActor);
 };
+
+#undef UE_API

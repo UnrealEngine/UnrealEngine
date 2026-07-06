@@ -527,6 +527,7 @@ FBlueprintCompileReinstancer::FBlueprintCompileReinstancer(UClass* InClassToRein
 	, ClassToReinstanceDefaultValuesCRC(0)
 	, bIsRootReinstancer(false)
 	, bAllowResaveAtTheEndIfRequested(false)
+	, bUseDeltaSerializationToCopyProperties(false)
 {
 	// This is not needed during async loading since GC cannot run and we don't want
 	// to expose any objects we're currently working on to other threads if they try to use

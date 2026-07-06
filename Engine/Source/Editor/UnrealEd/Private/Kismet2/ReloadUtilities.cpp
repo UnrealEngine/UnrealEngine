@@ -7,14 +7,16 @@
 #include "Kismet2/ReloadUtilities.h"
 #include "AssetCompilingManager.h"
 #include "Async/AsyncWork.h"
+#include "Engine/BlueprintCompileOptions.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Kismet2/KismetReinstanceUtilities.h"
+#include "K2Node.h"
+#include "Kismet2/ReloadReinstancingBridge.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "Serialization/MemoryWriter.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/StringBuilder.h"
 
@@ -42,203 +44,6 @@ namespace UE::Reload::Private
 		TArray<uint8> Bytes;
 		TMap<FName, FCDOProperty> Properties;
 	};
-
-	/**
-	 * Helper class used for re-instancing native and blueprint classes after hot-reload
-	 */
-	class FReloadClassReinstancer : public FBlueprintCompileReinstancer
-	{
-
-		/** Hot-reloaded version of the old class */
-		UClass* NewClass;
-
-		/** Necessary for delta serialization */
-		TObjectPtr<UObject> CopyOfPreviousCDO;
-
-		/**
-		 * Sets the re-instancer up for new class re-instancing
-		 *
-		 * @param InNewClass Class that has changed after hot-reload
-		 * @param InOldClass Class before it was hot-reloaded
-		 */
-		void SetupNewClassReinstancing(UClass* InNewClass, UClass* InOldClass);
-
-		/**
-		* Sets the re-instancer up for old class re-instancing. Always re-creates the CDO.
-		*
-		* @param InOldClass Class that has NOT changed after hot-reload
-		*/
-		void RecreateCDOAndSetupOldClassReinstancing(UClass* InOldClass);
-
-	public:
-
-		/** Sets the re-instancer up to re-instance native classes */
-		FReloadClassReinstancer(UClass* InNewClass, UClass* InOldClass, UObject* InOldClassCDO,
-			const TSet<UObject*>& InReinstancingObjects, TSet<UBlueprint*>& InCompiledBlueprints);
-
-		/** Destructor */
-		virtual ~FReloadClassReinstancer();
-
-		// FSerializableObject interface
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		// End of FSerializableObject interface
-
-		virtual bool IsClassObjectReplaced() const override { return true; }
-
-		virtual void BlueprintWasRecompiled(UBlueprint* BP, bool bBytecodeOnly) override;
-
-	protected:
-
-		// FBlueprintCompileReinstancer interface
-		virtual bool ShouldPreserveRootComponentOfReinstancedActor() const override { return false; }
-		// End of FBlueprintCompileReinstancer interface
-
-	private:
-		/** Collection of blueprints already recompiled */
-		TSet<UBlueprint*>& CompiledBlueprints;
-	};
-
-	FReloadClassReinstancer::FReloadClassReinstancer(UClass* InNewClass, UClass* InOldClass, UObject* InOldClassCDO, const TSet<UObject*>& InReinstancingObjects, TSet<UBlueprint*>& InCompiledBlueprints)
-		: NewClass(nullptr)
-		, CopyOfPreviousCDO(nullptr)
-		, CompiledBlueprints(InCompiledBlueprints)
-	{
-		ensure(InOldClass);
-		ensure(!HotReloadedOldClass && !HotReloadedNewClass);
-		HotReloadedOldClass = InOldClass;
-		HotReloadedNewClass = InNewClass ? InNewClass : InOldClass;
-		OriginalCDO = InOldClassCDO;
-
-		for (UObject* Object : InReinstancingObjects)
-		{
-			ObjectsThatShouldUseOldStuff.Add(Object);
-		}
-
-		// If InNewClass is NULL, then the old class has not changed after hot-reload.
-		// However, we still need to check for changes to its constructor code (CDO values).
-		if (InNewClass)
-		{
-			SetupNewClassReinstancing(InNewClass, InOldClass);
-
-			TMap<UObject*, UObject*> ClassRedirects;
-			ClassRedirects.Add(InOldClass, InNewClass);
-
-			for (TObjectIterator<UBlueprint> BlueprintIt; BlueprintIt; ++BlueprintIt)
-			{
-				constexpr EArchiveReplaceObjectFlags ReplaceObjectArchFlags = (EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
-				FArchiveReplaceObjectRef<UObject> ReplaceObjectArch(*BlueprintIt, ClassRedirects, ReplaceObjectArchFlags);
-			}
-		}
-		else
-		{
-			RecreateCDOAndSetupOldClassReinstancing(InOldClass);
-		}
-	}
-
-	FReloadClassReinstancer::~FReloadClassReinstancer()
-	{
-		// Make sure the base class does not remove the DuplicatedClass from root, we not always want it.
-		// For example when we're just reconstructing CDOs. Other cases are handled by HotReloadClassReinstancer.
-		DuplicatedClass = nullptr;
-
-		ensure(HotReloadedOldClass);
-		HotReloadedOldClass = nullptr;
-		HotReloadedNewClass = nullptr;
-	}
-
-	void FReloadClassReinstancer::SetupNewClassReinstancing(UClass* InNewClass, UClass* InOldClass)
-	{
-		// Set base class members to valid values
-		ClassToReinstance = InNewClass;
-		DuplicatedClass = InOldClass;
-		bHasReinstanced = false;
-		NewClass = InNewClass;
-
-		SaveClassFieldMapping(InOldClass);
-
-		ObjectsThatShouldUseOldStuff.Add(InOldClass); //CDO of REINST_ class can be used as archetype
-
-		TArray<UClass*> ChildrenOfClass;
-		GetDerivedClasses(InOldClass, ChildrenOfClass);
-		for (auto ClassIt = ChildrenOfClass.CreateConstIterator(); ClassIt; ++ClassIt)
-		{
-			UClass* ChildClass = *ClassIt;
-			UBlueprint* ChildBP = Cast<UBlueprint>(ChildClass->ClassGeneratedBy);
-			if (ChildBP && !ChildBP->HasAnyFlags(RF_BeingRegenerated))
-			{
-				// If this is a direct child, change the parent and relink so the property chain is valid for reinstancing
-				if (!ChildBP->HasAnyFlags(RF_NeedLoad))
-				{
-					if (ChildClass->GetSuperClass() == InOldClass)
-					{
-						ReparentChild(ChildBP);
-					}
-
-					Children.AddUnique(ChildBP);
-					if (ChildBP->ParentClass == InOldClass)
-					{
-						ChildBP->ParentClass = NewClass;
-					}
-				}
-				else
-				{
-					// If this is a child that caused the load of their parent, relink to the REINST class so that we can still serialize in the CDO, but do not add to later processing
-					ReparentChild(ChildClass);
-				}
-			}
-		}
-
-		// Finally, remove the old class from Root so that it can get GC'd and mark it as CLASS_NewerVersionExists
-		InOldClass->RemoveFromRoot();
-		InOldClass->ClassFlags |= CLASS_NewerVersionExists;
-	}
-
-	void FReloadClassReinstancer::RecreateCDOAndSetupOldClassReinstancing(UClass* InOldClass)
-	{
-		// Set base class members to valid values
-		ClassToReinstance = InOldClass;
-		DuplicatedClass = InOldClass;
-		bHasReinstanced = false;
-		NewClass = InOldClass; // The class doesn't change in this case
-
-		SaveClassFieldMapping(InOldClass);
-
-		TArray<UClass*> ChildrenOfClass;
-		GetDerivedClasses(InOldClass, ChildrenOfClass);
-		for (auto ClassIt = ChildrenOfClass.CreateConstIterator(); ClassIt; ++ClassIt)
-		{
-			UClass* ChildClass = *ClassIt;
-			UBlueprint* ChildBP = Cast<UBlueprint>(ChildClass->ClassGeneratedBy);
-			if (ChildBP && !ChildBP->HasAnyFlags(RF_BeingRegenerated))
-			{
-				if (!ChildBP->HasAnyFlags(RF_NeedLoad))
-				{
-					Children.AddUnique(ChildBP);
-					UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(ChildBP->GeneratedClass);
-					UObject* CurrentCDO = BPGC ? BPGC->GetDefaultObject(false) : nullptr;
-					if (CurrentCDO && (OriginalCDO == CurrentCDO->GetArchetype()))
-					{
-						BPGC->OverridenArchetypeForCDO = OriginalCDO;
-					}
-				}
-			}
-		}
-	}
-
-	void FReloadClassReinstancer::AddReferencedObjects(FReferenceCollector& Collector)
-	{
-		FBlueprintCompileReinstancer::AddReferencedObjects(Collector);
-		Collector.AllowEliminatingReferences(false);
-		Collector.AddReferencedObject(CopyOfPreviousCDO);
-		Collector.AllowEliminatingReferences(true);
-	}
-
-	void FReloadClassReinstancer::BlueprintWasRecompiled(UBlueprint* BP, bool bBytecodeOnly)
-	{
-		CompiledBlueprints.Add(BP);
-
-		FBlueprintCompileReinstancer::BlueprintWasRecompiled(BP, bBytecodeOnly);
-	}
 
 	/**
 	* Creates a mem-comparable array of data containing CDO property values.
@@ -733,10 +538,10 @@ namespace UE::Reload::Private
 			{
 				ReinstancedCDOsMap.Add(State.OldClassCDO, NewClass->GetDefaultObject());
 				UClass* NullableNewClass = NewClass == OldClass ? nullptr : NewClass;
-				TSharedPtr<FReloadClassReinstancer> ReinstanceHelper = MakeShareable(new FReloadClassReinstancer(
-					NullableNewClass, OldClass, State.OldClassCDO, ReinstancingObjects, CompiledBlueprints));
+				IReloadReinstancingBridge* Bridge = GetReloadReinstancingBridge();
+				check(Bridge);
 				Ar.Logf(ELogVerbosity::Log, TEXT("Re-instancing %s after reload."), *NewClass->GetName());
-				ReinstanceHelper->ReinstanceObjects(true);
+				Bridge->ReinstanceClassAfterReload(NullableNewClass, OldClass, State.OldClassCDO, ReinstancingObjects, CompiledBlueprints);
 			}
 
 			// Update the default values
@@ -1082,9 +887,12 @@ void FReload::Reinstance()
 		ReinstancingObjects.Add(Pair.Key);
 	}
 
+	IReloadReinstancingBridge* ReinstancingBridge = GetReloadReinstancingBridge();
+	check(ReinstancingBridge);
+
 	// Collect all of the blueprint nodes that are getting updated due to enum/struct changes
 	TMap<UBlueprint*, FBlueprintUpdateInfo> ModifiedBlueprints;
-	FBlueprintEditorUtils::FOnNodeFoundOrUpdated OnNodeFoundOrUpdated = [&ModifiedBlueprints](UBlueprint* Blueprint, UK2Node* Node)
+	TFunction<void(UBlueprint*, UK2Node*)> OnNodeFoundOrUpdated = [&ModifiedBlueprints](UBlueprint* Blueprint, UK2Node* Node)
 	{
 		// Blueprint can be nullptr
 		FBlueprintUpdateInfo& BlueprintUpdateInfo = ModifiedBlueprints.FindOrAdd(Blueprint);
@@ -1106,7 +914,7 @@ void FReload::Reinstance()
 			ChangedStructs.Emplace(Pair.Key, Pair.Key);
 		}
 	}
-	FBlueprintEditorUtils::UpdateScriptStructsInNodes(ChangedStructs, OnNodeFoundOrUpdated);
+	ReinstancingBridge->UpdateScriptStructsInNodes(ChangedStructs, OnNodeFoundOrUpdated);
 
 	// Update all the enumeration nodes
 	TMap<UEnum*, UEnum*> ChangedEnums;
@@ -1119,7 +927,7 @@ void FReload::Reinstance()
 			ChangedEnums.Emplace(Pair.Key, Pair.Value);
 		}
 	}
-	FBlueprintEditorUtils::UpdateEnumsInNodes(ChangedEnums, OnNodeFoundOrUpdated);
+	ReinstancingBridge->UpdateEnumsInNodes(ChangedEnums, OnNodeFoundOrUpdated);
 
 	// Update all the nodes before we could possibly recompile
 	for (TPair<UBlueprint*, FBlueprintUpdateInfo>& KVP : ModifiedBlueprints)
@@ -1149,7 +957,7 @@ void FReload::Reinstance()
 		if (Blueprint && !CompiledBlueprints.Contains(Blueprint))
 		{
 			EBlueprintCompileOptions Options = EBlueprintCompileOptions::SkipGarbageCollection;
-			FKismetEditorUtilities::CompileBlueprint(Blueprint, Options);
+			ReinstancingBridge->CompileBlueprint(Blueprint, Options);
 		}
 	}
 

@@ -5,6 +5,8 @@
 #include "Editor.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
+#include "Engine/LevelScriptActor.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/TextProperty.h"
@@ -50,6 +52,100 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetDebugUtilities)
 
 #define LOCTEXT_NAMESPACE "BlueprintDebugging"
+
+// UnrealEd's BlueprintEditorUtils.cpp still defines its own module-local copy of this category
+// until it relocates here; duplicate same-named instances are supported (as with
+// DEFINE_LOG_CATEGORY_STATIC) and the suppression registry applies per-name.
+#if !UE_MERGED_MODULES
+DEFINE_LOG_CATEGORY(LogBlueprintDebug);
+#endif
+
+//////////////////////////////////////////////////////////////////////////
+// FBlueprintObjectsBeingDebuggedIterator
+
+FBlueprintObjectsBeingDebuggedIterator::FBlueprintObjectsBeingDebuggedIterator(UBlueprint* InBlueprint)
+	: Blueprint(InBlueprint)
+{
+}
+
+UObject* FBlueprintObjectsBeingDebuggedIterator::operator* () const
+{
+	return Blueprint->GetObjectBeingDebugged();
+}
+
+UObject* FBlueprintObjectsBeingDebuggedIterator::operator-> () const
+{
+	return Blueprint->GetObjectBeingDebugged();
+}
+
+FBlueprintObjectsBeingDebuggedIterator& FBlueprintObjectsBeingDebuggedIterator::operator++()
+{
+	Blueprint = NULL;
+	return *this;
+}
+
+bool FBlueprintObjectsBeingDebuggedIterator::IsValid() const
+{
+	return Blueprint != NULL;
+}
+
+
+
+//////////////////////////////////////////////////////////////////////////
+// FObjectsBeingDebuggedIterator
+
+FObjectsBeingDebuggedIterator::FObjectsBeingDebuggedIterator()
+	: SelectedActorsIter(*GEditor->GetSelectedActors())
+	, LevelScriptActorIndex(INDEX_NONE)
+{
+	FindNextLevelScriptActor();
+}
+
+UWorld* FObjectsBeingDebuggedIterator::GetWorld() const
+{
+	return (GEditor->PlayWorld != NULL) ? GEditor->PlayWorld : GWorld;
+}
+
+UObject* FObjectsBeingDebuggedIterator::operator* () const
+{
+	return SelectedActorsIter ? *SelectedActorsIter : (UObject*)(GetWorld()->GetLevel(LevelScriptActorIndex)->GetLevelScriptActor());
+}
+
+UObject* FObjectsBeingDebuggedIterator::operator-> () const
+{
+	return SelectedActorsIter ? *SelectedActorsIter : (UObject*)(GetWorld()->GetLevel(LevelScriptActorIndex)->GetLevelScriptActor());
+}
+
+FObjectsBeingDebuggedIterator& FObjectsBeingDebuggedIterator::operator++()
+{
+	if (SelectedActorsIter)
+	{
+		++SelectedActorsIter;
+	}
+	else
+	{
+		FindNextLevelScriptActor();
+	}
+
+	return *this;
+}
+
+bool FObjectsBeingDebuggedIterator::IsValid() const
+{
+	return SelectedActorsIter || (LevelScriptActorIndex < GetWorld()->GetNumLevels());
+}
+
+void FObjectsBeingDebuggedIterator::FindNextLevelScriptActor()
+{
+	while (++LevelScriptActorIndex < GetWorld()->GetNumLevels())
+	{
+		ULevel* Level = GetWorld()->GetLevel(LevelScriptActorIndex);
+		if ((Level != NULL) && (Level->GetLevelScriptActor() != NULL))
+		{
+			break;
+		}
+	}
+}
 
 enum class EKismetDebuggingMode : uint8
 {
@@ -1333,7 +1429,9 @@ void FKismetDebugUtilities::RestoreBreakpointsOnLoad(const UBlueprint* Blueprint
 
 bool FKismetDebugUtilities::HasDebuggingData(const UBlueprint* Blueprint)
 {
-	return Cast<UBlueprintGeneratedClass>(*Blueprint->GeneratedClass)->GetDebugData().IsValid();
+	UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(*Blueprint->GeneratedClass);
+	check(GeneratedClass);
+	return GeneratedClass->GetDebugData().IsValid();
 }
 
 //////////////////////////////////////////////////////////////////////////
