@@ -32,7 +32,7 @@ class UBlueprintThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 	// End UObject implementation
 
 	/** Notifies the thumbnail scene to refresh components for the specified blueprint */
-	void BlueprintChanged(UBlueprint* Blueprint);
+	UNREALED_API void BlueprintChanged(UBlueprint* Blueprint);
 
 private:
 	void OnBlueprintUnloaded(UBlueprint* Blueprint);

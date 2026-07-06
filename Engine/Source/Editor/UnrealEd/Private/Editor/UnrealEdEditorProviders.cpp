@@ -122,7 +122,7 @@
 
 namespace UE::Private
 {
-	extern UNREALED_API bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph);
+	extern BLUEPRINTGRAPH_API bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph);
 }
 
 // Global (file-scope) lightmap-sample debug selection, defined in StaticLightingDebug.cpp.

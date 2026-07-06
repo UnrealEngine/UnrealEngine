@@ -86,6 +86,13 @@
 
 #define LOCTEXT_NAMESPACE "UnrealEd.Editor"
 
+// FUCSComponentId is declared without an API macro in Engine/InheritableComponentHandler.h; this
+// blueprint-node constructor must be defined in the module of its only caller (below) to link.
+FUCSComponentId::FUCSComponentId(const UK2Node_AddComponent* UCSNode)
+	: GraphNodeGuid(UCSNode->NodeGuid)
+{
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 FSimpleMulticastDelegate								FEditorDelegates::NewCurrentLevel;

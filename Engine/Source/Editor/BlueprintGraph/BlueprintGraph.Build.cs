@@ -36,18 +36,36 @@ public class BlueprintGraph : ModuleRules
 				"ToolMenus",
 				"EditorSubsystem",
 				"UMG",
+				"JsonObjectGraph",
+				"AssetRegistry",
+				"EngineSettings",
+				"FieldNotification",
+				"TypedElementFramework",
+				"TypedElementRuntime",
 			}
+		);
+
+		PublicIncludePathModuleNames.AddRange(
+			[
+				"ClassViewer",
+			]
 		);
 
 		PrivateIncludePathModuleNames.AddRange(
 			[
 				"AssetTools",
+				"Analytics",
+				"Blutility",
+				"LevelEditor",
 			]
 		);
 
 		DynamicallyLoadedModuleNames.AddRange(
 			[
 				"AssetTools",
+				"Blutility",
+				"ClassViewer",
+				"LevelEditor",
 			]
 		);
 

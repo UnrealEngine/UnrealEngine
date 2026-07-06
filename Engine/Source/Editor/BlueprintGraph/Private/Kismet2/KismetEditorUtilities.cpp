@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
+#include "Kismet2/KismetEditorUtilities.h"
+
 #include "CoreMinimal.h"
 
 #include "Kismet2/BlueprintEditorBridge.h"
@@ -50,7 +52,6 @@
 #include "K2Node_Composite.h"
 #include "K2Node_FunctionEntry.h"
 #include "AnimBlueprintEditorBridge.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Engine/SCS_Node.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -139,93 +140,6 @@ protected:
 	}
 };
 
-
-//////////////////////////////////////////////////////////////////////////
-// FBlueprintObjectsBeingDebuggedIterator
-
-FBlueprintObjectsBeingDebuggedIterator::FBlueprintObjectsBeingDebuggedIterator(UBlueprint* InBlueprint)
-	: Blueprint(InBlueprint)
-{
-}
-
-UObject* FBlueprintObjectsBeingDebuggedIterator::operator* () const
-{
-	return Blueprint->GetObjectBeingDebugged();
-}
-
-UObject* FBlueprintObjectsBeingDebuggedIterator::operator-> () const
-{
-	return Blueprint->GetObjectBeingDebugged();
-}
-
-FBlueprintObjectsBeingDebuggedIterator& FBlueprintObjectsBeingDebuggedIterator::operator++()
-{
-	Blueprint = NULL;
-	return *this;
-}
-
-bool FBlueprintObjectsBeingDebuggedIterator::IsValid() const
-{
-	return Blueprint != NULL;
-}
-
-
-
-//////////////////////////////////////////////////////////////////////////
-// FObjectsBeingDebuggedIterator
-
-FObjectsBeingDebuggedIterator::FObjectsBeingDebuggedIterator()
-	: SelectedActorsIter(*GEditor->GetSelectedActors())
-	, LevelScriptActorIndex(INDEX_NONE)
-{
-	FindNextLevelScriptActor();
-}
-
-UWorld* FObjectsBeingDebuggedIterator::GetWorld() const
-{
-	return (GEditor->PlayWorld != NULL) ? GEditor->PlayWorld : GWorld;
-}
-
-UObject* FObjectsBeingDebuggedIterator::operator* () const
-{
-	return SelectedActorsIter ? *SelectedActorsIter : (UObject*)(GetWorld()->GetLevel(LevelScriptActorIndex)->GetLevelScriptActor());
-}
-
-UObject* FObjectsBeingDebuggedIterator::operator-> () const
-{
-	return SelectedActorsIter ? *SelectedActorsIter : (UObject*)(GetWorld()->GetLevel(LevelScriptActorIndex)->GetLevelScriptActor());
-}
-
-FObjectsBeingDebuggedIterator& FObjectsBeingDebuggedIterator::operator++()
-{
-	if (SelectedActorsIter)
-	{
-		++SelectedActorsIter;
-	}
-	else
-	{
-		FindNextLevelScriptActor();
-	}
-
-	return *this;
-}
-
-bool FObjectsBeingDebuggedIterator::IsValid() const
-{
-	return SelectedActorsIter || (LevelScriptActorIndex < GetWorld()->GetNumLevels());
-}
-
-void FObjectsBeingDebuggedIterator::FindNextLevelScriptActor()
-{
-	while (++LevelScriptActorIndex < GetWorld()->GetNumLevels())
-	{
-		ULevel* Level = GetWorld()->GetLevel(LevelScriptActorIndex);
-		if ((Level != NULL) && (Level->GetLevelScriptActor() != NULL))
-		{
-			break;
-		}
-	}
-}
 
 //////////////////////////////////////////////////////////////////////////
 // FBlueprintUnloader

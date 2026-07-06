@@ -612,21 +612,13 @@ void FParamsChangedHelper::EditCreateDelegates(UK2Node_CreateDelegate* CallSite)
 }
 
 //////////////////////////////////////
-// FUCSComponentId
-
-FUCSComponentId::FUCSComponentId(const UK2Node_AddComponent* UCSNode)
-	: GraphNodeGuid(UCSNode->NodeGuid)
-{
-}
-
-//////////////////////////////////////
 // FBlueprintEditorUtils
 
 FBlueprintEditorUtils::FOnRefreshAllNodes FBlueprintEditorUtils::OnRefreshAllNodesEvent;
 
 namespace UE::Private
 {
-bool UNREALED_API GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
+bool BLUEPRINTGRAPH_API GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
 {
 	struct FNodeGraphTraverser
 	{
