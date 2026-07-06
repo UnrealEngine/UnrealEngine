@@ -14,7 +14,7 @@
 #include "StructUtils/UserDefinedStructEditorUtils.h"
 #include "UserDefinedStructEditorData.generated.h"
 
-#define UE_API UNREALED_API
+#define UE_API BLUEPRINTGRAPH_API
 
 class ITransactionObjectAnnotation;
 
@@ -100,12 +100,12 @@ struct FStructVariableDescription
 	UPROPERTY()
 	TMap<FName, FString> MetaData;
 
-	UNREALED_API bool SetPinType(const struct FEdGraphPinType& VarType);
+	BLUEPRINTGRAPH_API bool SetPinType(const struct FEdGraphPinType& VarType);
 
-	UNREALED_API FEdGraphPinType ToPinType() const;
+	BLUEPRINTGRAPH_API FEdGraphPinType ToPinType() const;
 
 	/** Return true if it generates the same property. */
-	UNREALED_API bool HasSameType(const FStructVariableDescription& Other) const;
+	BLUEPRINTGRAPH_API bool HasSameType(const FStructVariableDescription& Other) const;
 
 	// UE_DEPRECATED(4.17)
 	void PostSerialize(const FArchive& Ar);
@@ -154,40 +154,40 @@ public:
 
 public:
 	// UObject interface.
-	UNREALED_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
-	UNREALED_API virtual void Serialize(FArchive& Ar) override;
-	UNREALED_API virtual void PostEditUndo() override;
-	UNREALED_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
-	UNREALED_API virtual void PostLoad() override;
-	UNREALED_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
-	UNREALED_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	BLUEPRINTGRAPH_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	BLUEPRINTGRAPH_API virtual void Serialize(FArchive& Ar) override;
+	BLUEPRINTGRAPH_API virtual void PostEditUndo() override;
+	BLUEPRINTGRAPH_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+	BLUEPRINTGRAPH_API virtual void PostLoad() override;
+	BLUEPRINTGRAPH_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
+	BLUEPRINTGRAPH_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	// End of UObject interface.
 
 	// FEditorUndoClient interface
-	UNREALED_API virtual void PostUndo(bool bSuccess) override;
+	BLUEPRINTGRAPH_API virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 	// End of FEditorUndoClient interface.
 
 
-	UNREALED_API uint32 GenerateUniqueNameIdForMemberVariable();
-	UNREALED_API UUserDefinedStruct* GetOwnerStruct() const;
+	BLUEPRINTGRAPH_API uint32 GenerateUniqueNameIdForMemberVariable();
+	BLUEPRINTGRAPH_API UUserDefinedStruct* GetOwnerStruct() const;
 
-	UNREALED_API const uint8* GetDefaultInstance() const;
-	UNREALED_API virtual void RecreateDefaultInstance(FString* OutLog = nullptr) override;
-	UNREALED_API virtual void ReinitializeDefaultInstance(FString* OutLog = nullptr) override;
-	UNREALED_API void CleanDefaultInstance();
-	UNREALED_API void RefreshValuesFromDefaultInstance();
+	BLUEPRINTGRAPH_API const uint8* GetDefaultInstance() const;
+	BLUEPRINTGRAPH_API virtual void RecreateDefaultInstance(FString* OutLog = nullptr) override;
+	BLUEPRINTGRAPH_API virtual void ReinitializeDefaultInstance(FString* OutLog = nullptr) override;
+	BLUEPRINTGRAPH_API void CleanDefaultInstance();
+	BLUEPRINTGRAPH_API void RefreshValuesFromDefaultInstance();
 	
-	UNREALED_API virtual FString GetTooltip() const override;
-	UNREALED_API virtual FProperty* FindProperty(const UUserDefinedStruct* Struct, FName Name) const override;
-	UNREALED_API virtual FString GetFriendlyNameForProperty(const UUserDefinedStruct* Struct, const FProperty* Property) const override;
+	BLUEPRINTGRAPH_API virtual FString GetTooltip() const override;
+	BLUEPRINTGRAPH_API virtual FProperty* FindProperty(const UUserDefinedStruct* Struct, FName Name) const override;
+	BLUEPRINTGRAPH_API virtual FString GetFriendlyNameForProperty(const UUserDefinedStruct* Struct, const FProperty* Property) const override;
 
 private:
 	// Track the structure change that PostEditUndo undid to pass to FUserDefinedStructureCompilerUtils::CompileStruct
 	FStructureEditorUtils::EStructureEditorChangeInfo CachedStructureChange;
 
 	// Utility function for both PostEditUndo to route through
-	UNREALED_API void ConsolidatedPostEditUndo(FStructureEditorUtils::EStructureEditorChangeInfo ActiveChange);
+	BLUEPRINTGRAPH_API void ConsolidatedPostEditUndo(FStructureEditorUtils::EStructureEditorChangeInfo ActiveChange);
 
 	//Whether the MetaData was loaded from the package and saved in UUserDefinedStructEditorData.
 	UPROPERTY()

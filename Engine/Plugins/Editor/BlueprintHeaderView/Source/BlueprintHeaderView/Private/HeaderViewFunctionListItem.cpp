@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HeaderViewFunctionListItem.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "String/LineEndings.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_FunctionEntry.h"

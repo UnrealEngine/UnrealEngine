@@ -32,7 +32,7 @@
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/TextFilter.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "SPositiveActionButton.h"
 #include "GraphEditorActions.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"

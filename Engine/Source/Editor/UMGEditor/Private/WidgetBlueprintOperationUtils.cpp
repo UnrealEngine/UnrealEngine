@@ -25,7 +25,7 @@
 #include "K2Node_Variable.h"
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"

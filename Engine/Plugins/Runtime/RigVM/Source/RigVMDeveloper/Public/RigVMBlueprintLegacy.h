@@ -26,6 +26,7 @@
 #define UE_API RIGVMDEVELOPER_API
 
 
+class FKismetNameValidator;
 class URigVMBlueprintGeneratedClass;
 
 USTRUCT(meta = (Deprecated = "5.2"))

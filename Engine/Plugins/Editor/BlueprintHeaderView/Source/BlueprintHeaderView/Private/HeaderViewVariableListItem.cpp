@@ -2,7 +2,7 @@
 
 #include "HeaderViewVariableListItem.h"
 #include "EdMode.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "String/LineEndings.h"
 #include "Kismet2/BlueprintEditorUtils.h"

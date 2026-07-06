@@ -17,7 +17,7 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_Tunnel.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Misc/AssertionMacros.h"
 #include "SFixupSelfContextDlg.h"
 #include "Templates/Casts.h"

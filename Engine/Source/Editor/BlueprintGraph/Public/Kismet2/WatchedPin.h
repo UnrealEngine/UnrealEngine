@@ -23,21 +23,21 @@ struct FBlueprintWatchedPin
 {
 	GENERATED_BODY()
 
-	UNREALED_API FBlueprintWatchedPin();
-	UNREALED_API FBlueprintWatchedPin(const UEdGraphPin* Pin);
-	UNREALED_API FBlueprintWatchedPin(const UEdGraphPin* Pin, TArray<FName>&& InPathToProperty);
+	BLUEPRINTGRAPH_API FBlueprintWatchedPin();
+	BLUEPRINTGRAPH_API FBlueprintWatchedPin(const UEdGraphPin* Pin);
+	BLUEPRINTGRAPH_API FBlueprintWatchedPin(const UEdGraphPin* Pin, TArray<FName>&& InPathToProperty);
 
 	/** Returns a reference to the underlying graph pin */
-	UNREALED_API UEdGraphPin* Get() const;
+	BLUEPRINTGRAPH_API UEdGraphPin* Get() const;
 
 	/** Returns a reference to the path to the property we're watching on this pin */
 	const TArray<FName>& GetPathToProperty() const { return PathToProperty; }
 
 	/** Resets the pin watch to the given graph pin */
-	UNREALED_API void SetFromPin(const UEdGraphPin* Pin);
+	BLUEPRINTGRAPH_API void SetFromPin(const UEdGraphPin* Pin);
 
 	/** Move another watched pin struct into this one */
-	UNREALED_API void SetFromWatchedPin(FBlueprintWatchedPin&& Other);
+	BLUEPRINTGRAPH_API void SetFromWatchedPin(FBlueprintWatchedPin&& Other);
 
 	bool operator==(const FBlueprintWatchedPin& Other) const
 	{

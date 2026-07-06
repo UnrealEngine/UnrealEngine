@@ -96,7 +96,7 @@
 #include "FindInBlueprints.h"
 #include "ImaginaryBlueprintData.h"
 #include "SGraphTitleBar.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "Editor.h"
 #include "IDetailsView.h"

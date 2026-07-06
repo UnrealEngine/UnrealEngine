@@ -18,7 +18,7 @@
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Guid.h"
 #include "ScopedTransaction.h"

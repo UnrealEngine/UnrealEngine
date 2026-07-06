@@ -17,7 +17,7 @@
 #include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"

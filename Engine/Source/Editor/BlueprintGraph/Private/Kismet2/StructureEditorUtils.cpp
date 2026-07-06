@@ -979,7 +979,9 @@ bool FStructureEditorUtils::SetMetaData(UUserDefinedStruct* Struct, FGuid VarGui
 
 const FString* FStructureEditorUtils::GetMetaData(const UUserDefinedStruct* Struct, FGuid VarGuid, FName Key)
 {
-	return GetVarDescByGuid(Struct, VarGuid)->MetaData.Find(Key);
+	const FStructVariableDescription* VarDesc = GetVarDescByGuid(Struct, VarGuid);
+	check(VarDesc);
+	return VarDesc->MetaData.Find(Key);
 }
 
 FGuid FStructureEditorUtils::GetGuidForProperty(const FProperty* Property)

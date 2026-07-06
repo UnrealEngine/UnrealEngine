@@ -53,7 +53,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ScriptDisassembler.h"
 #include "ComponentTypeRegistry.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "UserDefinedStructureCompilerUtils.h"
 #include "K2Node_EnumLiteral.h"
 #include "K2Node_SetVariableOnPersistentFrame.h"

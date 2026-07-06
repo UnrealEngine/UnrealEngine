@@ -10,7 +10,7 @@
 #include "RigVMEditorAsset.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Stats/StatsHierarchical.h"
 
 #define LOCTEXT_NAMESPACE "RigVMBlueprintUtils"

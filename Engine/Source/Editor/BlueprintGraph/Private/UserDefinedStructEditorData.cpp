@@ -285,12 +285,15 @@ void UUserDefinedStructEditorData::PreSave(FObjectPreSaveContext ObjectSaveConte
 
 const uint8* UUserDefinedStructEditorData::GetDefaultInstance() const
 {
-	return GetOwnerStruct()->GetDefaultInstance();
+	UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
+	check(ScriptStruct);
+	return ScriptStruct->GetDefaultInstance();
 }
 
 void UUserDefinedStructEditorData::RecreateDefaultInstance(FString* OutLog)
 {
 	UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
+	check(ScriptStruct);
 	ScriptStruct->DefaultStructInstance.Recreate(ScriptStruct);
 	ReinitializeDefaultInstance(OutLog);
 }
@@ -298,6 +301,7 @@ void UUserDefinedStructEditorData::RecreateDefaultInstance(FString* OutLog)
 void UUserDefinedStructEditorData::ReinitializeDefaultInstance(FString* OutLog)
 {
 	UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
+	check(ScriptStruct);
 	uint8* StructData = ScriptStruct->DefaultStructInstance.GetStructMemory();
 	ensure(ScriptStruct->DefaultStructInstance.IsValid() && ScriptStruct->DefaultStructInstance.GetStruct() == ScriptStruct);
 	if (ScriptStruct->DefaultStructInstance.IsValid() && StructData)
@@ -346,7 +350,8 @@ void UUserDefinedStructEditorData::ReinitializeDefaultInstance(FString* OutLog)
 void UUserDefinedStructEditorData::CleanDefaultInstance()
 {
 	UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
-	ensure(!ScriptStruct->DefaultStructInstance.IsValid() || ScriptStruct->DefaultStructInstance.GetStruct() == GetOwnerStruct());
+	check(ScriptStruct);
+	ensure(!ScriptStruct->DefaultStructInstance.IsValid() || ScriptStruct->DefaultStructInstance.GetStruct() == ScriptStruct);
 	ScriptStruct->DefaultStructInstance.Destroy();
 }
 

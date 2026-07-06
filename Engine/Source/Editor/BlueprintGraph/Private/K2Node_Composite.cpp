@@ -17,7 +17,7 @@
 #include "K2Node_EditablePinBase.h"
 #include "K2Node_Event.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealNames.h"

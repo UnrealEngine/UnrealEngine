@@ -79,7 +79,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/ChildActorComponentEditorUtils.h"
 #include "Kismet2/ComponentEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Layout/BasicLayoutWidgetSlot.h"
 #include "Layout/Margin.h"

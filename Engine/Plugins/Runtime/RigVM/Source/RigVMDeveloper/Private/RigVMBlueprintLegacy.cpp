@@ -35,6 +35,7 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Kismet2/WatchedPin.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "RigVMBlueprintUtils.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor/Transactor.h"

@@ -22,7 +22,7 @@
 #include "K2Node_BaseMCDelegate.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Misc/AssertionMacros.h"
 #include "Serialization/Archive.h"
 #include "Settings/EditorStyleSettings.h"

@@ -90,7 +90,7 @@
 #include "NodeDependingOnEnumInterface.h"
 
 #include "BlueprintEditorModule.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 
 #include "Misc/DefaultValueHelper.h"
 #include "ObjectEditorUtils.h"
