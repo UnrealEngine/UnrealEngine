@@ -43,6 +43,7 @@
 #include "Editor/IEditorBlueprintCompilationProvider.h"
 #include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Engine/LevelScriptBlueprint.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
@@ -695,8 +696,19 @@ UClass* UBlueprintGeneratedClass::GetAuthoritativeClass()
 	return (GeneratingBP->GeneratedClass != NULL) ? GeneratingBP->GeneratedClass : this;
 }
 
+// The compilation provider impl binds during Kismet DLL static-init, and the DLL is no longer
+// implicitly resident (UnrealEd stopped linking it). These entry points can be the first provider
+// use during a blueprint load (e.g. level-script finalization in uncooked -game, where UnrealEd's
+// module never starts), so mirror UBlueprint::LoadModulesRequiredForCompilation before dereferencing.
+static void EnsureBlueprintCompilationProviderResident()
+{
+	static IModuleInterface* Dummy = FModuleManager::Get().LoadModule(FName("KismetCompiler"));
+	check(Dummy);
+}
+
 void UBlueprintGeneratedClass::ConditionalRecompileClass(FUObjectSerializeContext* InLoadContext)
 {
+	EnsureBlueprintCompilationProviderResident();
 	GEditorBlueprintCompilationProvider->FlushCompilationQueue(InLoadContext);
 }
 
@@ -704,6 +716,7 @@ void UBlueprintGeneratedClass::FlushCompilationQueueForLevel()
 {
 	if(Cast<ULevelScriptBlueprint>(ClassGeneratedBy))
 	{
+		EnsureBlueprintCompilationProviderResident();
 		GEditorBlueprintCompilationProvider->FlushCompilationQueue(nullptr);
 	}
 }

@@ -425,4 +425,16 @@ void EditorExit()
 	GDebugToolExec = NULL;
 }
 
-IMPLEMENT_MODULE( FDefaultModuleImpl, UnrealEd );
+class FUnrealEdModule : public FDefaultModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		// UnrealEd no longer links Kismet: IBlueprintEditorBridge and the Engine blueprint-compilation
+		// provider bind during Kismet DLL static-init. KismetCompiler links Kismet, so loading it makes
+		// the DLL resident for the whole editor/commandlet session without running Kismet's StartupModule.
+		FModuleManager::Get().LoadModule(TEXT("KismetCompiler"));
+	}
+};
+
+IMPLEMENT_MODULE( FUnrealEdModule, UnrealEd );

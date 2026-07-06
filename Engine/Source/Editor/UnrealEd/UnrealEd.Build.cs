@@ -50,6 +50,7 @@ public class UnrealEd : ModuleRules
 				"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
 				"LevelEditor", // FLevelEditorModule vtable + ILevelEditorBridge, name-loaded
 				"MaterialEditor", // IMaterialEditorModule vtable, name-loaded
+				"Kismet", // IBlueprintEditor/BlueprintEditorModule.h type-only use; linked via IBlueprintEditorBridge
 			}
 		);
 
@@ -143,7 +144,6 @@ public class UnrealEd : ModuleRules
 				"TargetPlatform",
 				"TargetDeviceServices",
 				"EditorWidgets",
-				"Kismet",
 				"JsonUtilities",
 				"Landscape",
 				"Foliage",
@@ -213,6 +213,7 @@ public class UnrealEd : ModuleRules
 				"EditorSettingsViewer",
 				"InputBindingSettingsViewer",
 				"LandscapeEditor",
+				"Kismet", // resident from FUnrealEdModule::StartupModule on; bridge + provider bind at DLL static-init
 				"KismetCompiler",
 				"DetailCustomizations",
 				"ComponentVisualizers",
@@ -272,13 +273,6 @@ public class UnrealEd : ModuleRules
 				}
 			);
 		}
-
-		CircularlyReferencedDependentModules.AddRange(
-			new string[] {
-				"Kismet",
-			}
-		);
-
 
 		// Add include directory for Lightmass
 		PublicIncludePaths.Add("Programs/UnrealLightmass/Public");
