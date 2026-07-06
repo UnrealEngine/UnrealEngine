@@ -10,12 +10,6 @@
 // From AssetRegistry:
 #include "AssetRegistry/ARFilter.h"
 
-// From BlueprintGraph:
-#include "BlueprintNodeSignature.h"
-#include "K2Node.h"
-#include "EdGraphSchema_K2.h"
-#include "K2Node_EditablePinBase.h"
-
 // From GameplayTasks:
 #include "GameplayTaskOwnerInterface.h"
 #include "GameplayTaskTypes.h"
