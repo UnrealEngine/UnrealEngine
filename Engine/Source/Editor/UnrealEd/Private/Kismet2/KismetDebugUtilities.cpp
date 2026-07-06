@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet2/KismetDebugUtilities.h"
+#include "Animation/AnimBlueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "UObject/PropertyPortFlags.h"
@@ -39,9 +40,8 @@
 #include "Logging/TokenizedMessage.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
-#include "AnimGraphNode_Base.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "UObject/UnrealType.h"
-#include "AnimationGraphSchema.h"
 #include "BlueprintEditorSettings.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 
@@ -1475,25 +1475,12 @@ bool FKismetDebugUtilities::CanWatchPin(const UBlueprint* Blueprint, const UEdGr
 	// Forward to schema
 	if (const UEdGraphNode* Node = Pin->GetOwningNode())
 	{
-		if (const UAnimationGraphSchema* AnimationGraphSchema = Cast<UAnimationGraphSchema>(Node->GetSchema()))
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		TOptional<bool> AnimGraphCanWatch = AnimBlueprintEditorBridge->CanWatchAnimGraphPin(Blueprint, Pin, InPathToProperty);
+		if (AnimGraphCanWatch.IsSet())
 		{
-			// Anim graphs need to respect whether they have a binding as they are effectively unlinked
-			bool bHasBinding = false;
-
-			if (UAnimGraphNode_Base* AnimGraphNode = Cast<UAnimGraphNode_Base>(Pin->GetOwningNode()))
-			{
-				if(AnimGraphNode->HasBinding(Pin->GetFName()))
-				{
-					bHasBinding = true;
-				}
-			}
-
-			UEdGraph* Graph = Pin->GetOwningNode()->GetGraph();
-
-			// We allow input pins to be watched only if they have bindings, otherwise we need to follow to output pins
-			const bool bNotAnInputOrBound = (Pin->Direction != EGPD_Input) || bHasBinding;
-
-			return !AnimationGraphSchema->IsMetaPin(*Pin) && bNotAnInputOrBound && !IsPinBeingWatched(Blueprint, Pin, InPathToProperty);
+			return AnimGraphCanWatch.GetValue();
 		}
 		else if (const UEdGraphSchema_K2* K2Schema = Cast<UEdGraphSchema_K2>(Node->GetSchema()))
 		{
@@ -1933,16 +1920,19 @@ FKismetDebugUtilities::EWatchTextResult FKismetDebugUtilities::FindDebuggingData
 
 			if (!PropertyBase && AnimBlueprintGeneratedClass)
 			{
+				IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+				check(AnimBlueprintEditorBridge);
+
 				// are we linked to an anim graph node?
 				UEdGraphPin* LinkedPin = nullptr;
 				const FProperty* LinkedProperty = Property;
-				const UAnimGraphNode_Base* Node = Cast<UAnimGraphNode_Base>(WatchPin->GetOuter());
+				const UEdGraphNode* Node = AnimBlueprintEditorBridge->GetAnimGraphNode(WatchPin->GetOuter());
 				if (Node == nullptr && WatchPin->LinkedTo.Num() > 0)
 				{
 					LinkedPin = WatchPin->LinkedTo[0];
 					// When we change Node we *must* change Property, so it's still a sub-element of that.
 					LinkedProperty = FKismetDebugUtilities::FindClassPropertyForPin(Blueprint, LinkedPin);
-					Node = Cast<UAnimGraphNode_Base>(LinkedPin->GetOuter());
+					Node = AnimBlueprintEditorBridge->GetAnimGraphNode(LinkedPin->GetOuter());
 				}
 
 				if (Node && LinkedProperty)

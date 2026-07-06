@@ -81,17 +81,7 @@
 #include "K2Node_TemporaryVariable.h"
 #include "K2Node_Timeline.h"
 #include "K2Node_Knot.h"
-#include "AnimGraphNode_StateMachineBase.h"
-#include "AnimStateNodeBase.h"
-#include "AnimStateNode.h"
-#include "AnimStateTransitionNode.h"
-#include "AnimationTransitionSchema.h"
-#include "AnimationGraph.h"
-#include "AnimationGraphSchema.h"
-#include "AnimationStateMachineGraph.h"
-#include "AnimationTransitionGraph.h"
-#include "AnimStateConduitNode.h"
-#include "AnimGraphNode_StateMachine.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Kismet2/StructureEditorUtils.h"
@@ -122,8 +112,6 @@
 #include "BaseWidgetBlueprint.h"
 #include "Components/Widget.h"
 #include "UObject/UObjectThreadContext.h"
-#include "AnimGraphNode_LinkedInputPose.h"
-#include "AnimGraphNode_Root.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/FeedbackContext.h"
@@ -3524,10 +3512,14 @@ bool FBlueprintEditorUtils::DoesSupportLocalVariables(UEdGraph const* InGraph)
 	if(InGraph)
 	{
 		UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(InGraph);
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		const EAnimBlueprintGraphKind GraphKind = AnimBlueprintEditorBridge->GetGraphKind(InGraph);
 		return Blueprint
 			&& Blueprint->BlueprintType != BPTYPE_Interface
 			&& InGraph->GetSchema()->GetGraphType(InGraph) == EGraphType::GT_Function
-			&& !InGraph->IsA(UAnimationTransitionGraph::StaticClass());
+			&& GraphKind != EAnimBlueprintGraphKind::TransitionRule
+			&& GraphKind != EAnimBlueprintGraphKind::Conduit;
 	}
 	return false;
 }
@@ -4261,55 +4253,11 @@ void FBlueprintEditorUtils::SetBlueprintFunctionOrMacroCategory(UEdGraph* Graph,
 	}
 }
 
-UAnimGraphNode_Root* FBlueprintEditorUtils::GetAnimGraphRoot(UEdGraph* InGraph)
-{
-	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
-	{
-		TArray<UAnimGraphNode_Root*> Roots;
-		InGraph->GetNodesOfClass<UAnimGraphNode_Root>(Roots);
-		check(Roots.Num() == 1);
-
-		return Roots[0];
-	}
-	return nullptr;
-}
-
 void FBlueprintEditorUtils::SetAnimationGraphLayerGroup(UEdGraph* InGraph, const FText& InGroupName)
 {
-	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
-	{
-		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.ToString());
-		UAnimGraphNode_Root* Root = GetAnimGraphRoot(InGraph);
-		if(NewGroup != Root->Node.GetGroup())
-		{
-			FScopedTransaction Transaction(LOCTEXT("SetAnimationGraphLayerGroup", "Set Group"));
-
-			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(InGraph);
-		
-			Root->Modify();
-
-			UFunction* Function = nullptr;
-			for (TFieldIterator<UFunction> FunctionIt(Blueprint->SkeletonGeneratedClass, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
-			{
-				if (FunctionIt->GetName() == InGraph->GetName())
-				{
-					Function = *FunctionIt;
-					break;
-				}
-			}
-
-		
-			Root->Node.SetGroup(NewGroup);
-
-			if (Function)
-			{
-				Function->Modify();
-				Function->SetMetaData(FBlueprintMetadata::MD_FunctionCategory, NewGroup == NAME_None ? TEXT("") : *NewGroup.ToString());
-			}
-
-			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
-		}
-	}
+	IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+	check(AnimBlueprintEditorBridge);
+	AnimBlueprintEditorBridge->SetAnimationGraphLayerGroup(InGraph, InGroupName);
 }
 
 int32 FBlueprintEditorUtils::FindIndexOfGraphInParent(UEdGraph* Graph)
@@ -6572,7 +6520,9 @@ bool FBlueprintEditorUtils::ImplementNewInterface(UBlueprint* Blueprint, FTopLev
 			UEdGraph* NewGraph;
 			if(bIsAnimFunction)
 			{
-				NewGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FunctionName, UAnimationGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
+				IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+				check(AnimBlueprintEditorBridge);
+				NewGraph = AnimBlueprintEditorBridge->CreateAnimationGraph(Blueprint, FunctionName);
 			}
 			else
 			{
@@ -6852,12 +6802,9 @@ void FBlueprintEditorUtils::PromoteGraphFromInterfaceOverride(UBlueprint* InBlue
 	}
 
 	// Promote any animation linked input poses
-	TArray<UAnimGraphNode_LinkedInputPose*> LinkedInputPoseNodes;
-	InInterfaceGraph->GetNodesOfClass(LinkedInputPoseNodes);
-	for (UAnimGraphNode_LinkedInputPose* LinkedInputPoseNode : LinkedInputPoseNodes)
-	{
-		LinkedInputPoseNode->PromoteFromInterfaceOverride();
-	}
+	IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+	check(AnimBlueprintEditorBridge);
+	AnimBlueprintEditorBridge->PromoteInterfaceLinkedInputPoseNodes(InInterfaceGraph);
 }
 
 void FBlueprintEditorUtils::CleanNullGraphReferencesRecursive(UEdGraph* Graph)
@@ -7418,7 +7365,9 @@ static void ConformInterfaceByGUID(const UBlueprint* Blueprint, const FBPInterfa
 	// Conform anim layers before interface graphs as GUIDs may need to be set up in older assets.
 	if (const UAnimBlueprint * AnimBlueprint = Cast<UAnimBlueprint>(Blueprint))
 	{
-		UAnimationGraphSchema::ConformAnimLayersByGuid(AnimBlueprint, CurrentInterfaceDesc);
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		AnimBlueprintEditorBridge->ConformAnimLayersByGuid(AnimBlueprint, CurrentInterfaceDesc);
 	}
 
 	// Attempt to conform by GUID if we have a blueprint interface
@@ -7603,15 +7552,17 @@ static void ConformInterfaceByName(UBlueprint* Blueprint, FBPInterfaceDescriptio
 				}
 				else if(Function->HasMetaData(FBlueprintMetadata::MD_AnimBlueprintFunction))
 				{
+					IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+					check(AnimBlueprintEditorBridge);
 					if (UEdGraph** FunctionGraphPtr = InterfaceFunctionGraphs.Find(FunctionName))
 					{
-						UAnimationGraphSchema::ConformAnimGraphToInterface(Blueprint, *(*FunctionGraphPtr), Function);
+						AnimBlueprintEditorBridge->ConformAnimGraphToInterface(Blueprint, *(*FunctionGraphPtr), Function);
 					}
 					// We perform the check here to avoid creating a graph if it isnt implemented in the full interface (note not the skeleton interface that we are iterating over)
 					// this is to avoid creating it then removing the graph below if it isnt present in the full class, which will cause a name conflict second time around
 					else if(FindUField<UFunction>(CurrentInterfaceDesc.Interface, FunctionName))
 					{
-						UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FunctionName, UAnimationGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
+						UEdGraph* NewGraph = AnimBlueprintEditorBridge->CreateAnimationGraph(Blueprint, FunctionName);
 						NewGraph->bAllowDeletion = false;
 						NewGraph->InterfaceGuid = FBlueprintEditorUtils::FindInterfaceFunctionGuid(Function, CurrentInterfaceDesc.Interface);
 						CurrentInterfaceDesc.Graphs.Add(NewGraph);
@@ -7757,47 +7708,9 @@ void FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(UBlueprint* InBlueprin
 {
 	if (UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(InBlueprint))
 	{
-		// Ensure all transition graphs have the correct schema
-		TArray<UAnimStateTransitionNode*> TransitionNodes;
-		GetAllNodesOfClass<UAnimStateTransitionNode>(AnimBlueprint, /*out*/ TransitionNodes);
-		for (UAnimStateTransitionNode* Node : TransitionNodes)
-		{
-			UEdGraph* TestGraph = Node->BoundGraph;
-			if (TestGraph->Schema == UAnimationGraphSchema::StaticClass())
-			{
-				TestGraph->Schema = UAnimationTransitionSchema::StaticClass();
-			}
-		}
-
-		// Handle a reparented anim blueprint that either needs or no longer needs an anim graph
-		if(AnimBlueprint->BlueprintType != BPTYPE_Interface)
-		{
-			if (UAnimBlueprint::FindRootAnimBlueprint(AnimBlueprint) == nullptr)
-			{
-				// Add an anim graph if not present
-				if (FindObject<UEdGraph>(AnimBlueprint, *(UEdGraphSchema_K2::GN_AnimGraph.ToString())) == nullptr)
-				{
-					UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(AnimBlueprint, UEdGraphSchema_K2::GN_AnimGraph, UAnimationGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
-					FBlueprintEditorUtils::AddDomainSpecificGraph(AnimBlueprint, NewGraph);
-					AnimBlueprint->LastEditedDocuments.Add(NewGraph);
-					NewGraph->bAllowDeletion = false;
-				}
-			}
-			else
-			{
-				// Remove an anim graph if present
-				for (int32 i = 0; i < AnimBlueprint->FunctionGraphs.Num(); ++i)
-				{
-					UEdGraph* FuncGraph = AnimBlueprint->FunctionGraphs[i];
-					if ((FuncGraph != nullptr) && (FuncGraph->GetFName() == UEdGraphSchema_K2::GN_AnimGraph))
-					{
-						UE_LOGF(LogBlueprint, Log, "!!! Removing AnimGraph from %ls, because it has a parent anim blueprint that defines the AnimGraph", *AnimBlueprint->GetPathName());
-						AnimBlueprint->FunctionGraphs.RemoveAt(i);
-						break;
-					}
-				}
-			}
-		}
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		AnimBlueprintEditorBridge->UpdateOutOfDateAnimBlueprint(AnimBlueprint);
 	}
 }
 

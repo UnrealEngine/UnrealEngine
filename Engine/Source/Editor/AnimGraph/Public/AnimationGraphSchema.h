@@ -18,6 +18,7 @@ class UPhysicsAsset;
 struct FBPInterfaceDescription;
 class UAnimGraphNode_Base;
 class UAnimGraphNode_LinkedAnimGraphBase;
+class UAnimGraphNode_Root;
 
 UCLASS(MinimalAPI)
 class UAnimationGraphSchema : public UEdGraphSchema_K2
@@ -110,6 +111,12 @@ class UAnimationGraphSchema : public UEdGraphSchema_K2
 
 	/** Conforms an anim graph to an interface function */
 	ANIMGRAPH_API static void ConformAnimGraphToInterface(UBlueprint* InBlueprint, UEdGraph& InGraph, UFunction* InFunction);
+
+	/** Returns the root node of an animation graph, or nullptr if the graph does not use an animation graph schema */
+	ANIMGRAPH_API static UAnimGraphNode_Root* GetAnimGraphRoot(UEdGraph* InGraph);
+
+	/** Sets the layer group on an animation graph's root node; no-op for non-animation graphs */
+	ANIMGRAPH_API static void SetAnimationGraphLayerGroup(UEdGraph* InGraph, const FText& InGroupName);
 
 	/** Conforms anim layer nodes to an interface desc by GUID */
 	ANIMGRAPH_API static void ConformAnimLayersByGuid(const UAnimBlueprint* InAnimBlueprint, const FBPInterfaceDescription& CurrentInterfaceDesc);

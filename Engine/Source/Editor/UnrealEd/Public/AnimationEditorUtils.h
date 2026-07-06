@@ -27,7 +27,6 @@ class UEdGraph;
 class UPoseWatch;
 class UEdGraphNode;
 class UAnimBlueprintGeneratedClass;
-class UAnimGraphNode_Base;
 
 /** dialog to prompt users to decide an animation asset name */
 class SCreateAnimationAssetDlg : public SWindow

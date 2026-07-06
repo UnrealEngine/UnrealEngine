@@ -328,7 +328,7 @@ FReply FAnimGraphDetails::OnRemoveInputPoseClicked(UAnimGraphNode_LinkedInputPos
 
 FText FAnimGraphDetails::OnGetGroupText() const
 {
-	UAnimGraphNode_Root* Root = FBlueprintEditorUtils::GetAnimGraphRoot(Graph);
+	UAnimGraphNode_Root* Root = UAnimationGraphSchema::GetAnimGraphRoot(Graph);
 	if (Root->Node.GetGroup() == FAnimNode_Root::DefaultSharedGroup)
 	{
 		return LOCTEXT("DefaultGroupSharedGroup", "Default Shared Group");
@@ -352,7 +352,7 @@ void FAnimGraphDetails::OnGroupTextCommitted(const FText& NewText, ETextCommit::
 			GroupName = FText::GetEmpty();
 		}
 
-		FBlueprintEditorUtils::SetAnimationGraphLayerGroup(Graph, GroupName);
+		UAnimationGraphSchema::SetAnimationGraphLayerGroup(Graph, GroupName);
 
 		AnimBlueprintEditorPtr.Pin()->RefreshMyBlueprint();
 
@@ -370,7 +370,7 @@ void FAnimGraphDetails::OnGroupSelectionChanged(TSharedPtr<FText> ProposedSelect
 			GroupName = FText::GetEmpty();
 		}
 
-		FBlueprintEditorUtils::SetAnimationGraphLayerGroup(Graph, GroupName);
+		UAnimationGraphSchema::SetAnimationGraphLayerGroup(Graph, GroupName);
 		AnimBlueprintEditorPtr.Pin()->RefreshMyBlueprint();
 
 		GroupListView.Pin()->ClearSelection();
@@ -403,7 +403,7 @@ void FAnimGraphDetails::RefreshGroupSource()
 
 	GroupSource.Empty();
 
-	UAnimGraphNode_Root* Root = FBlueprintEditorUtils::GetAnimGraphRoot(Graph);
+	UAnimGraphNode_Root* Root = UAnimationGraphSchema::GetAnimGraphRoot(Graph);
 	if(Root->Node.GetGroup() != NAME_None)
 	{
 		GroupSource.Add(MakeShared<FText>(LOCTEXT("DefaultGroupUngrouped", "Ungrouped")));

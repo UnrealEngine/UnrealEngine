@@ -3,7 +3,6 @@
 #include "DetailsDiff.h"
 
 #include "BlueprintDetailsCustomization.h"
-#include "BlueprintEditorLibrary.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "Algo/Copy.h"
@@ -19,8 +18,12 @@
 #include "PropertyEditorModule.h"
 #include "PropertyPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Editor.h"
 #include "Engine/MemberReference.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "EngineLogs.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -43,6 +46,54 @@ FDetailsDiff::FDetailsDiff( const UObject* InObject, FDetailsDiff::FOnDisplayedP
 {
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+// Reparents the blueprint and recompiles it, allowing CDO reference replacement if compiling during PIE
+static void ReparentBlueprint(UBlueprint* Blueprint, UClass* NewParentClass)
+{
+	if (!Blueprint || !NewParentClass)
+	{
+		UE_LOGF(LogBlueprint, Warning, "Failed to reparent blueprint!");
+		return;
+	}
+
+	if (NewParentClass == Blueprint->ParentClass)
+	{
+		UE_LOGF(LogBlueprint, Warning, "'%ls' is already parented to class '%ls'!", *Blueprint->GetFriendlyName(), *NewParentClass->GetName());
+		return;
+	}
+
+	// There could be possible data loss if reparenting outside the current class hierarchy
+	if (!Blueprint->ParentClass || !NewParentClass->GetDefaultObject()->IsA(Blueprint->ParentClass))
+	{
+		UE_LOGF(LogBlueprint, Warning, "'%ls' class hierarchy is changing, there could be possible data loss!", *Blueprint->GetFriendlyName());
+	}
+
+	Blueprint->ParentClass = NewParentClass;
+
+	if (Blueprint->SimpleConstructionScript != nullptr)
+	{
+		Blueprint->SimpleConstructionScript->ValidateSceneRootNodes();
+	}
+
+	FBlueprintEditorUtils::RefreshAllNodes(Blueprint);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+
+	EBlueprintCompileOptions CompileOptions
+	{
+			EBlueprintCompileOptions::SkipSave
+		|	EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing
+		|	EBlueprintCompileOptions::SkipNewVariableDefaultsDetection
+	};
+
+	// If compilation is enabled during PIE/simulation, references to the CDO might be held by a script variable.
+	// Thus, we set the flag to direct the compiler to allow those references to be replaced during reinstancing.
+	if (GEditor && GEditor->PlayWorld != nullptr)
+	{
+		CompileOptions |= EBlueprintCompileOptions::IncludeCDOInReferenceReplacement;
+	}
+
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, CompileOptions);
+}
 
 class DOBPDetailsCustomization : public IDetailCustomization
 {
@@ -137,7 +188,7 @@ public:
 	void OnClassPicked(UClass* PickedClass) const
 	{
 		ParentClassComboButton->SetIsOpen(false);
-		UBlueprintEditorLibrary::ReparentBlueprint(Blueprint.Get(), PickedClass);
+		ReparentBlueprint(Blueprint.Get(), PickedClass);
 	}
 private:
 	TWeakObjectPtr<UBlueprint> Blueprint;

@@ -49,8 +49,7 @@
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_Composite.h"
 #include "K2Node_FunctionEntry.h"
-#include "AnimationGraph.h"
-#include "AnimationGraphSchema.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Engine/SCS_Node.h"
@@ -503,7 +502,9 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprint(UClass* ParentClass, UObject
 			if(AnimBP->BlueprintType != BPTYPE_Interface)
 			{
 				// Only allow an anim graph if there isn't one in a parent blueprint
-				UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(AnimBP, UEdGraphSchema_K2::GN_AnimGraph, UAnimationGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
+				IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+				check(AnimBlueprintEditorBridge);
+				UEdGraph* NewGraph = AnimBlueprintEditorBridge->CreateAnimationGraph(AnimBP, UEdGraphSchema_K2::GN_AnimGraph);
 				FBlueprintEditorUtils::AddDomainSpecificGraph(NewBP, NewGraph);
 				NewBP->LastEditedDocuments.Add(NewGraph);
 				NewGraph->bAllowDeletion = false;

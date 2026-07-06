@@ -2,19 +2,14 @@
 
 #include "SBlueprintPalette.h"
 
-#include "AnimStateConduitNode.h"
-#include "AnimationBlendSpaceSampleGraph.h"
-#include "AnimationGraph.h"
-#include "AnimationStateGraph.h"
-#include "AnimationStateMachineGraph.h"
-#include "AnimationCustomTransitionGraph.h"
-#include "AnimationStateMachineSchema.h"
-#include "AnimationTransitionGraph.h"
+#include "AnimBlueprintEditorBridge.h"
+#include "Animation/AnimBlueprint.h"
+#include "Animation/AnimBlueprintGeneratedClass.h"
+#include "Animation/AnimClassInterface.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
-#include "BlendSpaceGraph.h"
 #include "BlueprintActionMenuItem.h"
 #include "BlueprintActionMenuUtils.h"
 #include "BlueprintDragDropMenuItem.h"
@@ -242,49 +237,42 @@ static void GetSubGraphIcon(FEdGraphSchemaAction_K2Graph const* const ActionIn, 
 		break;
 	case EEdGraphSchemaAction_K2Graph::Subgraph:
 		{
-			if (Cast<UAnimationStateMachineGraph>(ActionIn->EdGraph))
+			IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+			check(AnimBlueprintEditorBridge);
+			switch (AnimBlueprintEditorBridge->GetGraphKind(ActionIn->EdGraph))
 			{
+			case EAnimBlueprintGraphKind::StateMachine:
 				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.StateMachine_16x") );
 				ToolTipOut = LOCTEXT("AnimationStateMachineGraph_ToolTip", "Animation State Machine");
-			}
-			else if (Cast<UAnimationStateGraph>(ActionIn->EdGraph))
-			{
+				break;
+			case EAnimBlueprintGraphKind::State:
 				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.State_16x") );
 				ToolTipOut = LOCTEXT("AnimationState_ToolTip", "Animation State");
-			}
-			else if (Cast<UAnimationTransitionGraph>(ActionIn->EdGraph))
-			{
-				UAnimStateConduitNode* EdGraphOuter = Cast<UAnimStateConduitNode>(ActionIn->EdGraph->GetOuter());
-				if (EdGraphOuter)
-				{
-					IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.Conduit_16x"));
-					ToolTipOut = LOCTEXT("ConduitGraph_ToolTip", "Conduit");
-				}
-				else
-				{
-					IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.Rule_16x"));
-					ToolTipOut = LOCTEXT("AnimationTransitionGraph_ToolTip", "Animation Transition Rule");
-				}
-			}
-			else if (Cast<UBlendSpaceGraph>(ActionIn->EdGraph))
-			{
+				break;
+			case EAnimBlueprintGraphKind::Conduit:
+				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.Conduit_16x"));
+				ToolTipOut = LOCTEXT("ConduitGraph_ToolTip", "Conduit");
+				break;
+			case EAnimBlueprintGraphKind::TransitionRule:
+				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.Rule_16x"));
+				ToolTipOut = LOCTEXT("AnimationTransitionGraph_ToolTip", "Animation Transition Rule");
+				break;
+			case EAnimBlueprintGraphKind::BlendSpace:
 				IconOut = FAppStyle::GetBrush(TEXT("BlendSpace.Graph") );
 				ToolTipOut = LOCTEXT("BlendSpace_ToolTip", "BlendSpace");
-			}
-			else if (Cast<UAnimationBlendSpaceSampleGraph>(ActionIn->EdGraph))
-			{
+				break;
+			case EAnimBlueprintGraphKind::BlendSpaceSample:
 				IconOut = FAppStyle::GetBrush(TEXT("BlendSpace.SampleGraph") );
 				ToolTipOut = LOCTEXT("BlendSpaceSample_ToolTip", "BlendSpace Sample");
-			}
-			else if (Cast<UAnimationCustomTransitionGraph>(ActionIn->EdGraph))
-			{
+				break;
+			case EAnimBlueprintGraphKind::CustomTransition:
 				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.SubGraph_16x"));
 				ToolTipOut = LOCTEXT("CustomBlendGraph_ToolTip", "Custom Blend");
-			}
-			else
-			{
+				break;
+			default:
 				IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.SubGraph_16x") );
 				ToolTipOut = LOCTEXT("EventSubgraph_ToolTip", "Event Subgraph");
+				break;
 			}
 		}
 		break;
@@ -348,7 +336,9 @@ static void GetSubGraphIcon(FEdGraphSchemaAction_K2Graph const* const ActionIn, 
 			}
 			else
 			{
-				if (ActionIn->EdGraph->IsA(UAnimationGraph::StaticClass()))
+				IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+				check(AnimBlueprintEditorBridge);
+				if (AnimBlueprintEditorBridge->IsAnimationGraph(ActionIn->EdGraph))
 				{
 					IconOut = FAppStyle::GetBrush(TEXT("GraphEditor.Animation_16x"));
 				}
@@ -364,7 +354,7 @@ static void GetSubGraphIcon(FEdGraphSchemaAction_K2Graph const* const ActionIn, 
 					const bool bIsPureFunction = Function && Function->HasAnyFunctionFlags(FUNC_BlueprintPure);
 
 					IconOut = FAppStyle::GetBrush(bIsPureFunction ? TEXT("GraphEditor.PureFunction_16x") : TEXT("GraphEditor.Function_16x"));
-					if (ActionIn->EdGraph->IsA(UAnimationGraph::StaticClass()))
+					if (AnimBlueprintEditorBridge->IsAnimationGraph(ActionIn->EdGraph))
 					{
 						ToolTipOut = LOCTEXT("AnimationGraph_Tooltip", "Animation Graph");
 					}
@@ -2141,8 +2131,10 @@ TSharedPtr<SToolTip> SBlueprintPaletteItem::ConstructToolTipWidget() const
 			DocExcerptRef.DocLink = TEXT("Shared/Editors/BlueprintEditor/GraphTypes");
 			DocExcerptRef.DocExcerptName = TEXT("Event");
 		}
+		// Note: FEdGraphSchemaAction_NewStateComment (checked here before it moved out of reach) does not
+		// override GetTypeId, so the comparison has always resolved to the base action type id
 		else if (PaletteAction->GetTypeId() == FEdGraphSchemaAction_K2AddComment::StaticGetTypeId() ||
-			PaletteAction->GetTypeId() == FEdGraphSchemaAction_NewStateComment::StaticGetTypeId())
+			PaletteAction->GetTypeId() == FEdGraphSchemaAction::StaticGetTypeId())
 		{
 			// Taking tooltip from action is fine
 			const UEdGraphNode_Comment* DefaultComment = GetDefault<UEdGraphNode_Comment>();

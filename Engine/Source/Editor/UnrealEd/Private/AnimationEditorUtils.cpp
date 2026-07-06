@@ -38,7 +38,7 @@
 #include "Animation/AimOffsetBlendSpace1D.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimNodeBase.h"
-#include "AnimGraphNode_Base.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -853,20 +853,9 @@ namespace AnimationEditorUtils
 	void RemovePoseWatch(UPoseWatch* PoseWatch, UAnimBlueprint* AnimBlueprintIfKnown)
 	{
 #if WITH_EDITORONLY_DATA
-		if (UAnimGraphNode_Base* TargetNode = Cast<UAnimGraphNode_Base>(PoseWatch->Node))
-		{
-			UAnimBlueprint* AnimBlueprint = AnimBlueprintIfKnown ? AnimBlueprintIfKnown : Cast<UAnimBlueprint>(FBlueprintEditorUtils::FindBlueprintForNode(TargetNode));
-			if (AnimBlueprint)
-			{
-				AnimBlueprint->PoseWatches.Remove(PoseWatch);
-				if (UAnimBlueprintGeneratedClass* AnimBPGenClass = AnimBlueprint->GetAnimBlueprintGeneratedClass())
-				{
-					int32 LinkID = AnimBPGenClass->GetLinkIDForNode<FAnimNode_Base>(Cast<UAnimGraphNode_Base>(PoseWatch->Node));
-					AnimBPGenClass->GetAnimBlueprintDebugData().RemovePoseWatch(LinkID);
-					OnPoseWatchesChangedDelegate.Broadcast(AnimBlueprint, TargetNode);
-				}
-			}
-		}
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		AnimBlueprintEditorBridge->RemovePoseWatch(PoseWatch, AnimBlueprintIfKnown);
 #endif
 	}
 

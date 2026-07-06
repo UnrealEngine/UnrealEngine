@@ -102,7 +102,6 @@
 #include "IDetailsView.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Stats/StatsHierarchical.h"
-#include "BlueprintEditorLibrary.h"
 #include "BlueprintNamespaceHelper.h"
 #include "BlueprintNamespaceUtilities.h"
 
@@ -141,12 +140,7 @@
 #include "ClassViewerFilter.h"
 #include "SPinTypeSelector.h"
 #include "Animation/AnimBlueprint.h"
-#include "AnimStateConduitNode.h"
-#include "AnimationGraphSchema.h"
-#include "AnimationGraph.h"
-#include "AnimationStateGraph.h"
-#include "AnimationStateMachineSchema.h"
-#include "AnimationTransitionGraph.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "BlueprintEditorModes.h"
 #include "BlueprintEditorSettings.h"
 #include "Settings/EditorProjectSettings.h"
@@ -173,8 +167,6 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
-#include "BlendSpaceGraph.h"
-#include "AnimationBlendSpaceSampleGraph.h"
 #include "SSubobjectEditor.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorSCSEditorUICustomization.h"
@@ -192,6 +184,13 @@
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintEditor, Log, All);
 
 #define LOCTEXT_NAMESPACE "BlueprintEditor"
+
+static IAnimBlueprintEditorBridge* GetAnimBlueprintEditorBridgeChecked()
+{
+	IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+	check(AnimBlueprintEditorBridge);
+	return AnimBlueprintEditorBridge;
+}
 
 static int32 EnableAutomaticLibraryAssetLoading = 1;
 static FAutoConsoleVariableRef CVarEnableAutomaticLibraryAssetLoading(
@@ -688,17 +687,14 @@ const FSlateBrush* FBlueprintEditor::GetGlyphForGraph(const UEdGraph* Graph, boo
 			break;
 		case GT_Function:
 			{
-				if ( Graph->IsA(UAnimationTransitionGraph::StaticClass()) )
+				const EAnimBlueprintGraphKind GraphKind = GetAnimBlueprintEditorBridgeChecked()->GetGraphKind(Graph);
+				if ( GraphKind == EAnimBlueprintGraphKind::Conduit )
 				{
-					UObject* GraphOuter = Graph->GetOuter();
-					if ( GraphOuter != nullptr && GraphOuter->IsA(UAnimStateConduitNode::StaticClass()) )
-					{
-						ReturnValue = FAppStyle::GetBrush( bInLargeIcon ? TEXT("GraphEditor.Conduit_24x") : TEXT("GraphEditor.Conduit_16x") );
-					}
-					else
-					{
-						ReturnValue = FAppStyle::GetBrush( bInLargeIcon ? TEXT("GraphEditor.Rule_24x") : TEXT("GraphEditor.Rule_16x") );
-					}
+					ReturnValue = FAppStyle::GetBrush( bInLargeIcon ? TEXT("GraphEditor.Conduit_24x") : TEXT("GraphEditor.Conduit_16x") );
+				}
+				else if ( GraphKind == EAnimBlueprintGraphKind::TransitionRule )
+				{
+					ReturnValue = FAppStyle::GetBrush( bInLargeIcon ? TEXT("GraphEditor.Rule_24x") : TEXT("GraphEditor.Rule_16x") );
 				}
 				else
 				{
@@ -726,15 +722,16 @@ const FSlateBrush* FBlueprintEditor::GetGlyphForGraph(const UEdGraph* Graph, boo
 			break;
 		case GT_Animation:
 			{
-				if ( Graph->IsA(UAnimationStateGraph::StaticClass()) )
+				const EAnimBlueprintGraphKind GraphKind = GetAnimBlueprintEditorBridgeChecked()->GetGraphKind(Graph);
+				if ( GraphKind == EAnimBlueprintGraphKind::State )
 				{
 					ReturnValue = FAppStyle::GetBrush( bInLargeIcon ? TEXT("GraphEditor.State_24x") : TEXT("GraphEditor.State_16x") );
 				}
-				else if ( Graph->IsA(UBlendSpaceGraph::StaticClass()) )
+				else if ( GraphKind == EAnimBlueprintGraphKind::BlendSpace )
 				{
 					ReturnValue = FAppStyle::GetBrush(TEXT("BlendSpace.Graph") );
 				}
-				else if ( Graph->IsA(UAnimationBlendSpaceSampleGraph::StaticClass()) )
+				else if ( GraphKind == EAnimBlueprintGraphKind::BlendSpaceSample )
 				{
 					ReturnValue = FAppStyle::GetBrush(TEXT("BlendSpace.SampleGraph") );
 				}
@@ -4380,13 +4377,52 @@ void FBlueprintEditor::RefreshAllNodes_OnClicked()
 	Compile();
 }
 
+// Finds any BP variables that are unused; returns true if there was at least one variable that could be checked
+static bool GatherUnusedVariables(const UBlueprint* Blueprint, TArray<FProperty*>& OutProperties)
+{
+	if (!Blueprint)
+	{
+		return false;
+	}
+
+	bool bHasAtLeastOneVariableToCheck = false;
+
+	for (TFieldIterator<FProperty> PropertyIt(Blueprint->SkeletonGeneratedClass, EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt)
+	{
+		FProperty* Property = *PropertyIt;
+		// Don't show delegate properties, there is special handling for these
+		const bool bDelegateProp = Property->IsA(FDelegateProperty::StaticClass()) || Property->IsA(FMulticastDelegateProperty::StaticClass());
+		const bool bShouldShowProp = (!Property->HasAnyPropertyFlags(CPF_Parm) && Property->HasAllPropertyFlags(CPF_BlueprintVisible) && !bDelegateProp);
+
+		if (bShouldShowProp)
+		{
+			bHasAtLeastOneVariableToCheck = true;
+			FName VarName = Property->GetFName();
+
+			const int32 VarInfoIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VarName);
+			const bool bHasVarInfo = (VarInfoIndex != INDEX_NONE);
+
+			const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property);
+			bool bIsTimeline = ObjectProperty &&
+				ObjectProperty->PropertyClass &&
+				ObjectProperty->PropertyClass->IsChildOf(UTimelineComponent::StaticClass());
+			if (!bIsTimeline && bHasVarInfo && !FBlueprintEditorUtils::IsVariableUsed(Blueprint, VarName))
+			{
+				OutProperties.Add(Property);
+			}
+		}
+	}
+
+	return bHasAtLeastOneVariableToCheck;
+}
+
 void FBlueprintEditor::DeleteUnusedVariables_OnClicked()
 {
 	UBlueprint* BlueprintObj = GetBlueprintObj();
-	
+
 	// Gather FProperties from this BP and see if we can remove any
 	TArray<FProperty*> VariableProperties;
-	bool bHasAtLeastOneVariableToCheck = UBlueprintEditorLibrary::GatherUnusedVariables(BlueprintObj, VariableProperties);
+	bool bHasAtLeastOneVariableToCheck = GatherUnusedVariables(BlueprintObj, VariableProperties);
 
 	if (VariableProperties.Num() > 0)
 	{
@@ -9802,7 +9838,7 @@ void FBlueprintEditor::NewDocument_OnClicked(ECreatedDocumentType GraphType)
 	else if (GraphType == CGT_NewAnimationLayer)
 	{
 		//@TODO: ANIMREFACTOR: This code belongs in Persona, not in BlueprintEditor
-		NewGraph = FBlueprintEditorUtils::CreateNewGraph(GetBlueprintObj(), DocumentName, UAnimationGraph::StaticClass(), UAnimationGraphSchema::StaticClass());
+		NewGraph = GetAnimBlueprintEditorBridgeChecked()->CreateAnimationGraph(GetBlueprintObj(), DocumentName);
 		FBlueprintEditorUtils::AddDomainSpecificGraph(GetBlueprintObj(), NewGraph);
 	}
 	else
@@ -10829,7 +10865,7 @@ bool FBlueprintEditor::IsEditingAnimGraph() const
 	{
 		if (UEdGraph* CurrentGraph = FocusedGraphEdPtr.Pin()->GetCurrentGraph())
 		{
-			if (CurrentGraph->Schema->IsChildOf(UAnimationGraphSchema::StaticClass()) || (CurrentGraph->Schema == UAnimationStateMachineSchema::StaticClass()))
+			if (GetAnimBlueprintEditorBridgeChecked()->IsAnimBlueprintGraphSchemaClass(CurrentGraph->Schema))
 			{
 				return true;
 			}

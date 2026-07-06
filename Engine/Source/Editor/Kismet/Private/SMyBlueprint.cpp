@@ -4,10 +4,7 @@
 #include "SMyBlueprint.h"
 
 #include "Animation/AnimClassInterface.h"
-#include "AnimationGraph.h"
-#include "AnimationStateMachineGraph.h"
-#include "AnimationStateMachineSchema.h"
-#include "AnimGraphNode_StateMachineBase.h"
+#include "AnimBlueprintEditorBridge.h"
 #include "BPDelegateDragDropAction.h"
 #include "BPFunctionDragDropAction.h"
 #include "BPGraphClipboardData.h"
@@ -1550,7 +1547,9 @@ void SMyBlueprint::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 
 		int32 SectionID = NodeSectionID::FUNCTION;
 
-		if(Graph->IsA<UAnimationGraph>())
+		IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+		check(AnimBlueprintEditorBridge);
+		if(AnimBlueprintEditorBridge->IsAnimationGraph(Graph))
 		{
 			const bool bIsDefaultAnimGraph = Graph->GetFName() == UEdGraphSchema_K2::GN_AnimGraph;
 			if(bIsDefaultAnimGraph)
@@ -1999,7 +1998,9 @@ FReply SMyBlueprint::OnActionDragged( const TArray< TSharedPtr<FEdGraphSchemaAct
 					else
 					{
 						// TODO : Check if this else has to block everything or just explicit schemas
-						if (const UAnimationStateMachineSchema* AnimationStateMachineSchema = Cast<UAnimationStateMachineSchema>(HoveredGraphIn->GetSchema()))
+						IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+						check(AnimBlueprintEditorBridge);
+						if (AnimBlueprintEditorBridge->IsAnimationStateMachineSchema(HoveredGraphIn->GetSchema()))
 						{
 							ImpededReasonOut = LOCTEXT("GraphNoSupportFunctions", "The target graph does not support Functions.");
 							return false;
@@ -3540,9 +3541,12 @@ void SMyBlueprint::OnDuplicateAction()
 		if (GraphType == GT_StateMachine)
 		{
 			// StateMachine is handled using the BlueprintEditor copy / paste functionality
-			if (const UAnimationStateMachineGraph* AnimationStateMachineGraph = Cast<UAnimationStateMachineGraph>(GraphAction->EdGraph))
+			IAnimBlueprintEditorBridge* AnimBlueprintEditorBridge = GetAnimBlueprintEditorBridge();
+			check(AnimBlueprintEditorBridge);
+			UEdGraphNode* OwnerAnimGraphNode = nullptr;
+			if (AnimBlueprintEditorBridge->GetStateMachineDuplicationNode(GraphAction->EdGraph, OwnerAnimGraphNode))
 			{
-				BlueprintEditorPtr.Pin()->SelectAndDuplicateNode(AnimationStateMachineGraph->OwnerAnimGraphNode.Get());
+				BlueprintEditorPtr.Pin()->SelectAndDuplicateNode(OwnerAnimGraphNode);
 			}
 		}
 		else

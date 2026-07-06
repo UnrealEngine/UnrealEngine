@@ -32,7 +32,6 @@ class USCS_Node;
 class UTimelineTemplate;
 struct FBlueprintCookedComponentInstancingData;
 struct FComponentKey;
-class UAnimGraphNode_Root;
 class UBlueprint;
 struct FBPInterfaceDescription;
 class UFunction;
@@ -1194,14 +1193,6 @@ public:
 	 * @param	bDontRecompile		If true, the blueprint will not be marked as modified, and will not be recompiled.  
 	 */
 	static UNREALED_API void SetBlueprintFunctionOrMacroCategory(UEdGraph* Graph, const FText& NewCategory, bool bDontRecompile=false);
-
-	/** 
-	 * Helper function to grab the root node from an anim graph. 
-	 * Asserts if anything other than 1 node is found in an anim graph.
-	 * @param	InGraph		The graph to check
-	 * @return the one and only root, if this is an anim graph, or null otherwise
-	 */
-	static UNREALED_API UAnimGraphNode_Root* GetAnimGraphRoot(UEdGraph* InGraph);
 
 	/**
 	 * Sets the layer group on the anim graph

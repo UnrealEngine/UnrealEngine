@@ -1101,6 +1101,57 @@ void UAnimationGraphSchema::AutoArrangeInterfaceGraph(UEdGraph& Graph)
 	}
 }
 
+UAnimGraphNode_Root* UAnimationGraphSchema::GetAnimGraphRoot(UEdGraph* InGraph)
+{
+	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
+	{
+		TArray<UAnimGraphNode_Root*> Roots;
+		InGraph->GetNodesOfClass<UAnimGraphNode_Root>(Roots);
+		check(Roots.Num() == 1);
+
+		return Roots[0];
+	}
+	return nullptr;
+}
+
+void UAnimationGraphSchema::SetAnimationGraphLayerGroup(UEdGraph* InGraph, const FText& InGroupName)
+{
+	if(InGraph->GetSchema()->IsA(UAnimationGraphSchema::StaticClass()))
+	{
+		const FName NewGroup = InGroupName.IsEmpty() ? NAME_None : FName(*InGroupName.ToString());
+		UAnimGraphNode_Root* Root = GetAnimGraphRoot(InGraph);
+		if(NewGroup != Root->Node.GetGroup())
+		{
+			FScopedTransaction Transaction(LOCTEXT("SetAnimationGraphLayerGroup", "Set Group"));
+
+			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraphChecked(InGraph);
+
+			Root->Modify();
+
+			UFunction* Function = nullptr;
+			for (TFieldIterator<UFunction> FunctionIt(Blueprint->SkeletonGeneratedClass, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
+			{
+				if (FunctionIt->GetName() == InGraph->GetName())
+				{
+					Function = *FunctionIt;
+					break;
+				}
+			}
+
+
+			Root->Node.SetGroup(NewGroup);
+
+			if (Function)
+			{
+				Function->Modify();
+				Function->SetMetaData(FBlueprintMetadata::MD_FunctionCategory, NewGroup == NAME_None ? TEXT("") : *NewGroup.ToString());
+			}
+
+			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+		}
+	}
+}
+
 void UAnimationGraphSchema::ConformAnimGraphToInterface(UBlueprint* InBlueprint, UEdGraph& InGraph, UFunction* InFunction)
 {
 	if(const UAnimationGraphSchema* Schema = ExactCast<UAnimationGraphSchema>(InGraph.GetSchema()))
