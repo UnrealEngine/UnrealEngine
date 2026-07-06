@@ -28,14 +28,9 @@
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
 #include "K2Node_Switch.h"
 #include "K2Node_SwitchEnum.h"
-#include "AnimationGraph.h"
-#include "AnimGraphNode_StateMachine.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "AnimStateConduitNode.h"
-#include "AnimationStateMachineGraph.h"
-#include "AnimStateNode.h"
 #include "K2Node_Event.h"
 #include "K2Node_CustomEvent.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -454,25 +449,8 @@ static UBlueprint* GenerateBlueprintAPIUtils::MakeTempBlueprint(UClass* ParentCl
 
 		check(FKismetEditorUtilities::CanCreateBlueprintOfClass(ParentClass));
 		MadeBlueprint = FKismetEditorUtilities::CreateBlueprint(ParentClass, BlueprintOuter, TempBpName, BlueprintType, BlueprintClass, GeneratedClass);
-		
-		// if this is an animation blueprint, then we want anim specific graphs to test as well (if it has an anim graph)...
-		if (bIsAnimBlueprint && (MadeBlueprint->FunctionGraphs.Num() > 0))
-		{
-			UAnimationGraph* AnimGraph = CastChecked<UAnimationGraph>(MadeBlueprint->FunctionGraphs[0]);
-			check(AnimGraph != nullptr);
 
-			// should add a state-machine graph
-			UAnimGraphNode_StateMachine* StateMachineNode = AddNodeToGraph<UAnimGraphNode_StateMachine>(AnimGraph);
-
-			UAnimationStateMachineGraph* StateMachineGraph = StateMachineNode->EditorStateMachineGraph;
-			// should add an conduit graph 
-			UAnimStateConduitNode* ConduitNode = AddNodeToGraph<UAnimStateConduitNode>((UEdGraph*)StateMachineGraph);
-
-			UAnimStateNode* StateNode = AddNodeToGraph<UAnimStateNode>((UEdGraph*)StateMachineGraph);
-			// should create a transition graph
-			StateNode->AutowireNewNode(ConduitNode->GetOutputPin());
-		}
-		else if (bIsLevelBlueprint)
+		if (bIsLevelBlueprint)
 		{
 			ULevel* Level = CastChecked<ULevel>(BlueprintOuter);
 			Level->LevelScriptBlueprint = Cast<ULevelScriptBlueprint>(MadeBlueprint);

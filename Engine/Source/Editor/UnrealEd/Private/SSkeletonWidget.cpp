@@ -16,7 +16,6 @@
 #include "Animation/AnimSet.h"
 #include "ContentBrowserModule.h"
 #include "IDocumentation.h"
-#include "AnimPreviewInstance.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AnimationRuntime.h"
 #include "Settings/SkeletalMeshEditorSettings.h"

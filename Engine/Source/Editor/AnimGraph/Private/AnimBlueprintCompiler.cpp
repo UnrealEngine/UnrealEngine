@@ -17,7 +17,7 @@
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "AnimGraphNode_Root.h"
 #include "Animation/AnimNode_CustomProperty.h"
-#include "AnimationEditorUtils.h"
+#include "AnimGraphEditorUtils.h"
 #include "AnimationGraph.h"
 #include "AnimBlueprintPostCompileValidation.h" 
 #include "AnimGraphNode_LinkedInputPose.h"

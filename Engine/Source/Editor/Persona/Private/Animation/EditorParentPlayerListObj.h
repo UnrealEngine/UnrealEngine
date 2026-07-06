@@ -17,19 +17,19 @@ class UEditorParentPlayerListObj : public UObject
 	GENERATED_UCLASS_BODY()
 public:
 	// Build a possible list of overrides from a blueprint and pull in any existing overrides.
-	UNREALED_API void InitialiseFromBlueprint(UAnimBlueprint* Blueprint);
+	void InitialiseFromBlueprint(UAnimBlueprint* Blueprint);
 
 	// Adds an overridable node to the possible override list.
-	UNREALED_API FAnimParentNodeAssetOverride& AddOverridableNode(UAnimGraphNode_Base* Node);
+	FAnimParentNodeAssetOverride& AddOverridableNode(UAnimGraphNode_Base* Node);
 
 	// Gets a pointer to a U-node from the stored GUID for that node.
-	UNREALED_API UAnimGraphNode_Base* GetVisualNodeFromGuid(FGuid InGuid) const;
+	UAnimGraphNode_Base* GetVisualNodeFromGuid(FGuid InGuid) const;
 
 	// Pushes an override into the blueprint we're editing.
-	UNREALED_API void ApplyOverrideToBlueprint(FAnimParentNodeAssetOverride& Override);
+	void ApplyOverrideToBlueprint(FAnimParentNodeAssetOverride& Override);
 
 	// Get the current blueprint
-	UNREALED_API const UAnimBlueprint* GetBlueprint() const;
+	const UAnimBlueprint* GetBlueprint() const;
 
 	// List of possible overrides to display.
 	UPROPERTY(Category = AnimationGraphOverrides, EditAnywhere)

@@ -128,24 +128,6 @@ protected:
 };
 
 /////////////////////////////////////////////////////
-// FAnimStateTransitionNodeSharedRulesNameValidator
-
-class FAnimStateTransitionNodeSharedRulesNameValidator : public FStringSetNameValidator
-{
-public:
-	UNREALED_API FAnimStateTransitionNodeSharedRulesNameValidator(class UAnimStateTransitionNode* InStateTransitionNode);
-};
-
-/////////////////////////////////////////////////////
-// FAnimStateTransitionNodeSharedCrossfadeNameValidator
-
-class FAnimStateTransitionNodeSharedCrossfadeNameValidator : public FStringSetNameValidator
-{
-public:
-	UNREALED_API FAnimStateTransitionNodeSharedCrossfadeNameValidator(class UAnimStateTransitionNode* InStateTransitionNode);
-};
-
-/////////////////////////////////////////////////////
 // FDummyNameValidator
 
 // Always returns the same value

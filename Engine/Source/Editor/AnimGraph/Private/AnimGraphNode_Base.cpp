@@ -14,7 +14,7 @@
 #include "AnimationGraph.h"
 #include "EditorModeManager.h"
 
-#include "AnimationEditorUtils.h"
+#include "AnimGraphEditorUtils.h"
 #include "UObject/UnrealType.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Subsystems/AssetEditorSubsystem.h"

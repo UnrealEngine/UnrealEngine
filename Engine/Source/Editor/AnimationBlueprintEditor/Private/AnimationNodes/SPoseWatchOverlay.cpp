@@ -3,6 +3,7 @@
 #include "SPoseWatchOverlay.h"
 
 #include "AnimationEditorUtils.h"
+#include "AnimGraphEditorUtils.h"
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Engine/PoseWatch.h"

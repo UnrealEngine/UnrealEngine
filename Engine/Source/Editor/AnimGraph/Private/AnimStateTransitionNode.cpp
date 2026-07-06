@@ -19,6 +19,7 @@
 #include "AnimGraphNode_TransitionResult.h"
 #include "AnimStateAliasNode.h"
 #include "AnimStateConduitNode.h"
+#include "AnimStateTransitionNameValidators.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "EdGraphUtilities.h"
 #include "Kismet2/Kismet2NameValidators.h"

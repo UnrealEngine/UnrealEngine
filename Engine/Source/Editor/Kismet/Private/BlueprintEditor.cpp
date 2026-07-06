@@ -151,8 +151,6 @@
 #include "BlueprintEditorSettings.h"
 #include "Settings/EditorProjectSettings.h"
 #include "K2Node_SwitchString.h"
-#include "AnimGraphNode_StateMachineBase.h"
-#include "AnimationStateMachineGraph.h"
 
 #include "EngineAnalytics.h"
 #include "AnalyticsEventAttribute.h"

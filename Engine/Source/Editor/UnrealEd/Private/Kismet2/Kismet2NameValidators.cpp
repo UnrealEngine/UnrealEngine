@@ -4,8 +4,6 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "K2Node_FunctionEntry.h"
-#include "AnimStateTransitionNode.h"
-#include "AnimationStateMachineGraph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "KismetNameValidators"
@@ -231,50 +229,6 @@ EValidatorResult FStringSetNameValidator::IsValid(const FString& Name, bool bOri
 EValidatorResult FStringSetNameValidator::IsValid(const FName& Name, bool bOriginal)
 {
 	return IsValid(Name.ToString(), bOriginal);
-}
-
-//////////////////////////////////////////////////////////////////
-// FAnimStateTransitionNodeSharedRulesNameValidator
-// this doesn't go to MakeValidator in factory, as it is validator for internal name in AnimStateTransitionNode
-FAnimStateTransitionNodeSharedRulesNameValidator::FAnimStateTransitionNodeSharedRulesNameValidator(class UAnimStateTransitionNode* InStateTransitionNode)
-	: FStringSetNameValidator(FString())
-{
-	TArray<UAnimStateTransitionNode*> Nodes;
-	UAnimationStateMachineGraph* StateMachine = CastChecked<UAnimationStateMachineGraph>(InStateTransitionNode->GetOuter());
-
-	StateMachine->GetNodesOfClass<UAnimStateTransitionNode>(Nodes);
-	for (auto NodeIt = Nodes.CreateIterator(); NodeIt; ++NodeIt)
-	{
-		auto Node = *NodeIt;
-		if(Node != InStateTransitionNode &&
-		   Node->bSharedRules &&
-		   Node->SharedRulesGuid != InStateTransitionNode->SharedRulesGuid) // store only those shared rules who have different guid
-		{
-			Names.Add(Node->SharedRulesName);
-		}
-	}
-}
-
-//////////////////////////////////////////////////////////////////
-// FAnimStateTransitionNodeSharedCrossfadeNameValidator
-// this doesn't go to MakeValidator in factory, as it is validator for internal name in AnimStateTransitionNode
-FAnimStateTransitionNodeSharedCrossfadeNameValidator::FAnimStateTransitionNodeSharedCrossfadeNameValidator(class UAnimStateTransitionNode* InStateTransitionNode)
-	: FStringSetNameValidator(FString())
-{
-	TArray<UAnimStateTransitionNode*> Nodes;
-	UAnimationStateMachineGraph* StateMachine = CastChecked<UAnimationStateMachineGraph>(InStateTransitionNode->GetOuter());
-
-	StateMachine->GetNodesOfClass<UAnimStateTransitionNode>(Nodes);
-	for (auto NodeIt = Nodes.CreateIterator(); NodeIt; ++NodeIt)
-	{
-		auto Node = *NodeIt;
-		if(Node != InStateTransitionNode &&
-		   Node->bSharedCrossfade &&
-		   Node->SharedCrossfadeGuid != InStateTransitionNode->SharedCrossfadeGuid) // store only those shared crossfade who have different guid
-		{
-			Names.Add(Node->SharedCrossfadeName);
-		}
-	}
 }
 
 ////////////////////////////////////////////////////

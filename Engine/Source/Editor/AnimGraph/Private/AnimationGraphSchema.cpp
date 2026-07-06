@@ -43,7 +43,7 @@
 #include "AnimGraphNode_RigidBody.h"
 #include "AnimationBlendSpaceSampleGraph.h"
 #include "GraphEditorDragDropAction.h"
-#include "AnimationEditorUtils.h"
+#include "AnimGraphEditorUtils.h"
 #include "Settings/AnimBlueprintSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationGraphSchema)

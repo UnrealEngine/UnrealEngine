@@ -107,7 +107,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Settings/EditorExperimentalSettings.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Settings/EditorMiscSettings.h"
-#include "Animation/EditorParentPlayerListObj.h"
 #include "Animation/EditorSkeletonNotifyObj.h"
 #include "Exporters/ExportTextContainer.h"
 #include "Factories/Factory.h"

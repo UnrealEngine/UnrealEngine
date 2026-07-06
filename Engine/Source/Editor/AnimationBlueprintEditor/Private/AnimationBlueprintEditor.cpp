@@ -45,6 +45,7 @@
 #include "AnimationBlueprintEditorSettings.h"
 #include "AnimationBlueprintInterfaceEditorMode.h"
 #include "AnimationEditorUtils.h"
+#include "AnimGraphEditorUtils.h"
 #include "AnimationGraph.h"
 #include "AnimationGraphSchema.h"
 #include "AssetRegistry/AssetData.h"
