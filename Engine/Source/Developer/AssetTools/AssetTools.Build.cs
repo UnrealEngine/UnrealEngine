@@ -25,6 +25,7 @@ public class AssetTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"UnrealEd",
+				"BlueprintGraph",
 				"AssetDefinition",
 				"Engine",
                 "InputCore",
