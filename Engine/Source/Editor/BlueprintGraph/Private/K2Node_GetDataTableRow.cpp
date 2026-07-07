@@ -193,7 +193,69 @@ void UK2Node_GetDataTableRow::OnDataTableRowListChanged(const UDataTable* DataTa
 	}
 }
 
-void UK2Node_GetDataTableRow::ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins) 
+void UK2Node_GetDataTableRow::PostLoad()
+{
+	Super::PostLoad();
+
+	UpdateDataTableSubscription();
+}
+
+void UK2Node_GetDataTableRow::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	UpdateDataTableSubscription();
+}
+
+void UK2Node_GetDataTableRow::BeginDestroy()
+{
+	if (UDataTable* OldDataTable = BoundDataTable.Get())
+	{
+		OldDataTable->OnDataTableChanged().Remove(DataTableChangedHandle);
+	}
+	BoundDataTable.Reset();
+	DataTableChangedHandle.Reset();
+
+	Super::BeginDestroy();
+}
+
+void UK2Node_GetDataTableRow::UpdateDataTableSubscription()
+{
+	// Transient nodes (e.g. compiler-spawned intermediates) and the CDO were also excluded from the
+	// old FDataTableEditorUtils broadcast, which iterated nodes with those flags filtered out.
+	if (HasAnyFlags(RF_ClassDefaultObject | RF_Transient))
+	{
+		return;
+	}
+
+	UEdGraphPin* DataTablePin = (Pins.Num() > 0) ? GetDataTablePin() : nullptr;
+	UDataTable* DataTable = DataTablePin ? Cast<UDataTable>(DataTablePin->DefaultObject) : nullptr;
+	if (DataTable == BoundDataTable.Get())
+	{
+		return;
+	}
+
+	if (UDataTable* OldDataTable = BoundDataTable.Get())
+	{
+		OldDataTable->OnDataTableChanged().Remove(DataTableChangedHandle);
+	}
+	DataTableChangedHandle.Reset();
+
+	BoundDataTable = DataTable;
+	if (DataTable)
+	{
+		DataTableChangedHandle = DataTable->OnDataTableChanged().AddUObject(this, &UK2Node_GetDataTableRow::HandleDataTableChanged);
+	}
+}
+
+void UK2Node_GetDataTableRow::HandleDataTableChanged()
+{
+	// OnDataTableChanged fires for any table mutation; OnDataTableRowListChanged early-outs unless the
+	// table is still this node's pin default and the configured row no longer exists.
+	OnDataTableRowListChanged(BoundDataTable.Get());
+}
+
+void UK2Node_GetDataTableRow::ReallocatePinsDuringReconstruction(TArray<UEdGraphPin*>& OldPins)
 {
 	Super::ReallocatePinsDuringReconstruction(OldPins);
 
@@ -263,6 +325,7 @@ void UK2Node_GetDataTableRow::PinDefaultValueChanged(UEdGraphPin* ChangedPin)
 {
 	if (ChangedPin && ChangedPin->PinName == GetDataTableRowHelper::DataTablePinName)
 	{
+		UpdateDataTableSubscription();
 		RefreshOutputPinType();
 
 		UEdGraphPin* RowNamePin = GetRowNamePin();
@@ -432,6 +495,7 @@ void UK2Node_GetDataTableRow::PostReconstructNode()
 {
 	Super::PostReconstructNode();
 
+	UpdateDataTableSubscription();
 	RefreshOutputPinType();
 }
 

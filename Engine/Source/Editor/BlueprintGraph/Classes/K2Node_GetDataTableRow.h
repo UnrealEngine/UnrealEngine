@@ -32,6 +32,12 @@ class UK2Node_GetDataTableRow : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
+	//~ Begin UObject Interface.
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void BeginDestroy() override;
+	//~ End UObject Interface.
+
 	//~ Begin UEdGraphNode Interface.
 	UE_API virtual void AllocateDefaultPins() override;
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
@@ -85,6 +91,15 @@ private:
 	UE_API void RefreshOutputPinType();
 	/** Triggers a refresh which will update the node's widget; aimed at updating the dropdown menu for the RowName input */
 	UE_API void RefreshRowNameOptions();
+
+	/** (Re)binds HandleDataTableChanged to the OnDataTableChanged delegate of the DataTable pin's current default object. */
+	void UpdateDataTableSubscription();
+	/** Forwards changes of the subscribed data table to OnDataTableRowListChanged. */
+	void HandleDataTableChanged();
+
+	/** The data table this node is currently subscribed to. */
+	TWeakObjectPtr<UDataTable> BoundDataTable;
+	FDelegateHandle DataTableChangedHandle;
 
 	/** Tooltip text for this node. */
 	FText NodeTooltip;

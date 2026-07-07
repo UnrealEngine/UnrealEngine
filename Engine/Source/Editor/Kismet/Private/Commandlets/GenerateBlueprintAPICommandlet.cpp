@@ -429,16 +429,11 @@ static UBlueprint* GenerateBlueprintAPIUtils::MakeTempBlueprint(UClass* ParentCl
 		else if (bIsLevelBlueprint)
 		{
 			UWorld* World = GetWorld();
-			if (World == nullptr)
-			{
-				UE_LOGF(LogBlueprintAPIGenerate, Error, "Cannot make a proper level blueprint without a valid editor level for its outer.");
-			}
-			else
-			{
-				BlueprintClass = ULevelScriptBlueprint::StaticClass();
-				BlueprintType = BPTYPE_LevelScript;
-				BlueprintOuter = World->GetCurrentLevel();
-			}
+			// Cannot make a proper level blueprint without a valid editor level for its outer; CastChecked below asserted on the transient package anyway.
+			check(World);
+			BlueprintClass = ULevelScriptBlueprint::StaticClass();
+			BlueprintType = BPTYPE_LevelScript;
+			BlueprintOuter = World->GetCurrentLevel();
 		}
 		// @TODO: UEditorUtilityBlueprint
 

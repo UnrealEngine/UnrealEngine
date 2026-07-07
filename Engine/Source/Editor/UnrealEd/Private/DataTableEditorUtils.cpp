@@ -11,7 +11,6 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Misc/StringUtility.h"
 #include "ScopedTransaction.h"
-#include "K2Node_GetDataTableRow.h"
 #include "Input/Reply.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -742,13 +741,6 @@ void FDataTableEditorUtils::BroadcastPreChange(UDataTable* DataTable, EDataTable
 
 void FDataTableEditorUtils::BroadcastPostChange(UDataTable* DataTable, EDataTableChangeInfo Info)
 {
-	if (DataTable && (EDataTableChangeInfo::RowList == Info))
-	{
-		for (TObjectIterator<UK2Node_GetDataTableRow> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
-		{
-			It->OnDataTableRowListChanged(DataTable);
-		}
-	}
 	FDataTableEditorManager::Get().PostChange(DataTable, Info);
 	DataTable->OnDataTableChanged().Broadcast();
 }

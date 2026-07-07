@@ -20,7 +20,6 @@
 #include "Styling/AppStyle.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimBlueprint.h"
-#include "Factories/AnimBlueprintFactory.h"
 #include "Factories/AnimCompositeFactory.h"
 #include "Factories/AnimMontageFactory.h"
 #include "Factories/BlendSpaceFactory1D.h"
@@ -615,9 +614,9 @@ namespace AnimationEditorUtils
 				FString PackageName;
 				CreateUniqueAssetName(Skeleton->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
 
-				UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
-				Factory->TargetSkeleton = Skeleton;
-				Factory->PreviewSkeletalMesh = SkeletalMesh;
+				IAnimBlueprintEditorBridge* Bridge = GetAnimBlueprintEditorBridge();
+				check(Bridge);
+				UFactory* Factory = Bridge->CreateAnimBlueprintFactory(Skeleton, SkeletalMesh);
 
 				if (bInContentBrowser)
 				{
@@ -669,9 +668,9 @@ namespace AnimationEditorUtils
 					CreateUniqueAssetName(Skeleton->GetOutermost()->GetName(), DefaultSuffix, PackageName, Name);
 
 					// Create the anim blueprint factory used to generate the asset
-					UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
-					Factory->TargetSkeleton = Skeleton;
-					Factory->PreviewSkeletalMesh = SkeletalMesh;
+					IAnimBlueprintEditorBridge* Bridge = GetAnimBlueprintEditorBridge();
+					check(Bridge);
+					UFactory* Factory = Bridge->CreateAnimBlueprintFactory(Skeleton, SkeletalMesh);
 
 					FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
 					UObject* NewAsset = AssetToolsModule.Get().CreateAsset(Name, FPackageName::GetLongPackagePath(PackageName), UAnimBlueprint::StaticClass(), Factory);

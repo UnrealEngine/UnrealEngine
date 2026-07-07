@@ -4,8 +4,8 @@
 
 #include "SubobjectDataBridge.h"
 
-#include "BlueprintEditorSettings.h"
 #include "ComponentAssetBroker.h"
+#include "Editor/IEditorBlueprintUtilsProvider.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
@@ -212,7 +212,8 @@ public:
 
 	virtual bool ShouldHideConstructionScriptComponentsInDetailsView() override
 	{
-		return GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView;
+		check(GEditorBlueprintUtilsProvider);
+		return GEditorBlueprintUtilsProvider->GetHideConstructionScriptComponentsInDetailsView();
 	}
 
 	virtual const TSet<FString>& GetDisallowedHeaderNames() override

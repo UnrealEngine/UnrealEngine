@@ -276,6 +276,7 @@ private:
 					SNew(STextBlock)
 					.Text_Lambda([this]()
 					{
+						check(ParentClass.IsValid());
 						return FText::Format(LOCTEXT("ParentClassFormat", "Parent Class: {0}"), FText::FromString(ParentClass->GetName()));
 					})
 					.TextStyle( FAppStyle::Get(), "NormalText" )
@@ -483,7 +484,7 @@ UObject* UAnimBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParen
 			NewBP->TargetSkeleton = TargetSkeleton;
 		}
 
-		// Because the BP itself didn't have the skeleton set when the initial compile occured, it's not set on the generated classes either
+		// Because the BP itself didn't have the skeleton set when the initial compile occurred, it's not set on the generated classes either
 		if (UAnimBlueprintGeneratedClass* TypedNewClass = Cast<UAnimBlueprintGeneratedClass>(NewBP->GeneratedClass))
 		{
 			TypedNewClass->TargetSkeleton = TargetSkeleton;

@@ -23,6 +23,7 @@ public class EngineAssetDefinitions : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraph",
 				"ApplicationCore",
 				"ContentBrowser",
 				"ContentBrowserData",

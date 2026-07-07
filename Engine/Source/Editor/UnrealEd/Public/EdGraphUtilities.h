@@ -143,30 +143,6 @@ public:
 		UNREALED_API void TraverseNodes(UEdGraphNode* Node);
 	};
 
-	/** returns true if the ParameterName is marked as a SetParam in the relevant Function */
-	static UNREALED_API bool IsSetParam(const UFunction* Function, const FName ParameterName);
-
-	/** returns true if the ParameterName is marked as a MapParam, MapKeyParam, or MapValueParam in the relevant Function */
-	static UNREALED_API bool IsMapParam(const UFunction* Function, const FName ParameterName);
-
-	/** returns true if the ParameterName is marked as ArrayTypeDependentParams */
-	static UNREALED_API bool IsArrayDependentParam(const UFunction* Function, const FName ParameterName );
-
-	/** returns true if the ParamaterName is marked as a Set, Map, or array param in the relevant function */
-	static UNREALED_API bool IsDynamicContainerParam(const UFunction* Function, const FName ParameterName);
-
-	/** returns the first pin marked as an ArrayParam, usually returning nullptr */
-	static UNREALED_API UEdGraphPin* FindArrayParamPin(const UFunction* Function, const UEdGraphNode* Node);
-
-	/** returns the first pin marked as an SetParam, usually returning nullptr */
-	static UNREALED_API UEdGraphPin* FindSetParamPin(const UFunction* Function, const UEdGraphNode* Node);
-	
-	/** returns the first pin marked as an MapParam, usually returning nullptr */
-	static UNREALED_API UEdGraphPin* FindMapParamPin(const UFunction* Function, const UEdGraphNode* Node);
-
-	/** returns the first pin referred to in a , and | delineated list of pin names */
-	static UNREALED_API UEdGraphPin* FindPinFromMetaData(const UFunction* Function, const UEdGraphNode* Node, FName MetaData );
-
 	/**
 	* Output a map of pin names to a set of connections given a function entry pin
 	* 
@@ -182,9 +158,6 @@ public:
 	* @param PinConnections		Map of pin connections to set
 	*/
 	static UNREALED_API void ReconnectPinMap(UEdGraphNode* Node, const TMap<FString, TSet<UEdGraphPin*>>& PinConnections);
-
-	/** Copy pin default values between nodes for any pins with matching names */
-	static UNREALED_API void CopyPinDefaults(const UEdGraphNode* NodeFrom, UEdGraphNode* NodeTo);
 
 private:
 	static UNREALED_API TArray< TSharedPtr<FGraphPanelNodeFactory> > VisualNodeFactories;

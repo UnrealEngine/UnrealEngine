@@ -15,8 +15,11 @@ class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
 class UEdGraphSchema;
+class UFactory;
 class UFunction;
 class UPoseWatch;
+class USkeletalMesh;
+class USkeleton;
 struct FBPInterfaceDescription;
 
 /** Classification of a graph within an anim blueprint, mirroring the AnimGraph module's graph class hierarchy. */
@@ -81,6 +84,9 @@ public:
 
 	/** Removes a pose watch whose node is an anim graph node; broadcasts AnimationEditorUtils::OnPoseWatchesChanged */
 	virtual void RemovePoseWatch(UPoseWatch* PoseWatch, UAnimBlueprint* AnimBlueprintIfKnown) = 0;
+
+	/** Creates a UAnimBlueprintFactory (owned by the AnimGraph module) with the target skeleton and preview mesh preset. */
+	virtual UFactory* CreateAnimBlueprintFactory(USkeleton* InTargetSkeleton, USkeletalMesh* InPreviewSkeletalMesh) = 0;
 };
 
 UNREALED_API void SetAnimBlueprintEditorBridge(IAnimBlueprintEditorBridge* InBridge);

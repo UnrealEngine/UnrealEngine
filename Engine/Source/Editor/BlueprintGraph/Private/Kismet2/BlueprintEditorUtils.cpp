@@ -5,6 +5,7 @@
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "Kismet2/BlueprintEditorBridge.h"
@@ -618,7 +619,7 @@ FBlueprintEditorUtils::FOnRefreshAllNodes FBlueprintEditorUtils::OnRefreshAllNod
 
 namespace UE::Private
 {
-bool BLUEPRINTGRAPH_API GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
+bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
 {
 	struct FNodeGraphTraverser
 	{
@@ -676,8 +677,16 @@ bool BLUEPRINTGRAPH_API GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph)
 	};
 
 	FNodeGraphTraverser GraphTraverser;
-	return GraphTraverser.TraverseGraph(Graph);	
+	return GraphTraverser.TraverseGraph(Graph);
 }
+
+// Registers the traversal with the Engine-owned slot so the UnrealEd misc provider can forward to it
+// without importing a BlueprintGraph symbol.
+static const bool GGraphContainsSetSkeletalMeshAssetNodeRegistrar = []()
+{
+	UE::Editor::GGraphContainsSetSkeletalMeshAssetNodeFn = &GraphContainsSetSkeletalMeshAssetNode;
+	return true;
+}();
 }
 
 void FBlueprintEditorUtils::RefreshAllNodes(UBlueprint* Blueprint)

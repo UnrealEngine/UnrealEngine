@@ -23,6 +23,8 @@ public class AnimGraph : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ClassViewer",
+				"ContentBrowser",
 				"InputCore",
 				"SlateCore",
 				"EditorStyle",

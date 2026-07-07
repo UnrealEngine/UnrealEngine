@@ -74,6 +74,11 @@ namespace
 	IEditorEngineProvider* GEditorEngineProvider = nullptr;
 }
 
+namespace UE::Editor
+{
+	bool (*GGraphContainsSetSkeletalMeshAssetNodeFn)(UEdGraph* Graph) = nullptr;
+}
+
 // Directly-dereferenced provider globals (always non-null whenever editor code runs;
 // set by self-registering statics in UnrealEdEditorProviders.cpp on UnrealEd module load).
 // File-scope (NOT anonymous namespace) to match the extern ENGINE_API decl in the headers.

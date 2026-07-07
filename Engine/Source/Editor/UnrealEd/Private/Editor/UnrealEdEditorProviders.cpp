@@ -110,6 +110,7 @@
 
 #include "HierarchicalLOD.h"
 #include "HLOD/HLODSetup.h"
+#include "BlueprintEditorSettings.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Settings/LevelEditorPlayNetworkEmulationSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -119,11 +120,6 @@
 #include "Settings/AnimBlueprintSettings.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Materials/MaterialInterface.h"
-
-namespace UE::Private
-{
-	extern BLUEPRINTGRAPH_API bool GraphContainsSetSkeletalMeshAssetNode(UEdGraph* Graph);
-}
 
 // Global (file-scope) lightmap-sample debug selection, defined in StaticLightingDebug.cpp.
 // Declared outside any namespace so it binds to ::GCurrentSelectedLightmapSample rather than
@@ -529,6 +525,9 @@ public:
 	virtual void UpdateOutOfDateAnimBlueprints(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(Blueprint); }
 	virtual void UpdateRootComponentReference(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateRootComponentReference(Blueprint); }
 	virtual void UpdateStalePinWatches(UBlueprint* Blueprint) override { FBlueprintEditorUtils::UpdateStalePinWatches(Blueprint); }
+
+	virtual bool GetShowShortTooltips() override { return GetDefault<UBlueprintEditorSettings>()->bShowShortTooltips; }
+	virtual bool GetHideConstructionScriptComponentsInDetailsView() override { return GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView; }
 };
 
 // ---------------------------------------------------------------------------
@@ -1144,7 +1143,9 @@ public:
 
 	virtual bool GraphContainsSetSkeletalMeshAssetNode(const UEdGraph* Graph) override
 	{
-		return UE::Private::GraphContainsSetSkeletalMeshAssetNode(const_cast<UEdGraph*>(Graph));
+		// Registered by BlueprintGraph at DLL static-init.
+		check(UE::Editor::GGraphContainsSetSkeletalMeshAssetNodeFn);
+		return UE::Editor::GGraphContainsSetSkeletalMeshAssetNodeFn(const_cast<UEdGraph*>(Graph));
 	}
 
 	virtual FHierarchicalLODBuilder* CreateHierarchicalLODBuilder(UWorld* InWorld) override

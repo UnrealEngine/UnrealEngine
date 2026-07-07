@@ -9,7 +9,6 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
-#include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Exporters/Exporter.h"
 #include "Factories.h"
@@ -17,7 +16,6 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "K2Node_EditablePinBase.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Math/IntRect.h"
@@ -538,149 +536,6 @@ void FEdGraphUtilities::CopyCommonState(UEdGraphNode* OldNode, UEdGraphNode* New
 	NewNode->NodeComment = OldNode->NodeComment;
 }
 
-bool FEdGraphUtilities::IsSetParam(const UFunction* Function, const FName ParameterName)
-{
-	if (Function == nullptr)
-	{
-		return false;
-	}
-
-	const FString& RawMetaData = Function->GetMetaData(FBlueprintMetadata::MD_SetParam);
-	if (RawMetaData.IsEmpty())
-	{
-		return false;
-	}
-
-	TArray<FString> SetParamPinGroups;
-	{
-		RawMetaData.ParseIntoArray(SetParamPinGroups, TEXT(","), true);
-	}
-
-	if (SetParamPinGroups.Num() > 0)
-	{
-		TArray<FString> GroupEntries;
-		const FString ParameterNameStr = ParameterName.ToString();
-		for (const FString& Entry : SetParamPinGroups)
-		{
-			GroupEntries.Reset();
-			Entry.ParseIntoArray(GroupEntries, TEXT("|"), true);
-			if (GroupEntries.Contains(ParameterNameStr))
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
-bool FEdGraphUtilities::IsMapParam(const UFunction* Function, const FName ParameterName)
-{
-	if (Function == nullptr)
-	{
-		return false;
-	}
-
-	const FString& MapParamMetaData = Function->GetMetaData(FBlueprintMetadata::MD_MapParam);
-	const FString& MapValueParamMetaData = Function->GetMetaData(FBlueprintMetadata::MD_MapValueParam);
-	const FString& MapKeyParamMetaData = Function->GetMetaData(FBlueprintMetadata::MD_MapKeyParam);
-	if (MapParamMetaData.IsEmpty() && MapValueParamMetaData.IsEmpty() && MapKeyParamMetaData.IsEmpty() )
-	{
-		return false;
-	}
-
-	TArray<FString> GroupEntries;
-	const FString ParameterNameStr = ParameterName.ToString();
-
-	const auto PipeSeparatedStringContains = [&GroupEntries, &ParameterNameStr](const FString& List)
-	{
-		GroupEntries.Reset();
-		List.ParseIntoArray(GroupEntries, TEXT("|"), true);
-		if (GroupEntries.Contains(ParameterNameStr))
-		{
-			return true;
-		}
-		return false;
-	};
-
-	return PipeSeparatedStringContains(MapParamMetaData)
-		|| PipeSeparatedStringContains(MapValueParamMetaData) 
-		|| PipeSeparatedStringContains(MapKeyParamMetaData);
-}
-
-bool FEdGraphUtilities::IsArrayDependentParam(const UFunction* Function, const FName ParameterName)
-{
-	if (Function == nullptr)
-	{
-		return false;
-	}
-
-	const FString& DependentPinMetaData = Function->GetMetaData(FBlueprintMetadata::MD_ArrayDependentParam);
-	if( DependentPinMetaData.IsEmpty() )
-	{
-		return false;
-	}
-
-	TArray<FString> TypeDependentPinNames;
-	DependentPinMetaData.ParseIntoArray(TypeDependentPinNames, TEXT(","), true);
-
-	return TypeDependentPinNames.Contains(ParameterName.ToString());
-}
-
-bool FEdGraphUtilities::IsDynamicContainerParam(const UFunction* Function, const FName ParameterName)
-{
-	return FEdGraphUtilities::IsArrayDependentParam(Function, ParameterName) || FEdGraphUtilities::IsMapParam(Function, ParameterName) || FEdGraphUtilities::IsSetParam(Function, ParameterName);
-}
-
-UEdGraphPin* FEdGraphUtilities::FindArrayParamPin(const UFunction* Function, const UEdGraphNode* Node)
-{
-	return FEdGraphUtilities::FindPinFromMetaData(Function, Node, FBlueprintMetadata::MD_ArrayParam);
-}
-
-UEdGraphPin* FEdGraphUtilities::FindSetParamPin(const UFunction* Function, const UEdGraphNode* Node)
-{
-	return FEdGraphUtilities::FindPinFromMetaData(Function, Node, FBlueprintMetadata::MD_SetParam);
-}
-	
-UEdGraphPin* FEdGraphUtilities::FindMapParamPin(const UFunction* Function, const UEdGraphNode* Node)
-{
-	return FEdGraphUtilities::FindPinFromMetaData(Function, Node, FBlueprintMetadata::MD_MapParam);
-}
-
-UEdGraphPin* FEdGraphUtilities::FindPinFromMetaData(const UFunction* Function, const UEdGraphNode* Node, FName MetaData )
-{
-	if(!Function || !Node)
-	{
-		return nullptr;
-	}
-
-	if(!Function->HasMetaData(MetaData))
-	{
-		return nullptr;
-	}
-
-	const FString& PinMetaData = Function->GetMetaData(MetaData);
-	TArray<FString> ParamPinGroups;
-	PinMetaData.ParseIntoArray(ParamPinGroups, TEXT(","), true);
-
-	for (const FString& Entry : ParamPinGroups)
-	{
-		// split the group:
-		TArray<FString> GroupEntries;
-		Entry.ParseIntoArray(GroupEntries, TEXT("|"), true);
-		// resolve pins
-		for(const FString& PinName : GroupEntries)
-		{
-			if(UEdGraphPin* Pin = Node->FindPin(PinName))
-			{
-				return Pin;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
 void FEdGraphUtilities::RegisterVisualNodeFactory(TSharedPtr<FGraphPanelNodeFactory> NewFactory)
 {
 	VisualNodeFactories.Add(NewFactory);
@@ -709,36 +564,6 @@ void FEdGraphUtilities::RegisterVisualPinConnectionFactory(TSharedPtr<FGraphPane
 void FEdGraphUtilities::UnregisterVisualPinConnectionFactory(TSharedPtr<FGraphPanelPinConnectionFactory> OldFactory)
 {
     VisualPinConnectionFactories.Remove(OldFactory);
-}
-
-
-void FEdGraphUtilities::CopyPinDefaults(const UEdGraphNode* NodeFrom, UEdGraphNode* NodeTo)
-{
-	check(NodeFrom && NodeTo);
-
-	UK2Node_EditablePinBase* WithUserDefinedPins = Cast<UK2Node_EditablePinBase>(NodeTo);
-
-	for (UEdGraphPin* ToPin : NodeTo->Pins)
-	{
-		if (UEdGraphPin * FromPin = NodeFrom->FindPin(ToPin->GetName()))
-		{
-			ToPin->DefaultValue = FromPin->DefaultValue;
-			ToPin->DefaultObject = FromPin->DefaultObject;
-			ToPin->DefaultTextValue = FromPin->DefaultTextValue;
-
-			if (WithUserDefinedPins)
-			{
-				// Copy defaults to user defined pins
-				WithUserDefinedPins->PinDefaultValueChanged(FromPin);
-			}
-			else
-			{
-				// No user defined pins implies we're copying to a function call node.
-				// Ensure that underlying changes to the entry node default are reflected to unmodified call nodes.
-				ToPin->AutogeneratedDefaultValue = FromPin->DefaultValue;
-			}
-		}
-	}
 }
 
 void FEdGraphUtilities::GetPinConnectionMap(const UEdGraphNode* Node, TMap<FString, TSet<UEdGraphPin*>>& OutPinConnections)

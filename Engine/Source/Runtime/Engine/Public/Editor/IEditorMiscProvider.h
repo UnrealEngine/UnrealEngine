@@ -131,4 +131,13 @@ public:
 ENGINE_API void SetEditorMiscProvider(IEditorMiscProvider* InProvider);
 ENGINE_API IEditorMiscProvider* GetEditorMiscProvider();
 
+namespace UE::Editor
+{
+	/**
+	 * UE::Private::GraphContainsSetSkeletalMeshAssetNode, registered by BlueprintGraph at DLL static-init
+	 * so the misc provider impl can forward to it without linking BlueprintGraph.
+	 */
+	extern ENGINE_API bool (*GGraphContainsSetSkeletalMeshAssetNodeFn)(UEdGraph* Graph);
+}
+
 #endif // WITH_EDITOR

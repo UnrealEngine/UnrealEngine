@@ -27,8 +27,10 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/PoseWatch.h"
 #include "EngineLogs.h"
+#include "Factories/AnimBlueprintFactory.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetDebugUtilities.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace
 {
@@ -221,6 +223,14 @@ public:
 				}
 			}
 		}
+	}
+
+	virtual UFactory* CreateAnimBlueprintFactory(USkeleton* InTargetSkeleton, USkeletalMesh* InPreviewSkeletalMesh) override
+	{
+		UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
+		Factory->TargetSkeleton = InTargetSkeleton;
+		Factory->PreviewSkeletalMesh = InPreviewSkeletalMesh;
+		return Factory;
 	}
 };
 

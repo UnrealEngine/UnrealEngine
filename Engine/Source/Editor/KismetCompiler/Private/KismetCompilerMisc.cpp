@@ -24,6 +24,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "EdGraphUtilities.h"
 #include "EdGraphSchema_K2.h"
+#include "K2ParamUtils.h"
 #include "FieldNotificationId.h"
 #include "K2Node.h"
 #include "K2Node_BaseAsyncTask.h"
@@ -373,7 +374,7 @@ bool FKismetCompilerUtilities::IsTypeCompatibleWithProperty(UEdGraphPin* SourceP
 	{
 		if (FSetProperty* SetProperty = CastField<FSetProperty>(Property))
 		{
-			if (OwningFunction && FEdGraphUtilities::IsSetParam(OwningFunction, SourcePin->PinName))
+			if (OwningFunction && FK2ParamUtils::IsSetParam(OwningFunction, SourcePin->PinName))
 			{
 				return true;
 			}
@@ -390,7 +391,7 @@ bool FKismetCompilerUtilities::IsTypeCompatibleWithProperty(UEdGraphPin* SourceP
 	{
 		if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 		{
-			if (OwningFunction && FEdGraphUtilities::IsMapParam(OwningFunction, SourcePin->PinName))
+			if (OwningFunction && FK2ParamUtils::IsMapParam(OwningFunction, SourcePin->PinName))
 			{
 				return true;
 			}
@@ -430,7 +431,7 @@ bool FKismetCompilerUtilities::IsTypeCompatibleWithProperty(UEdGraphPin* SourceP
 			// If the pin in question is part of a Set (inferred) parameter, then ignore pin matching:
 			// @todo:  This assumes that the wildcard coercion has done its job...I'd feel better if 
 			// there was some easier way of accessing the target set type
-			if (FEdGraphUtilities::IsSetParam(OwningFunction, SourcePin->PinName))
+			if (FK2ParamUtils::IsSetParam(OwningFunction, SourcePin->PinName))
 			{
 				return true;
 			}
@@ -440,7 +441,7 @@ bool FKismetCompilerUtilities::IsTypeCompatibleWithProperty(UEdGraphPin* SourceP
 			// If the pin in question is part of a Set (inferred) parameter, then ignore pin matching:
 			// @todo:  This assumes that the wildcard coercion has done its job...I'd feel better if 
 			// there was some easier way of accessing the target container type
-			if(FEdGraphUtilities::IsMapParam(OwningFunction, SourcePin->PinName))
+			if(FK2ParamUtils::IsMapParam(OwningFunction, SourcePin->PinName))
 			{
 				return true;
 			}

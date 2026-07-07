@@ -2,6 +2,7 @@
 
 #include "SPropertyBagHierarchyEditor.h"
 #include "PropertyBagDetails.h"
+#include "PropertyBagSchema.h"
 #include "StructUtilsEditorModule.h"
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 #include "PropertyPath.h"

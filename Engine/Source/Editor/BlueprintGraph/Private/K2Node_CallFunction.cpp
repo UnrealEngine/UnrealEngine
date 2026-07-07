@@ -32,7 +32,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Preferences/UnrealEdOptions.h"
 #include "UnrealEdGlobals.h"
-#include "EdGraphUtilities.h"
+#include "K2ParamUtils.h"
 
 #include "KismetCompiler.h"
 #include "CallFunctionHandler.h"
@@ -3476,7 +3476,7 @@ bool UK2Node_CallFunction::IsWildcardProperty(const UFunction* InFunction, const
 {
 	if (InProperty)
 	{
-		return FEdGraphUtilities::IsSetParam(InFunction, InProperty->GetFName()) || FEdGraphUtilities::IsMapParam(InFunction, InProperty->GetFName());
+		return FK2ParamUtils::IsSetParam(InFunction, InProperty->GetFName()) || FK2ParamUtils::IsMapParam(InFunction, InProperty->GetFName());
 	}
 	return false;
 }
@@ -3515,9 +3515,9 @@ TSharedPtr<SWidget> UK2Node_CallFunction::CreateNodeImage() const
 	// identify container types:
 	if (UFunction* TargetFunction = GetTargetFunction())
 	{
-		UEdGraphPin* NodeImagePin = FEdGraphUtilities::FindArrayParamPin(TargetFunction, this);
-		NodeImagePin = NodeImagePin ? NodeImagePin : FEdGraphUtilities::FindSetParamPin(TargetFunction, this);
-		NodeImagePin = NodeImagePin ? NodeImagePin : FEdGraphUtilities::FindMapParamPin(TargetFunction, this);
+		UEdGraphPin* NodeImagePin = FK2ParamUtils::FindArrayParamPin(TargetFunction, this);
+		NodeImagePin = NodeImagePin ? NodeImagePin : FK2ParamUtils::FindSetParamPin(TargetFunction, this);
+		NodeImagePin = NodeImagePin ? NodeImagePin : FK2ParamUtils::FindMapParamPin(TargetFunction, this);
 		if(NodeImagePin)
 		{
 			// Find the first array param pin and bind that to our array image:
@@ -3718,9 +3718,9 @@ bool UK2Node_CallFunction::IsConnectionDisallowed(const UEdGraphPin* MyPin, cons
 					// make sure we don't allow connections of mismatched container types (e.g. maps to arrays)
 					&& (OtherPin->PinType.ContainerType != MyPin->PinType.ContainerType)
 					&& (
-						(FEdGraphUtilities::IsSetParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsSet()) ||
-						(FEdGraphUtilities::IsMapParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsMap()) ||
-						(FEdGraphUtilities::IsArrayDependentParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsArray())
+						(FK2ParamUtils::IsSetParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsSet()) ||
+						(FK2ParamUtils::IsMapParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsMap()) ||
+						(FK2ParamUtils::IsArrayDependentParam(TargetFunction, MyPin->PinName) && !MyPin->PinType.IsArray())
 					)
 				)
 			)
@@ -3744,7 +3744,7 @@ bool UK2Node_CallFunction::IsConnectionDisallowed(const UEdGraphPin* MyPin, cons
 				{
 					for (UEdGraphPin* Pin : Pins)
 					{
-						if (Pin->Direction == EGPD_Input && Pin != MyPin && FEdGraphUtilities::IsDynamicContainerParam(TargetFunction, Pin->PinName))
+						if (Pin->Direction == EGPD_Input && Pin != MyPin && FK2ParamUtils::IsDynamicContainerParam(TargetFunction, Pin->PinName))
 						{
 							DependentPins.Add(Pin);
 						}

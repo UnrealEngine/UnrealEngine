@@ -7,7 +7,6 @@
 #include "Containers/UnrealString.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
-#include "EdGraphUtilities.h"
 #include "Engine/LevelScriptActor.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/MemberReference.h"
@@ -17,6 +16,7 @@
 #include "K2Node_AssignmentStatement.h"
 #include "K2Node_CallArrayFunction.h"
 #include "K2Node_DynamicCast.h"
+#include "K2ParamUtils.h"
 #include "K2Node_TemporaryVariable.h"
 #include "Kismet/BlueprintMapLibrary.h"
 #include "Kismet/BlueprintSetLibrary.h"
@@ -393,7 +393,7 @@ void UK2Node_Message::ExpandNode(class FKismetCompilerContext& CompilerContext, 
 							ClearSet->SetFromFunction(SetClearFunction);
 							ClearSet->AllocateDefaultPins();
 
-							UEdGraphPin* SetPin = FEdGraphUtilities::FindSetParamPin(SetClearFunction, ClearSet);
+							UEdGraphPin* SetPin = FK2ParamUtils::FindSetParamPin(SetClearFunction, ClearSet);
 							Schema->TryCreateConnection(SetPin, VarOutPin);
 							ClearSet->PinConnectionListChanged(SetPin);
 
@@ -406,7 +406,7 @@ void UK2Node_Message::ExpandNode(class FKismetCompilerContext& CompilerContext, 
 							ClearMap->SetFromFunction(MapClearFunction);
 							ClearMap->AllocateDefaultPins();
 
-							UEdGraphPin* MapPin = FEdGraphUtilities::FindMapParamPin(MapClearFunction, ClearMap);
+							UEdGraphPin* MapPin = FK2ParamUtils::FindMapParamPin(MapClearFunction, ClearMap);
 							Schema->TryCreateConnection(MapPin, VarOutPin);
 							ClearMap->PinConnectionListChanged(MapPin);
 

@@ -84,6 +84,7 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "EdGraphUtilities.h"
+#include "K2ParamUtils.h"
 #include "KismetCompiler.h"
 #include "Misc/DefaultValueHelper.h"
 #include "ObjectEditorUtils.h"
@@ -3712,7 +3713,7 @@ bool UEdGraphSchema_K2::IsWildcardProperty(const FProperty* Property)
 	return Function && ( UK2Node_CallArrayFunction::IsWildcardProperty(Function, Property)
 		|| UK2Node_CallFunction::IsStructureWildcardProperty(Function, Property->GetFName())
 		|| UK2Node_CallFunction::IsWildcardProperty(Function, Property)
-		|| FEdGraphUtilities::IsArrayDependentParam(Function, Property->GetFName()) );
+		|| FK2ParamUtils::IsArrayDependentParam(Function, Property->GetFName()) );
 }
 
 FText UEdGraphSchema_K2::TypeToText(const FProperty* const Property)

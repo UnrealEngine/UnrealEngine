@@ -80,6 +80,7 @@
 #include "EdGraphToken.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "EdGraphUtilities.h"
+#include "K2ParamUtils.h"
 #include "IMessageLogListing.h"
 #include "Logging/MessageLog.h"
 #include "MessageLogModule.h"
@@ -6976,7 +6977,7 @@ void FBlueprintEditor::ConvertFunctionToEvent(UK2Node_FunctionEntry* SelectedCal
 		FEdGraphUtilities::ReconnectPinMap(NewEventNode, EntryNodePinConnections);
 
 		// Copy over parameter default values to the new event node
-		FEdGraphUtilities::CopyPinDefaults(SelectedCallFunctionNode, NewEventNode);
+		FK2ParamUtils::CopyPinDefaults(SelectedCallFunctionNode, NewEventNode);
 
 		// Remove the old function graph
 		FBlueprintEditorUtils::RemoveGraph(NodeBP, FunctionGraph, EGraphRemoveFlags::Recompile);
@@ -7187,7 +7188,7 @@ void FBlueprintEditor::ConvertEventToFunction(UK2Node_Event* SelectedEventNode)
 			if (NewEntryNode)
 			{
 				FEdGraphUtilities::ReconnectPinMap(NewEntryNode, PinConnections);
-				FEdGraphUtilities::CopyPinDefaults(SelectedEventNode, NewEntryNode);
+				FK2ParamUtils::CopyPinDefaults(SelectedEventNode, NewEntryNode);
 
 				MoveNodesToAveragePos(ExpandedNodes, FVector2D(NewEntryNode->NodePosX + 500.0f, NewEntryNode->NodePosY));
 			}
@@ -7225,7 +7226,7 @@ void FBlueprintEditor::ConvertEventToFunction(UK2Node_Event* SelectedEventNode)
 				UEdGraphNode* OutFunctionNode = UBlueprintFunctionNodeSpawner::Create(NewFunction)->Invoke(SourceGraph, Bindings, NewFuncCallSpawn);
 				if (NewEntryNode)
 				{
-					FEdGraphUtilities::CopyPinDefaults(NewEntryNode, OutFunctionNode);
+					FK2ParamUtils::CopyPinDefaults(NewEntryNode, OutFunctionNode);
 				}
 				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(OutFunctionNode, false);
 			}
