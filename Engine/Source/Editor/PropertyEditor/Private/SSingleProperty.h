@@ -14,6 +14,14 @@ class FPropertyNode;
 class FSinglePropertyUtilities;
 class FStructurePropertyNode;
 
+class SSingleProperty;
+
+template <>
+struct TWidgetTypeTraits<SSingleProperty>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSingleProperty : public ISinglePropertyView
 {
 public:

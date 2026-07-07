@@ -23,6 +23,14 @@ class FPropertyNode;
 
 typedef STreeView< TSharedPtr<FPropertyNode> > SPropertyTree;
 
+class SPropertyTreeViewImpl;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTreeViewImpl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTreeViewImpl : public SCompoundWidget
 {
 public:

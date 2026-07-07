@@ -10,6 +10,14 @@
 
 class UFactory;
 
+class SPropertyMenuAssetPicker;
+
+template <>
+struct TWidgetTypeTraits<SPropertyMenuAssetPicker>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyMenuAssetPicker : public SCompoundWidget
 {
 public:

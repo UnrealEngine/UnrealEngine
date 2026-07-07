@@ -14,6 +14,14 @@
 
 class FPropertyNode;
 
+class SPropertyTreeCategoryRow;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTreeCategoryRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTreeCategoryRow : public STableRow< TSharedPtr< class FPropertyNode* > >
 {
 public:

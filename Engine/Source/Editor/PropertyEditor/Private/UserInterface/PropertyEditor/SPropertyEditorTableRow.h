@@ -15,6 +15,14 @@
 
 typedef SMultiColumnTableRow< TSharedPtr<class FPropertyNode*> > SPropertyRowBase;
 
+class SPropertyEditorTableRow;
+
+template <>
+struct TWidgetTypeTraits<SPropertyEditorTableRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A wrapper around property editor if its shown in a tree (I.E SPropertyTreeView)                   
  */

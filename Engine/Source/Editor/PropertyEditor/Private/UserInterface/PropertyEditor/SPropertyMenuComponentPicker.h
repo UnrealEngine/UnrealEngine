@@ -9,6 +9,14 @@
 
 class UActorComponent;
 
+class SPropertyMenuComponentPicker;
+
+template <>
+struct TWidgetTypeTraits<SPropertyMenuComponentPicker>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyMenuComponentPicker : public SCompoundWidget
 {
 public:
