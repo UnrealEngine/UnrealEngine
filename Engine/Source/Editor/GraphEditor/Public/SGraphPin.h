@@ -34,7 +34,7 @@
 
 class FDragDropEvent;
 class FDragDropOperation;
-class FPinValueInspectorTooltip;
+class IPinValueTooltipHandle;
 class IToolTip;
 class SGraphNode;
 class SGraphPanel;
@@ -386,7 +386,7 @@ protected:
 	TSharedPtr<SWidget> ValueWidget;
 
 	/** Value inspector tooltip while debugging */
-	TWeakPtr<FPinValueInspectorTooltip> ValueInspectorTooltip;
+	TWeakPtr<IPinValueTooltipHandle> ValueInspectorTooltip;
 
 	/** The GraphPin that this widget represents. */
 	class UEdGraphPin* GraphPinObj;

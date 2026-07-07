@@ -68,7 +68,7 @@ namespace Metasound
 				UEdGraphPin& InPin,
 				const bool bIsHoveringPin,
 				TSharedPtr<SMetasoundPinValueInspector>& OutPinInspector,
-				TWeakPtr<FPinValueInspectorTooltip>& OutInspectorTooltip,
+				TWeakPtr<IPinValueTooltipHandle>& OutInspectorTooltip,
 				TFunctionRef<void(FVector2f&)> InGetTooltipLocation)
 			{
 				if (bIsHoveringPin)
@@ -87,7 +87,7 @@ namespace Metasound
 						else
 						{
 							OutInspectorTooltip = OpenPinInspector(InPin, OutPinInspector);
-							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = OutInspectorTooltip.Pin();
+							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = StaticCastSharedPtr<FPinValueInspectorTooltip>(OutInspectorTooltip.Pin());
 							if (NewTooltip.IsValid())
 							{
 								FVector2f TooltipLocation;
@@ -102,7 +102,7 @@ namespace Metasound
 
 				if (OutPinInspector.IsValid())
 				{
-					TSharedPtr<FPinValueInspectorTooltip> InspectorTooltip = OutInspectorTooltip.Pin();
+					TSharedPtr<FPinValueInspectorTooltip> InspectorTooltip = StaticCastSharedPtr<FPinValueInspectorTooltip>(OutInspectorTooltip.Pin());
 					if (InspectorTooltip.IsValid())
 					{
 						if (InspectorTooltip->TooltipCanClose())
@@ -137,7 +137,7 @@ namespace Metasound
 			void UpdatePinAudioInspector(UEdGraphPin& InPin,
 				const bool bIsHoveringPin,
 				TSharedPtr<FMetasoundPinAudioInspector>& OutPinAudioInspector,
-				TWeakPtr<FPinValueInspectorTooltip>& OutInspectorTooltip,
+				TWeakPtr<IPinValueTooltipHandle>& OutInspectorTooltip,
 				TFunctionRef<void(FVector2f&)> InGetTooltipLocation)
 			{
 				if (bIsHoveringPin)
@@ -148,7 +148,7 @@ namespace Metasound
 						if (!OutPinAudioInspector.IsValid())
 						{
 							OutInspectorTooltip = OpenPinAudioInspector(InPin, OutPinAudioInspector);
-							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = OutInspectorTooltip.Pin();
+							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = StaticCastSharedPtr<FPinValueInspectorTooltip>(OutInspectorTooltip.Pin());
 							if (NewTooltip.IsValid())
 							{
 								FVector2f TooltipLocation;
@@ -163,7 +163,7 @@ namespace Metasound
 
 				if (OutPinAudioInspector.IsValid())
 				{
-					TSharedPtr<FPinValueInspectorTooltip> InspectorTooltip = OutInspectorTooltip.Pin();
+					TSharedPtr<FPinValueInspectorTooltip> InspectorTooltip = StaticCastSharedPtr<FPinValueInspectorTooltip>(OutInspectorTooltip.Pin());
 					if (InspectorTooltip.IsValid())
 					{
 						if (InspectorTooltip->TooltipCanClose())

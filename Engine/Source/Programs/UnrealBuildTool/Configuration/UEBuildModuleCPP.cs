@@ -193,7 +193,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		static readonly KeyValuePair<string, string>[] CircularDependenciesAllowList =
 		[
-			new("GraphEditor", "Kismet"),
 			new("BlueprintGraph", "KismetCompiler"),
 			new("BlueprintGraph", "GraphEditor"),
 			new("Kismet", "BlueprintGraph"),

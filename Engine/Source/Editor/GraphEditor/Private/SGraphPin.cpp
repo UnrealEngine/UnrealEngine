@@ -25,12 +25,12 @@
 #include "Layout/Margin.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
+#include "PinValueInspectorProvider.h"
 #include "SGraphNode.h"
 #include "SGraphPanel.h"
 #include "SLevelOfDetailBranchNode.h"
 #include "SNodePanel.h"
 #include "SPinTypeSelector.h"
-#include "SPinValueInspector.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
@@ -193,7 +193,7 @@ SGraphPin::~SGraphPin()
 	if (ValueInspectorTooltip.IsValid())
 	{
 		bool bForceDismiss = true;
-		ValueInspectorTooltip.Pin()->TryDismissTooltip(bForceDismiss);
+		ValueInspectorTooltip.Pin()->TryDismiss(bForceDismiss);
 	}
 }
 
@@ -931,19 +931,19 @@ void SGraphPin::Tick( const FGeometry& AllottedGeometry, const double InCurrentT
 
 	if (!ValueInspectorTooltip.IsValid() && IsHovered() && FKismetDebugUtilities::CanInspectPinValue(GetPinObj()))
 	{
-		ValueInspectorTooltip = FPinValueInspectorTooltip::SummonTooltip(GetPinObj());
-		TSharedPtr<FPinValueInspectorTooltip> ValueTooltip = ValueInspectorTooltip.Pin();
+		ValueInspectorTooltip = GetPinValueInspectorProvider().SummonTooltip(GetPinObj());
+		TSharedPtr<IPinValueTooltipHandle> ValueTooltip = ValueInspectorTooltip.Pin();
 
 		if (ValueTooltip.IsValid())
 		{
 			FVector2f TooltipLocation;
 			GetInteractiveTooltipLocation(TooltipLocation);
-			ValueTooltip->MoveTooltip(TooltipLocation);
+			ValueTooltip->Move(TooltipLocation);
 		}
 	}
 	else if (ValueInspectorTooltip.IsValid() && ((!IsHovered()) || !FKismetDebugUtilities::CanInspectPinValue(GetPinObj())))
 	{
-		ValueInspectorTooltip.Pin()->TryDismissTooltip();
+		ValueInspectorTooltip.Pin()->TryDismiss();
 	}
 }
 
@@ -1449,14 +1449,14 @@ void SGraphPin::GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) c
 			OutDesiredLocation.X += GetTickSpaceGeometry().Size.X;
 
 			// Align to the first entry in the inspector's tree view.
-			TSharedPtr<FPinValueInspectorTooltip> Inspector = ValueInspectorTooltip.Pin();
-			if (Inspector.IsValid() && Inspector->ValueInspectorWidget.IsValid())
+			TSharedPtr<IPinValueTooltipHandle> Inspector = ValueInspectorTooltip.Pin();
+			if (Inspector.IsValid() && Inspector->HasValueInspector())
 			{
 				// @todo - Find a way to calculate these at runtime, e.g. based off of actual child widget geometry?
 				static const float VerticalOffsetWithSearchFilter = 41.0f;
 				static const float VerticalOffsetWithoutSearchFilter = 19.0f;
 
-				if (Inspector->ValueInspectorWidget->ShouldShowSearchFilter())
+				if (Inspector->ShouldShowSearchFilter())
 				{
 					OutDesiredLocation.Y -= VerticalOffsetWithSearchFilter;
 				}

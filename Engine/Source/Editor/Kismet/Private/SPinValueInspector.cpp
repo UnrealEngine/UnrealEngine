@@ -390,4 +390,52 @@ bool FPinValueInspectorTooltip::TooltipHostsMenu() const
 	return MenuHostWindow.IsValid() && (MenuHostWindow == TooltipWindow);
 }
 
+// --- IPinValueTooltipHandle ---
+
+void FPinValueInspectorTooltip::Move(const FVector2f& InNewLocation)
+{
+	MoveTooltip(InNewLocation);
+}
+
+void FPinValueInspectorTooltip::TryDismiss(bool bForceDismiss)
+{
+	TryDismissTooltip(bForceDismiss);
+}
+
+bool FPinValueInspectorTooltip::HasValueInspector() const
+{
+	return ValueInspectorWidget.IsValid();
+}
+
+bool FPinValueInspectorTooltip::ShouldShowSearchFilter() const
+{
+	return ValueInspectorWidget->ShouldShowSearchFilter();
+}
+
+namespace UE::Kismet::Private
+{
+
+// GraphEditor's pin-value-inspector seam: a stateless forward to FPinValueInspectorTooltip, bound
+// by a self-registering static at Kismet DLL static-init; FUnrealEdModule::StartupModule loads
+// this module before any graph pin can be hovered.
+class FPinValueInspectorProviderImpl final : public IPinValueInspectorProvider
+{
+public:
+	virtual TWeakPtr<IPinValueTooltipHandle> SummonTooltip(UEdGraphPin* Pin) override
+	{
+		return FPinValueInspectorTooltip::SummonTooltip(Pin);
+	}
+};
+
+static FPinValueInspectorProviderImpl GPinValueInspectorProviderImpl;
+static struct FPinValueInspectorProviderRegistrar
+{
+	FPinValueInspectorProviderRegistrar() { SetPinValueInspectorProvider(&GPinValueInspectorProviderImpl); }
+	// Intentionally never unregistered: the impl is a stateless static forwarder, and callers
+	// may run after this TU's static destructors. Nulling here would turn an ordinary shutdown
+	// into a check() failure.
+} GPinValueInspectorProviderRegistrar_Instance;
+
+} // namespace UE::Kismet::Private
+
 #undef LOCTEXT_NAMESPACE

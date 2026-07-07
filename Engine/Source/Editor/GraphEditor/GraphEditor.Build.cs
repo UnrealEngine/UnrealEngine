@@ -33,7 +33,6 @@ public class GraphEditor : ModuleRules
 				"UnrealEd",
 				"DeveloperToolSettings",
 				"AssetRegistry",
-				"Kismet",
 				"KismetCompiler",
 				"KismetWidgets",
 				"BlueprintGraph",
@@ -53,12 +52,5 @@ public class GraphEditor : ModuleRules
 				"StructViewer",
 			}
 		);
-
-		// Circular references that need to be cleaned up
-		CircularlyReferencedDependentModules.AddRange(
-		   [
-				"Kismet",
-		   ]
-	   );
 	}
 }

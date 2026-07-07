@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Layout/Visibility.h"
 #include "Math/Vector2D.h"
+#include "PinValueInspectorProvider.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -83,9 +84,15 @@ private:
 };
 
 /** class holding functions to spawn a pin value inspector tooltip */
-class FPinValueInspectorTooltip
+class FPinValueInspectorTooltip : public IPinValueTooltipHandle
 {
 public:
+	// IPinValueTooltipHandle (the type-erased handle SGraphPin drives)
+	virtual void Move(const FVector2f& InNewLocation) override;
+	virtual void TryDismiss(bool bForceDismiss) override;
+	virtual bool HasValueInspector() const override;
+	virtual bool ShouldShowSearchFilter() const override;
+
 	/** Moves the tooltip to the new location */
 	UE_API void MoveTooltip(const UE::Slate::FDeprecateVector2DParameter& InNewLocation);
 
