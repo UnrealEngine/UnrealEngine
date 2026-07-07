@@ -74,6 +74,7 @@ namespace UnrealBuildTool
 		/// Whether to wait for the mutex rather than aborting immediately
 		/// </summary>
 		[CommandLine(Prefix = "-WaitMutex", Description = "Wait for another instance to finish and then start, rather than aborting immediately")]
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bWaitMutex")]
 		public bool WaitMutex { get; set; } = false;
 
 		/// <summary>
