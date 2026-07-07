@@ -12,6 +12,14 @@
 
 #define LOCTEXT_NAMESPACE "CustomTextFilter"
 
+class SFilterSearchBoxImpl;
+
+template <>
+struct TWidgetTypeTraits<SFilterSearchBoxImpl>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Internal subclass of SSearchBox, to allow adding the save search and search history buttons to the
  *  Horizontal Box internal to SEditableTextBox
  */

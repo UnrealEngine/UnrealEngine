@@ -15,6 +15,14 @@ class SFilterSearchBoxImpl;
 class FTextSelection;
 struct FTextLocation;
 
+class SFilterSearchBox;
+
+template <>
+struct TWidgetTypeTraits<SFilterSearchBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A SearchBox widget that contains support for displaying search history
  * When used with a FilterBar widget (@see SBasicFilterBar or SFilterBar), it allows the user to save searches from the
  * history as filter pills

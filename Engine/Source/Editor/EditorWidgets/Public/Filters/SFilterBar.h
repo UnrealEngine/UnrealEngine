@@ -9,6 +9,15 @@
 #include "Filters/SAssetFilterBar.h"
 #include "Filters/AssetFilter.h"
 
+template <typename FilterType>
+class SFilterBar;
+
+template <typename FilterType>
+struct TWidgetTypeTraits<SFilterBar<FilterType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * A Filter Bar widget, which can be used to filter items of type [FilterType] given a list of custom filters
 * along with built in support for Asset Type filters
