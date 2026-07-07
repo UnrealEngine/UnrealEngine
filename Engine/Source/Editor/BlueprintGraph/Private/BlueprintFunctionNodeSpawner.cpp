@@ -35,7 +35,7 @@
 #include "Misc/AssertionMacros.h"
 #include "ObjectEditorUtils.h"
 #include "ObjectTools.h"
-#include "SNodePanel.h"
+#include "Settings/EditorStyleSettings.h"
 #include "Templates/Casts.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/Class.h"
@@ -484,7 +484,7 @@ UEdGraphNode* UBlueprintFunctionNodeSpawner::Invoke(UEdGraph* ParentGraph, FBind
 	BlueprintFunctionNodeSpawnerImpl::BindingOffset = FVector2D::ZeroVector;
 
 	UEdGraphNode* SpawnedNode = Super::SpawnNode<UEdGraphNode>(SpawnClass, ParentGraph, Bindings, Location, PostSpawnSetupDelegate);
-	SpawnedNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+	SpawnedNode->SnapToGrid(GetDefault<UEditorStyleSettings>()->GridSnapSize);
 	return SpawnedNode;
 }
 

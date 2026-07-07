@@ -198,7 +198,6 @@ namespace UnrealBuildTool
 			new("BlueprintGraph", "GraphEditor"),
 			new("Kismet", "BlueprintGraph"),
 			new("Kismet", "KismetCompiler"),
-			new("UnrealEd", "GraphEditor"),
 		];
 
 		public UEBuildModuleCPP(ModuleRules Rules, DirectoryReference IntermediateDirectory, DirectoryReference IntermediateDirectoryNoArch, DirectoryReference? GeneratedCodeDirectory, ILogger Logger)
