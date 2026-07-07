@@ -51,6 +51,7 @@ public class UnrealEd : ModuleRules
 				"LevelEditor", // FLevelEditorModule vtable + ILevelEditorBridge, name-loaded
 				"MaterialEditor", // IMaterialEditorModule vtable, name-loaded
 				"Kismet", // IBlueprintEditor/BlueprintEditorModule.h type-only use; linked via IBlueprintEditorBridge
+				"BlueprintGraph", // KismetEditorUtilities.h/KismetReinstanceUtilities.h/K2Node.h type-only use; linked via IBlueprintGraphBridge
 			}
 		);
 
@@ -75,7 +76,6 @@ public class UnrealEd : ModuleRules
 				"SourceControl",
 				"UncontrolledChangelists",
 				"UnrealEdMessages",
-				"BlueprintGraph",
 				"HTTP",
 				"AutomationController",
 				"Localization",
@@ -214,6 +214,7 @@ public class UnrealEd : ModuleRules
 				"InputBindingSettingsViewer",
 				"LandscapeEditor",
 				"Kismet", // resident from FUnrealEdModule::StartupModule on; bridge + provider bind at DLL static-init
+				"BlueprintGraph", // resident from FUnrealEdModule::StartupModule on; bridge + Kismet2 providers bind at DLL static-init
 				"KismetCompiler",
 				"DetailCustomizations",
 				"ComponentVisualizers",

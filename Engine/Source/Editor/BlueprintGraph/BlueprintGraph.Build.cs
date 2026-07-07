@@ -18,7 +18,7 @@ public class BlueprintGraph : ModuleRules
                 "InputCore",
 				"Slate",
 				"DeveloperSettings",
-				"EditorFramework", // FListenerManager base for public StructureEditorUtils.h/EnumEditorUtils.h
+				"EditorFramework",
 			}
 		);
 
@@ -69,13 +69,9 @@ public class BlueprintGraph : ModuleRules
 			]
 		);
 
-		CircularlyReferencedDependentModules.AddRange(
-            new string[] {
-                "KismetCompiler",
-                "UnrealEd",
-                "GraphEditor",
-                "Kismet",
-            }
-		); 
+		CircularlyReferencedDependentModules.AddRange([
+            "KismetCompiler",
+            "GraphEditor",
+		]);
 	}
 }

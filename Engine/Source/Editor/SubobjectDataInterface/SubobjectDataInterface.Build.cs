@@ -27,7 +27,6 @@ public class SubobjectDataInterface : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				[
-					"BlueprintGraph",
 					"EditorFramework",
 					"TypedElementFramework"
 				]
@@ -35,6 +34,7 @@ public class SubobjectDataInterface : ModuleRules
 
 			PrivateIncludePathModuleNames.AddRange(
 				[
+					"BlueprintGraph",
 					"GameProjectGeneration", // FGameProjectGenerationModule, name-loaded
 					"LevelEditor",
 					"UnrealEd", // header-inline FComponentEditorUtils::ApplyDefaultValueChange, INameValidatorInterface; linked symbols go through ISubobjectDataBridge

@@ -7,22 +7,19 @@ public class KismetCompiler : ModuleRules
 {
 	public KismetCompiler(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.AddRange(
-			new string[] {
-				"Core",
-				"CoreUObject",
-				"Engine",
-				"FieldNotification",
-				"InputCore",
-				"EditorFramework",
-				"UnrealEd",
-				"MovieScene",
-				//"MovieSceneTools",
-				"BlueprintGraph",
-				"MessageLog",
-				"Kismet",
-				"ScriptDisassembler",
-			}
-			);
+		PrivateDependencyModuleNames.AddRange([
+			"BlueprintGraph",
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"FieldNotification",
+			"InputCore",
+			"EditorFramework",
+			"UnrealEd",
+			"MovieScene",
+			"MessageLog",
+			"Kismet",
+			"ScriptDisassembler",
+		]);
 	}
 }

@@ -54,6 +54,7 @@
 #include "K2Node_CallFunctionOnMember.h"
 #include "K2Node_CallParentFunction.h"
 #include "K2Node_Tunnel.h"
+#include "K2Node_EditablePinBase.h"
 #include "K2Node_Composite.h"
 #include "K2Node_CustomEvent.h"
 #include "K2Node_ExecutionSequence.h"

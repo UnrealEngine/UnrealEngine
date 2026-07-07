@@ -430,7 +430,13 @@ class FUnrealEdModule : public FDefaultModuleImpl
 public:
 	virtual void StartupModule() override
 	{
-		// UnrealEd no longer links Kismet: IBlueprintEditorBridge and the Engine blueprint-compilation
+		// UnrealEd does not link BlueprintGraph: IBlueprintGraphBridge and the Engine Kismet2-utils
+		// providers bind during BlueprintGraph DLL static-init. Engine dereferences those providers
+		// unguarded during Blueprint serialization, so the DLL must be resident before any Blueprint
+		// asset can load.
+		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
+
+		// UnrealEd does not link Kismet: IBlueprintEditorBridge and the Engine blueprint-compilation
 		// provider bind during Kismet DLL static-init. KismetCompiler links Kismet, so loading it makes
 		// the DLL resident for the whole editor/commandlet session without running Kismet's StartupModule.
 		FModuleManager::Get().LoadModule(TEXT("KismetCompiler"));

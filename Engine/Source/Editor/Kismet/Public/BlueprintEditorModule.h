@@ -11,7 +11,6 @@
 #include "Delegates/Delegate.h"
 #include "Engine/Blueprint.h"
 #include "Framework/Commands/UICommandList.h"
-#include "K2Node_EditablePinBase.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"

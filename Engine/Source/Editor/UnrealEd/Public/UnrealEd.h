@@ -261,7 +261,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Preferences/UnrealEdKeyBindings.h"
 #include "Preferences/UnrealEdOptions.h"
 #include "Commandlets/UpdateGameProjectCommandlet.h"
-#include "UserDefinedStructure/UserDefinedStructEditorData.h"
 #include "Commandlets/WrangleContentCommandlet.h"
 //////////////////////	@todo Classes.h
 

@@ -9,6 +9,7 @@
 #include "BlueprintEditorSCSEditorUICustomization.h"
 #include "BlueprintGraphPanelPinFactory.h"
 #include "BlueprintNamespaceRegistry.h"
+#include "K2Node_EditablePinBase.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/Set.h"

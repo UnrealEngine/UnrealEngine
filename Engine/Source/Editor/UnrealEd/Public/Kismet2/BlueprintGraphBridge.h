@@ -9,6 +9,7 @@
 #include "Misc/Guid.h"
 #include "Misc/NotNull.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -16,6 +17,7 @@
 class AActor;
 class FCompilerResultsLog;
 class FOutputDevice;
+class INameValidatorInterface;
 class UActorComponent;
 class UBlueprint;
 class UBlueprintGeneratedClass;
@@ -37,7 +39,7 @@ struct FReplaceInstancesOfClassParameters;
  * Bridge into the BlueprintGraph module for the pieces of it UnrealEd links against, so the
  * UnrealEd->BlueprintGraph link dependency can later be removed. Each member mirrors the
  * corresponding BlueprintGraph static (same signature/defaults) unless noted. Implemented and
- * bound via a self-registering static (in UnrealEd for now; in BlueprintGraph after the cut).
+ * bound via a self-registering static in BlueprintGraph (Editor/BlueprintGraphEditorProviders.cpp).
  */
 class IBlueprintGraphBridge
 {
@@ -129,10 +131,15 @@ public:
 	 * (UEdGraphSchema_K2::PC_Text), passing the serialized default value for in-place editing.
 	 */
 	virtual void VisitUserDefinedStructTextDefaultValues(UUserDefinedStruct* Struct, TFunctionRef<void(FString& InOutDefaultValue)> Visitor) = 0;
+	virtual void RemoveInvalidStructureMemberVariableFromBlueprint(UBlueprint* Blueprint) = 0;
 
 	// --- FBlueprintCompileReinstancer ---
 	virtual void ReplaceInstancesOfClass(UClass* OldClass, UClass* NewClass, const FReplaceInstancesOfClassParameters& Params) = 0;
 	virtual void BatchReplaceInstancesOfClass(const TMap<UClass*, UClass*>& InOldToNewClassMap, const FReplaceInstancesOfClassParameters& Params) = 0;
+
+	// --- FKismetNameValidator ---
+	/** MakeShareable(new FKismetNameValidator(InBlueprint, InOriginalName, InValidationScope)) (the validator interface is UnrealEd-owned; the concrete validator lives in BlueprintGraph). */
+	virtual TSharedPtr<INameValidatorInterface> CreateBlueprintNameValidator(const UBlueprint* InBlueprint, const FName& InOriginalName, const UStruct* InValidationScope) = 0;
 };
 
 UNREALED_API void SetBlueprintGraphBridge(IBlueprintGraphBridge* InBridge);
