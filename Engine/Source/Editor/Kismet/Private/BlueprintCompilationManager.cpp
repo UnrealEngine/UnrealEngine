@@ -3,6 +3,7 @@
 #include "BlueprintCompilationManager.h"
 
 #include "Async/Async.h"
+#include "BlueprintCompilationManagerHooks.h"
 #include "Blueprints/BulkNewClassReinstancer.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "BlueprintClassFlagUtils.h"
@@ -549,7 +550,7 @@ struct FCompilerData
 		static const FBoolConfigValueHelper IgnoreCompileOnLoadErrorsOnBuildMachine(TEXT("Kismet"), TEXT("bIgnoreCompileOnLoadErrorsOnBuildMachine"), GEngineIni);
 		ActiveResultsLog->bLogInfoOnly = !BP->bHasBeenRegenerated && GIsBuildMachine && IgnoreCompileOnLoadErrorsOnBuildMachine;
 
-		InternalOptions.bRegenerateSkelton = false;
+		InternalOptions.bRegenerateSkeleton = false;
 		InternalOptions.bReinstanceAndStubOnFailure = false;
 		InternalOptions.bSaveIntermediateProducts = (UserOptions & EBlueprintCompileOptions::SaveIntermediateProducts) != EBlueprintCompileOptions::None;
 		InternalOptions.bSkipDefaultObjectValidation = (UserOptions & EBlueprintCompileOptions::SkipDefaultObjectValidation) != EBlueprintCompileOptions::None;
@@ -4570,6 +4571,14 @@ void FBlueprintCompilationManager::ReinstanceStruct(UUserDefinedStruct* Struct)
 {
 	FUserDefinedStructureCompilerUtils::ReplaceStructWithTempDuplicateSafe(Struct);
 }
+
+static struct FBlueprintCompilationManagerDefaultValueHookRegistrar
+{
+	FBlueprintCompilationManagerDefaultValueHookRegistrar() { SetBlueprintCompilationManagerDefaultValueHook(&FBlueprintCompilationManager::GetDefaultValue); }
+	// Intentionally never unregistered: the hook is a stateless static forwarder, and callers
+	// may run after this TU's static destructors. Nulling here would silently change compile
+	// results during an ordinary shutdown.
+} GBlueprintCompilationManagerDefaultValueHookRegistrar_Instance;
 
 #undef LOCTEXT_NAMESPACE
 

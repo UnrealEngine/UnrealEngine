@@ -166,6 +166,7 @@ FBuildTargetSet FBuildTargetSet::GetCallerTargetsUnsupportedByCallee(const UClas
 	
 	const UClass* NativeCaller = GetNativeClass(Caller);
 	const UClass* NativeCallee = GetNativeClass(Callee);
+	check(NativeCaller && NativeCallee);
 
 	// if the native modules are the same type then we are fine:
 	const UPackage* CallerNativePackage = NativeCaller->GetPackage();

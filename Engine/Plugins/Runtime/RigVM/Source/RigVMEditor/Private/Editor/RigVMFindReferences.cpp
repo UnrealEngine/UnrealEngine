@@ -2,6 +2,7 @@
 
 #include "Editor/RigVMFindReferences.h"
 
+#include "EdGraph/FindInBlueprintSearchTags.h"
 #include "K2Node_Variable.h"
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"

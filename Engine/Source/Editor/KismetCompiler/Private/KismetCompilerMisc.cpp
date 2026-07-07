@@ -6,7 +6,7 @@
 
 #include "KismetCompilerMisc.h"
 
-#include "BlueprintCompilationManager.h"
+#include "BlueprintCompilationManagerHooks.h"
 #include "Containers/SparseSet.h"
 #include "Misc/CoreMisc.h"
 #include "UObject/MetaData.h"
@@ -59,6 +59,18 @@
 
 DECLARE_CYCLE_STAT(TEXT("Choose Terminal Scope"), EKismetCompilerStats_ChooseTerminalScope, STATGROUP_KismetCompiler);
 DECLARE_CYCLE_STAT(TEXT("Resolve compiled statements"), EKismetCompilerStats_ResolveCompiledStatements, STATGROUP_KismetCompiler );
+
+static FGetBlueprintCompilationManagerDefaultValueHook GBlueprintCompilationManagerDefaultValueHook = nullptr;
+
+void SetBlueprintCompilationManagerDefaultValueHook(FGetBlueprintCompilationManagerDefaultValueHook Hook)
+{
+	GBlueprintCompilationManagerDefaultValueHook = Hook;
+}
+
+FGetBlueprintCompilationManagerDefaultValueHook GetBlueprintCompilationManagerDefaultValueHook()
+{
+	return GBlueprintCompilationManagerDefaultValueHook;
+}
 
 //////////////////////////////////////////////////////////////////////////
 // FKismetCompilerUtilities
@@ -816,7 +828,8 @@ UEdGraphPin* FKismetCompilerUtilities::GenerateAssignmentNodes(class FKismetComp
 					// differs from the value in the CDO:
 					FString DefaultValueAsString;
 
-					if (!FBlueprintCompilationManager::GetDefaultValue(ForClass, Property, DefaultValueAsString))
+					const FGetBlueprintCompilationManagerDefaultValueHook GetManagedDefaultValue = GetBlueprintCompilationManagerDefaultValueHook();
+					if (!(GetManagedDefaultValue && GetManagedDefaultValue(ForClass, Property, DefaultValueAsString)))
 					{
 						if (ForClass->GetDefaultObject(false))
 						{

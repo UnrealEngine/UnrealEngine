@@ -7,6 +7,14 @@ public class Kismet : ModuleRules
 {
 	public Kismet(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Public: BlueprintEditorModule.h derives IBlueprintEditor from BlueprintGraph's
+		// IK2BlueprintEditorContext, so consumers need BlueprintGraph's include paths.
+		PublicDependencyModuleNames.AddRange(
+			[
+				"BlueprintGraph",
+			]
+		);
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] { 
 				"AssetRegistry", 
@@ -43,7 +51,6 @@ public class Kismet : ModuleRules
 				"GraphEditor",
 				"KismetWidgets",
 				"KismetCompiler",
-				"BlueprintGraph",
 				"PropertyEditor",
 				"SourceControl",
 				"SharedSettingsWidgets",
@@ -68,14 +75,6 @@ public class Kismet : ModuleRules
 			}
 			);
 
-		// we only 'need' live coding so that we can clear cached 
-		// native visibility information when a live coding event 
-		// occurs:
-		if (Target.bWithLiveCoding)
-		{
-			PrivateDependencyModuleNames.Add("LiveCoding");
-		}
-
 		DynamicallyLoadedModuleNames.AddRange(
             new string[] {
                 "BlueprintRuntime",
@@ -91,7 +90,6 @@ public class Kismet : ModuleRules
 		CircularlyReferencedDependentModules.AddRange(
 			[
 				"BlueprintGraph",
-				"KismetCompiler",
 			]
 		);
 	}

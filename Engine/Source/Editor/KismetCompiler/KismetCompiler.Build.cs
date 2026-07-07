@@ -18,8 +18,17 @@ public class KismetCompiler : ModuleRules
 			"UnrealEd",
 			"MovieScene",
 			"MessageLog",
-			"Kismet",
+			"Projects",
+			"HotReload",
 			"ScriptDisassembler",
 		]);
+
+		// we only 'need' live coding so that we can clear cached
+		// native visibility information when a live coding event
+		// occurs:
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
 	}
 }

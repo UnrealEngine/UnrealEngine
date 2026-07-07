@@ -133,7 +133,7 @@ public:
 	bool bSaveIntermediateProducts = false;
 
 	/** Whether to regenerate the skeleton first, when compiling on load we don't need to regenerate the skeleton. */
-	bool bRegenerateSkelton = true;
+	bool bRegenerateSkeleton = true;
 
 	/** Whether or not this compile is for a duplicated blueprint */
 	bool bIsDuplicationInstigated = false;
