@@ -31,6 +31,14 @@ enum class EVerseAccessSpecifierComboVerb : uint8
 	Construct
 };
 
+class SVerseAccessSpecifierCombo;
+
+template <>
+struct TWidgetTypeTraits<SVerseAccessSpecifierCombo>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Combo box for editing a single verse access specifier on a TEDS verse path row.
  *

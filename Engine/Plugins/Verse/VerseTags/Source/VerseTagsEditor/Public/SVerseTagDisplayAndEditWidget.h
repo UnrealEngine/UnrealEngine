@@ -21,7 +21,17 @@ namespace UE::VerseTagsEditorUIUtil
 {
 	class IVerseTagHolder;
 	class SVerseTagEditWidget;
+	class SVerseTagDisplayAndEditWidget;
+}
 
+template <>
+struct TWidgetTypeTraits<UE::VerseTagsEditorUIUtil::SVerseTagDisplayAndEditWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::VerseTagsEditorUIUtil
+{
 	class SVerseTagDisplayAndEditWidget : public SCompoundWidget
 	{
 	public:

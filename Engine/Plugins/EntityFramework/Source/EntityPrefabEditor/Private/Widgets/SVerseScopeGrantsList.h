@@ -21,6 +21,14 @@ class SVerticalBox;
 class SVersePathBuilderWidget;
 class SWidget;
 
+class SVerseScopeGrantsList;
+
+template <>
+struct TWidgetTypeTraits<SVerseScopeGrantsList>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** VerseRow is resolved once at Construct and cached; the widget assumes the row outlives it. */
 class SVerseScopeGrantsList : public SCompoundWidget
 {

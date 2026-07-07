@@ -16,6 +16,14 @@ namespace UE::Editor::DataStorage
 
 class SSuggestionTextBox;
 
+class SVersePathBuilderWidget;
+
+template <>
+struct TWidgetTypeTraits<SVersePathBuilderWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Text-entry picker for a Verse module path with autocomplete suggestions.
  *
