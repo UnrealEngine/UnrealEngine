@@ -12,6 +12,14 @@
 
 class FMenuBuilder;
 
+class SOverridePropertiesWidget;
+
+template <>
+struct TWidgetTypeTraits<SOverridePropertiesWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SOverridePropertiesWidget : public SCompoundWidget
 {
 public:
@@ -57,6 +65,14 @@ protected:
 	bool bAddedMenuItem;
 
 	FString ToolTip;
+};
+
+class SPerQualityLevelPropertiesWidget;
+
+template <>
+struct TWidgetTypeTraits<SPerQualityLevelPropertiesWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**

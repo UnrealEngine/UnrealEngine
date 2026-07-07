@@ -12,8 +12,8 @@
 
 
 SSuggestionTextBox::SSuggestionTextBox( )
-	: IgnoreUIUpdate(false)
-	, SelectedSuggestion(-1)
+	: SelectedSuggestion(-1)
+	, IgnoreUIUpdate(false)
 { }
 
 

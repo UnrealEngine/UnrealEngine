@@ -2713,6 +2713,14 @@ TSharedRef<SWidget> FPropertyHandleBase::CreatePropertyValueWidgetWithCustomizat
 	}
 }
 
+class SDefaultPropertyButtonWidgets;
+
+template <>
+struct TWidgetTypeTraits<SDefaultPropertyButtonWidgets>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SDefaultPropertyButtonWidgets : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SDefaultPropertyButtonWidgets)	{}

@@ -11,6 +11,14 @@
 class FAssetThumbnailPool;
 class FDetailCategoryImpl;
 
+class SStandaloneCustomizedValueWidget;
+
+template <>
+struct TWidgetTypeTraits<SStandaloneCustomizedValueWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Generates the header widget for a customized struct or other type.
  * This widget is generally used in the property editor to display a struct as a single row, like with an FColor.

@@ -274,6 +274,14 @@ DECLARE_DELEGATE_RetVal( const UObject*, FOnGetObject );
 DECLARE_DELEGATE_OneParam( FOnSetObject, const FAssetData& );
 
 
+class SObjectPropertyEntryBox;
+
+template <>
+struct TWidgetTypeTraits<SObjectPropertyEntryBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Simulates an object property field 
  * Can be used when a property should act like a FObjectProperty but it isn't one
@@ -382,6 +390,14 @@ private:
 DECLARE_DELEGATE_OneParam( FOnSetClass, const UClass* );
 
 
+class SClassPropertyEntryBox;
+
+template <>
+struct TWidgetTypeTraits<SClassPropertyEntryBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Simulates a class property field 
  * Can be used when a property should act like a FClassProperty but it isn't one
@@ -439,6 +455,14 @@ private:
 DECLARE_DELEGATE_OneParam(FOnSetStruct, const UScriptStruct*);
 
 
+class SStructPropertyEntryBox;
+
+template <>
+struct TWidgetTypeTraits<SStructPropertyEntryBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Simulates a struct type property field 
  * Can be used when a property should act like a struct type but it isn't one
@@ -476,6 +500,14 @@ private:
 	TSharedPtr<SPropertyEditorStruct> PropertyEditorStruct;
 };
 
+
+class SProperty;
+
+template <>
+struct TWidgetTypeTraits<SProperty>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * Represents a widget that can display a FProperty 
@@ -673,6 +705,14 @@ private:
 	bool bDisplayResetToDefault;
 	bool bDisplayElementNum;
 	FDelegateHandle OnNumElementsChangedHandle;
+};
+
+class SMaterialSlotWidget;
+
+template <>
+struct TWidgetTypeTraits<SMaterialSlotWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
 };
 
 /**

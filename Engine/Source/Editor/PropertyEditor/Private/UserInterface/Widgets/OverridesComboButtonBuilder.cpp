@@ -10,6 +10,14 @@
 #include "Styling/StyleColors.h"
 #include "Widgets/Layout/SBox.h"
 
+class SOverrideWidget;
+
+template <>
+struct TWidgetTypeTraits<SOverrideWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /*
  * We use a custom widget that acts like a combo button, an image that pops up a menu on clicked so that we can have customized hover behavior
  * to change the foreground color and not show the button's background highlight

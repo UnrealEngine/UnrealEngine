@@ -36,6 +36,14 @@ DECLARE_DELEGATE_OneParam(FOnShowingHistory, OUT TArray<FString>&)
 DECLARE_DELEGATE_TwoParams(FOnShowingSuggestions, const FString&, OUT TArray<FString>&)
 
 
+class SSuggestionTextBox;
+
+template <>
+struct TWidgetTypeTraits<SSuggestionTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements an editable text box that can show auto-complete histories and suggestions lists.
  */
@@ -230,9 +238,6 @@ private:
 
 private:
 
-	// Holds a flag to prevent recursive calls in UI callbacks.
-	bool IgnoreUIUpdate; 
-
 	// Holds the box for history and auto-complete suggestions.
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 
@@ -242,9 +247,6 @@ private:
 	// Holds the list view that displays the suggestions.
 	TSharedPtr<SListView<TSharedPtr<FString> > > SuggestionListView;
 
-	// Holds the index of the selected suggestion (-1 for no selection).
-	int32 SelectedSuggestion;
-
 	// Holds the editable text box.
 	TSharedPtr<SEditableTextBox> TextBox;
 
@@ -253,6 +255,12 @@ private:
 
 	// The VerticalBox containing the SuggestionList.
 	TSharedPtr<SVerticalBox> VerticalBox;
+
+	// Holds the index of the selected suggestion (-1 for no selection).
+	int32 SelectedSuggestion;
+
+	// Holds a flag to prevent recursive calls in UI callbacks.
+	bool IgnoreUIUpdate;
 
 	// Trigger commit text event as soon as suggestion was selected.
 	bool CommitsOnSuggestionSelected;
