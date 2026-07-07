@@ -9,6 +9,14 @@
 #include "UserInterface/PropertyTable/SPropertyTableCell.h"
 #include "UserInterface/PropertyTable/ObjectNameTableCellPresenter.h"
 
+class SObjectNameColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SObjectNameColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SObjectNameColumnHeader : public SColumnHeader
 {
 	public:

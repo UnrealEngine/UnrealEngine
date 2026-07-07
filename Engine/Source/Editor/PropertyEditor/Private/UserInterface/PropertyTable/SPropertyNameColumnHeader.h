@@ -15,6 +15,14 @@
 #include "IPropertyTableRow.h"
 #include "PropertyEditorEditorHooks.h"
 
+class SPropertyNameColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SPropertyNameColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyNameColumnHeader : public SColumnHeader
 {
 	public:

@@ -10,6 +10,14 @@
 #include "UserInterface/PropertyTable/TextPropertyTableCellPresenter.h"
 #include "UserInterface/PropertyTable/SPropertyTableCell.h"
 
+class STextColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<STextColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class STextColumnHeader : public SColumnHeader
 {
 public:

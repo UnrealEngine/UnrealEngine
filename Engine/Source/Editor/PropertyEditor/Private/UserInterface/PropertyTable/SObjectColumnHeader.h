@@ -14,6 +14,14 @@
 #include "UserInterface/PropertyTable/ColorPropertyTableCellPresenter.h"
 #include "IPropertyTableRow.h"
 
+class SObjectColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SObjectColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SObjectColumnHeader : public SColumnHeader
 {
 	public:

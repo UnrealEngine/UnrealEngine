@@ -10,6 +10,14 @@
 #include "UserInterface/PropertyTable/SPropertyTableCell.h"
 #include "UserInterface/PropertyTable/BooleanPropertyTableCellPresenter.h"
 
+class SBoolColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SBoolColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SBoolColumnHeader : public SColumnHeader
 {
 	public:

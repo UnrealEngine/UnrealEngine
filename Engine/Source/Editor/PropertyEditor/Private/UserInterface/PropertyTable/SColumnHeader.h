@@ -21,6 +21,14 @@
 #define LOCTEXT_NAMESPACE "SColumnHeader"
 
 
+class SColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SColumnHeader : public SCompoundWidget
 {
 public:
