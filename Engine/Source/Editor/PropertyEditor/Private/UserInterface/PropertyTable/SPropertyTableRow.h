@@ -18,6 +18,14 @@
 
 typedef SMultiColumnTableRow< TSharedRef< class IPropertyTableRow > > SPropertyTableRowBase;
 
+class SPropertyTableRow;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTableRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTableRow : public SPropertyTableRowBase
 {
 public:

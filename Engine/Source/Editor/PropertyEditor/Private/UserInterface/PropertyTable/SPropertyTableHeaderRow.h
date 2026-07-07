@@ -18,6 +18,14 @@
 
 #define LOCTEXT_NAMESPACE "PropertyTableHeaderRow"
 
+class SPropertyTableHeaderRow;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTableHeaderRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTableHeaderRow : public SHeaderRow
 {
 public:

@@ -16,6 +16,14 @@
 #include "IPropertyTableCell.h"
 #include "Widgets/Layout/SBox.h"
 
+class SRowHeaderCell;
+
+template <>
+struct TWidgetTypeTraits<SRowHeaderCell>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SRowHeaderCell : public SCompoundWidget
 {
 	public:

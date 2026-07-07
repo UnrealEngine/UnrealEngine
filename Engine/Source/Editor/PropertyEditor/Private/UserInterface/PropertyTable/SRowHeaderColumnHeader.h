@@ -10,6 +10,14 @@
 #include "IPropertyTableCell.h"
 #include "UserInterface/PropertyTable/SRowHeaderCell.h"
 
+class SRowHeaderColumnHeader;
+
+template <>
+struct TWidgetTypeTraits<SRowHeaderColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SRowHeaderColumnHeader : public SColumnHeader
 {
 	public:

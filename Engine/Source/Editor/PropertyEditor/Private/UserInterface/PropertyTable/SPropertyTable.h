@@ -29,6 +29,14 @@
 
 #define LOCTEXT_NAMESPACE "PropertyTable"
 
+class SPropertyTable;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTable>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTable : public STreeView< TSharedRef< IPropertyTableRow > > , public IPropertyTableWidgetHandle
 {
 public:
