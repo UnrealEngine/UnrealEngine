@@ -28,7 +28,6 @@ public class ClassViewer : ModuleRules
 				"SlateCore",
 				"EditorFramework",
 				"UnrealEd",
-				"BlueprintGraph",
 				"PropertyEditor",
 				"ContentBrowserData",
                 "Settings",

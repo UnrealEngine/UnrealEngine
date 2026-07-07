@@ -23,6 +23,7 @@
 #include "DragAndDrop/ClassDragDropOp.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/IEditorKismetUtilsProvider.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorClassUtils.h"
 #include "EditorDirectories.h"
@@ -46,7 +47,7 @@
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Layout/Children.h"
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
@@ -290,7 +291,7 @@ namespace ClassViewer
 			bool bIsClassDeprecated = InClass->HasAnyClassFlags(CLASS_Deprecated);
 			InClass->ClassFlags &= ~CLASS_Deprecated;
 
-			bool bCanCreateBlueprintOfClass = FKismetEditorUtilities::CanCreateBlueprintOfClass( InClass );
+			bool bCanCreateBlueprintOfClass = GetBlueprintGraphBridge().CanCreateBlueprintOfClass( InClass );
 
 			// Reassign the deprecated flag if it was previously assigned
 			if(bIsClassDeprecated)
@@ -325,7 +326,7 @@ namespace ClassViewer
 		}
 
 		/** Cleans up the Class Hierarchy */
-		static void DestroyClassHierachy()
+		static void DestroyClassHierarchy()
 		{
 			ClassHierarchy.Reset();
 		}
@@ -537,7 +538,7 @@ namespace ClassViewer
 		 */
 		static void CreateBlueprint(const FString& InBlueprintName, UClass* InCreationClass)
 		{
-			if(InCreationClass == nullptr || !FKismetEditorUtilities::CanCreateBlueprintOfClass(InCreationClass))
+			if(InCreationClass == nullptr || !GetBlueprintGraphBridge().CanCreateBlueprintOfClass(InCreationClass))
 			{
 				FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "InvalidClassToMakeBlueprintFrom", "Invalid class to make a Blueprint of."));
 				return;
@@ -564,7 +565,7 @@ namespace ClassViewer
 			if(PromptUserIfExistingObject(BPName.ToString(), PackageName, Package))
 			{
 				// Create and init a new Blueprint
-				UBlueprint* NewBP = FKismetEditorUtilities::CreateBlueprint(InCreationClass, Package, BPName, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), FName("ClassViewer"));
+				UBlueprint* NewBP = GEditorKismetUtilsProvider->CreateBlueprint(InCreationClass, Package, BPName, BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), FName("ClassViewer"));
 				if(NewBP)
 				{
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(NewBP);
@@ -1103,7 +1104,7 @@ void FClassHierarchy::CreateNodesForLoadedClasses(TSharedPtr<FClassViewerNode>& 
 		// Ignore deprecated and temporary trash classes.
 		if (CurrentClass->HasAnyClassFlags(CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Hidden) ||
 			FBlueprintSupport::IsClassPlaceholder(CurrentClass) ||
-			FKismetEditorUtilities::IsClassABlueprintSkeleton(CurrentClass))
+			GetBlueprintGraphBridge().IsClassABlueprintSkeleton(CurrentClass))
 		{
 			continue;
 		}
@@ -2752,7 +2753,7 @@ void SClassViewer::RequestPopulateClassHierarchy()
 
 void SClassViewer::DestroyClassHierarchy()
 {
-	ClassViewer::Helpers::DestroyClassHierachy();
+	ClassViewer::Helpers::DestroyClassHierarchy();
 }
 
 TSharedPtr<FClassViewerNode> SClassViewer::CreateNoneOption()

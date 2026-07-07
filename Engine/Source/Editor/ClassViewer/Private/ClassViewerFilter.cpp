@@ -15,7 +15,7 @@
 #include "Engine/Brush.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformCrt.h"
-#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/BlueprintGraphBridge.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
@@ -352,7 +352,7 @@ static bool CanCreateBlueprintOfClass(UClass* InClass)
 	bool bIsClassDeprecated = InClass->HasAnyClassFlags(CLASS_Deprecated);
 	InClass->ClassFlags &= ~CLASS_Deprecated;
 
-	bool bCanCreateBlueprintOfClass = FKismetEditorUtilities::CanCreateBlueprintOfClass(InClass);
+	bool bCanCreateBlueprintOfClass = GetBlueprintGraphBridge().CanCreateBlueprintOfClass(InClass);
 
 	// Reassign the deprecated flag if it was previously assigned
 	if (bIsClassDeprecated)
